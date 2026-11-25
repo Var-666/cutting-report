@@ -215,7 +215,8 @@ def validate_brief(content: object, context: dict) -> dict:
         selected.add(finding.candidate_id)
         references = context['_references'][finding.candidate_id]
         scope = context['scope']
-        if any(ref.get('device_id', '') != scope.get('device_id', '')
+        device_ids = {scope.get('device_id', ''), *scope.get('comprehensive_device_ids', [])}
+        if any(ref.get('device_id', '') not in device_ids
                or (ref.get('production_date') and not scope['period_start'] <= ref['production_date'] <= scope['period_end'])
                for ref in references):
             raise ValueError('业务关联不属于当前产线或周期')

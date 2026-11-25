@@ -109,11 +109,12 @@ class ReportService:
                 "缺少 vendor/echarts.min.js，请先执行 npm run sync:echarts"
             )
         echarts_source = self.settings.echarts_vendor_path.read_text(encoding="utf-8")
-        template_name = (
-            "custom_report.html.j2"
-            if report["meta"]["report_type"] == "custom"
-            else "report.html.j2"
-        )
+        if report.get("comprehensive"):
+            template_name = "comprehensive_report.html.j2"
+        elif report["meta"]["report_type"] == "custom":
+            template_name = "custom_report.html.j2"
+        else:
+            template_name = "report.html.j2"
         template = self.environment.get_template(template_name)
         demo_mode = self.settings.effective_data_source_mode == "demo"
         html = template.render(
@@ -144,6 +145,8 @@ class ReportService:
             "equipment": "设备报表",
             "custom": report["meta"]["title"],
         }[report_type]
+        if report.get("comprehensive"):
+            prefix = report["meta"]["title"]
         prefix = "".join(char for char in prefix if char not in '\\/:*?"<>|')[:50] or "自定义报表"
         if demo_mode:
             prefix = f"演示数据_{prefix}"
@@ -151,7 +154,8 @@ class ReportService:
         period_end = report["meta"].get("period_end") or period_start
         period = period_start if period_start == period_end else f"{period_start}_至_{period_end}"
         safe_device = "".join(char for char in self.settings.device_name if char not in '\\/:*?"<>|')[:50]
-        download_filename = f"{prefix}_{safe_device}_{period}_{generated_at:%H%M%S}.html"
+        subject = prefix if report.get("comprehensive") else f"{prefix}_{safe_device}"
+        download_filename = f"{subject}_{period}_{generated_at:%H%M%S}.html"
         return {
             "filename": download_filename,
             "relative_path": final_path.relative_to(self.settings.reports_dir).as_posix(),

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from functools import partial
 
 from psycopg import Error as PostgresError
@@ -35,6 +35,8 @@ from app.modules.reports.generation.leadership import prepare_report as prepare_
 from app.modules.reports.generation.workshop import prepare_report as prepare_workshop_report
 from app.modules.reports.generation.equipment import prepare_report as prepare_equipment_report
 from app.modules.reports.generation.custom import prepare_report as prepare_custom_report
+from app.modules.reports.generation.common import _job_parameters
+from app.modules.reports.generation.comprehensive import DeviceReportSource, prepare_report as prepare_comprehensive_report
 
 
 # Persisted operations incident fingerprints include the logger name.
@@ -139,6 +141,7 @@ class ReportPipeline:
         job: dict,
         *,
         cancellation_check: Callable[[], bool] | None = None,
+        device_pipelines: Mapping[str, DeviceReportSource] | None = None,
     ) -> None:
         if job.get("device_id") != self.settings.device_id:
             raise ValueError("报表任务与执行设备不一致")
@@ -156,7 +159,13 @@ class ReportPipeline:
                 self._ensure_active()
                 report_type = job.get("report_type") or "workshop"
                 analyze = partial(self._analyze_or_wait, report_id=job["report_id"], report_type=report_type)
-                if report_type == "custom" and job.get("definition_id"):
+                if report_type == "workshop" and _job_parameters(job).get("comprehensive_devices"):
+                    prepared = prepare_comprehensive_report(
+                        job, settings=self.settings, devices=device_pipelines or {self.settings.device_id: self},
+                        analysis_service=self.analysis_service, ensure_active=self._ensure_active,
+                        update_status=update_status, analyze=analyze,
+                    )
+                elif report_type == "custom" and job.get("definition_id"):
                     prepared = prepare_custom_report(
                         job, settings=self.settings,
                         definitions=self.definitions,

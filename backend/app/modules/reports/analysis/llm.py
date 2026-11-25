@@ -400,12 +400,15 @@ class LlmService:
         if len(user_content) > self.settings.llm_max_input_chars:
             raise AnalysisInputTooLarge("智能分析输入超过配置容量，请缩小报表范围后重试。")
         analysis_observation(input_chars=len(user_content))
+        prompt = analysis_system_prompt(
+            report_type, anomaly_focus=context.get("scope", {}).get("analysis_focus") == "task_anomalies",
+        )
         payload = {
             "model": self.settings.llm_model,
             "temperature": 0.1,
             "response_format": {"type": "json_object"},
             "messages": [
-                {"role": "system", "content": analysis_system_prompt(report_type)},
+                {"role": "system", "content": prompt},
                 {"role": "user", "content": user_content},
             ],
         }

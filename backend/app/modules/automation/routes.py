@@ -15,6 +15,7 @@ from app.services.runtime_settings_store import RuntimeSettingsSaveError
 from app.models.contracts import ApiEnvelope, Items, Page
 from app.modules.automation.contracts import (AutomationConfiguration, AutomationStatus, AutomationSchedule, ScheduledRun, EmailDelivery, EmailResolution, Deleted, Queued, Resolved)
 from app.models.configuration_contracts import ConfigurationSaved
+from app.modules.automation.contracts import ReportPeriod, ScheduleQueryWindow
 
 
 # Persisted operations incident fingerprints include the logger name.
@@ -57,9 +58,10 @@ class SchedulePayload(BaseModel):
     run_time: str = Field(default="18:00", pattern=r"^(?:[01]\d|2[0-3]):[0-5]\d$")
     weekday: int | None = Field(default=None, ge=1, le=7)
     month_day: int | None = Field(default=None, ge=1, le=28)
-    report_period: Literal[
-        "current_day", "previous_day", "current_month", "previous_month"
-    ] = "previous_day"
+    report_period: ReportPeriod = "previous_day"
+    query_window: ScheduleQueryWindow | None = None
+    message_body: str = Field(default='', max_length=4000)
+
     recipients: list[str] = Field(min_length=1, max_length=20)
     subject_template: str = Field(
         default="{report_name} - {report_date}", min_length=2, max_length=200
@@ -68,6 +70,13 @@ class SchedulePayload(BaseModel):
     attach_report: bool = True
     max_attempts: int = Field(default=3, ge=1, le=10)
     enabled: bool = True
+
+    @field_validator('message_body')
+    @classmethod
+    def validate_message_body(cls, value: str) -> str:
+        if '\x00' in value:
+            raise ValueError('邮件正文包含无效字符')
+        return value.replace('\r\n', '\n').replace('\r', '\n').strip()
 
     @field_validator("name", "subject_template")
     @classmethod
@@ -103,6 +112,13 @@ class SchedulePayload(BaseModel):
             raise ValueError("每周任务必须选择星期")
         if self.frequency == "monthly" and self.month_day is None:
             raise ValueError("每月任务必须选择执行日")
+        if self.report_period == 'custom_time':
+            if self.report_type != 'workshop' or self.query_window is None:
+                raise ValueError('自定义时段需要选择车间报表并填写查询起止时间')
+            if self.query_window.end_day == 0 and self.query_window.end_time > self.run_time:
+                raise ValueError('查询结束时间不能晚于执行时间')
+        elif self.query_window is not None:
+            raise ValueError('请先选择自定义时段')
         month_periods = {"current_month", "previous_month"}
         if self.report_type == "leadership" and self.report_period not in month_periods:
             raise ValueError("领导报表必须选择本月或上月")

@@ -16,6 +16,7 @@ from app.database.postgres import ExecutionLeaseLost
 from app.modules.cutting.pipeline import ReportPipeline, ReportPipelineCancelled, ReportAnalysisPendingError
 from app.modules.automation.schedules import AutomationService
 from app.modules.reports.analysis.llm import background_llm_work
+from app.modules.reports.generation.common import _job_parameters
 
 
 logger = logging.getLogger(__name__)
@@ -147,7 +148,10 @@ class ReportWorker:
                 pipelines = self.pipelines() if callable(self.pipelines) else self.pipelines
                 pipeline = self.pipeline if pipelines is None else pipelines[job["device_id"]]
                 with sql_identity(job["device_id"]):
-                    pipeline.run(job, cancellation_check=self.stop_event.is_set)
+                    if _job_parameters(job).get("comprehensive_devices"):
+                        pipeline.run(job, cancellation_check=self.stop_event.is_set, device_pipelines=pipelines)
+                    else:
+                        pipeline.run(job, cancellation_check=self.stop_event.is_set)
             except ReportAnalysisPendingError as exc:
                 while not self.stop_event.is_set():
                     try:

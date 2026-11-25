@@ -12,6 +12,8 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
+from collections import Counter
+
 from app.config import Settings
 from app.modules.reports.analysis.prompts import PROMPT_VERSION
 from app.modules.reports.repository import MetadataRepository
@@ -35,7 +37,7 @@ from app.core.report_deadline import ReportOperationTimeout, ensure_time_remaini
 from app.core.request_cancellation import SqlRequestCancelled, current_request_id, sql_request_cancellations
 
 from app.modules.reports.analysis.common import (
-    _plain_language, generate_data_version, normalize_analysis_context,
+    _fact, _plain_language, _table, generate_data_version, normalize_analysis_context,
 )
 from app.modules.reports.analysis.leadership import build_context as build_leadership_context
 from app.modules.reports.analysis.workshop import build_context as build_workshop_context
@@ -418,8 +420,8 @@ class ReportAnalysisService:
         context['data_quality'] = quality
         for references in context['_references'].values():
             for reference in references:
-                reference.update(device_id=self.settings.device_id,
-                                 period_start=context['scope']['period_start'],
+                reference.setdefault("device_id", self.settings.device_id)
+                reference.update(period_start=context['scope']['period_start'],
                                  period_end=context['scope']['period_end'])
         primitive_context, canonical = normalize_analysis_context(context)
         input_hash = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
@@ -608,6 +610,50 @@ class ReportAnalysisService:
             ),
             ongoing_until=business_window[1] if business_window is not None else None,
         )
+
+    @_report_analysis_operation("workshop")
+    def analyze_comprehensive(
+        self, report_date: str, issues: list[dict], *, business_window: Window,
+        cache_filters: dict, _reuse_key: str | None = None,
+    ) -> AnalysisResult:
+        scope = period_scope("workshop", report_date)
+        scope.update(analysis_focus="task_anomalies",
+                     window_start=business_window[0].isoformat(), window_end=business_window[1].isoformat(),
+                     comprehensive_device_ids=[row["id"] for row in cache_filters["comprehensive"]])
+        counts = Counter(reason for issue in issues for reason in issue["reasons"])
+        devices = Counter(issue["device"] for issue in issues)
+        breakdown = "，".join(f"{reason} {count} 项" for reason, count in counts.items())
+        facts = [_fact("F020", "待核查任务", f"共 {len(issues)} 项" + (f"，{breakdown}" if breakdown else ""),
+                       "仅统计本次查询区间；同一任务可以命中多项规则。")]
+        if devices:
+            facts.append(_fact("F021", "涉及设备", "，".join(f"{name} {count} 项" for name, count in devices.items()),
+                               "按设备统计待核查任务。"))
+        references = [
+            {"kind": "task", "id": f"{row['device_id']}:{row['task_id']}", "device_id": row["device_id"],
+             "task_id": row["task_id"], "label": row["device"],
+             "production_date": row["time"].date().isoformat() if row["time"] else None}
+            for row in issues
+        ]
+        candidate_id = "C_task_quality"
+        context = {
+            "scope": scope, "facts": facts,
+            "candidates": [{
+                "id": candidate_id, "category": "data_quality", "title": "本期异常任务",
+                "required": True, "priority": 4, "evidence_ids": ["F020", "F021"],
+                "reference_count": len(references),
+                "boundary": "只解释已命中的异常规则及可核查影响。不要估计停机、延误或故障原因。",
+            }] if issues else [],
+            "tables": [_table("异常任务样本", [
+                {"task_id": ref["id"], "device": row["device"], "time": row["time"],
+                 "reasons": row["reasons"], "cut_length": row["cut_length"],
+                 "groove_length": row["groove_length"], "work_time": row["work_time"]}
+                for row, ref in zip(issues, references, strict=True)
+            ])],
+            "_references": {candidate_id: references} if issues else {},
+            "data_quality": ["这些是待核查的任务记录，缺少停机、延误时长和现场故障原因的数据。"],
+        }
+        return self._analyze(report_type="workshop", report_date=report_date, context=context, force=False,
+                             reuse_key=_reuse_key, record_source_version=False, ongoing_until=business_window[1])
 
     @_report_analysis_operation("equipment")
     def analyze_equipment(

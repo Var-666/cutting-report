@@ -4,6 +4,7 @@ import logging
 from datetime import date, datetime, time, timedelta
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from psycopg import Error as PostgresError
 
@@ -12,6 +13,7 @@ from app.core.sql_capacity import sql_identity
 from app.config import Settings
 from app.modules.automation.repository import AutomationRepository
 from app.modules.reports.repository import MetadataRepository
+from app.modules.reports.closing_comparison import Window
 from app.database.unit_of_work import UnitOfWork
 from app.models.domain import ReportFilter
 from app.modules.automation.delivery import DeliveryService
@@ -59,9 +61,22 @@ def next_run_at(schedule: dict, after: datetime) -> datetime:
     return datetime.combine(date(year, month, day), target_time, tzinfo=after.tzinfo)
 
 
+def query_window_for(schedule: dict, anchor: datetime) -> Window | None:
+    window = schedule.get("query_window")
+    if window is None:
+        return None
+    start = datetime.combine(anchor.date() + timedelta(days=window["start_day"]),
+                             time.fromisoformat(window["start_time"]), anchor.tzinfo)
+    end = datetime.combine(anchor.date() + timedelta(days=window["end_day"]),
+                           time.fromisoformat(window["end_time"]), anchor.tzinfo)
+    if end > anchor:
+        start, end = start - timedelta(days=1), end - timedelta(days=1)
+    return start, end
+
+
 def report_date_for(schedule: dict, scheduled_for: datetime) -> date:
     period = schedule["report_period"]
-    if period == "current_day":
+    if period in ("current_day", "custom_time"):
         return scheduled_for.date()
     if period == "previous_day":
         return scheduled_for.date() - timedelta(days=1)
@@ -118,11 +133,15 @@ class AutomationService:
         for schedule in self.repository.due_schedules(now.isoformat(timespec="seconds")):
             try:
                 scheduled_for = datetime.fromisoformat(schedule["next_run_at"])
+                scheduled_for = scheduled_for.astimezone(ZoneInfo(self.settings.timezone))
                 following = next_run_at(schedule, scheduled_for)
+                window = query_window_for(schedule, scheduled_for)
                 run = self.repository.reserve_run(
                     schedule,
                     scheduled_for=schedule["next_run_at"],
-                    report_date=report_date_for(schedule, scheduled_for).isoformat(),
+                    report_date=(window[1].date() if window else report_date_for(schedule, scheduled_for)).isoformat(),
+                    query_start=window[0].isoformat() if window else None,
+                    query_end=window[1].isoformat() if window else None,
                     trigger_type="scheduled",
                     now=now.isoformat(timespec="seconds"),
                     next_run_at=following.isoformat(timespec="seconds"),
@@ -139,10 +158,13 @@ class AutomationService:
         schedule = self.repository.get_schedule(schedule_id)
         if schedule is None:
             return None
+        window = query_window_for(schedule, now)
         run = self.repository.reserve_run(
             schedule,
             scheduled_for=now.isoformat(timespec="microseconds"),
-            report_date=report_date_for(schedule, now).isoformat(),
+            report_date=(window[1].date() if window else report_date_for(schedule, now)).isoformat(),
+            query_start=window[0].isoformat() if window else None,
+            query_end=window[1].isoformat() if window else None,
             trigger_type="manual",
             now=now.isoformat(timespec="seconds"),
         )
@@ -173,7 +195,22 @@ class AutomationService:
             line = lines.get(run["device_id"])
             if line is None or not line.config.enabled or line.pipeline is None:
                 raise ValueError("计划产线未启用或不支持自动化报表")
-            if run["report_type"] == "workshop":
+            query_start, query_end = run.get("query_start"), run.get("query_end")
+            period_start = period_end = None
+            scope = {}
+            if query_start and query_end:
+                period_start = datetime.fromisoformat(query_start).date().isoformat()
+                period_end = (datetime.fromisoformat(query_end) - timedelta(microseconds=1)).date().isoformat()
+                scope = {
+                    "comprehensive_timezone": self.settings.timezone,
+                    "comprehensive_devices": [
+                        {"id": key, "source": device.settings.source_fingerprint,
+                         "machine": device.settings.report_machine_no, "timezone": device.settings.timezone}
+                        for key, device in lines.items()
+                        if device.config.enabled and device.config.type == "cutting" and device.pipeline is not None
+                    ],
+                }
+            elif run["report_type"] == "workshop":
                 self._ensure_workshop_report(run, now, line.cutting())
             report_id = f"rpt_{now:%Y%m%d_%H%M%S}_{uuid4().hex[:6]}"
             with UnitOfWork(self.database, self.settings.timezone, device_id=run["device_id"], scope_machine_no=line.settings.report_machine_no) as unit:
@@ -188,9 +225,13 @@ class AutomationService:
                     request_id=f"automation:{run['run_id']}",
                     created_at=now.isoformat(timespec="seconds"),
                     report_type=run["report_type"],
+                    period_start=period_start,
+                    period_end=period_end,
                     parameters={
                         "chart_type": run["chart_type"],
                         "automation_run_id": run["run_id"],
+                        **({"query_start": query_start, "query_end": query_end} if period_start else {}),
+                        **scope,
                     },
                 )
                 unit.automation.attach_report(
@@ -259,7 +300,8 @@ class AutomationService:
         subject = values["subject_template"]
         replacements = {
             "{report_name}": values["schedule_name"],
-            "{report_type}": REPORT_NAMES.get(values["report_type"], values["report_type"]),
+            "{report_type}": ("生产综合报表" if values["report_type"] == "workshop" and values.get("query_start")
+                              else REPORT_NAMES.get(values["report_type"], values["report_type"])),
             "{report_date}": values["report_date"],
         }
         for key, replacement in replacements.items():

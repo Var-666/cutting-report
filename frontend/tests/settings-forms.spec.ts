@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import { NMessageProvider, NDialogProvider } from 'naive-ui'
+import { NMessageProvider, NDialogProvider, NSelect } from 'naive-ui'
 import { createPinia } from 'pinia'
 import { afterEach, expect, test, vi } from 'vitest'
 import { h } from 'vue'
@@ -262,7 +262,7 @@ test('automation searches schedules and refreshes the current delivery page afte
   const writes = []
   const reads = { status: 0, schedules: 0, deliveries: [] as number[] }
   const schedule = { schedule_id: 'saved', name: '每日车间报表', enabled, device_id: 'Cutter01', report_type: 'workshop',
-    frequency: 'daily', run_time: '18:00', recipients: ['one@example.com'] }
+    frequency: 'daily', run_time: '18:00', report_period: 'custom_time', recipients: ['one@example.com'] }
   setDeviceCatalog(catalog)
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = new URL(String(input), 'https://fixture.example')
@@ -294,6 +294,7 @@ test('automation searches schedules and refreshes the current delivery page afte
     throw new Error(`Unexpected request ${String(input)}`)
   })
   const { wrapper } = await mountSettings(AutomationView)
+  expect(wrapper.text()).toContain('生产综合报表 · 已启用切割设备')
   const schedules = wrapper.get('[aria-labelledby="automation-schedules-title"]')
   const deliveries = wrapper.get('[aria-label="邮件发送记录"]')
   const waiting = deliveries.findAll('tbody tr').find(row => row.text().includes('待生成分析'))!
@@ -345,6 +346,7 @@ test('the schedule drawer keeps inputs on save failure and closes after a succes
       submitted.push(body)
       return fail ? Response.json({ detail: '任务保存失败' }, { status: 500 }) : ok({ ...body, schedule_id: 'saved' })
     }
+    if (url.endsWith('/schedules') && !fail && submitted.length) return ok({ items: [{ ...submitted.at(-1), schedule_id: 'saved' }] })
     if (url.endsWith('/configuration')) return ok({})
     if (url.endsWith('/status')) return ok({ smtp: { enabled: true, configured: true } })
     return ok({ items: [], total: 0, page: 1, page_size: 10 })
@@ -358,17 +360,42 @@ test('the schedule drawer keeps inputs on save failure and closes after a succes
   await wrapper.get('input[aria-label="收件人邮箱"]').setValue('manager@example.com')
   await press('添加')
   const form = () => wrapper.get('form:has(input[name="schedule_name"])')
+  const selectOption = async (control: string, label: string) => {
+    const field = form().findAllComponents(AppSelect).find(select => select.find(`select[name="${control}"]`).exists())!
+    const select = field.getComponent(NSelect)
+    select.vm.$emit('update:value', select.props('options').find(item => item.label === label)!.value)
+    await flushPromises()
+  }
+  await selectOption('report_type', '生产综合报表')
+  expect(form().text()).toContain('综合报表统计所有已启用的切割设备')
+  expect(form().find('select[name="report_period"]').exists()).toBe(false)
+  expect(form().find('select[name="chart_type"]').exists()).toBe(false)
+  await selectOption('query_start_day', '前一日')
+  await selectOption('report_type', '车间报表')
+  expect(form().find('select[name="query_start_day"]').exists()).toBe(false)
+  expect(form().get<HTMLSelectElement>('select[name="report_period"]').element.value).toBe('previous_day')
+  await selectOption('report_type', '生产综合报表')
+  const body = form().get<HTMLTextAreaElement>('textarea[name="message_body"]')
+  await body.setValue('请查收本班数据。\n异常记录请核对。')
   await form().trigger('submit')
   await flushPromises()
   expect(wrapper.get('[role="alert"]').text()).toContain('任务保存失败')
   expect(form().text()).toContain('manager@example.com')
   expect(name.element.value).toBe('装配车间日报')
+  expect(body.element.value).toBe('请查收本班数据。\n异常记录请核对。')
   fail = false
   await form().trigger('submit')
   await flushPromises()
   expect(wrapper.findAll('input[name="schedule_name"]').some(input => input.isVisible())).toBe(false)
   expect(submitted).toEqual([
-    expect.objectContaining({ name: '装配车间日报', recipients: ['manager@example.com'] }),
-    expect.objectContaining({ name: '装配车间日报', recipients: ['manager@example.com'] }),
+    expect.objectContaining({ name: '装配车间日报', recipients: ['manager@example.com'],
+      report_type: 'workshop', report_period: 'custom_time', query_window: { start_day: -1, start_time: '07:00', end_day: 0, end_time: '17:00' },
+      message_body: '请查收本班数据。\n异常记录请核对。' }),
+    expect.objectContaining({ name: '装配车间日报', recipients: ['manager@example.com'],
+      report_type: 'workshop', report_period: 'custom_time', message_body: '请查收本班数据。\n异常记录请核对。' }),
   ])
+  await press('编辑')
+  await flushPromises()
+  expect(form().get<HTMLSelectElement>('select[name="report_type"]').element.value).toBe('comprehensive')
+  expect(form().get<HTMLSelectElement>('select[name="query_start_day"]').element.value).toBe('-1')
 })

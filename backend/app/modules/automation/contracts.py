@@ -1,7 +1,24 @@
 """Automation responses, including nullable and state-dependent mail fields."""
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
+
+
+ReportPeriod = Literal['current_day', 'previous_day', 'current_month', 'previous_month', 'custom_time']
+CLOCK_PATTERN = r'^(?:[01]\d|2[0-3]):[0-5]\d$'
+
+
+class ScheduleQueryWindow(BaseModel):
+    start_day: Literal[-1, 0] = 0
+    start_time: str = Field(pattern=CLOCK_PATTERN)
+    end_day: Literal[-1, 0] = 0
+    end_time: str = Field(pattern=CLOCK_PATTERN)
+
+    @model_validator(mode='after')
+    def validate_order(self):
+        if (self.start_day, self.start_time) >= (self.end_day, self.end_time):
+            raise ValueError('查询开始时间必须早于结束时间')
+        return self
 
 
 class AutomationConfiguration(BaseModel):
@@ -55,7 +72,9 @@ class AutomationSchedule(BaseModel):
     run_time: str
     weekday: int | None
     month_day: int | None
-    report_period: Literal['current_day', 'previous_day', 'current_month', 'previous_month']
+    report_period: ReportPeriod
+    query_window: ScheduleQueryWindow | None = None
+    message_body: str = ''
     recipients: list[str]
     subject_template: str
     chart_type: Literal['bar_line', 'bar', 'line', 'area']
@@ -83,6 +102,9 @@ class ScheduledRun(BaseModel):
     schedule_name: str
     report_type: str
     report_date: str
+    query_start: str | None = None
+    query_end: str | None = None
+    message_body: str = ''
     scheduled_for: str
     trigger_type: str
     report_id: str | None
@@ -127,6 +149,8 @@ class EmailDelivery(BaseModel):
     schedule_name: str
     report_type: str
     report_date: str
+    query_start: str | None = None
+    query_end: str | None = None
     trigger_type: str
     filename: str
     relative_path: str

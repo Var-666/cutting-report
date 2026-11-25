@@ -23,6 +23,7 @@
   {{ report_brand(demo_mode) }}
   <section class="lp-sheet lp-overview">
     {% set period = report.meta.period_start if report.meta.period_start == report.meta.period_end else report.meta.period_start ~ ' 至 ' ~ report.meta.period_end %}
+    {% if report.custom_query_window %}{% set period = report.workshop_window[0].strftime('%m-%d %H:%M') ~ ' 至 ' ~ report.workshop_window[1].strftime('%m-%d %H:%M') %}{% endif %}
     {{ report_heading(report.meta.title,
       [('grid','设备',device_name), ('calendar','报告周期',period), ('grid','工程号',report.filters.project_code or '全部'), ('grid','船名',report.filters.ship_no or '全部')],
       [('报告编号',report.meta.report_id), ('生成时间',report.meta.generated_at|replace('T',' ')), ('版本',report.meta.system_version)], demo_mode) }}
@@ -36,7 +37,8 @@
       {% if report.meta.report_type == 'workshop' %}
       {{ render_closing_comparison(report.closing_comparison,
         [('task_count','任务数（项）','count'), ('cut_length_m','切割长度（米）','number'),
-         ('groove_length_m','坡口长度（米）','number'), ('work_time_seconds','切割工时','duration')]) }}
+         ('groove_length_m','坡口长度（米）','number'), ('work_time_seconds','切割工时','duration')],
+         title='时段同期对比' if report.custom_query_window else '日、周、月同期对比') }}
       {% else %}
       {{ render_closing_comparison(report.closing_comparison,
         [('task_count','设备任务数（项）','count'), ('work_time_seconds','切割工时','duration'),

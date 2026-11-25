@@ -107,6 +107,7 @@ class DeliveryRepository(PostgresRepository):
             row = connection.execute(
                 """
                 SELECT d.*, r.schedule_name, r.report_type, r.report_date, r.attach_report, r.device_id,
+                       r.query_start, r.query_end, r.message_body,
                        p.filename, p.relative_path, p.file_size, p.sha256, p.generated_at, j.ai_status
                 FROM email_deliveries AS d
                 JOIN scheduled_report_runs AS r ON r.run_id = d.run_id
@@ -357,7 +358,7 @@ class DeliveryRepository(PostgresRepository):
             total = int(connection.execute(f"SELECT COUNT(*) AS count {source}", parameters).fetchone()['count'])
             rows = connection.execute(
                 f"""
-                SELECT d.*, r.schedule_name, r.report_type, r.report_date, r.trigger_type,
+                SELECT d.*, r.schedule_name, r.report_type, r.report_date, r.trigger_type, r.query_start, r.query_end,
                        p.filename, p.relative_path, p.generated_at
                 {source}
                 ORDER BY d.created_at DESC

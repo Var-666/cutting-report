@@ -41,7 +41,7 @@ const {
   configuration, selectTls, selectSsl, loadConfiguration, submitConfiguration, resetConfiguration,
 } = useAutomationConfiguration({ hasUnsavedChanges: configurationDirty, refresh: loadAll })
 const {
-  saving, editingId, form, executions, runningScheduleIds, cancellableScheduleIds, changeReportType, resetForm, scheduleError,
+  saving, editingId, form, executions, runningScheduleIds, cancellableScheduleIds, reportType, resetForm, scheduleError,
   editSchedule: fillSchedule, submit: saveSchedule, runNow, remove, restoreExecutions, cancelExecution,
   recipientInputVisible, recipientDraft, recipientError, addRecipient, removeRecipient, cancelRecipientInput,
 } = useAutomationSchedules({ hasUnsavedChanges: scheduleDirty, message, error, refresh: loadAll, confirm })
@@ -127,7 +127,8 @@ const metrics = computed(() => {
     { title: '失败 / 待核对', value: summary && `${summary.delivery_failed} / ${summary.delivery_unknown}`, icon: 'alert', color: 'rgb(var(--error-color))' },
   ]
 })
-const reportLabels: Record<string, string> = { leadership: '领导报表', workshop: '车间报表', equipment: '设备报表' }
+const reportLabels = { leadership: '领导报表', workshop: '车间报表', equipment: '设备报表', comprehensive: '生产综合报表' }
+const isComprehensive = computed(() => reportType.value === 'comprehensive')
 const deliveryLabels: Record<string, string> = {
   pending: '等待发送', sending: '发送中', retry_wait: '等待重试', analysis_wait: '等待分析生成', sent: 'SMTP 已接收', failed: '发送失败', unknown: '结果待核对', cancelled: '已取消',
 }
@@ -262,14 +263,21 @@ onBeforeUnmount(() => {
         <form id="automation-schedule-form" class="automation-form" :inert="saving" @submit.prevent="submit" @input.capture="scheduleDirty = true" @change.capture="scheduleDirty = true">
           <div class="automation-fields">
             <label class="wide"><span>任务名称</span><NInput v-model:value.trim="form.name" name="schedule_name" autocomplete="off" required :maxlength="80" :input-props="{ 'name': 'schedule_name', 'autocomplete': 'off', 'required': true }" /></label>
-            <label><span>设备</span><AppSelect v-model="form.device_id" name="schedule_device" required @change="scheduleDirty = true"><option v-for="item in deviceSelection.items.filter(item => !item.type || item.type === 'cutting')" :key="item.id" :value="item.id">{{ item.name }}</option></AppSelect><small>计划固定使用此设备。</small></label>
-            <label><span>报表类型</span><AppSelect v-model="form.report_type" name="report_type" @change="changeReportType"><option v-for="(label,key) in reportLabels" :key="key" :value="key">{{ label }}</option></AppSelect></label>
-            <label><span>报表期间</span><AppSelect v-model="form.report_period" name="report_period" @change="scheduleDirty = true"><template v-if="form.report_type === 'leadership'"><option value="previous_month">上月</option><option value="current_month">本月</option></template><template v-else><option value="previous_day">前一日</option><option value="current_day">当日</option></template></AppSelect></label>
+            <label><span>{{ isComprehensive ? '归档设备' : '设备' }}</span><AppSelect v-model="form.device_id" name="schedule_device" required @change="scheduleDirty = true"><option v-for="item in deviceSelection.items.filter(item => !item.type || item.type === 'cutting')" :key="item.id" :value="item.id">{{ item.name }}</option></AppSelect><small v-if="isComprehensive">综合报表统计所有已启用的切割设备。</small><small v-else>计划固定使用此设备。</small></label>
+            <label><span>报表类型</span><AppSelect v-model="reportType" name="report_type"><option v-for="(label,key) in reportLabels" :key="key" :value="key">{{ label }}</option></AppSelect></label>
+            <label v-if="!isComprehensive"><span>报表期间</span><AppSelect v-model="form.report_period" name="report_period" @change="scheduleDirty = true"><template v-if="form.report_type === 'leadership'"><option value="previous_month">上月</option><option value="current_month">本月</option></template><template v-else><option value="previous_day">前一日</option><option value="current_day">当日</option></template></AppSelect></label>
+            <template v-if="isComprehensive">
+              <small class="wide">当日和前一日均相对于计划执行日。</small>
+              <label><span>查询开始日</span><AppSelect v-model.number="form.query_window.start_day" name="query_start_day"><option :value="0">当日</option><option :value="-1">前一日</option></AppSelect></label>
+              <label><span>查询开始时间</span><NTimePicker v-model:formatted-value="form.query_window.start_time" name="query_start_time" @update:formatted-value="scheduleDirty = true" format="HH:mm" value-format="HH:mm" :clearable="false" input-readonly /></label>
+              <label><span>查询结束日</span><AppSelect v-model.number="form.query_window.end_day" name="query_end_day"><option :value="0">当日</option><option :value="-1">前一日</option></AppSelect></label>
+              <label><span>查询结束时间</span><NTimePicker v-model:formatted-value="form.query_window.end_time" name="query_end_time" @update:formatted-value="scheduleDirty = true" format="HH:mm" value-format="HH:mm" :clearable="false" input-readonly /></label>
+            </template>
             <label><span>执行频率</span><AppSelect v-model="form.frequency" name="frequency" @change="scheduleDirty = true"><option value="daily">每日</option><option value="weekly">每周</option><option value="monthly">每月</option></AppSelect></label>
             <label><span>执行时间</span><NTimePicker v-model:formatted-value="form.run_time" name="run_time" autocomplete="off" required @update:formatted-value="scheduleDirty = true" format="HH:mm" value-format="HH:mm" :clearable="false" input-readonly /></label>
             <label v-if="form.frequency === 'weekly'" class="wide"><span>星期</span><AppSelect v-model.number="form.weekday" name="weekday" @change="scheduleDirty = true"><option v-for="(day,index) in ['一','二','三','四','五','六','日']" :key="day" :value="index + 1">星期{{ day }}</option></AppSelect></label>
             <label v-if="form.frequency === 'monthly'" class="wide"><span>每月执行日</span><NInputNumber v-model:value="form.month_day" name="month_day" inputmode="numeric" autocomplete="off" :min="1" :max="28" @update:value="scheduleDirty = true" :input-props="{ 'name': 'month_day', 'inputmode': 'numeric', 'autocomplete': 'off' }" :precision="0" /></label>
-            <label><span>图表类型</span><AppSelect v-model="form.chart_type" name="chart_type" @change="scheduleDirty = true"><option value="bar_line">柱线组合</option><option value="bar">柱状图</option><option value="line">折线图</option><option value="area">面积图</option></AppSelect></label>
+            <label v-if="!isComprehensive"><span>图表类型</span><AppSelect v-model="form.chart_type" name="chart_type" @change="scheduleDirty = true"><option value="bar_line">柱线组合</option><option value="bar">柱状图</option><option value="line">折线图</option><option value="area">面积图</option></AppSelect></label>
             <label><span>最大尝试次数</span><NInputNumber v-model:value="form.max_attempts" name="max_attempts" inputmode="numeric" autocomplete="off" :min="1" :max="10" @update:value="scheduleDirty = true" :input-props="{ 'name': 'max_attempts', 'inputmode': 'numeric', 'autocomplete': 'off' }" :precision="0" /></label>
             <div class="recipient-field wide" role="group" aria-labelledby="recipient-label">
               <div id="recipient-label" class="recipient-heading">收件人 <span>{{ form.recipients.length }} / 20</span></div>
@@ -285,6 +293,11 @@ onBeforeUnmount(() => {
               <p v-if="recipientError" id="recipient-error" class="recipient-error" role="alert">{{ recipientError }}</p>
             </div>
             <label class="wide"><span>邮件主题</span><NInput v-model:value.trim="form.subject_template" name="subject_template" autocomplete="off" required :input-props="{ 'name': 'subject_template', 'autocomplete': 'off', 'required': true }" /><small>可用：{report_name}、{report_type}、{report_date}</small></label>
+            <label class="wide">
+              <span>邮件正文</span>
+              <NInput v-model:value="form.message_body" type="textarea" :input-props="{ name: 'message_body' }" :maxlength="4000" :autosize="{ minRows: 3, maxRows: 8 }" />
+              <small>可选，填写的文字显示在报表前面。</small>
+            </label>
             <div class="automation-switches wide">
               <NCheckbox v-model:checked="form.attach_report" name="attach_report" @update:checked="scheduleDirty = true" >附加 HTML 报表</NCheckbox>
               <NCheckbox v-model:checked="form.enabled" name="schedule_enabled" @update:checked="scheduleDirty = true" >启用定时任务</NCheckbox>

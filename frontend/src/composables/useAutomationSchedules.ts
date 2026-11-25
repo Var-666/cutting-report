@@ -83,7 +83,13 @@ export function useAutomationSchedules({ hasUnsavedChanges, message, error, refr
   const recipientInputVisible = ref(false)
   const recipientDraft = ref('')
   const recipientError = ref('')
-  const emptyForm = (): Omit<Required<SchedulePayload>, 'weekday'> & { weekday: number } => ({
+  const emptyQueryWindow = (): NonNullable<SchedulePayload['query_window']> => ({
+    start_day: 0, start_time: '07:00', end_day: 0, end_time: '17:00',
+  })
+  const emptyForm = (): Omit<Required<SchedulePayload>, 'weekday' | 'query_window'> & {
+    weekday: number
+    query_window: NonNullable<SchedulePayload['query_window']>
+  } => ({
     device_id: deviceSelection.items.find(line => line.type === 'cutting')?.id || '',
     name: '每日车间报表',
     report_type: 'workshop',
@@ -92,6 +98,8 @@ export function useAutomationSchedules({ hasUnsavedChanges, message, error, refr
     weekday: 1,
     month_day: 1,
     report_period: 'previous_day',
+    query_window: emptyQueryWindow(),
+    message_body: '',
     recipients: [],
     subject_template: '{report_name} - {report_date}',
     chart_type: 'bar_line',
@@ -130,11 +138,21 @@ export function useAutomationSchedules({ hasUnsavedChanges, message, error, refr
     recipientError.value = ''
   }
 
-  function changeReportType() {
-    const periods: NonNullable<SchedulePayload['report_period']>[] = form.report_type === 'leadership' ? ['previous_month', 'current_month'] : ['previous_day', 'current_day']
-    if (!periods.includes(form.report_period)) form.report_period = periods[0]
-    hasUnsavedChanges.value = true
-  }
+  const reportType = computed<SchedulePayload['report_type'] | 'comprehensive'>({
+    get: () => form.report_period === 'custom_time' ? 'comprehensive' : form.report_type,
+    set: (value) => {
+      if (value === 'comprehensive') {
+        form.report_type = 'workshop'
+        form.report_period = 'custom_time'
+      } else {
+        form.report_type = value
+        const periods: NonNullable<SchedulePayload['report_period']>[] = value === 'leadership'
+          ? ['previous_month', 'current_month'] : ['previous_day', 'current_day']
+        if (!periods.includes(form.report_period)) form.report_period = periods[0]
+      }
+      hasUnsavedChanges.value = true
+    },
+  })
 
   function resetForm() {
     cancelRecipientInput()
@@ -158,6 +176,8 @@ export function useAutomationSchedules({ hasUnsavedChanges, message, error, refr
       weekday: item.weekday || 1,
       month_day: item.month_day || 1,
       report_period: item.report_period,
+      query_window: item.query_window ? { ...item.query_window } : emptyQueryWindow(),
+      message_body: item.message_body ?? '',
       recipients: [...item.recipients],
       subject_template: item.subject_template,
       chart_type: item.chart_type,
@@ -177,6 +197,8 @@ export function useAutomationSchedules({ hasUnsavedChanges, message, error, refr
       weekday: form.frequency === 'weekly' ? Number(form.weekday) : null,
       month_day: form.frequency === 'monthly' ? Number(form.month_day) : null,
       report_period: form.report_period,
+      ...(form.report_period === 'custom_time' ? { query_window: { ...form.query_window } } : {}),
+      ...(form.message_body ? { message_body: form.message_body } : {}),
       recipients: [...form.recipients],
       subject_template: form.subject_template,
       chart_type: form.chart_type,
@@ -297,7 +319,7 @@ export function useAutomationSchedules({ hasUnsavedChanges, message, error, refr
 
   watch(() => deviceSelection.items, () => { if (!form.device_id) form.device_id = emptyForm().device_id })
 
-  return { saving, editingId, form, executions, runningScheduleIds, cancellableScheduleIds, changeReportType, resetForm, editSchedule, submit, runNow, remove, scheduleError,
+  return { saving, editingId, form, executions, runningScheduleIds, cancellableScheduleIds, reportType, resetForm, editSchedule, submit, runNow, remove, scheduleError,
     restoreExecutions, cancelExecution,
     recipientInputVisible, recipientDraft, recipientError, addRecipient, removeRecipient, cancelRecipientInput }
 }

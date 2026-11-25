@@ -49,7 +49,14 @@ actions是对象数组，每项包含priority、action、evidence_ids；possible
 语言简洁、客观，适合直接写入正式告警报告。"""
 
 
-def analysis_system_prompt(report_type: str) -> str:
+def analysis_system_prompt(report_type: str, *, anomaly_focus: bool = False) -> str:
     if report_type == 'welding':
         return WELDING_SYSTEM_PROMPT
+    if anomaly_focus:
+        return SYSTEM_PROMPT + (
+            "\n\n生产综合报表的范围仅限本期待核查任务。只分析已命中的异常类别、涉及设备、可核对的影响，"
+            "并给出优先核对顺序。summary写影响，findings写异常，actions写具体核查步骤。"
+            "没有影响数据就说明哪些记录需要核对。没有异常时说明本期未发现规则命中的任务。"
+            "不要讨论班产、产出趋势、人员效率，不编造故障、延误或现场原因。"
+        )
     return f"{SYSTEM_PROMPT}\n\n{SCENARIO_PROMPTS.get(report_type, '')}".strip()

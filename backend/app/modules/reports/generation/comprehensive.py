@@ -1,0 +1,213 @@
+"""Prepare the multi-device report for a frozen automation query window."""
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from datetime import datetime, time, timedelta
+from decimal import Decimal
+from math import ceil
+from typing import Protocol
+from zoneinfo import ZoneInfo
+
+from app.config import Settings
+from app.core.sql_capacity import sql_identity
+from app.models.domain import AnalysisResult, EquipmentRecord, QueryBundle, WorkshopRecord
+from app.modules.cutting.service import QueryService
+from app.modules.energy.periods import LABELS, EnergyPeriodService
+from app.modules.reports.analysis.common import task_quality_issues
+from app.modules.reports.analysis.service import ReportAnalysisService
+from app.modules.reports.closing_comparison import Window, comparison_column
+from app.modules.reports.generation.common import (
+    PreparedReport, _job_parameters, _period_label, report_analysis_payload, report_meta,
+)
+
+TREND_COLORS = ("#0963FD", "#0B940D", "#8D61FA", "#BF6008", "#008390", "#BA397C")
+
+
+class DeviceReportSource(Protocol):
+    settings: Settings
+    query_service: QueryService
+    energy_period_service: EnergyPeriodService
+
+
+def comparison_windows(window: Window) -> list[tuple[str, str, Window, Window, Window]]:
+    """Compare equal elapsed periods and keep the actual week/month totals visible."""
+    start, end = window
+    days = 2 if end - start > timedelta(days=1) else 1
+    offset = timedelta(days=days)
+    day = end - timedelta(microseconds=1)
+    week_start = datetime.combine(day.date() - timedelta(days=day.weekday()), time.min, end.tzinfo)
+    month_start = datetime.combine(day.date().replace(day=1), time.min, end.tzinfo)
+    prior_month = (month_start - timedelta(days=1)).replace(day=1)
+    prior_month_end = min(prior_month + (end - month_start), month_start)
+    paired_month_end = month_start + (prior_month_end - prior_month)
+    week = timedelta(days=7)
+    return [
+        ("日对比", "较前日同期" if days == 1 else "较前两日同期", window, (start - offset, end - offset), window),
+        ("本周累计", "较上周同期", (week_start, end), (week_start - week, end - week), (week_start, end)),
+        ("本月累计", "较上月同期", (month_start, end), (prior_month, prior_month_end), (month_start, paired_month_end)),
+    ]
+
+
+CompletedTask = tuple[datetime, WorkshopRecord, EquipmentRecord]
+
+
+def _completed_tasks(bundle: QueryBundle, source_zone: ZoneInfo, zone: ZoneInfo) -> list[CompletedTask]:
+    tasks = []
+    for row, equipment in zip(bundle.workshop_records, bundle.equipment_records, strict=True):
+        stamp = equipment.production_end_time
+        if stamp is not None and row.task_id:
+            local = stamp if stamp.tzinfo else stamp.replace(tzinfo=source_zone)
+            tasks.append((local.astimezone(zone), row, equipment))
+    return tasks
+
+
+def _in_window(tasks: list[CompletedTask], window: Window) -> list[CompletedTask]:
+    unique: dict[str, CompletedTask] = {}
+    for entry in tasks:
+        stamp, row, _ = entry
+        if window[0] <= stamp < window[1]:
+            unique.setdefault(row.task_id, entry)
+    return list(unique.values())
+
+
+def _nonnegative(value: Decimal | None) -> Decimal:
+    return max(Decimal(0), value or Decimal(0))
+
+
+def _device_sources(parameters: dict, available: Mapping[str, DeviceReportSource]) -> list[DeviceReportSource]:
+    sources = []
+    for scope in parameters["comprehensive_devices"]:
+        source = available.get(scope["id"])
+        if source is None or (scope["source"], scope["machine"], scope["timezone"]) != (
+            source.settings.source_fingerprint, source.settings.report_machine_no, source.settings.timezone,
+        ):
+            raise ValueError(f"综合报表设备已停用或来源已变更：{scope['id']}")
+        sources.append(source)
+    return sources
+
+
+def prepare_report(
+    job: dict, *, settings: Settings, devices: Mapping[str, DeviceReportSource],
+    analysis_service: ReportAnalysisService, ensure_active: Callable[[], None],
+    update_status: Callable[[str, str], None], analyze: Callable[..., AnalysisResult],
+) -> PreparedReport:
+    parameters = _job_parameters(job)
+    zone = ZoneInfo(parameters["comprehensive_timezone"])
+    start = datetime.fromisoformat(parameters["query_start"]).astimezone(zone)
+    end = datetime.fromisoformat(parameters["query_end"]).astimezone(zone)
+    window = start, end
+    if end <= start or end > datetime.now(zone):
+        raise ValueError("综合报表查询区间尚未截止或无效")
+    sources = _device_sources(parameters, devices)
+    update_status("querying", "正在查询各设备的生产和能耗数据")
+    comparisons = comparison_windows(window)
+    history_start = min(span[0] for _, _, current, prior, paired in comparisons for span in (current, prior, paired))
+    step = timedelta(hours=4 if end - start > timedelta(days=1) else 2)
+    bucket_starts = [start + index * step for index in range(ceil((end - start) / step))]
+    show_date = end - start > timedelta(days=1)
+    labels = [stamp.strftime("%m-%d %H:%M" if show_date else "%H:%M") for stamp in bucket_starts]
+
+    cards, issues, series, updates = [], [], [], []
+    total_tasks = 0
+    total_cut = total_groove = total_work = Decimal(0)
+    for index, source in enumerate(sources):
+        ensure_active()
+        cfg = source.settings
+        source_zone = ZoneInfo(cfg.timezone)
+        with sql_identity(cfg.device_id):
+            bundle = source.query_service.fetch_workshop_window(window, include_equipment=True)
+            tasks = _in_window(_completed_tasks(bundle, source_zone, zone), window)
+            cut = sum((_nonnegative(row.cut_length) for _, row, _ in tasks), Decimal(0))
+            work = sum((_nonnegative(row.work_time) for _, row, _ in tasks), Decimal(0))
+            ensure_active()
+            historical = source.query_service.fetch_workshop_window((history_start, start), include_equipment=True)
+            history = tasks + _completed_tasks(historical, source_zone, zone)
+            lengths = {window: cut}
+            columns = []
+            for label, baseline, current, prior, paired in comparisons:
+                for span in (current, prior, paired):
+                    if span not in lengths:
+                        ensure_active()
+                        lengths[span] = sum((_nonnegative(row.cut_length)
+                                             for _, row, _ in _in_window(history, span)), Decimal(0))
+                columns.append(comparison_column(label, baseline, current, prior,
+                    {"cut_length_m": lengths[current]}, {"cut_length_m": lengths[prior]},
+                    comparable=paired, comparable_totals={"cut_length_m": lengths[paired]}))
+            ensure_active()
+            last_day = (end - timedelta(microseconds=1)).astimezone(source_zone).date()
+            energy = source.energy_period_service.get_task_range(
+                start.astimezone(source_zone).date(), last_day, [record for _, _, record in tasks],
+            )
+        energy_by_task = {record["task_id"]: record for record in energy["records"]}
+        task_details = []
+        for stamp, row, _ in sorted(tasks, key=lambda entry: entry[0], reverse=True):
+            started = row.production_time
+            if started is not None:
+                started = (started if started.tzinfo else started.replace(tzinfo=source_zone)).astimezone(zone)
+            task_details.append({
+                "task": row, "start": started, "end": stamp, "energy": energy_by_task.get(row.task_id, {}),
+            })
+        total_tasks += len(tasks)
+        total_cut += cut
+        total_groove += sum((_nonnegative(row.groove_length) for _, row, _ in tasks), Decimal(0))
+        total_work += work
+
+        counts = [0] * len(labels)
+        completed_at = {}
+        for stamp, row, _ in tasks:
+            counts[(stamp - start) // step] += 1
+            completed_at[row.task_id] = stamp
+        device_issues = []
+        for row, reasons in task_quality_issues([row for _, row, _ in tasks]):
+            device_issues.append({
+                "device_id": cfg.device_id, "device": cfg.device_name, "task_id": row.task_id,
+                "program": row.program_no, "time": completed_at.get(row.task_id), "reasons": reasons,
+                "work_time": row.work_time, "cut_length": row.cut_length, "groove_length": row.groove_length,
+            })
+        issues.extend(device_issues)
+        cards.append({
+            "id": cfg.device_id, "name": cfg.device_name, "tasks": task_details,
+            "cut": cut, "work_time": work, "task_count": len(tasks),
+            "energy": energy["summary"], "energy_units": energy["units"], "comparisons": columns,
+            "issues": device_issues,
+        })
+        if bundle.data_updated_at is not None:
+            stamp = bundle.data_updated_at
+            updates.append((stamp if stamp.tzinfo else stamp.replace(tzinfo=source_zone)).astimezone(zone))
+        color = TREND_COLORS[index % len(TREND_COLORS)]
+        line = {
+            "name": cfg.device_name, "type": "line", "data": counts, "smooth": 0.3,
+            "smoothMonotone": "x", "showSymbol": True, "symbol": "emptyCircle", "symbolSize": 7,
+            "itemStyle": {"color": color}, "lineStyle": {"width": 2},
+        }
+        if index == 0:
+            line["areaStyle"] = {"color": {"type": "linear", "x": 0, "y": 0, "x2": 0, "y2": 1,
+                "colorStops": [{"offset": 0, "color": "#BBD5FC"}, {"offset": 1, "color": "rgba(187,213,252,0.05)"}]}}
+        series.append(line)
+
+    issues.sort(key=lambda item: (len(item["reasons"]), item["time"] or start), reverse=True)
+    kwargs = {
+        "business_window": window,
+        "cache_filters": {"comprehensive": parameters["comprehensive_devices"]},
+    }
+    period = _period_label(start.date(), (end - timedelta(microseconds=1)).date())
+    update_status("analyzing", "正在分析异常任务")
+    analysis = analyze(lambda: analysis_service.analyze_comprehensive(period, issues, **kwargs),
+                       cached=lambda: analysis_service.cached_analysis("workshop", period, **kwargs))
+    ensure_active()
+    generated_at = datetime.now(zone)
+    meta = report_meta(settings, job=job, report_type="workshop", generated_at=generated_at,
+                       data_updated_at=max(updates, default=None))
+    meta["title"] = "生产综合报表"
+
+    return PreparedReport(
+        report={
+            "meta": meta, "comprehensive": True, "window": window,
+            "devices": cards, "issues": issues[:settings.report_max_detail_rows], "issue_count": len(issues),
+            "energy_status_labels": {**LABELS, "not_connected": "未接入计量"},
+            "summary": {"task_count": total_tasks, "cut": total_cut, "groove": total_groove, "work_time": total_work},
+            "trend": {"labels": labels, "series": series},
+            "analysis": report_analysis_payload(analysis),
+        },
+        generated_at=generated_at, task_count=total_tasks, analysis_status=analysis.status,
+    )

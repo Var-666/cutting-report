@@ -3,6 +3,8 @@ from __future__ import annotations
 import smtplib
 from email.message import EmailMessage
 from email.utils import formataddr, make_msgid
+from datetime import datetime
+from html import escape
 from pathlib import Path
 from time import monotonic
 
@@ -87,11 +89,17 @@ class EmailService:
         )
         message["To"] = ", ".join(delivery["recipients"])
         message["Subject"] = delivery["subject"]
+        intro = delivery.get("message_body", "")
+        period = delivery["report_date"]
+        if delivery.get("query_start") and delivery.get("query_end"):
+            start = datetime.fromisoformat(delivery["query_start"])
+            end = datetime.fromisoformat(delivery["query_end"])
+            period = f"{start:%Y-%m-%d %H:%M} 至 {end:%Y-%m-%d %H:%M}"
         message.set_content(
-            "\n".join(
+            (intro + "\n\n" if intro else "") + "\n".join(
                 [
                     f"报表：{delivery['schedule_name']}",
-                    f"报表期间：{delivery['report_date']}",
+                    f"报表期间：{period}",
                     f"生成时间：{delivery.get('generated_at') or '--'}",
                     "",
                     "本邮件由切割生产智能产报系统自动发送。",
@@ -101,7 +109,16 @@ class EmailService:
         if report_path is not None:
             try:
                 report = self.pdf_service.render_email(report_path, source_hash=delivery.get("sha256"))
-                message.add_alternative(report.html, subtype="html")
+                html = report.html
+                if intro:
+                    before, body, tail = html.partition("<body")
+                    body_attrs, closer, content = tail.partition(">")
+                    escaped_intro = escape(intro).replace("\n", "<br>")
+                    note = ('<div style="max-width:1080px;margin:0 auto;padding:16px;'
+                            'overflow-wrap:anywhere;font:15px/1.6 sans-serif;">'
+                            f'{escaped_intro}</div>')
+                    html = before + body + body_attrs + closer + note + content if closer else note + html
+                message.add_alternative(html, subtype="html")
                 html_part = message.get_payload()[-1]
                 for cid, content in report.images.items():
                     html_part.add_related(content, maintype="image", subtype="png", cid=f"<{cid}>", disposition="inline")

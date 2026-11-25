@@ -12,7 +12,13 @@ const props = defineProps<{
   updatingScheduleIds?: ReadonlySet<string>
   executions?: Partial<Record<string, AutomationExecution>>; reportLabels: Record<string, string>; scheduleLabels: Record<string, string>
 }>()
-const cards = computed(() => props.schedules.map(item => ({ item, execution: props.executions?.[item.schedule_id] })))
+const cards = computed(() => props.schedules.map(item => ({
+  item,
+  execution: props.executions?.[item.schedule_id],
+  scopeLabel: item.report_period === 'custom_time'
+    ? '生产综合报表 · 已启用切割设备'
+    : `${props.reportLabels[item.report_type]} · ${formatDeviceDisplay(item.device_id)}`,
+})))
 const emit = defineEmits<{
   run: [item: AutomationSchedule]; cancel: [execution: AutomationExecution]; edit: [item: AutomationSchedule]
   toggle: [item: AutomationSchedule]; remove: [item: AutomationSchedule]
@@ -28,12 +34,12 @@ function scheduleText(item: AutomationSchedule) {
 <template>
   <NEmpty v-if="!schedules.length" class="schedule-empty" :description="searching ? '未找到匹配的定时任务' : '尚未创建定时任务'" />
   <div v-else class="schedule-grid" aria-label="定时任务列表">
-    <article v-for="{ item, execution } in cards" :key="item.schedule_id" class="schedule-card" :class="{ 'schedule-card--disabled': !item.enabled }" :aria-label="item.name">
+    <article v-for="{ item, execution, scopeLabel } in cards" :key="item.schedule_id" class="schedule-card" :class="{ 'schedule-card--disabled': !item.enabled }" :aria-label="item.name">
       <header class="card-heading">
         <span class="card-icon"><AppIcon name="calendar" :size="20" tone="current" /></span>
         <div class="card-title">
           <h3 :title="item.name">{{ item.name }}</h3>
-          <p :title="`${reportLabels[item.report_type]} · ${formatDeviceDisplay(item.device_id)}`">{{ reportLabels[item.report_type] }} · {{ formatDeviceDisplay(item.device_id) }}</p>
+          <p :title="scopeLabel">{{ scopeLabel }}</p>
         </div>
         <NTag size="small" class="card-state" :bordered="false" :type="item.enabled ? 'success' : 'default'">{{ item.enabled ? '启用' : '暂停' }}</NTag>
         <NButton size="small" type="error" secondary class="card-remove"

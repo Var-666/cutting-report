@@ -2036,7 +2036,12 @@ export type AutomationSchedule = {
     /**
      * Report Period
      */
-    report_period: 'current_day' | 'previous_day' | 'current_month' | 'previous_month';
+    report_period: 'current_day' | 'previous_day' | 'current_month' | 'previous_month' | 'custom_time';
+    query_window?: ScheduleQueryWindow | null;
+    /**
+     * Message Body
+     */
+    message_body?: string;
     /**
      * Recipients
      */
@@ -4141,6 +4146,14 @@ export type EmailDelivery = {
      * Report Date
      */
     report_date: string;
+    /**
+     * Query Start
+     */
+    query_start?: string | null;
+    /**
+     * Query End
+     */
+    query_end?: string | null;
     /**
      * Trigger Type
      */
@@ -6868,7 +6881,12 @@ export type SchedulePayload = {
     /**
      * Report Period
      */
-    report_period?: 'current_day' | 'previous_day' | 'current_month' | 'previous_month';
+    report_period?: 'current_day' | 'previous_day' | 'current_month' | 'previous_month' | 'custom_time';
+    query_window?: ScheduleQueryWindow | null;
+    /**
+     * Message Body
+     */
+    message_body?: string;
     /**
      * Recipients
      */
@@ -6893,6 +6911,28 @@ export type SchedulePayload = {
      * Enabled
      */
     enabled?: boolean;
+};
+
+/**
+ * ScheduleQueryWindow
+ */
+export type ScheduleQueryWindow = {
+    /**
+     * Start Day
+     */
+    start_day?: -1 | 0;
+    /**
+     * Start Time
+     */
+    start_time: string;
+    /**
+     * End Day
+     */
+    end_day?: -1 | 0;
+    /**
+     * End Time
+     */
+    end_time: string;
 };
 
 /**
@@ -6923,6 +6963,18 @@ export type ScheduledRun = {
      * Report Date
      */
     report_date: string;
+    /**
+     * Query Start
+     */
+    query_start?: string | null;
+    /**
+     * Query End
+     */
+    query_end?: string | null;
+    /**
+     * Message Body
+     */
+    message_body?: string;
     /**
      * Scheduled For
      */

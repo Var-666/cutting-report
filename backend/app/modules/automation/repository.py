@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from psycopg import Connection
 from psycopg.errors import LockNotAvailable, UniqueViolation
+from psycopg.types.json import Jsonb
 
 from typing import Any
 from uuid import uuid4
@@ -39,8 +40,8 @@ class AutomationRepository(PostgresRepository):
                     schedule_id, name, report_type, frequency, run_time, weekday,
                     month_day, report_period, recipients_json, subject_template,
                     chart_type, attach_report, max_attempts, enabled, next_run_at,
-                    created_by_id, created_by_name, created_at, updated_at, device_id
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    created_by_id, created_by_name, created_at, updated_at, device_id, query_window, message_body
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     schedule_id,
@@ -51,6 +52,7 @@ class AutomationRepository(PostgresRepository):
                     int(data["attach_report"]), data["max_attempts"],
                     int(data["enabled"]), data["next_run_at"],
                     user["user_id"], user["display_name"], now, now, data["device_id"],
+                    Jsonb(data["query_window"]) if data.get("query_window") else None, data.get("message_body", ""),
                 ),
             )
         return self.get_schedule(schedule_id)
@@ -63,7 +65,8 @@ class AutomationRepository(PostgresRepository):
                 SET name = %s, report_type = %s, frequency = %s, run_time = %s,
                     weekday = %s, month_day = %s, report_period = %s, recipients_json = %s,
                     subject_template = %s, chart_type = %s, attach_report = %s,
-                    max_attempts = %s, enabled = %s, next_run_at = %s, updated_at = %s, device_id = %s
+                    max_attempts = %s, enabled = %s, next_run_at = %s, updated_at = %s, device_id = %s,
+                    query_window = %s, message_body = %s
                 WHERE schedule_id = %s
                 """,
                 (
@@ -72,7 +75,8 @@ class AutomationRepository(PostgresRepository):
                     data["report_period"], json.dumps(data["recipients"], ensure_ascii=False),
                     data["subject_template"], data["chart_type"], int(data["attach_report"]),
                     data["max_attempts"], int(data["enabled"]), data["next_run_at"],
-                    now, data["device_id"], schedule_id,
+                    now, data["device_id"], Jsonb(data["query_window"]) if data.get("query_window") else None,
+                    data.get("message_body", ""), schedule_id,
                 ),
             )
             if cursor.rowcount != 1:
@@ -150,6 +154,8 @@ class AutomationRepository(PostgresRepository):
         trigger_type: str,
         now: str,
         next_run_at: str | None = None,
+        query_start: str | None = None,
+        query_end: str | None = None,
     ) -> dict | None:
         run_id = f"run_{uuid4().hex[:18]}"
         try:
@@ -160,6 +166,11 @@ class AutomationRepository(PostgresRepository):
                 ).fetchone()
                 if current is None or (trigger_type == "scheduled" and not current["enabled"]):
                     return None
+                if (current["report_period"], current["query_window"]) != (
+                    schedule["report_period"], schedule.get("query_window")
+                ):
+                    return None
+                snapshot = self._decode_schedule(current)
                 if trigger_type == "scheduled":
                     updated = connection.execute(
                         """
@@ -186,17 +197,18 @@ class AutomationRepository(PostgresRepository):
                         run_id, schedule_id, schedule_name, report_type, report_date,
                         scheduled_for, trigger_type, status, recipients_json,
                         subject_template, chart_type, attach_report, max_attempts, created_by_id,
-                        created_by_name, created_at, updated_at, device_id
-                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, 'queued', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        created_by_name, created_at, updated_at, device_id, query_start, query_end, message_body
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, 'queued', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     """,
                     (
-                        run_id, schedule["schedule_id"], schedule["name"],
-                        schedule["report_type"], report_date, scheduled_for, trigger_type,
-                        json.dumps(schedule["recipients"], ensure_ascii=False),
-                        schedule["subject_template"], schedule["chart_type"],
-                        int(schedule["attach_report"]),
-                        schedule["max_attempts"], schedule["created_by_id"],
-                        schedule["created_by_name"], now, now, current["device_id"],
+                        run_id, snapshot["schedule_id"], snapshot["name"],
+                        snapshot["report_type"], report_date, scheduled_for, trigger_type,
+                        json.dumps(snapshot["recipients"], ensure_ascii=False),
+                        snapshot["subject_template"], snapshot["chart_type"],
+                        int(snapshot["attach_report"]),
+                        snapshot["max_attempts"], snapshot["created_by_id"],
+                        snapshot["created_by_name"], now, now, snapshot["device_id"], query_start, query_end,
+                        snapshot["message_body"],
                     ),
                 )
         except UniqueViolation:

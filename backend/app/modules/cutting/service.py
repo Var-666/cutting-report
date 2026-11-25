@@ -16,7 +16,7 @@ from app.modules.cutting.repository import CuttingQueryRepository
 from app.services.ship_name_service import ShipNameService
 from app.modules.reports.cache_revision import CacheRevision
 from app.modules.reports.query_cache import QueryCache as _QueryCache
-from app.modules.reports.closing_comparison import CUTOFF, Totals, business_day_window, closing_bucket
+from app.modules.reports.closing_comparison import CUTOFF, Totals, Window, business_day_window, closing_bucket
 from app.database.sqlserver import SqlServerClient
 from app.models.domain import (
     EquipmentRecord,
@@ -169,16 +169,30 @@ class QueryService:
             bundle = self._fetch_cached_bundle(kind, filters, loader, force=force)
             return replace(bundle, workshop_records=self._ship_records(bundle.workshop_records, filters, force=force))
         if business_days:
-            zone = ZoneInfo(self.settings.timezone)
-            start, end = business_day_window(filters.start_date, filters.end_date, zone)
-            bundle = self._demo_data(replace(filters, report_date=start.date(), period_start=start.date(), period_end=end.date()))
-            completed = {row.task_id: row.production_end_time for row in bundle.equipment_records
-                         if row.production_end_time is not None and start <= row.production_end_time < end}
-            records = [replace(row, production_date=self._workshop_business_date(completed[row.task_id]))
-                       for row in bundle.workshop_records if row.task_id in completed]
-            return QueryBundle([], records, [], max(completed.values(), default=None))
+            window = business_day_window(filters.start_date, filters.end_date, ZoneInfo(self.settings.timezone))
+            return self._demo_workshop_window(filters, window, business_days=True)
         bundle = self.fetch_report_data(filters)
         return QueryBundle([], bundle.workshop_records, [], bundle.data_updated_at)
+
+    def fetch_workshop_window(self, window: Window, *, include_equipment: bool = False) -> QueryBundle:
+        start, end = (stamp.astimezone(ZoneInfo(self.settings.timezone)) for stamp in window)
+        filters = ReportFilter(start.date(), period_end=(end - timedelta(microseconds=1)).date())
+        if self.settings.effective_data_source_mode == "sqlserver":
+            bundle = self._sqlserver_workshop_data(filters, window=(start, end), include_equipment=include_equipment)
+            return replace(bundle, workshop_records=self._ship_records(bundle.workshop_records, filters, force=True))
+        return self._demo_workshop_window(filters, (start, end), include_equipment=include_equipment)
+
+    def _demo_workshop_window(self, filters: ReportFilter, window: Window, *, business_days: bool = False,
+                              include_equipment: bool = False) -> QueryBundle:
+        start, end = window
+        bundle = self._demo_data(replace(filters, report_date=start.date(), period_start=start.date(), period_end=end.date()))
+        completed = {row.task_id: row.production_end_time for row in bundle.equipment_records
+                     if row.production_end_time is not None and start <= row.production_end_time < end}
+        records = [replace(row, production_date=self._workshop_business_date(completed[row.task_id])
+                           if business_days else completed[row.task_id].date())
+                   for row in bundle.workshop_records if row.task_id in completed]
+        equipment = [row for row in bundle.equipment_records if row.task_id in completed] if include_equipment else []
+        return QueryBundle([], records, equipment, max(completed.values(), default=None))
 
     def fetch_equipment_data(
         self, filters: ReportFilter, *, force: bool = False
@@ -511,8 +525,11 @@ class QueryService:
     def _workshop_business_date(completed_at: datetime) -> date:
         return completed_at.date() + timedelta(days=completed_at.time() >= CUTOFF)
 
-    def _sqlserver_workshop_data(self, filters: ReportFilter, *, business_days: bool = False) -> QueryBundle:
-        if business_days:
+    def _sqlserver_workshop_data(self, filters: ReportFilter, *, business_days: bool = False,
+                                 window: Window | None = None, include_equipment: bool = False) -> QueryBundle:
+        if window is not None:
+            start, end = (stamp.replace(tzinfo=None) for stamp in window)
+        elif business_days:
             start, end = business_day_window(filters.start_date, filters.end_date, ZoneInfo(self.settings.timezone))
             start, end = start.replace(tzinfo=None), end.replace(tzinfo=None)
         else:
@@ -550,7 +567,17 @@ class QueryService:
             default=None,
         )
         self._observe_query_quality('workshop', filters, rows, records, latest_update)
-        return QueryBundle([], records, [], latest_update)
+        equipment = [
+            EquipmentRecord(
+                task_id=row.task_id, equipment_id=self.settings.report_machine_no,
+                project_code=row.project_code, ship_no=row.ship_no, segment_name=row.segment_name,
+                cut_length=row.cut_length, work_time=row.work_time, production_time=row.production_time,
+                production_end_time=source.get("source_updated_at"), production_date=row.production_date,
+                gas_consumption=None, electricity_consumption=None,
+            )
+            for row, source in zip(records, rows, strict=True)
+        ] if include_equipment else []
+        return QueryBundle([], records, equipment, latest_update)
 
     def _demo_data(self, filters: ReportFilter) -> QueryBundle:
         project_names = ["A001", "A001", "A002", "B101"]

@@ -84,20 +84,27 @@ def closing_comparison(
     windows = tuple(dict.fromkeys(item for _, _, current, previous, comparable in periods for item in (current, previous, comparable)))
     totals = load_totals(windows)
 
-    columns = []
-    for label, comparison_label, current, previous, comparable in periods:
-        changes = {}
-        for metric, baseline in totals[previous].items():
-            value = totals[comparable][metric]
-            changes[metric] = None
-            if value is not None and baseline:
-                delta = ((Decimal(value) - baseline) * 100 / baseline).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
-                changes[metric] = f"{delta:+.1f}%" if delta else "0.0%"
-        columns.append({
-            "label": label, "comparison_label": comparison_label,
-            "start": current[0], "end": current[1], "comparable_end": comparable[1],
-            "comparison_start": previous[0], "comparison_end": previous[1],
-            "totals": totals[current], "previous_totals": totals[previous], "comparable_totals": totals[comparable],
-            "changes": changes,
-        })
-    return columns
+    return [comparison_column(label, baseline, current, previous, totals[current], totals[previous],
+                              comparable=comparable, comparable_totals=totals[comparable])
+            for label, baseline, current, previous, comparable in periods]
+
+
+def comparison_column(label: str, comparison_label: str, current: Window, previous: Window,
+                      totals: Totals, previous_totals: Totals, *,
+                      comparable: Window | None = None, comparable_totals: Totals | None = None) -> dict:
+    comparable = current if comparable is None else comparable
+    comparable_totals = totals if comparable_totals is None else comparable_totals
+    changes = {}
+    for metric, baseline in previous_totals.items():
+        value = comparable_totals[metric]
+        changes[metric] = None
+        if value is not None and baseline:
+            delta = ((Decimal(value) - baseline) * 100 / baseline).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+            changes[metric] = f"{delta:+.1f}%" if delta else "0.0%"
+    return {
+        "label": label, "comparison_label": comparison_label,
+        "start": current[0], "end": current[1], "comparable_end": comparable[1],
+        "comparison_start": previous[0], "comparison_end": previous[1],
+        "totals": totals, "previous_totals": previous_totals, "comparable_totals": comparable_totals,
+        "changes": changes,
+    }

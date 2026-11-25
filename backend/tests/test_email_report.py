@@ -45,15 +45,21 @@ def test_email_contains_html_related_images_and_optional_original_attachment(tmp
                   smtp_from_email="report@example.com", smtp_username="", smtp_use_tls=False, smtp_use_ssl=False)
     images = {f"report-page-{number}@test": b"\x89PNG\r\n\x1a\n" + bytes([number]) for number in (1, 2)}
     renderer = SimpleNamespace(render_email=lambda path, **kwargs: EmailReport(
-        '<h1>车间日报</h1>' + ''.join(f'<img src="cid:{cid}">' for cid in images), images))
+        '<html><body><h1>车间日报</h1>' + ''.join(f'<img src="cid:{cid}">' for cid in images) + '</body></html>', images))
     original = b"<html>original report with scripts</html>"
     delivery = {"message_id": "<stable@test>", "recipients": ["manager@example.com"], "subject": "日报",
-                "schedule_name": "车间日报", "report_date": "2026-11-08", "filename": "车间日报.html"}
+                "schedule_name": "车间日报", "report_date": "2026-11-08", "filename": "车间日报.html",
+                "message_body": "请核对 <任务> & 记录\n谢谢",
+                "query_start": "2026-11-07T17:00:00+08:00", "query_end": "2026-11-08T07:00:00+08:00"}
     service = EmailService(cfg, pdf_service=renderer)
     assert service.send(delivery, original if attach else None, report_path=tmp_path / "report.html") == "<stable@test>"
     message = sent[0]
-    assert "车间日报" in message.get_body(preferencelist=("plain",)).get_content()
-    assert all(f'src="cid:{cid}"' in message.get_body(preferencelist=("html",)).get_content() for cid in images)
+    plain = message.get_body(preferencelist=("plain",)).get_content()
+    html = message.get_body(preferencelist=("html",)).get_content()
+    assert plain.startswith("请核对 <任务> & 记录\n谢谢")
+    assert "2026-11-07 17:00 至 2026-11-08 07:00" in plain
+    assert html.index("请核对 &lt;任务&gt; &amp; 记录<br>谢谢") < html.index("<h1>车间日报</h1>")
+    assert all(f'src="cid:{cid}"' in html for cid in images)
     related = [part for part in message.walk() if part.get_content_type() == "image/png"]
     assert len(related) == len(images)
     for part, (cid, image) in zip(related, images.items()):

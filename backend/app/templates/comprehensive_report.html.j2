@@ -1,0 +1,202 @@
+{% from 'industrial_chrome.html.j2' import report_brand %}
+{% from 'comprehensive_report_icons.html.j2' import report_icon, tabler_notice %}
+{% macro decimal(value, digits=2) -%}
+{{ '—' if value is none else ('{:,.%df}' % digits).format(value) }}
+{%- endmacro %}
+{% macro delta(value) -%}
+{% if not value %}<strong>—</strong>
+{% elif value.startswith('+') %}<strong class="sc-delta sc-favorable">▲ {{ value }}</strong>
+{% elif value.startswith('-') %}<strong class="sc-delta sc-unfavorable">▼ {{ value }}</strong>
+{% else %}<strong>{{ value }}</strong>{% endif %}
+{%- endmacro %}
+{% macro energy_totals(device) -%}
+  {% for label, channel in [('电', 'electricity'), ('气', 'gas')] %}
+    {% set count = device.energy[channel ~ '_record_count'] %}
+    <span title="{{ label }}耗已匹配 {{ count }}/{{ device.task_count }} 项">
+      {{ label }} {{ decimal(device.energy['total_' ~ channel ~ '_consumption'], 1) }} {{ device.energy_units[channel] }}
+      {% if 0 < count < device.task_count %}<small>{{ count }}/{{ device.task_count }} 项</small>{% endif %}
+    </span>
+  {% endfor %}
+{%- endmacro %}
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ report.meta.title }}</title>
+  {{ tabler_notice() }}
+  <style>{% include 'comprehensive_report.css.j2' %}</style>
+</head>
+<body>
+<main class="industrial-document">
+  <header class="sc-header">
+    {% set cover = analysis_cover() %}
+    {% if cover %}<img class="sc-cover" src="{{ cover }}" alt="">{% endif %}
+    {{ report_brand(demo_mode) }}
+    <h1>{{ report.meta.title }}</h1>
+    <div class="sc-period">{{ report_icon('calendar') }} <b>统计周期</b>
+      <span>{{ report.window[0].strftime('%Y-%m-%d %H:%M') }} 至 {{ report.window[1].strftime('%Y-%m-%d %H:%M') }}</span>
+    </div>
+  </header>
+
+  <section class="sc-section" id="sc-overview">
+    <h2>本期生产概览</h2>
+    <div class="sc-summary">
+      <div class="sc-card sc-kpi sc-kpi-cut">
+        {{ report_icon('ruler-measure') }}<b>车间切割长度</b>
+        <p>{{ decimal(report.summary.cut) }} <small>米</small></p>
+        <span class="sc-kpi-note">坡口长度 {{ decimal(report.summary.groove) }} 米</span>
+      </div>
+      <div class="sc-card sc-kpi">
+        {{ report_icon('circle-check') }}<b>任务数量</b>
+        <p>{{ report.summary.task_count }} <small>项</small></p>
+      </div>
+      <div class="sc-card sc-kpi sc-kpi-duration">
+        {{ report_icon('clock') }}<b>切割工时</b><p>{{ report.summary.work_time|duration }}</p>
+      </div>
+      <div class="sc-card sc-kpi sc-warning">
+        {{ report_icon('alert-triangle') }}<b>待核查任务</b>
+        <p>{{ report.issue_count }} <small>项</small></p>
+      </div>
+    </div>
+  </section>
+
+  <section class="sc-section">
+    <h2>各类设备生产概况</h2>
+    <div class="sc-devices{% if report.devices|length > 4 %} sc-devices-many{% endif %}">
+      {% for device in report.devices %}
+      <article class="sc-card sc-device sc-click-card">
+        <h3>{{ report_icon('laser-cutting') }} {{ device.name }}</h3>
+        <div class="sc-production">
+          <div>本期切割长度<strong>{{ decimal(device.cut) }} <small>米</small></strong></div>
+          {% set day = device.comparisons[0] %}
+          <div class="sc-comparison"><b>{{ day.label }}</b><span class="sc-comparison-value">{{ day.comparison_label }} {{ delta(day.changes.cut_length_m) }}</span></div>
+        </div>
+        <div class="sc-metrics">
+          <div><b>任务数</b><strong>{{ device.task_count }} <small>项</small></strong></div>
+          <div><b>切割工时</b><strong>{{ device.work_time|duration }}</strong></div>
+          <div><b>能耗</b>{{ energy_totals(device) }}</div>
+        </div>
+        <div class="sc-periods">
+          {% for comparison in device.comparisons[1:] %}
+          <div>{{ comparison.label }}<b>{{ decimal(comparison.totals.cut_length_m) }} <small>米</small></b>
+            <span>{{ comparison.comparison_label }} {{ delta(comparison.changes.cut_length_m) }}</span>
+          </div>
+          {% endfor %}
+        </div>
+        <a class="sc-attachment-only sc-card-hit" href="#sc-device-{{ device.id }}" aria-label="查看{{ device.name }}明细">{{ report_icon('chevron-right') }}</a>
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="sc-section">
+    <h2>生产过程与设备表现</h2>
+    <div class="sc-card sc-chart{% if report.summary.task_count %} sc-chart-with-trend{% endif %}">
+      <h3>任务记录分时趋势（项）</h3>
+      {% if report.summary.task_count %}<div id="comprehensive-trend" class="chart" role="img" aria-label="各设备完工任务分时趋势"></div>
+      {% else %}<p class="sc-empty">本期无完工任务。</p>{% endif %}
+    </div>
+  </section>
+
+  <section class="sc-section">
+    <h2>重点异常任务{% if report.issues|length < report.issue_count %} <small>{{ report.issues|length }} / {{ report.issue_count }} 项</small>{% endif %}</h2>
+    <div class="sc-card sc-table">
+      {% if report.issues %}
+      <table>
+        <thead><tr><th>序号</th><th>设备 / 工位</th><th>任务文件</th><th>异常现象</th><th>发生时间</th><th>影响</th><th>状态</th></tr></thead>
+        <tbody>{% for issue in report.issues %}
+          {% set reasons = issue.reasons|join('、') %}
+          {% set label = reasons|replace('用时不足一分钟，需核对是否试切或短作业', '工时不足 1 分钟') %}
+          <tr><td>{{ loop.index }}</td><td title="{{ issue.device }}">{{ issue.device }}</td>
+            <td title="{{ issue.program or '' }}">{{ issue.program or '—' }}</td>
+            <td title="{{ reasons }}">{{ label }}</td><td>{{ issue.time.strftime('%m-%d %H:%M') if issue.time else '—' }}</td>
+            <td>—</td><td><span class="sc-pending">待核查</span></td></tr>
+        {% endfor %}</tbody>
+      </table>
+      {% else %}<p class="sc-empty">{{ '本期无待核查任务。' if report.summary.task_count else '本期无任务记录。' }}</p>{% endif %}
+    </div>
+  </section>
+
+  <section class="sc-section">
+    <h2>AI 智能分析与建议</h2>
+    {% set analysis = report.analysis %}
+    {% set brief = analysis.brief if analysis else none %}
+    {% if brief %}
+    <div class="sc-card sc-analysis">
+      <div class="sc-ai" aria-hidden="true">
+        <svg viewBox="0 0 156 140" focusable="false">
+          <defs>
+            <linearGradient id="sc-ai-front" x2="0" y2="1">
+              <stop stop-color="#E1EAFC"/><stop offset="1" stop-color="#9FBEFA"/>
+            </linearGradient>
+            <linearGradient id="sc-ai-top" x1="0" y1="0" x2="1" y2="1">
+              <stop stop-color="#C7D8FA"/><stop offset="1" stop-color="#F3F7FF"/>
+            </linearGradient>
+            <path id="sc-ai-layer" d="M12 52Q8 47 15 42L69 10Q78 5 87 10L141 42Q148 47 144 52L87 87Q78 92 69 87Z"/>
+          </defs>
+          <use href="#sc-ai-layer" y="40" fill="url(#sc-ai-front)"/>
+          <use href="#sc-ai-layer" y="34" fill="#E5EDFE"/>
+          <use href="#sc-ai-layer" y="23" fill="url(#sc-ai-front)"/>
+          <use href="#sc-ai-layer" y="17" fill="#E2ECFE"/>
+          <use href="#sc-ai-layer" y="7" fill="url(#sc-ai-front)"/>
+          <use href="#sc-ai-layer" fill="url(#sc-ai-top)"/>
+        </svg>
+        <span>AI</span>
+      </div>
+      <div class="sc-analysis-content">
+        <h3>{{ brief.headline }}</h3>
+        <div class="sc-analysis-grid">
+          <div><h4>{{ report_icon('chart-bar') }} 主要发现</h4>
+            {% for item in brief.findings %}<p>{{ item.detail }}</p>{% else %}<p>—</p>{% endfor %}
+          </div>
+          <div><h4>{{ report_icon('stack-2') }} 影响评估</h4><p>{{ brief.summary or '—' }}</p></div>
+          <div><h4>{{ report_icon('bulb') }} 处理建议</h4>
+            {% for item in brief.actions %}<p>{{ item.detail }}</p>{% else %}<p>—</p>{% endfor %}
+          </div>
+        </div>
+      </div>
+    </div>
+    {% else %}<div class="sc-card sc-empty">{{ analysis.overview if analysis else '暂无分析结果。' }}</div>{% endif %}
+  </section>
+  {% include 'comprehensive_report_details.html.j2' %}
+  <footer><span>切割生产智能产报系统　|　生产综合报表</span>
+    <span>{% if demo_mode %}演示数据　{% endif %}生成时间 {{ report.meta.generated_at[:16]|replace('T', ' ') }}</span>
+    <span hidden>报告结束</span>
+  </footer>
+</main>
+{% if report.summary.task_count %}
+<script>{{ echarts_source|safe }}</script>
+<script>
+  const node = document.getElementById("comprehensive-trend");
+  const chart = echarts.init(node, null, { renderer: "svg" });
+  const trend = {{ report.trend|tojson }};
+  const legendPosition = { top: 3, right: 0, left: "auto", width: "54%" };
+  const plotTop = 45;
+  chart.setOption({
+    baseOption: {
+      animation: false,
+      grid: { left: 0, right: 8, top: plotTop, bottom: 4, containLabel: true },
+      legend: { ...legendPosition, type: "scroll", itemGap: 16, itemWidth: 17,
+        itemHeight: 9, pageIconSize: 11, textStyle: { color: "#3D4555", fontSize: 13 } },
+      tooltip: { trigger: "axis", renderMode: "richText" },
+      xAxis: { type: "category", data: trend.labels, axisLine: { lineStyle: { color: "#D9DDE7" } },
+        axisLabel: { color: "#3D4555" }, axisTick: { show: false } },
+      yAxis: { type: "value", min: 0, minInterval: 1, splitLine: { show: false },
+        axisLabel: { color: "#3D4555" }, axisLine: { show: true, lineStyle: { color: "#D9DDE7" } } },
+      series: trend.series
+    },
+    media: [
+      { query: { maxWidth: 520 }, option: {
+        legend: { top: 33, left: 0, right: 0, width: "auto" },
+        grid: { top: 70 }
+      } },
+      { option: { legend: legendPosition, grid: { top: plotTop } } }
+    ]
+  });
+  new ResizeObserver(() => chart.resize()).observe(node);
+  window.__REPORT_READY__ = true;
+</script>
+{% endif %}
+</body>
+</html>
