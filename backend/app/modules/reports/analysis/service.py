@@ -617,7 +617,7 @@ class ReportAnalysisService:
         cache_filters: dict, _reuse_key: str | None = None,
     ) -> AnalysisResult:
         scope = period_scope("workshop", report_date)
-        scope.update(analysis_focus="task_anomalies",
+        scope.update(analysis_focus="task_anomalies", brief_style="diagnostic",
                      window_start=business_window[0].isoformat(), window_end=business_window[1].isoformat(),
                      comprehensive_device_ids=[row["id"] for row in cache_filters["comprehensive"]])
         counts = Counter(reason for issue in issues for reason in issue["reasons"])
@@ -628,6 +628,10 @@ class ReportAnalysisService:
         if devices:
             facts.append(_fact("F021", "涉及设备", "，".join(f"{name} {count} 项" for name, count in devices.items()),
                                "按设备统计待核查任务。"))
+            patterns = Counter((issue["device"], tuple(issue["reasons"])) for issue in issues)
+            facts.append(_fact("F022", "各设备异常组合", "。".join(
+                f"{name} {count} 项：{'、'.join(reasons)}" for (name, reasons), count in patterns.items()),
+                "每项为一条任务，同组规则在同一任务上出现。"))
         references = [
             {"kind": "task", "id": f"{row['device_id']}:{row['task_id']}", "device_id": row["device_id"],
              "task_id": row["task_id"], "label": row["device"],
@@ -639,7 +643,7 @@ class ReportAnalysisService:
             "scope": scope, "facts": facts,
             "candidates": [{
                 "id": candidate_id, "category": "data_quality", "title": "本期异常任务",
-                "required": True, "priority": 4, "evidence_ids": ["F020", "F021"],
+                "required": True, "priority": 4, "evidence_ids": [fact["id"] for fact in facts],
                 "reference_count": len(references),
                 "boundary": "只解释已命中的异常规则及可核查影响。不要估计停机、延误或故障原因。",
             }] if issues else [],

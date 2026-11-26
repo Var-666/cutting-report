@@ -74,7 +74,9 @@ def query_window_for(schedule: dict, anchor: datetime) -> Window | None:
     return start, end
 
 
-def report_date_for(schedule: dict, scheduled_for: datetime) -> date:
+def report_date_for(schedule: dict, scheduled_for: datetime, *, window: Window | None = None) -> date:
+    if window is not None:
+        return (window[1] - timedelta(microseconds=1)).date()
     period = schedule["report_period"]
     if period in ("current_day", "custom_time"):
         return scheduled_for.date()
@@ -139,7 +141,7 @@ class AutomationService:
                 run = self.repository.reserve_run(
                     schedule,
                     scheduled_for=schedule["next_run_at"],
-                    report_date=(window[1].date() if window else report_date_for(schedule, scheduled_for)).isoformat(),
+                    report_date=report_date_for(schedule, scheduled_for, window=window).isoformat(),
                     query_start=window[0].isoformat() if window else None,
                     query_end=window[1].isoformat() if window else None,
                     trigger_type="scheduled",
@@ -162,7 +164,7 @@ class AutomationService:
         run = self.repository.reserve_run(
             schedule,
             scheduled_for=now.isoformat(timespec="microseconds"),
-            report_date=(window[1].date() if window else report_date_for(schedule, now)).isoformat(),
+            report_date=report_date_for(schedule, now, window=window).isoformat(),
             query_start=window[0].isoformat() if window else None,
             query_end=window[1].isoformat() if window else None,
             trigger_type="manual",

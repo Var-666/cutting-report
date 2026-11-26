@@ -56,7 +56,7 @@ def test_run_preserves_window_and_body_across_schedule_edits_and_mail_retry(work
     assert run['query_start'] == '2026-11-23T17:00:00+08:00'
     assert run['query_end'] == '2026-11-24T07:00:00+08:00'
     repository.update_schedule(schedule['schedule_id'], {**schedule, 'message_body': '后来修改',
-        'query_window': {**NIGHT, 'end_time': '06:00'}}, now=stamp)
+        'query_window': {**NIGHT, 'end_time': '00:00'}}, now=stamp)
     assert service._create_report_job(run, now)
     report_id = repository.get_run(run['run_id'])['report_id']
     job = metadata.get_job(report_id)
@@ -85,7 +85,10 @@ def test_run_preserves_window_and_body_across_schedule_edits_and_mail_retry(work
         ).fetchone()
     automatic = repository.get_run(item['run_id'])
     assert automatic['query_start'] == '2026-11-24T17:00:00+08:00'
-    assert automatic['query_end'] == '2026-11-25T06:00:00+08:00'
+    assert automatic['query_end'] == '2026-11-25T00:00:00+08:00'
+    assert automatic['report_date'] == '2026-11-24'
+    automatic_job = metadata.get_job(automatic['report_id'])
+    assert automatic_job['period_end'] == automatic['report_date']
     assert automatic['message_body'] == '后来修改'
 
 

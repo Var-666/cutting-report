@@ -42,9 +42,11 @@ def comparison_windows(window: Window) -> list[tuple[str, str, Window, Window, W
     paired_month_end = month_start + (prior_month_end - prior_month)
     week = timedelta(days=7)
     return [
-        ("日对比", "较前日同期" if days == 1 else "较前两日同期", window, (start - offset, end - offset), window),
+        ("日对比" if days == 1 else "时段对比", "较前日同期" if days == 1 else "较前两日同期",
+         window, (start - offset, end - offset), window),
         ("本周累计", "较上周同期", (week_start, end), (week_start - week, end - week), (week_start, end)),
-        ("本月累计", "较上月同期", (month_start, end), (prior_month, prior_month_end), (month_start, paired_month_end)),
+        ("本月累计", "较上月同等时长" if paired_month_end < end else "较上月同期",
+         (month_start, end), (prior_month, prior_month_end), (month_start, paired_month_end)),
     ]
 
 
@@ -72,6 +74,13 @@ def _in_window(tasks: list[CompletedTask], window: Window) -> list[CompletedTask
 
 def _nonnegative(value: Decimal | None) -> Decimal:
     return max(Decimal(0), value or Decimal(0))
+
+
+def _trend_labels(window: Window, step: timedelta) -> list[str]:
+    start, end = window
+    label_format = "%m-%d %H:%M" if end - start > timedelta(days=1) else "%H:%M"
+    starts = (start + index * step for index in range(ceil((end - start) / step)))
+    return [f"{stamp:{label_format}}–{min(stamp + step, end):{label_format}}" for stamp in starts]
 
 
 def _device_sources(parameters: dict, available: Mapping[str, DeviceReportSource]) -> list[DeviceReportSource]:
@@ -103,9 +112,7 @@ def prepare_report(
     comparisons = comparison_windows(window)
     history_start = min(span[0] for _, _, current, prior, paired in comparisons for span in (current, prior, paired))
     step = timedelta(hours=4 if end - start > timedelta(days=1) else 2)
-    bucket_starts = [start + index * step for index in range(ceil((end - start) / step))]
-    show_date = end - start > timedelta(days=1)
-    labels = [stamp.strftime("%m-%d %H:%M" if show_date else "%H:%M") for stamp in bucket_starts]
+    labels = _trend_labels(window, step)
 
     cards, issues, series, updates = [], [], [], []
     total_tasks = 0
@@ -204,7 +211,12 @@ def prepare_report(
         report={
             "meta": meta, "comprehensive": True, "window": window,
             "devices": cards, "issues": issues[:settings.report_max_detail_rows], "issue_count": len(issues),
-            "energy_status_labels": {**LABELS, "not_connected": "未接入计量"},
+            "energy_status_labels": {
+                **LABELS,
+                "interpolated": "根据相邻实测读数插值",
+                "estimated": "边界读数不完整，按有效时段的平均用量补齐",
+                "not_connected": "未接入计量",
+            },
             "summary": {"task_count": total_tasks, "cut": total_cut, "groove": total_groove, "work_time": total_work},
             "trend": {"labels": labels, "series": series},
             "analysis": report_analysis_payload(analysis),

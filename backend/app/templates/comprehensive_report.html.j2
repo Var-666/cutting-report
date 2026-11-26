@@ -1,13 +1,19 @@
 {% from 'industrial_chrome.html.j2' import report_brand %}
 {% from 'comprehensive_report_icons.html.j2' import report_icon, tabler_notice %}
+{% from 'closing_comparison.html.j2' import highlight_percent %}
 {% macro decimal(value, digits=2) -%}
 {{ '—' if value is none else ('{:,.%df}' % digits).format(value) }}
 {%- endmacro %}
 {% macro delta(value) -%}
 {% if not value %}<strong>—</strong>
-{% elif value.startswith('+') %}<strong class="sc-delta sc-favorable">▲ {{ value }}</strong>
-{% elif value.startswith('-') %}<strong class="sc-delta sc-unfavorable">▼ {{ value }}</strong>
-{% else %}<strong>{{ value }}</strong>{% endif %}
+{% else %}
+  {% set percent = value[:-1]|float %}
+  {% set significant = percent|abs >= highlight_percent %}
+  <strong class="sc-delta{% if significant %} {{ 'sc-favorable' if percent > 0 else 'sc-unfavorable' }}{% endif %}">{% if percent > 0 %}▲ {% elif percent < 0 %}▼ {% endif %}{{ value }}</strong>
+{% endif %}
+{%- endmacro %}
+{% macro comparison_times(column) -%}
+{{ column.start.strftime('%Y-%m-%d %H:%M') }} 至 {{ column.comparable_end.strftime('%Y-%m-%d %H:%M') }}，对比 {{ column.comparison_start.strftime('%Y-%m-%d %H:%M') }} 至 {{ column.comparison_end.strftime('%Y-%m-%d %H:%M') }}
 {%- endmacro %}
 {% macro energy_totals(device) -%}
   {% for label, channel in [('电', 'electricity'), ('气', 'gas')] %}
@@ -70,7 +76,7 @@
         <div class="sc-production">
           <div>本期切割长度<strong>{{ decimal(device.cut) }} <small>米</small></strong></div>
           {% set day = device.comparisons[0] %}
-          <div class="sc-comparison"><b>{{ day.label }}</b><span class="sc-comparison-value">{{ day.comparison_label }} {{ delta(day.changes.cut_length_m) }}</span></div>
+          <div class="sc-comparison"><b>{{ day.label }}</b><span class="sc-comparison-value" title="{{ comparison_times(day) }}">{{ day.comparison_label }} {{ delta(day.changes.cut_length_m) }}</span></div>
         </div>
         <div class="sc-metrics">
           <div><b>任务数</b><strong>{{ device.task_count }} <small>项</small></strong></div>
@@ -80,7 +86,7 @@
         <div class="sc-periods">
           {% for comparison in device.comparisons[1:] %}
           <div>{{ comparison.label }}<b>{{ decimal(comparison.totals.cut_length_m) }} <small>米</small></b>
-            <span>{{ comparison.comparison_label }} {{ delta(comparison.changes.cut_length_m) }}</span>
+            <span title="{{ comparison_times(comparison) }}">{{ comparison.comparison_label }} {{ delta(comparison.changes.cut_length_m) }}</span>
           </div>
           {% endfor %}
         </div>
@@ -104,13 +110,13 @@
     <div class="sc-card sc-table">
       {% if report.issues %}
       <table>
-        <thead><tr><th>序号</th><th>设备 / 工位</th><th>任务文件</th><th>异常现象</th><th>发生时间</th><th>影响</th><th>状态</th></tr></thead>
+        <thead><tr><th>设备 / 工位</th><th>任务文件</th><th>异常现象</th><th>完工时间</th><th>影响</th><th>状态</th></tr></thead>
         <tbody>{% for issue in report.issues %}
           {% set reasons = issue.reasons|join('、') %}
           {% set label = reasons|replace('用时不足一分钟，需核对是否试切或短作业', '工时不足 1 分钟') %}
-          <tr><td>{{ loop.index }}</td><td title="{{ issue.device }}">{{ issue.device }}</td>
+          <tr><td title="{{ issue.device }}">{{ issue.device }}</td>
             <td title="{{ issue.program or '' }}">{{ issue.program or '—' }}</td>
-            <td title="{{ reasons }}">{{ label }}</td><td>{{ issue.time.strftime('%m-%d %H:%M') if issue.time else '—' }}</td>
+            <td title="{{ reasons }}">{{ label }}</td><td{% if issue.time %} title="{{ issue.time.strftime('%Y-%m-%d %H:%M:%S') }}"{% endif %}>{{ issue.time.strftime('%m-%d %H:%M') if issue.time else '—' }}</td>
             <td>—</td><td><span class="sc-pending">待核查</span></td></tr>
         {% endfor %}</tbody>
       </table>
@@ -148,11 +154,22 @@
         <h3>{{ brief.headline }}</h3>
         <div class="sc-analysis-grid">
           <div><h4>{{ report_icon('chart-bar') }} 主要发现</h4>
-            {% for item in brief.findings %}<p>{{ item.detail }}</p>{% else %}<p>—</p>{% endfor %}
+            {% for item in brief.findings[:1] %}
+            <p class="sc-analysis-finding">{{ item.title or item.detail }}</p>
+            {% else %}
+            <p>{% if report.issue_count %}待核查任务的实际加工记录需复核。
+              {% elif report.summary.task_count %}本期无待核查任务。
+              {% else %}本期无完工任务。{% endif %}</p>
+            {% endfor %}
           </div>
-          <div><h4>{{ report_icon('stack-2') }} 影响评估</h4><p>{{ brief.summary or '—' }}</p></div>
+          <div><h4>{{ report_icon('stack-2') }} 影响评估</h4>
+            {% set impact = brief.summary|default('', true)|trim %}
+            <p>{{ impact if impact and impact != brief.headline and impact|length <= 64 else ('相关任务的产出或用时记录需核实。' if report.issue_count else '—') }}</p>
+          </div>
           <div><h4>{{ report_icon('bulb') }} 处理建议</h4>
-            {% for item in brief.actions %}<p>{{ item.detail }}</p>{% else %}<p>—</p>{% endfor %}
+            {% for item in brief.actions[:2] %}
+            <p>{{ item.detail if item.detail|length <= 60 else (item.title or item.detail) }}</p>
+            {% else %}<p>—</p>{% endfor %}
           </div>
         </div>
       </div>
@@ -181,7 +198,7 @@
         itemHeight: 9, pageIconSize: 11, textStyle: { color: "#3D4555", fontSize: 13 } },
       tooltip: { trigger: "axis", renderMode: "richText" },
       xAxis: { type: "category", data: trend.labels, axisLine: { lineStyle: { color: "#D9DDE7" } },
-        axisLabel: { color: "#3D4555" }, axisTick: { show: false } },
+        axisLabel: { color: "#3D4555", showMinLabel: true, showMaxLabel: true }, axisTick: { show: false } },
       yAxis: { type: "value", min: 0, minInterval: 1, splitLine: { show: false },
         axisLabel: { color: "#3D4555" }, axisLine: { show: true, lineStyle: { color: "#D9DDE7" } } },
       series: trend.series

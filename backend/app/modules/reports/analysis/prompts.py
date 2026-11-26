@@ -55,8 +55,12 @@ def analysis_system_prompt(report_type: str, *, anomaly_focus: bool = False) -> 
     if anomaly_focus:
         return SYSTEM_PROMPT + (
             "\n\n生产综合报表的范围仅限本期待核查任务。只分析已命中的异常类别、涉及设备、可核对的影响，"
-            "并给出优先核对顺序。summary写影响，findings写异常，actions写具体核查步骤。"
-            "没有影响数据就说明哪些记录需要核对。没有异常时说明本期未发现规则命中的任务。"
+            "headline用一句话指出最重要的核查判断，尽量在36字内。各设备的异常数量已由表格展示。"
+            "主要发现栏展示findings的title，请写一句可独立阅读的分析，指出同一任务的规则共现、跨设备共性或单机集中中的一项，"
+            "以F022完整分组为准，尽量在42字内。没有可比较的模式时，说清楚记录本身的矛盾。detail按要求引用F020。"
+            "summary说明这种异常会影响核对哪项统计，尽量在50字内。需要先区分试切和正式加工等情形时，明确写成条件。"
+            "actions最多两项，按优先级排列，title写成独立动作，detail写清先查哪条记录或哪个字段，以及如何根据结果跟进，每项尽量在50字内。"
+            "三个栏目不要复述设备数量或彼此的判断。没有异常时说明本期未发现规则命中的任务。"
             "不要讨论班产、产出趋势、人员效率，不编造故障、延误或现场原因。"
         )
     return f"{SYSTEM_PROMPT}\n\n{SCENARIO_PROMPTS.get(report_type, '')}".strip()

@@ -1,10 +1,10 @@
 {% from 'industrial_chrome.html.j2' import attention_badge, section_title %}
+{% set highlight_percent = 20 %}
 {% macro closing_range(start, end) -%}
   <time datetime="{{ start.isoformat() }}">{{ start.strftime('%Y-%m-%d %H:%M') }}</time> 至 <time datetime="{{ end.isoformat() }}">{{ end.strftime('%Y-%m-%d %H:%M') }}</time>
 {%- endmacro %}
 
 {% macro render_closing_comparison(columns, metrics, title='日、周、月同期对比') %}
-{% set highlight_percent = 20 %}
 {% set higher_is_better = ['task_count', 'cut_length_m', 'groove_length_m', 'job_count', 'weld_length_m', 'part_row_count'] %}
 {% set lower_is_better = ['incident_count', 'critical_count', 'high_count'] %}
 {{ section_title(title) }}
