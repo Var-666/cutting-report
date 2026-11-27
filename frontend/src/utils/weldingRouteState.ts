@@ -2,7 +2,7 @@ import type { LocationQuery } from 'vue-router'
 import type { WeldingQuery, WeldingReportKind } from '../types/welding'
 import { mergeOwnedQuery, queryChoice, queryDateRange } from './reportRouteState.ts'
 
-type WeldingRouteState = { [Key in keyof WeldingQuery]-?: NonNullable<WeldingQuery[Key]> }
+type WeldingRouteState = { [Key in Exclude<keyof WeldingQuery, 'group_by_project'>]-?: NonNullable<WeldingQuery[Key]> }
 const fields = ['start', 'end', 'device_no', 'robot_no', 'weld_type', 'state', 'part_state', 'serial_number', 'project_no', 'section_no', 'part_no', 'anomalies_only', 'sort_by', 'descending', 'page', 'page_size']
 const scalar = (value: unknown) => typeof value === 'string' ? value : ''
 function integer(value: unknown, minimum: number, maximum = Number.MAX_SAFE_INTEGER) {
@@ -48,4 +48,8 @@ export function parseWeldingRouteQuery(query: LocationQuery, kind: WeldingReport
 
 export function weldingRouteQuery(current: LocationQuery, values: WeldingQuery) {
   return mergeOwnedQuery(current, fields, Object.fromEntries(fields.map(key => [key, values[key as keyof WeldingQuery]])))
+}
+
+export function weldingProductionQuery(query: LocationQuery, today: string) {
+  return { ...parseWeldingRouteQuery(query, 'daily', today), project_no: text(query.project_no), group_by_project: true }
 }

@@ -81,6 +81,27 @@ def test_project_statistics_preserve_unique_ownership_filters_and_units(project_
     assert 'FROM weld_info_table part_job' in session.queries[0]
 
 
+def test_daily_by_project_deduplicates_counts_and_keeps_unassigned_length(project_statistics):
+    service, session = project_statistics
+    query = WeldingQuery(start=date(2026, 10, 27), end=date(2026, 10, 28), group_by_project=True)
+    rows, total = service.repository.daily_by_project(session, query)
+    assert total == 6
+    assert [(row['production_date'], row['project_no'], row['project_status'], row['weld_length_m'], row['involved_part_count']) for row in rows] == [
+        ('2026-10-28', None, 'ambiguous', 1, 1),
+        ('2026-10-28', None, 'unassigned', 1, 0),
+        ('2026-10-28', 'P1', 'linked', 3, 2),
+        ('2026-10-28', 'P2', 'linked', 1, 1),
+        ('2026-10-28', 'P6', 'linked', 1, 1),
+        ('2026-10-27', 'P5', 'linked', 1, 1),
+    ]
+    assert all(row['welding_time'] is None and row['waiting_time'] is None for row in rows)
+    filtered = query.model_copy(update={'project_no': 'P2', 'page_size': 1, 'page': 2})
+    matched, total = service.repository.daily_by_project(session, filtered)
+    assert total == 2
+    assert [row['project_no'] for row in matched] == ['P2']
+    assert service.repository.daily_by_project(session, query, limit=6) == ([], 6)
+
+
 def test_shared_source_scope_applies_to_parts_seams_and_direct_drilldown(project_statistics):
     from app.modules.welding.repository import SEAM_FIELDS
     _, session = project_statistics

@@ -152,6 +152,7 @@ class FileCleanup(BaseModel):
 
 class CuttingDispatch(BaseModel):
     file_location: str | None = None
+    uploaded_file_name: str | None = None
     processing_finished_at: str | None = None
     processing_finish_by: str | None = None
     completion_received_at: str | None = None
@@ -263,3 +264,16 @@ class MagicBoxTaskFinishedRequest(BaseModel):
 class MagicBoxCallbackResponse(BaseModel):
     status: Literal[0] = 0
     msg: Literal["OK"] = "OK"
+
+
+PdmProcessingStatus = Literal[0, 1, 2, 3]
+PdmProcessingError = Literal[
+    'DISPATCH_UNCONFIRMED', 'MAGIC_BOX_TIMEOUT', 'MAGIC_BOX_UNAVAILABLE',
+    'HISTORY_INCOMPLETE', 'AMBIGUOUS_MATCH',
+]
+
+
+class PdmProcessingStatusItem(BaseModel):
+    file_name: str
+    status: PdmProcessingStatus | None
+    error: PdmProcessingError | None = None

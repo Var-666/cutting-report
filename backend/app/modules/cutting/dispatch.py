@@ -11,8 +11,10 @@ from zoneinfo import ZoneInfo
 from app.core.operations_logging import event
 from app.config import Settings
 from app.modules.cutting.dispatch_repository import DispatchRepository, dispatch_retry_safe
+from app.modules.cutting.contracts import PdmProcessingStatusItem
+from app.modules.cutting.processing_status import query_processing_status
 from app.database.pdm import PdmRepository
-from app.services.file_download_service import DownloadError, FileDownloadService, build_catalog_path
+from app.services.file_download_service import DownloadError, FileDownloadService, build_catalog_path, safe_component
 from app.services.file_source import FileSource, normalize_relative_path
 from app.services.magic_box_service import (
     MagicBoxClient,
@@ -109,6 +111,15 @@ def standard_instruction_segment(filename: str) -> str | None:
     return STANDARD_INSTRUCTION_NAME.match(basename).group("segment").upper()
 
 
+def magic_box_upload_name(ship_no: str, segment: str, version: str, filename: str) -> str:
+    label = f"V{version[1:]}" if len(version) > 1 and version[0].lower() == "v" else f"V{version}"
+    prefix = "_".join(safe_component(part, 255) for part in (ship_no, segment, label))
+    name = f"{prefix}_{filename}"
+    if len(name.encode("utf-8")) > 255:
+        raise CuttingDispatchError("魔盒上传文件名超过255字节，请缩短船号、分段或文件名")
+    return name
+
+
 class CuttingDispatchService:
     def __init__(
         self,
@@ -137,6 +148,13 @@ class CuttingDispatchService:
     def _now(self) -> str:
         return datetime.now(ZoneInfo(self.settings.timezone)).isoformat(timespec="seconds")
 
+    def processing_status(self, file_names: list[str]) -> list[PdmProcessingStatusItem]:
+        return query_processing_status(
+            file_names, dispatches=self.dispatches, magic_config=self.magic_config,
+            client_factory=self.magic_client_factory, now=datetime.fromisoformat(self._now()),
+            timeout=self.settings.magic_box_operation_timeout,
+        )
+
     def status(self, *, include_magic: bool = True) -> dict[str, Any]:
         source_status = self.file_source.status()
         magic_status = (
@@ -153,15 +171,14 @@ class CuttingDispatchService:
                 ),
             }
         )
-        can_download = bool(source_status["enabled"]) and not (
-            self.file_source.mode == "http" and self.pdm.mode != "sqlserver"
-        )
-        real_sources = self.pdm.mode == "sqlserver" and self.file_source.mode != "mock"
+        real_catalog = self.pdm.mode in {"sqlserver", "postgres"}
+        can_download = bool(source_status["enabled"]) and (self.file_source.mode != "http" or real_catalog)
+        real_sources = real_catalog and self.file_source.mode != "mock"
         return {
             "pdm": {
                 "mode": self.pdm.mode,
-                "enabled": self.pdm.mode == "sqlserver",
-                "label": "PDM SQL Server" if self.pdm.mode == "sqlserver" else "模拟PDM数据",
+                "enabled": real_catalog,
+                "label": {"sqlserver": "PDM SQL Server", "postgres": "PDM 推送清单"}.get(self.pdm.mode, "模拟PDM数据"),
             },
             "file_source": source_status,
             "file_server": {
@@ -579,10 +596,17 @@ class CuttingDispatchService:
             raise DispatchConflictError("目标机床不在SYS_CONFIG的CUTTER01_IP/CUTTER02_IP白名单中")
 
         ship_no = ""
-        if not item.get("remote_task_id"):
+        raw_file = None
+        if not item.get("remote_task_id") or self.pdm.mode == "postgres":
             raw_file = self.pdm.get_file(item["document_id"])
             if raw_file is None:
                 raise CuttingFileNotFoundError("PDM中未找到指定切割文件")
+            if self.pdm.mode == "postgres" and (
+                raw_file["version_id"] != item["version_id"] or raw_file["file_path"] != item["relative_path"]
+            ):
+                raise DispatchConflictError("PDM文件版本或路径已变化，请刷新文件清单后重新选择")
+        if not item.get("remote_task_id"):
+            assert raw_file is not None
             ship_no = str(raw_file.get("ship_no") or "").strip()
             if not ship_no or any(ord(char) < 32 or ord(char) == 127 for char in ship_no):
                 raise CuttingDispatchError("未查询到有效船号，请先核对项目船号后再推送")
@@ -593,9 +617,13 @@ class CuttingDispatchService:
                 raise CuttingDispatchError("分段名不能超过80字或包含控制字符")
 
         local_path: Path | None = None
+        uploaded_file_name = ""
         initial_attempt_count = item["attempt_count"]
         if not item.get("remote_task_id"):
             item, local_path = self._prepare_local_file(item, user)
+            version = str(item.get("version") or "").strip() or str(item.get("version_id") or "").strip() or "0"
+            assert segment_name is not None
+            uploaded_file_name = magic_box_upload_name(ship_no, segment_name, version, local_path.name)
 
         client = self.magic_client_factory(config)
         client.sync_time()
@@ -605,14 +633,16 @@ class CuttingDispatchService:
                 expected_stage=item.get("stage"), expected_attempt_count=item["attempt_count"],
                 status="pushing", stage="uploading",
                 ship_no=ship_no, segment_name=segment_name,
+                uploaded_file_name=uploaded_file_name,
                 increment_attempt=item["attempt_count"] == initial_attempt_count,
+                require_catalog_version=self.pdm.mode == "postgres",
                 claim_exclusive=True, now=self._now(),
             )
             try:
                 assert local_path is not None
                 remote_id = client.upload_task(
                     task_identifier=item["task_identifier"],
-                    task_name=f"{ship_no}_{segment_name}_{local_path.name}",
+                    task_name=uploaded_file_name,
                     file_path=local_path,
                     material=item.get("material"),
                     thickness=item.get("thickness"),
@@ -632,6 +662,7 @@ class CuttingDispatchService:
             dispatch_id, expected={item["status"]},
             expected_stage=item.get("stage"), expected_attempt_count=item["attempt_count"],
             status="pushing", stage="assigning",
+            require_catalog_version=self.pdm.mode == "postgres",
             increment_attempt=item["status"] == "push_failed", claim_exclusive=True, now=self._now(),
         )
         try:

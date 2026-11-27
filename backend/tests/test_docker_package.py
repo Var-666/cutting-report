@@ -126,6 +126,7 @@ def test_source_package_keeps_soybean_build_configuration_and_license(tmp_path):
         "AGENTS.md", "docs/project/architecture.md", "docs/project/progress.md",
         "docs/project/ui-refactor-verification.md",
         "docs/design/API契约与迁移约定.md",
+        "docs/design/PDM对接接口.md",
     ):
         assert payload[name] == b"fixture"
 

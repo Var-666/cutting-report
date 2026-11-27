@@ -34,6 +34,12 @@ COLUMNS = {
               ('theoretical_length_m', '理论长度(m)'), ('actual_length_m', '实际长度(m)'),
               ('working_hours', '焊缝用时(h)'), ('start_time', '开始时间'), ('end_time', '结束时间'), ('state_label', '状态'), ('quality_reasons', '数据核查提示')],
 }
+PROJECT_DAILY_COLUMNS = [
+    ('production_date', '生产日期'), ('project_no', '项目号'), ('project_name', '项目名称'),
+    ('weld_length_m', '焊接长度(m)'), ('welding_time', '焊接时间(h)'),
+    ('involved_part_count', '焊接件数'), ('waiting_time', '等待时长(h)'),
+]
+PROJECT_DAILY_NOTE = '焊接件数按当天项目内有效工件流水号去重。焊接时间和等待时长的统计口径及数据来源待核实。'
 
 
 def csv_cell(value):
@@ -68,12 +74,21 @@ class WeldingExport:
 
     def read_report(self, kind: ReportType, query: WeldingQuery, format: str) -> dict:
         limit = 100000 if format == 'csv' else 5000
-        report = self.service.report(kind, query, export_limit=limit + 1, include_closing_comparison=format != 'csv')
+        report = self.service.report(kind, query, export_limit=limit + 1,
+                                     include_closing_comparison=format != 'csv' and not (kind == 'daily' and query.group_by_project))
         if report['total'] > limit or len(report['items']) > limit:
             raise ValueError(f'当前筛选结果超过{limit:,}行，请缩小日期或筛选范围后导出')
         return report
 
     def prepare_report(self, kind: ReportType, query: WeldingQuery, format: str, report: dict) -> tuple[bytes, str]:
+        project_daily = kind == 'daily' and query.group_by_project
+        title = '生产统计报表' if project_daily else REPORT_TITLES[kind]
+        columns = PROJECT_DAILY_COLUMNS if project_daily else COLUMNS[kind]
+        if project_daily:
+            rows = [{**row, 'project_no': row['project_no'] or ('归属待核实' if row['project_status'] == 'ambiguous' else '未归属项目'),
+                     'project_name': row['project_name'] or '—', 'welding_time': '待核实', 'waiting_time': '待核实'}
+                    for row in report['items']]
+            report = {**report, 'items': rows}
         applied = report['query']
         filters = []
         for key, label in [('device_no', '设备'), ('robot_no', '机器人'), ('weld_type', '工艺代码'), ('state', '作业状态代码'),
@@ -84,21 +99,21 @@ class WeldingExport:
             filters.append('仅异常候选记录')
         if format == 'csv':
             date_filter = f'日期：{applied["start"]} 至 {applied["end"]}'
-            metadata = [('报表', REPORT_TITLES[kind]), ('数据来源', '小组立焊接线 / MySQL'),
+            metadata = [('报表', title), ('数据来源', '小组立焊接线 / MySQL'),
                         ('筛选条件', '；'.join([date_filter, *filters, '导出全部筛选结果'])),
                         ('生成时间', report['meta']['calculated_at']), ('生产时区', report['meta']['timezone']),
                         ('数据更新时间', str(report['meta']['data_updated_at'])),
-                        ('统计说明', '长度单位m；按结束时间归属；工件长度为累计值；未知状态待核实')]
-            return csv_bytes(COLUMNS[kind], report['items'], metadata), 'text/csv; charset=utf-8'
+                        ('统计说明', PROJECT_DAILY_NOTE if project_daily else '长度单位m；按结束时间归属；工件长度为累计值；未知状态待核实')]
+            return csv_bytes(columns, report['items'], metadata), 'text/csv; charset=utf-8'
         version = report.get('data_version')
-        analysis = self.service.analyze_report(kind, query, report, version) if version else None
+        analysis = self.service.analyze_report(kind, query, report, version) if version and not project_daily else None
         environment = ReportService(self.settings).environment
         chart_path = self.settings.project_root / 'vendor' / 'echarts.min.js'
         html = environment.get_template('welding_report.html.j2').render(
-            title=REPORT_TITLES[kind], columns=COLUMNS[kind], report=report, filters=filters,
+            title=title, columns=columns, report=report, filters=filters, project_daily_note=PROJECT_DAILY_NOTE if project_daily else '',
             analysis=report_analysis_payload(analysis, data_version=version),
             kind=kind,
-            echarts=chart_path.read_text(encoding='utf-8') if chart_path.is_file() else '',
+            echarts=chart_path.read_text(encoding='utf-8') if not project_daily and chart_path.is_file() else '',
         )
         return html.encode('utf-8'), 'text/html; charset=utf-8'
 

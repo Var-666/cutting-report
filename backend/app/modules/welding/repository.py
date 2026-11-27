@@ -129,6 +129,40 @@ class WeldingRepository:
         source, values = job_source(query, self.device_nos)
         return session.fetch(f'SELECT LEFT(j.end_time, 10) AS production_date, {job_aggregate()} FROM {source} WHERE j.valid_end_time GROUP BY LEFT(j.end_time, 10) ORDER BY production_date', values, limit=367)
 
+    def daily_by_project(self, session: MySqlSession, query: WeldingQuery, *, limit: int | None = None) -> tuple[list[dict], int]:
+        source, values = job_rows(query, device_nos=self.device_nos)
+        sql = f'''WITH scoped_jobs AS ({source}),
+            involved AS (SELECT DISTINCT serial_number FROM scoped_jobs WHERE valid_end_time AND valid_serial_number),
+            owners AS (
+                SELECT p.serial_number, COUNT(*) AS owner_count,
+                    MIN(NULLIF(TRIM(p.project_no), '')) AS project_no, MIN(NULLIF(TRIM(p.project_name), '')) AS project_name
+                FROM weld_part_info_table p JOIN involved i ON i.serial_number = p.serial_number
+                WHERE 1=1{device_scope('p.device_no', self.device_nos)} GROUP BY p.serial_number),
+            assigned AS (
+                SELECT LEFT(j.end_time, 10) AS production_date, j.serial_number, j.valid_serial_number, j.weld_lenght,
+                    CASE WHEN o.owner_count = 1 THEN o.project_no END AS project_no,
+                    CASE WHEN o.owner_count = 1 AND o.project_no IS NOT NULL THEN o.project_name END AS project_name,
+                    CASE WHEN o.owner_count > 1 THEN 'ambiguous'
+                         WHEN o.project_no IS NOT NULL THEN 'linked' ELSE 'unassigned' END AS project_status
+                FROM scoped_jobs j LEFT JOIN owners o ON j.valid_serial_number AND o.serial_number = j.serial_number
+                WHERE j.valid_end_time),
+            grouped AS (
+                SELECT production_date, project_no, MIN(project_name) AS project_name, project_status,
+                    COALESCE(SUM(CASE WHEN weld_lenght > 0 THEN weld_lenght ELSE 0 END), 0) / 1000 AS weld_length_m,
+                    COUNT(DISTINCT CASE WHEN valid_serial_number THEN serial_number END) AS involved_part_count,
+                    NULL AS welding_time, NULL AS waiting_time
+                FROM assigned GROUP BY production_date, project_no, project_status)'''
+        params = (*values, *self.device_nos)
+        total = session.fetch(f'{sql} SELECT COUNT(*) AS total FROM grouped', params, limit=1)[0]['total']
+        if not total or (limit is not None and total >= limit):
+            return [], total
+        direction = 'DESC' if query.descending else 'ASC'
+        order = f'weld_length_m {direction}, ' if query.sort_by == 'length' else ''
+        size, offset = (limit, 0) if limit is not None else (query.page_size, (query.page - 1) * query.page_size)
+        rows = session.fetch(f'{sql} SELECT * FROM grouped ORDER BY {order}production_date {direction}, project_no, project_status LIMIT %s OFFSET %s',
+                             (*params, size, offset), limit=size)
+        return rows, total
+
     def closing_job_totals(self, session: MySqlSession, query: WeldingQuery, bounds: tuple[str, str]) -> list[dict]:
         source, params = job_rows(query, device_nos=self.device_nos, bounds=bounds)
         expressions = job_aggregates()

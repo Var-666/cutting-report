@@ -52,13 +52,24 @@ test('restored welding sessions preload only their homepage and share the page r
   assert.deepEqual(reportPreload.items, [{ key: 'welding', label: '焊接报表', status: 'ready' }])
 })
 
-for (const kind of ['daily', 'jobs', 'parts', 'equipment']) test(`welding ${kind} deep links preload only their own report`, async () => {
+test('old daily welding bookmarks preload the production table', async () => {
   const calls = mockApi()
   setDeviceCatalog({ default_device_id: 'welding', items: [{ id: 'welding', type: 'welding' }] })
-  await startReportPreload(admin, { pathname: `/admin/welding/reports/${kind}` })
+  await startReportPreload(admin, { pathname: '/admin/welding/reports/daily' })
   assert.equal(calls.length, 1)
-  const path = kind === 'daily' ? 'statistics/daily' : kind === 'equipment' ? 'equipment/summary' : kind
-  assert.ok(calls[0].url.startsWith(`/api/v1/welding/${path}?`))
+  assert.ok(calls[0].url.startsWith('/api/v1/welding/statistics/daily?'))
+  assert.equal(new URL(calls[0].url, 'http://localhost').searchParams.get('group_by_project'), 'true')
+})
+
+test('the unified welding URL preloads the project table and its filter', async () => {
+  const calls = mockApi()
+  setDeviceCatalog({ default_device_id: 'welding', items: [{ id: 'welding', type: 'welding' }] })
+  globalThis.location.pathname = '/admin/welding/reports'
+  globalThis.location.search = '?project_no=P1'
+  await startReportPreload(admin)
+  assert.equal(calls.length, 1)
+  assert.match(calls[0].url, /^\/api\/v1\/welding\/statistics\/daily\?/)
+  assert.equal(new URL(calls[0].url, 'http://localhost').searchParams.get('project_no'), 'P1')
 })
 
 test('snapshot synchronization forwards cancellation and invalidates the task cache', async () => {

@@ -47,6 +47,17 @@ class WeldingDailyRow(WeldingDisplayMetrics):
     production_date: str
 
 
+class WeldingProjectDailyRow(BaseModel):
+    production_date: str
+    project_no: str | None
+    project_name: str | None
+    project_status: Literal['linked', 'unassigned', 'ambiguous']
+    weld_length_m: float
+    involved_part_count: int
+    welding_time: None
+    waiting_time: None
+
+
 class WeldingDeviceRow(WeldingMetrics):
     device_no: int | None
 
@@ -155,7 +166,7 @@ class WeldingReport(BaseModel, Generic[Row]):
     data_version: str
 
 
-class WeldingDailyReport(WeldingReport[WeldingDailyRow]):
+class WeldingDailyReport(WeldingReport[WeldingDailyRow | WeldingProjectDailyRow]):
     report_type: Literal['daily']
 
 

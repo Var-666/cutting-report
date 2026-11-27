@@ -22,7 +22,8 @@ from app.modules.cutting.dispatch_repository import DispatchRepository
 from app.database.downloads import DownloadRepository
 from app.database.database_monitors import DatabaseMonitorRepository
 from app.services.database_monitor_service import DatabaseMonitorService
-from app.database.pdm import MockPdmRepository, SqlServerPdmRepository
+from app.database.pdm import MockPdmRepository, PdmRepository, SqlServerPdmRepository
+from app.database.pdm_catalog import PostgresPdmCatalogRepository
 from app.database.retention import RetentionRepository
 from app.database.users import UserRepository
 from app.database.sessions import SessionRepository
@@ -180,11 +181,15 @@ def _build_runtime(settings: Settings, database: PostgresDatabase, *, role: Lite
     automation_runtime = AutomationRuntime(settings)
     email_service = EmailService(settings, runtime=automation_runtime, pdf_service=pdf_service)
     worker_auth = WorkerAuthService(settings, repository=HrRepository(sql_client(database_sources, settings.worker_source_key, settings.worker_database_auth_enabled)))
-    pdm = (
-        SqlServerPdmRepository(settings, client=sql_client(database_sources, settings.file_source_key, True))
-        if settings.file_database_enabled
-        else MockPdmRepository()
-    )
+    def file_catalog(configuration: Settings, sources: DatabaseSourceRegistry) -> PdmRepository:
+        published = PostgresPdmCatalogRepository(configuration, database)
+        if published.has_snapshot():
+            return published
+        if configuration.file_database_enabled:
+            return SqlServerPdmRepository(configuration, client=sql_client(sources, configuration.file_source_key, True))
+        return MockPdmRepository()
+
+    pdm = file_catalog(settings, database_sources)
     file_source = build_file_source(settings)
     downloads = DownloadRepository(database)
     file_downloads = FileDownloadService(settings, downloads, pdm, file_source)
@@ -222,7 +227,7 @@ def _build_runtime(settings: Settings, database: PostgresDatabase, *, role: Lite
         updated_downloads = previous.file_downloads
         updated_pdm = updated_downloads.pdm
         if not file_unchanged:
-            updated_pdm = SqlServerPdmRepository(configuration, client=sql_client(sources, configuration.file_source_key, True)) if configuration.file_database_enabled else MockPdmRepository()
+            updated_pdm = file_catalog(configuration, sources)
             updated_downloads = copy(previous.file_downloads)
             updated_downloads.settings = configuration
             updated_downloads.pdm = updated_pdm

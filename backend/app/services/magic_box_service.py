@@ -4,7 +4,7 @@ from app.core.sql_capacity import SqlCapacityError
 from app.core.request_cancellation import SqlRequestCancelled
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 import hashlib
 import ipaddress
 from pathlib import Path
@@ -43,6 +43,14 @@ class MagicBoxError(RuntimeError):
 class MagicBoxConfigurationError(MagicBoxError):
     def __init__(self, message: str) -> None:
         super().__init__(message, status_code=503)
+
+
+class MagicBoxTimeout(MagicBoxError):
+    pass
+
+
+class MagicBoxHistoryIncomplete(MagicBoxError):
+    pass
 
 
 @dataclass(frozen=True, slots=True)
@@ -232,13 +240,13 @@ class MagicBoxClient:
                 response = client.request(method, path, headers=headers, **kwargs)
             ensure_time_remaining()
         except ReportOperationTimeout:
-            raise MagicBoxError(
+            raise MagicBoxTimeout(
                 "魔盒操作超过本次流程总时限，请稍后核对结果",
                 status_code=504,
                 outcome_unknown=upload or effect,
             ) from None
         except httpx.TimeoutException:
-            raise MagicBoxError(
+            raise MagicBoxTimeout(
                 "魔盒请求超时；上传结果无法确认时不要盲目重复上传",
                 outcome_unknown=upload or effect,
             ) from None
@@ -248,7 +256,7 @@ class MagicBoxClient:
             payload = response.json()
             ensure_time_remaining()
         except ReportOperationTimeout:
-            raise MagicBoxError(
+            raise MagicBoxTimeout(
                 "魔盒操作超过本次流程总时限，请稍后核对结果",
                 status_code=504,
                 outcome_unknown=upload or effect,
@@ -323,6 +331,14 @@ class MagicBoxClient:
             )
         return output
 
+    def machine_history(self, machine_ip: str, start_date: date, end_date: date) -> list[dict[str, Any]]:
+        data = self._request("GET", "/api/monitor/machine/history", params={
+            "ip": machine_ip, "startDate": start_date.isoformat(), "endDate": end_date.isoformat(),
+        })
+        if not isinstance(data, list) or any(not isinstance(row, dict) or not isinstance(row.get("FileName"), str) for row in data):
+            raise MagicBoxHistoryIncomplete("魔盒加工历史响应缺少有效记录数组")
+        return data
+
     def upload_task(
         self,
         *,
@@ -350,7 +366,7 @@ class MagicBoxClient:
                     data=data,
                     files={
                         "taskFile": (
-                            file_path.name,
+                            task_name,
                             stream,
                             "application/octet-stream",
                         )

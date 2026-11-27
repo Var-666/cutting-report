@@ -60,7 +60,7 @@ def test_config_read_preserves_cancellation_and_resource_errors(error):
     assert caught.value is error
 
 
-def test_upload_keeps_composite_task_name_separate_from_filename_and_signed_headers(tmp_path: Path):
+def test_upload_uses_composite_name_for_task_and_file_with_signed_headers(tmp_path: Path):
     requests = []
 
     def handler(request: httpx.Request):
@@ -81,7 +81,7 @@ def test_upload_keeps_composite_task_name_separate_from_filename_and_signed_head
 
     assert client.upload_task(
         task_identifier="dsp_unique",
-        task_name="CMIP-F262004_806C_PANEL-001.GEN",
+        task_name="CMIP-F262004_806C_V2_PANEL-001.GEN",
         file_path=path,
         material="AH36",
         thickness=12,
@@ -91,8 +91,9 @@ def test_upload_keeps_composite_task_name_separate_from_filename_and_signed_head
 
     upload = requests[0]
     body = upload.content
-    assert b'name="taskName"\r\n\r\nCMIP-F262004_806C_PANEL-001.GEN' in body
-    assert b'name="taskFile"; filename="PANEL-001.GEN"' in body
+    assert b'name="taskName"\r\n\r\nCMIP-F262004_806C_V2_PANEL-001.GEN' in body
+    assert b'name="taskFile"; filename="CMIP-F262004_806C_V2_PANEL-001.GEN"' in body
+    assert b"GEN-CONTENT" in body
     assert b'name="taskIdentifier"' in body and b"dsp_unique" in body
     assert upload.headers["timestamp"] == "1000"
     expected = hashlib.md5(

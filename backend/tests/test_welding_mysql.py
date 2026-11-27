@@ -115,6 +115,15 @@ def test_real_mysql_metrics_boundaries_and_invalid_dates(weld_mysql):
     assert february['summary']['job_count'] == 0 and february['summary']['invalid_time_rows'] == 1
 
 
+def test_real_mysql_production_report_groups_by_project_without_double_counting(weld_mysql):
+    report = weld_mysql.page('daily', period(group_by_project=True))
+    assert report['total'] == 3
+    assert [(row['project_no'], row['project_status'], row['weld_length_m'], row['involved_part_count']) for row in report['items']] == [
+        (None, 'ambiguous', 1, 1), (None, 'unassigned', 3, 1), ('P1', 'linked', 6, 2),
+    ]
+    assert all(row['welding_time'] is None and row['waiting_time'] is None for row in report['items'])
+
+
 def test_real_mysql_export_closes_at_17_and_counts_parts_per_window(weld_mysql, monkeypatch):
     from app.modules.welding.export import WeldingExport
 

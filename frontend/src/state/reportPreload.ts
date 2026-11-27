@@ -1,5 +1,4 @@
 import type { User } from '../types/auth'
-import type { WeldingReportKind } from '../types/welding'
 import { reactive } from 'vue'
 import { getEnergyDay, getEnergyMonthlyRange, getTaskEnergyDay } from '../api/energy.ts'
 import { getLeadershipReport, getLatestWorkshopProductionDate, listReports, listWorkshopRangeTasks, listWorkshopTasks } from '../api/cutting.ts'
@@ -8,15 +7,12 @@ import { recentTwelveMonthStart, reportToday } from '../api/reportDates.ts'
 import { getWeldingReport } from '../api/welding.ts'
 import { getDeviceId, getDevices } from '../api/deviceContext.ts'
 import { selectedLineType } from '../utils/productionLines.ts'
-import { parseWeldingRouteQuery } from '../utils/weldingRouteState.ts'
+import { parseWeldingRouteQuery, weldingProductionQuery } from '../utils/weldingRouteState.ts'
 
 export const reportPreload = reactive({ identity: '', items: [] as { key: string; label: string; status: string }[] })
 let generation = 0
 let completion: Promise<PromiseSettledResult<void>[]> | null = null
 const browser: { location?: Location } = globalThis
-const weldingPages: Partial<Record<string, WeldingReportKind>> = { '/admin/welding/home': 'dashboard',
-  '/admin/welding/reports/daily': 'daily', '/admin/welding/reports/jobs': 'jobs',
-  '/admin/welding/reports/parts': 'parts', '/admin/welding/reports/equipment': 'equipment' }
 
 export function stopReportPreload() {
   generation += 1
@@ -44,10 +40,14 @@ export function startReportPreload(
   const month = today.slice(0, 7)
   const active = () => run === generation
   const lineType = selectedLineType(getDevices(), getDeviceId())
-  const weldingKind = weldingPages[pathname]
   const weldingFilters = Object.fromEntries(new URLSearchParams(browser.location?.search || ''))
+  const weldingPath = pathname.replace(/\/$/, '')
+  const weldingHome = weldingPath === '/admin/welding/home'
+  const weldingReport = /^\/admin\/welding\/(?:analysis|reports(?:\/daily)?)$/.test(weldingPath)
   const jobs: { key: string; label: string; load: () => Promise<unknown> }[] = lineType === 'welding'
-    ? weldingKind ? [{ key: 'welding', label: '焊接报表', load: () => getWeldingReport(weldingKind, parseWeldingRouteQuery(weldingFilters, weldingKind, today)) }] : []
+    ? weldingHome || weldingReport ? [{ key: 'welding', label: '焊接报表', load: () => weldingHome
+      ? getWeldingReport('dashboard', parseWeldingRouteQuery(weldingFilters, 'dashboard', today))
+      : getWeldingReport('daily', weldingProductionQuery(weldingFilters, today)) }] : []
     : [{ key: 'workshop', label: '车间报表', load: async () => {
     const reportDate = user.role === 'worker'
       ? (await getLatestWorkshopProductionDate(today)).report_date || today

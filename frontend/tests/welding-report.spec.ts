@@ -4,7 +4,6 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { NButton, NCheckbox, NInput, NInputNumber } from 'naive-ui'
 import { createPinia } from 'pinia'
 import { afterEach, expect, test, vi } from 'vitest'
-import { nextTick } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { resetDeviceContext, selectDevice, setDeviceCatalog } from '../src/api/deviceContext'
 import { reportCache } from '../src/api/reportCache'
@@ -29,10 +28,10 @@ const weldLine = {
 
 function report(query: URLSearchParams, label: string) {
   return Response.json({ success: true, data: {
-    report_type: 'jobs',
+    report_type: 'daily',
     query: { ...Object.fromEntries(query), page: Number(query.get('page') ?? 1), page_size: 10, descending: query.get('descending') !== 'false' },
     total: 35,
-    items: [{ id: 1, serial_number: label }],
+    items: [{ production_date: query.get('start'), project_no: 'P1', project_name: label, project_status: 'linked', weld_length_m: 18, involved_part_count: 2 }],
     summary: { job_count: 1 },
     data_version: label,
     meta: { quality: {}, notices: [], pending_metrics: {} },
@@ -48,17 +47,16 @@ async function setup(initial?: (query: URLSearchParams) => Response | Promise<Re
     const url = new URL(String(input), 'http://localhost')
     if (url.pathname.includes('/cancel')) return Response.json({})
     if (url.pathname.endsWith('/analysis/latest')) return Response.json({ success: true, data: null })
-    if (url.pathname !== '/api/v1/welding/jobs') throw new Error(`Unexpected request ${url.pathname}`)
+    if (url.pathname !== '/api/v1/welding/statistics/daily') throw new Error(`Unexpected request ${url.pathname}`)
     calls.push({ query: url.searchParams, scope: new Headers(init?.headers).get('X-Production-Line'), signal: init?.signal })
     return respond(url.searchParams)
   })
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: '/jobs', name: 'welding-jobs', component: WeldingReportView, props: { kind: 'jobs' } }],
+    routes: [{ path: '/report', name: 'welding-report', component: WeldingReportView }],
   })
-  await router.push('/jobs?start=2026-09-01&end=2026-09-02&sort_by=length&descending=false')
+  await router.push('/report?start=2026-09-01&end=2026-09-02&sort_by=length&descending=false')
   const wrapper = mount(WeldingReportView, {
-    props: { kind: 'jobs' },
     attachTo: document.body,
     global: {
       plugins: [createPinia(), router],
@@ -79,22 +77,17 @@ test('copied dates and sorting determine results and pagination uses the applied
   expect(calls[0].query.get('descending')).toBe('false')
   expect(calls[0].scope).toBe('weld-a')
   expect(wrapper.text()).toContain('初始作业-1')
-  await wrapper.get('button[aria-haspopup="dialog"]').trigger('click')
-  await nextTick()
   const form = wrapper.get('form[aria-label="焊接报表查询"]')
-  const sort = wrapper.findAllComponents(AppSelect).find(component => component.find('[aria-label="排序方式"]').exists())
-  if (!sort) throw new Error('Sort control is missing')
-  sort.vm.$emit('update:modelValue', 'id')
-  await form.get('input[placeholder="完整流水号精确匹配"]').setValue('SERIAL-2')
+  await form.get('input[placeholder="全部项目"]').setValue('P2')
   expect(calls).toHaveLength(1)
   await form.trigger('submit')
   await flushPromises()
-  expect(calls[1].query.get('serial_number')).toBe('SERIAL-2')
-  expect(calls[1].query.get('sort_by')).toBe('id')
-  expect(router.currentRoute.value.query.serial_number).toBe('SERIAL-2')
+  expect(calls[1].query.get('project_no')).toBe('P2')
+  expect(calls[1].query.get('group_by_project')).toBe('true')
+  expect(router.currentRoute.value.query.project_no).toBe('P2')
   await wrapper.get('button[aria-label="第 3 页"]').trigger('click')
   await flushPromises()
-  expect(calls[2].query.get('serial_number')).toBe('SERIAL-2')
+  expect(calls[2].query.get('project_no')).toBe('P2')
   expect(calls[2].query.get('page')).toBe('3')
   expect(calls[2].query.get('page_size')).toBe('10')
   expect(wrapper.get('button[aria-current="page"]').attributes('aria-label')).toBe('第 3 页')
@@ -113,12 +106,12 @@ test('a cancelled older result cannot replace the range selected by the latest r
   replyWith(query => query.get('start') === '2026-09-03'
     ? new Promise(resolve => { resolveOld = resolve })
     : report(query, '最新作业'))
-  await router.push('/jobs?start=2026-09-03&end=2026-09-04')
+  await router.push('/report?start=2026-09-03&end=2026-09-04')
   await flushPromises()
   const old = calls.at(-1)
   expect(old?.query.get('start')).toBe('2026-09-03')
-  expect(wrapper.find('form[aria-label="焊接报表查询"]').exists()).toBe(false)
-  await router.push('/jobs?start=2026-09-05&end=2026-09-06')
+  expect(wrapper.get('form[aria-label="焊接报表查询"]').attributes('aria-busy')).toBe('true')
+  await router.push('/report?start=2026-09-05&end=2026-09-06')
   await flushPromises()
   expect(old?.signal?.aborted).toBe(true)
   expect(wrapper.text()).toContain('最新作业')
@@ -165,7 +158,7 @@ async function openWeldingOverview(path = '/home') {
     history: createMemoryHistory(),
     routes: [
       { path: '/home', component: WeldingHomeView },
-      ...['daily', 'jobs', 'parts', 'equipment'].map(kind => ({ path: `/reports/${kind}`, name: `welding-${kind}`, component: destination })),
+      { path: '/reports', name: 'welding-report', component: destination },
     ],
   })
   await router.push(path)

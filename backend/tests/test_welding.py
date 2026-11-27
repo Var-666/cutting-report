@@ -365,6 +365,30 @@ def test_exports_cover_all_filters_escape_text_and_enforce_limits(tmp_path):
     assert "' =HYPERLINK" in escaped.decode() and ',-2' in escaped.decode()
 
 
+def test_project_daily_csv_and_html_export_one_table_without_analysis(tmp_path):
+    selected = query().model_copy(update={'group_by_project': True})
+    data = report_data()
+    data.update(query=selected.model_dump(mode='json'), data_version='tested', total=1, items=[{
+        'production_date': '2026-10-01', 'project_no': None, 'project_name': None, 'project_status': 'ambiguous',
+        'weld_length_m': 12.5, 'involved_part_count': 2, 'welding_time': None, 'waiting_time': None,
+    }])
+    class Service:
+        def report(self, kind, query, *, export_limit, include_closing_comparison):
+            assert kind == 'daily' and query.group_by_project
+            assert not include_closing_comparison
+            return data
+    export = WeldingExport(welding_settings(project_root=tmp_path), Service(), None)
+    csv, _ = export.generate('daily', selected, 'csv')
+    assert csv.decode('utf-8-sig').splitlines()[-2:] == [
+        '生产日期,项目号,项目名称,焊接长度(m),焊接时间(h),焊接件数,等待时长(h)',
+        '2026-10-01,归属待核实,—,12.5,待核实,2,待核实',
+    ]
+    html, _ = export.generate('daily', selected, 'html')
+    assert html.count(b'<table>') == 1
+    assert '归属待核实' in html.decode()
+    assert '智能分析' not in html.decode()
+
+
 @pytest.fixture
 def api(state_database):
     app = embedded_app()

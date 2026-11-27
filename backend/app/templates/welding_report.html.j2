@@ -3,7 +3,9 @@
 {% from 'closing_comparison.html.j2' import render_closing_comparison %}
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{ title }}</title>
-<style>{% include 'industrial_report.css.j2' %}</style></head>
+<style>{% include 'industrial_report.css.j2' %}
+.welding-project-table :is(th,td):nth-child(2),.welding-project-table :is(th,td):nth-child(3) { text-align:left; }
+</style></head>
 <body class="industrial-report report-welding">
 <div class="leadership-print industrial-document">
 {{ report_brand(false) }}
@@ -12,6 +14,9 @@
   [('grid','产线','小组立焊接线'), ('calendar','报告周期',report.query.start ~ ' 至 ' ~ report.query.end), ('grid','数据来源','MySQL'), ('clock','生产时区',report.meta.timezone)],
   [('生成时间',report.meta.calculated_at), ('数据更新时间',report.meta.data_updated_at)]) }}
 {% if filters %}<div>筛选条件：{{ filters|join('；') }}</div>{% endif %}
+{% if project_daily_note %}
+<p>{{ project_daily_note }}</p>
+{% else %}
 {% if report.closing_comparison is defined %}
 {{ render_closing_comparison(report.closing_comparison,
   [('part_row_count','参与工件记录数（件）','count')] if kind == 'parts' else
@@ -41,12 +46,13 @@
 const trend={{ report.daily|tojson }};
 echarts.init(document.getElementById('trend'),null,{renderer:'svg'}).setOption({animation:false,grid:{left:65,right:25,top:30,bottom:40},tooltip:{trigger:'axis'},xAxis:{type:'category',data:trend.map(r=>r.production_date)},yAxis:{type:'value',name:'焊接长度(m)'},series:[{type:'bar',data:trend.map(r=>r.weld_length_m),itemStyle:{color:'#386fc7'}}]});
 </script>{% endif %}
-{{ section_title(title ~ '（' ~ report.total ~ '行）') }}<div class="scroll"><table><thead><tr>{% for key,label in columns %}<th>{{ label }}</th>{% endfor %}</tr></thead><tbody>
+{% endif %}
+{{ section_title(title ~ '（' ~ report.total ~ '行）') }}<div class="scroll{% if project_daily_note %} welding-project-table{% endif %}"><table><thead><tr>{% for key,label in columns %}<th>{{ label }}</th>{% endfor %}</tr></thead><tbody>
 {% for row in report['items'] %}<tr>{% for key,label in columns %}<td>{{ row.get(key) if row.get(key) is not none else '待核实/未记录' }}</td>{% endfor %}</tr>{% else %}<tr><td colspan="{{ columns|length }}">当前筛选条件下暂无数据</td></tr>{% endfor %}
 </tbody></table></div>
 
 </section>
-{{ render_analysis(analysis, report, report.query.start, report.query.end) }}
+{% if not project_daily_note %}{{ render_analysis(analysis, report, report.query.start, report.query.end) }}{% endif %}
 <p class="lp-end">报告结束</p>
 </div>
 {% include 'industrial_report.js.j2' %}
