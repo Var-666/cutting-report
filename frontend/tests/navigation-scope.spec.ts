@@ -106,8 +106,8 @@ test('switching lines updates the route, the visible capabilities and the reques
   expect(menus.secondaryMenus.map(menu => menu.key)).toContain('welding-home')
   expect(menus.secondaryMenus.map(menu => menu.key)).not.toContain('cutting-dispatch')
   await router.push('/admin/welding/reports/daily')
-  expect(menus.getSelectedMenuKeyPath('welding-daily', menus.navigationMenus))
-    .toEqual(['type:welding', 'line:weld-a', '/admin/welding/reports', 'welding-daily'])
+  expect(menus.getSelectedMenuKeyPath('welding-report', menus.navigationMenus))
+    .toEqual(['type:welding', 'line:weld-a', 'welding-report'])
 
   const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
     Response.json({ success: true, data: {} }))
@@ -293,7 +293,7 @@ test('route guards use registered line identifiers and still enforce the user ro
   expect(router.currentRoute.value.name).toBe('welding-home')
   expect(getDeviceId()).toBe('weld-a')
   await router.push('/admin/welding/analysis?start=2026-09-01&end=2026-09-02')
-  expect(router.currentRoute.value.name).toBe('welding-daily')
+  expect(router.currentRoute.value.name).toBe('welding-report')
   expect(router.currentRoute.value.query).toMatchObject({ start: '2026-09-01', end: '2026-09-02' })
   await router.push('/admin/cutting/home')
   expect(router.currentRoute.value.name).toBe('welding-home')

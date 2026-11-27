@@ -192,7 +192,10 @@ def test_file_location_migration_preserves_existing_dispatches(postgres,monkeypa
         before=target.execute('SELECT * FROM cutting_dispatches').fetchone()
     assert len(apply_migrations(database))==len(migrations.VERSIONS)
     with database.connect() as connection:
-        assert connection.execute('SELECT * FROM cutting_dispatches').fetchone()=={**before,'file_location':location,'processing_finished_at':None,'processing_finish_by':None,'completion_received_at':None}
+        assert connection.execute('SELECT * FROM cutting_dispatches').fetchone() == {
+            **before, 'file_location': location, 'processing_finished_at': None,
+            'processing_finish_by': None, 'completion_received_at': None, 'uploaded_file_name': None,
+        }
 
 
 def test_ascii_nocase_partial_uniqueness_and_cascade_are_preserved(postgres):

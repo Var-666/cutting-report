@@ -192,7 +192,7 @@ async def export(request: Request, report_type: Literal['daily', 'parts', 'jobs'
     exporter = WeldingExport(instance.settings, instance, application_state(request).pdf_service)
     with source_errors():
         report = await query_requests.run_sync(exporter.read_report, report_type, query, format, _request=request)
-        preparation = query_requests if format == 'csv' else analysis_requests
+        preparation = query_requests if format == 'csv' or (report_type == 'daily' and query.group_by_project) else analysis_requests
         content, media = await preparation.run_sync(exporter.prepare_report, report_type, query, format, report, _request=request)
         if format == 'pdf':
             content, media = await pdf_requests.run_sync(exporter.render_pdf, content, _request=request)

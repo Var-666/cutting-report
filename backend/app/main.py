@@ -21,6 +21,7 @@ from app.api.database import router as database_router
 from app.modules.cutting.analysis_routes import router as analysis_router
 from app.modules.automation.routes import router as automation_router
 from app.modules.cutting.routes import router as cutting_router, callback_router as magic_box_callback_router
+from app.modules.cutting.pdm_routes import router as pdm_integration_router
 from app.api.downloads import router as downloads_router
 from app.api.conditions import router as conditions_router
 from app.api.auth import SESSION_COOKIE, router as auth_router
@@ -326,6 +327,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(automation_router)
     app.include_router(cutting_router)
     app.include_router(magic_box_callback_router)
+    app.include_router(pdm_integration_router)
     app.include_router(downloads_router)
     app.include_router(conditions_router)
     app.include_router(requests_router)

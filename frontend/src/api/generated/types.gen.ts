@@ -1339,6 +1339,36 @@ export type ApiEnvelopePdmBranchOptions = {
 };
 
 /**
+ * ApiEnvelope[PdmCatalogFilesReceipt]
+ */
+export type ApiEnvelopePdmCatalogFilesReceipt = {
+    /**
+     * Success
+     */
+    success: true;
+    data: PdmCatalogFilesReceipt;
+    /**
+     * Request Id
+     */
+    request_id: string;
+};
+
+/**
+ * ApiEnvelope[PdmCatalogSnapshotReceipt]
+ */
+export type ApiEnvelopePdmCatalogSnapshotReceipt = {
+    /**
+     * Success
+     */
+    success: true;
+    data: PdmCatalogSnapshotReceipt;
+    /**
+     * Request Id
+     */
+    request_id: string;
+};
+
+/**
  * ApiEnvelope[PdmOverviewReport]
  */
 export type ApiEnvelopePdmOverviewReport = {
@@ -1806,6 +1836,24 @@ export type ApiEnvelopeListAlarmReport = {
      * Data
      */
     data: Array<AlarmReport>;
+    /**
+     * Request Id
+     */
+    request_id: string;
+};
+
+/**
+ * ApiEnvelope[list[PdmProcessingStatusItem]]
+ */
+export type ApiEnvelopeListPdmProcessingStatusItem = {
+    /**
+     * Success
+     */
+    success: true;
+    /**
+     * Data
+     */
+    data: Array<PdmProcessingStatusItem>;
     /**
      * Request Id
      */
@@ -2741,6 +2789,10 @@ export type CuttingDispatch = {
      * File Location
      */
     file_location?: string | null;
+    /**
+     * Uploaded File Name
+     */
+    uploaded_file_name?: string | null;
     /**
      * Processing Finished At
      */
@@ -5819,6 +5871,334 @@ export type PdmBranchOptions = {
 };
 
 /**
+ * PdmCatalogDirectory
+ */
+export type PdmCatalogDirectory = {
+    /**
+     * Catalog Id
+     */
+    catalog_id: string;
+    /**
+     * Parent Id
+     */
+    parent_id: string | null;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Catalog Type
+     */
+    catalog_type?: string | number | null;
+    /**
+     * Classification Type
+     */
+    classification_type?: string | number | null;
+    /**
+     * Sort Sn
+     */
+    sort_sn?: number | null;
+};
+
+/**
+ * PdmCatalogFile
+ */
+export type PdmCatalogFile = {
+    /**
+     * Version Id
+     */
+    version_id: string;
+    /**
+     * File Path
+     */
+    file_path: string;
+    /**
+     * Version
+     */
+    version?: string | null;
+    /**
+     * Physical File Id
+     */
+    physical_file_id?: string | null;
+    /**
+     * Physical Version Id
+     */
+    physical_version_id?: string | null;
+    /**
+     * Physical Version No
+     */
+    physical_version_no?: string | number | null;
+    /**
+     * Physical File Type
+     */
+    physical_file_type?: string | number | null;
+    /**
+     * Physical File Name
+     */
+    physical_file_name?: string | null;
+    /**
+     * Physical File Date
+     */
+    physical_file_date?: string | null;
+    /**
+     * Physical File Operator
+     */
+    physical_file_operator?: string | null;
+    /**
+     * Physical File Operator Job No
+     */
+    physical_file_operator_job_no?: string | null;
+    /**
+     * Physical Page Size
+     */
+    physical_page_size?: string | null;
+    /**
+     * Physical Version Code
+     */
+    physical_version_code?: string | null;
+    /**
+     * Physical File Count
+     */
+    physical_file_count?: number | null;
+    /**
+     * Document Id
+     */
+    document_id: string;
+    /**
+     * Catalog Id
+     */
+    catalog_id: string;
+    /**
+     * Document No
+     */
+    document_no: string;
+    /**
+     * Document Cname
+     */
+    document_cname?: string | null;
+    /**
+     * Document Ename
+     */
+    document_ename?: string | null;
+    /**
+     * Document State
+     */
+    document_state?: string | number | null;
+    /**
+     * Pbs Info
+     */
+    pbs_info?: string | null;
+    /**
+     * Operator
+     */
+    operator?: string | null;
+    /**
+     * Operator Job No
+     */
+    operator_job_no?: string | null;
+    /**
+     * Operate Time
+     */
+    operate_time?: string | null;
+    /**
+     * Operation Type
+     */
+    operation_type?: string | null;
+    /**
+     * Downloaded By
+     */
+    downloaded_by?: string | null;
+    /**
+     * Downloaded By Job No
+     */
+    downloaded_by_job_no?: string | null;
+    /**
+     * Downloaded At
+     */
+    downloaded_at?: string | null;
+    /**
+     * Downloaded Version
+     */
+    downloaded_version?: string | null;
+    /**
+     * Custom6
+     */
+    custom6?: string | null;
+};
+
+/**
+ * PdmCatalogFileUpdate
+ */
+export type PdmCatalogFileUpdate = {
+    /**
+     * Version Id
+     */
+    version_id: string;
+    /**
+     * File Path
+     */
+    file_path: string;
+    /**
+     * Version
+     */
+    version?: string | null;
+    /**
+     * Physical File Id
+     */
+    physical_file_id?: string | null;
+    /**
+     * Physical Version Id
+     */
+    physical_version_id?: string | null;
+    /**
+     * Physical Version No
+     */
+    physical_version_no?: string | number | null;
+    /**
+     * Physical File Type
+     */
+    physical_file_type?: string | number | null;
+    /**
+     * Physical File Name
+     */
+    physical_file_name?: string | null;
+    /**
+     * Physical File Date
+     */
+    physical_file_date?: string | null;
+    /**
+     * Physical File Operator
+     */
+    physical_file_operator?: string | null;
+    /**
+     * Physical File Operator Job No
+     */
+    physical_file_operator_job_no?: string | null;
+    /**
+     * Physical Page Size
+     */
+    physical_page_size?: string | null;
+    /**
+     * Physical Version Code
+     */
+    physical_version_code?: string | null;
+    /**
+     * Physical File Count
+     */
+    physical_file_count?: number | null;
+    /**
+     * Project Id
+     */
+    project_id: string;
+    /**
+     * Document Id
+     */
+    document_id: string;
+    /**
+     * Expected Version Id
+     */
+    expected_version_id: string;
+};
+
+/**
+ * PdmCatalogFilesReceipt
+ */
+export type PdmCatalogFilesReceipt = {
+    /**
+     * Request Id
+     */
+    request_id: string;
+    /**
+     * Revision
+     */
+    revision: number;
+    /**
+     * Updated Count
+     */
+    updated_count: number;
+};
+
+/**
+ * PdmCatalogFilesRequest
+ */
+export type PdmCatalogFilesRequest = {
+    /**
+     * Request Id
+     */
+    request_id: string;
+    /**
+     * Revision
+     */
+    revision: number;
+    /**
+     * Files
+     */
+    files: Array<PdmCatalogFileUpdate>;
+};
+
+/**
+ * PdmCatalogProject
+ */
+export type PdmCatalogProject = {
+    /**
+     * Project Id
+     */
+    project_id: string;
+    /**
+     * Project Name
+     */
+    project_name: string;
+    /**
+     * Ship No
+     */
+    ship_no: string | null;
+    /**
+     * State
+     */
+    state?: string | number | null;
+    /**
+     * Catalogs
+     */
+    catalogs: Array<PdmCatalogDirectory>;
+    /**
+     * Files
+     */
+    files: Array<PdmCatalogFile>;
+};
+
+/**
+ * PdmCatalogSnapshotReceipt
+ */
+export type PdmCatalogSnapshotReceipt = {
+    /**
+     * Snapshot Id
+     */
+    snapshot_id: string;
+    /**
+     * Revision
+     */
+    revision: number;
+};
+
+/**
+ * PdmCatalogSnapshotRequest
+ */
+export type PdmCatalogSnapshotRequest = {
+    /**
+     * Snapshot Id
+     */
+    snapshot_id: string;
+    /**
+     * Revision
+     */
+    revision: number;
+    /**
+     * Projects
+     */
+    projects: Array<PdmCatalogProject>;
+};
+
+/**
  * PdmCounts
  */
 export type PdmCounts = {
@@ -5876,6 +6256,24 @@ export type PdmOverviewReport = {
     equipment?: PdmCounts | null;
     drawing?: PdmCounts | null;
     meta?: ReportMeta | null;
+};
+
+/**
+ * PdmProcessingStatusItem
+ */
+export type PdmProcessingStatusItem = {
+    /**
+     * File Name
+     */
+    file_name: string;
+    /**
+     * Status
+     */
+    status: 0 | 1 | 2 | 3 | null;
+    /**
+     * Error
+     */
+    error?: 'DISPATCH_UNCONFIRMED' | 'MAGIC_BOX_TIMEOUT' | 'MAGIC_BOX_UNAVAILABLE' | 'HISTORY_INCOMPLETE' | 'AMBIGUOUS_MATCH' | null;
 };
 
 /**
@@ -6031,6 +6429,16 @@ export type PdmSummaryTable = {
      */
     rows: Array<PdmSummaryRow>;
     totals: PdmCounts;
+};
+
+/**
+ * ProcessingStatusRequest
+ */
+export type ProcessingStatusRequest = {
+    /**
+     * File Names
+     */
+    file_names: Array<string>;
 };
 
 /**
@@ -7450,7 +7858,7 @@ export type WeldingDailyReport = {
     /**
      * Items
      */
-    items: Array<WeldingDailyRow>;
+    items: Array<WeldingDailyRow | WeldingProjectDailyRow>;
     /**
      * Total
      */
@@ -8321,6 +8729,44 @@ export type WeldingProject = {
 };
 
 /**
+ * WeldingProjectDailyRow
+ */
+export type WeldingProjectDailyRow = {
+    /**
+     * Production Date
+     */
+    production_date: string;
+    /**
+     * Project No
+     */
+    project_no: string | null;
+    /**
+     * Project Name
+     */
+    project_name: string | null;
+    /**
+     * Project Status
+     */
+    project_status: 'linked' | 'unassigned' | 'ambiguous';
+    /**
+     * Weld Length M
+     */
+    weld_length_m: number;
+    /**
+     * Involved Part Count
+     */
+    involved_part_count: number;
+    /**
+     * Welding Time
+     */
+    welding_time: null;
+    /**
+     * Waiting Time
+     */
+    waiting_time: null;
+};
+
+/**
  * WeldingQuery
  */
 export type WeldingQuery = {
@@ -8372,6 +8818,10 @@ export type WeldingQuery = {
      * Anomalies Only
      */
     anomalies_only?: boolean;
+    /**
+     * Group By Project
+     */
+    group_by_project?: boolean;
     /**
      * Page
      */
@@ -10001,6 +10451,85 @@ export type OverviewApiV1PdmStatisticsOverviewGetResponses = {
 };
 
 export type OverviewApiV1PdmStatisticsOverviewGetResponse = OverviewApiV1PdmStatisticsOverviewGetResponses[keyof OverviewApiV1PdmStatisticsOverviewGetResponses];
+
+export type CatalogSnapshotsApiV1IntegrationsPdmCatalogSnapshotsPostData = {
+    body: PdmCatalogSnapshotRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/integrations/pdm/catalog-snapshots';
+};
+
+export type CatalogSnapshotsApiV1IntegrationsPdmCatalogSnapshotsPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type CatalogSnapshotsApiV1IntegrationsPdmCatalogSnapshotsPostError = CatalogSnapshotsApiV1IntegrationsPdmCatalogSnapshotsPostErrors[keyof CatalogSnapshotsApiV1IntegrationsPdmCatalogSnapshotsPostErrors];
+
+export type CatalogSnapshotsApiV1IntegrationsPdmCatalogSnapshotsPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: ApiEnvelopePdmCatalogSnapshotReceipt;
+};
+
+export type CatalogSnapshotsApiV1IntegrationsPdmCatalogSnapshotsPostResponse = CatalogSnapshotsApiV1IntegrationsPdmCatalogSnapshotsPostResponses[keyof CatalogSnapshotsApiV1IntegrationsPdmCatalogSnapshotsPostResponses];
+
+export type CatalogFilesApiV1IntegrationsPdmFilesPatchData = {
+    body: PdmCatalogFilesRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/integrations/pdm/files';
+};
+
+export type CatalogFilesApiV1IntegrationsPdmFilesPatchErrors = {
+    /**
+     * Revision, file version or dispatch conflict
+     */
+    409: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type CatalogFilesApiV1IntegrationsPdmFilesPatchError = CatalogFilesApiV1IntegrationsPdmFilesPatchErrors[keyof CatalogFilesApiV1IntegrationsPdmFilesPatchErrors];
+
+export type CatalogFilesApiV1IntegrationsPdmFilesPatchResponses = {
+    /**
+     * Successful Response
+     */
+    200: ApiEnvelopePdmCatalogFilesReceipt;
+};
+
+export type CatalogFilesApiV1IntegrationsPdmFilesPatchResponse = CatalogFilesApiV1IntegrationsPdmFilesPatchResponses[keyof CatalogFilesApiV1IntegrationsPdmFilesPatchResponses];
+
+export type ProcessingStatusApiV1IntegrationsPdmProcessingStatusPostData = {
+    body: ProcessingStatusRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/integrations/pdm/processing-status';
+};
+
+export type ProcessingStatusApiV1IntegrationsPdmProcessingStatusPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ProcessingStatusApiV1IntegrationsPdmProcessingStatusPostError = ProcessingStatusApiV1IntegrationsPdmProcessingStatusPostErrors[keyof ProcessingStatusApiV1IntegrationsPdmProcessingStatusPostErrors];
+
+export type ProcessingStatusApiV1IntegrationsPdmProcessingStatusPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: ApiEnvelopeListPdmProcessingStatusItem;
+};
+
+export type ProcessingStatusApiV1IntegrationsPdmProcessingStatusPostResponse = ProcessingStatusApiV1IntegrationsPdmProcessingStatusPostResponses[keyof ProcessingStatusApiV1IntegrationsPdmProcessingStatusPostResponses];
 
 export type ProductionLinesApiV1ProductionLinesGetData = {
     body?: never;
@@ -12222,6 +12751,10 @@ export type DashboardApiV1WeldingDashboardGetData = {
          */
         anomalies_only?: boolean;
         /**
+         * Group By Project
+         */
+        group_by_project?: boolean;
+        /**
          * Page
          */
         page?: number;
@@ -12312,6 +12845,10 @@ export type DailyApiV1WeldingStatisticsDailyGetData = {
          * Anomalies Only
          */
         anomalies_only?: boolean;
+        /**
+         * Group By Project
+         */
+        group_by_project?: boolean;
         /**
          * Page
          */
@@ -12404,6 +12941,10 @@ export type PartsApiV1WeldingPartsGetData = {
          */
         anomalies_only?: boolean;
         /**
+         * Group By Project
+         */
+        group_by_project?: boolean;
+        /**
          * Page
          */
         page?: number;
@@ -12495,6 +13036,10 @@ export type JobsApiV1WeldingJobsGetData = {
          */
         anomalies_only?: boolean;
         /**
+         * Group By Project
+         */
+        group_by_project?: boolean;
+        /**
          * Page
          */
         page?: number;
@@ -12585,6 +13130,10 @@ export type EquipmentApiV1WeldingEquipmentSummaryGetData = {
          * Anomalies Only
          */
         anomalies_only?: boolean;
+        /**
+         * Group By Project
+         */
+        group_by_project?: boolean;
         /**
          * Page
          */
@@ -12792,6 +13341,10 @@ export type ExportApiV1WeldingExportGetData = {
          * Anomalies Only
          */
         anomalies_only?: boolean;
+        /**
+         * Group By Project
+         */
+        group_by_project?: boolean;
         /**
          * Page
          */

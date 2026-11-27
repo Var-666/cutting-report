@@ -54,6 +54,10 @@ class Source(Repository):
         self.calls['parts'] += 1
         return [{'id': query.page, 'serial_number': 'part'}], self.count if total is None else total
 
+    def daily_by_project(self, session, query, *, limit=None):
+        self.calls['daily_by_project'] += 1
+        return [{'production_date': query.start.isoformat(), 'project_no': f'P{query.page}'}], self.count
+
 
 @pytest.mark.parametrize('kind', ['jobs', 'parts'])
 def test_paging_uses_one_live_count_with_identical_predicates_and_keeps_cached_statistics(configured, kind):
@@ -340,8 +344,9 @@ def test_refresh_plan_warms_each_default_page_with_homepage_first(configured, mo
     month_end = selected.replace(day=monthrange(selected.year, selected.month)[1])
     periods = [(payload['query']['start'], payload['query']['end']) for payload, _ in plan]
     assert periods == [((selected - timedelta(days=6)).isoformat(), selected.isoformat()),
-                       (month_start.isoformat(), month_end.isoformat()), *[(selected.isoformat(), selected.isoformat())] * 3]
-    assert [payload['report_type'] for payload, _ in plan] == ['dashboard', 'page:daily', 'page:daily', 'page:jobs', 'page:parts']
+                       (month_start.isoformat(), month_end.isoformat()), (selected.isoformat(), selected.isoformat())]
+    assert [payload['report_type'] for payload, _ in plan] == ['dashboard', 'page:daily', 'page:daily']
+    assert plan[-1][0]['query']['group_by_project'] is True
     assert all(interval == max(30, cfg.report_background_refresh_seconds) for _, interval in plan)
     owner = queue.acquire('worker:test-consumer', ttl=30)
     for payload, interval in plan:
@@ -357,9 +362,9 @@ def test_refresh_plan_warms_each_default_page_with_homepage_first(configured, mo
     assert overview['summary']['job_count'] == 3
     assert overview['meta']['report_data']['source'] == 'snapshot'
     assert not overview['meta']['report_data']['stale']
-    for kind in ('dashboard', 'daily', 'jobs', 'parts', 'equipment'):
+    for kind in ('dashboard', 'daily'):
         current = WeldingQuery(start=selected - timedelta(days=6) if kind == 'dashboard' else selected,
-                               end=selected, page_size=10)
+                               end=selected, page_size=10, group_by_project=kind == 'daily')
         result = restarted.dashboard(current) if kind == 'dashboard' else restarted.page(kind, current)
         assert result['query'] == current.model_dump(mode='json')
         assert result['summary']['job_count'] == 3
@@ -367,6 +372,8 @@ def test_refresh_plan_warms_each_default_page_with_homepage_first(configured, mo
         assert result['meta']['report_data']['refreshed_at']
         assert result['meta']['report_data']['source'] in ('snapshot', 'cache')
         assert not result['meta']['report_data']['refreshing']
+        if kind == 'daily':
+            assert result['items'][0]['project_no'] == 'P1'
     assert source.calls == before, 'default pages must reuse scheduled snapshots even after service restart'
 
 

@@ -151,8 +151,8 @@ class FileDownloadService:
             raise DownloadError(str(exc)) from None
         if actual != expected:
             raise DownloadError("文档文件路径已变化，请刷新文件清单后重新选择", 409)
-        if self.source.mode == "http" and self.pdm.mode != "sqlserver":
-            raise DownloadError("请先启用真实 PDM 数据库，不能用模拟清单请求真实文件服务")
+        if self.source.mode == "http" and self.pdm.mode not in {"sqlserver", "postgres"}:
+            raise DownloadError("请先启用真实 PDM 文件清单，不能用模拟清单请求真实文件服务")
         if not self.source.status()["enabled"]:
             raise DownloadError("文件来源未启用或配置无效，请先配置下载服务", 503)
         if not self._slots.acquire(blocking=False):

@@ -17,12 +17,25 @@ const props = defineProps({
   loading: Boolean,
   paginate: { type: Boolean, default: true },
 })
-const emit = defineEmits<{ page: [page: number]; detail: [row: WeldingJobRow | WeldingPartRow]; copy: [value: string] }>()
+const emit = defineEmits<{ page: [page: number]; detail: [row: WeldingJobRow | WeldingPartRow]; copy: [value: string]; day: [date: string] }>()
 const columns = computed(() => {
-  const fields = props.kind === 'seams' ? weldingColumns.seams : weldingColumns[props.kind].filter(([key]) => weldingVisibleColumns[props.kind].includes(key))
+  const columns = weldingColumns[props.kind]
+  const fields = props.kind === 'seams' || props.kind === 'projectDaily'
+    ? columns : columns.filter(([key]) => weldingVisibleColumns[props.kind].includes(key))
   const values: DataTableBaseColumn<WeldingRow>[] = fields.map(([key, title], index): DataTableBaseColumn<WeldingRow> => ({ key, title, ...weldingColumnLayout[key], fixed: index === 0 ? 'left' : undefined, titleAlign: weldingColumnLayout[key].align, ellipsis: { tooltip: true },
     render: row => {
       const value = (row as unknown as DataRow)[key]
+      if ('project_status' in row && key === 'production_date') {
+        const label = weldingDisplay(row.production_date, key)
+        return h(NButton, {
+          text: true, type: 'primary', 'aria-label': `查看${label}的焊接作业明细`,
+          onClick: () => emit('day', row.production_date),
+        }, { default: () => label })
+      }
+      if ('project_status' in row && !value) {
+        if (key === 'project_no') return row.project_status === 'ambiguous' ? '归属待核实' : '未归属项目'
+        if (key === 'project_name') return '—'
+      }
       if (key === 'serial_number') return h(NButton, { text: true, title: `复制：${value || ''}`, disabled: !value, onClick: () => emit('copy', String(value || '')) }, { default: () => weldingDisplay(value, key) })
       if (key === 'state_label' && 'quality_reasons' in row) return h('div', { class: 'welding-state' }, [
         h(NTag, { size: 'small', bordered: false }, { default: () => weldingDisplay(value, key) }),
@@ -36,7 +49,10 @@ const columns = computed(() => {
   if (props.kind === 'parts' || props.kind === 'jobs') values.push({ key: 'actions', title: '详情', width: 120, fixed: 'right', align: 'center', titleAlign: 'center', render: row => 'weld_type_label' in row || 'project_no' in row ? h(NButton, { size: 'small', onClick: () => emit('detail', row as unknown as WeldingJobRow | WeldingPartRow) }, { default: () => props.kind === 'parts' ? '工件与焊缝' : '作业详情' }) : null })
   return values
 })
-const rowKey = (row: WeldingRow) => 'id' in row ? row.id : 'production_date' in row ? row.production_date : `${row.device_no}:${row.robot_no}`
+const rowKey = (row: WeldingRow) => {
+  if ('project_status' in row) return JSON.stringify([row.production_date, row.project_status, row.project_no])
+  return 'id' in row ? row.id : 'production_date' in row ? row.production_date : `${row.device_no}:${row.robot_no}`
+}
 </script>
 
 <template>

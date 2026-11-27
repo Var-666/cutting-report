@@ -1,5 +1,4 @@
 import type { RouteRecordRaw } from 'vue-router'
-const view = () => import('../views/WeldingReportView.vue')
 
 export const weldingRoutes: RouteRecordRaw = {
   path: 'welding',
@@ -8,12 +7,13 @@ export const weldingRoutes: RouteRecordRaw = {
   children: [
     { path: '', redirect: '/admin/welding/home' },
     { path: 'home', name: 'welding-home', component: () => import('../views/WeldingHomeView.vue'), meta: { title: '产线概览', icon: 'home' } },
-    { path: 'reports', meta: { title: '生产报表', icon: 'report' }, children: [
-      { path: 'daily', name: 'welding-daily', component: view, props: { kind: 'daily' }, meta: { title: '生产统计报表', icon: 'chart' } },
-      { path: 'parts', name: 'welding-parts', component: view, props: { kind: 'parts' }, meta: { title: '工件生产报表', icon: 'factory' } },
-      { path: 'jobs', name: 'welding-jobs', component: view, props: { kind: 'jobs' }, meta: { title: '焊接作业报表', icon: 'activity' } },
-      { path: 'equipment', name: 'welding-equipment', component: view, props: { kind: 'equipment' }, meta: { title: '设备效能报表', icon: 'zap' } },
-    ] },
-    { path: 'analysis', redirect: to => ({ path: '/admin/welding/reports/daily', query: to.query }) },
+    { path: 'reports', name: 'welding-report', component: () => import('../views/WeldingReportView.vue'),
+      meta: { title: '生产统计报表', icon: 'report' } },
+    { path: 'reports/daily', redirect: to => ({ name: 'welding-report', query: to.query }) },
+    { path: 'reports/:section(parts|jobs|equipment)', redirect: to => {
+      const { start, end, device_no, project_no } = to.query
+      return { name: 'welding-report', params: {}, query: { start, end, device_no, project_no } }
+    } },
+    { path: 'analysis', redirect: to => ({ name: 'welding-report', query: to.query }) },
   ],
 }

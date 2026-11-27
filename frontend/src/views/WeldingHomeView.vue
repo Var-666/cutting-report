@@ -67,17 +67,10 @@ const quality = computed(() => [
   { label: '未关联工件的有效流水号', value: report.value?.meta.unlinked_part_count },
   { label: '存在多条工件归属的流水号', value: report.value?.meta.ambiguous_part_count },
 ])
-const links = [
-  { kind: 'daily', icon: 'chart' }, { kind: 'jobs', icon: 'activity' },
-  { kind: 'parts', icon: 'grid' }, { kind: 'equipment', icon: 'factory' },
-] as const
 const reportQuery = computed(() => {
   const { start, end, device_no } = applied.value
   return { start, end, ...(device_no != null && device_no !== '' ? { device_no: String(device_no) } : {}) }
 })
-function reportLink(kind: typeof links[number]['kind']) {
-  return router.resolve({ name: `welding-${kind}`, query: reportQuery.value }).fullPath
-}
 let controller: AbortController | undefined
 let timer: ReturnType<typeof setTimeout> | undefined
 let generation = 0
@@ -129,9 +122,6 @@ async function copy(value: string) {
   try { await navigator.clipboard.writeText(value); notice.value = '流水号已复制' }
   catch { notice.value = '复制失败，请选择流水号后手动复制' }
 }
-function goToPart() {
-  if (detailJob.value?.serial_number) router.push({ name: 'welding-parts', query: { ...reportQuery.value, serial_number: detailJob.value.serial_number } }).catch(reportAsyncError)
-}
 watch([() => deviceSelection.id, () => line.value?.source_key, () => sourceEnabled.value,
   () => line.value?.type, () => JSON.stringify(query.value)], () => {
   report.value = null
@@ -162,25 +152,25 @@ onBeforeUnmount(() => { disposed = true; generation += 1; clearTimeout(timer); c
       <div class="welding-home-meta"><ReportDataStatus v-if="report.meta.report_data" :meta="statusMeta" :busy="loading" @refresh="load(true)" /><span :title="`焊接生产时区：${report.meta.timezone || '未知'}`">区间统计：{{ rangeLabel }}</span></div>
       <section class="welding-home-grid" aria-label="生产趋势与工艺结构">
         <NCard :bordered="false" size="small" class="card-wrapper">
-          <template #header><HomeSectionHeader :title="trendTitle" icon="trend" :to="reportLink('daily')" action="生产统计" /></template>
+          <template #header><HomeSectionHeader :title="trendTitle" icon="trend" :to="router.resolve({ name: 'welding-report', query: reportQuery }).fullPath" action="生产统计" /></template>
           <div class="welding-home-chart"><WeldingChart v-if="daily.length" :option="trendOption" label="每日焊接长度与作业次数" /><NEmpty v-else description="当前范围暂无生产趋势" /></div>
           <details v-if="daily.length" class="welding-chart-data"><summary>查看生产趋势数据</summary><div class="welding-chart-data-scroll" role="region" aria-label="生产趋势数据" tabindex="0"><table><caption>每日焊接长度与作业次数（{{ formatChineseDate(applied.start) }} 至 {{ formatChineseDate(applied.end) }}）</caption><thead><tr><th scope="col">日期</th><th scope="col">焊接长度(m)</th><th scope="col">作业次数</th></tr></thead><tbody><tr v-for="row in daily" :key="row.production_date"><th scope="row" :title="row.production_date"><span>{{ formatChineseDate(row.production_date) }}</span></th><td :title="weldingDisplay(row.weld_length_m, 'weld_length_m')"><span>{{ weldingDisplay(row.weld_length_m, 'weld_length_m') }}</span></td><td :title="weldingDisplay(row.job_count, 'job_count')"><span>{{ weldingDisplay(row.job_count, 'job_count') }}</span></td></tr></tbody></table></div></details>
         </NCard>
         <NCard :bordered="false" size="small" class="card-wrapper">
-          <template #header><HomeSectionHeader title="焊接工艺结构" icon="activity" :to="reportLink('jobs')" action="查看作业" /></template>
+          <template #header><HomeSectionHeader title="焊接工艺结构" icon="activity" /></template>
           <div class="welding-home-chart"><WeldingChart v-if="processes.some(row => row.length !== null && row.length > 0)" :option="processOption" label="按焊接长度统计的工艺结构，包含未知工艺" /><NEmpty v-else description="暂无有效工艺长度数据" /></div>
           <details v-if="processes.some(row => row.length !== null && row.length > 0)" class="welding-chart-data"><summary>查看工艺结构数据</summary><div class="welding-chart-data-scroll" role="region" aria-label="工艺结构数据" tabindex="0"><table><caption>各工艺焊接长度（{{ formatChineseDate(applied.start) }} 至 {{ formatChineseDate(applied.end) }}）</caption><thead><tr><th scope="col">焊接工艺</th><th scope="col">焊接长度(m)</th></tr></thead><tbody><tr v-for="row in processes" :key="row.key"><th scope="row" :title="row.name"><span>{{ row.name }}</span></th><td :title="weldingDisplay(row.length, 'weld_length_m')"><span>{{ weldingDisplay(row.length, 'weld_length_m') }}</span></td></tr></tbody></table></div></details>
         </NCard>
       </section>
       <section class="welding-home-grid" aria-label="设备贡献与数据核查">
         <NCard :bordered="false" size="small" class="card-wrapper">
-          <template #header><HomeSectionHeader title="设备产出对比" icon="factory" :to="reportLink('equipment')" action="查看设备效能报表" /></template>
+          <template #header><HomeSectionHeader title="设备产出对比" icon="factory" /></template>
           <p v-if="report?.meta?.pending_metrics?.device_distribution" class="welding-home-note">{{ report.meta.pending_metrics.device_distribution }}</p>
           <div class="welding-home-chart"><WeldingChart v-if="devices.length" :option="deviceOption" label="按累计焊接长度排序的设备产出" /><NEmpty v-else description="暂无设备产出数据" /></div>
           <details v-if="devices.length" class="welding-chart-data"><summary>查看设备产出数据</summary><div class="welding-chart-data-scroll" role="region" aria-label="设备产出数据" tabindex="0"><table><caption>各设备累计焊接长度（{{ formatChineseDate(applied.start) }} 至 {{ formatChineseDate(applied.end) }}）</caption><thead><tr><th scope="col">设备</th><th scope="col">焊接长度(m)</th></tr></thead><tbody><tr v-for="row in devices" :key="String(row.device_no)"><th scope="row" :title="`设备 ${row.device_no ?? '未记录'}`"><span>设备 {{ row.device_no ?? '未记录' }}</span></th><td :title="weldingDisplay(row.weld_length_m, 'weld_length_m')"><span>{{ weldingDisplay(row.weld_length_m, 'weld_length_m') }}</span></td></tr></tbody></table></div></details>
         </NCard>
         <NCard :bordered="false" size="small" class="card-wrapper">
-          <template #header><HomeSectionHeader title="数据核查概况" icon="search" :to="reportLink('jobs')" action="核查作业" /></template>
+          <template #header><HomeSectionHeader title="数据核查概况" icon="search" /></template>
           <dl class="welding-home-quality"><div v-for="item in quality" :key="item.label"><dt>{{ item.label }}</dt><dd :class="{ 'has-candidates': item.value !== undefined && item.value > 0 }">{{ item.value ?? '未提供' }}</dd></div></dl>
           <p class="welding-home-note">各项候选可重叠，数量不可相加；数据核查不代表设备故障。</p>
         </NCard>
@@ -188,16 +178,16 @@ onBeforeUnmount(() => { disposed = true; generation += 1; clearTimeout(timer); c
     </template>
     <div class="welding-home-bottom" :class="{ 'welding-home-bottom--single': !report }">
       <NCard v-if="report" :bordered="false" size="small" class="card-wrapper welding-recent">
-        <template #header><HomeSectionHeader title="最近焊接作业" icon="tasks" :to="reportLink('jobs')" action="查看全部作业" /></template>
+        <template #header><HomeSectionHeader title="最近焊接作业" icon="tasks" /></template>
         <WeldingTable kind="jobs" :items="report.items.slice(0, 10)" :paginate="false" @detail="openJob" @copy="copy" />
         <p class="welding-home-note">原始状态含义待确认。</p>
       </NCard>
       <NCard :bordered="false" size="small" class="card-wrapper welding-shortcuts">
         <template #header><HomeSectionHeader title="生产报表" icon="report" /></template>
         <nav class="welding-home-links" aria-label="焊接报表快捷入口">
-          <RouterLink v-for="link in links" :key="link.kind" :to="{ name: `welding-${link.kind}`, query: reportQuery }">
-            <span class="welding-link-icon"><AppIcon :name="link.icon" :size="20" tone="current" /></span>
-            <strong>{{ weldingTitles[link.kind] }}</strong>
+          <RouterLink :to="{ name: 'welding-report', query: reportQuery }">
+            <span class="welding-link-icon"><AppIcon name="chart" :size="20" tone="current" /></span>
+            <strong>{{ weldingTitles.daily }}</strong>
             <AppIcon name="chevron-right" :size="16" tone="current" />
           </RouterLink>
         </nav>
@@ -205,7 +195,7 @@ onBeforeUnmount(() => { disposed = true; generation += 1; clearTimeout(timer); c
     </div>
     <NDrawer v-model:show="detailOpen" width="min(760px, 100vw)" aria-label="焊接作业详情">
       <NDrawerContent title="焊接作业详情" closable>
-      <template v-if="detailJob"><WeldingRecord kind="jobs" :row="detailJob" /><NButton :disabled="!detailJob.serial_number" @click="goToPart">查询该流水号的工件</NButton></template>
+      <WeldingRecord v-if="detailJob" kind="jobs" :row="detailJob" />
       </NDrawerContent>
     </NDrawer>
   </div>

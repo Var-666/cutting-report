@@ -7,6 +7,7 @@ from psycopg import Connection
 from typing import Any, Iterable
 from uuid import uuid4
 
+from app.database.pdm_catalog import CATALOG_PUBLICATION_LOCK
 from app.database.postgres import PostgresDatabase, PostgresRepository, lock_key
 
 
@@ -289,6 +290,21 @@ class DispatchRepository(PostgresRepository):
                     WHERE dispatch_id=%s""", (finished_at, finish_by, received_at, item["dispatch_id"]))
             return True
 
+    def processing_candidates(self, file_names: list[str]) -> list[dict[str, Any]]:
+        with self.connect() as connection:
+            return connection.execute("""
+                SELECT d.document_no, d.version, d.relative_path, d.machine_ip, d.sent_at,
+                       COALESCE(d.uploaded_file_name, dl.payload::jsonb->>'filename') AS filename
+                FROM cutting_dispatches d
+                LEFT JOIN cutting_downloads dl ON dl.download_id = d.download_id
+                WHERE d.is_simulation = 0
+                  AND (d.sent_at IS NOT NULL OR d.status IN ('sent', 'pushing')
+                       OR d.stage IN ('upload_unknown', 'assign_unknown', 'cancel_unknown')
+                       OR (d.status = 'push_failed' AND d.stage IS NULL))
+                  AND (COALESCE(d.uploaded_file_name, dl.payload::jsonb->>'filename') IS NULL
+                       OR lower(COALESCE(d.uploaded_file_name, dl.payload::jsonb->>'filename')) = ANY(%s))
+                """, (file_names,)).fetchall()
+
     def daily_dispatch_counts(self, *, sent_start: str, sent_end: str, timezone: str,
                           machine_ip: str | None) -> tuple[dict[str, int], dict[str, int], list[str]]:
         where, parameters = self._history_filter(sent_start=sent_start, sent_end=sent_end, machine_ip=machine_ip)
@@ -339,10 +355,12 @@ class DispatchRepository(PostgresRepository):
         file_sha256: str | None = None,
         ship_no: str | None = None,
         segment_name: str | None = None,
+        uploaded_file_name: str | None = None,
         increment_attempt: bool = False,
         expected_stage: str | None = None,
         expected_attempt_count: int | None = None,
         claim_exclusive: bool = False,
+        require_catalog_version: bool = False,
     ) -> dict[str, Any] | None:
         if status not in DISPATCH_STATUSES:
             raise ValueError("不支持的派发状态")
@@ -353,6 +371,14 @@ class DispatchRepository(PostgresRepository):
         downloaded_at = now if status == "downloaded" else None
         sent_at = now if status == "sent" else None
         with self.connect() as connection:
+            if require_catalog_version:
+                lock_key(connection, CATALOG_PUBLICATION_LOCK)
+                current = connection.execute('''SELECT 1 FROM cutting_dispatches d
+                    JOIN pdm_catalog_files f ON f.document_id=d.document_id AND f.version_id=d.version_id
+                        AND f.payload->>'file_path'=d.relative_path
+                    WHERE d.dispatch_id=%s''', (dispatch_id,)).fetchone()
+                if current is None:
+                    return None
             if claim_exclusive:
                 item = connection.execute(
                     "SELECT * FROM cutting_dispatches WHERE dispatch_id = %s", (dispatch_id,)
@@ -373,6 +399,7 @@ class DispatchRepository(PostgresRepository):
                     file_sha256 = COALESCE(%s, file_sha256),
                     ship_no = COALESCE(%s, ship_no),
                     segment_name = COALESCE(%s, segment_name),
+                    uploaded_file_name = COALESCE(%s, uploaded_file_name),
                     attempt_count = attempt_count + %s,
                     attempted_at = CASE WHEN %s = 1 THEN %s ELSE attempted_at END,
                     downloaded_at = COALESCE(%s, downloaded_at),
@@ -392,6 +419,7 @@ class DispatchRepository(PostgresRepository):
                     file_sha256,
                     ship_no,
                     segment_name,
+                    uploaded_file_name,
                     int(increment_attempt),
                     int(increment_attempt),
                     now,

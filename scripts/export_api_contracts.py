@@ -19,6 +19,7 @@ from app.api.auth import status_router
 from app.api.operations import router as operations_router
 from app.api.database_monitors import router as database_monitors_router
 from app.api.pdm_statistics import router as pdm_statistics_router
+from app.modules.cutting.pdm_routes import router as pdm_integration_router
 
 
 def api_schema() -> dict:
@@ -27,6 +28,7 @@ def api_schema() -> dict:
     app.include_router(database_monitors_router)
     app.include_router(operations_router)
     app.include_router(pdm_statistics_router)
+    app.include_router(pdm_integration_router)
     for router in (production_lines.router, devices.router, workshop.router, cutting.router, cutting.callback_router, alarms.router, database.router, automation.router, configuration.router, welding.router, leadership.router, equipment.router, analysis.router, energy.router, reports.router, options.router):
         app.include_router(router)
     return app.openapi()

@@ -458,7 +458,8 @@ def test_real_push_combines_ship_segment_and_uploaded_filename_in_task_name(stat
     restarted.initialize()
     saved = restarted.get(draft["dispatch_id"])
     assert (saved["ship_no"], saved["segment_name"]) == ("CMYZ0177", "806C")
-    assert client.uploads[0]["task_name"] == f"CMYZ0177_806C_{client.uploads[0]['file_path'].name}"
+    assert client.uploads[0]["task_name"] == f"CMYZ0177_806C_V1.0_{client.uploads[0]['file_path'].name}"
+    assert sent["uploaded_file_name"] == saved["uploaded_file_name"] == client.uploads[0]["task_name"]
     assert client.uploads[0]["task_name"].endswith(".GEN")
     assert client.assignments == [{
         "task_identifier": draft["task_identifier"],
@@ -492,7 +493,7 @@ def test_push_can_start_from_selected_download_without_file_search(state_databas
 
     assert draft["status"] == "downloaded"
     assert sent["status"] == "sent"
-    assert client.uploads[0]["task_name"] == f"CMYZ0177_806C_{downloaded['filename']}"
+    assert client.uploads[0]["task_name"] == f"CMYZ0177_806C_V1.0_{downloaded['filename']}"
     assert sent["local_file_cleanup"] == {
         "deleted": True,
         "already_deleted": False,
@@ -1235,11 +1236,12 @@ def test_task_name_uses_ship_number_not_project_display_name(state_database, tmp
     service, _, admin = _push_service(state_database, tmp_path, client)
     service.pdm.projects[0]["ship_no"] = "CMIP-F262004"
     service.pdm.projects[0]["project_name"] = "3800m³LEG罐-1"
+    service.pdm.files[0].update(version="2", document_no="Z806C080A001.gen")
     draft = service.create_dispatch(document_id=service.pdm.files[0]["document_id"],
         machine_ip="10.1.133.197", material="A0", thickness=8, quantity=1, user=admin)
     service.execute_dispatch(draft["dispatch_id"], user=admin, segment_name="ignored-for-standard")
-    assert client.uploads[0]["task_name"] == "CMIP-F262004_806C_Z806C080A001.GEN"
-    assert client.uploads[0]["file_path"].name == "Z806C080A001.GEN"
+    assert client.uploads[0]["task_name"] == "CMIP-F262004_806C_V2_Z806C080A001.gen"
+    assert client.uploads[0]["file_path"].name == "Z806C080A001.gen"
 
 
 def test_nonstandard_task_requires_manual_segment_before_downloading_or_uploading(state_database, tmp_path):
@@ -1254,7 +1256,7 @@ def test_nonstandard_task_requires_manual_segment_before_downloading_or_uploadin
     assert not client.assignments
     assert service.downloads.repository.list(page=1, page_size=10)[1] == 0
     service.execute_dispatch(draft["dispatch_id"], user=admin, segment_name=" 806C ")
-    assert client.uploads[0]["task_name"] == "CMYZ0177_806C_custom.GEN"
+    assert client.uploads[0]["task_name"] == "CMYZ0177_806C_V1.0_custom.GEN"
     saved = service.get_dispatch(draft["dispatch_id"])
     assert (saved["ship_no"], saved["segment_name"]) == ("CMYZ0177", "806C")
 

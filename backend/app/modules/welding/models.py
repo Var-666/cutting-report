@@ -24,6 +24,7 @@ class WeldingQuery(BaseModel):
     section_no: str = Field(default='', max_length=255)
     part_no: str = Field(default='', max_length=255)
     anomalies_only: bool = False
+    group_by_project: bool = False
     page: int = Field(default=1, ge=1, le=100000)
     page_size: int = Field(default=20, ge=1, le=100)
     sort_by: Literal['time', 'length', 'id'] = 'time'

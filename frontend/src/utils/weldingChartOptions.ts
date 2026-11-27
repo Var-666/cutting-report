@@ -2,16 +2,17 @@ import type { EChartsOption } from 'echarts'
 import type { WeldingDailyRow } from '../types/welding'
 import type { weldingProcessRows } from './weldingReport'
 
-export function weldingTrendOption(rows: WeldingDailyRow[], color: string, secondary: string): EChartsOption {
+export function weldingTrendOption(rows: WeldingDailyRow[], color: string, secondary: string, countBy: 'job_count' | 'involved_part_count' = 'job_count'): EChartsOption {
+  const count = countBy === 'job_count' ? { name: '作业次数', unit: '次' } : { name: '焊接件数', unit: '件' }
   return {
     color: [color, secondary], tooltip: { trigger: 'axis', confine: true },
     legend: { top: 8, itemWidth: 12, itemHeight: 8 },
     grid: { left: 52, right: 44, top: 60, bottom: 32, containLabel: true },
     xAxis: { type: 'category', data: rows.map(row => row.production_date.slice(5)), axisTick: { show: false } },
-    yAxis: [{ type: 'value', name: 'm', splitNumber: 3 }, { type: 'value', name: '次', minInterval: 1, splitLine: { show: false } }],
+    yAxis: [{ type: 'value', name: 'm', splitNumber: 3 }, { type: 'value', name: count.unit, minInterval: 1, splitLine: { show: false } }],
     series: [
       { name: '焊接长度', type: 'bar', barMaxWidth: 26, itemStyle: { borderRadius: [3, 3, 0, 0] }, data: rows.map(row => row.weld_length_m) },
-      { name: '作业次数', type: 'line', yAxisIndex: 1, symbolSize: 6, lineStyle: { width: 2 }, data: rows.map(row => row.job_count) },
+      { name: count.name, type: 'line', yAxisIndex: 1, symbolSize: 6, lineStyle: { width: 2 }, data: rows.map(row => row[countBy]) },
     ],
   }
 }

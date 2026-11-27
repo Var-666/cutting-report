@@ -143,7 +143,7 @@ class WeldingService:
     def _analysis_scope(kind: ReportType, query: WeldingQuery) -> str:
         if kind == 'parts':
             query = query.model_copy(update={'part_state': query.part_state if query.part_state is not None else query.state, 'state': None})
-        return fingerprint((kind, query.model_dump(mode='json', exclude={'page', 'page_size', 'sort_by', 'descending'})))
+        return fingerprint((kind, query.model_dump(mode='json', exclude={'page', 'page_size', 'sort_by', 'descending', 'group_by_project'})))
 
     def _analysis_key(self, version: str, kind: ReportType, query: WeldingQuery) -> str:
         source = self.analysis_metadata.analysis_scope if self.analysis_metadata else (self.settings.device_id, self.settings.source_fingerprint)
@@ -282,6 +282,7 @@ class WeldingService:
         repo = self.repository
         if kind == 'parts':
             query = query.model_copy(update={'part_state': query.part_state if query.part_state is not None else query.state, 'state': None})
+        grouped = kind == 'daily' and query.group_by_project
         statistics = self.fetch_summary(kind, query, force=force) if self.snapshot_service and export_limit is None and not live else None
         today_summary = None
         if statistics is not None and dashboard:
@@ -292,7 +293,7 @@ class WeldingService:
             statistics.meta['today_data_as_of'] = today_data.meta['data_as_of']
             statistics.meta['stale'] |= today_data.meta['stale']
             statistics.meta['refreshing'] |= today_data.meta['refreshing']
-        scope = repo.client.snapshot() if statistics is None or kind in ('jobs', 'parts') else nullcontext(None)
+        scope = repo.client.snapshot() if statistics is None or grouped or kind in ('jobs', 'parts') else nullcontext(None)
         comparison = None
         with scope as session:
             if statistics is not None:
@@ -331,6 +332,9 @@ class WeldingService:
                 raw, total = repo.jobs(session, query, limit=export_limit, total=None if statistics is not None else summary['source_rows'])
             elif kind == 'parts':
                 raw, total = repo.parts(session, query, limit=export_limit, total=None if statistics is not None else summary['part_row_count'])
+            elif grouped:
+                assert session is not None
+                raw, total = repo.daily_by_project(session, query, limit=export_limit)
             else:
                 raw, total = self._aggregate_rows(kind, query, daily, equipment, export_limit)
             rows = [mapped_row(row, kind) for row in raw] if kind in ('parts', 'jobs') else raw
@@ -389,7 +393,7 @@ class WeldingService:
         return query.model_dump(exclude=excluded) == WeldingQuery(start=query.start, end=query.end).model_dump(exclude=excluded)
 
     def _snapshot_key(self, query: WeldingQuery, report_type: str = 'statistics') -> ReportKey:
-        if report_type in ('page:daily', 'page:equipment'):
+        if report_type == 'page:equipment' or (report_type == 'page:daily' and not query.group_by_project):
             # Both views already contain every daily/equipment group, not raw job/part details.
             query = self._aggregate_query(query)
             report_type = 'page:daily'
@@ -397,6 +401,8 @@ class WeldingService:
             query = query.model_copy(update={'page': 1, 'page_size': 10, 'sort_by': 'time', 'descending': True})
         page = report_type == 'dashboard' or report_type.startswith('page:')
         excluded = {'start', 'end'} if page else {'start', 'end', 'page', 'page_size', 'sort_by', 'descending'}
+        if not query.group_by_project:
+            excluded.add('group_by_project')
         filters = query.model_dump(mode='json', exclude=excluded)
         return ReportKey(self.settings.device_id, 'statistics' if not page and self.snapshot_eligible(query) else report_type, query.start.isoformat(), query.end.isoformat(), filters, self.source_identity())
 
@@ -418,9 +424,10 @@ class WeldingService:
             query = query.model_copy(update={'page': 1, 'page_size': 10, 'sort_by': 'time', 'descending': True})
         if self.snapshot_service is None:
             raise ValueError('当前查询不支持统计快照')
+        shared_aggregate = page_kind == 'equipment' or (page_kind == 'daily' and not query.group_by_project)
         if report_type == 'dashboard':
             load = lambda: self.report('jobs', query, dashboard=True, live=True)
-        elif page_kind in ('daily', 'equipment'):
+        elif shared_aggregate:
             load = lambda: self.report('daily', self._aggregate_query(query), live=True)
         elif page_kind:
             load = lambda: self.report(page_kind, query, live=True)
@@ -429,7 +436,7 @@ class WeldingService:
         data = self.snapshot_service.read(self._snapshot_key(query, report_type), load,
                                           force=force, requested_at=requested_at,
                                           background=requested_at is not None, background_only=report_type == 'dashboard' or page_kind is not None)
-        if page_kind in ('daily', 'equipment'):
+        if shared_aggregate and page_kind is not None:
             payload = data.payload
             payload['report_type'] = page_kind
             payload['query'] = query.model_dump(mode='json')
@@ -475,8 +482,9 @@ class WeldingService:
         homepage = WeldingQuery(start=today - timedelta(days=6), end=today, page_size=10)
         month = datetime.now(ZoneInfo(self.settings.timezone)).date().replace(day=1)
         overview = WeldingQuery(start=month, end=month.replace(day=monthrange(month.year, month.month)[1]), page_size=10)
-        # Warm the portal's full-month overview as well as the welding homepage and default pages.
-        queries = [(homepage, 'dashboard'), (overview, 'page:daily')] + [(WeldingQuery(start=today, end=today, page_size=10), f'page:{kind}') for kind in ('daily', 'jobs', 'parts')]
+        # Warm the portal's full-month overview, welding homepage and production report.
+        today_projects = WeldingQuery(start=today, end=today, page_size=10, group_by_project=True)
+        queries = [(homepage, 'dashboard'), (overview, 'page:daily'), (today_projects, 'page:daily')]
         return [(self.snapshot_service.task_payload(self._snapshot_key(query, kind)),
                  max(30, self.settings.report_background_refresh_seconds)) for query, kind in queries]
 
@@ -531,7 +539,8 @@ class WeldingService:
         relevant['quality'] = payload['meta']['quality']
         relevant['source_updates'] = payload['meta']['data_updated_at']
         relevant['association'] = {key: payload['meta'].get(key) for key in ('unlinked_part_count', 'ambiguous_part_count', 'pending_metrics')}
-        relevant['filters'] = {key: value for key, value in payload['query'].items() if key not in ('page', 'page_size', 'sort_by', 'descending')}
+        relevant['filters'] = {key: value for key, value in payload['query'].items()
+                               if key not in ('page', 'page_size', 'sort_by', 'descending') and (key != 'group_by_project' or value)}
         return hashlib.sha256(json.dumps(relevant, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
     def dashboard(self, query: WeldingQuery, *, force: bool = False) -> dict:
