@@ -11,7 +11,8 @@ from tests.automation_fixtures import NOW, STAMP
 
 def test_delivery_search_covers_all_pages_and_matches_snapshot_names_subjects_and_recipients(workflow):
     repository, metadata, service, initial = workflow
-    schedule = repository.get_schedule(initial['schedule_id'])
+    schedule_id = initial['schedule_id']
+    schedule = repository.get_schedule(schedule_id)
     for index in range(25):
         moment = NOW + timedelta(minutes=index + 1)
         values = {
@@ -20,7 +21,9 @@ def test_delivery_search_covers_all_pages_and_matches_snapshot_names_subjects_an
             'subject_template': '特殊主题' if index == 23 else schedule['subject_template'],
             'recipients': ['accepted@example.com', 'retry@example.com'] if index == 24 else ['other@example.com'],
         }
-        run = repository.reserve_run(values, scheduled_for=moment.isoformat(), report_date='2026-09-29',
+        saved = repository.update_schedule(schedule_id, values, now=STAMP)
+        assert saved is not None
+        run = repository.reserve_run(saved, scheduled_for=moment.isoformat(), report_date='2026-09-29',
                                      trigger_type='manual', now=STAMP)
         assert service._create_report_job(run, moment)
         report_id = repository.get_run(run['run_id'])['report_id']
@@ -32,6 +35,7 @@ def test_delivery_search_covers_all_pages_and_matches_snapshot_names_subjects_an
             with repository.connect() as connection:
                 connection.execute('UPDATE email_deliveries SET recipients_json=%s WHERE report_id=%s',
                                    (json.dumps(['retry@example.com']), report_id))
+    repository.update_schedule(schedule_id, schedule, now=STAMP)
     items, total = repository.deliveries.list_deliveries(page=2, page_size=20, search='普通任务')
     assert total == 24 and len(items) == 4
     for term in ['车间', '%', ' ACCEPTED@EXAMPLE.COM ', '特殊主题']:

@@ -13,8 +13,10 @@ import pytest
 
 from app.config import Settings
 from app.database.postgres import ExecutionLeaseLost
+from app.modules.reports.provider import report_providers
 from tests.postgres_fixtures import state_settings
 from app.runtime.application import build_runtime
+from app.runtime.database import database_context
 from app.worker import WorkerProcess
 from app.scheduler import SchedulerProcess
 from test_web_worker_processes import configuration
@@ -191,6 +193,12 @@ def trace_sql(database, monkeypatch):
     return statements
 
 
+def snapshot_plan_keys(process: SchedulerProcess) -> set[str]:
+    return {process.repository.snapshot_task_key(line_id, payload)
+            for line_id, provider in report_providers(database_context(process.runtime))
+            for payload, _ in provider.refresh_plan()}
+
+
 def test_idle_schedule_stays_in_memory_and_due_rounds_keep_the_same_cadence(postgres_state, tmp_path, monkeypatch, clock):
     from tests.line_fixtures import configuration
     process = SchedulerProcess(state_settings(configuration(tmp_path, real=True, welding=True, alarm_monitor_enabled=True,
@@ -205,10 +213,11 @@ def test_idle_schedule_stays_in_memory_and_due_rounds_keep_the_same_cadence(post
             probe = Mock(return_value=True)
             monkeypatch.setattr(line.service.leadership_report_service, 'needs_bootstrap', probe)
             bootstraps.append(probe)
+    snapshots_per_round = len(snapshot_plan_keys(process))
     process._schedule()
     assert calls['schedule'].call_count == 9
     assert calls['enqueue'].call_count == 4
-    assert calls['request_snapshot_refresh'].call_count == 14
+    assert calls['request_snapshot_refresh'].call_count == snapshots_per_round
     with process.repository.connect() as connection:
         connection.execute("UPDATE background_tasks SET status='completed'")
     before = {key: value.call_count for key, value in calls.items()}
@@ -226,7 +235,7 @@ def test_idle_schedule_stays_in_memory_and_due_rounds_keep_the_same_cadence(post
     clock[1] += 1
     process._schedule()
     assert calls['schedule'].call_count == 20
-    assert calls['request_snapshot_refresh'].call_count == 28
+    assert calls['request_snapshot_refresh'].call_count == 2 * snapshots_per_round
     assert calls['enqueue'].call_count == 4
     assert all(probe.call_count == 2 for probe in bootstraps)
 
@@ -421,8 +430,6 @@ def test_web_submissions_are_polled_each_tick_and_capacity_release_admits_deferr
 
 def test_hotadded_shared_source_lines_plan_changes_and_retirement_keep_state_bounded(postgres_state, tmp_path, monkeypatch, clock):
     from tests.line_fixtures import configuration
-    from app.runtime.database import database_context
-    from app.modules.reports.provider import report_providers
     from app.models.database_sources import DatabaseSourceRequest
     process = SchedulerProcess(state_settings(configuration(tmp_path, real=True, welding=True, leadership_report_reconcile_hour=0),postgres_state))
     process._schedule()
@@ -436,7 +443,10 @@ def test_hotadded_shared_source_lines_plan_changes_and_retirement_keep_state_bou
     process.runtime.database_runtime.save_lines(catalog)
     process._schedule()
     assert process._next_due['current_refresh:Cutter01'] is untouched
-    assert len(process._next_due) == 31
+    planned = snapshot_plan_keys(process)
+    planned_total = 9 + len(planned)  # Two periodic jobs per cutter and three global schedules.
+    assert len(process._next_due) == planned_total
+    retiring_keys = {key for key in planned if key.startswith('report_snapshot:weld-2:')}
     with process.repository.connect() as connection:
         assert {row['device_id'] for row in connection.execute('SELECT DISTINCT device_id FROM background_tasks')} >= {'Cutter03', 'weld-2'}
     retired = catalog.model_copy(update={'lines': tuple(line.model_copy(update={'enabled': False}) if line.id == 'weld-2' else line for line in catalog.lines)})
@@ -444,17 +454,18 @@ def test_hotadded_shared_source_lines_plan_changes_and_retirement_keep_state_bou
     request = Mock(wraps=process.repository.request_snapshot_refresh)
     monkeypatch.setattr(process.repository, 'request_snapshot_refresh', request)
     process._schedule()
-    assert len(process._next_due) == 26
+    assert len(process._next_due) == planned_total - len(retiring_keys)
+    assert not retiring_keys.intersection(process._next_due)
     assert request.call_count == 0
     process.runtime.database_runtime.save_lines(catalog)
     process._schedule()
-    assert len(process._next_due) == 31
+    assert len(process._next_due) == planned_total
     assert request.call_count == 0  # Re-enabling finds already persisted work.
-    old_keys = {key for key in process._next_due if key.startswith(('report_snapshot:welding:', 'report_snapshot:weld-2:'))}
+    old_keys = {key for key in planned if key.startswith(('report_snapshot:welding:', 'report_snapshot:weld-2:'))}
     source = database_context(process.runtime).database_sources.get('welding-production')
     process.runtime.database_runtime.save_source(DatabaseSourceRequest.model_validate({**source.model_dump(), 'host': 'new.test'}))
     process._schedule()
-    assert request.call_count == 10
+    assert request.call_count == len(old_keys)
     assert not old_keys.intersection(process._next_due)
     assert process._next_due['current_refresh:Cutter01'] is untouched
     provider = database_context(process.runtime).lines['weld-2'].report_provider
@@ -464,11 +475,9 @@ def test_hotadded_shared_source_lines_plan_changes_and_retirement_keep_state_bou
         clock[0] += 86400
         clock[1] += 86400
         process._schedule()
-        assert len(process._next_due) == 30
+        assert len(process._next_due) == planned_total - 1
         assert len(process._reconciled) == 6
-        expected = {process.repository.snapshot_task_key(line_id, payload)
-                    for line_id, item in report_providers(database_context(process.runtime)) for payload, _ in item.refresh_plan()}
-        assert {key for key in process._next_due if key.startswith('report_snapshot:')} == expected
+        assert {key for key in process._next_due if key.startswith('report_snapshot:')} == snapshot_plan_keys(process)
 
 
 

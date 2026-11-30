@@ -220,7 +220,6 @@ def prepare_report(
         "summary": to_primitive(statistics.summary),
         "closing_comparison": closing_comparison,
         "workshop_window": workshop_window,
-        "custom_query_window": query_window is not None,
         "workshop_window_open": workshop_window is not None and generated_at < workshop_window[1],
         "equipment_summary": to_primitive(equipment_summary),
         "data_quality": to_primitive(statistics.data_quality),
@@ -240,6 +239,8 @@ def prepare_report(
         "visualization": {"chart_type": chart_type},
         "analysis": report_analysis_payload(analysis),
     }
+    if query_window is not None:
+        report["custom_query_window"] = True
     return PreparedReport(
         report=report,
         generated_at=generated_at,
