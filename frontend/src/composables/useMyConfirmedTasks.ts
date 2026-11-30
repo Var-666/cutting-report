@@ -1,6 +1,6 @@
 import { reportAsyncError } from '../api/browserObservations.ts'
 import type { MyConfirmedTasks } from '../api/generated/types.gen'
-import { ref } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
 import { listMyConfirmedTasks } from '../api/cutting'
 import { reportToday } from '../api/reportDates'
 import { toError } from '../utils/errors'
@@ -9,7 +9,9 @@ export function useMyConfirmedTasks() {
   const today = reportToday()
   const period = ref({ startDate: today, endDate: today })
   const result = ref<MyConfirmedTasks | null>(null)
-  const loading = ref(false)
+  const pending = shallowRef<'foreground' | 'background' | null>(null)
+  const loading = computed(() => pending.value !== null)
+  const foregroundLoading = computed(() => pending.value === 'foreground')
   const error = ref('')
   const pageSize = 10
   let controller: AbortController | null = null
@@ -21,7 +23,7 @@ export function useMyConfirmedTasks() {
     const request = new AbortController()
     controller = request
     const isCurrent = () => controller === request && !request.signal.aborted
-    loading.value = true
+    pending.value = silent ? 'background' : 'foreground'
     error.value = ''
     const query = { start_date: period.value.startDate, end_date: period.value.endDate, page, page_size: pageSize }
     try {
@@ -35,7 +37,7 @@ export function useMyConfirmedTasks() {
       if (exception.name !== 'AbortError' && isCurrent()) error.value = exception.message
     } finally {
       if (controller === request) {
-        loading.value = false
+        pending.value = null
         controller = null
       }
     }
@@ -51,7 +53,7 @@ export function useMyConfirmedTasks() {
     active = false
     controller?.abort()
     controller = null
-    loading.value = false
+    pending.value = null
   }
 
   function activate() {
@@ -60,5 +62,5 @@ export function useMyConfirmedTasks() {
     load().catch(reportAsyncError)
   }
 
-  return { period, result, loading, error, load, applyPeriod, pause, activate }
+  return { period, result, loading, foregroundLoading, error, load, applyPeriod, pause, activate }
 }

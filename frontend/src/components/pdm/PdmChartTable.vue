@@ -4,7 +4,7 @@ import { NModal } from 'naive-ui'
 import PdmCompletionChart from './PdmCompletionChart.vue'
 import PdmCompletionPies from './PdmCompletionPies.vue'
 import PdmSummaryTable from './PdmSummaryTable.vue'
-import { pdmChartRows, pdmCompletionChartWidth, pdmDetailCharts, pdmInitialProjectCount } from '../../utils/pdmReport'
+import { pdmChartRows, pdmDetailCharts, pdmInitialProjectCount } from '../../utils/pdmReport'
 import type { PdmPanelData } from '../../utils/pdmReport'
 
 const props = defineProps<{ panel: PdmPanelData; loading: boolean }>()
@@ -38,7 +38,6 @@ const dialogTitle = computed(() => {
   if (!detail) return ''
   return detail.category ? `${table.value.scope_label} · ${detail.category} · 完整明细` : `${table.value.scope_label} · 全部明细`
 })
-const detailChart = computed(() => categories.value.find(item => item.category.title === openDetail.value?.category)?.chart)
 function openDetails(category?: string) {
   openDetail.value = { category }
 }
@@ -73,14 +72,9 @@ function toggleProject(id: string) {
       </template>
     </div>
     <NModal :show="Boolean(detailTable)" preset="card" :title="dialogTitle" :aria-label="dialogTitle"
-      :style="{ width: projectSelection ? 'min(1200px, calc(100vw - 24px))' : 'min(940px, calc(100vw - 24px))' }"
+      :style="{ width: projectSelection ? 'min(1680px, calc(100vw - 48px))' : 'min(940px, calc(100vw - 24px))' }"
       :content-style="{ maxHeight: 'calc(100dvh - 128px)', overflowY: 'auto' }" @update:show="show => { if (!show) openDetail = null }">
-      <div v-if="detailTable" class="pdm-chart-table__details" :class="{ 'pdm-chart-table__details--project': projectSelection }">
-        <div v-if="projectSelection && detailChart" class="pdm-chart-table__chart pdm-chart-table__detail-chart"
-          :style="{ flexBasis: `${pdmCompletionChartWidth(detailChart.rows.length) + 2}px` }">
-          <h5>{{ selectedProjects.size ? `已选 ${selectedProjects.size} 个项目` : `默认显示前 ${pdmInitialProjectCount} 个项目` }}</h5>
-          <PdmCompletionChart :table="detailChart" detail />
-        </div>
+      <div v-if="detailTable" class="pdm-chart-table__details">
         <PdmSummaryTable :table="detailTable" :start-date="panel.filters.startDate" :end-date="panel.filters.endDate" :queried="true"
           :selected-projects="projectSelection ? selectedProjects : undefined" @select="toggleProject" />
       </div>
@@ -95,14 +89,11 @@ function toggleProject(id: string) {
 .pdm-chart-table__heading h4,.pdm-chart-table__chart > h5{margin:0;color:var(--text-color-1);font-size:var(--font-body);font-weight:600}
 .pdm-chart-table__heading small,.pdm-chart-table__heading .pdm-chart-table__updating{color:var(--text-color-2);font-size:var(--font-auxiliary)}
 .pdm-chart-table__body{display:grid;gap:var(--space-4);padding:var(--space-4)}
-.pdm-chart-table__body--summary,.pdm-chart-table__group{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:var(--space-4);align-items:center}
+.pdm-chart-table__body--summary,.pdm-chart-table__group{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-4);align-items:center}
 .pdm-chart-table__chart{min-width:0;border:1px solid var(--theme-border-color);border-radius:var(--card-radius);overflow:hidden}
 .pdm-chart-table__chart > h5{padding:var(--space-2) var(--space-3)}
 .pdm-chart-table__group{row-gap:0;padding:var(--space-3)}
 .pdm-chart-table__group > h5{grid-column:1/-1;padding:0 0 var(--space-2)}
-.pdm-chart-table__details--project{display:flex;flex-wrap:wrap;gap:var(--space-4);align-items:flex-start}
-.pdm-chart-table__detail-chart{flex-grow:1;max-width:100%}
-.pdm-chart-table__details--project > :deep(.pdm-summary-wrap){flex:1 1 568px;max-width:100%}
 @media (max-width:900px){
   .pdm-chart-table__body--summary,.pdm-chart-table__group{grid-template-columns:minmax(0,1fr)}
 }

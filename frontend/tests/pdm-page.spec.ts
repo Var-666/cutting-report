@@ -158,6 +158,8 @@ test('project details support multiple selections and default charts to the firs
   expect(wrapper.find('table').exists()).toBe(false)
   await bar.trigger('click')
   const dialog = wrapper.get('[aria-label="所有项目－分项目 · 设备认可图 · 完整明细"]')
+  expect(dialog.findComponent(PdmCompletionChart).exists()).toBe(false)
+  expect(dialog.findComponent(WeldingChart).exists()).toBe(false)
   const details = dialog.get('[aria-label="所有项目－分项目表格滚动区域"]')
   expect(details.classes()).toContain('pdm-summary-wrap--projects')
   expect(details.text()).toContain('项目12')
@@ -170,8 +172,7 @@ test('project details support multiple selections and default charts to the firs
   expect(details.findAll('input:checked').map(input => input.attributes('aria-label'))).toEqual([
     '选择项目1（设备认可图）', '选择项目12（设备认可图）',
   ])
-  expect(dialog.get('h5').text()).toBe('已选 2 个项目')
-  for (const chart of [dialog, ...charts]) {
+  for (const chart of charts) {
     expect(chart.getComponent(PdmCompletionChart).getComponent(WeldingChart).props('option').xAxis)
       .toMatchObject({ data: ['项目1', '项目12'] })
   }

@@ -4,10 +4,11 @@ import { NButton, NPagination } from 'naive-ui'
 import AppIcon from '../AppIcon.vue'
 import ReportPeriodPicker from '../ReportPeriodPicker.vue'
 import ReportPanelState from '../ReportPanelState.vue'
+import { reportToday } from '../../api/reportDates'
 import { useMyConfirmedTasks } from '../../composables/useMyConfirmedTasks'
 import { formatChineseDate, formatChineseDateTime } from '../../utils/dateDisplay'
 
-const { period, result, loading, error, load, applyPeriod, pause, activate } = useMyConfirmedTasks()
+const { period, result, loading, foregroundLoading, error, load, applyPeriod, pause, activate } = useMyConfirmedTasks()
 onMounted(() => load())
 onActivated(activate)
 onDeactivated(pause)
@@ -19,7 +20,7 @@ defineExpose({ refresh: () => load(undefined, { silent: true }) })
   <aside class="panel my-confirmed-tasks" aria-labelledby="my-confirmed-title" :aria-busy="loading">
     <header class="my-confirmed-tasks__heading"><h2 id="my-confirmed-title"><AppIcon name="check" size="18" />我的已确认任务</h2><NButton text :disabled="loading" @click="load()">刷新</NButton></header>
     <div class="my-confirmed-tasks__query">
-      <ReportPeriodPicker :start-date="period.startDate" :end-date="period.endDate" :disabled="loading" @apply="applyPeriod" @validation-error="error = $event" />
+      <ReportPeriodPicker :start-date="period.startDate" :end-date="period.endDate" :anchor-date="reportToday()" :disabled="foregroundLoading" @apply="applyPeriod" @validation-error="error = $event" />
       <p>按生产日期统计，仅显示当前设备下仍归属于我的确认任务。</p>
       <div class="my-confirmed-tasks__count"><span>已确认任务</span><strong>{{ result ? result.total : '--' }}<small>项</small></strong></div>
       <p v-if="result" class="my-confirmed-tasks__period">{{ formatChineseDate(result.start_date) }}<template v-if="result.start_date !== result.end_date"> 至 {{ formatChineseDate(result.end_date) }}</template><span v-if="loading"> · 正在更新</span></p>

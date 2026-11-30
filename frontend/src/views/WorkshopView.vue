@@ -214,7 +214,11 @@ watch(() => [filters.reportDate, filters.startDate, filters.endDate], () => {
   filters.confirmationStatus = 'all'
   clearSelectedTasks()
   batchConfirmation.visible = false
-  if (isWorker.value) clearReport()
+  if (isWorker.value) {
+    clearReport()
+    error.value = ''
+    retryFailedLoad = null
+  }
 })
 function clearReport() {
   result.value = { analysis_source_version: '', report: null, items: [], total: 0, page: 1, page_size: pageSize, project_names: [], confirmed_count: 0, worker_summaries: [], duration_distribution: [], status_distribution: [], top_cut_length_tasks: [] }
@@ -252,11 +256,14 @@ async function load(page = 1, { silent = false, ensureReport = true, force = fal
     return
   }
   const { sequence, signal } = beginRequest()
+  const isCurrent = () => pageActive.value && !signal.aborted && sequence === requestSequence
+    && (!isWorker.value || submitted.reportDate === filters.reportDate)
   if (!silent) {
     loading.value = true
     error.value = ''
     retryFailedLoad = null
   }
+  let savedWorkerResult: WorkshopResult | undefined
   try {
     const query = {
       ...submitted,
@@ -268,12 +275,13 @@ async function load(page = 1, { silent = false, ensureReport = true, force = fal
       ? await listWorkshopTasks(query, { force, signal })
       : await listWorkshopRangeTasks(query, { force, signal })
     if (isWorker.value && ensureReport) {
+      if (!isCurrent()) return
+      if (data.report) savedWorkerResult = data
       await generateWorkshopDailyReport(query.reportDate, { signal })
-      if (!pageActive.value || signal.aborted || sequence !== requestSequence) return
+      if (!isCurrent()) return
       data = await listWorkshopTasks(query, { force: true, signal })
     }
-    const current = !isWorker.value || query.reportDate === filters.reportDate
-    if (pageActive.value && !signal.aborted && sequence === requestSequence && current) {
+    if (isCurrent()) {
       requestPending = false
       result.value = data
       if (!isWorker.value) {
@@ -307,9 +315,13 @@ async function load(page = 1, { silent = false, ensureReport = true, force = fal
     }
   } catch (caught) {
     const exception = toError(caught)
-    if (exception.name !== 'AbortError' && sequence === requestSequence && !silent) {
+    if (exception.name !== 'AbortError' && isCurrent() && !silent) {
+      if (savedWorkerResult) {
+        result.value = savedWorkerResult
+        reconcileVisibleTaskSelection(savedWorkerResult.items)
+      }
       retryFailedLoad = () => load(page, { ensureReport, force: true, syncRoute, scope: submitted, defaultView: appliedDefaultView })
-      error.value = exception.message
+      error.value = savedWorkerResult ? `已显示保存的日报。刷新失败：${exception.message}` : exception.message
     }
   } finally {
     if (sequence === requestSequence) {
@@ -638,7 +650,7 @@ const workerTableColumns = [
         <label v-if="isWorker"><span>生产日期</span><AppDatePicker v-model="filters.reportDate" required /></label>
         <label><span>工程号</span><AppSelect v-model="filters.projectName" :consistent-menu-width="isWorker" :disabled="!result.report || (!isWorker && loading)"><option value="">全部</option><option v-for="name in result.project_names" :key="name" :value="name">{{ name }}</option></AppSelect></label>
         <label><span>确认状态</span><AppSelect v-model="filters.confirmationStatus" :disabled="!result.report || (!isWorker && loading)"><option value="all">全部</option><option value="unconfirmed">未确认</option><option value="confirmed">已确认</option></AppSelect></label>
-        <NButton attr-type="submit" :disabled="loading || !result.report"><AppIcon name="sparkles" size="14" tone="current" />{{ loading ? '筛选中' : '筛选明细' }}</NButton>
+        <NButton attr-type="submit" :disabled="loading || (isWorker ? !filters.reportDate : !result.report)"><AppIcon name="sparkles" size="14" tone="current" />{{ loading ? '筛选中' : '筛选明细' }}</NButton>
       </form>
       <div v-if="result.report" class="workshop-report-state"><strong>{{ isWorker ? formatChineseDate(result.report.report_date) : `${formatChineseDate(result.report.period_start)} 至 ${formatChineseDate(result.report.period_end)}` }} 车间报表</strong><span>{{ isWorker ? `生成人：${result.report.generated_by_name || '--'} · 生成时间：${time(result.report.generated_at)} · ` : '' }}总任务 {{ result.report.item_count }} 项 · 已确认 {{ result.report.confirmed_count }} 项</span></div>
       <div v-if="!isWorker && appliedRouteState.taskId" class="workshop-summary" role="status">正在定位任务 {{ appliedRouteState.taskId }}；范围内没有该任务时显示空结果。<NButton text @click="applyTaskFilters">清除任务定位</NButton></div>
