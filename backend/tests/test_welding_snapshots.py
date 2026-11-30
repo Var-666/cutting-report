@@ -68,7 +68,7 @@ def test_paging_uses_one_live_count_with_identical_predicates_and_keeps_cached_s
         sql_calls.append((sql, values))
         if sql.startswith('SELECT COUNT(*) AS total FROM ') or '\nSELECT COUNT(*) AS total FROM ' in sql:
             return [{'total': source.count}]
-        if sql.startswith(f'SELECT {JOB_FIELDS}') or f'\nSELECT {PART_FIELDS} FROM ' in sql:
+        if f'SELECT {JOB_FIELDS} FROM ' in sql or f'\nSELECT {PART_FIELDS} FROM ' in sql:
             return [{'id': values[-1] + 1, 'serial_number': 'part'}]
         return original_fetch(sql, values, **kwargs)
     source.fetch = fetch
@@ -89,7 +89,7 @@ def test_paging_uses_one_live_count_with_identical_predicates_and_keeps_cached_s
     rows_sql, row_values = sql_calls[1]
     if kind == 'jobs':
         assert count_sql.startswith('SELECT COUNT(*) AS total')
-        assert count_sql.split(' WHERE ', 1)[1] == rows_sql.split(' WHERE ', 1)[1].rsplit(' ORDER BY ', 1)[0]
+        assert count_sql.split(' WHERE ', 1)[1] == rows_sql.split(' WHERE ', 1)[1].split('ORDER BY', 1)[0].strip()
     else:
         assert count_sql.split('\nSELECT', 1)[0] == rows_sql.split('\nSELECT', 1)[0]
         assert count_sql.rsplit(' WHERE ', 1)[1] == rows_sql.rsplit(' WHERE ', 1)[1].rsplit(' ORDER BY ', 1)[0]
@@ -284,7 +284,7 @@ def test_dashboard_keeps_latest_ten_jobs_when_the_source_contains_more_than_ten(
     queries = []
     original = source.fetch
     def fetch(sql, values=(), **kwargs):
-        if sql.startswith(f'SELECT {JOB_FIELDS}'):
+        if f'SELECT {JOB_FIELDS} FROM ' in sql:
             queries.append((sql, values))
             assert values[-2:] == (10, 0)
             return [{'id': index, 'serial_number': 'part'} for index in range(100, 90, -1)]
@@ -345,8 +345,8 @@ def test_refresh_plan_warms_each_default_page_with_homepage_first(configured, mo
     periods = [(payload['query']['start'], payload['query']['end']) for payload, _ in plan]
     assert periods == [((selected - timedelta(days=6)).isoformat(), selected.isoformat()),
                        (month_start.isoformat(), month_end.isoformat()), (selected.isoformat(), selected.isoformat())]
-    assert [payload['report_type'] for payload, _ in plan] == ['dashboard', 'page:daily', 'page:daily']
-    assert plan[-1][0]['query']['group_by_project'] is True
+    assert [payload['report_type'] for payload, _ in plan] == ['dashboard', 'page:daily', 'page:jobs']
+    assert plan[-1][0]['query']['page_size'] == 10 and plan[-1][0]['query']['page'] == 1
     assert all(interval == max(30, cfg.report_background_refresh_seconds) for _, interval in plan)
     owner = queue.acquire('worker:test-consumer', ttl=30)
     for payload, interval in plan:
@@ -362,9 +362,9 @@ def test_refresh_plan_warms_each_default_page_with_homepage_first(configured, mo
     assert overview['summary']['job_count'] == 3
     assert overview['meta']['report_data']['source'] == 'snapshot'
     assert not overview['meta']['report_data']['stale']
-    for kind in ('dashboard', 'daily'):
+    for kind in ('dashboard', 'jobs'):
         current = WeldingQuery(start=selected - timedelta(days=6) if kind == 'dashboard' else selected,
-                               end=selected, page_size=10, group_by_project=kind == 'daily')
+                               end=selected, page_size=10)
         result = restarted.dashboard(current) if kind == 'dashboard' else restarted.page(kind, current)
         assert result['query'] == current.model_dump(mode='json')
         assert result['summary']['job_count'] == 3
@@ -372,8 +372,6 @@ def test_refresh_plan_warms_each_default_page_with_homepage_first(configured, mo
         assert result['meta']['report_data']['refreshed_at']
         assert result['meta']['report_data']['source'] in ('snapshot', 'cache')
         assert not result['meta']['report_data']['refreshing']
-        if kind == 'daily':
-            assert result['items'][0]['project_no'] == 'P1'
     assert source.calls == before, 'default pages must reuse scheduled snapshots even after service restart'
 
 
@@ -402,6 +400,9 @@ def test_every_page_reads_one_coherent_snapshot_and_refreshes_only_its_own_stati
         assert first['query']['state'] is None and first['query']['part_state'] == 0
     if kind in ('jobs', 'parts'):
         assert first['items'][0]['id'] == 2 and first['total'] == 3
+    if kind == 'jobs':
+        assert first['monthly'][0]['involved_part_count'] == 2
+        assert first['monthly'][0]['period_end'] == selected.end.isoformat()
     before = source.calls.copy()
     source.count = 9
     source.down = True
@@ -410,6 +411,8 @@ def test_every_page_reads_one_coherent_snapshot_and_refreshes_only_its_own_stati
     assert source.calls == before
     assert cached['data_version'] == first['data_version']
     assert cached['total'] == first['total'] and cached['items'] == first['items']
+    if kind == 'jobs':
+        assert cached['monthly'] == first['monthly']
     assert cached['meta']['report_data']['refreshing']
     assert cached['meta']['report_data']['details_source'] in ('snapshot', 'cache')
     task = queue.claim_task(owner, analysis=False)

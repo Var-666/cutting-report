@@ -12,7 +12,7 @@ export function useDeviceSelection() {
   const router = useRouter()
   const switching = ref(false)
   async function switchDevice(id: string, enter = false) {
-    if (switching.value || (id === deviceSelection.id && !enter)) return
+    if (switching.value || (id === deviceSelection.id && (!enter || route.name === 'welding-report'))) return
     switching.value = true
     try {
       if (!await allowDeviceSwitch(route.name)) return

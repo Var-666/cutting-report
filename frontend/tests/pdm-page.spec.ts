@@ -38,6 +38,7 @@ test('PDM submits selected project, profession and owner, then keeps the result 
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   const requests: PdmStatisticsQuery[] = []
   let fail = true
+  let preparingSignal: AbortSignal | null | undefined
   const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = String(input)
     if (url.includes('/cancel')) return Response.json({})
@@ -53,6 +54,10 @@ test('PDM submits selected project, profession and owner, then keeps the result 
     const body: PdmStatisticsQuery = JSON.parse(init.body)
     requests.push(body)
     if (body.document_kinds.length === 2) return Response.json({ success: true, data: report(body, 4, true) })
+    if (body.equipment?.responsible_people?.includes('o2')) {
+      preparingSignal = init.signal
+      return Response.json({ detail: '准备中' }, { status: 503, headers: { 'X-Report-Error': 'snapshot_refresh_busy' } })
+    }
     if (fail) return Response.json({ detail: 'PDM 源暂不可用' }, { status: 502 })
     return Response.json({ success: true, data: report(body, 99) })
   })
@@ -100,10 +105,19 @@ test('PDM submits selected project, profession and owner, then keeps the result 
   expect(reopened.text()).toContain('一号项目')
   expect(reopened.text()).toContain('船体')
   expect(reopened.text()).not.toContain('负责人甲')
+  await select('设备资料负责人', 'o2')
+  await reopened.trigger('submit')
+  await flushPromises()
+  expect(wrapper.text()).toContain('后台正在准备统计数据')
+  expect(preparingSignal?.aborted).toBe(false)
   const cancel = reopened.findAll('button').find(button => button.text() === '取消')
   if (!cancel) throw new Error('Cancel filter button is missing')
   await cancel.trigger('click')
+  await flushPromises()
+  expect(preparingSignal?.aborted).toBe(true)
   expect(wrapper.text()).toContain('2.02%')
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(requests.filter(request => request.document_kinds.length === 1)).toHaveLength(3)
   wrapper.unmount()
   const calls = fetch.mock.calls.length
   await vi.advanceTimersByTimeAsync(5000)

@@ -7,7 +7,7 @@ import { recentTwelveMonthStart, reportToday } from '../api/reportDates.ts'
 import { getWeldingReport } from '../api/welding.ts'
 import { getDeviceId, getDevices } from '../api/deviceContext.ts'
 import { selectedLineType } from '../utils/productionLines.ts'
-import { parseWeldingRouteQuery, weldingProductionQuery } from '../utils/weldingRouteState.ts'
+import { weldingProductionQuery } from '../utils/weldingRouteState.ts'
 
 export const reportPreload = reactive({ identity: '', items: [] as { key: string; label: string; status: string }[] })
 let generation = 0
@@ -42,12 +42,9 @@ export function startReportPreload(
   const lineType = selectedLineType(getDevices(), getDeviceId())
   const weldingFilters = Object.fromEntries(new URLSearchParams(browser.location?.search || ''))
   const weldingPath = pathname.replace(/\/$/, '')
-  const weldingHome = weldingPath === '/admin/welding/home'
-  const weldingReport = /^\/admin\/welding\/(?:analysis|reports(?:\/daily)?)$/.test(weldingPath)
+  const weldingReport = /^\/admin\/welding(?:\/(?:home|analysis|reports(?:\/daily)?))?$/.test(weldingPath)
   const jobs: { key: string; label: string; load: () => Promise<unknown> }[] = lineType === 'welding'
-    ? weldingHome || weldingReport ? [{ key: 'welding', label: '焊接报表', load: () => weldingHome
-      ? getWeldingReport('dashboard', parseWeldingRouteQuery(weldingFilters, 'dashboard', today))
-      : getWeldingReport('daily', weldingProductionQuery(weldingFilters, today)) }] : []
+    ? weldingReport ? [{ key: 'welding', label: '焊接报表', load: () => getWeldingReport('jobs', weldingProductionQuery(weldingFilters, today)) }] : []
     : [{ key: 'workshop', label: '车间报表', load: async () => {
     const reportDate = user.role === 'worker'
       ? (await getLatestWorkshopProductionDate(today)).report_date || today

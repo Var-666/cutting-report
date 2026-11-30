@@ -98,6 +98,35 @@ test('preparation is bounded to 75 five-second waits', async t => {
   assert.equal(calls, 76)
 })
 
+test('a shared preparation notice reaches active readers including late subscribers', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  let calls = 0
+  const load = async () => {
+    if (++calls < 3) throw busy()
+    return { ready: true }
+  }
+  const preload = readReport('shared-preparation', load)
+  const abandoned = new AbortController()
+  const cancelledNotice = vi.fn()
+  const cancelled = readReport('shared-preparation', load, { signal: abandoned.signal, onPreparing: cancelledNotice })
+  const rejection = assert.rejects(cancelled, { name: 'AbortError' })
+  abandoned.abort()
+  const pageNotice = vi.fn()
+  const page = readReport('shared-preparation', load, { onPreparing: pageNotice })
+  await rejection
+  await flush()
+  assert.equal(pageNotice.mock.calls.length, 1)
+  assert.equal(cancelledNotice.mock.calls.length, 0)
+  const lateNotice = vi.fn()
+  const late = readReport('shared-preparation', load, { onPreparing: lateNotice })
+  assert.equal(lateNotice.mock.calls.length, 1)
+  await vi.advanceTimersByTimeAsync(10_000)
+  assert.deepEqual(await Promise.all([preload, page, late]), Array(3).fill({ ready: true }))
+  assert.equal(calls, 3)
+  assert.equal(pageNotice.mock.calls.length, 1)
+  assert.equal(lateNotice.mock.calls.length, 1)
+})
+
 test('cancellation clears the shared preparation wait and source failures do not retry', async t => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   const controller = new AbortController()

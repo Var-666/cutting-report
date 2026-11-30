@@ -23,7 +23,7 @@ LINE_TYPES = {
                 'api_modules': ('cutting', 'downloads', 'alarms', 'automation', 'workshop',
                                 'leadership-report', 'equipment-report', 'energy-report', 'analysis',
                                 'reports', 'options', 'projects', 'ships', 'conditions', 'designer')},
-    'welding': {'type_name': '焊接', 'home_path': '/admin/welding/home',
+    'welding': {'type_name': '焊接', 'home_path': '/admin/welding/reports',
                 'capabilities': ['reports', 'analysis', 'settings'], 'api_modules': ('welding',)},
 }
 

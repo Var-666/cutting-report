@@ -2,7 +2,7 @@ import type { ProductionLine } from '../types/devices'
 
 const lineTypes: Partial<Record<string, { name: string; home: string; icon: string }>> = {
   cutting: { name: '切割', home: '/admin/cutting/home', icon: 'laser-cutter' },
-  welding: { name: '焊接', home: '/admin/welding/home', icon: 'welding-torch' },
+  welding: { name: '焊接', home: '/admin/welding/reports', icon: 'welding-torch' },
 }
 
 export function productionLineIcon(type: string) {

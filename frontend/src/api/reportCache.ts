@@ -2,8 +2,16 @@ import { getDeviceId } from './deviceContext.ts'
 export const REPORT_VIEW_CACHE_TTL = 5 * 60 * 1000
 
 // Session-local read cache. Never persist production data to browser storage.
-interface PendingRead { controller: AbortController; force: boolean; settled: boolean; subscribers: number; promise: Promise<unknown> }
-interface CacheOptions { ttl?: number; force?: boolean; signal?: AbortSignal; cacheScope?: string }
+interface PendingRead {
+  controller: AbortController
+  force: boolean
+  settled: boolean
+  subscribers: number
+  promise: Promise<unknown>
+  preparing: boolean
+  preparationListeners: Set<() => void>
+}
+interface CacheOptions { ttl?: number; force?: boolean; signal?: AbortSignal; cacheScope?: string; onPreparing?: () => void }
 
 function cacheLifetime(data: unknown, ttl: number, now: number) {
   if (!data || typeof data !== 'object') return ttl
@@ -23,14 +31,16 @@ export function createReportCache({ now = Date.now, limit = 128, scope = () => '
   const pending = new Map<string, PendingRead>()
   const aborted = () => new DOMException('请求已取消', 'AbortError')
 
-  function subscribe(key: string, item: PendingRead, signal?: AbortSignal) {
+  function subscribe(key: string, item: PendingRead, signal?: AbortSignal, onPreparing?: () => void) {
     if (signal?.aborted) return Promise.reject(aborted())
     item.subscribers += 1
     return new Promise((resolve, reject) => {
       let released = false
+      const notify = () => onPreparing?.()
       const release = () => {
         if (released) return
         released = true
+        item.preparationListeners.delete(notify)
         item.subscribers -= 1
         if (!item.settled && item.subscribers === 0 && pending.get(key) === item) {
           pending.delete(key)
@@ -46,6 +56,10 @@ export function createReportCache({ now = Date.now, limit = 128, scope = () => '
         signal?.removeEventListener('abort', cancel)
         release()
       })
+      if (onPreparing) {
+        if (item.preparing) notify()
+        else item.preparationListeners.add(notify)
+      }
     })
   }
 
@@ -59,7 +73,8 @@ export function createReportCache({ now = Date.now, limit = 128, scope = () => '
     }
   }
 
-  function read<T>(key: string, loader: (signal: AbortSignal) => Promise<T>, { ttl = 30000, force = false, signal, cacheScope }: CacheOptions = {}): Promise<T> {
+  function read<T>(key: string, loader: (signal: AbortSignal, markPreparing: () => void) => Promise<T>,
+    { ttl = 30000, force = false, signal, cacheScope, onPreparing }: CacheOptions = {}): Promise<T> {
     key = `${key}|device:${cacheScope ?? scope()}`
     if (signal?.aborted) return Promise.reject(aborted())
     const cached = entries.get(key)
@@ -75,12 +90,20 @@ export function createReportCache({ now = Date.now, limit = 128, scope = () => '
       item = undefined
     }
     if (!item) {
-      item = { controller: new AbortController(), force, settled: false, subscribers: 0, promise: Promise.resolve() }
+      item = {
+        controller: new AbortController(), force, settled: false, subscribers: 0, promise: Promise.resolve(),
+        preparing: false, preparationListeners: new Set(),
+      }
       pending.set(key, item)
       const current = item
       item.promise = Promise.resolve().then(() => {
         if (current.controller.signal.aborted) throw aborted()
-        return loader(current.controller.signal)
+        return loader(current.controller.signal, () => {
+          if (current.preparing || current.controller.signal.aborted) return
+          current.preparing = true
+          for (const notify of current.preparationListeners) notify()
+          current.preparationListeners.clear()
+        })
       }).then((data) => {
         if (current.controller.signal.aborted || pending.get(key) !== current) throw aborted()
         const remaining = cacheLifetime(data, ttl, now())
@@ -93,7 +116,7 @@ export function createReportCache({ now = Date.now, limit = 128, scope = () => '
       })
     }
     // Keep a shared request only while at least one page or login preload needs it.
-    return subscribe(key, item, signal) as Promise<T>
+    return subscribe(key, item, signal, onPreparing) as Promise<T>
   }
 
   return { read, invalidate, clear: () => invalidate() }

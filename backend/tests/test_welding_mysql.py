@@ -20,6 +20,8 @@ from app.database.mysql import MySqlClient
 from app.models.database_sources import DatabaseSourceConfig
 from tests.line_fixtures import welding_settings
 from app.database.mysql import MySqlUnavailable
+from app.modules.welding.contracts import WeldingJobRow, WeldingJobsReport
+from app.modules.welding.export import WeldingExport
 from app.modules.welding.repository import WeldingRepository, job_source, job_aggregate, job_conditions, valid_serial, valid_time
 from app.modules.welding.models import WeldingQuery
 from app.modules.welding.service import WeldingService
@@ -124,8 +126,65 @@ def test_real_mysql_production_report_groups_by_project_without_double_counting(
     assert all(row['welding_time'] is None and row['waiting_time'] is None for row in report['items'])
 
 
+def test_real_mysql_production_details_keep_jobs_and_export_the_same_scope(weld_mysql):
+    from csv import DictReader
+
+    selected = period(project_no='P1', page_size=2)
+    first = weld_mysql.page('jobs', selected)
+    second = weld_mysql.page('jobs', selected.model_copy(update={'page': 2}))
+    rows = [WeldingJobRow.model_validate(row) for row in first['items'] + second['items']]
+    assert first['total'] == second['total'] == len(rows) == 3
+    assert first['summary']['involved_part_count'] == 2
+    assert [(row.id, row.project_no, row.project_name, row.weld_length_m) for row in rows] == [
+        (2, 'P1', '项目1', 2), (6, 'P1', '项目1', 4), (3, 'P1', '项目1', None),
+    ]
+    assert first['daily'][0]['weld_length_m'] == 6
+    unfiltered = weld_mysql.page('jobs', period())
+    assert unfiltered['total'] == len({row['id'] for row in unfiltered['items']}) == 7
+    assert {row['id']: (row['project_no'], row['project_status']) for row in unfiltered['items']}[8] == (None, 'ambiguous')
+
+    exporter = WeldingExport(weld_mysql.settings, weld_mysql, None)
+    content, _ = exporter.generate('production', selected, 'csv')
+    lines = content.decode('utf-8-sig').splitlines()
+    exported = list(DictReader(lines[7:]))
+    assert '焊接件数：2 件' in lines[6]
+    assert lines[7].split(',')[:7] == ['结束时间', '项目号', '项目名称', '工件流水号', '焊接长度(m)', '焊接时间(h)', '等待时长(h)']
+    assert '状态' not in exported[0] and '详情' not in exported[0]
+    assert [row['结束时间'] for row in exported] == [row.end_time for row in rows]
+    assert all(row['焊接时间(h)'] == row['等待时长(h)'] == '待核实' for row in exported)
+    html, _ = exporter.generate('production', selected, 'html')
+    assert html.count(b'<table>') == 1
+    assert '项目1' in html.decode() and '焊接件数：2 件' in html.decode()
+
+
+def test_real_mysql_monthly_report_deduplicates_per_month_and_keeps_applied_scope(weld_mysql):
+    selected = WeldingQuery(start=date(2026, 8, 31), end=date(2026, 10, 2), project_no='P1', page_size=1)
+    first = weld_mysql.page('jobs', selected)
+    second = weld_mysql.page('jobs', selected.model_copy(update={'page': 2, 'sort_by': 'length'}))
+    assert first['monthly'] == second['monthly']
+    assert first['summary']['involved_part_count'] == 2
+    validated = WeldingJobsReport.model_validate(first)
+    assert [(row.production_month, row.period_start.isoformat(), row.period_end.isoformat(),
+             row.weld_length_m, row.involved_part_count, row.working_hours, row.job_count) for row in validated.monthly or []] == [
+        ('2026-10', '2026-10-01', '2026-10-02', 7, 2, 3.5, 4),
+        ('2026-09', '2026-09-01', '2026-09-30', 3, 1, 1, 1),
+        ('2026-08', '2026-08-31', '2026-08-31', 0, 0, 0, 0),
+    ]
+    assert all(row['welding_time'] is None and row['waiting_time'] is None for row in first['monthly'])
+    filtered = weld_mysql.page('jobs', selected.model_copy(update={'device_no': 0}))
+    assert [row['involved_part_count'] for row in filtered['monthly']] == [1, 0, 0]
+    assert weld_mysql.page('jobs', period(device_no=0))['monthly'] == [
+        {'production_month': '2026-10', 'period_start': '2026-10-01', 'period_end': '2026-10-01',
+         'weld_length_m': 6, 'involved_part_count': 1, 'working_hours': 1.5, 'job_count': 2,
+         'welding_time': None, 'waiting_time': None},
+    ]
+    empty = weld_mysql.page('jobs', period(project_no='不存在的项目'))
+    assert empty['total'] == empty['monthly'][0]['involved_part_count'] == empty['monthly'][0]['weld_length_m'] == 0
+    invalid_only = weld_mysql.page('jobs', WeldingQuery(start=date(2026, 2, 1), end=date(2026, 3, 1)))
+    assert invalid_only['summary']['invalid_time_rows'] == 1 and invalid_only['monthly'] == []
+
+
 def test_real_mysql_export_closes_at_17_and_counts_parts_per_window(weld_mysql, monkeypatch):
-    from app.modules.welding.export import WeldingExport
 
     jobs = weld_mysql.report('jobs', period(), export_limit=5001, include_closing_comparison=True)
     today = jobs['closing_comparison'][0]
@@ -384,6 +443,15 @@ def test_real_mysql_api_exports_and_pdf(postgres_state, weld_mysql, monkeypatch)
             assert result.content.startswith(b'%PDF')
         else:
             assert '每日生产统计' in result.content.decode('utf-8-sig')
+    for format in ('csv', 'html', 'pdf'):
+        result = client.get(f'/api/v1/welding/export?report_type=production&format={format}&start=2026-10-01&end=2026-10-01&project_no=P1')
+        assert result.status_code == 200, result.text[:500]
+        assert f'filename="welding-production-2026-10-01-2026-10-01.{format}"' in result.headers['content-disposition']
+        if format == 'pdf':
+            assert result.content.startswith(b'%PDF')
+        else:
+            text = result.content.decode('utf-8-sig')
+            assert '生产统计报表' in text and '项目1' in text and '焊接件数：2 件' in text
 
 
 def test_source_audit_and_timing_script_against_local_fixture(weld_mysql, monkeypatch, capsys):

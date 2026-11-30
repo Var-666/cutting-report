@@ -342,7 +342,7 @@ function applyTaskFilters() {
   filters.taskId = ''
   defaultReportView.value = false
   clearSelectedTasks()
-  load(1, { force: true, syncRoute: !isWorker.value }).catch(reportAsyncError)
+  load(1, { force: isWorker.value, syncRoute: !isWorker.value }).catch(reportAsyncError)
 }
 
 function retryReport() {

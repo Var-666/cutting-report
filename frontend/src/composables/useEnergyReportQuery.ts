@@ -67,7 +67,6 @@ export function useEnergyReportQuery() {
     controller = null
     requestRange = null
     loading.value = false
-    summaryLoading.value = false
   }
 
   async function changeChartType(value: string) {
@@ -108,7 +107,7 @@ export function useEnergyReportQuery() {
     && !summaryLoading.value
   ))
 
-  async function loadRange(force = false, { syncRoute = true, useAppliedPeriod = false } = {}) {
+  async function loadRange(force = false, { syncRoute = true, useAppliedPeriod = false, initialSummaryDate = '' } = {}) {
     const requestedStart = useAppliedPeriod ? appliedPeriodStart.value : periodStart.value
     const requestedEnd = useAppliedPeriod ? appliedPeriodEnd.value : periodEnd.value
     if (!requestedStart || !requestedEnd) return
@@ -121,7 +120,12 @@ export function useEnergyReportQuery() {
     loading.value = true
     error.value = ''
     try {
-      const result = await getEnergyRange(requestedStart, requestedEnd, { force, signal })
+      const rangeRequest = getEnergyRange(requestedStart, requestedEnd, { force, signal })
+      if (initialSummaryDate) {
+        resetSummaryScope(initialSummaryDate)
+        loadInitialSummary(false).catch(reportAsyncError)
+      }
+      const result = await rangeRequest
       if (!requestIsCurrent(sequence, signal)) return
       taskDay.value = result.task_report
       pollTaskReport(result.task_report, async signal => (await getEnergyRange(requestedStart, requestedEnd, { mode: 'poll', signal })).task_report, sequence)
@@ -147,7 +151,6 @@ export function useEnergyReportQuery() {
     const { sequence, signal } = beginRequest()
     requestRange = ''
     loading.value = true
-    summaryLoading.value = true
     error.value = ''
     const selectedDate = periodStart.value
     if (appliedPeriodStart.value !== selectedDate || appliedPeriodEnd.value !== selectedDate) taskDay.value = null
@@ -173,7 +176,7 @@ export function useEnergyReportQuery() {
 
       })
       .catch(showError)
-    const summaryRequest = loadInitialSummary(force, signal).catch(showError)
+    const summaryRequest = loadInitialSummary(force)
 
     await Promise.allSettled([taskRequest, summaryRequest])
     if (requestIsCurrent(sequence, signal)) {
@@ -187,7 +190,6 @@ export function useEnergyReportQuery() {
       pageActive.value = false
       cancelReportRequest()
       loading.value = false
-      summaryLoading.value = false
       pauseSummary()
     }
   }
@@ -197,15 +199,9 @@ export function useEnergyReportQuery() {
     const requestedRange = restoreQuery ? queryDateRange(route.query, { maxDays: 31 }) : null
     const selectedDate = reportToday()
     anchorDate.value = selectedDate
-    periodStart.value = selectedDate
-    periodEnd.value = selectedDate
-    await loadDefaultRanges()
-    const currentRange = queryDateRange(route.query, { maxDays: 31 })
-    if (requestedRange && isPageActive() && requestedRange.start === currentRange?.start && requestedRange.end === currentRange.end) {
-      periodStart.value = requestedRange.start
-      periodEnd.value = requestedRange.end
-      await loadRange(false, { syncRoute: false })
-    }
+    periodStart.value = requestedRange?.start ?? selectedDate
+    periodEnd.value = requestedRange?.end ?? selectedDate
+    return requestedRange ? loadRange(false, { syncRoute: false, initialSummaryDate: selectedDate }) : loadDefaultRanges()
   }
 
   async function restoreRouteState({ preserveDraft = false } = {}) {
@@ -218,20 +214,18 @@ export function useEnergyReportQuery() {
     if (loading.value) cancelReportRequest()
 
     if (range) {
-      const needsLoad = !taskDay.value || !monthlyReport.value || !rangeQueryApplied.value || appliedPeriodStart.value !== range.start || appliedPeriodEnd.value !== range.end
+      const needsLoad = !taskDay.value || !rangeQueryApplied.value || appliedPeriodStart.value !== range.start || appliedPeriodEnd.value !== range.end
       if (!preserveDraft || needsLoad) {
         periodStart.value = range.start
         periodEnd.value = range.end
       }
-      if (!taskDay.value || !monthlyReport.value) {
+      if (!needsLoad) return false
+      if (!monthlyReport.value && !summaryLoading.value) {
         await initializeReport({ restoreQuery: true })
-        return true
-      }
-      if (!rangeQueryApplied.value || appliedPeriodStart.value !== range.start || appliedPeriodEnd.value !== range.end) {
+      } else {
         await loadRange(false, { syncRoute: false })
-        return true
       }
-      return false
+      return true
     }
 
     if (!taskDay.value || !monthlyReport.value || rangeQueryApplied.value) {
@@ -246,13 +240,14 @@ export function useEnergyReportQuery() {
   }
 
   function retryReport() {
-    return rangeQueryApplied.value || (dateQueryDirty.value && queryDateRange({ start: periodStart.value, end: periodEnd.value }, { maxDays: 31 })) ? loadRange(true) : loadDefaultRanges(true)
+    const range = queryDateRange({ start: periodStart.value, end: periodEnd.value }, { maxDays: 31 })
+    const linkedRange = queryDateRange(route.query, { maxDays: 31 })
+    return rangeQueryApplied.value || range && (dateQueryDirty.value || linkedRange) ? loadRange(true) : loadDefaultRanges(true)
   }
 
   async function refreshRangeAnalysisReport() {
     const { sequence, signal } = beginRequest()
     loading.value = true
-    summaryLoading.value = true
     error.value = ''
     try {
       const [rangeResult, summaryResult] = await Promise.all([
@@ -276,7 +271,6 @@ export function useEnergyReportQuery() {
     } finally {
       if (sequence === requestSequence) {
         loading.value = false
-        summaryLoading.value = false
         controller = null
       }
     }
@@ -290,17 +284,19 @@ export function useEnergyReportQuery() {
   }
 
   onMounted(async () => {
-    const initialQuery = route.query
-    await initializeReport({ restoreQuery: true })
     routeStateReady = true
-    if (isPageActive() && route.query !== initialQuery) await restoreRouteState()
+    await initializeReport({ restoreQuery: true })
   })
   onActivated(async () => {
+    if (isPageActive()) return
     pageActive.value = true
     await nextTick()
     if (!isPageActive()) return
     if (routeStateReady && await restoreRouteState()) return
-    if ((!taskDay.value || !monthlyReport.value) && !loading.value) await initializeReport()
+    if (!loading.value && (!taskDay.value || !monthlyReport.value && !summaryLoading.value)) {
+      await initializeReport({ restoreQuery: true })
+      return
+    }
     if (monthlyReport.value?.syncing) scheduleSummaryRefresh(monthlyReport.value)
     else if (routeStateReady && taskDay.value && monthlyReport.value && !loading.value) {
       if (rangeQueryApplied.value) loadRange(false, { syncRoute: false, useAppliedPeriod: true }).catch(reportAsyncError)

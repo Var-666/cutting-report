@@ -1,6 +1,6 @@
 import type { WeldingQuery as ApiQuery, WeldingAnalysisRequest, WeldingDailyReport, WeldingJobsReport, WeldingPartsReport, WeldingEquipmentReport, WeldingSeamRow } from '../api/generated/types.gen'
 
-export type { WeldingDailyRow, WeldingDeviceRow, WeldingEquipmentRow, WeldingJobRow, WeldingPartRow, WeldingSeamRow, WeldingMeta, WeldingPart, WeldingProject, ReportAnalysis as WeldingAnalysis } from '../api/generated/types.gen'
+export type { WeldingDailyRow, WeldingDeviceRow, WeldingEquipmentRow, WeldingJobRow, WeldingMonthlyRow, WeldingPartRow, WeldingSeamRow, WeldingMeta, WeldingPart, WeldingProject, ReportAnalysis as WeldingAnalysis } from '../api/generated/types.gen'
 export type WeldingReportType = NonNullable<WeldingAnalysisRequest['report_type']>
 export type WeldingReportKind = 'dashboard' | WeldingReportType
 // URL/form filter codes remain strings until the existing request serializer sends them.

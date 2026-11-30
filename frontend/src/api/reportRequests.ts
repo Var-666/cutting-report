@@ -48,7 +48,7 @@ export function waitForReportPoll(signal?: AbortSignal, delay = REPORT_POLL_INTE
 export function readReport<T>(key: string, load: (signal: AbortSignal, refresh: boolean, scope: string) => Promise<T>,
   { signal, mode = 'read', cacheScope, onPreparing }: ReportReadOptions = {}): Promise<T> {
   const scope = cacheScope ?? getDeviceId()
-  return reportCache.read(key, async sharedSignal => {
+  return reportCache.read(key, async (sharedSignal, markPreparing) => {
     let refresh = mode === 'refresh'
     let preparationChecks = 0
     let capacityRetries = 0
@@ -67,9 +67,9 @@ export function readReport<T>(key: string, load: (signal: AbortSignal, refresh: 
         if (error.code !== 'snapshot_refresh_busy' || preparationChecks >= REPORT_POLL_LIMIT) throw error
         preparationChecks++
         refresh = false
-        onPreparing?.()
+        markPreparing()
         await waitForReportPoll(sharedSignal)
       }
     }
-  }, { signal, force: mode !== 'read', cacheScope: scope, ttl: REPORT_VIEW_CACHE_TTL })
+  }, { signal, force: mode !== 'read', cacheScope: scope, ttl: REPORT_VIEW_CACHE_TTL, onPreparing })
 }

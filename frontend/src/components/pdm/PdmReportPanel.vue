@@ -18,6 +18,7 @@ const emit = defineEmits<{ update: [region: PdmReportRegion]; remember: [filters
 const visible = ref(false)
 const draft = ref(clonePdmFilters(props.region.filters))
 const querying = shallowRef(false)
+const preparing = shallowRef(false)
 const queryError = shallowRef('')
 let reportController: AbortController | undefined
 const { options, status, error, retry } = usePdmFilterOptions(draft, visible, props.region.section.kind)
@@ -28,6 +29,16 @@ function openFilters() {
   queryError.value = ''
   visible.value = true
 }
+function closeFilters() {
+  if (querying.value) {
+    reportController?.abort()
+    reportController = undefined
+    querying.value = false
+    preparing.value = false
+  }
+  visible.value = false
+}
+
 async function query(filters: PdmFilters, mode: ReportReadMode = 'read') {
   const submitted = clonePdmFilters(filters)
   submitted.documentKinds = [props.region.section.kind]
@@ -36,9 +47,13 @@ async function query(filters: PdmFilters, mode: ReportReadMode = 'read') {
   const controller = new AbortController()
   reportController = controller
   querying.value = true
+  preparing.value = false
   queryError.value = ''
   try {
-    const result = await getPdmReport(submitted, controller.signal, { mode })
+    const result = await getPdmReport(submitted, controller.signal, {
+      mode,
+      onPreparing: () => { if (controller === reportController) preparing.value = true },
+    })
     if (controller !== reportController) return
     const region = pdmReportRegion(props.region.section, submitted, result, options.value)
     querying.value = false
@@ -54,7 +69,10 @@ async function query(filters: PdmFilters, mode: ReportReadMode = 'read') {
     if (controller !== reportController || controller.signal.aborted) return
     queryError.value = caught instanceof Error ? caught.message : String(caught)
   } finally {
-    if (controller === reportController) querying.value = false
+    if (controller === reportController) {
+      querying.value = false
+      preparing.value = false
+    }
   }
 }
 onBeforeUnmount(() => { reportController?.abort(); reportController = undefined })
@@ -67,14 +85,15 @@ onBeforeUnmount(() => { reportController?.abort(); reportController = undefined 
     <NAlert v-if="queryError && !visible" type="error" title="统计更新未完成">{{ queryError }}，原表格与图表已保留。</NAlert>
     <NAlert v-if="region.omittedGroups" type="warning" title="部分文档未生成分组表">本次所选范围另有 {{ region.omittedGroups }} 份文档未对应有效项目或固定专业，已计入顶部全部数据卡片。</NAlert>
     <ReportPanelState v-if="!region.panels.length" :type="querying ? 'loading' : 'empty'"
-      :title="querying ? '正在读取本表数据' : region.queried ? '当前筛选范围没有可展示的分表' : '请选择条件后查询本表'"
+      :title="preparing ? '后台正在准备统计数据' : querying ? '正在读取本表数据' : region.queried ? '当前筛选范围没有可展示的分表' : '请选择条件后查询本表'"
       :message="region.section.groupBy === 'project' ? '选择项目后，每个项目分别生成一张按专业展开的表。' : region.section.groupBy === 'profession' ? '选择专业后，每个专业分别生成一张按项目展开的表。' : '可以调整筛选条件后重新查询。'" />
     <PdmChartTable v-for="panel in region.panels" :key="panel.table.key" :panel="panel" :loading="querying" />
-    <NModal v-model:show="visible" preset="card" :title="`${region.section.title} · 筛选`" style="width:min(880px,calc(100vw - 64px));max-height:calc(100vh - 96px)"
-      :content-style="{ maxHeight: 'calc(100vh - 224px)', overflowY: 'auto' }" :mask-closable="!querying" :close-on-esc="!querying" :closable="!querying" aria-label="本表筛选">
+    <NModal :show="visible" preset="card" :title="`${region.section.title} · 筛选`" style="width:min(880px,calc(100vw - 64px));max-height:calc(100vh - 96px)"
+      :content-style="{ maxHeight: 'calc(100vh - 224px)', overflowY: 'auto' }" :mask-closable="!querying" aria-label="本表筛选" @update:show="show => { if (!show) closeFilters() }">
+      <p v-if="preparing" role="status">后台正在准备统计数据</p>
       <NAlert v-if="queryError" type="error" title="查询失败">{{ queryError }}，原表格与图表已保留。</NAlert>
       <PdmFilterBar v-model="draft" :kind="region.section.kind" :fixed-group-by="region.section.groupBy" :options="options" :status="status" :error="error" :querying="querying" @submit="value => query(value, queryError ? 'refresh' : 'read')" @retry="retry">
-        <template #actions><NButton size="large" :disabled="querying" @click="visible = false">取消</NButton></template>
+        <template #actions><NButton size="large" @click="closeFilters">取消</NButton></template>
       </PdmFilterBar>
       <p class="pdm-report-panel__basis">{{ draft.dateBasis === 'actual' ? '按实际日期筛选，实际日期为空时回退到计划日期。' : '按计划日期筛选，计划日期为空时回退到实际日期。' }}仅有实际日期的文档计为按时完成；两个日期都为空的文档，每个区间均计入总数和未完成数。</p>
     </NModal>

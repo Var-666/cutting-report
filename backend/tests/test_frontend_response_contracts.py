@@ -186,6 +186,11 @@ def test_welding_report_response_contract(client, kind, path, empty):
     assert report['report_type'] == kind
     assert report['query']['start'] == report['query']['end'] == '2026-10-01'
     assert report['query']['sort_by'] in ('time', 'length', 'id')
+    if path == 'jobs':
+        assert report['monthly'][0]['production_month'] == '2026-10'
+        assert report['monthly'][0]['weld_length_m'] == 2.5
+    else:
+        assert 'monthly' not in report
     assert type(report['total']) is int
     assert isinstance(report['items'], list)
     assert len(report['items']) == (0 if empty else 1)

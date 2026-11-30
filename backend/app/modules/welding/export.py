@@ -4,6 +4,7 @@ import csv
 import io
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Literal
 
 from app.config import Settings
 from app.modules.welding.models import ReportType, WeldingQuery
@@ -13,6 +14,7 @@ from app.modules.reports.service import ReportService
 from app.modules.welding.service import WeldingService
 
 
+WeldingExportType = ReportType | Literal['production']
 REPORT_TITLES = {'daily': '每日生产统计', 'parts': '工件生产明细', 'jobs': '焊接作业明细', 'equipment': '设备与机器人生产统计'}
 COMMON = [('device_no', '设备编号'), ('robot_no', '机器人编号')]
 METRICS = [('involved_part_count', '参与工件数'), ('job_count', '作业次数'), ('flat_length_m', '平焊长度(m)'),
@@ -40,6 +42,16 @@ PROJECT_DAILY_COLUMNS = [
     ('involved_part_count', '焊接件数'), ('waiting_time', '等待时长(h)'),
 ]
 PROJECT_DAILY_NOTE = '焊接件数按当天项目内有效工件流水号去重。焊接时间和等待时长的统计口径及数据来源待核实。'
+PRODUCTION_COLUMNS = [
+    ('end_time', '结束时间'), ('project_no', '项目号'), ('project_name', '项目名称'),
+    ('serial_number', '工件流水号'), ('weld_length_m', '焊接长度(m)'), ('welding_time', '焊接时间(h)'),
+    ('waiting_time', '等待时长(h)'), ('working_hours', '作业用时(h)'), ('device_no', '设备'), ('robot_no', '机器人'),
+    ('weld_type_label', '焊接类型'),
+]
+
+
+def data_only_export(kind: WeldingExportType, query: WeldingQuery) -> bool:
+    return kind == 'production' or kind == 'daily' and query.group_by_project
 
 
 def csv_cell(value):
@@ -65,26 +77,33 @@ class WeldingExport:
     def __init__(self, settings: Settings, service: WeldingService, pdf: PdfService) -> None:
         self.settings, self.service, self.pdf = settings, service, pdf
 
-    def generate(self, kind: ReportType, query: WeldingQuery, format: str) -> tuple[bytes, str]:
+    def generate(self, kind: WeldingExportType, query: WeldingQuery, format: str) -> tuple[bytes, str]:
         content, media = self.prepare(kind, query, format)
         return self.render_pdf(content) if format == 'pdf' else (content, media)
 
-    def prepare(self, kind: ReportType, query: WeldingQuery, format: str) -> tuple[bytes, str]:
+    def prepare(self, kind: WeldingExportType, query: WeldingQuery, format: str) -> tuple[bytes, str]:
         return self.prepare_report(kind, query, format, self.read_report(kind, query, format))
 
-    def read_report(self, kind: ReportType, query: WeldingQuery, format: str) -> dict:
+    def read_report(self, kind: WeldingExportType, query: WeldingQuery, format: str) -> dict:
         limit = 100000 if format == 'csv' else 5000
-        report = self.service.report(kind, query, export_limit=limit + 1,
-                                     include_closing_comparison=format != 'csv' and not (kind == 'daily' and query.group_by_project))
+        report = self.service.report('jobs' if kind == 'production' else kind, query, export_limit=limit + 1,
+                                     include_closing_comparison=format != 'csv' and not data_only_export(kind, query))
         if report['total'] > limit or len(report['items']) > limit:
             raise ValueError(f'当前筛选结果超过{limit:,}行，请缩小日期或筛选范围后导出')
         return report
 
-    def prepare_report(self, kind: ReportType, query: WeldingQuery, format: str, report: dict) -> tuple[bytes, str]:
+    def prepare_report(self, kind: WeldingExportType, query: WeldingQuery, format: str, report: dict) -> tuple[bytes, str]:
         project_daily = kind == 'daily' and query.group_by_project
-        title = '生产统计报表' if project_daily else REPORT_TITLES[kind]
-        columns = PROJECT_DAILY_COLUMNS if project_daily else COLUMNS[kind]
-        if project_daily:
+        data_only = data_only_export(kind, query)
+        if kind == 'production':
+            columns = PRODUCTION_COLUMNS
+            count = report['summary']['involved_part_count']
+            note = f'焊接件数：{count} 件（按区间内有效工件流水号去重）'
+        else:
+            columns = PROJECT_DAILY_COLUMNS if project_daily else COLUMNS[kind]
+            note = PROJECT_DAILY_NOTE if project_daily else ''
+        title = '生产统计报表' if data_only else REPORT_TITLES[kind]
+        if data_only:
             rows = [{**row, 'project_no': row['project_no'] or ('归属待核实' if row['project_status'] == 'ambiguous' else '未归属项目'),
                      'project_name': row['project_name'] or '—', 'welding_time': '待核实', 'waiting_time': '待核实'}
                     for row in report['items']]
@@ -103,17 +122,17 @@ class WeldingExport:
                         ('筛选条件', '；'.join([date_filter, *filters, '导出全部筛选结果'])),
                         ('生成时间', report['meta']['calculated_at']), ('生产时区', report['meta']['timezone']),
                         ('数据更新时间', str(report['meta']['data_updated_at'])),
-                        ('统计说明', PROJECT_DAILY_NOTE if project_daily else '长度单位m；按结束时间归属；工件长度为累计值；未知状态待核实')]
+                        ('统计说明', note or '长度单位m；按结束时间归属；工件长度为累计值；未知状态待核实')]
             return csv_bytes(columns, report['items'], metadata), 'text/csv; charset=utf-8'
         version = report.get('data_version')
-        analysis = self.service.analyze_report(kind, query, report, version) if version and not project_daily else None
+        analysis = self.service.analyze_report(kind, query, report, version) if version and kind != 'production' and not data_only else None
         environment = ReportService(self.settings).environment
         chart_path = self.settings.project_root / 'vendor' / 'echarts.min.js'
         html = environment.get_template('welding_report.html.j2').render(
-            title=title, columns=columns, report=report, filters=filters, project_daily_note=PROJECT_DAILY_NOTE if project_daily else '',
+            title=title, columns=columns, report=report, filters=filters, project_daily_note=note,
             analysis=report_analysis_payload(analysis, data_version=version),
             kind=kind,
-            echarts=chart_path.read_text(encoding='utf-8') if not project_daily and chart_path.is_file() else '',
+            echarts=chart_path.read_text(encoding='utf-8') if not data_only and chart_path.is_file() else '',
         )
         return html.encode('utf-8'), 'text/html; charset=utf-8'
 

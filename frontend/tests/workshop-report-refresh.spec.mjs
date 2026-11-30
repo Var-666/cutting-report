@@ -361,6 +361,27 @@ test('manager pagination, export and analysis keep the last successful date scop
   expect(wrapper.text()).toContain('重新读取的记录')
 })
 
+test('manager returns to earlier filters using the browser cache', async () => {
+  const { wrapper, calls } = await open('manager', ({ query }) =>
+    response(taskResult(`记录 ${query.get('start_date')}`, Number(query.get('page')))))
+  const controls = wrapper.getComponent(StandardReportQuery)
+  async function applyDates(start, end) {
+    controls.vm.$emit('update:startDate', start)
+    controls.vm.$emit('update:endDate', end)
+    await flushPromises()
+    controls.vm.$emit('submit')
+    await flushPromises()
+  }
+  await applyDates('2026-09-01', '2026-09-05')
+  expect(calls.at(-1).query.has('refresh')).toBe(false)
+  await applyDates('2026-09-05', '2026-09-10')
+  expect(calls.at(-1).query.has('refresh')).toBe(false)
+  expect(calls).toHaveLength(3)
+  await applyDates('2026-09-01', '2026-09-05')
+  expect(calls).toHaveLength(3)
+  expect(wrapper.text()).toContain('记录 2026-09-01')
+})
+
 test('a chart choice preserves a pending task link and a failed result leaves the previous scope on export', async () => {
   let first = true
   const pending = []

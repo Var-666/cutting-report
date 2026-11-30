@@ -8,7 +8,7 @@ import { session, loadSession, completeAuthentication, endSession } from '../src
 import { resetDeviceContext, setDeviceCatalog, selectDevice, getDeviceId } from '../src/api/deviceContext.ts'
 import { deviceSelection } from '../src/state/devices.ts'
 import { getWeldingReport } from '../src/api/welding.ts'
-import { parseWeldingRouteQuery } from '../src/utils/weldingRouteState.ts'
+import { weldingProductionQuery } from '../src/utils/weldingRouteState.ts'
 
 const originalFetch = globalThis.fetch
 const originalLocation = Object.getOwnPropertyDescriptor(globalThis, 'location')
@@ -33,21 +33,22 @@ function mockApi(override = () => undefined) {
 }
 afterEach(() => { stopReportPreload(); resetDeviceContext(); globalThis.fetch = originalFetch; if (originalLocation) Object.defineProperty(globalThis, 'location', originalLocation); else delete globalThis.location })
 
-test('restored welding sessions preload only their homepage and share the page read', async () => {
+test('restored welding sessions on the old overview URL preload and share the report read', async () => {
   let complete
   const calls = mockApi(url => {
     if (url === '/api/v1/production-lines') return response({ default_device_id: 'welding', items: [{ id: 'welding', type: 'welding' }] })
-    if (url.includes('/welding/dashboard?')) return new Promise(resolve => { complete = resolve })
+    if (url.includes('/welding/jobs?')) return new Promise(resolve => { complete = resolve })
   })
   globalThis.location.pathname = '/admin/welding/home'
+  globalThis.location.search = '?device_no=0'
   await loadSession({ force: true })
   await new Promise(resolve => setImmediate(resolve))
-  const page = getWeldingReport('dashboard', parseWeldingRouteQuery({}, 'dashboard', today))
+  const page = getWeldingReport('jobs', weldingProductionQuery({ device_no: '0' }, today))
   await new Promise(resolve => setImmediate(resolve))
-  assert.equal(calls.filter(call => call.url.includes('/welding/dashboard?')).length, 1)
-  assert.ok(calls.every(call => !/leadership-report|energy-report|\/reports\?/.test(call.url)))
-  complete(response({ data_version: 'welding-home' }))
-  assert.equal((await page).data_version, 'welding-home')
+  assert.equal(calls.filter(call => call.url.includes('/welding/jobs?')).length, 1)
+  assert.ok(calls.every(call => !/leadership-report|energy-report|\/reports\?|\/welding\/dashboard/.test(call.url)))
+  complete(response({ data_version: 'welding-report' }))
+  assert.equal((await page).data_version, 'welding-report')
   await startReportPreload(admin)
   assert.deepEqual(reportPreload.items, [{ key: 'welding', label: '焊接报表', status: 'ready' }])
 })
@@ -57,18 +58,17 @@ test('old daily welding bookmarks preload the production table', async () => {
   setDeviceCatalog({ default_device_id: 'welding', items: [{ id: 'welding', type: 'welding' }] })
   await startReportPreload(admin, { pathname: '/admin/welding/reports/daily' })
   assert.equal(calls.length, 1)
-  assert.ok(calls[0].url.startsWith('/api/v1/welding/statistics/daily?'))
-  assert.equal(new URL(calls[0].url, 'http://localhost').searchParams.get('group_by_project'), 'true')
+  assert.ok(calls[0].url.startsWith('/api/v1/welding/jobs?'))
 })
 
-test('the unified welding URL preloads the project table and its filter', async () => {
+test('the unified welding URL preloads the job table and its project filter', async () => {
   const calls = mockApi()
   setDeviceCatalog({ default_device_id: 'welding', items: [{ id: 'welding', type: 'welding' }] })
   globalThis.location.pathname = '/admin/welding/reports'
   globalThis.location.search = '?project_no=P1'
   await startReportPreload(admin)
   assert.equal(calls.length, 1)
-  assert.match(calls[0].url, /^\/api\/v1\/welding\/statistics\/daily\?/)
+  assert.match(calls[0].url, /^\/api\/v1\/welding\/jobs\?/)
   assert.equal(new URL(calls[0].url, 'http://localhost').searchParams.get('project_no'), 'P1')
 })
 

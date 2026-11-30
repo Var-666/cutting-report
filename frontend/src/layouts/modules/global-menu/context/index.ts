@@ -162,12 +162,14 @@ function useMixMenu() {
 
 export function useMenu() {
   const route = useRoute();
+  const routeStore = useRouteStore();
 
   const selectedKey = computed(() => {
     const { hideInMenu, activeMenu } = route.meta;
     const name = route.name as string;
 
     const routeName = (hideInMenu ? activeMenu : name) || name;
+    if (routeName === 'welding-report') return routeStore.primaryKey;
 
     return ['settings', 'operations'].includes(routeName) ? `/admin/${routeName}` : routeName;
   });

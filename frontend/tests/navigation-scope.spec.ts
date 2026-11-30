@@ -30,25 +30,31 @@ vi.mock('vue-router', async importOriginal => {
 })
 
 vi.mock('../src/api/devices', () => ({ getProductionLines: vi.fn(), getDeviceCatalog: vi.fn() }))
+vi.mock('../src/layouts/AdminPageView.vue', () => ({ default: { name: 'AdminPageView', render: () => null } }))
 
 const catalog: DeviceCatalog = {
   default_device_id: 'cut-a',
   items: [
     { id: 'cut-a', type: 'cutting', name: '切割A', type_name: '切割', source_key: 'cutting', capabilities: [], home_path: '/admin/cutting/home', enabled: true },
     { id: 'cut-b', type: 'cutting', name: '切割B', type_name: '切割', source_key: 'cutting', capabilities: [], home_path: '/admin/cutting/home', enabled: true },
-    { id: 'weld-a', type: 'welding', name: '焊接A', type_name: '焊接', source_key: 'welding', capabilities: [], home_path: '/admin/welding/home', enabled: true },
+    { id: 'weld-a', type: 'welding', name: '焊接A', type_name: '焊接', source_key: 'welding', capabilities: [], home_path: '/admin/welding/reports', enabled: true },
   ],
 }
 
 enableAutoUnmount(afterEach)
 beforeEach(async () => {
   vi.stubGlobal('scrollTo', vi.fn())
+  Object.defineProperty(Element.prototype, 'scrollTo', { configurable: true, writable: true, value: vi.fn() })
+  Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() })
   session.ready = true
   session.user = { user_id: 'admin', username: 'admin', display_name: '管理员', role: 'admin', active: true }
   vi.mocked(getProductionLines).mockResolvedValue(catalog)
+  vi.mocked(getDeviceCatalog).mockResolvedValue({ ...catalog, items: catalog.items.filter(line => line.type === 'cutting') })
   await router.push('/admin/home')
 })
 afterEach(() => {
+  Reflect.deleteProperty(Element.prototype, 'scrollTo')
+  Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
   resetDeviceContext()
   localStorage.clear()
 })
@@ -100,14 +106,17 @@ test('switching lines updates the route, the visible capabilities and the reques
   expect(menus.primaryKey).toBe('line:cut-a')
   expect(menus.secondaryMenus.map(menu => menu.key)).toContain('cutting-dispatch')
   await selection.enterLine('weld-a')
-  expect(router.currentRoute.value.name).toBe('welding-home')
+  expect(router.currentRoute.value.name).toBe('welding-report')
   expect(getDeviceId()).toBe('weld-a')
   expect(menus.primaryKey).toBe('line:weld-a')
-  expect(menus.secondaryMenus.map(menu => menu.key)).toContain('welding-home')
-  expect(menus.secondaryMenus.map(menu => menu.key)).not.toContain('cutting-dispatch')
-  await router.push('/admin/welding/reports/daily')
-  expect(menus.getSelectedMenuKeyPath('welding-report', menus.navigationMenus))
-    .toEqual(['type:welding', 'line:weld-a', 'welding-report'])
+  expect(menus.secondaryMenus).toEqual([])
+  expect(menus.findMenu('line:weld-a', menus.navigationMenus)?.children).toBeUndefined()
+  expect(menus.getSelectedMenuKeyPath(menus.primaryKey, menus.navigationMenus)).toEqual(['type:welding', 'line:weld-a'])
+  await router.push('/admin/welding/home?start=2026-09-01&end=2026-09-02&device_no=0&project_no=P1')
+  expect(router.currentRoute.value.path).toBe('/admin/welding/reports')
+  expect(router.currentRoute.value.query).toEqual({ start: '2026-09-01', end: '2026-09-02', device_no: '0', project_no: 'P1' })
+  await selection.enterLine('weld-a')
+  expect(router.currentRoute.value.query).toMatchObject({ device_no: '0', project_no: 'P1' })
 
   const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
     Response.json({ success: true, data: {} }))
@@ -152,7 +161,7 @@ test('the admin menu toggles, switches modes and exposes a skip link to the main
     global: {
       plugins: [pinia, router, { install: setupSoybeanComponents }, { install: setupI18n }],
       components: { AppSelect, AppDatePicker },
-      stubs: { AdminPageView: true, OperationsNotice: true, ThemeDrawer: true, ThemeTabs: true, ThemeSettings: true, ThemeHeaderTools: true },
+      stubs: { OperationsNotice: true, ThemeDrawer: true, ThemeTabs: true, ThemeSettings: true, ThemeHeaderTools: true },
     },
   })
   await flushPromises()
@@ -165,6 +174,14 @@ test('the admin menu toggles, switches modes and exposes a skip link to the main
   expect(wrapper.get('button[aria-label="展开主导航"]').attributes('aria-expanded')).toBe('false')
   await toggler.trigger('click')
   expect(toggler.attributes('aria-expanded')).toBe('true')
+  await mountSelection().enterLine('weld-a')
+  await vi.waitFor(() => {
+    expect(wrapper.find('#admin-device-rail .n-menu-item-content--selected').text()).toContain('焊接A')
+  }, { timeout: 3000 })
+  expect(wrapper.get('.device-menu').attributes('aria-hidden')).toBe('true')
+  theme.setThemeLayout('vertical')
+  await flushPromises()
+  expect(wrapper.get('#admin-navigation').get('.n-menu-item-content--selected').text()).toContain('焊接A')
   theme.setThemeLayout('horizontal')
   await flushPromises()
   expect(wrapper.find('button[aria-label="收起主导航"]').exists()).toBe(false)
@@ -186,8 +203,7 @@ test('the admin menu toggles, switches modes and exposes a skip link to the main
 test('worker navigation announces catalog failure, retries, and switches the task view without losing its URL', async () => {
   resetDeviceContext()
   let fail: (reason: Error) => void = () => {}
-  vi.mocked(getDeviceCatalog).mockResolvedValue({ ...catalog, items: catalog.items.filter(line => line.type === 'cutting') })
-    .mockImplementationOnce(() => new Promise((_, reject) => { fail = reject }))
+  vi.mocked(getDeviceCatalog).mockImplementationOnce(() => new Promise((_, reject) => { fail = reject }))
   const unmounted: string[] = []
   const tasks = defineComponent({
     setup() {
@@ -290,13 +306,13 @@ test('route guards use registered line identifiers and still enforce the user ro
   expect(router.currentRoute.value.name).toBe('cutting-home')
   expect(getDeviceId()).toBe('cut-a')
   await controls.switchDevice('weld-a')
-  expect(router.currentRoute.value.name).toBe('welding-home')
+  expect(router.currentRoute.value.name).toBe('welding-report')
   expect(getDeviceId()).toBe('weld-a')
   await router.push('/admin/welding/analysis?start=2026-09-01&end=2026-09-02')
   expect(router.currentRoute.value.name).toBe('welding-report')
   expect(router.currentRoute.value.query).toMatchObject({ start: '2026-09-01', end: '2026-09-02' })
   await router.push('/admin/cutting/home')
-  expect(router.currentRoute.value.name).toBe('welding-home')
+  expect(router.currentRoute.value.name).toBe('welding-report')
   await controls.switchDevice('cut-b')
   expect(router.currentRoute.value.name).toBe('cutting-home')
   expect(getDeviceId()).toBe('cut-b')

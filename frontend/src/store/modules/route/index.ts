@@ -29,12 +29,12 @@ export const useRouteStore = defineStore('theme-route-adapter', () => {
   const lineMenus = computed(() => menus.value.filter(menu => !sharedKeys.has(menu.key)))
   const settingsMenu = computed(() => sharedMenus.value.find(menu => menu.key === '/admin/settings'))
   const operationsMenu = computed(() => sharedMenus.value.find(menu => menu.key === '/admin/operations'))
+  const activeLine = computed(() => deviceSelection.items.find(item => item.id === deviceSelection.id))
   const secondaryMenus = computed(() => {
     if (section.value === 'settings') return settingsMenu.value?.children || []
     if (section.value === 'operations') return operationsMenu.value?.children || []
-    return section.value === 'line' ? lineMenus.value : []
+    return section.value === 'line' && activeLine.value?.type !== 'welding' ? lineMenus.value : []
   })
-  const activeLine = computed(() => deviceSelection.items.find(item => item.id === deviceSelection.id))
   const primaryKey = computed(() => {
     if (section.value === 'line') return `line:${deviceSelection.id}`
     if (section.value === 'settings') return '/admin/settings'
@@ -48,8 +48,8 @@ export const useRouteStore = defineStore('theme-route-adapter', () => {
       children: group.items.map(line => ({
         key: `line:${line.id}`, routeKey: `line:${line.id}`, routePath: lineHome(deviceSelection.items, line.id), label: line.name,
         icon: () => h(AppIcon, { name: productionLineIcon(group.id), size: 20, tone: 'current' }),
-        ...(expandCurrent && section.value === 'line' && line.id === deviceSelection.id ? {
-          children: lineMenus.value,
+        ...(expandCurrent && section.value === 'line' && line.id === deviceSelection.id && secondaryMenus.value.length ? {
+          children: secondaryMenus.value,
           onClick: () => router.push(lineHome(deviceSelection.items, line.id)),
         } : {}),
       })),

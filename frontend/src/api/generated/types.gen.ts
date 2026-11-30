@@ -8433,6 +8433,18 @@ export type WeldingJobRow = {
      */
     quality_reasons: Array<string>;
     /**
+     * Project No
+     */
+    project_no?: string | null;
+    /**
+     * Project Name
+     */
+    project_name?: string | null;
+    /**
+     * Project Status
+     */
+    project_status?: 'linked' | 'unassigned' | 'ambiguous' | null;
+    /**
      * Robot No
      */
     robot_no: number | null;
@@ -8526,6 +8538,10 @@ export type WeldingJobsReport = {
      * Report Type
      */
     report_type: 'jobs';
+    /**
+     * Monthly
+     */
+    monthly?: Array<WeldingMonthlyRow> | null;
 };
 
 /**
@@ -8589,6 +8605,48 @@ export type WeldingMeta = {
      * Source Info As Of
      */
     source_info_as_of?: string | null;
+};
+
+/**
+ * WeldingMonthlyRow
+ */
+export type WeldingMonthlyRow = {
+    /**
+     * Production Month
+     */
+    production_month: string;
+    /**
+     * Period Start
+     */
+    period_start: string;
+    /**
+     * Period End
+     */
+    period_end: string;
+    /**
+     * Job Count
+     */
+    job_count: number;
+    /**
+     * Involved Part Count
+     */
+    involved_part_count: number;
+    /**
+     * Weld Length M
+     */
+    weld_length_m: number;
+    /**
+     * Working Hours
+     */
+    working_hours: number;
+    /**
+     * Welding Time
+     */
+    welding_time: null;
+    /**
+     * Waiting Time
+     */
+    waiting_time: null;
 };
 
 /**
@@ -13340,7 +13398,7 @@ export type ExportApiV1WeldingExportGetData = {
         /**
          * Report Type
          */
-        report_type: 'daily' | 'parts' | 'jobs' | 'equipment';
+        report_type: 'daily' | 'parts' | 'jobs' | 'equipment' | 'production';
         /**
          * Format
          */

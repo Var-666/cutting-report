@@ -24,7 +24,7 @@ from app.database.mysql import MySqlUnavailable
 from app.modules.reports.analysis.execution import AnalysisDataVersionMismatch, AnalysisUnavailableError
 from app.modules.reports.pdf import PdfRenderError
 from app.core.request_cancellation import SqlRequestCancelled
-from app.modules.welding.export import WeldingExport, csv_bytes, COLUMNS
+from app.modules.welding.export import WeldingExport, WeldingExportType, csv_bytes, COLUMNS, data_only_export
 from app.modules.welding.service import WeldingService
 
 
@@ -186,13 +186,13 @@ def seam_export(request: Request, part_id: int):
 
 
 @router.get('/export', response_class=Response, responses={200: {'content': {media: {'schema': {'type': 'string', 'format': 'binary'}} for media in ('text/csv', 'text/html', 'application/pdf')}}}, openapi_extra={'parameters': WELD_QUERY_PARAMETERS})
-async def export(request: Request, report_type: Literal['daily', 'parts', 'jobs', 'equipment'], format: Literal['csv', 'html', 'pdf'] = 'csv'):
+async def export(request: Request, report_type: WeldingExportType, format: Literal['csv', 'html', 'pdf'] = 'csv'):
     query = parse_query(request)
     instance = service(request)
     exporter = WeldingExport(instance.settings, instance, application_state(request).pdf_service)
     with source_errors():
         report = await query_requests.run_sync(exporter.read_report, report_type, query, format, _request=request)
-        preparation = query_requests if format == 'csv' or (report_type == 'daily' and query.group_by_project) else analysis_requests
+        preparation = query_requests if format == 'csv' or data_only_export(report_type, query) else analysis_requests
         content, media = await preparation.run_sync(exporter.prepare_report, report_type, query, format, report, _request=request)
         if format == 'pdf':
             content, media = await pdf_requests.run_sync(exporter.render_pdf, content, _request=request)

@@ -55,12 +55,11 @@ test('business menus isolate cutting capabilities and flatten the welding layout
   const routes = [{ path: 'alarms', name: 'alarms', meta: { line: 'cutting', title: '告警' } }, weldingRoutes,
     { path: 'settings', meta: { title: '设置' }, children: [{ path: 'database', name: 'database', meta: { title: '数据库' } }, { path: 'automation', name: 'automation', meta: { title: '自动化', line: 'cutting' } }] }]
   const menus = adminMenus(routes, '/admin', 'welding')
-  assert.ok(menus.some(menu => menu.key === 'welding-home'))
-  assert.deepEqual(menus.filter(menu => String(menu.key).startsWith('welding-')).map(menu => menu.key), ['welding-home', 'welding-report'])
+  assert.deepEqual(menus.filter(menu => String(menu.key).startsWith('welding-')).map(menu => menu.key), ['welding-report'])
   const text = JSON.stringify(menus)
   assert.ok(!text.includes('alarms') && !text.includes('automation'))
   assert.ok(JSON.stringify(adminMenus(routes)).includes('alarms'))
-  assert.ok(!JSON.stringify(adminMenus(routes)).includes('welding-home'))
+  assert.ok(!JSON.stringify(adminMenus(routes)).includes('welding-report'))
   assert.ok(!menus.some(menu => menu.label === '智能分析'))
   const legacyAnalysis = weldingRoutes.children.find(route => route.path === 'analysis')
   assert.deepEqual(legacyAnalysis.redirect({ query: { start: '2026-09-01', end: '2026-09-02' } }), {

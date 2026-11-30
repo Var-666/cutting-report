@@ -57,6 +57,7 @@ test('month summary can finish independently, and a failed daily read can be ret
   const { report } = await open()
   expect(report.taskDay.value).toBeNull()
   expect(report.monthlyReport.value).toEqual(summary)
+  expect(report.summaryLoading.value).toBe(false)
   expect(report.loading.value).toBe(true)
   fail(new Error('source offline'))
   await flushPromises()
@@ -65,6 +66,38 @@ test('month summary can finish independently, and a failed daily read can be ret
   expect(getTaskEnergyDay.mock.lastCall).toEqual(['2026-10-27', { force: true, signal: expect.any(AbortSignal) }])
   expect(report.taskDay.value.id).toBe('daily')
   expect(report.error.value).toBe('')
+})
+
+test('a dated link shows its range without waiting for today or the monthly summary', async () => {
+  let finishSummary
+  getEnergyMonthlyRange.mockImplementationOnce(() => new Promise(resolve => { finishSummary = resolve }))
+  const { report, router } = await open(range)
+  expect(getTaskEnergyDay).not.toHaveBeenCalled()
+  expect(getEnergyRange).toHaveBeenCalledExactlyOnceWith(range.start, range.end, { force: false, signal: expect.any(AbortSignal) })
+  expect(report.taskDay.value.period_start).toBe(range.start)
+  expect(report.loading.value).toBe(false)
+  expect(report.summaryLoading.value).toBe(true)
+  const [, , { signal }] = getEnergyMonthlyRange.mock.calls[0]
+
+  await router.push({ name: 'equipment-report', query: { start: '2026-09-03', end: '2026-09-04' } })
+  await flushPromises()
+  expect(report.taskDay.value.period_start).toBe('2026-09-03')
+  expect(signal.aborted).toBe(false)
+  finishSummary(summary)
+  await flushPromises()
+  expect(report.monthlyReport.value).toEqual(summary)
+  expect(report.summaryLoading.value).toBe(false)
+})
+
+test('retry on a failed dated link keeps the explicit range even when it is today', async () => {
+  getEnergyRange.mockRejectedValueOnce(new Error('区间查询失败'))
+  const { report } = await open({ start: calendar.today, end: calendar.today })
+  expect(report.error.value).toBe('区间查询失败')
+  expect(getEnergyRange).toHaveBeenCalledOnce()
+  await report.retryReport()
+  expect(getTaskEnergyDay).not.toHaveBeenCalled()
+  expect(getEnergyRange.mock.lastCall).toEqual([calendar.today, calendar.today, { force: true, signal: expect.any(AbortSignal) }])
+  expect(report.taskDay.value.period_start).toBe(calendar.today)
 })
 
 test('the default production date is today and midnight clears cached rows while loading the new day', async () => {

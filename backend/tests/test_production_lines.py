@@ -20,7 +20,7 @@ def test_public_line_homes_are_distinct_from_the_shared_home(tmp_path):
     catalog = load_line_catalog(configuration(tmp_path, welding=True).production_lines_json)
     items = registered_lines(make_database_services(catalog=catalog))
     assert {item['home_path'] for item in items if item['type'] == 'cutting'} == {'/admin/cutting/home'}
-    assert {item['home_path'] for item in items if item['type'] == 'welding'} == {'/admin/welding/home'}
+    assert {item['home_path'] for item in items if item['type'] == 'welding'} == {'/admin/welding/reports'}
     assert all(item['home_path'] != '/admin/home' for item in items)
 
 

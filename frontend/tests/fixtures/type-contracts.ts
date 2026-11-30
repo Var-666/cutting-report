@@ -7,7 +7,7 @@ import type { DeliveryResolutionRequest } from '../../src/types/automation'
 const role: UserRole = 'worker'
 // @ts-expect-error Roles cannot introduce an administrator alias.
 const invalidRole: UserRole = 'superadmin'
-const welding: WeldingLine = { id: 'welding', type: 'welding', name: '小组立焊接线', type_name: '焊接', enabled: true, source_key: 'mysql-1', home_path: '/admin/welding/home', capabilities: ['reports', 'analysis', 'settings'] }
+const welding: WeldingLine = { id: 'welding', type: 'welding', name: '小组立焊接线', type_name: '焊接', enabled: true, source_key: 'mysql-1', home_path: '/admin/welding/reports', capabilities: ['reports', 'analysis', 'settings'] }
 function deviceLabel(line: ProductionLine) {
   if (line.type === 'welding') return line.enabled ? line.name : '未启用'
   return line.machine_no

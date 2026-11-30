@@ -25,7 +25,7 @@ from app.modules.reports.snapshot_repository import ReportKey, fingerprint
 from app.modules.reports.snapshots import ReportData, ReportSnapshotService
 from app.database.mysql import MySqlSession
 from app.database.mysql import MySqlUnavailable
-from app.modules.welding.repository import CLOSING_JOB_METRICS, WeldingRepository, aggregate_sort_key
+from app.modules.welding.repository import CLOSING_JOB_METRICS, MONTHLY_JOB_METRICS, WeldingRepository, aggregate_sort_key
 from app.modules.reports.repository import MetadataRepository
 from app.models.domain import to_primitive
 from app.modules.welding.models import ReportType, WeldingQuery, WELD_TYPES
@@ -277,7 +277,7 @@ class WeldingService:
         return closing_comparison(query.start, query.end, reference_at, self.settings.weld_db_timezone, load)
 
     def report(self, kind: ReportType, query: WeldingQuery, *, export_limit: int | None = None, dashboard: bool = False, force: bool = False,
-               live: bool = False, include_closing_comparison: bool = False) -> dict:
+               live: bool = False, include_closing_comparison: bool = False, include_monthly: bool = False) -> dict:
         started = monotonic()
         repo = self.repository
         if kind == 'parts':
@@ -338,6 +338,10 @@ class WeldingService:
             else:
                 raw, total = self._aggregate_rows(kind, query, daily, equipment, export_limit)
             rows = [mapped_row(row, kind) for row in raw] if kind in ('parts', 'jobs') else raw
+            monthly = None
+            if include_monthly:
+                assert session is not None
+                monthly = self._monthly_statistics(session, query, summary)
             if include_closing_comparison and export_limit is not None and total < export_limit:
                 comparison = self._closing_comparison(session, kind, query, datetime.now(ZoneInfo(self.settings.weld_db_timezone)))
         meta = {
@@ -370,6 +374,8 @@ class WeldingService:
                                 'projects_truncated': len(projects) > 100, 'speed_distribution': speeds,
                                 'items': rows, 'total': total, 'meta': meta})
         payload['data_version'] = self.version(payload)
+        if monthly is not None:
+            payload['monthly'] = to_primitive(monthly)
         if comparison is not None:
             payload['closing_comparison'] = comparison
         if statistics is not None:
@@ -404,7 +410,9 @@ class WeldingService:
         if not query.group_by_project:
             excluded.add('group_by_project')
         filters = query.model_dump(mode='json', exclude=excluded)
-        return ReportKey(self.settings.device_id, 'statistics' if not page and self.snapshot_eligible(query) else report_type, query.start.isoformat(), query.end.isoformat(), filters, self.source_identity())
+        schema_version = {'page:jobs': 3, 'dashboard': 2}.get(report_type, 1)
+        return ReportKey(self.settings.device_id, 'statistics' if not page and self.snapshot_eligible(query) else report_type,
+                         query.start.isoformat(), query.end.isoformat(), filters, self.source_identity(), schema_version)
 
     def _load_statistics_snapshot(self, query: WeldingQuery, report_type: str) -> dict:
         with self.repository.client.snapshot() as session:
@@ -430,7 +438,7 @@ class WeldingService:
         elif shared_aggregate:
             load = lambda: self.report('daily', self._aggregate_query(query), live=True)
         elif page_kind:
-            load = lambda: self.report(page_kind, query, live=True)
+            load = lambda: self.report(page_kind, query, live=True, include_monthly=page_kind == 'jobs')
         else:
             load = lambda: self._load_statistics_snapshot(query, report_type)
         data = self.snapshot_service.read(self._snapshot_key(query, report_type), load,
@@ -482,9 +490,8 @@ class WeldingService:
         homepage = WeldingQuery(start=today - timedelta(days=6), end=today, page_size=10)
         month = datetime.now(ZoneInfo(self.settings.timezone)).date().replace(day=1)
         overview = WeldingQuery(start=month, end=month.replace(day=monthrange(month.year, month.month)[1]), page_size=10)
-        # Warm the portal's full-month overview, welding homepage and production report.
-        today_projects = WeldingQuery(start=today, end=today, page_size=10, group_by_project=True)
-        queries = [(homepage, 'dashboard'), (overview, 'page:daily'), (today_projects, 'page:daily')]
+        today_jobs = WeldingQuery(start=today, end=today, page_size=10)
+        queries = [(homepage, 'dashboard'), (overview, 'page:daily'), (today_jobs, 'page:jobs')]
         return [(self.snapshot_service.task_payload(self._snapshot_key(query, kind)),
                  max(30, self.settings.report_background_refresh_seconds)) for query, kind in queries]
 
@@ -531,6 +538,30 @@ class WeldingService:
         speeds = repo.speed_distribution(session, query) if kind == 'jobs' else []
         return projects, speeds, {}
 
+    def _monthly_statistics(self, session: MySqlSession, query: WeldingQuery, summary: dict) -> list[dict]:
+        if summary['source_rows'] and not summary['job_count']:
+            return []
+        first = query.start.replace(day=1)
+        month_start = query.end.replace(day=1)
+        if first == month_start:
+            totals_by_month = {first.isoformat()[:7]: {key: summary[key] for key in MONTHLY_JOB_METRICS}}
+        elif summary['job_count']:
+            totals_by_month = {row['production_month']: row for row in self.repository.monthly(session, query)}
+        else:
+            totals_by_month = {}
+        zero_totals = dict.fromkeys(MONTHLY_JOB_METRICS, 0)
+        result = []
+        while True:
+            month = month_start.isoformat()[:7]
+            month_end = month_start.replace(day=monthrange(month_start.year, month_start.month)[1])
+            result.append({**totals_by_month.get(month, zero_totals), 'production_month': month,
+                           'period_start': max(query.start, month_start), 'period_end': min(query.end, month_end),
+                           'welding_time': None, 'waiting_time': None})
+            if month_start == first:
+                break
+            month_start = (month_start - timedelta(days=1)).replace(day=1)
+        return result
+
     @staticmethod
     def version(payload: dict) -> str:
         """Business/AI version shared by page and live export, not the snapshot checksum."""
@@ -555,7 +586,7 @@ class WeldingService:
         if kind == 'parts':
             query = query.model_copy(update={'part_state': query.part_state if query.part_state is not None else query.state, 'state': None})
         if self.snapshot_service is None:
-            return self.dashboard(query, force=force) if kind == 'dashboard' else self.report(kind, query, force=force)
+            return self.dashboard(query, force=force) if kind == 'dashboard' else self.report(kind, query, force=force, include_monthly=kind == 'jobs')
         data = self.fetch_summary('dashboard' if kind == 'dashboard' else f'page:{kind}', query, force=force)
         payload = data.payload
         payload['meta']['report_data'] = {**data.meta, 'data_version': payload['data_version'], 'details_source': data.meta['source']}

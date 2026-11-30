@@ -24,13 +24,13 @@ export function getWeldingReport<K extends WeldingReportKind>(kind: K, values: W
 export function getWeldingPart(id: number, page: number, signal?: AbortSignal) {
   return request<WeldingPart>(`/api/v1/welding/parts/${encodeURIComponent(id)}?page=${page}&page_size=10`, { signal })
 }
-export function analyzeWelding(reportType: Exclude<WeldingReportKind, 'dashboard'>, query: WeldingQuery, version: string, signal?: AbortSignal) {
-  return request<WeldingAnalysis>('/api/v1/welding/analysis', { method: 'POST', body: JSON.stringify({ report_type: reportType, query: weldingQuery(query), data_version: version }), signal })
+export function analyzeWelding(reportType: Exclude<WeldingReportKind, 'dashboard'>, query: WeldingQuery, version: string, signal?: AbortSignal, lineId = getDeviceId()) {
+  return request<WeldingAnalysis>('/api/v1/welding/analysis', { method: 'POST', body: JSON.stringify({ report_type: reportType, query: weldingQuery(query), data_version: version }), signal, headers: { 'X-Production-Line': lineId } })
 }
-export function getLatestWeldingAnalysis(reportType: Exclude<WeldingReportKind, 'dashboard'>, values: WeldingQuery, version: string, signal?: AbortSignal) {
+export function getLatestWeldingAnalysis(reportType: Exclude<WeldingReportKind, 'dashboard'>, values: WeldingQuery, version: string, signal?: AbortSignal, lineId = getDeviceId()) {
   const query = new URLSearchParams(Object.entries({ ...weldingQuery(values), report_type: reportType, data_version: version })
     .map(([name, value]) => [name, String(value)]))
-  return request<WeldingAnalysis | null>(`/api/v1/welding/analysis/latest?${query}`, { signal })
+  return request<WeldingAnalysis | null>(`/api/v1/welding/analysis/latest?${query}`, { signal, headers: { 'X-Production-Line': lineId } })
 }
 export async function downloadWelding(url: string, filename: string, signal?: AbortSignal) {
   throwIfAborted(signal)

@@ -12,6 +12,7 @@ export function useEnergyReportSummary(pageActive: Ref<boolean>, initialDate: st
   const summaryPeriodEnd = ref(initialDate)
   const summaryLoading = ref(false)
   const summaryRefreshError = ref('')
+  let initialController: AbortController | null = null
   let backgroundController: AbortController | null = null
   let refreshController: AbortController | null = null
   let refreshRequestSequence = 0
@@ -76,6 +77,8 @@ export function useEnergyReportSummary(pageActive: Ref<boolean>, initialDate: st
 
   function pauseSummary() {
     stopSummaryRefresh()
+    initialController?.abort()
+    initialController = null
     backgroundController?.abort()
     backgroundController = null
     summaryLoading.value = false
@@ -91,7 +94,12 @@ export function useEnergyReportSummary(pageActive: Ref<boolean>, initialDate: st
     summaryPeriodEnd.value = selectedDate
   }
 
-  function loadInitialSummary(force: boolean, signal: AbortSignal) {
+  function loadInitialSummary(force: boolean) {
+    initialController?.abort()
+    backgroundController?.abort()
+    const controller = new AbortController()
+    initialController = controller
+    const signal = controller.signal
     summaryRefreshError.value = ''
     const requestedStart = summaryPeriodStart.value
     const requestedEnd = summaryPeriodEnd.value
@@ -101,17 +109,30 @@ export function useEnergyReportSummary(pageActive: Ref<boolean>, initialDate: st
     const request = getEnergyMonthlyRange(requestedStart, requestedEnd, { force, signal })
       .then(async summaryResult => {
         if (!current() || signal.aborted) return
-        await applyMonthlySummary(summaryResult, true)
+        await applyMonthlySummary(summaryResult)
       })
-      .finally(() => { if (current() && !signal.aborted) summaryLoading.value = false })
+      .catch(caught => {
+        const exception = toError(caught)
+        if (current() && !signal.aborted && exception.name !== 'AbortError') summaryRefreshError.value = exception.message
+      })
+      .finally(() => {
+        if (initialController === controller) {
+          initialController = null
+          summaryLoading.value = false
+        }
+      })
 
     // First paint uses the saved monthly snapshot; daily meter synchronization runs independently.
     const syncController = new AbortController()
     backgroundController = syncController
     getEnergyDay(requestedEnd, { signal: syncController.signal })
-      .then(() => getEnergyMonthlyRange(requestedStart, requestedEnd, { signal: syncController.signal }))
-      .then(async summaryResult => {
+      .then(() => request)
+      .then(() => {
         if (!current() || syncController.signal.aborted) return
+        return getEnergyMonthlyRange(requestedStart, requestedEnd, { signal: syncController.signal })
+      })
+      .then(async summaryResult => {
+        if (!summaryResult || !current() || syncController.signal.aborted) return
         summaryRefreshError.value = ''
         await applyMonthlySummary(summaryResult)
       })

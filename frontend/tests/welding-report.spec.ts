@@ -5,13 +5,11 @@ import { NButton, NCheckbox, NInput, NInputNumber } from 'naive-ui'
 import { createPinia } from 'pinia'
 import { afterEach, expect, test, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import { resetDeviceContext, selectDevice, setDeviceCatalog } from '../src/api/deviceContext'
+import { resetDeviceContext, setDeviceCatalog } from '../src/api/deviceContext'
 import { reportCache } from '../src/api/reportCache'
 import AppDatePicker from '../src/components/AppDatePicker.vue'
 import AppSelect from '../src/components/AppSelect.vue'
 import WeldingReportView from '../src/views/WeldingReportView.vue'
-import WeldingHomeView from '../src/views/WeldingHomeView.vue'
-import { useAppStore } from '../src/state/app'
 import { stubTableLayout } from './table-layout-fixture.mjs'
 
 enableAutoUnmount(afterEach)
@@ -28,11 +26,12 @@ const weldLine = {
 
 function report(query: URLSearchParams, label: string) {
   return Response.json({ success: true, data: {
-    report_type: 'daily',
+    report_type: 'jobs',
     query: { ...Object.fromEntries(query), page: Number(query.get('page') ?? 1), page_size: 10, descending: query.get('descending') !== 'false' },
     total: 35,
-    items: [{ production_date: query.get('start'), project_no: 'P1', project_name: label, project_status: 'linked', weld_length_m: 18, involved_part_count: 2 }],
-    summary: { job_count: 1 },
+    items: [{ id: 1, end_time: `${query.get('start')} 08:30:00`, project_no: 'P1', project_name: label, project_status: 'linked', weld_length_m: 18, weld_type_label: '平焊', quality_reasons: [] }],
+    daily: [],
+    summary: { job_count: 1, involved_part_count: 1 },
     data_version: label,
     meta: { quality: {}, notices: [], pending_metrics: {} },
   } })
@@ -47,7 +46,7 @@ async function setup(initial?: (query: URLSearchParams) => Response | Promise<Re
     const url = new URL(String(input), 'http://localhost')
     if (url.pathname.includes('/cancel')) return Response.json({})
     if (url.pathname.endsWith('/analysis/latest')) return Response.json({ success: true, data: null })
-    if (url.pathname !== '/api/v1/welding/statistics/daily') throw new Error(`Unexpected request ${url.pathname}`)
+    if (url.pathname !== '/api/v1/welding/jobs') throw new Error(`Unexpected request ${url.pathname}`)
     calls.push({ query: url.searchParams, scope: new Headers(init?.headers).get('X-Production-Line'), signal: init?.signal })
     return respond(url.searchParams)
   })
@@ -83,7 +82,6 @@ test('copied dates and sorting determine results and pagination uses the applied
   await form.trigger('submit')
   await flushPromises()
   expect(calls[1].query.get('project_no')).toBe('P2')
-  expect(calls[1].query.get('group_by_project')).toBe('true')
   expect(router.currentRoute.value.query.project_no).toBe('P2')
   await wrapper.get('button[aria-label="第 3 页"]').trigger('click')
   await flushPromises()
@@ -123,20 +121,36 @@ test('a cancelled older result cannot replace the range selected by the latest r
   expect(router.currentRoute.value.query.start).toBe('2026-09-05')
 })
 
-test('an unprepared snapshot shows loading and the scheduled read displays the result once', async () => {
+test('returning to previously applied filters uses the cached rows without requesting a refresh', async () => {
+  const { wrapper, calls } = await setup()
+  const form = wrapper.get('form[aria-label="焊接报表查询"]')
+  const project = form.get('input[placeholder="全部项目"]')
+  await project.setValue('P2')
+  await form.trigger('submit')
+  await flushPromises()
+  expect(calls[1].query.get('project_no')).toBe('P2')
+  expect(calls[1].query.has('refresh')).toBe(false)
+  await project.setValue('')
+  await form.trigger('submit')
+  await flushPromises()
+  expect(calls).toHaveLength(2)
+  expect(wrapper.get('.welding-results-summary').text()).toContain('全部项目')
+})
+
+test('an unprepared snapshot shows the background preparation state and displays the result once ready', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   let reads = 0
   const { wrapper, calls } = await setup(query => ++reads === 1
     ? Response.json({ detail: '统计正在生成' }, { status: 503, headers: { 'X-Welding-Error': 'snapshot_refresh_busy' } })
     : report(query, '已准备好'))
   expect(calls).toHaveLength(1)
-  expect(wrapper.text()).toContain('正在读取焊接数据')
+  expect(wrapper.text()).toContain('后台正在准备焊接报表')
   await vi.advanceTimersByTimeAsync(5000)
   await flushPromises()
   expect(calls).toHaveLength(2)
   expect(calls[1].query.has('refresh')).toBe(false)
   expect(wrapper.text()).toContain('已准备好')
-  expect(wrapper.text()).not.toContain('正在读取焊接数据')
+  expect(wrapper.text()).not.toContain('后台正在准备焊接报表')
 })
 
 test('leaving a queued source read aborts the network without replay', async () => {
@@ -149,127 +163,4 @@ test('leaving a queued source read aborts the network without replay', async () 
   finish?.(report(calls[0].query, '迟到结果'))
   await flushPromises()
   expect(calls).toHaveLength(1)
-})
-
-async function openWeldingOverview(path = '/home') {
-  stubTableLayout()
-  const destination = { render: () => null }
-  const router = createRouter({
-    history: createMemoryHistory(),
-    routes: [
-      { path: '/home', component: WeldingHomeView },
-      { path: '/reports', name: 'welding-report', component: destination },
-    ],
-  })
-  await router.push(path)
-  const pinia = createPinia()
-  useAppStore(pinia).reducedMotion = true
-  const wrapper = mount(WeldingHomeView, { global: { plugins: [pinia, router], stubs: { WeldingChart: true } } })
-  await flushPromises()
-  return { wrapper, router }
-}
-
-test('welding overview offers keyboard-accessible tables with the chart data', async () => {
-  setDeviceCatalog({ default_device_id: 'weld-a', items: [weldLine] })
-  vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
-    const url = new URL(String(input), 'http://localhost')
-    if (url.pathname.includes('/cancel')) return Response.json({})
-    if (url.pathname !== '/api/v1/welding/dashboard') throw new Error(`Unexpected request ${url.pathname}`)
-    return Response.json({ success: true, data: {
-      query: Object.fromEntries(url.searchParams),
-      summary: { flat_length_m: 12.5 }, total: 0, items: [],
-      daily: [{ production_date: '2026-09-01', weld_length_m: 12.5, job_count: 4 }],
-      device_distribution: [{ device_no: 0, weld_length_m: 12.5 }],
-      meta: { quality: {}, notices: [], pending_metrics: {} },
-    } })
-  })
-  const { wrapper } = await openWeldingOverview('/home?start=2026-09-01&end=2026-09-02')
-  const regions = [
-    ['查看生产趋势数据', '生产趋势数据', '每日焊接长度与作业次数'],
-    ['查看工艺结构数据', '工艺结构数据', '各工艺焊接长度'],
-    ['查看设备产出数据', '设备产出数据', '各设备累计焊接长度'],
-  ]
-  for (const [summary, name, caption] of regions) {
-    const table = wrapper.findAll('details').find(details => details.get('summary').text() === summary)
-    if (!table) throw new Error(`Data disclosure is missing for ${name}`)
-    const region = table.get(`[role="region"][aria-label="${name}"]`)
-    expect(region.attributes('tabindex')).toBe('0')
-    expect(region.get('caption').text()).toContain(caption)
-    expect(region.get('th[scope="row"]').exists()).toBe(true)
-    expect(region.get('tbody').text()).toContain('12.500')
-  }
-  expect(wrapper.get('[aria-label="生产趋势数据"] tbody').text()).toContain('4')
-  expect(wrapper.get('[aria-label="设备产出数据"] tbody').text()).toContain('设备 0')
-})
-
-test('the welding overview waits for its catalog and retains a successful result through refresh failure', async () => {
-  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
-  vi.setSystemTime(new Date('2026-09-06T01:00:00Z'))
-  const otherLine = { ...weldLine, id: 'weld-b', name: '焊接B', source_key: 'other-weld-db' }
-  const calls: Array<{ line: string | null; query: URLSearchParams; signal: AbortSignal | null | undefined }> = []
-  let releaseLate: ((value: Response) => void) | undefined
-  const dashboard = (query: URLSearchParams, jobs: number) => Response.json({ success: true, data: {
-    query: Object.fromEntries(query), today: { job_count: jobs }, summary: {}, total: 0, items: [],
-    meta: { quality: {}, notices: [], pending_metrics: {} },
-  } })
-  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
-    const url = new URL(String(input), 'http://localhost')
-    if (url.pathname.includes('/cancel')) return Response.json({})
-    if (url.pathname !== '/api/v1/welding/dashboard') throw new Error(`Unexpected request ${url.pathname}`)
-    const line = new Headers(init?.headers).get('X-Production-Line')
-    calls.push({ line, query: url.searchParams, signal: init?.signal })
-    if (calls.length === 1) return Response.json({ detail: '正在准备焊接统计' }, {
-      status: 503, headers: { 'X-Welding-Error': 'snapshot_refresh_busy', 'Retry-After': '1' },
-    })
-    if (calls.length === 3) return Response.json({ detail: '数据源不可用' }, { status: 502 })
-    if (calls.length === 4) return new Promise(resolve => { releaseLate = resolve })
-    return dashboard(url.searchParams, line === 'weld-a' ? 0 : 3)
-  })
-  const { wrapper, router } = await openWeldingOverview()
-  const refresh = () => wrapper.findAll('button').find(button => button.text() === '刷新概览')!
-  const count = () => wrapper.get('[aria-label^="今日焊接作业次数："]').attributes('aria-label')
-  expect(wrapper.get('time').text()).toBe('2026年09月06日')
-  expect(calls).toHaveLength(0)
-  setDeviceCatalog({ default_device_id: 'weld-a', items: [weldLine, otherLine] })
-  await flushPromises()
-  expect(calls).toHaveLength(1)
-  expect(calls[0].query.get('start')).toBe('2026-08-31')
-  expect(calls[0].query.get('page_size')).toBe('10')
-  expect(wrapper.text()).toContain('焊接生产数据准备中')
-  await vi.advanceTimersByTimeAsync(5000)
-  await flushPromises()
-  expect(count()).toBe('今日焊接作业次数：0 次')
-  await router.push('/home?unrelated=keep')
-  await flushPromises()
-  expect(calls).toHaveLength(2)
-  await refresh().trigger('click')
-  await flushPromises()
-  expect(wrapper.text()).toContain('数据源不可用')
-  expect(count()).toBe('今日焊接作业次数：0 次')
-  await refresh().trigger('click')
-  await flushPromises()
-  await refresh().trigger('click')
-  expect(calls).toHaveLength(4)
-
-  await router.push('/home?start=2026-08-01&end=2026-08-03&device_no=0&unrelated=keep')
-  selectDevice('weld-b')
-  await flushPromises()
-  expect(calls[3].signal?.aborted).toBe(true)
-  expect(calls.at(-1)?.line).toBe('weld-b')
-  expect(count()).toBe('今日焊接作业次数：3 次')
-  expect(wrapper.text()).toContain('区间生产趋势')
-  const link = wrapper.get('nav[aria-label="焊接报表快捷入口"] a')
-  const query = new URL(link.attributes('href')!, 'http://localhost').searchParams
-  expect(Object.fromEntries(query)).toMatchObject({ start: '2026-08-01', end: '2026-08-03', device_no: '0' })
-  if (!releaseLate) throw new Error('The original request was not held')
-  releaseLate(dashboard(calls[3].query, 999))
-  await flushPromises()
-  expect(count()).toBe('今日焊接作业次数：3 次')
-
-  const readCount = calls.length
-  setDeviceCatalog({ default_device_id: 'weld-b', items: [weldLine, { ...otherLine, enabled: false }] })
-  await flushPromises()
-  expect(wrapper.text()).toContain('焊接产线未启用')
-  expect(wrapper.find('[aria-label^="今日焊接作业次数："]').exists()).toBe(false)
-  expect(calls).toHaveLength(readCount)
 })

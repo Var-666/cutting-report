@@ -30,10 +30,24 @@ JOB_FIELDS = 'id, serial_number, device_no, robot_no, riser_no, welding_seam_no,
 PART_FIELDS = 'id, serial_number, project_no, project_name, section_no, part_no, device_no, theory_lenght, reality_lenght, weld_rate, arc_rate, used_time, weld_used_time, start_time, end_time, state, update_date'
 SEAM_FIELDS = 'id, serial_number, device_no, robot_no, riser_no, welding_seam_no, theory_lenght, reality_lenght, used_time, start_time, end_time, state, update_date'
 CLOSING_JOB_METRICS = ('job_count', 'weld_length_m', 'working_hours')
+MONTHLY_JOB_METRICS = (*CLOSING_JOB_METRICS, 'involved_part_count')
 
 
 def device_scope(column: str, device_nos: tuple[int, ...]) -> str:
     return f" AND {column} IN ({','.join('%s' for _ in device_nos)})" if device_nos else ""
+
+
+PROJECT_ASSIGNMENT = """CASE WHEN o.owner_count = 1 THEN o.project_no END AS project_no,
+    CASE WHEN o.owner_count = 1 AND o.project_no IS NOT NULL THEN o.project_name END AS project_name,
+    CASE WHEN o.owner_count > 1 THEN 'ambiguous'
+         WHEN o.project_no IS NOT NULL THEN 'linked' ELSE 'unassigned' END AS project_status"""
+
+
+def project_owners(device_nos: tuple[int, ...]) -> str:
+    return f'''SELECT p.serial_number, COUNT(*) AS owner_count,
+        MIN(NULLIF(TRIM(p.project_no), '')) AS project_no, MIN(NULLIF(TRIM(p.project_name), '')) AS project_name
+        FROM weld_part_info_table p JOIN involved i ON i.serial_number = p.serial_number
+        WHERE 1=1{device_scope('p.device_no', device_nos)} GROUP BY p.serial_number'''
 
 
 def job_conditions(query: WeldingQuery, alias: str = 'j', device_nos: tuple[int, ...] = (), *,
@@ -129,21 +143,22 @@ class WeldingRepository:
         source, values = job_source(query, self.device_nos)
         return session.fetch(f'SELECT LEFT(j.end_time, 10) AS production_date, {job_aggregate()} FROM {source} WHERE j.valid_end_time GROUP BY LEFT(j.end_time, 10) ORDER BY production_date', values, limit=367)
 
+    def monthly(self, session: MySqlSession, query: WeldingQuery) -> list[dict]:
+        source, values = job_source(query, self.device_nos)
+        expressions = job_aggregates()
+        metrics = ', '.join(f'{expressions[key]} AS {key}' for key in MONTHLY_JOB_METRICS)
+        # A 366-day interval spans at most 13 calendar months.
+        return session.fetch(f'''SELECT LEFT(j.end_time, 7) AS production_month, {metrics}
+            FROM {source} WHERE j.valid_end_time GROUP BY production_month''', values, limit=13)
+
     def daily_by_project(self, session: MySqlSession, query: WeldingQuery, *, limit: int | None = None) -> tuple[list[dict], int]:
         source, values = job_rows(query, device_nos=self.device_nos)
         sql = f'''WITH scoped_jobs AS ({source}),
             involved AS (SELECT DISTINCT serial_number FROM scoped_jobs WHERE valid_end_time AND valid_serial_number),
-            owners AS (
-                SELECT p.serial_number, COUNT(*) AS owner_count,
-                    MIN(NULLIF(TRIM(p.project_no), '')) AS project_no, MIN(NULLIF(TRIM(p.project_name), '')) AS project_name
-                FROM weld_part_info_table p JOIN involved i ON i.serial_number = p.serial_number
-                WHERE 1=1{device_scope('p.device_no', self.device_nos)} GROUP BY p.serial_number),
+            owners AS ({project_owners(self.device_nos)}),
             assigned AS (
                 SELECT LEFT(j.end_time, 10) AS production_date, j.serial_number, j.valid_serial_number, j.weld_lenght,
-                    CASE WHEN o.owner_count = 1 THEN o.project_no END AS project_no,
-                    CASE WHEN o.owner_count = 1 AND o.project_no IS NOT NULL THEN o.project_name END AS project_name,
-                    CASE WHEN o.owner_count > 1 THEN 'ambiguous'
-                         WHEN o.project_no IS NOT NULL THEN 'linked' ELSE 'unassigned' END AS project_status
+                    {PROJECT_ASSIGNMENT}
                 FROM scoped_jobs j LEFT JOIN owners o ON j.valid_serial_number AND o.serial_number = j.serial_number
                 WHERE j.valid_end_time),
             grouped AS (
@@ -227,7 +242,14 @@ class WeldingRepository:
         direction = 'DESC' if query.descending else 'ASC'
         size = limit if limit is not None else query.page_size
         offset = 0 if limit is not None else (query.page - 1) * size
-        rows = session.fetch(f'SELECT {JOB_FIELDS} FROM weld_info_table j WHERE {where} ORDER BY {column} {direction}, id {direction} LIMIT %s OFFSET %s', (*values, size, offset), limit=size)
+        rows = session.fetch(f'''WITH selected_jobs AS (
+            SELECT {JOB_FIELDS} FROM weld_info_table j WHERE {where}
+            ORDER BY {column} {direction}, id {direction} LIMIT %s OFFSET %s),
+            involved AS (SELECT DISTINCT serial_number FROM selected_jobs WHERE {valid_serial('serial_number')}),
+            owners AS ({project_owners(self.device_nos)})
+            SELECT j.*, {PROJECT_ASSIGNMENT} FROM selected_jobs j
+            LEFT JOIN owners o ON o.serial_number = j.serial_number
+            ORDER BY j.{column} {direction}, j.id {direction}''', (*values, size, offset, *self.device_nos), limit=size)
         return rows, total
 
     @staticmethod

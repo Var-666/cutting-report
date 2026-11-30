@@ -1,4 +1,5 @@
 """Welding wire data; raw source columns and normalized units both remain visible."""
+from datetime import date
 from typing import Generic, Literal, TypeVar
 
 from pydantic import BaseModel
@@ -47,6 +48,18 @@ class WeldingDailyRow(WeldingDisplayMetrics):
     production_date: str
 
 
+class WeldingMonthlyRow(BaseModel):
+    production_month: str
+    period_start: date
+    period_end: date
+    job_count: int
+    involved_part_count: int
+    weld_length_m: float
+    working_hours: float
+    welding_time: None
+    waiting_time: None
+
+
 class WeldingProjectDailyRow(BaseModel):
     production_date: str
     project_no: str | None
@@ -82,6 +95,9 @@ class WeldingDetailRow(BaseModel):
 
 
 class WeldingJobRow(WeldingDetailRow):
+    project_no: str | None = None
+    project_name: str | None = None
+    project_status: Literal['linked', 'unassigned', 'ambiguous'] | None = None
     robot_no: int | None
     riser_no: int | None
     welding_seam_no: int | None
@@ -172,6 +188,7 @@ class WeldingDailyReport(WeldingReport[WeldingDailyRow | WeldingProjectDailyRow]
 
 class WeldingJobsReport(WeldingReport[WeldingJobRow]):
     report_type: Literal['jobs']
+    monthly: list[WeldingMonthlyRow] | None = None
 
 
 class WeldingPartsReport(WeldingReport[WeldingPartRow]):

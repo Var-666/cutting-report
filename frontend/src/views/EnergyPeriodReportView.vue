@@ -126,7 +126,7 @@ const summaryTableColumns = [
         :applied-range="taskDay ? `${formatChineseDate(appliedPeriodStart)} 至 ${formatChineseDate(appliedPeriodEnd)}` : ''"
         :export-disabled="loading || !taskDay"
         :exporting="exporting"
-        @submit="loadRange(true)"
+        @submit="loadRange()"
         @export="exportReport"
         @validation-error="error = $event"
       />
@@ -202,7 +202,7 @@ const summaryTableColumns = [
     </template>
     </ReportTrendPanel>
 
-    <ReportDataStatus :meta="monthlyReport?.meta" :busy="summaryLoading" @refresh="refreshAnalysisReport" />
+    <ReportDataStatus :meta="monthlyReport?.meta" :busy="summaryLoading || loading" @refresh="refreshAnalysisReport" />
     <ReportFeedback v-if="summaryRefreshError && monthlyReport" type="warning" title="月度能耗后台更新失败" :message="summaryRefreshError" action-label="重新查询" @action="refreshAnalysisReport" />
     <ReportTrendPanel
       :height="245"
@@ -213,7 +213,7 @@ const summaryTableColumns = [
       :loading="summaryLoading && !monthlyReport"
       :has-data="summaryRows.length > 0"
       :empty="Boolean(monthlyReport) && !summaryRows.length"
-      :error="!monthlyReport ? error : ''"
+      :error="!monthlyReport ? summaryRefreshError : ''"
       :empty-title="summaryEmptyText"
       empty-message="当前月份范围没有可展示的能耗汇总。"
       @retry="refreshAnalysisReport"

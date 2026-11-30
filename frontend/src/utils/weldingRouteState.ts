@@ -51,5 +51,5 @@ export function weldingRouteQuery(current: LocationQuery, values: WeldingQuery) 
 }
 
 export function weldingProductionQuery(query: LocationQuery, today: string) {
-  return { ...parseWeldingRouteQuery(query, 'daily', today), project_no: text(query.project_no), group_by_project: true }
+  return { ...parseWeldingRouteQuery(query, 'daily', today), project_no: text(query.project_no) }
 }

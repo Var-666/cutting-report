@@ -1,4 +1,6 @@
 import type { EChartsOption } from 'echarts'
+import type { GlobalTheme } from 'naive-ui'
+import { colord } from 'colord'
 import type { WeldingDailyRow } from '../types/welding'
 import type { weldingProcessRows } from './weldingReport'
 
@@ -17,6 +19,55 @@ export function weldingTrendOption(rows: WeldingDailyRow[], color: string, secon
   }
 }
 
+export type WeldingProductionMetric = 'weld_length_m' | 'involved_part_count'
+
+export function weldingProductionTrendOption(rows: WeldingDailyRow[], theme: NonNullable<GlobalTheme['common']>, metric: WeldingProductionMetric): EChartsOption {
+  const { primaryColor, dividerColor, textColor2, textColor3, cardColor } = theme
+  const showLength = metric === 'weld_length_m'
+  const showLabels = rows.length <= 14
+  const zoom = rows.length > 31
+  const number = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 })
+  const axisLabel = { color: textColor3, fontSize: 12, hideOverlap: true }
+  const values = rows.map(row => row[metric])
+  return {
+    color: [primaryColor],
+    grid: { left: 16, right: 24, top: 29, bottom: zoom ? 34 : 8, containLabel: true },
+    tooltip: {
+      trigger: 'axis', confine: true, renderMode: 'richText', padding: [8, 12],
+      axisPointer: { type: 'line', label: { show: false }, lineStyle: { color: textColor3, type: 'dashed' } },
+      formatter: points => {
+        const point = Array.isArray(points) ? points[0] : points
+        const row = rows[point.dataIndex]
+        return `${row.production_date}\n焊接长度  ${number.format(row.weld_length_m)} m\n焊接件数  ${row.involved_part_count} 件`
+      },
+    },
+    xAxis: {
+      type: 'category', data: rows.map(row => row.production_date), axisLine: { show: false }, axisTick: { show: false },
+      axisLabel: { ...axisLabel, margin: 12, formatter: (value: string) => value.slice(5) },
+    },
+    yAxis: {
+      type: 'value', name: showLength ? 'm' : '件', minInterval: showLength ? 0 : 1,
+      nameTextStyle: { color: textColor2, fontWeight: 600, fontSize: 12 },
+      axisTick: { show: false }, axisLine: { show: false }, axisLabel, nameGap: 12, splitNumber: 4,
+      splitLine: { lineStyle: { color: dividerColor, type: 'dashed' } },
+    },
+    dataZoom: zoom ? [{ type: 'slider', xAxisIndex: 0, bottom: 8, height: 14, showDataShadow: false, showDetail: false, borderColor: dividerColor }] : [],
+    series: showLength ? [{
+        name: '焊接长度', type: 'line', data: values,
+        smooth: 0.25, smoothMonotone: 'x', symbol: 'circle', symbolSize: 7, showSymbol: showLabels,
+        lineStyle: { width: 3, color: primaryColor }, itemStyle: { color: cardColor, borderColor: primaryColor, borderWidth: 2 },
+        areaStyle: { color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1, colorStops: [
+          { offset: 0, color: colord(primaryColor).alpha(0.27).toRgbString() },
+          { offset: 1, color: colord(primaryColor).alpha(0.025).toRgbString() },
+        ] } },
+      }] : [{
+        name: '焊接件数', type: 'bar', data: values,
+        barMaxWidth: 24, itemStyle: { color: colord(primaryColor).alpha(0.78).toRgbString(), borderRadius: [5, 5, 0, 0] },
+        label: { show: showLabels, position: 'top', color: textColor2, fontSize: 12, distance: 6 },
+      }],
+  }
+}
+
 export function weldingLengthOption(labels: string[], values: (number | null)[], color: string, name = '焊接长度'): EChartsOption {
   return {
     tooltip: { trigger: 'axis', confine: true, valueFormatter: value => `${value} m` },
@@ -28,11 +79,11 @@ export function weldingLengthOption(labels: string[], values: (number | null)[],
   }
 }
 
-export function weldingProcessOption(rows: ReturnType<typeof weldingProcessRows>, colors: string[]): EChartsOption {
+export function weldingProcessOption(rows: ReturnType<typeof weldingProcessRows>, colors: string[], showLegend = true): EChartsOption {
   return {
     color: colors, tooltip: { trigger: 'item', confine: true, valueFormatter: value => `${value} m` },
-    legend: { bottom: 8, itemWidth: 10, itemHeight: 10 },
-    series: [{ type: 'pie', radius: ['44%', '68%'], center: ['50%', '42%'], label: { show: false }, emphasis: { label: { show: true, formatter: '{b}\n{d}%' } },
+    legend: { show: showLegend, bottom: 8, itemWidth: 10, itemHeight: 10 },
+    series: [{ type: 'pie', radius: showLegend ? ['44%', '68%'] : ['72%', '94%'], center: ['50%', showLegend ? '42%' : '50%'], label: { show: false }, emphasis: { label: { show: showLegend, formatter: '{b}\n{d}%' } },
       data: rows.filter(row => row.length !== null && row.length > 0).map(row => ({ name: row.name, value: row.length! })) }],
   }
 }
