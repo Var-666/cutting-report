@@ -382,8 +382,10 @@ test('changing the schedule type resets only incompatible periods', async () => 
     ['leadership', 'current_month', 'current_month'], ['leadership', 'previous_month', 'previous_month'],
     ['leadership', 'current_day', 'previous_month'], ['workshop', 'current_month', 'previous_day'],
   ]) {
-    Object.assign(state.form, { report_type: type, report_period: current })
-    state.changeReportType()
+    state.hasUnsavedChanges.value = false
+    state.form.report_period = current
+    state.reportType.value = type
+    assert.equal(state.form.report_type, type)
     assert.equal(state.form.report_period, expected)
     assert.equal(state.hasUnsavedChanges.value, true)
   }

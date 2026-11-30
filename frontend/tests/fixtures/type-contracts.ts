@@ -27,6 +27,7 @@ resolution.outcomes.push({ recipient: 'worker@example.com', outcome: 'unknown' }
 void [role, invalidRole, welding, deviceLabel, report, invalidReport, history, resolution]
 
 import type { WeldingDailyRow, WeldingEquipmentRow, WeldingJobRow, WeldingPartRow, WeldingPart, WeldingQuery, WeldingFilterDraft, WeldingReport } from '../../src/types/welding'
+import type { WeldingProjectDailyRow } from '../../src/api/generated/types.gen'
 import { analyzeWelding, getWeldingReport } from '../../src/api/welding'
 
 const period = { start: '2026-10-01', end: '2026-10-02' }
@@ -49,14 +50,16 @@ function weldingRows(daily: WeldingDailyRow, equipment: WeldingEquipmentRow, job
   const seamJob: WeldingJobRow = detail.items[0]
   return [date, robot, id, serial, taskSerial, seamJob]
 }
-function weldingReport(report: WeldingReport) {
+function weldingReport(report: WeldingReport, project: WeldingProjectDailyRow) {
   // @ts-expect-error Summary metric names also come from the backend contract.
   report.summary.weld_lenght
   if (report.report_type === 'daily') {
-    const daily: WeldingDailyRow[] = report.items
+    const daily: Array<WeldingDailyRow | WeldingProjectDailyRow> = report.items
+    const trend: WeldingDailyRow[] = report.daily
+    const grouped: typeof report.items = [project]
     // @ts-expect-error Daily reports cannot be treated as job details.
     const jobs: WeldingJobRow[] = report.items
-    return [daily, jobs]
+    return [daily, trend, grouped, jobs]
   }
   if (report.report_type === 'parts') {
     const parts: WeldingPartRow[] = report.items
