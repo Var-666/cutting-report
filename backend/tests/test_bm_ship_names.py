@@ -8,6 +8,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from types import SimpleNamespace
 import logging
+import sqlite3
 
 import pytest
 
@@ -19,6 +20,7 @@ from app.database.bm_projects import BmProjectRepository
 from app.database.source_registry import SourceConflict
 from app.database.sqlserver import SqlServerClient
 from app.modules.cutting.confirmations import ConfirmationRepository
+from app.modules.cutting.reports import CuttingReportProvider
 from app.database.users import UserRepository
 from app.modules.cutting.workshop_repository import WorkshopReportRepository
 from app.models.database_sources import DatabaseSourceRequest
@@ -51,6 +53,48 @@ def test_repository_batches_normalizes_and_refuses_ambiguous_or_partial_matches(
     assert names['CMYZ0170'] == '18600DWT-02'
     assert names['DUP'] is names['CMYZ0171'] is names['EMPTY'] is names['MISSING'] is None
     assert len(calls) == 2
+
+
+def test_bm_prefixed_short_number_matches_uniquely_across_batches():
+    short = 'CMIZ-F261104'
+    full = f'00.120199.6324{short}'
+    entries = [
+        (full, ' 样例船名 '), (f'A00.120199.6324{short}', '字母前缀'),
+        ('CMIZ-F261105', '完整匹配'), ('00.120199.6324CMIZ-F261105', '备用匹配'),
+        ('00.120199.6324CMIZ-F261106', '冲突甲'), ('00.120199.6325CMIZ-F261106', '冲突乙'),
+        ('CMIZ-F261107', ' '), ('00.120199.6324CMIZ-F261107', '不覆盖空的直接映射'),
+        ('001201996324CMIZ-F261108', '非点分前缀'),
+        ('00.120199.6324CMYZ0171', '旧编号仍精确匹配'),
+    ]
+    with sqlite3.connect(':memory:') as connection:
+        connection.row_factory = sqlite3.Row
+        connection.create_function('suffix', 2, lambda text, length: text[-length:] if text is not None else None)
+        connection.execute("ATTACH DATABASE ':memory:' AS dbo")
+        connection.execute('CREATE TABLE dbo.BM_PROJECT (ProjectNum TEXT, ProjectName TEXT)')
+        connection.executemany('INSERT INTO dbo.BM_PROJECT VALUES (?, ?)', entries)
+
+        def fetch(sql, parameters):
+            assert sql.count('?') == len(parameters) <= 1000
+            return [dict(row) for row in connection.execute(sql.replace('RIGHT(', 'suffix('), parameters)]
+
+        repository = BmProjectRepository(SimpleNamespace(fetch_all=fetch))
+        names = repository.ship_names([full, f' {short.lower()} ', 'CMIZ-F261105', 'CMIZ-F261106',
+                                       'CMIZ-F261107', 'CMIZ-F261108', 'CMYZ0171'] + [f'B{i}' for i in range(500)])
+
+    assert names[short] == names[full] == '样例船名'
+    assert names['CMIZ-F261105'] == '完整匹配'
+    assert names['CMIZ-F261106'] is names['CMIZ-F261107'] is names['CMIZ-F261108'] is names['CMYZ0171'] is None
+
+
+def test_only_snapshots_that_include_bm_ship_names_use_the_new_schema():
+    query = {'start': '2026-11-01', 'end': '2026-11-01'}
+    leadership = SimpleNamespace(settings=cutting_settings(), source_identity=lambda: 'test-source')
+    pipeline = SimpleNamespace(query_service=SimpleNamespace(ship_names=None))
+    provider = CuttingReportProvider(leadership, pipeline=pipeline)
+    assert provider._snapshot_key('workshop:source', query).schema_version == 1
+    pipeline.query_service.ship_names = ShipNameService(SimpleNamespace(), cache_seconds=60)
+    assert provider._snapshot_key('workshop:source', query).schema_version == 2
+    assert provider._snapshot_key('energy:monthly-range', query).schema_version == 1
 
 
 def test_enrichment_caches_without_mutating_records_and_fails_without_losing_tasks(caplog):

@@ -14,7 +14,7 @@ from app.database.postgres import execution_scope
 from tests.postgres_fixtures import state_settings
 from app.database.coordination import CoordinationRepository
 from app.database.mysql import MySqlUnavailable
-from app.modules.welding.repository import JOB_FIELDS, PART_FIELDS, WeldingRepository
+from app.modules.welding.repository import JOB_FIELDS, PART_FIELDS, WeldingRepository, job_rows
 from app.modules.welding.models import WeldingQuery
 from app.runtime.application import build_runtime
 from app.runtime.database import database_context
@@ -68,7 +68,9 @@ def test_paging_uses_one_live_count_with_identical_predicates_and_keeps_cached_s
         sql_calls.append((sql, values))
         if sql.startswith('SELECT COUNT(*) AS total FROM ') or '\nSELECT COUNT(*) AS total FROM ' in sql:
             return [{'total': source.count}]
-        if f'SELECT {JOB_FIELDS} FROM ' in sql or f'\nSELECT {PART_FIELDS} FROM ' in sql:
+        if f'SELECT {JOB_FIELDS} FROM scoped_jobs' in sql:
+            return [{'id': values[-1] + 1, 'serial_number': 'part', 'stations': '[[0,0]]'}]
+        if f'\nSELECT {PART_FIELDS} FROM ' in sql:
             return [{'id': values[-1] + 1, 'serial_number': 'part'}]
         return original_fetch(sql, values, **kwargs)
     source.fetch = fetch
@@ -88,8 +90,10 @@ def test_paging_uses_one_live_count_with_identical_predicates_and_keeps_cached_s
     count_sql, count_values = sql_calls[0]
     rows_sql, row_values = sql_calls[1]
     if kind == 'jobs':
-        assert count_sql.startswith('SELECT COUNT(*) AS total')
-        assert count_sql.split(' WHERE ', 1)[1] == rows_sql.split(' WHERE ', 1)[1].split('ORDER BY', 1)[0].strip()
+        scoped_jobs, _ = job_rows(selected)
+        assert count_sql == f'SELECT COUNT(*) AS total FROM ({scoped_jobs}) j WHERE j.id = j.task_id'
+        assert rows_sql.startswith(f'WITH scoped_jobs AS ({scoped_jobs}), selected_jobs AS (')
+        assert 'FROM scoped_jobs WHERE id = task_id' in rows_sql
     else:
         assert count_sql.split('\nSELECT', 1)[0] == rows_sql.split('\nSELECT', 1)[0]
         assert count_sql.rsplit(' WHERE ', 1)[1] == rows_sql.rsplit(' WHERE ', 1)[1].rsplit(' ORDER BY ', 1)[0]
@@ -284,10 +288,10 @@ def test_dashboard_keeps_latest_ten_jobs_when_the_source_contains_more_than_ten(
     queries = []
     original = source.fetch
     def fetch(sql, values=(), **kwargs):
-        if f'SELECT {JOB_FIELDS} FROM ' in sql:
+        if f'SELECT {JOB_FIELDS} FROM scoped_jobs' in sql:
             queries.append((sql, values))
             assert values[-2:] == (10, 0)
-            return [{'id': index, 'serial_number': 'part'} for index in range(100, 90, -1)]
+            return [{'id': index, 'serial_number': 'part', 'stations': '[[0,0]]'} for index in range(100, 90, -1)]
         return original(sql, values, **kwargs)
     source.fetch = fetch
     source.jobs = lambda session, selected, **kwargs: WeldingRepository.jobs(source, session, selected, **kwargs)

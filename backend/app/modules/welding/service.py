@@ -410,7 +410,7 @@ class WeldingService:
         if not query.group_by_project:
             excluded.add('group_by_project')
         filters = query.model_dump(mode='json', exclude=excluded)
-        schema_version = {'page:jobs': 3, 'dashboard': 2}.get(report_type, 1)
+        schema_version = {'page:jobs': 4, 'dashboard': 3, 'page:daily': 3}.get(report_type, 2)
         return ReportKey(self.settings.device_id, 'statistics' if not page and self.snapshot_eligible(query) else report_type,
                          query.start.isoformat(), query.end.isoformat(), filters, self.source_identity(), schema_version)
 
@@ -554,9 +554,10 @@ class WeldingService:
         while True:
             month = month_start.isoformat()[:7]
             month_end = month_start.replace(day=monthrange(month_start.year, month_start.month)[1])
-            result.append({**totals_by_month.get(month, zero_totals), 'production_month': month,
+            totals = totals_by_month.get(month, zero_totals)
+            result.append({**totals, 'production_month': month,
                            'period_start': max(query.start, month_start), 'period_end': min(query.end, month_end),
-                           'welding_time': None, 'waiting_time': None})
+                           'welding_time': totals['working_hours'], 'waiting_time': None})
             if month_start == first:
                 break
             month_start = (month_start - timedelta(days=1)).replace(day=1)

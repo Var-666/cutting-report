@@ -8445,6 +8445,10 @@ export type WeldingJobRow = {
      */
     project_status?: 'linked' | 'unassigned' | 'ambiguous' | null;
     /**
+     * Stations
+     */
+    stations?: Array<WeldingJobStation> | null;
+    /**
      * Robot No
      */
     robot_no: number | null;
@@ -8488,6 +8492,20 @@ export type WeldingJobRow = {
      * Additional Wrap Length M
      */
     additional_wrap_length_m: number | null;
+};
+
+/**
+ * WeldingJobStation
+ */
+export type WeldingJobStation = {
+    /**
+     * Device No
+     */
+    device_no: number | null;
+    /**
+     * Robot No
+     */
+    robot_no: number | null;
 };
 
 /**
@@ -8642,7 +8660,7 @@ export type WeldingMonthlyRow = {
     /**
      * Welding Time
      */
-    welding_time: null;
+    welding_time: number;
     /**
      * Waiting Time
      */
@@ -8869,7 +8887,7 @@ export type WeldingProjectDailyRow = {
     /**
      * Welding Time
      */
-    welding_time: null;
+    welding_time: number;
     /**
      * Waiting Time
      */

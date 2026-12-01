@@ -123,7 +123,8 @@ def test_real_mysql_production_report_groups_by_project_without_double_counting(
     assert [(row['project_no'], row['project_status'], row['weld_length_m'], row['involved_part_count']) for row in report['items']] == [
         (None, 'ambiguous', 1, 1), (None, 'unassigned', 3, 1), ('P1', 'linked', 6, 2),
     ]
-    assert all(row['welding_time'] is None and row['waiting_time'] is None for row in report['items'])
+    assert [row['welding_time'] for row in report['items']] == [1, .5, 2.5]
+    assert all(row['waiting_time'] is None for row in report['items'])
 
 
 def test_real_mysql_production_details_keep_jobs_and_export_the_same_scope(weld_mysql):
@@ -149,9 +150,10 @@ def test_real_mysql_production_details_keep_jobs_and_export_the_same_scope(weld_
     exported = list(DictReader(lines[7:]))
     assert '焊接件数：2 件' in lines[6]
     assert lines[7].split(',')[:7] == ['结束时间', '项目号', '项目名称', '工件流水号', '焊接长度(m)', '焊接时间(h)', '等待时长(h)']
-    assert '状态' not in exported[0] and '详情' not in exported[0]
+    assert {'状态', '详情', '作业用时(h)'}.isdisjoint(exported[0])
     assert [row['结束时间'] for row in exported] == [row.end_time for row in rows]
-    assert all(row['焊接时间(h)'] == row['等待时长(h)'] == '待核实' for row in exported)
+    assert [float(row['焊接时间(h)']) for row in exported] == [.5, 1, 1]
+    assert all(row['等待时长(h)'] == '待核实' for row in exported)
     html, _ = exporter.generate('production', selected, 'html')
     assert html.count(b'<table>') == 1
     assert '项目1' in html.decode() and '焊接件数：2 件' in html.decode()
@@ -170,18 +172,73 @@ def test_real_mysql_monthly_report_deduplicates_per_month_and_keeps_applied_scop
         ('2026-09', '2026-09-01', '2026-09-30', 3, 1, 1, 1),
         ('2026-08', '2026-08-31', '2026-08-31', 0, 0, 0, 0),
     ]
-    assert all(row['welding_time'] is None and row['waiting_time'] is None for row in first['monthly'])
+    assert [row['welding_time'] for row in first['monthly']] == [3.5, 1, 0]
+    assert all(row['waiting_time'] is None for row in first['monthly'])
     filtered = weld_mysql.page('jobs', selected.model_copy(update={'device_no': 0}))
     assert [row['involved_part_count'] for row in filtered['monthly']] == [1, 0, 0]
     assert weld_mysql.page('jobs', period(device_no=0))['monthly'] == [
         {'production_month': '2026-10', 'period_start': '2026-10-01', 'period_end': '2026-10-01',
          'weld_length_m': 6, 'involved_part_count': 1, 'working_hours': 1.5, 'job_count': 2,
-         'welding_time': None, 'waiting_time': None},
+         'welding_time': 1.5, 'waiting_time': None},
     ]
     empty = weld_mysql.page('jobs', period(project_no='不存在的项目'))
     assert empty['total'] == empty['monthly'][0]['involved_part_count'] == empty['monthly'][0]['weld_length_m'] == 0
     invalid_only = weld_mysql.page('jobs', WeldingQuery(start=date(2026, 2, 1), end=date(2026, 3, 1)))
     assert invalid_only['summary']['invalid_time_rows'] == 1 and invalid_only['monthly'] == []
+
+
+@pytest.fixture
+def collaborative_weld_mysql(weld_mysql):
+    import mysql.connector
+
+    with mysql.connector.connect(host='127.0.0.1', port=int(os.environ['WELD_TEST_MYSQL_PORT']), user='root',
+                                 password='weld-local-test-only', database='codex_welding_test') as root, root.cursor() as cursor:
+        cursor.executemany('''INSERT INTO weld_info_table
+            (id, serial_number, device_no, robot_no, weld_task_serial_number, welding_seam_no, weld_type, weld_lenght, used_time, start_time, end_time, state, update_date)
+            VALUES (%s, 'p-A', %s, %s, 901, %s, 1, 2000, 1800, '2026-12-19 08:00:00', '2026-12-19 08:30:00', 0, %s)''',
+            [(21, 0, 0, 1, '2026-10-02 01:00:00'), (22, 1, 1, 1, '2026-10-02 01:00:01'),
+             (23, 0, 0, 1, '2026-10-02 01:00:00'), (24, 1, 0, 2, '2026-10-02 01:00:00'), (25, 1, 2, 2, '2026-10-02 01:00:00')])
+        root.commit()
+        try:
+            yield weld_mysql
+        finally:
+            cursor.execute('DELETE FROM weld_info_table WHERE id BETWEEN 21 AND 25')
+            root.commit()
+
+
+def test_real_mysql_collaborative_welding_is_one_task_before_filtering_paging_and_export(collaborative_weld_mysql):
+    from csv import DictReader
+
+    weld_mysql = collaborative_weld_mysql
+    day = date(2026, 12, 19)
+    selected = WeldingQuery(start=day, end=day, page_size=2, descending=False)
+    report = weld_mysql.page('jobs', selected)
+    second = weld_mysql.page('jobs', selected.model_copy(update={'page': 2}))
+    assert report['total'] == report['summary']['job_count'] == report['daily'][0]['job_count'] == report['monthly'][0]['job_count'] == 3
+    assert report['summary']['weld_length_m'] == 6
+    assert report['monthly'][0]['welding_time'] == 1.5
+    assert report['summary']['involved_part_count'] == 1
+    assert (report['summary']['device_count'], report['summary']['robot_station_count']) == (2, 4)
+    assert [(row['device_no'], row['robot_no'], row['job_count']) for row in report['equipment']] == [
+        (None, None, 1), (0, 0, 1), (1, None, 1),
+    ]
+    assert [(row['device_no'], row['weld_length_m']) for row in report['device_distribution']] == [(None, 2), (0, 2), (1, 2)]
+    rows = [WeldingJobRow.model_validate(row) for row in report['items'] + second['items']]
+    assert [row.id for row in rows] == [21, 23, 24]
+    assert [(station.device_no, station.robot_no) for station in rows[0].stations or []] == [(0, 0), (1, 1)]
+    assert [(station.device_no, station.robot_no) for station in rows[2].stations or []] == [(1, 0), (1, 2)]
+
+    filtered = weld_mysql.page('jobs', selected.model_copy(update={'device_no': 1, 'robot_no': 1, 'project_no': 'P1'}))
+    assert filtered['total'] == 1 and filtered['items'] == [report['items'][0]]
+    unmatched_pair = weld_mysql.page('jobs', selected.model_copy(update={'device_no': 0, 'robot_no': 1}))
+    assert unmatched_pair['total'] == 0
+    project = weld_mysql.page('daily', selected.model_copy(update={'group_by_project': True}))['items'][0]
+    assert (project['weld_length_m'], project['welding_time']) == (6, 1.5)
+
+    content, _ = WeldingExport(weld_mysql.settings, weld_mysql, None).generate('production', selected, 'csv')
+    exported = list(DictReader(content.decode('utf-8-sig').splitlines()[7:]))
+    assert len(exported) == 3
+    assert (exported[0]['设备'], exported[0]['机器人']) == ('0、1', '0、1')
 
 
 def test_real_mysql_export_closes_at_17_and_counts_parts_per_window(weld_mysql, monkeypatch):
@@ -264,7 +321,7 @@ def reference_common_statistics(repository, session, query):
     source, source_values = job_source(query)
     where, values = job_conditions(query)
     return (repository.summary(session, query), repository.daily(session, query), repository.equipment(session, query),
-        session.fetch(f'SELECT j.device_no, {job_aggregate()} FROM {source} GROUP BY j.device_no ORDER BY j.device_no LIMIT 1001', source_values),
+        session.fetch(f'SELECT j.group_device_no AS device_no, {job_aggregate()} FROM {source} GROUP BY j.group_device_no ORDER BY j.group_device_no LIMIT 1001', source_values),
         session.fetch(f'SELECT COUNT(CASE WHEN p.owners IS NULL THEN 1 END) AS unlinked, '
             f'COUNT(CASE WHEN p.owners > 1 THEN 1 END) AS ambiguous '
             f'FROM (SELECT DISTINCT j.serial_number FROM weld_info_table j WHERE {where} '

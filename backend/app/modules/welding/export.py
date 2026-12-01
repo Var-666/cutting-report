@@ -26,7 +26,7 @@ COLUMNS = {
     'equipment': [*COMMON, *METRICS],
     'jobs': [('id', '作业ID'), ('end_time', '作业结束时间'), ('serial_number', '工件流水号'), *COMMON,
              ('riser_no', '立板编号'), ('welding_seam_no', '焊缝序号'), ('weld_type_label', '焊接类型'),
-             ('weld_length_m', '焊接长度(m)'), ('weld_speed', '源表焊接速度(mm/min)'), ('working_hours', '作业用时(h)'), ('state_label', '作业状态'), ('quality_reasons', '数据核查提示')],
+             ('weld_length_m', '焊接长度(m)'), ('weld_speed', '源表焊接速度(mm/min)'), ('working_hours', '焊接时间(h)'), ('state_label', '作业状态'), ('quality_reasons', '数据核查提示')],
     'parts': [('id', '工件ID'), ('project_no', '项目编号'), ('project_name', '项目名称'), ('section_no', '分段号'),
               ('part_no', '工件编号'), ('serial_number', '工件流水号'), ('device_no', '工件记录设备编号'),
               ('theoretical_length_m', '累计理论长度(m)'), ('actual_length_m', '累计实际长度(m)'),
@@ -41,11 +41,11 @@ PROJECT_DAILY_COLUMNS = [
     ('weld_length_m', '焊接长度(m)'), ('welding_time', '焊接时间(h)'),
     ('involved_part_count', '焊接件数'), ('waiting_time', '等待时长(h)'),
 ]
-PROJECT_DAILY_NOTE = '焊接件数按当天项目内有效工件流水号去重。焊接时间和等待时长的统计口径及数据来源待核实。'
+PROJECT_DAILY_NOTE = '焊接件数按当天项目内有效工件流水号去重。等待时长的数据来源待核实。'
 PRODUCTION_COLUMNS = [
     ('end_time', '结束时间'), ('project_no', '项目号'), ('project_name', '项目名称'),
-    ('serial_number', '工件流水号'), ('weld_length_m', '焊接长度(m)'), ('welding_time', '焊接时间(h)'),
-    ('waiting_time', '等待时长(h)'), ('working_hours', '作业用时(h)'), ('device_no', '设备'), ('robot_no', '机器人'),
+    ('serial_number', '工件流水号'), ('weld_length_m', '焊接长度(m)'), ('working_hours', '焊接时间(h)'),
+    ('waiting_time', '等待时长(h)'), ('device_no', '设备'), ('robot_no', '机器人'),
     ('weld_type_label', '焊接类型'),
 ]
 
@@ -105,8 +105,18 @@ class WeldingExport:
         title = '生产统计报表' if data_only else REPORT_TITLES[kind]
         if data_only:
             rows = [{**row, 'project_no': row['project_no'] or ('归属待核实' if row['project_status'] == 'ambiguous' else '未归属项目'),
-                     'project_name': row['project_name'] or '—', 'welding_time': '待核实', 'waiting_time': '待核实'}
+                     'project_name': row['project_name'] or '—', 'waiting_time': '待核实'}
                     for row in report['items']]
+            report = {**report, 'items': rows}
+        if kind in ('jobs', 'production'):
+            rows = []
+            for row in report['items']:
+                stations = row.get('stations') or []
+                if len(stations) > 1:
+                    row = {**row, **{key: '、'.join(dict.fromkeys(
+                        str(station[key]) if station[key] is not None else '未记录' for station in stations
+                    )) for key in ('device_no', 'robot_no')}}
+                rows.append(row)
             report = {**report, 'items': rows}
         applied = report['query']
         filters = []

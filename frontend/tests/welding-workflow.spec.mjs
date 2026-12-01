@@ -91,22 +91,24 @@ async function open(query = dates, enabled = true) {
 test('the production page directly displays jobs from the same day and project', async () => {
   getWeldingReport.mockImplementationOnce(async (_kind, query) => data(query, '当前明细', {
     total: 2, summary: { job_count: 2, involved_part_count: 1 },
-    items: [job(query), job(query, '当前明细', { id: 2, end_time: `${query.start} 08:20:00`, weld_length_m: 4.5 })],
+    items: [
+      job(query, '当前明细', { stations: [{ device_no: 0, robot_no: 2 }, { device_no: 1, robot_no: 3 }] }),
+      job(query, '当前明细', { id: 2, end_time: `${query.start} 08:20:00`, weld_length_m: 4.5 }),
+    ],
   }))
   const { wrapper, router } = await open({ ...dates, device_no: '0' })
   const table = wrapper.get('table')
   expect(wrapper.findAll('table')).toHaveLength(1)
   expect(table.findAll('thead th').map(cell => cell.text())).toEqual([
     '结束时间', '项目号', '项目名称', '工件流水号', '焊接长度(m)', '焊接时间(h)', '等待时长(h)',
-    '作业用时(h)', '设备', '机器人', '焊接类型',
+    '设备', '机器人', '焊接类型',
   ])
   const rows = table.findAll('tbody tr')
   expect(rows).toHaveLength(2)
   expect(rows[0].findAll('td').map(cell => cell.text())).toEqual([
-    '2026年09月01日 08:30:00', 'P01', '当前明细', 'SERIAL-1', '18.000', '待核实', '待核实',
-    '0.200', '0', '2', '立焊',
+    '2026年09月01日 08:30:00', 'P01', '当前明细', 'SERIAL-1', '18.000', '0.200', '待核实',
+    '0、1', '2、3', '立焊',
   ])
-  expect(rows[0].get('[title="作业记录未提供单条作业的实际焊接时长"]').text()).toBe('待核实')
   expect(rows[0].get('[title="作业记录未提供等待事件或等待时长"]').text()).toBe('待核实')
   expect(rows[1].text()).toContain('08:20:00')
   expect(rows[1].text()).toContain('4.500')
@@ -192,9 +194,9 @@ test('valid piece counts remain visible when no length distributions can be plot
 test('monthly totals below the details omit the date range and stay intact when details are paged', async () => {
   const monthly = [
     { production_month: '2026-10', period_start: '2026-10-01', period_end: '2026-10-02',
-      weld_length_m: 15, involved_part_count: 3, working_hours: 1.5, job_count: 10, welding_time: null, waiting_time: null },
+      weld_length_m: 15, involved_part_count: 3, working_hours: 1.5, job_count: 10, welding_time: 1.5, waiting_time: null },
     { production_month: '2026-09', period_start: '2026-09-30', period_end: '2026-09-30',
-      weld_length_m: 5, involved_part_count: 1, working_hours: 0.5, job_count: 2, welding_time: null, waiting_time: null },
+      weld_length_m: 5, involved_part_count: 1, working_hours: 0.5, job_count: 2, welding_time: 0.5, waiting_time: null },
   ]
   getWeldingReport.mockImplementation(async (_kind, query) => data(query, `作业第 ${query.page} 页`, { monthly }))
   const page = await open({ start: '2026-09-30', end: '2026-10-02' })
@@ -203,8 +205,8 @@ test('monthly totals below the details omit the date range and stay intact when 
   expect(panel.findAll('thead th').map(cell => cell.text())).not.toContain('统计区间')
   const monthlyRows = () => panel.findAll('tbody tr').map(row => row.findAll('td').map(cell => cell.text()))
   expect(monthlyRows()).toEqual([
-    ['2026年10月', '15.000', '待核实', '3', '待核实', '1.500', '10'],
-    ['2026年09月', '5.000', '待核实', '1', '待核实', '0.500', '2'],
+    ['2026年10月', '15.000', '1.500', '3', '待核实', '10'],
+    ['2026年09月', '5.000', '0.500', '1', '待核实', '2'],
   ])
   const applied = monthlyRows()
   await page.wrapper.get('input[placeholder="全部项目"]').setValue('P02')

@@ -70,8 +70,10 @@ class CuttingReportProvider:
         return query
 
     def _snapshot_key(self, report_type: str, query: dict) -> ReportKey:
+        bm_reports = ('leadership-range', 'workshop:source', 'equipment', 'energy:tasks', 'energy:range')
+        schema_version = 2 if report_type in bm_reports and self.pipeline.query_service.ship_names is not None else 1
         return ReportKey(self.settings.device_id, report_type, query['start'], query['end'],
-            {'payload': query}, self.source_identity())
+            {'payload': query}, self.source_identity(), schema_version)
 
     def _load_page(self, report_type: str, query: dict, requested_at: float | None) -> dict:
         start, end = date.fromisoformat(query['start']), date.fromisoformat(query['end'])

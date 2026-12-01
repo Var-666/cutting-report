@@ -2,7 +2,7 @@
 import type { WeldingJobRow, WeldingPartRow } from '../types/welding'
 import type { DataRow } from '../types/api'
 import { computed } from 'vue'
-import { weldingColumns, weldingDisplay } from '../utils/weldingReport'
+import { weldingColumns, weldingDisplay, weldingJobStationDisplay } from '../utils/weldingReport'
 
 const props = defineProps<{ kind: 'jobs' | 'parts'; row: WeldingJobRow | WeldingPartRow }>()
 const groups = computed(() => [
@@ -10,10 +10,17 @@ const groups = computed(() => [
   { title: props.kind === 'parts' ? '累计产出与源表指标' : '工艺与作业产出', keys: ['theoretical_length_m', 'actual_length_m', 'weld_type_label', 'weld_length_m', 'working_hours', 'weld_speed', 'weld_rate', 'arc_rate', 'riser_no', 'welding_seam_no'] },
   { title: '时间、原始状态与数据核查', keys: ['start_time', 'end_time', 'state_label', 'quality_reasons'] },
 ].map(group => ({ ...group, fields: weldingColumns[props.kind].filter(([key]) => group.keys.includes(key)) })))
+
+function display(key: string) {
+  if ('weld_type_label' in props.row && (key === 'device_no' || key === 'robot_no')) {
+    return weldingJobStationDisplay(props.row, key)
+  }
+  return weldingDisplay((props.row as unknown as DataRow)[key], key)
+}
 </script>
 
 <template>
-  <div class="welding-record-groups"><section v-for="group in groups" :key="group.title"><h3>{{ group.title }}</h3><dl><template v-for="[key, label] in group.fields" :key="key"><dt>{{ label }}</dt><dd>{{ weldingDisplay((row as unknown as DataRow)[key], key) }}</dd></template></dl></section></div>
+  <div class="welding-record-groups"><section v-for="group in groups" :key="group.title"><h3>{{ group.title }}</h3><dl><template v-for="[key, label] in group.fields" :key="key"><dt>{{ label }}</dt><dd>{{ display(key) }}</dd></template></dl></section></div>
 </template>
 
 <style scoped>

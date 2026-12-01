@@ -1,6 +1,7 @@
 """Read-only welding queries; business SQL stays separate from MySQL connections."""
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from app.modules.welding.models import WeldingQuery
@@ -27,6 +28,7 @@ def valid_time(column: str) -> str:
 
 
 JOB_FIELDS = 'id, serial_number, device_no, robot_no, riser_no, welding_seam_no, weld_task_serial_number, weld_type, weld_speed, weld_lenght, wrap_angle_lenght, used_time, start_time, end_time, state, update_date'
+JOB_IDENTITY = ', '.join(field for field in JOB_FIELDS.split(', ') if field not in ('id', 'device_no', 'robot_no', 'update_date'))
 PART_FIELDS = 'id, serial_number, project_no, project_name, section_no, part_no, device_no, theory_lenght, reality_lenght, weld_rate, arc_rate, used_time, weld_used_time, start_time, end_time, state, update_date'
 SEAM_FIELDS = 'id, serial_number, device_no, robot_no, riser_no, welding_seam_no, theory_lenght, reality_lenght, used_time, start_time, end_time, state, update_date'
 CLOSING_JOB_METRICS = ('job_count', 'weld_length_m', 'working_hours')
@@ -90,32 +92,56 @@ def job_source(query: WeldingQuery, device_nos: tuple[int, ...] = ()) -> tuple[s
 
 def job_rows(query: WeldingQuery, alias: str = 'j', device_nos: tuple[int, ...] = (), *,
              bounds: tuple[str, str] | None = None) -> tuple[str, tuple]:
-    where, values = job_conditions(query, alias, device_nos, bounds=bounds)
-    # LIMIT prevents derived-table merging so validation runs once per source row.
-    return (f'SELECT serial_number, device_no, robot_no, end_time, weld_type, weld_lenght, used_time, '
-            f'{valid_time(f"{alias}.end_time")} AS valid_end_time, {valid_serial(f"{alias}.serial_number")} AS valid_serial_number '
-            f'FROM weld_info_table {alias} WHERE {where} LIMIT 18446744073709551615', values)
+    scope = query.model_copy(update={'device_no': None, 'robot_no': None})
+    where, values = job_conditions(scope, alias, device_nos, bounds=bounds)
+    station_filters = [(key, value) for key, value in (('device_no', query.device_no), ('robot_no', query.robot_no)) if value is not None]
+    match = ' AND '.join(f'{key} = %s' for key, _ in station_filters)
+    match_field = f', MAX(CASE WHEN {match} THEN 1 ELSE 0 END) OVER task_window AS matches_station' if match else ''
+    match_clause = 'WHERE matches_station = 1' if match else ''
+    identity = f'{JOB_IDENTITY}, CASE WHEN valid_end_time AND valid_serial_number THEN NULL ELSE id END'
+    single_device = ('(COUNT(device_no) OVER task_window = 0 OR (COUNT(device_no) OVER task_window = COUNT(*) OVER task_window'
+                     ' AND MIN(device_no) OVER task_window = MAX(device_no) OVER task_window))')
+    single_robot = 'COUNT(robot_no) OVER task_window = COUNT(*) OVER task_window AND MIN(robot_no) OVER task_window = MAX(robot_no) OVER task_window'
+    # Pair equivalent rows across stations while retaining repeats from the same station.
+    # The outer limit keeps a shared task CTE from merging into each consumer.
+    return f'''SELECT * FROM (
+        SELECT stations.*, MIN(id) OVER task_window AS task_id,
+            CASE WHEN {single_device} THEN device_no END AS group_device_no,
+            CASE WHEN {single_device} AND {single_robot} THEN robot_no END AS group_robot_no
+            {match_field}
+        FROM (
+            SELECT source_rows.*,
+                ROW_NUMBER() OVER (PARTITION BY {identity}, device_no, robot_no ORDER BY id) AS station_occurrence
+            FROM (
+                SELECT {JOB_FIELDS}, {valid_time(f"{alias}.end_time")} AS valid_end_time,
+                    {valid_serial(f"{alias}.serial_number")} AS valid_serial_number
+                FROM weld_info_table {alias} WHERE {where} LIMIT 18446744073709551615
+            ) source_rows
+        ) stations
+        WINDOW task_window AS (PARTITION BY {identity}, station_occurrence)
+    ) tasks {match_clause} LIMIT 18446744073709551615''', (*[value for _, value in station_filters], *values)
 
 
 def job_aggregates(alias: str = 'j') -> dict[str, str]:
-    time = f'{alias}.valid_end_time'
+    anchor = f'{alias}.id = {alias}.task_id'
+    time = f'({anchor} AND {alias}.valid_end_time)'
     length = f'({time} AND {alias}.weld_lenght > 0)'
     duration = f'({time} AND {alias}.used_time > 0)'
     paired = f'({length} AND {alias}.used_time > 0)'
     serial = f'{alias}.valid_serial_number'
     columns = {
-        'source_rows': 'COUNT(*)', 'job_count': f'COALESCE(SUM({time}), 0)',
+        'source_rows': f'COALESCE(SUM({anchor}), 0)', 'job_count': f'COALESCE(SUM({time}), 0)',
         'involved_part_count': f'COUNT(DISTINCT CASE WHEN {time} AND {serial} THEN {alias}.serial_number END)',
         'weld_length_m': f'COALESCE(SUM(CASE WHEN {length} THEN {alias}.weld_lenght ELSE 0 END), 0) / 1000',
         'working_hours': f'COALESCE(SUM(CASE WHEN {duration} THEN {alias}.used_time ELSE 0 END), 0) / 3600',
         'output_per_hour': f'SUM(CASE WHEN {paired} THEN {alias}.weld_lenght ELSE 0 END) / 1000 / NULLIF(SUM(CASE WHEN {paired} THEN {alias}.used_time ELSE 0 END) / 3600, 0)',
-        'device_count': f'COUNT(DISTINCT CASE WHEN {time} THEN {alias}.device_no END)',
-        'robot_station_count': f'COUNT(DISTINCT CASE WHEN {time} THEN {alias}.device_no END, CASE WHEN {time} THEN {alias}.robot_no END)',
-        'invalid_time_rows': f'COALESCE(SUM(NOT COALESCE({time}, 0)), 0)',
-        'invalid_serial_rows': f'COALESCE(SUM(NOT COALESCE({serial}, 0)), 0)',
-        'invalid_length_rows': f'COALESCE(SUM({alias}.weld_lenght IS NULL OR {alias}.weld_lenght <= 0), 0)',
-        'invalid_duration_rows': f'COALESCE(SUM({alias}.used_time IS NULL OR {alias}.used_time <= 0), 0)',
-        'unverified_state_rows': 'COUNT(*)',
+        'device_count': f'COUNT(DISTINCT CASE WHEN {alias}.valid_end_time THEN {alias}.device_no END)',
+        'robot_station_count': f'COUNT(DISTINCT CASE WHEN {alias}.valid_end_time THEN {alias}.device_no END, CASE WHEN {alias}.valid_end_time THEN {alias}.robot_no END)',
+        'invalid_time_rows': f'COALESCE(SUM({anchor} AND NOT COALESCE({alias}.valid_end_time, 0)), 0)',
+        'invalid_serial_rows': f'COALESCE(SUM({anchor} AND NOT COALESCE({serial}, 0)), 0)',
+        'invalid_length_rows': f'COALESCE(SUM({anchor} AND ({alias}.weld_lenght IS NULL OR {alias}.weld_lenght <= 0)), 0)',
+        'invalid_duration_rows': f'COALESCE(SUM({anchor} AND ({alias}.used_time IS NULL OR {alias}.used_time <= 0)), 0)',
+        'unverified_state_rows': f'COALESCE(SUM({anchor}), 0)',
     }
     for code, name in ((0, 'flat_wrap_length_m'), (1, 'flat_length_m'), (2, 'vertical_wrap_length_m'), (3, 'vertical_length_m')):
         columns[name] = f'COALESCE(SUM(CASE WHEN {length} AND {alias}.weld_type = {code} THEN {alias}.weld_lenght ELSE 0 END), 0) / 1000'
@@ -157,15 +183,16 @@ class WeldingRepository:
             involved AS (SELECT DISTINCT serial_number FROM scoped_jobs WHERE valid_end_time AND valid_serial_number),
             owners AS ({project_owners(self.device_nos)}),
             assigned AS (
-                SELECT LEFT(j.end_time, 10) AS production_date, j.serial_number, j.valid_serial_number, j.weld_lenght,
+                SELECT LEFT(j.end_time, 10) AS production_date, j.serial_number, j.valid_serial_number, j.weld_lenght, j.used_time,
                     {PROJECT_ASSIGNMENT}
                 FROM scoped_jobs j LEFT JOIN owners o ON j.valid_serial_number AND o.serial_number = j.serial_number
-                WHERE j.valid_end_time),
+                WHERE j.valid_end_time AND j.id = j.task_id),
             grouped AS (
                 SELECT production_date, project_no, MIN(project_name) AS project_name, project_status,
                     COALESCE(SUM(CASE WHEN weld_lenght > 0 THEN weld_lenght ELSE 0 END), 0) / 1000 AS weld_length_m,
                     COUNT(DISTINCT CASE WHEN valid_serial_number THEN serial_number END) AS involved_part_count,
-                    NULL AS welding_time, NULL AS waiting_time
+                    COALESCE(SUM(CASE WHEN used_time > 0 THEN used_time ELSE 0 END), 0) / 3600 AS welding_time,
+                    NULL AS waiting_time
                 FROM assigned GROUP BY production_date, project_no, project_status)'''
         params = (*values, *self.device_nos)
         total = session.fetch(f'{sql} SELECT COUNT(*) AS total FROM grouped', params, limit=1)[0]['total']
@@ -188,11 +215,14 @@ class WeldingRepository:
 
     def equipment(self, session: MySqlSession, query: WeldingQuery) -> list[dict]:
         source, values = job_source(query, self.device_nos)
-        return session.fetch(f'SELECT j.device_no, j.robot_no, {job_aggregate()} FROM {source} GROUP BY j.device_no, j.robot_no ORDER BY j.device_no, j.robot_no LIMIT 10001', values, limit=10001)
+        return session.fetch(f'''SELECT j.group_device_no AS device_no, j.group_robot_no AS robot_no, {job_aggregate()}
+            FROM {source} GROUP BY j.group_device_no, j.group_robot_no ORDER BY j.group_device_no, j.group_robot_no LIMIT 10001''', values, limit=10001)
 
     def speed_distribution(self, session: MySqlSession, query: WeldingQuery) -> list[dict]:
-        where, values = self.conditions(query)
-        return session.fetch(f"SELECT CASE WHEN j.weld_speed IS NULL OR j.weld_speed <= 0 THEN '未记录或无效' WHEN j.weld_speed < 300 THEN '<300' WHEN j.weld_speed < 600 THEN '300–599' ELSE '≥600' END AS speed_band, COUNT(*) AS job_count FROM weld_info_table j WHERE {where} AND {valid_time('j.end_time')} GROUP BY speed_band ORDER BY speed_band", values, limit=5)
+        source, values = job_source(query, self.device_nos)
+        return session.fetch(f"""SELECT CASE WHEN j.weld_speed IS NULL OR j.weld_speed <= 0 THEN '未记录或无效'
+            WHEN j.weld_speed < 300 THEN '<300' WHEN j.weld_speed < 600 THEN '300–599' ELSE '≥600' END AS speed_band,
+            COUNT(*) AS job_count FROM {source} WHERE j.valid_end_time AND j.id = j.task_id GROUP BY speed_band ORDER BY speed_band""", values, limit=5)
 
     def statistics(self, session: MySqlSession, query: WeldingQuery) -> tuple[dict, list[dict], list[dict], list[dict], dict]:
         source, values = job_rows(query, 'source_job', self.device_nos)
@@ -209,11 +239,11 @@ class WeldingRepository:
             SELECT 'daily', LEFT(j.end_time, 10), NULL, NULL, {aggregates}, NULL, NULL
                 FROM scoped_jobs j WHERE j.valid_end_time GROUP BY LEFT(j.end_time, 10)
             UNION ALL
-            (SELECT 'equipment', NULL, j.device_no, j.robot_no, {aggregates}, NULL, NULL
-                FROM scoped_jobs j GROUP BY j.device_no, j.robot_no ORDER BY j.device_no, j.robot_no LIMIT 10001)
+            (SELECT 'equipment', NULL, j.group_device_no, j.group_robot_no, {aggregates}, NULL, NULL
+                FROM scoped_jobs j GROUP BY j.group_device_no, j.group_robot_no ORDER BY j.group_device_no, j.group_robot_no LIMIT 10001)
             UNION ALL
-            (SELECT 'devices', NULL, j.device_no, NULL, {aggregates}, NULL, NULL
-                FROM scoped_jobs j GROUP BY j.device_no ORDER BY j.device_no LIMIT 1001)
+            (SELECT 'devices', NULL, j.group_device_no, NULL, {aggregates}, NULL, NULL
+                FROM scoped_jobs j GROUP BY j.group_device_no ORDER BY j.group_device_no LIMIT 1001)
             UNION ALL
             SELECT 'association', NULL, NULL, NULL, {empty_metrics},
                 COUNT(CASE WHEN o.owner_count IS NULL THEN 1 END), COUNT(CASE WHEN o.owner_count > 1 THEN 1 END)
@@ -233,23 +263,31 @@ class WeldingRepository:
         return groups['summary'][0], groups['daily'], groups['equipment'], groups['devices'], groups['association'][0]
 
     def jobs(self, session: MySqlSession, query: WeldingQuery, *, limit: int | None = None, total: int | None = None) -> tuple[list[dict], int]:
-        where, values = self.conditions(query)
+        source, values = job_rows(query, device_nos=self.device_nos)
         if total is None:
-            total = session.fetch(f'SELECT COUNT(*) AS total FROM weld_info_table j WHERE {where}', values, limit=1)[0]['total']
+            total = session.fetch(f'SELECT COUNT(*) AS total FROM ({source}) j WHERE j.id = j.task_id', values, limit=1)[0]['total']
         if limit is not None and total >= limit:
             return [], total
         column = {'time': 'end_time', 'length': 'weld_lenght', 'id': 'id'}[query.sort_by]
         direction = 'DESC' if query.descending else 'ASC'
         size = limit if limit is not None else query.page_size
         offset = 0 if limit is not None else (query.page - 1) * size
-        rows = session.fetch(f'''WITH selected_jobs AS (
-            SELECT {JOB_FIELDS} FROM weld_info_table j WHERE {where}
+        rows = session.fetch(f'''WITH scoped_jobs AS ({source}), selected_jobs AS (
+            SELECT {JOB_FIELDS} FROM scoped_jobs WHERE id = task_id
             ORDER BY {column} {direction}, id {direction} LIMIT %s OFFSET %s),
             involved AS (SELECT DISTINCT serial_number FROM selected_jobs WHERE {valid_serial('serial_number')}),
-            owners AS ({project_owners(self.device_nos)})
-            SELECT j.*, {PROJECT_ASSIGNMENT} FROM selected_jobs j
+            owners AS ({project_owners(self.device_nos)}),
+            participants AS (
+                SELECT s.task_id, JSON_ARRAYAGG(JSON_ARRAY(s.device_no, s.robot_no)) AS stations
+                FROM scoped_jobs s JOIN selected_jobs j ON j.id = s.task_id
+                GROUP BY s.task_id)
+            SELECT j.*, p.stations, {PROJECT_ASSIGNMENT} FROM selected_jobs j
+            JOIN participants p ON p.task_id = j.id
             LEFT JOIN owners o ON o.serial_number = j.serial_number
             ORDER BY j.{column} {direction}, j.id {direction}''', (*values, size, offset, *self.device_nos), limit=size)
+        for row in rows:
+            stations = [{'device_no': device, 'robot_no': robot} for device, robot in json.loads(row['stations'])]
+            row['stations'] = sorted(stations, key=lambda station: aggregate_sort_key(station, ('device_no', 'robot_no')))
         return rows, total
 
     @staticmethod

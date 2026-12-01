@@ -5,7 +5,7 @@ import { h } from 'vue'
 import AppReportTable from './AppReportTable.vue'
 import ReportTrendPanel from './ReportTrendPanel.vue'
 import { formatChineseMonth } from '../utils/dateDisplay'
-import { weldingColumnLayout, weldingDisplay, weldingTimeSources } from '../utils/weldingReport'
+import { weldingColumnLayout, weldingDisplay, weldingWaitingTimeSource } from '../utils/weldingReport'
 
 defineProps<{ rows: WeldingMonthlyRow[]; loading: boolean }>()
 
@@ -14,7 +14,6 @@ const metrics = [
   ['welding_time', '焊接时间(h)'],
   ['involved_part_count', '焊接件数'],
   ['waiting_time', '等待时长(h)'],
-  ['working_hours', '作业用时(h)'],
   ['job_count', '作业数'],
 ] as const
 
@@ -25,7 +24,7 @@ const columns: DataTableBaseColumn<WeldingMonthlyRow>[] = [
     render: row => {
       const value = weldingDisplay(row[key], key)
       if (key === 'involved_part_count') return h('span', { title: '按当月统计区间内的有效工件流水号去重' }, value)
-      if (key === 'welding_time' || key === 'waiting_time') return h('span', { title: weldingTimeSources[key] }, value)
+      if (key === 'waiting_time') return h('span', { title: weldingWaitingTimeSource }, value)
       return value
     },
   })),

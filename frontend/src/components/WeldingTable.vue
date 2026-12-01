@@ -6,7 +6,7 @@ import type { WeldingJobRow, WeldingPartRow, WeldingRow } from '../types/welding
 import { computed, h } from 'vue'
 import { NButton, NTag } from 'naive-ui'
 import AppReportTable from './AppReportTable.vue'
-import { weldingColumns, weldingVisibleColumns, weldingColumnLayout, weldingDisplay, weldingTimeSources } from '../utils/weldingReport.ts'
+import { weldingColumns, weldingVisibleColumns, weldingColumnLayout, weldingDisplay, weldingJobStationDisplay, weldingWaitingTimeSource } from '../utils/weldingReport.ts'
 
 const props = defineProps({
   kind: { type: String, required: true },
@@ -34,8 +34,11 @@ const columns = computed(() => {
         const label = weldingDisplay(value, key)
         return h(NButton, { text: true, title: '查看作业详情', 'aria-label': `查看作业详情：${label}`, onClick: () => emit('detail', row) }, { default: () => label })
       }
-      if (props.production && value == null && (key === 'welding_time' || key === 'waiting_time')) {
-        return h('span', { title: weldingTimeSources[key] }, '待核实')
+      if (props.production && value == null && key === 'waiting_time') {
+        return h('span', { title: weldingWaitingTimeSource }, '待核实')
+      }
+      if ('weld_type_label' in row && (key === 'device_no' || key === 'robot_no')) {
+        return weldingJobStationDisplay(row, key)
       }
       if (key === 'serial_number') return h(NButton, { text: true, title: `复制：${value || ''}`, disabled: !value, onClick: () => emit('copy', String(value || '')) }, { default: () => weldingDisplay(value, key) })
       if (key === 'state_label' && 'quality_reasons' in row) return h('div', { class: 'welding-state' }, [

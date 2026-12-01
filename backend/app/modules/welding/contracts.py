@@ -56,7 +56,7 @@ class WeldingMonthlyRow(BaseModel):
     involved_part_count: int
     weld_length_m: float
     working_hours: float
-    welding_time: None
+    welding_time: float
     waiting_time: None
 
 
@@ -67,7 +67,7 @@ class WeldingProjectDailyRow(BaseModel):
     project_status: Literal['linked', 'unassigned', 'ambiguous']
     weld_length_m: float
     involved_part_count: int
-    welding_time: None
+    welding_time: float
     waiting_time: None
 
 
@@ -94,10 +94,16 @@ class WeldingDetailRow(BaseModel):
     quality_reasons: list[str]
 
 
+class WeldingJobStation(BaseModel):
+    device_no: int | None
+    robot_no: int | None
+
+
 class WeldingJobRow(WeldingDetailRow):
     project_no: str | None = None
     project_name: str | None = None
     project_status: Literal['linked', 'unassigned', 'ambiguous'] | None = None
+    stations: list[WeldingJobStation] | None = None
     robot_no: int | None
     riser_no: int | None
     welding_seam_no: int | None

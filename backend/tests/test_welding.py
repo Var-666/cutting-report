@@ -207,7 +207,7 @@ def test_failed_pool_checkout_does_not_poison_later_requests():
 def test_aggregate_validates_time_once_per_source_row():
     from app.modules.welding.repository import job_source
     source, values = job_source(query(device_no=0))
-    assert 'j.device_no = %s' in source and values[-1] == 0
+    assert 'device_no = %s' in source and values[0] == 0
     assert 'AS valid_end_time' in source and 'LIMIT 18446744073709551615' in source
     aggregate = job_aggregate()
     assert 'REGEXP' not in aggregate and 'j.valid_end_time' in aggregate
@@ -370,7 +370,7 @@ def test_project_daily_csv_and_html_export_one_table_without_analysis(tmp_path):
     data = report_data()
     data.update(query=selected.model_dump(mode='json'), data_version='tested', total=1, items=[{
         'production_date': '2026-10-01', 'project_no': None, 'project_name': None, 'project_status': 'ambiguous',
-        'weld_length_m': 12.5, 'involved_part_count': 2, 'welding_time': None, 'waiting_time': None,
+        'weld_length_m': 12.5, 'involved_part_count': 2, 'welding_time': 2.5, 'waiting_time': None,
     }])
     class Service:
         def report(self, kind, query, *, export_limit, include_closing_comparison):
@@ -381,7 +381,7 @@ def test_project_daily_csv_and_html_export_one_table_without_analysis(tmp_path):
     csv, _ = export.generate('daily', selected, 'csv')
     assert csv.decode('utf-8-sig').splitlines()[-2:] == [
         '生产日期,项目号,项目名称,焊接长度(m),焊接时间(h),焊接件数,等待时长(h)',
-        '2026-10-01,归属待核实,—,12.5,待核实,2,待核实',
+        '2026-10-01,归属待核实,—,12.5,2.5,2,待核实',
     ]
     html, _ = export.generate('daily', selected, 'html')
     assert html.count(b'<table>') == 1

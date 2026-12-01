@@ -28,7 +28,9 @@ def project_statistics(tmp_path):
     connection.executescript('''
         CREATE TABLE weld_info_table (
             serial_number TEXT COLLATE NOCASE, device_no INT, robot_no INT, weld_type INT,
-            state INT, end_time TEXT, weld_lenght REAL, used_time REAL);
+            state INT, end_time TEXT, weld_lenght REAL, used_time REAL, id INTEGER PRIMARY KEY,
+            riser_no INT, welding_seam_no INT, weld_task_serial_number INT, weld_speed REAL,
+            wrap_angle_lenght REAL, start_time TEXT, update_date TEXT);
         CREATE TABLE weld_part_info_table (
             id INT, serial_number TEXT COLLATE NOCASE, project_no TEXT, project_name TEXT,
             section_no TEXT, part_no TEXT, state INT, reality_lenght REAL,
@@ -46,7 +48,7 @@ def project_statistics(tmp_path):
             ('D', 0, '2026-10-28 10:00:00'), ('unknown', 0, '2026-10-28 10:00:00'),
             ('E', 0, '2026-10-28 25:00:00'), ('F', 0, '2026-10-27 10:00:00'),
             ('G', 0, '2026-10-28 10:00:00')]
-    connection.executemany('INSERT INTO weld_info_table VALUES (?, ?, 0, 1, 0, ?, 1000, 10)', jobs)
+    connection.executemany('INSERT INTO weld_info_table (serial_number, device_no, robot_no, weld_type, state, end_time, weld_lenght, used_time) VALUES (?, ?, 0, 1, 0, ?, 1000, 10)', jobs)
     class Session:
         queries = []
         def fetch(self, sql, values=(), **kwargs):
@@ -94,7 +96,8 @@ def test_daily_by_project_deduplicates_counts_and_keeps_unassigned_length(projec
         ('2026-10-28', 'P6', 'linked', 1, 1),
         ('2026-10-27', 'P5', 'linked', 1, 1),
     ]
-    assert all(row['welding_time'] is None and row['waiting_time'] is None for row in rows)
+    assert [row['welding_time'] for row in rows] == pytest.approx([10 / 3600, 10 / 3600, 30 / 3600, 10 / 3600, 10 / 3600, 10 / 3600])
+    assert all(row['waiting_time'] is None for row in rows)
     filtered = query.model_copy(update={'project_no': 'P2', 'page_size': 1, 'page': 2})
     matched, total = service.repository.daily_by_project(session, filtered)
     assert total == 2

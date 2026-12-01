@@ -63,7 +63,7 @@ API 和 Service 只按 `ApplicationRuntime`、`DatabaseServices` 和 `DeviceRunt
 - 数据源连接使用 `models/database_sources.py` 的配置模型与现有 SQL Server/MySQL 客户端。共享用途在 `runtime.database.source_bindings` 显式登记。装配时将当前来源客户端交给 Repository，再注入 Service。
 - 切割API必须显式提供唯一有效的`device_id`，焊接API明确提供`X-Production-Line`。产线头只限制能力，不能代替管理员/工人授权；前后端权限一致。
 - 任务确认以`(scope_machine_no, task_id)`隔离；日报按设备和日期保存，队列、导出、缓存、告警和分析继续保留设备/来源身份。不得凭当前默认设备猜历史归属。
-- BM船名通过可选`bm`数据源批量精确匹配完整工程号，字段缺失/冲突保留任务。工程统计键不变，确认/撤销不依赖BM可用性；PDM/派发船号保留原语义。
+- BM 船名通过可选 `bm` 数据源批量关联，匹配规则见[配置参考](../deployment/配置参考.md#bm-工程与船名关联)。工程统计键不变，确认/撤销不依赖 BM 可用性；PDM/派发船号保留原语义。
 - SQL Server旧TLS只对显式启用`legacy_tls`的数据源批量只读查询使用一次性子进程；凭据走私有管道，取消/期限继续回收资源，不更改其他连接的TLS策略，不支持直接连接和流式接口。
 
 ## 后台角色、队列与恢复
