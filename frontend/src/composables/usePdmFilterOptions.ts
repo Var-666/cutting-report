@@ -3,7 +3,7 @@ import type { Ref } from 'vue'
 import { getPdmOptions } from '../api/pdmStatistics'
 import type { PdmBranchOptions } from '../api/generated/types.gen'
 import { pollReportUpdates } from '../api/reportRequests'
-import { clonePdmFilters } from '../utils/pdmFilters'
+import { clonePdmFilters, pdmFilterFields } from '../utils/pdmFilters'
 import type { PdmDocumentKind, PdmFilterOptions, PdmFilters } from '../utils/pdmFilters'
 
 export function usePdmFilterOptions(draft: Ref<PdmFilters>, visible: Ref<boolean>, kind: PdmDocumentKind) {
@@ -55,6 +55,11 @@ export function usePdmFilterOptions(draft: Ref<PdmFilters>, visible: Ref<boolean
         const branch = next[kind]
         branch.projects = branch.projects.filter(id => result.projects?.some(option => option.value === id))
         branch.professions = branch.professions.filter(id => result.professions?.some(option => option.value === id))
+        for (const { key } of pdmFilterFields[kind]) {
+          if (key === 'types' || key === 'projects' || key === 'professions' || key === 'responsiblePeople') continue
+          const available = new Set(result[key]?.map(option => option.value))
+          branch[key] = branch[key].filter(value => available.has(value))
+        }
         if (previousScope === requestedScope && branch.responsiblePeople !== null) {
           const people = new Set(result.responsible_people?.map(option => option.value))
           branch.responsiblePeople = branch.responsiblePeople.filter(value => people.has(value))

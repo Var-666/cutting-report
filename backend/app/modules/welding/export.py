@@ -46,7 +46,7 @@ PROJECT_DAILY_NOTE = '焊接件数按当天项目内有效工件流水号去重�
 PRODUCTION_COLUMNS = [
     ('project_no', '项目号'), ('project_name', '项目名称'), ('serial_number', '工件流水号'),
     ('start_time', '开始时间'), ('end_time', '结束时间'), ('weld_length_m', '焊接长度(m)'), ('working_hours', '焊接时间(h)'),
-    ('weld_type_label', '焊接类型'),
+    ('device_no', '设备号'), ('weld_type_label', '焊接类型'),
 ]
 
 
@@ -110,14 +110,17 @@ class WeldingExport:
                      **({'waiting_time': '待核实'} if project_daily else {})}
                     for row in report['items']]
             report = {**report, 'items': rows}
-        if kind == 'jobs':
+        if kind in ('jobs', 'production'):
             rows = []
+            station_fields = ('device_no', 'robot_no') if kind == 'jobs' else ('device_no',)
             for row in report['items']:
                 stations = row.get('stations') or []
                 if len(stations) > 1:
                     row = {**row, **{key: '、'.join(dict.fromkeys(
                         str(station[key]) if station[key] is not None else '未记录' for station in stations
-                    )) for key in ('device_no', 'robot_no')}}
+                    )) for key in station_fields}}
+                elif kind == 'production' and row.get('device_no') is None:
+                    row = {**row, 'device_no': '未记录'}
                 rows.append(row)
             report = {**report, 'items': rows}
         applied = report['query']

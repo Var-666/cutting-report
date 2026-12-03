@@ -1759,6 +1759,36 @@ export type ApiEnvelopeWeldingPartsReport = {
 };
 
 /**
+ * ApiEnvelope[WeldingWorkpieceJobs]
+ */
+export type ApiEnvelopeWeldingWorkpieceJobs = {
+    /**
+     * Success
+     */
+    success: true;
+    data: WeldingWorkpieceJobs;
+    /**
+     * Request Id
+     */
+    request_id: string;
+};
+
+/**
+ * ApiEnvelope[WeldingWorkpiecesReport]
+ */
+export type ApiEnvelopeWeldingWorkpiecesReport = {
+    /**
+     * Success
+     */
+    success: true;
+    data: WeldingWorkpiecesReport;
+    /**
+     * Request Id
+     */
+    request_id: string;
+};
+
+/**
  * ApiEnvelope[WorkbenchQueryResult]
  */
 export type ApiEnvelopeWorkbenchQueryResult = {
@@ -9243,6 +9273,116 @@ export type WeldingSummary = {
 };
 
 /**
+ * WeldingWorkpieceJobs
+ */
+export type WeldingWorkpieceJobs = {
+    /**
+     * Items
+     */
+    items: Array<WeldingJobRow>;
+    /**
+     * Total
+     */
+    total: number;
+};
+
+/**
+ * WeldingWorkpieceRow
+ */
+export type WeldingWorkpieceRow = {
+    /**
+     * Serial Number
+     */
+    serial_number: string;
+    /**
+     * Project No
+     */
+    project_no: string | null;
+    /**
+     * Project Name
+     */
+    project_name: string | null;
+    /**
+     * Project Status
+     */
+    project_status: 'linked' | 'unassigned' | 'ambiguous';
+    /**
+     * End Time
+     */
+    end_time: string;
+    /**
+     * Job Count
+     */
+    job_count: number;
+    /**
+     * Weld Length M
+     */
+    weld_length_m: number;
+    /**
+     * Working Hours
+     */
+    working_hours: number;
+};
+
+/**
+ * WeldingWorkpiecesReport
+ */
+export type WeldingWorkpiecesReport = {
+    query: WeldingQuery;
+    summary: WeldingSummary;
+    today: WeldingDisplayMetrics | null;
+    /**
+     * Daily
+     */
+    daily: Array<WeldingDailyRow>;
+    /**
+     * Equipment
+     */
+    equipment: Array<WeldingEquipmentRow>;
+    /**
+     * Device Distribution
+     */
+    device_distribution: Array<WeldingDeviceRow>;
+    /**
+     * Projects
+     */
+    projects: Array<WeldingProject>;
+    /**
+     * Projects Truncated
+     */
+    projects_truncated: boolean;
+    /**
+     * Speed Distribution
+     */
+    speed_distribution: Array<WeldingSpeedBucket>;
+    /**
+     * Items
+     */
+    items: Array<WeldingWorkpieceRow>;
+    /**
+     * Total
+     */
+    total: number;
+    meta: WeldingMeta;
+    /**
+     * Data Version
+     */
+    data_version: string;
+    /**
+     * Report Type
+     */
+    report_type: 'jobs';
+    /**
+     * Monthly
+     */
+    monthly?: Array<WeldingMonthlyRow> | null;
+    /**
+     * Project Output
+     */
+    project_output?: Array<WeldingProjectOutput> | null;
+};
+
+/**
  * WorkStatus
  */
 export type WorkStatus = {
@@ -13368,6 +13508,195 @@ export type JobsApiV1WeldingJobsGetResponses = {
 };
 
 export type JobsApiV1WeldingJobsGetResponse = JobsApiV1WeldingJobsGetResponses[keyof JobsApiV1WeldingJobsGetResponses];
+
+export type WorkpiecesApiV1WeldingWorkpiecesGetData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * Start
+         */
+        start: string;
+        /**
+         * End
+         */
+        end: string;
+        /**
+         * Device No
+         */
+        device_no?: number | null;
+        /**
+         * Robot No
+         */
+        robot_no?: number | null;
+        /**
+         * Weld Type
+         */
+        weld_type?: number | null;
+        /**
+         * State
+         */
+        state?: number | null;
+        /**
+         * Part State
+         */
+        part_state?: number | null;
+        /**
+         * Serial Number
+         */
+        serial_number?: string;
+        /**
+         * Project No
+         */
+        project_no?: string;
+        /**
+         * Section No
+         */
+        section_no?: string;
+        /**
+         * Part No
+         */
+        part_no?: string;
+        /**
+         * Anomalies Only
+         */
+        anomalies_only?: boolean;
+        /**
+         * Group By Project
+         */
+        group_by_project?: boolean;
+        /**
+         * Page
+         */
+        page?: number;
+        /**
+         * Page Size
+         */
+        page_size?: number;
+        /**
+         * Sort By
+         */
+        sort_by?: 'time' | 'length' | 'id';
+        /**
+         * Descending
+         */
+        descending?: boolean;
+        refresh?: boolean;
+    };
+    url: '/api/v1/welding/workpieces';
+};
+
+export type WorkpiecesApiV1WeldingWorkpiecesGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type WorkpiecesApiV1WeldingWorkpiecesGetError = WorkpiecesApiV1WeldingWorkpiecesGetErrors[keyof WorkpiecesApiV1WeldingWorkpiecesGetErrors];
+
+export type WorkpiecesApiV1WeldingWorkpiecesGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: ApiEnvelopeWeldingWorkpiecesReport;
+};
+
+export type WorkpiecesApiV1WeldingWorkpiecesGetResponse = WorkpiecesApiV1WeldingWorkpiecesGetResponses[keyof WorkpiecesApiV1WeldingWorkpiecesGetResponses];
+
+export type WorkpieceJobsApiV1WeldingWorkpiecesJobsGetData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * Start
+         */
+        start: string;
+        /**
+         * End
+         */
+        end: string;
+        /**
+         * Device No
+         */
+        device_no?: number | null;
+        /**
+         * Robot No
+         */
+        robot_no?: number | null;
+        /**
+         * Weld Type
+         */
+        weld_type?: number | null;
+        /**
+         * State
+         */
+        state?: number | null;
+        /**
+         * Part State
+         */
+        part_state?: number | null;
+        /**
+         * Serial Number
+         */
+        serial_number?: string;
+        /**
+         * Project No
+         */
+        project_no?: string;
+        /**
+         * Section No
+         */
+        section_no?: string;
+        /**
+         * Part No
+         */
+        part_no?: string;
+        /**
+         * Anomalies Only
+         */
+        anomalies_only?: boolean;
+        /**
+         * Group By Project
+         */
+        group_by_project?: boolean;
+        /**
+         * Page
+         */
+        page?: number;
+        /**
+         * Page Size
+         */
+        page_size?: number;
+        /**
+         * Sort By
+         */
+        sort_by?: 'time' | 'length' | 'id';
+        /**
+         * Descending
+         */
+        descending?: boolean;
+    };
+    url: '/api/v1/welding/workpieces/jobs';
+};
+
+export type WorkpieceJobsApiV1WeldingWorkpiecesJobsGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type WorkpieceJobsApiV1WeldingWorkpiecesJobsGetError = WorkpieceJobsApiV1WeldingWorkpiecesJobsGetErrors[keyof WorkpieceJobsApiV1WeldingWorkpiecesJobsGetErrors];
+
+export type WorkpieceJobsApiV1WeldingWorkpiecesJobsGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: ApiEnvelopeWeldingWorkpieceJobs;
+};
+
+export type WorkpieceJobsApiV1WeldingWorkpiecesJobsGetResponse = WorkpieceJobsApiV1WeldingWorkpiecesJobsGetResponses[keyof WorkpieceJobsApiV1WeldingWorkpiecesJobsGetResponses];
 
 export type EquipmentApiV1WeldingEquipmentSummaryGetData = {
     body?: never;

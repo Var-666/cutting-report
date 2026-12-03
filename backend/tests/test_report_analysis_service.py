@@ -914,15 +914,16 @@ def test_analysis_output_quality_recovers_after_publishing_validated_same_versio
 
 def test_welding_analysis_rejects_claims_missing_in_reporting_facts(tmp_path):
     llm = LlmService(cutting_settings(project_root=tmp_path), None)
-    context = {'facts': [{'label': 'job_count', 'value': 20}], 'tables': [{'rows': [
+    context = {'facts': [{'label': 'job_count', 'value': 20}, {'label': 'working_hours', 'value': 2},
+                         {'label': 'involved_part_count', 'value': 4}], 'tables': [{'rows': [
         {'production_date': '2026-08-18', 'job_count': 3, 'weld_length_m': 12.56},
         {'production_date': '2026-08-19', 'job_count': 17},
     ]}]}
-    valid = dict(overview='本期作业数为 20 条。2026-08-18 作业 3 条，焊接长度约 12.6 米。',
+    valid = dict(overview='本期作业数为 20 条，焊接时间 2 小时，焊接件数 4 件。2026-08-18 作业 3 条，焊接长度约 12.6 米。',
                  features='作业分布已汇总。', alerts='工件完成数待核对。', suggestions='核对工件与作业关联。')
     assert llm._analysis_result('welding', context, json.dumps(valid)).status == 'success'
     for claim in ('作业数量 200 条。', '焊接长度 18 米。', '工作时长为 0 小时。',
-                  '本期作业 3 条。', '2026-08-18 作业 17 条。'):
+                  '本期作业 3 条。', '2026-08-18 作业 17 条。', '焊接时间 5 小时。', '焊接件数 3 件。'):
         with pytest.raises(AnalysisOutputValidationError, match='与报表事实不符'):
             llm._analysis_result('welding', context, json.dumps({**valid, 'overview': claim}))
 

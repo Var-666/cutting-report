@@ -23,10 +23,6 @@ class Source:
         self.calls['summary'] += 1
         return []
 
-    def group_pairs(self, kind, filters):
-        self.calls['groups'] += 1
-        return []
-
     def overview(self, kind):
         self.calls['overview'] += 1
         return [{'total': 4, 'completed': 2, 'on_time': 1}]
@@ -108,7 +104,7 @@ def test_pdm_report_multiselect_order_shares_key_but_empty_people_remain_distinc
     report = service.report(reverse)
     assert len(report.tables) == 3
     assert report.summaries.equipment.total_rate is None
-    assert source.calls == {'summary': 1, 'groups': 1}
+    assert source.calls == {'summary': 1}
     empty_people = reverse.model_copy(update={'equipment': reverse.equipment.model_copy(update={'responsible_people': []})})
     with pytest.raises(SnapshotRefreshBusy):
         service.report(empty_people)
@@ -197,6 +193,8 @@ def test_shared_provider_lookup_does_not_require_a_production_line(configured):
     plan = service.refresh_plan()
     assert [payload['report_type'] for payload, _ in plan] == ['overview', 'report', 'options', 'options']
     assert [payload['query']['payload']['kind'] for payload, _ in plan[2:]] == ['equipment', 'drawing']
+    assert plan[1][0]['query']['payload']['date_basis'] == 'actual'
+    assert plan[1][0]['query']['aggregation_version'] == 2
     assert all(interval == 300 for _, interval in plan)
 
 

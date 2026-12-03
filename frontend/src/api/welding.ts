@@ -1,18 +1,21 @@
-import type { WeldingAnalysis, WeldingPart, WeldingQuery, WeldingReport, WeldingReportKind } from '../types/welding'
-import type { WeldingMonthlyReport } from './generated/types.gen'
+import type { WeldingAnalysis, WeldingPart, WeldingQuery, WeldingReport, WeldingReportKind, WeldingReportType } from '../types/welding'
+import type { WeldingMonthlyReport, WeldingWorkpieceJobs, WeldingWorkpiecesReport } from './generated/types.gen'
 import { request } from './client.ts'
 import { getDeviceId } from './deviceContext.ts'
 import { recentTwelveMonthStart, reportToday } from './reportDates.ts'
 import { readReport, type ReportReadMode } from './reportRequests.ts'
 import { throwIfAborted } from '../utils/abort.ts'
 
-const paths = { dashboard: 'dashboard', daily: 'statistics/daily', parts: 'parts', jobs: 'jobs', equipment: 'equipment/summary' }
+const paths = { dashboard: 'dashboard', daily: 'statistics/daily', parts: 'parts', jobs: 'jobs', equipment: 'equipment/summary', workpieces: 'workpieces' }
+type WeldingPage = WeldingReportKind | 'workpieces'
+type WeldingPageResult<K> = K extends 'workpieces' ? WeldingWorkpiecesReport
+  : K extends 'dashboard' ? WeldingReport<'jobs'> : K extends WeldingReportType ? WeldingReport<K> : never
 
 export function weldingQuery<T extends object>(values: T): Partial<T> {
   return Object.fromEntries(Object.entries(values).filter(([, value]) => value !== '' && value !== null && value !== undefined)) as Partial<T>
 }
 
-export function getWeldingReport<K extends WeldingReportKind>(kind: K, values: WeldingQuery, signal?: AbortSignal, force = false, { lineId = getDeviceId(), onPreparing, refresh = force, mode }: { lineId?: string; onPreparing?: () => void; refresh?: boolean; mode?: ReportReadMode } = {}) {
+export function getWeldingReport<K extends WeldingPage>(kind: K, values: WeldingQuery, signal?: AbortSignal, force = false, { lineId = getDeviceId(), onPreparing, refresh = force, mode }: { lineId?: string; onPreparing?: () => void; refresh?: boolean; mode?: ReportReadMode } = {}) {
   const filters = { anomalies_only: false, page: 1, page_size: 20, sort_by: 'time', descending: true, ...weldingQuery(values) }
   if (kind === 'dashboard') Object.assign(filters, { page: 1, page_size: 10, sort_by: 'time', descending: true })
   const key = new URLSearchParams(Object.entries(filters).map(([name, value]) => [name, String(value)]))
@@ -20,8 +23,12 @@ export function getWeldingReport<K extends WeldingReportKind>(kind: K, values: W
   return readReport(`welding:${lineId}:${kind}:${key}`, (sharedSignal, requestRefresh) => {
     if (!lineId) throw new Error('请先选择焊接产线')
     const query = new URLSearchParams(Object.entries({ ...weldingQuery(values), ...(requestRefresh ? { refresh: 'true' } : {}) }).map(([key, value]) => [key, String(value)]))
-    return request<WeldingReport<K extends 'dashboard' ? 'jobs' : K>>(`/api/v1/welding/${paths[kind]}?${query}`, { signal: sharedSignal, headers: { 'X-Production-Line': lineId } })
+    return request<WeldingPageResult<K>>(`/api/v1/welding/${paths[kind]}?${query}`, { signal: sharedSignal, headers: { 'X-Production-Line': lineId } })
   }, { signal, mode: mode ?? (force ? refresh ? 'refresh' : 'reload' : 'read'), cacheScope: lineId, onPreparing })
+}
+export function getWeldingWorkpieceJobs(lineId: string, values: WeldingQuery, signal: AbortSignal) {
+  const query = new URLSearchParams(Object.entries(weldingQuery(values)).map(([name, value]) => [name, String(value)]))
+  return request<WeldingWorkpieceJobs>(`/api/v1/welding/workpieces/jobs?${query}`, { signal, headers: { 'X-Production-Line': lineId } })
 }
 export function getWeldingPart(id: number, page: number, signal?: AbortSignal) {
   return request<WeldingPart>(`/api/v1/welding/parts/${encodeURIComponent(id)}?page=${page}&page_size=10`, { signal })

@@ -20,6 +20,7 @@ from app.modules.welding.models import WeldingAnalysisRequest, WeldingQuery, Rep
 from app.models.contracts import ApiEnvelope
 from app.models.report_contracts import ReportAnalysis
 from app.modules.welding.contracts import WeldingDailyReport, WeldingJobsReport, WeldingPartsReport, WeldingEquipmentReport, WeldingMonthlyReport, WeldingPart, WeldingHealth
+from app.modules.welding.contracts import WeldingWorkpieceJobs, WeldingWorkpiecesReport
 from app.database.mysql import MySqlUnavailable
 from app.modules.reports.analysis.execution import AnalysisDataVersionMismatch, AnalysisUnavailableError
 from app.modules.reports.pdf import PdfRenderError
@@ -77,7 +78,7 @@ def source_errors():
         raise HTTPException(status_code=503, detail='PDF生成失败或服务繁忙，请重试或导出HTML') from None
 
 
-def parse_query(request: Request, *, ignore_version: bool = False) -> WeldingQuery:
+def parse_query(request: Request, *, ignore_version: bool = False, preserve_serial: bool = False) -> WeldingQuery:
     ignored = {'format', 'report_type', 'refresh'} | ({'data_version'} if ignore_version else set())
     values = {}
     for key in request.query_params:
@@ -89,7 +90,8 @@ def parse_query(request: Request, *, ignore_version: bool = False) -> WeldingQue
         if key not in ignored:
             values[key] = entries[0]
     try:
-        return WeldingQuery.model_validate(values)
+        query = WeldingQuery.model_validate(values)
+        return query.model_copy(update={'serial_number': values.get('serial_number', '')}) if preserve_serial else query
     except ValidationError:
         raise HTTPException(status_code=422, detail='日期、分页或筛选参数无效，请检查查询条件') from None
 
@@ -111,6 +113,8 @@ async def _read_page(instance: WeldingService, kind: str, query: WeldingQuery, r
         return await pool.run_sync(instance.dashboard, query, **({'force': True} if force else {}), _request=request)
     if kind == 'monthly':
         return await pool.run_sync(instance.monthly_page, query, force=force, _request=request)
+    if kind == 'workpieces':
+        return await pool.run_sync(instance.workpieces_page, query, force=force, _request=request)
     return await pool.run_sync(instance.page, kind, query, **({'force': True} if force else {}), _request=request)
 
 
@@ -154,6 +158,17 @@ async def monthly(request: Request):
 @router.get('/jobs', response_model=None, responses={200: {'model': ApiEnvelope[WeldingJobsReport]}}, openapi_extra=WELD_REPORT_QUERY)
 async def jobs(request: Request):
     return await _page_response(request, 'jobs')
+
+
+@router.get('/workpieces', response_model=None, responses={200: {'model': ApiEnvelope[WeldingWorkpiecesReport]}}, openapi_extra=WELD_REPORT_QUERY)
+async def workpieces(request: Request):
+    return await _page_response(request, 'workpieces')
+
+
+@query_requests.route(router.get('/workpieces/jobs', response_model=None, responses={200: {'model': ApiEnvelope[WeldingWorkpieceJobs]}}, openapi_extra={'parameters': WELD_QUERY_PARAMETERS}))
+def workpiece_jobs(request: Request):
+    with source_errors():
+        return response(request, service(request).workpiece_jobs(parse_query(request, preserve_serial=True)))
 
 
 @router.get('/equipment/summary', response_model=None, responses={200: {'model': ApiEnvelope[WeldingEquipmentReport]}}, openapi_extra=WELD_REPORT_QUERY)

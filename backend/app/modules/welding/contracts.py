@@ -201,10 +201,34 @@ class WeldingDailyReport(WeldingReport[WeldingDailyRow | WeldingProjectDailyRow]
     report_type: Literal['daily']
 
 
-class WeldingJobsReport(WeldingReport[WeldingJobRow]):
+class WeldingProductionReport(WeldingReport[Row], Generic[Row]):
     report_type: Literal['jobs']
     monthly: list[WeldingMonthlyRow] | None = None
     project_output: list[WeldingProjectOutput] | None = None
+
+
+class WeldingJobsReport(WeldingProductionReport[WeldingJobRow]):
+    pass
+
+
+class WeldingWorkpieceRow(BaseModel):
+    serial_number: str
+    project_no: str | None
+    project_name: str | None
+    project_status: Literal['linked', 'unassigned', 'ambiguous']
+    end_time: str
+    job_count: int
+    weld_length_m: float
+    working_hours: float
+
+
+class WeldingWorkpiecesReport(WeldingProductionReport[WeldingWorkpieceRow]):
+    pass
+
+
+class WeldingWorkpieceJobs(BaseModel):
+    items: list[WeldingJobRow]
+    total: int
 
 
 class WeldingPartsReport(WeldingReport[WeldingPartRow]):

@@ -188,14 +188,15 @@ test('table filters default to the complete current month in Shanghai, including
   ]) assert.deepEqual(pdmCurrentMonth(new Date(now)), { startDate, endDate })
 })
 
-test('each report has its own filter and charts with details deferred to a dialog', async () => {
+test.each([['equipment', '设备资料'], ['drawing', '详设图纸']])('%s all-project summary has a filter and bar chart with details deferred to a dialog', async (kind, title) => {
   setActivePinia(createPinia())
   defineStore('theme-store', { state: () => ({ darkMode: false }) })()
-  const filters = createPdmFilters(); filters.documentKinds = ['equipment']
-  const report = { group_by: 'summary', summaries: { equipment: totals }, tables: [table()] }
-  const region = pdmReportRegion(pdmReportSections[0], filters, report)
+  const filters = createPdmFilters(); filters.documentKinds = [kind]
+  const key = `${kind}:summary`
+  const report = { group_by: 'summary', summaries: { [kind]: totals }, tables: [{ ...table(), kind, key, title: `${title}计划完成汇总表` }] }
+  const region = pdmReportRegion(pdmReportSections.find(section => section.key === key), filters, report)
   const html = await renderComponent('components/pdm/PdmReportPanel', { region })
-  assert.ok(html.includes('筛选设备资料 · 所有项目'))
+  assert.ok(html.includes(`筛选${title} · 所有项目`))
   assert.ok(html.includes('按时完成率与总完成率柱状图'))
   assert.ok(!html.includes('pdm-completion-pies'))
   assert.doesNotMatch(html, /<(table|form)\b/)
@@ -381,6 +382,31 @@ test('filter popup shows refresh feedback without the option timestamp', async (
   assert.ok(html.includes('设备资料筛选选项状态'))
   assert.match(html, /<button[^>]*>[\s\S]*刷新旧数据/)
   assert.doesNotMatch(html, /2026年11月19日|数据待更新|后台更新中/)
+})
+
+test.each(['equipment', 'drawing'])('changing profession prunes only unavailable %s dependent selections', async kind => {
+  const initial = { projects: [], professions: [{ value: 'f1', label: '轮机' }, { value: 'f2', label: '船体' }],
+    levels: ['A', 'C'], areas: ['一区', '二区'], manufactory: ['是', '否'],
+    batches: ['第一批', '第二批'], classifications: ['系统', '结构'], weights: ['I', 'II'] }
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, options) => {
+    const changed = JSON.parse(options.body).filters.professions.includes('f2')
+    return Response.json({ success: true, data: Object.fromEntries(Object.entries(initial).map(([field, values]) =>
+      [field, field === 'projects' || field === 'professions' ? values : (changed ? values.slice(1) : values).map(value => ({ value, label: value }))])) })
+  })
+  const draft = ref(createPdmFilters()), visible = ref(true), scope = effectScope()
+  draft.value[kind].professions = ['f1']
+  const fields = kind === 'equipment' ? ['levels', 'areas', 'manufactory'] : ['batches', 'areas', 'classifications', 'weights']
+  for (const field of fields) draft.value[kind][field] = [...initial[field]]
+  let selector
+  scope.run(() => { selector = usePdmFilterOptions(draft, visible, kind) })
+  const flush = async () => { await nextTick(); await new Promise(setImmediate) }
+  try {
+    await flush()
+    for (const field of fields) assert.deepEqual(draft.value[kind][field], initial[field])
+    draft.value[kind].professions = ['f2']; await flush()
+    assert.equal(selector.status.value, 'ready')
+    for (const field of fields) assert.deepEqual(draft.value[kind][field], initial[field].slice(1))
+  } finally { scope.stop() }
 })
 
 test('popup retains valid selected professions and clears only unavailable ones after project changes', async () => {

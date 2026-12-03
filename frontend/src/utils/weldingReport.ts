@@ -17,7 +17,7 @@ export const weldingVisibleColumns: Record<string, string[]> = {
   daily: ['production_date', 'job_count', 'involved_part_count', 'weld_length_m', 'working_hours', 'output_per_hour'],
   equipment: ['device_no', 'robot_no', 'job_count', 'involved_part_count', 'weld_length_m', 'working_hours', 'output_per_hour'],
   jobs: ['end_time', 'serial_number', 'device_no', 'robot_no', 'weld_type_label', 'weld_length_m', 'working_hours', 'state_label'],
-  production: ['project_no', 'project_name', 'serial_number', 'start_time', 'end_time', 'weld_length_m', 'working_hours', 'weld_type_label'],
+  production: ['project_no', 'project_name', 'serial_number', 'start_time', 'end_time', 'weld_length_m', 'working_hours', 'device_no', 'weld_type_label'],
   parts: ['project_no', 'section_no', 'part_no', 'serial_number', 'device_no', 'actual_length_m', 'state_label'],
   seams: ['riser_no', 'welding_seam_no', 'device_no', 'robot_no', 'theoretical_length_m', 'actual_length_m', 'working_hours', 'state_label'],
 }
@@ -31,7 +31,7 @@ export function weldingProcessRows(summary: Partial<WeldingReport['summary']>) {
   return weldingProcesses.map(([key, name]) => ({ key, name, length: summary[key] ?? null }))
 }
 
-export function weldingMetricSeries(report: WeldingReport | null, key: string) {
+export function weldingMetricSeries(report: Pick<WeldingReport, 'daily'> | null, key: string) {
   return [...(report?.daily || [])].sort((a, b) => a.production_date.localeCompare(b.production_date))
     .map(row => row[key as keyof WeldingMetrics] ?? null)
 }
@@ -72,14 +72,14 @@ export const weldingColumnLayout: Record<string, Pick<DataTableBaseColumn<Weldin
   start_time: { width: 184, align: 'left' },
 }
 
-export function weldingDisplay(value: unknown, key = '') {
+export function weldingDisplay(value: unknown, key = '', fractionDigits?: number) {
   if (value === null || value === undefined || value === '') return ['completed_part_count', 'arc_rate', 'waiting_time'].includes(key) ? '待核实' : '未记录'
   if (key === 'production_date') return formatChineseDate(value, '未记录')
   if (key === 'start_time' || key === 'end_time') return formatChineseDateTime(value, '未记录')
   if (Array.isArray(value)) return value.join('；') || '—'
   if (typeof value === 'number') {
     if (!/length|hours|count|output|speed|duration|seconds|consumption|rate|welding_time/.test(key)) return String(value)
-    const digits = /count/.test(key) ? 0 : 3
+    const digits = fractionDigits ?? (/count/.test(key) ? 0 : 3)
     return value.toLocaleString('zh-CN', { minimumFractionDigits: digits, maximumFractionDigits: digits })
   }
   return String(value)
@@ -90,7 +90,7 @@ export function weldingJobStationDisplay(row: WeldingJobRow, key: 'device_no' | 
   return Array.from(new Set(row.stations.map(station => weldingDisplay(station[key], key)))).join('、')
 }
 
-export function weldingKpis(kind: WeldingReportKind, report: WeldingReport | null) {
+export function weldingKpis(kind: WeldingReportKind, report: Pick<WeldingReport, 'summary' | 'today' | 'meta'> | null) {
   const data: Partial<WeldingReport['summary']> | null | undefined = kind === 'dashboard' ? report?.today : report?.summary
   const definitions = {
     dashboard: [['weld_length_m', '今日焊接长度', 'm'], ['job_count', '今日焊接作业次数', '次'], ['involved_part_count', '今日参与工件数', '件'], ['working_hours', '今日累计作业用时', 'h']],

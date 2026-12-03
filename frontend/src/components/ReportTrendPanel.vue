@@ -11,6 +11,7 @@ const props = defineProps({
   showTable: { type: Boolean, default: true },
   fitTableContent: { type: Boolean, default: false },
   height: { type: Number, default: 300 },
+  summaryTableRows: Number,
   loading: Boolean,
   empty: Boolean,
   error: { type: String, default: '' },
@@ -27,6 +28,10 @@ defineEmits<{ retry: [] }>()
 
 const titleId = useId()
 const chartElement = ref<HTMLElement | null>(null)
+const panelHeight = computed(() => props.summaryTableRows
+  // Reserve the summary row, header, and the borders of both table containers.
+  ? `calc(${props.summaryTableRows + 1} * var(--table-row-height) + var(--report-summary-header-height) + 4px)`
+  : `${props.height}px`)
 const state = computed<{ type: 'error' | 'loading' | 'empty'; title: string; message: string; actionLabel: string } | null>(() => {
   if (props.error && !props.hasData) return { type: 'error', title: props.errorTitle, message: props.error, actionLabel: props.retryLabel }
   if (props.loading && !props.hasData) return { type: 'loading', title: props.loadingTitle, message: props.loadingMessage, actionLabel: '' }
@@ -38,7 +43,8 @@ defineExpose({ getChartElement: () => chartElement.value })
 </script>
 
 <template>
-  <section class="panel report-trend-panel" :style="{ '--report-trend-height': `${height}px` }" :aria-labelledby="titleId">
+  <section class="panel report-trend-panel" :class="{ 'report-trend-panel--summary-rows': summaryTableRows }"
+    :style="{ '--report-trend-height': panelHeight }" :aria-labelledby="titleId">
     <header class="panel-title report-trend-panel__heading">
       <div><h2 :id="titleId">{{ title }}</h2><small v-if="subtitle">{{ subtitle }}</small></div>
       <p v-if="loading && hasData" class="report-trend-panel__activity" role="status"><span class="spinner dark" aria-hidden="true"></span>正在更新</p>
@@ -82,6 +88,8 @@ defineExpose({ getChartElement: () => chartElement.value })
 .report-trend-panel__chart,.report-trend-panel__table { min-width:0; height:var(--report-trend-height); border:1px solid var(--theme-border-color); background:rgb(var(--container-bg-color)); }
 .report-trend-panel__chart { width:100%; }
 .report-trend-panel__table { max-height:var(--report-trend-height); overflow:auto; scrollbar-gutter:stable; }
+.report-trend-panel--summary-rows { --report-summary-header-height:34px; }
+.report-trend-panel--summary-rows .report-trend-panel__table :deep(.n-data-table-th) { height:var(--report-summary-header-height); }
 .report-trend-panel__content--fit-table .report-trend-panel__table { height:auto; max-height:none; overflow-x:auto; overflow-y:visible; scrollbar-gutter:auto; }
 @media (max-width:900px) { .report-trend-panel__content { grid-template-columns:1fr; gap:var(--space-4); }.report-trend-panel__table { height:auto; max-height:420px; } }
 @media (max-width:560px) { .report-trend-panel { --report-panel-padding:var(--space-3); margin-bottom:var(--space-6); }.report-trend-panel__chart { height:260px; } }

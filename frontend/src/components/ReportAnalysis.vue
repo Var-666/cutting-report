@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { AnalysisResult, LeadershipReport } from '../types/reports'
-import type { WeldingReport } from '../types/welding'
+import type { WeldingAnalysisReport } from '../types/welding'
 import { computed } from 'vue'
 import { NAlert, NButton, NCollapse, NCollapseItem } from 'naive-ui'
 import AppIcon from './AppIcon.vue'
@@ -15,7 +15,7 @@ const props = withDefaults(defineProps<{
   loading: boolean
   ready: boolean
   leadershipReport?: LeadershipReport | null
-  weldingReport?: WeldingReport | null
+  weldingReport?: WeldingAnalysisReport | null
   reportVersion?: string
   readingLatest?: boolean
   error?: string

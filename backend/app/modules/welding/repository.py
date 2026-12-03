@@ -266,10 +266,34 @@ class WeldingRepository:
             groups[bucket].sort(key=lambda row: aggregate_sort_key(row, keys))
         return groups['summary'][0], groups['daily'], groups['equipment'], groups['devices'], groups['association'][0]
 
-    def jobs(self, session: MySqlSession, query: WeldingQuery, *, limit: int | None = None, total: int | None = None) -> tuple[list[dict], int]:
+    def workpieces(self, session: MySqlSession, query: WeldingQuery) -> list[dict]:
         source, values = job_rows(query, device_nos=self.device_nos)
+        expressions = job_aggregates()
+        metrics = ', '.join(f'{expressions[key]} AS {key}' for key in CLOSING_JOB_METRICS)
+        column = {'time': 'end_time', 'length': 'weld_length_m', 'id': 'id'}[query.sort_by]
+        direction = 'DESC' if query.descending else 'ASC'
+        order = f'{column} {direction}, id {direction}'
+        offset = (query.page - 1) * query.page_size
+        return session.fetch(f'''WITH scoped_jobs AS ({source}), grouped AS (
+            SELECT j.serial_number, MAX(j.end_time) AS end_time, MAX(j.id) AS id, {metrics}
+            FROM scoped_jobs j WHERE j.id = j.task_id AND j.valid_end_time AND j.valid_serial_number
+            GROUP BY j.serial_number
+            ORDER BY {order} LIMIT %s OFFSET %s),
+            involved AS (SELECT serial_number FROM grouped),
+            owners AS ({project_owners(self.device_nos)})
+            SELECT j.serial_number, j.end_time, j.job_count, j.weld_length_m, j.working_hours, {PROJECT_ASSIGNMENT}
+            FROM grouped j LEFT JOIN owners o ON o.serial_number = j.serial_number
+            ORDER BY j.{column} {direction}, j.id {direction}''',
+            (*values, query.page_size, offset, *self.device_nos), limit=query.page_size)
+
+    def jobs(self, session: MySqlSession, query: WeldingQuery, *, limit: int | None = None, total: int | None = None,
+             workpiece_only: bool = False) -> tuple[list[dict], int]:
+        source, values = job_rows(query, device_nos=self.device_nos)
+        predicate = 'id = task_id'
+        if workpiece_only:
+            predicate += ' AND valid_end_time AND valid_serial_number'
         if total is None:
-            total = session.fetch(f'SELECT COUNT(*) AS total FROM ({source}) j WHERE j.id = j.task_id', values, limit=1)[0]['total']
+            total = session.fetch(f'SELECT COUNT(*) AS total FROM ({source}) j WHERE {predicate}', values, limit=1)[0]['total']
         if limit is not None and total >= limit:
             return [], total
         column = {'time': 'end_time', 'length': 'weld_lenght', 'id': 'id'}[query.sort_by]
@@ -277,7 +301,7 @@ class WeldingRepository:
         size = limit if limit is not None else query.page_size
         offset = 0 if limit is not None else (query.page - 1) * size
         rows = session.fetch(f'''WITH scoped_jobs AS ({source}), selected_jobs AS (
-            SELECT {JOB_FIELDS} FROM scoped_jobs WHERE id = task_id
+            SELECT {JOB_FIELDS} FROM scoped_jobs WHERE {predicate}
             ORDER BY {column} {direction}, id {direction} LIMIT %s OFFSET %s),
             involved AS (SELECT DISTINCT serial_number FROM selected_jobs WHERE {valid_serial('serial_number')}),
             owners AS ({project_owners(self.device_nos)}),

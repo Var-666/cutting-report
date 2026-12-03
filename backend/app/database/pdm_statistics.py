@@ -98,34 +98,49 @@ class PdmStatisticsRepository:
 
     def summary(self, kind: str, filters: PdmBranchFilters, query: PdmStatisticsQuery) -> list[dict[str, Any]]:
         parameters: list[Any] = [query.end_date, query.end_date]
-        where = self._types(kind, filters, parameters)
         # A blank selected date falls back to the other date; two blanks belong to every interval.
         primary, primary_value, fallback = ((self.ACTUAL_DATE, self.ACTUAL_VALUE, self.PLAN_DATE)
                                             if query.date_basis == 'actual'
                                             else (self.PLAN_DATE, self.PLAN_VALUE, self.ACTUAL_DATE))
-        where += f''' AND (
+        population = f'''(
             ({primary} >= ? AND {primary} < ?)
             OR ({primary_value} IS NULL AND {fallback} >= ? AND {fallback} < ?)
             OR ({self.PLAN_VALUE} IS NULL AND {self.ACTUAL_VALUE} IS NULL)
         )'''
         end_exclusive = query.end_date + timedelta(days=1)
         parameters.extend([query.start_date, end_exclusive, query.start_date, end_exclusive])
-        for key, expression in self.fields(kind).items():
+        fields = self.fields(kind)
+        for key, expression in fields.items():
+            if key in ('projects', 'professions'):
+                continue
             values = getattr(filters, key)
             if values or (key == 'responsible_people' and values is not None):
-                where += ' AND ' + self._in(expression, values, parameters)
-        return self._fetch(f'''SELECT t.Name AS type_name,
-            CONVERT(nvarchar(200), d.ProjectInfoID) AS project_id,
-            COALESCE(p.ProjectInfoName, N'未填写') AS project_name,
-            CONVERT(nvarchar(200), d.DesignProfessionalID) AS profession_id,
-            COALESCE(f.Name, N'未填写') AS profession_name,
-            COUNT_BIG(*) AS total,
-            SUM(CONVERT(bigint, CASE WHEN {self.ACTUAL_DATE} <= ? THEN 1 ELSE 0 END)) AS completed,
-            SUM(CONVERT(bigint, CASE WHEN {self.ACTUAL_DATE} <= ?
-                AND ({self.PLAN_VALUE} IS NULL OR {self.ACTUAL_DATE} <= {self.PLAN_DATE}) THEN 1 ELSE 0 END)) AS on_time
-            {self.FROM} WHERE {where}
-            GROUP BY t.Name, d.ProjectInfoID, p.ProjectInfoName, d.DesignProfessionalID, f.Name
-            ORDER BY t.Name, p.ProjectInfoName, f.Name''', parameters)
+                population += ' AND ' + self._in(expression, values, parameters)
+        scope = self._types(kind, filters, parameters)
+        for key in ('projects', 'professions'):
+            if getattr(filters, key):
+                scope += ' AND ' + self._in(fields[key], getattr(filters, key), parameters)
+        # One read retains all candidate groups, including groups with zero in-period documents.
+        return self._fetch(f'''SELECT j.type_name, j.project_id, j.project_name, j.ship_no,
+            j.profession_id, j.profession_name,
+            COUNT_BIG(CASE WHEN j.in_population = 1 THEN 1 END) AS total,
+            SUM(CONVERT(bigint, CASE WHEN j.in_population = 1 AND j.actual_date <= ? THEN 1 ELSE 0 END)) AS completed,
+            SUM(CONVERT(bigint, CASE WHEN j.in_population = 1 AND j.actual_date <= ?
+                AND (j.plan_value IS NULL OR j.actual_date <= j.plan_date) THEN 1 ELSE 0 END)) AS on_time
+            FROM (
+                SELECT t.Name AS type_name,
+                    CONVERT(nvarchar(200), d.ProjectInfoID) AS project_id,
+                    COALESCE(p.ProjectInfoName, N'未填写') AS project_name,
+                    COALESCE(p.ShipNo, N'') AS ship_no,
+                    CONVERT(nvarchar(200), d.DesignProfessionalID) AS profession_id,
+                    COALESCE(f.Name, N'未填写') AS profession_name,
+                    {self.PLAN_VALUE} AS plan_value, {self.PLAN_DATE} AS plan_date,
+                    {self.ACTUAL_DATE} AS actual_date,
+                    CASE WHEN {population} THEN 1 ELSE 0 END AS in_population
+                {self.FROM} WHERE {scope}
+            ) j
+            GROUP BY j.type_name, j.project_id, j.project_name, j.ship_no, j.profession_id, j.profession_name
+            ORDER BY j.type_name, j.project_name, j.profession_name''', parameters)
 
     def overview(self, kind: str) -> list[dict[str, Any]]:
         parameters: list[Any] = []
@@ -138,18 +153,3 @@ class PdmStatisticsRepository:
             FROM dbo.PDM_DesignDocumentInfo AS d
             JOIN dbo.PDM_DocumentType AS t ON d.DocumentTypeID = t.ID
             WHERE {where}''', parameters)
-
-    def group_pairs(self, kind: str, filters: PdmBranchFilters) -> list[dict[str, Any]]:
-        parameters: list[Any] = []
-        where = self._types(kind, filters, parameters)
-        fields = self.fields(kind)
-        for key in ('projects', 'professions'):
-            if getattr(filters, key):
-                where += ' AND ' + self._in(fields[key], getattr(filters, key), parameters)
-        return self._fetch(f'''SELECT DISTINCT {fields['projects']} AS project_id,
-            COALESCE(p.ProjectInfoName, N'未填写') AS project_name,
-            COALESCE(p.ShipNo, N'') AS ship_no,
-            {fields['professions']} AS profession_id,
-            COALESCE(f.Name, N'未填写') AS profession_name
-            {self.FROM} WHERE {where}
-            ORDER BY ship_no, project_name, profession_name''', parameters)

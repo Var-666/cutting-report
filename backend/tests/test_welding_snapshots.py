@@ -823,6 +823,7 @@ def test_welding_report_creation_and_worker_archive_are_isolated_by_line(configu
             html = client.get(archived['download_url']).text
             assert '本次焊接分析结果' in html and '等待时长' in html
             assert '项目：P01' in html and '设备：0' in html
+            assert '<th>设备号</th>' in html
             pdf = client.get(archived['download_url'] + '&format=pdf')
             assert pdf.status_code == 200 and pdf.headers['content-type'] == 'application/pdf'
             assert pdf.content.startswith(b'%PDF-')

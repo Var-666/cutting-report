@@ -389,6 +389,27 @@ def test_project_daily_csv_and_html_export_one_table_without_analysis(tmp_path):
     assert '智能分析' not in html.decode()
 
 
+def test_production_exports_join_participating_device_numbers_on_the_same_row(tmp_path):
+    from csv import DictReader
+
+    selected = query()
+    fields = {'project_no': 'P1', 'project_name': '演示项目', 'project_status': 'linked'}
+    data = report_data()
+    data.update(total=3, items=[
+        {**fields, 'id': 1, 'device_no': 0, 'stations': [
+            {'device_no': 0, 'robot_no': 2}, {'device_no': 1, 'robot_no': 2}, {'device_no': 1, 'robot_no': 3},
+        ]},
+        {**fields, 'id': 2, 'device_no': 0},
+        {**fields, 'id': 3, 'device_no': None},
+    ])
+    exporter = WeldingExport(welding_settings(project_root=tmp_path), None)
+    csv, _ = exporter.prepare_report('production', selected, 'csv', data)
+    rows = list(DictReader(csv.decode('utf-8-sig').splitlines()[7:]))
+    assert [row['设备号'] for row in rows] == ['0、1', '0', '未记录']
+    html, _ = exporter.prepare_report('production', selected, 'html', data)
+    assert all(cell in html.decode() for cell in ('<th>设备号</th>', '<td>0、1</td>', '<td>0</td>', '<td>未记录</td>'))
+
+
 @pytest.fixture
 def api(state_database):
     app = embedded_app()
@@ -446,18 +467,43 @@ def test_ai_uses_only_aggregate_context_and_reuses_verified_version(api, monkeyp
         analyses=MetadataRepository(api.app.state.runtime.database, device_id='welding', analysis_scope='welding:test'))
     data = report_data()
     data.update(data_version='a' * 64, equipment=[])
+    data['meta']['data_updated_at'] = {'weld_info_table': '2026-10-01 10:00:00'}
+    data['meta']['pending_metrics'] = {'arc_rate': '燃弧率口径待确认'}
     instance.report = lambda *args, **kwargs: data
     database_services(api.app).lines['welding'] = runtime_line(instance, 'welding')
     calls = []
     def analyze(self, kind, context):
         calls.append(context)
         assert kind == 'welding' and '<script>' not in str(context)
+        assert 'weld_info_table' not in str(context) and '燃弧率口径待确认' in str(context)
         return AnalysisResult(status='success', overview='概况', features='特点', alerts='数据问题', suggestions='核查')
     monkeypatch.setattr('app.modules.reports.analysis.llm.LlmService.analyze_context', analyze)
     body = {'query': query().model_dump(mode='json'), 'data_version': 'a' * 64}
     assert api.post('/api/v1/welding/analysis', json=body).status_code == 200
     assert api.post('/api/v1/welding/analysis', json=body).json()['data']['cached'] is True
     assert len(calls) == 1
+
+
+def test_welding_latest_skips_cached_text_that_exposes_database_fields(api):
+    from app.modules.reports.repository import MetadataRepository
+
+    settings = welding_settings(weld_enabled=True)
+    metadata = MetadataRepository(api.app.state.runtime.database, device_id='welding', analysis_scope='welding:test')
+    service = WeldingService(settings, None, analyses=metadata)
+    database_services(api.app).lines['welding'] = runtime_line(service, 'welding')
+    selected = query()
+    version = 'a' * 64
+    metadata.save_analysis(cache_key='old-welding-result', report_type='welding_jobs',
+        report_date=f'{selected.start} 至 {selected.end}', input_hash='old', data_version=version,
+        status='success', mode='model', model_name=settings.llm_model, prompt_version='old',
+        result={'status': 'success', 'mode': 'model', 'overview': '作业已经汇总', 'features': '工位分布已统计',
+                'alerts': '状态待核对', 'suggestions': '检查robot_no和作业状态。', 'data_version': version},
+        generated_at='2026-10-01T10:00:00+08:00', reuse_key=service._analysis_scope('jobs', selected))
+
+    response = api.get('/api/v1/welding/analysis/latest', params={
+        'report_type': 'jobs', 'data_version': version, 'start': selected.start.isoformat(), 'end': selected.end.isoformat(),
+    })
+    assert response.status_code == 200 and response.json()['data'] is None
 
 
 def test_http_context_blocks_cutting_operations_and_validation_never_echoes_password(postgres_state, tmp_path, monkeypatch):

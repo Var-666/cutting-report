@@ -1,9 +1,8 @@
 // @vitest-environment jsdom
 
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import { NConfigProvider, NSelect } from 'naive-ui'
+import { NDatePicker, NSelect } from 'naive-ui'
 import { createPinia } from 'pinia'
-import { h } from 'vue'
 import { afterEach, expect, test, vi } from 'vitest'
 import WeldingChart from '../src/components/WeldingChart.vue'
 import PdmCompletionChart from '../src/components/pdm/PdmCompletionChart.vue'
@@ -128,6 +127,19 @@ test('PDM submits selected project, profession and owner, then keeps the result 
   await flushPromises()
   expect(requests.filter(request => request.document_kinds.length === 2)).toHaveLength(2)
   expect(wrapper.getComponent(PdmChartTable).props('panel').table.totals.total_rate).toBeCloseTo(200 / 99)
+  wrapper.getComponent(PdmCompletionChart).vm.$emit('open-details')
+  await flushPromises()
+  const detail = wrapper.get('[aria-label="所有项目 · 全部明细"]')
+  const periodQuery = detail.get('form[aria-label="明细时间段筛选"]')
+  periodQuery.getComponent(NDatePicker).vm.$emit('update:formatted-value', ['2026-11-01', '2026-11-30'])
+  await periodQuery.trigger('submit')
+  await flushPromises()
+  expect(requests.at(-1)).toMatchObject({
+    start_date: '2026-11-01', end_date: '2026-11-30', date_basis: 'actual',
+    equipment: { projects: ['p1'], professions: ['f1'], responsible_people: ['o1'] },
+  })
+  expect(detail.get('table').text()).toContain('2026-11-01 ～ 2026-11-30')
+  await detail.get('button[aria-label="close"]').trigger('click')
   await launch.trigger('click')
   await flushPromises()
   const reopened = wrapper.get('form[aria-label="PDM资料筛选"]')
@@ -146,7 +158,7 @@ test('PDM submits selected project, profession and owner, then keeps the result 
   expect(preparingSignal?.aborted).toBe(true)
   expect(wrapper.getComponent(PdmChartTable).props('panel').table.totals.total_rate).toBeCloseTo(200 / 99)
   await vi.advanceTimersByTimeAsync(5000)
-  expect(requests.filter(request => request.document_kinds.length === 1)).toHaveLength(3)
+  expect(requests.filter(request => request.document_kinds.length === 1)).toHaveLength(4)
   wrapper.unmount()
   const calls = fetch.mock.calls.length
   await vi.advanceTimersByTimeAsync(5000)
@@ -252,7 +264,7 @@ test('project details support multiple selections and default charts to the firs
   })
 })
 
-test('only the equipment overview omits pies and all other tables retain them', async () => {
+test('equipment and drawing summaries both omit pies', async () => {
   const totals = { total: 10, completed: 6, on_time: 4, total_rate: 60, on_time_rate: 40 }
   const table: PdmSummaryTable = {
     key: 'equipment:summary', kind: 'equipment', title: '设备资料计划完成汇总表', scope_label: '所有项目', group_label: null,
@@ -265,12 +277,12 @@ test('only the equipment overview omits pies and all other tables retain them', 
   expect(wrapper.findAllComponents(WeldingChart)).toHaveLength(1)
   expect(wrapper.find('.pdm-completion-pies').exists()).toBe(false)
   await wrapper.setProps({ panel: { table: { ...table, key: 'drawing:summary', kind: 'drawing' }, filters: createPdmFilters() } })
-  expect(wrapper.findAllComponents(WeldingChart)).toHaveLength(3)
-  expect(wrapper.find('.pdm-completion-pies').exists()).toBe(true)
+  expect(wrapper.findAllComponents(WeldingChart)).toHaveLength(1)
+  expect(wrapper.find('.pdm-completion-pies').exists()).toBe(false)
 })
 
 
-test('summary bar opens all category rows while pie tooltips show counts and shares', async () => {
+test('drawing summary bar opens all category rows and their totals', async () => {
   const totals = { total: 14, completed: 11, on_time: 5, total_rate: 78.57, on_time_rate: 35.71 }
   const table: PdmSummaryTable = {
     key: 'drawing:summary', kind: 'drawing', title: '详设图纸计划完成汇总表', scope_label: '所有项目',
@@ -281,41 +293,12 @@ test('summary bar opens all category rows while pie tooltips show counts and sha
       { category: '完工图', subtotal: false, total: 4, completed: 3, on_time: 2, total_rate: 75, on_time_rate: 50 },
     ],
   }
-  const wrapper = mount(NConfigProvider, {
-    props: { themeOverrides: { common: { primaryColor: '#3529b3' } } },
-    slots: { default: () => h(PdmChartTable, { panel: { table, filters: createPdmFilters() }, loading: false }) },
+  const wrapper = mount(PdmChartTable, {
+    props: { panel: { table, filters: createPdmFilters() }, loading: false },
     attachTo: document.body,
     global: { plugins: [createPinia()], stubs: { teleport: true, WeldingChart: true } },
   })
-  const pies = wrapper.findAll('.pdm-completion-pies').flatMap(pie => pie.findAllComponents(WeldingChart))
-  expect(pies.map(pie => pie.props('label'))).toEqual([
-    '按时完成率 35.71%，按资料类型分布', '总完成率 78.57%，按资料类型分布',
-  ])
-  expect(pies[0].props('option').tooltip?.valueFormatter?.(3, 0)).toBe('3 份（60.00%）')
-  expect(pies[1].props('option').tooltip?.valueFormatter?.(8, 0)).toBe('8 份（72.73%）')
-  for (const [index, values] of [[3, 0, 2], [8, 0, 3]].entries()) {
-    const pie = pies[index].props('option')
-    expect(pie.tooltip).toMatchObject({ trigger: 'item', renderMode: 'html', appendTo: 'body' })
-    expect(pie.series).toMatchObject([{
-      type: 'pie', label: { show: false }, labelLine: { show: false },
-      data: table.rows.flatMap((row, i) => values[i] ? [{ name: row.category, value: values[i] }] : []),
-    }])
-  }
-  for (const pie of pies) {
-    expect(pie.props('option').series).toMatchObject([{ data: [
-      { itemStyle: { color: '#3529b3' } }, {},
-    ] }])
-  }
-  await wrapper.setProps({ themeOverrides: { common: { primaryColor: '#faad14' } } })
-  for (const pie of pies) {
-    expect(pie.props('option').series).toMatchObject([{ data: [
-      { itemStyle: { color: '#faad14' } }, {},
-    ] }])
-  }
-  await pies[1].trigger('click')
   expect(wrapper.find('table').exists()).toBe(false)
-  expect(wrapper.find('.pdm-completion-pies button').exists()).toBe(false)
-
   await wrapper.getComponent(PdmCompletionChart).trigger('keydown', { key: 'Enter' })
   const details = wrapper.get('[aria-label="所有项目 · 全部明细"] table')
   expect(details.findAll('tbody th[scope="rowgroup"]').map(cell => cell.text())).toEqual(['预审图', '送审图', '完工图'])

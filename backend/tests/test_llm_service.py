@@ -128,6 +128,16 @@ def test_welding_keeps_four_fields_and_original_model_input(state_database, tmp_
         _service(state_database, tmp_path).analyze_context('welding', {'facts': []})
 
 
+def test_welding_database_names_are_rejected_and_get_one_business_wording_retry(state_database, tmp_path, monkeypatch):
+    content = {key: '焊接分析' for key in ('overview', 'features', 'alerts', 'suggestions')}
+    content['suggestions'] = '核查 weld_info_table 中的 state 字段。'
+    requests = _model_response(monkeypatch, json.dumps(content))
+    with pytest.raises(AnalysisOutputValidationError, match='生产业务名称'):
+        _service(state_database, tmp_path).analyze_context('welding', {'facts': [], 'tables': []})
+    assert len(requests) == 2
+    assert '生产业务名称' in requests[1]['messages'][-1]['content']
+
+
 def test_cutting_prompts_choose_dynamic_findings_and_respect_business_boundaries():
     for kind in ('leadership', 'workshop', 'equipment'):
         prompt = analysis_system_prompt(kind)

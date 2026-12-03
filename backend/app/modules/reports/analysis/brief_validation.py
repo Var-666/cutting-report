@@ -29,13 +29,18 @@ _WELDING_SCOPE = (
 )
 _WELDING_AMOUNT = r'[\s：:为约共计达]*(?P<amount>-?[0-9][0-9,]{0,19}(?:\.\d{1,8})?)\s*'
 _WELDING_REFERENCE = re.compile(r'\[(F\d+)\]')
+_WELDING_TECHNICAL_TERM = re.compile(
+    r'(?<![a-z0-9_])(?:[a-z][a-z0-9]*(?:_[a-z0-9]+)+|state|id|mysql|postgresql|sql(?:\s+server)?)(?![a-z0-9_])',
+    re.IGNORECASE,
+)
+_WELDING_ANALYSIS_SECTIONS = ('overview', 'features', 'alerts', 'suggestions')
 _WELDING_CLAIMS = {
     key: re.compile(_WELDING_SCOPE + label + _WELDING_AMOUNT + unit)
     for key, label, unit in (
         ('job_count', r'(?:可归属生产日的)?(?:焊接)?作业(?:总数|数量|次数|数|量)?', r'(?:次|条|项|个)'),
         ('weld_length_m', r'(?:有效)?焊(?:接)?(?:总)?长度', r'(?:米|m\b)'),
-        ('working_hours', r'(?:有效)?(?:作业用时|作业工时|工作时长|工作用时)', r'(?:小时|h\b)'),
-        ('involved_part_count', r'(?:去重)?参与工件(?:总数|数量|数)?', r'(?:件|个)'),
+        ('working_hours', r'(?:有效)?(?:焊接时间|焊接时长|焊接用时|作业用时|作业工时|工作时长|工作用时)', r'(?:小时|h\b)'),
+        ('involved_part_count', r'(?:焊接件数|(?:去重)?参与工件(?:总数|数量|数)?)', r'(?:件|个)'),
         ('invalid_time_rows', r'时间异常(?:候选)?', r'条'),
         ('invalid_length_rows', r'长度异常(?:候选)?', r'条'),
         ('invalid_duration_rows', r'用时异常(?:候选)?', r'条'),
@@ -46,14 +51,21 @@ _WELDING_CLAIMS = {
 }
 
 
+def welding_analysis_has_technical_terms(content: dict) -> bool:
+    return any(_WELDING_TECHNICAL_TERM.search(value) for key in _WELDING_ANALYSIS_SECTIONS
+               if isinstance(value := content.get(key), str))
+
+
 def validate_welding_quantities(content: dict, context: dict) -> None:
     """Check explicit metrics against values from the supplied report's comparable tables."""
+    if welding_analysis_has_technical_terms(content):
+        raise ValueError('焊接分析需使用生产业务名称，正文和建议不得列出数据库表名、字段名或 SQL')
     summary = {item['label']: item['value'] for item in context['facts']}
     rows = [summary]
     for table in context['tables']:
         if isinstance(table['rows'], list):
             rows.extend(table['rows'])
-    text = '\n'.join(content[key] for key in ('overview', 'features', 'alerts', 'suggestions'))
+    text = '\n'.join(content[key] for key in _WELDING_ANALYSIS_SECTIONS)
     facts_by_id = {fact['id']: fact for fact in context['facts'] if fact.get('id')}
     cited_ids = set(_WELDING_REFERENCE.findall(text))
     if (facts_by_id and not cited_ids) or cited_ids - facts_by_id.keys():

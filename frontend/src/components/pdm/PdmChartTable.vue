@@ -1,16 +1,17 @@
 <script setup lang="ts">
 import { computed, shallowRef, useId } from 'vue'
-import { NModal } from 'naive-ui'
+import { NAlert, NButton, NDatePicker, NModal } from 'naive-ui'
 import PdmCompletionChart from './PdmCompletionChart.vue'
 import PdmCompletionPies from './PdmCompletionPies.vue'
 import PdmSummaryTable from './PdmSummaryTable.vue'
 import { pdmChartRows, pdmDetailCharts, pdmInitialProjectCount } from '../../utils/pdmReport'
 import type { PdmPanelData } from '../../utils/pdmReport'
+import { validatePdmFilters } from '../../utils/pdmFilters'
 
-const props = defineProps<{ panel: PdmPanelData; loading: boolean }>()
+const props = defineProps<{ panel: PdmPanelData; loading: boolean; queryError?: string }>()
+const emit = defineEmits<{ 'query-period': [startDate: string, endDate: string] }>()
 const titleId = useId()
 const table = computed(() => props.panel.table)
-const showPies = computed(() => table.value.key !== 'equipment:summary')
 const projectSelection = computed(() => table.value.key === 'equipment:all:project')
 const checkedProjects = shallowRef(new Set<string>())
 const selectedProjects = computed(() => new Set(table.value.rows.flatMap(row =>
@@ -26,6 +27,8 @@ const categories = computed(() => pdmDetailCharts(table.value).map(category => {
 }))
 const period = computed(() => `${props.panel.filters.dateBasis === 'actual' ? '实际日期' : '计划日期'} · ${props.panel.filters.startDate} ～ ${props.panel.filters.endDate}`)
 const openDetail = shallowRef<{ category?: string } | null>(null)
+const detailPeriod = shallowRef<[string, string] | null>(null)
+const periodError = shallowRef('')
 const detailTable = computed(() => {
   const detail = openDetail.value
   if (!detail) return
@@ -40,7 +43,19 @@ const dialogTitle = computed(() => {
   return detail.category ? `${table.value.scope_label} · ${detail.category} · 完整明细` : `${table.value.scope_label} · 全部明细`
 })
 function openDetails(category?: string) {
+  detailPeriod.value = [props.panel.filters.startDate, props.panel.filters.endDate]
+  periodError.value = ''
   openDetail.value = { category }
+}
+function selectPeriod(value: string | [string, string] | null) {
+  detailPeriod.value = Array.isArray(value) ? value : null
+  periodError.value = ''
+}
+function submitPeriod() {
+  if (props.loading) return
+  const [startDate, endDate] = detailPeriod.value ?? ['', '']
+  periodError.value = validatePdmFilters({ ...props.panel.filters, startDate, endDate })
+  if (!periodError.value) emit('query-period', startDate, endDate)
 }
 function toggleProject(id: string) {
   const next = new Set(checkedProjects.value)
@@ -59,11 +74,10 @@ function toggleProject(id: string) {
       </div>
       <span v-if="loading" role="status" class="pdm-chart-table__updating">正在更新</span>
     </header>
-    <div class="pdm-chart-table__body" :class="{ 'pdm-chart-table__body--summary': !table.group_label && showPies }">
-      <template v-if="!table.group_label">
-        <div class="pdm-chart-table__chart"><PdmCompletionChart :table="table" opens-details @open-details="openDetails()" /></div>
-        <PdmCompletionPies v-if="showPies" :table="table" />
-      </template>
+    <div class="pdm-chart-table__body">
+      <div v-if="!table.group_label" class="pdm-chart-table__chart">
+        <PdmCompletionChart :table="table" opens-details @open-details="openDetails()" />
+      </div>
       <template v-else>
         <section v-for="{ category, chart } in categories" :key="category.key" class="pdm-chart-table__chart pdm-chart-table__group" :aria-label="`${category.title}图表`">
           <h5>{{ category.title }}</h5>
@@ -76,6 +90,15 @@ function toggleProject(id: string) {
       :style="{ width: projectSelection ? 'min(1680px, calc(100vw - 48px))' : 'min(940px, calc(100vw - 24px))' }"
       :content-style="{ maxHeight: 'calc(100dvh - 128px)', overflowY: 'auto' }" @update:show="show => { if (!show) openDetail = null }">
       <div v-if="detailTable" class="pdm-chart-table__details">
+        <form class="pdm-chart-table__date-query" aria-label="明细时间段筛选" @submit.prevent="submitPeriod">
+          <span>{{ panel.filters.dateBasis === 'actual' ? '实际日期' : '计划日期' }}</span>
+          <NDatePicker :formatted-value="detailPeriod" type="daterange" value-format="yyyy-MM-dd" format="yyyy-MM-dd"
+            clearable start-placeholder="开始日期" end-placeholder="结束日期" :status="periodError ? 'error' : undefined"
+            @update:formatted-value="selectPeriod" />
+          <NButton attr-type="submit" type="primary" :loading="loading">查询</NButton>
+        </form>
+        <p v-if="periodError" class="pdm-chart-table__date-error" role="alert">{{ periodError }}</p>
+        <NAlert v-else-if="queryError" type="error" title="查询失败">{{ queryError }}，原结果已保留。</NAlert>
         <PdmSummaryTable :table="detailTable" :start-date="panel.filters.startDate" :end-date="panel.filters.endDate" :queried="true"
           :selected-projects="projectSelection ? selectedProjects : undefined" @select="toggleProject" />
       </div>
@@ -90,12 +113,15 @@ function toggleProject(id: string) {
 .pdm-chart-table__heading h4,.pdm-chart-table__chart > h5{margin:0;color:var(--text-color-1);font-size:var(--font-body);font-weight:600}
 .pdm-chart-table__heading small,.pdm-chart-table__heading .pdm-chart-table__updating{color:var(--text-color-2);font-size:var(--font-auxiliary)}
 .pdm-chart-table__body{display:grid;gap:var(--space-4);padding:var(--space-4)}
-.pdm-chart-table__body--summary,.pdm-chart-table__group{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-4);align-items:center}
+.pdm-chart-table__group{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-4);align-items:center}
 .pdm-chart-table__chart{min-width:0;border:1px solid var(--theme-border-color);border-radius:var(--card-radius);overflow:hidden}
 .pdm-chart-table__chart > h5{padding:var(--space-2) var(--space-3)}
 .pdm-chart-table__group{row-gap:0;padding:var(--space-3)}
 .pdm-chart-table__group > h5{grid-column:1/-1;padding:0 0 var(--space-2)}
+.pdm-chart-table__details{display:grid;gap:var(--space-3)}
+.pdm-chart-table__date-query{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-2);color:var(--text-color-2);font-size:var(--font-control)}
+.pdm-chart-table__date-error{margin:0;color:rgb(var(--error-color));font-size:var(--font-control)}
 @media (max-width:900px){
-  .pdm-chart-table__body--summary,.pdm-chart-table__group{grid-template-columns:minmax(0,1fr)}
+  .pdm-chart-table__group{grid-template-columns:minmax(0,1fr)}
 }
 </style>

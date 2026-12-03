@@ -15,6 +15,7 @@ type WeldingReports = {
   equipment: WeldingEquipmentReport
 }
 export type WeldingReport<K extends WeldingReportType = WeldingReportType> = WeldingReports[K]
+export type WeldingAnalysisReport = Pick<WeldingReport, 'query' | 'summary' | 'meta' | 'data_version' | 'daily' | 'today'>
 export type WeldingRows = { [Key in WeldingReportType]: WeldingReports[Key]['items'][number] }
 export type WeldingRow = WeldingRows[WeldingReportType] | WeldingSeamRow
 export type WeldingMetrics = Omit<import('../api/generated/types.gen').WeldingDailyRow, 'production_date'>

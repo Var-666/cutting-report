@@ -1,6 +1,6 @@
 <script setup lang="ts" generic="T extends object">
 import type { PropType, VNode } from 'vue'
-import type { DataTableBaseColumn, DataTableColumns, DataTableCreateSummary } from 'naive-ui'
+import type { DataTableBaseColumn, DataTableColumns, DataTableCreateRowProps, DataTableCreateSummary } from 'naive-ui'
 
 import { computed, h, onBeforeUnmount, onMounted, onUpdated, ref, watch } from 'vue'
 import { NButton, NDataTable, NPagination } from 'naive-ui'
@@ -16,6 +16,7 @@ const props = defineProps({
   columns: { type: Array as PropType<readonly DataTableBaseColumn<T>[]>, required: true },
   rowKey: { type: Function as PropType<(row: T) => string | number>, required: true },
   rowClassName: { type: Function as PropType<(row: T, index: number) => string> },
+  rowProps: { type: Function as PropType<DataTableCreateRowProps<T>> },
   summary: Boolean,
   flexHeight: Boolean,
   maxHeight: { type: Number as PropType<number | null>, default: 540 },
@@ -116,7 +117,7 @@ const createSummary: DataTableCreateSummary<T> = () => [Object.fromEntries(colum
 </script>
 <template>
   <div ref="root" role="group" class="app-report-table" :class="{ 'app-report-table--flex': flexHeight, 'app-report-table--auto-fit': autoFit }" :aria-busy="loading">
-    <NDataTable table-layout="fixed" remote size="small" :columns="columns" :data="items" :row-key="rowKey" :row-class-name="rowClassName" :summary="summary ? createSummary : undefined" :loading="loading" :scroll-x="tableWidth" :max-height="flexHeight ? undefined : maxHeight ?? undefined" :flex-height="flexHeight" :single-line="false" :pagination="false" @unstable-column-resize="rememberColumnWidth"><template #empty><slot name="empty">暂无数据</slot></template></NDataTable>
+    <NDataTable table-layout="fixed" remote size="small" :columns="columns" :data="items" :row-key="rowKey" :row-class-name="rowClassName" :row-props="rowProps" :summary="summary ? createSummary : undefined" :loading="loading" :scroll-x="tableWidth" :max-height="flexHeight ? undefined : maxHeight ?? undefined" :flex-height="flexHeight" :single-line="false" :pagination="false" @unstable-column-resize="rememberColumnWidth"><template #empty><slot name="empty">暂无数据</slot></template></NDataTable>
     <div v-if="paginate" class="app-report-pagination"><span>共 {{ total }} 条</span><NPagination :page="page" :page-size="pageSize" :item-count="total" :page-slot="5" :disabled="loading" @update:page="emit('page', $event)">
       <template #prev><NButton class="pagination-control" text attr-type="button" aria-label="上一页" :disabled="loading || page <= 1">‹</NButton></template>
       <template #next><NButton class="pagination-control" text attr-type="button" aria-label="下一页" :disabled="loading || page >= Math.max(1, Math.ceil(total / pageSize))">›</NButton></template>

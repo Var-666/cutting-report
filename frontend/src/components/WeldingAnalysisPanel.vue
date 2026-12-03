@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { WeldingAnalysis, WeldingReport } from '../types/welding'
+import type { WeldingAnalysis, WeldingAnalysisReport } from '../types/welding'
 import { computed, shallowRef, watch } from 'vue'
 import { reportAsyncError } from '../api/browserObservations'
 import { REPORT_ANALYSIS_RESULT_CHECK_INTERVAL } from '../api/reportRequests'
@@ -8,7 +8,7 @@ import { analyzeWelding, getLatestWeldingAnalysis } from '../api/welding'
 import { toError } from '../utils/errors'
 import ReportAnalysis from './ReportAnalysis.vue'
 
-const props = defineProps<{ report: WeldingReport<'jobs'>; lineId: string; busy: boolean; active: boolean }>()
+const props = defineProps<{ report: WeldingAnalysisReport; lineId: string; busy: boolean; active: boolean }>()
 const emit = defineEmits<{ 'refresh-report': [] }>()
 type RequestKind = 'latest' | 'generate'
 

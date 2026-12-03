@@ -31,8 +31,11 @@ def counts(rows: list[dict[str, Any]]) -> dict[str, Any]:
 
 def groups(pairs: list[dict[str, Any]], field: str) -> list[dict[str, Any]]:
     if field == 'profession':
-        names = {pair['profession_name'] for pair in pairs}
-        return [dict(profession_id=name, profession_name=name) for name in REPORT_PROFESSIONS if name in names]
+        names = {pair['profession_name'] for pair in pairs
+                 if pair['profession_name'].strip() and pair['profession_name'] != '未填写'}
+        ordered = [name for name in REPORT_PROFESSIONS if name in names]
+        ordered.extend(sorted(names - set(REPORT_PROFESSIONS)))
+        return [dict(profession_id=name, profession_name=name) for name in ordered]
     unique = {}
     for pair in pairs:
         if pair['project_id'] and pair['project_name'].strip() and pair['project_name'] != '未填写':
@@ -100,6 +103,8 @@ class PdmStatisticsService:
         scope: dict[str, Any] = {'payload': values}
         if report_type == 'options':
             scope = {'payload': {'kind': values['kind']}, 'dictionary_version': 1}
+        elif report_type == 'report':
+            scope['aggregation_version'] = 2
         return ReportKey(PDM_STATISTICS_SCOPE, report_type, values.get('start_date', ''),
             values.get('end_date', ''), scope, self.source_identity())
 
@@ -142,7 +147,7 @@ class PdmStatisticsService:
             return []
         month = datetime.now(ZoneInfo(self.settings.timezone)).date().replace(day=1)
         query = PdmStatisticsQuery(document_kinds=['equipment', 'drawing'], start_date=month,
-            end_date=month.replace(day=monthrange(month.year, month.month)[1])).model_dump(mode='json')
+            end_date=month.replace(day=monthrange(month.year, month.month)[1]), date_basis='actual').model_dump(mode='json')
         queries = [('overview', {}), ('report', query), *(('options', {'kind': kind}) for kind in PDM_TYPES)]
         return [(self.snapshot_service.task_payload(self._snapshot_key(kind, self._query(kind, values))),
                  report_refresh_seconds(self.settings)) for kind, values in queries]
@@ -204,7 +209,7 @@ class PdmStatisticsService:
         for kind in query.document_kinds:
             filters = getattr(query, kind)
             records = self.repository.summary(kind, filters, query)
-            pairs = self.repository.group_pairs(kind, filters)
+            pairs = records
             summaries[kind] = PdmCounts(**counts(records))
             if query.group_by == 'summary':
                 projects, professions = groups(pairs, 'project'), groups(pairs, 'profession')

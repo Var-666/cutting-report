@@ -20,7 +20,7 @@ from app.database.mysql import MySqlClient
 from app.models.database_sources import DatabaseSourceConfig
 from tests.line_fixtures import welding_settings
 from app.database.mysql import MySqlUnavailable
-from app.modules.welding.contracts import WeldingJobRow, WeldingJobsReport, WeldingMonthlyReport
+from app.modules.welding.contracts import WeldingJobRow, WeldingJobsReport, WeldingMonthlyReport, WeldingWorkpieceJobs, WeldingWorkpiecesReport
 from app.modules.welding.export import WeldingExport
 from app.modules.welding.repository import WeldingRepository, job_source, job_aggregate, job_conditions, valid_serial, valid_time
 from app.modules.welding.models import WeldingQuery
@@ -166,7 +166,7 @@ def test_real_mysql_production_details_keep_jobs_and_export_the_same_scope(weld_
     lines = content.decode('utf-8-sig').splitlines()
     exported = list(DictReader(lines[7:]))
     assert '焊接件数：2 件' in lines[6]
-    assert lines[7].split(',') == ['项目号', '项目名称', '工件流水号', '开始时间', '结束时间', '焊接长度(m)', '焊接时间(h)', '焊接类型']
+    assert lines[7].split(',') == ['项目号', '项目名称', '工件流水号', '开始时间', '结束时间', '焊接长度(m)', '焊接时间(h)', '设备号', '焊接类型']
     assert [row['开始时间'] for row in exported] == [row.start_time or '待核实/未记录' for row in rows]
     assert [row['结束时间'] for row in exported] == [row.end_time for row in rows]
     assert [float(row['焊接时间(h)']) for row in exported] == [.5, 1, 1]
@@ -281,8 +281,35 @@ def test_real_mysql_collaborative_welding_is_one_task_before_filtering_paging_an
     exported = list(DictReader(content.decode('utf-8-sig').splitlines()[7:]))
     assert len(exported) == 2
     assert {'设备', '机器人', '等待时长(h)'}.isdisjoint(exported[0])
+    assert [row['设备号'] for row in exported] == ['0、1', '1']
     assert [row['开始时间'] for row in exported] == ['2026-12-19 15:12:13', '2026-12-19 15:39:31']
     assert [float(row['焊接长度(m)']) for row in exported] == pytest.approx([2, .905])
+
+
+def test_real_mysql_workpiece_page_groups_before_pagination_and_drills_into_matching_jobs(collaborative_weld_mysql):
+    service = collaborative_weld_mysql
+    query = WeldingQuery(start=date(2026, 10, 1), end=date(2026, 12, 19), page_size=1)
+    first = WeldingWorkpiecesReport.model_validate(service.workpieces_page(query))
+    second = WeldingWorkpiecesReport.model_validate(service.workpieces_page(query.model_copy(update={'page': 2})))
+    assert first.total == second.total == first.summary.involved_part_count
+    assert first.total > 1 and first.summary.job_count > first.total
+    row = first.items[0]
+    assert row.serial_number == 'p-A'
+    assert second.items[0].serial_number != row.serial_number
+    assert service.page('jobs', query)['data_version'] == first.data_version
+
+    selected = query.model_copy(update={'start': query.end, 'device_no': 1, 'project_no': 'P1'})
+    filtered = WeldingWorkpiecesReport.model_validate(service.workpieces_page(selected))
+    assert filtered.total == 1
+    workpiece = filtered.items[0]
+    assert workpiece.serial_number == row.serial_number and workpiece.job_count == 2
+    assert (workpiece.weld_length_m, workpiece.working_hours) == pytest.approx((2.905, .545))
+    details = selected.model_copy(update={'serial_number': workpiece.serial_number})
+    jobs = [WeldingWorkpieceJobs.model_validate(service.workpiece_jobs(details.model_copy(update={'page': page})))
+            for page in (1, 2)]
+    assert [page.total for page in jobs] == [2, 2]
+    assert [page.items[0].id for page in jobs] == [24, 21]
+    assert {station.device_no for station in jobs[1].items[0].stations or []} == {0, 1}
 
 
 def test_real_mysql_export_closes_at_17_and_counts_parts_per_window(weld_mysql, monkeypatch):

@@ -156,7 +156,7 @@ def test_summary_contains_every_document_template_without_extra_aggregate_querie
     report = PdmStatisticsService(PdmStatisticsRepository(source)).report(query(document_kinds=kinds))
     assert len(report.tables) == expected_count
     assert len({table.key for table in report.tables}) == expected_count
-    assert len(source.sql) == 2 * len(kinds)
+    assert len(source.sql) == len(kinds)
     if 'equipment' in kinds:
         assert report.summaries.equipment.total == 1
         assert sum(table.totals.total for table in report.tables if table.kind == 'equipment') == 3
@@ -224,15 +224,16 @@ def test_all_tables_keep_the_complete_document_templates_with_type_filters(sourc
 
 
 @pytest.mark.parametrize('kind,type_id', [('equipment', 'a'), ('drawing', 'c')])
-def test_profession_partition_merges_project_specific_ids_and_omits_non_template_scopes(source, kind, type_id):
+def test_profession_partition_merges_same_names_and_keeps_non_template_names(source, kind, type_id):
     source.db.executemany('INSERT INTO PDM_DesignProfessional VALUES (?,?)', [('f3', '船体'), ('f4', '罐体结构')])
     source.add('first', type_id=type_id)
     source.add('same-profession', type_id=type_id, project='p2', profession='f3')
     source.add('other-profession', type_id=type_id, profession='f4')
     source.add('missing-profession', type_id=type_id, profession=None)
     report = PdmStatisticsService(PdmStatisticsRepository(source)).report(query(document_kinds=[kind], group_by='profession'))
-    assert [table.scope_label for table in report.tables] == ['船体']
+    assert [table.scope_label for table in report.tables] == ['船体', '罐体结构']
     assert report.tables[0].totals.total == 2
+    assert report.tables[1].totals.total == 1
     assert getattr(report.summaries, kind).total == 4
     assert [row.group_name for row in report.tables[0].rows[:3]] == ['项目一', '项目二', '总计']
 
@@ -295,8 +296,31 @@ def test_non_template_professions_keep_letter_level_filter_and_global_counts(sou
     source.add('tank-piping', profession='f4')
     source.db.execute("UPDATE PDM_DesignDocumentInfo SET Custom12='B', Custom13='NA'")
     report = PdmStatisticsService(PdmStatisticsRepository(source)).report(query(document_kinds=['equipment'], group_by='profession', equipment={'levels': ['B']}))
-    assert report.tables == []
+    assert {table.scope_label for table in report.tables} == {'罐体结构', '罐体管装'}
+    assert sum(table.totals.total for table in report.tables) == 2
     assert report.summaries.equipment.total == 2
+
+
+@pytest.mark.parametrize('kind,type_id', [('equipment', 'a'), ('drawing', 'c')])
+def test_project_statistics_and_candidate_groups_share_one_source_read(source, kind, type_id):
+    source.add('moving', type_id=type_id)
+    fetch = source.fetch_all
+    def move_after_read(sql, parameters):
+        rows = fetch(sql, parameters)
+        if len(source.sql) == 1:
+            source.db.execute("UPDATE PDM_DesignDocumentInfo SET ProjectInfoID='p2' WHERE ID='moving'")
+        return rows
+    source.fetch_all = move_after_read
+    service = PdmStatisticsService(PdmStatisticsRepository(source))
+    selected = query(document_kinds=[kind], group_by='profession')
+    report = service.report(selected)
+    table = report.tables[0]
+    assert table.totals.total == sum(row.total for row in table.rows if not row.subtotal) == 1
+    assert {row.group_name for row in table.rows if not row.subtotal} == {'项目一'}
+    assert len(source.sql) == 1
+    refreshed = service.report(selected).tables[0]
+    assert {row.group_name for row in refreshed.rows if not row.subtotal} == {'项目二'}
+    assert refreshed.totals.total == 1
 
 
 def test_completed_drawing_without_plan_is_on_time_and_uses_actual_date_scope(source):

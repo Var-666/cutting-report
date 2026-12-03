@@ -76,6 +76,9 @@ async function query(filters: PdmFilters, mode: ReportReadMode = 'read') {
     }
   }
 }
+function queryPeriod(startDate: string, endDate: string) {
+  return query({ ...props.region.filters, startDate, endDate }, queryError.value ? 'refresh' : 'read')
+}
 onBeforeUnmount(() => { reportController?.abort(); reportController = undefined })
 </script>
 
@@ -88,7 +91,8 @@ onBeforeUnmount(() => { reportController?.abort(); reportController = undefined 
     <ReportPanelState v-if="!region.panels.length" :type="querying ? 'loading' : 'empty'"
       :title="preparing ? '后台正在准备统计数据' : querying ? '正在读取本表数据' : region.queried ? '当前筛选范围没有可展示的分表' : '请选择条件后查询本表'"
       :message="region.section.groupBy === 'project' ? '选择项目后，每个项目分别生成一张按专业展开的表。' : region.section.groupBy === 'profession' ? '选择专业后，每个专业分别生成一张按项目展开的表。' : '可以调整筛选条件后重新查询。'" />
-    <PdmChartTable v-for="panel in region.panels" :key="panel.table.key" :panel="panel" :loading="querying" />
+    <PdmChartTable v-for="panel in region.panels" :key="panel.table.key" :panel="panel" :loading="querying"
+      :query-error="queryError" @query-period="queryPeriod" />
     <NModal :show="visible" preset="card" :title="`${region.section.title} · 筛选`" style="width:min(880px,calc(100vw - 64px));max-height:calc(100vh - 96px)"
       :content-style="{ maxHeight: 'calc(100vh - 224px)', overflowY: 'auto' }" :mask-closable="!querying" aria-label="本表筛选" @update:show="show => { if (!show) closeFilters() }">
       <p v-if="preparing" role="status">后台正在准备统计数据</p>

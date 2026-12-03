@@ -191,7 +191,7 @@ const monthlyTableColumns = [
     </article>
   </section>
 
-  <ReportTrendPanel ref="dailyPanel" title="区间每日明细与趋势" :subtitle="snapshot.data_as_of ? `${formatChineseDate(appliedPeriodStart)} 至 ${formatChineseDate(appliedPeriodEnd)}` : '按生产日统计'" chart-label="区间每日趋势图" :height="245" :loading="!snapshot.data_as_of && (loading || refreshLoading)" :has-data="dailyRecords.length > 0" :empty="Boolean(snapshot.data_as_of) && !dailyRecords.length" :error="!snapshot.data_as_of ? error : ''" loading-title="正在读取区间生产数据" empty-title="所选区间暂无已完成任务" empty-message="请调整日期范围，或等待生产数据完成后重新查询。" @retry="retryReport">
+  <ReportTrendPanel ref="dailyPanel" title="区间每日明细与趋势" :subtitle="snapshot.data_as_of ? `${formatChineseDate(appliedPeriodStart)} 至 ${formatChineseDate(appliedPeriodEnd)}` : '按生产日统计'" chart-label="区间每日趋势图" :summary-table-rows="5" :loading="!snapshot.data_as_of && (loading || refreshLoading)" :has-data="dailyRecords.length > 0" :empty="Boolean(snapshot.data_as_of) && !dailyRecords.length" :error="!snapshot.data_as_of ? error : ''" loading-title="正在读取区间生产数据" empty-title="所选区间暂无已完成任务" empty-message="请调整日期范围，或等待生产数据完成后重新查询。" @retry="retryReport">
     <template #table>
         <AppReportTable flex-height :columns="dailyTableColumns" :items="dailyRecords" :row-key="row => row.period_start" :paginate="false" summary>
         <template #c0="{ row, index: rowIndex }">{{ rowIndex + 1 }}</template>
@@ -211,7 +211,7 @@ const monthlyTableColumns = [
     </template>
   </ReportTrendPanel>
 
-  <ReportTrendPanel ref="monthlyPanel" :title="monthlyTitle" :note="`${formatChineseDate(monthlyPeriodStart)} 至 ${formatChineseDate(monthlyPeriodEnd)}`" chart-label="近12个月月度趋势图" :height="245" :loading="monthlyLoading && !monthlyReport" :has-data="monthlyRecords.length > 0" :empty="Boolean(monthlyReport) && !monthlyRecords.length" :error="!monthlyReport ? error : ''" loading-title="正在读取近12个月趋势" loading-message="月度汇总独立加载，不影响当前区间明细。" empty-title="近12个月暂无已完成任务" empty-message="" @retry="loadDefaultReport">
+  <ReportTrendPanel ref="monthlyPanel" :title="monthlyTitle" :note="`${formatChineseDate(monthlyPeriodStart)} 至 ${formatChineseDate(monthlyPeriodEnd)}`" chart-label="近12个月月度趋势图" :summary-table-rows="5" :loading="monthlyLoading && !monthlyReport" :has-data="monthlyRecords.length > 0" :empty="Boolean(monthlyReport) && !monthlyRecords.length" :error="!monthlyReport ? error : ''" loading-title="正在读取近12个月趋势" loading-message="月度汇总独立加载，不影响当前区间明细。" empty-title="近12个月暂无已完成任务" empty-message="" @retry="loadDefaultReport">
     <template #table>
         <AppReportTable flex-height :columns="monthlyTableColumns" :items="monthlyRecords" :row-key="row => row.period_start" :paginate="false" summary>
         <template #c0="{ row, index: rowIndex }">{{ rowIndex + 1 }}</template>

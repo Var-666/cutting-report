@@ -15,7 +15,8 @@ import ReportTrendPanel from './ReportTrendPanel.vue'
 import WeldingChart from './WeldingChart.vue'
 
 const { report, today, lineId, projectNo, deviceNo, refresh, active } = defineProps<{
-  report: WeldingReport<'jobs'> | null; today: string; lineId: string; projectNo: string; deviceNo: string; refresh: number; active: boolean;
+  report: Pick<WeldingReport<'jobs'>, 'summary' | 'daily' | 'project_output'> | null
+  today: string; lineId: string; projectNo: string; deviceNo: string; refresh: number; active: boolean
 }>()
 const vars = useThemeVars()
 const id = useId()
