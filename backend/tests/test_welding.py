@@ -47,8 +47,9 @@ def test_closing_job_aggregation_keeps_midnight_and_17_buckets_separate(monkeypa
     with sqlite3.connect(':memory:') as connection:
         connection.row_factory = sqlite3.Row
         connection.create_function('CONCAT', 2, lambda left, right: left + right)
-        connection.execute('CREATE TABLE jobs (end_time TEXT, valid_end_time INT, weld_lenght INT, used_time INT)')
-        connection.executemany('INSERT INTO jobs VALUES (?,1,1000,3600)', [(stamp,) for stamp in stamps])
+        connection.execute('CREATE TABLE jobs (id INT, task_id INT, end_time TEXT, valid_end_time INT, weld_lenght INT, used_time INT)')
+        connection.executemany('INSERT INTO jobs VALUES (?,?,?,1,1000,3600)',
+                               [(job_id, job_id, stamp) for job_id, stamp in enumerate(stamps, start=1)])
         monkeypatch.setattr('app.modules.welding.repository.job_rows', lambda query, *, device_nos, bounds: (
             'SELECT * FROM jobs WHERE end_time >= ? AND end_time < ?', bounds))
 
@@ -621,9 +622,9 @@ def test_jobs_reuse_snapshot_source_count_including_invalid_time_candidates():
         def fetch(self, sql, values=(), **kwargs):
             calls.append((sql, values))
             assert not sql.startswith('SELECT COUNT')
-            return [{'id': 2}]
+            return [{'id': 2, 'stations': '[[1,2]]'}]
     rows, total = WeldingRepository(None).jobs(Session(), query(page=2, page_size=1), total=3)
-    assert total == 3 and rows == [{'id': 2}] and len(calls) == 1
+    assert total == 3 and rows == [{'id': 2, 'stations': [{'device_no': 1, 'robot_no': 2}]}] and len(calls) == 1
     assert calls[0][1][-2:] == (1, 1)
     assert WeldingRepository(None).jobs(Session(), query(), total=3, limit=3) == ([], 3)
     assert len(calls) == 1
