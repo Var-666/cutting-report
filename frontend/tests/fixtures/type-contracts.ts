@@ -14,7 +14,7 @@ function deviceLabel(line: ProductionLine) {
 }
 const report: ReportCreateRequest = { report_type: 'workshop', report_date: '2026-10-27', parameters: { chart_type: 'bar_line' } }
 // @ts-expect-error The report endpoint only accepts declared report types.
-const invalidReport: ReportCreateRequest = { ...report, report_type: 'welding' }
+const invalidReport: ReportCreateRequest = { ...report, report_type: 'unknown' }
 function history(page: Page<ReportJob>) {
   const id: string | undefined = page.items[0]?.report_id
   // @ts-expect-error Report identifiers remain strings.

@@ -6,6 +6,7 @@ import { createPinia } from 'pinia'
 import { afterEach, expect, test, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { resetDeviceContext, setDeviceCatalog } from '../src/api/deviceContext'
+import type { WeldingWorkpieceRow } from '../src/api/generated/types.gen'
 import { reportCache } from '../src/api/reportCache'
 import AppDatePicker from '../src/components/AppDatePicker.vue'
 import AppSelect from '../src/components/AppSelect.vue'
@@ -25,11 +26,16 @@ const weldLine = {
 }
 
 function report(query: URLSearchParams, label: string) {
+  const row: WeldingWorkpieceRow = {
+    serial_number: 'W-001', end_time: `${query.get('start')} 08:30:00`,
+    project_no: 'P1', project_name: label, project_status: 'linked',
+    weld_length_m: 18, job_count: 1, working_hours: 0.5,
+  }
   return Response.json({ success: true, data: {
     report_type: 'jobs',
     query: { ...Object.fromEntries(query), page: Number(query.get('page') ?? 1), page_size: 10, descending: query.get('descending') !== 'false' },
     total: 35,
-    items: [{ id: 1, end_time: `${query.get('start')} 08:30:00`, project_no: 'P1', project_name: label, project_status: 'linked', weld_length_m: 18, weld_type_label: '平焊', quality_reasons: [] }],
+    items: [row],
     daily: [],
     summary: { job_count: 1, involved_part_count: 1 },
     data_version: label,
@@ -46,13 +52,16 @@ async function setup(initial?: (query: URLSearchParams) => Response | Promise<Re
     const url = new URL(String(input), 'http://localhost')
     if (url.pathname.includes('/cancel')) return Response.json({})
     if (url.pathname.endsWith('/analysis/latest')) return Response.json({ success: true, data: null })
-    if (url.pathname !== '/api/v1/welding/jobs') throw new Error(`Unexpected request ${url.pathname}`)
+    if (url.pathname !== '/api/v1/welding/workpieces') throw new Error(`Unexpected request ${url.pathname}`)
     calls.push({ query: url.searchParams, scope: new Headers(init?.headers).get('X-Production-Line'), signal: init?.signal })
     return respond(url.searchParams)
   })
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: '/report', name: 'welding-report', component: WeldingReportView }],
+    routes: [
+      { path: '/report', name: 'welding-report', component: WeldingReportView },
+      { path: '/report/history', name: 'welding-report-history', component: { render: () => null } },
+    ],
   })
   await router.push('/report?start=2026-09-01&end=2026-09-02&sort_by=length&descending=false')
   const wrapper = mount(WeldingReportView, {
@@ -60,7 +69,7 @@ async function setup(initial?: (query: URLSearchParams) => Response | Promise<Re
     global: {
       plugins: [createPinia(), router],
       components: { AppSelect, AppDatePicker, NButton, NCheckbox, NInput, NInputNumber },
-      stubs: { teleport: true, WeldingCharts: true },
+      stubs: { teleport: true, WeldingProductionCharts: true, WeldingMonthlyTable: true },
     },
   })
   await flushPromises()
