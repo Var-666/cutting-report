@@ -13,7 +13,7 @@ const steps = [
   ['rendering', '生成报告'],
 ]
 const rank: Record<string, number> = { pending: 0, querying: 1, calculating: 2, analyzing: 3, rendering: 4, completed: 5, failed: -1 }
-const reportTypeText = { leadership: '领导报表', workshop: '车间报表', equipment: '设备报表', custom: '自定义报表' }
+const reportTypeText = { leadership: '领导报表', workshop: '车间报表', equipment: '设备报表', custom: '自定义报表', welding: '生产统计报表' }
 const aiStatusText: Record<string, string> = { success: '已生成', unavailable: '暂不可用', skipped: '未启用' }
 const statusText = { pending: '后台排队', querying: '查询中', calculating: '统计中', analyzing: '分析中',
   rendering: '生成 HTML', completed: 'HTML 已归档', failed: '失败' }

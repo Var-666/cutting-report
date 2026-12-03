@@ -52,3 +52,4 @@ class WeldingAnalysisRequest(BaseModel):
     report_type: ReportType = 'daily'
     query: WeldingQuery
     data_version: str = Field(pattern=r'^[0-9a-f]{64}$')
+    force: bool = False

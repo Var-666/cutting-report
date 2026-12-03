@@ -8,6 +8,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import WeldingChart from '../src/components/WeldingChart.vue'
 import PdmCompletionChart from '../src/components/pdm/PdmCompletionChart.vue'
 import PdmChartTable from '../src/components/pdm/PdmChartTable.vue'
+import PdmFilterBar from '../src/components/pdm/PdmFilterBar.vue'
 import PdmStatisticsView from '../src/views/PdmStatisticsView.vue'
 import { reportCache } from '../src/api/reportCache'
 import { createPdmFilters } from '../src/utils/pdmFilters'
@@ -18,6 +19,31 @@ afterEach(() => {
   vi.useRealTimers()
   reportCache.clear()
   localStorage.clear()
+})
+
+test('project choices remain available during dependent option loading without allowing an unvalidated query', async () => {
+  const wrapper = mount(PdmFilterBar, {
+    props: { modelValue: createPdmFilters(), kind: 'equipment', status: 'loading', busy: false,
+      projects: [{ value: 'p1', label: '项目一' }] },
+  })
+  function control(label: string) {
+    const select = wrapper.findAllComponents(NSelect).find(item => item.props('inputProps')?.['aria-label'] === label)
+    if (!select) throw new Error(`Missing ${label}`)
+    return select
+  }
+  expect(control('设备资料项目').props('disabled')).toBe(false)
+  expect(control('设备资料项目').props('options')).toEqual([{ value: 'p1', label: '项目一' }])
+  expect(control('设备资料专业').props('disabled')).toBe(true)
+  expect(control('设备资料专业').props('loading')).toBe(false)
+  expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
+  await wrapper.setProps({ busy: true })
+  expect(control('设备资料项目').props('loading')).toBe(false)
+  expect(control('设备资料专业').props('loading')).toBe(true)
+  await wrapper.setProps({ busy: false, status: 'error', error: '查询失败' })
+  expect(control('设备资料项目').props('disabled')).toBe(false)
+  expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
+  await wrapper.setProps({ status: 'ready', options: { equipment: { projects: [{ value: 'p1', label: '项目一' }] } } })
+  expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeUndefined()
 })
 
 function report(body: PdmStatisticsQuery, total: number, refreshing = false) {
@@ -72,6 +98,8 @@ test('PDM submits selected project, profession and owner, then keeps the result 
   await launch.trigger('click')
   await flushPromises()
   const filter = wrapper.get('form[aria-label="PDM资料筛选"]')
+  expect(filter.find('[aria-label="日期依据"]').exists()).toBe(false)
+  expect(requests[0].date_basis).toBe('actual')
   async function select(label: string, value: string) {
     const select = wrapper.findAllComponents(NSelect).find(control => control.props('inputProps')?.['aria-label'] === label)
     if (!select) throw new Error(`Filter ${label} is missing`)
@@ -86,6 +114,7 @@ test('PDM submits selected project, profession and owner, then keeps the result 
   expect(wrapper.text()).toContain('PDM 源暂不可用')
   expect(requests.at(-1)).toMatchObject({
     document_kinds: ['equipment'],
+    date_basis: 'actual',
     equipment: { projects: ['p1'], professions: ['f1'], responsible_people: ['o1'] },
   })
 
@@ -94,11 +123,11 @@ test('PDM submits selected project, profession and owner, then keeps the result 
   await flushPromises()
   expect(requests.filter(request => request.document_kinds.length === 1)).toHaveLength(2)
   expect(wrapper.text()).not.toContain('PDM 源暂不可用')
-  expect(wrapper.text()).toContain('2.02%')
+  expect(wrapper.getComponent(PdmChartTable).props('panel').table.totals.total_rate).toBeCloseTo(200 / 99)
   await vi.advanceTimersByTimeAsync(5000)
   await flushPromises()
   expect(requests.filter(request => request.document_kinds.length === 2)).toHaveLength(2)
-  expect(wrapper.text()).toContain('2.02%')
+  expect(wrapper.getComponent(PdmChartTable).props('panel').table.totals.total_rate).toBeCloseTo(200 / 99)
   await launch.trigger('click')
   await flushPromises()
   const reopened = wrapper.get('form[aria-label="PDM资料筛选"]')
@@ -115,7 +144,7 @@ test('PDM submits selected project, profession and owner, then keeps the result 
   await cancel.trigger('click')
   await flushPromises()
   expect(preparingSignal?.aborted).toBe(true)
-  expect(wrapper.text()).toContain('2.02%')
+  expect(wrapper.getComponent(PdmChartTable).props('panel').table.totals.total_rate).toBeCloseTo(200 / 99)
   await vi.advanceTimersByTimeAsync(5000)
   expect(requests.filter(request => request.document_kinds.length === 1)).toHaveLength(3)
   wrapper.unmount()
@@ -190,15 +219,30 @@ test('project details support multiple selections and default charts to the firs
     expect(chart.getComponent(PdmCompletionChart).getComponent(WeldingChart).props('option').xAxis)
       .toMatchObject({ data: ['项目1', '项目12'] })
   }
-  expect(pies[1].props('label')).toContain('70.00%')
+  expect(pies[1].props('label')).toContain('75.00%')
+  expect(pies[1].props('option').series).toMatchObject([{ data: [
+    { name: '项目1', value: 1 }, { name: '项目12', value: 2 },
+  ] }])
+  expect(pies[3].props('label')).toContain('50.00%')
+  expect(pies[3].props('option').series).toMatchObject([{ data: [
+    { name: '项目1', value: 1 }, { name: '项目12', value: 1 },
+  ] }])
   await charts[1].getComponent(PdmCompletionChart).trigger('click')
   const nextDialog = wrapper.get('[aria-label="所有项目－分项目 · 设备工作资料 · 完整明细"]')
   const checked = nextDialog.findAll('input:checked')
   expect(checked.map(input => input.attributes('aria-label'))).toEqual(['选择项目1（设备工作资料）', '选择项目12（设备工作资料）'])
   await checked[0].setValue(false)
   expect(bar.getComponent(WeldingChart).props('option').xAxis).toMatchObject({ data: ['项目12'] })
+  expect(pies[1].props('label')).toContain('100.00%')
   await checked[1].setValue(false)
   expect(bar.getComponent(WeldingChart).props('option').xAxis).toMatchObject({ data: ['项目1', '项目2', '项目3', '项目4', '项目5'] })
+
+  expect(pies[1].props('label')).toContain('70.00%')
+  await bar.trigger('click')
+  for (const checkbox of wrapper.get('[aria-label="所有项目－分项目 · 设备认可图 · 完整明细"]').findAll('input[type="checkbox"]').slice(0, 6)) await checkbox.setValue(true)
+  expect(wrapper.text()).toContain('已选 6 个项目')
+  expect(pies[1].props('option').series).toMatchObject([{ data: Array.from({ length: 6 }, (_, index) => ({ name: `项目${index + 1}`, value: index % 2 + 1 })) }])
+  expect(pies[1].props('label')).toContain('75.00%')
 
   await wrapper.setProps({ panel: { table: { ...table, key: 'equipment:profession:船体' }, filters: createPdmFilters() } })
   expect(wrapper.findAll('input[type="checkbox"]')).toHaveLength(0)
@@ -206,6 +250,23 @@ test('project details support multiple selections and default charts to the firs
   expect(regrouped.getComponent(WeldingChart).props('option').xAxis).toMatchObject({
     data: Array.from({ length: 5 }, (_, index) => `项目${index + 1}`),
   })
+})
+
+test('only the equipment overview omits pies and all other tables retain them', async () => {
+  const totals = { total: 10, completed: 6, on_time: 4, total_rate: 60, on_time_rate: 40 }
+  const table: PdmSummaryTable = {
+    key: 'equipment:summary', kind: 'equipment', title: '设备资料计划完成汇总表', scope_label: '所有项目', group_label: null,
+    rows: [{ category: '设备认可图', subtotal: false, ...totals }], totals,
+  }
+  const wrapper = mount(PdmChartTable, {
+    props: { panel: { table, filters: createPdmFilters() }, loading: false },
+    global: { plugins: [createPinia()], stubs: { WeldingChart: true } },
+  })
+  expect(wrapper.findAllComponents(WeldingChart)).toHaveLength(1)
+  expect(wrapper.find('.pdm-completion-pies').exists()).toBe(false)
+  await wrapper.setProps({ panel: { table: { ...table, key: 'drawing:summary', kind: 'drawing' }, filters: createPdmFilters() } })
+  expect(wrapper.findAllComponents(WeldingChart)).toHaveLength(3)
+  expect(wrapper.find('.pdm-completion-pies').exists()).toBe(true)
 })
 
 

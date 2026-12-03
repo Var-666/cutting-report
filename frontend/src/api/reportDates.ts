@@ -5,6 +5,10 @@ export function reportToday(stamp = new Date()) {
   return `${parts.year}-${parts.month}-${parts.day}`
 }
 
+export function offsetReportDate(date: string, days: number) {
+  return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10)
+}
+
 export function recentTwelveMonthStart(reportDate: string) {
   const [year, month] = String(reportDate).split('-').map(Number)
   const monthIndex = year * 12 + month - 1 - 11

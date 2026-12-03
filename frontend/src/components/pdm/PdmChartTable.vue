@@ -10,6 +10,7 @@ import type { PdmPanelData } from '../../utils/pdmReport'
 const props = defineProps<{ panel: PdmPanelData; loading: boolean }>()
 const titleId = useId()
 const table = computed(() => props.panel.table)
+const showPies = computed(() => table.value.key !== 'equipment:summary')
 const projectSelection = computed(() => table.value.key === 'equipment:all:project')
 const checkedProjects = shallowRef(new Set<string>())
 const selectedProjects = computed(() => new Set(table.value.rows.flatMap(row =>
@@ -54,20 +55,20 @@ function toggleProject(id: string) {
     <header class="panel-title pdm-chart-table__heading">
       <div>
         <h4 :id="titleId">{{ table.scope_label }}</h4><small>{{ period }}</small>
-        <small v-if="projectSelection && selectedProjects.size">柱状图显示已选 {{ selectedProjects.size }} 个项目</small>
+        <small v-if="projectSelection && selectedProjects.size">图表显示已选 {{ selectedProjects.size }} 个项目</small>
       </div>
       <span v-if="loading" role="status" class="pdm-chart-table__updating">正在更新</span>
     </header>
-    <div class="pdm-chart-table__body" :class="{ 'pdm-chart-table__body--summary': !table.group_label }">
+    <div class="pdm-chart-table__body" :class="{ 'pdm-chart-table__body--summary': !table.group_label && showPies }">
       <template v-if="!table.group_label">
         <div class="pdm-chart-table__chart"><PdmCompletionChart :table="table" opens-details @open-details="openDetails()" /></div>
-        <PdmCompletionPies :table="table" />
+        <PdmCompletionPies v-if="showPies" :table="table" />
       </template>
       <template v-else>
         <section v-for="{ category, chart } in categories" :key="category.key" class="pdm-chart-table__chart pdm-chart-table__group" :aria-label="`${category.title}图表`">
           <h5>{{ category.title }}</h5>
           <PdmCompletionChart :table="chart" detail opens-details @open-details="openDetails(category.title)" />
-          <PdmCompletionPies :table="category" />
+          <PdmCompletionPies :table="category" :selected-projects="projectSelection ? selectedProjects : undefined" />
         </section>
       </template>
     </div>

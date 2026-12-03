@@ -8,7 +8,7 @@ export type ReportCreateRequest = Omit<ApiReportCreateRequest, 'report_type' | '
 // A newly accepted job has only an ID/status; polling supplies the remaining display fields.
 export type ReportJobState = Pick<ReportJob, 'report_id' | 'status'> & Partial<ReportJob>
 export interface AnalysisRequest {
-  reportType: Exclude<ReportType, 'custom'>;
+  reportType: Exclude<ReportType, 'custom' | 'welding'>;
   reportDate: string;
   periodStart?: string;
   periodEnd?: string;

@@ -28,7 +28,7 @@ def valid_time(column: str) -> str:
 
 
 JOB_FIELDS = 'id, serial_number, device_no, robot_no, riser_no, welding_seam_no, weld_task_serial_number, weld_type, weld_speed, weld_lenght, wrap_angle_lenght, used_time, start_time, end_time, state, update_date'
-JOB_IDENTITY = ', '.join(field for field in JOB_FIELDS.split(', ') if field not in ('id', 'device_no', 'robot_no', 'update_date'))
+JOB_IDENTITY = 'serial_number, end_time, weld_type, weld_lenght, used_time'
 PART_FIELDS = 'id, serial_number, project_no, project_name, section_no, part_no, device_no, theory_lenght, reality_lenght, weld_rate, arc_rate, used_time, weld_used_time, start_time, end_time, state, update_date'
 SEAM_FIELDS = 'id, serial_number, device_no, robot_no, riser_no, welding_seam_no, theory_lenght, reality_lenght, used_time, start_time, end_time, state, update_date'
 CLOSING_JOB_METRICS = ('job_count', 'weld_length_m', 'working_hours')
@@ -102,23 +102,19 @@ def job_rows(query: WeldingQuery, alias: str = 'j', device_nos: tuple[int, ...] 
     single_device = ('(COUNT(device_no) OVER task_window = 0 OR (COUNT(device_no) OVER task_window = COUNT(*) OVER task_window'
                      ' AND MIN(device_no) OVER task_window = MAX(device_no) OVER task_window))')
     single_robot = 'COUNT(robot_no) OVER task_window = COUNT(*) OVER task_window AND MIN(robot_no) OVER task_window = MAX(robot_no) OVER task_window'
-    # Pair equivalent rows across stations while retaining repeats from the same station.
+    # Match exact report values before pagination or aggregation, regardless of source station.
     # The outer limit keeps a shared task CTE from merging into each consumer.
     return f'''SELECT * FROM (
-        SELECT stations.*, MIN(id) OVER task_window AS task_id,
+        SELECT source_rows.*, MIN(id) OVER task_window AS task_id,
             CASE WHEN {single_device} THEN device_no END AS group_device_no,
             CASE WHEN {single_device} AND {single_robot} THEN robot_no END AS group_robot_no
             {match_field}
         FROM (
-            SELECT source_rows.*,
-                ROW_NUMBER() OVER (PARTITION BY {identity}, device_no, robot_no ORDER BY id) AS station_occurrence
-            FROM (
-                SELECT {JOB_FIELDS}, {valid_time(f"{alias}.end_time")} AS valid_end_time,
-                    {valid_serial(f"{alias}.serial_number")} AS valid_serial_number
-                FROM weld_info_table {alias} WHERE {where} LIMIT 18446744073709551615
-            ) source_rows
-        ) stations
-        WINDOW task_window AS (PARTITION BY {identity}, station_occurrence)
+            SELECT {JOB_FIELDS}, {valid_time(f"{alias}.end_time")} AS valid_end_time,
+                {valid_serial(f"{alias}.serial_number")} AS valid_serial_number
+            FROM weld_info_table {alias} WHERE {where} LIMIT 18446744073709551615
+        ) source_rows
+        WINDOW task_window AS (PARTITION BY {identity})
     ) tasks {match_clause} LIMIT 18446744073709551615''', (*[value for _, value in station_filters], *values)
 
 
@@ -177,9 +173,11 @@ class WeldingRepository:
         return session.fetch(f'''SELECT LEFT(j.end_time, 7) AS production_month, {metrics}
             FROM {source} WHERE j.valid_end_time GROUP BY production_month''', values, limit=13)
 
-    def daily_by_project(self, session: MySqlSession, query: WeldingQuery, *, limit: int | None = None) -> tuple[list[dict], int]:
+    def _project_totals_query(self, query: WeldingQuery, *, daily: bool) -> tuple[str, tuple]:
         source, values = job_rows(query, device_nos=self.device_nos)
-        sql = f'''WITH scoped_jobs AS ({source}),
+        day = 'production_date, ' if daily else ''
+        waiting = ', NULL AS waiting_time' if daily else ''
+        return f'''WITH scoped_jobs AS ({source}),
             involved AS (SELECT DISTINCT serial_number FROM scoped_jobs WHERE valid_end_time AND valid_serial_number),
             owners AS ({project_owners(self.device_nos)}),
             assigned AS (
@@ -188,13 +186,19 @@ class WeldingRepository:
                 FROM scoped_jobs j LEFT JOIN owners o ON j.valid_serial_number AND o.serial_number = j.serial_number
                 WHERE j.valid_end_time AND j.id = j.task_id),
             grouped AS (
-                SELECT production_date, project_no, MIN(project_name) AS project_name, project_status,
+                SELECT {day}project_no, MIN(project_name) AS project_name, project_status,
                     COALESCE(SUM(CASE WHEN weld_lenght > 0 THEN weld_lenght ELSE 0 END), 0) / 1000 AS weld_length_m,
                     COUNT(DISTINCT CASE WHEN valid_serial_number THEN serial_number END) AS involved_part_count,
-                    COALESCE(SUM(CASE WHEN used_time > 0 THEN used_time ELSE 0 END), 0) / 3600 AS welding_time,
-                    NULL AS waiting_time
-                FROM assigned GROUP BY production_date, project_no, project_status)'''
-        params = (*values, *self.device_nos)
+                    COALESCE(SUM(CASE WHEN used_time > 0 THEN used_time ELSE 0 END), 0) / 3600 AS welding_time{waiting}
+                FROM assigned GROUP BY {day}project_no, project_status)''', (*values, *self.device_nos)
+
+    def project_output(self, session: MySqlSession, query: WeldingQuery) -> list[dict]:
+        sql, params = self._project_totals_query(query, daily=False)
+        return session.fetch(f'{sql} SELECT * FROM grouped ORDER BY weld_length_m DESC, project_no, project_status LIMIT 7',
+                             params, limit=7)
+
+    def daily_by_project(self, session: MySqlSession, query: WeldingQuery, *, limit: int | None = None) -> tuple[list[dict], int]:
+        sql, params = self._project_totals_query(query, daily=True)
         total = session.fetch(f'{sql} SELECT COUNT(*) AS total FROM grouped', params, limit=1)[0]['total']
         if not total or (limit is not None and total >= limit):
             return [], total
@@ -278,9 +282,11 @@ class WeldingRepository:
             involved AS (SELECT DISTINCT serial_number FROM selected_jobs WHERE {valid_serial('serial_number')}),
             owners AS ({project_owners(self.device_nos)}),
             participants AS (
-                SELECT s.task_id, JSON_ARRAYAGG(JSON_ARRAY(s.device_no, s.robot_no)) AS stations
-                FROM scoped_jobs s JOIN selected_jobs j ON j.id = s.task_id
-                GROUP BY s.task_id)
+                SELECT task_id, JSON_ARRAYAGG(JSON_ARRAY(device_no, robot_no)) AS stations
+                FROM (
+                    SELECT DISTINCT s.task_id, s.device_no, s.robot_no
+                    FROM scoped_jobs s JOIN selected_jobs j ON j.id = s.task_id
+                ) selected_stations GROUP BY task_id)
             SELECT j.*, p.stations, {PROJECT_ASSIGNMENT} FROM selected_jobs j
             JOIN participants p ON p.task_id = j.id
             LEFT JOIN owners o ON o.serial_number = j.serial_number

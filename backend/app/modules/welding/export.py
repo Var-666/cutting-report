@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 from typing import Literal
 
 from app.config import Settings
+from app.models.domain import AnalysisResult
 from app.modules.welding.models import ReportType, WeldingQuery
 from app.modules.reports.pdf import PdfService
 from app.modules.reports.generation.common import report_analysis_payload
@@ -43,9 +44,8 @@ PROJECT_DAILY_COLUMNS = [
 ]
 PROJECT_DAILY_NOTE = '焊接件数按当天项目内有效工件流水号去重。等待时长的数据来源待核实。'
 PRODUCTION_COLUMNS = [
-    ('end_time', '结束时间'), ('project_no', '项目号'), ('project_name', '项目名称'),
-    ('serial_number', '工件流水号'), ('weld_length_m', '焊接长度(m)'), ('working_hours', '焊接时间(h)'),
-    ('waiting_time', '等待时长(h)'), ('device_no', '设备'), ('robot_no', '机器人'),
+    ('project_no', '项目号'), ('project_name', '项目名称'), ('serial_number', '工件流水号'),
+    ('start_time', '开始时间'), ('end_time', '结束时间'), ('weld_length_m', '焊接长度(m)'), ('working_hours', '焊接时间(h)'),
     ('weld_type_label', '焊接类型'),
 ]
 
@@ -74,7 +74,7 @@ def csv_bytes(columns: list[tuple[str, str]], rows: list[dict], metadata: list[t
 
 
 class WeldingExport:
-    def __init__(self, settings: Settings, service: WeldingService, pdf: PdfService) -> None:
+    def __init__(self, settings: Settings, service: WeldingService, pdf: PdfService | None = None) -> None:
         self.settings, self.service, self.pdf = settings, service, pdf
 
     def generate(self, kind: WeldingExportType, query: WeldingQuery, format: str) -> tuple[bytes, str]:
@@ -92,7 +92,8 @@ class WeldingExport:
             raise ValueError(f'当前筛选结果超过{limit:,}行，请缩小日期或筛选范围后导出')
         return report
 
-    def prepare_report(self, kind: WeldingExportType, query: WeldingQuery, format: str, report: dict) -> tuple[bytes, str]:
+    def prepare_report(self, kind: WeldingExportType, query: WeldingQuery, format: str, report: dict, *,
+                       analysis: AnalysisResult | dict | None = None, archived: bool = False) -> tuple[bytes, str]:
         project_daily = kind == 'daily' and query.group_by_project
         data_only = data_only_export(kind, query)
         if kind == 'production':
@@ -105,10 +106,11 @@ class WeldingExport:
         title = '生产统计报表' if data_only else REPORT_TITLES[kind]
         if data_only:
             rows = [{**row, 'project_no': row['project_no'] or ('归属待核实' if row['project_status'] == 'ambiguous' else '未归属项目'),
-                     'project_name': row['project_name'] or '—', 'waiting_time': '待核实'}
+                     'project_name': row['project_name'] or '—',
+                     **({'waiting_time': '待核实'} if project_daily else {})}
                     for row in report['items']]
             report = {**report, 'items': rows}
-        if kind in ('jobs', 'production'):
+        if kind == 'jobs':
             rows = []
             for row in report['items']:
                 stations = row.get('stations') or []
@@ -135,18 +137,21 @@ class WeldingExport:
                         ('统计说明', note or '长度单位m；按结束时间归属；工件长度为累计值；未知状态待核实')]
             return csv_bytes(columns, report['items'], metadata), 'text/csv; charset=utf-8'
         version = report.get('data_version')
-        analysis = self.service.analyze_report(kind, query, report, version) if version and kind != 'production' and not data_only else None
+        if version and kind != 'production' and not data_only:
+            analysis = self.service.analyze_report(kind, query, report, version)
         environment = ReportService(self.settings).environment
         chart_path = self.settings.project_root / 'vendor' / 'echarts.min.js'
         html = environment.get_template('welding_report.html.j2').render(
             title=title, columns=columns, report=report, filters=filters, project_daily_note=note,
             analysis=report_analysis_payload(analysis, data_version=version),
-            kind=kind,
-            echarts=chart_path.read_text(encoding='utf-8') if not data_only and chart_path.is_file() else '',
+            kind=kind, archived=archived,
+            echarts=chart_path.read_text(encoding='utf-8') if (archived or not data_only) and chart_path.is_file() else '',
         )
         return html.encode('utf-8'), 'text/html; charset=utf-8'
 
     def render_pdf(self, html: bytes) -> tuple[bytes, str]:
+        if self.pdf is None:
+            raise ValueError('PDF 渲染服务未配置')
         with TemporaryDirectory(prefix='welding-report-') as folder:
             path = Path(folder) / 'report.html'
             path.write_bytes(html)

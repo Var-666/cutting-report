@@ -10,7 +10,7 @@ from copy import deepcopy
 from collections import OrderedDict
 from threading import Lock
 from time import monotonic, time
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Callable
 from zoneinfo import ZoneInfo
@@ -30,10 +30,12 @@ from app.modules.reports.repository import MetadataRepository
 from app.models.domain import to_primitive
 from app.modules.welding.models import ReportType, WeldingQuery, WELD_TYPES
 from app.modules.reports.analysis.prompts import PROMPT_VERSION
+from app.modules.reports.analysis.generation import AnalysisGeneration
+from app.core.report_deadline import ReportOperationTimeout
 from app.modules.reports.analysis.llm import (
-    AnalysisCapacityError, AnalysisInputTooLarge, AnalysisOutputValidationError, LlmService, analysis_error_message,
+    AnalysisCapacityError, AnalysisInputTooLarge, AnalysisOutputValidationError, LlmService, analysis_error_message, is_background_llm_work,
 )
-from app.modules.reports.analysis.execution import analysis_operation, current_analysis_id, observe_analysis_quality
+from app.modules.reports.analysis.execution import analysis_operation, analysis_prepared, current_analysis_id, observe_analysis_quality
 from app.modules.reports.analysis.execution import AnalysisDataVersionMismatch, AnalysisUnavailableError
 from app.modules.reports.closing_comparison import Totals, Window, closing_comparison, sum_closing_totals
 from app.core.request_cancellation import SqlRequestCancelled
@@ -41,6 +43,7 @@ from app.core.request_cancellation import SqlRequestCancelled
 
 # Persisted operations incident fingerprints include the logger name.
 logger = logging.getLogger('app.services.welding_service')
+JOB_SNAPSHOT_LIMIT = 100_001
 WELDING_PROMPT_VERSION = f'{PROMPT_VERSION}:scoped-evidence-v3'
 
 WELDING_EVIDENCE = {
@@ -133,6 +136,8 @@ class WeldingService:
         self.settings = settings
         self.repository = repository
         self.analysis_metadata = analyses
+        self.coordination = coordination
+        self.generation = AnalysisGeneration(settings, analyses)
         self._analyses = OrderedDict()
         self._analysis_lock = Lock()
         self._statistics = QueryCache[Any](limit=32)
@@ -153,12 +158,10 @@ class WeldingService:
     def cached_analysis(self, version: str, *, kind: ReportType | None = None, query: WeldingQuery | None = None,
                         historical: bool = False):
         key = self._analysis_key(version, kind, query) if kind is not None and query is not None else version
-        with self._analysis_lock:
-            value = self._analyses.get(key)
-            if value and monotonic() - value[0] < 300:
-                return deepcopy(value[1])
         if self.analysis_metadata is None or kind is None or query is None:
-            return None
+            with self._analysis_lock:
+                value = self._analyses.get(key)
+                return deepcopy(value[1]) if value and monotonic() - value[0] < 300 else None
         label = f'{query.start} 至 {query.end}'
         cached = self.analysis_metadata.get_analysis(key, report_type=f'welding_{kind}', report_date=label, data_version=version)
         if cached and cached.get('status') == 'success' and cached.get('mode') == 'model':
@@ -177,15 +180,16 @@ class WeldingService:
             while len(self._analyses) > 16:
                 self._analyses.popitem(last=False)
 
-    def analyze_report(self, kind: ReportType, query: WeldingQuery, report: dict, expected_version: str):
+    def analyze_report(self, kind: ReportType, query: WeldingQuery, report: dict, expected_version: str, *, force: bool = False):
         version = report['data_version']
         if version != expected_version:
             event(logger, logging.INFO, '焊接报表版本已变化，分析请求需要刷新数据', error_code='ANALYSIS_REPORT_VERSION_CHANGED',
                   line_id=self.settings.device_id, stage=f'welding_{kind}')
             raise AnalysisDataVersionMismatch('报表数据已更新，请刷新后重新生成分析')
-        cached = self.cached_analysis(version, kind=kind, query=query)
-        if cached is not None:
-            return cached
+        if not force:
+            cached = self.cached_analysis(version, kind=kind, query=query)
+            if cached is not None:
+                return cached
 
         def observe_quality(*, verified, analysis_id=None):
             observe_analysis_quality(self.settings, f'welding_{kind}', query.start.isoformat(), query.end.isoformat(),
@@ -211,19 +215,49 @@ class WeldingService:
                 'tables': [{'name': '已应用查询范围', 'rows': [scope]},
                            {'name': '按日汇总', 'rows': report['daily']}, {'name': '设备机器人工位', 'rows': report['equipment']},
                            {'name': '统计口径和数据质量', 'rows': [report['meta']]}]}
-            with analysis_operation(self.settings, 'welding', context['report_date']):
-                analysis_id = current_analysis_id()
-                try:
-                    result = LlmService(self.settings, self.analysis_metadata.database if self.analysis_metadata else None).analyze_context('welding', context)
-                except AnalysisOutputValidationError:
-                    observe_quality(verified=False)
-                    raise
-                if result.status != 'success' or result.mode != 'model':
-                    observe_quality(verified=False)
-                    raise AnalysisUnavailableError('模型未返回成功分析')
+            cache_key = self._analysis_key(version, kind, query)
+            with analysis_operation(self.settings, 'welding', context['report_date'], background=is_background_llm_work()):
+                analysis_prepared()
+                with self.generation.run(cache_key) as shared:
+                    if not force or shared:
+                        cached = self.cached_analysis(version, kind=kind, query=query)
+                        if cached is not None:
+                            return cached
+                    analysis_id = current_analysis_id()
+                    try:
+                        result = LlmService(self.settings, self.analysis_metadata.database if self.analysis_metadata else None).analyze_context('welding', context)
+                    except AnalysisOutputValidationError:
+                        observe_quality(verified=False)
+                        raise
+                    if result.status != 'success' or result.mode != 'model':
+                        observe_quality(verified=False)
+                        raise AnalysisUnavailableError('模型未返回成功分析')
+                    result.data_version = version
+                    source = [self.settings.device_name, context['report_date']]
+                    for key, label in (('device_no', '设备'), ('robot_no', '机器人'), ('project_no', '工程'),
+                                       ('section_no', '分段'), ('part_no', '工件'), ('serial_number', '流水号'),
+                                       ('weld_type', '焊接类型'), ('state', '作业状态'), ('part_state', '工件状态')):
+                        if scope[key] is not None and scope[key] != '':
+                            source.append(f'{label} {scope[key]}')
+                    if scope['anomalies_only']:
+                        source.append('仅异常候选')
+                    result.facts = [{'id': fact['id'], 'label': fact['display_label'], 'value': fact['value'],
+                                     'unit': fact['unit'], 'source': ' · '.join(source)}
+                                    for fact in context['facts'] if 'id' in fact]
+                    result.generated_at = datetime.now(ZoneInfo(self.settings.weld_db_timezone)).isoformat(timespec='seconds')
+                    result.cached = False
+                    if self.analysis_metadata is not None:
+                        self.analysis_metadata.save_analysis(cache_key=cache_key, report_type=f'welding_{kind}',
+                            report_date=context['report_date'], input_hash=fingerprint(context), data_version=version, status='success', mode='model',
+                            model_name=self.settings.llm_model, prompt_version=WELDING_PROMPT_VERSION, result=to_primitive(result), generated_at=result.generated_at,
+                            reuse_key=self._analysis_scope(kind, query))
+                    else:
+                        self.remember_analysis(cache_key, {**to_primitive(result), 'cached': True})
+                    observe_quality(verified=True, analysis_id=analysis_id)
+                    return result
         except SqlRequestCancelled:
             raise
-        except (AnalysisUnavailableError, AnalysisInputTooLarge, AnalysisOutputValidationError, AnalysisCapacityError,
+        except (AnalysisUnavailableError, ReportOperationTimeout, AnalysisInputTooLarge, AnalysisOutputValidationError, AnalysisCapacityError,
                 httpx.HTTPError, PostgresError, OSError) as exc:
             cached = self.cached_analysis(version, kind=kind, query=query, historical=True)
             if cached:
@@ -233,28 +267,7 @@ class WeldingService:
                 self.settings.device_id, kind, query.start, query.end, type(exc).__name__,
                 str(exc) if isinstance(exc, AnalysisOutputValidationError) else message)
             raise AnalysisUnavailableError(message) from None
-        result.data_version = version
-        source = [self.settings.device_name, context['report_date']]
-        for key, label in (('device_no', '设备'), ('robot_no', '机器人'), ('project_no', '工程'),
-                           ('section_no', '分段'), ('part_no', '工件'), ('serial_number', '流水号'),
-                           ('weld_type', '焊接类型'), ('state', '作业状态'), ('part_state', '工件状态')):
-            if scope[key] is not None and scope[key] != '':
-                source.append(f'{label} {scope[key]}')
-        if scope['anomalies_only']:
-            source.append('仅异常候选')
-        result.facts = [{'id': fact['id'], 'label': fact['display_label'], 'value': fact['value'],
-                         'unit': fact['unit'], 'source': ' · '.join(source)}
-                        for fact in context['facts'] if 'id' in fact]
-        result.generated_at = datetime.now(ZoneInfo(self.settings.weld_db_timezone)).isoformat(timespec='seconds')
-        result.cached = False
-        if self.analysis_metadata is not None:
-            self.analysis_metadata.save_analysis(cache_key=self._analysis_key(version, kind, query), report_type=f'welding_{kind}',
-                report_date=context['report_date'], input_hash=fingerprint(context), data_version=version, status='success', mode='model',
-                model_name=self.settings.llm_model, prompt_version=WELDING_PROMPT_VERSION, result=to_primitive(result), generated_at=result.generated_at,
-                reuse_key=self._analysis_scope(kind, query))
-        self.remember_analysis(self._analysis_key(version, kind, query), {**to_primitive(result), 'cached': True})
-        observe_quality(verified=True, analysis_id=analysis_id)
-        return result
+
 
     def _closing_comparison(self, session: MySqlSession, kind: ReportType, query: WeldingQuery, reference_at: datetime) -> list[dict]:
         def bounds(start: datetime, end: datetime) -> tuple[str, str]:
@@ -277,7 +290,7 @@ class WeldingService:
         return closing_comparison(query.start, query.end, reference_at, self.settings.weld_db_timezone, load)
 
     def report(self, kind: ReportType, query: WeldingQuery, *, export_limit: int | None = None, dashboard: bool = False, force: bool = False,
-               live: bool = False, include_closing_comparison: bool = False, include_monthly: bool = False) -> dict:
+               live: bool = False, include_closing_comparison: bool = False, include_monthly: bool = False, snapshot_jobs: bool = False) -> dict:
         started = monotonic()
         repo = self.repository
         if kind == 'parts':
@@ -329,7 +342,8 @@ class WeldingService:
                 today = datetime.now(ZoneInfo(self.settings.weld_db_timezone)).date()
                 today_summary = summary_values(repo.summary(session, query.model_copy(update={'start': today, 'end': today})))
             if kind == 'jobs':
-                raw, total = repo.jobs(session, query, limit=export_limit, total=None if statistics is not None else summary['source_rows'])
+                raw, total = repo.jobs(session, query, limit=JOB_SNAPSHOT_LIMIT if snapshot_jobs else export_limit,
+                                       total=None if statistics is not None else summary['source_rows'])
             elif kind == 'parts':
                 raw, total = repo.parts(session, query, limit=export_limit, total=None if statistics is not None else summary['part_row_count'])
             elif grouped:
@@ -339,13 +353,15 @@ class WeldingService:
                 raw, total = self._aggregate_rows(kind, query, daily, equipment, export_limit)
             rows = [mapped_row(row, kind) for row in raw] if kind in ('parts', 'jobs') else raw
             monthly = None
+            project_output = None
             if include_monthly:
                 assert session is not None
                 monthly = self._monthly_statistics(session, query, summary)
+                project_output = repo.project_output(session, query) if summary['job_count'] else []
             if include_closing_comparison and export_limit is not None and total < export_limit:
                 comparison = self._closing_comparison(session, kind, query, datetime.now(ZoneInfo(self.settings.weld_db_timezone)))
         meta = {
-            'line_key': self.settings.device_id, 'timezone': self.settings.weld_db_timezone,
+            'line_key': self.settings.device_id, 'analysis_enabled': self.settings.llm_enabled, 'timezone': self.settings.weld_db_timezone,
             'calculated_at': datetime.now(ZoneInfo(self.settings.weld_db_timezone)).isoformat(),
             'data_updated_at': to_primitive(info['updated_at']), 'devices': info['devices'],
             'units': {'length': 'm', 'working_hours': 'h', 'speed': 'mm/min', 'output_per_hour': 'm/h'},
@@ -376,6 +392,7 @@ class WeldingService:
         payload['data_version'] = self.version(payload)
         if monthly is not None:
             payload['monthly'] = to_primitive(monthly)
+            payload['project_output'] = to_primitive(project_output)
         if comparison is not None:
             payload['closing_comparison'] = comparison
         if statistics is not None:
@@ -406,11 +423,13 @@ class WeldingService:
         if report_type == 'dashboard':
             query = query.model_copy(update={'page': 1, 'page_size': 10, 'sort_by': 'time', 'descending': True})
         page = report_type == 'dashboard' or report_type.startswith('page:')
-        excluded = {'start', 'end'} if page else {'start', 'end', 'page', 'page_size', 'sort_by', 'descending'}
+        excluded = {'start', 'end'}
+        if not page or report_type == 'page:jobs':
+            excluded.update(('page', 'page_size', 'sort_by', 'descending'))
         if not query.group_by_project:
             excluded.add('group_by_project')
         filters = query.model_dump(mode='json', exclude=excluded)
-        schema_version = {'page:jobs': 4, 'dashboard': 3, 'page:daily': 3}.get(report_type, 2)
+        schema_version = {'page:jobs': 7, 'dashboard': 4, 'page:daily': 4}.get(report_type, 3)
         return ReportKey(self.settings.device_id, 'statistics' if not page and self.snapshot_eligible(query) else report_type,
                          query.start.isoformat(), query.end.isoformat(), filters, self.source_identity(), schema_version)
 
@@ -424,7 +443,7 @@ class WeldingService:
 
     def fetch_summary(self, report_type: str, query, *, force: bool = False, requested_at: float | None = None) -> ReportData:
         page_kind = report_type.removeprefix('page:') if report_type.startswith('page:') else None
-        if report_type not in (*self.report_types, 'statistics') and page_kind not in ('daily', 'jobs', 'parts', 'equipment'):
+        if report_type not in (*self.report_types, 'statistics') and page_kind not in ('daily', 'jobs', 'parts', 'equipment', 'monthly', 'jobs-overflow'):
             raise ValueError('焊接报表类型不支持')
         if not isinstance(query, WeldingQuery):
             query = WeldingQuery.model_validate(query)
@@ -435,15 +454,26 @@ class WeldingService:
         shared_aggregate = page_kind == 'equipment' or (page_kind == 'daily' and not query.group_by_project)
         if report_type == 'dashboard':
             load = lambda: self.report('jobs', query, dashboard=True, live=True)
+        elif page_kind == 'monthly':
+            load = lambda: self._load_monthly_page(query)
+        elif page_kind == 'jobs':
+            load = lambda: self.report('jobs', self._aggregate_query(query), live=True, include_monthly=True, snapshot_jobs=True)
+        elif page_kind == 'jobs-overflow':
+            load = lambda: self.report('jobs', query, live=True, include_monthly=True)
         elif shared_aggregate:
             load = lambda: self.report('daily', self._aggregate_query(query), live=True)
         elif page_kind:
             load = lambda: self.report(page_kind, query, live=True, include_monthly=page_kind == 'jobs')
         else:
             load = lambda: self._load_statistics_snapshot(query, report_type)
+        project = None
+        if page_kind == 'jobs':
+            project = lambda payload: self._job_page(payload, query, include_rows=requested_at is None)
         data = self.snapshot_service.read(self._snapshot_key(query, report_type), load,
-                                          force=force, requested_at=requested_at,
+                                          force=force, requested_at=requested_at, project=project,
                                           background=requested_at is not None, background_only=report_type == 'dashboard' or page_kind is not None)
+        if page_kind == 'jobs' and requested_at is None and data.payload['total'] >= JOB_SNAPSHOT_LIMIT:
+            return self.fetch_summary('page:jobs-overflow', query, force=force)
         if shared_aggregate and page_kind is not None:
             payload = data.payload
             payload['report_type'] = page_kind
@@ -451,6 +481,20 @@ class WeldingService:
             payload['items'], payload['total'] = self._aggregate_rows(page_kind, query, payload['daily'], payload['equipment'])
             data.meta['report_type'] = report_type
         return data
+
+    @staticmethod
+    def _job_page(payload: dict, query: WeldingQuery, *, include_rows: bool) -> dict:
+        if not include_rows:
+            return {'summary': payload['summary'], 'data_version': payload['data_version']}
+        rows = payload['items']
+        if query.sort_by != 'time' or not query.descending:
+            column = {'time': 'end_time', 'length': 'weld_lenght', 'id': 'id'}[query.sort_by]
+            def sort_key(row: dict) -> tuple:
+                value = number(row.get(column)) if query.sort_by == 'length' else row.get(column)
+                return value is not None, value, row['id']
+            rows = sorted(rows, key=sort_key, reverse=query.descending)
+        offset = (query.page - 1) * query.page_size
+        return {**payload, 'items': rows[offset:offset + query.page_size], 'query': query.model_dump(mode='json')}
 
     @staticmethod
     def _aggregate_query(query: WeldingQuery) -> WeldingQuery:
@@ -481,7 +525,22 @@ class WeldingService:
             return
         if (report_type == 'dashboard' or report_type.startswith('page:')) and requested_at is None:
             requested_at = time()
-        self.fetch_summary(report_type, query, force=True, requested_at=requested_at)
+        values = WeldingQuery.model_validate(query)
+        data = self.fetch_summary(report_type, values, force=True, requested_at=requested_at)
+        if (report_type == 'page:jobs' and self.settings.llm_enabled and self.coordination is not None
+                and values.start == values.end == datetime.now(ZoneInfo(self.settings.weld_db_timezone)).date()
+                and self.snapshot_eligible(values) and data.payload['summary']['job_count']
+                and self.cached_analysis(data.payload['data_version'], kind='jobs', query=values) is None):
+            self.coordination.enqueue('analysis_welding', self.settings.device_id,
+                                      {'date': values.start.isoformat(), 'source_fingerprint': self.settings.source_fingerprint})
+
+    def refresh_analysis(self, selected: date) -> None:
+        if not self.settings.llm_enabled:
+            return
+        query = WeldingQuery(start=selected, end=selected)
+        report = self.page('jobs', query)
+        if report['summary']['job_count']:
+            self.analyze_report('jobs', query, report, report['data_version'])
 
     def refresh_plan(self) -> list[tuple[dict, int]]:
         if not self.settings.weld_enabled or self.snapshot_service is None:
@@ -491,7 +550,8 @@ class WeldingService:
         month = datetime.now(ZoneInfo(self.settings.timezone)).date().replace(day=1)
         overview = WeldingQuery(start=month, end=month.replace(day=monthrange(month.year, month.month)[1]), page_size=10)
         today_jobs = WeldingQuery(start=today, end=today, page_size=10)
-        queries = [(homepage, 'dashboard'), (overview, 'page:daily'), (today_jobs, 'page:jobs')]
+        queries = [(homepage, 'dashboard'), (overview, 'page:daily'), (today_jobs, 'page:jobs'),
+                   (self.monthly_query(today_jobs), 'page:monthly')]
         return [(self.snapshot_service.task_payload(self._snapshot_key(query, kind)),
                  max(30, self.settings.report_background_refresh_seconds)) for query, kind in queries]
 
@@ -549,6 +609,12 @@ class WeldingService:
             totals_by_month = {row['production_month']: row for row in self.repository.monthly(session, query)}
         else:
             totals_by_month = {}
+        return self._monthly_rows(query, totals_by_month)
+
+    @staticmethod
+    def _monthly_rows(query: WeldingQuery, totals_by_month: dict[str, dict]) -> list[dict]:
+        first = query.start.replace(day=1)
+        month_start = query.end.replace(day=1)
         zero_totals = dict.fromkeys(MONTHLY_JOB_METRICS, 0)
         result = []
         while True:
@@ -590,8 +656,27 @@ class WeldingService:
             return self.dashboard(query, force=force) if kind == 'dashboard' else self.report(kind, query, force=force, include_monthly=kind == 'jobs')
         data = self.fetch_summary('dashboard' if kind == 'dashboard' else f'page:{kind}', query, force=force)
         payload = data.payload
+        payload['meta']['analysis_enabled'] = self.settings.llm_enabled
         payload['meta']['report_data'] = {**data.meta, 'data_version': payload['data_version'], 'details_source': data.meta['source']}
         return payload
+
+    def monthly_query(self, query: WeldingQuery) -> WeldingQuery:
+        today = datetime.now(ZoneInfo(self.settings.weld_db_timezone)).date()
+        year, month = divmod(today.year * 12 + today.month - 12, 12)
+        start = today.replace(year=year, month=month + 1, day=1)
+        return self._aggregate_query(query.model_copy(update={'start': start, 'end': today, 'group_by_project': False}))
+
+    def _load_monthly_page(self, query: WeldingQuery) -> dict:
+        with self.repository.client.snapshot() as session:
+            totals = {row['production_month']: row for row in self.repository.monthly(session, query)}
+        return {'rows': to_primitive(self._monthly_rows(query, totals))}
+
+    def monthly_page(self, query: WeldingQuery, *, force: bool = False) -> dict:
+        query = self.monthly_query(query)
+        if self.snapshot_service is None:
+            return self._load_monthly_page(query)
+        data = self.fetch_summary('page:monthly', query, force=force)
+        return {**data.payload, 'meta': {'report_data': data.meta}}
 
     def part(self, part_id: int, page: int = 1, page_size: int = 20) -> dict | None:
         repo = self.repository

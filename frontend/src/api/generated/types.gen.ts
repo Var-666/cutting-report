@@ -1714,6 +1714,21 @@ export type ApiEnvelopeWeldingJobsReport = {
 };
 
 /**
+ * ApiEnvelope[WeldingMonthlyReport]
+ */
+export type ApiEnvelopeWeldingMonthlyReport = {
+    /**
+     * Success
+     */
+    success: true;
+    data: WeldingMonthlyReport;
+    /**
+     * Request Id
+     */
+    request_id: string;
+};
+
+/**
  * ApiEnvelope[WeldingPart]
  */
 export type ApiEnvelopeWeldingPart = {
@@ -6811,7 +6826,7 @@ export type ReportCreateRequest = {
     /**
      * Report Type
      */
-    report_type?: 'leadership' | 'workshop' | 'equipment' | 'custom';
+    report_type?: 'leadership' | 'workshop' | 'equipment' | 'custom' | 'welding';
     /**
      * Report Date
      */
@@ -6931,7 +6946,7 @@ export type ReportJob = {
     /**
      * Report Type
      */
-    report_type: 'leadership' | 'workshop' | 'equipment' | 'custom';
+    report_type: 'leadership' | 'workshop' | 'equipment' | 'custom' | 'welding';
     /**
      * Definition Id
      */
@@ -7806,6 +7821,10 @@ export type WeldingAnalysisRequest = {
      * Data Version
      */
     data_version: string;
+    /**
+     * Force
+     */
+    force?: boolean;
 };
 
 /**
@@ -8560,12 +8579,20 @@ export type WeldingJobsReport = {
      * Monthly
      */
     monthly?: Array<WeldingMonthlyRow> | null;
+    /**
+     * Project Output
+     */
+    project_output?: Array<WeldingProjectOutput> | null;
 };
 
 /**
  * WeldingMeta
  */
 export type WeldingMeta = {
+    /**
+     * Analysis Enabled
+     */
+    analysis_enabled?: boolean;
     /**
      * Line Key
      */
@@ -8623,6 +8650,17 @@ export type WeldingMeta = {
      * Source Info As Of
      */
     source_info_as_of?: string | null;
+};
+
+/**
+ * WeldingMonthlyReport
+ */
+export type WeldingMonthlyReport = {
+    /**
+     * Rows
+     */
+    rows: Array<WeldingMonthlyRow>;
+    meta?: ReportMeta | null;
 };
 
 /**
@@ -8861,10 +8899,6 @@ export type WeldingProject = {
  */
 export type WeldingProjectDailyRow = {
     /**
-     * Production Date
-     */
-    production_date: string;
-    /**
      * Project No
      */
     project_no: string | null;
@@ -8889,9 +8923,43 @@ export type WeldingProjectDailyRow = {
      */
     welding_time: number;
     /**
+     * Production Date
+     */
+    production_date: string;
+    /**
      * Waiting Time
      */
     waiting_time: null;
+};
+
+/**
+ * WeldingProjectOutput
+ */
+export type WeldingProjectOutput = {
+    /**
+     * Project No
+     */
+    project_no: string | null;
+    /**
+     * Project Name
+     */
+    project_name: string | null;
+    /**
+     * Project Status
+     */
+    project_status: 'linked' | 'unassigned' | 'ambiguous';
+    /**
+     * Weld Length M
+     */
+    weld_length_m: number;
+    /**
+     * Involved Part Count
+     */
+    involved_part_count: number;
+    /**
+     * Welding Time
+     */
+    welding_time: number;
 };
 
 /**
@@ -13111,6 +13179,101 @@ export type PartsApiV1WeldingPartsGetResponses = {
 
 export type PartsApiV1WeldingPartsGetResponse = PartsApiV1WeldingPartsGetResponses[keyof PartsApiV1WeldingPartsGetResponses];
 
+export type MonthlyApiV1WeldingStatisticsMonthlyGetData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * Start
+         */
+        start: string;
+        /**
+         * End
+         */
+        end: string;
+        /**
+         * Device No
+         */
+        device_no?: number | null;
+        /**
+         * Robot No
+         */
+        robot_no?: number | null;
+        /**
+         * Weld Type
+         */
+        weld_type?: number | null;
+        /**
+         * State
+         */
+        state?: number | null;
+        /**
+         * Part State
+         */
+        part_state?: number | null;
+        /**
+         * Serial Number
+         */
+        serial_number?: string;
+        /**
+         * Project No
+         */
+        project_no?: string;
+        /**
+         * Section No
+         */
+        section_no?: string;
+        /**
+         * Part No
+         */
+        part_no?: string;
+        /**
+         * Anomalies Only
+         */
+        anomalies_only?: boolean;
+        /**
+         * Group By Project
+         */
+        group_by_project?: boolean;
+        /**
+         * Page
+         */
+        page?: number;
+        /**
+         * Page Size
+         */
+        page_size?: number;
+        /**
+         * Sort By
+         */
+        sort_by?: 'time' | 'length' | 'id';
+        /**
+         * Descending
+         */
+        descending?: boolean;
+        refresh?: boolean;
+    };
+    url: '/api/v1/welding/statistics/monthly';
+};
+
+export type MonthlyApiV1WeldingStatisticsMonthlyGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type MonthlyApiV1WeldingStatisticsMonthlyGetError = MonthlyApiV1WeldingStatisticsMonthlyGetErrors[keyof MonthlyApiV1WeldingStatisticsMonthlyGetErrors];
+
+export type MonthlyApiV1WeldingStatisticsMonthlyGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: ApiEnvelopeWeldingMonthlyReport;
+};
+
+export type MonthlyApiV1WeldingStatisticsMonthlyGetResponse = MonthlyApiV1WeldingStatisticsMonthlyGetResponses[keyof MonthlyApiV1WeldingStatisticsMonthlyGetResponses];
+
 export type JobsApiV1WeldingJobsGetData = {
     body?: never;
     path?: never;
@@ -13975,7 +14138,7 @@ export type ListReportsApiV1ReportsGetData = {
         /**
          * Report Type
          */
-        report_type?: 'leadership' | 'workshop' | 'equipment' | 'custom' | null;
+        report_type?: 'leadership' | 'workshop' | 'equipment' | 'custom' | 'welding' | null;
     };
     url: '/api/v1/reports';
 };

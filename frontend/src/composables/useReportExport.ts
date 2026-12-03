@@ -10,7 +10,7 @@ import { getDeviceId } from '../api/deviceContext.ts'
 type ExportRequest = { payload: ReportCreateRequest; format: ExportFormat; deviceId: string; idempotencyKey: string;
   reportId?: string; htmlReady?: boolean }
 
-export function useReportExport() {
+export function useReportExport(centerRoute = 'report-center') {
   const router = useRouter()
   const exporting = ref(false)
   const error = ref('')
@@ -45,7 +45,7 @@ export function useReportExport() {
       throwIfAborted(signal)
       if (request.format === 'html') {
         progress.value = ''
-        await router.push({ name: 'report-center', query: { job: request.reportId } })
+        await router.push({ name: centerRoute, query: { job: request.reportId } })
       } else {
         if (!request.htmlReady) {
           await waitForReport(request.reportId, { signal, deviceId: request.deviceId, onStatus: message => { progress.value = message } })

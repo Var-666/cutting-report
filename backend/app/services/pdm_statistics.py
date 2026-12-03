@@ -3,7 +3,7 @@ from collections import defaultdict
 from calendar import monthrange
 from dataclasses import replace
 from datetime import datetime
-from typing import Any
+from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
 from app.config import Settings
@@ -12,7 +12,7 @@ from app.modules.reports.snapshot_repository import ReportKey, fingerprint
 from app.modules.reports.snapshots import ReportData, ReportSnapshotService
 from app.modules.reports.cache_policy import report_refresh_seconds
 from app.models.pdm_statistics import (
-    PDM_TYPES, PdmBranchOptions, PdmCounts, PdmOptionsQuery, PdmOption,
+    PDM_TYPES, PdmBranchOptions, PdmCounts, PdmOptionsQuery, PdmOption, PdmOptionDictionary,
     PdmReportSummaries, PdmOverviewReport, PdmStatisticsQuery, PdmStatisticsReport, PdmSummaryRow, PdmSummaryTable,
 )
 
@@ -97,8 +97,11 @@ class PdmStatisticsService:
         return normalize(validated)
 
     def _snapshot_key(self, report_type: str, values: dict) -> ReportKey:
+        scope: dict[str, Any] = {'payload': values}
+        if report_type == 'options':
+            scope = {'payload': {'kind': values['kind']}, 'dictionary_version': 1}
         return ReportKey(PDM_STATISTICS_SCOPE, report_type, values.get('start_date', ''),
-            values.get('end_date', ''), {'payload': values}, self.source_identity())
+            values.get('end_date', ''), scope, self.source_identity())
 
     def fetch_summary(self, report_type: str, query: dict, *, force: bool = False,
                       requested_at: float | None = None) -> ReportData:
@@ -109,14 +112,23 @@ class PdmStatisticsService:
             if report_type == 'overview':
                 result = self._overview()
             elif report_type == 'options':
-                result = self._options(PdmOptionsQuery.model_validate(values))
+                return PdmOptionDictionary(
+                    projects=[PdmOption.model_validate(row) for row in self.repository.project_options()],
+                    records=self.repository.option_records(values['kind']),
+                ).model_dump(mode='json')
             else:
                 result = self._report(PdmStatisticsQuery.model_validate(values))
             return result.model_dump(mode='json', exclude={'meta'})
         if self.snapshot_service is None:
             raise ValueError('PDM统计快照未配置')
+        project: Callable[[dict], dict] | None = None
+        if report_type == 'options':
+            options_query = PdmOptionsQuery.model_validate(values)
+            def project_options(payload: dict) -> dict:
+                return self._dictionary_options(PdmOptionDictionary.model_validate(payload), options_query).model_dump(mode='json')
+            project = project_options
         return self.snapshot_service.read(self._snapshot_key(report_type, values), load, force=force,
-            requested_at=requested_at, background=requested_at is not None, background_only=True)
+            requested_at=requested_at, background=requested_at is not None, background_only=True, project=project)
 
     def fetch_detail(self, report_type: str, query: dict):
         return self.fetch_summary(report_type, query).payload
@@ -131,7 +143,7 @@ class PdmStatisticsService:
         month = datetime.now(ZoneInfo(self.settings.timezone)).date().replace(day=1)
         query = PdmStatisticsQuery(document_kinds=['equipment', 'drawing'], start_date=month,
             end_date=month.replace(day=monthrange(month.year, month.month)[1])).model_dump(mode='json')
-        queries = [('overview', {}), ('report', query)]
+        queries = [('overview', {}), ('report', query), *(('options', {'kind': kind}) for kind in PDM_TYPES)]
         return [(self.snapshot_service.task_payload(self._snapshot_key(kind, self._query(kind, values))),
                  report_refresh_seconds(self.settings)) for kind, values in queries]
 
@@ -149,6 +161,27 @@ class PdmStatisticsService:
         for row in self.repository.options(query.kind, query.filters):
             fields[row['field']].append(PdmOption(value=row['value'], label=row['label'] or '未填写'))
         return PdmBranchOptions(**fields)
+
+    @staticmethod
+    def _dictionary_options(dictionary: PdmOptionDictionary, query: PdmOptionsQuery) -> PdmBranchOptions:
+        selected = query.filters
+        types = {name for label, (_, name, _) in PDM_TYPES[query.kind].items() if not selected.types or label in selected.types}
+        projects, professions = set(selected.projects), set(selected.professions)
+        fields = [field for field in PdmStatisticsRepository.fields(query.kind) if field != 'projects']
+        choices: dict[str, set[tuple[str, str]]] = defaultdict(set)
+        for row in dictionary.records:
+            if row['type_name'] not in types or projects and row['projects'] not in projects:
+                continue
+            for field in fields:
+                if field != 'professions' and professions and row['professions'] not in professions:
+                    continue
+                value = row[field]
+                label = row['profession_label'] if field == 'professions' else value
+                choices[field].add((label or '未填写', value))
+        return PdmBranchOptions(projects=dictionary.projects, **{
+            field: [PdmOption(value=value, label=label) for label, value in sorted(values)]
+            for field, values in choices.items()
+        })
 
     def overview(self, *, force: bool = False) -> PdmOverviewReport:
         if self.snapshot_service:

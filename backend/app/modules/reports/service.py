@@ -124,6 +124,25 @@ class ReportService:
         if "报告结束" not in html:
             raise ReportRenderError("报告模板渲染结果不完整")
 
+        report_type = report["meta"]["report_type"]
+        custom_period = bool(report["meta"].get("custom_period"))
+        prefix = {
+            "leadership": "领导报表" if custom_period else "领导月报",
+            "workshop": "车间报表" if custom_period else "车间日报",
+            "equipment": "设备报表",
+            "custom": report["meta"]["title"],
+        }[report_type]
+        if report.get("comprehensive"):
+            prefix = report["meta"]["title"]
+        period_start = report["meta"].get("period_start") or report["meta"]["report_date"]
+        period_end = report["meta"].get("period_end") or period_start
+        return self.archive_html(report_id, html, generated_at, prefix=prefix, period_start=period_start,
+                                 period_end=period_end, comprehensive=bool(report.get("comprehensive")), demo_mode=demo_mode)
+
+    def archive_html(
+        self, report_id: str, html: str, generated_at: datetime, *, prefix: str,
+        period_start: str, period_end: str, comprehensive: bool = False, demo_mode: bool = False,
+    ) -> dict[str, Any]:
         folder = self.settings.reports_dir / f"{generated_at:%Y}" / f"{generated_at:%m}"
         folder.mkdir(parents=True, exist_ok=True)
         owner = execution_owner()
@@ -137,24 +156,12 @@ class ReportService:
             temporary_path.unlink(missing_ok=True)
 
         content = final_path.read_bytes()
-        report_type = report["meta"]["report_type"]
-        custom_period = bool(report["meta"].get("custom_period"))
-        prefix = {
-            "leadership": "领导报表" if custom_period else "领导月报",
-            "workshop": "车间报表" if custom_period else "车间日报",
-            "equipment": "设备报表",
-            "custom": report["meta"]["title"],
-        }[report_type]
-        if report.get("comprehensive"):
-            prefix = report["meta"]["title"]
         prefix = "".join(char for char in prefix if char not in '\\/:*?"<>|')[:50] or "自定义报表"
         if demo_mode:
             prefix = f"演示数据_{prefix}"
-        period_start = report["meta"].get("period_start") or report["meta"]["report_date"]
-        period_end = report["meta"].get("period_end") or period_start
         period = period_start if period_start == period_end else f"{period_start}_至_{period_end}"
         safe_device = "".join(char for char in self.settings.device_name if char not in '\\/:*?"<>|')[:50]
-        subject = prefix if report.get("comprehensive") else f"{prefix}_{safe_device}"
+        subject = prefix if comprehensive else f"{prefix}_{safe_device}"
         download_filename = f"{subject}_{period}_{generated_at:%H%M%S}.html"
         return {
             "filename": download_filename,

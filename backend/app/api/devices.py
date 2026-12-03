@@ -9,11 +9,12 @@ from app.models.contracts import ApiEnvelope
 from app.api.runtime import runtime_state
 from app.runtime.database import DatabaseServices
 from app.modules.cutting.runtime import DeviceRuntime
+from app.runtime.production_lines import ProductionLineRuntime, historical_path
 
 router = APIRouter(prefix='/api/v1/devices', tags=['devices'], dependencies=[Depends(require_user)])
 
 
-def device_state(request: Request) -> DeviceRuntime:
+def line_state(request: Request) -> ProductionLineRuntime:
     context = runtime_state(request)
     runtimes = context.lines
     values = request.query_params.getlist('device_id')
@@ -23,14 +24,17 @@ def device_state(request: Request) -> DeviceRuntime:
     runtime = runtimes.get(device_id)
     if runtime is None:
         raise HTTPException(status_code=422, detail='设备不存在或尚未接入')
-    from app.runtime.production_lines import historical_path
     if not runtime.config.enabled and not (request.method == 'GET' and historical_path(request.url.path)):
         raise HTTPException(status_code=503, detail='产线已停用')
     selected = request.headers.get('X-Production-Line')
     if selected and selected != device_id:
         raise HTTPException(status_code=403, detail='产线上下文与 device_id 不一致')
+    return runtime
+
+
+def device_state(request: Request) -> DeviceRuntime:
     try:
-        return runtime.cutting()
+        return line_state(request).cutting()
     except ValueError:
         raise HTTPException(status_code=403, detail='当前产线不支持切割业务') from None
 

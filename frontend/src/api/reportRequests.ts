@@ -11,6 +11,8 @@ export interface ReportReadOptions {
   cacheScope?: string
   onPreparing?: () => void
 }
+export const REPORT_ANALYSIS_SOURCE_CHECK_INTERVAL = 300_000
+export const REPORT_ANALYSIS_RESULT_CHECK_INTERVAL = 10_000
 export const REPORT_POLL_INTERVAL = 5000
 export const REPORT_POLL_LIMIT = 75
 const RETRYABLE_CAPACITY_ERRORS = new Set(['queue_full', 'queue_timeout', 'snapshot_queue_full'])

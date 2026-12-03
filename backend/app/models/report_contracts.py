@@ -85,7 +85,7 @@ class LeadershipReport(BaseModel):
     aggregation: Literal['day', 'month'] | None = None
 
 
-ReportType = Literal['leadership', 'workshop', 'equipment', 'custom']
+ReportType = Literal['leadership', 'workshop', 'equipment', 'custom', 'welding']
 ReportStatus = Literal['pending', 'querying', 'calculating', 'analyzing', 'rendering', 'completed', 'failed']
 
 

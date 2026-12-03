@@ -197,8 +197,7 @@ test('each report has its own filter and charts with details deferred to a dialo
   const html = await renderComponent('components/pdm/PdmReportPanel', { region })
   assert.ok(html.includes('筛选设备资料 · 所有项目'))
   assert.ok(html.includes('按时完成率与总完成率柱状图'))
-  assert.ok(html.includes('按时完成率 25.00%，按资料类型分布'))
-  assert.ok(html.includes('总完成率 50.00%，按资料类型分布'))
+  assert.ok(!html.includes('pdm-completion-pies'))
   assert.doesNotMatch(html, /<(table|form)\b/)
 })
 
@@ -215,6 +214,74 @@ test('both partition templates have their own visible query entry before any res
     assert.ok(empty.includes('当前筛选范围没有可展示的分表'))
     assert.ok(empty.includes(`筛选${section.title}`))
   }
+})
+
+test('option preparation shares the existing cache across tables and leaves closed drafts untouched', async () => {
+  const calls = []
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, options) => {
+    calls.push({ url: String(url), options })
+    return Response.json({ success: true, data: { projects: [{ value: 'p1', label: '项目一' }],
+      professions: [], responsible_people: [{ value: '甲', label: '甲' }] } })
+  })
+  const firstDraft = ref(createPdmFilters()), secondDraft = ref(createPdmFilters())
+  firstDraft.value.equipment.responsiblePeople = ['旧选择']
+  const firstVisible = ref(false), secondVisible = ref(false), scope = effectScope()
+  let first, second
+  scope.run(() => {
+    first = usePdmFilterOptions(firstDraft, firstVisible, 'equipment')
+    second = usePdmFilterOptions(secondDraft, secondVisible, 'equipment')
+  })
+  try {
+    await Promise.all([first.prepare(), second.prepare()])
+    assert.equal(calls.length, 1, 'identical option scopes share one request')
+    assert.deepEqual(firstDraft.value.equipment.responsiblePeople, ['旧选择'])
+    firstVisible.value = true
+    await nextTick(); await new Promise(setImmediate)
+    assert.equal(calls.length, 1, 'opening uses the prepared cache')
+    assert.equal(first.status.value, 'ready')
+    assert.equal(first.options.value.equipment.projects[0].label, '项目一')
+    assert.equal(firstDraft.value.equipment.responsiblePeople, null)
+    firstDraft.value.equipment.projects = ['p1']
+    await nextTick(); await new Promise(setImmediate)
+    assert.equal(calls.length, 2, 'changing scope still queries its own options')
+  } finally { scope.stop() }
+})
+
+test('option cache hits avoid loading flashes and new scopes keep the global project dictionary', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  const requests = []
+  vi.spyOn(globalThis, 'fetch').mockImplementation((url, options) => new Promise(resolve => requests.push({ options, resolve })))
+  const scope = effectScope(), draft = ref(createPdmFilters()), visible = ref(true)
+  let selector
+  scope.run(() => { selector = usePdmFilterOptions(draft, visible, 'equipment') })
+  const flush = async () => { await nextTick(); await new Promise(setImmediate) }
+  const complete = index => requests[index].resolve(Response.json({ success: true, data: {
+    projects: [{ value: 'p1', label: '项目一' }], professions: [], responsible_people: [],
+  } }))
+  try {
+    await flush()
+    assert.equal(selector.busy.value, false)
+    await vi.advanceTimersByTimeAsync(150)
+    assert.equal(selector.busy.value, true)
+    complete(0); await flush()
+    assert.equal(selector.busy.value, false)
+    draft.value.equipment.projects = ['p1']; await flush()
+    assert.equal(selector.options.value.equipment, undefined, 'dependent choices remain isolated by scope')
+    assert.equal(selector.projects.value[0].label, '项目一', 'projects are independent of scope')
+    assert.equal(selector.busy.value, false)
+    complete(1); await flush()
+    draft.value.equipment.projects = []; await flush()
+    assert.equal(requests.length, 2, 'returning to a cached combination sends no request')
+    assert.equal(selector.status.value, 'ready')
+    await vi.advanceTimersByTimeAsync(150)
+    assert.equal(selector.busy.value, false, 'cached reads leave no loading timer behind')
+    draft.value.equipment.professions = ['f1']; await flush()
+    visible.value = false; await flush()
+    await vi.advanceTimersByTimeAsync(150)
+    assert.equal(selector.busy.value, false)
+    assert.equal(requests[2].options.signal.aborted, true)
+    complete(2); await flush()
+  } finally { scope.stop() }
 })
 
 test('popup option loading stays independent, cancels closed requests and ignores late responses', async () => {
@@ -428,7 +495,7 @@ test('all six fixed regions retain independent filters and accept only their own
   assert.deepEqual(changed.filters.documentKinds, ['equipment'])
   assert.deepEqual(changed.filters.equipment.projects, ['p2'])
   assert.equal(changed.filters.dateBasis, 'actual')
-  assert.equal(regions[2].filters.dateBasis, 'plan')
+  assert.equal(regions[2].filters.dateBasis, 'actual')
   assert.equal(regions[2].filters.startDate, createPdmFilters().startDate)
   assert.equal(regions[5].filters.startDate, createPdmFilters().startDate)
 })
@@ -517,7 +584,8 @@ test('type and detail chart axis titles and labels remain inside the SVG viewpor
   ]
   const cases = categories.map(labels => ({ labels, detail: false, group: null, height: 300 }))
   cases.push({ labels: ['总体', '外舾', '内装', '船体', '轮机', '电气', '船管', '工法'], detail: true, group: '专业', height: 280 },
-    { labels: ['一个很长的模拟项目一', '另一个很长的模拟项目二'], detail: true, group: '项目', height: 280 })
+    { labels: ['一个很长的模拟项目一', '另一个很长的模拟项目二'], detail: true, group: '项目', height: 280 },
+    { labels: Array.from({ length: 12 }, (_, index) => `第${index + 1}个模拟项目名称`), detail: true, group: '项目', height: 380 })
   for (const { labels, detail, group, height } of cases) for (const width of [360, 580]) {
     const value = table()
     value.group_label = group
@@ -550,9 +618,9 @@ test('query contract keeps both kinds, grouping and explicit empty owner selecti
   assert.equal(validatePdmFilters(filters), '')
   assert.deepEqual(pdmQuery(filters).equipment.projects, ['p1'])
   assert.equal(payload.group_by, 'profession')
-  assert.equal(payload.date_basis, 'plan')
-  filters.dateBasis = 'actual'
-  assert.equal(pdmQuery(filters).date_basis, 'actual')
+  assert.equal(payload.date_basis, 'actual')
+  filters.dateBasis = 'plan'
+  assert.equal(pdmQuery(filters).date_basis, 'plan')
 })
 
 test('global cards load both kinds through a separate request without report filters or dates', async () => {
@@ -573,7 +641,8 @@ test('global cards load both kinds through a separate request without report fil
 
 test('filter panels display both sets of required fields and source failures', async () => {
   const html = await renderComponent('components/pdm/PdmFilterBar', { modelValue: createPdmFilters(), status: 'error', error: 'PDM连接失败' })
-  for (const label of ['设备资料', '详设图纸', '资料类型', '详设类型', '设备等级', '设备区域', '是否厂商表', '图纸批次', '图纸区域', '图纸类别', '权重', '负责人', '统计所有数据', '按项目统计', '按专业统计', '计划日期', '实际日期', 'PDM连接失败']) assert.ok(html.includes(label), label)
+  assert.ok(!html.includes('日期依据'))
+  for (const label of ['设备资料', '详设图纸', '资料类型', '详设类型', '设备等级', '设备区域', '是否厂商表', '图纸批次', '图纸区域', '图纸类别', '权重', '负责人', '统计所有数据', '按项目统计', '按专业统计', 'PDM连接失败']) assert.ok(html.includes(label), label)
 })
 
 test('option load errors keep the query available only when it has same-scope options', async () => {

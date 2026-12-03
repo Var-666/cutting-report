@@ -433,7 +433,7 @@ def test_page_promotes_queued_background_analysis_without_duplicate_model(state_
             assert producer.result(timeout=2).cached is False
             assert page.result(timeout=2).cached is True
     assert capacity._active == capacity._background_active == capacity._foreground_waiting == 0
-    assert service._generation_locks == {}
+    assert service.generation._generation_locks == {}
     messages = [record.getMessage() for record in caplog.records]
     assert any("background=True" in message and "promoted=True" in message for message in messages)
     assert any("cache=shared" in message for message in messages)
@@ -467,8 +467,8 @@ def test_waiters_share_failed_attempt_but_later_retry_can_recover(state_database
             deadline = time.monotonic() + 1
             waiting = False
             while time.monotonic() < deadline:
-                with service._generation_guard:
-                    waiting = any(state["users"] == 2 for state in service._generation_locks.values())
+                with service.generation._generation_guard:
+                    waiting = any(state["users"] == 2 for state in service.generation._generation_locks.values())
                 if waiting:
                     break
                 time.sleep(0.005)
@@ -479,7 +479,7 @@ def test_waiters_share_failed_attempt_but_later_retry_can_recover(state_database
             with pytest.raises(expected, match=message):
                 future.result(timeout=2)
     assert calls == 1, "a waiting page must not silently pay for a second full attempt"
-    assert service._generation_locks == {}
+    assert service.generation._generation_locks == {}
     assert service.analyze_leadership(report).cached is False
     assert service.analyze_leadership(report).cached is True
     assert calls == 2
@@ -540,7 +540,7 @@ def test_cancelled_page_retracts_priority_without_cancelling_shared_background_w
         sql_request_cancellations.finish(execution)
     assert admitted.is_set()
     assert capacity._active == capacity._background_active == capacity._foreground_waiting == 0
-    assert service._generation_locks == {}
+    assert service.generation._generation_locks == {}
 
 
 @pytest.mark.parametrize("stop", ["timeout", "cancel", "report_deadline"])
@@ -580,8 +580,8 @@ def test_same_version_wait_can_stop_without_releasing_active_generation(state_da
             if stop == "cancel":
                 deadline = time.monotonic() + 1
                 while time.monotonic() < deadline:
-                    with service._generation_guard:
-                        waiting = any(state["users"] == 2 for state in service._generation_locks.values())
+                    with service.generation._generation_guard:
+                        waiting = any(state["users"] == 2 for state in service.generation._generation_locks.values())
                     if waiting:
                         break
                     time.sleep(0.005)
@@ -596,14 +596,14 @@ def test_same_version_wait_can_stop_without_releasing_active_generation(state_da
                 waiter.result(timeout=2)
             assert calls == 1
             assert not first.done()
-            with service._generation_guard:
-                assert [state["users"] for state in service._generation_locks.values()] == [1]
+            with service.generation._generation_guard:
+                assert [state["users"] for state in service.generation._generation_locks.values()] == [1]
         finally:
             release.set()
             first.result(timeout=2)
             sql_request_cancellations.finish(execution)
 
-    assert service._generation_locks == {}
+    assert service.generation._generation_locks == {}
     assert service.analyze_leadership(report).cached is True
     assert service.analyze_leadership(report, force=True).cached is False
     assert calls == 2
@@ -620,7 +620,7 @@ def test_model_cancellation_and_report_deadline_are_not_ai_unavailability(state_
     monkeypatch.setattr(service.llm, "analyze_context", interrupted)
     with pytest.raises(error, match="stopped"):
         service.analyze_leadership(report)
-    assert service._generation_locks == {}
+    assert service.generation._generation_locks == {}
     monkeypatch.setattr(service.llm, "analyze_context", model_analysis)
     assert service.analyze_leadership(report).cached is False
 

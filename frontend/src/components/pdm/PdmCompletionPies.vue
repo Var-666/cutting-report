@@ -6,17 +6,19 @@ import type { PdmSummaryTable } from '../../api/generated/types.gen'
 import { formatPdmRate, pdmChartRows, pdmInitialProjectCount } from '../../utils/pdmReport'
 import WeldingChart from '../WeldingChart.vue'
 
-const props = defineProps<{ table: PdmSummaryTable }>()
+const props = defineProps<{ table: PdmSummaryTable; selectedProjects?: ReadonlySet<string> }>()
 const theme = useThemeVars()
 const colors = computed(() => [
   theme.value.primaryColor, theme.value.successColor, '#2da9fa', theme.value.warningColor, '#f267aa',
   '#17c6cc', '#ae7aff', theme.value.errorColor, '#527cf6', '#90da54', '#ff9157', '#d391f7',
 ])
-const rows = computed(() => pdmChartRows(props.table, Boolean(props.table.group_label)))
-const preview = computed(() => props.table.group_label === '项目' && rows.value.length > pdmInitialProjectCount)
+const selected = computed(() => props.table.group_label === '项目' && Boolean(props.selectedProjects?.size))
+const rows = computed(() => pdmChartRows(props.table, Boolean(props.table.group_label))
+  .filter(row => !selected.value || Boolean(row.group_id && props.selectedProjects?.has(row.group_id))))
+const preview = computed(() => !selected.value && props.table.group_label === '项目' && rows.value.length > pdmInitialProjectCount)
 const displayed = computed(() => preview.value ? rows.value.slice(0, pdmInitialProjectCount) : rows.value)
 const rates = computed(() => {
-  if (!preview.value) return props.table.totals
+  if (!preview.value && !selected.value) return props.table.totals
   const total = displayed.value.reduce((sum, row) => sum + row.total, 0)
   return {
     on_time_rate: total ? 100 * displayed.value.reduce((sum, row) => sum + row.on_time, 0) / total : null,
@@ -30,7 +32,7 @@ const slices = computed(() => {
     name: group ? row.group_name ?? '' : row.category,
     on_time: row.on_time, completed: row.completed,
   }))
-  if (group && !preview.value) {
+  if (group && !preview.value && !selected.value) {
     const onTime = totals.on_time - data.reduce((sum, row) => sum + row.on_time, 0)
     const completed = totals.completed - data.reduce((sum, row) => sum + row.completed, 0)
     if (onTime > 0 || completed > 0) data.push({ key: '未分配', name: '未分配', on_time: onTime, completed })
@@ -74,6 +76,7 @@ const metrics = computed(() => ([
 
 <template>
   <div class="pdm-completion-pies">
+    <p v-if="selected" class="pdm-completion-pies__scope">已选 {{ selectedProjects?.size }} 个项目</p>
     <p v-if="preview" class="pdm-completion-pies__scope">前 {{ pdmInitialProjectCount }} 个项目</p>
     <section v-for="metric in metrics" :key="metric.label" class="pdm-completion-pies__metric">
       <h5>{{ metric.label }} <strong>{{ metric.rate }}</strong></h5>

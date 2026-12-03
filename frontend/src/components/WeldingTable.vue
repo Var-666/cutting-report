@@ -6,7 +6,7 @@ import type { WeldingJobRow, WeldingPartRow, WeldingRow } from '../types/welding
 import { computed, h } from 'vue'
 import { NButton, NTag } from 'naive-ui'
 import AppReportTable from './AppReportTable.vue'
-import { weldingColumns, weldingVisibleColumns, weldingColumnLayout, weldingDisplay, weldingJobStationDisplay, weldingWaitingTimeSource } from '../utils/weldingReport.ts'
+import { weldingColumns, weldingVisibleColumns, weldingColumnLayout, weldingDisplay, weldingJobStationDisplay } from '../utils/weldingReport.ts'
 
 const props = defineProps({
   kind: { type: String, required: true },
@@ -33,9 +33,6 @@ const columns = computed(() => {
       if (props.production && key === 'end_time' && 'weld_type_label' in row) {
         const label = weldingDisplay(value, key)
         return h(NButton, { text: true, title: '查看作业详情', 'aria-label': `查看作业详情：${label}`, onClick: () => emit('detail', row) }, { default: () => label })
-      }
-      if (props.production && value == null && key === 'waiting_time') {
-        return h('span', { title: weldingWaitingTimeSource }, '待核实')
       }
       if ('weld_type_label' in row && (key === 'device_no' || key === 'robot_no')) {
         return weldingJobStationDisplay(row, key)

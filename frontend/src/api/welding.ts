@@ -1,6 +1,8 @@
 import type { WeldingAnalysis, WeldingPart, WeldingQuery, WeldingReport, WeldingReportKind } from '../types/welding'
+import type { WeldingMonthlyReport } from './generated/types.gen'
 import { request } from './client.ts'
 import { getDeviceId } from './deviceContext.ts'
+import { recentTwelveMonthStart, reportToday } from './reportDates.ts'
 import { readReport, type ReportReadMode } from './reportRequests.ts'
 import { throwIfAborted } from '../utils/abort.ts'
 
@@ -24,8 +26,21 @@ export function getWeldingReport<K extends WeldingReportKind>(kind: K, values: W
 export function getWeldingPart(id: number, page: number, signal?: AbortSignal) {
   return request<WeldingPart>(`/api/v1/welding/parts/${encodeURIComponent(id)}?page=${page}&page_size=10`, { signal })
 }
-export function analyzeWelding(reportType: Exclude<WeldingReportKind, 'dashboard'>, query: WeldingQuery, version: string, signal?: AbortSignal, lineId = getDeviceId()) {
-  return request<WeldingAnalysis>('/api/v1/welding/analysis', { method: 'POST', body: JSON.stringify({ report_type: reportType, query: weldingQuery(query), data_version: version }), signal, headers: { 'X-Production-Line': lineId } })
+export function getWeldingMonths(lineId: string, projectNo: string, deviceNo: string, signal: AbortSignal, mode: ReportReadMode) {
+  const end = reportToday()
+  const query = new URLSearchParams({ start: recentTwelveMonthStart(end), end })
+  if (projectNo) query.set('project_no', projectNo)
+  if (deviceNo) query.set('device_no', deviceNo)
+  return readReport(`welding:${lineId}:monthly:${query}`, (sharedSignal, refresh) => {
+    const params = new URLSearchParams(query)
+    if (refresh) params.set('refresh', 'true')
+    return request<WeldingMonthlyReport>(`/api/v1/welding/statistics/monthly?${params}`, {
+      signal: sharedSignal, headers: { 'X-Production-Line': lineId },
+    })
+  }, { signal, cacheScope: lineId, mode })
+}
+export function analyzeWelding(reportType: Exclude<WeldingReportKind, 'dashboard'>, query: WeldingQuery, version: string, signal?: AbortSignal, lineId = getDeviceId(), force = false) {
+  return request<WeldingAnalysis>('/api/v1/welding/analysis', { method: 'POST', body: JSON.stringify({ report_type: reportType, query: weldingQuery(query), data_version: version, force }), signal, headers: { 'X-Production-Line': lineId } })
 }
 export function getLatestWeldingAnalysis(reportType: Exclude<WeldingReportKind, 'dashboard'>, values: WeldingQuery, version: string, signal?: AbortSignal, lineId = getDeviceId()) {
   const query = new URLSearchParams(Object.entries({ ...weldingQuery(values), report_type: reportType, data_version: version })

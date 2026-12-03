@@ -8,13 +8,15 @@ import { clonePdmFilters, pdmDocumentKinds, pdmFilterFields, pdmTypeOptions, val
 const filters = defineModel<PdmFilters>({ required: true })
 const props = withDefaults(defineProps<{
   options?: PdmFilterOptions
+  projects?: PdmOption[]
+  busy?: boolean
   status?: 'unavailable' | 'loading' | 'ready' | 'error'
   error?: string
   pending?: boolean
   querying?: boolean
   kind?: PdmDocumentKind
   fixedGroupBy?: PdmFilters['groupBy']
-}>(), { options: () => ({}), status: 'unavailable', error: '', pending: false, querying: false })
+}>(), { options: () => ({}), busy: undefined, status: 'unavailable', error: '', pending: false, querying: false })
 const emit = defineEmits<{ submit: [filters: PdmFilters]; retry: [] }>()
 const id = useId()
 const validationError = shallowRef('')
@@ -23,6 +25,10 @@ const canQuery = computed(() => props.status !== 'unavailable' && visibleKinds.v
   && visibleKinds.value.every(item => props.options[item.value]))
 const period = computed<[string, string] | null>(() => filters.value.startDate && filters.value.endDate ? [filters.value.startDate, filters.value.endDate] : null)
 const staticFields = new Set<PdmFilterField>(['types', 'manufactory'])
+const showLoading = computed(() => props.busy ?? props.status === 'loading')
+function fieldReady(field: PdmFilterField) {
+  return staticFields.has(field) || field === 'projects' && props.projects !== undefined || canQuery.value
+}
 const groupingHint = computed(() => filters.value.groupBy === 'project'
   ? '每个所选项目生成一张表，表内按专业展开；项目未选时，按当前范围内的项目分别生成。点击查询后更新。'
   : filters.value.groupBy === 'profession'
@@ -41,6 +47,7 @@ function fieldLabel(field: { key: PdmFilterField; label: string }) {
 }
 
 function optionsFor(kind: PdmDocumentKind, field: PdmFilterField): PdmOption[] {
+  if (field === 'projects' && props.kind === kind && props.projects !== undefined) return props.projects
   if (field === 'types') return pdmTypeOptions[kind]
   if (field === 'manufactory') return [{ value: '是', label: '是' }, { value: '否', label: '否' }]
   return props.options[kind]?.[field === 'responsiblePeople' ? 'responsible_people' : field] || []
@@ -83,11 +90,6 @@ function submit() {
           <NRadioButton value="summary">统计所有数据</NRadioButton><NRadioButton value="project">按项目统计</NRadioButton><NRadioButton value="profession">按专业统计</NRadioButton>
         </NRadioGroup>
       </NFormItem>
-      <NFormItem label="日期依据" :show-feedback="false">
-        <NRadioGroup :value="filters.dateBasis" size="large" aria-label="日期依据" @update:value="value => { if (value === 'plan' || value === 'actual') filters = { ...filters, dateBasis: value } }">
-          <NRadioButton value="plan">计划日期</NRadioButton><NRadioButton value="actual">实际日期</NRadioButton>
-        </NRadioGroup>
-      </NFormItem>
       <NFormItem class="pdm-filters__period" label="时间段" :show-feedback="false">
         <NDatePicker :formatted-value="period" type="daterange" value-format="yyyy-MM-dd" format="yyyy-MM-dd" size="large" clearable :input-readonly="false" start-placeholder="开始日期" end-placeholder="结束日期" :status="validationError ? 'error' : undefined" @update:formatted-value="setPeriod" />
       </NFormItem>
@@ -96,12 +98,12 @@ function submit() {
 
     <section v-for="kind in visibleKinds" :key="kind.value" class="pdm-filters__branch" :aria-labelledby="`${id}-${kind.value}`">
       <h2 :id="`${id}-${kind.value}`">{{ kind.label }}</h2>
-      <ReportDataStatus :meta="options[kind.value]?.meta" :busy="status === 'loading'" :aria-label="`${kind.label}筛选选项状态`" @refresh="emit('retry')" />
+      <ReportDataStatus :meta="options[kind.value]?.meta" :busy="showLoading" :aria-label="`${kind.label}筛选选项状态`" @refresh="emit('retry')" />
       <div class="pdm-filters__fields">
         <NFormItem v-for="field in fieldsFor(kind.value)" :key="field.key" :label="fieldLabel(field)" :label-for="`${id}-${kind.value}-${field.key}`" :show-feedback="false">
           <NSelect :value="filters[kind.value][field.key] ?? []" :options="optionsFor(kind.value, field.key)" multiple filterable clearable size="large" :max-tag-count="1"
-            :disabled="!staticFields.has(field.key) && !canQuery" :loading="!staticFields.has(field.key) && status === 'loading' && !canQuery"
-            :placeholder="!staticFields.has(field.key) && !canQuery ? status === 'loading' ? '正在加载' : status === 'error' ? '选项加载失败' : '待接入 PDM' : field.key === 'responsiblePeople' && filters[kind.value].responsiblePeople !== null ? '未选择负责人' : '全部'"
+            :disabled="!fieldReady(field.key)" :loading="!fieldReady(field.key) && showLoading"
+            :placeholder="!fieldReady(field.key) ? status === 'loading' ? showLoading ? '正在加载' : '全部' : status === 'error' ? '选项加载失败' : '待接入 PDM' : field.key === 'responsiblePeople' && filters[kind.value].responsiblePeople !== null ? '未选择负责人' : '全部'"
             :input-props="{ id: `${id}-${kind.value}-${field.key}`, 'aria-label': `${kind.label}${field.label}` }"
             @update:value="values => setField(kind.value, field.key, values ?? [])">
             <template #empty>当前范围暂无可选项</template>
@@ -122,7 +124,7 @@ function submit() {
 .pdm-filters{display:grid;gap:var(--space-4);container-type:inline-size}
 .pdm-filters__common{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-4);align-items:start}
 .pdm-filters__common--single .pdm-filters__period{grid-column:1/-1}
-.pdm-filters__common--fixed{grid-template-columns:auto minmax(300px,1fr)}
+.pdm-filters__common--fixed{grid-template-columns:minmax(0,1fr)}
 .pdm-filters__common--fixed .pdm-filters__period{grid-column:auto}
 .pdm-filters__fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-4)}
 .pdm-filters__branch{min-width:0;padding-top:var(--space-4);border-top:1px solid var(--theme-divider-color)}

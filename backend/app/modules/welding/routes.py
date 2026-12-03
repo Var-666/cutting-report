@@ -19,7 +19,7 @@ from app.models.domain import to_primitive
 from app.modules.welding.models import WeldingAnalysisRequest, WeldingQuery, ReportType
 from app.models.contracts import ApiEnvelope
 from app.models.report_contracts import ReportAnalysis
-from app.modules.welding.contracts import WeldingDailyReport, WeldingJobsReport, WeldingPartsReport, WeldingEquipmentReport, WeldingPart, WeldingHealth
+from app.modules.welding.contracts import WeldingDailyReport, WeldingJobsReport, WeldingPartsReport, WeldingEquipmentReport, WeldingMonthlyReport, WeldingPart, WeldingHealth
 from app.database.mysql import MySqlUnavailable
 from app.modules.reports.analysis.execution import AnalysisDataVersionMismatch, AnalysisUnavailableError
 from app.modules.reports.pdf import PdfRenderError
@@ -109,6 +109,8 @@ async def _read_page(instance: WeldingService, kind: str, query: WeldingQuery, r
     pool = snapshot_requests if snapshots is not None and snapshots.coordination is not None else query_requests
     if kind == 'dashboard':
         return await pool.run_sync(instance.dashboard, query, **({'force': True} if force else {}), _request=request)
+    if kind == 'monthly':
+        return await pool.run_sync(instance.monthly_page, query, force=force, _request=request)
     return await pool.run_sync(instance.page, kind, query, **({'force': True} if force else {}), _request=request)
 
 
@@ -142,6 +144,11 @@ async def daily(request: Request):
 @router.get('/parts', response_model=None, responses={200: {'model': ApiEnvelope[WeldingPartsReport]}}, openapi_extra=WELD_REPORT_QUERY)
 async def parts(request: Request):
     return await _page_response(request, 'parts')
+
+
+@router.get('/statistics/monthly', response_model=None, responses={200: {'model': ApiEnvelope[WeldingMonthlyReport]}}, openapi_extra=WELD_REPORT_QUERY)
+async def monthly(request: Request):
+    return await _page_response(request, 'monthly')
 
 
 @router.get('/jobs', response_model=None, responses={200: {'model': ApiEnvelope[WeldingJobsReport]}}, openapi_extra=WELD_REPORT_QUERY)
@@ -216,7 +223,7 @@ def latest_analysis(request: Request, data_version: str = Query(pattern=r'^[0-9a
 
 def _analyze(instance: WeldingService, report: dict, payload: WeldingAnalysisRequest):
     try:
-        return instance.analyze_report(payload.report_type, payload.query, report, payload.data_version)
+        return instance.analyze_report(payload.report_type, payload.query, report, payload.data_version, **({'force': True} if payload.force else {}))
     except AnalysisDataVersionMismatch as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
     except AnalysisUnavailableError as exc:

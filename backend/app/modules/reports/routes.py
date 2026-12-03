@@ -13,19 +13,23 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse
+from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from app.api.runtime import application_state, request_settings
 from app.api.workloads import pdf_requests
-from app.api.devices import device_state, device_settings
+from app.api.devices import line_state
 from app.api.auth import require_admin
 from app.core.operations_logging import event, operation_context
 from app.models.api import ReportCreateRequest
 from app.models.contracts import ApiEnvelope, Page
-from app.models.report_contracts import ReportAccepted, ReportJob
+from app.models.report_contracts import ReportAccepted, ReportJob, ReportType
 from app.modules.reports.pdf import PdfRenderError
+from app.modules.reports.repository import MetadataRepository
 from app.modules.reports.service import archived_report_path
 from app.modules.reports.custom import PARAMETER_PATTERN
+from app.modules.welding.models import WeldingQuery
+from app.runtime.production_lines import ProductionLineRuntime
 
 
 router = APIRouter(
@@ -101,8 +105,14 @@ def _serialize_job(job: dict, reports_dir: Path) -> dict:
     return result
 
 
-router.dependencies.append(Depends(device_state))
-view_router.dependencies.append(Depends(device_state))
+router.dependencies.append(Depends(line_state))
+view_router.dependencies.append(Depends(line_state))
+
+
+def _metadata(line: ProductionLineRuntime) -> MetadataRepository:
+    if line.welding_pipeline is not None:
+        return line.welding_pipeline.metadata
+    return line.cutting().metadata
 
 
 @router.post("", status_code=202, response_model=None, responses={202: {"model": ApiEnvelope[ReportAccepted]}})
@@ -110,7 +120,21 @@ def create_report(payload: ReportCreateRequest, request: Request,
                   user: Annotated[dict, Depends(require_admin)],
                   idempotency_key: Annotated[uuid.UUID | None, Header()] = None) -> dict:
     now = datetime.now(ZoneInfo(request_settings(request).timezone))
-    line_id = device_settings(request).device_id
+    line = line_state(request)
+    line_id = line.config.id
+    welding = line.welding_pipeline
+    if (payload.report_type == 'welding') != (welding is not None):
+        raise HTTPException(status_code=403, detail='当前产线不支持该报表类型')
+    parameters = payload.parameters
+    if welding is not None:
+        if payload.project_code or payload.ship_no or not parameters.keys() <= {'project_no', 'device_no', 'anomalies_only', 'sort_by', 'descending'}:
+            raise HTTPException(status_code=422, detail='焊接报表筛选条件无效')
+        try:
+            values = WeldingQuery.model_validate({**parameters, 'start': payload.period_start, 'end': payload.period_end})
+        except ValidationError as exc:
+            raise HTTPException(status_code=422, detail='焊接报表筛选条件无效') from exc
+        parameters = {**values.model_dump(mode='json', exclude={'start', 'end'}, exclude_defaults=True),
+                      'source_fingerprint': welding.service.source_identity()}
     report_id = f"rpt_{now:%Y%m%d_%H%M%S}_{uuid.uuid4().hex[:6]}"
     if idempotency_key is not None:
         identity = json.dumps([user["user_id"], line_id, idempotency_key.hex])
@@ -123,7 +147,7 @@ def create_report(payload: ReportCreateRequest, request: Request,
         "period_start": payload.period_start.isoformat() if explicit_period else None,
         "period_end": payload.period_end.isoformat() if explicit_period else None,
     }
-    metadata = device_state(request).metadata
+    metadata = _metadata(line)
     existing = metadata.get_job(report_id) if idempotency_key is not None else None
     definition = None
     if existing is None and payload.report_type == "custom":
@@ -136,7 +160,7 @@ def create_report(payload: ReportCreateRequest, request: Request,
     if existing is None:
         created = metadata.create_job(
             report_id=report_id, request_id=_request_id(request), created_at=now.isoformat(timespec="seconds"),
-            report_title=definition["name"] if definition else None, parameters=payload.parameters,
+            report_title=definition["name"] if definition else None, parameters=parameters,
             **({"allow_existing": True} if idempotency_key is not None else {}), **fields,
         )
         if idempotency_key is not None and not created:
@@ -145,7 +169,7 @@ def create_report(payload: ReportCreateRequest, request: Request,
                 raise HTTPException(status_code=409, detail="暂时无法确认任务，请到生成与历史查看")
     if existing is not None and (
         any(existing[key] != value for key, value in fields.items())
-        or json.dumps(json.loads(existing["parameters_json"]), sort_keys=True) != json.dumps(payload.parameters, sort_keys=True)
+        or json.dumps(json.loads(existing["parameters_json"]), sort_keys=True) != json.dumps(parameters, sort_keys=True)
     ):
         raise HTTPException(status_code=409, detail="此创建请求已用于不同报表条件")
     return {
@@ -161,7 +185,7 @@ def create_report(payload: ReportCreateRequest, request: Request,
 
 @router.get("/{report_id}/status", response_model=None, responses={200: {"model": ApiEnvelope[ReportJob]}})
 def get_report_status(report_id: str, request: Request) -> dict:
-    job = device_state(request).metadata.get_job(report_id)
+    job = _metadata(line_state(request)).get_job(report_id)
     if job is None:
         raise HTTPException(status_code=404, detail="报告不存在")
     return {
@@ -179,9 +203,9 @@ def list_reports(
     report_date: date | None = None,
     project_code: str | None = Query(None, max_length=128),
     ship_no: str | None = Query(None, max_length=128),
-    report_type: Literal["leadership", "workshop", "equipment", "custom"] | None = None,
+    report_type: ReportType | None = None,
 ) -> dict:
-    items, total = device_state(request).metadata.list_reports(
+    items, total = _metadata(line_state(request)).list_reports(
         page=page,
         page_size=page_size,
         report_date=report_date.isoformat() if report_date else None,
@@ -203,7 +227,7 @@ def list_reports(
 
 
 def _resolve_report_file(request: Request, report_id: str) -> tuple[dict, Path]:
-    job = device_state(request).metadata.get_job(report_id)
+    job = _metadata(line_state(request)).get_job(report_id)
     if job is None:
         raise HTTPException(status_code=404, detail="报告不存在")
     relative_path = job.get("relative_path")

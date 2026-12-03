@@ -1,33 +1,12 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import type { PdmSummaryTable } from '../../api/generated/types.gen'
-import { formatPdmRate, pdmInitialProjectCount, unassignedPdmRows } from '../../utils/pdmReport'
+import { formatPdmRate, unassignedPdmRows } from '../../utils/pdmReport'
 
 const props = defineProps<{ table: PdmSummaryTable; startDate: string; endDate: string; queried: boolean; selectedProjects?: ReadonlySet<string> }>()
 const emit = defineEmits<{ select: [id: string] }>()
 const element = ref<HTMLTableElement | null>(null)
 const widths = ref<number[]>([])
-const projectWindowHeight = ref<number>()
-watch([element, () => props.table.group_label], ([table, group], _previous, onCleanup) => {
-  projectWindowHeight.value = undefined
-  if (!table || group !== '项目') return
-  const measure = () => {
-    const body = table.tBodies.item(0)
-    const next = body?.rows.item(pdmInitialProjectCount)
-    if (!body || !next || next.classList.contains('pdm-summary__subtotal')) {
-      projectWindowHeight.value = undefined
-      return
-    }
-    const subtotal = body.querySelector<HTMLTableRowElement>('.pdm-summary__subtotal:last-child')
-    const visibleRowsHeight = Array.from(body.rows).slice(0, pdmInitialProjectCount)
-      .reduce((height, row) => height + row.offsetHeight, 0)
-    projectWindowHeight.value = (table.tHead?.offsetHeight ?? 0) + visibleRowsHeight + (subtotal?.offsetHeight ?? 0)
-  }
-  const observer = new ResizeObserver(measure)
-  observer.observe(table)
-  measure()
-  onCleanup(() => observer.disconnect())
-}, { flush: 'post' })
 let stopResize: (() => void) | undefined
 const labelColumns = computed(() => props.table.group_label ? 2 : 1)
 const selectProject = computed(() => Boolean(props.selectedProjects))
@@ -68,8 +47,7 @@ onBeforeUnmount(() => stopResize?.())
 
 <template>
   <div class="pdm-summary-wrap" :class="{ 'pdm-summary-wrap--projects': table.group_label === '项目' }"
-    role="region" :aria-label="`${table.scope_label}表格滚动区域`" tabindex="0"
-    :style="projectWindowHeight ? { '--pdm-project-window-height': `${projectWindowHeight}px` } : undefined">
+    role="region" :aria-label="`${table.scope_label}表格滚动区域`" tabindex="0">
     <table ref="element" class="pdm-summary" :aria-label="`${table.title} · ${table.scope_label}`" :style="widths.length ? { width: `${widths.reduce((sum, width) => sum + width, 0)}px` } : undefined">
       <colgroup><col v-for="index in columnCount" :key="index" :class="{ 'pdm-summary__category': index === 1, 'pdm-summary__selection': selectProject && index === 2, 'pdm-summary__group': index === selectionColumns + 2 && table.group_label }" :style="widths[index - 1] ? { width: `${widths[index - 1]}px` } : undefined"></colgroup>
       <thead>
@@ -105,9 +83,10 @@ onBeforeUnmount(() => stopResize?.())
 <style scoped>
 /* The supplied report requires merged, multi-level headers and vertical category groups. */
 .pdm-summary-wrap{min-width:0;overflow:auto;background:rgb(var(--container-bg-color))}
-.pdm-summary-wrap--projects{max-height:min(60dvh,560px,var(--pdm-project-window-height,560px));overscroll-behavior-y:contain;scroll-padding-bottom:40px;scrollbar-width:none}
+.pdm-summary-wrap--projects{max-height:min(74dvh,760px);overscroll-behavior-y:contain;scroll-padding-bottom:40px;scrollbar-width:none}
 .pdm-summary-wrap--projects .pdm-summary{border-collapse:separate;border-spacing:0;border-inline-start:1px solid var(--theme-border-color)}
 .pdm-summary-wrap--projects .pdm-summary :is(th,td){border-width:0 1px 1px 0}
+.pdm-summary-wrap--projects thead tr:first-child > th{border-top-width:1px}
 .pdm-summary-wrap--projects .pdm-summary__type{vertical-align:top;background:rgb(var(--container-bg-color))}
 .pdm-summary-wrap--projects .pdm-summary__type > span{display:block;position:sticky;top:58%}
 .pdm-summary-wrap--projects thead{position:sticky;top:0;z-index:2;background:var(--theme-table-header-color);box-shadow:inset 0 1px var(--theme-border-color)}

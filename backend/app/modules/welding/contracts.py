@@ -5,7 +5,7 @@ from typing import Generic, Literal, TypeVar
 from pydantic import BaseModel
 
 from app.modules.welding.models import WeldingQuery
-from app.models.report_data import ReportDataMeta
+from app.models.report_data import ReportDataMeta, ReportMeta
 
 
 class WeldingMetrics(BaseModel):
@@ -60,14 +60,22 @@ class WeldingMonthlyRow(BaseModel):
     waiting_time: None
 
 
-class WeldingProjectDailyRow(BaseModel):
-    production_date: str
+class WeldingMonthlyReport(BaseModel):
+    rows: list[WeldingMonthlyRow]
+    meta: ReportMeta | None = None
+
+
+class WeldingProjectOutput(BaseModel):
     project_no: str | None
     project_name: str | None
     project_status: Literal['linked', 'unassigned', 'ambiguous']
     weld_length_m: float
     involved_part_count: int
     welding_time: float
+
+
+class WeldingProjectDailyRow(WeldingProjectOutput):
+    production_date: str
     waiting_time: None
 
 
@@ -142,6 +150,7 @@ class WeldingSeamRow(WeldingDetailRow):
 
 
 class WeldingMeta(BaseModel):
+    analysis_enabled: bool = False
     line_key: str
     timezone: str
     calculated_at: str
@@ -195,6 +204,7 @@ class WeldingDailyReport(WeldingReport[WeldingDailyRow | WeldingProjectDailyRow]
 class WeldingJobsReport(WeldingReport[WeldingJobRow]):
     report_type: Literal['jobs']
     monthly: list[WeldingMonthlyRow] | None = None
+    project_output: list[WeldingProjectOutput] | None = None
 
 
 class WeldingPartsReport(WeldingReport[WeldingPartRow]):

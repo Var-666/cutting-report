@@ -89,7 +89,8 @@ class ReportSnapshotService:
         # The record stays read-only; _result copies the payload once at the return boundary.
         return record, source
 
-    def _result(self, snapshot: ReportSnapshot, source: str, *, refreshing: bool = False, error: bool = False) -> ReportData:
+    def _result(self, snapshot: ReportSnapshot, source: str, *, refreshing: bool = False, error: bool = False,
+                project: Callable[[dict], dict] | None = None) -> ReportData:
         stale = snapshot.expires_at <= datetime.now(timezone.utc)
         key = snapshot.key
         if stale or error or source == 'database':
@@ -97,7 +98,7 @@ class ReportSnapshotService:
                                     start=key.period_start, end=key.period_end, scope=key.values,
                                     data_as_of=snapshot.data_as_of.isoformat(), stale=stale, failed=error)
         # Storage checksum; providers retain their own public report/AI version.
-        return ReportData(deepcopy(snapshot.payload), {
+        return ReportData(deepcopy(project(snapshot.payload) if project is not None else snapshot.payload), {
             'line_id': snapshot.key.line_id, 'report_type': snapshot.key.report_type,
             'data_version': snapshot.data_version, 'data_as_of': snapshot.data_as_of.isoformat(),
             'refreshed_at': snapshot.refreshed_at.isoformat(), 'expires_at': snapshot.expires_at.isoformat(),
@@ -107,7 +108,7 @@ class ReportSnapshotService:
 
     def read(self, key: ReportKey, load: Callable[[], dict], *, ttl: int | None = None, force: bool = False,
              requested_at: float | None = None, background: bool = False, background_only: bool = False,
-             expire_at_midnight: bool = False) -> ReportData:
+             expire_at_midnight: bool = False, project: Callable[[dict], dict] | None = None) -> ReportData:
         unified_policy = ttl is None
         ttl = report_ttl(self.settings, key.period_end or None) if unified_policy else ttl
         def effective(record):
@@ -128,24 +129,24 @@ class ReportSnapshotService:
         if background_only and not background and self.coordination:
             if failed and not refreshing and not force:
                 if record:
-                    return self._result(record, source, refreshing=refreshing, error=True)
+                    return self._result(record, source, refreshing=refreshing, error=True, project=project)
                 raise SnapshotRefreshFailed('统计刷新失败，请手动重试')
             if (not refreshing or force and failed) and (force or record is None or record.expires_at <= now):
                 self.coordination.request_snapshot_refresh(key.line_id, payload, **({'retry_failed': True} if force else {}))
                 refreshing, failed = self.coordination.snapshot_refresh_status(key.line_id, payload)
             if record:
-                return self._result(record, source, refreshing=refreshing, error=failed or (force or record.expires_at <= now) and not refreshing)
+                return self._result(record, source, refreshing=refreshing, error=failed or (force or record.expires_at <= now) and not refreshing, project=project)
             if not refreshing:
                 raise SnapshotRefreshRejected('后台刷新队列已满，请稍后重试')
             raise SnapshotRefreshBusy('报表数据正在后台准备，完成后自动显示')
         if record and record.expires_at > now and (not force or background and (not background_only or record.refreshed_at.timestamp() >= requested_at)):
-            return self._result(record, source, refreshing=refreshing, error=failed)
+            return self._result(record, source, refreshing=refreshing, error=failed, project=project)
         # Stale statistics are read-only; detail queries and all writes keep their own live validation.
         fallback = record if record and now - record.expires_at <= timedelta(seconds=max(1, self.settings.leadership_report_history_cache_seconds)) else None
         if fallback and not force and not background and self.coordination:
             self.coordination.request_snapshot_refresh(key.line_id, payload)
             refreshing, failed = self.coordination.snapshot_refresh_status(key.line_id, payload)
-            return self._result(fallback, source, refreshing=refreshing, error=failed)
+            return self._result(fallback, source, refreshing=refreshing, error=failed, project=project)
         lock = FileLock(self.lock_path)
         started = monotonic()
         while not lock.acquire(blocking=False):
@@ -153,7 +154,7 @@ class ReportSnapshotService:
             if sql_request_cancellations.is_cancelled(current_request_id.get()):
                 raise SqlRequestCancelled('报表查询已取消')
             if fallback and not background:
-                return self._result(fallback, source, refreshing=True)
+                return self._result(fallback, source, refreshing=True, project=project)
             if monotonic() - started >= 5:
                 raise SnapshotRefreshBusy('统计正在生成，请稍后重试')
             sleep(0.05)
@@ -162,13 +163,13 @@ class ReportSnapshotService:
             latest = effective(self.repository.get(key))
             now = datetime.now(timezone.utc)
             if latest and latest.expires_at > now and (not force or background and not background_only or latest.refreshed_at.timestamp() >= requested_at):
-                return self._result(latest, 'snapshot')
+                return self._result(latest, 'snapshot', project=project)
             data_as_of = now
             try:
                 result = load()
             except self.unavailable_errors:
                 if fallback and not background:
-                    return self._result(fallback, source, error=True)
+                    return self._result(fallback, source, error=True, project=project)
                 raise
             refreshed_at = datetime.now(timezone.utc)
             snapshot = ReportSnapshot(key, result, fingerprint(result), data_as_of, refreshed_at,
@@ -176,6 +177,6 @@ class ReportSnapshotService:
             snapshot = effective(snapshot)
             self.repository.save(snapshot)
             self.revision.publish()
-            return self._result(snapshot, 'database')
+            return self._result(snapshot, 'database', project=project)
         finally:
             lock.release()

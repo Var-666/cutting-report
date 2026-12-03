@@ -13,7 +13,9 @@ from app.core.sql_capacity import sql_identity
 from app.config import Settings
 from app.modules.reports.repository import MetadataRepository
 from app.database.postgres import ExecutionLeaseLost
-from app.modules.cutting.pipeline import ReportPipeline, ReportPipelineCancelled, ReportAnalysisPendingError
+from app.modules.cutting.pipeline import ReportPipeline
+from app.modules.reports.execution import ReportPipelineCancelled, ReportAnalysisPendingError
+from app.modules.welding.pipeline import WeldingReportPipeline
 from app.modules.automation.schedules import AutomationService
 from app.modules.reports.analysis.llm import background_llm_work
 from app.modules.reports.generation.common import _job_parameters
@@ -31,11 +33,13 @@ class ReportWorker:
         automation_service: AutomationService | None = None,
         pipelines: dict[str, ReportPipeline] | Callable[[], dict[str, ReportPipeline]] | None = None,
         execution_context=None,
+        welding_pipeline: Callable[[str], WeldingReportPipeline] | None = None,
     ) -> None:
         self.settings = settings
         self.metadata = metadata
         self.pipeline = pipeline
         self.pipelines = pipelines
+        self.welding_pipeline = welding_pipeline
         self.execution_context = execution_context or nullcontext
         self.automation_service = automation_service
         self.stop_event = threading.Event()
@@ -145,13 +149,18 @@ class ReportWorker:
                                request_id=job.get('request_id'), related_kind='reports'):
             try:
                 event(logger, logging.INFO, "开始生成报表")
-                pipelines = self.pipelines() if callable(self.pipelines) else self.pipelines
-                pipeline = self.pipeline if pipelines is None else pipelines[job["device_id"]]
                 with sql_identity(job["device_id"]):
-                    if _job_parameters(job).get("comprehensive_devices"):
-                        pipeline.run(job, cancellation_check=self.stop_event.is_set, device_pipelines=pipelines)
+                    if job.get('report_type') == 'welding':
+                        if self.welding_pipeline is None:
+                            raise ValueError('焊接报告生成服务未配置')
+                        self.welding_pipeline(job['device_id']).run(job, cancellation_check=self.stop_event.is_set)
                     else:
-                        pipeline.run(job, cancellation_check=self.stop_event.is_set)
+                        pipelines = self.pipelines() if callable(self.pipelines) else self.pipelines
+                        pipeline = self.pipeline if pipelines is None else pipelines[job["device_id"]]
+                        if _job_parameters(job).get("comprehensive_devices"):
+                            pipeline.run(job, cancellation_check=self.stop_event.is_set, device_pipelines=pipelines)
+                        else:
+                            pipeline.run(job, cancellation_check=self.stop_event.is_set)
             except ReportAnalysisPendingError as exc:
                 while not self.stop_event.is_set():
                     try:

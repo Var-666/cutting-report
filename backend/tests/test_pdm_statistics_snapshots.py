@@ -7,7 +7,7 @@ import pytest
 
 from app.database.coordination import CoordinationRepository
 from app.modules.reports.snapshot_repository import ReportSnapshotRepository
-from app.models.pdm_statistics import PdmStatisticsQuery
+from app.models.pdm_statistics import PdmOptionsQuery, PdmStatisticsQuery
 from app.services.pdm_statistics import PdmStatisticsService, PDM_STATISTICS_SCOPE
 from app.modules.reports.provider import report_provider, report_providers
 from app.modules.reports.snapshots import SnapshotRefreshBusy, SnapshotRefreshFailed
@@ -34,6 +34,20 @@ class Source:
     def options(self, kind, filters):
         self.calls['options'] += 1
         return [{'field': 'projects', 'value': 'p1', 'label': '项目一'}]
+
+    def project_options(self):
+        self.calls['projects'] += 1
+        return [{'value': 'p1', 'label': '项目一'}, {'value': 'p2', 'label': '项目二'}, {'value': 'p3', 'label': '无文档项目'}]
+
+    def option_records(self, kind):
+        self.calls['option_records'] += 1
+        return [dict(type_name=name, projects=project, professions=profession, profession_label=label,
+                     responsible_people=person, levels='A', areas=area, manufactory='是')
+                for name, project, profession, label, person, area in [
+                    ('设备审批表', 'p1', 'f1', '船体', '甲', '机舱'),
+                    ('设备审批表', 'p1', 'f2', '轮机', '乙', '甲板'),
+                    ('设备认可资料', 'p2', 'f1', '船体', '', '机舱'),
+                ]]
 
 
 @pytest.fixture
@@ -100,6 +114,63 @@ def test_pdm_report_multiselect_order_shares_key_but_empty_people_remain_distinc
         service.report(empty_people)
 
 
+def test_new_option_combinations_share_one_dictionary_and_do_not_query_the_source(configured):
+    cfg, source, snapshots, queue, service = configured
+    first = PdmOptionsQuery(kind='equipment', filters={'projects': ['p1'], 'professions': ['f1']})
+    second = PdmOptionsQuery(kind='equipment', filters={'projects': ['p2'], 'professions': ['f2']})
+    for query in (first, second):
+        with pytest.raises(SnapshotRefreshBusy):
+            service.options(query)
+    assert queue.task_counts() == {'pending': 1}
+    assert not source.calls
+    finish(queue, service)
+    result = service.options(first)
+    assert [item.value for item in result.projects] == ['p1', 'p2', 'p3']
+    assert {item.value for item in result.professions} == {'f1', 'f2'}
+    assert [item.value for item in result.responsible_people] == ['甲']
+    assert [item.value for item in result.areas] == ['机舱']
+    assert service.options(second).responsible_people == []
+    other = service.options(PdmOptionsQuery(kind='equipment', filters={'types': ['设备认可资料'], 'projects': ['p2']}))
+    assert [(item.value, item.label) for item in other.responsible_people] == [('', '未填写')]
+    assert service.options(PdmOptionsQuery(kind='equipment', filters={'projects': ['p3']})).professions == []
+    assert queue.task_counts().get('pending', 0) == 0
+    assert source.calls == {'projects': 1, 'option_records': 1}
+    restarted = PdmStatisticsService(source, settings=cfg, snapshots=snapshots, coordination=queue, source_identity='pdm-source')
+    assert restarted.options(first).model_dump() == result.model_dump()
+    assert source.calls == {'projects': 1, 'option_records': 1}
+
+
+def test_option_dictionary_refresh_and_source_identity_remain_shared_and_isolated(configured):
+    cfg, source, snapshots, queue, service = configured
+    query = PdmOptionsQuery(kind='equipment')
+    with pytest.raises(SnapshotRefreshBusy):
+        service.options(query)
+    finish(queue, service)
+    original = service.options(query)
+    refreshing = service.options(query, force=True)
+    assert refreshing.meta.report_data.refreshing is True
+    assert refreshing.meta.report_data.data_as_of == original.meta.report_data.data_as_of
+    assert queue.task_counts() == {'pending': 1}
+    records = source.option_records
+    def changed(kind):
+        result = records(kind)
+        result[0]['responsible_people'] = '丁'
+        return result
+    source.option_records = changed
+    finish(queue, service)
+    assert source.calls == {'projects': 2, 'option_records': 2}
+    refreshed = service.options(query)
+    assert refreshed.meta.report_data.refreshing is False
+    assert {item.value for item in refreshed.responsible_people} == {'丁', '乙', ''}
+    changed = PdmStatisticsService(source, settings=cfg, snapshots=snapshots, coordination=queue, source_identity='new-source')
+    with pytest.raises(SnapshotRefreshBusy):
+        changed.options(query)
+    assert source.calls == {'projects': 2, 'option_records': 2}
+    with pytest.raises(SnapshotRefreshBusy):
+        service.options(PdmOptionsQuery(kind='drawing'))
+    assert queue.task_counts().get('pending') == 2
+
+
 def test_pdm_expired_snapshot_keeps_real_timestamp_and_queues_one_refresh(configured):
     _, source, snapshots, queue, service = configured
     with pytest.raises(SnapshotRefreshBusy):
@@ -124,7 +195,8 @@ def test_shared_provider_lookup_does_not_require_a_production_line(configured):
     assert report_provider(context, PDM_STATISTICS_SCOPE) is service
     assert list(report_providers(context)) == [(PDM_STATISTICS_SCOPE, service)]
     plan = service.refresh_plan()
-    assert [payload['report_type'] for payload, _ in plan] == ['overview', 'report']
+    assert [payload['report_type'] for payload, _ in plan] == ['overview', 'report', 'options', 'options']
+    assert [payload['query']['payload']['kind'] for payload, _ in plan[2:]] == ['equipment', 'drawing']
     assert all(interval == 300 for _, interval in plan)
 
 

@@ -8,6 +8,7 @@ from app.database.source_registry import DatabaseSourceRegistry
 from app.device_config import ProductionLineInstance
 from app.modules.reports.repository import MetadataRepository
 from app.modules.reports.snapshot_repository import fingerprint
+from app.modules.welding.pipeline import WeldingReportPipeline
 from app.modules.welding.repository import WeldingRepository
 from app.modules.welding.service import WeldingService
 from app.runtime.production_lines import ProductionLineRuntime
@@ -36,4 +37,4 @@ def build_welding_line(
     client = cast(MySqlClient, sources.client(line.source_key))
     service = WeldingService(cfg, WeldingRepository(client, device_nos=line.device_nos),
                              snapshots=report_snapshots, coordination=coordination, analyses=analyses)
-    return ProductionLineRuntime(line, service)
+    return ProductionLineRuntime(line, service, welding_pipeline=WeldingReportPipeline(service, analyses))

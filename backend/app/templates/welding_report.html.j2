@@ -16,7 +16,8 @@
 {% if filters %}<div>筛选条件：{{ filters|join('；') }}</div>{% endif %}
 {% if project_daily_note %}
 <p>{{ project_daily_note }}</p>
-{% else %}
+{% endif %}
+{% if archived or not project_daily_note %}
 {% if report.closing_comparison is defined %}
 {{ render_closing_comparison(report.closing_comparison,
   [('part_row_count','参与工件记录数（件）','count')] if kind == 'parts' else
@@ -24,10 +25,11 @@
 {% endif %}
 {{ section_title('核心生产指标（本期）') }}
 <div class="lp-kpis">
-  {{ kpi('tasks', '焊接作业次数', report.summary.job_count if report.summary.job_count is not none else '待核实/未记录', '次') }}
+  {% if not archived %}{{ kpi('tasks', '焊接作业次数', report.summary.job_count if report.summary.job_count is not none else '待核实/未记录', '次') }}{% endif %}
   {{ kpi('ruler', '区间焊接长度', report.summary.weld_length_m, 'm') }}
   {{ kpi('grid', '参与工件数', report.summary.involved_part_count, '件') }}
-  {{ kpi('clock', '累计作业用时', report.summary.working_hours, 'h') }}
+  {{ kpi('clock', '焊接时间' if archived else '累计作业用时', report.summary.working_hours, 'h') }}
+  {% if archived %}{{ kpi('clock', '等待时长', '--', '') }}{% endif %}
 </div>
 {% set quality_labels = {'invalid_time_rows':'时间无效', 'invalid_serial_rows':'流水号无效',
                          'invalid_length_rows':'长度无效', 'invalid_duration_rows':'用时无效',
@@ -52,7 +54,7 @@ echarts.init(document.getElementById('trend'),null,{renderer:'svg'}).setOption({
 </tbody></table></div>
 
 </section>
-{% if not project_daily_note %}{{ render_analysis(analysis, report, report.query.start, report.query.end) }}{% endif %}
+{% if archived or not project_daily_note %}{{ render_analysis(analysis, report, report.query.start, report.query.end) }}{% endif %}
 <p class="lp-end">报告结束</p>
 </div>
 {% include 'industrial_report.js.j2' %}

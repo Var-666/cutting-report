@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, shallowRef } from 'vue'
+import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { NAlert, NButton, NModal } from 'naive-ui'
 import PdmChartTable from './PdmChartTable.vue'
 import PdmFilterBar from './PdmFilterBar.vue'
@@ -21,7 +21,8 @@ const querying = shallowRef(false)
 const preparing = shallowRef(false)
 const queryError = shallowRef('')
 let reportController: AbortController | undefined
-const { options, status, error, retry } = usePdmFilterOptions(draft, visible, props.region.section.kind)
+const { options, projects, status, busy, error, prepare, retry } = usePdmFilterOptions(draft, visible, props.region.section.kind)
+onMounted(prepare)
 
 function openFilters() {
   draft.value = clonePdmFilters(props.region.filters)
@@ -92,10 +93,9 @@ onBeforeUnmount(() => { reportController?.abort(); reportController = undefined 
       :content-style="{ maxHeight: 'calc(100vh - 224px)', overflowY: 'auto' }" :mask-closable="!querying" aria-label="本表筛选" @update:show="show => { if (!show) closeFilters() }">
       <p v-if="preparing" role="status">后台正在准备统计数据</p>
       <NAlert v-if="queryError" type="error" title="查询失败">{{ queryError }}，原表格与图表已保留。</NAlert>
-      <PdmFilterBar v-model="draft" :kind="region.section.kind" :fixed-group-by="region.section.groupBy" :options="options" :status="status" :error="error" :querying="querying" @submit="value => query(value, queryError ? 'refresh' : 'read')" @retry="retry">
+      <PdmFilterBar v-model="draft" :kind="region.section.kind" :fixed-group-by="region.section.groupBy" :options="options" :projects="projects" :status="status" :busy="busy" :error="error" :querying="querying" @submit="value => query(value, queryError ? 'refresh' : 'read')" @retry="retry">
         <template #actions><NButton size="large" @click="closeFilters">取消</NButton></template>
       </PdmFilterBar>
-      <p class="pdm-report-panel__basis">{{ draft.dateBasis === 'actual' ? '按实际日期筛选，实际日期为空时回退到计划日期。' : '按计划日期筛选，计划日期为空时回退到实际日期。' }}仅有实际日期的文档计为按时完成；两个日期都为空的文档，每个区间均计入总数和未完成数。</p>
     </NModal>
   </section>
 </template>
@@ -104,5 +104,4 @@ onBeforeUnmount(() => { reportController?.abort(); reportController = undefined 
 .pdm-report-panel{display:grid;gap:var(--space-4);min-width:0}
 .pdm-report-panel__heading{display:flex;align-items:center;justify-content:space-between;gap:var(--space-4)}
 .pdm-report-panel__heading h3{margin:0;color:var(--text-color-1);font-size:var(--font-section-title);font-weight:600}
-.pdm-report-panel__basis{margin:var(--space-3) 0 0;color:var(--text-color-3);font-size:var(--font-auxiliary)}
 </style>

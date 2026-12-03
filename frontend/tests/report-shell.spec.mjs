@@ -2,11 +2,16 @@
 
 import assert from 'node:assert/strict'
 import { flushPromises, mount } from '@vue/test-utils'
+import { NDialogProvider } from 'naive-ui'
 import { test } from 'vitest'
 import * as Vue from 'vue'
 import { createMemoryHistory, createRouter, RouterView, useRoute } from 'vue-router'
 import AdminPageView from '../src/layouts/AdminPageView.vue'
 import ReportsLayout from '../src/layouts/ReportsLayout.vue'
+import { registerDeviceSwitchGuard, resetDeviceContext, setDeviceCatalog } from '../src/api/deviceContext'
+import { useDeviceSelection } from '../src/composables/useDeviceSelection'
+import { useUnsavedChanges } from '../src/composables/useUnsavedChanges'
+import { deviceSelection } from '../src/state/devices'
 
 test('admin navigation retains the three report pages across other modules and discards them on device change', async t => {
   const device = Vue.ref('Cutter01'), mounted = [], destroyed = [], active = new Set()
@@ -56,4 +61,54 @@ test('admin navigation retains the three report pages across other modules and d
   assert.deepEqual([...active], ['Cutter02:leadership'])
   assert.equal(destroyed.filter(item => item.startsWith('Cutter01:') && item !== 'Cutter01:center').length, 3)
   assert.equal(mounted.filter(item => item === 'Cutter02:leadership').length, 1)
+})
+
+test('switching production lines can leave a cached workshop report with a clean correction form', async t => {
+  setDeviceCatalog({ default_device_id: 'cut', items: [{ id: 'cut', type: 'cutting' }, { id: 'weld', type: 'welding' }] })
+  deviceSelection.ready = true
+  t.onTestFinished(resetDeviceContext)
+  const Workshop = Vue.defineComponent({ setup() {
+    const canDiscard = useUnsavedChanges(Vue.ref(false))
+    Vue.onBeforeUnmount(registerDeviceSwitchGuard(useRoute().name, canDiscard))
+    return () => Vue.h('h1', '切割车间报表')
+  } })
+  let weldingMounts = 0
+  let weldingPauses = 0
+  const Welding = { setup() {
+    weldingMounts++
+    Vue.onDeactivated(() => weldingPauses++)
+    return () => Vue.h('h1', '焊接生产报表')
+  } }
+  const router = createRouter({ history: createMemoryHistory(), routes: [{
+    path: '/admin',
+    component: { setup() {
+      const { enterLine } = useDeviceSelection()
+      return () => Vue.h(NDialogProvider, {}, { default: () => [
+        Vue.h('button', { onClick: () => enterLine('weld') }, '小组立焊接线'),
+        Vue.h(AdminPageView, { ready: true, deviceId: deviceSelection.id, devicePage: true, transitionName: '' }),
+      ] })
+    } },
+    children: [
+      { path: 'reports', component: ReportsLayout, children: [
+        { path: 'workshop', name: 'workshop-report', component: Workshop, meta: { keepAlive: true } },
+      ] },
+      { path: 'welding/reports', name: 'welding-report', component: Welding },
+      { path: 'settings', component: { render: () => Vue.h('h1', '设置') } },
+    ],
+  }] })
+  await router.push('/admin/reports/workshop')
+  const wrapper = mount(RouterView, { global: { plugins: [router] } })
+  t.onTestFinished(() => wrapper.unmount())
+  await wrapper.get('button').trigger('click')
+  await flushPromises()
+  assert.equal(router.currentRoute.value.path, '/admin/welding/reports')
+  assert.equal(deviceSelection.id, 'weld')
+  assert.equal(wrapper.get('h1').text(), '焊接生产报表')
+  await router.push('/admin/settings')
+  await flushPromises()
+  assert.equal(weldingPauses, 1)
+  await router.push('/admin/welding/reports')
+  await flushPromises()
+  assert.equal(weldingMounts, 1)
+  assert.equal(wrapper.get('h1').text(), '焊接生产报表')
 })

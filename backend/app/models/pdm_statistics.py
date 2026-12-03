@@ -90,6 +90,12 @@ class PdmOption(BaseModel):
     label: str
 
 
+class PdmOptionDictionary(BaseModel):
+    """Internal snapshot; only scoped option lists are returned to the browser."""
+    projects: list[PdmOption]
+    records: list[dict[str, str]]
+
+
 class PdmBranchOptions(BaseModel):
     projects: list[PdmOption] = Field(default_factory=list)
     professions: list[PdmOption] = Field(default_factory=list)

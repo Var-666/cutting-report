@@ -80,7 +80,7 @@ const quickLinks = [
   { to: '/admin/reports/workshop', title: '车间报表', icon: 'factory' },
   { to: '/admin/reports/equipment', title: '设备报表', icon: 'chart' },
 ]
-const reportTypeText = { leadership: '领导报表', workshop: '车间报表', equipment: '设备报表', custom: '自定义报表' }
+const reportTypeText = { leadership: '领导报表', workshop: '车间报表', equipment: '设备报表', custom: '自定义报表', welding: '生产统计报表' }
 const statusText = { pending: '等待中', querying: '查询中', calculating: '统计中', analyzing: '分析中', rendering: '渲染中', completed: '已完成', failed: '失败' }
 const severityText: Record<string, string> = { critical: '严重', high: '高', medium: '一般', low: '提示' }
 

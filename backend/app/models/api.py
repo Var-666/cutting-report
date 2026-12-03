@@ -1,14 +1,14 @@
 from __future__ import annotations
 
 from datetime import date
-from typing import Any, Literal
+from typing import Any
 
 from pydantic import BaseModel, Field, field_validator, model_validator
-from app.models.report_contracts import WorkshopAnalysisScope
+from app.models.report_contracts import ReportType, WorkshopAnalysisScope
 
 
 class ReportCreateRequest(BaseModel):
-    report_type: Literal["leadership", "workshop", "equipment", "custom"] = "workshop"
+    report_type: ReportType = "workshop"
     report_date: date | None = None
     period_start: date | None = None
     period_end: date | None = None

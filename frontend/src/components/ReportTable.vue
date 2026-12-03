@@ -42,7 +42,7 @@ const reportTypeText = {
   leadership: '领导报表',
   workshop: '车间报表',
   equipment: '设备报表',
-  custom: '自定义报表',
+  custom: '自定义报表', welding: '生产统计报表',
 }
 
 const reportTableColumns = [

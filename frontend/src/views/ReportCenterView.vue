@@ -16,7 +16,8 @@ import { createReportKey } from '../api/reportExport.ts'
 import { getDeviceId } from '../api/deviceContext.ts'
 import { mergeOwnedQuery, queryPositiveInteger, sameRouteQuery } from '../utils/reportRouteState.ts'
 
-defineProps({
+const props = defineProps({
+  historyOnly: Boolean,
   fixedReportType: { type: String, default: '' },
   title: { type: String, default: '报表生成与历史' },
 })
@@ -239,7 +240,8 @@ watch(
 watch(
   () => route.query.page,
   async () => {
-    if (!isPageActive() || !routeStateReady || route.name !== 'report-center') return
+    const center = props.historyOnly ? 'welding-report-history' : 'report-center'
+    if (!isPageActive() || !routeStateReady || route.name !== center) return
     const requested = queryPositiveInteger(route.query.page)
     if (requested !== historyPage.value) await loadHistory(requested)
   },
@@ -249,7 +251,7 @@ onMounted(async () => {
   pageActive = true
   await Promise.all([
     loadHistory(queryPositiveInteger(route.query.page)),
-    loadCustomDefinitions(),
+    props.historyOnly ? undefined : loadCustomDefinitions(),
   ])
   routeStateReady = true
   if (isPageActive() && typeof route.query.job === 'string' && route.query.job) {
@@ -273,7 +275,7 @@ onBeforeUnmount(() => {
   <div class="management-page report-center-page">
     <ManagementPageHero :title="title" />
 
-  <section class="panel form-panel">
+  <section v-if="!historyOnly" class="panel form-panel">
     <div class="panel-title">
       <div><h2>报表条件</h2></div>
     </div>

@@ -14,7 +14,7 @@ from app.database.postgres_migrations import MIGRATION_LOCK
 
 logger = logging.getLogger(__name__)
 
-PERIODIC_ANALYSIS_KINDS = frozenset({'analysis_leadership', 'analysis_workshop', 'analysis_equipment'})
+PERIODIC_ANALYSIS_KINDS = frozenset({'analysis_leadership', 'analysis_workshop', 'analysis_equipment', 'analysis_welding'})
 
 
 def periodic_analysis_task(kind: str, payload: dict) -> bool:

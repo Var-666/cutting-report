@@ -2,6 +2,7 @@ import type { PdmStatisticsReport, PdmSummaryTable } from '../api/generated/type
 import { clonePdmFilters, pdmDocumentKinds } from './pdmFilters'
 import type { PdmDocumentKind, PdmFilterOptions, PdmFilters } from './pdmFilters'
 import type { EChartsOption } from 'echarts'
+import { colord } from 'colord'
 
 export interface PdmPanelData {
   table: PdmSummaryTable
@@ -78,28 +79,38 @@ export function formatPdmRate(value: number | null) {
   return value === null ? '—' : `${value.toFixed(2)}%`
 }
 
-export function pdmCompletionChartWidth(rowCount: number) {
-  return Math.max(320, rowCount * 72 + 60)
-}
-
 export function pdmCompletionChartOption(table: PdmSummaryTable, colors: { onTime: string; total: string; text: string; border: string; divider: string }, detail = false): EChartsOption {
   const rows = pdmChartRows(table, detail)
-  const label = { show: true, position: 'top' as const, color: colors.text, fontSize: 11,
+  const groupNameLimit = table.group_label === '项目' && rows.length > pdmInitialProjectCount ? 3 : 8
+  const label = { show: true, position: 'top' as const, distance: 8, color: colors.text, fontSize: 12, fontWeight: 600,
     formatter: ({ value }: { value: unknown }) => typeof value === 'number' ? formatPdmRate(value) : '' }
   return {
-    grid: { left: 16, right: 24, top: 68, bottom: 56, containLabel: true },
-    legend: { top: 8, left: 'center', data: ['按时完成率', '总完成率'], textStyle: { color: colors.text } },
-    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, valueFormatter: value => typeof value === 'number' ? formatPdmRate(value) : '—' },
+    grid: { left: 24, right: 28, top: 76, bottom: 56, containLabel: true },
+    legend: { top: 12, left: 'center', icon: 'circle', itemWidth: 8, itemHeight: 8, itemGap: 24,
+      data: ['按时完成率', '总完成率'], textStyle: { color: colors.text, fontSize: 12, padding: [0, 0, 0, 4] } },
+    tooltip: { trigger: 'axis', confine: true, padding: [12, 16], borderWidth: 1,
+      extraCssText: 'border-radius:12px;box-shadow:0 8px 28px rgba(15,23,42,.12);',
+      axisPointer: { type: 'shadow', shadowStyle: { color: colord(colors.text).alpha(0.035).toRgbString() } },
+      valueFormatter: value => typeof value === 'number' ? formatPdmRate(value) : '—' },
     xAxis: { type: 'category', name: detail ? table.group_label || '' : '类型', nameLocation: 'middle', nameGap: 48, nameTextStyle: { color: colors.text }, data: rows.map(row => detail ? row.group_name ?? '' : row.category),
-      axisLabel: { interval: 0, color: colors.text, formatter: value => detail ? value.length > 8 ? `${value.slice(0, 8)}…` : value : value.includes('-') ? value.replace('-', '\n') : value.length > 4 ? `${value.slice(0, 3)}\n${value.slice(3)}` : value },
-      axisLine: { lineStyle: { color: colors.border } } },
+      axisLabel: { interval: 0, hideOverlap: true, margin: 12, fontSize: 12, lineHeight: 16, color: colors.text, formatter: value => detail ? value.length > groupNameLimit ? `${value.slice(0, groupNameLimit)}…` : value : value.includes('-') ? value.replace('-', '\n') : value.length > 4 ? `${value.slice(0, 3)}\n${value.slice(3)}` : value },
+      axisTick: { show: false }, axisLine: { lineStyle: { color: colors.border } } },
     yAxis: { type: 'value', name: '完成率（%）', min: 0, max: 100,
-      nameTextStyle: { color: colors.text }, axisLabel: { formatter: '{value}%', color: colors.text },
-      splitLine: { lineStyle: { color: colors.divider } } },
+      nameGap: 20, nameTextStyle: { color: colors.text, fontSize: 12 },
+      axisLine: { show: false }, axisTick: { show: false }, axisLabel: { formatter: '{value}%', color: colors.text, fontSize: 12, margin: 12 },
+      splitLine: { lineStyle: { color: colors.divider, type: 'dashed', opacity: 0.75 } } },
     series: [
-      { name: '按时完成率', type: 'bar', barMaxWidth: 36, barGap: '55%', label, itemStyle: { color: colors.onTime }, data: rows.map(row => row.on_time_rate) },
-      { name: '总完成率', type: 'bar', barMaxWidth: 36, barGap: '55%', label, itemStyle: { color: colors.total }, data: rows.map(row => row.total_rate) },
-    ],
+      { name: '按时完成率', color: colors.onTime, data: rows.map(row => row.on_time_rate) },
+      { name: '总完成率', color: colors.total, data: rows.map(row => row.total_rate) },
+    ].map(series => ({
+      name: series.name, data: series.data, type: 'bar' as const, barMaxWidth: 28, barGap: '40%',
+      label, labelLayout: { hideOverlap: true },
+      itemStyle: { borderRadius: [6, 6, 0, 0], color: {
+        type: 'linear' as const, x: 0, y: 0, x2: 0, y2: 1,
+        colorStops: [{ offset: 0, color: colord(series.color).lighten(0.12).toHex() }, { offset: 1, color: series.color }],
+      } },
+      emphasis: { focus: 'series' as const, itemStyle: { color: series.color } },
+    })),
   }
 }
 

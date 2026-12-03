@@ -19,7 +19,7 @@ from app.modules.welding.models import WeldingQuery
 from app.runtime.application import build_runtime
 from app.runtime.database import database_context
 from app.modules.reports.provider import report_provider
-from app.modules.welding.service import WeldingService
+from app.modules.welding.service import JOB_SNAPSHOT_LIMIT, WeldingService
 from app.modules.reports.snapshots import SnapshotRefreshBusy, SnapshotRefreshRejected
 from app.worker import WorkerProcess
 from app.scheduler import SchedulerProcess
@@ -48,7 +48,13 @@ class Source(Repository):
 
     def jobs(self, session, query, *, limit, total):
         self.calls['jobs'] += 1
-        return [{'id': query.page, 'serial_number': 'part'}], self.count if total is None else total
+        total = self.count if total is None else total
+        if limit == JOB_SNAPSHOT_LIMIT:
+            ids = range(total, 0, -1) if total < limit else []
+        else:
+            ids = [query.page]
+        return [{'id': job_id, 'serial_number': 'part', 'project_no': 'P01', 'project_name': '演示项目',
+                 'project_status': 'linked'} for job_id in ids], total
 
     def parts(self, session, query, *, limit, total):
         self.calls['parts'] += 1
@@ -347,10 +353,12 @@ def test_refresh_plan_warms_each_default_page_with_homepage_first(configured, mo
     month_start = selected.replace(day=1)
     month_end = selected.replace(day=monthrange(selected.year, selected.month)[1])
     periods = [(payload['query']['start'], payload['query']['end']) for payload, _ in plan]
+    year, month = divmod(selected.year * 12 + selected.month - 12, 12)
     assert periods == [((selected - timedelta(days=6)).isoformat(), selected.isoformat()),
-                       (month_start.isoformat(), month_end.isoformat()), (selected.isoformat(), selected.isoformat())]
-    assert [payload['report_type'] for payload, _ in plan] == ['dashboard', 'page:daily', 'page:jobs']
-    assert plan[-1][0]['query']['page_size'] == 10 and plan[-1][0]['query']['page'] == 1
+                       (month_start.isoformat(), month_end.isoformat()), (selected.isoformat(), selected.isoformat()),
+                       (date(year, month + 1, 1).isoformat(), selected.isoformat())]
+    assert [payload['report_type'] for payload, _ in plan] == ['dashboard', 'page:daily', 'page:jobs', 'page:monthly']
+    assert 'page_size' not in plan[2][0]['query'] and 'page' not in plan[2][0]['query']
     assert all(interval == max(30, cfg.report_background_refresh_seconds) for _, interval in plan)
     owner = queue.acquire('worker:test-consumer', ttl=30)
     for payload, interval in plan:
@@ -376,6 +384,8 @@ def test_refresh_plan_warms_each_default_page_with_homepage_first(configured, mo
         assert result['meta']['report_data']['refreshed_at']
         assert result['meta']['report_data']['source'] in ('snapshot', 'cache')
         assert not result['meta']['report_data']['refreshing']
+    monthly = restarted.monthly_page(WeldingQuery(start=selected, end=selected))
+    assert len(monthly['rows']) == 12 and monthly['meta']['report_data']['source'] == 'snapshot'
     assert source.calls == before, 'default pages must reuse scheduled snapshots even after service restart'
 
 
@@ -465,13 +475,18 @@ def test_daily_equipment_paging_and_sort_share_one_coherent_snapshot(configured,
     assert 'PRIVATE-SERIAL' not in caplog.text
 
 
-def test_page_keys_isolate_pagination_sort_filters_and_changed_source(configured):
+def test_jobs_reuse_whole_range_snapshot_for_sort_and_paging_and_isolate_filters(configured):
     cfg, snapshots, queue, source, service = configured
     service.refresh_summary('page:jobs', query(page_size=1).model_dump(mode='json'))
     before = source.calls.copy()
-    for changes in ({'page': 2}, {'page_size': 20}, {'sort_by': 'length'}, {'descending': False}, {'device_no': 0}):
-        with pytest.raises(SnapshotRefreshBusy):
-            service.page('jobs', query(**({'page_size': 1} | changes)))
+    source.down = True
+    for changes, expected in (({'page': 2}, [2]), ({'page_size': 20}, [3, 2, 1]),
+                              ({'sort_by': 'length'}, [3]), ({'descending': False}, [1])):
+        result = service.page('jobs', query(**({'page_size': 1} | changes)))
+        assert [row['id'] for row in result['items']] == expected
+        assert result['total'] == 3
+    with pytest.raises(SnapshotRefreshBusy):
+        service.page('jobs', query(device_no=0, page_size=1))
     changed = WeldingService(replace(cfg, source_fingerprint='new-source'), source, snapshots=snapshots, coordination=queue)
     with pytest.raises(SnapshotRefreshBusy):
         changed.page('jobs', query(page_size=1))
@@ -602,7 +617,7 @@ def test_worker_uses_registry_dedup_capacity_and_current_database_context(config
             with execution_scope(runtime.database, 'worker:test-consumer', owner):
                 process._handle(task)
                 queue.finish_task(task, owner)
-        assert current.lines['welding'].service.repository.calls['summary'] == len(tasks) + 1, 'homepage also computes today within its own source transaction'
+        assert current.lines['welding'].service.repository.calls['summary'] == len(tasks), 'homepage also computes today, while monthly reads grouped totals'
         assert report_provider(current, 'Cutter01').source_identity()
         # An old task is harmless after hot configuration replaces the service.
         old = tasks[0]
@@ -720,3 +735,100 @@ def test_upgrade_drains_old_aggregate_tasks_before_building_the_new_homepage(con
         assert caplog.text.count('skipping superseded welding statistics refresh') == 3
     finally:
         process.stop()
+
+
+def test_large_jobs_scope_retains_bounded_paging_and_same_scope_totals(configured):
+    cfg, _, queue, source, service = configured
+    source.count = JOB_SNAPSHOT_LIMIT
+    selected = query(page=2, page_size=1)
+    service.refresh_summary('page:jobs', selected.model_dump(mode='json'))
+    with pytest.raises(SnapshotRefreshBusy):
+        service.page('jobs', selected)
+    owner = queue.acquire('worker:test-consumer', ttl=30)
+    task = queue.claim_task(owner, analysis=False)
+    assert task['payload']['report_type'] == 'page:jobs-overflow'
+    service.refresh_summary(task['payload']['report_type'], task['payload']['query'], requested_at=task['created_at'])
+    queue.finish_task(task, owner)
+    assert service.page('jobs', selected)['items'][0]['id'] == 2
+    assert service.page('jobs', selected)['total'] == JOB_SNAPSHOT_LIMIT
+
+
+def test_default_snapshot_queues_analysis_separately_and_uses_visible_version(configured, monkeypatch):
+    _, _, queue, source, service = configured
+    service.settings = replace(service.settings, llm_enabled=True)
+    launched = []
+    monkeypatch.setattr(service, 'analyze_report', lambda kind, selected, report, version: launched.append((kind, selected.start, version)))
+    today = datetime.now(ZoneInfo(service.settings.weld_db_timezone)).date()
+    selected = WeldingQuery(start=today, end=today)
+    service.refresh_summary('page:jobs', selected.model_dump(mode='json'))
+    assert launched == []
+    owner = queue.acquire('worker:test-consumer', ttl=30)
+    task = queue.claim_task(owner, analysis=True)
+    assert task['kind'] == 'analysis_welding'
+    service.refresh_analysis(date.fromisoformat(task['payload']['date']))
+    assert launched == [('jobs', today, service.page('jobs', selected)['data_version'])]
+    assert source.calls['jobs'] == 1
+
+
+def test_welding_report_creation_and_worker_archive_are_isolated_by_line(configured, monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.api.auth import require_admin
+    from app.models.domain import AnalysisResult
+    from app.modules.reports import routes
+    from app.modules.reports.service import archived_report_path
+    from tests.web_fixtures import embedded_app, replace_database_services
+
+    cfg, _, _, source, _ = configured
+    runtime = build_runtime(cfg, role='worker')
+    context = database_context(runtime)
+    line = context.lines['welding']
+    pipeline = line.welding_pipeline
+    line.service.repository = source
+    pipeline.settings.ensure_runtime_dirs()
+    monkeypatch.setattr(line.service, 'analyze_report', lambda kind, selected, report, version:
+        AnalysisResult('success', '本次焊接分析结果', '', '', '', data_version=version))
+    clone = embedded_app(cfg)
+    clone.state.runtime.pdf_service = runtime.pdf_service
+    replace_database_services(clone, lines=context.lines)
+    clone.include_router(routes.router)
+    clone.include_router(routes.view_router)
+    clone.dependency_overrides[require_admin] = lambda: {'user_id': 'weld-admin', 'role': 'admin'}
+
+    @clone.middleware('http')
+    async def request_context(request, call_next):
+        request.state.request_id = 'welding-archive'
+        return await call_next(request)
+
+    with TestClient(clone) as client:
+        url = '/api/v1/reports?device_id=welding'
+        body = {'report_type': 'welding', 'period_start': '2026-10-01', 'period_end': '2026-10-02',
+                'parameters': {'device_no': 0, 'project_no': 'P01'}}
+        assert client.post(url, json={**body, 'report_type': 'workshop'}).status_code == 403
+        assert client.post(url, json={**body, 'parameters': {'comprehensive_devices': 'other'}}).status_code == 422
+        response = client.post(url, json=body)
+        assert response.status_code == 202, response.text
+        queued = response.json()['data']
+        worker = WorkerProcess(cfg, runtime)
+        worker.owner = runtime.coordination.acquire(worker.lease_name, ttl=30)
+        try:
+            with worker.scope():
+                job = pipeline.metadata.claim_next_job(datetime.now(ZoneInfo(cfg.timezone)).isoformat())
+                worker._welding_pipeline('welding').run(job, cancellation_check=lambda: False)
+            result = client.get(queued['status_url'])
+            assert result.status_code == 200 and result.json()['data']['status'] == 'completed'
+            archived = result.json()['data']
+            assert archived['ai_status'] == 'success'
+            assert archived['period_end'] == body['period_end']
+            assert client.get(archived['view_url']).status_code == 200
+            html = client.get(archived['download_url']).text
+            assert '本次焊接分析结果' in html and '等待时长' in html
+            assert '项目：P01' in html and '设备：0' in html
+            pdf = client.get(archived['download_url'] + '&format=pdf')
+            assert pdf.status_code == 200 and pdf.headers['content-type'] == 'application/pdf'
+            assert pdf.content.startswith(b'%PDF-')
+            assert client.get(url).json()['data']['total'] == 1
+            assert client.get(queued['status_url'].replace('device_id=welding', 'device_id=Cutter01')).status_code == 404
+            stored = pipeline.metadata.get_job(queued['report_id'])
+            assert archived_report_path(cfg.reports_dir, stored, verify_hash=True).exists()
+        finally:
+            worker.stop()

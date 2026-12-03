@@ -5,8 +5,6 @@ from datetime import datetime
 from collections.abc import Callable, Mapping
 from functools import partial
 
-from psycopg import Error as PostgresError
-
 from app.core.operations_logging import event
 from app.database.postgres import ExecutionLeaseLost
 from app.config import Settings
@@ -16,7 +14,6 @@ from app.modules.reports.repository import MetadataRepository
 from app.database.definitions import DefinitionRepository
 from app.modules.cutting.workshop_repository import WorkshopReportRepository
 from app.modules.cutting.confirmations import ConfirmationRepository
-from app.database.unit_of_work import UnitOfWork
 from app.models.domain import AnalysisResult
 from app.modules.reports.charts import ChartService
 from app.modules.reports.custom import CustomReportService
@@ -29,6 +26,9 @@ from app.modules.reports.analysis.execution import AnalysisDataVersionMismatch, 
 from app.modules.reports.analysis.service import ReportAnalysisService
 from app.core.report_deadline import ReportOperationTimeout, ensure_time_remaining, report_deadline
 from app.core.request_cancellation import SqlRequestCancelled
+from app.modules.reports.archive import complete_report_archive
+from app.modules.reports.execution import ReportAnalysisPendingError as ReportAnalysisPendingError
+from app.modules.reports.execution import ReportPipelineCancelled as ReportPipelineCancelled
 from app.modules.reports.service import ReportService
 from app.modules.cutting.statistics import StatisticsService
 from app.modules.reports.generation.leadership import prepare_report as prepare_leadership_report
@@ -41,14 +41,6 @@ from app.modules.reports.generation.comprehensive import DeviceReportSource, pre
 
 # Persisted operations incident fingerprints include the logger name.
 logger = logging.getLogger('app.services.pipeline')
-
-
-class ReportAnalysisPendingError(RuntimeError):
-    """Keep the job queued until a usable model result or matching cache exists."""
-
-
-class ReportPipelineCancelled(RuntimeError):
-    """Raised when the report worker is shutting down between pipeline stages."""
 
 
 class ReportPipeline:
@@ -248,34 +240,8 @@ class ReportPipeline:
             report=report,
             generated_at=generated_at,
         )
-        try:
-            self._ensure_active()
-            with UnitOfWork(self.database, self.settings.timezone, device_id=self.settings.device_id, scope_machine_no=self.settings.report_machine_no) as unit:
-                unit.metadata.save_report(
-                    report_id=report_id,
-                    task_count=task_count,
-                    generated_at=generated_at.isoformat(timespec="seconds"),
-                    system_version=self.settings.app_version,
-                    **file_info,
-                )
-                unit.metadata.update_status(
-                    report_id,
-                    "completed",
-                    "报告生成成功",
-                    ai_status=analysis_status,
-                    finished_at=generated_at.isoformat(timespec="seconds"),
-                )
-        except Exception:
-            # The commit reply can be lost. Remove the attempt file only after
-            # PostgreSQL confirms it was never published.
-            try:
-                published = self.metadata.get_job(report_id)
-                if published and published.get("relative_path") == file_info["relative_path"]:
-                    if published["status"] == "completed" and published.get("sha256") == file_info["sha256"]:
-                        return
-                else:
-                    (self.settings.reports_dir / file_info["relative_path"]).unlink(missing_ok=True)
-            except (PostgresError, OSError) as cleanup:
-                event(logger, logging.WARNING, '归档结果待核对', error_code='REPORT_ARCHIVE_UNCERTAIN',
-                      report_id=report_id, line_id=self.settings.device_id, stage='archiving', error_type=type(cleanup).__name__)
-            raise
+        complete_report_archive(
+            settings=self.settings, metadata=self.metadata, logger=logger, report_id=report_id,
+            task_count=task_count, generated_at=generated_at, analysis_status=analysis_status,
+            file_info=file_info, ensure_active=self._ensure_active,
+        )

@@ -49,6 +49,8 @@ export function useUnsavedChanges(
   watch(needsProtection, syncBeforeUnload, { flush: 'sync' })
 
   if (guardRoute) onBeforeRouteLeave(() => {
+    // A production line switch can retire the cached view after Vue Router queues its leave guard.
+    if (!active) return true
     if (!navigation) {
       const decision = canDiscard()
       if (typeof decision === 'boolean') return decision

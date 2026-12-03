@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { reportAsyncError } from '../api/browserObservations.ts'
+import { REPORT_ANALYSIS_RESULT_CHECK_INTERVAL, REPORT_ANALYSIS_SOURCE_CHECK_INTERVAL } from '../api/reportRequests'
 
 import type { AnalysisRequest, AnalysisResult, LeadershipReport } from '../types/reports'
 import type { PropType } from 'vue'
@@ -28,8 +29,6 @@ const props = defineProps({
   leadershipReport: { type: Object as PropType<LeadershipReport | null>, default: null },
 })
 const emit = defineEmits<{ 'refresh-report': [] }>()
-const SOURCE_CHECK_INTERVAL_MS = 300_000
-const RESULT_CHECK_INTERVAL_MS = 10_000
 
 const analysis = ref<AnalysisResult | null>(null)
 const loading = ref(false)
@@ -280,8 +279,8 @@ function pauseAnalysis() {
 onActivated(() => {
   activationTimer.activate()
   scheduleAutomaticAnalysis()
-  if (!sourceCheckTimer) sourceCheckTimer = window.setInterval(() => { revalidateSource().catch(reportAsyncError) }, SOURCE_CHECK_INTERVAL_MS)
-  if (!resultCheckTimer) resultCheckTimer = window.setInterval(pollLatestAnalysis, RESULT_CHECK_INTERVAL_MS)
+  if (!sourceCheckTimer) sourceCheckTimer = window.setInterval(() => { revalidateSource().catch(reportAsyncError) }, REPORT_ANALYSIS_SOURCE_CHECK_INTERVAL)
+  if (!resultCheckTimer) resultCheckTimer = window.setInterval(pollLatestAnalysis, REPORT_ANALYSIS_RESULT_CHECK_INTERVAL)
 })
 onDeactivated(pauseAnalysis)
 onBeforeUnmount(() => { pauseAnalysis(); unsubscribeDevice() })

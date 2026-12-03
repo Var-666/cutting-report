@@ -18,6 +18,11 @@ class PdmStatisticsRepository:
         LEFT JOIN dbo.BasicConfig_ProjectInfo AS p ON d.ProjectInfoID = p.ID
         LEFT JOIN dbo.PDM_DesignProfessional AS f ON d.DesignProfessionalID = f.ID
     '''
+    PROJECT_OPTIONS = '''SELECT N'projects' AS field, CONVERT(nvarchar(200), p.ID) AS value,
+        CONVERT(nvarchar(1000), p.ProjectInfoName)
+            + CASE WHEN NULLIF(p.ShipNo, N'') IS NULL THEN N'' ELSE N' · ' + p.ShipNo END AS label
+        FROM dbo.BasicConfig_ProjectInfo AS p
+        WHERE p.ID IS NOT NULL AND NULLIF(LTRIM(RTRIM(CONVERT(nvarchar(1000), p.ProjectInfoName))), N'') IS NOT NULL'''
 
     def __init__(self, client: SqlServerClient) -> None:
         self.client = client
@@ -76,11 +81,20 @@ class PdmStatisticsRepository:
             {self.FROM} CROSS APPLY (VALUES {values}) AS v(field, value, label)
             WHERE {where}
             UNION ALL
-            SELECT N'projects' AS field, CONVERT(nvarchar(200), p.ID) AS value, CONVERT(nvarchar(1000), p.ProjectInfoName)
-                + CASE WHEN NULLIF(p.ShipNo, N'') IS NULL THEN N'' ELSE N' · ' + p.ShipNo END AS label
-            FROM dbo.BasicConfig_ProjectInfo AS p
-            WHERE p.ID IS NOT NULL AND NULLIF(LTRIM(RTRIM(CONVERT(nvarchar(1000), p.ProjectInfoName))), N'') IS NOT NULL
+            {self.PROJECT_OPTIONS}
             ORDER BY field, label, value''', parameters)
+
+    def option_records(self, kind: str) -> list[dict[str, Any]]:
+        parameters: list[Any] = []
+        where = self._types(kind, PdmBranchFilters(), parameters)
+        fields = ', '.join(f'{expression} AS {name}' for name, expression in self.fields(kind).items())
+        return self._fetch(f'''SELECT DISTINCT t.Name AS type_name,
+            COALESCE(NULLIF(CONVERT(nvarchar(1000), f.Name), N''), N'未填写') AS profession_label,
+            {fields}
+            {self.FROM} WHERE {where}''', parameters)
+
+    def project_options(self) -> list[dict[str, Any]]:
+        return self._fetch(self.PROJECT_OPTIONS + ' ORDER BY label, value', [])
 
     def summary(self, kind: str, filters: PdmBranchFilters, query: PdmStatisticsQuery) -> list[dict[str, Any]]:
         parameters: list[Any] = [query.end_date, query.end_date]

@@ -1,5 +1,6 @@
 import type { LocationQuery } from 'vue-router'
 import type { WeldingQuery, WeldingReportKind } from '../types/welding'
+import { offsetReportDate } from '../api/reportDates.ts'
 import { mergeOwnedQuery, queryChoice, queryDateRange } from './reportRouteState.ts'
 
 type WeldingRouteState = { [Key in Exclude<keyof WeldingQuery, 'group_by_project'>]-?: NonNullable<WeldingQuery[Key]> }
@@ -17,7 +18,7 @@ function text(value: unknown) {
 }
 
 export function parseWeldingRouteQuery(query: LocationQuery, kind: WeldingReportKind, today: string): WeldingRouteState {
-  const weekStart = new Date(Date.parse(`${today}T00:00:00Z`) - 6 * 86400000).toISOString().slice(0, 10)
+  const weekStart = offsetReportDate(today, -6)
   const range = queryDateRange({ start: scalar(query.start), end: scalar(query.end) })
   const result: WeldingRouteState = {
     start: range?.start || (kind === 'dashboard' ? weekStart : today), end: range?.end || today,

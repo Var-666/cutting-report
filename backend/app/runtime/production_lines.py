@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from app.modules.reports.provider import ProductionReportProvider
     from app.modules.cutting.runtime import DeviceRuntime
     from app.modules.cutting.pipeline import ReportPipeline
+    from app.modules.welding.pipeline import WeldingReportPipeline
     from app.database.coordination import CoordinationRepository
 
 
@@ -24,7 +25,7 @@ LINE_TYPES = {
                                 'leadership-report', 'equipment-report', 'energy-report', 'analysis',
                                 'reports', 'options', 'projects', 'ships', 'conditions', 'designer')},
     'welding': {'type_name': '焊接', 'home_path': '/admin/welding/reports',
-                'capabilities': ['reports', 'analysis', 'settings'], 'api_modules': ('welding',)},
+                'capabilities': ['reports', 'analysis', 'settings'], 'api_modules': ('welding', 'reports')},
 }
 
 class ProductionLineService(Protocol):
@@ -55,6 +56,7 @@ class ProductionLineRuntime:
     service: ProductionLineService
     background: LineBackgroundTasks | None = None
     pipeline: ReportPipeline | None = None
+    welding_pipeline: WeldingReportPipeline | None = None
 
     @property
     def settings(self) -> Settings:

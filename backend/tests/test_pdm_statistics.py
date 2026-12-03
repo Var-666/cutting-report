@@ -10,7 +10,7 @@ from pydantic import ValidationError
 from app.api import pdm_statistics as api
 from app.api.auth import require_admin, require_user
 from app.database.pdm_statistics import PdmStatisticsRepository
-from app.models.pdm_statistics import PdmOptionsQuery, PdmStatisticsQuery
+from app.models.pdm_statistics import PdmOptionDictionary, PdmOption, PdmOptionsQuery, PdmStatisticsQuery
 from app.services.pdm_statistics import PdmStatisticsService
 
 
@@ -61,6 +61,9 @@ class ReadOnlySource:
         sql = sql.replace(PdmStatisticsRepository.ACTUAL_VALUE, 'pdm_raw(d.ArchivedFeedBackDate)')
         parsed = sqlglot.parse_one(sql.replace('dbo.', ''), read='tsql')
         parsed = parsed.transform(lambda node: sqlglot.exp.Literal.string(node.this) if isinstance(node, sqlglot.exp.National) else node)
+        if sql.startswith(PdmStatisticsRepository.PROJECT_OPTIONS):
+            for addition in list(parsed.find_all(sqlglot.exp.Add)):
+                addition.replace(sqlglot.exp.DPipe(this=addition.this, expression=addition.expression))
         converted = parsed.sql(dialect='sqlite')
         parameters = tuple(value.isoformat() if isinstance(value, date) else value for value in parameters)
         return [dict(row) for row in self.db.execute(converted, parameters)]
@@ -380,6 +383,39 @@ def test_options_contract_scope_parameters_and_blank_owner_label(source):
     assert result.projects[0].value == 'p2'
     assert result.responsible_people[0].value == ''
     assert result.responsible_people[0].label == '未填写'
+
+
+@pytest.mark.parametrize('kind', ['equipment', 'drawing'])
+def test_option_dictionary_preserves_multiselect_scope_and_deduplicates_source_records(source, kind):
+    source.db.executemany('INSERT INTO PDM_DocumentType VALUES (?,?,?)', [
+        ('recognition', '设备认可资料', 8), ('work', '设备工作资料', 9),
+        ('finish', '设备完工资料', 10), ('review', '详设送审图', 0)])
+    source.db.execute("INSERT INTO BasicConfig_ProjectInfo VALUES ('p3','无文档项目','S3')")
+    entries = [('a', 'p1', 'f1', '甲'), ('a', 'p1', 'f2', '乙'), ('recognition', 'p2', 'f1', ''),
+               ('c', 'p1', 'f1', '甲'), ('review', 'p2', 'f2', ''), ('c', 'p2', None, '丙')]
+    for index, (type_id, project, profession, owner) in enumerate(entries):
+        source.add(str(index), type_id=type_id, project=project, profession=profession, owner=owner)
+    source.add('duplicate', type_id='a')
+    source.add('abandoned', abandoned=1, owner='不能出现')
+    source.add('generic', type_id='d', owner='不能出现')
+    repository = PdmStatisticsRepository(source)
+    dictionary = PdmOptionDictionary(projects=[PdmOption.model_validate(row) for row in repository.project_options()],
+                                     records=repository.option_records(kind))
+    assert len(dictionary.records) == 3
+    for filters, expected_professions, expected_people in [
+        ({}, {'f1', 'f2'} if kind == 'equipment' else {'f1', 'f2', ''}, {'甲', '乙', ''} if kind == 'equipment' else {'甲', '', '丙'}),
+        ({'projects': ['p1'], 'professions': ['f1']}, {'f1', 'f2'} if kind == 'equipment' else {'f1'}, {'甲'}),
+        ({'projects': ['p1', 'p2'], 'professions': ['f2']}, {'f1', 'f2'} if kind == 'equipment' else {'f1', 'f2', ''}, {'乙'} if kind == 'equipment' else {''}),
+        ({'projects': ['p3']}, set(), set()),
+        ({'types': ['设备认可资料'] if kind == 'equipment' else ['送审图']}, {'f1'} if kind == 'equipment' else {'f2'}, {''}),
+    ]:
+        result = PdmStatisticsService._dictionary_options(dictionary, PdmOptionsQuery(kind=kind, filters=filters))
+        assert {item.value for item in result.professions} == expected_professions
+        assert {item.value for item in result.responsible_people} == expected_people
+        assert result.projects == dictionary.projects
+        assert {item.value for item in result.projects} == {'p1', 'p2', 'p3'}
+        if '' in expected_people:
+            assert next(item for item in result.responsible_people if item.value == '').label == '未填写'
 
 
 @pytest.mark.parametrize('kind', ['equipment', 'drawing'])

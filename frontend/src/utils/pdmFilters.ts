@@ -59,7 +59,7 @@ export function createPdmFilters(preferences?: unknown): PdmFilters {
     types: [], levels: [], areas: [], manufactory: [], batches: [], classifications: [], weights: [], responsiblePeople: null,
     ...rememberedBranch(saved[kind]),
   })
-  return { documentKinds: ['equipment', 'drawing'], groupBy: 'summary', dateBasis: 'plan', ...pdmCurrentMonth(), equipment: branch('equipment'), drawing: branch('drawing') }
+  return { documentKinds: ['equipment', 'drawing'], groupBy: 'summary', dateBasis: 'actual', ...pdmCurrentMonth(), equipment: branch('equipment'), drawing: branch('drawing') }
 }
 
 export function pdmPreferences(filters: PdmFilters): PdmPreferences {

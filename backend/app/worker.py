@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import argparse
 from collections import deque
-from datetime import datetime
+from datetime import date, datetime
 import logging
 import signal
 from threading import Event, Lock
@@ -13,6 +13,8 @@ from zoneinfo import ZoneInfo
 from app.config import Settings, consumer_identity
 from app.core.sql_capacity import sql_identity
 from app.database.coordination import periodic_analysis_task
+from app.modules.welding.service import WeldingService
+from app.modules.welding.pipeline import WeldingReportPipeline
 from app.database.postgres import ExecutionLeaseLost, execution_scope
 from psycopg import Error as PostgresError
 
@@ -74,6 +76,7 @@ class WorkerProcess:
                     automation_service=self.runtime.automation_service,
                     pipelines=lambda: {key: value.pipeline for key, value in database_context(self.runtime).lines.items() if value.config.enabled and value.pipeline is not None},
                     execution_context=self.scope,
+                    welding_pipeline=self._welding_pipeline,
                 )
                 self.report_worker.start()
             self._heartbeat()
@@ -81,6 +84,12 @@ class WorkerProcess:
         except BaseException:
             self.stop()
             raise
+
+    def _welding_pipeline(self, line_id: str) -> WeldingReportPipeline:
+        line = database_context(self.runtime).lines.get(line_id)
+        if line is None or not line.config.enabled or line.welding_pipeline is None:
+            raise TaskSourceUnavailable('焊接报告产线已停用或移除')
+        return line.welding_pipeline
 
     def _heartbeat(self) -> None:
         status = self.report_worker.status() if self.report_worker else {"report_alive": False}
@@ -237,8 +246,6 @@ class WorkerProcess:
             line = database_context(self.runtime).lines.get(task["device_id"])
             if line is None or not line.config.enabled:
                 return  # Retired instance: keep historical work, never redirect it to another line.
-            if line.background is None:
-                raise ValueError("产线不支持此后台任务")
             fingerprint = payload.get("source_fingerprint")
             if not fingerprint or fingerprint != line.settings.source_fingerprint:
                 raise TaskSourceUnavailable('任务来源缺失或已变化，必须核对后重新入队')
@@ -249,6 +256,11 @@ class WorkerProcess:
                 logger.info('expired periodic task skipped: task=%s kind=%s device=%s',
                             task['task_id'], kind, task['device_id'])
                 return
+            if kind == 'analysis_welding' and isinstance(line.service, WeldingService):
+                line.service.refresh_analysis(date.fromisoformat(payload['date']))
+                return
+            if line.background is None:
+                raise ValueError("产线不支持此后台任务")
             line.background.handle_background(kind, {**payload, 'requested_at': task['created_at']})
 
     def run(self) -> None:

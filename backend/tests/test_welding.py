@@ -870,3 +870,20 @@ def test_refresh_control_is_validated_and_excluded_from_business_filters(api):
     assert calls[-1][1] == {}
     assert api.get(url + '&refresh=unexpected').status_code == 422
     assert api.get(url + '&refresh=true&refresh=true').status_code == 422
+
+
+def test_welding_force_analysis_replaces_matching_persisted_result(state_database, tmp_path, monkeypatch):
+    from app.models.domain import AnalysisResult, to_primitive
+    from app.modules.reports.repository import MetadataRepository
+
+    settings = welding_settings(project_root=tmp_path, llm_enabled=True)
+    metadata = MetadataRepository(state_database, device_id=settings.device_id, analysis_scope='welding:force')
+    service = WeldingService(settings, None, analyses=metadata)
+    published = iter(('第一次分析', '强制更新后的分析'))
+    monkeypatch.setattr('app.modules.welding.service.LlmService.analyze_context',
+                        lambda *_: AnalysisResult('success', next(published), '', '', ''))
+    report = {**report_data(), 'equipment': [], 'data_version': 'a' * 64}
+    assert to_primitive(service.analyze_report('jobs', query(), report, report['data_version']))['overview'] == '第一次分析'
+    assert to_primitive(service.analyze_report('jobs', query(), report, report['data_version'], force=True))['overview'] == '强制更新后的分析'
+    other_process = WeldingService(settings, None, analyses=metadata)
+    assert other_process.cached_analysis(report['data_version'], kind='jobs', query=query())['overview'] == '强制更新后的分析'
