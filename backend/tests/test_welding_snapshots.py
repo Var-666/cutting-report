@@ -97,7 +97,7 @@ def test_paging_uses_one_live_count_with_identical_predicates_and_keeps_cached_s
     rows_sql, row_values = sql_calls[1]
     if kind == 'jobs':
         scoped_jobs, _ = job_rows(selected)
-        assert count_sql == f'SELECT COUNT(*) AS total FROM ({scoped_jobs}) j WHERE j.id = j.task_id'
+        assert count_sql == f'SELECT COUNT(*) AS total FROM ({scoped_jobs}) j WHERE id = task_id'
         assert rows_sql.startswith(f'WITH scoped_jobs AS ({scoped_jobs}), selected_jobs AS (')
         assert 'FROM scoped_jobs WHERE id = task_id' in rows_sql
     else:

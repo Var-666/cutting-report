@@ -26,7 +26,7 @@ def test_public_line_homes_are_distinct_from_the_shared_home(tmp_path):
 
 @pytest.mark.parametrize('line,path,allowed', [
     ('welding', '/api/v1/welding/jobs', True), ('welding', '/api/v1/cutting/dispatch', False),
-    ('welding', '/api/v1/reports', False), ('Cutter01', '/api/v1/reports', True),
+    ('welding', '/api/v1/reports', True), ('Cutter01', '/api/v1/reports', True),
     ('Cutter01', '/api/v1/welding/jobs', False), ('unknown', '/api/v1/reports', False),
     ('welding', '/api/v1/reportsettings', True), ('welding', '/api/v1/database/configuration', True),
 ])

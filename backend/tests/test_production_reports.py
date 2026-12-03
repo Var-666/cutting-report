@@ -38,9 +38,10 @@ def test_task_energy_snapshots_save_overlap_warnings_and_preserve_last_result_on
     energy, meter = service(tmp_path, state_database, project_root=tmp_path)
     start = START + timedelta(hours=8)
     rows = [record('valid', production_time=start, production_end_time=start + timedelta(minutes=30))]
-    query_service = SimpleNamespace(fetch_equipment_data=lambda *args, **kwargs: SimpleNamespace(
-        records=rows, data_updated_at=start,
-    ))
+    query_service = SimpleNamespace(
+        ship_names=None,
+        fetch_equipment_data=lambda *args, **kwargs: SimpleNamespace(records=rows, data_updated_at=start),
+    )
     pipeline = SimpleNamespace(
         query_service=query_service,
         energy_period_service=energy,
