@@ -43,6 +43,17 @@ def test_offline_postgres_uses_the_exported_version_tag_without_pulling():
     assert offline['pull_policy'] == 'never'
 
 
+def test_compose_runs_one_supervised_app_and_keeps_migration_opt_in():
+    base = yaml.safe_load((ROOT / 'compose.yaml').read_text())['services']
+    offline = yaml.safe_load((ROOT / 'compose.offline.yaml').read_text())['services']
+    assert set(base) == set(offline) == {'app', 'postgres', 'migrate'}
+    assert base['app']['command'] == ['python', '-m', 'app.docker_runtime']
+    assert base['app']['healthcheck']['test'] == ['CMD', 'python', '-m', 'app.docker_runtime', '--health']
+    assert base['app']['init'] is True
+    assert base['migrate']['profiles'] == ['tools']
+    assert './backend:/app/backend:ro,z' in offline['app']['volumes']
+
+
 def test_completion_date_reconciliation_is_available_in_image_and_offline_package():
     script = 'scripts/reconcile_cutting_completion_dates.py'
     assert script in packager.FILES
@@ -67,7 +78,8 @@ def test_allows_required_files(name):
 
 def test_source_package_keeps_soybean_build_configuration_and_license(tmp_path):
     required = (
-        "backend/app/worker.py", "backend/app/database/coordination.py", "backend/app/api/workloads.py",
+        "backend/app/docker_runtime.py", "backend/app/worker.py", "backend/app/database/coordination.py",
+        "backend/app/api/workloads.py",
         "backend/app/scheduler.py", "backend/app/automation_worker.py",
         "frontend/dist/index.html", "vendor/echarts.min.js",
         "frontend/dist/licenses/soybean-admin/LICENSE",

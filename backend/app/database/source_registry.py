@@ -88,7 +88,7 @@ class DatabaseSourceRegistry:
     def validate_lines(self, catalog, *, demo: bool = False) -> None:
         for line in catalog.lines:
             config = self.get(line.source_key)
-            engine = {"cutting": "sqlserver", "welding": "mysql"}[line.type]
+            engine = "mysql" if line.type == "welding" else "sqlserver"
             if config.engine != engine:
                 raise SourceConflict("产线类型与数据源引擎不兼容")
             if line.enabled and not config.enabled and not (demo and line.type == "cutting"):

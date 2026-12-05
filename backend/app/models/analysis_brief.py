@@ -29,7 +29,7 @@ class BriefInput(BaseModel):
 
 
 class BriefScope(BaseModel):
-    report_type: Literal['leadership', 'workshop', 'equipment']
+    report_type: Literal['leadership', 'workshop', 'equipment', 'profile_cutting']
     device_id: str = ''
     line_name: str = ''
     period_start: str

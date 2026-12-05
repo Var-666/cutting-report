@@ -7,7 +7,6 @@ from threading import Barrier, Event, Lock
 from types import SimpleNamespace
 
 import pytest
-from fastapi import HTTPException
 from pydantic import ValidationError
 
 from app.modules.cutting.routes import (
@@ -19,6 +18,8 @@ from app.modules.cutting.routes import (
     get_dispatch as get_dispatch_api,
 )
 from app.config import Settings
+from app.database.pdm import MockPdmRepository
+from app.database.pdm_catalog import PostgresPdmCatalogRepository
 from app.modules.cutting.dispatch_repository import DispatchRepository
 from app.modules.cutting.dispatch import CuttingDispatchError, DispatchConflictError, DispatchNotFoundError, DuplicateDispatchError, standard_instruction_parameters, standard_instruction_segment
 from app.services.file_download_service import DownloadError
@@ -140,6 +141,36 @@ def test_mock_pdm_supports_project_catalog_file_and_status_queries(state_databas
     assert files["total"] == 1
     assert files["items"][0]["path_available"] is True
     assert files["items"][0]["status_label"] == "待派发"
+
+
+@pytest.mark.parametrize("published", [False, True])
+def test_directory_format_filter_applies_before_pagination(state_database, tmp_path: Path, published: bool) -> None:
+    service, _, _ = _service(state_database, tmp_path)
+    source = MockPdmRepository()
+    first, second, other_directory = source.files
+    first.update(document_no="tank-1", file_path="folder.with.dot/tank-1.NC")
+    second["document_no"] = "tank-2.GEN"
+    other_directory["document_no"] = "tank-3.txt"
+    source.files.append({**second, "document_id": "other-tank", "document_no": "tank-4.gen"})
+    if published:
+        repository = PostgresPdmCatalogRepository(service.settings, state_database)
+        repository.publish("format-test", 1, "format-test", source.projects, source.catalogs, source.files)
+        service.pdm = repository
+    else:
+        service.pdm = source
+
+    filters = dict(catalog_id=first["catalog_id"], status="all", keyword="tank", page_size=1)
+    unfiltered = service.list_files(first["project_id"], page=1, **filters)
+    assert unfiltered["file_formats"] == [".gen", ".nc"]
+    nc_files = service.list_files(first["project_id"], file_format=".nc", page=1, **filters)
+    assert nc_files["total"] == 1
+    assert nc_files["items"][0]["document_no"] == "tank-1"
+    assert nc_files["items"][0]["file_format"] == ".nc"
+    for page, filename in [(1, "tank-2.GEN"), (2, "tank-4.gen")]:
+        filtered = service.list_files(first["project_id"], file_format=".GEN", page=page, **filters)
+        assert filtered["total"] == 2
+        assert [file["document_no"] for file in filtered["items"]] == [filename]
+    assert service.list_files(first["project_id"], file_format=".txt", page=1, **filters)["total"] == 0
 
 
 def test_file_list_keeps_selected_path_available_with_physical_history(state_database, tmp_path: Path) -> None:
@@ -371,8 +402,8 @@ def test_concurrent_duplicate_dispatch_creation_is_atomic(state_database,
     assert items[0]["dispatch_id"] == results[0][1]
 
 
-@pytest.mark.parametrize("suffix", [".GEN", ".gen", ".TXT", ".txt"])
-def test_dispatch_accepts_supported_file_types(state_database, tmp_path: Path, suffix: str) -> None:
+@pytest.mark.parametrize("suffix", [".GEN", ".gen", ".TXT", ".txt", ".NC", ".dxf", ".PDF", ""])
+def test_create_dispatch_accepts_any_file_extension(state_database, tmp_path: Path, suffix: str) -> None:
     service, _dispatches, admin = _service(state_database, tmp_path)
     file = service.pdm.files[0]
     file["document_no"] = f"cutting-task{suffix}"
@@ -388,23 +419,6 @@ def test_dispatch_accepts_supported_file_types(state_database, tmp_path: Path, s
     )
 
     assert item["document_no"] == f"cutting-task{suffix}"
-
-
-def test_dispatch_rejects_unsupported_file_type(state_database, tmp_path: Path) -> None:
-    service, _dispatches, admin = _service(state_database, tmp_path)
-    file = service.pdm.files[0]
-    file["document_no"] = "drawing.PDF"
-    file["file_path"] = "CMYZ0177\\PK-707C1\\drawing.PDF"
-
-    with pytest.raises(CuttingDispatchError, match=r"\.GEN或\.TXT"):
-        service.create_dispatch(
-            document_id=file["document_id"],
-            machine_ip="10.1.133.196",
-            material=None,
-            thickness=None,
-            quantity=1,
-            user=admin,
-        )
 
 
 def test_enabled_mock_source_creates_ready_task_and_state_transition(state_database, tmp_path: Path) -> None:
@@ -615,22 +629,18 @@ def test_standard_name_parser_matches_browser_rules() -> None:
 
 
 @pytest.mark.parametrize("sequence", range(1, 6))
-def test_z_prefix_is_standard_and_batch_accepts_matching_parameters_without_manual_confirmation(state_database, tmp_path: Path, sequence: int) -> None:
+def test_z_prefix_still_provides_parameters_and_segment(state_database, tmp_path: Path, sequence: int) -> None:
     filename = f"Z806C080A0{sequence:02d}.gen"
     assert standard_instruction_parameters(filename) == ("A0", 8.0)
     assert standard_instruction_parameters(filename.lower()) == ("a0", 8.0)
-    service, dispatches, admin = _service(state_database, tmp_path)
+    service, _, admin = _service(state_database, tmp_path)
     raw = service.pdm.files[0]
     raw["document_no"] = filename
     common = {"document_id": raw["document_id"], "version_id": raw["version_id"],
               "file_path": raw["file_path"], "material": "A0", "thickness": 8.0, "quantity": 1}
-    rejected = service.create_dispatch_batch(machine_ip="10.1.133.197",
-        items=[{**common, "thickness": 10.0}], user=admin)
-    assert rejected["failed_count"] == 1
-    assert "加工参数与标准文件名不一致" in rejected["items"][0]["error"]
-    assert dispatches.list(page=1, page_size=10)[1] == 0
     accepted = service.create_dispatch_batch(machine_ip="10.1.133.197", items=[common], user=admin)
     assert accepted["created_count"] == 1
+    assert accepted["items"][0]["dispatch"]["segment_name"] == "806C"
 
 
 @pytest.mark.parametrize("filename", [
@@ -661,10 +671,6 @@ def test_material_code_is_stored_checked_and_uploaded_verbatim(state_database, t
     raw['document_no'] = filename
     item = {'document_id': raw['document_id'], 'version_id': raw['version_id'],
             'file_path': raw['file_path'], 'material': code, 'thickness': 32, 'quantity': 1}
-    rejected = service.create_dispatch_batch(machine_ip='10.1.133.197',
-        items=[{**item, 'material': 'different-code'}], user=admin)
-    assert rejected['failed_count'] == 1
-    assert '加工参数与标准文件名不一致' in rejected['items'][0]['error']
     created = service.create_dispatch_batch(machine_ip='10.1.133.197', items=[item], user=admin)
     assert created['created_count'] == 1, created
     dispatch = created['items'][0]['dispatch']
@@ -674,58 +680,26 @@ def test_material_code_is_stored_checked_and_uploaded_verbatim(state_database, t
     assert client.uploads[0]['material'] == code
 
 
-@pytest.mark.parametrize("filename", ["P123C120A601.GEN", "P403P120A601.GEN", "P403P120A601B.GEN"])
-def test_batch_requires_manual_confirmation_for_nonstandard_and_overridden_names(state_database, tmp_path: Path, filename: str) -> None:
-    service, dispatches, admin = _service(state_database, tmp_path)
-    raw = service.pdm.files[0]
-    common = {
-        "document_id": raw["document_id"],
-        "version_id": raw["version_id"],
-        "file_path": raw["file_path"],
-        "material": "A6",
-        "thickness": 12.0,
-        "quantity": 1,
-    }
-    rejected = service.create_dispatch_batch(machine_ip="10.1.133.197", items=[common], user=admin)
-    assert rejected["failed_count"] == 1
-    assert "非标准文件名" in rejected["items"][0]["error"]
-    assert dispatches.list(page=1, page_size=10)[1] == 0
-
-    raw["document_no"] = filename
-    standard = service.create_dispatch_batch(machine_ip="10.1.133.197", items=[common], user=admin)
-    assert standard["created_count"] == 1
-    assert service.get_dispatch(standard["items"][0]["dispatch"]["dispatch_id"])["can_execute"] is False
-    with pytest.raises(DispatchNotFoundError):
-        service.get_dispatch("missing-dispatch")
-
-
-def test_standard_name_parameter_mismatch_requires_explicit_confirmation(state_database, tmp_path: Path) -> None:
-    service, dispatches, admin = _service(state_database, tmp_path)
+def test_dispatch_uses_explicit_parameters_when_the_filename_suggests_different_values(state_database, tmp_path: Path) -> None:
+    client = RecordingMagicClient()
+    service, _, admin = _push_service(state_database, tmp_path, client)
     raw = service.pdm.files[0]
     raw["document_no"] = "P123C120A601.GEN"
     common = {
         "document_id": raw["document_id"],
         "version_id": raw["version_id"],
         "file_path": raw["file_path"],
-        "material": "A6",
+        "material": "B0",
         "thickness": 10.0,
         "quantity": 1,
     }
-    rejected = service.create_dispatch_batch(machine_ip="10.1.133.197", items=[common], user=admin)
-    assert rejected["failed_count"] == 1
-    assert "参数与标准文件名不一致" in rejected["items"][0]["error"]
-    assert dispatches.list(page=1, page_size=10)[1] == 0
-
-    confirmed = service.create_dispatch_batch(
-        machine_ip="10.1.133.197",
-        items=[{**common, "name_check_confirmed": True}],
-        user=admin,
-    )
-    assert confirmed["created_count"] == 1
-    assert confirmed["items"][0]["dispatch"]["thickness"] == 10.0
+    result = service.create_dispatch_batch(machine_ip="10.1.133.197", items=[common], user=admin)
+    assert result["created_count"] == 1
+    service.execute_dispatch(result["items"][0]["dispatch"]["dispatch_id"], user=admin)
+    assert (client.uploads[0]["material"], client.uploads[0]["thickness"]) == ("B0", 10.0)
 
 
-def test_single_dispatch_api_enforces_name_confirmation_and_exposes_current_status(state_database, tmp_path: Path) -> None:
+def test_single_dispatch_api_accepts_omitted_parameters_and_exposes_current_status(state_database, tmp_path: Path) -> None:
     service, _dispatches, admin = _service(state_database, tmp_path)
     raw = service.pdm.files[0]
     app = embedded_app(service.settings)
@@ -734,20 +708,14 @@ def test_single_dispatch_api_enforces_name_confirmation_and_exposes_current_stat
     payload = DispatchCreateRequest(
         document_id=raw["document_id"],
         machine_ip="10.1.133.197",
-        material="AH36",
-        thickness=12,
-        quantity=1,
     )
-    with pytest.raises(HTTPException) as rejected:
-        create_dispatch_api(payload, request, admin)
-    assert rejected.value.status_code == 422
-    assert "非标准文件名" in rejected.value.detail
-
-    payload.name_check_confirmed = True
     created = create_dispatch_api(payload, request, admin)["data"]
     current = get_dispatch_api(created["dispatch_id"], request)["data"]
     assert current["dispatch_id"] == created["dispatch_id"]
     assert current["status"] == "waiting_source"
+    assert (current["material"], current["thickness"], current["quantity"]) == (None, None, 1)
+    with pytest.raises(DispatchNotFoundError):
+        service.get_dispatch("missing-dispatch")
 
 
 def test_batch_request_limits_files_and_validates_file_references():
@@ -1226,6 +1194,7 @@ def test_remote_success_with_local_commit_failure_cannot_be_repeated(state_datab
     ("Z806C080A001.gen", "806C"), (r"folder\s306c095A602L.GEN", "306C"),
     ("P403P080A601B.gen", "403P"), ("custom.GEN", None),
     ("Z806C000A001.gen", None), ("Z806C080A001.pdf", None),
+    ("Z" + "A" * 81 + "080A001.gen", None),
 ])
 def test_task_segment_uses_the_existing_instruction_name_rules(filename, expected):
     assert standard_instruction_segment(filename) == expected
@@ -1244,35 +1213,79 @@ def test_task_name_uses_ship_number_not_project_display_name(state_database, tmp
     assert client.uploads[0]["file_path"].name == "Z806C080A001.gen"
 
 
-def test_nonstandard_task_requires_manual_segment_before_downloading_or_uploading(state_database, tmp_path):
+@pytest.mark.parametrize("segment, material, thickness, quantity, name_prefix", [
+    (None, None, None, None, "CMYZ0177_V1.0"),
+    (" 806C ", "X7NI9", 8, 2, "CMYZ0177_806C_V1.0"),
+])
+def test_tank_batch_dispatches_with_optional_parameters(
+    state_database, tmp_path, segment, material, thickness, quantity, name_prefix,
+):
     client = RecordingMagicClient()
     service, _, admin = _push_service(state_database, tmp_path, client)
-    service.pdm.files[0]["document_no"] = "custom.GEN"
-    draft = service.create_dispatch(document_id=service.pdm.files[0]["document_id"],
-        machine_ip="10.1.133.197", material="A0", thickness=8, quantity=1, user=admin)
-    with pytest.raises(CuttingDispatchError, match="补齐分段"):
-        service.execute_dispatch(draft["dispatch_id"], user=admin)
-    assert not client.uploads
-    assert not client.assignments
-    assert service.downloads.repository.list(page=1, page_size=10)[1] == 0
-    service.execute_dispatch(draft["dispatch_id"], user=admin, segment_name=" 806C ")
-    assert client.uploads[0]["task_name"] == "CMYZ0177_806C_V1.0_custom.GEN"
+    raw = service.pdm.files[0]
+    raw["document_no"] = "GTBB008X7NI901.gen"
+    payload = DispatchBatchCreateRequest(
+        machine_ip="10.1.133.197",
+        items=[dict(document_id=raw["document_id"], version_id=raw["version_id"], file_path=raw["file_path"],
+                    material=material, thickness=thickness, quantity=quantity)],
+    )
+    result = service.create_dispatch_batch(
+        machine_ip=payload.machine_ip, items=[item.model_dump() for item in payload.items], user=admin,
+    )
+    assert result["created_count"] == 1
+    draft = result["items"][0]["dispatch"]
+    service.execute_dispatch(draft["dispatch_id"], user=admin, segment_name=segment)
+    upload = client.uploads[0]
+    assert upload["task_name"] == f"{name_prefix}_GTBB008X7NI901.gen"
+    assert (upload["material"], upload["thickness"], upload["count"]) == (material, thickness, quantity or 1)
+    assert client.assignments[0]["machine_ip"] == "10.1.133.197"
     saved = service.get_dispatch(draft["dispatch_id"])
-    assert (saved["ship_no"], saved["segment_name"]) == ("CMYZ0177", "806C")
+    assert (saved["ship_no"], saved["segment_name"], saved["status"]) == (
+        "CMYZ0177", segment.strip() if segment else None, "sent",
+    )
 
 
-def test_missing_ship_number_stops_upload_instead_of_guessing_from_project_name(state_database, tmp_path):
+def test_nc_file_without_ship_number_or_parameters_reaches_the_target_machine(state_database, tmp_path):
     client = RecordingMagicClient()
     service, _, admin = _push_service(state_database, tmp_path, client)
     service.pdm.projects[0]["ship_no"] = ""
-    draft = service.create_dispatch(document_id=service.pdm.files[0]["document_id"],
-        machine_ip="10.1.133.197", material="A0", thickness=8, quantity=1, user=admin)
-    with pytest.raises(CuttingDispatchError, match="船号"):
-        service.execute_dispatch(draft["dispatch_id"], user=admin)
-    assert not client.uploads
+    raw = service.pdm.files[0]
+    raw.update(document_no="GTBB008X7NI901.NC", file_path="project/GTBB008X7NI901.NC")
+    draft = service.create_dispatch(document_id=raw["document_id"], machine_ip="10.1.133.197", user=admin)
+    sent = service.execute_dispatch(draft["dispatch_id"], user=admin)
+    assert sent["status"] == "sent"
+    assert (sent["ship_no"], sent["segment_name"]) == (None, None)
+    upload = client.uploads[0]
+    assert upload["task_name"] == "V1.0_GTBB008X7NI901.NC"
+    assert upload["file_path"].name == "GTBB008X7NI901.NC"
+    assert (upload["material"], upload["thickness"], upload["count"]) == (None, None, 1)
+    assert client.assignments == [
+        {"task_identifier": upload["task_identifier"], "machine_ip": "10.1.133.197"},
+    ]
 
 
-@pytest.mark.parametrize("value", ["", "  ", "806C\n", "806\x00C", "x" * 81])
+def test_long_upload_name_keeps_suffix_and_ignores_oversize_legacy_segment(state_database, tmp_path):
+    client = RecordingMagicClient()
+    service, repository, admin = _push_service(state_database, tmp_path, client)
+    raw = service.pdm.files[0]
+    segment = "A" * 81
+    raw.update(document_no=f"Z{segment}080A001_{'板件' * 80}.GEN", file_path="files/physical.bin")
+    service.pdm.projects[0]["ship_no"] = "项目船号" * 30
+    draft = service.create_dispatch(document_id=raw["document_id"], machine_ip="10.1.133.197", user=admin)
+    with repository.connect() as connection:
+        connection.execute("UPDATE cutting_dispatches SET segment_name=%s WHERE dispatch_id=%s",
+                           (segment, draft["dispatch_id"]))
+    sent = service.execute_dispatch(draft["dispatch_id"], user=admin)
+    assert sent["status"] == "sent"
+    assert sent["segment_name"] is None
+    assert repository.get(draft["dispatch_id"])["segment_name"] is None
+    upload = client.uploads[0]
+    assert upload["file_path"].suffix == ".GEN"
+    assert upload["task_name"].endswith(".GEN")
+    assert len(upload["task_name"].encode("utf-8")) <= 255
+
+
+@pytest.mark.parametrize("value", ["806C\n", "806\x00C", "x" * 81])
 def test_execute_request_rejects_invalid_manual_segments(value):
     with pytest.raises(ValidationError):
         DispatchExecuteRequest(segment_name=value)
@@ -1287,5 +1300,7 @@ def test_execute_api_forwards_manual_segment_and_keeps_body_optional():
     user = {"role": "admin"}
     execute_dispatch_api("task-1", request, DispatchExecuteRequest(segment_name=" 806C "), user=user)
     execute_dispatch_api("task-2", request, user=user)
+    execute_dispatch_api("task-3", request, DispatchExecuteRequest(segment_name="  "), user=user)
     assert calls == [("task-1", {"user": user, "segment_name": "806C"}),
-                     ("task-2", {"user": user, "segment_name": None})]
+                     ("task-2", {"user": user, "segment_name": None}),
+                     ("task-3", {"user": user, "segment_name": None})]

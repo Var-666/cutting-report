@@ -91,6 +91,12 @@ const router = createRouter({
         },
         weldingRoutes,
         {
+          path: 'profile-cutting/reports',
+          name: 'profile-cutting-report',
+          component: () => import('../views/ProfileCuttingReportView.vue'),
+          meta: { title: '型材切割生产报表', icon: 'report', line: 'profile_cutting' },
+        },
+        {
           path: 'operations',
           component: () => import('../layouts/SettingsLayout.vue'),
           meta: { title: '系统运维', icon: 'activity' },

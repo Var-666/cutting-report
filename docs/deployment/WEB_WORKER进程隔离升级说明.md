@@ -1,20 +1,20 @@
 # Web、Scheduler、Consumer、Automation 部署、扩缩容与回退
 
-更新：2026-11-04，P7。仅支持同一主机、本地共享文件卷；默认1个Consumer，可按容量扩容。PostgreSQL队列本身可跨网络访问，不代表整个应用支持跨主机。
+仅支持同一主机的本地文件卷。Docker 部署包含应用和 PostgreSQL 两个常驻容器，应用在同一容器里运行独立角色进程，默认 1 个 Consumer。
 
 ## 角色与实例
 
-| Compose服务 | 入口 | 数量 / 职责 |
+| 角色 | 入口 | 数量 / 职责 |
 | --- | --- | --- |
-| app | app.main:app，Uvicorn workers=1 | 单Web，HTTP、鉴权、查询及任务提交；原下载/派发恢复保留 |
-| scheduler | python -m app.scheduler | 单Scheduler，生产周期任务入队；scheduler租约 |
-| worker | python -m app.worker | 1～N个Consumer，后台与报表消费；worker:实例ID租约 |
-| automation | python -m app.automation_worker | 单Automation，计划/补偿与SMTP；automation租约 |
+| Web | app.main:app，Uvicorn workers=1 | 单Web，HTTP、鉴权、查询及任务提交；原下载/派发恢复保留 |
+| Scheduler | python -m app.scheduler | 单Scheduler，生产周期任务入队；scheduler租约 |
+| Consumer | python -m app.worker | 1～N个Consumer，后台与报表消费；worker:实例ID租约 |
+| Automation | python -m app.automation_worker | 单Automation，计划/补偿与SMTP；automation租约 |
 | postgres | PostgreSQL 18.6 | 唯一状态库、任务队列、所有权、租约与心跳 |
 
 复用同一个应用镜像，后台角色不开端口。Scheduler不执行SQL报表/AI/PDF/SMTP；Consumer不调度周期任务、不启动邮件线程。自动化计划创建并关联原report_jobs，Consumer完成回调与Automation补偿通过原outbox唯一约束衔接，邮件发送未知时仍保持unknown且不自动重发。
 
-Docker Consumer用自身容器hostname作为实例ID，Compose显式清空共享CONSUMER_INSTANCE_ID并移除固定container_name。容器内重启保持该身份；重建容器可能产生新身份。原生部署必须显式设置不同CONSUMER_INSTANCE_ID，不能靠共享主机名区分进程。实例ID与每次获取租约生成的owner token不同，同ID第二个进程拒绝启动；重启得到新token。
+Docker 的 `app.docker_runtime` 按容器主机名和序号生成 Consumer ID，例如 `<hostname>-consumer-1`，并作为进程参数传入。重启同一容器保持 ID，重建容器时生成新 ID。原生部署为每个 Consumer 显式配置不同的 `CONSUMER_INSTANCE_ID`。实例 ID 与每次获得租约的 owner token 独立，同 ID 的第二个进程会被租约拒绝。
 
 ## 升级门槛与顺序
 
@@ -30,35 +30,26 @@ Docker Consumer用自身容器hostname作为实例ID，Compose显式清空共享
 docker compose run --rm migrate python scripts/manage_postgres.py schema
 # 仅旧PG全局Worker协议切换时执行，普通更新不重复准备
 docker compose run --rm migrate python scripts/manage_postgres.py prepare-consumers
-docker compose up -d --build app scheduler worker automation
+docker compose up -d --build --remove-orphans --wait --wait-timeout 180 app
 ```
 
 若存在旧worker租约记录，新Consumer拒绝启动并提示prepare-consumers。正常应用只用无DDL权限cutting_app，不自动迁移、不双写、不回退。准备步骤会有意调整执行态，操作前保留同批PG及文件备份。
 
 ## Compose与离线扩缩容
 
-.env中的CONSUMER_REPLICAS同时用于Compose部署数量和Web期望的最小健康Consumer数，默认1、至少1；不是每实例线程数。原生部署也使用同一参数声明期望容量。建议先验证1、2、3，更多副本依据CPU、内存、PG连接及外部系统容量决定，不能预设线性加速。
+在 `.env` 修改 `CONSUMER_REPLICAS` 后重建应用容器。该参数决定应用容器内的 Consumer 进程数和 Web 的最小健康实例期望，默认 1，原生部署继续用它声明期望容量。扩容时以容器整体 CPU、内存、PG 连接及外部系统容量为准。
 
 ```bash
-# 明确启动单Consumer；三个后台只依赖PG健康，不依赖Web或彼此先启动
-docker compose up -d --scale worker=1 app scheduler worker automation
-# 动态扩至两个、三个，仅变更Consumer
-docker compose up -d --no-deps --scale worker=2 worker
-docker compose up -d --no-deps --scale worker=3 worker
-# 缩回一个，不清空队列、不重启Scheduler/Automation
-docker compose up -d --no-deps --scale worker=1 worker
+# 将 .env 中的 CONSUMER_REPLICAS 写成需要的进程数，应用会短暂中断。
+docker compose up -d --no-deps --force-recreate --wait --wait-timeout 180 app
 docker compose ps
-docker compose logs --tail 100 worker
+docker compose logs --tail 100 app
 ```
 
-持久化副本数量可写CONSUMER_REPLICAS=2/3，再运行up；显式--scale仅覆盖该次实际副本数量，不改变Web加载的健康期望。若期望为3而只运行2个健康实例，后台状态为degraded；历史lost/stopped实例仍保留，但不扣减当前健康容量。永久调整期望时须重建Web及相应应用容器；默认期望1下临时扩缩容不需重启其他角色。宿主机.env冷配置变化须重建相应应用容器，资源容量修改须所有角色使用一致值；普通restart不更新环境。管理保存的产线、数据源及自动化/SMTP仍按各进程下一次操作热加载，不依赖共享Python内存。
-
-离线仍使用同一镜像和compose.yaml+compose.offline.yaml。start_offline_docker.sh先验证依赖镜像，再检查PG既有Schema，然后按CONSUMER_REPLICAS启动四类角色；不自动执行维护迁移。各副本均挂载当前backend/vendor和同机data/reports/logs，共享只读绑定使用SELinux z标签（[Docker官方语义](https://docs.docker.com/reference/compose-file/services/#volumes)），不使用会隔离副本访问的私有Z标签；P3锁目录必须是同一data/.coordination。
+离线使用同一镜像和两份 Compose 配置。启动脚本先验证依赖镜像与 PG Schema，再重建应用容器并等待整个应用就绪。当前程序从只读的 `backend`、`frontend/dist` 和 `vendor` 挂载加载，数据库及共享文件卷沿用原部署。
 
 ```bash
 ./scripts/linux/start_offline_docker.sh
-# 离线动态扩容；镜像已导入且与当前uv.lock匹配
-docker compose -f compose.yaml -f compose.offline.yaml up -d --no-build --pull never --no-deps --scale worker=3 worker
 ```
 
 ## 原生麒麟服务
@@ -89,13 +80,14 @@ SIGTERM后停止领取，报表执行收到取消检查，现有5秒有界等待
 ## 健康、诊断与记录保留
 
 ```bash
-docker compose exec scheduler python -m app.scheduler --health
-docker compose exec --index 1 worker python -m app.worker --health
-docker compose exec --index 2 worker python -m app.worker --health
-docker compose exec automation python -m app.automation_worker --health
+docker compose exec app python -m app.docker_runtime --health
+docker compose exec app python -m app.scheduler --health
+docker compose exec app python -m app.automation_worker --health
 ```
 
-Consumer探针只验证当前容器/原生实例的租约、报表线程、队列观测和停滞状态。Web健康保留原字段，增加workers.consumer_instances、consumer_running_count、consumer_lost_count和roles.worker汇总；正常/退化/不可用按期望容量及当前有效实例判断：健康数不足或有效实例停滞为degraded，无正常实例为unavailable。历史lost/stopped记录不扣减健康容量。PG故障返回503，不回退或把未持久化结果标成功。
+Docker 聚合探针检查 Web、PG 及 `background_ready`。单 Consumer 探针用 `docker compose exec app python -m app.worker --health --instance-id <实际实例ID>`，实例 ID 可从 Web 健康响应的 `workers.consumer_instances` 查看。正常、退化和不可用按期望容量和有效租约判断。历史失联或停止实例不扣减健康容量，PG 故障返回 503。
+
+任一角色进程意外退出时，管理进程向其余角色发送 SIGTERM，最多等待 25 秒，然后结束应用容器，由 Docker 重启策略恢复。正常停止也先发送 SIGTERM，PostgreSQL 可继续运行。
 
 公开健康递归移除配置比较指纹；配置诊断保留旧worker字段并按实例展示consumers快照、版本与差异，实例ID不是共享配置一致性项。资源API保留worker字段，在roles中增加worker:实例ID的本进程SQL观测，不能声称全局实时计数。
 
@@ -112,5 +104,7 @@ CONSUMER_OPERATION_CONCURRENCY默认4、CONSUMER_ANALYSIS_CONCURRENCY默认10，
 ## 验证与回退
 
 隔离验证范围、连接与队列观测见[容量验证](PostgreSQL并发与队列容量验证.md)。测试证明领取、租约、恢复和配额边界，不承诺生产线性加速或现场迁移成功。
+
+如果只切换了容器布局，先停止新应用。确认旧程序、镜像和 Compose 与当前 PG Schema 兼容后，可从保留的旧部署目录重新启动旧服务，继续使用同一批卷。
 
 回退必须先停止所有新Consumer及其余角色，确认退出并保留同批PG/配置/文件备份，处理未完成任务和未知副作用，再恢复匹配P6的PG备份及源码/镜像。003新增Schema版本使旧二进制拒绝启动；不能只换镜像或删除版本行来宣称已回退。需要保留升级后业务数据时须单独制定回迁流程，不擅自覆盖。更早SQLite版本也不能只换连接字符串恢复。

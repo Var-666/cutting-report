@@ -13,6 +13,7 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from app.core.process_lock import FileLock
+from app.core.file_names import file_suffix, fit_file_name
 from app.database.sqlserver import sqlserver_driver_errors
 from app.services.file_source import FileSourceError, normalize_relative_path
 
@@ -27,11 +28,9 @@ class DownloadError(RuntimeError):
         self.download_id = download_id
 
 
-def safe_component(value, limit=65):
+def safe_component(value: str) -> str:
     cleaned = "".join(char for char in str(value) if unicodedata.category(char) not in {"Cc", "Cf"})
-    cleaned = re.sub(r'[<>:"/\\|?*]', "_", cleaned).strip(" .")[:limit].rstrip(" .")
-    while len(cleaned.encode("utf-8")) > limit * 2:
-        cleaned = cleaned[:-1]
+    cleaned = re.sub(r'[<>:"/\\|?*]', "_", cleaned).strip(" .")
     if re.match(r"^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)", cleaned, re.I):
         cleaned = "_" + cleaned
     return cleaned or "未命名"
@@ -39,16 +38,14 @@ def safe_component(value, limit=65):
 
 def download_filename(document_no, version, relative_path):
     original = PurePosixPath(normalize_relative_path(relative_path)).name
-    extension = PurePosixPath(original).suffix
-    if not re.fullmatch(r"\.[A-Za-z0-9]{1,12}", extension):
-        extension = ".bin"
-    # PDM DocumentNo is the user-facing file name. Keep it unchanged except for
-    # Windows-safe normalization; only recover the physical file extension when
-    # DocumentNo itself has none. Versions remain metadata, not part of the name.
-    title = safe_component(document_no or original, 110)
-    if re.fullmatch(r"\.[A-Za-z0-9]{1,12}", PurePosixPath(title).suffix):
-        return title
-    return f"{title}{extension}"
+    source_name = (document_no or original).rstrip()
+    title = safe_component(source_name)
+    if not file_suffix(source_name) or not file_suffix(title):
+        title += file_suffix(safe_component(original)) or ".bin"
+    try:
+        return fit_file_name(title, 240)
+    except ValueError as exc:
+        raise DownloadError(str(exc)) from None
 
 
 def build_catalog_path(pdm, raw):

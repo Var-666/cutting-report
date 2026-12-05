@@ -35,13 +35,14 @@ def report_provider(context: DatabaseServices, line_id: str) -> ProductionReport
     if not context.catalog.get(line_id).enabled:
         raise ValueError("产线已停用")
     line = context.lines.get(line_id)
-    if line is None:
+    provider = line.report_provider if line else None
+    if provider is None:
         raise ValueError('产线没有登记报表服务')
-    return line.report_provider
+    return provider
 
 
 def report_providers(context: DatabaseServices) -> Iterator[tuple[str, ProductionReportProvider[Any]]]:
     for line_id, line in context.lines.items():
-        if line.config.enabled:
-            yield line_id, line.report_provider
+        if line.config.enabled and (provider := line.report_provider) is not None:
+            yield line_id, provider
     yield from context.shared_reports.items()

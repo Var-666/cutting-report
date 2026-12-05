@@ -35,6 +35,7 @@ const leadershipMetrics = {
 const reportMetricIcons = {
   workshop: { F001: 'tasks', F002: 'ruler', F003: 'clock', F004: 'check' },
   equipment: { F001: 'tasks', F002: 'clock', F003: 'wind', F004: 'zap' },
+  profile_cutting: {},
 } satisfies Record<string, Record<string, string>>
 
 function duration(seconds: number) {

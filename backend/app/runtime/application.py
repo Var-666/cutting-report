@@ -9,7 +9,7 @@ import logging
 from app.core.operations_logging import event
 
 from app.config import Settings
-from app.device_config import ProductionLineCatalog, load_line_catalog
+from app.device_config import ProductionLineCatalog
 from app.runtime.production_lines import ProductionLineRuntime
 from app.modules.cutting.runtime import build_cutting_line
 from app.modules.reports.repository import MetadataRepository
@@ -48,11 +48,12 @@ from app.database.coordination import CoordinationRepository
 from app.core.sql_capacity import SqlCapacity
 from app.services.worker_status import WorkerStatusReader
 from app.services.operations_service import OperationsService
-from app.runtime.database import DatabaseRuntime, DatabaseServices, source_bindings, validate_sources
+from app.runtime.database import DatabaseRuntime, DatabaseServices, configured_line_catalog, source_bindings, validate_sources
 from app.database.sqlserver import SqlServerClient
 from app.database.hr import HrRepository
 from app.database.magic_box import MagicBoxConfigRepository
 from app.modules.welding.runtime import build_welding_line
+from app.modules.profile_cutting.runtime import build_profile_cutting_line
 from app.database.source_registry import DatabaseSourceRegistry, SourceNotFound
 from app.database.bm_projects import BmProjectRepository
 from app.services.ship_name_service import ShipNameService
@@ -117,7 +118,7 @@ def build_runtime(settings: Settings, *, role: Literal["web", "scheduler", "work
 
 
 def _build_runtime(settings: Settings, database: PostgresDatabase, *, role: Literal["web", "scheduler", "worker", "automation"]) -> ApplicationRuntime:
-    catalog = load_line_catalog(settings.production_lines_json)
+    catalog = configured_line_catalog(settings)
     database_sources = DatabaseSourceRegistry.from_json(settings.database_sources_json, bindings=source_bindings(settings, catalog), capacity=SqlCapacity(settings))
     validate_sources(settings, catalog, database_sources)
     coordination = CoordinationRepository(database)
@@ -139,11 +140,14 @@ def _build_runtime(settings: Settings, database: PostgresDatabase, *, role: Lite
                       report_snapshots=report_snapshots, coordination=coordination)
     welding = partial(build_welding_line, database=database, report_snapshots=report_snapshots,
                       coordination=coordination)
+    profile_cutting = partial(build_profile_cutting_line, database=database, report_snapshots=report_snapshots,
+                              coordination=coordination)
 
     from app.modules.reports.cache_policy import REPORT_CACHE_FIELDS
     cache_fields = tuple(REPORT_CACHE_FIELDS.values())
     builders = {"cutting": (cutting, ("data_source_mode", "llm_model", *cache_fields), ("bm",)),
-                "welding": (welding, ("llm_model", *cache_fields), ())}
+                "welding": (welding, ("llm_model", *cache_fields), ()),
+                "profile_cutting": (profile_cutting, ("llm_model", "llm_enabled", *cache_fields), ())}
 
     def build_lines(configuration: Settings, catalog: ProductionLineCatalog, sources: DatabaseSourceRegistry,
                     previous: DatabaseServices | None = None) -> dict[str, ProductionLineRuntime]:
@@ -210,10 +214,9 @@ def _build_runtime(settings: Settings, database: PostgresDatabase, *, role: Lite
     )
     if role == "web":
         dispatches.recover_interrupted(cutting_dispatch._now())
-    def rebuild_database_services(configuration: Settings, sources: DatabaseSourceRegistry) -> DatabaseServices:
+    def rebuild_database_services(configuration: Settings, updated_catalog: ProductionLineCatalog,
+                                  sources: DatabaseSourceRegistry) -> DatabaseServices:
         previous = database_runtime.current_context
-        updated_catalog = load_line_catalog(configuration.production_lines_json)
-        sources.validate_lines(updated_catalog, demo=configuration.effective_data_source_mode == "demo")
         updated_lines = build_lines(configuration, updated_catalog, sources, previous)
         def unchanged_binding(key_field: str, flag_field: str) -> bool:
             before, after = getattr(previous.settings, key_field), getattr(configuration, key_field)

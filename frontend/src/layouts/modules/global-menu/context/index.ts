@@ -169,7 +169,7 @@ export function useMenu() {
     const name = route.name as string;
 
     const routeName = (hideInMenu ? activeMenu : name) || name;
-    if (routeName === 'welding-report') return routeStore.primaryKey;
+    if (routeName === 'welding-report' || routeName === 'profile-cutting-report') return routeStore.primaryKey;
 
     return ['settings', 'operations'].includes(routeName) ? `/admin/${routeName}` : routeName;
   });

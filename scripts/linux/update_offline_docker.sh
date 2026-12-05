@@ -14,7 +14,7 @@ compose=(docker compose -f "$PROJECT_ROOT/compose.yaml" -f "$PROJECT_ROOT/compos
 failed() {
   local code="${1:-$?}"
   trap - ERR INT TERM
-  if $started; then "${compose[@]}" stop app scheduler worker automation >&2 || true; fi
+  if $started; then "${compose[@]}" stop app >&2 || true; fi
   echo "[失败] 阶段：${stage}。保留现有数据，不自动回退。" >&2
   [[ -z "$backup_dir" ]] || echo "备份：$backup_dir" >&2
   exit "$code"
@@ -45,8 +45,16 @@ for pair in data reports logs; do
   [[ "$(docker inspect --format "{{range .Mounts}}{{if eq .Destination \"/app/$pair\"}}{{.Name}}{{end}}{{end}}" "$app")" == "cutting-report_cutting_$pair" ]] || fail "旧文件卷不匹配：$pair"
 done
 [[ "$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql"}}{{.Name}}{{end}}{{end}}' "$pg")" == cutting-report_postgres_data ]] || fail '旧PostgreSQL卷不匹配。'
-image="$("${compose[@]}" config --images app scheduler worker automation | sed '/^postgres:/d' | sort -u)"
-[[ -n "$image" && "$image" != *$'\n'* ]] || fail '四个应用角色的镜像不一致。'
+image="$("${compose[@]}" config --images app | sed '/^postgres:/d' | sort -u)"
+[[ -n "$image" && "$image" != *$'\n'* ]] || fail '无法确定应用运行镜像。'
+old_services="$("${old[@]}" config --services)"
+old_app_services=()
+while IFS= read -r service; do
+  case "$service" in
+    app|scheduler|worker|automation) old_app_services+=("$service") ;;
+  esac
+done <<< "$old_services"
+[[ ${#old_app_services[@]} -gt 0 ]] || fail '旧部署缺少应用服务定义。'
 
 # Verify the extracted package and existing PG credentials before stopping services.
 docker run --rm --user 0:0 --network none \
@@ -76,7 +84,7 @@ echo "备份：$backup_dir"
 cp -p "$OLD_DIR/.env" "$backup_dir/env.before"
 cp -p "$OLD_DIR/compose.yaml" "$OLD_DIR/compose.offline.yaml" "$backup_dir/"
 stage='停止应用并备份'
-"${old[@]}" stop app scheduler worker automation
+"${old[@]}" stop "${old_app_services[@]}"
 "${old[@]}" exec -T postgres sh -ec 'pg_dump -U postgres -d "$POSTGRES_DB" -Fc' > "$backup_dir/postgres.dump"
 [[ -s "$backup_dir/postgres.dump" ]] || fail 'PG备份为空。'
 docker run --rm --user 0:0 --network none \
@@ -92,11 +100,4 @@ stage='追加数据库迁移'
 stage='启动及健康检查'
 started=true
 "$SCRIPT_DIR/start_offline_docker.sh"
-"${compose[@]}" up -d --no-build --pull never --wait --wait-timeout 180 app scheduler worker automation
-"${compose[@]}" exec -T app python - <<'PY'
-import json, urllib.request
-r = json.load(urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=10))
-assert r['success'] and r['data']['background_ready'], '应用或后台未就绪'
-PY
-"${compose[@]}" ps
 echo "[成功] 程序更新完成，备份保留在：$backup_dir"

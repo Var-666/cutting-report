@@ -200,8 +200,13 @@ def test_file_list_and_search_preserve_pdm_file_type(state_database, tmp_path, f
         return await call_next(request)
 
     with TestClient(app) as client:
+        files = client.get('/api/v1/cutting/files', params={
+            'project_id': raw['project_id'], 'catalog_id': raw['catalog_id'], 'file_format': '.GEN',
+        })
+        assert files.status_code == 200, files.text
+        assert files.json()['data']['file_formats'] == ['.gen']
         responses = [
-            client.get('/api/v1/cutting/files', params={'project_id': raw['project_id']}),
+            files,
             client.post('/api/v1/cutting/files/search', json={
                 'filters': {'rules': [{'field': 'document_id', 'operator': 'eq', 'value': raw['document_id']}]},
             }),

@@ -308,8 +308,9 @@ class WorkerProcess:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--health", action="store_true")
+    parser.add_argument("--instance-id", help="Consumer instance ID for a supervised process")
     args = parser.parse_args()
-    settings = Settings()
+    settings = Settings(consumer_instance_id=args.instance_id) if args.instance_id is not None else Settings()
     if args.health:
         return role_health(settings, f'worker:{consumer_identity(settings)}')
     with configured_logging(settings.logs_dir, 'worker', consumer_identity(settings), settings.operations_log_retention_days) as logs:

@@ -144,7 +144,7 @@ test('dispatch names editable fields by file and blocks confirmation during a se
   }
   const batch = {
     visible: true, saving: false, resultsReady: false, items: [item], completed: 0, total: 1,
-    currentFilename: '', error: '', nonStandardConfirmed: false, overrideConfirmed: false,
+    currentFilename: '', error: '',
   }
   const wrapper = mount(DispatchBatchDialog, {
     props: { pushBatch: batch, machines: [], machineName: String, canPush: true, machineIp: 'fixture', bulkQuantity: 1 },
@@ -157,7 +157,7 @@ test('dispatch names editable fields by file and blocks confirmation during a se
   const thickness = dialog.get('input[aria-label="one.gen 板厚"]')
   expect(thickness.attributes('inputmode')).toBe('decimal')
   await material.setValue('B0')
-  expect(wrapper.emitted('parametersChanged')).toHaveLength(1)
+  expect(item.material).toBe('B0')
   await wrapper.setProps({ pushBatch: { ...batch, saving: true } })
   const sending = wrapper.get('[role="dialog"][aria-modal="true"]')
   expect(sending.attributes('aria-busy')).toBe('true')

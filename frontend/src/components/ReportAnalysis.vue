@@ -164,6 +164,7 @@ const weldingMetrics = computed(() => welding.value ? weldingKpis('daily', weldi
       <p class="analysis-time">生成时间：{{ analysis.generated_at || '--' }}</p>
     </template>
     <div v-else-if="!loading && !error" class="analysis-state">{{ emptyMessage }}</div>
+    <slot name="fallback" />
   </section>
 </template>
 

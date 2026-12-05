@@ -29,7 +29,7 @@
    docker compose build app
    docker compose up -d --wait postgres
    docker compose run --rm --no-deps migrate python scripts/manage_postgres.py schema
-   docker compose up -d --wait --wait-timeout 180 app scheduler worker automation
+   docker compose up -d --wait --wait-timeout 180 app
    docker compose ps
    ```
 

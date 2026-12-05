@@ -5,8 +5,8 @@
 | 脚本 | 用途与边界 |
 | --- | --- |
 | `build_docker_package.py` | 构建前端并生成带SHA-256清单的源码ZIP，不生成镜像或收录运行数据 |
-| `linux/start_offline_docker.sh` | 校验配套镜像与现有PG结构，启动四角色；不安装Schema或迁移历史 |
-| `linux/update_offline_docker.sh` | 已完成PG/Consumer切换后的普通更新；预检、停四角色、备份、追加迁移及启动 |
+| `linux/start_offline_docker.sh` | 校验配套镜像与 PG 结构，启动单一应用容器并等待四种进程就绪 |
+| `linux/update_offline_docker.sh` | 已有 PG 部署更新。预检、停止旧应用、备份、追加迁移并启动新应用容器 |
 | `linux/install_kylin.sh`、`start_kylin.sh` | 麒麟原生安装及按web/scheduler/worker/automation角色启动 |
 | `migrate_production_lines.py` | 一次性转换旧连接/设备配置，保护密码、原子写入；发现旧SQLite库拒绝操作，不连接生产库 |
 | `manage_postgres.py` | PG结构安装、状态校验及停机Consumer协议维护，不支持SQLite导入 |

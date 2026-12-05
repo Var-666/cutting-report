@@ -31,7 +31,7 @@ function mountDialog(files = [file('one'), file('two')]) {
       return () => h(DispatchBatchDialog, { pushBatch: state.pushBatch, bulkQuantity: state.bulkQuantity.value, machineIp: inputs.dispatchForm.machineIp,
         machines: [{ machine_ip: '10.147.1.40', online: true }, { machine_ip: '10.147.1.38', online: false }], machineName: ip => ip.endsWith('.40') ? '20kW 切割机' : '30kW 切割机', canPush: inputs.systemStatus.value.can_push,
         'onUpdate:bulkQuantity': value => { state.bulkQuantity.value = value }, 'onUpdate:machineIp': value => { inputs.dispatchForm.machineIp = value },
-        onClose: state.closePushBatch, onSubmit: state.submitPushBatch, onApplyQuantity: state.applyBulkQuantity, onParametersChanged: state.invalidateBatchConfirmation,
+        onClose: state.closePushBatch, onSubmit: state.submitPushBatch, onApplyQuantity: state.applyBulkQuantity,
         onRemove: state.removePushBatchItem, onRetry: state.retryBatchItem, onCheck: state.checkBatchItem, onRefreshCatalog: state.refreshBatchCatalog,
       })
     },
@@ -46,14 +46,8 @@ function mountDialog(files = [file('one'), file('two')]) {
         const props = control.props('inputProps')
         return props?.name === label || props?.['aria-label'] === label
       })
-      if (number) number.vm.$emit('update:value', Number(value))
+      if (number) number.vm.$emit('update:value', value === '' ? null : Number(value))
       else await wrapper.get(`input[aria-label="${label}"]`).setValue(value)
-      await flush()
-    },
-    async check(label) {
-      const control = wrapper.findAll('[role="checkbox"]').find(candidate => candidate.text().includes(label))
-      assert.ok(control, label)
-      await control.trigger('click')
       await flush()
     },
   }
@@ -62,7 +56,8 @@ function mountDialog(files = [file('one'), file('two')]) {
 test('batch dialog renders recognition/results separately and edits quantities and machine selection', async () => {
   const dialog = mountDialog()
   assert.equal(dialog.state.pushBatchDirty.value, false)
-  for (const label of ['文件名', '命名检查', '识别材质', '识别板厚（mm）', '分段名', '参数核对', '派发状态', '任务编号', '处理说明', '20kW 切割机', '30kW 切割机']) assert.ok(dialog.text().includes(label), label)
+  for (const label of ['文件名', '识别材质', '识别板厚（mm）', '分段名', '参数有误', '派发状态', '任务编号', '处理说明', '20kW 切割机', '30kW 切割机']) assert.ok(dialog.text().includes(label), label)
+  assert.ok(!dialog.text().includes('命名检查'))
   assert.ok(dialog.field('Z806C080A001.gen 材质'))
   assert.ok(dialog.field('Z806C080A001.gen 板厚'))
   assert.ok(dialog.field('Z806C080A001.gen 数量'))
@@ -72,12 +67,7 @@ test('batch dialog renders recognition/results separately and edits quantities a
   await dialog.fill('bulk_quantity', '3'); await dialog.click('应用到全部')
   assert.deepEqual(dialog.state.pushBatch.items.map(item => item.quantity), [3, 3])
   await dialog.fill('Z806C080A001.gen 板厚', '9')
-  assert.equal(dialog.button('确认并顺序派发').element.disabled, true)
-  await dialog.check('与标准名不一致')
   assert.equal(dialog.button('确认并顺序派发').element.disabled, false)
-  await dialog.fill('Z806C080A001.gen 板厚', '10')
-  assert.equal(dialog.state.pushBatch.overrideConfirmed, false)
-  assert.equal(dialog.button('确认并顺序派发').element.disabled, true)
   assert.equal(dialog.state.pushBatchDirty.value, true)
   dialog.state.closePushBatch()
   dialog.state.openPushBatch()
@@ -87,16 +77,42 @@ test('batch dialog renders recognition/results separately and edits quantities a
   assert.deepEqual(dialog.state.pushBatch.items.map(item => item.quantity), [1, 1])
 })
 
-test('manual files require all parameters and explicit review; removing a row updates selected files', async () => {
-  const dialog = mountDialog([file('manual', 'custom.gen')])
-  assert.equal(dialog.button('确认派发').element.disabled, true)
-  await dialog.fill('custom.gen 分段名', '410S'); await dialog.fill('custom.gen 材质', 'B0'); await dialog.fill('custom.gen 板厚', '12')
-  assert.equal(dialog.button('确认派发').element.disabled, true)
-  await dialog.check('非标准文件名')
+test('tank files dispatch with all four optional parameters left blank', async () => {
+  const name = 'GTBB008X7NI901.gen'
+  const calls = []
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (value, options) => {
+    const url = new URL(value, 'http://localhost')
+    calls.push({ path: url.pathname, body: options.body })
+    if (url.pathname.endsWith('/batch')) return response({ items: [{ document_id: 'manual', status: 'created', dispatch: { dispatch_id: 'tank-task' } }] })
+    if (url.pathname.endsWith('/execute')) return response({})
+    throw new Error(`Unexpected request ${url.pathname}`)
+  })
+  const dialog = mountDialog([file('manual', name)])
+  await dialog.fill(`${name} 数量`, '')
   assert.equal(dialog.button('确认派发').element.disabled, false)
+  await dialog.click('确认派发')
+  assert.deepEqual(JSON.parse(calls[0].body).items, [{
+    document_id: 'manual', version_id: 'v1', file_path: 'files/manual.gen',
+    material: null, thickness: null, quantity: 1,
+  }])
+  assert.deepEqual(calls[1], { path: '/api/v1/cutting/dispatches/tank-task/execute', body: undefined })
+  assert.ok(dialog.text().includes('已推送 1'))
+})
+
+test('removing a row updates selected files', async () => {
+  const dialog = mountDialog([file('manual', 'GTBB008X7NI901.gen')])
   await dialog.click('移除')
   assert.equal(dialog.inputs.selectedFiles.value.size, 0)
   assert.equal(dialog.state.pushBatch.visible, false)
+})
+
+test('an overlong inferred segment is left blank and remains editable', () => {
+  const name = 'Z' + 'A'.repeat(81) + '080A001.gen'
+  const dialog = mountDialog([file('long-segment', name)])
+  const segment = dialog.field(name + ' 分段名')
+  assert.equal(segment.element.value, '')
+  assert.equal(segment.element.disabled, false)
+  assert.equal(dialog.button('确认派发').element.disabled, false)
 })
 
 test('saving locks controls and executes in order, then shows independent dispatch results', async () => {

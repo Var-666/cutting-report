@@ -4,7 +4,7 @@ import type { CuttingFile, CuttingStatus, DispatchCreationResult } from '../type
 import { computed, reactive, ref } from 'vue'
 import { createCuttingDispatchBatch, executeCuttingDispatch, getCuttingDispatch } from '../api/dispatch'
 import { parseCuttingInstructionFilename } from '../utils/cuttingInstructionName'
-import { cuttingFileKey as fileKey, matchesDispatchParameters, batchItemError, hasNameMismatch, batchStatusLabel, isStaleFileError } from '../utils/cuttingDispatchBatch'
+import { cuttingFileKey as fileKey, matchesDispatchParameters, batchItemError, isStaleFileError } from '../utils/cuttingDispatchBatch'
 import { toError } from '../utils/errors'
 
 export function useCuttingDispatchBatch({ selectedFiles, clearSelectedFiles, dispatchForm, systemStatus, operatingId, loadHistory, refreshVisibleFileStatuses, loadFiles, showNotice }: {
@@ -28,13 +28,11 @@ export function useCuttingDispatchBatch({ selectedFiles, clearSelectedFiles, dis
     total: 0,
     currentFilename: '',
     error: '',
-    nonStandardConfirmed: false,
-    overrideConfirmed: false,
   })
   const originalMachine = ref('')
   const pushBatchDirty = computed(() => pushBatch.visible && !pushBatch.resultsReady && (
     dispatchForm.machineIp !== originalMachine.value
-    || bulkQuantity.value !== 1 || pushBatch.nonStandardConfirmed || pushBatch.overrideConfirmed
+    || bulkQuantity.value !== 1
     || pushBatch.items.some(item =>
       item.segmentName !== (item.parsed?.intermediateProduct ?? '')
       || item.material !== (item.parsed?.material ?? '')
@@ -42,8 +40,6 @@ export function useCuttingDispatchBatch({ selectedFiles, clearSelectedFiles, dis
   ))
   const pushBatchOpen = computed(() => pushBatch.visible)
   const invalidBatchCount = computed(() => pushBatch.items.filter((item) => batchItemError(item)).length)
-  const nonStandardBatchCount = computed(() => pushBatch.items.filter((item) => !item.parsed).length)
-  const overrideBatchCount = computed(() => pushBatch.items.filter((item) => hasNameMismatch(item)).length)
   const batchStatusCounts = computed(() => {
     const counts: Record<string, number> = { sent: 0, duplicate: 0, failed: 0, pending: 0 }
     pushBatch.items.forEach((item) => {
@@ -89,8 +85,6 @@ export function useCuttingDispatchBatch({ selectedFiles, clearSelectedFiles, dis
     pushBatch.total = pushBatch.items.length
     pushBatch.currentFilename = ''
     pushBatch.error = ''
-    pushBatch.nonStandardConfirmed = false
-    pushBatch.overrideConfirmed = false
     pushBatch.resultsReady = false
     bulkQuantity.value = 1
     originalMachine.value = dispatchForm.machineIp
@@ -120,13 +114,7 @@ export function useCuttingDispatchBatch({ selectedFiles, clearSelectedFiles, dis
       return
     }
     pushBatch.items.forEach((item) => { item.quantity = quantity })
-    if (nonStandardBatchCount.value) pushBatch.nonStandardConfirmed = false
     pushBatch.error = ''
-  }
-
-  function invalidateBatchConfirmation(item: PushBatchItem) {
-    if (item.parsed) pushBatch.overrideConfirmed = false
-    else pushBatch.nonStandardConfirmed = false
   }
 
   function batchRequestItem(item: PushBatchItem) {
@@ -134,10 +122,9 @@ export function useCuttingDispatchBatch({ selectedFiles, clearSelectedFiles, dis
       document_id: item.documentId,
       version_id: item.versionId,
       file_path: item.filePath,
-      material: String(item.material).trim(),
-      thickness: Number(item.thickness),
-      quantity: Number(item.quantity),
-      name_check_confirmed: item.parsed ? hasNameMismatch(item) && pushBatch.overrideConfirmed : pushBatch.nonStandardConfirmed,
+      material: item.material.trim() || null,
+      thickness: item.thickness === '' ? null : Number(item.thickness),
+      quantity: item.quantity ?? 1,
     }
   }
 
@@ -157,9 +144,10 @@ export function useCuttingDispatchBatch({ selectedFiles, clearSelectedFiles, dis
   }
 
 
-  async function syncBatchItem(item: PushBatchItem) {
+  async function syncBatchItem(item: PushBatchItem, executionError = '') {
     const current = await getCuttingDispatch(item.dispatchId)
     const matching = matchesDispatchParameters(current, item, dispatchForm.machineIp)
+    const latestError = executionError || current.last_error
     item.statusChecked = true
     item.retryable = Boolean(current.can_execute) && matching
     if (!matching) {
@@ -168,12 +156,14 @@ export function useCuttingDispatchBatch({ selectedFiles, clearSelectedFiles, dis
       item.status = 'sent'
       item.error = ''
     } else if (!current.can_execute) {
-      item.error = `${current.last_error || current.status_label}；${current.stage_label}，请核对派发记录和魔盒状态`
+      if (latestError || !item.error) {
+        item.error = `${latestError || current.status_label}；${current.stage_label}，请核对派发记录和魔盒状态`
+      }
     } else if (item.status === 'duplicate') {
       item.error = '已有同参数任务，可以核对后继续执行'
     } else {
       item.status = 'failed'
-      item.error = current.last_error || '当前任务可安全重试'
+      item.error = latestError || item.error || '当前任务可安全重试'
     }
     return current
   }
@@ -193,7 +183,7 @@ export function useCuttingDispatchBatch({ selectedFiles, clearSelectedFiles, dis
       item.status = 'failed'
       item.error = error.message
       try {
-        await syncBatchItem(item)
+        await syncBatchItem(item, error.message)
       } catch {
         item.error = `${error.message}；任务状态未知，请先核对状态，不要重复上传`
       }
@@ -224,15 +214,7 @@ export function useCuttingDispatchBatch({ selectedFiles, clearSelectedFiles, dis
       return
     }
     if (invalidBatchCount.value) {
-      pushBatch.error = `还有 ${invalidBatchCount.value} 个文件的加工参数不完整，请先补充。`
-      return
-    }
-    if (nonStandardBatchCount.value && !pushBatch.nonStandardConfirmed) {
-      pushBatch.error = `请先确认已人工核对 ${nonStandardBatchCount.value} 个非标准文件名及其加工参数。`
-      return
-    }
-    if (overrideBatchCount.value && !pushBatch.overrideConfirmed) {
-      pushBatch.error = `有 ${overrideBatchCount.value} 个文件的参数与标准文件名不一致，请先人工核对并确认。`
+      pushBatch.error = `还有 ${invalidBatchCount.value} 个文件的加工参数有误，请先修正。`
       return
     }
     if (!systemStatus.value?.can_push) {
@@ -342,7 +324,7 @@ export function useCuttingDispatchBatch({ selectedFiles, clearSelectedFiles, dis
     await loadFiles(1)
   }
 
-  return { bulkQuantity, pushBatch, pushBatchOpen, pushBatchDirty, invalidBatchCount, nonStandardBatchCount, overrideBatchCount, batchStatusCounts, batchItemError, hasNameMismatch, openPushBatch, closePushBatch, removePushBatchItem, applyBulkQuantity, invalidateBatchConfirmation, batchStatusLabel, isStaleFileError, submitPushBatch, retryBatchItem, checkBatchItem, refreshBatchCatalog }
+  return { bulkQuantity, pushBatch, pushBatchOpen, pushBatchDirty, invalidBatchCount, batchStatusCounts, batchItemError, openPushBatch, closePushBatch, removePushBatchItem, applyBulkQuantity, submitPushBatch, retryBatchItem, checkBatchItem, refreshBatchCatalog }
 }
 
 export type PushBatchState = ReturnType<typeof useCuttingDispatchBatch>['pushBatch']

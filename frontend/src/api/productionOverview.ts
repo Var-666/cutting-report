@@ -2,6 +2,8 @@ import type { ProductionLine } from '../types/devices'
 import type { ReportDataMeta } from './generated/types.gen'
 import type { LeadershipReport } from '../types/reports'
 import { getLeadershipReport } from './cutting.ts'
+import { getProfileCuttingMonthly } from './profileCutting.ts'
+import { reportToday } from './reportDates.ts'
 import { getWeldingReport } from './welding.ts'
 
 export interface ProductionOverview {
@@ -46,6 +48,22 @@ export async function getProductionOverview(line: ProductionLine, month: string,
       ],
       ...freshness, timezone: null, empty: !preparing && total.task_count === 0,
       demo: report.source_mode === 'demo',
+    }
+  }
+  if (line.type === 'profile_cutting') {
+    const report = await getProfileCuttingMonthly(line.id, reportToday(), { signal, mode, onPreparing })
+    const total = report.rows.find(row => row.period.slice(0, 7) === month)
+    if (!total) throw new Error('本月型材切割汇总暂不可用，请重试。')
+    const meta = report.meta.report_data
+    return {
+      metrics: [
+        { title: '完工原料', value: total.lot_count, unit: '份', precision: 0 },
+        { title: '切割长度', value: total.cut_length_m, unit: '米', precision: 3 },
+        { title: '套料零件', value: total.part_count, unit: '件', precision: 0 },
+      ],
+      dataAsOf: meta.data_as_of || null, source: meta.source, timezone: 'Asia/Shanghai',
+      stale: meta.stale, refreshing: meta.refreshing, refreshFailed: meta.refresh_failed,
+      empty: total.lot_count === 0, preparing: false,
     }
   }
   const report = await getWeldingReport('daily', { ...overviewPeriod(month), page: 1, page_size: 10 }, signal, force, { lineId: line.id, onPreparing, mode })

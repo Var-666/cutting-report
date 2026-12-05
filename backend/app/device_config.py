@@ -11,6 +11,7 @@ from pydantic import (
 
 
 ConfigText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)]
+ProductionLineType = Literal["cutting", "welding", "profile_cutting"]
 
 
 class ConfigModel(BaseModel):
@@ -45,7 +46,7 @@ class DeviceAlarmConfig(ConfigModel):
 class ProductionLineInstance(ConfigModel):
     id: ConfigText
     name: ConfigText
-    type: Literal["cutting", "welding"]
+    type: ProductionLineType
     source_key: Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_-]{0,63}$")]
     enabled: bool = True
     # Physical identity is separate from the stable line key used by historical device_id columns.
@@ -72,9 +73,11 @@ class ProductionLineInstance(ConfigModel):
             if self.energy and self.machine_no.casefold() not in {x.casefold() for x in self.energy.equipment_ids}:
                 raise ValueError("能耗设备范围必须包含生产设备编号")
         elif any((self.device_id, self.machine_no, self.energy, self.alarm)):
-            raise ValueError("焊接线不使用切割设备配置")
+            raise ValueError("此产线不使用切割设备配置")
+        if self.type == "profile_cutting" and self.timezone != "Asia/Shanghai":
+            raise ValueError("型材切割须使用北京时间")
         if len(set(self.device_nos)) != len(self.device_nos) or any(x < 0 for x in self.device_nos):
-            raise ValueError("焊接设备范围必须唯一且非负")
+            raise ValueError("设备范围必须唯一且非负")
         return self
 
 
@@ -112,6 +115,8 @@ class ProductionLineCatalog(ConfigModel):
                     own = {x.casefold() for x in (line.machine_no, *(line.energy.equipment_ids if line.energy else ()))}
                     theirs = {x.casefold() for x in (other.machine_no, *(other.energy.equipment_ids if other.energy else ()))}
                     overlap = bool(own & theirs)
+                elif line.type == "profile_cutting":
+                    raise ValueError("型材切割按数据库统计，每个数据源只能绑定一条型材切割产线")
                 else:
                     overlap = not line.device_nos or not other.device_nos or bool(set(line.device_nos) & set(other.device_nos))
                 if overlap:
@@ -144,7 +149,7 @@ def load_line_catalog(value: str) -> ProductionLineCatalog:
 class PublicProductionLine(ConfigModel):
     id: str
     name: str
-    type: Literal["cutting", "welding"]
+    type: ProductionLineType
     source_key: str
     enabled: bool
     type_name: str

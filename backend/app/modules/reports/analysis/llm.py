@@ -21,7 +21,7 @@ from app.config import Settings
 from app.database.postgres import PostgresDatabase
 from app.models.domain import AnalysisResult
 from app.models.analysis_brief import BriefInput
-from app.modules.reports.analysis.prompts import analysis_system_prompt
+from app.modules.reports.analysis.prompts import BRIEF_REPORT_TYPES, analysis_system_prompt
 from app.modules.reports.analysis.brief import model_context
 from app.modules.reports.analysis.brief_validation import validate_brief, validate_welding_quantities
 from app.services.llm_usage_service import record_llm_call
@@ -371,15 +371,15 @@ class LlmService:
     def analyze_context(self, report_type: str, context: dict[str, Any]) -> AnalysisResult:
         if not self.settings.llm_enabled:
             raise RuntimeError("LLM service is disabled")
-        cutting = report_type in {'leadership', 'workshop', 'equipment'}
-        model_input = model_context(context) if cutting else {
+        brief_report = report_type in BRIEF_REPORT_TYPES
+        model_input = model_context(context) if brief_report else {
                 "report_type": report_type,
                 "report_date": context.get("report_date"),
                 "report_month": context.get("report_month"),
                 "facts": context.get("facts", []),
                 "tables": context.get("tables", []),
             }
-        if cutting:
+        if brief_report:
             schema = BriefInput.model_json_schema()
             finding = schema['$defs']['BriefFindingInput']['properties']
             finding.pop('evidence_ids')
@@ -441,7 +441,7 @@ class LlmService:
                     feedback = ('上次输出未通过校验。只修正以下问题，重新返回符合output_schema的完整JSON；'
                                 '不要改变权威数据，不要照抄错误数值。切割简报的业务数字和时长使用{{F001}}形式的事实占位符，'
                                 '不适合引用的数字请改用不带数字的准确表述；省略evidence_ids，由后端绑定。'
-                                f'校验原因：{str(exc)[:600]}') if cutting else (
+                                f'校验原因：{str(exc)[:600]}') if brief_report else (
                                 '上次输出未通过校验，请仅基于原始数据重新返回JSON，包含四个非空字符串'
                                 f'overview、features、alerts、suggestions。校验原因：{str(exc)[:600]}')
                     if len(user_content) + len(raw_content) + len(feedback) > self.settings.llm_max_input_chars:
@@ -460,7 +460,7 @@ class LlmService:
             content = json.loads(raw_content)
         except (json.JSONDecodeError, TypeError) as exc:
             raise AnalysisOutputValidationError("大模型未返回可展示的 JSON 分析结果") from exc
-        if report_type in {'leadership', 'workshop', 'equipment'}:
+        if report_type in BRIEF_REPORT_TYPES:
             try:
                 brief = validate_brief(content, context)
             except ValueError as exc:

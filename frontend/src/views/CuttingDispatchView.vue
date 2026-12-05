@@ -9,7 +9,7 @@ import { useCuttingFileBrowser } from '../composables/useCuttingFileBrowser'
 import { useCuttingDispatchHistory } from '../composables/useCuttingDispatchHistory'
 import { useCuttingDispatchBatch } from '../composables/useCuttingDispatchBatch'
 import type { ReadOptions } from '../types/api'
-import type { CuttingDispatch, CuttingFile, CuttingMachine, CuttingStatus } from '../types/cutting'
+import type { CuttingFile, CuttingMachine, CuttingStatus } from '../types/cutting'
 
 import { toError } from '../utils/errors'
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref } from 'vue'
@@ -17,14 +17,11 @@ import { useRoute, useRouter } from 'vue-router'
 import { NAutoComplete, NTag } from 'naive-ui'
 import CatalogTreeNode from '../components/CatalogTreeNode.vue'
 import AppIcon from '../components/AppIcon.vue'
-import { parseCuttingInstructionFilename } from '../utils/cuttingInstructionName.ts'
 import { cuttingFileKey as fileKey } from '../utils/cuttingDispatchBatch.ts'
 import { formatChineseDateTime } from '../utils/dateDisplay.ts'
-import { useConfirm } from '../composables/useConfirm.ts'
 import { useUnsavedChanges } from '../composables/useUnsavedChanges.ts'
-import { executeCuttingDispatch, getCuttingStatus, listCuttingMachines } from '../api/dispatch.ts'
+import { getCuttingStatus, listCuttingMachines } from '../api/dispatch.ts'
 
-const confirm = useConfirm()
 const pageActive = ref(true)
 const route = useRoute()
 const router = useRouter()
@@ -45,9 +42,6 @@ const statusLoading = ref(false)
 const statusError = ref('')
 const machines = ref<CuttingMachine[]>([])
 const operatingId = ref('')
-const retryDispatch = ref<CuttingDispatch | null>(null)
-const retrySegment = ref('')
-const retryError = ref('')
 const notice = ref('')
 const noticeType = ref('info')
 const initialProjectId = Array.isArray(route.query.project_id)
@@ -57,11 +51,11 @@ const {
   rows, selectedFiles, selectingAll, loading, page,
   requestedPage, pageSize, total, projectOptions, projectSearch,
   projectSuggestions, selectedProjectId, projects, catalogTree, fileKeyword,
-  appliedFileKeyword, fileError, selectedProject, selectedCatalog, projectExpanded,
+  appliedFileKeyword, appliedFileFormat, fileFormats, fileError, selectedProject, selectedCatalog, projectExpanded,
   expandedCatalogIds, projectLoading, catalogLoading, totalPages, allCatalogFilesSelected,
   someCatalogFilesSelected, selectedPath, clearSelectedFiles, setFileSelected, toggleCatalogFiles,
   expandCatalog, loadProjects, openSelectedProject, selectProject, toggleProject,
-  selectCatalog, applyFileSearch, loadFiles, changePage, refreshVisibleFileStatuses,
+  selectCatalog, applyFileSearch, applyFileFormat, retryFileLoad, loadFiles, changePage, refreshVisibleFileStatuses,
   projectsLoaded, pauseDirectory,
 } = useCuttingFileBrowser({
   pageActive,
@@ -83,7 +77,7 @@ const {
 })
 const {
   bulkQuantity, pushBatch, pushBatchDirty, openPushBatch, closePushBatch, removePushBatchItem, applyBulkQuantity,
-  invalidateBatchConfirmation, submitPushBatch, retryBatchItem, checkBatchItem, refreshBatchCatalog,
+  submitPushBatch, retryBatchItem, checkBatchItem, refreshBatchCatalog,
 } = useCuttingDispatchBatch({
   selectedFiles,
   clearSelectedFiles,
@@ -92,14 +86,13 @@ const {
   operatingId,
   loadHistory: refreshHistory,
   refreshVisibleFileStatuses,
-  loadFiles,
+  loadFiles: () => loadFiles(1, appliedFileKeyword.value, appliedFileFormat.value, true),
   showNotice,
 })
 
-const retryDirty = computed(() => Boolean(retryDispatch.value && retrySegment.value))
 const dispatchBusy = computed(() => pushBatch.saving || Boolean(operatingId.value))
 const canDiscardDispatch = useUnsavedChanges(
-  computed(() => pushBatchDirty.value || retryDirty.value),
+  pushBatchDirty,
   '离开将丢弃尚未提交的派发参数。',
   dispatchBusy,
 )
@@ -109,13 +102,9 @@ async function requestBatchClose() {
   closePushBatch()
 }
 
-async function closeRetry() {
-  if (!retryDispatch.value || !await canDiscardDispatch('关闭将丢弃已填写的分段名。', retryDirty.value)) return
-  retryDispatch.value = null
-  retrySegment.value = ''
-}
-
 const selectedFileCount = computed(() => selectedFiles.value.size)
+const fileSelectionBlocked = computed(() => loading.value || pushBatch.saving)
+const showFileFormat = computed(() => Boolean(selectedCatalog.value && (fileFormats.value.length > 1 || appliedFileFormat.value)))
 const historyMachineIps = computed(() => [...new Set([
   ...(trend.value?.machine_ips || []), ...machines.value.map(machine => machine.machine_ip),
   ...(systemStatus.value?.magic_box.machine_ips || []),
@@ -175,54 +164,7 @@ async function loadMachines({ signal }: ReadOptions = {}) {
   }
 }
 
-async function executeSaved(item: CuttingDispatch, segmentName?: string) {
-  const isBusy = () => dispatchBusy.value
-  if (isBusy()) return
-  if (segmentName === undefined) {
-    if (retryDispatch.value) return
-    if (!item.remote_task_id && !parseCuttingInstructionFilename(item.document_no)) {
-      retryDispatch.value = item
-      retrySegment.value = ''
-      retryError.value = ''
-      return
-    }
-    if (!await confirm({
-      title: '执行文件派发？',
-      content: `将任务 ${item.dispatch_id} 的文件“${item.document_no}”发往${machineName(item.machine_ip)}（${item.machine_ip}）。`,
-      positiveText: '执行文件派发',
-    }) || isBusy() || !pageActive.value) return
-  } else if (retryDispatch.value?.dispatch_id !== item.dispatch_id || !segmentName) return
-  retryError.value = ''
-  operatingId.value = item.dispatch_id
-  try {
-    const completed = await executeCuttingDispatch(item.dispatch_id, segmentName)
-    if (!pageActive.value) return
-    retryDispatch.value = null
-    retrySegment.value = ''
-    if (completed.local_file_cleanup?.error) {
-      showNotice(`推送完成，但本地文件清理失败：${completed.local_file_cleanup.error}`, 'error')
-    } else {
-      showNotice(`推送完成，已删除系统中的文件副本。魔盒任务 UUID：${completed.remote_task_id}`)
-    }
-  } catch (caught) {
-    if (!pageActive.value) return
-    const error = toError(caught)
-    if (retryDispatch.value?.dispatch_id === item.dispatch_id) retryError.value = error.message
-    else showNotice(error.message, 'error')
-  } finally {
-    operatingId.value = ''
-    if (pageActive.value) await Promise.allSettled([refreshHistory(), refreshVisibleFileStatuses()])
-  }
-}
-
 function formatTime(value: unknown) { return formatChineseDateTime(value) }
-
-function fileExtension(row: CuttingFile) {
-  const source = String(row.document_no || row.physical_file_name || row.normalized_path || '')
-  const filename = source.split(/[\\/]/).pop() || ''
-  const dot = filename.lastIndexOf('.')
-  return dot > 0 ? filename.slice(dot).toUpperCase() : '--'
-}
 
 async function loadRuntimeStatus({ signal, force = false }: ReadOptions = {}) {
   if (!pageActive.value || signal?.aborted) return
@@ -289,8 +231,6 @@ function pausePage() {
   if (!pageActive.value) return
   pageActive.value = false
   closePushBatch()
-  retryDispatch.value = null
-  retrySegment.value = ''
   lifecycleSequence += 1
   lifecycleController?.abort()
   lifecycleController = null
@@ -321,7 +261,6 @@ onBeforeUnmount(pausePage)
 const fileTableColumns = [
   { key: 'c0', title: '', width: 48, align: 'center', fixed: 'left', ellipsis: false },
   { key: 'c1', title: "文件名", minWidth: 220, align: 'left' },
-  { key: 'c2', title: "命名检查", width: 104, align: 'center' },
   { key: 'c3', title: "中间产品", width: 112, align: 'left' },
   { key: 'c4', title: "文件格式", width: 80, align: 'left' },
   { key: 'c5', title: "版本", width: 72, align: 'left' },
@@ -394,29 +333,36 @@ const fileTableColumns = [
       <div class="selected-directory"><span>当前位置</span><strong>{{ selectedPath }}</strong></div>
       <form class="file-name-search" @submit.prevent="applyFileSearch">
         <label for="file-keyword">当前目录内查找文件</label>
-        <div><NInput id="file-keyword" v-model:value.trim="fileKeyword" name="file_keyword" autocomplete="off" :disabled="!selectedCatalog" placeholder="输入文件名或中间产品…" :input-props="{ 'id': 'file-keyword', 'name': 'file_keyword', 'autocomplete': 'off' }" /><NButton attr-type="submit" :disabled="!selectedCatalog || loading">{{ loading ? '查询中…' : '查询' }}</NButton></div>
+        <div :class="{ 'with-file-format': showFileFormat }">
+          <NInput id="file-keyword" v-model:value.trim="fileKeyword" name="file_keyword" autocomplete="off" :disabled="!selectedCatalog" placeholder="输入文件名或中间产品…" :input-props="{ 'id': 'file-keyword', 'name': 'file_keyword', 'autocomplete': 'off' }" />
+          <AppSelect v-if="showFileFormat" :model-value="appliedFileFormat" class="file-format-filter" aria-label="文件格式" :disabled="loading" @update:model-value="applyFileFormat">
+            <option value="">全部格式</option>
+            <option v-if="appliedFileFormat && !fileFormats.includes(appliedFileFormat)" :value="appliedFileFormat">{{ appliedFileFormat.toUpperCase() }}</option>
+            <option v-for="format in fileFormats" :key="format" :value="format">{{ format.toUpperCase() }}</option>
+          </AppSelect>
+          <NButton attr-type="submit" :disabled="!selectedCatalog || loading">{{ loading ? '查询中…' : '查询' }}</NButton>
+        </div>
       </form>
-      <div v-if="fileError" class="dispatch-notice error" role="alert"><span>文件读取失败：{{ fileError }}{{ rows.length ? '；当前仍显示上次查询结果。' : '' }}</span><NButton :disabled="loading" @click="applyFileSearch">重试</NButton></div>
+      <div v-if="fileError" class="dispatch-notice error" role="alert"><span>文件读取失败：{{ fileError }}{{ rows.length ? '；当前仍显示上次查询结果。' : '' }}</span><NButton :disabled="loading" @click="retryFileLoad">重试</NButton></div>
       <div class="download-batch-toolbar" aria-live="polite">
-        <span>已选择 <strong>{{ selectedFileCount }}</strong> / 100 项<small>全选包含所有分页</small></span>
-        <div><NButton attr-type="button" :disabled="!selectedFileCount || pushBatch.saving" @click="clearSelectedFiles">清空选择</NButton><NButton class="primary" attr-type="button" aria-label="批量设置参数并派发已选文件" :disabled="!selectedFileCount || loading || pushBatch.saving || !systemStatus?.can_push" @click="openPushBatch" type="primary">设置参数并派发</NButton></div>
+        <span>已选择 <strong>{{ selectedFileCount }}</strong> / 100 项<small>{{ appliedFileKeyword || appliedFileFormat ? '全选包含筛选结果的所有分页' : '全选包含所有分页' }}</small></span>
+        <div><NButton attr-type="button" :disabled="!selectedFileCount || pushBatch.saving" @click="clearSelectedFiles">清空选择</NButton><NButton class="primary" attr-type="button" aria-label="批量设置参数并派发已选文件" :disabled="!selectedFileCount || fileSelectionBlocked || !systemStatus?.can_push" @click="openPushBatch" type="primary">设置参数并派发</NButton></div>
       </div>
       <div class="dispatch-table-wrap" :aria-busy="loading">
         <div v-if="loading" class="dispatch-loading" role="status">{{ selectingAll ? '正在选择所有分页的文件…' : `正在加载第 ${requestedPage} 页…` }}</div>
         <AppReportTable :flex-height="rows.length === 0" :max-height="null" :columns="fileTableColumns" :items="rows" :total="total" :page="page" :page-size="pageSize" @page="changePage" :row-key="row => fileKey(row)" aria-label="文件查询结果" :row-class-name="row => (selectedFiles.has(fileKey(row))) ? 'selected' : ''" :loading="loading">
-        <template #header-c0><div class="download-check-cell"><NCheckbox :checked="allCatalogFilesSelected" :indeterminate="someCatalogFilesSelected" :disabled="!total || !systemStatus?.can_push || loading || pushBatch.saving" aria-label="全选当前目录所有分页的可派发文件" @update:checked="toggleCatalogFiles($event)" /></div></template>
-        <template #c0="{ row }"><div class="download-check-cell"><NCheckbox :checked="selectedFiles.has(fileKey(row))" :disabled="loading || pushBatch.saving || !row.path_available || !systemStatus?.can_push" :aria-label="`选择文件 ${row.document_no}`" @update:checked="setFileSelected(row, $event)" /></div></template>
+        <template #header-c0><div class="download-check-cell"><NCheckbox :checked="allCatalogFilesSelected" :indeterminate="someCatalogFilesSelected" :disabled="!total || fileSelectionBlocked || !systemStatus?.can_push" aria-label="全选当前目录所有分页的可派发文件" @update:checked="toggleCatalogFiles($event)" /></div></template>
+        <template #c0="{ row }"><div class="download-check-cell"><NCheckbox :checked="selectedFiles.has(fileKey(row))" :disabled="fileSelectionBlocked || !row.path_available || !systemStatus?.can_push" :aria-label="`选择文件 ${row.document_no}`" @update:checked="setFileSelected(row, $event)" /></div></template>
         <template #c1="{ row }"><div class="file-name-cell"><strong>{{ row.document_no }}</strong></div></template>
-        <template #c2="{ row }"><span class="filename-standard" :class="{ warning: !parseCuttingInstructionFilename(row.document_no) }">{{ parseCuttingInstructionFilename(row.document_no) ? '标准名' : '非标准名' }}</span></template>
         <template #c3="{ row }">{{ row.pbs_info || '--' }}</template>
-        <template #c4="{ row }"><div class="file-extension">{{ fileExtension(row) }}</div></template>
+        <template #c4="{ row }"><div class="file-extension">{{ row.file_format?.toUpperCase() || '--' }}</div></template>
         <template #c5="{ row }">{{ row.version || row.physical_version_code?.trim() || row.physical_version_no || '--' }}</template>
         <template #c6="{ row }">{{ row.operator || row.physical_file_operator || '--' }}</template>
         <template #c7="{ row }">{{ row.operator_job_no || row.physical_file_operator_job_no || '--' }}</template>
         <template #c8="{ row }">{{ formatTime(row.operate_time || row.physical_file_date) }}</template>
         <template #c9="{ row }"><template v-if="row.dispatch_status"><NTag class="dispatch-status" :class="row.dispatch_status.status" size="small" :type="row.dispatch_status.status === 'failed' ? 'error' : 'info'">{{ row.dispatch_status.status_label }}</NTag><small class="dispatch-project-name">{{ row.dispatch_status.stage_label }}</small></template><span v-else class="dispatch-project-name">暂无记录</span></template>
-        <template #c10="{ row }"><div class="file-download-cell"><NButton attr-type="button" :disabled="loading || pushBatch.saving || !row.path_available || !systemStatus?.can_push" :aria-label="`派发 ${row.document_no}`" @click="openSinglePush(row)">设置并派发</NButton><small v-if="!row.path_available" :title="row.path_error || '路径不可用'">{{ row.path_error || '路径不可用' }}</small></div></template>
-      <template #empty>{{ fileError ? '文件读取失败，请重试' : selectedCatalog ? appliedFileKeyword ? '当前目录没有匹配的文件' : '当前目录没有文件' : '请从左侧选择一个目录' }}</template>
+        <template #c10="{ row }"><div class="file-download-cell"><NButton attr-type="button" :disabled="fileSelectionBlocked || !row.path_available || !systemStatus?.can_push" :aria-label="`派发 ${row.document_no}`" @click="openSinglePush(row)">设置并派发</NButton><small v-if="!row.path_available" :title="row.path_error || '路径不可用'">{{ row.path_error || '路径不可用' }}</small></div></template>
+      <template #empty>{{ fileError ? '文件读取失败，请重试' : selectedCatalog ? (appliedFileKeyword || appliedFileFormat) ? '当前目录没有匹配的文件' : '当前目录没有文件' : '请从左侧选择一个目录' }}</template>
       </AppReportTable>
       </div>
       <p v-if="systemStatus && !systemStatus.can_push" class="dispatch-download-hint">当前文件来源或魔盒服务不可用，暂不可派发。</p>
@@ -439,23 +385,14 @@ const fileTableColumns = [
   <aside v-if="selectedFileCount && !pushBatch.visible" class="mobile-selection-bar" aria-label="已选文件操作">
     <span><small>已选</small><strong>{{ selectedFileCount }}</strong><small>/ 100 项</small></span>
     <NButton attr-type="button" :disabled="pushBatch.saving" @click="clearSelectedFiles">清空</NButton>
-    <NButton class="primary" attr-type="button" aria-label="批量设置参数并派发已选文件" :disabled="loading || pushBatch.saving || !systemStatus?.can_push" @click="openPushBatch" type="primary"><AppIcon name="send" size="16" tone="light" />设置参数并派发</NButton>
+    <NButton class="primary" attr-type="button" aria-label="批量设置参数并派发已选文件" :disabled="fileSelectionBlocked || !systemStatus?.can_push" @click="openPushBatch" type="primary"><AppIcon name="send" size="16" tone="light" />设置参数并派发</NButton>
   </aside>
 
-    <NModal :show="!!retryDispatch" :mask-closable="false" :close-on-esc="!dispatchBusy" @update:show="visible => { if (!visible) closeRetry() }">
-      <div class="retry-dispatch-dialog panel" role="dialog" aria-modal="true" aria-labelledby="retry-dispatch-title"><form @submit.prevent="retryDispatch && executeSaved(retryDispatch, retrySegment.trim())">
-        <h2 id="retry-dispatch-title">补充分段名</h2>
-        <p>{{ retryDispatch?.document_no }} 为非标准文件名。请核对分段名，文件将发往 {{ retryDispatch && machineName(retryDispatch.machine_ip) }}（{{ retryDispatch?.machine_ip }}）。</p>
-        <p v-if="retryError" role="alert">{{ retryError }}</p>
-        <label><span>分段名</span><NInput v-model:value.trim="retrySegment" :disabled="dispatchBusy" :maxlength="80" :input-props="{ name: 'retry_segment', required: true }" placeholder="例如：806C" /></label>
-        <footer><NButton :disabled="dispatchBusy" @click="closeRetry">取消</NButton><NButton type="primary" attr-type="submit" :disabled="dispatchBusy || !retrySegment.trim()" :loading="dispatchBusy">执行文件派发</NButton></footer>
-      </form></div>
-    </NModal>
     <DispatchBatchDialog
       :push-batch="pushBatch" v-model:machine-ip="dispatchForm.machineIp" v-model:bulk-quantity="bulkQuantity"
       :machines="machines" :machine-name="machineName" :can-push="!!systemStatus?.can_push"
       @close="requestBatchClose" @submit="submitPushBatch" @apply-quantity="applyBulkQuantity"
-      @parameters-changed="invalidateBatchConfirmation" @remove="removePushBatchItem"
+      @remove="removePushBatchItem"
       @retry="retryBatchItem" @check="checkBatchItem" @refresh-catalog="refreshBatchCatalog"
     />
 </template>
@@ -466,7 +403,6 @@ const fileTableColumns = [
 .dispatch-heading { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px 16px; min-height:40px; }
 .dispatch-heading h1 { margin:0; font-size:20px; font-weight:600; }
 
-.retry-dispatch-dialog{width:min(480px,calc(100vw - 32px));padding:24px}.retry-dispatch-dialog footer{display:flex;justify-content:flex-end;gap:10px;margin-top:20px}
 
 .dispatch-project-name { color:var(--muted); font-size:var(--font-auxiliary); white-space:nowrap; }
 .dispatch-notice { display:flex; align-items:center; gap:12px; margin-bottom:22px; padding:4px 0; color:var(--text-color-1); font-size:12px; margin:10px 0 0; }
@@ -545,7 +481,6 @@ const fileTableColumns = [
 .history-table code { color:var(--blue); font-size:var(--font-auxiliary); }
 .history-actions { display:flex; align-items:center; justify-content:center; gap:6px; }
 .history-actions button { min-height:30px; padding:0 9px; white-space:nowrap; }
-.filename-standard { display:inline-flex; padding:3px 7px; border-radius:999px; white-space:nowrap; font-size:var(--font-auxiliary); color:rgb(var(--success-color)); background:rgb(var(--success-color) / .1); }
 @media (max-width:1000px) {
   .dispatch-workspace,.dispatch-workspace.download-workspace,.dispatch-workspace.push-workspace { grid-template-columns:1fr; }
   .directory-scroll { max-height:420px; }
@@ -589,6 +524,8 @@ const fileTableColumns = [
 .selected-directory strong { color:rgb(var(--info-color)); font-size:var(--font-auxiliary); }
 .file-name-search { padding:16px; gap:8px; }
 .file-name-search>div { width:min(355px,100%); }
+.file-name-search > .with-file-format { width:min(490px,100%); }
+.file-format-filter { flex:0 0 122px; }
 .file-name-search input { height:34px; border-color:var(--theme-border-color); border-radius:7px; }
 .download-batch-toolbar { min-height:44px; padding:12px 16px; border-bottom-color:var(--theme-border-color); background:rgb(var(--container-bg-color)); gap:8px; }
 .download-batch-toolbar button { min-height:31px; }
@@ -602,7 +539,6 @@ const fileTableColumns = [
 .file-download-cell { display:inline-flex; align-items:center; gap:8px; max-width:100%; }
 .file-download-cell :deep(.n-button) { flex-shrink:0; }
 .file-download-cell button { min-height:29px; padding:4px 8px; }
-.filename-standard.warning { color:rgb(var(--warning-color)); background:rgb(var(--warning-color) / .1); }
 .dispatch-history-panel { --content-table-font-size:13px; --content-table-header-font-size:12px; margin-top:24px; }
 .history-table th { color:var(--theme-on-primary-color); background:var(--theme-table-header-color); }
 .history-table .dispatch-project-name { font-size:12px; }

@@ -44,6 +44,7 @@ from app.api.runtime import application_state, request_settings, runtime_state
 from app.api.workloads import build_workloads
 from app.modules.welding.routes import router as welding_router
 from app.api.production_lines import router as production_lines_router
+from app.modules.profile_cutting.routes import router as profile_cutting_router
 from app.api.pdm_statistics import router as pdm_statistics_router
 from app.runtime.application import build_runtime
 from app.core.operations_logging import configured_logging, event, operation_context
@@ -107,7 +108,7 @@ async def safe_connection_validation(request: Request, exc: RequestValidationErr
         return JSONResponse(status_code=422, content={'success': False, 'error': {'code': 'VALIDATION_ERROR', 'message': '模型配置无效，请检查接口地址、模型 ID 和密钥'}})
     if request.url.path.startswith('/api/v1/database-monitors'):
         return JSONResponse(status_code=422, content={'success': False, 'error': {'code': 'VALIDATION_ERROR', 'message': '请填写名称、有效的服务器 IP 地址和 1～65535 的整数端口'}})
-    if request.url.path.startswith(('/api/v1/welding', '/api/v1/database/welding/', '/api/v1/database/sources')) or request.url.path == '/api/v1/database/configuration':
+    if request.url.path.startswith(('/api/v1/welding', '/api/v1/profile-cutting', '/api/v1/database/welding/', '/api/v1/database/sources')) or request.url.path == '/api/v1/database/configuration':
         return JSONResponse(status_code=422, content={'success': False, 'error': {'code': 'VALIDATION_ERROR', 'message': '请求参数无效，请检查日期、筛选或连接配置'}})
     return await request_validation_exception_handler(request, exc)
 
@@ -139,7 +140,7 @@ async def request_id_middleware(request: Request, call_next):
                 return JSONResponse(status_code=403, content={'success': False, 'error': {'code': 'LINE_CAPABILITY_DENIED', 'message': '当前产线不支持此功能'}})
         selected = line_id or request.query_params.get('device_id')
         if selected and request.url.path.startswith(('/api/v1/workshop', '/api/v1/leadership-report',
-                '/api/v1/equipment-report', '/api/v1/energy-report', '/api/v1/analysis', '/api/v1/welding',
+                '/api/v1/equipment-report', '/api/v1/energy-report', '/api/v1/analysis', '/api/v1/welding', '/api/v1/profile-cutting',
                 '/api/v1/options', '/api/v1/projects', '/api/v1/ships', '/api/v1/reports', '/api/v1/designer',
                 '/api/v1/database/preview', '/api/v1/database/sql/execute')):
             context = await run_in_threadpool(runtime_state, request)
@@ -309,6 +310,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(production_lines_router)
     app.include_router(pdm_statistics_router)
     app.include_router(welding_router)
+    app.include_router(profile_cutting_router)
     app.include_router(reports_router)
     app.include_router(auth_router)
     app.include_router(alarms_router)

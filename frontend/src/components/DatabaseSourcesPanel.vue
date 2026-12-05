@@ -10,6 +10,7 @@ import { toError } from '../utils/errors'
 import { useConfirm } from '../composables/useConfirm.ts'
 import { useUnsavedChanges } from '../composables/useUnsavedChanges.ts'
 
+const emit = defineEmits<{ changed: [] }>()
 type Draft = Required<DatabaseSourceRequestWritable>
 const sources = ref<DatabaseSourceView[]>([])
 const loading = ref(false)
@@ -87,6 +88,7 @@ async function save() {
     draft.value.password = ''
     showEditor.value = false
     globalThis.window.$message?.success('数据源已保存')
+    emit('changed')
     await load()
   } catch (caught) { editorError.value = toError(caught).message }
   finally { busy.value = false }
@@ -122,6 +124,7 @@ async function toggle(source: DatabaseSourceView) {
   try {
     await setDatabaseSourceEnabled(source.id, enabled)
     globalThis.window.$message?.success(enabled ? '数据源已启用' : '数据源已停用')
+    emit('changed')
     await load()
   }
   catch (caught) { error.value = toError(caught).message }

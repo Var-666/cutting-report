@@ -14,7 +14,8 @@ from app.modules.cutting.dispatch_repository import DispatchRepository, dispatch
 from app.modules.cutting.contracts import PdmProcessingStatusItem
 from app.modules.cutting.processing_status import query_processing_status
 from app.database.pdm import PdmRepository
-from app.services.file_download_service import DownloadError, FileDownloadService, build_catalog_path, safe_component
+from app.core.file_names import file_suffix, fit_file_name
+from app.services.file_download_service import DownloadError, FileDownloadService, build_catalog_path, download_filename, safe_component
 from app.services.file_source import FileSource, normalize_relative_path
 from app.services.magic_box_service import (
     MagicBoxClient,
@@ -82,7 +83,6 @@ STAGE_LABELS = {
     "cancelled": "已取消指派",
 }
 
-PUSH_FILE_SUFFIXES = frozenset({".gen", ".txt"})
 STANDARD_INSTRUCTION_NAME = re.compile(
     r"^[PSWLZ](?P<segment>[A-Z0-9]*?[A-Z])(?P<thickness>\d{3})(?P<material>.{2})",
     re.IGNORECASE,
@@ -104,20 +104,25 @@ def standard_instruction_parameters(filename: str) -> tuple[str, float] | None:
     return match.group("material"), thickness
 
 
+def valid_segment(segment: str) -> bool:
+    return 0 < len(segment) <= 80 and not any(ord(char) < 32 or ord(char) == 127 for char in segment)
+
+
 def standard_instruction_segment(filename: str) -> str | None:
     basename = str(filename).strip().replace("\\", "/").split("/")[-1]
     if standard_instruction_parameters(basename) is None:
         return None
-    return STANDARD_INSTRUCTION_NAME.match(basename).group("segment").upper()
+    segment = STANDARD_INSTRUCTION_NAME.match(basename).group("segment").upper()
+    return segment if valid_segment(segment) else None
 
 
-def magic_box_upload_name(ship_no: str, segment: str, version: str, filename: str) -> str:
+def magic_box_upload_name(ship_no: str | None, segment: str | None, version: str, filename: str) -> str:
     label = f"V{version[1:]}" if len(version) > 1 and version[0].lower() == "v" else f"V{version}"
-    prefix = "_".join(safe_component(part, 255) for part in (ship_no, segment, label))
-    name = f"{prefix}_{filename}"
-    if len(name.encode("utf-8")) > 255:
-        raise CuttingDispatchError("魔盒上传文件名超过255字节，请缩短船号、分段或文件名")
-    return name
+    prefix = "_".join(safe_component(part) for part in (ship_no, segment, label) if part)
+    try:
+        return fit_file_name(f"{prefix}_{filename}", 255)
+    except ValueError as exc:
+        raise CuttingDispatchError(str(exc)) from None
 
 
 class CuttingDispatchService:
@@ -251,6 +256,7 @@ class CuttingDispatchService:
             "status": status,
             "status_label": status_label,
             "normalized_path": normalized_path,
+            "file_format": (file_suffix(item.get("document_no")) or file_suffix(file_path)).lower() or None,
             "path_available": normalized_path is not None,
             "path_error": path_error,
         })
@@ -260,8 +266,12 @@ class CuttingDispatchService:
         rows, total = self.pdm.search_files(filters, page=page, page_size=page_size, sort=sort)
         return {"items": [self._file_item(row) for row in rows], "total": total, "page": page, "page_size": page_size}
 
-    def list_files(self, project_id: str, *, catalog_id: str | None, status: str, keyword: str, page: int, page_size: int) -> dict[str, Any]:
-        rows, total = self.pdm.list_files(project_id, catalog_id=catalog_id, status=status, keyword=keyword, page=page, page_size=page_size)
+    def list_files(self, project_id: str, *, catalog_id: str | None, status: str, keyword: str, page: int,
+                   page_size: int, file_format: str = "") -> dict[str, Any]:
+        rows, total = self.pdm.list_files(
+            project_id, catalog_id=catalog_id, status=status, keyword=keyword,
+            page=page, page_size=page_size, file_format=file_format.lower(),
+        )
         items = [self._file_item(row) for row in rows]
         latest = self.dispatches.latest_for_files(
             (str(item["document_id"]), str(item.get("version_id") or "")) for item in items
@@ -273,7 +283,10 @@ class CuttingDispatchService:
                 "status_label": STATUS_LABELS.get(dispatch["status"], dispatch["status"]),
                 "stage_label": STAGE_LABELS.get(dispatch["stage"], dispatch["stage"]),
             } if dispatch else None
-        return {"items": items, "total": total, "page": page, "page_size": page_size}
+        result = {"items": items, "total": total, "page": page, "page_size": page_size}
+        if catalog_id and page == 1:
+            result["file_formats"] = self.pdm.list_file_formats(project_id, catalog_id)
+        return result
 
     def create_dispatch(
         self,
@@ -282,12 +295,10 @@ class CuttingDispatchService:
         download_id: str | None = None,
         expected_version_id: str | None = None,
         expected_file_path: str | None = None,
-        name_check_confirmed: bool = False,
-        enforce_name_check: bool = False,
         machine_ip: str,
-        material: str | None,
-        thickness: float | None,
-        quantity: int,
+        material: str | None = None,
+        thickness: float | None = None,
+        quantity: int | None = None,
         user: dict,
     ) -> dict[str, Any]:
         selected_download = None
@@ -295,7 +306,7 @@ class CuttingDispatchService:
             if self.downloads is None:
                 raise CuttingDispatchError("文件下载服务未初始化")
             try:
-                selected_download, local_path = self.downloads.local_file(download_id)
+                selected_download, _ = self.downloads.local_file(download_id)
             except DownloadError as exc:
                 raise CuttingDispatchError(str(exc)) from None
             document_id = str(selected_download["document_id"])
@@ -321,21 +332,6 @@ class CuttingDispatchService:
                 raise CuttingDispatchError("系统已保存文件与PDM当前版本不一致，请重新选择文件后派发")
             if file_item["normalized_path"] != normalize_relative_path(selected_download["relative_path"]):
                 raise CuttingDispatchError("系统已保存文件与PDM当前路径不一致，请重新保存")
-        physical_suffix = (local_path if selected_download is not None else Path(file_item["normalized_path"])).suffix.lower()
-        document_suffix = Path(str(file_item["document_no"])).suffix.lower()
-        if physical_suffix not in PUSH_FILE_SUFFIXES and document_suffix not in PUSH_FILE_SUFFIXES:
-            raise CuttingDispatchError("当前只允许创建.GEN或.TXT文件派发任务")
-        if enforce_name_check:
-            if not str(material or "").strip() or thickness is None or float(thickness) <= 0:
-                raise CuttingDispatchError("请先填写有效的材质和板厚")
-            standard = standard_instruction_parameters(str(file_item["document_no"]))
-            if standard is None and not name_check_confirmed:
-                raise CuttingDispatchError("非标准文件名必须人工核对材质、板厚和数量后确认")
-            if standard is not None:
-                material_matches = str(material).strip().casefold() == standard[0].casefold()
-                thickness_matches = abs(float(thickness) - standard[1]) < 0.000001
-                if not (material_matches and thickness_matches) and not name_check_confirmed:
-                    raise CuttingDispatchError("加工参数与标准文件名不一致，必须人工核对后确认")
         project = next((item for item in self.pdm.list_projects("", 100) if str(item["project_id"]) == str(file_item["project_id"])), None)
         project_name = raw_file.get("project_name") or (project.get("project_name") if project else None)
         path_titles = [node["title"] for node in build_catalog_path(self.pdm, raw_file)]
@@ -353,7 +349,7 @@ class CuttingDispatchService:
                 "machine_ip": machine_ip,
                 "material": material,
                 "thickness": thickness,
-                "quantity": quantity,
+                "quantity": 1 if quantity is None else quantity,
                 "status": "downloaded" if selected_download is not None else "ready" if self.file_source.enabled else "waiting_source",
                 "stage": "file_ready" if selected_download is not None else "created",
                 "source_mode": selected_download.get("source_mode", self.file_source.mode) if selected_download else self.file_source.mode,
@@ -391,12 +387,10 @@ class CuttingDispatchService:
                     download_id=download_id or None,
                     expected_version_id=request_item.get("version_id"),
                     expected_file_path=request_item.get("file_path"),
-                    name_check_confirmed=bool(request_item.get("name_check_confirmed")),
-                    enforce_name_check=True,
                     machine_ip=machine_ip,
                     material=request_item.get("material"),
                     thickness=request_item.get("thickness"),
-                    quantity=int(request_item.get("quantity") or 0),
+                    quantity=request_item.get("quantity"),
                     user=user,
                 )
                 results.append(
@@ -595,7 +589,7 @@ class CuttingDispatchService:
         if item["machine_ip"] not in config.machine_ips:
             raise DispatchConflictError("目标机床不在SYS_CONFIG的CUTTER01_IP/CUTTER02_IP白名单中")
 
-        ship_no = ""
+        ship_no = None
         raw_file = None
         if not item.get("remote_task_id") or self.pdm.mode == "postgres":
             raw_file = self.pdm.get_file(item["document_id"])
@@ -607,23 +601,27 @@ class CuttingDispatchService:
                 raise DispatchConflictError("PDM文件版本或路径已变化，请刷新文件清单后重新选择")
         if not item.get("remote_task_id"):
             assert raw_file is not None
-            ship_no = str(raw_file.get("ship_no") or "").strip()
-            if not ship_no or any(ord(char) < 32 or ord(char) == 127 for char in ship_no):
-                raise CuttingDispatchError("未查询到有效船号，请先核对项目船号后再推送")
-            segment_name = standard_instruction_segment(item["document_no"]) or str(segment_name or "").strip()
-            if not segment_name:
-                raise CuttingDispatchError("非标准文件名缺少分段名，请重新选择文件并在派发确认中补齐分段")
-            if len(segment_name) > 80 or any(ord(char) < 32 or ord(char) == 127 for char in segment_name):
+            ship_no = str(raw_file.get("ship_no") or "").strip() or None
+            if ship_no and any(ord(char) < 32 or ord(char) == 127 for char in ship_no):
+                ship_no = None
+            stored_segment = str(item.get("segment_name") or "").strip()
+            segment_name = standard_instruction_segment(item["document_no"]) or str(
+                segment_name or (stored_segment if valid_segment(stored_segment) else "")
+            ).strip() or None
+            if segment_name and not valid_segment(segment_name):
                 raise CuttingDispatchError("分段名不能超过80字或包含控制字符")
 
         local_path: Path | None = None
         uploaded_file_name = ""
         initial_attempt_count = item["attempt_count"]
         if not item.get("remote_task_id"):
-            item, local_path = self._prepare_local_file(item, user)
             version = str(item.get("version") or "").strip() or str(item.get("version_id") or "").strip() or "0"
-            assert segment_name is not None
-            uploaded_file_name = magic_box_upload_name(ship_no, segment_name, version, local_path.name)
+            try:
+                filename = download_filename(item["document_no"], version, item["relative_path"])
+            except DownloadError as exc:
+                raise CuttingDispatchError(str(exc)) from None
+            uploaded_file_name = magic_box_upload_name(ship_no, segment_name, version, filename)
+            item, local_path = self._prepare_local_file(item, user)
 
         client = self.magic_client_factory(config)
         client.sync_time()

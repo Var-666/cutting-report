@@ -26,13 +26,15 @@ LINE_TYPES = {
                                 'reports', 'options', 'projects', 'ships', 'conditions', 'designer')},
     'welding': {'type_name': '焊接', 'home_path': '/admin/welding/reports',
                 'capabilities': ['reports', 'analysis', 'settings'], 'api_modules': ('welding', 'reports')},
+    'profile_cutting': {'type_name': '型材切割', 'home_path': '/admin/profile-cutting/reports',
+                        'capabilities': ['reports'], 'api_modules': ('profile-cutting',)},
 }
 
 class ProductionLineService(Protocol):
     settings: Settings
 
     @property
-    def report_provider(self) -> ProductionReportProvider[Any]: ...
+    def report_provider(self) -> ProductionReportProvider[Any] | None: ...
 
 
 class LineBackgroundTasks(Protocol):
@@ -63,7 +65,7 @@ class ProductionLineRuntime:
         return self.service.settings
 
     @property
-    def report_provider(self) -> ProductionReportProvider[Any]:
+    def report_provider(self) -> ProductionReportProvider[Any] | None:
         return self.service.report_provider
 
     def cutting(self) -> DeviceRuntime:

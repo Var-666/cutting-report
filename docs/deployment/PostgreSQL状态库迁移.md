@@ -44,7 +44,7 @@ docker compose -f compose.yaml -f compose.offline.yaml run --rm --no-deps -T mig
 需要一致恢复点时，先停本项目四个应用角色，保存同批配置、完整data/reports/logs文件卷及旧程序/镜像，不操作其他项目：
 
 ```bash
-docker compose stop app scheduler worker automation
+docker compose stop app
 mkdir -p /data/cutting-pg-backup
 chmod 700 /data/cutting-pg-backup
 umask 077

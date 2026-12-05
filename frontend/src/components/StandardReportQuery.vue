@@ -14,6 +14,7 @@ const props = defineProps({
   endDate: { type: String, required: true },
   anchorDate: { type: String, default: '' },
   maxDays: { type: Number, default: 366 },
+  periodOnly: Boolean,
   chartType: { type: String, default: 'bar_line' },
   chartOptions: {
     type: Array as PropType<{ value: string; label: string }[]>,
@@ -57,7 +58,7 @@ async function applyPeriod() {
 
 <template>
   <section class="standard-report-query-shell">
-    <form class="standard-report-query" :class="{ 'standard-report-query--filters': $slots.filters }" :aria-label="ariaLabel" :aria-busy="loading" @submit.prevent="!loading && emit('submit')">
+    <form class="standard-report-query" :class="{ 'standard-report-query--filters': $slots.filters && !periodOnly, 'standard-report-query--period-only': periodOnly }" :aria-label="ariaLabel" :aria-busy="loading" @submit.prevent="!loading && emit('submit')">
       <div class="standard-report-query__period">
         <ReportPeriodPicker
           v-model:start-date="startDateModel"
@@ -70,7 +71,7 @@ async function applyPeriod() {
         />
         <p v-if="dateDirty && !loading" class="standard-report-query__pending" role="status" aria-live="polite" :title="hasData ? appliedRange : undefined"><slot name="pending">{{ hasData && appliedRange ? `仍显示 ${appliedRange}` : '所选区间尚未成功查询' }}</slot></p>
       </div>
-      <div class="standard-report-query__filters">
+      <div v-if="!periodOnly" class="standard-report-query__filters">
         <slot name="filters">
           <label class="standard-report-query__field">
             <span><AppIcon name="chart" size="13" tone="current" />图表类型</span>
@@ -85,7 +86,7 @@ async function applyPeriod() {
         <AppIcon v-else name="search" size="15" tone="current" />
         {{ loading && showLoading ? '查询中' : hasData ? '更新报表' : '查询报表' }}
       </NButton>
-      <div class="standard-report-query__export">
+      <div v-if="!periodOnly" class="standard-report-query__export">
         <slot name="export">
           <ReportExportMenu :disabled="exportDisabled" :loading="exporting" @select="emit('export', $event as ExportFormat)" />
         </slot>
@@ -143,4 +144,7 @@ async function applyPeriod() {
   .standard-report-query--filters .standard-report-query__submit,
   .standard-report-query--filters .standard-report-query__export { margin-top:var(--space-6); }
 }
+.standard-report-query--period-only { grid-template-columns:minmax(0,1fr) 110px; grid-template-areas:"period query"; }
+.standard-report-query--period-only .standard-report-query__period { justify-self:stretch; }
+.standard-report-query--period-only .standard-report-query__submit { margin-top:var(--space-6); }
 </style>

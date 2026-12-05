@@ -78,7 +78,8 @@ def collect_files(root: Path) -> dict[str, bytes]:
         content = path.read_bytes()
         payload[relative.as_posix()] = content
     required = (
-        "backend/app/worker.py", "backend/app/database/coordination.py", "backend/app/api/workloads.py",
+        "backend/app/docker_runtime.py", "backend/app/worker.py", "backend/app/database/coordination.py",
+        "backend/app/api/workloads.py",
         "frontend/dist/index.html", "vendor/echarts.min.js",
         "frontend/dist/licenses/soybean-admin/LICENSE",
         "backend/app/modules/energy/routes.py", "backend/app/modules/energy/repository.py",

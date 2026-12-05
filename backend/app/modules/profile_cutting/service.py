@@ -1,0 +1,161 @@
+from collections import defaultdict
+from datetime import date, datetime, time, timedelta
+from time import time as timestamp
+from typing import Literal
+from zoneinfo import ZoneInfo
+
+from app.config import Settings
+from app.modules.profile_cutting.analysis import ProfileCuttingAnalysis
+from app.modules.profile_cutting.contracts import (
+    ProfileCuttingBucket, ProfileCuttingLot, ProfileCuttingMonthlyReport, ProfileCuttingPeriod,
+    ProfileCuttingReport, ProfileCuttingSummary,
+)
+from app.modules.profile_cutting.repository import ProfileCuttingRepository
+from app.modules.reports.cache_policy import report_refresh_seconds
+from app.modules.reports.snapshot_repository import ReportKey, fingerprint
+from app.modules.reports.snapshots import ReportData, ReportSnapshotService
+
+
+LOT_REPORT = 'profile-cutting:lots'
+MONTHLY_REPORT = 'profile-cutting:monthly'
+
+
+def summarize(items: list[ProfileCuttingLot]) -> ProfileCuttingSummary:
+    parts = [item.part_count for item in items if item.part_count is not None]
+    lengths = [item.cut_length_m for item in items if item.cut_length_m is not None]
+    holes = [item.hole_count for item in items if item.hole_count is not None]
+    return ProfileCuttingSummary(
+        lot_count=len(items), part_count=sum(parts) if parts or not items else None,
+        cut_length_m=round(sum(lengths), 3) if lengths or not items else None,
+        hole_count=sum(holes) if holes or not items else None,
+        review_count=sum(item.needs_review for item in items),
+    )
+
+
+def trend_buckets(
+    items: list[ProfileCuttingLot], start: date, end: date, granularity: Literal['hour', 'day'],
+) -> list[ProfileCuttingBucket]:
+    hourly = granularity == 'hour'
+    step = timedelta(hours=1) if hourly else timedelta(days=1)
+    grouped: dict[datetime, list[ProfileCuttingLot]] = defaultdict(list)
+    for item in items:
+        stamp = item.completed_at
+        period = stamp.replace(hour=stamp.hour if hourly else 0, minute=0, second=0, microsecond=0, tzinfo=None)
+        grouped[period].append(item)
+    period = datetime.combine(start, time.min)
+    now = datetime.now(ZoneInfo('Asia/Shanghai')).replace(tzinfo=None)
+    last_observed = max(grouped) + step if grouped else now
+    stop = min(datetime.combine(end + timedelta(days=1), time.min), max(now, last_observed))
+    buckets = []
+    while period < stop:
+        buckets.append(ProfileCuttingBucket(period=period, **summarize(grouped.get(period, [])).model_dump()))
+        period += step
+    return buckets
+
+
+class ProfileCuttingService:
+    report_types = (LOT_REPORT, MONTHLY_REPORT)
+
+    def __init__(self, settings: Settings, repository: ProfileCuttingRepository, analysis: ProfileCuttingAnalysis,
+                 snapshots: ReportSnapshotService) -> None:
+        self.settings = settings
+        self.repository = repository
+        self.analysis = analysis
+        self.snapshots = snapshots
+        self.report_provider = self
+
+    def _completed_lots(self, start: date, end: date, *, include_details: bool = False) -> list[ProfileCuttingLot]:
+        items = []
+        for row in self.repository.completed_lots(start, end + timedelta(days=1), include_details=include_details):
+            parts = row.min_part_count if row.min_part_count == row.max_part_count else None
+            holes = row.min_hole_count if row.min_hole_count == row.max_hole_count else None
+            length = row.min_cut_length_mm if row.min_cut_length_mm == row.max_cut_length_mm else None
+            started_at = row.started_at if row.started_at is not None and row.started_at <= row.completed_at else None
+            items.append(ProfileCuttingLot(
+                lot_no=row.lot_no, task_names=row.task_names, ship_no=row.ship_no, ship_name=row.ship_name, section_no=row.section_no,
+                started_at=started_at, completed_at=row.completed_at, part_count=parts, hole_count=holes,
+                cut_length_m=length / 1000 if length is not None else None,
+                needs_review=None in (parts, holes, length),
+            ))
+        return items
+
+    def _load_report(self, start: date, end: date) -> dict:
+        items = self._completed_lots(start, end, include_details=True)
+        summary = summarize(items)
+        granularity = 'hour' if start == end else 'day'
+        trend = trend_buckets(items, start, end, granularity)
+        # Empty buckets added as the clock moves do not change the evidence for analysis.
+        data_version = fingerprint((start.isoformat(), end.isoformat(), summary.model_dump(),
+                                    [bucket.model_dump(mode='json') for bucket in trend if bucket.lot_count]))
+        return {'start': start.isoformat(), 'end': end.isoformat(), 'items': [row.model_dump(mode='json') for row in items],
+                'total': len(items), 'summary': summary.model_dump(), 'granularity': granularity,
+                'trend': [bucket.model_dump(mode='json') for bucket in trend], 'data_version': data_version}
+
+    def _load_monthly(self, start: date, end: date) -> dict:
+        items = self._completed_lots(start, end)
+        grouped: dict[datetime, list[ProfileCuttingLot]] = defaultdict(list)
+        for item in items:
+            grouped[datetime(item.completed_at.year, item.completed_at.month, 1)].append(item)
+        rows = []
+        for index in range(11, -1, -1):
+            year, month = divmod(start.year * 12 + start.month - 1 + index, 12)
+            period = datetime(year, month + 1, 1)
+            rows.append(ProfileCuttingBucket(period=period, **summarize(grouped.get(period, [])).model_dump()).model_dump(mode='json'))
+        return {'start': start.isoformat(), 'end': end.isoformat(), 'rows': rows, 'summary': summarize(items).model_dump()}
+
+    @staticmethod
+    def monthly_period(today: date) -> ProfileCuttingPeriod:
+        year, month = divmod(today.year * 12 + today.month - 12, 12)
+        return ProfileCuttingPeriod(start=date(year, month + 1, 1), end=today)
+
+    def source_identity(self) -> str:
+        return fingerprint((self.settings.device_id, self.settings.source_fingerprint))
+
+    def _key(self, report_type: str, period: ProfileCuttingPeriod) -> ReportKey:
+        return ReportKey(self.settings.device_id, report_type, period.start.isoformat(), period.end.isoformat(),
+                         {}, self.source_identity(), schema_version=2 if report_type == LOT_REPORT else 1)
+
+    def fetch_summary(self, report_type: str, query: dict, *, force: bool = False, requested_at: float | None = None) -> ReportData:
+        if report_type not in self.report_types:
+            raise ValueError('型材切割报表类型不支持')
+        period = ProfileCuttingPeriod.model_validate(query)
+        loader = self._load_monthly if report_type == MONTHLY_REPORT else self._load_report
+        page, page_size = query.get('page', 1), query.get('page_size', 20)
+
+        def project(payload: dict) -> dict:
+            if requested_at is not None:
+                return {}
+            if report_type == MONTHLY_REPORT:
+                return payload
+            offset = (page - 1) * page_size
+            return {**payload, 'items': payload['items'][offset:offset + page_size], 'page': page, 'page_size': page_size}
+
+        return self.snapshots.read(self._key(report_type, period), lambda: loader(period.start, period.end),
+                                   background_only=True, background=requested_at is not None, force=force,
+                                   requested_at=requested_at, expire_at_midnight=True, project=project)
+
+    def fetch_detail(self, report_type: str, query: dict) -> object:
+        return self.fetch_summary(report_type, query).payload
+
+    def refresh_summary(self, report_type: str, query: dict, *, requested_at: float | None = None) -> None:
+        self.fetch_summary(report_type, query, force=True, requested_at=requested_at if requested_at is not None else timestamp())
+
+    def refresh_plan(self) -> list[tuple[dict, int]]:
+        today = datetime.now(ZoneInfo('Asia/Shanghai')).date()
+        periods = ((LOT_REPORT, ProfileCuttingPeriod(start=today, end=today)), (MONTHLY_REPORT, self.monthly_period(today)))
+        return [(self.snapshots.task_payload(self._key(kind, period)), report_refresh_seconds(self.settings))
+                for kind, period in periods]
+
+    def report(self, start: date, end: date, page: int, page_size: int, *, force: bool = False) -> ProfileCuttingReport:
+        data = self.fetch_summary(LOT_REPORT, {'start': start, 'end': end, 'page': page, 'page_size': page_size}, force=force)
+        payload = data.payload
+        reason = self.analysis.unavailable_reason
+        return ProfileCuttingReport.model_validate({
+            **payload, 'analysis_enabled': reason is None, 'analysis_unavailable_reason': reason,
+            'meta': {'report_data': {**data.meta, 'data_version': payload['data_version']}},
+        })
+
+    def monthly_report(self, *, force: bool = False) -> ProfileCuttingMonthlyReport:
+        today = datetime.now(ZoneInfo('Asia/Shanghai')).date()
+        data = self.fetch_summary(MONTHLY_REPORT, self.monthly_period(today).model_dump(), force=force)
+        return ProfileCuttingMonthlyReport.model_validate({**data.payload, 'meta': {'report_data': data.meta}})

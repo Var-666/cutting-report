@@ -1,5 +1,5 @@
-import type { DispatchBatchCreateRequest, BatchCreationResult, DispatchExecuteRequest, DispatchTrend, ListDispatchesApiV1CuttingDispatchesGetData, DispatchTrendApiV1CuttingDispatchesTrendGetData } from './generated/types.gen'
-import type { CuttingCatalog, CuttingDispatch, CuttingFile, CuttingMachine, CuttingProject, CuttingStatus, DispatchBatchItem, DispatchCreationResult } from '../types/cutting'
+import type { DispatchBatchCreateRequest, BatchCreationResult, CuttingFilePage, DispatchExecuteRequest, DispatchTrend, ListDispatchesApiV1CuttingDispatchesGetData, DispatchTrendApiV1CuttingDispatchesTrendGetData } from './generated/types.gen'
+import type { CuttingCatalog, CuttingDispatch, CuttingMachine, CuttingProject, CuttingStatus, DispatchBatchItem, DispatchCreationResult } from '../types/cutting'
 import type { Items, Page, ReadOptions } from '../types/api'
 import { reportCache } from './reportCache.ts'
 import { request } from './client.ts'
@@ -34,7 +34,7 @@ export function listCuttingCatalogs(projectId: string, { signal }: ReadOptions =
   )
 }
 
-export function listCuttingFiles({ projectId, catalogId = '', status = 'all', keyword = '', page = 1, pageSize = 10 }: { projectId: string; catalogId?: string; status?: string; keyword?: string; page?: number; pageSize?: number }, { signal, force = false }: ReadOptions = {}) {
+export function listCuttingFiles({ projectId, catalogId = '', status = 'all', keyword = '', fileFormat = '', page = 1, pageSize = 10 }: { projectId: string; catalogId?: string; status?: string; keyword?: string; fileFormat?: string; page?: number; pageSize?: number }, { signal, force = false }: ReadOptions = {}) {
   const query = new URLSearchParams({
     project_id: projectId,
     status,
@@ -43,10 +43,11 @@ export function listCuttingFiles({ projectId, catalogId = '', status = 'all', ke
   })
   if (catalogId) query.set('catalog_id', catalogId)
   if (keyword) query.set('keyword', keyword)
+  if (fileFormat) query.set('file_format', fileFormat)
   const url = `/api/v1/cutting/files?${query}`
   return reportCache.read(
     `cutting:files:${query}`,
-    (signal) => request<Page<CuttingFile>>(url, { signal }),
+    (signal) => request<CuttingFilePage>(url, { signal }),
     { ttl: 300000, signal, force },
   )
 }

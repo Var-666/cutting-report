@@ -18,6 +18,7 @@ export function useCuttingFileBrowser({ pageActive, systemStatus, isDispatching,
   const canPush = () => systemStatus.value?.can_push === true
   let querySequence = 0
   let directoryController: AbortController | null = null
+  let failedFileQuery: { page: number; keyword: string; format: string; force: boolean } | undefined
   const projectsLoaded = ref(false)
 
   function beginDirectoryRequest() {
@@ -52,6 +53,8 @@ export function useCuttingFileBrowser({ pageActive, systemStatus, isDispatching,
   const catalogTree = ref<CuttingCatalog[]>([])
   const fileKeyword = ref('')
   const appliedFileKeyword = ref('')
+  const appliedFileFormat = ref('')
+  const fileFormats = ref<string[]>([])
   const fileError = ref('')
   const selectedProject = ref<CuttingProject | null>(null)
   const selectedCatalog = ref<CuttingCatalog | null>(null)
@@ -125,15 +128,23 @@ export function useCuttingFileBrowser({ pageActive, systemStatus, isDispatching,
               projectId: selectedProject.value.project_id,
               catalogId: selectedCatalog.value.catalog_id,
               keyword: appliedFileKeyword.value,
+              fileFormat: appliedFileFormat.value,
               page: filePage,
               pageSize: 100,
-            }, { signal })
+            }, { signal, force: true })
             if (signal.aborted || !isPageActive() || sequence !== querySequence) return
             if (!data.items.length && files.length < data.total) throw new Error('文件列表发生变化，请重新查询后全选。')
             files.push(...data.items)
             fileTotal = data.total
             filePage += 1
           } while ((filePage - 1) * 100 < fileTotal)
+          const currentKeys = new Set(files.map(fileKey))
+          if ([...rows.value, ...selectedFiles.value.values()].some(file => !currentKeys.has(fileKey(file)))) {
+            throw new Error('文件清单已更新，请点击查询后重新全选。')
+          }
+          total.value = files.length
+          page.value = Math.min(page.value, totalPages.value)
+          rows.value = files.slice((page.value - 1) * pageSize, page.value * pageSize)
         }
         catalogSelectionRows.value = files
       }
@@ -285,16 +296,27 @@ export function useCuttingFileBrowser({ pageActive, systemStatus, isDispatching,
     if (node.children?.length && !expandedCatalogIds.value.has(String(node.catalog_id))) expandCatalog(node)
     fileKeyword.value = ''
     appliedFileKeyword.value = ''
+    appliedFileFormat.value = ''
+    fileFormats.value = []
     clearSelectedFiles()
     await loadFiles(1)
   }
 
   async function applyFileSearch() {
-    if (fileKeyword.value.trim() !== appliedFileKeyword.value) clearSelectedFiles()
-    await loadFiles(1, fileKeyword.value.trim())
+    await loadFiles(1, fileKeyword.value.trim(), appliedFileFormat.value, true)
   }
 
-  async function loadFiles(targetPage = 1, keyword = appliedFileKeyword.value) {
+  async function applyFileFormat(format: string) {
+    await loadFiles(1, fileKeyword.value.trim(), format, true)
+  }
+
+  async function retryFileLoad() {
+    if (!failedFileQuery) return
+    const { page, keyword, format, force } = failedFileQuery
+    await loadFiles(page, keyword, format, force)
+  }
+
+  async function loadFiles(targetPage = 1, keyword = appliedFileKeyword.value, format = appliedFileFormat.value, force = false) {
     selectingAll.value = false
     if (!selectedProject.value || !selectedCatalog.value) return
     const sequence = ++querySequence
@@ -302,23 +324,31 @@ export function useCuttingFileBrowser({ pageActive, systemStatus, isDispatching,
     loading.value = true
     requestedPage.value = targetPage
     fileError.value = ''
+    failedFileQuery = undefined
     try {
       const data = await listCuttingFiles({
         projectId: selectedProject.value.project_id,
         catalogId: selectedCatalog.value.catalog_id,
         keyword,
+        fileFormat: format,
         page: targetPage,
         pageSize,
-      }, { signal })
+      }, { signal, force })
       if (signal.aborted || !isPageActive() || sequence !== querySequence) return
+      if (force || keyword !== appliedFileKeyword.value || format !== appliedFileFormat.value) clearSelectedFiles()
       rows.value = data.items
       total.value = data.total
       page.value = targetPage
       appliedFileKeyword.value = keyword
+      appliedFileFormat.value = format
+      if (targetPage === 1) fileFormats.value = data.file_formats ?? []
       notice.value = ''
     } catch (caught) {
       const error = toError(caught)
-      if (error.name !== 'AbortError' && sequence === querySequence) fileError.value = error.message
+      if (error.name !== 'AbortError' && sequence === querySequence) {
+        failedFileQuery = { page: targetPage, keyword, format, force }
+        fileError.value = error.message
+      }
     } finally {
       if (sequence === querySequence) loading.value = false
     }
@@ -326,6 +356,11 @@ export function useCuttingFileBrowser({ pageActive, systemStatus, isDispatching,
 
   async function changePage(nextPage: number) {
     if (loading.value || nextPage < 1 || nextPage > totalPages.value || nextPage === page.value) return
+    if (catalogSelectionRows.value) {
+      rows.value = catalogSelectionRows.value.slice((nextPage - 1) * pageSize, nextPage * pageSize)
+      page.value = nextPage
+      return
+    }
     await loadFiles(nextPage)
   }
 
@@ -336,6 +371,7 @@ export function useCuttingFileBrowser({ pageActive, systemStatus, isDispatching,
       projectId: selectedProject.value.project_id,
       catalogId: selectedCatalog.value.catalog_id,
       keyword: appliedFileKeyword.value,
+      fileFormat: appliedFileFormat.value,
       page: page.value,
       pageSize,
     }, { force: true })
@@ -356,5 +392,5 @@ export function useCuttingFileBrowser({ pageActive, systemStatus, isDispatching,
     catalogLoading.value = false
   }
 
-  return { rows, selectedFiles, selectingAll, loading, page, requestedPage, pageSize, total, projectOptions, projectSearch, projectSuggestions, selectedProjectId, projects, catalogTree, fileKeyword, appliedFileKeyword, fileError, selectedProject, selectedCatalog, projectExpanded, expandedCatalogIds, projectLoading, catalogLoading, totalPages, allCatalogFilesSelected, someCatalogFilesSelected, selectedPath, clearSelectedFiles, setFileSelected, toggleCatalogFiles, expandCatalog, loadProjects, openSelectedProject, selectProject, toggleProject, selectCatalog, applyFileSearch, loadFiles, changePage, refreshVisibleFileStatuses, projectsLoaded, pauseDirectory }
+  return { rows, selectedFiles, selectingAll, loading, page, requestedPage, pageSize, total, projectOptions, projectSearch, projectSuggestions, selectedProjectId, projects, catalogTree, fileKeyword, appliedFileKeyword, appliedFileFormat, fileFormats, fileError, selectedProject, selectedCatalog, projectExpanded, expandedCatalogIds, projectLoading, catalogLoading, totalPages, allCatalogFilesSelected, someCatalogFilesSelected, selectedPath, clearSelectedFiles, setFileSelected, toggleCatalogFiles, expandCatalog, loadProjects, openSelectedProject, selectProject, toggleProject, selectCatalog, applyFileSearch, applyFileFormat, retryFileLoad, loadFiles, changePage, refreshVisibleFileStatuses, projectsLoaded, pauseDirectory }
 }

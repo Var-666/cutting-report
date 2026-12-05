@@ -5,6 +5,7 @@ from threading import Lock
 from time import monotonic
 
 from app.core.sql_capacity import sql_identity
+from app.core.file_names import file_suffix
 from app.config import Settings
 from app.database.sqlserver import SqlServerClient
 from app.models.conditions import ConditionError, ConditionGroup, prepare
@@ -19,6 +20,8 @@ class PdmRepository(Protocol):
 
     def list_catalogs(self, project_id: str) -> list[dict[str, Any]]: ...
 
+    def list_file_formats(self, project_id: str, catalog_id: str) -> list[str]: ...
+
     def list_files(
         self,
         project_id: str,
@@ -28,6 +31,7 @@ class PdmRepository(Protocol):
         keyword: str,
         page: int,
         page_size: int,
+        file_format: str = "",
     ) -> tuple[list[dict[str, Any]], int]: ...
 
     def get_file(self, document_id: str) -> dict[str, Any] | None: ...
@@ -35,9 +39,19 @@ class PdmRepository(Protocol):
     def search_files(self, filters: ConditionGroup, *, page: int, page_size: int, sort=()) -> tuple[list[dict[str, Any]], int]: ...
 
 
+def sqlserver_file_suffix(column: str) -> str:
+    trimmed = f"RTRIM({column})"
+    basename = f"RIGHT({trimmed}, CHARINDEX('/', REVERSE(REPLACE({trimmed}, NCHAR(92), '/')) + '/') - 1)"
+    suffix_length = f"CHARINDEX('.', REVERSE({basename}))"
+    return (f"CASE WHEN {suffix_length} BETWEEN 2 AND LEN({basename}) - 1 "
+            f"THEN LOWER(RIGHT({basename}, {suffix_length})) END")
+
+
 class SqlServerPdmRepository:
     mode = "sqlserver"
     DIRECTORY_CACHE_SECONDS = 300
+    DOCUMENT_FORMAT = sqlserver_file_suffix("a.DocumentNo")
+    FILE_FORMAT = f"COALESCE({DOCUMENT_FORMAT}, {sqlserver_file_suffix('physical.FilePath')})"
 
     FILE_COLUMNS = """
         a.ID AS document_id,
@@ -89,7 +103,7 @@ class SqlServerPdmRepository:
     VERSION_JOIN = """
         LEFT JOIN dbo.JDDR_PDM_NCDocumentVersion_Data AS v ON a.VersionID = v.ID
     """
-    PHYSICAL_APPLY = """
+    PHYSICAL_APPLY_SQL = """
         OUTER APPLY (
             SELECT TOP (1)
                 f.ID AS physical_file_id,
@@ -107,9 +121,12 @@ class SqlServerPdmRepository:
             FROM dbo.PDM_DocumentFileInfo AS f
             WHERE f.DocumentID = a.ID
               AND (f.VersionID = a.VersionID OR (f.VersionID IS NULL AND a.VersionID IS NULL))
+              {extra_condition}
             ORDER BY f.VersionNo DESC, f.FilePath, f.ID
         ) AS physical
     """
+    PHYSICAL_APPLY = PHYSICAL_APPLY_SQL.format(extra_condition="")
+    FORMAT_PATH_APPLY = PHYSICAL_APPLY_SQL.format(extra_condition=f"AND ({DOCUMENT_FORMAT}) IS NULL")
     FILE_FROM = DOCUMENT_FROM + PROJECT_JOIN + VERSION_JOIN + PHYSICAL_APPLY
 
     def _fetch_all(self, sql, parameters):
@@ -267,6 +284,17 @@ class SqlServerPdmRepository:
             parameters.append(self.settings.file_status_failed_value)
         return " AND ".join(clauses) or "1 = 1", parameters
 
+    def list_file_formats(self, project_id: str, catalog_id: str) -> list[str]:
+        rows = self._fetch_all(
+            f"""SELECT DISTINCT {self.FILE_FORMAT} AS file_format
+                FROM dbo.PDM_DesignDocumentInfo AS a
+                {self.FORMAT_PATH_APPLY}
+                WHERE a.ProjectInfoID = ? AND a.FileID = ?
+                ORDER BY file_format""",
+            (project_id, catalog_id),
+        )
+        return [row["file_format"] for row in rows if row["file_format"]]
+
     def list_files(
         self,
         project_id: str,
@@ -276,6 +304,7 @@ class SqlServerPdmRepository:
         keyword: str,
         page: int,
         page_size: int,
+        file_format: str = "",
     ) -> tuple[list[dict[str, Any]], int]:
         where_sql, parameters = self._filters(
             project_id=project_id,
@@ -283,6 +312,11 @@ class SqlServerPdmRepository:
             status=status,
             keyword=keyword,
         )
+        format_path_apply = ""
+        if file_format:
+            format_path_apply = self.FORMAT_PATH_APPLY
+            where_sql += f" AND ({self.FILE_FORMAT}) = ?"
+            parameters.append(file_format)
         offset = (page - 1) * page_size
         rows = self._fetch_all(
             f"""
@@ -294,6 +328,7 @@ class SqlServerPdmRepository:
                     COUNT_BIG(*) OVER () AS total_count
                 FROM dbo.PDM_DesignDocumentInfo AS a
                 JOIN dbo.PDM_NCDocumentCatalog AS c ON a.FileID = c.ID
+                {format_path_apply}
                 WHERE {where_sql}
                 ORDER BY c.Title, a.DocumentNo, a.ID
                 OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
@@ -506,6 +541,18 @@ class MockPdmRepository:
     def list_catalogs(self, project_id: str) -> list[dict[str, Any]]:
         return [item for item in self.catalogs if item["project_id"] == project_id]
 
+    @staticmethod
+    def _file_format(item: dict[str, Any]) -> str:
+        return (file_suffix(item.get("document_no")) or file_suffix(item.get("file_path"))).lower()
+
+    def list_file_formats(self, project_id: str, catalog_id: str) -> list[str]:
+        return sorted({
+            file_format
+            for item in self.files
+            if item["project_id"] == project_id and item["catalog_id"] == catalog_id
+            if (file_format := self._file_format(item))
+        })
+
     def list_files(
         self,
         project_id: str,
@@ -515,6 +562,7 @@ class MockPdmRepository:
         keyword: str,
         page: int,
         page_size: int,
+        file_format: str = "",
     ) -> tuple[list[dict[str, Any]], int]:
         cleaned = keyword.strip().lower()
 
@@ -524,6 +572,7 @@ class MockPdmRepository:
                 item["project_id"] == project_id
                 and (not catalog_id or item["catalog_id"] == catalog_id)
                 and (status == "all" or state == status)
+                and (not file_format or self._file_format(item) == file_format)
                 and (
                     not cleaned
                     or cleaned in str(item["document_no"]).lower()

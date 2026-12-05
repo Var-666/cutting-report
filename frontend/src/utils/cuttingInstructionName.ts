@@ -26,7 +26,7 @@ export function parseCuttingInstructionFilename(value: unknown) {
   return {
     instructionType,
     instructionTypeLabel: INSTRUCTION_TYPES[instructionType],
-    intermediateProduct: match[2].toUpperCase(),
+    intermediateProduct: match[2].length <= 80 ? match[2].toUpperCase() : '',
     thickness,
     materialCode,
     material: materialCode,

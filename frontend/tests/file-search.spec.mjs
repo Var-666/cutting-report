@@ -18,7 +18,7 @@ import { useCuttingDispatchBatch } from '../src/composables/useCuttingDispatchBa
 import { useCuttingDispatchHistory } from '../src/composables/useCuttingDispatchHistory'
 import { useCuttingFileBrowser } from '../src/composables/useCuttingFileBrowser'
 import { parseCuttingInstructionFilename } from '../src/utils/cuttingInstructionName.ts'
-import { cuttingFileKey as fileKey, matchesDispatchParameters, batchItemError, hasNameMismatch } from '../src/utils/cuttingDispatchBatch.ts'
+import { cuttingFileKey as fileKey, matchesDispatchParameters, batchItemError } from '../src/utils/cuttingDispatchBatch.ts'
 
 const originalFetch = globalThis.fetch
 afterEach(() => {
@@ -213,11 +213,12 @@ test('file status refresh preserves selections and ignores stale responses after
     ? Promise.resolve({ items: [next], total: 1, page: 1 })
     : new Promise(resolve => pending.push({ query, options, resolve })) })
   browser.appliedFileKeyword.value = '307C'
+  browser.appliedFileFormat.value = '.gen'
   browser.page.value = 3
   browser.setFileSelected(original, true)
   const first = browser.refreshVisibleFileStatuses()
   const status = { status: 'sent', status_label: '已派发', stage_label: '推送完成' }
-  assert.deepEqual(pending[0].query, { projectId: 'P1', catalogId: 'C1', keyword: '307C', page: 3, pageSize: 10 })
+  assert.deepEqual(pending[0].query, { projectId: 'P1', catalogId: 'C1', keyword: '307C', fileFormat: '.gen', page: 3, pageSize: 10 })
   assert.deepEqual(pending[0].options, { force: true })
   pending[0].resolve({ items: [{ ...original, dispatch_status: status }] })
   await first
@@ -371,12 +372,14 @@ test('directory select-all loads every page with the applied filter and stays se
     return { items: files, total: 42 }
   } })
   selection.appliedFileKeyword.value = '307C'
+  selection.appliedFileFormat.value = '.gen'
   let header = checkboxEvent(true)
   await selection.toggleCatalogFiles(header)
   assert.equal(selection.selectedFiles.value.size, 42)
   assert.equal(selection.allCatalogFilesSelected.value, true)
-  assert.deepEqual(calls, [{ projectId: 'P1', catalogId: 'C1', keyword: '307C', page: 1, pageSize: 100 }])
-  selection.rows.value = files.slice(0, 20)
+  assert.deepEqual(calls, [{ projectId: 'P1', catalogId: 'C1', keyword: '307C', fileFormat: '.gen', page: 1, pageSize: 100 }])
+  await selection.changePage(5)
+  assert.equal(selection.rows.value[0].document_id, '40')
   assert.equal(selection.allCatalogFilesSelected.value, true)
   selection.setFileSelected(files[41], checkboxEvent(false))
   assert.equal(selection.allCatalogFilesSelected.value, false)
@@ -532,44 +535,29 @@ test('any two-character material code is filled verbatim without a grade mapping
     assert.equal(parsed.thickness, 32)
     const item = createPushBatchItem({ document_no: filename, document_id: code, normalized_path: filename })
     assert.equal(item.material, code)
-    assert.equal(hasNameMismatch(item), false)
-    assert.equal(hasNameMismatch({ ...item, material: `${code}-changed` }), true)
   }
   assert.equal(parseCuttingInstructionFilename('S306C095A602L.gen').material, 'A6')
 })
 
-test('non-standard names require manual confirmation and keep their independent dispatch reference', async () => {
+test('tank files submit with manual parameters and keep their independent dispatch reference', async () => {
   const batch = batchWorkflow()
   batch.closePushBatch()
-  batch.inputs.selectedFiles.value = new Map([['manual', selectableFile('manual', 'custom.gen')]])
+  batch.inputs.selectedFiles.value = new Map([['manual', selectableFile('manual', 'GTBB008X7NI901.gen')]])
   batch.openPushBatch()
   Object.assign(batch.pushBatch.items[0], { segmentName: '806C', material: 'A0', thickness: 8 })
   await batch.submitPushBatch()
-  assert.equal(batch.calls.create.length, 0)
-  assert.match(batch.pushBatch.error, /人工核对/)
-  batch.pushBatch.nonStandardConfirmed = true
-  await batch.submitPushBatch()
   assert.deepEqual(batch.calls.create[0], { machine_ip: '10.147.1.40', items: [{
     document_id: 'manual', version_id: 'v1', file_path: 'files/manual.gen',
-    material: 'A0', thickness: 8, quantity: 1, name_check_confirmed: true,
+    material: 'A0', thickness: 8, quantity: 1,
   }] })
 })
 
-test('changing standard-name parameters requires a fresh override confirmation before sending', async () => {
+test('changing recognized parameters sends the entered thickness without a separate confirmation', async () => {
   const batch = batchWorkflow()
   const item = batch.pushBatch.items[0]
   item.thickness = 9
   await batch.submitPushBatch()
-  assert.equal(batch.calls.create.length, 0)
-  assert.match(batch.pushBatch.error, /参数与标准文件名不一致/)
-  batch.pushBatch.overrideConfirmed = true
-  batch.invalidateBatchConfirmation(item)
-  assert.equal(batch.pushBatch.overrideConfirmed, false)
-  batch.pushBatch.overrideConfirmed = true
-  await batch.submitPushBatch()
-  assert.equal(batch.calls.create[0].items[0].name_check_confirmed, true)
   assert.equal(batch.calls.create[0].items[0].thickness, 9)
-  assert.equal(batch.calls.create[0].items[1].name_check_confirmed, false)
 })
 
 test('retry only continues a matching dispatch after reading its current status', async () => {
@@ -589,6 +577,10 @@ test('retry only continues a matching dispatch after reading its current status'
   ]) {
     assert.equal(matchesDispatchParameters({ ...current, ...changed }, selected, '10.1.133.197'), false)
   }
+  const blankInput = { ...selected, material: '', thickness: '', quantity: null }
+  const savedDefaults = { ...current, material: null, thickness: null, quantity: 1 }
+  assert.equal(matchesDispatchParameters(savedDefaults, blankInput, '10.1.133.197'), true)
+  assert.equal(matchesDispatchParameters({ ...savedDefaults, thickness: 0 }, blankInput, '10.1.133.197'), false)
 
   const calls = []
   globalThis.fetch = async (url) => {
@@ -601,7 +593,7 @@ test('retry only continues a matching dispatch after reading its current status'
 
 })
 
-test('dispatch segments are recognized or required before a nonstandard file can be pushed', () => {
+test('dispatch segments are recognized when available and may be empty', () => {
   const batch = batchWorkflow()
   const createPushBatchItem = file => {
     batch.closePushBatch()
@@ -612,8 +604,8 @@ test('dispatch segments are recognized or required before a nonstandard file can
   const standard = createPushBatchItem({ document_id: 'standard', document_no: 'Z806C080A001.gen' })
   assert.equal(standard.segmentName, '806C')
   assert.equal(batchItemError(standard), '')
-  const manual = { ...createPushBatchItem({ document_id: 'manual', document_no: 'custom.gen' }), material: 'A0', thickness: 8 }
-  assert.equal(batchItemError(manual), '请填写分段名')
+  const manual = createPushBatchItem({ document_id: 'manual', document_no: 'custom.gen' })
+  assert.equal(batchItemError(manual), '')
   manual.segmentName = '806C'
   assert.equal(batchItemError(manual), '')
   manual.segmentName = '806\nC'
@@ -679,15 +671,34 @@ test('batch composable preserves sequential execution, blocks concurrent submit 
 
 test('batch composable validates before creating tasks and preserves an uncertain execution for explicit status checking', async () => {
   const batch = batchWorkflow({ executeCuttingDispatch: async () => { throw new Error('连接中断') } })
-  batch.pushBatch.items[0].segmentName = ''
+  batch.pushBatch.items[0].thickness = -1
   await batch.submitPushBatch()
   assert.equal(batch.calls.create.length, 0)
-  assert.match(batch.pushBatch.error, /参数不完整/)
-  batch.pushBatch.items[0].segmentName = '806C'
+  assert.match(batch.pushBatch.error, /参数有误/)
+  batch.pushBatch.items[0].thickness = ''
   await batch.submitPushBatch()
   assert.equal(batch.calls.create.length, 1)
   assert.equal(batch.pushBatch.saving, false)
   assert.equal(batch.inputs.operatingId.value, '')
   assert.equal(batch.pushBatch.resultsReady, true)
   assert.ok(batch.pushBatch.items.every(item => item.status === 'failed' && !item.retryable && /不要重复上传/.test(item.error)))
+})
+
+test('batch results keep the actual error when status has no stored failure detail', async () => {
+  const detail = '魔盒暂不可用，请检查服务连接'
+  const batch = batchWorkflow({
+    executeCuttingDispatch: async () => { throw new Error(detail) },
+    getCuttingDispatch: async id => ({
+      document_id: id === 'd1' ? 'one' : 'two',
+      version_id: 'v1',
+      relative_path: id === 'd1' ? 'files/one.gen' : 'files/two.gen',
+      machine_ip: '10.147.1.40', material: 'A0', thickness: 8, quantity: 1, status: 'ready', can_execute: true,
+    }),
+  })
+  await batch.submitPushBatch()
+  const item = batch.pushBatch.items[0]
+  assert.equal(item.error, detail)
+  assert.equal(item.retryable, true)
+  await batch.checkBatchItem(item)
+  assert.equal(item.error, detail)
 })

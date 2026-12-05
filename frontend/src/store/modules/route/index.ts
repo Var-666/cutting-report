@@ -33,7 +33,7 @@ export const useRouteStore = defineStore('theme-route-adapter', () => {
   const secondaryMenus = computed(() => {
     if (section.value === 'settings') return settingsMenu.value?.children || []
     if (section.value === 'operations') return operationsMenu.value?.children || []
-    return section.value === 'line' && activeLine.value?.type !== 'welding' ? lineMenus.value : []
+    return section.value === 'line' && selectedLineType(deviceSelection.items, deviceSelection.id) === 'cutting' ? lineMenus.value : []
   })
   const primaryKey = computed(() => {
     if (section.value === 'line') return `line:${deviceSelection.id}`
@@ -42,18 +42,19 @@ export const useRouteStore = defineStore('theme-route-adapter', () => {
     return String(router.currentRoute.value.name)
   })
   function lineGroups(expandCurrent: boolean): App.Global.Menu[] {
-    return productionGroups(deviceSelection.items).map(group => ({
-      key: `type:${group.id}`, routeKey: `type:${group.id}`, routePath: '', label: group.name,
-      icon: () => h(AppIcon, { name: productionLineIcon(group.id), size: 20, tone: 'current' }),
-      children: group.items.map(line => ({
+    return productionGroups(deviceSelection.items).flatMap(group => {
+      const icon = () => h(AppIcon, { name: productionLineIcon(group.id), size: 20, tone: 'current' })
+      const children = group.items.map(line => ({
         key: `line:${line.id}`, routeKey: `line:${line.id}`, routePath: lineHome(deviceSelection.items, line.id), label: line.name,
-        icon: () => h(AppIcon, { name: productionLineIcon(group.id), size: 20, tone: 'current' }),
+        icon,
         ...(expandCurrent && section.value === 'line' && line.id === deviceSelection.id && secondaryMenus.value.length ? {
           children: secondaryMenus.value,
           onClick: () => router.push(lineHome(deviceSelection.items, line.id)),
         } : {}),
-      })),
-    }))
+      }))
+      if (group.id === 'profile_cutting') return children
+      return [{ key: `type:${group.id}`, routeKey: `type:${group.id}`, routePath: '', label: group.name, icon, children }]
+    })
   }
   function primaryNavigation(expandCurrent: boolean) {
     return [

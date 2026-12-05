@@ -27,6 +27,7 @@ const testing = ref(false)
 const testResult = ref<ConnectionTestResult | null>(null)
 const testError = ref('')
 const configurationLine = ref('')
+const configurationLines = computed(() => deviceSelection.items.filter(line => line.type !== 'profile_cutting'))
 let configurationRequest = 0
 const weldingScope = computed(() => selectedLineType(deviceSelection.items, configurationLine.value) === 'welding')
 const testSource = ref('sqlserver')
@@ -258,7 +259,7 @@ async function runConnectionTest() {
 
 onMounted(async () => {
   await loadDevices({ includeLines: true })
-  configurationLine.value = (deviceSelection.items.find(line => line.type === 'cutting') ?? deviceSelection.items.at(0))?.id || ''
+  configurationLine.value = (configurationLines.value.find(line => line.type === 'cutting') ?? configurationLines.value.at(0))?.id || ''
   if (!configurationLine.value) loadStatus().catch(reportAsyncError)
 })
 async function selectConfigurationLine(id: string) {
@@ -277,7 +278,7 @@ async function selectConfigurationLine(id: string) {
   <section class="panel saved-database-config">
     <div class="configuration-target"><label for="configuration-line">配置对象</label>
       <AppSelect id="configuration-line" :model-value="configurationLine" :disabled="configurationSaving || testing" aria-label="配置对象" @update:model-value="selectConfigurationLine">
-        <option v-for="line in deviceSelection.items" :key="line.id" :value="line.id">{{ line.name }}</option>
+        <option v-for="line in configurationLines" :key="line.id" :value="line.id">{{ line.name }}</option>
       </AppSelect>
       <span>共享连接修改会影响全部引用产线</span>
     </div>
@@ -377,7 +378,7 @@ async function selectConfigurationLine(id: string) {
   </section>
 
   <ReportCacheSettings />
-  <DatabaseSourcesPanel />
+  <DatabaseSourcesPanel @changed="loadDevices({ force: true, includeLines: true })" />
 
   <section class="panel db-panel">
     <div class="panel-title"><div><h2>连接测试</h2></div><p>只读连接测试 · 凭据仅用于本次测试</p></div>

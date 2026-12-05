@@ -11,21 +11,6 @@ services:
       - ./scripts/manage_postgres.py:/app/scripts/manage_postgres.py:ro,z
       - ./scripts/reconcile_cutting_completion_dates.py:/app/scripts/reconcile_cutting_completion_dates.py:ro,z
       - ./vendor:/app/vendor:ro,z
-  scheduler:
-    pull_policy: never
-    volumes:
-      - ./backend:/app/backend:ro,z
-      - ./vendor:/app/vendor:ro,z
-  worker:
-    pull_policy: never
-    volumes:
-      - ./backend:/app/backend:ro,z
-      - ./vendor:/app/vendor:ro,z
-  automation:
-    pull_policy: never
-    volumes:
-      - ./backend:/app/backend:ro,z
-      - ./vendor:/app/vendor:ro,z
   migrate:
     pull_policy: never
     volumes:

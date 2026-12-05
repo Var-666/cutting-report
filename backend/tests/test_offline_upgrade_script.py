@@ -66,6 +66,8 @@ elif a[:2]==['volume','inspect']:
 elif a[0]=='compose':
     if 'config' in a:
         if '--images' in a:print('cutting-report:local\npostgres:18.6-bookworm')
+        elif '--services' in a:
+            print('postgres\napp' if os.environ.get('UPGRADE_TEST_OLD_COMBINED') else 'postgres\napp\nscheduler\nworker\nautomation')
         else:
             vols={k:{'name':'cutting-report_'+k} for k in ('cutting_data','cutting_reports','cutting_logs','postgres_data')}
             if os.environ.get('UPGRADE_TEST_WRONG_VOLUME'):vols['cutting_data']['name']='another-empty-volume'
@@ -77,7 +79,7 @@ elif a[0]=='compose':
     elif 'exec' in a and any('pg_dump' in value for value in a):
         if os.environ.get('UPGRADE_TEST_FAIL_PG_BACKUP'):sys.exit(27)
         print('PGDMP-test-archive')
-    elif 'exec' in a and os.environ.get('UPGRADE_TEST_FAIL_HEALTH'):sys.exit(23)
+    elif 'up' in a and '--force-recreate' in a and os.environ.get('UPGRADE_TEST_FAIL_HEALTH'):sys.exit(23)
     elif 'run' in a:
         action=next((x for x in ('schema','check','migrate','verify','prepare-consumers') if x in a[a.index('python')+1:]),'upgrade')
         if os.environ.get('UPGRADE_TEST_FAIL_ACTION')==action:sys.exit(19)
@@ -137,12 +139,17 @@ def test_pg_update_checks_current_schema_before_starting_roles(upgrade):
     status = next(i for i, call in enumerate(calls) if 'status' in call)
     start = next(i for i, call in enumerate(calls) if '--force-recreate' in call)
     assert schema < status < start
+    assert calls[start][calls[start].index('up') + 1:] == [
+        '-d', '--no-deps', '--no-build', '--pull', 'never', '--remove-orphans',
+        '--force-recreate', '--wait', '--wait-timeout', '180', 'app',
+    ]
     assert not any('prepare-consumers' in call for call in calls)
 
 
-def test_pg_update_backs_up_then_appends_schema_without_reimporting(upgrade):
+@pytest.mark.parametrize('combined', [False, True])
+def test_pg_update_backs_up_then_appends_schema_without_reimporting(upgrade, combined):
     run, backups = upgrade
-    result, calls = run()
+    result, calls = run(**({'UPGRADE_TEST_OLD_COMBINED': '1'} if combined else {}))
     assert result.returncode == 0, result.stdout + result.stderr
     assert actions(calls) == ['schema']
     stop = next(i for i,c in enumerate(calls) if 'stop' in c)
@@ -150,6 +157,9 @@ def test_pg_update_backs_up_then_appends_schema_without_reimporting(upgrade):
     archive = next(i for i,c in enumerate(calls) if any('tar -czf' in x for x in c))
     schema = next(i for i,c in enumerate(calls) if 'schema' in c)
     assert stop < dump < archive < schema < calls.index(['START_NEW'])
+    assert calls[stop][calls[stop].index('stop') + 1:] == (
+        ['app'] if combined else ['app', 'scheduler', 'worker', 'automation']
+    )
     saved, = backups.glob('cutting-before-update-*')
     assert (saved/'postgres.dump').read_bytes().startswith(b'PGDMP')
     assert (saved/'app-files.tgz').stat().st_size > 0
@@ -177,8 +187,9 @@ def test_pg_update_failed_backup_or_schema_does_not_start(upgrade, failure):
 
 def test_pg_update_failed_health_stops_new_roles_and_keeps_backup(upgrade):
     run, backups = upgrade
-    result, calls = run(UPGRADE_TEST_FAIL_HEALTH='1')
+    result, calls = run(USE_ACTUAL_STARTER=True, UPGRADE_TEST_FAIL_HEALTH='1')
     assert result.returncode != 0
-    assert ['START_NEW'] in calls
-    assert len([c for c in calls if 'stop' in c]) == 2
+    assert any('--force-recreate' in c for c in calls)
+    stops = [c[c.index('stop') + 1:] for c in calls if 'stop' in c]
+    assert stops == [['app', 'scheduler', 'worker', 'automation'], ['app']]
     assert list(backups.glob('cutting-before-update-*/postgres.dump'))

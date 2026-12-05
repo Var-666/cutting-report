@@ -342,6 +342,35 @@ def test_admin_crud_contracts_secret_redaction_and_no_arbitrary_sql(http, monkey
         assert response.status_code in (401, 403)
 
 
+def test_saved_profile_cutting_database_activates_the_report_on_save_and_startup(http):
+    app, client = http
+    manager = app.state.runtime.database_runtime
+    initial = manager.current_context
+    payload = update(source('profile-cutting-production'), database='sc_ODS_xingcai', name='型材切割生产库')
+    result = client.post('/api/v1/database/sources', json=payload.model_dump(mode='json') | {'password': 'private'})
+    assert result.status_code == 201, result.text
+    assert result.json()['data']['references'] == ['产线:profile-cutting']
+    current = manager.current_context
+    line = current.catalog.get('profile-cutting')
+    assert line.enabled and line.device_nos == ()
+    assert current.lines[line.id].report_provider is not None
+    assert current.catalog.default_line_id == initial.catalog.default_line_id
+    assert all(current.lines[key] is value for key, value in initial.lines.items())
+    assert 'PRODUCTION_LINES_JSON' not in read_runtime_env(current.settings.runtime_settings_env_path)
+
+    worker = build_runtime(current.settings, role='worker')
+    try:
+        assert worker.database_runtime.current_context.catalog.get(line.id) == line
+        url = '/api/v1/database/sources/profile-cutting-production/enabled'
+        assert client.patch(url, json={'enabled': False}).status_code == 200
+        assert not worker.database_runtime.snapshot().catalog.get(line.id).enabled
+        assert client.patch(url, json={'enabled': True}).status_code == 200
+        assert worker.database_runtime.snapshot().catalog.get(line.id) == line
+    finally:
+        worker.database_runtime.close()
+        worker.database.close()
+
+
 def test_sqlserver_independent_config_keeps_parameters_deadline_and_cleanup(monkeypatch):
     import sys
     from types import SimpleNamespace

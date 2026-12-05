@@ -22,7 +22,7 @@ from app.modules.cutting.dispatch import (
 from app.services.magic_box_service import MagicBoxError
 from app.models.contracts import ApiEnvelope, Items, Page
 from app.modules.cutting.contracts import (
-    CuttingStatus, CuttingProject, CatalogResult, CuttingFile,
+    CuttingStatus, CuttingProject, CatalogResult, CuttingFile, CuttingFilePage,
     MachineResult, CuttingDispatch, BatchCreationResult, DispatchTrend,
     MagicBoxTaskFinishedRequest, MagicBoxCallbackResponse,
 )
@@ -72,8 +72,8 @@ class DispatchCreateRequest(BaseModel):
     download_id: str | None = Field(default=None, pattern=r"^dl_[a-f0-9]{32}$")
     machine_ip: str = Field(min_length=3, max_length=64)
     material: str | None = Field(default=None, max_length=80)
-    thickness: float | None = Field(default=None, ge=0, le=1000)
-    quantity: int = Field(default=1, ge=1, le=10000)
+    thickness: float | None = Field(default=None, gt=0, le=1000)
+    quantity: int | None = Field(default=1, ge=1, le=10000)
     name_check_confirmed: bool = False
 
     @field_validator("document_id", "machine_ip")
@@ -118,10 +118,9 @@ class DispatchExecuteRequest(BaseModel):
     def normalize_segment(cls, value: str | None) -> str | None:
         if value is None:
             return None
-        cleaned = value.strip()
-        if not cleaned or any(ord(char) < 32 or ord(char) == 127 for char in value):
-            raise ValueError("分段名不能为空或包含控制字符")
-        return cleaned
+        if any(ord(char) < 32 or ord(char) == 127 for char in value):
+            raise ValueError("分段名不能包含控制字符")
+        return value.strip() or None
 
 
 class DispatchBatchItem(BaseModel):
@@ -129,9 +128,9 @@ class DispatchBatchItem(BaseModel):
     download_id: str | None = Field(default=None, pattern=r"^dl_[a-f0-9]{32}$")
     version_id: str | None = Field(default=None, max_length=128)
     file_path: str | None = Field(default=None, min_length=1, max_length=2048)
-    material: str = Field(min_length=1, max_length=80)
-    thickness: float = Field(gt=0, le=1000)
-    quantity: int = Field(default=1, ge=1, le=10000)
+    material: str | None = Field(default=None, max_length=80)
+    thickness: float | None = Field(default=None, gt=0, le=1000)
+    quantity: int | None = Field(default=1, ge=1, le=10000)
     name_check_confirmed: bool = False
 
     @model_validator(mode="after")
@@ -146,11 +145,8 @@ class DispatchBatchItem(BaseModel):
 
     @field_validator("material")
     @classmethod
-    def normalize_material(cls, value: str) -> str:
-        cleaned = value.strip()
-        if not cleaned:
-            raise ValueError("材质不能为空")
-        return cleaned
+    def normalize_material(cls, value: str | None) -> str | None:
+        return DispatchCreateRequest.normalize_optional(value)
 
 
 class DispatchBatchCreateRequest(BaseModel):
@@ -215,13 +211,14 @@ def list_catalogs(
     return _envelope(request, data)
 
 
-@query_requests.route(router.get("/files", response_model=ApiEnvelope[Page[CuttingFile]], response_model_exclude_unset=True))
+@query_requests.route(router.get("/files", response_model=ApiEnvelope[CuttingFilePage], response_model_exclude_unset=True))
 def list_files(
     request: Request,
     project_id: str = Query(min_length=1, max_length=128),
     catalog_id: str | None = Query(default=None, max_length=128),
     status: str = Query(default="all", pattern=r"^(all|pending|sent|failed)$"),
     keyword: str = Query(default="", max_length=128),
+    file_format: str = Query(default="", max_length=128, pattern=r"^(?:[.][^./\\\s]+)?$"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100),
 ) -> dict:
@@ -230,6 +227,7 @@ def list_files(
         catalog_id=catalog_id,
         status=status,
         keyword=keyword,
+        file_format=file_format,
         page=page,
         page_size=page_size,
     )
@@ -244,7 +242,7 @@ def create_dispatch(
 ) -> dict:
     try:
         item = runtime_state(request).cutting_dispatch.create_dispatch(
-            **payload.model_dump(), enforce_name_check=True, user=user
+            **payload.model_dump(exclude={"name_check_confirmed"}), user=user
         )
     except CuttingFileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc

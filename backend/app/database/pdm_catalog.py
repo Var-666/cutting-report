@@ -46,6 +46,16 @@ FILE_COLUMNS = '''f.payload || jsonb_build_object(
     'catalog_type', c.payload->'catalog_type', 'classification_type', c.payload->'classification_type'
 ) AS item'''
 
+
+def postgres_file_suffix(column: str) -> str:
+    basename = f"regexp_replace(replace(rtrim({column}), chr(92), '/'), '^.*/', '')"
+    return f"lower(substring({basename} from '.([.][^.]+)$'))"
+
+
+FILE_FORMAT = "COALESCE({}, {})".format(
+    postgres_file_suffix("f.document_no"), postgres_file_suffix("f.payload->>'file_path'"),
+)
+
 SEARCH_COLUMNS = {
     'document_id': 'f.document_id', 'project_id': 'f.project_id', 'catalog_id': 'f.catalog_id',
     'catalog_title': 'c.title', 'catalog_parent_id': 'c.parent_id',
@@ -193,13 +203,23 @@ class PostgresPdmCatalogRepository(PostgresRepository):
                 ORDER BY {order}, f.document_id LIMIT %s OFFSET %s''', (*parameters, page_size, offset)).fetchall()
         return [row['item'] for row in rows], count['total'] if count else 0
 
+    def list_file_formats(self, project_id: str, catalog_id: str) -> list[str]:
+        with self.connect() as connection:
+            rows = connection.execute(f'''SELECT DISTINCT {FILE_FORMAT} AS file_format
+                FROM pdm_catalog_files f WHERE f.project_id=%s AND f.catalog_id=%s
+                ORDER BY file_format''', (project_id, catalog_id)).fetchall()
+        return [row['file_format'] for row in rows if row['file_format']]
+
     def list_files(self, project_id: str, *, catalog_id: str | None, status: str, keyword: str,
-                   page: int, page_size: int) -> tuple[list[dict[str, Any]], int]:
+                   page: int, page_size: int, file_format: str = "") -> tuple[list[dict[str, Any]], int]:
         clauses = ['f.project_id=%s']
         parameters = [project_id]
         if catalog_id:
             clauses.append('f.catalog_id=%s')
             parameters.append(catalog_id)
+        if file_format:
+            clauses.append(f'{FILE_FORMAT} = %s')
+            parameters.append(file_format)
         if keyword.strip():
             clauses.append("(f.document_no ILIKE %s OR f.payload->>'pbs_info' ILIKE %s OR c.title ILIKE %s)")
             parameters.extend([f'%{keyword.strip()}%'] * 3)

@@ -172,9 +172,16 @@ def test_pushed_copy_is_deleted_and_the_same_version_can_be_downloaded_again(tmp
 def test_filename_sanitizes_windows_names_and_limits_utf8():
     assert download_filename("板件A.GEN", "A.2", "Root/a.gen") == "板件A.GEN"
     assert download_filename("CMYZ0136-PEBC231S-AT01", "V", "Root/source.pdf") == "CMYZ0136-PEBC231S-AT01.pdf"
+    assert download_filename("板件.NC-toolpath", "V", "Root/source.NC") == "板件.NC-toolpath"
+    assert download_filename("板件", "V", "Root/source.NC-toolpath") == "板件.NC-toolpath"
     assert download_filename("CON", "1", "Root/a.gen").startswith("_CON")
+    assert download_filename("板件.CON", "1", "Root/a.CON") == "板件.CON"
     name = download_filename("文件" * 100 + ".gen", "版本" * 100, "Root/a.gen")
     assert len(name.encode()) <= 240
+    assert name.endswith(".gen")
+    assert download_filename("a" * 109 + ".NC", "V", "Root/source.bin").endswith(".NC")
+    assert download_filename("a" * 108 + ".NRP2", "V", "Root/source.bin").endswith(".NRP2")
+    assert download_filename("文件" * 100 + "A.gen", "V", "Root/a.gen") != name
     name = download_filename('../x\\bad\r\n".gen', "A/B", "Root/a.gen")
     assert all(char not in name for char in '/\\\r\n"')
 

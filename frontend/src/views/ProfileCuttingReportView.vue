@@ -1,0 +1,170 @@
+<script setup lang="ts">
+import { computed, h, reactive, shallowRef, watch } from 'vue'
+import { NAlert, NTag } from 'naive-ui'
+import type { DataTableBaseColumn } from 'naive-ui'
+import type { ProfileCuttingLot, ProfileCuttingReport } from '../api/generated/types.gen'
+import { getProfileCuttingReport } from '../api/profileCutting.ts'
+import { reportToday } from '../api/reportDates.ts'
+import { pollReportUpdates, type ReportReadMode } from '../api/reportRequests.ts'
+import AppReportTable from '../components/AppReportTable.vue'
+import HomeKpiCard from '../components/HomeKpiCard.vue'
+import ProfileCuttingAnalysisPanel from '../components/ProfileCuttingAnalysisPanel.vue'
+import ProfileCuttingMonthly from '../components/ProfileCuttingMonthly.vue'
+import ProfileCuttingTrend from '../components/ProfileCuttingTrend.vue'
+import ReportDataStatus from '../components/ReportDataStatus.vue'
+import ReportPanelState from '../components/ReportPanelState.vue'
+import ReportTrendPanel from '../components/ReportTrendPanel.vue'
+import StandardReportQuery from '../components/StandardReportQuery.vue'
+import { deviceSelection } from '../state/devices.ts'
+import { formatChineseDateTime } from '../utils/dateDisplay.ts'
+import { toError } from '../utils/errors.ts'
+
+const activeLine = computed(() => deviceSelection.items.find(
+  line => line.id === deviceSelection.id && line.type === 'profile_cutting',
+))
+const today = reportToday()
+const draft = reactive({ start: today, end: today })
+const filters = shallowRef<{ start: string; end: string; page: number; mode: ReportReadMode }>({
+  start: today, end: today, page: 1, mode: 'read',
+})
+const monthlyRevision = shallowRef(0)
+const report = shallowRef<ProfileCuttingReport | null>(null)
+const loading = shallowRef(false)
+const preparing = shallowRef(false)
+const error = shallowRef('')
+const updating = computed(() => loading.value || Boolean(report.value?.meta.report_data.refreshing && !error.value))
+const appliedPeriod = computed(() => {
+  const value = report.value
+  return !value ? '' : value.start === value.end ? value.start : `${value.start} 至 ${value.end}`
+})
+const datesChanged = computed(() => draft.start !== report.value?.start || draft.end !== report.value.end)
+let displayedLineId: string | undefined
+
+watch([activeLine, filters], async ([line, query], _previous, onCleanup) => {
+  if (displayedLineId !== line?.id) report.value = null
+  error.value = ''
+  preparing.value = false
+  loading.value = Boolean(line?.enabled)
+  if (!line?.enabled) return
+  const controller = new AbortController()
+  const signal = controller.signal
+  onCleanup(() => controller.abort())
+  try {
+    const result = await getProfileCuttingReport(line.id, query, {
+      signal, mode: query.mode, onPreparing: () => { if (!signal.aborted) preparing.value = true },
+    })
+    if (signal.aborted) return
+    report.value = result
+    displayedLineId = line.id
+    loading.value = false
+    preparing.value = false
+    await pollReportUpdates(result, () => getProfileCuttingReport(line.id, query, { signal, mode: 'poll' }),
+      value => { report.value = value }, signal)
+  } catch (cause) {
+    if (!controller.signal.aborted) error.value = toError(cause).message
+  } finally {
+    if (!controller.signal.aborted) loading.value = false
+  }
+}, { immediate: true })
+
+function submit() {
+  if (draft.start === filters.value.start && draft.end === filters.value.end) reload()
+  else filters.value = { ...draft, page: 1, mode: 'read' }
+}
+
+function changePage(page: number) {
+  if (loading.value || !report.value) return
+  filters.value = { start: report.value.start, end: report.value.end, page, mode: 'read' }
+}
+
+function reload() {
+  filters.value = { ...filters.value, mode: 'refresh' }
+  monthlyRevision.value += 1
+}
+
+function refreshAnalysisSource() {
+  const value = report.value
+  if (loading.value || !value || filters.value.start !== value.start || filters.value.end !== value.end) return
+  filters.value = { ...filters.value, mode: 'reload' }
+}
+
+const metrics = computed(() => {
+  const summary = report.value?.summary
+  return [
+    { title: '完工原料份数', value: summary?.lot_count ?? null, unit: '份', icon: 'tasks', color: 'rgb(var(--info-color))' },
+    { title: '套料零件数', value: summary?.part_count ?? null, unit: '件', icon: 'grid', color: 'rgb(var(--primary-color))' },
+    { title: '切割长度', value: summary?.cut_length_m ?? null, unit: '米', precision: 3, icon: 'ruler', color: 'rgb(var(--success-color))' },
+    { title: '开孔数', value: summary?.hole_count ?? null, unit: '个', icon: 'chart', color: 'rgb(var(--info-color))' },
+  ]
+})
+
+const columns: DataTableBaseColumn<ProfileCuttingLot>[] = [
+  { key: 'ship_name', title: '船名', render: row => row.ship_name ?? '—' },
+  { key: 'ship_no', title: '船号', render: row => row.ship_no ?? '—' },
+  { key: 'section_no', title: '分段号', render: row => row.section_no ?? '—' },
+  { key: 'task_names', title: '任务名称', render: row => row.task_names.join('、') || '—' },
+  { key: 'started_at', title: '开始时间（北京时间）', render: row => formatChineseDateTime(row.started_at, '—') },
+  { key: 'completed_at', title: '结束时间（北京时间）', render: row => formatChineseDateTime(row.completed_at) },
+  { key: 'part_count', title: '套料零件数（件）', align: 'right', render: row => row.part_count ?? '—' },
+  { key: 'cut_length_m', title: '切割长度（米）', align: 'right', render: row => row.cut_length_m?.toFixed(3) ?? '—' },
+  { key: 'hole_count', title: '开孔数（个）', align: 'right', render: row => row.hole_count ?? '—' },
+  { key: 'review', title: '数据状态', align: 'center', render: row => row.needs_review
+    ? h(NTag, { type: 'warning', size: 'small', bordered: false }, () => '待核对')
+    : '正常' },
+]
+</script>
+
+<template>
+  <div class="profile-report">
+    <header class="page-heading">
+      <h1 class="page-heading__title">型材切割生产报表</h1>
+      <StandardReportQuery v-if="activeLine?.enabled" v-model:start-date="draft.start" v-model:end-date="draft.end"
+        class="profile-query" aria-label="型材切割查询条件" :anchor-date="today" :loading="loading"
+        :has-data="Boolean(report)" :date-dirty="datesChanged" :applied-range="appliedPeriod" period-only @submit="submit" />
+    </header>
+
+    <ReportPanelState v-if="!activeLine?.enabled" title="型材切割产线不可用" message="请在数据库配置中核对型材切割数据源是否已启用。" />
+    <template v-else>
+      <ReportPanelState v-if="error" type="error" title="读取型材切割报表失败" :message="error"
+        action-label="重试" @action="reload" />
+      <ReportPanelState v-else-if="loading && !report" type="loading"
+        :title="preparing ? '后台正在准备型材切割报表…' : '正在读取型材切割报表…'" />
+
+      <template v-if="report">
+        <section class="profile-metrics" aria-label="型材切割汇总">
+          <HomeKpiCard v-for="metric in metrics" :key="metric.title" v-bind="metric" variant="report" trend-label="" />
+        </section>
+        <NAlert v-if="report.summary.review_count" type="warning" :bordered="false">
+          {{ report.summary.review_count }} 份原料有待核对指标，对应数值暂缓计入汇总。
+        </NAlert>
+        <div class="profile-charts">
+          <ProfileCuttingTrend kind="production" :rows="report.trend" :hourly="report.granularity === 'hour'" :busy="updating" />
+          <ProfileCuttingTrend kind="processing" :rows="report.trend" :hourly="report.granularity === 'hour'" :busy="updating" />
+        </div>
+        <ReportTrendPanel title="生产明细" :subtitle="appliedPeriod" :show-chart="false" fit-table-content
+          :height="report.items.length ? 0 : 128" :has-data="report.items.length > 0"
+          :empty="!report.items.length" empty-title="所选日期内暂无完工记录" retry-label="">
+          <template #actions>
+            <ReportDataStatus :meta="report.meta" :busy="loading" @refresh="reload" />
+          </template>
+          <template #table>
+            <AppReportTable :items="report.items" :columns="columns" :row-key="row => row.lot_no" :max-height="null"
+              :total="report.total" :page="report.page" :page-size="report.page_size" :loading="updating" @page="changePage" />
+          </template>
+        </ReportTrendPanel>
+      </template>
+      <ProfileCuttingMonthly :line-id="activeLine.id" :today="today" :revision="monthlyRevision" />
+      <ProfileCuttingAnalysisPanel v-if="report" :report="report" :line-id="activeLine.id" :busy="loading"
+        @refresh-report="refreshAnalysisSource" />
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.profile-report{display:grid;gap:var(--space-4);min-width:0}
+.profile-report>.panel{margin:0}
+.profile-query{width:min(100%,384px)}
+.profile-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--space-4)}
+.profile-metrics :deep(.home-kpi--report){min-height:120px;grid-template-rows:auto auto}
+.profile-charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-3)}
+</style>

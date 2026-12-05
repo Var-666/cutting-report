@@ -9,7 +9,7 @@ x-app-common: &app-common
   init: true
   env_file:
     - .env
-  environment: &app-environment
+  environment:
     APP_ENV: production
     APP_HOST: 0.0.0.0
     APP_PORT: 8000
@@ -67,63 +67,14 @@ services:
   app:
     <<: *app-common
     container_name: cutting-report
+    command: ["python", "-m", "app.docker_runtime"]
     depends_on:
       postgres:
         condition: service_healthy
     ports:
       - "${DOCKER_BIND_ADDRESS:-127.0.0.1}:${DOCKER_PORT:-8088}:8000"
     healthcheck:
-      test:
-        - CMD
-        - python
-        - -c
-        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3).read()"
-      interval: 30s
-      timeout: 5s
-      start_period: 20s
-      retries: 3
-
-  scheduler:
-    <<: *app-common
-    container_name: cutting-report-scheduler
-    command: ["python", "-m", "app.scheduler"]
-    depends_on:
-      postgres:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "python", "-m", "app.scheduler", "--health"]
-      interval: 30s
-      timeout: 5s
-      start_period: 20s
-      retries: 3
-
-  worker:
-    <<: *app-common
-    environment:
-      <<: *app-environment
-      CONSUMER_INSTANCE_ID: ""
-    deploy:
-      replicas: ${CONSUMER_REPLICAS:-1}
-    command: ["python", "-m", "app.worker"]
-    depends_on:
-      postgres:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "python", "-m", "app.worker", "--health"]
-      interval: 30s
-      timeout: 5s
-      start_period: 20s
-      retries: 3
-
-  automation:
-    <<: *app-common
-    container_name: cutting-report-automation
-    command: ["python", "-m", "app.automation_worker"]
-    depends_on:
-      postgres:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "python", "-m", "app.automation_worker", "--health"]
+      test: ["CMD", "python", "-m", "app.docker_runtime", "--health"]
       interval: 30s
       timeout: 5s
       start_period: 20s

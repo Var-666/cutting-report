@@ -5,6 +5,7 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd -- "${SCRIPT_DIR}/../.." && pwd)"
 
 cd "${PROJECT_ROOT}"
+compose=(docker compose -f compose.yaml -f compose.offline.yaml)
 
 if [[ ! -f .env ]]; then
   echo "[ERROR] 未找到 .env。" >&2
@@ -12,9 +13,9 @@ if [[ ! -f .env ]]; then
 fi
 
 # Check only public lock inputs; never mount data or credentials here.
-image="$(docker compose -f compose.yaml -f compose.offline.yaml config --images app scheduler worker automation | sed '/^postgres:/d' | sort -u)"
+image="$("${compose[@]}" config --images app | sed '/^postgres:/d' | sort -u)"
 if [[ -z "${image}" || "${image}" == *$'\n'* ]]; then
-  echo '[ERROR] Web、Scheduler、Consumer 和 Automation 必须使用同一运行镜像。' >&2
+  echo '[ERROR] 无法确定应用运行镜像。' >&2
   exit 1
 fi
 if ! docker run --rm --network none \
@@ -27,20 +28,12 @@ if ! docker run --rm --network none \
 fi
 
 # Schema installation/import is an explicit maintenance step, never automatic.
-# Compose reads CONSUMER_REPLICAS (default 1); never reset queues when scaling.
-docker compose -f compose.yaml -f compose.offline.yaml up -d --no-build --pull never postgres
-if ! docker compose -f compose.yaml -f compose.offline.yaml run --rm --no-deps -T app \
+"${compose[@]}" up -d --no-build --pull never --wait --wait-timeout 180 postgres
+if ! "${compose[@]}" run --rm --no-deps -T app \
   python scripts/manage_postgres.py status; then
   echo '[ERROR] PostgreSQL 尚未准备完成。请先按 PostgreSQL状态库迁移.md 初始化、迁移并校验，禁止直接启动。' >&2
   exit 1
 fi
 
-docker compose \
-  -f compose.yaml \
-  -f compose.offline.yaml \
-  up -d --no-build --pull never --force-recreate app scheduler worker automation
-
-docker compose \
-  -f compose.yaml \
-  -f compose.offline.yaml \
-  ps
+"${compose[@]}" up -d --no-deps --no-build --pull never --remove-orphans --force-recreate --wait --wait-timeout 180 app
+"${compose[@]}" ps

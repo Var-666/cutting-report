@@ -25,7 +25,7 @@ const projects = [
 const catalog = (id, title = `目录-${id}`) => ({ catalog_id: id, title, children: [] })
 const file = (id, status = undefined) => ({
   document_id: id, version_id: 'v1', normalized_path: `files/${id}.gen`, document_no: `${id}.gen`,
-  path_available: true, operate_time: '2026-09-30T07:30:00+08:00', dispatch_status: status,
+  file_format: '.gen', path_available: true, operate_time: '2026-09-30T07:30:00+08:00', dispatch_status: status,
 })
 
 enableAutoUnmount(afterEach)
@@ -252,4 +252,111 @@ test('directory-wide selection shows progress and selects available files across
   expect(page.wrapper.text()).toMatch(/已选择\s*2/)
   expect(page.wrapper.text()).not.toContain('正在选择所有分页的文件')
   expect(page.wrapper.get('[role="checkbox"][aria-label="全选当前目录所有分页的可派发文件"]').attributes('aria-checked')).toBe('true')
+})
+
+test('directory format filtering covers all pages and resets selection and scope', async () => {
+  const gen = Array.from({ length: 11 }, (_, index) => file(`gen-${index + 1}`))
+  const nc = { ...file('nc-only'), document_no: 'nc-only', normalized_path: 'files/nc-only.NC', file_format: '.nc' }
+  let failNc = true
+  const page = await open({ handlers: {
+    projects: () => response({ items: projects.map(project => ({ ...project, ship_no: null })) }),
+    catalogs: () => response({ tree: [catalog('mixed', '混合格式'), catalog('single', '单一格式')] }),
+    files({ query }) {
+      const mixed = query.get('catalog_id') === 'mixed'
+      const format = query.get('file_format')
+      if (format === '.nc' && failNc) {
+        failNc = false
+        return Response.json({ detail: '临时读取失败' }, { status: 503 })
+      }
+      const files = mixed ? (format === '.gen' ? gen : format === '.nc' ? [nc] : [nc, ...gen]) : gen.slice(0, 1)
+      const matches = files.filter(item => item.document_no.includes(query.get('keyword') || ''))
+      const current = Number(query.get('page'))
+      const pageSize = Number(query.get('page_size'))
+      return response({ items: matches.slice((current - 1) * pageSize, current * pageSize), total: matches.length,
+        file_formats: mixed ? ['.gen', '.nc'] : ['.gen'] })
+    },
+  } })
+  await page.click('混合格式')
+  expect(page.wrapper.findAll('.file-extension').map(cell => cell.text())).toContain('.NC')
+  expect(page.wrapper.text()).not.toContain('命名检查')
+  await page.wrapper.get('[aria-label="选择文件 nc-only"]').trigger('click')
+  expect(page.wrapper.text()).toMatch(/已选择\s*1\s*\//)
+
+  const format = page.wrapper.get('[role="combobox"][aria-label="文件格式"]')
+  await format.trigger('keydown', { key: 'Enter' })
+  expect(format.attributes('aria-expanded')).toBe('true')
+  await format.trigger('keydown', { key: 'ArrowDown' })
+  await format.trigger('keydown', { key: 'Enter' })
+  await flushPromises()
+  expect(page.reads('files').at(-1).query.get('file_format')).toBe('.gen')
+  expect(page.wrapper.findAll('.file-extension').map(cell => cell.text())).not.toContain('.NC')
+  expect(page.wrapper.text()).toMatch(/已选择\s*0\s*\//)
+  await page.wrapper.get('[aria-label="全选当前目录所有分页的可派发文件"]').trigger('click')
+  await flushPromises()
+  expect(page.reads('files').at(-1).query.get('file_format')).toBe('.gen')
+  expect(page.wrapper.text()).toMatch(/已选择\s*11\s*\//)
+
+  await format.trigger('keydown', { key: 'Enter' })
+  await format.trigger('keydown', { key: 'ArrowDown' })
+  await format.trigger('keydown', { key: 'Enter' })
+  await flushPromises()
+  expect(page.wrapper.get('[role="alert"]').text()).toContain('文件读取失败')
+  expect(format.text()).toContain('.GEN')
+  expect(page.wrapper.text()).toMatch(/已选择\s*11\s*\//)
+  expect(page.wrapper.get('button[aria-label="派发 gen-1.gen"]').element.disabled).toBe(false)
+  await page.click('重试')
+  expect(page.reads('files').at(-1).query.get('file_format')).toBe('.nc')
+  expect(page.wrapper.findAll('.file-extension').map(cell => cell.text())).toContain('.NC')
+  expect(page.wrapper.text()).toMatch(/已选择\s*0\s*\//)
+  await page.wrapper.get('button[aria-label="派发 nc-only"]').trigger('click')
+  await flushPromises()
+  expect(page.wrapper.getComponent(DispatchBatchDialog).text()).toContain('文件派发确认')
+  await page.click('取消')
+  await page.wrapper.get('input[name="file_keyword"]').setValue('不存在')
+  await page.click('查询')
+  expect(page.wrapper.text()).toContain('当前目录没有匹配的文件')
+
+  await page.click('单一格式')
+  expect(page.reads('files').at(-1).query.has('file_format')).toBe(false)
+  expect(page.wrapper.find('[role="combobox"][aria-label="文件格式"]').exists()).toBe(false)
+  expect(page.wrapper.text()).toMatch(/已选择\s*0\s*\//)
+})
+
+test('manual directory search refreshes the visible page and cross-page selection', async () => {
+  let version = 'v1'
+  const page = await open({ handlers: {
+    files({ query }) {
+      const items = Array.from({ length: 11 }, (_, index) => ({
+        ...file('instruction-' + index), version_id: version, version,
+      }))
+      const pageSize = Number(query.get('page_size'))
+      return response({ items: items.slice(0, pageSize), total: items.length, file_formats: ['.gen'] })
+    },
+  } })
+  await page.click('目录-C-P1')
+  const selectAll = page.wrapper.get('[aria-label="全选当前目录所有分页的可派发文件"]')
+  await selectAll.trigger('click')
+  await flushPromises()
+  expect(page.wrapper.text()).toMatch(/已选择\s*11\s*\//)
+  expect(page.reads('files')).toHaveLength(2)
+
+  await page.click('清空选择')
+  version = 'v2'
+  await selectAll.trigger('click')
+  await flushPromises()
+  expect(page.wrapper.text()).toContain('文件清单已更新，请点击查询后重新全选')
+  expect(page.wrapper.text()).toMatch(/已选择\s*0\s*\//)
+  expect(page.reads('files')).toHaveLength(3)
+
+  await page.click('查询')
+  expect(page.reads('files')).toHaveLength(4)
+  expect(page.wrapper.text()).toContain('v2')
+  expect(page.wrapper.text()).toMatch(/已选择\s*0\s*\//)
+  await selectAll.trigger('click')
+  await flushPromises()
+  expect(page.reads('files')).toHaveLength(5)
+  await page.click('设置参数并派发')
+  const items = page.wrapper.getComponent(DispatchBatchDialog).props('pushBatch').items
+  expect(items).toHaveLength(11)
+  expect(items.every(item => item.versionId === 'v2')).toBe(true)
 })

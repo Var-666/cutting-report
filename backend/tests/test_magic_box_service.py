@@ -60,7 +60,8 @@ def test_config_read_preserves_cancellation_and_resource_errors(error):
     assert caught.value is error
 
 
-def test_upload_uses_composite_name_for_task_and_file_with_signed_headers(tmp_path: Path):
+@pytest.mark.parametrize("material, thickness", [("AH36", 12), (None, None)])
+def test_upload_uses_composite_name_for_task_and_file_with_signed_headers(tmp_path: Path, material, thickness):
     requests = []
 
     def handler(request: httpx.Request):
@@ -83,8 +84,8 @@ def test_upload_uses_composite_name_for_task_and_file_with_signed_headers(tmp_pa
         task_identifier="dsp_unique",
         task_name="CMIP-F262004_806C_V2_PANEL-001.GEN",
         file_path=path,
-        material="AH36",
-        thickness=12,
+        material=material,
+        thickness=thickness,
         count=1,
     ) == "remote-uuid"
     client.assign_task(task_identifier="dsp_unique", machine_ip="10.1.1.2")
@@ -94,6 +95,9 @@ def test_upload_uses_composite_name_for_task_and_file_with_signed_headers(tmp_pa
     assert b'name="taskName"\r\n\r\nCMIP-F262004_806C_V2_PANEL-001.GEN' in body
     assert b'name="taskFile"; filename="CMIP-F262004_806C_V2_PANEL-001.GEN"' in body
     assert b"GEN-CONTENT" in body
+    assert f'name="material"\r\n\r\n{material or ""}\r\n'.encode() in body
+    assert f'name="thickness"\r\n\r\n{thickness or 0}\r\n'.encode() in body
+    assert b'name="count"\r\n\r\n1\r\n' in body
     assert b'name="taskIdentifier"' in body and b"dsp_unique" in body
     assert upload.headers["timestamp"] == "1000"
     expected = hashlib.md5(

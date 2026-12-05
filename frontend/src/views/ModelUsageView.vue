@@ -31,7 +31,7 @@ const report = ref<UsageReport | null>(null)
 const loading = ref(false)
 const error = ref('')
 const chartElement = ref<HTMLElement | null>(null)
-const scenes: Record<string, string> = { leadership: '领导报表', workshop: '车间报表', equipment: '设备报表', alarm: '告警分析', custom: '自定义报表', welding: '焊接分析', other: '其他调用' }
+const scenes: Record<string, string> = { leadership: '领导报表', workshop: '车间报表', equipment: '设备报表', alarm: '告警分析', custom: '自定义报表', welding: '焊接分析', profile_cutting: '型材切割分析', other: '其他调用' }
 const formatter = new Intl.NumberFormat('zh-CN')
 const summary = computed(() => report.value?.summary)
 const series = computed(() => (report.value?.series || []).filter(row => row.call_count !== null && row.call_count > 0))

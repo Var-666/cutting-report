@@ -11,6 +11,7 @@ const props = defineProps<{ row: OverviewRow; switching?: boolean }>()
 defineEmits<{ enter: []; retry: [] }>()
 
 const result = computed(() => props.row.data?.preparing ? null : props.row.data)
+const metricIcons = computed(() => ['tasks', 'ruler', props.row.line.type === 'profile_cutting' ? 'grid' : 'clock'])
 const status = computed(() => {
   const { row } = props
   if (row.loading) return { text: '正在更新', type: 'info' } as const
@@ -40,7 +41,7 @@ const status = computed(() => {
         <HomeKpiCard v-for="(metric, index) in result.metrics" :key="metric.title"
           :class="{ 'overview-output': index === 1 }" :title="metric.title" :value="metric.value"
           :unit="metric.unit" :precision="metric.precision" color="rgb(var(--overview-accent))"
-          :icon="['tasks', 'ruler', 'clock'][index]" trend-label="" />
+          :icon="metricIcons[index]" trend-label="" />
       </div>
       <p v-else-if="!row.line.enabled" class="overview-line-state" role="status">
         <NTag size="small" :bordered="false">产线未启用</NTag>

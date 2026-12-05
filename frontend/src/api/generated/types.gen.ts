@@ -769,6 +769,21 @@ export type ApiEnvelopeCuttingDispatch = {
 };
 
 /**
+ * ApiEnvelope[CuttingFilePage]
+ */
+export type ApiEnvelopeCuttingFilePage = {
+    /**
+     * Success
+     */
+    success: true;
+    data: CuttingFilePage;
+    /**
+     * Request Id
+     */
+    request_id: string;
+};
+
+/**
  * ApiEnvelope[CuttingStatus]
  */
 export type ApiEnvelopeCuttingStatus = {
@@ -1392,6 +1407,36 @@ export type ApiEnvelopePdmStatisticsReport = {
      */
     success: true;
     data: PdmStatisticsReport;
+    /**
+     * Request Id
+     */
+    request_id: string;
+};
+
+/**
+ * ApiEnvelope[ProfileCuttingMonthlyReport]
+ */
+export type ApiEnvelopeProfileCuttingMonthlyReport = {
+    /**
+     * Success
+     */
+    success: true;
+    data: ProfileCuttingMonthlyReport;
+    /**
+     * Request Id
+     */
+    request_id: string;
+};
+
+/**
+ * ApiEnvelope[ProfileCuttingReport]
+ */
+export type ApiEnvelopeProfileCuttingReport = {
+    /**
+     * Success
+     */
+    success: true;
+    data: ProfileCuttingReport;
     /**
      * Request Id
      */
@@ -2332,7 +2377,7 @@ export type BriefScope = {
     /**
      * Report Type
      */
-    report_type: 'leadership' | 'workshop' | 'equipment';
+    report_type: 'leadership' | 'workshop' | 'equipment' | 'profile_cutting';
     /**
      * Device Id
      */
@@ -3179,6 +3224,10 @@ export type CuttingFile = {
      */
     normalized_path: string | null;
     /**
+     * File Format
+     */
+    file_format?: string | null;
+    /**
      * Status
      */
     status: string;
@@ -3195,6 +3244,32 @@ export type CuttingFile = {
      */
     path_error: string | null;
     dispatch_status?: DispatchStatus | null;
+};
+
+/**
+ * CuttingFilePage
+ */
+export type CuttingFilePage = {
+    /**
+     * Items
+     */
+    items: Array<CuttingFile>;
+    /**
+     * Total
+     */
+    total: number;
+    /**
+     * Page
+     */
+    page: number;
+    /**
+     * Page Size
+     */
+    page_size: number;
+    /**
+     * File Formats
+     */
+    file_formats?: Array<string>;
 };
 
 /**
@@ -3989,15 +4064,15 @@ export type DispatchBatchItem = {
     /**
      * Material
      */
-    material: string;
+    material?: string | null;
     /**
      * Thickness
      */
-    thickness: number;
+    thickness?: number | null;
     /**
      * Quantity
      */
-    quantity?: number;
+    quantity?: number | null;
     /**
      * Name Check Confirmed
      */
@@ -4031,7 +4106,7 @@ export type DispatchCreateRequest = {
     /**
      * Quantity
      */
-    quantity?: number;
+    quantity?: number | null;
     /**
      * Name Check Confirmed
      */
@@ -6532,7 +6607,7 @@ export type ProductionLineInstance = {
     /**
      * Type
      */
-    type: 'cutting' | 'welding';
+    type: 'cutting' | 'welding' | 'profile_cutting';
     /**
      * Source Key
      */
@@ -6563,6 +6638,206 @@ export type ProductionLineInstance = {
      * Device Nos
      */
     device_nos?: Array<number>;
+};
+
+/**
+ * ProfileCuttingAnalysisRequest
+ */
+export type ProfileCuttingAnalysisRequest = {
+    /**
+     * Start
+     */
+    start: string;
+    /**
+     * End
+     */
+    end: string;
+    /**
+     * Data Version
+     */
+    data_version: string;
+    /**
+     * Force
+     */
+    force?: boolean;
+};
+
+/**
+ * ProfileCuttingBucket
+ */
+export type ProfileCuttingBucket = {
+    /**
+     * Lot Count
+     */
+    lot_count: number;
+    /**
+     * Part Count
+     */
+    part_count: number | null;
+    /**
+     * Cut Length M
+     */
+    cut_length_m: number | null;
+    /**
+     * Hole Count
+     */
+    hole_count: number | null;
+    /**
+     * Review Count
+     */
+    review_count: number;
+    /**
+     * Period
+     */
+    period: string;
+};
+
+/**
+ * ProfileCuttingLot
+ */
+export type ProfileCuttingLot = {
+    /**
+     * Lot No
+     */
+    lot_no: string;
+    /**
+     * Task Names
+     */
+    task_names: Array<string>;
+    /**
+     * Ship No
+     */
+    ship_no: string | null;
+    /**
+     * Ship Name
+     */
+    ship_name: string | null;
+    /**
+     * Section No
+     */
+    section_no: string | null;
+    /**
+     * Started At
+     */
+    started_at: string | null;
+    /**
+     * Completed At
+     */
+    completed_at: string;
+    /**
+     * Part Count
+     */
+    part_count: number | null;
+    /**
+     * Cut Length M
+     */
+    cut_length_m: number | null;
+    /**
+     * Hole Count
+     */
+    hole_count: number | null;
+    /**
+     * Needs Review
+     */
+    needs_review: boolean;
+};
+
+/**
+ * ProfileCuttingMonthlyReport
+ */
+export type ProfileCuttingMonthlyReport = {
+    /**
+     * Start
+     */
+    start: string;
+    /**
+     * End
+     */
+    end: string;
+    /**
+     * Rows
+     */
+    rows: Array<ProfileCuttingBucket>;
+    summary: ProfileCuttingSummary;
+    meta: ReportMeta;
+};
+
+/**
+ * ProfileCuttingReport
+ */
+export type ProfileCuttingReport = {
+    /**
+     * Items
+     */
+    items: Array<ProfileCuttingLot>;
+    /**
+     * Total
+     */
+    total: number;
+    /**
+     * Page
+     */
+    page: number;
+    /**
+     * Page Size
+     */
+    page_size: number;
+    /**
+     * Start
+     */
+    start: string;
+    /**
+     * End
+     */
+    end: string;
+    summary: ProfileCuttingSummary;
+    /**
+     * Granularity
+     */
+    granularity: 'hour' | 'day';
+    /**
+     * Trend
+     */
+    trend: Array<ProfileCuttingBucket>;
+    /**
+     * Data Version
+     */
+    data_version: string;
+    /**
+     * Analysis Enabled
+     */
+    analysis_enabled: boolean;
+    /**
+     * Analysis Unavailable Reason
+     */
+    analysis_unavailable_reason?: string | null;
+    meta: ReportMeta;
+};
+
+/**
+ * ProfileCuttingSummary
+ */
+export type ProfileCuttingSummary = {
+    /**
+     * Lot Count
+     */
+    lot_count: number;
+    /**
+     * Part Count
+     */
+    part_count: number | null;
+    /**
+     * Cut Length M
+     */
+    cut_length_m: number | null;
+    /**
+     * Hole Count
+     */
+    hole_count: number | null;
+    /**
+     * Review Count
+     */
+    review_count: number;
 };
 
 /**
@@ -6616,7 +6891,7 @@ export type PublicProductionLine = {
     /**
      * Type
      */
-    type: 'cutting' | 'welding';
+    type: 'cutting' | 'welding' | 'profile_cutting';
     /**
      * Source Key
      */
@@ -10867,6 +11142,125 @@ export type ProcessingStatusApiV1IntegrationsPdmProcessingStatusPostResponses = 
 
 export type ProcessingStatusApiV1IntegrationsPdmProcessingStatusPostResponse = ProcessingStatusApiV1IntegrationsPdmProcessingStatusPostResponses[keyof ProcessingStatusApiV1IntegrationsPdmProcessingStatusPostResponses];
 
+export type ProfileCuttingReportApiV1ProfileCuttingReportGetData = {
+    body?: never;
+    headers: {
+        /**
+         * X-Production-Line
+         */
+        'X-Production-Line': string;
+    };
+    path?: never;
+    query: {
+        /**
+         * Start
+         */
+        start: string;
+        /**
+         * End
+         */
+        end: string;
+        /**
+         * Page
+         */
+        page?: number;
+        /**
+         * Page Size
+         */
+        page_size?: number;
+        /**
+         * Refresh
+         */
+        refresh?: boolean;
+    };
+    url: '/api/v1/profile-cutting/report';
+};
+
+export type ProfileCuttingReportApiV1ProfileCuttingReportGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ProfileCuttingReportApiV1ProfileCuttingReportGetError = ProfileCuttingReportApiV1ProfileCuttingReportGetErrors[keyof ProfileCuttingReportApiV1ProfileCuttingReportGetErrors];
+
+export type ProfileCuttingReportApiV1ProfileCuttingReportGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: ApiEnvelopeProfileCuttingReport;
+};
+
+export type ProfileCuttingReportApiV1ProfileCuttingReportGetResponse = ProfileCuttingReportApiV1ProfileCuttingReportGetResponses[keyof ProfileCuttingReportApiV1ProfileCuttingReportGetResponses];
+
+export type ProfileCuttingMonthlyApiV1ProfileCuttingMonthlyGetData = {
+    body?: never;
+    headers: {
+        /**
+         * X-Production-Line
+         */
+        'X-Production-Line': string;
+    };
+    path?: never;
+    query?: {
+        /**
+         * Refresh
+         */
+        refresh?: boolean;
+    };
+    url: '/api/v1/profile-cutting/monthly';
+};
+
+export type ProfileCuttingMonthlyApiV1ProfileCuttingMonthlyGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ProfileCuttingMonthlyApiV1ProfileCuttingMonthlyGetError = ProfileCuttingMonthlyApiV1ProfileCuttingMonthlyGetErrors[keyof ProfileCuttingMonthlyApiV1ProfileCuttingMonthlyGetErrors];
+
+export type ProfileCuttingMonthlyApiV1ProfileCuttingMonthlyGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: ApiEnvelopeProfileCuttingMonthlyReport;
+};
+
+export type ProfileCuttingMonthlyApiV1ProfileCuttingMonthlyGetResponse = ProfileCuttingMonthlyApiV1ProfileCuttingMonthlyGetResponses[keyof ProfileCuttingMonthlyApiV1ProfileCuttingMonthlyGetResponses];
+
+export type ProfileCuttingAnalysisApiV1ProfileCuttingAnalysisPostData = {
+    body: ProfileCuttingAnalysisRequest;
+    headers: {
+        /**
+         * X-Production-Line
+         */
+        'X-Production-Line': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/profile-cutting/analysis';
+};
+
+export type ProfileCuttingAnalysisApiV1ProfileCuttingAnalysisPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ProfileCuttingAnalysisApiV1ProfileCuttingAnalysisPostError = ProfileCuttingAnalysisApiV1ProfileCuttingAnalysisPostErrors[keyof ProfileCuttingAnalysisApiV1ProfileCuttingAnalysisPostErrors];
+
+export type ProfileCuttingAnalysisApiV1ProfileCuttingAnalysisPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: ApiEnvelopeReportAnalysis;
+};
+
+export type ProfileCuttingAnalysisApiV1ProfileCuttingAnalysisPostResponse = ProfileCuttingAnalysisApiV1ProfileCuttingAnalysisPostResponses[keyof ProfileCuttingAnalysisApiV1ProfileCuttingAnalysisPostResponses];
+
 export type ProductionLinesApiV1ProductionLinesGetData = {
     body?: never;
     path?: never;
@@ -11444,6 +11838,10 @@ export type ListFilesApiV1CuttingFilesGetData = {
          */
         keyword?: string;
         /**
+         * File Format
+         */
+        file_format?: string;
+        /**
          * Page
          */
         page?: number;
@@ -11468,7 +11866,7 @@ export type ListFilesApiV1CuttingFilesGetResponses = {
     /**
      * Successful Response
      */
-    200: ApiEnvelopePageCuttingFile;
+    200: ApiEnvelopeCuttingFilePage;
 };
 
 export type ListFilesApiV1CuttingFilesGetResponse = ListFilesApiV1CuttingFilesGetResponses[keyof ListFilesApiV1CuttingFilesGetResponses];

@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Callable
 
 from app.config import LOADED_SOURCES, Settings
-from app.device_config import ProductionLineCatalog, load_line_catalog
+from app.device_config import ProductionLineCatalog, ProductionLineInstance, load_line_catalog
 from app.runtime.production_lines import ProductionLineRuntime
 from app.services.runtime_settings_store import (
     RuntimeSettingsSaveError, read_runtime_env, write_runtime_env, runtime_settings_lock,
@@ -23,7 +23,7 @@ from app.models.configuration_contracts import ReportCacheConfiguration
 from app.modules.reports.cache_policy import REPORT_CACHE_FIELDS
 from app.modules.reports.cache_revision import CacheRevision
 from app.database.source_registry import (
-    DatabaseSourceRegistry, SourceConflict, SourceNotFound, source_configs_json,
+    SOURCE_CONFIGS, DatabaseSourceRegistry, SourceConflict, SourceNotFound, source_configs_json,
 )
 from app.database.pdm_catalog import PostgresPdmCatalogRepository
 
@@ -98,6 +98,22 @@ def parse_database_settings(base: Settings, values: dict[str, object], *, curren
     return updated
 
 
+def configured_line_catalog(settings: Settings) -> ProductionLineCatalog:
+    catalog = load_line_catalog(settings.production_lines_json)
+    line_id = 'profile-cutting'
+    source_key = 'profile-cutting-production'
+    if any(line.id.casefold() == line_id or (line.type == 'profile_cutting' and line.source_key == source_key)
+           for line in catalog.lines):
+        return catalog
+    source = next((item for item in SOURCE_CONFIGS.validate_json(settings.database_sources_json)
+                   if item.id == source_key and item.engine == 'sqlserver' and item.database.casefold() == 'sc_ods_xingcai'), None)
+    if source is None:
+        return catalog
+    line = ProductionLineInstance(id=line_id, name='型材切割', type='profile_cutting',
+                                  source_key=source.id, enabled=source.enabled)
+    return catalog.model_copy(update={'lines': (*catalog.lines, line)})
+
+
 def source_bindings(settings: Settings, catalog: ProductionLineCatalog) -> dict[str, tuple[str, ...]]:
     result = catalog.source_bindings()
     for key, reference in ((settings.worker_source_key, "工人 HR"), (settings.file_source_key, "切割文件"),
@@ -123,7 +139,8 @@ def validate_sources(configuration: Settings, catalog: ProductionLineCatalog, so
 
 class DatabaseRuntime:
     def __init__(self, settings: Settings, context: DatabaseServices,
-                 build: Callable[[Settings, DatabaseSourceRegistry], DatabaseServices], automation_runtime: AutomationRuntime,
+                 build: Callable[[Settings, ProductionLineCatalog, DatabaseSourceRegistry], DatabaseServices],
+                 automation_runtime: AutomationRuntime,
                  ) -> None:
         self._base = settings
         self._context = context
@@ -167,10 +184,11 @@ class DatabaseRuntime:
         if updated == self._context.settings:
             return self._context
         previous = self._context
+        catalog = configured_line_catalog(updated)
         registry = DatabaseSourceRegistry.from_json(updated.database_sources_json,
-            previous=previous.database_sources, bindings=source_bindings(updated, load_line_catalog(updated.production_lines_json)))
-        validate_sources(updated, load_line_catalog(updated.production_lines_json), registry)
-        context = self._build(updated, registry)
+            previous=previous.database_sources, bindings=source_bindings(updated, catalog))
+        validate_sources(updated, catalog, registry)
+        context = self._build(updated, catalog, registry)
         if any(getattr(context.settings, name) != getattr(previous.settings, name)
                for name in REPORT_CACHE_FIELDS.values()):
             # Finish fallible revision writes before a save replaces the settings file.
@@ -184,7 +202,7 @@ class DatabaseRuntime:
 
     def _saved_sources(self, saved: dict) -> DatabaseSourceRegistry:
         cfg = parse_database_settings(self._base, saved)
-        return DatabaseSourceRegistry.from_json(cfg.database_sources_json, bindings=source_bindings(cfg, load_line_catalog(cfg.production_lines_json)),
+        return DatabaseSourceRegistry.from_json(cfg.database_sources_json, bindings=source_bindings(cfg, configured_line_catalog(cfg)),
                                                capacity=self._context.database_sources.capacity)
 
     def _source_config(self, payload: DatabaseSourceRequest, registry: DatabaseSourceRegistry) -> DatabaseSourceConfig:

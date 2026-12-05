@@ -5,7 +5,7 @@ declare module 'vue-router' {
     role?: 'admin' | 'worker'
     title?: string
     icon?: string
-    line?: 'cutting' | 'welding'
+    line?: import('../types/devices').ProductionLine['type']
     keepAlive?: boolean
     multiTab?: boolean
     hideInMenu?: boolean

@@ -6,7 +6,7 @@ from typing import Literal
 from zoneinfo import ZoneInfo
 from pydantic import AliasChoices, BaseModel, Field, field_validator
 
-from app.models.contracts import Items
+from app.models.contracts import Items, Page
 
 
 class CuttingProject(BaseModel):
@@ -77,11 +77,16 @@ class CuttingFile(BaseModel):
     physical_conflict: bool | int | None = None
     file_path: str | None = None
     normalized_path: str | None
+    file_format: str | None = None
     status: str
     status_label: str
     path_available: bool
     path_error: str | None
     dispatch_status: DispatchStatus | None = None
+
+
+class CuttingFilePage(Page[CuttingFile]):
+    file_formats: list[str] = Field(default_factory=list)
 
 
 class FileSourceStatus(BaseModel):

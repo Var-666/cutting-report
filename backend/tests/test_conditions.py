@@ -234,7 +234,8 @@ def test_pdm_project_and_catalog_queries_are_cached(monkeypatch):
     assert len(pdm.client.calls) == 4
 
 
-def test_pdm_directory_page_uses_one_windowed_query():
+@pytest.mark.parametrize("file_format", ["", ".gen"])
+def test_pdm_directory_page_uses_one_windowed_query(file_format):
     pdm = SqlServerPdmRepository(settings, client=source_client(cutting_settings()))
 
     class PageClient:
@@ -253,6 +254,7 @@ def test_pdm_directory_page_uses_one_windowed_query():
         keyword="",
         page=1,
         page_size=20,
+        file_format=file_format,
     )
 
     assert total == 7
@@ -261,7 +263,14 @@ def test_pdm_directory_page_uses_one_windowed_query():
     sql, parameters = pdm.client.calls[0]
     assert "COUNT_BIG(*) OVER () AS total_count" in sql
     assert "OUTER APPLY" in sql.split("ROWS ONLY", 1)[1]
-    assert parameters == ("P1", "C1", 0, 20)
+    if file_format:
+        assert f"({pdm.FILE_FORMAT}) = ?" in sql.split("OFFSET", 1)[0]
+        assert "physical.FilePath" in pdm.FILE_FORMAT
+        assert "OUTER APPLY" in sql.split("OFFSET", 1)[0]
+        assert parameters == ("P1", "C1", file_format, 0, 20)
+    else:
+        assert "OUTER APPLY" not in sql.split("OFFSET", 1)[0]
+        assert parameters == ("P1", "C1", 0, 20)
 
 
 def test_sqlserver_count_and_page_use_identical_safe_filter():

@@ -26,6 +26,7 @@ FastAPI API → Service → Repository / 外部客户端
 | --- | --- |
 | `cutting` | 切割查询和 SQL，领导、车间及设备统计，确认、派发、报表 Provider 与刷新 |
 | `welding` | MySQL 只读仓储，焊接统计、明细、快照访问、分析与导出 |
+| `profile_cutting` | SQL Server 型材切割只读仓储、套料完工统计与明细 |
 | `energy` | 能管接口、仪表算法、任务能耗、日/月/区间统计和历史同步 |
 | `alarms` | 告警源、监测、事件归并、分析及报告生成与持久化 |
 | `automation` | 配置热加载、计划认领与执行、SMTP 投递与结果核对 |
@@ -44,7 +45,7 @@ API 和 Service 只按 `ApplicationRuntime`、`DatabaseServices` 和 `DeviceRunt
 
 ## Runtime与配置
 
-- `runtime.application.build_runtime(settings, role=...)` 装配各角色共享资源，通过 `build_cutting_line` 和 `build_welding_line` 构建产线。所有产线实例统一登记在`DatabaseServices.lines`。
+- `runtime.application.build_runtime(settings, role=...)` 装配各角色共享资源，通过各领域的构建函数装配产线。所有产线实例统一登记在`DatabaseServices.lines`。
 - Web只挂载`app.state.runtime`。API通过`application_state`获取共享资源，`runtime_state`固定单请求的数据库服务快照，`device_state`校验唯一有效的`device_id`；Worker在新操作边界固定快照。在途操作继续使用原服务引用。
 - `DatabaseRuntime`和`AutomationRuntime`管理不可变配置快照。保存复用进程锁、锁内读改写、空密码保留、候选校验及原子文件发布；失败保留旧快照，不关闭仍被在途请求引用的连接池。
 - 请求期配置只通过 `request_settings` 获取；进程入口构造 `Settings` 并显式注入；禁止模块级 `Settings` 单例。
@@ -59,7 +60,7 @@ API 和 Service 只按 `ApplicationRuntime`、`DatabaseServices` 和 `DeviceRunt
 ## 产线、设备与权限
 
 - `ProductionLineCatalog`从`PRODUCTION_LINES_JSON`校验稳定ID、类型、物理设备范围和`source_key`；外部连接只从`DATABASE_SOURCES_JSON`进入`DatabaseSourceRegistry`。
-- `settings_for_line` 派生实例配置。同类型新实例通过配置接入并验证绑定与隔离。新类型在 `runtime/production_lines.py` 的 `ProductionLineRuntime` 接入可选能力，在 `runtime/application.py` 登记构建函数并实现领域 Repository、Service 和 Provider。通用 Worker 通过 `refresh_plan` 和 `report_snapshot_refresh` 服务各产线。切割月报沿用专属 bootstrap 与 AI 调度。
+- `settings_for_line` 派生实例配置。同类型新实例通过配置接入并验证绑定与隔离。新类型在 `runtime/production_lines.py` 的 `ProductionLineRuntime` 接入可选能力，在 `runtime/application.py` 登记构建函数并实现领域 Repository 和 Service。配置了 Provider 的产线通过 `refresh_plan` 和 `report_snapshot_refresh` 接入通用 Worker。切割月报沿用专属 bootstrap 与 AI 调度。
 - 数据源连接使用 `models/database_sources.py` 的配置模型与现有 SQL Server/MySQL 客户端。共享用途在 `runtime.database.source_bindings` 显式登记。装配时将当前来源客户端交给 Repository，再注入 Service。
 - 切割API必须显式提供唯一有效的`device_id`，焊接API明确提供`X-Production-Line`。产线头只限制能力，不能代替管理员/工人授权；前后端权限一致。
 - 任务确认以`(scope_machine_no, task_id)`隔离；日报按设备和日期保存，队列、导出、缓存、告警和分析继续保留设备/来源身份。不得凭当前默认设备猜历史归属。
@@ -77,9 +78,11 @@ API 和 Service 只按 `ApplicationRuntime`、`DatabaseServices` 和 `DeviceRunt
 
 四角色共享同一PG及本机文件卷，各复用一个有界PG池，不支持跨主机或网络共享卷。Web不启动后台消费者，不用多个Uvicorn workers替代Worker。
 
+Docker 用 `app.docker_runtime` 在一个应用容器内管理四种独立进程，PostgreSQL 使用独立容器。任一子进程意外退出时，管理进程向其余角色发送停机信号，再由 Docker 按重启策略恢复应用容器。原生环境由各系统服务独立管理。
+
 Scheduler保留有界monotonic到期提示，PG中的计划/队列决定真实期限与去重；`BackgroundSchedule` 是领域提交周期及每日计划的入口。耗时准备仅在到期时执行，持久化失败不推进提示。来源、计划和停用变更按新快照处理，失效的内存提醒随后移除。Consumer 每秒领取、每 5 秒心跳。延迟任务保留 `next_attempt`，通常每 5 秒及容量释放时重新检查准入。
 
-后台使用30秒租约、5秒心跳和真实角色提交围栏。Consumer使用`worker:实例ID`租约，实例ID与每次获得的owner token分开；原生必须显式配置唯一`CONSUMER_INSTANCE_ID`，Docker使用容器身份。任务通过`SKIP LOCKED`原子领取，完成校验owner、claim_token和attempts，报表及能耗保留各自所有权检查。
+后台使用30秒租约、5秒心跳和真实角色提交围栏。Consumer使用`worker:实例ID`租约，实例ID与每次获得的owner token分开。原生必须显式配置唯一`CONSUMER_INSTANCE_ID`，Docker 由容器主机名和实例序号生成。任务通过`SKIP LOCKED`原子领取，完成校验owner、claim_token和attempts，报表及能耗保留各自所有权检查。
 
 恢复只处理失效owner，不重置其他正常实例；来源缺失/不匹配的旧任务标为blocked，不猜测当前绑定。SMTP和派发结果未知时不盲目重试；数据库回滚不代表外部副作用撤销。能耗任务的待提交结果由 Consumer 写入，热重建保留同 owner 的在途认领。提交围栏和恢复校验使用实际角色的 `execution_scope`。快照期限以持久化完成时间为准。Automation 独立负责计划和 SMTP，ReportWorker 不启动自动化或邮件线程。
 
@@ -118,8 +121,9 @@ Vue 3使用Soybean Admin、Naive UI、Pinia和UnoCSS。主题经现有store与`t
 ### 公共导航与产线范围
 
 - 首页、报表推送、PDM资料管理、系统设置为公共入口；报表推送紧跟首页，默认双栏布局的左栏同时按目录分组列出产线，设置固定底部。右栏展示当前栏目可用的子功能。焊接线在左栏直接打开生产统计报表，其他布局复用同一入口。
+- 型材切割在左侧目录直接打开 `/admin/profile-cutting/reports`。当日和近 12 个月报表使用统一快照、后台刷新和请求容量。[型材切割口径](功能与接口参考.md#型材切割生产报表)
 - `/admin/home` 是登录后的公共生产总览。切割产线入口为 `/admin/cutting/home`，焊接产线入口为 `/admin/welding/reports`。Logo 与固定首页标签返回公共总览。公共页面保留最近选择的产线，点击产线入口后进入对应业务页。
-- 总览按产线展示当前自然月的任务/作业次数、长度及工时，不跨类型合计。切割复用月报、焊接复用生产统计，显式固定请求产线并隔离缓存，最多并发读取两条产线；停用产线不查询。保留各线更新时间、统计时区和过期/准备/失败状态，缺失快照不显示零产量；仅准备中或后台更新中执行既有有界等待/轮询，离开取消，跨月清除旧月结果。
+- 总览按产线展示当前自然月的生产指标。切割复用月报，焊接复用生产统计，型材切割复用近 12 个月快照中的本月数据，展示切割长度、完工原料和套料零件。请求显式指定产线并隔离缓存，最多并发读取两条产线。停用产线不查询。准备中和后台更新中沿用有界等待和轮询，离开取消，跨月清除旧月结果。
 - 数据库配置页始终展示全部来源与引用，业务配置表单使用页内独立的“配置对象”，默认目录第一条切割线、没有切割线时取第一条产线。读、写及连接测试显式绑定对象，未保存修改切换前确认；来源切换和空密码保留继续由原Runtime完成。
 - 数据库监控入口为`/admin/settings/database-monitors`；产线告警页只展示设备告警。报表推送入口为`/admin/automation`，旧地址`/admin/settings/automation`重定向至此；计划仍明确绑定切割产线，不因当前选中焊接而隐藏或改变归属。文件派发保留切割业务入口及现有共享数据，页面标明“切割产线共享”。
 

@@ -9,6 +9,7 @@ import { getAutomationStatus, saveAutomationSchedule } from '../src/api/automati
 import { getDatabaseConfiguration, saveDatabaseConfiguration, testWeldingConnection } from '../src/api/configuration'
 import { getDeviceId, registerDeviceSwitchQuery, resetDeviceContext, selectDevice, setDeviceCatalog } from '../src/api/deviceContext'
 import { getDeviceCatalog, getProductionLines } from '../src/api/devices'
+import { reportToday } from '../src/api/reportDates'
 import AppDatePicker from '../src/components/AppDatePicker.vue'
 import AppSelect from '../src/components/AppSelect.vue'
 import { useAutomationSchedules } from '../src/composables/useAutomationSchedules'
@@ -18,11 +19,13 @@ import WorkerLayout from '../src/layouts/WorkerLayout.vue'
 import { setupI18n } from '../src/locales'
 import router from '../src/router'
 import { useAppStore } from '../src/state/app'
+import { loadDevices } from '../src/state/devices'
 import { session } from '../src/state/session'
 import { useRouteStore } from '../src/store/modules/route'
 import { useThemeStore } from '../src/store/modules/theme'
 import type { DeviceCatalog } from '../src/types/devices'
 import { setupSoybeanComponents } from '../src/vendor/soybean-admin/components'
+import SystemHomeView from '../src/views/SystemHomeView.vue'
 
 vi.mock('vue-router', async importOriginal => {
   const actual = await importOriginal<typeof import('vue-router')>()
@@ -70,6 +73,53 @@ function mountSelection() {
   if (!selection) throw new Error('Device selection did not mount')
   return selection
 }
+
+test('the home overview loads profile cutting this month and opens its report', async () => {
+  const profile = {
+    id: 'profile-cutting', type: 'profile_cutting' as const, name: '型材切割', type_name: '型材切割',
+    source_key: 'profile-cutting-production', capabilities: ['reports'], home_path: '/admin/profile-cutting/reports',
+    enabled: true,
+  }
+  vi.mocked(getProductionLines).mockResolvedValue({ default_device_id: profile.id, items: [profile] })
+  await loadDevices({ force: true, includeLines: true })
+  const month = reportToday().slice(0, 7)
+  const calls: { line: string | null; refresh: string | null }[] = []
+  let finish: ((response: Response) => void) | undefined
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = new URL(String(input), location.origin)
+    if (url.pathname.startsWith('/api/v1/operations/') || url.pathname.endsWith('/cancel')) return Response.json({})
+    expect(url.pathname).toBe('/api/v1/profile-cutting/monthly')
+    calls.push({ line: new Headers(init?.headers).get('X-Production-Line'), refresh: url.searchParams.get('refresh') })
+    if (calls.length === 1) return new Promise<Response>(resolve => { finish = resolve })
+    return Response.json({ success: true, data: {
+      rows: [
+        { period: `${month}-01T00:00:00`, lot_count: 5, cut_length_m: 12.345, part_count: null },
+        { period: '2020-01-01T00:00:00', lot_count: 100, cut_length_m: 200, part_count: 300 },
+      ],
+      summary: { lot_count: 105, cut_length_m: 212.345, part_count: 300 },
+      meta: { report_data: { stale: false, refreshing: false, refresh_failed: false, source: 'snapshot' } },
+    } })
+  })
+  const pinia = createPinia()
+  const wrapper = mount(SystemHomeView, { global: { plugins: [pinia, router] } })
+  const card = () => wrapper.get('article[aria-label="型材切割"]')
+  await flushPromises()
+  expect(card().text()).toContain('正在读取本月生产数据')
+  if (!finish) throw new Error('The monthly request was not sent')
+  finish(Response.json({ detail: '暂时不可用' }, { status: 503 }))
+  await flushPromises()
+  expect(card().get('[role="alert"]').text()).toContain('生产数据读取失败')
+  await card().get('button[aria-label="重试读取：型材切割"]').trigger('click')
+  await flushPromises()
+  expect(calls).toEqual([{ line: profile.id, refresh: null }, { line: profile.id, refresh: 'true' }])
+  expect(card().findAll('.home-kpi').map(metric => metric.attributes('aria-label')))
+    .toEqual(['完工原料：5 份', '切割长度：12.345 米', '套料零件：暂无数据'])
+  await card().get('button[aria-label="进入产线：型材切割"]').trigger('click')
+  await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('profile-cutting-report'))
+  const menus = useRouteStore(pinia)
+  expect(menus.primaryKey).toBe(`line:${profile.id}`)
+  expect(menus.getSelectedMenuKeyPath(menus.primaryKey, menus.navigationMenus)).toEqual([`line:${profile.id}`])
+})
 
 test('shared modules keep their navigation selection and their own secondary menus', async () => {
   const menus = useRouteStore(createPinia())

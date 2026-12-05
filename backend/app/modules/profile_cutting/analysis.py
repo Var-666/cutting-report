@@ -1,0 +1,124 @@
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+import httpx
+from psycopg import Error as PostgresError
+
+from app.config import Settings
+from app.core.report_deadline import ReportOperationTimeout
+from app.models.domain import to_primitive
+from app.models.report_contracts import ReportAnalysis
+from app.modules.profile_cutting.contracts import ProfileCuttingReport
+from app.modules.reports.analysis.execution import (
+    AnalysisDataVersionMismatch, AnalysisUnavailableError, analysis_operation, analysis_prepared,
+)
+from app.modules.reports.analysis.generation import AnalysisGeneration
+from app.modules.reports.analysis.llm import (
+    AnalysisCapacityError, AnalysisInputTooLarge, AnalysisOutputValidationError, LlmService, analysis_error_message,
+)
+from app.modules.reports.analysis.prompts import PROMPT_VERSION
+from app.modules.reports.repository import MetadataRepository
+from app.modules.reports.snapshot_repository import fingerprint
+
+
+SCENE = 'profile_cutting'
+PROFILE_PROMPT_VERSION = f'{PROMPT_VERSION}:profile-cutting-v2'
+
+
+def analysis_context(report: ProfileCuttingReport, settings: Settings) -> dict:
+    start, end = report.start.isoformat(), report.end.isoformat()
+    source = f'{settings.device_name} · {start} 至 {end}（北京时间）'
+    summary = report.summary
+    unit = '小时' if report.granularity == 'hour' else '生产日'
+    period_format = '%H:%M' if report.granularity == 'hour' else '%Y-%m-%d'
+    ranked = sorted((bucket for bucket in report.trend if bucket.lot_count), key=lambda row: -row.lot_count)
+    facts = [
+        dict(id=identifier, label=label, value=f'{value} {suffix}', source=source)
+        for identifier, label, value, suffix in (
+            ('F001', '完工原料份数', summary.lot_count, '份'),
+            ('F002', '套料零件数', summary.part_count, '件'),
+            ('F003', '切割长度', summary.cut_length_m, '米'),
+            ('F004', '开孔数', summary.hole_count, '个'),
+            ('F005', f'有完工记录的{unit}数', len(ranked), '个'),
+        ) if value is not None
+    ]
+    if ranked:
+        peak = ranked[0]
+        period = peak.period.strftime(period_format)
+        ties = sum(bucket.lot_count == peak.lot_count for bucket in ranked)
+        value = (f'{period} 时段完工 {peak.lot_count} 份' if ties == 1
+                 else f'{period} 等 {ties} 个时段并列，每个时段完工 {peak.lot_count} 份')
+        facts.append(dict(id='F006', label='完工最多的时段', value=value, source=source))
+    candidates = [dict(id='C_production', category='production', title='套料完工分布',
+                       evidence_ids=[fact['id'] for fact in facts], priority=1)]
+    quality = []
+    if summary.review_count:
+        note = f'{summary.review_count} 份套料存在缺失或冲突指标，对应数值暂缓计入零件数、切割长度或开孔数汇总'
+        facts.append(dict(id='F020', label='待核对套料', value=note, source=source))
+        quality.append(note)
+        candidates.append(dict(id='C_quality', category='data_quality', title='套料指标待核对',
+                               evidence_ids=['F020'], required=True, priority=2))
+    return {
+        'scope': dict(report_type=SCENE, period_start=start, period_end=end,
+                      period_mode='day' if start == end else 'range', line_name=settings.device_name),
+        'facts': facts,
+        'candidates': candidates,
+        '_references': {candidate['id']: [] for candidate in candidates},
+        'data_quality': quality,
+        'tables': [dict(name=f'完工套料最多的{unit}（最多 7 项）',
+                        rows=[{**bucket.model_dump(exclude={'period'}), 'period': bucket.period.strftime(period_format)}
+                              for bucket in ranked[:7]])],
+    }
+
+
+class ProfileCuttingAnalysis:
+    def __init__(self, settings: Settings, metadata: MetadataRepository) -> None:
+        self.settings = settings
+        self.metadata = metadata
+        self.generation = AnalysisGeneration(settings, metadata)
+
+    @property
+    def unavailable_reason(self) -> str | None:
+        if not self.settings.llm_enabled:
+            return '智能分析模型尚未启用'
+        if not all((self.settings.llm_base_url.strip(), self.settings.llm_model.strip(), self.settings.llm_api_key.strip())):
+            return '智能分析模型配置不完整，请核对接口地址、模型 ID 和密钥'
+        return None
+
+    def generate(self, report: ProfileCuttingReport, expected_version: str, force: bool) -> ReportAnalysis:
+        if report.data_version != expected_version:
+            raise AnalysisDataVersionMismatch('型材切割报表已更新，请刷新报表后重新生成分析')
+        if reason := self.unavailable_reason:
+            raise AnalysisUnavailableError(reason)
+        report_date = f'{report.start} 至 {report.end}'
+        key = fingerprint((self.metadata.analysis_scope, report_date, expected_version,
+                           self.settings.llm_model, PROFILE_PROMPT_VERSION))
+
+        def cached_report() -> ReportAnalysis | None:
+            cached = self.metadata.get_analysis(key, report_type=SCENE, report_date=report_date, data_version=expected_version)
+            if cached and cached.get('status') == 'success' and cached.get('mode') == 'model':
+                return ReportAnalysis.model_validate({**cached, 'cached': True})
+            return None
+
+        try:
+            with analysis_operation(self.settings, SCENE, report_date):
+                analysis_prepared()
+                if not force and (cached := cached_report()) is not None:
+                    return cached
+                with self.generation.run(key) as shared:
+                    if (not force or shared) and (cached := cached_report()) is not None:
+                        return cached
+                    context = analysis_context(report, self.settings)
+                    result = LlmService(self.settings, self.metadata.database).analyze_context(SCENE, context)
+                    result.facts = context['facts']
+                    result.data_version = expected_version
+                    result.generated_at = datetime.now(ZoneInfo('Asia/Shanghai')).isoformat(timespec='seconds')
+                    self.metadata.save_analysis(
+                        cache_key=key, report_type=SCENE, report_date=report_date, input_hash=fingerprint(context),
+                        data_version=expected_version, status='success', mode='model', model_name=self.settings.llm_model,
+                        prompt_version=PROFILE_PROMPT_VERSION, result=to_primitive(result), generated_at=result.generated_at,
+                    )
+                    return ReportAnalysis.model_validate(to_primitive(result))
+        except (AnalysisOutputValidationError, AnalysisInputTooLarge, AnalysisCapacityError, ReportOperationTimeout,
+                httpx.HTTPError, PostgresError, OSError) as exc:
+            raise AnalysisUnavailableError(analysis_error_message(exc)) from None

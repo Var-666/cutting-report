@@ -1,6 +1,6 @@
 # 麒麟离线Docker部署与更新
 
-适用于同机x86_64/amd64 Docker环境。应用采用Web、Scheduler、Consumer、Automation四角色，共用PostgreSQL及本地文件卷；默认1个Consumer。其他架构须另备匹配镜像。当前程序只支持PG，未迁移的SQLite部署须先用保留的历史版本工具完成迁移。
+适用于同机 x86_64/amd64 Docker 环境。应用容器运行 Web、Scheduler、Consumer 和 Automation 进程，默认 1 个 Consumer。PostgreSQL 独立运行。其他架构须准备匹配镜像。未迁移的 SQLite 部署须先用保留的历史版本完成迁移。
 
 ## 先选择操作
 
@@ -29,7 +29,7 @@ docker load -i /实际路径/配套镜像.tar.gz
 按[配置参考](配置参考.md)填写`.env`，PG三个账号密码必须不同，保留原Compose项目名及卷配置；不把PG登记为生产源。依次执行：
 
 ```bash
-docker compose -f compose.yaml -f compose.offline.yaml up -d --no-build --pull never postgres
+docker compose -f compose.yaml -f compose.offline.yaml up -d --no-build --pull never --wait postgres
 docker compose -f compose.yaml -f compose.offline.yaml run --rm --no-deps -T migrate   python scripts/manage_postgres.py schema
 bash scripts/linux/start_offline_docker.sh
 ```
@@ -46,7 +46,7 @@ bash scripts/linux/update_offline_docker.sh /实际旧部署目录 /data
 
 第二参数是已存在的备份根目录，默认`/data`。脚本虽有旧目录默认值，日常更新应显式提供真实旧目录，避免备份错误版本配置。脚本已内置在程序包中，无需每次额外上传。
 
-脚本在停服前检查项目、真实文件卷/PG卷、包内清单和新旧PG凭据；随后停止四个应用角色，备份PG、配置与文件，追加缺少的迁移，启动并检查健康。它不下载镜像、不重新导入SQLite、不重复`prepare-consumers`，不操作其他项目。
+脚本在停服前检查项目、真实文件卷/PG卷、包内清单和新旧PG凭据。随后按旧 Compose 配置停止旧应用服务，备份 PG、配置及文件，追加缺少的迁移。新 Compose 启动合并后的 `app` 并清理同项目的旧角色容器，等待四类进程全部就绪。
 
 新旧PG连接及密码须保留现场值。已有PG卷不会因修改`.env`自动修改数据库角色密码；`data/settings.env`仍优先于包内配置，不用旧`.env`整份覆盖新配置。镜像指纹不匹配时先导入新配套镜像，再运行更新。
 
@@ -56,13 +56,13 @@ bash scripts/linux/update_offline_docker.sh /实际旧部署目录 /data
 
 新版本的切割领导、车间、设备任务统一归到实际结束日期；跨午夜、跨月任务完整计入结束日/月。领导统计快照和切割分析范围已更新，旧口径的缓存不直接复用。已归档文件及已发送邮件需重新生成。
 
-已有历史车间日报须执行一次归属校正。使用现行更新流程完成备份、部署新程序后，停止四个应用角色，保留PostgreSQL运行；以下命令逐一替换 `Cutter01` 为现场已登记的切割产线ID：
+已有历史车间日报须执行一次归属校正。按现行更新流程完成备份并部署新程序后，停止应用容器，保留 PostgreSQL 运行。以下命令中的 `Cutter01` 使用现场已登记的切割产线 ID。
 
 ```bash
-docker compose -f compose.yaml -f compose.offline.yaml stop app scheduler worker automation
+docker compose -f compose.yaml -f compose.offline.yaml stop app
 docker compose -f compose.yaml -f compose.offline.yaml run --rm --no-deps -T app python scripts/reconcile_cutting_completion_dates.py --line Cutter01
 docker compose -f compose.yaml -f compose.offline.yaml run --rm --no-deps -T app python scripts/reconcile_cutting_completion_dates.py --line Cutter01 --apply
-docker compose -f compose.yaml -f compose.offline.yaml up -d --no-build --pull never app scheduler worker automation
+docker compose -f compose.yaml -f compose.offline.yaml up -d --no-deps --no-build --pull never --wait app
 ```
 
 第一条校正命令只预览；核对 `changed_tasks/merged_snapshots/unresolved_tasks` 后再提交。工具按当前产线绑定的SQL Server只读获取任务结束日期，仅调整本设备的PostgreSQL日报归属；每条产线一次事务，目标日期不存在时建立日报，重复任务快照合并，原确认人、确认时间、任务身份和审计保留。重复执行不会重复迁移；源模式或重复快照的生产字段不一致时停止并提示任务ID，整条产线事务回滚，保留原生产字段、确认和审计；不凭确认归属选择旧工时覆盖新值。`unresolved_tasks>0` 时退出码为2：源任务不存在、未完成或没有有效结束时间，工具保留其原记录，须现场核对，不推测日期或删除确认。原生部署停服后使用相同Python脚本和配置。
@@ -71,10 +71,8 @@ docker compose -f compose.yaml -f compose.offline.yaml up -d --no-build --pull n
 
 ```bash
 docker compose ps
-docker compose logs --tail 100 app scheduler worker automation
-docker compose exec scheduler python -m app.scheduler --health
-docker compose exec --index 1 worker python -m app.worker --health
-docker compose exec automation python -m app.automation_worker --health
+docker compose logs --tail 100 app
+docker compose exec app python -m app.docker_runtime --health
 curl --fail http://127.0.0.1:8088/api/v1/health
 ```
 
