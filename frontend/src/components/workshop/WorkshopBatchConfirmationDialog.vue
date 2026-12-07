@@ -23,7 +23,7 @@ const batchTableColumns = [
 <template>
   <NModal :show="batchDialogOpen" :mask-closable="!batchConfirmation.saving" :close-on-esc="!batchConfirmation.saving" @update:show="visible => { if (!visible) emit('close') }">
       <div class="confirmation-dialog batch-confirmation-dialog" role="dialog" aria-modal="true" aria-labelledby="batch-confirmation-dialog-title" tabindex="-1">
-        <header><div><small>任务确认</small><h2 id="batch-confirmation-dialog-title">确认以下任务由我完成</h2></div><NButton attr-type="button" aria-label="关闭" :disabled="batchConfirmation.saving" @click="emit('close')">×</NButton></header>
+        <header><div><h2 id="batch-confirmation-dialog-title">确认以下任务由我完成</h2></div><NButton attr-type="button" aria-label="关闭" :disabled="batchConfirmation.saving" @click="emit('close')">×</NButton></header>
         <p class="batch-confirmation-intro">请核对以下 {{ batchConfirmation.tasks.length }} 项任务。确认后，任务将登记到当前工人“{{ user.display_name }}”名下。</p>
         <div class="batch-confirmation-list">
           <AppReportTable :columns="batchTableColumns" :items="batchConfirmation.tasks" :row-key="row => row.task_id" :paginate="false">

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { Fragment, defineComponent, h, reactive, ref, watch } from 'vue'
 import AppDatePicker from '../src/components/AppDatePicker.vue'
 import AppSelect from '../src/components/AppSelect.vue'
+import ReportPeriodPicker from '../src/components/ReportPeriodPicker.vue'
 import StandardReportQuery from '../src/components/StandardReportQuery.vue'
 import { selectOptions } from '../src/utils/selectOptions'
 import { getTabIdByRoute } from '../src/utils/themeTabs'
@@ -91,18 +92,22 @@ test('only explicit multi-tab routes use query values as part of tab identity', 
   expect(getTabIdByRoute({ ...route, meta: { multiTab: true } })).toBe('/admin/home?a=1&b=2')
 })
 
-test('the report date picker submits one validated range and returns focus on Escape', async () => {
+test('the report date picker handles nested Escape and preserves focus while the selected range loads', async () => {
   const dates = reactive({ start: '2026-10-29', end: '2026-10-29' })
   const submissions: Array<typeof dates & { project: string }> = []
   const project = ref('previous-project')
+  const loading = ref(false)
   const Form = defineComponent({
     setup() {
       watch(() => [dates.start, dates.end], () => { project.value = '' })
       return () => h(StandardReportQuery, {
-        startDate: dates.start, endDate: dates.end, anchorDate: '2026-10-29', chartType: 'bar_line',
+        startDate: dates.start, endDate: dates.end, anchorDate: '2026-10-29', chartType: 'bar_line', loading: loading.value,
         'onUpdate:startDate': value => { dates.start = value },
         'onUpdate:endDate': value => { dates.end = value },
-        onSubmit: () => submissions.push({ ...dates, project: project.value }),
+        onSubmit: () => {
+          submissions.push({ ...dates, project: project.value })
+          loading.value = true
+        },
       })
     },
   })
@@ -111,18 +116,32 @@ test('the report date picker submits one validated range and returns focus on Es
     global: { components: { AppDatePicker, AppSelect }, stubs: { teleport: true } },
   })
   const opener = wrapper.get<HTMLButtonElement>('button[aria-haspopup="dialog"]')
+  opener.element.focus()
   await opener.trigger('click')
   const dialog = wrapper.get('[role="dialog"][aria-label="选择报表统计区间"]')
+  expect(document.activeElement).toBe(dialog.element)
   expect(opener.attributes('aria-controls')).toBe(dialog.attributes('id'))
   const dateControls = wrapper.findAllComponents(NDatePicker)
-  expect(dateControls.map(date => date.props('to'))).toEqual(['body', 'body'])
   dateControls[0].vm.$emit('update:formatted-value', '2026-10-30')
   const apply = dialog.findAll('button').find(button => button.text() === '应用')
   if (!apply) throw new Error('Apply button is missing')
   await apply.trigger('click')
   expect(dialog.text()).toContain('结束日期不能早于开始日期')
   expect(submissions).toEqual([])
-  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+
+  const startDateInput = dialog.get<HTMLInputElement>('.report-period-picker__dates input.n-input__input-el')
+  await startDateInput.trigger('click')
+  expect(dateControls[0].props('show')).toBe(true)
+  await startDateInput.trigger('keydown', { key: 'Escape' })
+  expect(dateControls[0].props('show')).toBe(false)
+  expect(opener.attributes('aria-expanded')).toBe('true')
+  expect(dialog.text()).toContain('结束日期不能早于开始日期')
+
+  await startDateInput.trigger('keydown', { key: 'Escape', repeat: true })
+  expect(opener.attributes('aria-expanded')).toBe('true')
+  expect(dialog.text()).toContain('结束日期不能早于开始日期')
+
+  await startDateInput.trigger('keydown', { key: 'Escape' })
   await flushPromises()
   expect(opener.attributes('aria-expanded')).toBe('false')
   expect(document.activeElement).toBe(opener.element)
@@ -130,6 +149,7 @@ test('the report date picker submits one validated range and returns focus on Es
 
   await opener.trigger('click')
   const reopened = wrapper.get('[role="dialog"][aria-label="选择报表统计区间"]')
+  expect(document.activeElement).toBe(reopened.element)
   const buttons = reopened.findAll('button')
   const lastWeek = buttons.find(button => button.text() === '最近 7 天')
   const submit = buttons.find(button => button.text() === '应用')
@@ -138,4 +158,68 @@ test('the report date picker submits one validated range and returns focus on Es
   await submit.trigger('click')
   await flushPromises()
   expect(submissions).toEqual([{ start: '2026-10-23', end: '2026-10-29', project: '' }])
+  expect(opener.attributes('aria-disabled')).toBe('true')
+  expect(document.activeElement).toBe(opener.element)
+  await opener.trigger('click')
+  expect(opener.attributes('aria-expanded')).toBe('false')
+
+  const exportMenu = wrapper.get<HTMLElement>('[role="combobox"][aria-label="导出报表"]')
+  exportMenu.element.focus()
+  loading.value = false
+  await flushPromises()
+  expect(opener.attributes('aria-disabled')).toBeUndefined()
+  expect(document.activeElement).toBe(exportMenu.element)
+})
+
+test('the report period picker offers only presets inside the query limit', async () => {
+  const wrapper = mount(ReportPeriodPicker, {
+    attachTo: document.body,
+    props: { startDate: '2026-12-07', endDate: '2026-12-07', maxDays: 31 },
+    global: { components: { AppDatePicker }, stubs: { teleport: true } },
+  })
+  await wrapper.get('button[aria-haspopup="dialog"]').trigger('click')
+  const dialog = wrapper.get('[role="dialog"][aria-label="选择报表统计区间"]')
+  const buttons = dialog.findAll('button')
+  const labels = buttons.map(button => button.text())
+  expect(labels).toContain('最近 7 天')
+  expect(labels).toContain('上月')
+  expect(labels).not.toContain('本季度')
+  expect(labels).not.toContain('上季度')
+
+  dialog.findAllComponents(NDatePicker)[0].vm.$emit('update:formatted-value', '2026-10-01')
+  await buttons.find(button => button.text() === '应用')!.trigger('click')
+  expect(dialog.get('[role="alert"]').text()).toBe('查询区间最长为 31 天')
+  expect(wrapper.emitted('apply')).toBeUndefined()
+})
+
+test('Escape outside the date picker reaches the focused control and preserves the date draft', async () => {
+  const outsideKeydown = vi.fn()
+  const wrapper = mount(defineComponent({
+    setup: () => () => h('div', [
+      h(ReportPeriodPicker, { startDate: '2026-10-29', endDate: '2026-10-29' }),
+      h('input', { 'aria-label': '其他浮层', onKeydown: outsideKeydown }),
+    ]),
+  }), {
+    attachTo: document.body,
+    global: { components: { AppDatePicker }, stubs: { teleport: true } },
+  })
+  const opener = wrapper.get<HTMLButtonElement>('button[aria-haspopup="dialog"]')
+  await opener.trigger('click')
+  const dialog = wrapper.get('[role="dialog"][aria-label="选择报表统计区间"]')
+  const userDraft = dialog.findAll('button').find(button => button.text() === '最近 7 天')
+  if (!userDraft) throw new Error('Range preset is missing')
+  await userDraft.trigger('click')
+
+  const outside = wrapper.get<HTMLInputElement>('input[aria-label="其他浮层"]')
+  outside.element.focus()
+  await outside.trigger('keydown', { key: 'Escape' })
+  expect(outsideKeydown).toHaveBeenCalledOnce()
+  expect(document.activeElement).toBe(outside.element)
+  expect(opener.attributes('aria-expanded')).toBe('true')
+  expect(wrapper.findAllComponents(NDatePicker)[0].props('formattedValue')).toBe('2026-10-23')
+
+  opener.element.focus()
+  await opener.trigger('keydown', { key: 'Escape' })
+  expect(opener.attributes('aria-expanded')).toBe('false')
+  expect(document.activeElement).toBe(opener.element)
 })

@@ -259,7 +259,7 @@ function fileSelection(files = [], { total = files.length, listFiles } = {}) {
   const notices = []
   const inputs = { pageActive: ref(true), systemStatus: ref({ can_push: true }), pushBatch: { saving: false } }
   if (listFiles) vi.spyOn(dispatch, 'listCuttingFiles').mockImplementation(listFiles)
-  const state = useCuttingFileBrowser({ ...inputs, isDispatching: () => inputs.pushBatch.saving, initialProjectId: '', rememberSelectedProject() {}, notice: ref(''), showNotice: text => notices.push(text) })
+  const state = useCuttingFileBrowser({ ...inputs, isDispatching: () => inputs.pushBatch.saving, initialScope: { projectId: '' }, rememberScope() {}, notice: ref(''), showNotice: text => notices.push(text) })
   state.rows.value = files
   state.total.value = total
   state.selectedProject.value = { project_id: 'P1' }
@@ -453,12 +453,15 @@ test('empty and unavailable-only pages do not falsely indicate full directory se
   await empty.toggleCatalogFiles(header)
   assert.equal(empty.allCatalogFilesSelected.value, false)
   assert.equal(empty.someCatalogFilesSelected.value, false)
-  const available = selectableFile(21)
-  const selection = fileSelection([{ ...selectableFile(1), path_available: false }], {
-    total: 21, listFiles: async () => ({ items: [available], total: 1 }),
+  const unavailable = Array.from({ length: 10 }, (_, index) => ({
+    ...selectableFile(index + 1), path_available: false,
+  }))
+  const available = selectableFile(11)
+  const selection = fileSelection(unavailable, {
+    total: 11, listFiles: async () => ({ items: [...unavailable, available], total: 11 }),
   })
   await selection.toggleCatalogFiles(checkboxEvent(true))
-  assert.equal(selection.selectedFiles.value.size, 1)
+  assert.deepEqual([...selection.selectedFiles.value.keys()], [selection.fileKey(available)])
   assert.equal(selection.allCatalogFilesSelected.value, true)
 })
 

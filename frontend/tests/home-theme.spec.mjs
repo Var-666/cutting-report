@@ -167,7 +167,7 @@ test('daily records keep chronological values and the KPI comparisons use the pr
   expect(card('设备工时').find('[aria-label="↑ 10% 较上月"]').exists()).toBe(true)
   expect(chart('切割长度').setOption.mock.lastCall[0].series.map(series => series.data))
     .toEqual([['20.0', '10.0', '5.0'], ['1.0', null, '2.0']])
-  expect(wrapper.text()).toContain('切割长度低于上月 50%')
+  expect(wrapper.find('#insights-card-title').exists()).toBe(false)
 })
 
 test.each([

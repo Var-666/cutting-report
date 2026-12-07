@@ -1,5 +1,6 @@
 html, body, #app, .n-config-provider { height:100%; }
 html, body { color:rgb(var(--base-text-color)); background:rgb(var(--layout-bg-color)); }
+html body { font-family:inherit; }
 html, #admin-main, #worker-main { scrollbar-width:none; scrollbar-gutter:auto; }
 html::-webkit-scrollbar, #admin-main::-webkit-scrollbar, #worker-main::-webkit-scrollbar { display:none; }
 .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; border:0; }

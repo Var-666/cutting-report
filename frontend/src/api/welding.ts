@@ -26,8 +26,12 @@ export function getWeldingReport<K extends WeldingPage>(kind: K, values: Welding
     return request<WeldingPageResult<K>>(`/api/v1/welding/${paths[kind]}?${query}`, { signal: sharedSignal, headers: { 'X-Production-Line': lineId } })
   }, { signal, mode: mode ?? (force ? refresh ? 'refresh' : 'reload' : 'read'), cacheScope: lineId, onPreparing })
 }
-export function getWeldingWorkpieceJobs(lineId: string, values: WeldingQuery, signal: AbortSignal) {
-  const query = new URLSearchParams(Object.entries(weldingQuery(values)).map(([name, value]) => [name, String(value)]))
+export function getWeldingWorkpieceJobs(lineId: string, values: WeldingQuery, serial: string,
+  page: number, pageSize: number, signal: AbortSignal, snapshotVersion?: string | null) {
+  const filters = snapshotVersion
+    ? { ...values, snapshot_version: snapshotVersion, workpiece_serial: serial, detail_page: page, detail_page_size: pageSize }
+    : { ...values, serial_number: serial, page, page_size: pageSize }
+  const query = new URLSearchParams(Object.entries(weldingQuery(filters)).map(([name, value]) => [name, String(value)]))
   return request<WeldingWorkpieceJobs>(`/api/v1/welding/workpieces/jobs?${query}`, { signal, headers: { 'X-Production-Line': lineId } })
 }
 export function getWeldingPart(id: number, page: number, signal?: AbortSignal) {

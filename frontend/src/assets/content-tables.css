@@ -35,7 +35,7 @@ table.content-table :is(th,td)[data-content-align="right"] {
   font-variant-numeric:tabular-nums;
 }
 table.content-table :is(th,td)[data-content-align="center"],
-table.content-table :is(.table-empty,.energy-empty,.dispatch-empty-row,.usage-empty,.diagnostics-empty,.empty-cell) {
+table.content-table :is(.table-empty,.energy-empty,.usage-empty,.diagnostics-empty,.empty-cell) {
   text-align:center !important;
 }
 table.content-table td :is(strong,small,code,button,input,span) {
@@ -92,7 +92,7 @@ table.content-table td :is(.push-batch-file > span,.error-cell > span) {
   white-space:nowrap !important;
   overflow-wrap:normal !important;
 }
-table.content-table td > :is(.history-actions,.row-actions,.report-actions) {
+table.content-table td > :is(.row-actions,.report-actions) {
   justify-content:center !important;
 }
 table.content-table td > .confirmation-person {

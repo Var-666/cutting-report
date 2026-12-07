@@ -1,7 +1,11 @@
 import type { GlobalTheme } from 'naive-ui'
+
+export const uiFontFamily = '"Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", Inter, Arial, sans-serif'
+
 // Legacy business pages share the same Naive UI tokens as native controls.
 export function reportThemeVariables(theme: NonNullable<GlobalTheme['common']>) {
   return {
+    '--font-ui': uiFontFamily,
     '--text-color-1': theme.textColor1,
     '--text-color-2': theme.textColor2,
     '--text-color-3': theme.textColor3,

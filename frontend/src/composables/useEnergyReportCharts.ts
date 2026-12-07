@@ -39,7 +39,8 @@ export function useEnergyReportCharts({ taskDay, monthlyReport, taskChartRows, s
     const line = chartType.value === 'line'
     return {
       backgroundColor: 'transparent',
-        tooltip: { trigger: 'axis', backgroundColor: chartTheme.vars.value.popoverColor, borderColor: chartTheme.vars.value.borderColor, textStyle: { color: chartTheme.vars.value.textColor1 } },
+      textStyle: { fontFamily: chartTheme.vars.value.fontFamily },
+      tooltip: { trigger: 'axis', backgroundColor: chartTheme.vars.value.popoverColor, borderColor: chartTheme.vars.value.borderColor, textStyle: { color: chartTheme.vars.value.textColor1 } },
       legend: { data: ['电耗', '气耗'] },
       grid: createReportChartGrid(),
       xAxis: { type: 'category', data: labels, axisLabel: { hideOverlap: true } },

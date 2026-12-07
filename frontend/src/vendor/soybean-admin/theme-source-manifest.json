@@ -10,13 +10,12 @@
     "src/layouts/modules/theme-drawer/modules/preset/index.vue": "83d7e09ce8511712aec8584cce87490804d469d42d7d884953481b8faa7d766d",
     "src/layouts/modules/theme-drawer/modules/general/index.vue": "4b57e5400802a2d5e6e46f1e11245547e56f1d45bbfb178d33bad88e65dbb2f5",
     "src/layouts/modules/theme-drawer/modules/appearance/index.vue": "18a5b1523676c977980f6eb2c2440db21f0e18dd475aaa80ebae043b0a8fe57f",
-    "src/layouts/modules/theme-drawer/modules/layout/index.vue": "add4dd5a7860a39824d26d5c137cd49ce0f2ee6ddcfca0e9433184ed1ec85aa2",
+    "src/layouts/modules/theme-drawer/modules/layout/index.vue": "e792f5c93f2662ad58a7d8a878fddd41df4bd77416c2ed1d54735b12c72250d9",
     "src/layouts/modules/theme-drawer/modules/layout/modules/layout-mode.vue": "48e34eb59507c4713940ffe47a935abcac2cd4c9a51f4eb0087e7399d4695e9a",
     "src/layouts/modules/theme-drawer/modules/layout/modules/sider-settings.vue": "6326577d2c6a1e702f81b20bdfe6db332e37bc79bb0184f3a2f4cf25981b3d67",
     "src/layouts/modules/theme-drawer/modules/layout/modules/tab-settings.vue": "904b04db426e16039fa5d8ac45845c52729785164e7d9e7f4a64a410d0a3e109",
     "src/layouts/modules/theme-drawer/modules/layout/modules/content-settings.vue": "ae90b70c0da9bded3dc846eb5d1d6584fa2c6460da94eec854f238a9400933ff",
     "src/layouts/modules/theme-drawer/modules/layout/modules/header-settings.vue": "fcd43e6b5042ee07d3157c02ad3ab65db202076ab72f9691af8e5a4f039cab90",
-    "src/layouts/modules/theme-drawer/modules/layout/modules/footer-settings.vue": "1a88a9b3cacf8a7f062de7f25c288d87169ab29eaae3f9ef0aa7bfac5d4d91a8",
     "src/layouts/modules/theme-drawer/modules/appearance/modules/theme-color.vue": "e375d7382cbdcd3b2bd8395829408df2755a33d9d65daedc7d5b7814a41aaa45",
     "src/layouts/modules/theme-drawer/modules/appearance/modules/theme-radius.vue": "72835432d7612a959b6e9850721cf94ea3c29fa28fe67f29e8b934292a3a875d",
     "src/layouts/modules/theme-drawer/modules/appearance/modules/theme-schema.vue": "1b5c9351f2a79853243412cd8f67d1f04f0d6137341362fd7cc965d7a866b480",
@@ -34,6 +33,7 @@
   "application_customizations": [
     "src/theme/settings.ts: default vertical-mix layout, 64px rail, 48px collapsed rail and 180px child menu",
     "src/theme/settings.ts and src/store/modules/theme/shared.ts: light canvas rgb(241, 245, 249), including legacy default canvas tokens from cached settings and upstream presets",
-    "src/store/modules/theme/shared.ts: shared Alert tokens use transparent backgrounds and no borders, with compact text and icons instead of full-width notice strips"
+    "src/store/modules/theme/shared.ts: shared Alert tokens use transparent backgrounds and no borders, with compact text and icons instead of full-width notice strips",
+    "src/layouts/modules/theme-drawer/modules/layout/index.vue: omit footer settings because the application layout has no footer"
   ]
 }

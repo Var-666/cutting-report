@@ -1,19 +1,19 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { NButton } from 'naive-ui'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRoute } from 'vue-router'
 import { deviceSelection, loadDevices } from '../state/devices.ts'
 import { useProductionOverview } from '../composables/useProductionOverview.ts'
 import { useDeviceSelection } from '../composables/useDeviceSelection.ts'
 import { productionGroups, productionLineIcon } from '../utils/productionLines.ts'
-import { overviewPeriod } from '../api/productionOverview.ts'
+import { formatChineseMonth } from '../utils/dateDisplay.ts'
 import AppIcon from '../components/AppIcon.vue'
 import ProductionOverviewCard from '../components/ProductionOverviewCard.vue'
 import ReportPanelState from '../components/ReportPanelState.vue'
 
 const { month, rows, refresh, refreshingAll } = useProductionOverview(() => deviceSelection.items)
 const { enterLine, switching } = useDeviceSelection()
-const period = computed(() => overviewPeriod(month.value))
+const route = useRoute()
 const groups = computed(() => productionGroups(rows.value.map(row => row.line))
   .map(group => ({ ...group, rows: rows.value.filter(row => row.line.type === group.id) })))
 const currentLine = computed(() => deviceSelection.items.find(line => line.id === deviceSelection.id && line.enabled))
@@ -35,6 +35,8 @@ function focusOverview() {
 
 <template>
   <div class="system-home">
+    <ReportPanelState v-if="route.query.report_line_unavailable === '1'" type="error" title="链接中的产线不可用"
+      message="请从生产总览选择可用产线后重新打开报表。" />
     <div class="portal-top">
       <header class="portal-hero">
         <div class="portal-hero-copy">
@@ -67,7 +69,7 @@ function focusOverview() {
           <p class="overview-period">
             <AppIcon name="calendar" :size="16" tone="current" />
             <span>本月累计</span>
-            <span class="overview-period-dates">{{ period.start }} 至 {{ period.end }}</span>
+            <span class="overview-period-dates">{{ formatChineseMonth(month) }}</span>
           </p>
         </div>
         <div class="page-heading__actions overview-actions">
@@ -81,7 +83,7 @@ function focusOverview() {
       </header>
       <ReportPanelState v-if="deviceSelection.error" type="error" title="产线目录读取失败" :message="rows.length ? '仍可使用上次读取的产线目录。' : '暂时无法获取产线，请重试。'" action-label="重试" @action="loadDevices({ force: true, includeLines: true })" />
       <ReportPanelState v-else-if="deviceSelection.loading || !deviceSelection.ready" type="loading" title="正在读取产线目录…" />
-      <ReportPanelState v-else-if="!rows.length" title="暂无产线" message="当前未登记生产产线" />
+      <ReportPanelState v-else-if="!rows.length" title="暂无产线" />
       <div v-if="visibleGroups.length" class="overview-board">
         <section v-for="group in visibleGroups" :key="group.id" class="overview-group"
           :class="{ 'overview-group--welding': group.id === 'welding' }"

@@ -166,18 +166,11 @@ const local: Pick<App.I18n.Schema, 'system' | 'common' | 'request' | 'theme' | '
         autoSelectFirstMenuTip:
           'When a first-level menu is clicked, the first submenu is automatically selected and navigated to the deepest level'
       },
-      footer: {
-        title: 'Footer Settings',
-        visible: 'Footer Visible',
-        fixed: 'Fixed Footer',
-        height: 'Footer Height',
-        right: 'Right Footer'
-      },
       content: {
         title: 'Content Area Settings',
         scrollMode: {
           title: 'Scroll Mode',
-          tip: 'The theme scroll only scrolls the main part, the outer scroll can carry the header and footer together',
+          tip: 'Content scrolling moves the main content. Wrapper scrolling moves the header with the page.',
           wrapper: 'Wrapper',
           content: 'Content'
         },

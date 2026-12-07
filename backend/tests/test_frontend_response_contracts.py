@@ -13,6 +13,7 @@ from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
+from fastapi.exceptions import RequestValidationError
 from fastapi.testclient import TestClient
 
 from app.api import auth
@@ -23,6 +24,7 @@ from app.device_config import load_line_catalog
 from app.modules.welding.repository import JOB_FIELDS, PART_FIELDS, SEAM_FIELDS, WeldingRepository
 from app.database.sessions import SessionRepository
 from app.database.users import UserRepository
+from app.main import safe_connection_validation
 from app.modules.cutting.leadership import LeadershipReportService
 from app.modules.welding.service import WeldingService
 
@@ -34,6 +36,7 @@ def client(state_database, tmp_path, monkeypatch):
     cfg.ensure_runtime_dirs()
     users = UserRepository(state_database)
     app = embedded_app(cfg)
+    app.add_exception_handler(RequestValidationError, safe_connection_validation)
     for router in (auth.router, leadership.router, welding.router):
         app.include_router(router)
     app.state.runtime.users = users
@@ -77,6 +80,14 @@ def test_authentication_response_contract(client):
     assert status['worker_database_auth_enabled'] is False
     assert status['user'] is None
     credentials = {'username': 'contract-admin', 'password': 'contract-password'}
+    for invalid in ('fake-7', {'nested': 'test-only-secret'}):
+        response = client.post('/api/v1/auth/bootstrap', json={
+            **credentials, 'display_name': '管理员', 'password': invalid,
+        })
+        assert response.status_code == 422
+        error, = response.json()['detail']
+        assert error['loc'] == ['body', 'password']
+        assert set(error) == {'loc', 'type', 'msg'}
     for path, payload in [('bootstrap', {**credentials, 'display_name': '管理员'}), ('login', credentials)]:
         result = data(client.post(f'/api/v1/auth/{path}', json=payload))
         assert_user(result['user'])

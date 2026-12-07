@@ -11,6 +11,10 @@ export const profileCuttingMetrics = {
 export type ProfileCuttingMetric = keyof typeof profileCuttingMetrics
 const number = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 3 })
 
+export function formatProfileCuttingMetric(value: number | null) {
+  return value === null ? '待核对' : number.format(value)
+}
+
 export function profileCuttingChartOption(
   rows: ProfileCuttingBucket[], metricKey: ProfileCuttingMetric, granularity: 'hour' | 'day' | 'month',
   theme: NonNullable<GlobalTheme['common']>,
@@ -25,7 +29,7 @@ export function profileCuttingChartOption(
     color: [primaryColor],
     tooltip: {
       trigger: 'axis', confine: true, renderMode: 'richText',
-      valueFormatter: value => typeof value === 'number' ? `${number.format(value)} ${metric.unit}` : '待核对',
+      valueFormatter: value => typeof value === 'number' ? `${formatProfileCuttingMetric(value)} ${metric.unit}` : formatProfileCuttingMetric(null),
     },
     grid: { left: 12, right: 16, top: 30, bottom: zoom ? 32 : 8, containLabel: true },
     xAxis: {

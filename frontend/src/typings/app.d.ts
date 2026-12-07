@@ -438,13 +438,6 @@ declare namespace App {
             autoSelectFirstMenu: string;
             autoSelectFirstMenuTip: string;
           };
-          footer: {
-            title: string;
-            visible: string;
-            fixed: string;
-            height: string;
-            right: string;
-          };
           content: {
             title: string;
             scrollMode: { title: string; tip: string } & Record<UnionKey.ThemeScrollMode, string>;

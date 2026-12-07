@@ -8,7 +8,7 @@ import CuttingAnalysisBrief from './CuttingAnalysisBrief.vue'
 import MetricSparkline from './MetricSparkline.vue'
 import { compactAnalysisFactLabel, compactAnalysisFactValue } from '../utils/analysisFactDisplay.ts'
 import { formatDeviceDisplay } from '../utils/deviceDisplay.ts'
-import { weldingKpis, weldingMetricSeries } from '../utils/weldingReport.ts'
+import { weldingDailyKpis, weldingMetricSeries } from '../utils/weldingReport.ts'
 
 const props = withDefaults(defineProps<{
   analysis: AnalysisResult | null
@@ -66,7 +66,7 @@ const conclusionText = computed(() => analysisAvailable.value
   ? sectionBody(props.analysis?.overview) : plainAnalysisText(props.analysis?.overview || props.analysis?.features))
 const welding = computed(() => props.weldingReport && !props.analysis?.cache_note && props.analysis?.data_version === props.weldingReport.data_version
   ? props.weldingReport : null)
-const weldingMetrics = computed(() => welding.value ? weldingKpis('daily', welding.value).map((metric, index) => ({
+const weldingMetrics = computed(() => welding.value ? weldingDailyKpis(welding.value).map((metric, index) => ({
   ...metric,
   icon: ['tasks', 'ruler', 'grid', 'clock'][index],
   values: weldingMetricSeries(welding.value, metric.key),

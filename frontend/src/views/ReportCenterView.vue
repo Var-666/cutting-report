@@ -18,8 +18,6 @@ import { mergeOwnedQuery, queryPositiveInteger, sameRouteQuery } from '../utils/
 
 const props = defineProps({
   historyOnly: Boolean,
-  fixedReportType: { type: String, default: '' },
-  title: { type: String, default: '报表生成与历史' },
 })
 
 const route = useRoute()
@@ -273,7 +271,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="management-page report-center-page">
-    <ManagementPageHero :title="title" />
+    <ManagementPageHero title="报表生成与历史" />
 
   <section v-if="!historyOnly" class="panel form-panel">
     <div class="panel-title">
@@ -286,8 +284,6 @@ onBeforeUnmount(() => {
       :ships-loading="shipsLoading"
       :ships="ships"
       :custom-definitions="customDefinitions"
-      :initial-report-type="fixedReportType || 'leadership'"
-      :locked-report-type="Boolean(fixedReportType)"
       @submit="generate"
       @date-change="loadProjects"
       @project-change="loadShips"

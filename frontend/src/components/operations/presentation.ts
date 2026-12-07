@@ -161,8 +161,7 @@ export function incidentExplanation(code: string | null | undefined, message: st
       return { meaning: message, impact: '关联邮件可能尚未送达；结果未知时不能直接认定未发送。',
         action: '查看邮件发送记录并核对收件结果；结果未知时先核实，避免盲目重发。' }
     default:
-      return { meaning: message, impact: '具体影响需结合受影响范围和关联业务状态核实。',
-        action: '先核对下方业务状态；需要维护人员协助时，可展开技术详情并检索相关日志。' }
+      return { meaning: message, impact: '', action: '检索相关日志，核对受影响的业务记录。' }
   }
 }
 export const roles = { web: 'Web', scheduler: 'Scheduler', worker: 'Consumer', automation: 'Automation' }

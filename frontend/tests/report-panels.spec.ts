@@ -23,6 +23,7 @@ test('trend panels announce loading, empty and failure and provide a retry actio
   expect(wrapper.find('button').exists()).toBe(false)
   await wrapper.setProps({ loading: false, empty: true })
   expect(wrapper.get('[role="status"]').text()).toContain('当前条件下暂无数据')
+  expect(wrapper.find('button').exists()).toBe(false)
   await wrapper.setProps({ empty: false, error: '源数据库不可用' })
   const alert = wrapper.get('[role="alert"]')
   expect(alert.text()).toContain('源数据库不可用')

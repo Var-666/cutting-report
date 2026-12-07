@@ -8,7 +8,6 @@ import { h } from 'vue'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { resetDeviceContext, setDeviceCatalog } from '../src/api/deviceContext'
 import AppSelect from '../src/components/AppSelect.vue'
-import DesignerView from '../src/views/DesignerView.vue'
 import OperationsOverviewView from '../src/views/OperationsOverviewView.vue'
 import OperationsRecordsView from '../src/views/OperationsRecordsView.vue'
 import { setupSoybeanComponents } from '../src/vendor/soybean-admin/components'
@@ -116,82 +115,3 @@ const queryTask = {
   query_task_id: 'query-1', name: '生产汇总', code: 'production', version: 1, enabled: true,
   sql_text: 'SELECT 1', columns: [{ field: 'value', label: '数值', type: 'number', unit: '' }], parameters: {},
 }
-
-test('designer validates the edited SQL and previews the stored query with its management token', async () => {
-  setDeviceCatalog({ default_device_id: 'Cutter01', items: [{ id: 'Cutter01', type: 'cutting' }] })
-  const writes = []
-  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
-    const path = new URL(String(input), 'https://fixture.example').pathname.split('/designer/')[1]
-    if (init?.method !== 'POST') return ok({ items: path === 'query-tasks' ? [queryTask] : [] })
-    writes.push({ path, token: new Headers(init.headers).get('X-SQL-Workbench-Token'), body: JSON.parse(init.body) })
-    if (path === 'query-tasks/validate') return ok({ formatted_sql: 'SELECT 1 AS value', tables: [] })
-    return ok({
-      returned: 1, mode: 'demo', columns: [...queryTask.columns, { field: 'name', label: '名称', type: 'text' },
-        { field: 'date', label: '日期', type: 'date' }, { field: 'time', label: '时间', type: 'datetime' },
-        { field: 'duration', label: '时长', type: 'duration' }],
-      items: [{ value: 0, name: '<b>工件</b>', date: '2026-10-28', time: '2026-10-28T08:00:00', duration: 12.5 }],
-    })
-  })
-  const page = await mountPage(DesignerView)
-  expect(button(page, '预览数据').attributes('disabled')).toBeDefined()
-  await button(page, '预览数据').trigger('click')
-  expect(writes).toEqual([])
-  await page.get('input[name="designer_admin_token"]').setValue('fixture-admin-token')
-  await flushPromises()
-  await page.findAll('aside button').find(item => item.text().includes(queryTask.name)).trigger('click')
-  const sql = page.get('textarea[name="query_sql"]')
-  await sql.setValue('select  1')
-  await button(page, '校验 SQL').trigger('click')
-  await flushPromises()
-  expect(sql.element.value).toBe('SELECT 1 AS value')
-  await button(page, '预览数据').trigger('click')
-  await flushPromises()
-  expect(writes).toEqual([
-    { path: 'query-tasks/validate', token: 'fixture-admin-token', body: { sql_text: 'select  1' } },
-    { path: 'query-tasks/query-1/preview', token: 'fixture-admin-token',
-      body: { report_date: expect.any(String), project_code: null, ship_no: null, parameters: {}, max_rows: 10 } },
-  ])
-  const cells = page.findAll('tbody td').map(cell => cell.text())
-  expect(cells).toEqual(['0', '<b>工件</b>', '2026年10月28日', expect.stringContaining('08:00:00'), expect.stringContaining('12.5')])
-  expect(page.find('tbody b').exists()).toBe(false)
-})
-
-test('saving a designer definition retains independent query and template drafts', async () => {
-  const writes = []
-  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
-    const path = new URL(String(input), 'https://fixture.example').pathname.split('/designer/')[1]
-    if (init?.method !== 'POST') return ok({ items: [] })
-    const body = JSON.parse(init.body)
-    writes.push({ path, body })
-    return ok({ ...body, definition_id: 'definition-1', version: 1 })
-  })
-  const page = await mountPage(DesignerView)
-  const input = name => page.get(`input[name="${name}"]`)
-  const tab = label => page.findAll('[role="tab"]').find(item => item.text() === label).trigger('click')
-  const blockUnload = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
-  expect(blockUnload()).toBe(false)
-  await input('query_column_label_0').setValue('修改字段')
-  await button(page.get('[role="tabpanel"]'), '新建').trigger('click')
-  await flushPromises()
-  await button(page, '继续编辑').trigger('click')
-  expect(input('query_column_label_0').element.value).toBe('修改字段')
-
-  await tab('模板设计器')
-  await input('template_name').setValue('暂存模板')
-  await tab('报表定义')
-  await input('definition_name').setValue('报表甲')
-  await button(page, '保存定义').trigger('click')
-  await flushPromises()
-  expect(writes).toEqual([{ path: 'definitions', body: expect.objectContaining({ name: '报表甲' }) }])
-  expect(page.getComponent(DesignerView).emitted('definitions-change')).toEqual([[]])
-  expect(input('definition_name').element.value).toBe('报表甲')
-  expect(blockUnload()).toBe(true)
-
-  await tab('模板设计器')
-  expect(input('template_name').element.value).toBe('暂存模板')
-  await input('template_name').setValue('')
-  await tab('查询任务')
-  expect(input('query_column_label_0').element.value).toBe('修改字段')
-  await input('query_column_label_0').setValue('日期')
-  expect(blockUnload()).toBe(false)
-})

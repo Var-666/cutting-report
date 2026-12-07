@@ -1,6 +1,5 @@
 import { reportAsyncError } from '../api/browserObservations.ts'
-import { toError } from '../utils/errors.ts'
-import { lineHome, selectedLineType } from '../utils/productionLines.ts'
+import { lineHome, routeLineType, selectedLineType } from '../utils/productionLines.ts'
 import { navigationSection } from '../router/menus.ts'
 import { onMounted, ref } from 'vue'
 import { isNavigationFailure, NavigationFailureType, useRoute, useRouter } from 'vue-router'
@@ -15,18 +14,21 @@ export function useDeviceSelection() {
     if (switching.value || (id === deviceSelection.id && (!enter || route.name === 'welding-report'))) return
     switching.value = true
     try {
-      if (!await allowDeviceSwitch(route.name)) return
       const previous = deviceSelection.id
-      if (enter || selectedLineType(deviceSelection.items, id) !== selectedLineType(deviceSelection.items, previous)) {
-        changeDevice(id)
-        try {
-          const failure = await router.replace(lineHome(deviceSelection.items, id))
-          if (failure && !isNavigationFailure(failure, NavigationFailureType.duplicated)) changeDevice(previous)
-        }
-        catch (error) { changeDevice(previous); throw toError(error) }
+      const sameType = selectedLineType(deviceSelection.items, id) === selectedLineType(deviceSelection.items, previous)
+      const query = sameType && navigationSection(route.path) === 'line' ? deviceSwitchQuery(route.name) : null
+      const goHome = !sameType || (enter && (id === previous || !query))
+      if (!goHome && routeLineType(route)) {
+        await router.replace({ query: { ...route.query, ...query, line: id } })
         return
       }
-      const query = navigationSection(route.path) === 'line' ? deviceSwitchQuery(route.name) : null
+      if (!await allowDeviceSwitch(route.name)) return
+      if (goHome) {
+        const home = router.resolve(lineHome(deviceSelection.items, id))
+        if (routeLineType(home)) await router.replace({ path: home.path, query: { ...home.query, line: id }, hash: home.hash })
+        else if (!await router.replace(home.fullPath)) changeDevice(id)
+        return
+      }
       if (query) {
         const failure = await router.replace({ query: { ...route.query, ...query } })
         if (failure && !isNavigationFailure(failure, NavigationFailureType.duplicated)) return

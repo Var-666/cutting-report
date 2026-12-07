@@ -90,9 +90,6 @@ const columns: DataTableBaseColumn<WeldingMonthlyRow>[] = [
     :has-data="rows.length > 0" :empty="Boolean(monthly) && !rows.length" :error="error"
     loading-title="正在读取月度焊接数据" error-title="月度焊接数据读取失败" empty-title="暂无月度焊接数据" empty-message=""
     @retry="load('refresh')">
-    <template #actions>
-      <ReportDataStatus v-if="monthly?.meta" :meta="monthly.meta" :busy="loading" @refresh="load('refresh')" />
-    </template>
     <template #chart>
       <WeldingChart v-if="rows.length" :option="trend" :label="chartLabel" aria-hidden="true" />
     </template>
@@ -106,6 +103,7 @@ const columns: DataTableBaseColumn<WeldingMonthlyRow>[] = [
       </AppReportTable>
     </template>
     <template #footer>
+      <ReportDataStatus v-if="!error" status-only :meta="monthly?.meta" />
       <ReportFeedback v-if="error && rows.length" type="warning" title="月度数据更新失败" :message="error" action-label="重试" @action="load('refresh')" />
     </template>
   </ReportTrendPanel>

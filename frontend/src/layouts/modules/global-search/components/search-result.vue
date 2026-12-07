@@ -11,7 +11,7 @@ interface Props {
 defineProps<Props>();
 
 interface Emits {
-  (e: 'enter'): void;
+  (e: 'enter', path: string): void;
 }
 
 const emit = defineEmits<Emits>();
@@ -24,9 +24,6 @@ async function handleMouseEnter(item: App.Global.Menu) {
   active.value = item.routePath;
 }
 
-function handleTo() {
-  emit('enter');
-}
 </script>
 
 <template>
@@ -39,7 +36,7 @@ function handleTo() {
             background: item.routePath === active ? theme.themeColor : '',
             color: item.routePath === active ? '#fff' : ''
           }"
-          @click="handleTo"
+          @click="emit('enter', item.routePath)"
           @mouseenter="handleMouseEnter(item)"
         >
           <component :is="item.icon" />

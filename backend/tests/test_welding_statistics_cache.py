@@ -160,8 +160,8 @@ def test_filters_source_changes_expiry_exports_and_service_replacement_recompute
     clock[0] = 30
     service.report('jobs', query())
     assert repo.calls['summary'] == 4
-    service.report('jobs', query(), export_limit=100)
-    service.report('jobs', query(), export_limit=100)
+    service.read_for_export('jobs', query(), row_limit=100)
+    service.read_for_export('jobs', query(), row_limit=100)
     assert repo.calls['summary'] == 6
     WeldingService(welding_settings(), repo).report('jobs', query())
     assert repo.calls['summary'] == 7

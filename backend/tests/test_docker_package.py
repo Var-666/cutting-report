@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import os
 from pathlib import Path
 import zipfile
 
@@ -165,13 +166,19 @@ def test_archive_maps_local_deployment_env_to_root_env(tmp_path, monkeypatch):
     (tmp_path / ".env.deploy").write_bytes(deployment_env)
     monkeypatch.setattr(packager, "collect_files", lambda root: {".env.example": b"APP_ENV=development\n"})
 
-    result = packager.build_package(tmp_path, "test-with-env")
+    previous_umask = os.umask(0o022)
+    try:
+        result = packager.build_package(tmp_path, "test-with-env")
+    finally:
+        os.umask(previous_umask)
 
+    assert result.stat().st_mode & 0o777 == 0o600
     with zipfile.ZipFile(result) as archive:
         names = archive.namelist()
         assert "test-with-env/.env" in names
         assert "test-with-env/.env.deploy" not in names
         assert archive.read("test-with-env/.env") == deployment_env
+        assert archive.getinfo("test-with-env/.env").external_attr >> 16 == 0o600
         manifest = json.loads(archive.read("test-with-env/PACKAGE-MANIFEST.json"))
         assert manifest["deployment_env_included"] is True
         assert manifest["files"][".env"] == packager.hashlib.sha256(deployment_env).hexdigest()

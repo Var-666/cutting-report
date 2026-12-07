@@ -14,7 +14,7 @@ from app.modules.profile_cutting.runtime import build_profile_cutting_line
 from app.modules.profile_cutting import service as profile_service
 from app.modules.reports.analysis import llm
 from app.modules.reports.provider import report_providers
-from app.modules.reports.snapshot_repository import ReportKey, ReportSnapshot
+from app.modules.reports.snapshot_repository import ReportKey, ReportSnapshot, fingerprint
 from tests.web_fixtures import database_services, replace_database_services
 
 
@@ -32,16 +32,17 @@ class MemorySnapshots:
 class PendingRefresh:
     def __init__(self):
         self.enqueued = []
-        self.refreshing = False
-        self.failed = False
+        self.statuses = {}
 
     def snapshot_refresh_status(self, line_id, payload):
-        return self.refreshing, self.failed
+        return self.statuses.get(fingerprint((line_id, payload)), (False, False))
 
     def request_snapshot_refresh(self, line_id, payload, *, retry_failed=False):
         self.enqueued.append((line_id, payload))
-        self.refreshing = True
-        self.failed = False
+        self.set_status(line_id, payload, True, False)
+
+    def set_status(self, line_id, payload, refreshing, failed):
+        self.statuses[fingerprint((line_id, payload))] = (refreshing, failed)
 
 
 def test_profile_cutting_counts_first_completion_and_excludes_only_conflicting_metrics(shared_web, state_database, monkeypatch):
@@ -153,10 +154,10 @@ def test_profile_cutting_counts_first_completion_and_excludes_only_conflicting_m
             assert model_input['scope']['period_start'] == '2026-12-04'
             assert [row['period'] for row in model_input['tables'][0]['rows']] == ['01:00', '02:00', '23:00']
             if calls:
-                assert '分析包含输入中不存在的数量' in payload['messages'][-1]['content']
+                assert '分析包含报表中未列出的完工时段' in payload['messages'][-1]['content']
             calls.append(model_input)
             content = {
-                'headline': '23:00 时段有完工记录' if len(calls) > 1 else '18:00 时段有完工记录',
+                'headline': '23:00 时段有完工记录' if len(calls) > 1 else '04：00 时段有完工记录',
                 'summary': '本期完工原料为{{F001}}。',
                 'key_metric_ids': [],
                 'findings': [{'candidate_id': 'C_quality', 'title': '完工套料待核对', 'detail': '{{F020}}。'},
@@ -194,26 +195,47 @@ def test_profile_cutting_counts_first_completion_and_excludes_only_conflicting_m
         cold = client.get(monthly_url, headers=headers)
         assert cold.status_code == 503
         assert cold.headers['X-Report-Error'] == 'snapshot_refresh_busy'
-        assert len(queue.enqueued) == 1
-        task = queue.enqueued[0][1]
-        assert task['report_type'] == 'profile-cutting:monthly'
-        assert task['query'] == {'start': '2026-01-01', 'end': '2026-12-04'}
-        plan = [payload for payload, _interval in runtime.service.refresh_plan()]
-        assert task in plan
-        assert any(item['query'] == {'start': '2026-12-04', 'end': '2026-12-04'} for item in plan)
-        runtime.service.refresh_summary(task['report_type'], task['query'])
-        queue.refreshing = False
+        (_, history), (_, current) = queue.enqueued
+        assert history['report_type'] == current['report_type'] == 'profile-cutting:monthly'
+        assert history['query'] == {'start': '2026-01-01', 'end': '2026-11-30'}
+        assert current['query'] == {'start': '2026-12-01', 'end': '2026-12-04'}
+        plan = runtime.service.refresh_plan()
+        day, current_plan, history_plan = plan
+        assert day[0]['query'] == {'start': '2026-12-04', 'end': '2026-12-04'}
+        assert current_plan == (current, settings.report_background_refresh_seconds)
+        assert history_plan == (history, settings.leadership_report_history_cache_seconds)
+        for task in (history, current):
+            runtime.service.refresh_summary(task['report_type'], task['query'])
+            queue.set_status(line.id, task, False, False)
+        assert [read[:2] for read in reads[-2:]] == [
+            (date(2026, 1, 1), date(2026, 12, 1)), (date(2026, 12, 1), date(2026, 12, 5)),
+        ]
         monthly = client.get(monthly_url, headers=headers).json()['data']
         assert len(monthly['rows']) == 12
         assert monthly['rows'][0]['period'] == '2026-12-01T00:00:00'
         assert monthly['rows'][0]['lot_count'] == 4
         assert monthly['rows'][-1]['period'] == '2026-01-01T00:00:00'
         assert monthly['summary']['part_count'] == 8
+        reads_before = len(reads)
+        runtime.service.refresh_summary(current['report_type'], current['query'])
+        assert [read[:2] for read in reads[reads_before:]] == [(date(2026, 12, 1), date(2026, 12, 5))]
         refreshed = client.get(monthly_url, params={'refresh': True}, headers=headers).json()['data']
         assert refreshed['rows'] == monthly['rows']
         assert refreshed['meta']['report_data']['refreshing'] is True
-        queue.refreshing = False
-        queue.failed = True
+        assert queue.enqueued[-2:] == [(line.id, history), (line.id, current)]
+        queue.set_status(line.id, history, False, True)
+        queue.set_status(line.id, current, False, False)
         retained = client.get(monthly_url, headers=headers).json()['data']
         assert retained['rows'] == monthly['rows']
         assert retained['meta']['report_data']['refresh_failed'] is True
+
+        db.execute('DELETE FROM dbo.record001')
+        db.execute('INSERT INTO dbo.record001 (stime, KeyCode3, RawCondition) VALUES (?, ?, 2)',
+                   ('2026-12-04 02:10:00', 'incomplete-lot'))
+        runtime.service.refresh_summary(current['report_type'], current['query'])
+        incomplete = client.get(monthly_url, headers=headers).json()['data']
+        assert incomplete['summary'] == dict(lot_count=1, part_count=None, cut_length_m=None, hole_count=None, review_count=1)
+
+        next_history, next_current = runtime.service.monthly_periods(date(2027, 1, 1))
+        assert (next_history.start, next_history.end) == (date(2026, 2, 1), date(2026, 12, 31))
+        assert next_current.start == next_current.end == date(2027, 1, 1)

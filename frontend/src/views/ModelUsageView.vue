@@ -89,7 +89,7 @@ function drawChart() {
     animation: false,
     backgroundColor: 'transparent',
     color: [chartTheme.colors.value.primary, chartTheme.colors.value.secondary, chartTheme.colors.value.accent],
-    textStyle: { fontFamily: 'Microsoft YaHei, PingFang SC, sans-serif', color: chartTheme.vars.value.textColor2 },
+    textStyle: { fontFamily: chartTheme.vars.value.fontFamily, color: chartTheme.vars.value.textColor2 },
     tooltip: { trigger: 'axis', renderMode: 'richText', confine: true, backgroundColor: chartTheme.vars.value.popoverColor, borderColor: chartTheme.vars.value.borderColor, textStyle: { color: chartTheme.vars.value.textColor1 } },
     legend: { top: 8, data: ['总 token', '输入 token', '输出 token'] },
     grid: { left: 16, right: 16, top: 48, bottom: 16, containLabel: true },

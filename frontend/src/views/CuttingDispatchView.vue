@@ -5,15 +5,15 @@ import AppReportTable from '../components/AppReportTable.vue'
 import DispatchBatchDialog from '../components/dispatch/DispatchBatchDialog.vue'
 import DispatchHistoryTable from '../components/dispatch/DispatchHistoryTable.vue'
 import DispatchHistoryTrend from '../components/dispatch/DispatchHistoryTrend.vue'
-import { useCuttingFileBrowser } from '../composables/useCuttingFileBrowser'
+import { useCuttingFileBrowser, type FileBrowserScope } from '../composables/useCuttingFileBrowser'
 import { useCuttingDispatchHistory } from '../composables/useCuttingDispatchHistory'
 import { useCuttingDispatchBatch } from '../composables/useCuttingDispatchBatch'
 import type { ReadOptions } from '../types/api'
 import type { CuttingFile, CuttingMachine, CuttingStatus } from '../types/cutting'
 
 import { toError } from '../utils/errors'
-import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
+import { onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { NAutoComplete, NTag } from 'naive-ui'
 import CatalogTreeNode from '../components/CatalogTreeNode.vue'
 import AppIcon from '../components/AppIcon.vue'
@@ -21,6 +21,7 @@ import { cuttingFileKey as fileKey } from '../utils/cuttingDispatchBatch.ts'
 import { formatChineseDateTime } from '../utils/dateDisplay.ts'
 import { useUnsavedChanges } from '../composables/useUnsavedChanges.ts'
 import { getCuttingStatus, listCuttingMachines } from '../api/dispatch.ts'
+import { mergeOwnedQuery, queryPositiveInteger, queryText, sameRouteQuery } from '../utils/reportRouteState.ts'
 
 const pageActive = ref(true)
 const route = useRoute()
@@ -44,25 +45,34 @@ const machines = ref<CuttingMachine[]>([])
 const operatingId = ref('')
 const notice = ref('')
 const noticeType = ref('info')
-const initialProjectId = Array.isArray(route.query.project_id)
-  ? route.query.project_id[0] || ''
-  : String(route.query.project_id || '')
+const fileScopeKeys = ['project_id', 'catalog_id', 'keyword', 'file_format', 'page']
+let writtenScopePath = ''
+function readFileScope(): FileBrowserScope {
+  const format = queryText(route.query.file_format)
+  return {
+    projectId: queryText(route.query.project_id),
+    catalogId: queryText(route.query.catalog_id),
+    keyword: queryText(route.query.keyword).trim().slice(0, 128),
+    format: /^\.[^./\\\s]{1,127}$/.test(format) ? format.toLowerCase() : '',
+    page: queryPositiveInteger(route.query.page),
+  }
+}
 const {
   rows, selectedFiles, selectingAll, loading, page,
   requestedPage, pageSize, total, projectOptions, projectSearch,
-  projectSuggestions, selectedProjectId, projects, catalogTree, fileKeyword,
+  projectSuggestions, projects, catalogTree, fileKeyword,
   appliedFileKeyword, appliedFileFormat, fileFormats, fileError, selectedProject, selectedCatalog, projectExpanded,
-  expandedCatalogIds, projectLoading, catalogLoading, totalPages, allCatalogFilesSelected,
+  expandedCatalogIds, projectLoading, catalogLoading, allCatalogFilesSelected,
   someCatalogFilesSelected, selectedPath, clearSelectedFiles, setFileSelected, toggleCatalogFiles,
   expandCatalog, loadProjects, openSelectedProject, selectProject, toggleProject,
   selectCatalog, applyFileSearch, applyFileFormat, retryFileLoad, loadFiles, changePage, refreshVisibleFileStatuses,
-  projectsLoaded, pauseDirectory,
+  projectsLoaded, restoreScope, pauseDirectory,
 } = useCuttingFileBrowser({
   pageActive,
   systemStatus,
   isDispatching: () => pushBatch.saving,
-  initialProjectId,
-  rememberSelectedProject,
+  initialScope: readFileScope(),
+  rememberScope,
   notice,
   showNotice,
 })
@@ -97,14 +107,38 @@ const canDiscardDispatch = useUnsavedChanges(
   dispatchBusy,
 )
 
+onBeforeRouteUpdate(async (to, from) => {
+  if (to.fullPath === writtenScopePath || fileScopeKeys.every(key => queryText(to.query[key]) === queryText(from.query[key]))) return
+  const allowed = await canDiscardDispatch('切换文件查看范围将丢弃尚未提交的派发参数。')
+  if (allowed) closePushBatch()
+  return allowed
+})
+
+watch(() => route.fullPath, (path, previous) => {
+  const internal = path === writtenScopePath
+  writtenScopePath = ''
+  if (internal || route.name !== 'cutting-dispatch' || !pageActive.value) return
+  const prior = router.resolve(previous).query
+  if (fileScopeKeys.some(key => queryText(route.query[key]) !== queryText(prior[key]))) {
+    restoreScope(readFileScope()).catch(reportAsyncError)
+  }
+})
+
 async function requestBatchClose() {
   if (!pushBatch.visible || !await canDiscardDispatch('关闭将丢弃尚未提交的批量派发参数。', pushBatchDirty.value)) return
   closePushBatch()
 }
 
 const selectedFileCount = computed(() => selectedFiles.value.size)
-const fileSelectionBlocked = computed(() => loading.value || pushBatch.saving)
+const fileSearchDirty = computed(() => fileKeyword.value.trim() !== appliedFileKeyword.value)
+const fileSelectionBlocked = computed(() => loading.value || pushBatch.saving || fileSearchDirty.value || !systemStatus.value?.can_push)
+const selectAllBlocked = computed(() => !total.value || fileSelectionBlocked.value)
 const showFileFormat = computed(() => Boolean(selectedCatalog.value && (fileFormats.value.length > 1 || appliedFileFormat.value)))
+const appliedFileScope = computed(() => [
+  appliedFileKeyword.value ? `关键词「${appliedFileKeyword.value}」` : '全部文件',
+  appliedFileFormat.value ? appliedFileFormat.value.toUpperCase() : '全部格式',
+].join(' · '))
+const dispatchScope = computed(() => selectedCatalog.value ? `${selectedPath.value} · ${appliedFileScope.value}` : '')
 const historyMachineIps = computed(() => [...new Set([
   ...(trend.value?.machine_ips || []), ...machines.value.map(machine => machine.machine_ip),
   ...(systemStatus.value?.magic_box.machine_ips || []),
@@ -124,20 +158,17 @@ function showNotice(message: string, type = 'info') {
   noticeType.value = type
 }
 
-function rememberSelectedProject(projectId: string) {
-  const value = String(projectId || '')
-  const current = Array.isArray(route.query.project_id)
-    ? String(route.query.project_id[0] || '')
-    : String(route.query.project_id || '')
-  if (value === current) return
-  const query = { ...route.query }
-  if (value) query.project_id = value
-  else delete query.project_id
+function rememberScope({ projectId, catalogId, keyword, format, page }: FileBrowserScope) {
+  const query = mergeOwnedQuery(route.query, fileScopeKeys, {
+    project_id: projectId, catalog_id: catalogId, keyword, file_format: format, page: page && page > 1 ? page : undefined,
+  })
+  if (sameRouteQuery(route.query, query)) return
+  writtenScopePath = router.resolve({ query }).fullPath
   router.replace({ query }).catch(reportAsyncError)
 }
 
 function openSinglePush(file: CuttingFile) {
-  if (pushBatch.visible || dispatchBusy.value) return
+  if (pushBatch.visible || dispatchBusy.value || fileSelectionBlocked.value) return
   selectedFiles.value = new Map([[fileKey(file), file]])
   openPushBatch()
 }
@@ -214,7 +245,7 @@ async function initializePage({ refreshProjects = true } = {}) {
   try {
     await Promise.allSettled([
       loadRuntimeStatus({ signal }),
-      ...(refreshProjects ? [loadProjects()] : []),
+      ...(refreshProjects ? [loadProjects(readFileScope())] : []),
       refreshHistory({ signal }),
     ])
   } catch (caught) {
@@ -274,8 +305,8 @@ const fileTableColumns = [
 </script>
 
 <template>
-  <header class="dispatch-heading">
-    <div class="dispatch-title"><h1>文件派发</h1><span>切割产线共享</span></div>
+  <header class="page-heading">
+    <div class="dispatch-title"><h1 class="page-heading__title">文件派发</h1><span>切割产线共享</span></div>
     <div class="dispatch-source-status" aria-label="文件派发服务状态">
       <span><i :class="{ ready: systemStatus?.can_push }"></i>{{ systemStatus?.pdm?.label || (statusError ? '数据源检查失败' : '正在检查数据源') }}</span>
       <span>{{ systemStatus?.file_source?.label || (statusError ? '文件服务状态未确认' : '文件服务检查中') }}</span>
@@ -345,14 +376,17 @@ const fileTableColumns = [
       </form>
       <div v-if="fileError" class="dispatch-notice error" role="alert"><span>文件读取失败：{{ fileError }}{{ rows.length ? '；当前仍显示上次查询结果。' : '' }}</span><NButton :disabled="loading" @click="retryFileLoad">重试</NButton></div>
       <div class="download-batch-toolbar" aria-live="polite">
-        <span>已选择 <strong>{{ selectedFileCount }}</strong> / 100 项<small>{{ appliedFileKeyword || appliedFileFormat ? '全选包含筛选结果的所有分页' : '全选包含所有分页' }}</small></span>
-        <div><NButton attr-type="button" :disabled="!selectedFileCount || pushBatch.saving" @click="clearSelectedFiles">清空选择</NButton><NButton class="primary" attr-type="button" aria-label="批量设置参数并派发已选文件" :disabled="!selectedFileCount || fileSelectionBlocked || !systemStatus?.can_push" @click="openPushBatch" type="primary">设置参数并派发</NButton></div>
+        <span>已选择 <strong>{{ selectedFileCount }}</strong> / 100 项
+          <small v-if="selectedCatalog">当前范围 {{ appliedFileScope }}，全选覆盖该范围的所有分页</small>
+          <small v-if="fileSearchDirty">关键词待应用，查询后可选择或派发</small>
+        </span>
+        <div><NButton attr-type="button" :disabled="!selectedFileCount || pushBatch.saving" @click="clearSelectedFiles">清空选择</NButton><NButton class="primary" attr-type="button" aria-label="批量设置参数并派发已选文件" :disabled="!selectedFileCount || fileSelectionBlocked" @click="openPushBatch" type="primary">设置参数并派发</NButton></div>
       </div>
       <div class="dispatch-table-wrap" :aria-busy="loading">
         <div v-if="loading" class="dispatch-loading" role="status">{{ selectingAll ? '正在选择所有分页的文件…' : `正在加载第 ${requestedPage} 页…` }}</div>
         <AppReportTable :flex-height="rows.length === 0" :max-height="null" :columns="fileTableColumns" :items="rows" :total="total" :page="page" :page-size="pageSize" @page="changePage" :row-key="row => fileKey(row)" aria-label="文件查询结果" :row-class-name="row => (selectedFiles.has(fileKey(row))) ? 'selected' : ''" :loading="loading">
-        <template #header-c0><div class="download-check-cell"><NCheckbox :checked="allCatalogFilesSelected" :indeterminate="someCatalogFilesSelected" :disabled="!total || fileSelectionBlocked || !systemStatus?.can_push" aria-label="全选当前目录所有分页的可派发文件" @update:checked="toggleCatalogFiles($event)" /></div></template>
-        <template #c0="{ row }"><div class="download-check-cell"><NCheckbox :checked="selectedFiles.has(fileKey(row))" :disabled="fileSelectionBlocked || !row.path_available || !systemStatus?.can_push" :aria-label="`选择文件 ${row.document_no}`" @update:checked="setFileSelected(row, $event)" /></div></template>
+        <template #header-c0><div class="download-check-cell"><NCheckbox :checked="allCatalogFilesSelected" :indeterminate="someCatalogFilesSelected" :disabled="selectAllBlocked" :aria-disabled="selectAllBlocked || undefined" aria-label="全选当前目录所有分页的可派发文件" @update:checked="toggleCatalogFiles($event)" /></div></template>
+        <template #c0="{ row }"><div class="download-check-cell"><NCheckbox :checked="selectedFiles.has(fileKey(row))" :disabled="fileSelectionBlocked || !row.path_available" :aria-disabled="fileSelectionBlocked || !row.path_available || undefined" :aria-label="`选择文件 ${row.document_no}`" @update:checked="setFileSelected(row, $event)" /></div></template>
         <template #c1="{ row }"><div class="file-name-cell"><strong>{{ row.document_no }}</strong></div></template>
         <template #c3="{ row }">{{ row.pbs_info || '--' }}</template>
         <template #c4="{ row }"><div class="file-extension">{{ row.file_format?.toUpperCase() || '--' }}</div></template>
@@ -361,7 +395,7 @@ const fileTableColumns = [
         <template #c7="{ row }">{{ row.operator_job_no || row.physical_file_operator_job_no || '--' }}</template>
         <template #c8="{ row }">{{ formatTime(row.operate_time || row.physical_file_date) }}</template>
         <template #c9="{ row }"><template v-if="row.dispatch_status"><NTag class="dispatch-status" :class="row.dispatch_status.status" size="small" :type="row.dispatch_status.status === 'failed' ? 'error' : 'info'">{{ row.dispatch_status.status_label }}</NTag><small class="dispatch-project-name">{{ row.dispatch_status.stage_label }}</small></template><span v-else class="dispatch-project-name">暂无记录</span></template>
-        <template #c10="{ row }"><div class="file-download-cell"><NButton attr-type="button" :disabled="fileSelectionBlocked || !row.path_available || !systemStatus?.can_push" :aria-label="`派发 ${row.document_no}`" @click="openSinglePush(row)">设置并派发</NButton><small v-if="!row.path_available" :title="row.path_error || '路径不可用'">{{ row.path_error || '路径不可用' }}</small></div></template>
+        <template #c10="{ row }"><div class="file-download-cell"><NButton attr-type="button" :disabled="fileSelectionBlocked || !row.path_available" :aria-label="`派发 ${row.document_no}`" @click="openSinglePush(row)">设置并派发</NButton><small v-if="!row.path_available" :title="row.path_error || '路径不可用'">{{ row.path_error || '路径不可用' }}</small></div></template>
       <template #empty>{{ fileError ? '文件读取失败，请重试' : selectedCatalog ? (appliedFileKeyword || appliedFileFormat) ? '当前目录没有匹配的文件' : '当前目录没有文件' : '请从左侧选择一个目录' }}</template>
       </AppReportTable>
       </div>
@@ -385,11 +419,12 @@ const fileTableColumns = [
   <aside v-if="selectedFileCount && !pushBatch.visible" class="mobile-selection-bar" aria-label="已选文件操作">
     <span><small>已选</small><strong>{{ selectedFileCount }}</strong><small>/ 100 项</small></span>
     <NButton attr-type="button" :disabled="pushBatch.saving" @click="clearSelectedFiles">清空</NButton>
-    <NButton class="primary" attr-type="button" aria-label="批量设置参数并派发已选文件" :disabled="fileSelectionBlocked || !systemStatus?.can_push" @click="openPushBatch" type="primary"><AppIcon name="send" size="16" tone="light" />设置参数并派发</NButton>
+    <NButton class="primary" attr-type="button" aria-label="批量设置参数并派发已选文件" :disabled="fileSelectionBlocked" @click="openPushBatch" type="primary"><AppIcon name="send" size="16" tone="light" />设置参数并派发</NButton>
   </aside>
 
     <DispatchBatchDialog
       :push-batch="pushBatch" v-model:machine-ip="dispatchForm.machineIp" v-model:bulk-quantity="bulkQuantity"
+      :scope-label="dispatchScope"
       :machines="machines" :machine-name="machineName" :can-push="!!systemStatus?.can_push"
       @close="requestBatchClose" @submit="submitPushBatch" @apply-quantity="applyBulkQuantity"
       @remove="removePushBatchItem"
@@ -400,8 +435,6 @@ const fileTableColumns = [
 <style scoped>
 .dispatch-title { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
 .dispatch-title>span { font-size:var(--font-auxiliary); color:var(--text-color-3); }
-.dispatch-heading { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px 16px; min-height:40px; }
-.dispatch-heading h1 { margin:0; font-size:20px; font-weight:600; }
 
 
 .dispatch-project-name { color:var(--muted); font-size:var(--font-auxiliary); white-space:nowrap; }
@@ -409,7 +442,6 @@ const fileTableColumns = [
 .dispatch-notice.error { color:rgb(var(--error-color)); }
 .dispatch-notice button { min-height:30px; margin-left:auto; padding:0 8px; }
 .dispatch-workspace { display:grid; grid-template-columns:minmax(0,1.8fr) minmax(300px,.72fr); gap:24px; align-items:start; margin:24px 0 0; }
-.dispatch-workspace.push-workspace { grid-template-columns:1fr; align-items:stretch; }
 .dispatch-files-panel { min-width:0; }
 .download-workspace .dispatch-files-panel { display:flex; min-height:600px; flex-direction:column; }
 .download-workspace .dispatch-table-wrap { display:flex; flex:1 1 auto; min-height:260px; }
@@ -446,43 +478,29 @@ const fileTableColumns = [
 .download-batch-toolbar { display:flex; align-items:center; justify-content:space-between; gap:14px; border-bottom:1px solid var(--theme-border-color); }
 .download-batch-toolbar > span { color:var(--muted); font-size:var(--font-auxiliary); }
 .download-batch-toolbar > span strong { margin:0 3px; color:var(--blue); font-size:15px; font-variant-numeric:tabular-nums; }
-.download-batch-toolbar > span small { margin-left:10px; color:rgb(var(--warning-color)); font-size:inherit; }
+.download-batch-toolbar > span small { display:block; color:var(--text-color-1); font-size:inherit; overflow-wrap:anywhere; }
 .download-batch-toolbar > div { display:flex; gap:7px; }
 .download-batch-toolbar button { padding:0 12px; white-space:nowrap; }
 .download-batch-toolbar button:disabled { cursor:not-allowed; }
 .dispatch-table-wrap { overflow-x:auto; position:relative; min-height:75px; }
 .dispatch-history-panel > .dispatch-table-wrap { min-width:0; padding:16px; }
 .dispatch-loading { position:absolute; z-index:2; inset:0; display:flex; align-items:flex-start; justify-content:center; padding-top:48px; background:rgb(var(--info-color) / .1); color:var(--blue); font-size:12px; }.file-download-cell button { white-space:nowrap; cursor:pointer; }.file-download-cell button:disabled { cursor:not-allowed; }.file-download-cell small { min-width:0; overflow:hidden; text-overflow:ellipsis; color:var(--muted); font-size:var(--font-auxiliary); }
-.source-file-table .file-download-cell { position:sticky; z-index:1; right:0; background:rgb(var(--container-bg-color)); box-shadow:var(--theme-shadow); }
-.source-file-table thead .file-download-cell { z-index:2; }
-.source-file-table tbody tr:hover .file-download-cell { background:rgb(var(--layout-bg-color)); }
-.source-file-table tbody tr.selected .file-download-cell { background:rgb(var(--layout-bg-color)); }
 .dispatch-download-hint { color:var(--muted); margin:11px 14px 13px; font-size:var(--font-auxiliary); line-height:1.55; }
-.dispatch-table { width:100%; border-collapse:collapse; }
-.dispatch-table th,.dispatch-table td { border-bottom:1px solid var(--theme-border-color); text-align:left; font-size:var(--font-auxiliary); }
-.dispatch-table th { color:var(--theme-on-primary-color); background:var(--theme-table-header-color); font-size:var(--font-auxiliary); letter-spacing:.4px; }
-.dispatch-table tbody tr { cursor:default; }
-.dispatch-table input[type='checkbox'] { width:15px; height:15px; }
 .download-check-cell { width:100%; display:flex; align-items:center; justify-content:center; }
 .download-check-cell input { display:block; margin:auto; accent-color:var(--blue); cursor:pointer; }
 .download-check-cell input:disabled { cursor:not-allowed; }
 .file-name-cell { white-space:nowrap; }
 .file-name-cell strong,.file-name-cell small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .file-name-cell strong { color:var(--navy); font-size:var(--font-auxiliary); }
-.file-name-cell small { max-width:270px; margin-top:4px; color:var(--text-color-3); font:9px ui-monospace,SFMono-Regular,Menlo,monospace; }
-.file-extension { color:var(--text-color-2); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }
+.file-name-cell small { max-width:270px; margin-top:4px; color:var(--text-color-3); font-size:var(--font-auxiliary); }
+.file-extension { color:var(--text-color-2); }
 :deep(.dispatch-status) { display:inline-flex; padding:4px 8px; white-space:nowrap; }
-.dispatch-empty-row { padding:32px!important; color:var(--muted); text-align:center!important; }
 .dispatch-empty-history { min-height:160px; display:flex; align-items:center; justify-content:center; flex-direction:column; padding:30px; color:var(--muted); text-align:center; }
 .dispatch-empty-history i { width:38px; height:38px; display:grid; place-items:center; margin-bottom:10px; border-radius:50%; font-style:normal; font-size:18px; }
 .dispatch-empty-history strong { color:var(--text-color-2); font-size:13px; }
 .dispatch-empty-history span { margin-top:5px; font-size:var(--font-auxiliary); }
-.history-table { min-width:1180px; }
-.history-table code { color:var(--blue); font-size:var(--font-auxiliary); }
-.history-actions { display:flex; align-items:center; justify-content:center; gap:6px; }
-.history-actions button { min-height:30px; padding:0 9px; white-space:nowrap; }
 @media (max-width:1000px) {
-  .dispatch-workspace,.dispatch-workspace.download-workspace,.dispatch-workspace.push-workspace { grid-template-columns:1fr; }
+  .dispatch-workspace,.dispatch-workspace.download-workspace { grid-template-columns:1fr; }
   .directory-scroll { max-height:420px; }
 }
 @media (max-width:560px) {
@@ -507,7 +525,6 @@ const fileTableColumns = [
 .panel-title>p { color:var(--text-color-3); font-size:var(--font-auxiliary); }
 .dispatch-section-icon { width:27px!important; height:27px!important; display:grid!important; place-items:center; padding:0!important; color:rgb(var(--info-color))!important; border:0!important; border-radius:8px!important; background:rgb(var(--info-color) / .1)!important; font-size:inherit!important; }
 .dispatch-section-icon.blue { color:rgb(var(--info-color))!important; background:rgb(var(--info-color) / .1)!important; }
-.dispatch-section-icon.cyan { color:rgb(var(--info-color))!important; background:rgb(var(--info-color) / .1)!important; }
 .dispatch-section-icon.green { color:rgb(var(--success-color))!important; background:rgb(var(--success-color) / .1)!important; }
 .project-search,.file-name-search { border-bottom-color:var(--theme-border-color); background:rgb(var(--container-bg-color)); }
 .project-search { padding:16px; gap:8px; }
@@ -530,18 +547,10 @@ const fileTableColumns = [
 .download-batch-toolbar { min-height:44px; padding:12px 16px; border-bottom-color:var(--theme-border-color); background:rgb(var(--container-bg-color)); gap:8px; }
 .download-batch-toolbar button { min-height:31px; }
 .mobile-selection-bar,.mobile-selection-bar-spacer { display:none; }
-.source-file-table { min-width:820px; }
-.dispatch-table th,.dispatch-table td { height:39px; padding:7px 9px; border-bottom-color:var(--theme-border-color); }
-.source-file-table th { color:var(--text-color-1); background:var(--theme-table-header-color); font-size:var(--font-auxiliary); }
-.source-file-table thead .file-download-cell { background:var(--theme-table-header-color); }
-.dispatch-table tbody tr:hover { background:rgb(var(--layout-bg-color)); }
-.dispatch-table tbody tr.selected { background:rgb(var(--layout-bg-color)); box-shadow:inset 3px 0 rgb(var(--info-color)); }
 .file-download-cell { display:inline-flex; align-items:center; gap:8px; max-width:100%; }
 .file-download-cell :deep(.n-button) { flex-shrink:0; }
 .file-download-cell button { min-height:29px; padding:4px 8px; }
 .dispatch-history-panel { --content-table-font-size:13px; --content-table-header-font-size:12px; margin-top:24px; }
-.history-table th { color:var(--theme-on-primary-color); background:var(--theme-table-header-color); }
-.history-table .dispatch-project-name { font-size:12px; }
 .dispatch-empty-history i { color:rgb(var(--info-color)); border:0; background:rgb(var(--info-color) / .1); }
 @media (max-width:1000px) {
   .dispatch-workspace.download-workspace { grid-template-columns:1fr; }
@@ -566,7 +575,6 @@ const fileTableColumns = [
   .dispatch-workspace>.panel,.dispatch-history-panel { animation:none; }
 }
 .dispatch-history-scope { margin:0; padding:12px 16px; border-bottom:1px solid var(--theme-border-color); color:var(--text-color-2); font-size:var(--font-auxiliary); }
-.history-table :is(code,.dispatch-status,.history-actions button) { font-size:inherit; }
 @media (max-width:560px) {
   .dispatch-history-panel > .dispatch-table-wrap { padding:12px; }
 }

@@ -128,6 +128,15 @@ test('fitting caps text, reserves controls and preserves user resizing across up
   await wrapper.get('button').trigger('click')
   expect(send).toHaveBeenCalledOnce()
 
+  const resize = label => wrapper.get(`[role="separator"][aria-label="调整${label}列宽"]`)
+  expect(resize('文件名').attributes('tabindex')).toBe('0')
+  expect(wrapper.find('[aria-label="调整汇总列宽"]').exists()).toBe(false)
+  await resize('文件名').trigger('keydown', { key: 'ArrowRight' })
+  expect(resize('文件名').attributes('aria-valuenow')).toBe('376')
+  expect(widths()).toEqual([376, 350, 550])
+  await resize('操作').trigger('keydown', { key: 'ArrowLeft' })
+  expect(widths()[2]).toBe(550)
+
   // Drive the public Naive table resize event with deterministic jsdom geometry.
   table.vm.$emit('unstable-column-resize', 630, 630, file)
   measures = new Map([['完整文件名', 20], ['完整汇总内容', 40], ['设置并派发', 30]])
@@ -135,6 +144,7 @@ test('fitting caps text, reserves controls and preserves user resizing across up
   await flushPromises()
   expect(widths()).toEqual([630, 70, 60])
   await wrapper.setProps({ loading: true })
+  expect(resize('文件名').attributes('tabindex')).toBe('-1')
   measures.clear()
   observer.notify()
   await flushPromises()
@@ -154,34 +164,32 @@ test('fitting caps text, reserves controls and preserves user resizing across up
   expect(observer.disconnect).toHaveBeenCalledOnce()
 })
 
-test.each([
-  ['daily', { production_date: '2026-10-01' }, '2026-10-01', null],
-  ['equipment', { device_no: 0, robot_no: null }, '0:null', null],
-  ['jobs', { id: 1, serial_number: 'S-1', weld_type_label: '平焊' }, 1, '作业详情'],
-  ['parts', { id: 2, project_no: null }, 2, '工件与焊缝'],
-  ['seams', { id: 3, robot_no: null }, 3, null],
-])('%s shows the right columns and opens details only for supported rows', async (kind, row, key, detailLabel) => {
+test('the weld job table preserves production columns, source values and pagination', async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
-  const wrapper = mount(WeldingTable, { props: {
-    kind, items: detailLabel ? [row, { production_date: '2026-10-02' }] : [row], total: 21,
-  } })
+  const row = {
+    id: 7, project_status: 'ambiguous', project_no: null, project_name: null, serial_number: '<script>source</script>',
+    start_time: null, end_time: null, weld_length_m: null, working_hours: 0, device_no: 0, weld_type_label: '平焊',
+    stations: [{ device_no: 0 }, { device_no: 0 }, { device_no: 2 }],
+  }
+  const wrapper = mount(WeldingTable, { props: { items: [row], total: 21 } })
   const table = wrapper.getComponent(NDataTable)
-  expect(table.props('rowKey')(row)).toBe(key)
+  expect(table.props('rowKey')(row)).toBe(7)
   expect(table.props('maxHeight')).toBeUndefined()
+  const columns = table.props('columns')
+  expect(wrapper.findAll('thead th').map(header => header.text())).toEqual([
+    '项目号', '项目名称', '工件流水号', '开始时间', '结束时间', '焊接长度(m)', '焊接时间(h)', '设备号', '焊接类型',
+  ])
+  expect(columns[0].fixed).toBe('left')
+  expect(columns.map(column => column.titleAlign)).toEqual(['left', 'left', 'left', 'left', 'left', 'right', 'right', 'left', 'center'])
+  expect(columns.every(column => Number(column.width ?? column.minWidth) > 0)).toBe(true)
+  expect(wrapper.findAll('tbody td').map(cell => cell.text())).toEqual([
+    '归属待核实', '—', '<script>source</script>', '未记录', '未记录', '未记录', '0.00', '0、2', '平焊',
+  ])
+  expect(wrapper.find('script').exists()).toBe(false)
   expect(wrapper.getComponent(NPagination).props('pageSize')).toBe(10)
-  expect(wrapper.getComponent(NPagination).props('showSizePicker')).toBe(false)
-  for (const column of table.props('columns')) {
-    expect(column.titleAlign).toBe(column.align || 'left')
-    if (/length|hours|count|output|speed|duration|seconds|consumption|rate/.test(column.key)) expect(column.align).toBe('right')
-    if (['state_label', 'weld_type_label', 'actions'].includes(column.key)) expect(column.align).toBe('center')
-    if (['robot_no', 'welding_seam_no', 'serial_number', 'id'].includes(column.key)) expect(column.align).toBe('left')
-  }
-  const details = wrapper.findAll('tbody button').filter(button => button.text() === detailLabel)
-  expect(details).toHaveLength(detailLabel ? 1 : 0)
-  if (detailLabel) {
-    await details[0].trigger('click')
-    expect(wrapper.emitted('detail')).toEqual([[row]])
-  } else {
-    expect(table.props('columns').some(column => column.key === 'actions')).toBe(false)
-  }
+  const secondPage = wrapper.get('button[aria-label="第 2 页"]')
+  await secondPage.trigger('click')
+  expect(wrapper.emitted('page')).toEqual([[2]])
+  await wrapper.setProps({ loading: true })
+  expect(secondPage.element.disabled).toBe(true)
 })

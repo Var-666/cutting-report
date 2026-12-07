@@ -26,7 +26,7 @@ from app.modules.reports.analysis.execution import AnalysisDataVersionMismatch, 
 from app.modules.reports.pdf import PdfRenderError
 from app.core.request_cancellation import SqlRequestCancelled
 from app.modules.welding.export import WeldingExport, WeldingExportType, csv_bytes, COLUMNS, data_only_export
-from app.modules.welding.service import WeldingService
+from app.modules.welding.service import WeldingService, WorkpieceSnapshotChanged
 
 
 # Persisted operations incident fingerprints include the logger name.
@@ -70,6 +70,8 @@ def source_errors():
         raise HTTPException(status_code=503, detail=str(exc), headers={'X-Report-Error': 'snapshot_queue_full', 'X-Welding-Error': 'snapshot_queue_full'}) from None
     except MySqlUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc), headers={'X-Report-Error': exc.category, 'X-Welding-Error': exc.category}) from None
+    except WorkpieceSnapshotChanged as exc:
+        raise HTTPException(status_code=409, detail=str(exc), headers={'X-Report-Error': 'workpiece_snapshot_changed'}) from None
     except AnalysisUnavailableError as exc:
         raise HTTPException(status_code=503, detail=str(exc), headers={'Retry-After': '60'}) from None
     except ValueError as exc:
@@ -78,8 +80,9 @@ def source_errors():
         raise HTTPException(status_code=503, detail='PDF生成失败或服务繁忙，请重试或导出HTML') from None
 
 
-def parse_query(request: Request, *, ignore_version: bool = False, preserve_serial: bool = False) -> WeldingQuery:
-    ignored = {'format', 'report_type', 'refresh'} | ({'data_version'} if ignore_version else set())
+def parse_query(request: Request, *, ignore_version: bool = False, preserve_serial: bool = False,
+                extra_parameters: tuple[str, ...] = ()) -> WeldingQuery:
+    ignored = {'format', 'report_type', 'refresh', *extra_parameters} | ({'data_version'} if ignore_version else set())
     values = {}
     for key in request.query_params:
         entries = request.query_params.getlist(key)
@@ -165,10 +168,26 @@ async def workpieces(request: Request):
     return await _page_response(request, 'workpieces')
 
 
-@query_requests.route(router.get('/workpieces/jobs', response_model=None, responses={200: {'model': ApiEnvelope[WeldingWorkpieceJobs]}}, openapi_extra={'parameters': WELD_QUERY_PARAMETERS}))
-def workpiece_jobs(request: Request):
+@router.get('/workpieces/jobs', response_model=None, responses={200: {'model': ApiEnvelope[WeldingWorkpieceJobs]}},
+            openapi_extra={'parameters': WELD_QUERY_PARAMETERS})
+async def workpiece_jobs(
+    request: Request,
+    snapshot_version: str | None = Query(None, pattern=r'^[0-9a-f]{64}$'),
+    workpiece_serial: str | None = Query(None, min_length=1, max_length=255),
+    detail_page: int = Query(1, ge=1, le=100000),
+    detail_page_size: int = Query(10, ge=1, le=100),
+):
+    query = parse_query(request, preserve_serial=snapshot_version is None,
+                        extra_parameters=('snapshot_version', 'workpiece_serial', 'detail_page', 'detail_page_size'))
+    instance = service(request)
     with source_errors():
-        return response(request, service(request).workpiece_jobs(parse_query(request, preserve_serial=True)))
+        if snapshot_version is None:
+            return response(request, await query_requests.run_sync(instance.workpiece_jobs, query, _request=request))
+        if workpiece_serial is None or not WeldingQuery.clean_text(workpiece_serial):
+            raise ValueError('请选择工件流水号')
+        data = await snapshot_requests.run_sync(instance.workpiece_jobs_from_snapshot, query, workpiece_serial,
+                                                snapshot_version, detail_page, detail_page_size, _request=request)
+        return response(request, data)
 
 
 @router.get('/equipment/summary', response_model=None, responses={200: {'model': ApiEnvelope[WeldingEquipmentReport]}}, openapi_extra=WELD_REPORT_QUERY)

@@ -13,7 +13,7 @@ from app.database.postgres import PostgresDatabase, PostgresRepository
 
 DEFAULT_TEMPLATE_CONFIG = {
     "title_prefix": "切割生产",
-    "logo_text": "PRODUCTION REPORT",
+    "logo_text": "",
     "primary_color": "#1f4e78",
     "accent_color": "#56a3a6",
     "background_color": "#eef3f7",

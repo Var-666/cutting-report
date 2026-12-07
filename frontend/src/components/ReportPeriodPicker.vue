@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { reportAsyncError } from '../api/browserObservations.ts'
 
-import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, useId, watch } from 'vue'
-import { createActivationBinding } from '../utils/activationTimer.ts'
+import { computed, nextTick, onDeactivated, ref, useId, useTemplateRef, watch } from 'vue'
 import { formatChineseDate } from '../utils/dateDisplay'
+import AppDatePicker from './AppDatePicker.vue'
 import AppIcon from './AppIcon.vue'
 import { NPopover, NButton } from 'naive-ui'
 
@@ -17,11 +17,18 @@ const props = defineProps({
 const emit = defineEmits<{ 'update:startDate': [date: string]; 'update:endDate': [date: string]; apply: [period: { startDate: string; endDate: string; preset: string }]; 'validation-error': [message: string] }>()
 
 const trigger = ref<InstanceType<typeof NButton> | null>(null)
+const panel = useTemplateRef<HTMLElement>('panel')
+const calendarHost = useTemplateRef<HTMLElement>('calendarHost')
+const startPicker = useTemplateRef('startPicker')
+const endPicker = useTemplateRef('endPicker')
 const open = ref(false)
 const draftStart = ref(props.startDate)
 const draftEnd = ref(props.endDate)
+const startCalendarOpen = ref(false)
+const endCalendarOpen = ref(false)
 const validationError = ref('')
 const panelId = useId()
+const calendarHostId = useId()
 const labelId = useId()
 const valueId = useId()
 
@@ -57,6 +64,10 @@ function quarterStart(value: Date) {
   ))
 }
 
+function inclusiveDays(start: Date, end: Date) {
+  return Math.round((end.getTime() - start.getTime()) / 86400000) + 1
+}
+
 const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' })
 const anchor = computed(() => parseDate(props.anchorDate || props.endDate || today) || parseDate(today)!)
 const presets = computed(() => {
@@ -83,7 +94,7 @@ const presets = computed(() => {
       start: quarterStart(previousQuarterEnd),
       end: previousQuarterEnd,
     },
-  ].map((item) => ({
+  ].filter(item => inclusiveDays(item.start, item.end) <= props.maxDays).map((item) => ({
     ...item,
     start: formatDate(item.start),
     end: formatDate(item.end),
@@ -115,8 +126,10 @@ function showPanel() {
 function closePanel({ focus = false } = {}) {
   if (!open.value) return
   open.value = false
+  startCalendarOpen.value = false
+  endCalendarOpen.value = false
   validationError.value = ''
-  if (focus) nextTick(() => trigger.value?.$el.focus()).catch(reportAsyncError)
+  if (focus) nextTick(() => trigger.value?.$el.focus({ preventScroll: true })).catch(reportAsyncError)
 }
 
 function selectPreset(item: { start: string; end: string }) {
@@ -130,8 +143,7 @@ function validate() {
   const end = parseDate(draftEnd.value)
   if (!start || !end) return '请选择完整的开始和结束日期'
   if (end < start) return '结束日期不能早于开始日期'
-  const inclusiveDays = Math.round((end.getTime() - start.getTime()) / 86400000) + 1
-  if (inclusiveDays > props.maxDays) return `查询区间最长为 ${props.maxDays} 天`
+  if (inclusiveDays(start, end) > props.maxDays) return `查询区间最长为 ${props.maxDays} 天`
   return ''
 }
 
@@ -153,42 +165,41 @@ function applyPeriod() {
 }
 
 function handleClickoutside(event: MouseEvent) {
-  // DatePicker panels are teleported outside this popover.
-  if ((event.target as HTMLElement).closest('.n-date-panel')) return
+  if (event.target instanceof Node && calendarHost.value?.contains(event.target)) return
   closePanel()
 }
 
-function handleKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape') closePanel({ focus: true })
+function handleEscape(event: KeyboardEvent) {
+  if (!open.value) return
+  event.stopPropagation()
+  if (event.repeat) return
+  if (!startCalendarOpen.value && !endCalendarOpen.value) {
+    closePanel({ focus: true })
+    return
+  }
+  const activePicker = startCalendarOpen.value ? startPicker : endPicker
+  startCalendarOpen.value = false
+  endCalendarOpen.value = false
+  nextTick(() => activePicker.value?.focus()).catch(reportAsyncError)
 }
+
+watch([open, panel], ([shown, element]) => {
+  if (shown) element?.focus({ preventScroll: true })
+}, { flush: 'post' })
 
 watch(() => props.disabled, (disabled) => {
   if (disabled) closePanel()
 })
 
-const listenerBinding = createActivationBinding(
-  () => {
-    document.addEventListener('keydown', handleKeydown)
-  },
-  () => {
-    document.removeEventListener('keydown', handleKeydown)
-  },
-)
-
-function pause() {
-  closePanel()
-  listenerBinding.deactivate()
-}
-
-onMounted(listenerBinding.activate)
-onActivated(listenerBinding.activate)
-onDeactivated(pause)
-onBeforeUnmount(pause)
+onDeactivated(closePanel)
 </script>
 
 <template>
   <div class="report-period-picker" :class="{ 'is-open': open }">
     <span :id="labelId" class="report-period-picker__label"><AppIcon name="calendar" size="13" tone="current" />统计区间</span>
+    <Teleport to="body">
+      <div :id="calendarHostId" ref="calendarHost" @keydown.esc.capture="handleEscape"></div>
+    </Teleport>
     <NPopover :show="open" trigger="manual" placement="bottom-end" :show-arrow="false" :on-clickoutside="handleClickoutside" :style="{ width: 'min(470px, calc(100vw - 20px))', padding: 0, maxHeight: 'calc(100vh - 20px)', overflow: 'auto' }">
     <template #trigger>
     <NButton
@@ -196,22 +207,26 @@ onBeforeUnmount(pause)
       attr-type="button"
       class="report-period-picker__trigger"
       :title="buttonLabel"
-      :disabled="disabled"
+      :aria-disabled="disabled || undefined"
       aria-haspopup="dialog"
       :aria-labelledby="`${labelId} ${valueId}`"
       :aria-expanded="open"
       :aria-controls="open ? panelId : undefined"
       @click="open ? closePanel() : showPanel()"
+      @keydown.esc.capture="handleEscape"
     >
       <span :id="valueId" class="report-period-picker__value">{{ buttonLabel }}</span><i aria-hidden="true"></i>
     </NButton>
     </template>
       <section
         :id="panelId"
+        ref="panel"
         class="report-period-picker__panel"
         role="dialog"
         aria-modal="false"
         aria-label="选择报表统计区间"
+        tabindex="-1"
+        @keydown.esc.capture="handleEscape"
       >
         <header>
           <strong>选择统计区间</strong>
@@ -229,8 +244,8 @@ onBeforeUnmount(pause)
         </div>
 
         <div class="report-period-picker__dates">
-          <label><span>开始日期</span><AppDatePicker v-model="draftStart" to="body" required /></label>
-          <label><span>结束日期</span><AppDatePicker v-model="draftEnd" to="body" required /></label>
+          <label><span>开始日期</span><AppDatePicker ref="startPicker" v-model="draftStart" v-model:open="startCalendarOpen" :to="`#${calendarHostId}`" required /></label>
+          <label><span>结束日期</span><AppDatePicker ref="endPicker" v-model="draftEnd" v-model:open="endCalendarOpen" :to="`#${calendarHostId}`" required /></label>
         </div>
         <p v-if="validationError" class="report-period-picker__error" role="alert">{{ validationError }}</p>
         <p v-else class="report-period-picker__hint">包含开始日和结束日，最长 {{ maxDays }} 天。</p>
@@ -248,6 +263,7 @@ onBeforeUnmount(pause)
 .report-period-picker { position:relative; min-width:0; width:100%; grid-column:span 2; }
 .report-period-picker__label { display:flex; align-items:center; gap:5px; margin-bottom:6px; color:var(--text-color-2); font-size:var(--font-auxiliary); font-weight:700; letter-spacing:.12px; }
 .report-period-picker__trigger { width:100%; height:var(--control-height); min-width:0; }
+.report-period-picker__trigger[aria-disabled="true"] { cursor:not-allowed; opacity:var(--n-opacity-disabled); }
 .report-period-picker__trigger :deep(.n-button__content) { min-width:0; width:100%; justify-content:space-between; }
 .report-period-picker__value { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .report-period-picker__panel { min-width:0; }

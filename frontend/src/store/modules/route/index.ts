@@ -6,7 +6,7 @@ import router from '../../../router'
 import { adminMenus, navigationSection } from '../../../router/menus.ts'
 import AppIcon from '../../../components/AppIcon.vue'
 import { deviceSelection } from '../../../state/devices.ts'
-import { lineHome, productionGroups, productionLineIcon, selectedLineType } from '../../../utils/productionLines.ts'
+import { lineHome, productionGroups, productionLineIcon, routeLineType, selectedLineType } from '../../../utils/productionLines.ts'
 
 export const useRouteStore = defineStore('theme-route-adapter', () => {
   const menus = computed(() => {
@@ -84,7 +84,27 @@ export const useRouteStore = defineStore('theme-route-adapter', () => {
   }
   const searchMenus = computed(() => {
     const flat = (items: App.Global.Menu[]): App.Global.Menu[] => items.flatMap(item => item.children ? [ ...(item.routeName ? [item] : []), ...flat(item.children)] : [item])
-    return flat(menus.value)
+    const active = activeLine.value
+    const pages = flat(menus.value).map(menu => {
+      const target = router.resolve(menu.routePath)
+      if (!active || !routeLineType(target)) return menu
+      return { ...menu, routePath: router.resolve({ path: target.path, query: { line: active.id } }).fullPath, label: `${menu.label} · ${active.name}` }
+    })
+    const paths = new Set(pages.map(menu => menu.routePath))
+    for (const line of deviceSelection.items) {
+      if (!line.enabled) continue
+      const target = router.resolve(lineHome(deviceSelection.items, line.id))
+      const path = router.resolve({ path: target.path, query: { ...target.query, line: line.id } }).fullPath
+      if (paths.has(path)) continue
+      const title = target.meta.title
+      pages.push({
+        key: `line:${line.id}`, routeKey: `line:${line.id}`, routePath: path,
+        label: title && title !== line.name ? `${line.name} · ${title}` : line.name,
+        icon: () => h(AppIcon, { name: productionLineIcon(line.type), size: 20, tone: 'current' }),
+      })
+      paths.add(path)
+    }
+    return pages
   })
   return { menus, searchMenus, getSelectedMenuKeyPath, findMenu, section, primaryKey, primaryMenus, navigationMenus, secondaryMenus, settingsMenu, activeLine }
 })

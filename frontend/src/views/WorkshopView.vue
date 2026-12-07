@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { reportAsyncError } from '../api/browserObservations.ts'
 
-import { NTag } from 'naive-ui'
+import { NModal, NTag } from 'naive-ui'
 import AppReportTable from '../components/AppReportTable.vue'
 import WorkshopCorrectionDialog from '../components/workshop/WorkshopCorrectionDialog.vue'
 import WorkshopBatchConfirmationDialog from '../components/workshop/WorkshopBatchConfirmationDialog.vue'
@@ -22,8 +22,8 @@ import { generateWorkshopDailyReport, getLatestWorkshopProductionDate, listWorks
 import AnalysisPanel from '../components/AnalysisPanel.vue'
 import AppIcon from '../components/AppIcon.vue'
 import MetricSparkline from '../components/MetricSparkline.vue'
-import ReportFeedback from '../components/ReportFeedback.vue'
 import ReportDataStatus from '../components/ReportDataStatus.vue'
+import ReportFeedback from '../components/ReportFeedback.vue'
 import { pollReportUpdates } from '../api/reportRequests'
 import ReportTrendPanel from '../components/ReportTrendPanel.vue'
 import StandardReportQuery from '../components/StandardReportQuery.vue'
@@ -53,6 +53,7 @@ const error = ref('')
 const pageActive = ref(true)
 const defaultReportView = ref(true)
 const chartType = ref(props.mode === 'manager' ? queryChoice(route.query.chart, ['bar_line', 'bar', 'line', 'area'], 'bar_line') : 'bar_line')
+const exportOpen = ref(false)
 const isWorker = computed(() => props.mode === 'worker')
 const dateQueryDirty = computed(() => !isWorker.value && (
   filters.startDate !== appliedRouteState.startDate || filters.endDate !== appliedRouteState.endDate
@@ -155,8 +156,9 @@ function routeStateQuery() {
 
 useDeviceSwitchQuery(isWorker.value ? 'worker-tasks' : 'workshop-report', () => ({
   ...routeStateQuery(),
-  task: '',
-  task_line: '',
+  task: undefined,
+  task_line: undefined,
+  page: undefined,
   start: isWorker.value ? filters.reportDate : appliedRouteState.startDate,
   end: isWorker.value ? filters.reportDate : appliedRouteState.endDate,
 }))
@@ -239,17 +241,15 @@ function duration(value: unknown) {
 function time(value: unknown) { return formatChineseDateTime(value) }
 function rowDate(row: WorkshopTask) { return taskProductionDate(row, filters.reportDate) }
 
+function appliedTaskFilters() {
+  const { startDate, endDate, taskId, projectName, confirmationStatus } = appliedRouteState
+  return { ...filters, startDate, endDate, taskId, projectName, confirmationStatus }
+}
+
 async function load(page = 1, { silent = false, ensureReport = true, force = false, syncRoute = false, useAppliedFilters = false,
   scope = undefined as typeof filters | undefined, defaultView = undefined as boolean | undefined } = {}) {
   const appliedDefaultView = defaultView ?? (useAppliedFilters ? appliedRouteState.defaultView : defaultReportView.value)
-  const submitted = scope ?? {
-    ...filters,
-    ...(!isWorker.value && useAppliedFilters ? {
-      startDate: appliedRouteState.startDate, endDate: appliedRouteState.endDate,
-      taskId: appliedRouteState.taskId,
-      projectName: appliedRouteState.projectName, confirmationStatus: appliedRouteState.confirmationStatus,
-    } : {}),
-  }
+  const submitted = scope ?? (!isWorker.value && useAppliedFilters ? appliedTaskFilters() : { ...filters })
   if (!isWorker.value && !queryDateRange({ start: submitted.startDate, end: submitted.endDate })) {
     retryFailedLoad = null
     error.value = '结束日期不能早于开始日期'
@@ -285,6 +285,7 @@ async function load(page = 1, { silent = false, ensureReport = true, force = fal
       requestPending = false
       result.value = data
       if (!isWorker.value) {
+        filters.taskId = query.taskId
         Object.assign(appliedRouteState, {
           startDate: query.startDate,
           endDate: query.endDate,
@@ -339,10 +340,21 @@ function refreshAnalysisReport() {
 }
 
 function applyTaskFilters() {
+  if (!isWorker.value && result.value.report && !dateQueryDirty.value
+      && filters.projectName === appliedRouteState.projectName
+      && filters.taskId === appliedRouteState.taskId
+      && filters.confirmationStatus === appliedRouteState.confirmationStatus) {
+    return refreshAnalysisReport()
+  }
   filters.taskId = ''
   defaultReportView.value = false
   clearSelectedTasks()
   load(1, { force: isWorker.value, syncRoute: !isWorker.value }).catch(reportAsyncError)
+}
+
+function clearTaskLocation() {
+  if (loading.value) return
+  return load(1, { scope: { ...appliedTaskFilters(), taskId: '' }, syncRoute: true })
 }
 
 function retryReport() {
@@ -353,16 +365,18 @@ function changePage(page: number) {
   return load(page, { syncRoute: !isWorker.value, useAppliedFilters: !isWorker.value })
 }
 
-function exportReport(format: ExportFormat = 'html') {
+function exportReport(format: ExportFormat) {
+  if (isWorker.value || loading.value || !result.value.report || props.exporting) return
+  exportOpen.value = false
   emit('export', {
     report_type: 'workshop',
-    report_date: isWorker.value ? filters.reportDate : appliedRouteState.startDate,
-    period_start: isWorker.value ? filters.reportDate : appliedRouteState.startDate,
-    period_end: isWorker.value ? filters.reportDate : appliedRouteState.endDate,
-    project_code: isWorker.value ? null : appliedRouteState.projectName || null,
+    report_date: appliedRouteState.startDate,
+    period_start: appliedRouteState.startDate,
+    period_end: appliedRouteState.endDate,
+    project_code: appliedRouteState.projectName || null,
     ship_no: null,
-    parameters: { chart_type: chartType.value, ...(!isWorker.value && workshopScope.value.task_id ? { task_id: workshopScope.value.task_id } : {}),
-      ...(!isWorker.value && workshopScope.value.confirmation_status ? { confirmation_status: workshopScope.value.confirmation_status } : {}) },
+    parameters: { chart_type: chartType.value, ...(workshopScope.value.task_id ? { task_id: workshopScope.value.task_id } : {}),
+      ...(workshopScope.value.confirmation_status ? { confirmation_status: workshopScope.value.confirmation_status } : {}) },
   }, format)
 }
 
@@ -471,6 +485,7 @@ function pausePage() {
   statisticsPollController = null
   if (!pageActive.value) return
   pageActive.value = false
+  exportOpen.value = false
   cancelPendingRead()
   stopRefreshTimer()
   closeCorrection()
@@ -554,8 +569,8 @@ const workerTableColumns = [
 
     <WorkshopCorrectionDialog :correction="correction" v-model:action="correction.action" v-model:worker-id="correction.workerId" v-model:reason="correction.reason" :is-worker="isWorker" :available-workers="availableWorkers" :visible-correction-reason-presets="visibleCorrectionReasonPresets" @close="requestCorrectionClose" @submit="submitCorrection" @reason="selectCorrectionReason" />
 
-  <div class="workshop-dashboard" :class="isWorker ? 'workshop-dashboard--worker' : 'workshop-dashboard--manager'">
-    <section class="workshop-query-panel" :class="{ 'page-hero report-hero report-hero--query': !isWorker }">
+  <div class="workshop-dashboard" :class="isWorker ? 'workshop-dashboard--worker' : 'production-report'">
+    <section :class="{ 'report-hero report-hero--query report-hero--illustrated': !isWorker }">
       <header class="workshop-heading" :class="{ 'report-hero-copy': !isWorker }">
         <h1>{{ isWorker ? '我的任务确认' : '车间报表' }}</h1>
         <span v-if="isWorker">{{ user.display_name }}</span>
@@ -564,8 +579,8 @@ const workerTableColumns = [
         v-if="!isWorker"
         v-model:start-date="filters.startDate"
         v-model:end-date="filters.endDate"
-        :chart-type="chartType"
-        class="workshop-query-shell report-hero-query"
+        period-only
+        class="report-hero-query"
         aria-label="车间报表查询条件"
         :anchor-date="filters.reportDate"
         :loading="loading"
@@ -573,16 +588,12 @@ const workerTableColumns = [
         :has-data="Boolean(result.report)"
         :date-dirty="dateQueryDirty"
         :applied-range="result.report ? `${formatChineseDate(appliedRouteState.startDate)} 至 ${formatChineseDate(appliedRouteState.endDate)}` : ''"
-        :export-disabled="loading || !result.report"
-        :exporting="exporting"
         @submit="applyTaskFilters"
-        @update:chart-type="changeChartType"
-        @export="exportReport"
         @validation-error="error = $event"
       />
     </section>
 
-    <ReportDataStatus v-if="!isWorker" :meta="result.meta" :busy="loading" @refresh="refreshAnalysisReport" />
+    <ReportDataStatus v-if="!isWorker && !error" status-only :meta="result.meta" />
     <ReportFeedback
       v-if="error && result.report"
       type="error"
@@ -594,41 +605,33 @@ const workerTableColumns = [
       @dismiss="error = ''"
     />
 
-    <section v-if="!isWorker" class="workshop-kpis" aria-label="车间任务概况" :aria-busy="loading">
+    <section v-if="!isWorker" class="report-kpi-grid report-kpi-grid--five" aria-label="车间任务概况" :aria-busy="loading">
       <article class="workshop-kpi report-kpi-card kpi-blue">
-        <span class="report-kpi-card__icon"><AppIcon name="tasks" size="21" tone="current" /></span>
-        <div><span>全部任务</span><p><strong>{{ result.report ? workshopMetrics.taskCount : '--' }}</strong> <small>项</small></p></div>
-        <MetricSparkline class="workshop-sparkline" variant="bar" :values="workshopMetricSeries.tasks" label="每日任务数量趋势" />
+        <span class="report-kpi-card__icon"><AppIcon name="tasks" size="22" tone="current" /></span>
+        <div><span class="report-kpi-card__label">全部任务</span><p><strong>{{ result.report ? workshopMetrics.taskCount : '--' }}</strong> <small>项</small></p></div>
+        <MetricSparkline class="report-kpi-card__trend" variant="bar" :values="workshopMetricSeries.tasks" label="每日任务数量趋势" />
       </article>
       <article class="workshop-kpi report-kpi-card kpi-amber">
-        <span class="report-kpi-card__icon"><AppIcon name="clock" size="21" tone="current" /></span>
-        <div><span>待确认</span><p><strong>{{ result.report ? workshopMetrics.pendingCount : '--' }}</strong> <small>项</small></p></div>
-        <MetricSparkline class="workshop-sparkline" variant="bar" :values="workshopMetricSeries.pending" label="每日待确认任务趋势" />
+        <span class="report-kpi-card__icon"><AppIcon name="clock" size="22" tone="current" /></span>
+        <div><span class="report-kpi-card__label">待确认</span><p><strong>{{ result.report ? workshopMetrics.pendingCount : '--' }}</strong> <small>项</small></p></div>
+        <MetricSparkline class="report-kpi-card__trend" variant="bar" :values="workshopMetricSeries.pending" label="每日待确认任务趋势" />
       </article>
       <article class="workshop-kpi report-kpi-card kpi-green">
-        <span class="report-kpi-card__icon"><AppIcon name="check" size="21" tone="current" /></span>
-        <div><span>已确认</span><p><strong>{{ result.report ? workshopMetrics.confirmedCount : '--' }}</strong> <small>项</small></p></div>
-        <MetricSparkline class="workshop-sparkline" variant="bar" :values="workshopMetricSeries.confirmed" label="每日已确认任务趋势" />
+        <span class="report-kpi-card__icon"><AppIcon name="check" size="22" tone="current" /></span>
+        <div><span class="report-kpi-card__label">已确认</span><p><strong>{{ result.report ? workshopMetrics.confirmedCount : '--' }}</strong> <small>项</small></p></div>
+        <MetricSparkline class="report-kpi-card__trend" variant="bar" :values="workshopMetricSeries.confirmed" label="每日已确认任务趋势" />
       </article>
       <article class="workshop-kpi report-kpi-card kpi-red">
-        <span class="report-kpi-card__icon"><AppIcon name="briefcase" size="21" tone="current" /></span>
-        <div><span>涉及工程</span><p><strong>{{ workshopMetrics.projectCount ?? '--' }}</strong> <small v-if="workshopMetrics.projectCount != null">个</small></p></div>
-        <MetricSparkline class="workshop-sparkline" variant="bar" :values="workshopMetricSeries.projects" label="每日涉及工程趋势" />
+        <span class="report-kpi-card__icon"><AppIcon name="briefcase" size="22" tone="current" /></span>
+        <div><span class="report-kpi-card__label">涉及工程</span><p><strong>{{ workshopMetrics.projectCount ?? '--' }}</strong> <small v-if="workshopMetrics.projectCount != null">个</small></p></div>
+        <MetricSparkline class="report-kpi-card__trend" variant="bar" :values="workshopMetricSeries.projects" label="每日涉及工程趋势" />
       </article>
       <article class="workshop-kpi report-kpi-card kpi-violet">
-        <span class="report-kpi-card__icon"><AppIcon name="activity" size="21" tone="current" /></span>
-        <div><span>确认率</span><p><strong>{{ number(workshopMetrics.confirmationRate) }}</strong> <small v-if="workshopMetrics.confirmationRate != null">%</small></p></div>
-        <MetricSparkline class="workshop-sparkline" variant="bar" :values="workshopMetricSeries.confirmationRate" label="每日任务确认率趋势" />
+        <span class="report-kpi-card__icon"><AppIcon name="activity" size="22" tone="current" /></span>
+        <div><span class="report-kpi-card__label">确认率</span><p><strong>{{ number(workshopMetrics.confirmationRate) }}</strong> <small v-if="workshopMetrics.confirmationRate != null">%</small></p></div>
+        <MetricSparkline class="report-kpi-card__trend" variant="bar" :values="workshopMetricSeries.confirmationRate" label="每日任务确认率趋势" />
       </article>
     </section>
-
-    <WorkshopStructureCharts
-      v-if="!isWorker && result.report"
-      :duration-distribution="result.duration_distribution || []"
-      :status-distribution="result.status_distribution || []"
-      :top-cut-length-tasks="result.top_cut_length_tasks || []"
-      :loading="loading && (isWorker || !result.report)"
-    />
 
     <ReportTrendPanel
     class="workshop-panel"
@@ -645,6 +648,10 @@ const workerTableColumns = [
     fit-table-content
     @retry="retryReport"
   >
+    <template #actions>
+      <NButton v-if="!isWorker" size="small" attr-type="button" aria-haspopup="dialog"
+        :loading="exporting" :disabled="loading || !result.report || exporting" @click="exportOpen = true">导出报表</NButton>
+    </template>
     <template #summary>
       <form class="workshop-filters" :class="{ manager: !isWorker }" @submit.prevent="applyTaskFilters">
         <label v-if="isWorker"><span>生产日期</span><AppDatePicker v-model="filters.reportDate" required /></label>
@@ -653,7 +660,7 @@ const workerTableColumns = [
         <NButton attr-type="submit" :disabled="loading || (isWorker ? !filters.reportDate : !result.report)"><AppIcon name="sparkles" size="14" tone="current" />{{ loading ? '筛选中' : '筛选明细' }}</NButton>
       </form>
       <div v-if="result.report" class="workshop-report-state"><strong>{{ isWorker ? formatChineseDate(result.report.report_date) : `${formatChineseDate(result.report.period_start)} 至 ${formatChineseDate(result.report.period_end)}` }} 车间报表</strong><span>{{ isWorker ? `生成人：${result.report.generated_by_name || '--'} · 生成时间：${time(result.report.generated_at)} · ` : '' }}总任务 {{ result.report.item_count }} 项 · 已确认 {{ result.report.confirmed_count }} 项</span></div>
-      <div v-if="!isWorker && appliedRouteState.taskId" class="workshop-summary" role="status">正在定位任务 {{ appliedRouteState.taskId }}；范围内没有该任务时显示空结果。<NButton text @click="applyTaskFilters">清除任务定位</NButton></div>
+      <div v-if="!isWorker && appliedRouteState.taskId" class="workshop-summary" role="status">正在定位任务 {{ appliedRouteState.taskId }}；范围内没有该任务时显示空结果。<NButton text :disabled="loading" @click="clearTaskLocation">清除任务定位</NButton></div>
       <div v-if="result.report" class="workshop-summary">{{ !isWorker ? `${detailScopeLabel} · ` : '' }}当前结果 {{ result.total }} 项任务 · 已确认 {{ result.confirmed_count }} 项</div>
       <div v-if="isWorker && result.report" class="workshop-batch-actions"><span>已选择 <strong>{{ selectedTaskCount }}</strong> 项待确认任务</span><div><NButton attr-type="button" :disabled="!selectedTaskCount || batchConfirmation.saving" @click="clearSelectedTasks">清空选择</NButton><NButton class="primary" attr-type="button" :disabled="!selectedTaskCount || loading || batchConfirmation.saving" @click="openBatchConfirmation()" type="primary">确认选中任务</NButton></div></div>
     </template>
@@ -675,6 +682,32 @@ const workerTableColumns = [
       </AppReportTable>
     </template>
   </ReportTrendPanel>
+
+    <NModal v-model:show="exportOpen" preset="card" title="导出车间报表" aria-label="导出车间报表"
+      style="width:min(400px, calc(100vw - 32px))">
+      <label class="workshop-export-field">
+        <span>导出图表类型</span>
+        <AppSelect :model-value="chartType" aria-label="导出图表类型" @update:model-value="changeChartType">
+          <option value="bar_line">柱线组合</option>
+          <option value="bar">柱状图</option>
+          <option value="line">折线图</option>
+          <option value="area">面积图</option>
+        </AppSelect>
+      </label>
+      <template #footer>
+        <div class="workshop-export-actions">
+          <NButton attr-type="button" :disabled="loading || !result.report || exporting" @click="exportReport('html')">导出 HTML</NButton>
+          <NButton attr-type="button" type="primary" :disabled="loading || !result.report || exporting" @click="exportReport('pdf')">下载 PDF</NButton>
+        </div>
+      </template>
+    </NModal>
+
+    <WorkshopStructureCharts
+      v-if="!isWorker && result.report"
+      :duration-distribution="result.duration_distribution || []"
+      :status-distribution="result.status_distribution || []"
+      :top-cut-length-tasks="result.top_cut_length_tasks || []"
+    />
 
     <ReportTrendPanel
     v-if="!isWorker && result.worker_summaries?.length"
@@ -716,18 +749,30 @@ const workerTableColumns = [
 </template>
 
 <style scoped>
-.workshop-query-panel { display:grid; grid-template-columns:140px minmax(0,1fr); align-items:center; gap:16px; padding:16px; border:1px solid var(--theme-border-color); border-radius:var(--report-panel-radius); background:rgb(var(--container-bg-color)); }
-.workshop-dashboard--manager .workshop-query-panel { position:relative; overflow:hidden; border-radius:14px; background:linear-gradient(90deg,rgb(var(--container-bg-color) / .98) 0%,rgb(var(--container-bg-color) / .91) 39%,rgb(var(--container-bg-color) / .04) 72%),url('../assets/home-laser-cutting.webp') center 48%/cover no-repeat; box-shadow:var(--theme-shadow); }
-.workshop-dashboard--manager .workshop-heading { position:relative; z-index:1; }
-.workshop-heading { display:flex; align-items:center; justify-content:space-between; gap:16px; min-height:40px; }
-.workshop-heading h1 { margin:0; font-size:20px; font-weight:600; }
+.workshop-export-field { display:grid; gap:var(--space-2); }
+.workshop-export-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:var(--space-2); }
+.workshop-heading { display:flex; align-items:center; justify-content:space-between; gap:var(--space-4); min-height:var(--control-height); }
+.workshop-dashboard--worker .workshop-heading h1 { margin:0; font-size:20px; font-weight:600; }
 .workshop-heading span { color:var(--text-color-3); font-size:var(--font-auxiliary); }
-.workshop-dashboard--worker .workshop-query-panel { display:block; padding:0; border:0; background:transparent; }
-@media (max-width:1000px) { .workshop-query-panel { grid-template-columns:minmax(0,1fr); gap:12px; } }.workshop-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:16px;margin:16px 0}.workshop-kpi{--kpi-color:rgb(var(--info-color));--kpi-soft:rgb(var(--info-color) / .1);transition:transform .18s ease,box-shadow .18s ease;animation:surface-in .42s cubic-bezier(.2,.75,.25,1) both}.workshop-kpi:hover{transform:translateY(-2px);box-shadow:var(--theme-shadow)}.workshop-kpi:nth-child(2){animation-delay:.04s}.workshop-kpi:nth-child(3){animation-delay:.08s}.workshop-kpi:nth-child(4){animation-delay:.12s}.workshop-kpi:nth-child(5){animation-delay:.16s}.workshop-kpi.kpi-amber{--kpi-color:rgb(var(--warning-color));--kpi-soft:rgb(var(--warning-color) / .1)}.workshop-kpi.kpi-green{--kpi-color:rgb(var(--success-color));--kpi-soft:rgb(var(--success-color) / .1)}.workshop-kpi.kpi-red{--kpi-color:var(--text-color-3);--kpi-soft:rgb(var(--info-color) / .1)}.workshop-kpi.kpi-violet{--kpi-color:rgb(var(--primary-color));--kpi-soft:rgb(var(--primary-color) / .1)}.workshop-kpi:hover .report-kpi-card__icon{transform:scale(1.08) rotate(-3deg)}.workshop-kpi>div{display:contents}.workshop-kpi>div>span{display:block;color:var(--text-color-1);font-size:var(--font-auxiliary);font-weight:700;white-space:normal;overflow-wrap:anywhere;grid-column:2}.workshop-kpi p{margin:0;color:var(--text-color-1);font-size:var(--font-auxiliary);grid-column:1/-1;min-width:0;overflow-wrap:anywhere}.workshop-kpi p strong{font-size:21px}.workshop-kpi p small{margin-left:2px;color:var(--muted);font-size:var(--font-auxiliary)}.workshop-kpi em{display:block;color:var(--muted);font-style:normal;font-size:var(--font-auxiliary);grid-column:1/-1;min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.6}.workshop-sparkline{width:76px;max-width:100%;height:28px;opacity:.72;grid-column:1/-1;justify-self:end}
+.workshop-kpi {
+  --kpi-color:rgb(var(--info-color)); --kpi-soft:rgb(var(--info-color) / .1);
+  transition:transform .18s ease,box-shadow .18s ease;
+  animation:surface-in .42s cubic-bezier(.2,.75,.25,1) both;
+}
+.workshop-kpi:hover { transform:translateY(-2px); box-shadow:var(--theme-shadow); }
+.workshop-kpi:nth-child(2) { animation-delay:.04s; }
+.workshop-kpi:nth-child(3) { animation-delay:.08s; }
+.workshop-kpi:nth-child(4) { animation-delay:.12s; }
+.workshop-kpi:nth-child(5) { animation-delay:.16s; }
+.workshop-kpi.kpi-amber { --kpi-color:rgb(var(--warning-color)); --kpi-soft:rgb(var(--warning-color) / .1); }
+.workshop-kpi.kpi-green { --kpi-color:rgb(var(--success-color)); --kpi-soft:rgb(var(--success-color) / .1); }
+.workshop-kpi.kpi-red { --kpi-color:var(--text-color-3); }
+.workshop-kpi.kpi-violet { --kpi-color:rgb(var(--primary-color)); --kpi-soft:rgb(var(--primary-color) / .1); }
+.workshop-kpi:hover .report-kpi-card__icon { transform:scale(1.08) rotate(-3deg); }
+.workshop-kpi .report-kpi-card__trend { opacity:.72; align-self:end; }
 :deep(.workshop-panel),:deep(.worker-time-summary){margin-bottom:24px;border:1px solid var(--theme-border-color);border-radius:var(--report-panel-radius);box-shadow:var(--theme-shadow)}.workshop-filters{grid-template-columns:1.2fr 1fr auto!important;gap:16px;padding:16px;border-bottom:1px solid var(--theme-border-color)}.workshop-dashboard--worker .workshop-filters{grid-template-columns:1fr 1fr 1fr auto!important}.workshop-filters.manager{display:flex;flex-wrap:wrap}.workshop-filters.manager>label{flex:0 1 12rem;min-width:0}.workshop-filters.manager>label:nth-child(2){flex-basis:9rem}.workshop-filters label span{margin-bottom:5px;font-size:var(--font-auxiliary)}.workshop-filters>button{min-height:38px;display:flex;align-items:center;justify-content:center;gap:6px;padding:0 15px}.workshop-report-state,.workshop-empty-report{margin:0 16px 8px;padding:8px 12px;border:0;font-size:var(--font-auxiliary)}.workshop-report-state strong,.workshop-empty-report strong{font-size:var(--font-auxiliary)}.workshop-summary{padding:0 16px 16px;font-size:var(--font-auxiliary)}:deep(.workshop-panel .report-trend-panel__table),:deep(.worker-time-summary .report-trend-panel__table){overflow-x:auto;border-color:var(--theme-border-color);border-radius:7px}.pending-confirmation{display:inline-flex;align-items:center;justify-content:center;min-height:22px;padding:0 9px;border-radius:999px;background:rgb(var(--warning-color) / .1);color:rgb(var(--warning-color));font-weight:700}.confirm-cell{white-space:nowrap}.confirmation-person{display:inline-flex;align-items:center;gap:8px;width:auto}.confirmed-mark{display:inline-flex;flex-direction:row;white-space:nowrap;color:rgb(var(--success-color))}.confirmed-mark small{margin:0 0 0 8px}.workshop-batch-actions{margin:0 14px 9px;border:1px solid var(--theme-border-color);border-radius:7px}
-@media(max-width:1120px){.workshop-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:16px 0}.workshop-kpi:last-child{grid-column:1/-1}}
 @media(max-width:900px){.workshop-filters,.workshop-dashboard--worker .workshop-filters{grid-template-columns:1fr 1fr!important}}
-@media(max-width:560px){.workshop-kpis,.workshop-filters,.workshop-dashboard--worker .workshop-filters{grid-template-columns:1fr!important}.workshop-kpi:last-child{grid-column:auto}.workshop-report-state,.workshop-empty-report{align-items:flex-start;flex-direction:column;margin:0 16px 8px;padding:8px 12px}}
+@media(max-width:560px){.workshop-filters,.workshop-dashboard--worker .workshop-filters{grid-template-columns:1fr!important}.workshop-report-state,.workshop-empty-report{align-items:flex-start;flex-direction:column;margin:0 16px 8px;padding:8px 12px}}
 @media(prefers-reduced-motion:reduce){.workshop-kpi{animation:none}.workshop-kpi{transition:none}}
 
 

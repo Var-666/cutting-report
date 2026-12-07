@@ -178,7 +178,29 @@ test('a linked project is restored without duplicating its directory root; file 
   await flushPromises()
   expect(page.reads('files').at(-1).query.get('keyword')).toBe('不存在')
   expect(files.text()).toContain('当前目录没有匹配的文件')
-  expect(page.router.currentRoute.value.query).toEqual({ project_id: 'P1', source: 'notice' })
+  expect(page.router.currentRoute.value.query).toEqual({ project_id: 'P1', catalog_id: 'C-P1', keyword: '不存在', source: 'notice' })
+})
+
+test('a shared file link restores a nested directory, format, keyword and result page without selecting files', async () => {
+  const nested = { ...catalog('nested', '套料文件'), parent_id: 'root' }
+  const page = await open({
+    query: { project_id: 'P1', catalog_id: 'nested', keyword: '船体', file_format: '.gen', page: '2', source: 'notice' },
+    handlers: {
+      catalogs: () => response({ tree: [{ ...catalog('root', '建造目录'), children: [nested] }] }),
+      files: ({ query }) => response({
+        items: [file(`船体-${query.get('page')}`)], total: 11, page: Number(query.get('page')), page_size: 10,
+        ...(query.get('page') === '1' ? { file_formats: ['.gen', '.nc'] } : {}),
+      }),
+    },
+  })
+  const files = page.wrapper.get('[aria-label="文件查询结果"]')
+  expect(files.text()).toContain('船体-2.gen')
+  expect(page.wrapper.get('input[name="file_keyword"]').element.value).toBe('船体')
+  expect(page.wrapper.get('[aria-label="文件格式"]').text()).toContain('.GEN')
+  expect(files.get('button[aria-current="page"]').text()).toBe('2')
+  expect(page.wrapper.text()).toMatch(/已选择\s*0\s*\//)
+  expect(page.reads('files').map(call => [call.query.get('catalog_id'), call.query.get('keyword'), call.query.get('file_format'), call.query.get('page')]))
+    .toEqual([['nested', '船体', '.gen', '2'], ['nested', '船体', '.gen', '1']])
 })
 
 test('project search preserves typed terms and late catalogs cannot replace the current project or file selection', async () => {
@@ -282,6 +304,12 @@ test('directory format filtering covers all pages and resets selection and scope
   await page.wrapper.get('[aria-label="选择文件 nc-only"]').trigger('click')
   expect(page.wrapper.text()).toMatch(/已选择\s*1\s*\//)
 
+  const keyword = page.wrapper.get('input[name="file_keyword"]')
+  await keyword.setValue('nc-only')
+  expect(page.wrapper.text()).toContain('关键词待应用')
+  expect(page.wrapper.text()).toMatch(/已选择\s*1\s*\//)
+  expect(page.wrapper.get('button[aria-label="派发 nc-only"]').element.disabled).toBe(true)
+  expect(page.wrapper.get('[aria-label="全选当前目录所有分页的可派发文件"]').attributes('aria-disabled')).toBe('true')
   const format = page.wrapper.get('[role="combobox"][aria-label="文件格式"]')
   await format.trigger('keydown', { key: 'Enter' })
   expect(format.attributes('aria-expanded')).toBe('true')
@@ -289,6 +317,9 @@ test('directory format filtering covers all pages and resets selection and scope
   await format.trigger('keydown', { key: 'Enter' })
   await flushPromises()
   expect(page.reads('files').at(-1).query.get('file_format')).toBe('.gen')
+  expect(page.reads('files').at(-1).query.get('keyword') || '').toBe('')
+  expect(keyword.element.value).toBe('nc-only')
+  await keyword.setValue('')
   expect(page.wrapper.findAll('.file-extension').map(cell => cell.text())).not.toContain('.NC')
   expect(page.wrapper.text()).toMatch(/已选择\s*0\s*\//)
   await page.wrapper.get('[aria-label="全选当前目录所有分页的可派发文件"]').trigger('click')
@@ -311,6 +342,7 @@ test('directory format filtering covers all pages and resets selection and scope
   await page.wrapper.get('button[aria-label="派发 nc-only"]').trigger('click')
   await flushPromises()
   expect(page.wrapper.getComponent(DispatchBatchDialog).text()).toContain('文件派发确认')
+  expect(page.wrapper.getComponent(DispatchBatchDialog).text()).toContain('全部文件 · .NC')
   await page.click('取消')
   await page.wrapper.get('input[name="file_keyword"]').setValue('不存在')
   await page.click('查询')

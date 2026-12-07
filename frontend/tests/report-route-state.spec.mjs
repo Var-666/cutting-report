@@ -55,15 +55,28 @@ test('report controls announce the applied date while a draft is pending', async
   expect(wrapper.get('[role="status"]').text()).toBe('所选区间尚未成功查询')
 })
 
-test('warm report controls remain locked while an initial read shows its loading label', async t => {
-  const wrapper = mount(StandardReportQuery, { props: { ...range, loading: true, hasData: true, showLoading: false },
+test('report queries retain focus and block repeated submission while loading', async t => {
+  const wrapper = mount(StandardReportQuery, { attachTo: document.body, props: { ...range, hasData: true, showLoading: false },
     global: { components: { AppSelect, AppDatePicker } } })
   t.onTestFinished(() => wrapper.unmount())
-  expect(wrapper.get('form').attributes('aria-busy')).toBe('true')
   const submit = wrapper.get('button[type="submit"]')
-  expect(submit.element.disabled).toBe(true)
+  submit.element.focus()
+  submit.element.click()
+  expect(wrapper.emitted('submit')).toHaveLength(1)
+  await wrapper.setProps({ loading: true })
+  expect(wrapper.get('form').attributes('aria-busy')).toBe('true')
+  expect(submit.attributes('aria-disabled')).toBe('true')
+  expect(document.activeElement).toBe(submit.element)
+  submit.element.click()
+  await wrapper.get('form').trigger('submit')
+  expect(wrapper.emitted('submit')).toHaveLength(1)
   expect(submit.text()).toBe('更新报表')
   await wrapper.setProps({ hasData: false, showLoading: true })
-  expect(submit.element.disabled).toBe(true)
+  expect(submit.attributes('aria-disabled')).toBe('true')
   expect(submit.text()).toBe('查询中')
+  await wrapper.setProps({ loading: false })
+  expect(document.activeElement).toBe(submit.element)
+  expect(submit.attributes('aria-disabled')).toBeUndefined()
+  submit.element.click()
+  expect(wrapper.emitted('submit')).toHaveLength(2)
 })

@@ -59,8 +59,18 @@ def test_custom_report_query_and_display_use_the_same_period(tmp_path, period_ty
         ensure_active=lambda: None, update_status=lambda *_: None)
     assert calls == [(settings.report_machine_no, start, expected_end)]
     assert prepared.task_count == (3 if explicit_range or period_type == "month" else 1)
-    html = ReportService(settings).environment.get_template("custom_report.html.j2").render(
-        report=prepared.report, device_name="测试切割机", demo_mode=False, echarts="")
+    html_template = ReportService(settings).environment.get_template("custom_report.html.j2")
+    html = html_template.render(report=prepared.report, device_name="测试切割机", demo_mode=False, echarts="")
+    assert TemplateConfig().logo_text == ""
+    assert "PRODUCTION REPORT" not in html
+
+    prepared.report["custom"]["template"]["logo_text"] = "PRODUCTION REPORT"
+    legacy_html = html_template.render(report=prepared.report, device_name="测试切割机", demo_mode=False, echarts="")
+    assert "PRODUCTION REPORT" not in legacy_html
+
+    prepared.report["custom"]["template"]["logo_text"] = "船厂生产中心"
+    branded_html = html_template.render(report=prepared.report, device_name="测试切割机", demo_mode=False, echarts="")
+    assert "船厂生产中心" in branded_html
     if explicit_range:
         assert prepared.report["filters"]["period_start"] == start.isoformat()
         assert prepared.report["filters"]["period_end"] == end.isoformat()

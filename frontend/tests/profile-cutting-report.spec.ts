@@ -67,12 +67,16 @@ test('queries the selected device and date, pages through lots, and keeps the la
     if (mode === 'error') return Response.json({ detail: '源库暂不可用' }, { status: 503 })
     const page = Number(query.get('page'))
     const total = mode === 'empty' ? 0 : 2
+    const trend = Array.from({ length: 16 }, (_, index) => ({
+      period: `${query.get('start')}T${String(8 + index).padStart(2, '0')}:00:00`,
+      lot_count: index === 0 ? 2 : 0, part_count: index === 0 ? 1 : 0,
+      cut_length_m: index === 0 ? 1.5 : 0, hole_count: index === 0 ? null : 0, review_count: index === 0 ? 1 : 0,
+    }))
     return Response.json({ success: true, data: {
       start: query.get('start'), end: query.get('end'), page, page_size: 1, total, meta,
       analysis_enabled: mode === 'rows', analysis_unavailable_reason: mode === 'offline' ? '智能分析模型尚未启用' : null,
       data_version: version, granularity: 'hour',
-      trend: total ? [{ period: `${query.get('start')}T08:00:00`, lot_count: 2,
-        part_count: 1, cut_length_m: 1.5, hole_count: 0, review_count: 1 }] : [],
+      trend: total ? trend : [],
       summary: { lot_count: total, part_count: total, cut_length_m: total, hole_count: 0, review_count: total ? 1 : 0 },
       items: total ? [{ lot_no: `套料-${page}`, task_names: page === 1 ? ['左端切割', '右端切割'] : ['打孔'],
         ship_name: '样例船', ship_no: 'H-01', section_no: page === 1 ? 'B02' : null,
@@ -107,9 +111,28 @@ test('queries the selected device and date, pages through lots, and keeps the la
   expect(wrapper.text()).toContain('1 份原料有待核对指标')
   expect(wrapper.text()).toContain('午间完工较集中')
   expect(wrapper.get('[aria-label="生产趋势，完工原料"]').exists()).toBe(true)
+  const productionData = wrapper.get('button[aria-label="生产趋势数据表"]')
+  const requestCount = requests.length
+  await productionData.trigger('click')
+  expect(productionData.attributes('aria-pressed')).toBe('true')
+  expect(wrapper.find('[aria-label="生产趋势，完工原料"]').exists()).toBe(false)
+  let trendTable = wrapper.get('[aria-label="生产趋势，完工原料数据表"]')
+  expect(trendTable.findAll('th').map(cell => cell.text())).toEqual(['小时', '完工原料（份）'])
+  expect(trendTable.findAll('tbody tr')[0].findAll('td').map(cell => cell.text())).toEqual(['08:00', '2'])
   await wrapper.get('[aria-label="生产趋势指标"]').findAll('label').find(label => label.text() === '套料零件')!.trigger('click')
+  trendTable = wrapper.get('[aria-label="生产趋势，套料零件数据表"]')
+  expect(trendTable.findAll('tbody tr')[0].findAll('td').map(cell => cell.text())).toEqual(['08:00', '1'])
+  expect(requests).toHaveLength(requestCount)
+  await productionData.trigger('click')
+  expect(productionData.attributes('aria-pressed')).toBe('false')
   expect(wrapper.get('[aria-label="生产趋势，套料零件"]').exists()).toBe(true)
   expect(wrapper.get('[aria-label="加工量趋势，切割长度"]').exists()).toBe(true)
+  await wrapper.get('[aria-label="加工量趋势指标"]').findAll('label').find(label => label.text() === '开孔数')!.trigger('click')
+  expect(wrapper.text()).toContain('暂无可绘制的数据')
+  const processingData = wrapper.get('button[aria-label="加工量趋势数据表"]')
+  await processingData.trigger('click')
+  expect(wrapper.get('[aria-label="加工量趋势，开孔数数据表"]').findAll('tbody tr')[0].findAll('td').map(cell => cell.text())).toEqual(['08:00', '待核对'])
+  await processingData.trigger('click')
   expect(wrapper.get('[role="img"][aria-label="月度切割长度趋势"]').exists()).toBe(true)
   expect(wrapper.find('[aria-label="月度趋势指标"]').exists()).toBe(false)
   expect(wrapper.findAll('h2').map(heading => heading.text()).slice(-3)).toEqual(['生产明细', '月度型材切割汇总', '智能分析'])
@@ -119,15 +142,22 @@ test('queries the selected device and date, pages through lots, and keeps the la
   })))
   expect(Object.fromEntries(requests[1])).toEqual(Object.fromEntries(requests[0]))
 
-  await wrapper.get('button[aria-label="第 2 页"]').trigger('click')
+  await productionData.trigger('click')
+  trendTable = wrapper.get('[aria-label="生产趋势，套料零件数据表"]')
+  await trendTable.get('button[aria-label="第 2 页"]').trigger('click')
+  expect(trendTable.get('[aria-current="page"]').text()).toBe('2')
+  await details.get('button[aria-label="第 2 页"]').trigger('click')
   await flushPromises()
   expect(requests.at(-1)?.get('page')).toBe('2')
+  expect(router.currentRoute.value.query).toEqual({ start: today, end: today, page: '2' })
   expect(details.findAll('tbody td').slice(0, 4).map(cell => cell.text())).toEqual(['样例船', 'H-01', '—', '打孔'])
+  expect(trendTable.get('[aria-current="page"]').text()).toBe('2')
+  expect(trendTable.findAll('tbody tr')[0].findAll('td').map(cell => cell.text())).toEqual(['18:00', '0'])
   expect(analysisRequests).toHaveLength(2)
-  await wrapper.get('button[aria-label="第 1 页"]').trigger('click')
+  await details.get('button[aria-label="第 1 页"]').trigger('click')
   await flushPromises()
   expect(details.text()).toContain('左端切割、右端切割')
-  await wrapper.get('button[aria-label="第 2 页"]').trigger('click')
+  await details.get('button[aria-label="第 2 页"]').trigger('click')
   await flushPromises()
   expect(requests).toHaveLength(3)
   expect(monthlyRequests).toHaveLength(1)

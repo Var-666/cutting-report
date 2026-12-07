@@ -13,6 +13,7 @@ import { useAppStore } from '../state/app.ts'
 import { useThemeStore } from '../store/modules/theme'
 import { useRouteStore } from '../store/modules/route'
 import { deviceSelection } from '../state/devices.ts'
+import { selectedLineType } from '../utils/productionLines.ts'
 import { logout } from '../router'
 import { GLOBAL_HEADER_MENU_ID } from '../constants/app'
 import { provideMixMenuContext } from './modules/global-menu/context'
@@ -31,6 +32,8 @@ const route = useRoute()
 const sider = ref(null)
 const { childLevelMenus, isActiveFirstLevelMenuHasChildren } = provideMixMenuContext()
 const devicePage = computed(() => routeStore.section === 'line' && route.name !== 'cutting-dispatch')
+const pageReady = computed(() => !devicePage.value || (deviceSelection.ready
+  && (!route.meta.line || route.meta.line === selectedLineType(deviceSelection.items, deviceSelection.id))))
 const mobileMenuOpen = computed(() => appStore.isMobile && !appStore.siderCollapse)
 const breadcrumbs = computed(() => route.matched.filter((record, index, records) => record.meta.title && record.path !== records[index + 1]?.path))
 const transitionName = computed(() => !appStore.reducedMotion && themeStore.page.animate ? themeStore.page.animateMode : '')
@@ -166,7 +169,7 @@ function getSiderAndCollapsedWidth(isCollapsed: boolean) {
       </template>
       <template #tab><ThemeTabs /></template>
       <div class="admin-main soybean-page">
-        <AdminPageView :ready="!devicePage || deviceSelection.ready" :device-id="deviceSelection.id" :device-page="devicePage" :transition-name="transitionName" />
+        <AdminPageView :ready="pageReady" :device-id="deviceSelection.id" :device-page="devicePage" :transition-name="transitionName" />
       </div>
       <GlobalMenu />
       <ThemeDrawer />

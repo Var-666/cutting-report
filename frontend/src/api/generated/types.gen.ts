@@ -9559,6 +9559,7 @@ export type WeldingWorkpieceJobs = {
      * Total
      */
     total: number;
+    report_data?: ReportDataMeta | null;
 };
 
 /**
@@ -9655,6 +9656,14 @@ export type WeldingWorkpiecesReport = {
      * Project Output
      */
     project_output?: Array<WeldingProjectOutput> | null;
+    /**
+     * Workpiece Snapshot Version
+     */
+    workpiece_snapshot_version?: string | null;
+    /**
+     * Workpiece Jobs Limited
+     */
+    workpiece_jobs_limited?: boolean;
 };
 
 /**
@@ -14006,6 +14015,22 @@ export type WorkpieceJobsApiV1WeldingWorkpiecesJobsGetData = {
     body?: never;
     path?: never;
     query: {
+        /**
+         * Snapshot Version
+         */
+        snapshot_version?: string | null;
+        /**
+         * Workpiece Serial
+         */
+        workpiece_serial?: string | null;
+        /**
+         * Detail Page
+         */
+        detail_page?: number;
+        /**
+         * Detail Page Size
+         */
+        detail_page_size?: number;
         /**
          * Start
          */

@@ -21,7 +21,7 @@ from app.config import Settings
 from app.database.pdm import MockPdmRepository
 from app.database.pdm_catalog import PostgresPdmCatalogRepository
 from app.modules.cutting.dispatch_repository import DispatchRepository
-from app.modules.cutting.dispatch import CuttingDispatchError, DispatchConflictError, DispatchNotFoundError, DuplicateDispatchError, standard_instruction_parameters, standard_instruction_segment
+from app.modules.cutting.dispatch import CuttingDispatchError, DispatchConflictError, DispatchNotFoundError, DuplicateDispatchError, magic_box_upload_name, standard_instruction_parameters, standard_instruction_segment
 from app.services.file_download_service import DownloadError
 from app.services.file_source import LocalFileSource, MockFileSource, normalize_relative_path
 from app.services.magic_box_service import MagicBoxError
@@ -1198,6 +1198,13 @@ def test_remote_success_with_local_commit_failure_cannot_be_repeated(state_datab
 ])
 def test_task_segment_uses_the_existing_instruction_name_rules(filename, expected):
     assert standard_instruction_segment(filename) == expected
+
+
+@pytest.mark.parametrize("version", ["V", "v"])
+def test_tank_upload_keeps_single_v_version(version):
+    assert magic_box_upload_name("CMGT0063", None, version, "GTTT018X7NI903.gen") == (
+        "CMGT0063_V_GTTT018X7NI903.gen"
+    )
 
 
 def test_task_name_uses_ship_number_not_project_display_name(state_database, tmp_path):

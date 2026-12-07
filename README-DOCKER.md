@@ -12,6 +12,8 @@ cp .env.example .env
 
 已有 `.env` 时跳过复制，保留原配置。按 [配置参考](docs/deployment/配置参考.md) 填写生产数据源和只读连接；模板默认显式演示模式。
 
+源码包生成前执行前端类型检查和测试。部署时 Docker 构建直接执行前端打包。
+
 ```bash
 docker compose build app
 docker compose up -d --wait postgres

@@ -22,7 +22,7 @@ from app.modules.reports.snapshot_repository import fingerprint
 
 
 SCENE = 'profile_cutting'
-PROFILE_PROMPT_VERSION = f'{PROMPT_VERSION}:profile-cutting-v2'
+PROFILE_PROMPT_VERSION = f'{PROMPT_VERSION}:profile-cutting-v3'
 
 
 def analysis_context(report: ProfileCuttingReport, settings: Settings) -> dict:

@@ -5,10 +5,10 @@ import type { ConnectionTestResult, DatabaseConfiguration, DatabaseSource, Datab
 
 import { toError } from '../utils/errors'
 import { selectedLineType } from '../utils/productionLines.ts'
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, useTemplateRef, watch } from 'vue'
 import { getDatabaseConfiguration, getDatabaseStatus, saveDatabaseConfiguration, testDatabaseConnection, testWeldingConnection, saveWeldingConfiguration } from '../api/configuration.ts'
 import { deviceSelection, loadDevices } from '../state/devices.ts'
-import { formatTableDateValue } from '../utils/dateDisplay.ts'
+import { formatChineseDateTime, formatTableDateValue } from '../utils/dateDisplay.ts'
 import ManagementPageHero from '../components/ManagementPageHero.vue'
 import AppReportTable from '../components/AppReportTable.vue'
 import { NButton, NCheckbox, NInput, NInputNumber, NDrawer, NDrawerContent, NTag } from 'naive-ui'
@@ -18,6 +18,10 @@ import { useUnsavedChanges } from '../composables/useUnsavedChanges.ts'
 
 const status = ref<DatabaseStatus | null>(null)
 const statusError = ref('')
+const statusLoading = ref(true)
+const statusReadAt = ref('')
+const statusSection = useTemplateRef<HTMLElement>('statusSection')
+let statusRequest = 0
 const databaseConfiguration = ref<DatabaseConfiguration | null>(null)
 const configurationLoading = ref(false)
 const configurationSaving = ref(false)
@@ -33,9 +37,16 @@ const weldingScope = computed(() => selectedLineType(deviceSelection.items, conf
 const testSource = ref('sqlserver')
 const testIsWelding = computed(() => testSource.value === 'welding')
 const dataSources = computed(() => status.value?.data_sources || [])
-const connectionStatus = computed(() => weldingScope.value
-  ? databaseConfiguration.value?.welding?.password_configured ? '焊接参数已配置' : '等待配置'
-  : status.value?.connection_configured ? '只读连接已配置' : '等待配置')
+const unknownStatus = computed(() => statusLoading.value ? '正在检查' : '状态未知')
+const connectionStatus = computed(() => {
+  if (weldingScope.value) {
+    if (!databaseConfiguration.value) return configurationLoading.value ? '正在检查' : '状态未知'
+    return databaseConfiguration.value.welding?.password_configured ? '焊接参数已配置' : '等待配置'
+  }
+  if (statusError.value) return '状态读取失败'
+  if (!status.value) return unknownStatus.value
+  return status.value.connection_configured ? '只读连接已配置' : '等待配置'
+})
 const hasUnsavedChanges = ref(false)
 type ConnectionEditor = { key: DatabaseSource; profile: SqlConnection } | { key: 'welding'; profile: WeldingConnection }
 const editor = ref<ConnectionEditor | null>(null)
@@ -93,10 +104,15 @@ watch(configurationLine, () => {
   testSource.value = weldingScope.value ? 'welding' : 'sqlserver'
   if (configurationLine.value) { loadConfiguration().catch(reportAsyncError); loadStatus().catch(reportAsyncError) }
 })
-watch(testIsWelding, () => { testResult.value = null; testError.value = '' })
+let testRevision = 0
+watch(() => ({ ...activeTestConnection.value }), () => {
+  testRevision += 1
+  testResult.value = null
+  testError.value = ''
+}, { flush: 'sync' })
 
 const sourceLabels: Record<string, string> = { demo: '演示数据', sqlserver: 'SQL Server' }
-const sourceName = computed(() => (sourceLabels[status.value?.mode || ''] || '正在检查') )
+const sourceName = computed(() => status.value ? sourceLabels[status.value.mode] || '状态未知' : unknownStatus.value)
 const sourceDescription = computed(() => {
   if (status.value?.mode === 'sqlserver') return '生产查询模式'
   return '尚未连接生产库'
@@ -109,18 +125,31 @@ function formatCell(value: unknown) {
 
 async function loadStatus() {
   const line = configurationLine.value
-  statusError.value = ''
+  const current = ++statusRequest
+  const revision = testRevision
+  statusLoading.value = true
   try {
     const result = await getDatabaseStatus()
-    if (line !== configurationLine.value) return
+    if (current !== statusRequest) return
     status.value = result
+    statusError.value = ''
+    statusReadAt.value = formatChineseDateTime(new Date(), '--', 'Asia/Shanghai')
+    if (line !== configurationLine.value || revision !== testRevision) return
     connection.driver = status.value.driver
     connection.host = status.value.configured_host || ''
     connection.database = status.value.configured_database || ''
   } catch (caught) {
     const exception = toError(caught)
-    if (line === configurationLine.value) statusError.value = exception.message
+    if (current === statusRequest) statusError.value = exception.message
+  } finally {
+    if (current === statusRequest) statusLoading.value = false
   }
+}
+
+async function retryStatus() {
+  if (statusLoading.value) return
+  await loadStatus()
+  if (!statusError.value) statusSection.value?.focus()
 }
 
 async function loadConfiguration() {
@@ -237,8 +266,11 @@ async function saveConfiguration(weldingOnly = false, edited: ConnectionEditor |
 }
 
 async function runConnectionTest() {
+  if (testing.value) return
   const line = configurationLine.value
   const welding = testIsWelding.value
+  const revision = testRevision
+  const isCurrent = () => line === configurationLine.value && welding === testIsWelding.value && revision === testRevision
   const weldingProfile = { ...weldingConnection }
   const sqlProfile = { ...connection }
   testing.value = true
@@ -248,10 +280,10 @@ async function runConnectionTest() {
     const result = welding
       ? { ...await testWeldingConnection({ ...weldingProfile, password: weldingProfile.password || null }, line), database: weldingProfile.database }
       : await testDatabaseConnection(sqlProfile, line)
-    if (line === configurationLine.value && welding === testIsWelding.value) testResult.value = result
+    if (isCurrent()) testResult.value = result
   } catch (caught) {
     const exception = toError(caught)
-    if (line === configurationLine.value && welding === testIsWelding.value) testError.value = exception.message
+    if (isCurrent()) testError.value = exception.message
   } finally {
     testing.value = false
   }
@@ -352,27 +384,31 @@ async function selectConfigurationLine(id: string) {
     </div>
   </section>
 
-  <div v-if="statusError" class="global-error" role="alert"><strong>状态读取失败</strong><span>{{ statusError }}，请重新检查数据库状态。</span></div>
+  <div v-if="statusError" class="global-error" role="alert">
+    <strong>状态读取失败</strong>
+    <span>{{ statusError }}。{{ status ? `以下显示上次结果，读取于 ${statusReadAt}（北京时间）。` : '当前数据库状态未知。' }}</span>
+    <NButton size="small" :aria-disabled="statusLoading || undefined" @click="retryStatus">{{ statusLoading ? '正在读取状态…' : '重试读取状态' }}</NButton>
+  </div>
 
-  <section class="db-status-grid" aria-label="数据库状态">
+  <section ref="statusSection" class="db-status-grid" aria-label="数据库状态" :aria-busy="statusLoading" tabindex="-1">
     <article class="db-status-card">
       <span>当前数据源</span>
       <strong>{{ sourceName }}</strong>
-      <small>{{ sourceDescription }}</small>
+      <small v-if="status">{{ sourceDescription }}</small>
     </article>
     <article class="db-status-card">
       <span>ODBC 驱动</span>
-      <strong :class="status?.pyodbc_installed ? 'ok-text' : 'warn-text'">{{ status?.pyodbc_installed ? '已安装' : '未安装' }}</strong>
-      <small>{{ status?.driver || '正在检查' }}</small>
+      <strong :class="status && (status.pyodbc_installed ? 'ok-text' : 'warn-text')">{{ status ? (status.pyodbc_installed ? '已安装' : '未安装') : unknownStatus }}</strong>
+      <small v-if="status?.driver">{{ status.driver }}</small>
     </article>
     <article class="db-status-card">
       <span>连接配置</span>
-      <strong :class="status?.connection_configured ? 'ok-text' : 'warn-text'">{{ status?.connection_configured ? '已配置' : '待配置' }}</strong>
-      <small>{{ status?.configured_database || '未填写数据库名称' }}</small>
+      <strong :class="status && (status.connection_configured ? 'ok-text' : 'warn-text')">{{ status ? (status.connection_configured ? '已配置' : '待配置') : unknownStatus }}</strong>
+      <small v-if="status">{{ status.configured_database || '未填写数据库名称' }}</small>
     </article>
     <article class="db-status-card">
       <span>SQL 映射</span>
-      <strong :class="status?.all_queries_ready ? 'ok-text' : 'warn-text'">{{ status?.all_queries_ready ? '全部就绪' : '存在占位模板' }}</strong>
+      <strong :class="status && (status.all_queries_ready ? 'ok-text' : 'warn-text')">{{ status ? (status.all_queries_ready ? '全部就绪' : '存在占位模板') : unknownStatus }}</strong>
       <small>车间 / 汇总 / 设备</small>
     </article>
   </section>
@@ -384,16 +420,16 @@ async function selectConfigurationLine(id: string) {
     <div class="panel-title"><div><h2>连接测试</h2></div><p>只读连接测试 · 凭据仅用于本次测试</p></div>
     <div class="connection-test-source"><label><span>数据库类型</span><AppSelect v-model="testSource" :disabled="testing" name="test_source"><option value="sqlserver">SQL Server</option><option value="welding">小组立焊接线 · MySQL</option></AppSelect></label></div>
     <form class="connection-form" @submit.prevent="runConnectionTest">
-      <label><span>服务器地址</span><NInput v-model:value="activeTestConnection.host" name="test_host" required placeholder="例如：192.168.1.20…" autocomplete="off" spellcheck="false" :input-props="{ 'name': 'test_host', 'required': true, 'autocomplete': 'off', 'spellcheck': false }" /></label>
-      <label><span>端口</span><NInputNumber v-model:value="activeTestConnection.port" name="test_port" inputmode="numeric" autocomplete="off" :min="1" :max="65535" required :input-props="{ 'name': 'test_port', 'inputmode': 'numeric', 'autocomplete': 'off', 'required': true }" :precision="0" /></label>
-      <label><span>数据库名称</span><NInput v-model:value="activeTestConnection.database" name="test_database" required autocomplete="off" spellcheck="false" :input-props="{ 'name': 'test_database', 'required': true, 'autocomplete': 'off', 'spellcheck': false }" /></label>
-      <label><span>只读账号</span><NInput v-model:value="activeTestConnection.username" name="test_username" required autocomplete="username" spellcheck="false" :input-props="{ 'name': 'test_username', 'required': true, 'autocomplete': 'username', 'spellcheck': false }" /></label>
-      <label><span>密码</span><NInput v-model:value="activeTestConnection.password" name="test_password" type="password" show-password-on="click" :required="!testIsWelding || !databaseConfiguration?.welding?.password_configured" :placeholder="testIsWelding && databaseConfiguration?.welding?.password_configured ? '已配置，留空使用原密码' : ''" autocomplete="current-password" :input-props="{ 'name': 'test_password', 'required': !testIsWelding || !databaseConfiguration?.welding?.password_configured, 'autocomplete': 'current-password' }" /></label>
-      <label v-if="testIsWelding" class="driver-field"><span>生产时区</span><NInput v-model:value.trim="weldingConnection.timezone" name="test_timezone" required autocomplete="off" spellcheck="false" :input-props="{ 'name': 'test_timezone', 'required': true, 'autocomplete': 'off', 'spellcheck': false }" /></label>
-      <label v-else class="driver-field"><span>ODBC 驱动</span><NInput v-model:value="connection.driver" name="test_driver" required autocomplete="off" spellcheck="false" :input-props="{ 'name': 'test_driver', 'required': true, 'autocomplete': 'off', 'spellcheck': false }" /></label>
+      <label><span>服务器地址</span><NInput v-model:value="activeTestConnection.host" :disabled="testing" name="test_host" required placeholder="例如：192.168.1.20…" autocomplete="off" spellcheck="false" :input-props="{ 'name': 'test_host', 'required': true, 'autocomplete': 'off', 'spellcheck': false }" /></label>
+      <label><span>端口</span><NInputNumber v-model:value="activeTestConnection.port" :disabled="testing" name="test_port" inputmode="numeric" autocomplete="off" :min="1" :max="65535" required :input-props="{ 'name': 'test_port', 'inputmode': 'numeric', 'autocomplete': 'off', 'required': true }" :precision="0" /></label>
+      <label><span>数据库名称</span><NInput v-model:value="activeTestConnection.database" :disabled="testing" name="test_database" required autocomplete="off" spellcheck="false" :input-props="{ 'name': 'test_database', 'required': true, 'autocomplete': 'off', 'spellcheck': false }" /></label>
+      <label><span>只读账号</span><NInput v-model:value="activeTestConnection.username" :disabled="testing" name="test_username" required autocomplete="username" spellcheck="false" :input-props="{ 'name': 'test_username', 'required': true, 'autocomplete': 'username', 'spellcheck': false }" /></label>
+      <label><span>密码</span><NInput v-model:value="activeTestConnection.password" :disabled="testing" name="test_password" type="password" show-password-on="click" :required="!testIsWelding || !databaseConfiguration?.welding?.password_configured" :placeholder="testIsWelding && databaseConfiguration?.welding?.password_configured ? '已配置，留空使用原密码' : ''" autocomplete="current-password" :input-props="{ 'name': 'test_password', 'required': !testIsWelding || !databaseConfiguration?.welding?.password_configured, 'autocomplete': 'current-password' }" /></label>
+      <label v-if="testIsWelding" class="driver-field"><span>生产时区</span><NInput v-model:value.trim="weldingConnection.timezone" :disabled="testing" name="test_timezone" required autocomplete="off" spellcheck="false" :input-props="{ 'name': 'test_timezone', 'required': true, 'autocomplete': 'off', 'spellcheck': false }" /></label>
+      <label v-else class="driver-field"><span>ODBC 驱动</span><NInput v-model:value="connection.driver" :disabled="testing" name="test_driver" required autocomplete="off" spellcheck="false" :input-props="{ 'name': 'test_driver', 'required': true, 'autocomplete': 'off', 'spellcheck': false }" /></label>
       <div v-if="!testIsWelding" class="connection-options">
-        <NCheckbox v-model:checked="connection.encrypt" name="test_encrypt"  class="check-label"><span>加密连接</span></NCheckbox>
-        <NCheckbox v-model:checked="connection.trust_server_certificate" name="test_trust_certificate"  class="check-label"><span>信任服务器证书</span></NCheckbox>
+        <NCheckbox v-model:checked="connection.encrypt" :disabled="testing" name="test_encrypt"  class="check-label"><span>加密连接</span></NCheckbox>
+        <NCheckbox v-model:checked="connection.trust_server_certificate" :disabled="testing" name="test_trust_certificate"  class="check-label"><span>信任服务器证书</span></NCheckbox>
       </div>
       <NButton class="primary test-button" attr-type="submit" :disabled="testing" type="primary" :loading="testing">
         {{ testing ? '正在测试' : '测试连接' }}

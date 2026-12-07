@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, h, reactive, shallowRef, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { NAlert, NTag } from 'naive-ui'
 import type { DataTableBaseColumn } from 'naive-ui'
 import type { ProfileCuttingLot, ProfileCuttingReport } from '../api/generated/types.gen'
@@ -15,17 +16,24 @@ import ReportDataStatus from '../components/ReportDataStatus.vue'
 import ReportPanelState from '../components/ReportPanelState.vue'
 import ReportTrendPanel from '../components/ReportTrendPanel.vue'
 import StandardReportQuery from '../components/StandardReportQuery.vue'
+import { useDeviceSwitchQuery } from '../composables/useDeviceSwitchQuery.ts'
 import { deviceSelection } from '../state/devices.ts'
+import { throwIfAborted } from '../utils/abort.ts'
 import { formatChineseDateTime } from '../utils/dateDisplay.ts'
 import { toError } from '../utils/errors.ts'
+import { mergeOwnedQuery, queryDateRange, queryPositiveInteger, sameRouteQuery } from '../utils/reportRouteState.ts'
 
+const route = useRoute()
+const router = useRouter()
+const reportPath = route.path
 const activeLine = computed(() => deviceSelection.items.find(
   line => line.id === deviceSelection.id && line.type === 'profile_cutting',
 ))
 const today = reportToday()
-const draft = reactive({ start: today, end: today })
+const datesFromRoute = () => queryDateRange(route.query) ?? { start: today, end: today }
+const draft = reactive(datesFromRoute())
 const filters = shallowRef<{ start: string; end: string; page: number; mode: ReportReadMode }>({
-  start: today, end: today, page: 1, mode: 'read',
+  ...draft, page: queryPositiveInteger(route.query.page), mode: 'read',
 })
 const monthlyRevision = shallowRef(0)
 const report = shallowRef<ProfileCuttingReport | null>(null)
@@ -39,6 +47,22 @@ const appliedPeriod = computed(() => {
 })
 const datesChanged = computed(() => draft.start !== report.value?.start || draft.end !== report.value.end)
 let displayedLineId: string | undefined
+let writtenQueryPath = ''
+
+useDeviceSwitchQuery('profile-cutting-report', () => ({
+  start: report.value?.start, end: report.value?.end, page: undefined,
+}))
+
+watch(() => route.fullPath, path => {
+  const internal = path === writtenQueryPath
+  writtenQueryPath = ''
+  if (internal || route.path !== reportPath) return
+  const { start, end } = datesFromRoute()
+  const page = queryPositiveInteger(route.query.page)
+  if (start === filters.value.start && end === filters.value.end && page === filters.value.page) return
+  Object.assign(draft, { start, end })
+  filters.value = { start, end, page, mode: 'read' }
+})
 
 watch([activeLine, filters], async ([line, query], _previous, onCleanup) => {
   if (displayedLineId !== line?.id) report.value = null
@@ -54,10 +78,23 @@ watch([activeLine, filters], async ([line, query], _previous, onCleanup) => {
       signal, mode: query.mode, onPreparing: () => { if (!signal.aborted) preparing.value = true },
     })
     if (signal.aborted) return
+    const lastPage = Math.max(1, Math.ceil(result.total / result.page_size))
+    if (query.page > lastPage) {
+      filters.value = { ...query, page: lastPage, mode: 'read' }
+      return
+    }
     report.value = result
     displayedLineId = line.id
     loading.value = false
     preparing.value = false
+    const appliedQuery = mergeOwnedQuery(route.query, ['start', 'end', 'page'], {
+      start: result.start, end: result.end, page: result.page > 1 ? result.page : undefined,
+    })
+    if (route.path === reportPath && !sameRouteQuery(route.query, appliedQuery)) {
+      writtenQueryPath = router.resolve({ query: appliedQuery }).fullPath
+      await router.replace({ query: appliedQuery })
+    }
+    throwIfAborted(signal)
     await pollReportUpdates(result, () => getProfileCuttingReport(line.id, query, { signal, mode: 'poll' }),
       value => { report.value = value }, signal)
   } catch (cause) {
@@ -115,11 +152,11 @@ const columns: DataTableBaseColumn<ProfileCuttingLot>[] = [
 </script>
 
 <template>
-  <div class="profile-report">
-    <header class="page-heading">
-      <h1 class="page-heading__title">型材切割生产报表</h1>
+  <div class="production-report">
+    <header class="report-hero report-hero--query">
+      <div class="report-hero-copy"><h1>型材切割生产报表</h1></div>
       <StandardReportQuery v-if="activeLine?.enabled" v-model:start-date="draft.start" v-model:end-date="draft.end"
-        class="profile-query" aria-label="型材切割查询条件" :anchor-date="today" :loading="loading"
+        class="report-hero-query" aria-label="型材切割查询条件" :anchor-date="today" :loading="loading"
         :has-data="Boolean(report)" :date-dirty="datesChanged" :applied-range="appliedPeriod" period-only @submit="submit" />
     </header>
 
@@ -130,23 +167,21 @@ const columns: DataTableBaseColumn<ProfileCuttingLot>[] = [
       <ReportPanelState v-else-if="loading && !report" type="loading"
         :title="preparing ? '后台正在准备型材切割报表…' : '正在读取型材切割报表…'" />
 
+      <ReportDataStatus v-if="!error" status-only :meta="report?.meta" />
       <template v-if="report">
-        <section class="profile-metrics" aria-label="型材切割汇总">
+        <section class="report-kpi-grid" aria-label="型材切割汇总">
           <HomeKpiCard v-for="metric in metrics" :key="metric.title" v-bind="metric" variant="report" trend-label="" />
         </section>
         <NAlert v-if="report.summary.review_count" type="warning" :bordered="false">
           {{ report.summary.review_count }} 份原料有待核对指标，对应数值暂缓计入汇总。
         </NAlert>
         <div class="profile-charts">
-          <ProfileCuttingTrend kind="production" :rows="report.trend" :hourly="report.granularity === 'hour'" :busy="updating" />
-          <ProfileCuttingTrend kind="processing" :rows="report.trend" :hourly="report.granularity === 'hour'" :busy="updating" />
+          <ProfileCuttingTrend kind="production" :applied-period="appliedPeriod" :rows="report.trend" :hourly="report.granularity === 'hour'" :busy="updating" />
+          <ProfileCuttingTrend kind="processing" :applied-period="appliedPeriod" :rows="report.trend" :hourly="report.granularity === 'hour'" :busy="updating" />
         </div>
         <ReportTrendPanel title="生产明细" :subtitle="appliedPeriod" :show-chart="false" fit-table-content
           :height="report.items.length ? 0 : 128" :has-data="report.items.length > 0"
           :empty="!report.items.length" empty-title="所选日期内暂无完工记录" retry-label="">
-          <template #actions>
-            <ReportDataStatus :meta="report.meta" :busy="loading" @refresh="reload" />
-          </template>
           <template #table>
             <AppReportTable :items="report.items" :columns="columns" :row-key="row => row.lot_no" :max-height="null"
               :total="report.total" :page="report.page" :page-size="report.page_size" :loading="updating" @page="changePage" />
@@ -161,10 +196,5 @@ const columns: DataTableBaseColumn<ProfileCuttingLot>[] = [
 </template>
 
 <style scoped>
-.profile-report{display:grid;gap:var(--space-4);min-width:0}
-.profile-report>.panel{margin:0}
-.profile-query{width:min(100%,384px)}
-.profile-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--space-4)}
-.profile-metrics :deep(.home-kpi--report){min-height:120px;grid-template-rows:auto auto}
-.profile-charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-3)}
+.profile-charts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-4); }
 </style>

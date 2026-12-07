@@ -20,7 +20,7 @@ const props = defineProps({
 })
 const emit = defineEmits<{ 'update:modelValue': [value: string]; change: [event: ChangeEvent] }>()
 const control = ref<DatePickerInst | null>(null)
-const open = ref(false)
+const open = defineModel<boolean>('open', { default: false })
 const invalid = ref(false)
 const valueFormat = computed(() => props.mode === 'month' ? 'yyyy-MM' : 'yyyy-MM-dd')
 
@@ -41,6 +41,8 @@ function handleInvalid() {
   invalid.value = true
   control.value?.focus()
 }
+
+defineExpose({ focus: () => control.value?.focus() })
 
 watch(() => props.modelValue, () => { invalid.value = false })
 watch(() => props.disabled, (disabled) => { if (disabled) open.value = false })

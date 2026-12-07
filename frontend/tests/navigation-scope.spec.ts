@@ -15,6 +15,7 @@ import AppSelect from '../src/components/AppSelect.vue'
 import { useAutomationSchedules } from '../src/composables/useAutomationSchedules'
 import { useDeviceSelection } from '../src/composables/useDeviceSelection'
 import AdminLayout from '../src/layouts/AdminLayout.vue'
+import SearchModal from '../src/layouts/modules/global-search/components/search-modal.vue'
 import WorkerLayout from '../src/layouts/WorkerLayout.vue'
 import { setupI18n } from '../src/locales'
 import router from '../src/router'
@@ -97,7 +98,7 @@ test('the home overview loads profile cutting this month and opens its report', 
         { period: '2020-01-01T00:00:00', lot_count: 100, cut_length_m: 200, part_count: 300 },
       ],
       summary: { lot_count: 105, cut_length_m: 212.345, part_count: 300 },
-      meta: { report_data: { stale: false, refreshing: false, refresh_failed: false, source: 'snapshot' } },
+      meta: { report_data: { data_as_of: `${month}-02T08:00:00+08:00`, stale: false, refreshing: false, refresh_failed: false, source: 'snapshot' } },
     } })
   })
   const pinia = createPinia()
@@ -114,11 +115,38 @@ test('the home overview loads profile cutting this month and opens its report', 
   expect(calls).toEqual([{ line: profile.id, refresh: null }, { line: profile.id, refresh: 'true' }])
   expect(card().findAll('.home-kpi').map(metric => metric.attributes('aria-label')))
     .toEqual(['完工原料：5 份', '切割长度：12.345 米', '套料零件：暂无数据'])
+  expect(card().text()).toContain(`数据截至 ${month.replace('-', '年')}月02日 08:00:00`)
+  expect(wrapper.get('.overview-period').text()).toContain(`${month.replace('-', '年')}月`)
   await card().get('button[aria-label="进入产线：型材切割"]').trigger('click')
   await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('profile-cutting-report'))
   const menus = useRouteStore(pinia)
   expect(menus.primaryKey).toBe(`line:${profile.id}`)
   expect(menus.getSelectedMenuKeyPath(menus.primaryKey, menus.navigationMenus)).toEqual([`line:${profile.id}`])
+})
+
+test('global search opens the current keyword result when Enter immediately follows typing', async () => {
+  const mountSearch = () => mount(SearchModal, {
+    props: { show: true },
+    global: {
+      plugins: [router, createPinia(), { install: setupSoybeanComponents }, { install: setupI18n }],
+      stubs: { teleport: true },
+    },
+  })
+  const wrapper = mountSearch()
+  const field = wrapper.get('input')
+  await field.setValue('文件派发')
+  await vi.waitFor(() => expect(wrapper.text()).toContain('文件派发'))
+  await field.setValue('配置诊断')
+  await field.trigger('keydown', { key: 'Enter' })
+  await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('configuration-diagnostics'))
+  wrapper.unmount()
+  const reopened = mountSearch()
+  const reopenedField = reopened.get('input')
+  await reopenedField.setValue('焊接')
+  expect(reopened.text()).toContain('焊接A · 焊接生产报表')
+  await reopenedField.trigger('keydown', { key: 'Enter' })
+  await vi.waitFor(() => expect(router.currentRoute.value.query.line).toBe('weld-a'), { timeout: 4000 })
+  expect(getDeviceId()).toBe('weld-a')
 })
 
 test('shared modules keep their navigation selection and their own secondary menus', async () => {
@@ -164,7 +192,7 @@ test('switching lines updates the route, the visible capabilities and the reques
   expect(menus.getSelectedMenuKeyPath(menus.primaryKey, menus.navigationMenus)).toEqual(['type:welding', 'line:weld-a'])
   await router.push('/admin/welding/home?start=2026-09-01&end=2026-09-02&device_no=0&project_no=P1')
   expect(router.currentRoute.value.path).toBe('/admin/welding/reports')
-  expect(router.currentRoute.value.query).toEqual({ start: '2026-09-01', end: '2026-09-02', device_no: '0', project_no: 'P1' })
+  expect(router.currentRoute.value.query).toEqual({ line: 'weld-a', start: '2026-09-01', end: '2026-09-02', device_no: '0', project_no: 'P1' })
   await selection.enterLine('weld-a')
   expect(router.currentRoute.value.query).toMatchObject({ device_no: '0', project_no: 'P1' })
 
@@ -184,13 +212,17 @@ test('switching lines updates the route, the visible capabilities and the reques
 test('same-type switches preserve the applied query and cancelled navigation restores the old scope', async () => {
   const selection = mountSelection()
   await selection.enterLine('cut-b')
-  await router.push('/admin/reports/workshop')
-  const stop = registerDeviceSwitchQuery('workshop-report', () => ({ start_date: '2026-11-01' }))
+  await router.push('/admin/reports/workshop?start=2026-11-01&end=2026-11-02&chart=line&page=3&task=T1&task_line=cut-b')
+  const stop = registerDeviceSwitchQuery('workshop-report', () => ({
+    start: '2026-11-01', end: '2026-11-02', chart: 'line',
+    page: undefined, task: undefined, task_line: undefined,
+  }))
   try {
-    await selection.switchDevice('cut-a')
-    expect(router.currentRoute.value.query).toMatchObject({ start_date: '2026-11-01' })
+    await selection.enterLine('cut-a')
+    expect(router.currentRoute.value.name).toBe('workshop-report')
+    expect(router.currentRoute.value.query).toEqual({ line: 'cut-a', start: '2026-11-01', end: '2026-11-02', chart: 'line' })
     expect(getDeviceId()).toBe('cut-a')
-    await selection.switchDevice('cut-b')
+    await selection.enterLine('cut-b')
     expect(getDeviceId()).toBe('cut-b')
     const removeGuard = router.beforeEach(() => false)
     try {
@@ -323,7 +355,7 @@ test('report query changes preserve scroll and reuse the tab, then closing it re
   shell.append(previous)
   document.body.append(shell)
   const { default: ThemeTabs } = await import('../src/layouts/modules/ThemeTabs.vue')
-  const wrapper = mount(ThemeTabs, { global: { plugins: [pinia, router, { install: setupSoybeanComponents }] } })
+  const wrapper = mount(ThemeTabs, { attachTo: document.body, global: { plugins: [pinia, router, { install: setupSoybeanComponents }] } })
   try {
     await router.push('/admin/settings/database')
     await router.push('/admin/reports/leadership')
@@ -336,6 +368,19 @@ test('report query changes preserve scroll and reuse the tab, then closing it re
     expect(wrapper.findAll('[role="tab"]').map(tab => tab.text())).toEqual(['首页', '数据库配置', '领导报表'])
     const active = wrapper.get('[role="tab"][aria-selected="true"]')
     expect(active.text()).toBe('领导报表')
+    const databaseTab = wrapper.findAll('[role="tab"]').find(tab => tab.text() === '数据库配置')!
+    active.element.focus()
+    await active.trigger('keydown', { key: 'ArrowLeft' })
+    expect(document.activeElement).toBe(databaseTab.element)
+    await databaseTab.trigger('keydown', { key: 'ArrowRight' })
+    expect(document.activeElement).toBe(active.element)
+    const removeGuard = router.beforeEach(() => false)
+    try {
+      await active.trigger('keydown', { key: 'Delete' })
+      await flushPromises()
+      expect(wrapper.get('[role="tab"][aria-selected="true"]').element).toBe(active.element)
+      expect(document.activeElement).toBe(active.element)
+    } finally { removeGuard() }
     useThemeStore(pinia).tab.closeTabByMiddleClick = false
     await active.trigger('mousedown', { button: 1 })
     expect(router.currentRoute.value.query.start_date).toBe('2026-10-01')
@@ -344,6 +389,7 @@ test('report query changes preserve scroll and reuse the tab, then closing it re
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/admin/settings/database')
     expect(wrapper.get('[role="tab"][aria-selected="true"]').text()).toBe('数据库配置')
+    expect(document.activeElement).toBe(databaseTab.element)
   } finally {
     shell.remove()
     Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
@@ -353,8 +399,9 @@ test('report query changes preserve scroll and reuse the tab, then closing it re
 test('route guards use registered line identifiers and still enforce the user role', async () => {
   const controls = mountSelection()
   await router.push('/admin/welding/reports/daily')
-  expect(router.currentRoute.value.name).toBe('cutting-home')
-  expect(getDeviceId()).toBe('cut-a')
+  expect(router.currentRoute.value.name).toBe('welding-report')
+  expect(router.currentRoute.value.query.line).toBe('weld-a')
+  expect(getDeviceId()).toBe('weld-a')
   await controls.switchDevice('weld-a')
   expect(router.currentRoute.value.name).toBe('welding-report')
   expect(getDeviceId()).toBe('weld-a')
@@ -362,10 +409,18 @@ test('route guards use registered line identifiers and still enforce the user ro
   expect(router.currentRoute.value.name).toBe('welding-report')
   expect(router.currentRoute.value.query).toMatchObject({ start: '2026-09-01', end: '2026-09-02' })
   await router.push('/admin/cutting/home')
-  expect(router.currentRoute.value.name).toBe('welding-report')
+  expect(router.currentRoute.value.name).toBe('cutting-home')
   await controls.switchDevice('cut-b')
   expect(router.currentRoute.value.name).toBe('cutting-home')
   expect(getDeviceId()).toBe('cut-b')
+  await router.push('/admin/reports/leadership?line=cut-a&start=2026-12-01&end=2026-12-03')
+  expect(getDeviceId()).toBe('cut-a')
+  expect(router.currentRoute.value.query.line).toBe('cut-a')
+  await router.push('/admin/reports/leadership?line=weld-a')
+  expect(router.currentRoute.value.name).toBe('admin-home')
+  expect(router.currentRoute.value.query.report_line_unavailable).toBe('1')
+  expect(getDeviceId()).toBe('cut-a')
+  await controls.enterLine('cut-b')
   session.user = { user_id: 'worker', username: 'worker', display_name: '工人', role: 'worker', active: true }
   await router.push('/admin/welding/reports/daily')
   expect(router.currentRoute.value.path).toBe('/worker/tasks')

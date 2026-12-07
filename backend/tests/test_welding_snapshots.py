@@ -4,6 +4,8 @@ from contextlib import contextmanager
 from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 import logging
+from types import SimpleNamespace
+from unittest.mock import Mock
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -14,12 +16,13 @@ from app.database.postgres import execution_scope
 from tests.postgres_fixtures import state_settings
 from app.database.coordination import CoordinationRepository
 from app.database.mysql import MySqlUnavailable
+from app.modules.welding.export import WeldingExport
 from app.modules.welding.repository import JOB_FIELDS, PART_FIELDS, WeldingRepository, job_rows
 from app.modules.welding.models import WeldingQuery
 from app.runtime.application import build_runtime
 from app.runtime.database import database_context
 from app.modules.reports.provider import report_provider
-from app.modules.welding.service import JOB_SNAPSHOT_LIMIT, WeldingService
+from app.modules.welding.service import JOB_SNAPSHOT_LIMIT, WeldingService, WorkpieceSnapshotChanged
 from app.modules.reports.snapshots import SnapshotRefreshBusy, SnapshotRefreshRejected
 from app.worker import WorkerProcess
 from app.scheduler import SchedulerProcess
@@ -121,9 +124,9 @@ def test_welding_report_distinguishes_zero_activity_from_unusable_source_records
         return {**summary, 'job_count': 0, 'source_rows': invalid_rows, 'invalid_time_rows': invalid_rows}, [], [], [], association
 
     monkeypatch.setattr(source, 'statistics', stub)
-    assert service.report('daily', query(), live=True)['summary']['job_count'] == 0
+    assert service._read_report('daily', query(), mode='snapshot')['summary']['job_count'] == 0
     invalid_rows = 4
-    assert service.report('daily', query(), live=True)['summary']['job_count'] == 0
+    assert service._read_report('daily', query(), mode='snapshot')['summary']['job_count'] == 0
     verified, invalid = [record for record in caplog.records if hasattr(record, 'operations_quality')]
     assert verified.levelno == logging.INFO and verified.operations_quality['state'] == 'verified'
     assert invalid.levelno == logging.ERROR and invalid.operations_quality['missing_count'] == 4
@@ -153,7 +156,7 @@ def test_snapshot_sort_and_paging_match_live_aggregates(configured, aggregate_gr
     stored = snapshots.get(service._snapshot_key(selected, 'page:daily'))
     live = WeldingService(cfg, source)
     count = len(equipment if kind == 'equipment' else daily)
-    expected = [live.report(kind, selected.model_copy(update={'page': page}), live=True)
+    expected = [live._read_report(kind, selected.model_copy(update={'page': page}), mode='snapshot')
                 for page in range(1, count // 2 + 1)]
     before = source.calls.copy()
     source.down = True
@@ -567,8 +570,37 @@ def test_page_refreshes_share_sampled_source_info_without_reusing_old_business_s
     assert source.calls['source'] == 2
     assert third['meta']['data_updated_at']['jobs'] == source.revision
     # Export remains a new source read and never consumes sampled page metadata.
-    service.report('daily', query(), export_limit=100)
+    service.read_for_export('daily', query(), row_limit=100)
     assert source.calls['source'] == 3
+
+
+def test_export_reads_the_source_independently_of_a_ready_page_snapshot(tmp_path):
+    settings = welding_settings(project_root=tmp_path)
+    source = Source()
+    snapshots = Mock(spec=ReportSnapshotRepository)
+    snapshots.get.return_value = None
+
+    def save(snapshot):
+        snapshots.get.return_value = snapshot
+
+    snapshots.save.side_effect = save
+    service = WeldingService(settings, source, snapshots=snapshots)
+    exporter = WeldingExport(settings, service)
+    selected = query()
+    page = service.page('jobs', selected)
+    assert exporter.read_report('jobs', selected, 'csv')['data_version'] == page['data_version']
+
+    source.count = 9
+    exported = exporter.read_report('jobs', selected, 'csv')
+    assert exported['summary']['job_count'] == 9
+    assert exported['data_version'] != page['data_version']
+    assert 'report_data' not in exported['meta']
+
+    source.down = True
+    assert service.page('jobs', selected)['data_version'] == page['data_version']
+    with pytest.raises(MySqlUnavailable, match='源库暂不可用'):
+        exporter.read_report('jobs', selected, 'csv')
+    snapshots.save.assert_called_once()
 
 
 def test_exports_bypass_snapshots_and_do_not_replace_current_page_version(configured):
@@ -582,13 +614,13 @@ def test_exports_bypass_snapshots_and_do_not_replace_current_page_version(config
     assert first['meta']['report_data']['data_version'] == first['data_version']
     before = source.calls['summary']
     for kind in ('jobs', 'parts', 'daily', 'equipment'):
-        report = service.report(kind, query(), export_limit=100)
+        report = service.read_for_export(kind, query(), row_limit=100)
         assert 'report_data' not in report['meta']
         if kind == 'jobs':
             assert report['data_version'] == first['data_version']
     assert source.calls['summary'] == before + 4
     source.count = 9
-    assert service.report('jobs', query(), export_limit=100)['data_version'] != first['data_version']
+    assert service.read_for_export('jobs', query(), row_limit=100)['data_version'] != first['data_version']
     assert service.page('jobs', query())['data_version'] == first['data_version']
     assert snapshots.get(service._snapshot_key(query(), 'page:jobs')).data_version == stored.data_version
 
@@ -751,6 +783,45 @@ def test_large_jobs_scope_retains_bounded_paging_and_same_scope_totals(configure
     queue.finish_task(task, owner)
     assert service.page('jobs', selected)['items'][0]['id'] == 2
     assert service.page('jobs', selected)['total'] == JOB_SNAPSHOT_LIMIT
+
+
+def test_workpiece_snapshot_keeps_complete_details_within_page_budget(tmp_path, monkeypatch):
+    monkeypatch.setattr('app.modules.welding.service.WORKPIECE_PAGE_JOB_BUDGET', 5)
+    records = {}
+    snapshots = SimpleNamespace(get=lambda key: records.get(key.values),
+                                save=lambda snapshot: records.update({snapshot.key.values: snapshot}))
+    source = Source()
+    workpieces = [{'serial_number': serial, 'job_count': count}
+                  for serial, count in [('large', 100_000), ('skipped', 4), ('fits', 3), ('small', 2)]]
+    monkeypatch.setattr(source, 'workpieces', lambda session, selected: workpieces, raising=False)
+
+    jobs_read = []
+
+    def jobs(session, selected, *, limit, total, workpiece_only, workpiece_serials):
+        assert session is source and workpiece_only
+        jobs_read.append((workpiece_serials, total, limit))
+        return [{'id': row_id, 'serial_number': serial, 'workpiece_serial': serial}
+                for serial, count in [('small', 2), ('fits', 3)] for row_id in range(1, count + 1)], total
+
+    monkeypatch.setattr(source, 'jobs', jobs)
+    service = WeldingService(welding_settings(project_root=tmp_path), source, snapshots=snapshots)
+    selected = query()
+    report = service.workpieces_page(selected)
+    assert report['items'] == workpieces
+    assert report['workpiece_jobs_limited'] is True
+    assert 'workpiece_jobs' not in report
+    assert jobs_read == [(('small', 'fits'), 5, 6)]
+
+    source.down = True
+    version = report['workpiece_snapshot_version']
+    detail = service.workpiece_jobs_from_snapshot(selected, 'fits', version, 2, 2)
+    assert detail['total'] == 3 and [job['id'] for job in detail['items']] == [3]
+    assert detail['report_data']['data_as_of'] == report['meta']['report_data']['data_as_of']
+    with pytest.raises(ValueError, match='未纳入明细快照'):
+        service.workpiece_jobs_from_snapshot(selected, 'large', version, 1, 2)
+    with pytest.raises(WorkpieceSnapshotChanged, match='当前工件不在这版报表'):
+        service.workpiece_jobs_from_snapshot(selected, 'absent', version, 1, 2)
+    assert len(jobs_read) == 1
 
 
 def test_default_snapshot_queues_analysis_separately_and_uses_visible_version(configured, monkeypatch):

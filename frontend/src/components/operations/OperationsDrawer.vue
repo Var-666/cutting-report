@@ -129,8 +129,8 @@ async function copyLog() {
             <h3>{{ operationMessage(record) }}</h3>
           </div>
           <div v-if="explanation" class="explanation">
-            <h4>发生了什么</h4><p>{{ explanation.meaning }}</p>
-            <h4>有什么影响</h4><p>{{ explanation.impact }}</p>
+            <p v-if="explanation.meaning !== operationMessage(record)">{{ explanation.meaning }}</p>
+            <template v-if="explanation.impact"><h4>影响</h4><p>{{ explanation.impact }}</p></template>
             <h4>建议怎么处理</h4><p>{{ explanation.action }}</p>
           </div>
           <dl class="details">

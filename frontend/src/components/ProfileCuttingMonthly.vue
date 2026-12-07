@@ -63,13 +63,10 @@ const columns: DataTableBaseColumn<ProfileCuttingBucket>[] = [
 </script>
 
 <template>
-  <ReportTrendPanel title="月度型材切割汇总" subtitle="近 12 个月 · 切割长度趋势" chart-label="月度切割长度趋势"
+  <ReportTrendPanel title="月度型材切割汇总" subtitle="近 12 个月" chart-label="月度切割长度趋势"
     :summary-table-rows="rows.length || undefined" fit-table-content :has-data="rows.length > 0" :loading="updating" :error="error"
     :loading-title="preparing ? '后台正在准备月度汇总' : '正在读取月度汇总'"
-    error-title="月度汇总读取失败" @retry="refresh += 1">
-    <template #actions>
-      <ReportDataStatus :meta="monthly?.meta" :busy="loading" @refresh="refresh += 1" />
-    </template>
+    error-title="月度汇总读取失败" empty-message="" @retry="refresh += 1">
     <template #chart>
       <ReportChart v-if="rows.length" :option="option" label="月度切割长度趋势" aria-hidden="true" />
     </template>
@@ -84,6 +81,7 @@ const columns: DataTableBaseColumn<ProfileCuttingBucket>[] = [
       </AppReportTable>
     </template>
     <template #footer>
+      <ReportDataStatus v-if="!error" status-only :meta="monthly?.meta" />
       <p v-if="error && rows.length" class="monthly-error" role="alert">{{ error }}</p>
     </template>
   </ReportTrendPanel>

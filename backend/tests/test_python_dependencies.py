@@ -124,7 +124,7 @@ esac
     assert ('up -d' in called) != mismatch
     assert (result.returncode != 0) == mismatch
     if not mismatch:
-        assert 'up -d --no-build --pull never --force-recreate app scheduler worker automation' in called
+        assert 'up -d --no-deps --no-build --pull never --remove-orphans --force-recreate --wait --wait-timeout 180 app' in called
 
 
 @pytest.mark.parametrize('existing', ['new', 'valid', 'unsupported', 'shared', 'invalid-directory'])

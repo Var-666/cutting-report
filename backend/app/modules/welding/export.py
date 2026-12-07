@@ -86,8 +86,8 @@ class WeldingExport:
 
     def read_report(self, kind: WeldingExportType, query: WeldingQuery, format: str) -> dict:
         limit = 100000 if format == 'csv' else 5000
-        report = self.service.report('jobs' if kind == 'production' else kind, query, export_limit=limit + 1,
-                                     include_closing_comparison=format != 'csv' and not data_only_export(kind, query))
+        report = self.service.read_for_export('jobs' if kind == 'production' else kind, query, row_limit=limit + 1,
+                                              include_closing_comparison=format != 'csv' and not data_only_export(kind, query))
         if report['total'] > limit or len(report['items']) > limit:
             raise ValueError(f'当前筛选结果超过{limit:,}行，请缩小日期或筛选范围后导出')
         return report

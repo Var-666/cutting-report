@@ -1,4 +1,5 @@
 import type { ProductionLine } from '../types/devices'
+import type { RouteLocationNormalized } from 'vue-router'
 
 const lineTypes: Partial<Record<string, { name: string; home: string; icon: string }>> = {
   cutting: { name: '切割', home: '/admin/cutting/home', icon: 'laser-cutter' },
@@ -27,4 +28,8 @@ export function selectedLineType(items: ProductionLine[], id: string) {
 export function lineHome(items: ProductionLine[], id: string) {
   const line = items.find(item => item.id === id)
   return line?.home_path || lineTypes[selectedLineType(items, id)]?.home || '/admin/home'
+}
+
+export function routeLineType({ name, meta }: { name: RouteLocationNormalized['name'] | null; meta: RouteLocationNormalized['meta'] }) {
+  return name === 'cutting-dispatch' ? undefined : meta.line
 }

@@ -223,12 +223,14 @@ class WeldingWorkpieceRow(BaseModel):
 
 
 class WeldingWorkpiecesReport(WeldingProductionReport[WeldingWorkpieceRow]):
-    pass
+    workpiece_snapshot_version: str | None = None
+    workpiece_jobs_limited: bool = False
 
 
 class WeldingWorkpieceJobs(BaseModel):
     items: list[WeldingJobRow]
     total: int
+    report_data: ReportDataMeta | None = None
 
 
 class WeldingPartsReport(WeldingReport[WeldingPartRow]):

@@ -35,14 +35,12 @@ class CuttingReportProvider:
             self.leadership.on_snapshot_saved = self.invalidate_leadership
 
     def invalidate_energy(self, start: date, end: date) -> None:
-        self.snapshot_service.repository.invalidate(self.settings.device_id, self.source_identity(),
+        self.snapshot_service.invalidate(self.source_identity(),
             ('equipment', 'energy:day', 'energy:tasks', 'energy:range', 'energy:month', 'energy:monthly-range'),
-            start=start.isoformat(), end=end.isoformat())
-        self.snapshot_service.revision.publish()
+            start=start, end=end)
 
     def invalidate_leadership(self) -> None:
-        self.snapshot_service.repository.invalidate(self.settings.device_id, self.source_identity(), ('leadership', 'leadership-range'))
-        self.snapshot_service.revision.publish()
+        self.snapshot_service.invalidate(self.source_identity(), ('leadership', 'leadership-range'))
 
     def source_identity(self) -> str:
         if self._source is None:

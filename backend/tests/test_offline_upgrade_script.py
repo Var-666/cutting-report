@@ -28,9 +28,7 @@ def upgrade(tmp_path):
     (new / 'images/runtime.tar.gz').write_bytes(b'archive stand-in')
     update_script = new / 'scripts/linux/update_offline_docker.sh'
     shutil.copy(ROOT / 'scripts/linux/update_offline_docker.sh', update_script)
-    starter = new / 'scripts/linux/start_offline_docker.sh'
-    starter.write_text('#!/bin/sh\nprintf \'["START_NEW"]\\n\' >> "$UPGRADE_TEST_LOG"\n')
-    starter.chmod(0o755)
+    shutil.copy(ROOT / 'scripts/linux/start_offline_docker.sh', new / 'scripts/linux')
     log = tmp_path / 'calls.jsonl'
     env = {**os.environ, 'PATH': str(binary) + os.pathsep + os.environ['PATH'],
            'UPGRADE_TEST_LOG': str(log), 'UPGRADE_TEST_OLD': str(old),
@@ -85,6 +83,8 @@ elif a[0]=='compose':
         if os.environ.get('UPGRADE_TEST_FAIL_ACTION')==action:sys.exit(19)
         print(json.dumps({'result': 'ready' if action=='check' else 'verified','tables':{'fixture':{}}}))
 elif a[0]=='run':
+    if '--entrypoint' in a:
+        sys.exit(1 if os.environ.get('UPGRADE_TEST_IMAGE_MISMATCH') else 0)
     if any('/release:ro' in x for x in a):
         code=sys.stdin.read().replace("Path('/release')",'Path('+repr(os.environ['UPGRADE_TEST_NEW'])+')')
         code=code.replace("'/old.env'",repr(str(Path(os.environ['UPGRADE_TEST_OLD'])/'.env')))
@@ -103,8 +103,6 @@ elif a[0]=='run':
     docker.chmod(0o755)
 
     def run(**changes):
-        if changes.pop('USE_ACTUAL_STARTER', False):
-            shutil.copy(ROOT / 'scripts/linux/start_offline_docker.sh', starter)
         pg = '\n'.join(f'{key}=test-only' for key in (
             'POSTGRES_HOST','POSTGRES_PORT','POSTGRES_DATABASE','POSTGRES_USER',
             'POSTGRES_PASSWORD','POSTGRES_BOOTSTRAP_PASSWORD','POSTGRES_MIGRATOR_PASSWORD'))+'\n'
@@ -132,13 +130,15 @@ def actions(calls):
 
 def test_pg_update_checks_current_schema_before_starting_roles(upgrade):
     run, _ = upgrade
-    result, calls = run(USE_ACTUAL_STARTER=True)
+    result, calls = run()
     assert result.returncode == 0, result.stdout + result.stderr
     assert actions(calls) == ['schema', 'status']
     schema = next(i for i, call in enumerate(calls) if 'schema' in call)
     status = next(i for i, call in enumerate(calls) if 'status' in call)
     start = next(i for i, call in enumerate(calls) if '--force-recreate' in call)
-    assert schema < status < start
+    postgres = next(i for i, call in enumerate(calls) if 'up' in call and call[-1] == 'postgres')
+    assert schema < postgres < status < start
+    assert '--no-recreate' in calls[postgres]
     assert calls[start][calls[start].index('up') + 1:] == [
         '-d', '--no-deps', '--no-build', '--pull', 'never', '--remove-orphans',
         '--force-recreate', '--wait', '--wait-timeout', '180', 'app',
@@ -151,12 +151,14 @@ def test_pg_update_backs_up_then_appends_schema_without_reimporting(upgrade, com
     run, backups = upgrade
     result, calls = run(**({'UPGRADE_TEST_OLD_COMBINED': '1'} if combined else {}))
     assert result.returncode == 0, result.stdout + result.stderr
-    assert actions(calls) == ['schema']
+    assert actions(calls) == ['schema', 'status']
+    preflight = next(i for i, call in enumerate(calls) if '--entrypoint' in call)
     stop = next(i for i,c in enumerate(calls) if 'stop' in c)
     dump = next(i for i,c in enumerate(calls) if any('pg_dump' in x for x in c))
     archive = next(i for i,c in enumerate(calls) if any('tar -czf' in x for x in c))
     schema = next(i for i,c in enumerate(calls) if 'schema' in c)
-    assert stop < dump < archive < schema < calls.index(['START_NEW'])
+    start = next(i for i, call in enumerate(calls) if '--force-recreate' in call)
+    assert preflight < stop < dump < archive < schema < start
     assert calls[stop][calls[stop].index('stop') + 1:] == (
         ['app'] if combined else ['app', 'scheduler', 'worker', 'automation']
     )
@@ -176,18 +178,33 @@ def test_pg_update_refuses_unsafe_inputs_before_stopping(upgrade, failure):
     assert 'private-new-password' not in result.stdout + result.stderr
 
 
+def test_pg_update_rejects_mismatched_application_image_before_stopping(upgrade):
+    run, backups = upgrade
+    result, calls = run(UPGRADE_TEST_IMAGE_MISMATCH='1')
+    assert result.returncode != 0
+    assert '阶段：预检查' in result.stderr
+    assert '请导入使用当前 uv.lock 构建的配套镜像' in result.stderr
+    preflight = next(call for call in calls if '--entrypoint' in call)
+    assert preflight[preflight.index('--entrypoint') + 1:] == [
+        '/usr/local/bin/cutting-entrypoint', 'cutting-report:local', 'test', '-r', '/opt/python-project.sha256',
+    ]
+    assert not any('stop' in call or 'up' in call for call in calls)
+    assert not actions(calls)
+    assert not list(backups.glob('cutting-before-update-*'))
+
+
 @pytest.mark.parametrize('failure', ['UPGRADE_TEST_FAIL_PG_BACKUP', 'UPGRADE_TEST_FAIL_ACTION'])
 def test_pg_update_failed_backup_or_schema_does_not_start(upgrade, failure):
     run, _ = upgrade
     result, calls = run(**{failure:'schema' if failure.endswith('ACTION') else '1'})
     assert result.returncode != 0
-    assert ['START_NEW'] not in calls
+    assert not any('--force-recreate' in call for call in calls)
     assert not any('down' in c or 'prune' in c for c in calls)
 
 
 def test_pg_update_failed_health_stops_new_roles_and_keeps_backup(upgrade):
     run, backups = upgrade
-    result, calls = run(USE_ACTUAL_STARTER=True, UPGRADE_TEST_FAIL_HEALTH='1')
+    result, calls = run(UPGRADE_TEST_FAIL_HEALTH='1')
     assert result.returncode != 0
     assert any('--force-recreate' in c for c in calls)
     stops = [c[c.index('stop') + 1:] for c in calls if 'stop' in c]

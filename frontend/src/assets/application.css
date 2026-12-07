@@ -2,5 +2,6 @@
 @import './style.css' layer(legacy);
 @import './content-tables.css' layer(legacy);
 @import './soybean.css';
+@import './production-report.css';
 
 @import '../vendor/soybean-admin/transition.css';

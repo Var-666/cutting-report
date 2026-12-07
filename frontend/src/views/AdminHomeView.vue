@@ -68,7 +68,6 @@ const energySummary = computed<Partial<EnergyMonthReport['summary']>>(() => ener
 const energyConnected = computed(() => energy.value?.energy_connected !== false)
 const electricity = computed(() => energySummary.value.electricity?.value)
 const gas = computed(() => energySummary.value.gas?.value)
-const openAlarms = computed(() => incidents.value.filter((item) => item.status === 'open'))
 const metricSeries = computed(() => ({
   tasks: dailyRecords.value.map((item) => item.task_count),
   length: dailyRecords.value.map((item) => item.cut_length_m),
@@ -104,11 +103,6 @@ const timeComparison = computed(() => comparisonStatus(total.value.work_time_sec
 const overviewStatus = computed(() => !overview.value ? '' : moduleErrors.value.production ? '刷新失败'
   : overviewLoading.value || overviewFreshness.value.refreshing ? '正在更新' : overview.value.source_mode === 'demo' ? '演示数据'
   : overviewFreshness.value.stale ? '历史结果' : total.value.task_count === 0 ? '本月无生产记录' : '')
-const insightTrend = computed(() => {
-  if (lengthComparison.value.direction === 'flat') return lengthComparison.value.text === '暂无上月对比' ? '暂无可比较的切割长度数据' : '切割长度与上月持平'
-  return `切割长度${lengthComparison.value.direction === 'up' ? '高于' : '低于'}上月 ${lengthComparison.value.text.match(/<?\d+(?:\.\d+)?%/)?.[0] || ''}`
-})
-const insightAdvice = computed(() => openAlarms.value.length ? '优先处理未解除设备告警' : moduleErrors.value.energy ? '能耗数据暂未能更新' : !energyConnected.value ? '当前设备尚未接入能耗仪表' : electricity.value == null || gas.value == null ? '先核对能耗数据是否完整' : '持续关注生产与能耗变化')
 
 function reportPeriod(item: ReportJob | null) {
   if (!item?.report_date) return '--'
@@ -128,6 +122,7 @@ function renderCharts() {
     const rows = dailyRecords.value.slice(-7)
     trendChart.setOption<EChartsOption>({
       animationDuration: app.reducedMotion ? 0 : 300,
+      textStyle: { fontFamily: theme.value.fontFamily },
       color: [theme.value.primaryColor, theme.value.successColor],
       tooltip: { trigger: 'axis', borderWidth: 0, backgroundColor: theme.value.popoverColor, textStyle: { color: theme.value.textColor1, fontSize: 12 } },
       legend: { top: 4, right: 8, itemWidth: 11, itemHeight: 7, textStyle: { color: theme.value.textColor3, fontSize: 12 } },
@@ -146,6 +141,7 @@ function renderCharts() {
     const idle = Math.max(0, elapsedDays.value - active)
     statusChart.setOption<EChartsOption>({
       animationDuration: app.reducedMotion ? 0 : 300,
+      textStyle: { fontFamily: theme.value.fontFamily },
       color: [theme.value.successColor, theme.value.dividerColor],
       tooltip: { backgroundColor: theme.value.popoverColor, borderColor: theme.value.borderColor, textStyle: { color: theme.value.textColor1 }, trigger: 'item', formatter: '{b}：{c} 天' },
       series: [{ type: 'pie', radius: ['61%', '79%'], center: ['50%', '50%'], label: { show: false }, emphasis: { scaleSize: 3 }, data: [{ name: '生产日', value: active }, { name: '无生产记录', value: idle || 0.001 }] }],
@@ -303,7 +299,7 @@ onBeforeUnmount(() => {
           </div>
         </Transition>
       </NCard>
-      <NCard :bordered="false" size="small" class="card-wrapper bg-container xl:max-h-300px xl:col-span-2" content-class="min-h-0 overflow-hidden" aria-labelledby="reports-card-title">
+      <NCard :bordered="false" size="small" class="card-wrapper bg-container xl:max-h-300px" content-class="min-h-0 overflow-hidden" aria-labelledby="reports-card-title">
         <template #header><HomeSectionHeader heading-id="reports-card-title" title="最近生成报告" icon="file" to="/admin/reports/center" :action="`查看全部${historyTotal ? ` ${historyTotal}` : ''}`" /></template>
         <Transition name="fade" mode="out-in">
           <div v-if="historyLoading && !recentReports.length" key="loading" class="h-full min-h-180px flex-center" role="status"><NSpin size="small" /></div>
@@ -324,19 +320,6 @@ onBeforeUnmount(() => {
             <span class="h-36px w-36px flex-center shrink-0 rd-8px bg-primary/10 text-primary"><AppIcon :name="item.icon" :size="20" tone="current" /></span><NText class="flex-1">{{ item.title }}</NText><AppIcon name="chevron-right" :size="16" tone="current" class="text-primary" />
           </RouterLink>
         </nav>
-      </NCard>
-      <NCard :bordered="false" size="small" class="card-wrapper bg-container xl:col-span-2" header-style="padding-bottom: 0" content-style="padding-top: var(--n-padding-bottom)" content-class="flex flex-col justify-center" aria-labelledby="insights-card-title">
-        <template #header><HomeSectionHeader heading-id="insights-card-title" title="智能洞察" icon="sparkles" to="/admin/reports/leadership" action="查看更多" /></template>
-        <Transition name="fade" mode="out-in">
-          <div v-if="(overviewLoading || overviewPreparing) && !overview" key="loading" class="min-h-180px flex-center" role="status"><NSpin size="small" /></div>
-          <NEmpty v-else-if="!overview" key="empty" class="py-24px" description="暂无生产洞察" />
-          <div v-else key="insights" class="grid grid-cols-1 gap-16px sm:grid-cols-2">
-            <div class="flex-y-center gap-12px rd-8px bg-primary/10 p-16px"><AppIcon name="chart" :size="22" tone="current" class="text-primary" /><div class="min-w-0 flex-col-stretch gap-8px"><NText>生产概况</NText><NText depth="3" class="text-12px">本月完成 {{ total.task_count }} 项任务</NText></div></div>
-            <div class="flex-y-center gap-12px rd-8px p-16px" :class="openAlarms.length ? 'bg-error/10 text-error' : 'bg-success/10 text-success'"><AppIcon :name="openAlarms.length ? 'alert' : 'check'" :size="22" tone="current" /><div class="min-w-0 flex-col-stretch gap-8px"><NText>异常发现</NText><NText depth="3" class="text-12px">{{ openAlarms.length ? `发现 ${openAlarms.length} 项未解除告警` : alarmLoading && !alarmStatus ? '正在读取告警' : moduleErrors.alarms ? '告警未能更新' : alarmStatus?.enabled ? '当前未发现异常告警' : '告警监控未启用' }}</NText></div></div>
-            <div class="flex-y-center gap-12px rd-8px bg-primary/10 p-16px"><AppIcon name="trend" :size="22" tone="current" class="text-primary" /><div class="min-w-0 flex-col-stretch gap-8px"><NText>趋势变化</NText><NText depth="3" class="text-12px">{{ insightTrend }}</NText></div></div>
-            <div class="flex-y-center gap-12px rd-8px bg-warning/10 p-16px"><AppIcon name="lightbulb" :size="22" tone="current" class="text-warning" /><div class="min-w-0 flex-col-stretch gap-8px"><NText>建议关注</NText><NText depth="3" class="text-12px">{{ insightAdvice }}</NText></div></div>
-          </div>
-        </Transition>
       </NCard>
     </section>
   </div>

@@ -3,13 +3,14 @@ import { test } from 'vitest'
 import * as Vue from 'vue'
 import { renderToString } from '@vue/server-renderer'
 import { NConfigProvider, darkTheme, useThemeVars } from 'naive-ui'
-import { reportThemeVariables } from '../src/theme/reportVariables.ts'
+import { reportThemeVariables, uiFontFamily } from '../src/theme/reportVariables.ts'
 test('report CSS aliases use actual Naive light/dark surfaces, text, borders and primary contrast', async () => {
   const modes = []
   for (const dark of [false, true]) {
     let vars
     await renderToString(Vue.createSSRApp({ render: () => Vue.h(NConfigProvider, { theme: dark ? darkTheme : null }, { default: () => Vue.h({ setup() { vars = useThemeVars().value; return () => null } }) }) }))
     const aliases = reportThemeVariables(vars)
+    assert.equal(aliases['--font-ui'], uiFontFamily)
     assert.equal(aliases['--text-color-1'], vars.textColor1)
     assert.equal(aliases['--theme-table-header-color'], vars.tableHeaderColor)
     assert.equal(aliases['--theme-on-primary-color'], vars.baseColor)

@@ -73,7 +73,7 @@ function draw() {
   const items = props.trend.items
   chart.setOption({
     animation: false, backgroundColor: 'transparent',
-    textStyle: { color: theme.value.textColor2, fontFamily: 'inherit' },
+    textStyle: { color: theme.value.textColor2, fontFamily: theme.value.fontFamily },
     grid: { left: 48, right: 20, top: 48, bottom: 36 },
     legend: { top: 0, data: ['成功派发', '加工完成'], textStyle: { color: theme.value.textColor2 } },
     tooltip: { trigger: 'axis', backgroundColor: theme.value.popoverColor, borderColor: theme.value.borderColor,

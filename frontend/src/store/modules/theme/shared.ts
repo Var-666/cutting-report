@@ -6,6 +6,7 @@ import { toggleHtmlClass } from '@/utils/common';
 import { localStg } from '@/utils/storage';
 import { overrideThemeSettings, themeSettings } from '@/theme/settings';
 import { themeVars } from '@/theme/vars';
+import { uiFontFamily } from '@/theme/reportVariables';
 
 /** Init theme settings */
 export function initThemeSettings() {
@@ -255,7 +256,8 @@ export function getNaiveTheme(
   const theme: GlobalThemeOverrides = {
     common: {
       ...getNaiveThemeColors(colors, settings.recommendColor),
-      borderRadius: `${settings.themeRadius}px`
+      borderRadius: `${settings.themeRadius}px`,
+      fontFamily: uiFontFamily
     },
     LoadingBar: {
       colorLoading

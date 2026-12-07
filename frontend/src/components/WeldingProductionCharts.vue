@@ -9,6 +9,7 @@ import { getWeldingReport } from '../api/welding'
 import { toError } from '../utils/errors'
 import { weldingProcessOption, weldingProductionTrendOption, type WeldingProductionMetric } from '../utils/weldingChartOptions'
 import { weldingDisplay, weldingProcessRows } from '../utils/weldingReport'
+import ReportDataStatus from './ReportDataStatus.vue'
 import ReportFeedback from './ReportFeedback.vue'
 import ReportPanelState from './ReportPanelState.vue'
 import ReportTrendPanel from './ReportTrendPanel.vue'
@@ -83,7 +84,7 @@ const processes = computed(() => {
     ? [{ ...row, length: row.length, color: palette[index] }] : [])
 })
 const processTotal = computed(() => processes.value.reduce((total, row) => total + row.length, 0))
-const processChart = computed(() => weldingProcessOption(processes.value, processes.value.map(row => row.color), false))
+const processChart = computed(() => weldingProcessOption(processes.value, processes.value.map(row => row.color)))
 const formatLength = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 }).format
 const formatShare = new Intl.NumberFormat('zh-CN', { style: 'percent', maximumFractionDigits: 1 }).format
 const processTotalLabel = computed(() => formatLength(processTotal.value))
@@ -102,6 +103,7 @@ const processTotalLabel = computed(() => formatLength(processTotal.value))
       </template>
       <template #chart><WeldingChart v-if="trendRows.length" :option="trend" :label="chartLabel" aria-hidden="true" /></template>
       <template #footer>
+        <ReportDataStatus v-if="!weekError" status-only :meta="week?.meta" />
         <ReportFeedback v-if="weekError && trendRows.length" type="warning" title="最近 7 天趋势更新失败" :message="weekError" action-label="重试" @action="retryWeek?.()" />
       </template>
     </ReportTrendPanel>

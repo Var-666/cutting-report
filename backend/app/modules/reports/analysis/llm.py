@@ -27,7 +27,7 @@ from app.modules.reports.analysis.brief_validation import validate_brief, valida
 from app.services.llm_usage_service import record_llm_call
 from app.core.request_cancellation import SqlRequestCancelled, current_request_id, sql_request_cancellations
 from app.core.report_deadline import ReportOperationTimeout, ensure_time_remaining, operation_deadline, remaining_seconds
-from app.modules.reports.analysis.execution import analysis_observation, analysis_queue_remaining, analysis_stage, current_analysis_id
+from app.modules.reports.analysis.execution import AnalysisUnavailableError, analysis_observation, analysis_queue_remaining, analysis_stage, current_analysis_id
 from app.services.model_coordination import model_slot
 
 
@@ -246,9 +246,11 @@ def _wait_for_retry(delay: float) -> None:
 
 def request_llm_json(
     settings: Settings, client: httpx.Client, url: str, *, headers: dict[str, str],
-    payload: dict[str, Any], scene: str, database: PostgresDatabase,
+    payload: dict[str, Any], scene: str, database: PostgresDatabase | None,
 ) -> dict[str, Any]:
     """Retry only explicit throttling; share capacity, deadline and usage accounting."""
+    if database is None:
+        raise AnalysisUnavailableError('模型请求缺少应用状态库')
     analysis_id = current_analysis_id() or uuid4().hex
     budget = settings.llm_queue_timeout_seconds + settings.llm_timeout
     outer_remaining = remaining_seconds()
@@ -364,7 +366,7 @@ def _required_content(content: Any) -> bool:
 
 
 class LlmService:
-    def __init__(self, settings: Settings, database: PostgresDatabase) -> None:
+    def __init__(self, settings: Settings, database: PostgresDatabase | None) -> None:
         self.settings = settings
         self.database = database
 

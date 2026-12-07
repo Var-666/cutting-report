@@ -18,7 +18,7 @@ function dispose() { chart?.dispose(); chart = undefined }
 function draw() {
   if (!element.value || !observer) return
   chart ||= init(element.value, darkMode.value ? 'dark' : undefined, { renderer: 'svg' })
-  chart.setOption({ ...props.option, animation: false, backgroundColor: 'transparent', textStyle: { color: vars.value.textColor2, fontFamily: 'inherit' }, tooltip: { ...props.option.tooltip, backgroundColor: vars.value.popoverColor, borderColor: vars.value.borderColor, textStyle: { color: vars.value.textColor1 } } }, { replaceMerge: ['series', 'xAxis', 'yAxis', 'dataZoom'] })
+  chart.setOption({ ...props.option, animation: false, backgroundColor: 'transparent', textStyle: { color: vars.value.textColor2, fontFamily: vars.value.fontFamily }, tooltip: { ...props.option.tooltip, backgroundColor: vars.value.popoverColor, borderColor: vars.value.borderColor, textStyle: { color: vars.value.textColor1 } } }, { replaceMerge: ['series', 'xAxis', 'yAxis', 'dataZoom'] })
 }
 watch(() => props.option, draw, { flush: 'post' })
 onMounted(() => { observer = new ResizeObserver(() => chart?.resize()); observer.observe(element.value!); draw() })

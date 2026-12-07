@@ -162,18 +162,11 @@ const local: Pick<App.I18n.Schema, 'system' | 'common' | 'request' | 'theme' | '
         autoSelectFirstMenu: '自动选择第一个子菜单',
         autoSelectFirstMenuTip: '点击一级菜单时，自动选择并导航到第一个子菜单的最深层级'
       },
-      footer: {
-        title: '底部设置',
-        visible: '显示底部',
-        fixed: '固定底部',
-        height: '底部高度',
-        right: '底部居右'
-      },
       content: {
         title: '内容区域设置',
         scrollMode: {
           title: '滚动模式',
-          tip: '主题滚动仅 main 部分滚动，外层滚动可携带头部底部一起滚动',
+          tip: '主体滚动只滚动内容区，外层滚动时顶部栏随页面滚动',
           wrapper: '外层滚动',
           content: '主体滚动'
         },

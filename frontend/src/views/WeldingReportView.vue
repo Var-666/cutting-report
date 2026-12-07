@@ -11,8 +11,8 @@ import { REPORT_ANALYSIS_SOURCE_CHECK_INTERVAL, REPORT_POLL_INTERVAL, REPORT_POL
 import { downloadWelding, getWeldingReport, weldingQuery } from '../api/welding.ts'
 import AppIcon from '../components/AppIcon.vue'
 import AppSelect from '../components/AppSelect.vue'
-import ReportDataStatus from '../components/ReportDataStatus.vue'
 import ReportExportMenu from '../components/ReportExportMenu.vue'
+import ReportDataStatus from '../components/ReportDataStatus.vue'
 import ReportFeedback from '../components/ReportFeedback.vue'
 import ReportPanelState from '../components/ReportPanelState.vue'
 import ReportTrendPanel from '../components/ReportTrendPanel.vue'
@@ -29,13 +29,12 @@ import { toError } from '../utils/errors'
 import { selectedLineType } from '../utils/productionLines.ts'
 import { queryDateRange, sameRouteQuery } from '../utils/reportRouteState.ts'
 import { weldingProductionQuery, weldingRouteQuery } from '../utils/weldingRouteState.ts'
-import { weldingDisplay, weldingTitles } from '../utils/weldingReport'
+import { weldingDisplay } from '../utils/weldingReport'
 
 const kpis = [
   { key: 'weld_length_m', title: '焊接长度', unit: 'm', icon: 'ruler', color: 'primary' },
   { key: 'working_hours', title: '焊接时间', unit: 'h', icon: 'clock', color: 'warning' },
   { key: 'involved_part_count', title: '焊接件数', unit: '件', icon: 'grid', color: 'success' },
-  { key: null, title: '等待时长', unit: '', icon: 'clock', color: 'info' },
 ] as const
 
 const route = useRoute()
@@ -45,7 +44,7 @@ const routeValues = computed(() => weldingProductionQuery(route.query, today))
 const draft = reactive({ ...routeValues.value })
 const report = shallowRef<WeldingWorkpiecesReport | null>(null)
 const activeQuery = computed(() => report.value?.query)
-const selectedWorkpiece = shallowRef<{ serial: string; lineId: string; query: WeldingQuery }>()
+const selectedWorkpiece = shallowRef<{ serial: string; lineId: string; query: WeldingQuery; snapshotVersion?: string | null }>()
 const readState = shallowRef<'idle' | 'loading' | 'refreshing' | 'paging' | 'preparing'>('idle')
 const loading = computed(() => readState.value !== 'idle')
 const error = ref('')
@@ -157,11 +156,11 @@ async function load(values: WeldingQuery, force: boolean, syncRoute: boolean, ba
   }
 }
 
-function checkCurrentReport() {
+function checkCurrentReport(): boolean {
   const values = activeQuery.value
-  if (values && pageActive.value && appliedLine === deviceSelection.id && !loading.value) {
-    load(values, false, false, true).catch(reportAsyncError)
-  }
+  if (!values || !pageActive.value || appliedLine !== deviceSelection.id || loading.value) return false
+  load(values, false, false, true).catch(reportAsyncError)
+  return true
 }
 
 watch([pageActive, activeQuery], ([active, values], _previous, onCleanup) => {
@@ -179,7 +178,9 @@ function submit() {
     return
   }
   actionError.value = ''
-  return read({ ...draft, ...range, page: 1 }, !filtersDirty.value)
+  const force = !filtersDirty.value
+  const page = force ? activeQuery.value?.page ?? 1 : 1
+  return read({ ...draft, ...range, page }, force)
 }
 
 function retryReport() {
@@ -192,8 +193,13 @@ function changePage(page: number) {
 
 function openWorkpiece(serial: string) {
   if (activeQuery.value && appliedLine === deviceSelection.id) {
-    selectedWorkpiece.value = { serial, lineId: appliedLine, query: activeQuery.value }
+    selectedWorkpiece.value = { serial, lineId: appliedLine, query: activeQuery.value,
+      snapshotVersion: report.value?.workpiece_snapshot_version }
   }
+}
+
+function refreshWorkpieceReport() {
+  if (checkCurrentReport()) selectedWorkpiece.value = undefined
 }
 
 async function exportReport(format: ExportFormat | 'csv') {
@@ -214,7 +220,7 @@ async function exportReport(format: ExportFormat | 'csv') {
     const query = new URLSearchParams(Object.entries({
       ...weldingQuery(filters), report_type: 'production', format,
     }).map(([key, value]) => [key, String(value)]))
-    await downloadWelding(`/api/v1/welding/export?${query}`, `小组立焊接线-${weldingTitles.daily}-${values.start}-${values.end}.${format}`, exportController.signal)
+    await downloadWelding(`/api/v1/welding/export?${query}`, `小组立焊接线-生产统计报表-${values.start}-${values.end}.${format}`, exportController.signal)
   } catch (caught) {
     const exception = toError(caught)
     if (exception.name !== 'AbortError') actionError.value = exception.message
@@ -278,9 +284,9 @@ onBeforeUnmount(cancel)
 </script>
 
 <template>
-  <div class="welding-page">
-    <section class="page-hero report-hero report-hero--query welding-report-header">
-      <div class="report-hero-copy"><h1>{{ weldingTitles.daily }}</h1></div>
+  <div class="production-report">
+    <section class="report-hero report-hero--query report-hero--extended-query">
+      <div class="report-hero-copy"><h1>焊接生产报表</h1></div>
       <StandardReportQuery
         v-if="sourceEnabled"
         v-model:start-date="draft.start"
@@ -308,7 +314,7 @@ onBeforeUnmount(cancel)
             <NInput v-model:value.trim="draft.project_no" :maxlength="255" placeholder="全部项目" :input-props="{ 'aria-label': '项目号' }" />
           </label>
         </template>
-        <template #pending>筛选条件已修改，请查询报表</template>
+        <template #pending>{{ report ? '筛选条件已修改，仍显示上次结果' : '所选筛选条件尚未应用' }}</template>
         <template #export>
           <ReportExportMenu :formats="['csv', 'html', 'pdf']" :disabled="!report || loading" :loading="exporting || exportingCsv" @select="exportReport" />
         </template>
@@ -317,18 +323,19 @@ onBeforeUnmount(cancel)
     <ReportFeedback v-if="!sourceEnabled" title="焊接数据库尚未启用" message="请先保存数据库连接参数并启用小组立焊接线。" action-label="配置数据库" @action="router.push('/admin/settings/database')" />
     <ReportFeedback v-else-if="error" type="error" title="焊接数据读取失败" :message="error" action-label="重试" @action="retryReport" />
     <ReportPanelState v-else-if="loading && !report" type="loading" class="card-wrapper" :title="readState === 'preparing' ? '后台正在准备焊接报表' : '正在读取焊接数据'" />
+    <ReportDataStatus v-if="sourceEnabled && !error" status-only :meta="report?.meta" />
     <ReportFeedback v-if="exportError" type="error" title="导出未完成" :message="exportError" :action-label="retryLabel" dismissible @action="retryExport" @dismiss="exportError = ''" />
     <ReportFeedback v-else-if="exportProgress" title="导出报表" :message="exportProgress" />
     <ReportFeedback v-if="actionError" type="error" title="操作未完成" :message="actionError" dismissible @dismiss="actionError = ''" />
     <template v-if="report && activeQuery">
-      <section class="welding-report-kpis" :aria-label="`区间汇总，${appliedLabel}`">
+      <section class="report-kpi-grid welding-report-kpis" :aria-label="`区间汇总，${appliedLabel}`">
         <article v-for="card in kpis" :key="card.title" class="report-kpi-card"
           :style="{ '--kpi-color': `rgb(var(--${card.color}-color))`, '--kpi-soft': `rgb(var(--${card.color}-color) / .1)` }">
           <span class="report-kpi-card__icon"><AppIcon :name="card.icon" size="22" tone="current" /></span>
-          <span class="welding-kpi-title">{{ card.title }}</span>
+          <span class="report-kpi-card__label welding-kpi-title">{{ card.title }}</span>
           <p class="welding-kpi-value">
-            <strong>{{ card.key ? weldingDisplay(report.summary[card.key], card.key, 1) : '--' }}</strong>
-            <small v-if="card.unit">{{ card.unit }}</small>
+            <strong>{{ weldingDisplay(report.summary[card.key], card.key, 1) }}</strong>
+            <small>{{ card.unit }}</small>
           </p>
         </article>
       </section>
@@ -357,13 +364,13 @@ onBeforeUnmount(cancel)
                 生成与历史
               </NButton>
             </RouterLink>
-            <ReportDataStatus v-if="report.meta.report_data" :meta="report.meta" :busy="loading" @refresh="read(activeQuery, true, false)" />
           </div>
         </template>
         <template #summary>
           <div class="welding-results-summary">
             <span>{{ appliedLabel }}</span>
             <span>{{ report.total }} 件工件 · {{ report.summary.job_count }} 条作业</span>
+            <span v-if="report.workpiece_jobs_limited">部分工件的作业未纳入明细快照，可缩小查询范围后查看</span>
           </div>
         </template>
         <template #table>
@@ -375,24 +382,14 @@ onBeforeUnmount(cancel)
     <WeldingMonthlyTable v-if="auxiliary" class="welding-report-panel" v-bind="auxiliary" :active="pageActive" />
     <WeldingAnalysisPanel v-if="report" :key="analysisScope" :report="report" :line-id="appliedLine" :busy="loading" :active="pageActive" @refresh-report="checkCurrentReport" />
     <WeldingWorkpieceJobsDrawer v-if="selectedWorkpiece && selectedWorkpiece.lineId === deviceSelection.id"
-      :key="selectedWorkpiece.serial" v-bind="selectedWorkpiece" @close="selectedWorkpiece = undefined" />
+      :key="selectedWorkpiece.serial" v-bind="selectedWorkpiece" :report-busy="loading"
+      @close="selectedWorkpiece = undefined" @refresh-report="refreshWorkpieceReport" />
   </div>
 </template>
 
 <style scoped>
-.welding-page { display:flex; flex-direction:column; gap:var(--space-4); min-width:0; }
-.welding-page>.panel,.welding-page>.report-feedback { margin:0; }
-.welding-report-kpis { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:var(--space-4); }
-.welding-report-kpis .report-kpi-card { min-height:120px; }
-.welding-kpi-title { color:var(--text-color-1); font-size:var(--font-kpi-label); font-weight:700; }
-.welding-kpi-value { grid-column:1/-1; display:flex; align-items:baseline; gap:var(--space-2); margin:0; color:var(--text-color-1); }
-.welding-kpi-value strong { font-size:var(--font-kpi-value); }
-.welding-kpi-value small { color:var(--text-color-3); font-size:var(--font-auxiliary); }
-.welding-report-header { border:1px solid var(--theme-border-color); border-radius:var(--report-panel-radius); background:linear-gradient(90deg,rgb(var(--container-bg-color) / .98),rgb(var(--container-bg-color) / .91) 39%,rgb(var(--container-bg-color) / .04) 72%),url('../assets/home-laser-cutting.webp') center 48%/cover no-repeat; box-shadow:var(--theme-shadow); }
-@media (min-width:1181px) {
-  /* Match the shared header's grid priority so the title takes only its natural width. */
-  .welding-report-header.report-hero--query { grid-template-columns:max-content minmax(0,1fr)!important; }
-}
+.welding-report-kpis { grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr)); }
+.welding-kpi-value { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 var(--space-1); }
 .welding-report-panel { min-width:0; border:1px solid var(--theme-border-color); border-radius:var(--report-panel-radius); box-shadow:var(--theme-shadow); }
 .welding-report-panel :deep(.report-trend-panel__table) { border-radius:var(--card-radius); }
 .welding-history-actions { margin-inline-start:auto; justify-content:flex-end; }

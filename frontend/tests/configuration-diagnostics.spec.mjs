@@ -50,13 +50,19 @@ function open(read) {
   }
 }
 
-test('configuration diagnostics filter only abnormal rows locally and show saved values and sources', async () => {
-  const page = open(() => report(items))
+test('configuration diagnostics filter abnormal rows and format process timestamps in Beijing time', async () => {
+  const page = open(() => report(items, {
+    web: { loaded_at: '2026-10-26T02:00:00Z', hot_loaded_at: '2026-10-26T10:05:00+08:00' },
+    consumers: { 'test-consumer': { available: true, loaded_at: '2026-10-26T02:15:00Z' } },
+  }))
   await nextTick()
   expect(page.wrapper.attributes('aria-busy')).toBe('true')
   expect(page.wrapper.get('[role="status"]').text()).toContain('正在读取配置快照')
   await flushPromises()
   expect(page.keys()).toEqual(['LLM_MAX_CONCURRENT'])
+  expect(page.wrapper.text()).toContain('2026年10月26日 10:00:00')
+  expect(page.wrapper.text()).toContain('2026年10月26日 10:05:00')
+  expect(page.wrapper.text()).toContain('2026年10月26日 10:15:00')
   const row = page.wrapper.get('tbody tr')
   expect(row.text()).toContain('关闭')
   expect(row.text()).toContain('0')
@@ -70,6 +76,11 @@ test('configuration diagnostics filter only abnormal rows locally and show saved
   await page.filterCategory(categoryNames[0])
   expect(page.keys()).toEqual([])
   expect(page.wrapper.text()).toContain('没有符合条件的异常配置项')
+  await page.filterName('sqlserver_host')
+  await page.button('待重启 1').trigger('click')
+  expect(page.keys()).toEqual(['SQLSERVER_HOST'])
+  expect(page.button('待重启 1').attributes('aria-pressed')).toBe('true')
+  expect(page.button('配置异常 1').attributes('aria-pressed')).toBe('false')
   expect(page.requests).toHaveLength(1)
 })
 

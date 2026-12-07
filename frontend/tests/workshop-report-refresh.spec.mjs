@@ -63,10 +63,15 @@ async function open(mode, fetchResponse, query = mode === 'worker' ? {} : linked
     default: ({ Component }) => h(KeepAlive, {}, { default: () => Component }),
   }) }) }, {
     global: { plugins: [router, { install: setupSoybeanComponents }], components: { AppSelect, AppDatePicker },
-      stubs: { AnalysisPanel: true, WorkshopStructureCharts: true } },
+      stubs: { AnalysisPanel: true, WorkshopStructureCharts: true, teleport: true } },
   })
   await flushPromises()
   return { wrapper, calls, router }
+}
+
+async function openExport(wrapper) {
+  await wrapper.findAll('button[aria-haspopup="dialog"]').find(button => button.text() === '导出报表').trigger('click')
+  return wrapper.get('[aria-label="导出车间报表"]')
 }
 
 test('worker synchronizes the selected production day once and automatic polling only reads tasks', async () => {
@@ -299,6 +304,37 @@ test('manager source refresh and retry use the applied filters and retain rows w
   expect(wrapper.text()).toContain('重试结果')
 })
 
+test('manager updates the applied page from the report header', async () => {
+  const { wrapper, calls } = await open('manager', () => response({
+    ...taskResult('已应用结果', 2), meta: { report_data: { stale: true } },
+  }))
+  expect(wrapper.findAll('button').some(button => button.text() === '刷新')).toBe(false)
+  await wrapper.get('form[aria-label="车间报表查询条件"]').trigger('submit')
+  await flushPromises()
+  expect(Object.fromEntries(calls.at(-1).query)).toMatchObject({
+    refresh: 'true', task_id: 'task-8', project_name: '已查询工程', confirmation_status: 'confirmed', page: '2',
+  })
+})
+
+test('clearing task location drops only the linked task and keeps unsubmitted filters', async () => {
+  const { wrapper, calls, router } = await open('manager', ({ query }) =>
+    response(taskResult(query.has('task_id') ? '定位结果' : '区间结果', query.has('task_id') ? 2 : 1)))
+  const project = wrapper.findAllComponents(AppSelect).find(component => component.element.closest('label')?.textContent.startsWith('工程号'))
+  project.vm.$emit('update:modelValue', '未查询工程')
+  await flushPromises()
+  await wrapper.findAll('button').find(button => button.text() === '清除任务定位').trigger('click')
+  await flushPromises()
+  expect(calls.at(-1).query.has('task_id')).toBe(false)
+  expect(Object.fromEntries(calls.at(-1).query)).toMatchObject({
+    project_name: '已查询工程', confirmation_status: 'confirmed', page: '1',
+  })
+  expect(router.currentRoute.value.query.task).toBeUndefined()
+  expect(router.currentRoute.value.query.task_line).toBeUndefined()
+  expect(project.props('modelValue')).toBe('未查询工程')
+  expect(wrapper.text()).toContain('区间结果')
+  expect(wrapper.text()).not.toContain('清除任务定位')
+})
+
 test('manager snapshot polling cancels outstanding reads on navigation', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   let finish
@@ -334,7 +370,9 @@ test('manager pagination, export and analysis keep the last successful date scop
   controls.vm.$emit('update:endDate', '2026-09-25')
   await flushPromises()
   expect(controls.props('dateDirty')).toBe(true)
-  controls.vm.$emit('export', 'pdf')
+  expect(controls.text()).not.toMatch(/图表类型|导出报表/)
+  const exportDialog = await openExport(wrapper)
+  await exportDialog.findAll('button').find(button => button.text() === '下载 PDF').trigger('click')
   const exportRequest = wrapper.getComponent(WorkshopView).emitted('export')[0]
   expect(exportRequest).toEqual([expect.objectContaining({
     period_start: stamp, period_end: stamp, parameters: expect.objectContaining({ task_id: 'task-8' }),
@@ -382,7 +420,7 @@ test('manager returns to earlier filters using the browser cache', async () => {
   expect(wrapper.text()).toContain('记录 2026-09-01')
 })
 
-test('a chart choice preserves a pending task link and a failed result leaves the previous scope on export', async () => {
+test('a chart choice preserves a failed task link and exports the previous successful scope', async () => {
   let first = true
   const pending = []
   const { wrapper, router } = await open('manager', call => {
@@ -392,15 +430,14 @@ test('a chart choice preserves a pending task link and a failed result leaves th
   const next = { ...linked, start: '2026-08-30', end: '2026-08-31', project: '其他工程', task: 'T-8', page: '1' }
   await router.push({ query: next })
   await flushPromises()
-  const controls = wrapper.getComponent(StandardReportQuery)
-  controls.vm.$emit('update:chartType', 'line')
+  pending[0].resolve(Response.json({ detail: '数据源暂不可用' }, { status: 500 }))
+  await flushPromises()
+  const exportDialog = await openExport(wrapper)
+  exportDialog.getComponent(AppSelect).vm.$emit('update:modelValue', 'line')
   await flushPromises()
   expect(router.currentRoute.value.query).toEqual({ ...next, chart: 'line' })
   expect(pending).toHaveLength(1)
-  expect(pending[0].signal.aborted).toBe(false)
-  pending[0].resolve(Response.json({ detail: '数据源暂不可用' }, { status: 500 }))
-  await flushPromises()
-  controls.vm.$emit('export', 'html')
+  await exportDialog.findAll('button').find(button => button.text() === '导出 HTML').trigger('click')
   const exportRequest = wrapper.getComponent(WorkshopView).emitted('export')[0]
   expect(exportRequest).toEqual([expect.objectContaining({
     period_start: stamp, period_end: stamp, project_code: '已查询工程',

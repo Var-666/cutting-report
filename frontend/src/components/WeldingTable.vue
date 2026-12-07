@@ -1,60 +1,47 @@
 <script setup lang="ts">
-import type { PropType } from 'vue'
 import type { DataTableBaseColumn } from 'naive-ui'
-import type { DataRow } from '../types/api'
-import type { WeldingJobRow, WeldingPartRow, WeldingRow } from '../types/welding'
-import { computed, h } from 'vue'
-import { NButton, NTag } from 'naive-ui'
+import type { WeldingJobRow } from '../types/welding'
 import AppReportTable from './AppReportTable.vue'
-import { weldingColumns, weldingVisibleColumns, weldingColumnLayout, weldingDisplay, weldingJobStationDisplay } from '../utils/weldingReport.ts'
+import { weldingColumnLayout, weldingDisplay, weldingJobDeviceDisplay } from '../utils/weldingReport'
 
-const props = defineProps({
-  kind: { type: String, required: true },
-  items: { type: Array as PropType<WeldingRow[]>, default: () => [] },
-  total: { type: Number, default: 0 },
-  page: { type: Number, default: 1 },
-  pageSize: { type: Number, default: 10 },
-  loading: Boolean,
-  production: Boolean,
-  paginate: { type: Boolean, default: true },
+withDefaults(defineProps<{ items: WeldingJobRow[]; total: number; page?: number; pageSize?: number; loading?: boolean }>(), {
+  page: 1,
+  pageSize: 10,
 })
-const emit = defineEmits<{ page: [page: number]; detail: [row: WeldingJobRow | WeldingPartRow]; copy: [value: string] }>()
-const columns = computed(() => {
-  const columns = weldingColumns[props.kind]
-  const fields = props.kind === 'seams'
-    ? columns : weldingVisibleColumns[props.production ? 'production' : props.kind].flatMap(key => columns.filter(([column]) => column === key))
-  const values: DataTableBaseColumn<WeldingRow>[] = fields.map(([key, title], index): DataTableBaseColumn<WeldingRow> => ({ key, title: props.production && key === 'device_no' ? '设备号' : title, ...weldingColumnLayout[key], fixed: index === 0 ? 'left' : undefined, titleAlign: weldingColumnLayout[key].align, ellipsis: { tooltip: true },
-    render: row => {
-      const value = (row as unknown as DataRow)[key]
-      if ('project_status' in row && !value) {
-        if (key === 'project_no') return row.project_status === 'ambiguous' ? '归属待核实' : '未归属项目'
-        if (key === 'project_name') return '—'
-      }
-      if ('weld_type_label' in row && (key === 'device_no' || key === 'robot_no')) {
-        return weldingJobStationDisplay(row, key)
-      }
-      if (!props.production && key === 'serial_number') return h(NButton, { text: true, title: `复制：${value || ''}`, disabled: !value, onClick: () => emit('copy', String(value || '')) }, { default: () => weldingDisplay(value, key) })
-      if (key === 'state_label' && 'quality_reasons' in row) return h('div', { class: 'welding-state' }, [
-        h(NTag, { size: 'small', bordered: false }, { default: () => weldingDisplay(value, key) }),
-        row.quality_reasons.length ? props.kind === 'seams'
-          ? h(NTag, { size: 'small', type: 'warning', title: row.quality_reasons.join('；') }, { default: () => '异常候选' })
-          : h(NButton, { text: true, type: 'warning', size: 'tiny', title: row.quality_reasons.join('；'), onClick: () => emit('detail', row as WeldingJobRow | WeldingPartRow) }, { default: () => '异常候选' }) : null,
-      ])
-      return weldingDisplay(value, key, props.production ? 2 : undefined)
-    },
-  }))
-  if (!props.production && (props.kind === 'parts' || props.kind === 'jobs')) values.push({ key: 'actions', title: '详情', width: 120, fixed: 'right', align: 'center', titleAlign: 'center', render: row => 'weld_type_label' in row || 'project_no' in row ? h(NButton, { size: 'small', onClick: () => emit('detail', row as unknown as WeldingJobRow | WeldingPartRow) }, { default: () => props.kind === 'parts' ? '工件与焊缝' : '作业详情' }) : null })
-  return values
-})
-const rowKey = (row: WeldingRow) => {
-  if ('id' in row) return row.id
-  if ('project_status' in row) return JSON.stringify([row.production_date, row.project_status, row.project_no])
-  return 'production_date' in row ? row.production_date : `${row.device_no}:${row.robot_no}`
-}
+const emit = defineEmits<{ page: [page: number] }>()
+
+const fields = [
+  ['project_no', '项目号'],
+  ['project_name', '项目名称'],
+  ['serial_number', '工件流水号'],
+  ['start_time', '开始时间'],
+  ['end_time', '结束时间'],
+  ['weld_length_m', '焊接长度(m)'],
+  ['working_hours', '焊接时间(h)'],
+  ['device_no', '设备号'],
+  ['weld_type_label', '焊接类型'],
+] as const
+
+const columns = fields.map(([key, title], index): DataTableBaseColumn<WeldingJobRow> => ({
+  key,
+  title,
+  ...weldingColumnLayout[key],
+  fixed: index === 0 ? 'left' : undefined,
+  titleAlign: weldingColumnLayout[key].align,
+  ellipsis: { tooltip: true },
+  render: row => {
+    const value = row[key]
+    if ('project_status' in row && !value) {
+      if (key === 'project_no') return row.project_status === 'ambiguous' ? '归属待核实' : '未归属项目'
+      if (key === 'project_name') return '—'
+    }
+    if (key === 'device_no') return weldingJobDeviceDisplay(row)
+    return weldingDisplay(value, key, 2)
+  },
+}))
 </script>
 
 <template>
-  <AppReportTable class="welding-table-wrap" :columns="columns" :items="items" :row-key="rowKey" :total="total" :page="page" :page-size="pageSize" :loading="loading" :paginate="paginate" :max-height="paginate ? null : undefined" @page="emit('page', $event)" />
+  <AppReportTable :columns="columns" :items="items" :row-key="row => row.id" :total="total"
+    :page="page" :page-size="pageSize" :loading="loading" :max-height="null" @page="emit('page', $event)" />
 </template>
-
-<style scoped>.welding-table-wrap :deep(.welding-state){display:flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}</style>

@@ -1,7 +1,8 @@
 from tests.postgres_fixtures import state_settings
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 from dataclasses import replace
+from unittest.mock import Mock
 import pytest
 
 from app.runtime.application import build_runtime
@@ -9,7 +10,7 @@ from app.modules.cutting.leadership import LeadershipReportService
 from app.modules.cutting.reports import CuttingReportProvider
 from app.modules.reports.provider import report_provider, report_providers
 from app.modules.reports.snapshots import ReportSnapshotService
-from app.modules.reports.snapshot_repository import ReportKey, ReportSnapshotRepository
+from app.modules.reports.snapshot_repository import ReportKey, ReportSnapshot, ReportSnapshotRepository, fingerprint
 from app.modules.energy.client import EnergyApiError
 from app.modules.cutting.range_reports import RangeReportService
 from app.worker import WorkerProcess
@@ -28,6 +29,46 @@ def test_cutting_provider_preserves_month_summary_detail_and_business_refresh_co
     assert result.payload.report_month == date(2026, 10, 1)
     assert provider.fetch_detail('leadership', query) == result.payload.daily_records
     assert provider.refresh_plan() == []
+
+
+@pytest.mark.parametrize('report_types, changed_days', [
+    (('leadership', 'leadership-range'), ()),
+    (('equipment', 'energy:day', 'energy:tasks', 'energy:range', 'energy:month', 'energy:monthly-range'),
+     (date(2026, 10, 8), date(2026, 10, 12))),
+])
+def test_cutting_snapshot_updates_expire_the_warm_cache_after_storage_succeeds(tmp_path, report_types, changed_days):
+    settings = cutting_settings(project_root=tmp_path, data_source_mode='demo', report_data_cache_seconds=60)
+    leadership = LeadershipReportService(settings)
+    energy = SimpleNamespace()
+    repository = Mock(spec=ReportSnapshotRepository)
+    provider = CuttingReportProvider(leadership, pipeline=SimpleNamespace(energy_period_service=energy), snapshots=repository)
+    reader = ReportSnapshotService(settings, repository)
+    source = provider.source_identity()
+    selected = ReportKey(settings.device_id, report_types[0], '2026-10-01', '2026-10-31', {}, source)
+    now = datetime.now(timezone.utc)
+    payload = {'count': 3}
+    saved = ReportSnapshot(selected, payload, fingerprint(payload), now, now, now + timedelta(minutes=5))
+    repository.get.return_value = saved
+
+    assert reader.read(selected, lambda: pytest.fail('fresh snapshot')).payload == payload
+
+    on_saved = energy.on_snapshot_saved if changed_days else leadership.on_snapshot_saved
+    repository.invalidate.side_effect = ConnectionError('state database unavailable')
+    with pytest.raises(ConnectionError, match='state database unavailable'):
+        on_saved(*changed_days)
+    assert reader.read(selected, lambda: pytest.fail('snapshot remains fresh')).meta['source'] == 'cache'
+    assert repository.get.call_count == 1
+
+    def expire(*_args, **_kwargs):
+        repository.get.return_value = replace(saved, expires_at=now - timedelta(microseconds=1))
+
+    repository.invalidate.side_effect = expire
+    on_saved(*changed_days)
+    start, end = (day.isoformat() for day in changed_days) if changed_days else (None, None)
+    repository.invalidate.assert_called_with(settings.device_id, source, report_types, start=start, end=end)
+    refreshed = reader.read(selected, lambda: {'count': 4})
+    assert refreshed.payload == {'count': 4}
+    assert refreshed.meta['source'] == 'database'
 
 
 @pytest.mark.parametrize('report_type', ['energy:tasks', 'energy:range'])

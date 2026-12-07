@@ -5,7 +5,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { lineHome, productionGroups, selectedLineType } from '../src/utils/productionLines.ts'
 import { adminMenus } from '../src/router/menus.ts'
 import { analyzeWelding, getLatestWeldingAnalysis, downloadWelding, getWeldingPart, getWeldingReport, weldingQuery } from '../src/api/welding.ts'
-import { weldingColumns, weldingColumnLayout, weldingDisplay, weldingKpis } from '../src/utils/weldingReport.ts'
+import { weldingDisplay, weldingDailyKpis } from '../src/utils/weldingReport.ts'
 import { weldingRoutes } from '../src/router/weldingRoutes.ts'
 import { setDeviceCatalog, selectDevice } from '../src/api/deviceContext.ts'
 import { reportCache } from '../src/api/reportCache.ts'
@@ -15,7 +15,7 @@ import { parseWeldingRouteQuery, weldingRouteQuery } from '../src/utils/weldingR
 beforeEach(() => setDeviceCatalog({ default_device_id: 'welding', items: [{ id: 'welding', name: '焊接', type: 'welding' }] }))
 afterEach(() => { vi.useRealTimers(); reportCache.clear() })
 
-test('welding KPI layouts preserve zero, missing and pending measurements with their scope notes', async () => {
+test('welding KPI layouts preserve zero and missing measurements with their scope notes', async () => {
   setActivePinia(createPinia())
   for (const variant of ['home', 'report']) {
     const html = await renderComponent('components/HomeKpiCard', {
@@ -32,15 +32,6 @@ test('welding KPI layouts preserve zero, missing and pending measurements with t
     assert.match(loading, /aria-label="焊接长度：正在加载"/)
     assert.match(loading, /aria-label="正在获取生产数据"/)
   }
-  const pending = await renderComponent('components/WeldingKpiCards', {
-    kind: 'parts', loading: false,
-    report: { summary: { involved_part_count: 3, part_row_count: 4, part_actual_length_m: null }, daily: [],
-      meta: { pending_metrics: { part_actual_length_m: '工件归属待核实' }, ambiguous_part_count: 1 } },
-  })
-  assert.ok(pending.includes('累计实际焊接长度：待核实 m'))
-  assert.ok(pending.includes('口径待核实'))
-  assert.ok(pending.includes('工件累计值；归属不明确时待核实'))
-  assert.ok(pending.includes('参与流水号存在多条工件归属'))
 })
 
 test('device types contain independent welding lines without adding a third navigation level', () => {
@@ -72,14 +63,11 @@ test('query parameters retain zero device, robot and process codes; unknown is n
   assert.equal(weldingDisplay(null, 'completed_part_count'), '待核实')
   assert.equal(weldingDisplay(0, 'weld_length_m'), '0.000')
   assert.equal(weldingDisplay(null, 'weld_length_m'), '未记录')
-  const cards = weldingKpis('daily', { summary: { weld_length_m: 0, involved_part_count: 0 }, meta: { pending_metrics: { completed_part_count: 'pending' } } })
+  const cards = weldingDailyKpis({ summary: { weld_length_m: 0, involved_part_count: 0 }, meta: { pending_metrics: { job_count: 'pending' } } })
   assert.equal(cards[1].value, 0)
   assert.equal(cards[2].value, 0)
   assert.equal(cards[3].value, null)
-  const parts = weldingKpis('parts', { summary: { part_row_count: 0, part_actual_length_m: null }, meta: { ambiguous_part_count: 2, pending_metrics: { part_actual_length_m: '歧义关联' } } })
-  assert.equal(parts[1].value, 0)
-  assert.equal(parts[2].value, '待核实')
-  assert.equal(parts[3].value, 2)
+  assert.equal(cards[0].value, '待核实')
 })
 
 test('equivalent query defaults and field order share one HTTP request while filters stay isolated', async t => {
@@ -226,18 +214,6 @@ test('welding measurements keep fixed decimals while counts and identifiers reta
   assert.equal(weldingDisplay(null, 'arc_rate'), '待核实')
 })
 
-test('welding column definitions provide bounded widths for every field', () => {
-  for (const [kind, fields] of Object.entries(weldingColumns)) {
-    for (const [key] of fields) {
-      const layout = weldingColumnLayout[key]
-      assert.ok(layout, `${kind}.${key}`)
-      assert.ok(Number(layout.width ?? layout.minWidth) > 0, `${kind}.${key} must have a valid native width`)
-    }
-  }
-  assert.equal(weldingColumnLayout.quality_reasons.width, 200)
-  assert.equal(weldingColumnLayout.project_name.minWidth, 180)
-})
-
 test('welding paginated reports and part details use ten rows', async t => {
   for (const kind of ['daily', 'parts', 'jobs', 'equipment']) {
     for (const size of [undefined, '20', '50', 'bad']) {
@@ -249,19 +225,6 @@ test('welding paginated reports and part details use ten rows', async t => {
   const url = new URL(fetchMock.mock.calls[0][0], 'http://localhost')
   assert.equal(url.searchParams.get('page'), '3')
   assert.equal(url.searchParams.get('page_size'), '10')
-})
-
-test('welding details render zero identifiers, missing measurements and escaped source values', async () => {
-  const html = await renderComponent('components/WeldingRecord', { kind: 'jobs', row: {
-    id: 7, device_no: 0, robot_no: 0, serial_number: '<script>source</script>',
-    weld_length_m: null, working_hours: 0, state_label: '完成', quality_reasons: [],
-  } })
-  for (const text of ['作业基础信息', '工艺与作业产出', '完成', '&lt;script&gt;source&lt;/script&gt;', '0.000']) assert.ok(html.includes(text), text)
-  assert.ok(!html.includes('<script>source</script>'))
-  assert.match(html, /<dd[^>]*>0<\/dd>/)
-  assert.ok(html.includes('未记录'))
-  const empty = await renderComponent('components/WeldingTable', { kind: 'jobs', items: [], total: 0 })
-  assert.ok(empty.includes('暂无数据'))
 })
 
 test('two welding instances use distinct cache entries and explicit request scopes', async (t) => {

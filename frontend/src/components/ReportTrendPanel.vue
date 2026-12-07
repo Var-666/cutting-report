@@ -35,7 +35,7 @@ const panelHeight = computed(() => props.summaryTableRows
 const state = computed<{ type: 'error' | 'loading' | 'empty'; title: string; message: string; actionLabel: string } | null>(() => {
   if (props.error && !props.hasData) return { type: 'error', title: props.errorTitle, message: props.error, actionLabel: props.retryLabel }
   if (props.loading && !props.hasData) return { type: 'loading', title: props.loadingTitle, message: props.loadingMessage, actionLabel: '' }
-  if (props.empty && !props.hasData) return { type: 'empty', title: props.emptyTitle, message: props.emptyMessage, actionLabel: props.retryLabel }
+  if (props.empty && !props.hasData) return { type: 'empty', title: props.emptyTitle, message: props.emptyMessage, actionLabel: '' }
   return null
 })
 
@@ -74,6 +74,7 @@ defineExpose({ getChartElement: () => chartElement.value })
 
 <style scoped>
 .report-trend-panel { --report-panel-padding:var(--space-4); border-radius:var(--report-panel-radius); margin-bottom:var(--space-6); overflow:hidden; container:report-panel / inline-size; }
+.report-trend-panel > :slotted(.report-data-status--summary) { padding:0 var(--report-panel-padding) var(--space-3); }
 .report-trend-panel__heading { min-height:48px; gap:var(--space-2) var(--space-4); padding:var(--space-2) var(--report-panel-padding); flex-wrap:wrap; }
 .report-trend-panel__heading > div { min-width:0; flex-wrap:wrap; gap:var(--space-1) var(--space-2); }
 .report-trend-panel__heading h2 { min-width:0; overflow-wrap:anywhere; line-height:1.4; }

@@ -29,7 +29,7 @@ function openDetails(event?: KeyboardEvent) {
     :aria-label="opensDetails ? `${chartLabel}，查看完整明细` : `${table.title}完成率图表`" tabindex="0"
     @click="openDetails()" @keydown.enter.self="openDetails($event)" @keydown.space.self="openDetails($event)">
     <WeldingChart v-if="hasData" :option="option" :label="chartLabel" />
-    <ReportPanelState v-else class="pdm-completion-chart__empty" type="empty" title="当前条件下暂无可统计文档" message="可通过本表的筛选按钮调整条件。" />
+    <ReportPanelState v-else class="pdm-completion-chart__empty" type="empty" title="当前条件下暂无可统计文档" />
   </div>
 </template>
 

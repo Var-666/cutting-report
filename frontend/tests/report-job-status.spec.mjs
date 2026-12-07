@@ -67,9 +67,11 @@ async function center({ query = {}, readHistory, readStatus } = {}) {
     { path: '/reports', name: 'report-center', component: ReportCenterView },
   ] })
   await router.push({ path: '/reports', query })
-  const wrapper = mount(ReportCenterView, { props: { fixedReportType: 'workshop' }, global: { plugins: [router], components } })
+  const wrapper = mount(ReportCenterView, { global: { plugins: [router], components } })
+  const form = wrapper.getComponent(ReportForm)
+  await choose(form, '报告类型', 'workshop')
   await flushPromises()
-  return { wrapper, pending, router, form: wrapper.getComponent(ReportForm) }
+  return { wrapper, pending, router, form }
 }
 
 test('report status provides a user-facing label when AI is unavailable', () => {
@@ -146,7 +148,9 @@ test('leaving the report center aborts both option requests', async () => {
 })
 
 test('the form clears dependent filters once on date change and submits project number and ship name separately', async () => {
-  const form = mount(ReportForm, { props: { initialReportType: 'workshop', projects: ['CMYZ0170'], ships: ['18600DWT-02'] }, global: { components } })
+  const form = mount(ReportForm, { props: { projects: ['CMYZ0170'], ships: ['18600DWT-02'] }, global: { components } })
+  expect(select(form, '报告类型').props('modelValue')).toBe('leadership')
+  await choose(form, '报告类型', 'workshop')
   await choose(form, '工程号', 'CMYZ0170')
   await choose(form, '船名', '18600DWT-02')
   await chooseDate(form, '2026-09-02')
@@ -161,7 +165,7 @@ test('the form clears dependent filters once on date change and submits project 
     report_type: 'workshop', definition_id: null, report_date: '2026-09-02',
     project_code: 'CMYZ0170', ship_no: '18600DWT-02', parameters: { chart_type: 'bar_line' },
   })
-  await form.setProps({ initialReportType: 'leadership' })
+  await choose(form, '报告类型', 'leadership')
   await chooseDate(form, '2026-08')
   expect(form.emitted('date-change').at(-1)).toEqual(['2026-08-01'])
   await form.trigger('submit')

@@ -69,6 +69,16 @@ onBeforeUnmount(() => observer?.disconnect())
 function rememberColumnWidth(_width: number, width: number, column: DataTableBaseColumn) {
   if (props.autoFit) resizedWidths.value = { ...resizedWidths.value, [column.key]: width }
 }
+function resizeFromKeyboard(event: KeyboardEvent, column: DataTableBaseColumn, width: number) {
+  if (props.loading || event.altKey || event.ctrlKey || event.metaKey) return
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+  event.preventDefault()
+  event.stopPropagation()
+  const delta = event.key === 'ArrowLeft' ? -16 : 16
+  const next = Math.max(Number(column.minWidth ?? 40), width + delta)
+  if (next !== width) rememberColumnWidth(width, next, column)
+}
+
 const columns = computed<DataTableColumns<T>>(() => {
   const fitted = props.columns.map(column => {
     const ellipsis = typeof column.ellipsis === 'object' ? column.ellipsis : {}
@@ -92,8 +102,24 @@ const columns = computed<DataTableColumns<T>>(() => {
         maxWidth: undefined,
       } : {}),
       titleAlign: column.align || 'left',
-      title: props.autoFit ? (titleColumn: DataTableBaseColumn) => h('span', { 'data-fit-column': column.key },
-        header?.() ?? (typeof column.title === 'function' ? column.title(titleColumn) : column.title) ?? undefined) : header ? () => header() : column.title,
+      title: props.autoFit ? (titleColumn: DataTableBaseColumn) => {
+        const label = header?.() ?? (typeof column.title === 'function' ? column.title(titleColumn) : column.title)
+        const content = h('span', { 'data-fit-column': column.key }, label ?? undefined)
+        if (column.resizable === false) return content
+        const width = Math.round(Number(titleColumn.width))
+        return [content, h('span', {
+          class: 'app-report-resize-keyboard',
+          role: 'separator',
+          tabindex: props.loading ? -1 : 0,
+          'aria-label': typeof column.title === 'string' ? `调整${column.title}列宽` : '调整列宽',
+          'aria-orientation': 'vertical',
+          'aria-valuemin': Number(titleColumn.minWidth ?? 40),
+          'aria-valuemax': Math.max(width, containerWidth.value, 360),
+          'aria-valuenow': width,
+          'aria-valuetext': `${width} 像素`,
+          onKeydown: (event: KeyboardEvent) => resizeFromKeyboard(event, titleColumn, width),
+        })]
+      } : header ? () => header() : column.title,
       render: cell || column.render ? (row: T, index: number) => h('span', {
         class: ['app-report-table-cell', { 'app-report-table-cell--controls': column.ellipsis === false }],
         'data-fit-column': props.autoFit ? column.key : undefined,
@@ -136,5 +162,7 @@ const createSummary: DataTableCreateSummary<T> = () => [Object.fromEntries(colum
 .app-report-table{width:100%;min-width:0}.app-report-table--flex{height:100%;display:flex;flex-direction:column}.app-report-table--flex :deep(.n-data-table){flex:1;min-height:0}.pagination-control{width:100%;height:100%;min-width:0;padding:0}.pagination-control:focus-visible{outline:2px solid rgb(var(--primary-color));outline-offset:2px}:deep(.n-data-table-tr.selected .n-data-table-td){background:color-mix(in srgb, rgb(var(--primary-color)) 8%, var(--n-td-color))}:deep(.n-data-table-tr.invalid .n-data-table-td){background:color-mix(in srgb, rgb(var(--error-color)) 8%, var(--n-td-color))}
 .app-report-pagination{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2) var(--space-3);min-height:48px;padding:var(--space-2) var(--space-4);flex-wrap:wrap;color:var(--text-color-2);font-size:var(--font-table-head)}
 .app-report-pagination :deep(.n-pagination){min-width:0;flex-wrap:wrap}
+:deep(.app-report-resize-keyboard){position:absolute;inset-block:4px;inset-inline-end:4px;width:6px;border-radius:2px;opacity:0;pointer-events:none}
+:deep(.app-report-resize-keyboard:focus-visible){opacity:1;outline:2px solid rgb(var(--primary-color));background:rgb(var(--primary-color) / .18)}
 :deep(.n-data-table-td){height:var(--table-row-height);font-size:var(--font-auxiliary);font-variant-numeric:tabular-nums;vertical-align:middle;padding:var(--table-cell-padding);border-right-color:color-mix(in srgb, var(--n-merged-border-color) 35%, transparent);}:deep(.n-data-table-th){font-size:var(--font-table-head);vertical-align:middle;padding:var(--table-cell-padding);border-right-color:color-mix(in srgb, var(--n-merged-border-color) 35%, transparent);}:deep(.n-data-table-td--summary){position:sticky;bottom:0;z-index:2;background:var(--n-td-color);font-weight:600}:deep(.n-data-table-td--summary.n-data-table-td--fixed-left){z-index:3}@media(max-width:600px){.app-report-table.welding-table-wrap :deep(.n-data-table-td--fixed-left),.app-report-table.welding-table-wrap :deep(.n-data-table-th--fixed-left){position:static!important}.app-report-table :deep(.n-data-table-td--fixed-right),.app-report-table :deep(.n-data-table-th--fixed-right){position:static!important}}
 </style>

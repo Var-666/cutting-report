@@ -1,0 +1,51 @@
+<script setup lang="ts">
+import { onDeactivated, ref, useId } from 'vue'
+import { NPopover } from 'naive-ui'
+
+defineProps<{ label: string; value: string; evidence?: string | null }>()
+const open = ref(false)
+const evidenceId = useId()
+
+function closeOnEscape(event: KeyboardEvent) {
+  if (!open.value) return
+  event.stopPropagation()
+  open.value = false
+}
+
+function closeOnBlur(event: FocusEvent) {
+  // Selecting the popover text may blur the trigger without focusing another control.
+  if (event.relatedTarget) open.value = false
+}
+
+onDeactivated(() => { open.value = false })
+</script>
+
+<template>
+  <NPopover v-if="evidence" v-model:show="open" trigger="click">
+    <template #trigger>
+      <button type="button" class="energy-reading" :aria-label="`${label} ${value}，查看读数依据`"
+        :aria-description="evidence" :aria-expanded="open" :aria-controls="open ? evidenceId : undefined"
+        @blur="closeOnBlur" @keydown.esc="closeOnEscape">{{ value }}</button>
+    </template>
+    <div :id="evidenceId" class="energy-reading__evidence">{{ evidence }}</div>
+  </NPopover>
+  <span v-else>{{ value }}</span>
+</template>
+
+<style scoped>
+.energy-reading {
+  min-inline-size: 24px;
+  min-block-size: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: end;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.energy-reading:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; border-radius: 2px; }
+.energy-reading__evidence { max-inline-size: 300px; white-space: normal; overflow-wrap: anywhere; }
+</style>

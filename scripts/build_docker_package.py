@@ -10,6 +10,7 @@ import argparse
 from datetime import datetime, timezone
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -137,7 +138,8 @@ def build_package(root: Path, name: str) -> Path:
     destination = root / "packages" / f"{name}.zip"
     destination.parent.mkdir(parents=True, exist_ok=True)
     # Never replace a previously delivered release archive.
-    with zipfile.ZipFile(destination, "x", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+    with open(destination, "xb", opener=lambda path, flags: os.open(path, flags, 0o600)) as output, \
+            zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
         for relative, content in sorted(payload.items()):
             archive_path = f"{name}/{relative}"
             info = zipfile.ZipInfo(archive_path)

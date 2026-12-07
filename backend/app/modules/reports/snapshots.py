@@ -3,11 +3,11 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from hashlib import sha256
 import logging
 from time import monotonic, sleep, time
-from typing import Callable
+from typing import Callable, Generic, TypeVar
 from zoneinfo import ZoneInfo
 
 from app.modules.reports.snapshot_repository import ReportKey, ReportSnapshot, ReportSnapshotRepository, fingerprint
@@ -36,9 +36,12 @@ class SnapshotRefreshFailed(RuntimeError):
     pass
 
 
+Payload = TypeVar('Payload')
+
+
 @dataclass
-class ReportData:
-    payload: object
+class ReportData(Generic[Payload]):
+    payload: Payload
     meta: dict
 
 
@@ -74,6 +77,13 @@ class ReportSnapshotService:
                 'query': {'start': key.period_start, 'end': key.period_end, **key.filters},
                 'source_fingerprint': key.source_fingerprint}
 
+    def invalidate(self, source_fingerprint: str, report_types: tuple[str, ...], *,
+                   start: date | None = None, end: date | None = None) -> None:
+        self.repository.invalidate(self.settings.device_id, source_fingerprint, report_types,
+                                   start=start.isoformat() if start is not None else None,
+                                   end=end.isoformat() if end is not None else None)
+        self.revision.publish()
+
     def _get(self, key: ReportKey) -> tuple[ReportSnapshot | None, str]:
         started = monotonic()
         source = 'cache'
@@ -90,7 +100,7 @@ class ReportSnapshotService:
         return record, source
 
     def _result(self, snapshot: ReportSnapshot, source: str, *, refreshing: bool = False, error: bool = False,
-                project: Callable[[dict], dict] | None = None) -> ReportData:
+                project: Callable[[dict], dict] | None = None) -> ReportData[dict]:
         stale = snapshot.expires_at <= datetime.now(timezone.utc)
         key = snapshot.key
         if stale or error or source == 'database':
@@ -106,9 +116,16 @@ class ReportSnapshotService:
             'refreshing': refreshing, 'refresh_failed': error,
         })
 
+    def read_version(self, key: ReportKey, version: str, project: Callable[[dict], dict]) -> ReportData[dict] | None:
+        record, source = self._get(key)
+        if record is None or record.data_version != version:
+            return None
+        refreshing, failed = self.coordination.snapshot_refresh_status(key.line_id, self.task_payload(key)) if self.coordination else (False, False)
+        return self._result(record, source, refreshing=refreshing, error=failed, project=project)
+
     def read(self, key: ReportKey, load: Callable[[], dict], *, ttl: int | None = None, force: bool = False,
              requested_at: float | None = None, background: bool = False, background_only: bool = False,
-             expire_at_midnight: bool = False, project: Callable[[dict], dict] | None = None) -> ReportData:
+             expire_at_midnight: bool = False, project: Callable[[dict], dict] | None = None) -> ReportData[dict]:
         unified_policy = ttl is None
         ttl = report_ttl(self.settings, key.period_end or None) if unified_policy else ttl
         def effective(record):

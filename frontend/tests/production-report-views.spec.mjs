@@ -15,6 +15,7 @@ import AppSelect from '../src/components/AppSelect.vue'
 import StandardReportQuery from '../src/components/StandardReportQuery.vue'
 import WorkshopStructureCharts from '../src/components/WorkshopStructureCharts.vue'
 import { useThemeStore } from '../src/store/modules/theme'
+import { uiFontFamily } from '../src/theme/reportVariables'
 import EnergyPeriodReportView from '../src/views/EnergyPeriodReportView.vue'
 import LeadershipReportView from '../src/views/LeadershipReportView.vue'
 import { stubTableLayout } from './table-layout-fixture.mjs'
@@ -112,8 +113,17 @@ test('task energy shows numeric zero and missing readings with their evidence an
   expect(rows[1].findAll('td').slice(1, 4).map(cell => cell.text())).toEqual(['CMYZ0170', '非船', '804C'])
   expect(rows.map(row => row.findAll('td').slice(-2).map(cell => cell.text())))
     .toEqual([['27.4', '0.0'], ['27.4', '1.0'], ['27.4', '1.0'], ['27.4', '--'], ['27.4', '--']])
-  expect(rows[2].findAll('td').at(-1).get('span[title^="平均速率补齐"]').attributes('title'))
-    .toContain('08:00～08:30')
+  const reading = rows[2].findAll('td').at(-1).get('button[aria-label="气耗（Nm³） 1.0，查看读数依据"]')
+  expect(reading.attributes('aria-description')).toContain('08:00～08:30')
+  await reading.trigger('click')
+  expect(reading.attributes('aria-expanded')).toBe('true')
+  expect(document.getElementById(reading.attributes('aria-controls'))?.textContent).toContain('08:00～08:30')
+  await reading.trigger('keydown', { key: 'Escape' })
+  expect(reading.attributes('aria-expanded')).toBe('false')
+  await reading.trigger('click')
+  const nextReading = rows[3].get('button[aria-label^="电耗"]')
+  await reading.trigger('blur', { relatedTarget: nextReading.element })
+  expect(reading.attributes('aria-expanded')).toBe('false')
   expect(wrapper.findAll('[role="alert"]').some(alert => alert.text().includes('月度统计不可用'))).toBe(true)
 })
 
@@ -127,7 +137,10 @@ test.each([
   expect(first.observed.map(node => node.getAttribute('aria-label'))).toEqual(labels)
   const charts = vi.mocked(init).mock.results.map(result => result.value)
   expect(charts).toHaveLength(2)
-  charts.forEach(chart => chart.resize.mockClear())
+  charts.forEach(chart => {
+    expect(chart.setOption.mock.lastCall[0].textStyle.fontFamily).toBe(uiFontFamily)
+    chart.resize.mockClear()
+  })
   first.notify()
   for (const chart of charts) expect(chart.resize).toHaveBeenCalledOnce()
   await router.push('/other')
@@ -208,6 +221,16 @@ test.each([
   await flushPromises()
   expect(reads.mock.calls).toHaveLength(before + 1)
   expect(reads.mock.lastCall[1]).toMatchObject({ force: true, signal: expect.any(AbortSignal) })
+
+  const monthly = vi.mocked(kind === 'equipment' ? getEnergyMonthlyRange : getLeadershipReport)
+  const monthlyCount = monthly.mock.calls.length
+  const form = wrapper.getComponent(StandardReportQuery).get('form')
+  expect(form.get('button[type="submit"]').text()).toBe('更新报表')
+  await form.trigger('submit')
+  await flushPromises()
+  expect(reads.mock.calls).toHaveLength(before + 2)
+  const manualRefreshes = monthly.mock.calls.slice(monthlyCount).filter(args => args.at(-1)?.force)
+  expect(manualRefreshes).toHaveLength(1)
 })
 
 function chartOptions(label) {

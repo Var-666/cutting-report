@@ -24,7 +24,7 @@ class QueryTaskUpsert(BaseModel):
 
 class TemplateConfig(BaseModel):
     title_prefix: str = Field(default="切割生产", max_length=50)
-    logo_text: str = Field(default="PRODUCTION REPORT", max_length=50)
+    logo_text: str = Field(default="", max_length=50)
     primary_color: str = "#1f4e78"
     accent_color: str = "#56a3a6"
     background_color: str = "#eef3f7"

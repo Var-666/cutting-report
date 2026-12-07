@@ -13,8 +13,6 @@ const props = defineProps({
   projects: { type: Array as PropType<string[]>, default: () => [] },
   ships: { type: Array as PropType<string[]>, default: () => [] },
   customDefinitions: { type: Array as PropType<ReportDefinition[]>, default: () => [] },
-  initialReportType: { type: String, default: 'leadership' },
-  lockedReportType: Boolean,
 })
 
 const selectedDefinition = computed(() => {
@@ -28,20 +26,13 @@ const emit = defineEmits<{ submit: [payload: ReportCreateRequest]; 'date-change'
 
 const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' })
 const form = reactive({
-  report_type: props.initialReportType,
+  report_type: 'leadership',
   report_date: today,
   report_month: today.slice(0, 7),
   chart_type: 'bar_line',
   project_code: '',
   ship_no: '',
 })
-
-watch(
-  () => props.initialReportType,
-  (value) => {
-    if (value) form.report_type = value
-  },
-)
 
 const reportDate = computed(() => isMonthly.value ? `${form.report_month}-01` : form.report_date)
 let resettingFilters = false
@@ -72,7 +63,7 @@ function submit() {
 function reset() {
   form.report_date = today
   form.report_month = today.slice(0, 7)
-  form.report_type = props.initialReportType
+  form.report_type = 'leadership'
   form.chart_type = 'bar_line'
   form.project_code = ''
   form.ship_no = ''
@@ -83,7 +74,7 @@ function reset() {
   <form class="report-form" @submit.prevent="submit">
     <label>
       <span>报告类型 <b>*</b></span>
-      <AppSelect v-model="form.report_type" :disabled="loading || lockedReportType">
+      <AppSelect v-model="form.report_type" :disabled="loading">
         <option value="leadership">领导报表</option>
         <option value="workshop">车间报表</option>
         <option value="equipment">设备报表</option>

@@ -11,6 +11,9 @@ from app.models.analysis_brief import AnalysisBrief, BriefInput
 from app.modules.reports.analysis.brief import model_context
 
 
+_CLOCK_TIME = re.compile(r'(?<!\d)(\d{1,2})\s*[:：]\s*(\d{2})(?!\d)')
+
+
 def _numbers(text: str) -> set[Decimal]:
     return {Decimal(number.replace(',', '')) for number in re.findall(r'(?<![A-Za-z0-9_.])\d[\d,]*(?:\.\d+)?', text)}
 
@@ -253,6 +256,10 @@ def validate_brief(content: object, context: dict) -> dict:
     authoritative = json.dumps(model_input, ensure_ascii=False).replace('％', '%')
     # shortcut: token checks do not establish causality; add targeted checks for concrete false claims.
     allowed_numbers = _numbers(authoritative)
+    profile_cutting = context['scope'].get('report_type') == 'profile_cutting'
+    observed_hours = {
+        row['period'] for table in model_input['tables'] for row in table['rows']
+    } if profile_cutting else set()
     durations = _duration_seconds(model_input)
     lengths = _length_values(model_input)
     direction_pattern = r'(上升|增长|增加|下降|减少|降低)(?:了)?\s*(?:大约为|约为|大约|约|接近|近)?\s*([+-]?\d[\d,]*(?:\.\d+)?)\s*%'
@@ -293,6 +300,9 @@ def validate_brief(content: object, context: dict) -> dict:
                 raise ValueError(f'分析变化方向或百分比与事实不符：生成={direction}{amount[:32]}%')
         if not set(re.findall(r'\d{4}-\d{2}-\d{2}', text)) <= allowed_dates:
             raise ValueError('分析包含输入中不存在的日期')
+        if profile_cutting and any(f'{int(hour):02d}:{minute}' not in observed_hours
+                                   for hour, minute in _CLOCK_TIME.findall(text)):
+            raise ValueError('分析包含报表中未列出的完工时段，请引用表内时段或{{F006}}')
         quantities = _check_durations(text, durations)
         quantities = _check_rounded_quantities(quantities, authoritative, change_percentages, lengths)
         quantities = re.sub(r'((?:分(?:为|成)?|按)\s*)[1-3]\s*(?=(?:个\s*)?(?:步|阶段)\s*(?:(?:进行|开展)\s*)?(?:核查|核对|检查|排查))', r'\1', quantities)

@@ -24,6 +24,6 @@
 python3 scripts/build_docker_package.py --name cutting-report-linux-docker-YYYYMMDD
 ```
 
-脚本按项目固定pnpm构建并收录当前工作区，已有同名包不覆盖。根目录`.env.deploy`存在时会以`.env`进入包，可能包含密码/密钥，不提交Git或公开分发；工作区`.env`不会自动收录。
+脚本按项目固定pnpm执行类型检查、测试和打包，并收录当前工作区，已有同名包不覆盖。ZIP 以 `0600` 权限创建。根目录`.env.deploy`存在时会以`.env`进入包，可能包含密码/密钥，不提交Git或公开分发；工作区`.env`不会自动收录。
 
 普通更新命令见[离线部署](../docs/deployment/OFFLINE_DOCKER部署说明.md)。PG账号、Schema和备份见[迁移说明](../docs/deployment/PostgreSQL状态库迁移.md)，多Consumer与回退见[后台进程说明](../docs/deployment/WEB_WORKER进程隔离升级说明.md)。

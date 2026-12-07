@@ -1,4 +1,5 @@
 """Read-only welding queries; business SQL stays separate from MySQL connections."""
+# pyright: basic
 from __future__ import annotations
 
 import json
@@ -53,7 +54,7 @@ def project_owners(device_nos: tuple[int, ...]) -> str:
 
 
 def job_conditions(query: WeldingQuery, alias: str = 'j', device_nos: tuple[int, ...] = (), *,
-                   bounds: tuple[str, str] | None = None) -> tuple[str, tuple]:
+                   bounds: tuple[str, str] | None = None, workpiece_serials: tuple[str, ...] = ()) -> tuple[str, tuple]:
     start, end = bounds or query.bounds
     clauses = [f'{alias}.end_time >= %s', f'{alias}.end_time < %s']
     values: list[Any] = [start, end]
@@ -65,6 +66,10 @@ def job_conditions(query: WeldingQuery, alias: str = 'j', device_nos: tuple[int,
         if value is not None and value != '':
             clauses.append(f'{alias}.{name} = %s')
             values.append(value)
+    if workpiece_serials:
+        placeholders = ','.join('%s' for _ in workpiece_serials)
+        clauses.append(f'{alias}.serial_number IN ({placeholders})')
+        values.extend(workpiece_serials)
     if query.state is not None:
         clauses.append(f'{alias}.state = %s')
         values.append(query.state)
@@ -91,9 +96,9 @@ def job_source(query: WeldingQuery, device_nos: tuple[int, ...] = ()) -> tuple[s
 
 
 def job_rows(query: WeldingQuery, alias: str = 'j', device_nos: tuple[int, ...] = (), *,
-             bounds: tuple[str, str] | None = None) -> tuple[str, tuple]:
+             bounds: tuple[str, str] | None = None, workpiece_serials: tuple[str, ...] = ()) -> tuple[str, tuple]:
     scope = query.model_copy(update={'device_no': None, 'robot_no': None})
-    where, values = job_conditions(scope, alias, device_nos, bounds=bounds)
+    where, values = job_conditions(scope, alias, device_nos, bounds=bounds, workpiece_serials=workpiece_serials)
     station_filters = [(key, value) for key, value in (('device_no', query.device_no), ('robot_no', query.robot_no)) if value is not None]
     match = ' AND '.join(f'{key} = %s' for key, _ in station_filters)
     match_field = f', MAX(CASE WHEN {match} THEN 1 ELSE 0 END) OVER task_window AS matches_station' if match else ''
@@ -287,19 +292,23 @@ class WeldingRepository:
             (*values, query.page_size, offset, *self.device_nos), limit=query.page_size)
 
     def jobs(self, session: MySqlSession, query: WeldingQuery, *, limit: int | None = None, total: int | None = None,
-             workpiece_only: bool = False) -> tuple[list[dict], int]:
-        source, values = job_rows(query, device_nos=self.device_nos)
+             workpiece_only: bool = False, workpiece_serials: tuple[str, ...] = ()) -> tuple[list[dict], int]:
+        source, values = job_rows(query, device_nos=self.device_nos, workpiece_serials=workpiece_serials)
         predicate = 'id = task_id'
         if workpiece_only:
             predicate += ' AND valid_end_time AND valid_serial_number'
         if total is None:
-            total = session.fetch(f'SELECT COUNT(*) AS total FROM ({source}) j WHERE {predicate}', values, limit=1)[0]['total']
+            total = int(session.fetch(f'SELECT COUNT(*) AS total FROM ({source}) j WHERE {predicate}', values, limit=1)[0]['total'])
         if limit is not None and total >= limit:
             return [], total
         column = {'time': 'end_time', 'length': 'weld_lenght', 'id': 'id'}[query.sort_by]
         direction = 'DESC' if query.descending else 'ASC'
         size = limit if limit is not None else query.page_size
         offset = 0 if limit is not None else (query.page - 1) * size
+        # Use the source collation to map each job to the exact key returned by the grouped workpiece query.
+        serial_cases = ' '.join('WHEN %s THEN %s' for _ in workpiece_serials)
+        workpiece_key = f', CASE j.serial_number {serial_cases} END AS workpiece_serial' if serial_cases else ''
+        serial_values = tuple(value for serial in workpiece_serials for value in (serial, serial))
         rows = session.fetch(f'''WITH scoped_jobs AS ({source}), selected_jobs AS (
             SELECT {JOB_FIELDS} FROM scoped_jobs WHERE {predicate}
             ORDER BY {column} {direction}, id {direction} LIMIT %s OFFSET %s),
@@ -311,10 +320,11 @@ class WeldingRepository:
                     SELECT DISTINCT s.task_id, s.device_no, s.robot_no
                     FROM scoped_jobs s JOIN selected_jobs j ON j.id = s.task_id
                 ) selected_stations GROUP BY task_id)
-            SELECT j.*, p.stations, {PROJECT_ASSIGNMENT} FROM selected_jobs j
+            SELECT j.*, p.stations, {PROJECT_ASSIGNMENT}{workpiece_key} FROM selected_jobs j
             JOIN participants p ON p.task_id = j.id
             LEFT JOIN owners o ON o.serial_number = j.serial_number
-            ORDER BY j.{column} {direction}, j.id {direction}''', (*values, size, offset, *self.device_nos), limit=size)
+            ORDER BY j.{column} {direction}, j.id {direction}''',
+            (*values, size, offset, *self.device_nos, *serial_values), limit=size)
         for row in rows:
             stations = [{'device_no': device, 'robot_no': robot} for device, robot in json.loads(row['stations'])]
             row['stations'] = sorted(stations, key=lambda station: aggregate_sort_key(station, ('device_no', 'robot_no')))
@@ -392,7 +402,7 @@ class WeldingRepository:
         own, own_values = self.part_filters(query)
         values += own_values
         if total is None:
-            total = session.fetch(f'{scope}\nSELECT COUNT(*) AS total FROM scoped_parts p WHERE {own or "1=1"}', values, limit=1)[0]['total']
+            total = int(session.fetch(f'{scope}\nSELECT COUNT(*) AS total FROM scoped_parts p WHERE {own or "1=1"}', values, limit=1)[0]['total'])
         if limit is not None and total >= limit:
             return [], total
         size = limit if limit is not None else query.page_size

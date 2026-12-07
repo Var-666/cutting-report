@@ -1,4 +1,6 @@
-import { lineHome, selectedLineType } from '../utils/productionLines.ts'
+import { routeLineType } from '../utils/productionLines.ts'
+import { queryText } from '../utils/reportRouteState.ts'
+import { allowDeviceSwitch } from '../api/deviceContext.ts'
 import { createRouter, createWebHistory } from 'vue-router'
 import { endSession, loadSession, roleHome, session } from '../state/session'
 import { installSessionExpiryRedirect } from '../state/sessionExpiry.ts'
@@ -188,7 +190,7 @@ export async function logout() {
   }
 }
 
-router.beforeEach(async (to) => {
+router.beforeEach(async (to, from) => {
   if (logoutRequested && to.name === 'login') {
     await endSession()
     return true
@@ -210,16 +212,24 @@ router.beforeEach(async (to) => {
   }
   if (requiredRole === 'admin') {
     await loadDevices({ includeLines: true })
-    const type = to.matched.find(record => record.meta.line)?.meta.line
-    if (type && type !== selectedLineType(deviceSelection.items, deviceSelection.id)) {
-      const line = deviceSelection.items.find(item => item.id === deviceSelection.id && item.type === type)
-      if (!line && deviceSelection.id) return lineHome(deviceSelection.items, deviceSelection.id)
+    const type = routeLineType(to)
+    if (type) {
+      const candidates = deviceSelection.items.filter(item => item.type === type)
+      const explicit = 'line' in to.query
+      const line = explicit
+        ? candidates.find(item => item.id === queryText(to.query.line))
+        : candidates.find(item => item.id === deviceSelection.id) || candidates.find(item => item.enabled) || candidates[0]
+      if (!line) return { name: 'admin-home', query: { report_line_unavailable: '1' } }
+      if (!explicit) return { path: to.path, query: { ...to.query, line: line.id }, hash: to.hash }
+      if (from.name === to.name && line.id !== deviceSelection.id && !await allowDeviceSwitch(from.name)) return false
     }
   }
   return true
 })
 
-router.afterEach((to) => {
+router.afterEach((to, _from, failure) => {
+  if (failure) return
+  if (routeLineType(to)) changeDevice(queryText(to.query.line))
   document.title = to.meta.title
     ? `${to.meta.title} - 切割生产智能产报系统`
     : '切割生产智能产报系统'

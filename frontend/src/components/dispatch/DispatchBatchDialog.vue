@@ -12,6 +12,7 @@ const props = defineProps<{
   machines: CuttingMachine[]
   machineName: (ip: string) => string
   canPush: boolean
+  scopeLabel?: string
 }>()
 const machineIp = defineModel<string>('machineIp', { required: true })
 const bulkQuantity = defineModel<number>('bulkQuantity', { required: true })
@@ -52,6 +53,7 @@ const batchTableColumns = [
         </header>
 
         <div class="push-batch-content">
+          <p v-if="scopeLabel" class="push-batch-scope">文件范围 {{ scopeLabel }}</p>
           <div class="push-batch-common">
             <label><span>目标机床</span><AppSelect v-model="machineIp" :disabled="pushBatch.saving || pushBatch.resultsReady"><option value="" disabled>请选择目标机床</option><option v-for="machine in machines" :key="machine.machine_ip" :value="machine.machine_ip">{{ machineName(machine.machine_ip) }} · {{ machine.machine_ip }}（{{ machine.online ? '在线' : '未从列表确认在线' }}）</option></AppSelect></label>
             <label><span>统一加工数量</span><div><NInputNumber v-model:value="bulkQuantity" name="bulk_quantity" :min="1" :max="10000" :step="1" autocomplete="off" :disabled="pushBatch.saving || pushBatch.resultsReady" :input-props="{ 'name': 'bulk_quantity', 'autocomplete': 'off' }" :precision="0" /><NButton attr-type="button" :disabled="pushBatch.saving || pushBatch.resultsReady" @click="emit('applyQuantity')">应用到全部</NButton></div></label>
@@ -88,6 +90,7 @@ const batchTableColumns = [
 </template>
 
 <style scoped>
+.push-batch-scope { margin:0; color:var(--text-color-1); overflow-wrap:anywhere; }
 .push-batch-dialog { width:min(1180px,100%); max-height:calc(100vh - 48px); display:flex; flex-direction:column; overflow:hidden; color:var(--text-color-1); background:rgb(var(--container-bg-color)); border:1px solid var(--theme-border-color); border-radius:14px; box-shadow:var(--theme-popover-shadow); }
 .push-batch-header { display:flex; align-items:flex-start; justify-content:space-between; gap:24px; padding:20px 24px; color:var(--text-color-1); background:var(--theme-table-header-color); }
 .push-batch-header h2 { margin:0; font-size:20px; }

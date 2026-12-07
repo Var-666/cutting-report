@@ -11,9 +11,9 @@ from app.modules.profile_cutting.contracts import (
     ProfileCuttingReport, ProfileCuttingSummary,
 )
 from app.modules.profile_cutting.repository import ProfileCuttingRepository
-from app.modules.reports.cache_policy import report_refresh_seconds
+from app.modules.reports.cache_policy import report_cache_seconds, report_refresh_seconds
 from app.modules.reports.snapshot_repository import ReportKey, fingerprint
-from app.modules.reports.snapshots import ReportData, ReportSnapshotService
+from app.modules.reports.snapshots import ReportData, ReportSnapshotService, SnapshotRefreshBusy
 
 
 LOT_REPORT = 'profile-cutting:lots'
@@ -97,16 +97,22 @@ class ProfileCuttingService:
         for item in items:
             grouped[datetime(item.completed_at.year, item.completed_at.month, 1)].append(item)
         rows = []
-        for index in range(11, -1, -1):
-            year, month = divmod(start.year * 12 + start.month - 1 + index, 12)
+        first_month = start.year * 12 + start.month - 1
+        last_month = end.year * 12 + end.month - 1
+        for index in range(last_month, first_month - 1, -1):
+            year, month = divmod(index, 12)
             period = datetime(year, month + 1, 1)
             rows.append(ProfileCuttingBucket(period=period, **summarize(grouped.get(period, [])).model_dump()).model_dump(mode='json'))
-        return {'start': start.isoformat(), 'end': end.isoformat(), 'rows': rows, 'summary': summarize(items).model_dump()}
+        return {'rows': rows}
 
     @staticmethod
-    def monthly_period(today: date) -> ProfileCuttingPeriod:
+    def monthly_periods(today: date) -> tuple[ProfileCuttingPeriod, ProfileCuttingPeriod]:
         year, month = divmod(today.year * 12 + today.month - 12, 12)
-        return ProfileCuttingPeriod(start=date(year, month + 1, 1), end=today)
+        month_start = today.replace(day=1)
+        return (
+            ProfileCuttingPeriod(start=date(year, month + 1, 1), end=month_start - timedelta(days=1)),
+            ProfileCuttingPeriod(start=month_start, end=today),
+        )
 
     def source_identity(self) -> str:
         return fingerprint((self.settings.device_id, self.settings.source_fingerprint))
@@ -142,9 +148,14 @@ class ProfileCuttingService:
 
     def refresh_plan(self) -> list[tuple[dict, int]]:
         today = datetime.now(ZoneInfo('Asia/Shanghai')).date()
-        periods = ((LOT_REPORT, ProfileCuttingPeriod(start=today, end=today)), (MONTHLY_REPORT, self.monthly_period(today)))
-        return [(self.snapshots.task_payload(self._key(kind, period)), report_refresh_seconds(self.settings))
-                for kind, period in periods]
+        history, current = self.monthly_periods(today)
+        interval = report_refresh_seconds(self.settings)
+        periods = (
+            (LOT_REPORT, ProfileCuttingPeriod(start=today, end=today), interval),
+            (MONTHLY_REPORT, current, interval),
+            (MONTHLY_REPORT, history, report_cache_seconds(self.settings, historical=True)),
+        )
+        return [(self.snapshots.task_payload(self._key(kind, period)), interval) for kind, period, interval in periods]
 
     def report(self, start: date, end: date, page: int, page_size: int, *, force: bool = False) -> ProfileCuttingReport:
         data = self.fetch_summary(LOT_REPORT, {'start': start, 'end': end, 'page': page, 'page_size': page_size}, force=force)
@@ -157,5 +168,34 @@ class ProfileCuttingService:
 
     def monthly_report(self, *, force: bool = False) -> ProfileCuttingMonthlyReport:
         today = datetime.now(ZoneInfo('Asia/Shanghai')).date()
-        data = self.fetch_summary(MONTHLY_REPORT, self.monthly_period(today).model_dump(), force=force)
-        return ProfileCuttingMonthlyReport.model_validate({**data.payload, 'meta': {'report_data': data.meta}})
+        history_period, current_period = self.monthly_periods(today)
+        try:
+            history = self.fetch_summary(MONTHLY_REPORT, history_period.model_dump(), force=force)
+        except SnapshotRefreshBusy:
+            # Submit both cold ranges on the first request so one polling cycle can cover both.
+            self.fetch_summary(MONTHLY_REPORT, current_period.model_dump(), force=force)
+            raise
+        current = self.fetch_summary(MONTHLY_REPORT, current_period.model_dump(), force=force)
+        rows = [*current.payload['rows'], *history.payload['rows']]
+        nonempty = [row for row in rows if row['lot_count']]
+        summary: dict[str, int | float | None] = {
+            'lot_count': sum(row['lot_count'] for row in nonempty),
+            'review_count': sum(row['review_count'] for row in nonempty),
+        }
+        for field in ('part_count', 'cut_length_m', 'hole_count'):
+            values = [row[field] for row in nonempty if row[field] is not None]
+            summary[field] = sum(values) if values or not nonempty else None
+        if summary['cut_length_m'] is not None:
+            summary['cut_length_m'] = round(summary['cut_length_m'], 3)
+        meta = {
+            **current.meta,
+            'data_version': fingerprint((history.meta['data_version'], current.meta['data_version'])),
+            'data_as_of': min(history.meta['data_as_of'], current.meta['data_as_of']),
+            'today_data_as_of': current.meta['data_as_of'],
+            'refreshed_at': max(history.meta['refreshed_at'], current.meta['refreshed_at']),
+            'expires_at': min(history.meta['expires_at'], current.meta['expires_at']),
+            **{field: history.meta[field] or current.meta[field] for field in ('stale', 'refreshing', 'refresh_failed')},
+        }
+        return ProfileCuttingMonthlyReport.model_validate({
+            'start': history_period.start, 'end': today, 'rows': rows, 'summary': summary, 'meta': {'report_data': meta},
+        })

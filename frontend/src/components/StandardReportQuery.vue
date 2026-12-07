@@ -50,15 +50,19 @@ const chartTypeModel = computed({
   set: (value) => emit('update:chartType', value),
 })
 
+function submit() {
+  if (!props.loading) emit('submit')
+}
+
 async function applyPeriod() {
   await nextTick()
-  if (!props.loading) emit('submit')
+  submit()
 }
 </script>
 
 <template>
-  <section class="standard-report-query-shell">
-    <form class="standard-report-query" :class="{ 'standard-report-query--filters': $slots.filters && !periodOnly, 'standard-report-query--period-only': periodOnly }" :aria-label="ariaLabel" :aria-busy="loading" @submit.prevent="!loading && emit('submit')">
+  <section class="standard-report-query-shell" :class="{ 'standard-report-query-shell--period-only': periodOnly }">
+    <form class="standard-report-query" :class="{ 'standard-report-query--filters': $slots.filters && !periodOnly, 'standard-report-query--period-only': periodOnly }" :aria-label="ariaLabel" :aria-busy="loading" @submit.prevent="submit">
       <div class="standard-report-query__period">
         <ReportPeriodPicker
           v-model:start-date="startDateModel"
@@ -81,10 +85,10 @@ async function applyPeriod() {
           </label>
         </slot>
       </div>
-      <NButton class="standard-report-query__submit" type="primary" attr-type="submit" :disabled="loading">
+      <NButton class="standard-report-query__submit" type="primary" attr-type="submit" :aria-disabled="loading || undefined">
         <span v-if="loading && showLoading" class="spinner"></span>
         <AppIcon v-else name="search" size="15" tone="current" />
-        {{ loading && showLoading ? '查询中' : hasData ? '更新报表' : '查询报表' }}
+        {{ loading && showLoading ? '查询中' : dateDirty ? '应用筛选' : hasData ? '更新报表' : '查询报表' }}
       </NButton>
       <div v-if="!periodOnly" class="standard-report-query__export">
         <slot name="export">
@@ -96,12 +100,13 @@ async function applyPeriod() {
 </template>
 
 <style scoped>
-.standard-report-query-shell { min-width:0; max-width:672px; justify-self:end; container-type:inline-size; }
-.standard-report-query-shell:has(> .standard-report-query--filters) { max-width:880px; }
-.standard-report-query { width:100%; display:grid; grid-template-columns:minmax(0,max-content) 110px 110px 132px; grid-template-areas:"period filters query export"; align-items:start; gap:var(--space-2); margin:0; padding:0; border:0; background:transparent; box-shadow:none; }
-.standard-report-query__period { grid-area:period; min-width:0; max-width:100%; justify-self:start; }
+.standard-report-query-shell { min-width:0; max-width:850px; container-type:inline-size; }
+.standard-report-query-shell:has(> .standard-report-query--filters) { max-width:964px; }
+.standard-report-query-shell--period-only { max-width:448px; }
+.standard-report-query { width:100%; display:grid; grid-template-columns:minmax(0,1fr) 110px 110px 132px; grid-template-areas:"period filters query export"; align-items:start; gap:var(--space-2); margin:0; padding:0; border:0; background:transparent; box-shadow:none; }
+.standard-report-query__period { grid-area:period; min-width:0; max-width:448px; }
 .standard-report-query :deep(.report-period-picker) { display:grid; grid-template-rows:var(--space-4) var(--control-height); align-self:start; row-gap:var(--space-2); }
-.standard-report-query__pending { min-height:16px; display:flex; align-items:center; gap:6px; margin:5px 0 0; color:rgb(var(--warning-color)); font-size:var(--font-control); font-weight:600; line-height:16px; contain:inline-size; }
+.standard-report-query__pending { min-height:16px; display:flex; align-items:center; gap:6px; margin:5px 0 0; color:var(--text-color-1); font-size:var(--font-control); font-weight:600; line-height:16px; contain:inline-size; }
 .standard-report-query__pending::before { width:6px; height:6px; flex:0 0 auto; border-radius:50%; background:rgb(var(--warning-color)); box-shadow:var(--theme-shadow); content:""; }
 .standard-report-query__filters { grid-area:filters; min-width:0; }
 .standard-report-query__filters :deep(.standard-report-query__field) { min-width:0; display:grid; grid-template-rows:var(--space-4) var(--control-height); row-gap:var(--space-2); }
@@ -119,6 +124,7 @@ async function applyPeriod() {
 .standard-report-query :deep(.report-period-picker__trigger),
 .standard-report-query :deep(.report-period-picker__trigger:hover) { border-color:var(--theme-border-color); background:rgb(var(--info-color) / .1); }
 .standard-report-query__submit { grid-area:query; width:100%; height:var(--control-height); min-height:var(--control-height); align-self:start; margin-top:var(--space-6); padding:0 var(--space-3); border-radius:var(--control-radius); font-size:var(--font-control); }
+.standard-report-query__submit[aria-disabled="true"] { opacity:var(--n-opacity-disabled); cursor:not-allowed; }
 .standard-report-query__export { grid-area:export; align-self:start; margin-top:var(--space-6); }
 .standard-report-query__export :deep(.n-base-selection) { height:var(--control-height); min-height:var(--control-height); border-radius:var(--control-radius); font-size:var(--font-control); font-weight:700; }
 @container (max-width:599px) {
@@ -135,7 +141,6 @@ async function applyPeriod() {
   .standard-report-query { grid-template-columns:1fr; grid-template-areas:"period" "filters" "query" "export"; }
 }
 .standard-report-query--filters { grid-template-columns:minmax(0,1fr) 110px 132px; grid-template-areas:"period filters filters" ". query export"; }
-.standard-report-query--filters .standard-report-query__period { justify-self:stretch; }
 .standard-report-query--filters .standard-report-query__filters { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-2); }
 .standard-report-query--filters .standard-report-query__submit,
 .standard-report-query--filters .standard-report-query__export { margin-top:0; }
@@ -145,6 +150,5 @@ async function applyPeriod() {
   .standard-report-query--filters .standard-report-query__export { margin-top:var(--space-6); }
 }
 .standard-report-query--period-only { grid-template-columns:minmax(0,1fr) 110px; grid-template-areas:"period query"; }
-.standard-report-query--period-only .standard-report-query__period { justify-self:stretch; }
 .standard-report-query--period-only .standard-report-query__submit { margin-top:var(--space-6); }
 </style>

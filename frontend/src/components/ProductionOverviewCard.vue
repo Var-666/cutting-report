@@ -6,6 +6,7 @@ import AppIcon from './AppIcon.vue'
 import HomeKpiCard from './HomeKpiCard.vue'
 import ReportPanelState from './ReportPanelState.vue'
 import { productionLineIcon } from '../utils/productionLines.ts'
+import { formatChineseDateTime } from '../utils/dateDisplay.ts'
 
 const props = defineProps<{ row: OverviewRow; switching?: boolean }>()
 defineEmits<{ enter: []; retry: [] }>()
@@ -53,7 +54,10 @@ const status = computed(() => {
         :title="row.preparing || row.data?.preparing ? '生产数据准备中…' : '正在读取本月生产数据…'" />
       <p v-else class="overview-line-state" role="status">尚未读取生产数据</p>
     </div>
-    <footer v-if="row.line.enabled && result && (result.demo || status)" class="overview-details" role="status">
+    <footer v-if="row.line.enabled && result" class="overview-details" role="status">
+      <span class="overview-as-of">数据截至 {{ formatChineseDateTime(result.dataAsOf, '未知', 'Asia/Shanghai') }}
+        <template v-if="result.calculatedAt"> · 统计生成 {{ formatChineseDateTime(result.calculatedAt, '--', 'Asia/Shanghai') }}</template>
+      </span>
       <NTag v-if="result.demo" size="small" type="warning" :bordered="false">演示数据</NTag>
       <NTag v-if="status" size="small" :type="status.type" :bordered="false">{{ status.text }}</NTag>
       <NButton v-if="!row.loading && (row.error || result.refreshFailed)" size="tiny" :aria-label="`重试读取：${row.line.name}`" @click="$emit('retry')">重试</NButton>
@@ -102,5 +106,6 @@ const status = computed(() => {
 .overview-line-state { margin:0; padding:0; }
 .overview-details { padding:8px 16px; border-top:1px solid var(--theme-divider-color); }
 .overview-details,.overview-error { display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-1); }
+.overview-as-of { color:var(--text-color-2); font-size:var(--font-auxiliary); font-variant-numeric:tabular-nums; }
 .overview-error { justify-content:space-between; gap:8px; overflow-wrap:anywhere; }
 </style>

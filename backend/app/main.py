@@ -100,6 +100,9 @@ async def lifespan(app: FastAPI, *, settings: Settings):
 
 
 async def safe_connection_validation(request: Request, exc: RequestValidationError):
+    if request.url.path.startswith('/api/v1/auth/'):
+        errors = [{key: error[key] for key in ('loc', 'msg', 'type')} for error in exc.errors()]
+        return JSONResponse(status_code=422, content={'detail': errors})
     if request.url.path == '/api/v1/magic-box/callbacks/task-finished':
         event(logger, logging.WARNING, '魔盒完成通知参数校验失败', error_code='CALLBACK_VALIDATION')
     if request.url.path.startswith('/api/v1/operations'):

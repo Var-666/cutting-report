@@ -3,6 +3,7 @@ import { useEnergyReportQuery } from '../composables/useEnergyReportQuery'
 import { useEnergyReportData } from '../composables/useEnergyReportData'
 import { useEnergyReportCharts } from '../composables/useEnergyReportCharts'
 import AppReportTable from '../components/AppReportTable.vue'
+import EnergyReading from '../components/EnergyReading.vue'
 import type { ReportCreateRequest } from '../types/reports'
 
 import type { ExportFormat } from '../types/api'
@@ -12,8 +13,8 @@ import { nextTick, onActivated, onBeforeUnmount, onDeactivated, watch } from 'vu
 import AnalysisPanel from '../components/AnalysisPanel.vue'
 import AppIcon from '../components/AppIcon.vue'
 import MetricSparkline from '../components/MetricSparkline.vue'
-import ReportFeedback from '../components/ReportFeedback.vue'
 import ReportDataStatus from '../components/ReportDataStatus.vue'
+import ReportFeedback from '../components/ReportFeedback.vue'
 import ReportTrendPanel from '../components/ReportTrendPanel.vue'
 import StandardReportQuery from '../components/StandardReportQuery.vue'
 import { formatChineseDate, formatChineseDateTime } from '../utils/dateDisplay.ts'
@@ -104,9 +105,9 @@ const summaryTableColumns = [
 </script>
 
 <template>
-  <div class="device-report-shell">
-    <section class="page-hero report-hero report-hero--query equipment-hero">
-      <div class="report-hero-copy device-hero__copy">
+  <div class="production-report">
+    <section class="report-hero report-hero--query report-hero--illustrated">
+      <div class="report-hero-copy">
         <h1>设备报表</h1>
       </div>
       <StandardReportQuery
@@ -114,7 +115,7 @@ const summaryTableColumns = [
         v-model:end-date="periodEnd"
         :chart-type="chartType"
         @update:chart-type="changeChartType"
-        class="report-hero-query device-query-shell"
+        class="report-hero-query"
         aria-label="设备报表查询条件"
         :anchor-date="anchorDate"
         :max-days="31"
@@ -126,42 +127,42 @@ const summaryTableColumns = [
         :applied-range="taskDay ? `${formatChineseDate(appliedPeriodStart)} 至 ${formatChineseDate(appliedPeriodEnd)}` : ''"
         :export-disabled="loading || !taskDay"
         :exporting="exporting"
-        @submit="loadRange()"
+        @submit="taskDay && !dateQueryDirty ? refreshAnalysisReport() : loadRange()"
         @export="exportReport"
         @validation-error="error = $event"
       />
     </section>
 
-    <ReportDataStatus :meta="taskDay?.meta" :busy="loading" @refresh="refreshAnalysisReport" />
     <ReportFeedback v-if="error && (taskDay || monthlyReport)" type="error" title="设备报表更新失败" :message="error" action-label="重新查询" dismissible @action="retryReport" @dismiss="error = ''" />
+    <ReportDataStatus v-else status-only :meta="taskDay?.meta" />
     <ReportFeedback v-if="!energyConnected" type="info" title="能耗暂未接入" message="当前设备暂未接入电表和气表，生产任务与工时正常统计。" />
     <ReportFeedback v-else-if="configurationError" type="warning" title="能管数据提示" :message="`${configurationError}。缺失值显示 --，不按零计算。`" />
 
-    <section class="device-kpis" aria-label="设备区间汇总" :aria-busy="loading">
+    <section class="report-kpi-grid report-kpi-grid--five" aria-label="设备区间汇总" :aria-busy="loading">
       <article class="device-kpi report-kpi-card kpi-red">
-        <span class="report-kpi-card__icon"><AppIcon name="zap" size="21" tone="current" /></span>
-        <div><span>电耗</span><p><strong>{{ format(summary.total_electricity_consumption) }}</strong> <small>{{ units.electricity }}</small></p></div>
-        <MetricSparkline class="device-sparkline" variant="bar" :values="deviceMetricSeries.electricity" label="任务电耗趋势" />
+        <span class="report-kpi-card__icon"><AppIcon name="zap" size="22" tone="current" /></span>
+        <div><span class="report-kpi-card__label">电耗</span><p><strong>{{ format(summary.total_electricity_consumption) }}</strong> <small>{{ units.electricity }}</small></p></div>
+        <MetricSparkline class="report-kpi-card__trend" variant="bar" :values="deviceMetricSeries.electricity" label="任务电耗趋势" />
       </article>
       <article class="device-kpi report-kpi-card kpi-blue">
-        <span class="report-kpi-card__icon"><AppIcon name="wind" size="21" tone="current" /></span>
-        <div><span>气耗</span><p><strong>{{ format(summary.total_gas_consumption) }}</strong> <small>{{ units.gas }}</small></p></div>
-        <MetricSparkline class="device-sparkline" variant="bar" :values="deviceMetricSeries.gas" label="任务气耗趋势" />
+        <span class="report-kpi-card__icon"><AppIcon name="wind" size="22" tone="current" /></span>
+        <div><span class="report-kpi-card__label">气耗</span><p><strong>{{ format(summary.total_gas_consumption) }}</strong> <small>{{ units.gas }}</small></p></div>
+        <MetricSparkline class="report-kpi-card__trend" variant="bar" :values="deviceMetricSeries.gas" label="任务气耗趋势" />
       </article>
       <article class="device-kpi report-kpi-card kpi-teal">
-        <span class="report-kpi-card__icon"><AppIcon name="activity" size="21" tone="current" /></span>
-        <div><span>能耗覆盖率</span><p><strong>{{ taskDay ? energyCoverage : '--' }}</strong> <small>%</small></p><em>电 / 气数据匹配</em></div>
-        <MetricSparkline class="device-sparkline" variant="bar" :values="deviceMetricSeries.coverage" label="单项任务能耗覆盖率趋势" />
+        <span class="report-kpi-card__icon"><AppIcon name="activity" size="22" tone="current" /></span>
+        <div><span class="report-kpi-card__label">能耗覆盖率</span><p><strong>{{ taskDay ? energyCoverage : '--' }}</strong> <small>%</small></p><em>电 / 气数据匹配</em></div>
+        <MetricSparkline class="report-kpi-card__trend" variant="bar" :values="deviceMetricSeries.coverage" label="单项任务能耗覆盖率趋势" />
       </article>
       <article class="device-kpi report-kpi-card kpi-violet">
-        <span class="report-kpi-card__icon"><AppIcon name="tasks" size="21" tone="current" /></span>
-        <div><span>任务数量</span><p><strong>{{ taskDay ? (summary.task_count ?? '--') : '--' }}</strong> <small>项</small></p><em>{{ equipmentScopeLabel }}</em></div>
-        <MetricSparkline class="device-sparkline" variant="bar" :values="deviceMetricSeries.tasks" label="每日任务数量趋势" />
+        <span class="report-kpi-card__icon"><AppIcon name="tasks" size="22" tone="current" /></span>
+        <div><span class="report-kpi-card__label">任务数量</span><p><strong>{{ taskDay ? (summary.task_count ?? '--') : '--' }}</strong> <small>项</small></p><em>{{ equipmentScopeLabel }}</em></div>
+        <MetricSparkline class="report-kpi-card__trend" variant="bar" :values="deviceMetricSeries.tasks" label="每日任务数量趋势" />
       </article>
       <article class="device-kpi report-kpi-card kpi-cyan">
-        <span class="report-kpi-card__icon"><AppIcon name="clock" size="21" tone="current" /></span>
-        <div><span>累计切割时长</span><p class="device-duration"><strong>{{ duration(summary.total_work_time) }}</strong></p></div>
-        <MetricSparkline class="device-sparkline" variant="bar" :values="deviceMetricSeries.workTime" label="单项任务切割时长趋势" />
+        <span class="report-kpi-card__icon"><AppIcon name="clock" size="22" tone="current" /></span>
+        <div><span class="report-kpi-card__label">累计切割时长</span><p class="report-kpi-card__duration"><strong>{{ duration(summary.total_work_time) }}</strong></p></div>
+        <MetricSparkline class="report-kpi-card__trend" variant="bar" :values="deviceMetricSeries.workTime" label="单项任务切割时长趋势" />
       </article>
     </section>
 
@@ -187,8 +188,8 @@ const summaryTableColumns = [
         <template #c3="{ row }">{{ row.segment_name?.trim() || '--' }}</template>
         <template #c4="{ row }">{{ formatChineseDateTime(row.production_time) }}</template>
         <template #c5="{ row }">{{ duration(row.work_time) }}</template>
-        <template #c6="{ row }"><span :title="row.energy_note || ''">{{ format(row.electricity_consumption) }}</span></template>
-        <template #c7="{ row }"><span :title="row.energy_note || ''">{{ format(row.gas_consumption) }}</span></template>
+        <template #c6="{ row }"><EnergyReading :label="`电耗（${units.electricity}）`" :value="format(row.electricity_consumption)" :evidence="row.energy_note" /></template>
+        <template #c7="{ row }"><EnergyReading :label="`气耗（${units.gas}）`" :value="format(row.gas_consumption)" :evidence="row.energy_note" /></template>
         <template #summary-c0>汇总</template>
         <template #summary-c1></template>
         <template #summary-c2></template>
@@ -202,8 +203,8 @@ const summaryTableColumns = [
     </template>
     </ReportTrendPanel>
 
-    <ReportDataStatus :meta="monthlyReport?.meta" :busy="summaryLoading || loading" @refresh="refreshAnalysisReport" />
     <ReportFeedback v-if="summaryRefreshError && monthlyReport" type="warning" title="月度能耗后台更新失败" :message="summaryRefreshError" action-label="重新查询" @action="refreshAnalysisReport" />
+    <ReportDataStatus v-else status-only :meta="monthlyReport?.meta" />
     <ReportTrendPanel
       :height="245"
       ref="periodPanel"
@@ -215,7 +216,7 @@ const summaryTableColumns = [
       :empty="Boolean(monthlyReport) && !summaryRows.length"
       :error="!monthlyReport ? summaryRefreshError : ''"
       :empty-title="summaryEmptyText"
-      empty-message="当前月份范围没有可展示的能耗汇总。"
+      empty-message=""
       @retry="refreshAnalysisReport"
     >
     <template #table><AppReportTable flex-height :columns="summaryTableColumns" :items="summaryRows" :row-key="row => row.report_date" :paginate="false" :aria-label="summaryTableLabel" summary>
@@ -254,17 +255,28 @@ const summaryTableColumns = [
 </template>
 
 <style scoped>
-.device-report-shell>.page-hero{position:relative;min-height:174px;display:flex;align-items:center;overflow:hidden;padding:25px 30px;border:1px solid var(--theme-border-color);border-radius:14px;background:linear-gradient(90deg,rgb(var(--container-bg-color) / 0.99) 0%,rgb(var(--container-bg-color) / 0.92) 39%,rgb(var(--container-bg-color) / 0.08) 69%),url('../assets/home-laser-cutting.webp') center 51%/cover no-repeat;box-shadow:var(--theme-shadow);animation:surface-in .46s cubic-bezier(.2,.75,.25,1) both}.device-report-shell>.page-hero::after{content:"";position:absolute;inset:0;pointer-events:none;background:transparent}.device-hero__copy{position:relative;z-index:1;max-width:540px}.device-breadcrumb{display:block;margin-bottom:7px;color:rgb(var(--info-color));font-size:var(--font-auxiliary)}.device-title-row{display:flex;align-items:flex-end;gap:14px}.device-title-row h2{margin:0;color:var(--text-color-1);font-size:var(--font-page-title);line-height:1.08;letter-spacing:1px}.device-title-row>span{padding-bottom:5px;color:rgb(var(--info-color));font-size:var(--font-auxiliary);font-weight:700;letter-spacing:3px}.device-query-shell{margin:10px 0;border:1px solid var(--theme-border-color)}.device-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:16px;margin:16px 0}.device-kpi{--kpi-color:rgb(var(--info-color));--kpi-soft:rgb(var(--info-color) / .1);transition:transform .18s ease,box-shadow .18s ease;animation:surface-in .42s cubic-bezier(.2,.75,.25,1) both}.device-kpi:hover{transform:translateY(-2px);box-shadow:var(--theme-shadow)}.device-kpi:nth-child(2){animation-delay:.04s}.device-kpi:nth-child(3){animation-delay:.08s}.device-kpi:nth-child(4){animation-delay:.12s}.device-kpi:nth-child(5){animation-delay:.16s}.device-kpi.kpi-red{--kpi-color:var(--text-color-3);--kpi-soft:rgb(var(--info-color) / .1)}.device-kpi.kpi-teal{--kpi-color:rgb(var(--info-color));--kpi-soft:rgb(var(--info-color) / .1)}.device-kpi.kpi-violet{--kpi-color:rgb(var(--primary-color));--kpi-soft:rgb(var(--primary-color) / .1)}.device-kpi.kpi-cyan{--kpi-color:rgb(var(--info-color));--kpi-soft:rgb(var(--info-color) / .1)}.device-kpi:hover .report-kpi-card__icon{transform:scale(1.08) rotate(-3deg)}.device-kpi>div{display:contents}.device-kpi>div>span{display:block;color:var(--text-color-1);font-size:var(--font-auxiliary);font-weight:700;white-space:normal;overflow-wrap:anywhere;grid-column:2}.device-kpi p{margin:0;color:var(--text-color-1);font-size:var(--font-auxiliary);grid-column:1/-1;min-width:0;overflow-wrap:anywhere}.device-kpi p strong{font-size:21px}.device-kpi p.device-duration strong{font-size:17px}.device-kpi p small{margin-left:2px;color:var(--muted);font-size:var(--font-auxiliary)}.device-kpi em{display:block;color:var(--muted);font-style:normal;font-size:var(--font-auxiliary);grid-column:1/-1;min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.6}.device-sparkline{width:76px;max-width:100%;height:28px;opacity:.72;grid-column:1/-1;justify-self:end}
-:deep(.report-trend-panel){margin-bottom:24px;border:1px solid var(--theme-border-color);border-radius:var(--report-panel-radius);box-shadow:var(--theme-shadow)}:deep(.report-trend-panel__content){gap:16px}:deep(.report-trend-panel__chart),:deep(.report-trend-panel__table){height:var(--report-trend-height);overflow:hidden;border-color:var(--theme-border-color);border-radius:6px}
-@media(max-width:1120px){.device-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:16px 0}.device-kpi:last-child{grid-column:1/-1}}
-@media(max-width:900px){:deep(.report-trend-panel__content){grid-template-columns:1fr;gap:16px}:deep(.report-trend-panel){--report-trend-height:270px!important}:deep(.report-trend-panel__chart),:deep(.report-trend-panel__table){height:var(--report-trend-height);border-radius:6px}}
-@media(max-width:560px){.device-report-shell>.page-hero{min-height:0;padding:22px 18px;background:linear-gradient(90deg,rgb(var(--container-bg-color) / 0.97),rgb(var(--container-bg-color) / 0.89)),url('../assets/home-laser-cutting.webp') center/cover}.device-title-row{display:block}.device-title-row h2{font-size:var(--font-page-title-mobile)}.device-title-row>span{display:block;padding:6px 0 0}.device-kpis{grid-template-columns:1fr}.device-kpi:last-child{grid-column:auto}}
-@media(prefers-reduced-motion:reduce){.device-report-shell>.page-hero,.device-kpi{animation:none}.device-kpi{transition:none}}
-
-
-/* Report tables use the same low-contrast header treatment across all report pages. */
-.device-query-shell { position:relative; padding:12px 14px 13px; border-color:var(--theme-border-color); border-radius:12px; background:rgb(var(--container-bg-color)); box-shadow:var(--theme-shadow); }
-.device-query-shell::before { content:""; position:absolute; top:-1px; left:18px; width:34px; height:3px; border-radius:0 0 999px 999px; background:rgb(var(--info-color)); }
+.device-kpi {
+  --kpi-color:rgb(var(--info-color)); --kpi-soft:rgb(var(--info-color) / .1);
+  transition:transform .18s ease,box-shadow .18s ease;
+  animation:surface-in .42s cubic-bezier(.2,.75,.25,1) both;
+}
+.device-kpi:hover { transform:translateY(-2px); box-shadow:var(--theme-shadow); }
+.device-kpi:nth-child(2) { animation-delay:.04s; }
+.device-kpi:nth-child(3) { animation-delay:.08s; }
+.device-kpi:nth-child(4) { animation-delay:.12s; }
+.device-kpi:nth-child(5) { animation-delay:.16s; }
+.device-kpi.kpi-red { --kpi-color:var(--text-color-3); }
+.device-kpi.kpi-violet { --kpi-color:rgb(var(--primary-color)); --kpi-soft:rgb(var(--primary-color) / .1); }
+.device-kpi:hover .report-kpi-card__icon { transform:scale(1.08) rotate(-3deg); }
+.device-kpi em { color:var(--muted); overflow-wrap:anywhere; }
+.device-kpi .report-kpi-card__trend { opacity:.72; align-self:end; }
+:deep(.report-trend-panel__chart),:deep(.report-trend-panel__table) { height:var(--report-trend-height); overflow:hidden; border-color:var(--theme-border-color); border-radius:6px; }
+@media (max-width:900px) {
+  :deep(.report-trend-panel) { --report-trend-height:270px!important; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .device-kpi { animation:none; transition:none; }
+}
 :deep(.report-trend-panel__table) {
   height:var(--report-trend-height)!important;
   overflow:hidden!important;

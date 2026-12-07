@@ -10,7 +10,7 @@ COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml 
 RUN cd frontend && pnpm install --frozen-lockfile
 
 COPY frontend ./frontend
-RUN cd frontend && pnpm run build
+RUN cd frontend && pnpm run build:bundle
 
 
 FROM python:3.12.14-slim-bookworm@sha256:392307d22300de8b5986851a12d9176dfc0fc073e65bf6523ebd7dcbeb23564e AS python-builder

@@ -309,12 +309,12 @@ def test_export_reuses_matching_persisted_success_after_restart(state_database, 
     monkeypatch.setattr('app.modules.welding.service.LlmService.analyze_context',
                         lambda *_: (_ for _ in ()).throw(TimeoutError('fixture model outage')))
     exporter = WeldingExport(cfg, restarted, None)
-    restarted.report = lambda *_args, **_kwargs: original
+    restarted.read_for_export = lambda *_args, **_kwargs: original
     content, _ = exporter.generate('jobs', query(), 'html')
     html = content.decode()
     assert '原有焊接分析' in html
     assert first['generated_at'] in html and '已缓存' in html
-    restarted.report = lambda *_args, **_kwargs: current
+    restarted.read_for_export = lambda *_args, **_kwargs: current
     content, _ = exporter.generate('jobs', query(), 'html')
     html = content.decode()
     assert '987654321' in html and '历史分析与本次导出统计不匹配' in html
@@ -329,9 +329,9 @@ def test_exports_cover_all_filters_escape_text_and_enforce_limits(tmp_path):
     data['total'] = 2
     data['meta']['quality']['invalid_time_rows'] = 1
     class Service:
-        def report(self, kind, selected, *, export_limit, include_closing_comparison):
-            assert kind == 'jobs' and export_limit in (5001, 100001)
-            assert include_closing_comparison is (export_limit == 5001)
+        def read_for_export(self, kind, selected, *, row_limit, include_closing_comparison):
+            assert kind == 'jobs' and row_limit in (5001, 100001)
+            assert include_closing_comparison is (row_limit == 5001)
             return data
         def analyze_report(self, kind, selected, report, version):
             if version == 'matching':
@@ -374,7 +374,7 @@ def test_project_daily_csv_and_html_export_one_table_without_analysis(tmp_path):
         'weld_length_m': 12.5, 'involved_part_count': 2, 'welding_time': 2.5, 'waiting_time': None,
     }])
     class Service:
-        def report(self, kind, query, *, export_limit, include_closing_comparison):
+        def read_for_export(self, kind, query, *, row_limit, include_closing_comparison):
             assert kind == 'daily' and query.group_by_project
             assert not include_closing_comparison
             return data
@@ -691,7 +691,7 @@ def test_oversized_welding_groups_preserve_daily_totals_and_limit_equipment_expo
     assert {'device_directory', 'device_distribution', 'equipment_groups'} <= report['meta']['pending_metrics'].keys()
     assert service.report('equipment', query())['total'] == 10000
     with pytest.raises(ValueError, match='缩小筛选范围后导出'):
-        service.report('equipment', query(), export_limit=100000)
+        service.read_for_export('equipment', query(), row_limit=100000)
 
 
 def test_http_source_error_keeps_safe_category_without_retry_header(api):
@@ -765,6 +765,7 @@ def test_pdf_and_ai_release_welding_capacity_before_slow_processing(api, monkeyp
         finally:
             source['open'] = False
     instance.report = report
+    instance.read_for_export = report
     database_services(api.app).lines['welding'] = runtime_line(instance, 'welding')
     def slow():
         assert not source['open']
@@ -899,7 +900,7 @@ def test_ready_snapshots_do_not_wait_for_busy_source_connections(api, monkeypatc
 
 @pytest.mark.parametrize('format,media', [('csv', 'text/csv'), ('html', 'text/html')])
 def test_http_csv_and_html_export_preserve_data_without_pdf(api, format, media):
-    database_services(api.app).lines['welding'].service.report = lambda *args, **kwargs: report_data()
+    database_services(api.app).lines['welding'].service.read_for_export = lambda *args, **kwargs: report_data()
     api.app.state.runtime.pdf_service = SimpleNamespace(render=lambda _: pytest.fail('CSV/HTML must not render PDF'))
     result = api.get(f'/api/v1/welding/export?report_type=jobs&format={format}&start=2026-10-01&end=2026-10-31')
     assert result.status_code == 200 and media in result.headers['content-type']

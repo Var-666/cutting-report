@@ -70,6 +70,7 @@ function renderCharts() {
     durationChart.setOption<EChartsOption>({
       animation: !reducedMotion,
       backgroundColor: 'transparent',
+      textStyle: { fontFamily: chartTheme.vars.value.fontFamily },
       color: durationColors.value,
       tooltip: {
         trigger: 'item',
@@ -96,6 +97,7 @@ function renderCharts() {
     topChart.setOption<EChartsOption>({
       animation: !reducedMotion,
       backgroundColor: 'transparent',
+      textStyle: { fontFamily: chartTheme.vars.value.fontFamily },
       tooltip: {
         renderMode: 'richText',
         trigger: 'item',
@@ -165,7 +167,6 @@ onBeforeUnmount(() => {
   <section ref="root" class="workshop-structure" aria-labelledby="workshop-structure-title">
     <header class="workshop-structure__head">
       <div><span><AppIcon name="chart" :size="17" tone="current" /></span><h2 id="workshop-structure-title">任务结构概览</h2></div>
-      <p>基于当前筛选范围的全部任务</p>
     </header>
     <div v-if="loading && !hasData" class="workshop-structure__state" role="status">正在统计任务结构…</div>
     <div v-else-if="!hasData" class="workshop-structure__state">当前筛选范围暂无可统计任务</div>
@@ -195,7 +196,7 @@ onBeforeUnmount(() => {
         <div v-else class="chart-empty">暂无确认状态数据</div>
       </article>
       <article>
-        <header><div><AppIcon name="ruler" :size="17" tone="current" /><h3>切割长度 Top 5</h3></div><span>单位：米</span></header>
+        <header><div><AppIcon name="ruler" :size="17" tone="current" /><h3>切割长度前五名</h3></div><span>单位：米</span></header>
         <div v-if="topItems.length" ref="topElement" class="top-chart" role="img" :aria-label="`切割长度前五名：${topItems.map((item) => `${item.program_no || item.task_id} ${length(item.cut_length_m)} 米`).join('，')}`"></div>
         <div v-else class="chart-empty">当前任务暂无有效切割长度</div>
       </article>

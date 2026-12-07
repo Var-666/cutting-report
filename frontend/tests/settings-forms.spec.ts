@@ -38,15 +38,16 @@ async function mountSettings(component: typeof AutomationView | typeof DatabaseV
   return { wrapper, router }
 }
 
-test('database connection tests submit the named credentials and announce the reported failure', async () => {
-  let connection: object | undefined
+test('database connection tests lock parameters and clear feedback when the draft changes', async () => {
+  const submitted: object[] = []
+  let finish: ((reply: Response) => void) | undefined
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = String(input)
     if (url.endsWith('production-lines')) return Response.json({ success: true, data: { items: [], default_device_id: '' } })
     if (url.endsWith('/status')) return Response.json({ success: true, data: { driver: 'ODBC Driver 18 for SQL Server' } })
     if (url.endsWith('/test-connection') && typeof init?.body === 'string') {
-      connection = JSON.parse(init.body)
-      return Response.json({ detail: '连接凭据无效' }, { status: 502 })
+      submitted.push(JSON.parse(init.body))
+      return new Promise(resolve => { finish = resolve })
     }
     throw new Error(`Unexpected request ${url}`)
   })
@@ -57,10 +58,30 @@ test('database connection tests submit the named credentials and announce the re
   const password = wrapper.get('input[name="test_password"]')
   expect(password.attributes('autocomplete')).toBe('current-password')
   await password.setValue('example-password')
-  await wrapper.get('form:has(input[name="test_host"])').trigger('submit')
+  const form = wrapper.get('form:has(input[name="test_host"])')
+  const host = form.get<HTMLInputElement>('input[name="test_host"]')
+  await form.trigger('submit')
   await flushPromises()
-  expect(connection).toMatchObject({ host: 'sql.example.com', database: 'stats', username: 'report-reader', password: 'example-password' })
+  expect(submitted[0]).toMatchObject({ host: 'sql.example.com', database: 'stats', username: 'report-reader', password: 'example-password' })
+  for (const field of form.findAll('input')) expect(field.element.disabled).toBe(true)
+  await form.trigger('submit')
+  expect(submitted).toHaveLength(1)
+
+  finish?.(Response.json({ detail: '连接凭据无效' }, { status: 502 }))
+  await flushPromises()
   expect(wrapper.get('[role="alert"]').text()).toContain('连接凭据无效')
+  expect(host.element.disabled).toBe(false)
+  await host.setValue('next.example.com')
+  expect(wrapper.text()).not.toContain('连接凭据无效')
+
+  await form.trigger('submit')
+  await flushPromises()
+  expect(submitted.at(-1)).toMatchObject({ host: 'next.example.com' })
+  finish?.(Response.json({ success: true, data: { database: 'stats', elapsed_ms: 12 } }))
+  await flushPromises()
+  expect(wrapper.text()).toContain('连接成功')
+  await host.setValue('other.example.com')
+  expect(wrapper.text()).not.toContain('连接成功')
 })
 
 test('automation protects the sender draft and submits the email contract', async () => {
@@ -121,6 +142,34 @@ const databaseSettings = {
   production: connection, worker: connection, file: connection,
   welding: { enabled: false, host: 'saved-welding', port: 3306, database: 'weld', username: 'reader', password_configured: true, timezone: 'Asia/Shanghai' },
 }
+
+test('database status distinguishes failed reads from actual configuration and retains a timestamped successful result', async () => {
+  let fail = true
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+    const path = String(input).split('/api/v1/')[1]
+    if (path === 'production-lines') return ok(catalog)
+    if (path === 'database/configuration') return ok(structuredClone(databaseSettings))
+    if (path === 'database/status') return fail
+      ? Response.json({ detail: '状态服务超时' }, { status: 503 })
+      : ok({ mode: 'sqlserver', driver: connection.driver, pyodbc_installed: true, connection_configured: true, all_queries_ready: true })
+    throw new Error(`Unexpected request ${path}`)
+  })
+  const { wrapper } = await mountSettings(DatabaseView)
+  const status = wrapper.get('[aria-label="数据库状态"]')
+  expect(status.findAll('strong').map(card => card.text())).toEqual(Array(4).fill('状态未知'))
+  expect(wrapper.get('[role="alert"]').text()).toContain('状态服务超时')
+  fail = false
+  await wrapper.get('[role="alert"] button').trigger('click')
+  await flushPromises()
+  expect(status.findAll('strong').map(card => card.text())).toEqual(['SQL Server', '已安装', '已配置', '全部就绪'])
+  expect(document.activeElement).toBe(status.element)
+  fail = true
+  const picker = wrapper.findAllComponents(AppSelect).find(select => select.props('modelValue') === 'Cutter01')!
+  picker.vm.$emit('update:modelValue', 'weld-a')
+  await flushPromises()
+  expect(status.text()).toContain('全部就绪')
+  expect(wrapper.get('[role="alert"]').text()).toMatch(/显示上次结果，读取于 \d{4}年/)
+})
 
 test('database edits isolate connection drafts and refresh saved settings without echoing passwords', async () => {
   let settings = structuredClone(databaseSettings)

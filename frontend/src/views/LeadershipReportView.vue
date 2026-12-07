@@ -14,12 +14,11 @@ import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMoun
 import { useRoute, useRouter } from 'vue-router'
 import AnalysisPanel from '../components/AnalysisPanel.vue'
 import MetricSparkline from '../components/MetricSparkline.vue'
-import ReportFeedback from '../components/ReportFeedback.vue'
 import ReportDataStatus from '../components/ReportDataStatus.vue'
+import ReportFeedback from '../components/ReportFeedback.vue'
 import ReportTrendPanel from '../components/ReportTrendPanel.vue'
 import StandardReportQuery from '../components/StandardReportQuery.vue'
 import AppIcon from '../components/AppIcon.vue'
-import heroImage from '../assets/home-laser-cutting.webp'
 import { reportToday } from '../api/reportDates.ts'
 import { formatChineseDate, formatChineseMonth } from '../utils/dateDisplay.ts'
 import { useDeviceSwitchQuery } from '../composables/useDeviceSwitchQuery.ts'
@@ -139,8 +138,8 @@ const monthlyTableColumns = [
 </script>
 
 <template>
-  <section class="page-hero report-hero report-hero--query leadership-hero" :style="{ '--leadership-hero-image': `url(${heroImage})` }">
-    <div class="report-hero-copy leadership-hero__copy">
+  <section class="report-hero report-hero--query report-hero--illustrated">
+    <div class="report-hero-copy">
       <h1>领导报表</h1>
     </div>
     <StandardReportQuery
@@ -148,7 +147,7 @@ const monthlyTableColumns = [
       v-model:end-date="periodEnd"
       :chart-type="chartType"
       @update:chart-type="changeChartType"
-      class="report-hero-query leadership-query-shell"
+      class="report-hero-query"
       aria-label="领导报表查询条件"
       :anchor-date="today"
       :loading="loading"
@@ -158,36 +157,35 @@ const monthlyTableColumns = [
       :applied-range="report && snapshot.data_as_of ? `${formatChineseDate(appliedPeriodStart)} 至 ${formatChineseDate(appliedPeriodEnd)}` : ''"
       :export-disabled="loading || !report || !snapshot.data_as_of || snapshot.refreshing"
       :exporting="exporting"
-      @submit="loadReport(false)"
+      @submit="report && !dateQueryDirty ? refreshAnalysisReport() : loadReport(false)"
       @export="exportReport"
       @validation-error="error = $event"
     />
   </section>
 
   <ReportFeedback v-if="error && report" type="error" title="报表更新失败" :message="error" action-label="重新查询" dismissible @action="retryReport" @dismiss="error = ''" />
-  <ReportDataStatus :meta="report?.meta" :busy="loading" @refresh="refreshAnalysisReport" />
-  <ReportFeedback v-if="report && !report.meta?.report_data && snapshot.stale" type="warning" title="当前统计已过期" :action-label="snapshot.refreshing || loading ? '' : '重新查询'" @action="retryReport" />
+  <ReportDataStatus v-else-if="report" status-only :meta="{ report_data: report.meta?.report_data ?? snapshot }" />
 
-  <section class="leadership-kpis" aria-label="区间汇总" :aria-busy="loading">
+  <section class="report-kpi-grid" aria-label="区间汇总" :aria-busy="loading">
     <article class="leadership-kpi report-kpi-card leadership-kpi--tasks">
       <span class="report-kpi-card__icon"><AppIcon name="tasks" size="22" tone="current" /></span>
-      <div><span>完成任务</span><p><strong>{{ total.task_count ?? '--' }}</strong> 项</p><em v-if="metricChanges.taskCount" :class="metricChanges.taskCount.direction"><AppIcon :name="metricChanges.taskCount.direction === 'down' ? 'arrow-down' : metricChanges.taskCount.direction === 'flat' ? 'activity' : 'arrow-up'" size="12" tone="current" />{{ metricChanges.taskCount.value }}% <small>{{ comparisonLabel }}</small></em></div>
-      <MetricSparkline class="metric-sparkline" variant="bar" :values="metricSeries.taskCount" label="每日完成任务趋势" />
+      <div><span class="report-kpi-card__label">完成任务</span><p><strong>{{ total.task_count ?? '--' }}</strong> 项</p><em v-if="metricChanges.taskCount" :class="metricChanges.taskCount.direction"><AppIcon :name="metricChanges.taskCount.direction === 'down' ? 'arrow-down' : metricChanges.taskCount.direction === 'flat' ? 'activity' : 'arrow-up'" size="12" tone="current" />{{ metricChanges.taskCount.value }}% <small>{{ comparisonLabel }}</small></em></div>
+      <MetricSparkline class="report-kpi-card__trend" variant="bar" :values="metricSeries.taskCount" label="每日完成任务趋势" />
     </article>
     <article class="leadership-kpi report-kpi-card leadership-kpi--cut-length">
       <span class="report-kpi-card__icon"><AppIcon name="ruler" size="22" tone="current" /></span>
-      <div><span>切割长度</span><p><strong>{{ formatLength(total.cut_length_m) }}</strong> 米</p><em v-if="metricChanges.cutLength" :class="metricChanges.cutLength.direction"><AppIcon :name="metricChanges.cutLength.direction === 'down' ? 'arrow-down' : metricChanges.cutLength.direction === 'flat' ? 'activity' : 'arrow-up'" size="12" tone="current" />{{ metricChanges.cutLength.value }}% <small>{{ comparisonLabel }}</small></em></div>
-      <MetricSparkline class="metric-sparkline" variant="bar" :values="metricSeries.cutLength" label="每日切割长度趋势" />
+      <div><span class="report-kpi-card__label">切割长度</span><p><strong>{{ formatLength(total.cut_length_m) }}</strong> 米</p><em v-if="metricChanges.cutLength" :class="metricChanges.cutLength.direction"><AppIcon :name="metricChanges.cutLength.direction === 'down' ? 'arrow-down' : metricChanges.cutLength.direction === 'flat' ? 'activity' : 'arrow-up'" size="12" tone="current" />{{ metricChanges.cutLength.value }}% <small>{{ comparisonLabel }}</small></em></div>
+      <MetricSparkline class="report-kpi-card__trend" variant="bar" :values="metricSeries.cutLength" label="每日切割长度趋势" />
     </article>
     <article class="leadership-kpi report-kpi-card leadership-kpi--groove-length">
       <span class="report-kpi-card__icon"><AppIcon name="grid" size="22" tone="current" /></span>
-      <div><span>坡口长度</span><p><strong>{{ formatLength(total.groove_length_m) }}</strong> 米</p><em v-if="metricChanges.grooveLength" :class="metricChanges.grooveLength.direction"><AppIcon :name="metricChanges.grooveLength.direction === 'down' ? 'arrow-down' : metricChanges.grooveLength.direction === 'flat' ? 'activity' : 'arrow-up'" size="12" tone="current" />{{ metricChanges.grooveLength.value }}% <small>{{ comparisonLabel }}</small></em></div>
-      <MetricSparkline class="metric-sparkline" variant="bar" :values="metricSeries.grooveLength" label="每日坡口长度趋势" />
+      <div><span class="report-kpi-card__label">坡口长度</span><p><strong>{{ formatLength(total.groove_length_m) }}</strong> 米</p><em v-if="metricChanges.grooveLength" :class="metricChanges.grooveLength.direction"><AppIcon :name="metricChanges.grooveLength.direction === 'down' ? 'arrow-down' : metricChanges.grooveLength.direction === 'flat' ? 'activity' : 'arrow-up'" size="12" tone="current" />{{ metricChanges.grooveLength.value }}% <small>{{ comparisonLabel }}</small></em></div>
+      <MetricSparkline class="report-kpi-card__trend" variant="bar" :values="metricSeries.grooveLength" label="每日坡口长度趋势" />
     </article>
     <article class="leadership-kpi report-kpi-card leadership-kpi--work-time">
       <span class="report-kpi-card__icon"><AppIcon name="clock" size="22" tone="current" /></span>
-      <div><span>切割时长</span><p><strong>{{ formatDuration(total.work_time_seconds) }}</strong> <small>HH:mm:ss</small></p><em v-if="metricChanges.workTime" :class="metricChanges.workTime.direction"><AppIcon :name="metricChanges.workTime.direction === 'down' ? 'arrow-down' : metricChanges.workTime.direction === 'flat' ? 'activity' : 'arrow-up'" size="12" tone="current" />{{ metricChanges.workTime.value }}% <small>{{ comparisonLabel }}</small></em></div>
-      <MetricSparkline class="metric-sparkline" variant="bar" :values="metricSeries.workTime" label="每日切割时长趋势" />
+      <div><span class="report-kpi-card__label">切割时长</span><p class="report-kpi-card__duration"><strong>{{ formatDuration(total.work_time_seconds) }}</strong> <small>HH:mm:ss</small></p><em v-if="metricChanges.workTime" :class="metricChanges.workTime.direction"><AppIcon :name="metricChanges.workTime.direction === 'down' ? 'arrow-down' : metricChanges.workTime.direction === 'flat' ? 'activity' : 'arrow-up'" size="12" tone="current" />{{ metricChanges.workTime.value }}% <small>{{ comparisonLabel }}</small></em></div>
+      <MetricSparkline class="report-kpi-card__trend" variant="bar" :values="metricSeries.workTime" label="每日切割时长趋势" />
     </article>
   </section>
 
@@ -229,6 +227,10 @@ const monthlyTableColumns = [
         <template #empty>近12个月暂无已完成任务</template>
       </AppReportTable>
     </template>
+    <template #footer>
+      <ReportDataStatus v-if="monthlyReport && monthlyReport !== report && !error" status-only
+        :meta="{ report_data: monthlyReport.meta?.report_data ?? monthlyReport.snapshot }" />
+    </template>
   </ReportTrendPanel>
 
   <AnalysisPanel
@@ -250,14 +252,9 @@ const monthlyTableColumns = [
 </template>
 
 <style scoped>
-.leadership-hero{position:relative;min-height:206px;display:grid;grid-template-columns:minmax(360px,.72fr) minmax(660px,1.28fr);grid-template-rows:1fr auto;align-items:center;gap:10px 28px;overflow:hidden;padding:24px 30px 16px;border:1px solid var(--theme-border-color);border-radius:14px;background:linear-gradient(90deg,rgb(var(--container-bg-color) / 0.98) 0%,rgb(var(--container-bg-color) / 0.91) 39%,rgb(var(--container-bg-color) / 0.04) 72%),var(--leadership-hero-image) center 48%/cover no-repeat;box-shadow:var(--theme-shadow);animation:surface-in .46s cubic-bezier(.2,.75,.25,1) both}.leadership-hero::after{content:"";position:absolute;inset:0;pointer-events:none;background:transparent}.leadership-hero__copy{position:relative;z-index:1}.leadership-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)); gap:16px; margin:16px 0}
 .leadership-kpi {
   --kpi-color:color-mix(in srgb,var(--kpi-accent) 70%,var(--text-color-1));
   --kpi-soft:color-mix(in srgb,var(--kpi-accent) 14%,transparent);
-  grid-template-columns:36px minmax(0,1fr);
-  grid-template-rows:36px auto 1fr 25px;
-  column-gap:var(--space-2);
-  align-items:start;
   transition:transform .18s ease,box-shadow .18s ease;
   animation:surface-in .42s cubic-bezier(.2,.75,.25,1) both;
 }
@@ -269,24 +266,18 @@ const monthlyTableColumns = [
 .leadership-kpi:nth-child(2) { animation-delay:.04s; }
 .leadership-kpi:nth-child(3) { animation-delay:.08s; }
 .leadership-kpi:nth-child(4) { animation-delay:.12s; }
-.leadership-kpi .report-kpi-card__icon { width:36px; height:36px; border-radius:var(--card-radius); }
-.leadership-kpi > div { display:contents; }
-.leadership-kpi > div > span {
-  grid-column:2;
-  align-self:center;
-  color:var(--text-color-1);
-  font-size:var(--font-kpi-label);
-  font-weight:700;
-  overflow-wrap:anywhere;
+.leadership-kpi em {
+  display:flex; align-items:center; gap:var(--space-1); flex-wrap:wrap;
+  color:rgb(var(--success-color)); overflow-wrap:anywhere;
 }
-.leadership-kpi p{margin:0;color:var(--text-color-1); font-size:var(--font-auxiliary); grid-column:1/-1; min-width:0; overflow-wrap:anywhere}.leadership-kpi p strong{margin:0; font-size:21px}.leadership-kpi:nth-child(4) p strong{font-size:19px}.leadership-kpi p small{margin-left:3px;font-size:var(--font-auxiliary)}.leadership-kpi em{display:flex;align-items:center;gap:4px;color:rgb(var(--success-color));font-style:normal;font-size:var(--font-auxiliary);grid-column:1/-1;min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.6;flex-wrap:wrap}.leadership-kpi em.down{color:rgb(var(--error-color))}.leadership-kpi em.flat{color:var(--muted)}.leadership-kpi em:not(.up):not(.down):not(.flat){color:var(--muted)}.leadership-kpi em small{margin-left:2px;color:var(--muted);font-size:inherit}.metric-sparkline{opacity:.78; width:76px; max-width:100%; height:28px; grid-area:4 / 1 / 5 / -1; justify-self:end}:deep(.report-trend-panel){border:1px solid var(--theme-border-color);box-shadow:var(--theme-shadow); border-radius:var(--report-panel-radius); margin-bottom:24px}:deep(.report-trend-panel__content){ gap:16px}:deep(.report-trend-panel__chart),:deep(.report-trend-panel__table){overflow:hidden;border-color:var(--theme-border-color);border-radius:6px}
-@media(max-width:1180px){.leadership-hero{grid-template-columns:1fr;grid-template-rows:auto auto;padding:24px}.leadership-hero__copy{grid-row:auto}.leadership-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:720px){.leadership-hero{min-height:0;padding:22px 18px;background:linear-gradient(90deg,rgb(var(--container-bg-color) / 0.97),rgb(var(--container-bg-color) / 0.89)),var(--leadership-hero-image) center/cover}.leadership-kpis{grid-template-columns:1fr}:deep(.report-trend-panel__content){grid-template-columns:1fr;gap:16px}}
-@media(prefers-reduced-motion:reduce){.leadership-hero,.leadership-kpi{animation:none}.leadership-kpi{transition:none}}
-
-
-/* Shared report-page density. Keep leadership metrics aligned with equipment and workshop reports. */
-.report-trend-panel { margin-bottom:24px; }
+.leadership-kpi em.down { color:rgb(var(--error-color)); }
+.leadership-kpi em.flat,.leadership-kpi em small { color:var(--muted); }
+.leadership-kpi em small { font-size:inherit; }
+.leadership-kpi .report-kpi-card__trend { opacity:.78; align-self:end; }
+:deep(.report-trend-panel__chart),:deep(.report-trend-panel__table) { overflow:hidden; border-color:var(--theme-border-color); border-radius:6px; }
+@media (prefers-reduced-motion:reduce) {
+  .leadership-kpi { animation:none; transition:none; }
+}
 :deep(.report-trend-panel__table) {
   height:var(--report-trend-height)!important;
   overflow:hidden!important;

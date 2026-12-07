@@ -117,7 +117,7 @@ def standard_instruction_segment(filename: str) -> str | None:
 
 
 def magic_box_upload_name(ship_no: str | None, segment: str | None, version: str, filename: str) -> str:
-    label = f"V{version[1:]}" if len(version) > 1 and version[0].lower() == "v" else f"V{version}"
+    label = f"V{version[1:]}" if version[:1].lower() == "v" else f"V{version}"
     prefix = "_".join(safe_component(part) for part in (ship_no, segment, label) if part)
     try:
         return fit_file_name(f"{prefix}_{filename}", 255)

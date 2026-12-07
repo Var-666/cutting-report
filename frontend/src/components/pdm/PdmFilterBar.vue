@@ -98,7 +98,7 @@ function submit() {
 
     <section v-for="kind in visibleKinds" :key="kind.value" class="pdm-filters__branch" :aria-labelledby="`${id}-${kind.value}`">
       <h2 :id="`${id}-${kind.value}`">{{ kind.label }}</h2>
-      <ReportDataStatus :meta="options[kind.value]?.meta" :busy="showLoading" :aria-label="`${kind.label}筛选选项状态`" @refresh="emit('retry')" />
+      <ReportDataStatus v-if="status !== 'error'" :meta="options[kind.value]?.meta" :busy="showLoading" :aria-label="`${kind.label}筛选选项状态`" @refresh="emit('retry')" />
       <div class="pdm-filters__fields">
         <NFormItem v-for="field in fieldsFor(kind.value)" :key="field.key" :label="fieldLabel(field)" :label-for="`${id}-${kind.value}-${field.key}`" :show-feedback="false">
           <NSelect :value="filters[kind.value][field.key] ?? []" :options="optionsFor(kind.value, field.key)" multiple filterable clearable size="large" :max-tag-count="1"

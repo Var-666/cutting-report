@@ -10,6 +10,7 @@ import type { WeldingWorkpieceRow } from '../src/api/generated/types.gen'
 import { reportCache } from '../src/api/reportCache'
 import AppDatePicker from '../src/components/AppDatePicker.vue'
 import AppSelect from '../src/components/AppSelect.vue'
+import WeldingWorkpieceJobsDrawer from '../src/components/WeldingWorkpieceJobsDrawer.vue'
 import WeldingReportView from '../src/views/WeldingReportView.vue'
 import { stubTableLayout } from './table-layout-fixture.mjs'
 
@@ -39,11 +40,14 @@ function report(query: URLSearchParams, label: string) {
     daily: [],
     summary: { job_count: 1, involved_part_count: 1 },
     data_version: label,
+    workpiece_snapshot_version: 'a'.repeat(64),
     meta: { quality: {}, notices: [], pending_metrics: {} },
   } })
 }
 
-async function setup(initial?: (query: URLSearchParams) => Response | Promise<Response>) {
+type ReportReply = (query: URLSearchParams) => Response | Promise<Response>
+
+async function setup(initial?: ReportReply, detail?: ReportReply) {
   setDeviceCatalog({ default_device_id: 'weld-a', items: [weldLine] })
   stubTableLayout()
   const calls: Array<{ query: URLSearchParams; scope: string | null; signal: AbortSignal | null | undefined }> = []
@@ -52,6 +56,7 @@ async function setup(initial?: (query: URLSearchParams) => Response | Promise<Re
     const url = new URL(String(input), 'http://localhost')
     if (url.pathname.includes('/cancel')) return Response.json({})
     if (url.pathname.endsWith('/analysis/latest')) return Response.json({ success: true, data: null })
+    if (url.pathname === '/api/v1/welding/workpieces/jobs' && detail) return detail(url.searchParams)
     if (url.pathname !== '/api/v1/welding/workpieces') throw new Error(`Unexpected request ${url.pathname}`)
     calls.push({ query: url.searchParams, scope: new Headers(init?.headers).get('X-Production-Line'), signal: init?.signal })
     return respond(url.searchParams)
@@ -105,6 +110,75 @@ test('copied dates and sorting determine results and pagination uses the applied
   expect(wrapper.text()).toContain('焊接查询失败')
   expect(wrapper.text()).toContain('初始作业-3')
   expect(router.currentRoute.value.query.page).toBe('3')
+})
+
+test('the drawer keeps the workpiece snapshot when detail pages change', async () => {
+  const detail = vi.fn((query: URLSearchParams) => {
+    if (query.get('detail_page') === '2') {
+      return Response.json({ detail: '工件报表已更新' }, {
+        status: 409, headers: { 'X-Report-Error': 'workpiece_snapshot_changed' },
+      })
+    }
+    return Response.json({ success: true, data: {
+      items: [{ id: 1, serial_number: '缓存作业-001' }], total: 11,
+      report_data: { data_as_of: '2026-09-02T10:00:00+08:00', refresh_failed: true },
+    } })
+  })
+  const { wrapper, calls } = await setup(undefined, detail)
+  await wrapper.get('button[aria-label="第 3 页"]').trigger('click')
+  await flushPromises()
+  await wrapper.get('[title="查看 W-001 的焊接作业"]').trigger('click')
+  await flushPromises()
+  const drawer = wrapper.getComponent(WeldingWorkpieceJobsDrawer)
+  expect(drawer.text()).toContain('数据截至')
+  expect(drawer.text()).toContain('刷新失败')
+  expect(drawer.text()).toContain('缓存作业-001')
+  await drawer.get('button[aria-label="第 2 页"]').trigger('click')
+  await flushPromises()
+  expect(detail.mock.calls.map(([params]) => params.get('detail_page'))).toEqual(['1', '2'])
+  for (const [params] of detail.mock.calls) {
+    expect(params.get('page')).toBe('3')
+    expect(params.get('snapshot_version')).toBe('a'.repeat(64))
+    expect(params.get('workpiece_serial')).toBe('W-001')
+  }
+  expect(drawer.text()).toContain('工件报表已更新')
+  expect(drawer.text()).toContain('缓存作业-001')
+  await drawer.findAll('button').find(button => button.text() === '刷新报表')?.trigger('click')
+  await flushPromises()
+  expect(wrapper.findComponent(WeldingWorkpieceJobsDrawer).exists()).toBe(false)
+  expect(calls.at(-1)?.query.get('page')).toBe('3')
+})
+
+test('the drawer keeps the snapshot conflict visible while the report is reading another page', async () => {
+  const { wrapper, calls, router, replyWith } = await setup(undefined, () =>
+    Response.json({ detail: '工件报表已更新' }, {
+      status: 409, headers: { 'X-Report-Error': 'workpiece_snapshot_changed' },
+    }))
+  await wrapper.get('[title="查看 W-001 的焊接作业"]').trigger('click')
+  await flushPromises()
+  const drawer = wrapper.getComponent(WeldingWorkpieceJobsDrawer)
+  expect(drawer.text()).toContain('工件报表已更新')
+
+  let finishPage: ((value: Response) => void) | undefined
+  replyWith(() => new Promise(resolve => { finishPage = resolve }))
+  await router.push({ query: { ...router.currentRoute.value.query, page: '2' } })
+  await flushPromises()
+  expect(drawer.text()).toContain('报表正在读取，请稍候')
+  expect(drawer.findAll('button').some(button => button.text() === '刷新报表')).toBe(false)
+  expect(calls).toHaveLength(2)
+
+  if (!finishPage) throw new Error('Page request was not held')
+  replyWith(query => report(query, '已重新读取'))
+  finishPage(report(calls[1].query, '第 2 页'))
+  await flushPromises()
+  const refresh = drawer.findAll('button').find(button => button.text() === '刷新报表')
+  if (!refresh) throw new Error('The refresh action should be available again')
+  await refresh.trigger('click')
+  await flushPromises()
+  expect(wrapper.findComponent(WeldingWorkpieceJobsDrawer).exists()).toBe(false)
+  expect(calls).toHaveLength(3)
+  expect(calls[2].query.get('page')).toBe('2')
+  expect(wrapper.text()).toContain('已重新读取')
 })
 
 test('a cancelled older result cannot replace the range selected by the latest route', async () => {

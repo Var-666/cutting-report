@@ -56,6 +56,7 @@ export function useLeadershipReportCharts({ report, monthlyReport, dailyChartRec
       const records = dailyChartRecords.value
       dailyChart.setOption<EChartsOption>({
         backgroundColor: 'transparent',
+        textStyle: { fontFamily: chartTheme.vars.value.fontFamily },
         tooltip: { trigger: 'axis', backgroundColor: chartTheme.vars.value.popoverColor, borderColor: chartTheme.vars.value.borderColor, textStyle: { color: chartTheme.vars.value.textColor1 } },
         legend: { data: ['切割长度', '坡口长度', '切割工时'] },
         grid: createReportChartGrid(),
@@ -76,6 +77,7 @@ export function useLeadershipReportCharts({ report, monthlyReport, dailyChartRec
       const records = [...monthlyRecords.value].sort((left, right) => left.period_start.localeCompare(right.period_start))
       monthlyChart.setOption<EChartsOption>({
         backgroundColor: 'transparent',
+        textStyle: { fontFamily: chartTheme.vars.value.fontFamily },
         tooltip: { trigger: 'axis', backgroundColor: chartTheme.vars.value.popoverColor, borderColor: chartTheme.vars.value.borderColor, textStyle: { color: chartTheme.vars.value.textColor1 } },
         legend: { data: ['切割长度', '坡口长度', '完成任务'] },
         grid: createReportChartGrid(),

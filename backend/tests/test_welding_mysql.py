@@ -312,17 +312,74 @@ def test_real_mysql_workpiece_page_groups_before_pagination_and_drills_into_matc
     assert {station.device_no for station in jobs[1].items[0].stations or []} == {0, 1}
 
 
+def test_workpiece_api_reads_pinned_postgres_pages_after_mysql_refresh_fails(
+    collaborative_weld_mysql, postgres_state, tmp_path, monkeypatch,
+):
+    from fastapi.testclient import TestClient
+    from app.api.auth import require_admin
+    from app.modules.welding.routes import router
+
+    cfg = state_settings(replace(collaborative_weld_mysql.settings, project_root=tmp_path), postgres_state)
+    app = embedded_app(cfg)
+    app.include_router(router)
+    app.dependency_overrides[require_admin] = lambda: {'role': 'admin'}
+    runtime = build_runtime(cfg, role='web')
+    app.state.runtime = runtime
+    service = runtime.database_runtime.current_context.lines['welding'].service
+    queue = service.snapshot_service.coordination
+    client = TestClient(app, headers={'X-Production-Line': 'welding'})
+    path = '/api/v1/welding/workpieces'
+    filters = {'start': '2026-12-19', 'end': '2026-12-19', 'device_no': 1, 'project_no': 'P1', 'page_size': 1}
+
+    cold = client.get(path, params=filters)
+    assert cold.status_code == 503 and cold.headers['X-Report-Error'] == 'snapshot_refresh_busy'
+    owner = queue.acquire('worker:workpiece-test', ttl=30)
+    task = queue.claim_task(owner, analysis=False)
+    service.refresh_summary(task['payload']['report_type'], task['payload']['query'], requested_at=task['created_at'])
+    assert queue.finish_task(task, owner)
+
+    def unavailable():
+        raise MySqlUnavailable('isolated MySQL failure')
+
+    monkeypatch.setattr(service.repository.client, 'snapshot', unavailable)
+    refresh = client.get(path, params={**filters, 'refresh': 'true'})
+    assert refresh.status_code == 200, refresh.text
+    failed = queue.claim_task(owner, analysis=False)
+    with pytest.raises(MySqlUnavailable):
+        service.refresh_summary(failed['payload']['report_type'], failed['payload']['query'], requested_at=failed['created_at'])
+    assert queue.finish_task(failed, owner, error='WeldingUnavailable')
+
+    result = client.get(path, params=filters)
+    assert result.status_code == 200, result.text
+    data = result.json()['data']
+    assert 'workpiece_jobs' not in data and not data['workpiece_jobs_limited']
+    report = WeldingWorkpiecesReport.model_validate(data)
+    selected = report.items[0]
+    detail = {**filters, 'snapshot_version': report.workpiece_snapshot_version,
+              'workpiece_serial': selected.serial_number, 'detail_page_size': 1}
+    for page, job_id in ((1, 24), (2, 21)):
+        reply = client.get(f'{path}/jobs', params={**detail, 'detail_page': page})
+        assert reply.status_code == 200, reply.text
+        jobs = WeldingWorkpieceJobs.model_validate(reply.json()['data'])
+        assert jobs.total == selected.job_count == 2
+        assert [job.id for job in jobs.items] == [job_id]
+        assert jobs.report_data.refresh_failed
+        assert jobs.report_data.data_as_of == report.meta.report_data.data_as_of
+    conflict = client.get(f'{path}/jobs', params={**detail, 'page': 2})
+    assert conflict.status_code == 409 and conflict.headers['X-Report-Error'] == 'workpiece_snapshot_changed'
+
+
 def test_real_mysql_export_closes_at_17_and_counts_parts_per_window(weld_mysql, monkeypatch):
 
-    jobs = weld_mysql.report('jobs', period(), export_limit=5001, include_closing_comparison=True)
+    jobs = weld_mysql.read_for_export('jobs', period(), row_limit=5001, include_closing_comparison=True)
     today = jobs['closing_comparison'][0]
     assert today['end'].isoformat(timespec='minutes') == '2026-10-01T17:00+08:00'
     assert today['totals']['job_count'] == 5
     assert jobs['summary']['job_count'] == 6
-    device = weld_mysql.report('equipment', period(device_no=0), export_limit=5001, include_closing_comparison=True)
+    device = weld_mysql.read_for_export('equipment', period(device_no=0), row_limit=5001, include_closing_comparison=True)
     assert device['closing_comparison'][0]['totals']['weld_length_m'] == 4
-    parts = weld_mysql.report('parts', WeldingQuery(start=date(2026, 10, 1), end=date(2026, 10, 2), state=3),
-                              export_limit=5001, include_closing_comparison=True)
+    parts = weld_mysql.read_for_export('parts', WeldingQuery(start=date(2026, 10, 1), end=date(2026, 10, 2), state=3),
+                                      row_limit=5001, include_closing_comparison=True)
     assert [column['totals'] for column in parts['closing_comparison']] == [{'part_row_count': 1}] * 3
     monkeypatch.setattr(weld_mysql, 'analyze_report', lambda *args: None)
     content, media = WeldingExport(weld_mysql.settings, weld_mysql, None).generate('jobs', period(), 'html')

@@ -45,8 +45,7 @@ for pair in data reports logs; do
   [[ "$(docker inspect --format "{{range .Mounts}}{{if eq .Destination \"/app/$pair\"}}{{.Name}}{{end}}{{end}}" "$app")" == "cutting-report_cutting_$pair" ]] || fail "旧文件卷不匹配：$pair"
 done
 [[ "$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql"}}{{.Name}}{{end}}{{end}}' "$pg")" == cutting-report_postgres_data ]] || fail '旧PostgreSQL卷不匹配。'
-image="$("${compose[@]}" config --images app | sed '/^postgres:/d' | sort -u)"
-[[ -n "$image" && "$image" != *$'\n'* ]] || fail '无法确定应用运行镜像。'
+image="$("$SCRIPT_DIR/start_offline_docker.sh" --check-image)"
 old_services="$("${old[@]}" config --services)"
 old_app_services=()
 while IFS= read -r service; do

@@ -36,7 +36,7 @@ beforeEach(() => {
 
 function directoryQuery(listFiles) {
   vi.mocked(listCuttingFiles).mockImplementation(listFiles)
-  const state = useCuttingFileBrowser({ pageActive: ref(true), systemStatus: ref(null), isDispatching: () => false, initialProjectId: '', rememberSelectedProject() {}, notice: ref(''), showNotice() {} })
+  const state = useCuttingFileBrowser({ pageActive: ref(true), systemStatus: ref(null), isDispatching: () => false, initialScope: { projectId: '' }, rememberScope() {}, notice: ref(''), showNotice() {} })
   state.selectedProject.value = { project_id: 'P1' }
   state.selectedCatalog.value = { catalog_id: 'old' }
   state.rows.value = [{ document_no: 'old.gen' }]

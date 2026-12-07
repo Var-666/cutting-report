@@ -18,17 +18,22 @@ if [[ -z "${image}" || "${image}" == *$'\n'* ]]; then
   echo '[ERROR] 无法确定应用运行镜像。' >&2
   exit 1
 fi
-if ! docker run --rm --network none \
+if ! docker run --rm --pull never --network none \
   --mount "type=bind,src=${PROJECT_ROOT}/backend/pyproject.toml,dst=/app/backend/pyproject.toml,readonly" \
   --mount "type=bind,src=${PROJECT_ROOT}/backend/uv.lock,dst=/app/backend/uv.lock,readonly" \
   --mount "type=bind,src=${PROJECT_ROOT}/backend/.python-version,dst=/app/backend/.python-version,readonly" \
-  --entrypoint /usr/local/bin/cutting-entrypoint "${image}" test -r /opt/python-project.sha256; then
+  --entrypoint /usr/local/bin/cutting-entrypoint "${image}" test -r /opt/python-project.sha256 >&2; then
   echo '[ERROR] 请导入使用当前 uv.lock 构建的配套镜像，不能复用旧版依赖镜像。' >&2
   exit 1
 fi
 
+if [[ ${1:-} == --check-image ]]; then
+  printf '%s\n' "$image"
+  exit 0
+fi
+
 # Schema installation/import is an explicit maintenance step, never automatic.
-"${compose[@]}" up -d --no-build --pull never --wait --wait-timeout 180 postgres
+"${compose[@]}" up -d --no-recreate --no-build --pull never --wait --wait-timeout 180 postgres
 if ! "${compose[@]}" run --rm --no-deps -T app \
   python scripts/manage_postgres.py status; then
   echo '[ERROR] PostgreSQL 尚未准备完成。请先按 PostgreSQL状态库迁移.md 初始化、迁移并校验，禁止直接启动。' >&2

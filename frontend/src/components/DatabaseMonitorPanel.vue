@@ -141,8 +141,8 @@ onBeforeUnmount(() => { active = false; clearTimeout(timer); controller?.abort()
 
 <template>
   <section class="database-monitor-panel">
-    <header class="monitor-heading">
-      <div><h1>数据库监控</h1><p>{{ summary }}</p></div>
+    <header class="page-heading monitor-heading">
+      <div><h1 class="page-heading__title">数据库监控</h1><p>{{ summary }}</p></div>
       <div class="monitor-toolbar"><NButton :loading="loading" :disabled="busy" @click="load()">刷新</NButton><NButton ref="addButton" type="primary" :disabled="busy" @click="open()">添加监控</NButton></div>
     </header>
     <details class="monitor-note"><summary>TCP 检测规则</summary><p>每分钟检测一次端口。连续失败 3 次告警，连续成功 2 次恢复。业务查询状态见运行日志和异常事件。</p></details>
@@ -174,8 +174,7 @@ onBeforeUnmount(() => { active = false; clearTimeout(timer); controller?.abort()
 
 <style scoped>
 .database-monitor-panel { display:grid; gap:16px; padding:24px; min-width:0; border:1px solid var(--theme-border-color); border-radius:var(--report-panel-radius); background:rgb(var(--container-bg-color)); }
-.monitor-heading { display:flex; justify-content:space-between; align-items:center; gap:16px; }
-.monitor-heading h1, h2 { margin:0; font-size:var(--font-section-title); color:var(--text-color-1); }
+h2 { margin:0; font-size:var(--font-section-title); color:var(--text-color-1); }
 .monitor-heading p, .monitor-note { margin:4px 0 0; color:var(--text-color-3); font-size:var(--font-auxiliary); line-height:1.6; }
 .monitor-toolbar { display:flex; gap:8px; justify-content:flex-end; }
 @media(max-width:620px) { .database-monitor-panel { padding:16px; } .monitor-heading { align-items:flex-start; flex-wrap:wrap; } }

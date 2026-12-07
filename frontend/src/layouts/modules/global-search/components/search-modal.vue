@@ -1,9 +1,8 @@
 <script lang="ts" setup>
 import { reportAsyncError } from '../../../../api/browserObservations.ts'
 
-import { computed, ref, shallowRef } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import { onKeyStroke, useDebounceFn } from '@vueuse/core';
 import { $t } from '@/locales';
 import { useAppStore } from '@/store/modules/app';
 import { useRouteStore } from '@/store/modules/route';
@@ -20,28 +19,21 @@ const isMobile = computed(() => appStore.isMobile);
 
 const keyword = ref('');
 const activePath = ref('');
-const resultOptions = shallowRef<App.Global.Menu[]>([]);
-
-const handleSearch = useDebounceFn(search, 300);
-
 const visible = defineModel<boolean>('show', { required: true });
 
-function search() {
-  resultOptions.value = routeStore.searchMenus.filter(menu => {
-    const trimKeyword = keyword.value.toLocaleLowerCase().trim();
+const resultOptions = computed(() => {
+  const trimKeyword = keyword.value.toLocaleLowerCase().trim();
+  if (!trimKeyword) return [];
+  return routeStore.searchMenus.filter(menu => {
     const title = (menu.i18nKey ? $t(menu.i18nKey) : menu.label).toLocaleLowerCase();
-    return trimKeyword && title.includes(trimKeyword);
+    return title.includes(trimKeyword);
   });
-  activePath.value = resultOptions.value[0]?.routePath ?? '';
-}
+});
+watch(resultOptions, options => { activePath.value = options[0]?.routePath ?? ''; }, { flush: 'sync' });
+watch(visible, show => { if (show) keyword.value = ''; });
 
 function handleClose() {
-  // handle with setTimeout to prevent user from seeing some operations
-  setTimeout(() => {
-    visible.value = false;
-    resultOptions.value = [];
-    keyword.value = '';
-  }, 200);
+  visible.value = false;
 }
 
 /** key up */
@@ -75,20 +67,20 @@ function getActivePathIndex() {
 }
 
 /** key enter */
-function handleEnter() {
-  if (resultOptions.value.length === 0 || activePath.value === '') return;
+function navigate(path: string) {
+  if (!visible.value || !resultOptions.value.some(item => item.routePath === path)) return;
   handleClose();
-  router.push(activePath.value).catch(reportAsyncError);
+  router.push(path).catch(reportAsyncError);
 }
 
-function registerShortcut() {
-  onKeyStroke('Escape', handleClose);
-  onKeyStroke('Enter', handleEnter);
-  onKeyStroke('ArrowUp', handleUp);
-  onKeyStroke('ArrowDown', handleDown);
+function handleKeydown(event: KeyboardEvent) {
+  if (!visible.value || event.isComposing || !resultOptions.value.length) return;
+  if (event.key === 'Enter') navigate(activePath.value);
+  else if (event.key === 'ArrowUp') handleUp();
+  else if (event.key === 'ArrowDown') handleDown();
+  else return;
+  event.preventDefault();
 }
-
-registerShortcut();
 </script>
 
 <template>
@@ -101,10 +93,9 @@ registerShortcut();
     footer-style="padding: 0; margin: 0"
     class="fixed left-0 right-0"
     :class="[isMobile ? 'size-full top-0px rounded-0' : 'w-630px top-50px']"
-    @after-leave="handleClose"
   >
     <NInputGroup>
-      <NInput v-model:value="keyword" clearable :placeholder="$t('common.keywordSearch')" @input="handleSearch">
+      <NInput v-model:value="keyword" clearable :placeholder="$t('common.keywordSearch')" @keydown="handleKeydown">
         <template #prefix>
           <icon-uil-search class="text-15px text-#c2c2c2" />
         </template>
@@ -114,7 +105,7 @@ registerShortcut();
 
     <div class="mt-20px">
       <NEmpty v-if="resultOptions.length === 0" :description="$t('common.noData')" />
-      <SearchResult v-else v-model:path="activePath" :options="resultOptions" @enter="handleEnter" />
+      <SearchResult v-else v-model:path="activePath" :options="resultOptions" @enter="navigate" />
     </div>
     <template #footer>
       <SearchFooter v-if="!isMobile" />

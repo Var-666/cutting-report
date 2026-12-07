@@ -104,9 +104,10 @@ async function open(query = dates, enabled = true) {
   }
 }
 
-test('the production page displays one aggregate row per workpiece', async () => {
+test('the production page displays all aggregate rows when some workpiece details exceed the snapshot budget', async () => {
   getWeldingWorkpieces.mockImplementationOnce(async (_kind, query) => data(query, '当前明细', {
     total: 2, summary: { job_count: 3, involved_part_count: 2 },
+    workpiece_jobs_limited: true,
     items: [
       job(query, '当前明细', { job_count: 2 }),
       job(query, '当前明细', { id: 2, serial_number: 'SERIAL-2', end_time: `${query.start} 08:20:00`, weld_length_m: 4.567, working_hours: 0.067 }),
@@ -124,6 +125,7 @@ test('the production page displays one aggregate row per workpiece', async () =>
   ])
   expect(rows[1].findAll('td').slice(4).map(cell => cell.text())).toEqual(['4.57', '0.07', '1'])
   expect(wrapper.text()).toContain('2 件工件 · 3 条作业')
+  expect(wrapper.text()).toContain('部分工件的作业未纳入明细快照')
   expect(getWeldingWorkpieces.mock.lastCall[0]).toBe('workpieces')
   await router.push('/admin/welding/reports/parts?start=2026-09-03&end=2026-09-04&project_no=P2&page=3')
   await flushPromises()
@@ -154,7 +156,7 @@ test('production cards and charts use interval statistics and stay tied to appli
   const cards = () => page.wrapper.findAll('.welding-report-kpis article').map(card => [
     card.get('.welding-kpi-title').text(), card.get('strong').text(), card.find('small').exists() ? card.get('small').text() : '',
   ])
-  const appliedCards = [['焊接长度', '48.0', 'm'], ['焊接时间', '1.3', 'h'], ['焊接件数', '2.0', '件'], ['等待时长', '--', '']]
+  const appliedCards = [['焊接长度', '48.0', 'm'], ['焊接时间', '1.3', 'h'], ['焊接件数', '2.0', '件']]
   expect(cards()).toEqual(appliedCards)
   expect(page.button('查看趋势图')).toBeUndefined()
   expect(page.button('收起趋势图')).toBeUndefined()
@@ -197,7 +199,7 @@ test('production cards and charts use interval statistics and stay tied to appli
   expect(trend.props('option').series[0].data.at(-1)).toBe(2)
   expect(cards()).toEqual(appliedCards)
   await page.submit()
-  expect(cards().map(([, value]) => value)).toEqual(['0.0', '0.0', '0.0', '--'])
+  expect(cards().map(([, value]) => value)).toEqual(['0.0', '0.0', '0.0'])
   expect(page.wrapper.text()).toContain('当前条件下暂无焊接工件')
   expect(page.wrapper.findAllComponents(WeldingChart)).toHaveLength(1)
   expect(page.wrapper.getComponent(WeldingChart).props('option').series[0].data).toEqual(Array(7).fill(0))
@@ -316,6 +318,7 @@ test('monthly panel preserves independent loading, retry and empty states', asyn
   expect(panel.get('[role="alert"]').text()).toContain('月度焊接数据读取失败')
   await page.click('重新查询')
   expect(panel.text()).toContain('暂无月度焊接数据')
+  expect(panel.find('button').exists()).toBe(false)
   expect(getWeldingMonths.mock.lastCall[4]).toBe('refresh')
 })
 
@@ -383,8 +386,8 @@ test('switching applied project cancels an earlier welding analysis and excludes
 })
 
 test('opening a workpiece loads its jobs under the applied filters and pages inside the drawer', async () => {
-  getWeldingWorkpieceJobs.mockImplementation(async (_line, query) => ({
-    items: [job(query, `作业第 ${query.page} 页`, {
+  getWeldingWorkpieceJobs.mockImplementation(async (_line, query, _serial, page) => ({
+    items: [job(query, `作业第 ${page} 页`, {
       stations: [{ device_no: 0, robot_no: 2 }, { device_no: 1, robot_no: 2 }],
     })],
     total: 12,
@@ -397,12 +400,13 @@ test('opening a workpiece loads its jobs under the applied filters and pages ins
   expect(drawer.text()).toContain('SERIAL-1')
   expect(drawer.text()).toContain('0、1')
   expect(getWeldingWorkpieceJobs).toHaveBeenCalledWith('weld-a', expect.objectContaining({
-    ...dates, project_no: 'P01', device_no: 0, serial_number: 'SERIAL-1', page: 1,
-  }), expect.any(AbortSignal))
+    ...dates, project_no: 'P01', device_no: 0, page: 1,
+  }), 'SERIAL-1', 1, 10, expect.any(AbortSignal), undefined)
   await drawer.get('button[aria-label="第 2 页"]').trigger('click')
   await flushPromises()
   expect(drawer.text()).toContain('作业第 2 页')
-  expect(getWeldingWorkpieceJobs.mock.lastCall[1].page).toBe(2)
+  expect(getWeldingWorkpieceJobs.mock.lastCall[1].page).toBe(1)
+  expect(getWeldingWorkpieceJobs.mock.lastCall[3]).toBe(2)
   expect(getWeldingWorkpieces).toHaveBeenCalledOnce()
   expect(page.router.currentRoute.value.query.page).toBe('1')
 })
@@ -480,8 +484,11 @@ test('a new filter cancels the old snapshot poll, and the report stops checking 
 
 test('draft filters are visible beside the applied query and failures leave the applied scope for exports', async () => {
   const page = await open({ ...dates, device_no: '1' })
+  expect(page.wrapper.get('h1').text()).toBe('焊接生产报表')
+  expect(page.button('更新报表')).toBeDefined()
   await page.select('设备', 2)
-  expect(page.wrapper.text()).toContain('筛选条件已修改')
+  expect(page.wrapper.get('.standard-report-query__pending[role="status"]').text()).toBe('筛选条件已修改，仍显示上次结果')
+  expect(page.button('应用筛选')).toBeDefined()
   let fail
   getWeldingWorkpieces.mockImplementationOnce(() => new Promise((resolve, reject) => { fail = reject }))
   await page.submit()
@@ -551,28 +558,37 @@ test('daily keeps verified rows through failure and distinguishes the next empty
 })
 
 
-test('loads all three report scopes together and explicitly refreshes them without blocking the existing table', async () => {
+test('the single report update refreshes all three scopes on the current page', async () => {
   let finish
+  const meta = { quality: {}, notices: [], pending_metrics: {}, devices: [0, 1, 2],
+    report_data: { stale: true, data_as_of: '2026-09-02' } }
+  getWeldingMonths.mockResolvedValueOnce({ rows: [], meta: {
+    report_data: { stale: true, refresh_failed: true, data_as_of: '2026-09-02' },
+  } })
   getWeldingWorkpieces.mockImplementationOnce((_kind, query) => new Promise(resolve => {
-    finish = () => resolve(data(query, '首屏明细'))
+    finish = () => resolve(data(query, '首屏明细', { meta }))
   }))
-  const page = await open(dates)
+  const page = await open({ ...dates, page: '2' })
   expect(getWeeklyReport).toHaveBeenCalledOnce()
   expect(getWeldingMonths).toHaveBeenCalledOnce()
   expect(page.wrapper.text()).not.toContain('首屏明细')
   finish()
   await flushPromises()
+  expect(page.button('刷新')).toBeUndefined()
+  expect(page.button('重试刷新')).toBeUndefined()
   getWeldingWorkpieces.mockImplementationOnce((_kind, query) => new Promise(resolve => {
     finish = () => resolve(data(query, '更新后明细'))
   }))
-  await page.submit()
+  await page.click('更新报表')
   expect(page.wrapper.text()).toContain('首屏明细')
+  expect(getWeldingWorkpieces.mock.lastCall[1].page).toBe(2)
   expect(getWeldingWorkpieces.mock.lastCall[4].mode).toBe('refresh')
   expect(getWeeklyReport.mock.lastCall[4].mode).toBe('refresh')
   expect(getWeldingMonths.mock.lastCall[4]).toBe('refresh')
   finish()
   await flushPromises()
   expect(page.wrapper.text()).toContain('更新后明细')
+  expect(page.wrapper.get('button[aria-current="page"]').attributes('aria-label')).toBe('第 2 页')
 })
 
 test('welding HTML uses the report history queue and PDF downloads after the shared archive is ready', async () => {
