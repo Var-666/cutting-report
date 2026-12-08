@@ -1,12 +1,15 @@
 // @vitest-environment jsdom
 
+import assert from 'node:assert/strict'
+import type { VueWrapper } from '@vue/test-utils'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { NDatePicker, NDialogProvider, NMessageProvider, NSelect } from 'naive-ui'
 import { createPinia } from 'pinia'
 import { afterEach, expect, test, vi } from 'vitest'
 import { h } from 'vue'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
-import { resetDeviceContext, setDeviceCatalog } from '../src/api/deviceContext'
+import type { LocationQueryRaw, RouteComponent } from 'vue-router'
+import { resetDeviceContext } from '../src/api/deviceContext'
 import AppSelect from '../src/components/AppSelect.vue'
 import OperationsOverviewView from '../src/views/OperationsOverviewView.vue'
 import OperationsRecordsView from '../src/views/OperationsRecordsView.vue'
@@ -15,10 +18,14 @@ import { stubTableLayout } from './table-layout-fixture.mjs'
 
 enableAutoUnmount(afterEach)
 afterEach(resetDeviceContext)
-const ok = data => Response.json({ success: true, data })
-const button = (wrapper, label) => wrapper.findAll('button').find(item => item.text() === label)
+const ok = (data: unknown) => Response.json({ success: true, data })
+const button = (wrapper: VueWrapper, label: string) => {
+  const match = wrapper.findAll('button').find(item => item.text() === label)
+  assert.ok(match, label)
+  return match
+}
 
-async function mountPage(component, props = {}, query = {}) {
+async function mountPage(component: RouteComponent, props = {}, query: LocationQueryRaw = {}) {
   stubTableLayout()
   const router = createRouter({
     history: createMemoryHistory(),
@@ -46,7 +53,7 @@ async function mountPage(component, props = {}, query = {}) {
 
 test.each([['incidents', undefined], ['incidents', 'WARNING'], ['logs', undefined]])(
   '%s preserves applied severity filters and restores the default on reset (%s)', async (mode, initialLevel) => {
-    const requests = []
+    const requests: URLSearchParams[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
       const url = new URL(String(input), 'https://fixture.example')
       expect(url.pathname).toBe('/api/v1/operations/' + mode)
@@ -58,27 +65,36 @@ test.each([['incidents', undefined], ['incidents', 'WARNING'], ['logs', undefine
     expect(requests[0].get('min_level')).toBe(mode === 'incidents' && !initialLevel ? 'ERROR' : null)
 
     const showFilters = () => button(page, '筛选').trigger('click')
-    const level = () => page.findAllComponents(NSelect).find(select => select.element.closest('label')?.textContent.startsWith('级别'))
-    const apply = async (value) => {
+    const level = () => {
+      const select = page.findAllComponents(NSelect).find(control => control.element.closest('label')?.textContent?.startsWith('级别'))
+      assert.ok(select)
+      return select
+    }
+    const appliedFilters = () => {
+      const current = requests.at(-1)
+      assert.ok(current)
+      return current
+    }
+    const apply = async (value: string | null) => {
       level().vm.$emit('update:value', value)
       await page.get('form').trigger('submit')
       await flushPromises()
     }
     await showFilters()
     await apply(null)
-    expect(requests.at(-1).has('min_level')).toBe(false)
-    expect(requests.at(-1).has('level')).toBe(false)
+    expect(appliedFilters().has('min_level')).toBe(false)
+    expect(appliedFilters().has('level')).toBe(false)
     await showFilters()
     expect(level().props('value')).toBeUndefined()
     await button(page, '重置').trigger('click')
     expect(level().props('value')).toBe(mode === 'incidents' ? 'ERROR_PLUS' : undefined)
     if (mode === 'incidents') {
       await apply('ERROR_PLUS')
-      expect(requests.at(-1).get('min_level')).toBe('ERROR')
+      expect(appliedFilters().get('min_level')).toBe('ERROR')
       await showFilters()
       await apply('WARNING')
-      expect(requests.at(-1).get('level')).toBe('WARNING')
-      expect(requests.at(-1).has('min_level')).toBe(false)
+      expect(appliedFilters().get('level')).toBe('WARNING')
+      expect(appliedFilters().has('min_level')).toBe(false)
     }
   },
 )
@@ -110,8 +126,3 @@ test('runtime roles paginate locally and retain or clamp the active page after r
   expect(instances()).toEqual([])
   expect(page.text()).toContain('共 0 条')
 })
-
-const queryTask = {
-  query_task_id: 'query-1', name: '生产汇总', code: 'production', version: 1, enabled: true,
-  sql_text: 'SELECT 1', columns: [{ field: 'value', label: '数值', type: 'number', unit: '' }], parameters: {},
-}
