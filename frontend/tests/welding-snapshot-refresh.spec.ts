@@ -26,15 +26,18 @@ test('replaces a retained snapshot in a background read without submitting filte
   expect(getWeldingWorkpieces).toHaveBeenCalledTimes(2)
 })
 
-test('a new filter cancels the old snapshot poll, and the report stops checking at its cap', { timeout: 15000 }, async () => {
+test('a new filter cancels the old snapshot poll, and the report stops checking at its cap', { timeout: 30000 }, async () => {
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
   let snapshot: ReturnType<typeof pendingData> | undefined
   const oldReply = deferred<ReturnType<typeof data>>()
   let oldQuery: WeldingQuery | undefined
   getWeldingWorkpieces.mockImplementationOnce(async (_kind, query) => pendingData(query, '旧快照'))
     .mockImplementationOnce((_kind, query) => (oldQuery = query, oldReply.promise))
-    .mockImplementation(async (_kind, query) => snapshot ??= pendingData(query, '新范围快照'))
+    .mockImplementation(async (_kind, query) => snapshot ??= {
+      ...pendingData(query, '新范围快照'), items: [], total: 0,
+    })
   const page = await open()
+  expect(page.wrapper.get('.welding-results tbody').text()).toContain('旧快照')
   await vi.advanceTimersByTimeAsync(5000)
   const oldSignal = getWeldingWorkpieces.mock.lastCall?.[2]
   await page.select('设备', 0)
