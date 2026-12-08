@@ -19,7 +19,7 @@ from app.runtime.application import build_runtime
 from app.runtime.database import database_context
 from app.worker import WorkerProcess
 from app.scheduler import SchedulerProcess
-from test_web_worker_processes import configuration
+from tests.web_worker_fixtures import configuration
 
 
 def test_periodic_rounds_are_durable_device_scoped_and_do_not_duplicate_reconciliation(postgres_state, tmp_path, monkeypatch):

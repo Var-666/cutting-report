@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 from app.modules.alarms.repository import AlarmRepository
 from app.database.retention import RetentionRepository
 from app.modules.alarms.monitoring import AlarmMonitorService
-from test_alarm_monitor import alarm
+from tests.alarm_fixtures import alarm
 
 
 NOW = datetime(2026, 9, 30, 9, tzinfo=ZoneInfo("Asia/Shanghai"))

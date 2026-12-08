@@ -13,7 +13,7 @@ from app.modules.alarms.leases import AlarmLeaseLostError
 from app.modules.alarms.repository import AlarmRepository
 from app.modules.alarms.reports import AlarmReportService
 from test_alarm_recheck import NOW, START, monitor
-from test_alarm_monitor import alarm
+from tests.alarm_fixtures import alarm
 
 
 settings = Settings()

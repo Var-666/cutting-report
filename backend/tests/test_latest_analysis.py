@@ -23,7 +23,7 @@ from app.modules.reports.analysis.execution import AnalysisUnavailableError
 from app.modules.reports.analysis.service import ReportAnalysisService
 from tests.analysis_fakes import model_analysis
 from app.modules.reports.analysis.workshop import build_context as build_workshop_context
-from tests.test_report_analysis_service import _services
+from tests.report_analysis_fixtures import analysis_services as _services
 
 
 @pytest.mark.parametrize('report_type', ['leadership', 'workshop', 'equipment'])

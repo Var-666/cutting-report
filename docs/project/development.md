@@ -100,7 +100,7 @@ pnpm run dev
 
 ```bash
 # 项目根目录：单个后端用例
-./.venv/bin/python -m pytest backend/tests/test_operations.py::test_log_instance_filter_applies_before_scan_budget
+./.venv/bin/python -m pytest backend/tests/integration/test_operations_logs.py::test_log_instance_filter_applies_before_scan_budget
 ```
 
 涉及真实数据库的测试需要本机回环地址的隔离服务。PostgreSQL 使用 `TEST_POSTGRES_PORT` 和可选的 `TEST_POSTGRES_PASSWORD`，MySQL 使用 `TEST_MYSQL_PORT`。夹具缺少配置或连不上库时直接报错。隔离库、固定测试账号和随机库名由[夹具](../../backend/tests/postgres_fixtures.py)和[测试 Compose](../../scripts/test.compose.yaml)提供。
