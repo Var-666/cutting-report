@@ -58,7 +58,7 @@ jobs:
           backend/tests/test_database_runtime.py::test_direct_and_injected_dependencies_share_one_request_snapshot
           backend/tests/test_database_runtime.py::test_cold_http_capacity_matches_diagnostics_after_save
           backend/tests/test_database_runtime.py::test_diagnostics_authentication_uses_published_context_without_reloading
-          backend/tests/test_automation_configuration.py::test_configuration_save_updates_live_status_and_preserves_password
+          backend/tests/integration/test_automation_configuration.py::test_configuration_save_updates_live_status_and_preserves_password
       - name: Require executed contracts without skips
         run: |
           .venv/bin/python - <<'PY'

@@ -124,7 +124,7 @@ def test_command_previews_then_applies_and_reports_unresolved_tasks(reports, pos
     from pathlib import Path
     from tests.line_fixtures import configuration
     from tests.postgres_fixtures import state_settings
-    script = Path(__file__).resolve().parents[2] / 'scripts/reconcile_cutting_completion_dates.py'
+    script = Path(__file__).resolve().parents[3] / 'scripts/reconcile_cutting_completion_dates.py'
     spec = importlib.util.spec_from_file_location('completion_date_command', script)
     command = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(command)
