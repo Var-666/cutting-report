@@ -53,8 +53,8 @@ jobs:
           .venv/bin/python -m pytest -q -ra --junitxml=api-contract-results.xml
           backend/tests/contracts/test_api_contract_generation.py
           backend/tests/contracts/test_frontend_response_contracts.py
-          backend/tests/test_settings_boundary.py
-          backend/tests/test_runtime_shape_boundary.py
+          backend/tests/contracts/test_settings_boundary.py
+          backend/tests/contracts/test_runtime_shape_boundary.py
           backend/tests/test_database_runtime.py::test_direct_and_injected_dependencies_share_one_request_snapshot
           backend/tests/test_database_runtime.py::test_cold_http_capacity_matches_diagnostics_after_save
           backend/tests/test_database_runtime.py::test_diagnostics_authentication_uses_published_context_without_reloading

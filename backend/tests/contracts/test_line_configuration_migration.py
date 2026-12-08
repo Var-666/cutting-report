@@ -9,11 +9,11 @@ from app.database.source_registry import DatabaseSourceRegistry
 from app.device_config import load_line_catalog
 from app.services.runtime_settings_store import read_runtime_env
 
-PATH = Path(__file__).resolve().parents[2] / 'scripts/migrate_production_lines.py'
+PATH = Path(__file__).resolve().parents[3] / 'scripts/migrate_production_lines.py'
 spec = importlib.util.spec_from_file_location('line_migration', PATH)
 migration = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(migration)
-LEGACY = Path(__file__).resolve().parents[1] / 'app/configuration/devices.json'
+LEGACY = Path(__file__).resolve().parents[2] / 'app/configuration/devices.json'
 
 
 def legacy():

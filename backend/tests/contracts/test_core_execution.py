@@ -9,7 +9,7 @@ from app.core import process_lock, report_deadline, request_cancellation
 
 
 def test_infrastructure_has_only_core_entry_points():
-    root = Path(__file__).resolve().parents[2]
+    root = Path(__file__).resolve().parents[3]
     modules = ('request_cancellation', 'report_deadline', 'process_lock')
     retired = tuple(f'app.services.{name}' for name in modules)
     for name in modules:

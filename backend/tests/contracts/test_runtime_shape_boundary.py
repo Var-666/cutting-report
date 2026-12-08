@@ -6,7 +6,7 @@ import re
 import subprocess
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 BACKEND = ROOT / "backend"
 APP = BACKEND / "app"
 API = APP / "api"

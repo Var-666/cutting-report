@@ -11,7 +11,7 @@ from tests.web_fixtures import embedded_app
 from tests.runtime_factories import install_runtime, make_application_runtime, make_database_services
 
 
-APP = Path(__file__).resolve().parents[1] / 'app'
+APP = Path(__file__).resolve().parents[2] / 'app'
 
 
 def test_application_does_not_read_global_settings():
