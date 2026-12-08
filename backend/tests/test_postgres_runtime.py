@@ -1,6 +1,6 @@
 """P5 state/transaction/concurrency checks against an isolated PostgreSQL 18 server.
 
-Opt in with P5_TEST_POSTGRES=1; the configured admin must be a disposable test
+Set TEST_POSTGRES_PORT to the isolated server port; the configured admin must be a disposable test
 server. Each test owns a fresh database, never an application's live database.
 """
 from concurrent.futures import ThreadPoolExecutor
@@ -8,7 +8,6 @@ from dataclasses import replace
 from datetime import date, datetime, timezone, timedelta
 import json
 import multiprocessing as mp
-import os
 from pathlib import Path
 from threading import Barrier
 from time import sleep
@@ -33,8 +32,7 @@ from app.database.llm_usage import LlmUsageRepository
 from app.models.conditions import ConditionGroup, ConditionRule
 from tests.line_fixtures import configuration
 
-pytestmark = pytest.mark.skipif(os.environ.get('P5_TEST_POSTGRES') != '1', reason='requires isolated real PostgreSQL')
-from tests.postgres_fixtures import postgres_state as state, PASSWORD, PORT
+from tests.postgres_fixtures import postgres_admin_options, postgres_state as state
 
 def new_user(repository, name='operator'):
     return repository.create_user(username=name, display_name='测试工人', password='p5-test-password',
@@ -378,7 +376,7 @@ def test_database_unavailable_is_explicit_and_recovery_keeps_state(state, monkey
     app = web.create_app(cfg)
     user = new_user(UserRepository(database))
     worker = WorkerProcess(cfg)
-    admin_options = dict(host='127.0.0.1',port=PORT,user='postgres',password=PASSWORD,dbname='p5_test')
+    admin_options = postgres_admin_options()
     worker.start()
     try:
         with TestClient(app) as client, psycopg.connect(**admin_options,autocommit=True) as admin:

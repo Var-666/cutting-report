@@ -24,7 +24,7 @@ pnpm run typecheck
 
 ### 契约检查
 
-[API contracts 工作流](../../.github/workflows/api-contracts.yml)启动隔离 PostgreSQL 18，复用测试账号和迁移夹具，设置 `P5_TEST_POSTGRES=1`。JUnit 门禁要求工作流列出的契约、配置及 Runtime 边界测试模块均有收集，跳过、失败和错误均为零。工作流还单独检查生成类型漂移。
+[API contracts 工作流](../../.github/workflows/api-contracts.yml)启动隔离 PostgreSQL 18，复用测试账号和迁移夹具，设置 `TEST_POSTGRES_PORT`。JUnit 门禁要求工作流列出的契约、配置及 Runtime 边界测试模块均有收集，跳过、失败和错误均为零。工作流还单独检查生成类型漂移。
 
 ## 状态库与迁移
 

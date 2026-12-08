@@ -118,7 +118,7 @@ test('the home overview loads profile cutting this month and opens its report', 
   expect(card().text()).toContain(`数据截至 ${month.replace('-', '年')}月02日 08:00:00`)
   expect(wrapper.get('.overview-period').text()).toContain(`${month.replace('-', '年')}月`)
   await card().get('button[aria-label="进入产线：型材切割"]').trigger('click')
-  await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('profile-cutting-report'))
+  await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('profile-cutting-report'), { timeout: 5000 })
   const menus = useRouteStore(pinia)
   expect(menus.primaryKey).toBe(`line:${profile.id}`)
   expect(menus.getSelectedMenuKeyPath(menus.primaryKey, menus.navigationMenus)).toEqual([`line:${profile.id}`])

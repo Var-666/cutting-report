@@ -1,7 +1,6 @@
-"""Real isolated PostgreSQL integration checks, opt in with P4_TEST_POSTGRES=1."""
+"""Schema migrations on an isolated PostgreSQL instance."""
 from dataclasses import replace
 import json
-import os
 from pathlib import Path
 from uuid import uuid4
 import multiprocessing as mp
@@ -12,24 +11,17 @@ from app.database.postgres import PostgresDatabase
 from app.database.postgres_migrations import apply_migrations, validate_schema, MigrationError, DIRECTORY
 from tests.line_fixtures import configuration
 
-pytestmark = pytest.mark.skipif(os.environ.get('P4_TEST_POSTGRES')!='1', reason='requires explicitly enabled isolated PostgreSQL')
+from tests.postgres_fixtures import temporary_postgres_database
 
 
 @pytest.fixture
 def postgres(tmp_path):
-    import psycopg
-    from psycopg import sql
-    name = 'cutting_p4_'+uuid4().hex
-    options = dict(host='127.0.0.1',port=int(os.environ.get('P4_TEST_POSTGRES_PORT','55434')),
-                   user='postgres',password=os.environ.get('P4_TEST_POSTGRES_PASSWORD','p4-isolated-test-only'))
-    with psycopg.connect(**options,dbname=os.environ.get('P4_TEST_POSTGRES_DATABASE','p4_test'),autocommit=True) as admin:
-        admin.execute(sql.SQL('CREATE DATABASE {}').format(sql.Identifier(name)))
-    cfg = configuration(tmp_path,postgres_host=options['host'],postgres_port=options['port'],postgres_database=name,
-        postgres_user=options['user'],postgres_password=options['password'],postgres_pool_max_size=1)
-    with PostgresDatabase(cfg) as database:
-        yield database, cfg, options
-    with psycopg.connect(**options,dbname=os.environ.get('P4_TEST_POSTGRES_DATABASE','p4_test'),autocommit=True) as admin:
-        admin.execute(sql.SQL('DROP DATABASE {} WITH (FORCE)').format(sql.Identifier(name)))
+    with temporary_postgres_database(owner='postgres') as (name, options):
+        cfg = configuration(tmp_path, postgres_host=options['host'], postgres_port=options['port'],
+                            postgres_database=name, postgres_user=options['user'],
+                            postgres_password=options['password'], postgres_pool_max_size=1)
+        with PostgresDatabase(cfg) as database:
+            yield database, cfg, options
 
 
 def test_pool_commit_rollback_health_and_return(postgres):

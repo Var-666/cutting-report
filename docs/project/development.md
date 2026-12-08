@@ -103,24 +103,49 @@ pnpm run dev
 ./.venv/bin/python -m pytest backend/tests/test_operations.py::test_log_instance_filter_applies_before_scan_budget
 ```
 
-涉及 PostgreSQL 的测试使用显式启用的隔离测试库；账号和夹具要求见 [`backend/tests/postgres_fixtures.py`](../../backend/tests/postgres_fixtures.py)。不要把测试指向生产库。
+涉及真实数据库的测试需要本机回环地址的隔离服务。PostgreSQL 使用 `TEST_POSTGRES_PORT` 和可选的 `TEST_POSTGRES_PASSWORD`，MySQL 使用 `TEST_MYSQL_PORT`。夹具缺少配置或连不上库时直接报错。隔离库、固定测试账号和随机库名由[夹具](../../backend/tests/postgres_fixtures.py)和[测试 Compose](../../scripts/test.compose.yaml)提供。
 
 ```bash
 # frontend/：单个前端用例
-pnpm test tests/operations-browser.spec.mjs -t 'incident log links'
+pnpm test tests/components/operations-browser.spec.ts -t 'incident log links'
 
 # frontend/：类型检查
 pnpm run typecheck
+pnpm run typecheck:tests
 
 # frontend/：正式构建，包含完整前端测试
 pnpm run build
 ```
 
-`pnpm run build` 依次执行类型检查、前端测试、ECharts 资源同步和 Vite 打包，失败即停止。Frontend CI 分步执行 ESLint、类型检查、Vitest 和打包。Backend Tests 在隔离 PostgreSQL 18 和 MySQL 8.4 上运行完整后端测试。事务、租约、并发等用例及断言应保留。若将耗时压力测试分层，须保留独立的自动化检查。API contracts CI 另检查隔离 PostgreSQL 响应契约和生成类型漂移，执行要求见[契约检查](../design/API契约与迁移约定.md#契约检查)。
+`pnpm run build` 依次执行类型检查、前端测试、ECharts 资源同步和 Vite 打包，失败即停止。Frontend CI 运行 ESLint、类型检查、Vitest 覆盖率和打包，并用同一隔离脚本运行 Chromium 浏览器回归。Backend Tests 在隔离 PostgreSQL 18 和 MySQL 8.4 上运行完整后端测试。事务、租约、并发等用例及断言应保留。若将耗时压力测试分层，须保留独立的自动化检查。API contracts CI 另检查隔离 PostgreSQL 响应契约和生成类型漂移，执行要求见[契约检查](../design/API契约与迁移约定.md#契约检查)。
 
 修改接口模型后按 [API 契约说明](../design/API契约与迁移约定.md#生成类型) 更新生成类型并验证受影响的响应及调用。
 
 后端通过 API contracts CI 运行 Pyright。焊接 Service 和 Repository 已启用文件级 `basic` 检查，覆盖参数、返回值和可空类型，沿用现有 CI 命令。
+
+### 测试分层
+
+| 目录 | 范围 |
+| --- | --- |
+| `backend/tests/unit/` | 纯计算、统计口径、模型校验。禁止连库和启动子进程 |
+| `backend/tests/integration/` | 仓储、事务、迁移、真实 PostgreSQL/MySQL 查询和 HTTP 行为 |
+| `backend/tests/contracts/` | OpenAPI、生成类型、响应及关键安全或部署行为 |
+| `frontend/tests/components/` | Vitest 与 Vue Test Utils 组件行为、公共前端逻辑，使用 `.spec.ts` |
+| `frontend/tests/e2e/` | Playwright 桌面 Chromium，通过实际页面调用应用及隔离状态库 |
+
+现有平铺用例继续收集，修改相关业务时逐步迁移，编写规则见[开发规范](../../AGENTS.md#测试与交付)。
+
+### 一键回归
+
+安装本节前面列出的锁定依赖，启动 Docker。按当前平台安装 Python Playwright 和前端 Playwright 的 Chromium，并准备 PDF 中文字体。
+
+```bash
+.venv/bin/python -m playwright install chromium
+pnpm --dir frontend exec playwright install chromium
+./scripts/test_local.sh
+```
+
+脚本为每次运行启动独立的 PostgreSQL 与 MySQL 容器，动态分配本机端口，退出时清理测试容器与专属卷。`backend` 参数只跑后端，`e2e` 参数只启动 PostgreSQL 并跑浏览器回归。使用其他已同步的 Python 环境时可传绝对路径 `TEST_PYTHON`。覆盖率只收集和上传，测试失败仍返回非零退出码。后端报告在 `tmp/test-results/`，前端覆盖率在 `frontend/coverage/`，浏览器失败跟踪在 `frontend/test-results/`。
 
 ## 依赖维护
 

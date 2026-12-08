@@ -12,7 +12,10 @@
     "preview": "vite preview",
     "lint": "eslint src vite.config.ts uno.config.ts vitest.config.ts",
     "typecheck": "vue-tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
+    "typecheck:tests": "vue-tsc --noEmit -p tsconfig.tests.json",
     "test": "vitest run",
+    "test:coverage": "vitest run --maxWorkers=4 --testTimeout=60000 --coverage --coverage.reportOnFailure --coverage.include='src/**' --coverage.reporter=text-summary --coverage.reporter=json-summary",
+    "test:e2e": "playwright test",
     "build": "pnpm run typecheck && pnpm test && pnpm run build:bundle",
     "build:bundle": "pnpm run sync:echarts && vite build && node scripts/copy-notices.mjs"
   },
@@ -39,10 +42,12 @@
   "devDependencies": {
     "@css-render/vue3-ssr": "0.15.14",
     "@hey-api/openapi-ts": "0.99.0",
+    "@playwright/test": "1.62.0",
     "@types/node": "^20.19.43",
     "@unocss/core": "66.6.0",
     "@unocss/preset-mini": "66.6.0",
     "@vitejs/plugin-vue": "^5.2.1",
+    "@vitest/coverage-v8": "3.2.7",
     "@vue/server-renderer": "3.5.41",
     "@vue/test-utils": "2.4.6",
     "eslint": "^10.15.0",

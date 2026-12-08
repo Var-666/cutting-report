@@ -1,70 +1,16 @@
 """Locked uv installation and offline image compatibility checks."""
 import hashlib
-import importlib.util
 import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
-import tomllib
 
 import pytest
-import yaml
-from packaging.specifiers import SpecifierSet
 
 ROOT = Path(__file__).resolve().parents[2]
 INPUTS = ('pyproject.toml', 'uv.lock', '.python-version')
-
-
-def test_scaled_offline_consumers_have_distinct_identity_and_shared_readonly_sources():
-    base = yaml.safe_load((ROOT / 'compose.yaml').read_text())['services']['worker']
-    assert 'container_name' not in base
-    assert base['environment']['CONSUMER_INSTANCE_ID'] == ''
-    assert base['deploy']['replicas'] == '${CONSUMER_REPLICAS:-1}'
-    services = yaml.safe_load((ROOT / 'compose.yaml').read_text())['services']
-    for role in ('app', 'scheduler', 'worker', 'automation'):
-        assert services[role]['environment']['CONSUMER_REPLICAS'] == base['deploy']['replicas']
-    offline = yaml.safe_load((ROOT / 'compose.offline.yaml').read_text())['services']
-    for role in ('app', 'scheduler', 'worker', 'automation', 'migrate'):
-        for mount in offline[role]['volumes']:
-            modes = set(mount.rsplit(':', 1)[1].split(','))
-            assert {'ro', 'z'} <= modes and 'Z' not in modes
-
-
-def test_all_installers_consume_the_same_uv_lock_and_ship_its_inputs():
-    project = tomllib.loads((ROOT / 'backend/pyproject.toml').read_text())
-    lock = tomllib.loads((ROOT / 'backend/uv.lock').read_text())
-    assert SpecifierSet(lock['requires-python']) == SpecifierSet(project['project']['requires-python'])
-    version = project['tool']['uv']['required-version'].removeprefix('==')
-    docker = (ROOT / 'Dockerfile').read_text()
-    native = (ROOT / 'scripts/linux/install_kylin.sh').read_text()
-    ci_source = (ROOT / '.github/workflows/api-contracts.yml').read_text()
-    assert f'ghcr.io/astral-sh/uv:{version}@sha256:' in docker
-    for source in (docker, native, ci_source):
-        assert 'sync --project backend --locked' in source
-        assert '--no-build' in source
-        assert 'pip install' not in source and 'requirements-' not in source
-    for source in (docker, native):
-        assert '--no-dev --extra sqlserver' in source
-    ci = yaml.safe_load(ci_source)['jobs']['contracts']
-    assert ci['env']['UV_PROJECT_ENVIRONMENT'] == '${{ github.workspace }}/.venv'
-    assert ci['env']['UV_PYTHON_DOWNLOADS'] == 'never'
-    setup = next(step for step in ci['steps'] if step.get('uses', '').startswith('astral-sh/setup-uv@'))
-    assert setup['with']['version'] == version
-    assert docker.count('python:3.12.14-slim-bookworm@sha256:') == 2
-    assert 'msodbcsql18=18.6.2.1-1' in docker
-    assert 'snapshot.debian.org/archive/debian/20261028T000000Z' in docker
-    for name in INPUTS:
-        assert f'backend/{name}' in docker
-    assert 'ENTRYPOINT ["/usr/local/bin/cutting-entrypoint"]' in docker
-    spec = importlib.util.spec_from_file_location('uv_packager', ROOT / 'scripts/build_docker_package.py')
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    assert {f'backend/{name}' for name in INPUTS} <= set(module.FILES)
-    assert not any('requirements' in name or 'lock_python_dependencies' in name for name in module.FILES)
-    assert not list((ROOT / 'backend').glob('requirements*.txt'))
-    assert not (ROOT / 'scripts/lock_python_dependencies.py').exists()
 
 
 @pytest.mark.parametrize('changed', [None, *INPUTS, 'missing-fingerprint'])

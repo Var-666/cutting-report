@@ -11,7 +11,7 @@ import ReportsLayout from '../src/layouts/ReportsLayout.vue'
 import { registerDeviceSwitchGuard, resetDeviceContext, setDeviceCatalog } from '../src/api/deviceContext'
 import { useDeviceSelection } from '../src/composables/useDeviceSelection'
 import { useUnsavedChanges } from '../src/composables/useUnsavedChanges'
-import { deviceSelection } from '../src/state/devices'
+import { changeDevice, deviceSelection } from '../src/state/devices'
 
 test('admin navigation retains the three report pages across other modules and discards them on device change', async t => {
   const device = Vue.ref('Cutter01'), mounted = [], destroyed = [], active = new Set()
@@ -92,10 +92,13 @@ test('switching production lines can leave a cached workshop report with a clean
       { path: 'reports', component: ReportsLayout, children: [
         { path: 'workshop', name: 'workshop-report', component: Workshop, meta: { keepAlive: true } },
       ] },
-      { path: 'welding/reports', name: 'welding-report', component: Welding },
+      { path: 'welding/reports', name: 'welding-report', component: Welding, meta: { line: 'welding' } },
       { path: 'settings', component: { render: () => Vue.h('h1', '设置') } },
     ],
   }] })
+  router.afterEach((to, _from, failure) => {
+    if (!failure && typeof to.query.line === 'string') changeDevice(to.query.line)
+  })
   await router.push('/admin/reports/workshop')
   const wrapper = mount(RouterView, { global: { plugins: [router] } })
   t.onTestFinished(() => wrapper.unmount())
