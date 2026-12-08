@@ -15,7 +15,7 @@ from app.modules.welding.service import (
 from app.scheduler import SchedulerProcess
 from tests.line_fixtures import welding_settings
 from tests.postgres_fixtures import state_settings
-from tests.test_welding_statistics_cache import Repository
+from tests.unit.test_welding_statistics_cache import Repository
 
 
 class Source(Repository):
