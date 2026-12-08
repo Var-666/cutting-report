@@ -9,7 +9,7 @@ import sys
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 INPUTS = ('pyproject.toml', 'uv.lock', '.python-version')
 
 
@@ -26,58 +26,79 @@ def test_image_entrypoint_checks_every_lock_input_before_running_application(tmp
         manifest.unlink()
     elif changed:
         (tmp_path / changed).write_text('changed')
-    # macOS ships shasum; it supports the same checksum format and checker flags.
     binary_dir = tmp_path / 'bin'
     binary_dir.mkdir()
-    if not shutil.which('sha256sum'):
-        checker = binary_dir / 'sha256sum'
-        checker.write_text(f'#!/bin/sh\nexec "{shutil.which("shasum")}" -a 256 "$@"\n')
-        checker.chmod(0o755)
-    script = tmp_path / 'entrypoint.sh'
-    script.write_text((ROOT / 'scripts/linux/docker_entrypoint.sh').read_text().replace('/opt/python-project.sha256', str(manifest)))
+    checksum = shutil.which('sha256sum')
+    if checksum:
+        command = f'exec "{checksum}" --check --status "$FIXTURE_MANIFEST"'
+    else:
+        command = f'exec "{shutil.which("shasum")}" -a 256 --check --status "$FIXTURE_MANIFEST"'
+    # The real checksum command sees the isolated stand-in for the container mount.
+    checker = binary_dir / 'sha256sum'
+    checker.write_text(
+        '#!/bin/sh\n[ "$#" = 3 ] && [ "$3" = /opt/python-project.sha256 ] || exit 2\n'
+        + command + '\n',
+    )
+    checker.chmod(0o755)
     marker = tmp_path / 'started'
-    result = subprocess.run(['sh', str(script), 'touch', str(marker)],
-        env={**os.environ, 'PATH': f'{binary_dir}:{os.environ["PATH"]}'}, capture_output=True, text=True)
+    result = subprocess.run(['sh', str(ROOT / 'scripts/linux/docker_entrypoint.sh'), 'touch', str(marker)],
+        env={**os.environ, 'PATH': f'{binary_dir}:{os.environ["PATH"]}', 'FIXTURE_MANIFEST': str(manifest)},
+        capture_output=True, text=True)
     assert result.returncode == (0 if changed is None else 1)
     assert marker.exists() == (changed is None)
     if changed:
         assert '依赖与运行镜像不一致' in result.stderr
 
 
-@pytest.mark.parametrize('mismatch', [False, True])
-def test_offline_preflight_rejects_mismatch_and_old_image_before_compose_up(tmp_path, mismatch):
+@pytest.mark.parametrize('image', ['matching', 'lock-mismatch', 'legacy'])
+def test_offline_preflight_rejects_mismatch_and_old_image_before_compose_up(tmp_path, image):
     script = tmp_path / 'scripts/linux/start_offline_docker.sh'
     script.parent.mkdir(parents=True)
-    script.write_text((ROOT / 'scripts/linux/start_offline_docker.sh').read_text())
+    shutil.copy2(ROOT / 'scripts/linux/start_offline_docker.sh', script)
     (tmp_path / '.env').write_text('APP_ENV=test\n')
-    commands = tmp_path / 'commands'
+    log = tmp_path / 'commands.jsonl'
     docker = tmp_path / 'docker'
-    docker.write_text(f'''#!/bin/sh
-printf '%s\\n' "$*" >> '{commands}'
-case "$*" in
-  *'config --images'*) echo cutting-report:test ;;
-  run*) exit {1 if mismatch else 0} ;;
-esac
+    docker.write_text(f'''#!{sys.executable}
+import json, sys
+from pathlib import Path
+
+args = sys.argv[1:]
+with Path({str(log)!r}).open('a') as output:
+    output.write(json.dumps(args) + '\\n')
+if 'config' in args and '--images' in args:
+    print('cutting-report:test')
+if args[0] == 'run':
+    image = {image!r}
+    if image == 'lock-mismatch':
+        sys.exit(1)
+    if image == 'legacy' and args[-3:] == ['test', '-r', '/opt/python-project.sha256']:
+        sys.exit(1)
 ''')
     docker.chmod(0o755)
     result = subprocess.run(['bash', str(script)], env={**os.environ, 'PATH': f'{tmp_path}:{os.environ["PATH"]}'}, capture_output=True, text=True)
-    called = commands.read_text()
-    for name in INPUTS:
-        assert f'dst=/app/backend/{name},readonly' in called
-    # An old entrypoint can pass its own obsolete requirements check. Requiring
-    # the new fingerprint also rejects that image before services are replaced.
-    assert 'test -r /opt/python-project.sha256' in called
-    assert ('up -d' in called) != mismatch
-    assert (result.returncode != 0) == mismatch
-    if not mismatch:
-        assert 'up -d --no-deps --no-build --pull never --remove-orphans --force-recreate --wait --wait-timeout 180 app' in called
+    commands = [json.loads(line) for line in log.read_text().splitlines()]
+    preflight, = [call for call in commands if call[0] == 'run']
+    mounts = [preflight[index + 1] for index, arg in enumerate(preflight) if arg == '--mount']
+    assert set(mounts) == {
+        f'type=bind,src={tmp_path}/backend/{name},dst=/app/backend/{name},readonly'
+        for name in INPUTS
+    }
+    assert preflight[preflight.index('--network') + 1] == 'none'
+    starts = [call[call.index('up') + 1:] for call in commands if call[0] == 'compose' and 'up' in call]
+    if image == 'matching':
+        assert result.returncode == 0, result.stderr
+        assert starts[-1] == ['-d', '--no-deps', '--no-build', '--pull', 'never', '--remove-orphans',
+                              '--force-recreate', '--wait', '--wait-timeout', '180', 'app']
+    else:
+        assert result.returncode != 0
+        assert starts == []
 
 
 @pytest.mark.parametrize('existing', ['new', 'valid', 'unsupported', 'shared', 'invalid-directory'])
 def test_native_install_uses_only_its_own_environment_and_preserves_configuration(tmp_path, existing):
     script = tmp_path / 'scripts/linux/install_kylin.sh'
     script.parent.mkdir(parents=True)
-    script.write_text((ROOT / 'scripts/linux/install_kylin.sh').read_text())
+    shutil.copy2(ROOT / 'scripts/linux/install_kylin.sh', script)
     configuration = tmp_path / '.env'
     configuration.write_text('existing configuration\n')
     python = tmp_path / 'system-python'
@@ -90,7 +111,10 @@ exec "{sys.executable}" "$@"
     if existing in ('valid', 'unsupported'):
         (venv / 'bin').mkdir(parents=True)
         interpreter = venv / 'bin/python'
-        interpreter.write_text(python.read_text() if existing == 'valid' else '#!/bin/sh\nexit 2\n')
+        if existing == 'valid':
+            shutil.copy2(python, interpreter)
+        else:
+            interpreter.write_text('#!/bin/sh\nexit 2\n')
         interpreter.chmod(0o755)
     elif existing == 'shared':
         shared = tmp_path / 'shared'
