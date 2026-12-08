@@ -3,28 +3,27 @@ import { afterEach, beforeEach, test, vi } from 'vitest'
 import { setDeviceCatalog, resetDeviceContext } from '../src/api/deviceContext.ts'
 import { downloadReportPdf, waitForReport } from '../src/api/reportExport.ts'
 import { downloadWelding } from '../src/api/welding.ts'
+import { cuttingLine, deferred, weldingLine } from './type-fixtures'
 
-beforeEach(() => setDeviceCatalog({ default_device_id: 'Cutter01', items: [{ id: 'Cutter01' }] }))
-afterEach(resetDeviceContext)
+beforeEach(() => setDeviceCatalog({ default_device_id: 'Cutter01', items: [cuttingLine('Cutter01')] }))
+afterEach(() => {
+  resetDeviceContext()
+  vi.useRealTimers()
+})
 
-test('PDF download preserves the Chinese filename and uses an authenticated request', async (t) => {
-  let clicked = false
-  const link = { click() { clicked = true }, remove() {} }
-  const previousDocument = globalThis.document
-  globalThis.document = { createElement: () => link, body: { appendChild() {} } }
-  t.onTestFinished(() => { globalThis.document = previousDocument })
+test('PDF download preserves the Chinese filename and uses an authenticated request', async () => {
+  const { links } = downloadEnvironment()
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, options) => {
     assert.equal(url, '/api/v1/reports/rpt_test/download?format=pdf&device_id=Cutter01')
-    assert.equal(options.credentials, 'same-origin')
+    assert.equal(options?.credentials, 'same-origin')
     return new Response(new Blob(['%PDF-1.7']), { headers: {
       'Content-Type': 'application/pdf',
       'Content-Disposition': `attachment; filename*=utf-8''${encodeURIComponent('领导月报_2026-08.pdf')}`,
     } })
   })
-  vi.spyOn(globalThis, 'setTimeout').mockImplementation((callback) => { callback(); return 0 })
   await downloadReportPdf('rpt_test')
-  assert.equal(link.download, '领导月报_2026-08.pdf')
-  assert.equal(clicked, true)
+  assert.equal(links[0].download, '领导月报_2026-08.pdf')
+  assert.equal(links[0].clicked, true)
 })
 
 test('PDF server failures and wrong content types are reported instead of downloaded', async (t) => {
@@ -56,26 +55,38 @@ function legacyController() {
   return controller
 }
 
-function downloadEnvironment(t) {
-  const links = [], blobs = [], revoked = [], timers = []
-  const previousDocument = globalThis.document
-  globalThis.document = { createElement() { const link = { clicked: false, removed: false, click() { this.clicked = true }, remove() { this.removed = true } }; links.push(link); return link }, body: { appendChild() {} } }
-  t.onTestFinished(() => { globalThis.document = previousDocument })
-  vi.spyOn(URL, 'createObjectURL').mockImplementation(blob => { blobs.push(blob); return `blob:download-${blobs.length}` })
-  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(url => revoked.push(url))
-  vi.spyOn(globalThis, 'setTimeout').mockImplementation((callback, delay) => { timers.push({ callback, delay }); return timers.length })
-  return { links, blobs, revoked, timers }
+function downloadEnvironment() {
+  const links: Array<{ clicked: boolean; removed: boolean; download?: string }> = []
+  const blobs: Blob[] = []
+  const revoked: string[] = []
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  vi.stubGlobal('document', {
+    createElement(tag: string) {
+      assert.equal(tag, 'a')
+      const link = { clicked: false, removed: false, click() { this.clicked = true }, remove() { this.removed = true } }
+      links.push(link)
+      return link
+    },
+    body: { appendChild() {} },
+  })
+  vi.spyOn(URL, 'createObjectURL').mockImplementation(blob => {
+    assert.ok(blob instanceof Blob)
+    blobs.push(blob)
+    return `blob:download-${blobs.length}`
+  })
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(url => { revoked.push(url) })
+  return { links, blobs, revoked }
 }
 
 for (const [format, mime] of [['pdf', 'application/pdf'], ['csv', 'text/csv'], ['html', 'text/html']]) {
-  test(`legacy welding ${format} download works and releases its Blob URL`, async t => {
-    const env = downloadEnvironment(t)
+  test(`legacy welding ${format} download works and releases its Blob URL`, async () => {
+    const env = downloadEnvironment()
     const controller = legacyController()
-    setDeviceCatalog({ default_device_id: 'welding', items: [{ id: 'welding', type: 'welding' }] })
+    setDeviceCatalog({ default_device_id: 'welding', items: [weldingLine('welding')] })
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, options) => {
-      assert.equal(options.signal, controller.signal)
-      assert.equal(options.credentials, 'same-origin')
-      assert.equal(options.headers['X-Production-Line'], 'welding')
+      assert.equal(options?.signal, controller.signal)
+      assert.equal(options?.credentials, 'same-origin')
+      assert.equal(new Headers(options?.headers).get('X-Production-Line'), 'welding')
       return new Response('fixture', { headers: { 'Content-Type': mime } })
     })
     await downloadWelding(`/api/v1/welding/export?format=${format}`, `report.${format}`, controller.signal)
@@ -83,27 +94,28 @@ for (const [format, mime] of [['pdf', 'application/pdf'], ['csv', 'text/csv'], [
     assert.equal(env.links[0].clicked, true)
     assert.equal(env.links[0].removed, true)
     assert.equal(env.blobs[0].type, mime)
-    assert.equal(env.timers[0].delay, 60000)
-    env.timers[0].callback()
+    vi.advanceTimersByTime(59_999)
+    assert.equal(env.revoked.length, 0)
+    vi.advanceTimersByTime(1)
     assert.deepEqual(env.revoked, ['blob:download-1'])
   })
 }
 
-test('legacy cutting PDF download and completed polling retain cancellation checks', async t => {
-  const env = downloadEnvironment(t)
+test('legacy cutting PDF download and completed polling retain cancellation checks', async () => {
+  const env = downloadEnvironment()
   const controller = legacyController()
-  vi.spyOn(globalThis, 'fetch').mockImplementation(async url => url.includes('/status')
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async url => String(url).includes('/status')
     ? Response.json({ success: true, data: { status: 'completed' } })
     : new Response('%PDF', { headers: { 'Content-Type': 'application/pdf' } }))
   assert.equal((await waitForReport('legacy', { signal: controller.signal })).status, 'completed')
   await downloadReportPdf('legacy', { signal: controller.signal })
   assert.equal(env.links[0].clicked, true)
-  env.timers[0].callback()
+  vi.advanceTimersByTime(60_000)
   assert.deepEqual(env.revoked, ['blob:download-1'])
 })
 
-test('already cancelled legacy downloads and polling perform no requests or downloads', async t => {
-  const env = downloadEnvironment(t)
+test('already cancelled legacy downloads and polling perform no requests or downloads', async () => {
+  const env = downloadEnvironment()
   const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => { throw new Error('must not fetch') })
   const controller = legacyController()
   controller.abort(new Error('custom abort reason'))
@@ -117,17 +129,21 @@ test('already cancelled legacy downloads and polling perform no requests or down
 
 for (const kind of ['cutting', 'welding']) {
   for (const phase of ['response', 'blob']) {
-    test(`legacy ${kind} cancellation during ${phase} prevents a late download`, async t => {
-      const env = downloadEnvironment(t)
+    test(`legacy ${kind} cancellation during ${phase} prevents a late download`, async () => {
+      const env = downloadEnvironment()
       const controller = legacyController()
-      let finish
-      const held = new Promise(resolve => { finish = resolve })
-      const response = { ok: true, headers: new Headers({ 'Content-Type': 'application/pdf' }), blob: () => phase === 'blob' ? held : Promise.resolve(new Blob(['%PDF'], { type: 'application/pdf' })) }
-      vi.spyOn(globalThis, 'fetch').mockImplementation(async url => url.endsWith('/cancel') ? Response.json({ success: true }) : phase === 'response' ? held : response)
+      const heldResponse = deferred<Response>()
+      const heldBlob = deferred<Blob>()
+      const fixtureBlob = new Blob(['%PDF'], { type: 'application/pdf' })
+      const response = new Response(fixtureBlob)
+      if (phase === 'blob') vi.spyOn(response, 'blob').mockReturnValue(heldBlob.promise)
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async url => String(url).endsWith('/cancel')
+        ? Response.json({ success: true }) : phase === 'response' ? heldResponse.promise : response)
       const pending = kind === 'cutting' ? downloadReportPdf('cancelled', { signal: controller.signal }) : downloadWelding('/api/v1/welding/export', 'report.pdf', controller.signal)
       await new Promise(resolve => setImmediate(resolve))
       controller.abort()
-      finish(phase === 'response' ? response : new Blob(['%PDF'], { type: 'application/pdf' }))
+      if (phase === 'response') heldResponse.resolve(response)
+      else heldBlob.resolve(fixtureBlob)
       await assert.rejects(pending, { name: 'AbortError' })
       assert.equal(env.blobs.length, 0)
       assert.equal(env.links.length, 0)
@@ -135,8 +151,8 @@ for (const kind of ['cutting', 'welding']) {
   }
 }
 
-test('legacy welding downloads still reject unexpected file formats', async t => {
-  const env = downloadEnvironment(t)
+test('legacy welding downloads still reject unexpected file formats', async () => {
+  const env = downloadEnvironment()
   vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ success: true }))
   for (const format of ['csv', 'html', 'pdf']) await assert.rejects(downloadWelding('/api/v1/welding/export', `report.${format}`, legacyController().signal), /文件格式不正确/)
   assert.equal(env.blobs.length, 0)

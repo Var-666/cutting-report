@@ -2,7 +2,8 @@
 
 import assert from 'node:assert/strict'
 import { enableAutoUnmount, mount } from '@vue/test-utils'
-import { init } from 'echarts/core'
+import type { EChartsOption } from 'echarts'
+import { init, setPlatformAPI } from 'echarts/core'
 import { lightTheme } from 'naive-ui'
 import { createPinia } from 'pinia'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -10,19 +11,20 @@ import WeldingChart from '../src/components/WeldingChart.vue'
 import { useThemeStore } from '../src/store/modules/theme'
 import { weldingMonthlyTrendOption, weldingProcessOption } from '../src/utils/weldingChartOptions'
 import { weldingProcessRows, weldingMetricSeries } from '../src/utils/weldingReport'
+import { emptyWeldingSummary } from './type-fixtures'
 
 vi.mock('echarts/core', async importOriginal => {
-  const actual = await importOriginal()
+  const actual = await importOriginal<typeof import('echarts/core')>()
   return {
     ...actual,
     // jsdom has no layout. Supply dimensions while retaining ECharts' real SVG and legend state.
-    init: vi.fn((_node, theme, options) => actual.init(null, theme, { ...options, ssr: true, width: 600, height: 280 })),
+    init: vi.fn<typeof actual.init>((_node, theme, options) => actual.init(null, theme, { ...options, ssr: true, width: 600, height: 280 })),
   }
 })
 
 enableAutoUnmount(afterEach)
 beforeEach(() => {
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ measureText: text => ({ width: text.length * 8 }) })
+  setPlatformAPI({ measureText: text => ({ width: text.length * 8 }) })
 })
 afterEach(() => {
   vi.mocked(init).mockClear()
@@ -30,17 +32,21 @@ afterEach(() => {
 })
 
 function stubResizeObserver() {
-  const observers = []
+  const observers: { notify: () => void; observe: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn> }[] = []
   vi.stubGlobal('ResizeObserver', class {
     observe = vi.fn()
     disconnect = vi.fn()
-    constructor(notify) { observers.push({ notify, observe: this.observe, disconnect: this.disconnect }) }
+    constructor(notify: () => void) { observers.push({ notify, observe: this.observe, disconnect: this.disconnect }) }
   })
   return observers
 }
 
-function trend(month, length, pieces) {
-  const option = weldingMonthlyTrendOption([{ production_month: month, weld_length_m: length, involved_part_count: pieces }], lightTheme.common)
+function trend(month: string, length: number, pieces: number): EChartsOption {
+  const option = weldingMonthlyTrendOption([{
+    production_month: month, period_start: `${month}-01`, period_end: `${month}-28`,
+    weld_length_m: length, involved_part_count: pieces, job_count: pieces, working_hours: 1,
+    welding_time: 1, waiting_time: null,
+  }], lightTheme.common)
   return { ...option, legend: { ...option.legend, selectedMode: 'multiple' } }
 }
 
@@ -63,8 +69,7 @@ test('updating data preserves legend selection and the observed SVG chart instan
   await wrapper.setProps({ option: trend('2026-10', 22, 3) })
   expect(init).toHaveBeenCalledOnce()
   const option = chart.getOption()
-  expect(option.series.map(series => series.data)).toEqual([[22], [3]])
-  expect(option.legend[0].selected['焊接件数']).toBe(false)
+  expect(option).toMatchObject({ series: [{ data: [22] }, { data: [3] }], legend: [{ selected: { 焊接件数: false } }] })
   const resize = vi.spyOn(chart, 'resize')
   observers[0].notify()
   expect(resize).toHaveBeenCalledOnce()
@@ -86,9 +91,13 @@ test('changing the theme rebuilds the chart and leaving disconnects its observer
 
 test('process charts and metric series preserve unknown types, zero values and missing data without invented trends', () => {
   const rows = weldingProcessRows({ flat_length_m: 0, unknown_length_m: 2 })
-  assert.equal(rows.find(row => row.key === 'flat_length_m').length, 0)
-  assert.equal(rows.find(row => row.key === 'vertical_length_m').length, null)
-  assert.deepEqual(weldingProcessOption(rows, []).series[0].data, [{ name: '未知工艺', value: 2 }])
-  assert.deepEqual(weldingMetricSeries({ daily: [{ production_date: '2026-10-27', job_count: 0 }, { production_date: '2026-10-26', job_count: 3 }] }, 'job_count'), [3, 0])
-  assert.deepEqual(weldingMetricSeries({ daily: [{ production_date: '2026-10-27' }] }, 'working_hours'), [null])
+  assert.equal(rows.find(row => row.key === 'flat_length_m')?.length, 0)
+  assert.equal(rows.find(row => row.key === 'vertical_length_m')?.length, null)
+  expect(weldingProcessOption(rows, [])).toMatchObject({ series: [{ data: [{ name: '未知工艺', value: 2 }] }] })
+  const today = { ...emptyWeldingSummary, production_date: '2026-10-27' }
+  const yesterday = { ...emptyWeldingSummary, production_date: '2026-10-26', job_count: 3 }
+  assert.deepEqual(weldingMetricSeries({ daily: [today, yesterday] }, 'job_count'), [3, 0])
+  // Archived records may omit measurements present in the current response schema.
+  Reflect.deleteProperty(today, 'working_hours')
+  assert.deepEqual(weldingMetricSeries({ daily: [today] }, 'working_hours'), [null])
 })

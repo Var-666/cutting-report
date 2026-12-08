@@ -12,11 +12,14 @@ import { registerDeviceSwitchGuard, resetDeviceContext, setDeviceCatalog } from 
 import { useDeviceSelection } from '../src/composables/useDeviceSelection'
 import { useUnsavedChanges } from '../src/composables/useUnsavedChanges'
 import { changeDevice, deviceSelection } from '../src/state/devices'
+import { cuttingLine, weldingLine } from './type-fixtures'
 
 test('admin navigation retains the three report pages across other modules and discards them on device change', async t => {
-  const device = Vue.ref('Cutter01'), mounted = [], destroyed = [], active = new Set()
+  const device = Vue.ref('Cutter01')
+  const mounted: string[] = [], destroyed: string[] = []
+  const active = new Set<string>()
   let settingsReads = 0
-  const report = kind => Vue.defineComponent({ setup() {
+  const report = (kind: string) => Vue.defineComponent({ setup() {
     const identity = `${device.value}:${kind}`
     mounted.push(identity)
     Vue.onActivated(() => active.add(identity))
@@ -64,7 +67,9 @@ test('admin navigation retains the three report pages across other modules and d
 })
 
 test('switching production lines can leave a cached workshop report with a clean correction form', async t => {
-  setDeviceCatalog({ default_device_id: 'cut', items: [{ id: 'cut', type: 'cutting' }, { id: 'weld', type: 'welding' }] })
+  setDeviceCatalog({ default_device_id: 'cut', items: [
+    cuttingLine('cut'), weldingLine('weld'),
+  ] })
   deviceSelection.ready = true
   t.onTestFinished(resetDeviceContext)
   const Workshop = Vue.defineComponent({ setup() {
