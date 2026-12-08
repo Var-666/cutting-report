@@ -46,7 +46,8 @@ jobs:
           print(f"Backend Tests: collected={len(cases)}, passed={passed}, failures={suite.attrib['failures']}, "
                 f"errors={suite.attrib['errors']}, skipped={suite.attrib['skipped']}, duration={suite.attrib['time']}s")
           assert cases, 'Backend tests were not collected'
-          for module in ('test_postgres_migration', 'test_postgres_runtime', 'test_unit_of_work',
+          for module in ('test_postgres_migration', 'test_postgres_state_transactions',
+                         'test_postgres_worker_lifecycle', 'test_unit_of_work',
                          'test_consumer_scaling', 'test_postgres_consumer_stability', 'test_welding_mysql'):
               selected = [case for case in cases if case.attrib['classname'].split('.')[-1] == module]
               assert selected, f'{module} was not collected'

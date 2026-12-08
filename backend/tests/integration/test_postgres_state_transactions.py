@@ -3,23 +3,18 @@
 Set TEST_POSTGRES_PORT to the isolated server port; the configured admin must be a disposable test
 server. Each test owns a fresh database, never an application's live database.
 """
+
+
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
-from datetime import date, datetime, timezone, timedelta
-import json
+from datetime import datetime, timezone, timedelta
 import multiprocessing as mp
-from pathlib import Path
 from threading import Barrier
 from time import sleep
-from uuid import uuid4
 from zoneinfo import ZoneInfo
-
 import psycopg
-from psycopg import sql
 import pytest
-
 from app.database.postgres import PostgresDatabase, ExecutionLeaseLost, execution_scope
-from app.database.postgres_migrations import apply_migrations
 from app.database.coordination import CoordinationRepository
 from app.database.unit_of_work import UnitOfWork
 from app.database.users import UserRepository
@@ -30,17 +25,14 @@ from app.modules.energy.repository import EnergyReportRepository
 from app.modules.reports.snapshot_repository import ReportSnapshotRepository, ReportKey, ReportSnapshot, fingerprint
 from app.database.llm_usage import LlmUsageRepository
 from app.models.conditions import ConditionGroup, ConditionRule
-from tests.line_fixtures import configuration
-
-from tests.postgres_fixtures import postgres_admin_options, postgres_state as state
-
-def new_user(repository, name='operator'):
-    return repository.create_user(username=name, display_name='测试工人', password='p5-test-password',
-                                  role='worker', now='2026-11-04T08:00:00+08:00')
 
 
-def test_uow_commit_rollback_and_shared_pool(state):
-    database, cfg, _ = state
+from tests.postgres_runtime_fixtures import _acquire_process
+from tests.postgres_runtime_fixtures import new_user
+
+
+def test_uow_commit_rollback_and_shared_pool(postgres_state):
+    database, cfg, _ = postgres_state
     now = datetime.now(timezone.utc)
     with UnitOfWork(database) as unit:
         user = new_user(unit.users)
@@ -67,14 +59,8 @@ def test_uow_commit_rollback_and_shared_pool(state):
             connection.execute('DELETE FROM _postgres_schema_migrations')
 
 
-def _acquire_process(cfg, start, results):
-    with PostgresDatabase(cfg) as database:
-        start.wait(10)
-        results.put(CoordinationRepository(database).acquire('worker:test-consumer', ttl=10))
-
-
-def test_lease_is_exclusive_between_processes(state):
-    _, cfg, _ = state
+def test_lease_is_exclusive_between_processes(postgres_state):
+    _, cfg, _ = postgres_state
     context = mp.get_context('spawn')
     start, results = context.Event(), context.Queue()
     processes = [context.Process(target=_acquire_process, args=(cfg, start, results)) for _ in range(2)]
@@ -93,8 +79,8 @@ def test_lease_is_exclusive_between_processes(state):
         results.close()
 
 
-def test_concurrent_claim_dedup_and_one_operation_per_line(state):
-    database, _, _ = state
+def test_concurrent_claim_dedup_and_one_operation_per_line(postgres_state):
+    database, _, _ = postgres_state
     queue = CoordinationRepository(database)
     owner = queue.acquire('worker:test-consumer', ttl=10)
     assert queue.enqueue('refresh', 'Cutter01', {}, key='same')
@@ -113,8 +99,8 @@ def test_concurrent_claim_dedup_and_one_operation_per_line(state):
     assert queue.claim_task(owner, analysis=False)['task_id'] != tasks[0]['task_id']
 
 
-def test_expired_owner_cannot_commit_finish_or_recover(state):
-    database, _, _ = state
+def test_expired_owner_cannot_commit_finish_or_recover(postgres_state):
+    database, _, _ = postgres_state
     queue = CoordinationRepository(database)
     first = queue.acquire('worker:test-consumer', ttl=0.2)
     queue.enqueue('refresh', 'Cutter01', {}, key='takeover')
@@ -140,8 +126,8 @@ def test_expired_owner_cannot_commit_finish_or_recover(state):
         assert connection.execute('SELECT status FROM background_tasks WHERE task_id=%s', (task['task_id'],)).fetchone()['status'] == 'completed'
 
 
-def test_download_conditions_snapshots_energy_and_llm(state):
-    database, cfg, _ = state
+def test_download_conditions_snapshots_energy_and_llm(postgres_state):
+    database, cfg, _ = postgres_state
     now = datetime.now(timezone.utc)
     downloads = DownloadRepository(database)
     item = dict(download_id='download-1', document_id='doc-1', status='downloaded',
@@ -180,14 +166,14 @@ def test_download_conditions_snapshots_energy_and_llm(state):
         assert connection.execute('SELECT 1 FROM llm_waiters').fetchone() is None
 
 
-def test_workshop_confirmation_serializes_and_audits(state):
+def test_workshop_confirmation_serializes_and_audits(postgres_state):
     from decimal import Decimal
     from app.modules.cutting.confirmations import ConfirmationRepository
     from app.database.users import UserRepository
     from app.modules.cutting.workshop_errors import ConfirmationConflictError
     from app.modules.cutting.workshop_repository import WorkshopReportRepository
     from app.models.domain import WorkshopRecord
-    database, _, _ = state
+    database, _, _ = postgres_state
     repo = WorkshopReportRepository(database, scope_machine_no='Cutter01')
     confirmations = ConfirmationRepository(database, scope_machine_no='Cutter01')
     now = '2026-11-04T08:00:00+08:00'
@@ -216,13 +202,13 @@ def test_workshop_confirmation_serializes_and_audits(state):
     assert repo.get_daily_report_records('2026-11-04')[1][0].ship_no == '船名'
 
 
-def test_automation_email_alarm_dispatch_and_retention(state):
+def test_automation_email_alarm_dispatch_and_retention(postgres_state):
     from app.modules.automation.repository import AutomationRepository
     from app.modules.alarms.repository import AlarmRepository
     from app.database.definitions import DefinitionRepository
     from app.modules.cutting.dispatch_repository import DispatchRepository
     from app.database.retention import RetentionRepository
-    database, _, _ = state
+    database, _, _ = postgres_state
     now = datetime.now(timezone.utc)
     stamp = now.isoformat(timespec='seconds')
     user = new_user(UserRepository(database))
@@ -281,182 +267,3 @@ def test_automation_email_alarm_dispatch_and_retention(state):
     retention = RetentionRepository(database)
     assert retention.cleanup_expired_records(report_cutoff='2000-01-01',analysis_cutoff='2000-01-01',alarm_cutoff='2000-01-01',
         dispatch_cutoff='2000-01-01',audit_cutoff='2000-01-01',queued_at=stamp,batch_size=100)['reports'] == 0
-
-
-def _run_worker_process(cfg, ready, stop, results):
-    import sqlite3
-    import sys
-
-    from tests.analysis_fakes import worker_settings_with_fake_model
-
-    def forbidden(*args, **kwargs):
-        raise AssertionError('formal Worker must never open SQLite')
-    sqlite3.connect = forbidden
-    from app.worker import WorkerProcess
-    worker = WorkerProcess(worker_settings_with_fake_model(cfg))
-    try:
-        worker.start()
-        assert 'app.database.sqlite_history' not in sys.modules
-        ready.set()
-        while not stop.wait(0.1):
-            worker.tick()
-        results.put('ok')
-    except BaseException as exc:
-        results.put(type(exc).__name__ + ': ' + str(exc))
-    finally:
-        worker.stop()
-
-
-def test_web_and_worker_process_share_state_without_sqlite(state, monkeypatch):
-    import shutil
-    import sqlite3
-    from fastapi.testclient import TestClient
-    import app.main as web
-    import app.api.auth as auth
-    import app.modules.reports.routes as reports
-    database, cfg, _ = state
-    (cfg.project_root/'vendor').mkdir()
-    shutil.copyfile('vendor/echarts.min.js', cfg.echarts_vendor_path)
-    app = web.create_app(cfg)
-    def forbidden(*args, **kwargs):
-        raise AssertionError('formal Web must never open SQLite')
-    monkeypatch.setattr(sqlite3, 'connect', forbidden)
-    context = mp.get_context('spawn')
-    ready, stop, results = context.Event(), context.Event(), context.Queue()
-    worker = context.Process(target=_run_worker_process, args=(cfg, ready, stop, results))
-    try:
-        with TestClient(app) as client:
-            worker.start()
-            assert ready.wait(15)
-            response = client.post('/api/v1/auth/bootstrap', json={'username':'admin','password':'p5-admin-password','display_name':'管理员'})
-            assert response.status_code == 200, response.text
-            assert client.get('/api/v1/auth/status').json()['data']['authenticated']
-            prepared = client.post('/api/v1/workshop/reports?device_id=Cutter01', json={'report_date':'2026-11-03'})
-            assert prepared.status_code == 200, prepared.text
-            accepted = client.post('/api/v1/reports?device_id=Cutter01', json={'report_type':'workshop','report_date':'2026-11-03'})
-            assert accepted.status_code == 202, accepted.text
-            report_id = accepted.json()['data']['report_id']
-            repository = MetadataRepository(database, device_id='Cutter01')
-            for _ in range(100):
-                job = repository.get_job(report_id)
-                if job['status'] in ('completed', 'failed'):
-                    break
-                sleep(0.1)
-            assert job['status'] == 'completed', (job['error_code'], job['stage_message'])
-            response = client.get(f'/api/v1/reports/{report_id}/status?device_id=Cutter01')
-            assert response.status_code == 200 and response.json()['data']['status'] == 'completed'
-            with database.connect() as connection:
-                assert connection.execute('SELECT relative_path FROM reports WHERE report_id=%s',(report_id,)).fetchone()
-            for _ in range(80):
-                health = client.get('/api/v1/health')
-                if health.status_code == 200 and health.json()['data']['workers'].get('consumer_running_count') == 1:
-                    break
-                sleep(0.1)
-            assert health.status_code == 200 and health.json()['data']['workers']['consumer_running_count'] == 1
-            assert not health.json()['data']['background_ready'], 'this fixture starts only the Consumer role'
-            assert not list(cfg.data_dir.rglob('*.db')) and not list(cfg.data_dir.rglob('*.sqlite*'))
-    finally:
-        stop.set()
-        if worker.pid:
-            worker.join(12)
-            if worker.is_alive():
-                worker.kill()
-                worker.join(5)
-    assert worker.exitcode == 0
-    assert results.get(timeout=3) == 'ok'
-    results.close()
-
-
-def test_database_unavailable_is_explicit_and_recovery_keeps_state(state, monkeypatch):
-    from fastapi.testclient import TestClient
-    from psycopg_pool import PoolTimeout
-    import app.main as web
-    from app.worker import WorkerProcess
-    database, cfg, _ = state
-    app = web.create_app(cfg)
-    user = new_user(UserRepository(database))
-    worker = WorkerProcess(cfg)
-    admin_options = postgres_admin_options()
-    worker.start()
-    try:
-        with TestClient(app) as client, psycopg.connect(**admin_options,autocommit=True) as admin:
-            admin.execute(sql.SQL('ALTER DATABASE {} CONNECTION LIMIT 0').format(sql.Identifier(cfg.postgres_database)))
-            try:
-                admin.execute('SELECT pg_terminate_backend(pid, 5000) FROM pg_stat_activity WHERE datname=%s',
-                              (cfg.postgres_database,)).fetchall()
-                app.state.runtime.worker_status_reader._next_read = 0
-                response = client.get('/api/v1/health')
-                assert response.status_code == 503
-                assert response.json()['data']['status'] == 'degraded'
-                worker._next_heartbeat = 0
-                with pytest.raises((PoolTimeout, psycopg.OperationalError)):
-                    worker.tick()
-                assert not list(cfg.data_dir.rglob('*.db'))
-            finally:
-                admin.execute(sql.SQL('ALTER DATABASE {} CONNECTION LIMIT -1').format(sql.Identifier(cfg.postgres_database)))
-            for _ in range(20):
-                try:
-                    assert database.healthy()
-                    break
-                except (PoolTimeout, psycopg.OperationalError):
-                    sleep(0.1)
-            assert UserRepository(database).authenticate(user['username'],'p5-test-password')['user_id'] == user['user_id']
-            worker._heartbeat()
-            assert CoordinationRepository(database).worker_status('worker:test-consumer')['owner'] == worker.owner
-            with database.connect() as connection:
-                assert connection.execute('SELECT COUNT(*) AS n FROM users').fetchone()['n'] == 1
-            app.state.runtime.worker_status_reader._next_read = 0
-            assert client.get('/api/v1/health').status_code == 200
-    finally:
-        worker.stop()
-
-
-def test_expired_snapshot_cleanup_does_not_wait_on_another_line_publication(state):
-    database, _, _ = state
-    now = datetime.now(timezone.utc)
-    repository = ReportSnapshotRepository(database)
-    key = ReportKey('other-line','page:daily','2026-01-01','2026-01-01',{},'source')
-    old = ReportSnapshot(key,{'count':1},fingerprint({'count':1}),now,now,now-timedelta(days=31))
-    # Save an old timestamp directly because normal save immediately prunes it.
-    with database.connect() as connection:
-        connection.execute('''INSERT INTO report_snapshots
-            (line_id,report_type,period_start,period_end,query_fingerprint,source_fingerprint,
-             snapshot_schema_version,data_version,data_as_of,refreshed_at,expires_at,payload)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)''',
-            (*key.values,old.data_version,now.isoformat(),now.isoformat(),old.expires_at.isoformat(),json.dumps(old.payload)))
-    with ThreadPoolExecutor(1) as executor:
-        with database.connect() as connection:
-            connection.execute("SELECT * FROM report_snapshots WHERE line_id='other-line' FOR UPDATE")
-            live_key = replace(key,line_id='live-line')
-            saved = executor.submit(repository.save,ReportSnapshot(live_key,old.payload,old.data_version,now,now,now+timedelta(minutes=1)))
-            saved.result(timeout=2)
-            assert repository.get(live_key).payload == old.payload
-    repository.save(ReportSnapshot(live_key,old.payload,old.data_version,now,now,now+timedelta(minutes=1)))
-    assert repository.get(key) is None
-
-
-def test_alarm_renewal_thread_inherits_worker_execution_fence(state, monkeypatch):
-    from threading import Event
-    from types import SimpleNamespace
-    from app.modules.alarms.repository import AlarmRepository
-    from app.modules.alarms.monitoring import AlarmMonitorService
-    database, _, _ = state
-    alarms = AlarmRepository(database,machine_no='Cutter01',source_name='renewal-fence')
-    alarms.initialize()
-    owner = CoordinationRepository(database).acquire('worker:test-consumer',ttl=0.3)
-    service = AlarmMonitorService(SimpleNamespace(),alarms,object(),object(),object())
-    monkeypatch.setattr(service,'LEASE_RENEW_SECONDS',0.02)
-    observed = Event()
-    def external_work(now, alarm_owner, lease_now, lost):
-        assert lost.wait(2), 'alarm heartbeat must notice an expired global Worker lease'
-        observed.set()
-        return {}
-    monkeypatch.setattr(service,'_run_owned',external_work)
-    def run():
-        with execution_scope(database,'worker:test-consumer',owner):
-            service.run_once(datetime.now(timezone.utc))
-    with ThreadPoolExecutor(1) as executor:
-        result = executor.submit(run)
-        with pytest.raises(ExecutionLeaseLost):
-            result.result(timeout=3)
-    assert observed.is_set()
