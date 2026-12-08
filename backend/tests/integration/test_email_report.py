@@ -203,7 +203,7 @@ def test_automation_prepares_body_independently_of_attachment_and_rejects_invali
 @pytest.mark.parametrize("report_type", ["leadership", "workshop", "equipment"])
 @pytest.mark.parametrize(("empty", "with_brief"), [(False, False), (True, False), (False, True)])
 def test_archived_report_becomes_pdf_page_email(tmp_path, report_type, empty, with_brief):
-    root = Path(__file__).resolve().parents[2]
+    root = Path(__file__).resolve().parents[3]
     cfg = replace(settings, project_root=tmp_path, data_source_mode="demo")
     renderer = ReportService(cfg)
     now = datetime(2026, 11, 9, 9, tzinfo=ZoneInfo("Asia/Shanghai"))

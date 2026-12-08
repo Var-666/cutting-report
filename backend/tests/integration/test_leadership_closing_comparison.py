@@ -166,7 +166,7 @@ def test_leadership_shorter_prior_quarter_or_year_compares_equal_days(cutoff, in
 
 
 def test_generated_leadership_html_shows_its_month_quarter_year_ranges(monkeypatch):
-    root = Path(__file__).resolve().parents[2]
+    root = Path(__file__).resolve().parents[3]
     cfg = cutting_settings(project_root=root)
     query = QueryService(cfg)
     monkeypatch.setattr(query, 'fetch_cutting_closing_totals', lambda *args, **kwargs: {

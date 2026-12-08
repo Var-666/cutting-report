@@ -261,7 +261,7 @@ def test_worker_heartbeat_uses_its_own_snapshot_and_diagnostic_failure_is_isolat
 
 def test_example_defaults_only_choose_demo_mode_explicitly():
     from app.configuration_sources import read_env_file
-    example = Path(__file__).resolve().parents[2] / '.env.example'
+    example = Path(__file__).resolve().parents[3] / '.env.example'
     values, errors = read_env_file(example, environment={}, interpolate=True)
     assert not errors
     differences = set()

@@ -15,7 +15,7 @@ from tests.line_fixtures import cutting_settings
 def test_portrait_report_preserves_full_daily_table_and_historical_long_analysis(tmp_path):
     import pypdfium2 as pdfium
 
-    root = Path(__file__).resolve().parents[2]
+    root = Path(__file__).resolve().parents[3]
     cfg = cutting_settings(project_root=root, data_source_mode='demo')
     leadership = LeadershipReportService(cfg).fetch(date(2026, 10, 1))
     daily = [replace(leadership.daily_records[0], period_start=date(2026, 10, 31) - timedelta(days=i),

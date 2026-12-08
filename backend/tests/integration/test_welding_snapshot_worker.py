@@ -113,7 +113,7 @@ def test_worker_uses_registry_dedup_capacity_and_current_database_context(config
 
 def test_hot_configuration_never_reuses_previous_source_snapshots(configured):
     from app.api import database
-    from tests.test_database_runtime import request
+    from tests.integration.test_database_runtime import request
     cfg, _, _, _, _ = configured
     runtime = build_runtime(cfg, role='web')
     old = database_context(runtime).lines['welding'].service
