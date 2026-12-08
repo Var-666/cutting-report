@@ -68,7 +68,7 @@ test('automation recipients appear once and keep accepted recipients after parti
   assert.ok(retry)
   assert.ok(retry.getAttribute('title')?.includes('服务器拒收 450') || retry.getAttribute('aria-label')?.includes('服务器拒收 450'))
   assert.ok(html.includes('title="自定义主题"'))
-  assert.doesNotMatch(html, /<small[^>]*>自定义主题/)
+  assert.ok(![...rendered(html).querySelectorAll('small')].some(label => label.textContent === '自定义主题'))
 })
 
 test('management heading renders an accessible title and optional controls', async () => {

@@ -28,16 +28,16 @@ test('PDF download preserves the Chinese filename and uses an authenticated requ
 
 test('PDF server failures and wrong content types are reported instead of downloaded', async (t) => {
   const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ detail: '浏览器未安装' }, { status: 503 }))
-  await assert.rejects(downloadReportPdf('rpt_test'), /浏览器未安装/)
+  await assert.rejects(downloadReportPdf('rpt_test'), { status: 503, message: '浏览器未安装' })
   fetch.mockImplementation(async () => new Response('<html>登录</html>', { headers: { 'Content-Type': 'text/html' } }))
-  await assert.rejects(downloadReportPdf('rpt_test'), /未返回 PDF/)
+  await assert.rejects(downloadReportPdf('rpt_test'), { message: '服务器未返回 PDF 文件，请重试' })
 })
 
 test('report polling accepts completion and propagates generation failures', async (t) => {
   const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ success: true, data: { status: 'completed' } }))
   assert.equal((await waitForReport('rpt_test')).status, 'completed')
   fetch.mockImplementation(async () => Response.json({ success: true, data: { status: 'failed', error: { message: '缺少车间日报' } } }))
-  await assert.rejects(waitForReport('rpt_test'), /缺少车间日报/)
+  await assert.rejects(waitForReport('rpt_test'), { message: '缺少车间日报' })
 })
 
 test('cancelled or timed-out polling does not keep fetching', async (t) => {
@@ -45,7 +45,7 @@ test('cancelled or timed-out polling does not keep fetching', async (t) => {
   const controller = new AbortController()
   controller.abort()
   await assert.rejects(waitForReport('rpt_test', { signal: controller.signal }), { name: 'AbortError' })
-  await assert.rejects(waitForReport('rpt_test', { timeoutMs: 0 }), /生成与历史/)
+  await assert.rejects(waitForReport('rpt_test', { timeoutMs: 0 }), { message: '已停止等待进度，可在“生成与历史”查看任务或下载 PDF。' })
   assert.equal(fetchMock.mock.calls.length, 0)
 })
 
@@ -154,6 +154,6 @@ for (const kind of ['cutting', 'welding']) {
 test('legacy welding downloads still reject unexpected file formats', async () => {
   const env = downloadEnvironment()
   vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ success: true }))
-  for (const format of ['csv', 'html', 'pdf']) await assert.rejects(downloadWelding('/api/v1/welding/export', `report.${format}`, legacyController().signal), /文件格式不正确/)
+  for (const format of ['csv', 'html', 'pdf']) await assert.rejects(downloadWelding('/api/v1/welding/export', `report.${format}`, legacyController().signal), { message: '服务器返回的文件格式不正确，请重试' })
   assert.equal(env.blobs.length, 0)
 })

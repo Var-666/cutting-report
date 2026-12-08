@@ -100,7 +100,7 @@ test('expired sessions clear account data and redirect back through login', asyn
   restoreHandler = installSessionExpiryRedirect(router)
 
   globalThis.fetch = async () => errorResponse('请先登录', { sessionExpired: true })
-  await assert.rejects(executeWorkbenchSql({ sql: 'SELECT 1', maxRows: 1, token: 'test' }), /请先登录/)
+  await assert.rejects(executeWorkbenchSql({ sql: 'SELECT 1', maxRows: 1, token: 'test' }), { status: 401, message: '请先登录' })
 
   assert.equal(session.user, null)
   assert.equal(session.systemInfo, null)

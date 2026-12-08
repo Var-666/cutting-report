@@ -1,3 +1,5 @@
+// @vitest-environment jsdom
+
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
 import { sparklineGeometry } from '../src/utils/sparkline.ts'
@@ -22,9 +24,11 @@ test('sparkline handles constant, missing, and invalid values without inventing 
 test('indicator cards omit empty sparklines and label valid zero data', async () => {
   const label = '每日任务数量趋势'
   const empty = await renderComponent('components/MetricSparkline', { values: [null, undefined], label })
-  assert.doesNotMatch(empty, /<svg|暂无趋势/)
+  const graphic = (html: string) => new DOMParser().parseFromString(html, 'text/html').querySelector('svg[role="img"]')
+  assert.equal(graphic(empty), null)
+  assert.ok(!empty.includes('暂无趋势'))
   const valid = await renderComponent('components/MetricSparkline', { values: [0, 0], label })
-  assert.match(valid, /aria-label="每日任务数量趋势，基于最近 2 个有效数据点"/)
+  assert.equal(graphic(valid)?.getAttribute('aria-label'), `${label}，基于最近 2 个有效数据点`)
 })
 
 test('sparkline limits large series to the most recent samples', () => {

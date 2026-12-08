@@ -1,3 +1,5 @@
+// @vitest-environment jsdom
+
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
 import { renderComponent } from './vue-component-helpers.mjs'
@@ -41,11 +43,13 @@ test('report period picker displays the selected date or date range in the share
   const single = await renderComponent('components/ReportPeriodPicker', {
     startDate: '2026-11-20', endDate: '2026-11-20', anchorDate: '2026-11-20',
   })
-  assert.match(single, /单日 · 2026年11月20日/)
+  const selection = (html: string) => new DOMParser().parseFromString(html, 'text/html')
+    .querySelector('button[aria-haspopup] .report-period-picker__value')?.textContent?.trim()
+  assert.equal(selection(single), '单日 · 2026年11月20日')
   const range = await renderComponent('components/ReportPeriodPicker', {
     startDate: '2026-11-01', endDate: '2026-11-20', anchorDate: '2026-11-20',
   })
-  assert.match(range, /本月 · 2026年11月01日 至 2026年11月20日/)
+  assert.equal(selection(range), '本月 · 2026年11月01日 至 2026年11月20日')
 })
 
 test('report history renders monthly periods with matching two-digit months', async () => {

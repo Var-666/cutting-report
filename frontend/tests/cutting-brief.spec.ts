@@ -1,8 +1,14 @@
+// @vitest-environment jsdom
+
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
 import { renderComponent } from './vue-component-helpers.mjs'
 import { analysisTaskLocation, analysisReferenceLabel } from '../src/utils/analysisReferences.ts'
 import type { BusinessReference } from '../src/api/generated/types.gen'
+
+function result(html: string): Document {
+  return new DOMParser().parseFromString(html, 'text/html')
+}
 
 const reference: BusinessReference = { kind: 'task', id: 'real-task-1', label: 'real-task-1', device_id: 'Cutter01', period_start: '2026-08-18', period_end: '2026-08-20', production_date: '2026-08-19' }
 const brief = {
@@ -16,7 +22,7 @@ const analysis = { status: 'success', mode: 'model', overview: '旧适配文本'
 test('cutting brief renders dynamic prose and the actual period without fixed KPI cards', async () => {
   const html = await renderComponent('components/ReportAnalysis', { analysis, ready: true, loading: false })
   assert.ok(html.includes(brief.headline) && html.includes(brief.summary))
-  assert.match(html, /class="[^"]*\banalysis-mode\b[^"]*"[^>]*>\s*已缓存/)
+  assert.equal(result(html).querySelector('.analysis-mode')?.textContent?.trim(), '已缓存')
   assert.ok(html.includes('2026-08-18 至 2026-08-20'))
   assert.ok(html.includes('分析依据 / 关联记录'))
   assert.ok(!html.includes('查看记录（5 项）'))
@@ -52,7 +58,9 @@ test('a finding and its follow-up retain one collapsed record section', async ()
   assert.ok(html.includes('核对工人确认记录'))
   assert.equal(html.split('分析依据 / 关联记录').length - 1, 1)
   assert.ok(!html.includes('查看记录（5 项）'))
-  assert.doesNotMatch(html, /查看全部关联任务|查看全部关联记录|查看关联/)
+  for (const label of ['查看全部关联任务', '查看全部关联记录', '查看关联']) {
+    assert.ok(![...result(html).querySelectorAll('button, a')].some(control => control.textContent?.includes(label)))
+  }
 })
 
 test('empty findings and actions leave no placeholder headings; selected metrics bind backend facts', async () => {
@@ -116,7 +124,7 @@ test('historical welding analysis preserves its evidence and time without new me
     ready: true, loading: false,
   })
   for (const text of ['原有焊接分析', '原有作业次数', analysis.generated_at]) assert.ok(html.includes(text), text)
-  assert.match(html, /title="沿用历史成功分析"[^>]*>历史统计/)
+  assert.equal(result(html).querySelector('[title="沿用历史成功分析"]')?.textContent?.trim(), '历史统计')
   assert.ok(!html.includes('987654321') && !html.includes('焊接作业次数'))
 })
 
@@ -151,6 +159,7 @@ for (const [mode, status] of [['unavailable', 'unavailable'], ['model', 'error']
     })
     assert.ok(html.includes('智能分析暂不可用'))
     assert.match(html, /class="[^"]*\bunavailable\b[^"]*"/)
-    assert.doesNotMatch(html, /class="[^"]*\bmodel\b[^"]*"|AI 生成|生产运行分析已完成|核心指标|分析结果/)
+    assert.equal(result(html).querySelector('.model'), null)
+    for (const label of ['AI 生成', '生产运行分析已完成', '核心指标', '分析结果']) assert.ok(!html.includes(label))
   })
 }

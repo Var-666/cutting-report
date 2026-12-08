@@ -90,7 +90,7 @@ test('preparation is bounded to 75 five-second waits', async t => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   let calls = 0
   const pending = readReport('bounded', async () => { calls++; throw busy() })
-  const rejected = assert.rejects(pending, /准备中/)
+  const rejected = assert.rejects(pending, { status: 503, message: '准备中' })
   for (let attempt = 0; attempt < REPORT_POLL_LIMIT; attempt++) {
     await flush()
     vi.advanceTimersByTime(5000)
@@ -158,7 +158,7 @@ test('report reads wait for temporary HTTP capacity errors and cap retries', asy
     return Response.json({ detail: '队列繁忙' }, { status: 503, headers: { [headers[index]]: codes[index], 'Retry-After': '1' } })
   })
   const pending = getPdmOverview(new AbortController().signal, { mode: 'refresh' })
-  const rejected = assert.rejects(pending, /队列繁忙/)
+  const rejected = assert.rejects(pending, { status: 503, message: '队列繁忙' })
   for (let i = 0; i < 2; i++) {
     await flush()
     vi.advanceTimersByTime(5000)
