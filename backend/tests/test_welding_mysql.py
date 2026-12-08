@@ -13,6 +13,7 @@ from dataclasses import replace
 from app.config import Settings
 from app.database.source_registry import DatabaseSourceRegistry, source_configs_json
 from tests.database_test_config import database_test_port
+from tests.welding_mysql_fixtures import create_welding_tables
 from tests.line_fixtures import line_settings
 from app.runtime.application import build_runtime
 from app.core.sql_capacity import SqlCapacity
@@ -38,25 +39,7 @@ def weld_mysql():
     cursor.execute("CREATE USER 'codex_weld_reader'@'%' IDENTIFIED BY 'weld-readonly-test-only'")
     cursor.execute('GRANT SELECT ON codex_welding_test.* TO codex_weld_reader@\'%\'')
     cursor.execute('USE codex_welding_test')
-    cursor.execute('''CREATE TABLE weld_info_table (
-        id INT PRIMARY KEY, serial_number CHAR(255), device_no INT, robot_no INT, riser_no INT,
-        welding_seam_no INT, weld_task_serial_number INT, weld_type INT, weld_speed DOUBLE,
-        weld_lenght DOUBLE, wrap_angle_lenght DOUBLE, used_time DOUBLE, start_time CHAR(255),
-        end_time CHAR(255), state INT, update_date DATETIME,
-        INDEX(end_time), INDEX(serial_number), INDEX(update_date))''')
-    cursor.execute('''CREATE TABLE weld_part_info_table (
-        id INT PRIMARY KEY, serial_number CHAR(255), project_no CHAR(255), project_name CHAR(255),
-        section_no CHAR(255), part_no CHAR(255), device_no INT, theory_lenght DOUBLE,
-        reality_lenght DOUBLE, weld_rate DOUBLE, arc_rate DOUBLE, used_time DOUBLE, weld_used_time DOUBLE,
-        start_time CHAR(255), end_time CHAR(255), state INT, update_date DATETIME,
-        INDEX(serial_number), INDEX(update_date))''')
-    cursor.execute('''CREATE TABLE welding_seam_info_table (
-        id INT PRIMARY KEY, serial_number CHAR(255), device_no INT, robot_no INT, riser_no INT,
-        welding_seam_no INT, theory_lenght DOUBLE, reality_lenght DOUBLE, used_time DOUBLE,
-        start_time CHAR(255), end_time CHAR(255), state INT, update_date DATETIME,
-        INDEX(serial_number), INDEX(update_date))''')
-    cursor.execute('CREATE TABLE production_stats (id INT PRIMARY KEY, update_date DATETIME)')
-    cursor.execute('CREATE TABLE weld_plan_info_table (id INT PRIMARY KEY, update_date DATETIME)')
+    create_welding_tables(cursor)
     values = [
         (1, 'p-A', 0, 0, 1, 1000, 3600, '2026-10-02 00:00:00'),
         (2, 'p-A', 0, 1, 1, 2000, 1800, '2026-10-01 23:59:59'),
