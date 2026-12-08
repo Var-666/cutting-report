@@ -19,7 +19,7 @@ const router = createRouter({
     {
       path: '/login',
       name: 'login',
-      component: () => import('../views/LoginPageView.vue'),
+      component: () => import('../views/LoginView.vue'),
       meta: { public: true, title: '登录' },
     },
     {

@@ -82,7 +82,7 @@ export function useEnergyReportData({ taskDay, monthlyReport, summaryPeriodStart
 
   function valueText(item: EnergyChannel | null | undefined) { return format(item?.value) }
 
-  function summaryPeriod(value: unknown) { return formatChineseMonth(value) }
+  function summaryPeriod(value: string | null | undefined) { return formatChineseMonth(value) }
 
   return { taskRows, taskChartRows, summaryRows, summaryChartRows, month, units, summary, equipmentScopeLabel, energyConnected, configurationError, energyCoverage, deviceMetricSeries, summaryCountLabel, summarySubtitle, format, duration, valueText, summaryPeriod }
 }

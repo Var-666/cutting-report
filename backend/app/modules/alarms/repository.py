@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from psycopg import Connection
 import unicodedata
 from datetime import datetime, timedelta
@@ -9,9 +10,13 @@ from datetime import datetime, timedelta
 from typing import Any, Iterable
 from uuid import uuid4
 
+from app.core.operations_logging import event
 from app.database.postgres import PostgresDatabase, PostgresRepository, lock_key
 from app.modules.alarms.leases import require_alarm_lease
 from app.modules.alarms.report_repository import AlarmReportRepository
+
+
+logger = logging.getLogger(__name__)
 
 
 def scoped_fingerprint(source_name: str, value: str) -> str:
@@ -258,6 +263,7 @@ class AlarmRepository(PostgresRepository):
         )
         affected_incidents: set[str] = set()
         created_incidents = 0
+        has_invalid_start_time = False
 
         with self.connect() as connection:
             lock_key(connection, "alarm-source:" + source_name)
@@ -283,12 +289,13 @@ class AlarmRepository(PostgresRepository):
                 if existing is None and remove_time and start_time and expired_before:
                     try:
                         started_at = datetime.fromisoformat(start_time)
+                    except ValueError:
+                        has_invalid_start_time = True
+                    else:
                         if started_at.tzinfo is None:
                             started_at = started_at.replace(tzinfo=expired_before.tzinfo)
                         if started_at < expired_before:
                             continue
-                    except ValueError:
-                        pass
                 if (
                     existing
                     and monitor_start_at
@@ -502,6 +509,9 @@ class AlarmRepository(PostgresRepository):
                 (source_name,),
             ).fetchone()['last_alarm_id'])
 
+        if has_invalid_start_time:
+            event(logger, logging.WARNING, '告警开始时间格式无效，无法判断是否过期',
+                  error_code='ALARM_INVALID_START_TIME', source_id=source_name, stage='ingest')
         return {
             "records": len(normalized),
             "created_incidents": created_incidents,

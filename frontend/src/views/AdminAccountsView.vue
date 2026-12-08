@@ -26,7 +26,7 @@ const adminExternalIds = computed(() => new Set(
   admins.value.filter((item) => item.external_id).map((item) => String(item.external_id)),
 ))
 
-function formatTime(value: unknown) {
+function formatTime(value: string | null | undefined) {
   return formatChineseDateTime(value, '—')
 }
 

@@ -29,7 +29,7 @@ import ReportTrendPanel from '../components/ReportTrendPanel.vue'
 import StandardReportQuery from '../components/StandardReportQuery.vue'
 import WorkshopStructureCharts from '../components/WorkshopStructureCharts.vue'
 import { reportToday, taskProductionDate } from '../api/reportDates.ts'
-import { formatChineseDate, formatChineseDateTime } from '../utils/dateDisplay.ts'
+import { formatChineseDate, formatChineseDateTime as time } from '../utils/dateDisplay.ts'
 import { useUnsavedChanges } from '../composables/useUnsavedChanges'
 import { getDeviceId, registerDeviceSwitchGuard } from '../api/deviceContext.ts'
 import { useDeviceSwitchQuery } from '../composables/useDeviceSwitchQuery.ts'
@@ -238,7 +238,6 @@ function duration(value: unknown) {
   const seconds = Math.max(0, Math.round(Number(value)))
   return [Math.floor(seconds / 3600), Math.floor(seconds % 3600 / 60), seconds % 60].map((item) => String(item).padStart(2, '0')).join(':')
 }
-function time(value: unknown) { return formatChineseDateTime(value) }
 function rowDate(row: WorkshopTask) { return taskProductionDate(row, filters.reportDate) }
 
 function appliedTaskFilters() {

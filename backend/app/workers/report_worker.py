@@ -8,6 +8,8 @@ from zoneinfo import ZoneInfo
 from contextlib import nullcontext
 from collections.abc import Callable
 
+from psycopg import OperationalError
+
 from app.core.operations_logging import event, operation_context
 from app.core.sql_capacity import sql_identity
 from app.config import Settings
@@ -92,7 +94,7 @@ class ReportWorker:
         self._next_queue_observation = monotonic() + 5
         try:
             observation = {"available": True, **self.metadata.queue_observation()}
-        except Exception:
+        except OperationalError:
             logger.exception("report queue observation failed")
             observation = {"available": False}
         with self._status_lock:

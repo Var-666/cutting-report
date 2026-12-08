@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from starlette.concurrency import run_in_threadpool
+from starlette.routing import Route
 
 import logging
 import uuid
@@ -115,6 +116,11 @@ async def safe_connection_validation(request: Request, exc: RequestValidationErr
         return JSONResponse(status_code=422, content={'success': False, 'error': {'code': 'VALIDATION_ERROR', 'message': '请求参数无效，请检查日期、筛选或连接配置'}})
     return await request_validation_exception_handler(request, exc)
 
+def _matched_route(request: Request) -> Route | None:
+    route = request.scope.get('route')
+    return route if isinstance(route, Route) else None
+
+
 async def request_id_middleware(request: Request, call_next):
     # A client scope can restrict capabilities, but never grants access or replaces role checks.
     if request.url.path == '/api/v1/operations/browser' and request.method == 'POST':
@@ -128,6 +134,7 @@ async def request_id_middleware(request: Request, call_next):
         else f"req_{uuid.uuid4().hex[:12]}"
     )
     request.state.request_id = request_id
+    request.state.operation_timeout_logged = False
     execution_id = sql_request_cancellations.activate(
         request_id, cancellation_session_scope(request.cookies.get(SESSION_COOKIE)),
     )
@@ -156,30 +163,29 @@ async def request_id_middleware(request: Request, call_next):
                           else settings.file_source_key)
         with sql_identity(sql_line, source_key), operation_context(request_id=request_id, line_id=sql_line, source_id=source_key):
             response = await call_next(request)
-            matched_route = request.scope.get('route')
-            route = getattr(matched_route, 'name', None)
-            if (route and request.url.path.startswith('/api/v1/')
+            route = _matched_route(request)
+            if (route is not None and route.name and request.url.path.startswith('/api/v1/')
                     and not request.url.path.startswith('/api/v1/operations') and request.url.path != '/api/v1/health'
-                    and not getattr(request.state, 'operation_timeout_logged', False)
+                    and not request.state.operation_timeout_logged
                     and 'X-SQL-Resource-Error' not in response.headers):
                 status = response.status_code
                 transient = status in (503, 504)
                 operations = application_state(request).operations
-                repeated = operations.repeated_http_failure(route, sql_line, source_key, status)
+                repeated = operations.repeated_http_failure(route.name, sql_line, source_key, status)
                 if status >= 500:
                     code = {503: 'HTTP_UNAVAILABLE', 504: 'HTTP_TIMEOUT'}.get(status, 'HTTP_SERVER_ERROR')
-                    feature = getattr(matched_route, 'path', '').removeprefix('/api/v1/').partition('/')[0]
+                    feature = route.path.removeprefix('/api/v1/').partition('/')[0]
                     event(logger, logging.WARNING if transient else logging.ERROR, 'HTTP 接口返回服务端错误',
-                          error_code=code, resource_id=route, stage=feature, incident=repeated or not transient,
+                          error_code=code, resource_id=route.name, stage=feature, incident=repeated or not transient,
                           duration_ms=(monotonic() - started) * 1000)
         response.headers["X-Request-ID"] = request_id
         return response
     except Exception:
         with operation_context(request_id=request_id, line_id=sql_line, source_id=source_key):
-            matched_route = request.scope.get('route')
-            feature = getattr(matched_route, 'path', '').removeprefix('/api/v1/').partition('/')[0]
+            route = _matched_route(request)
+            feature = route.path.removeprefix('/api/v1/').partition('/')[0] if route is not None else ''
             event(logger, logging.ERROR, 'HTTP 请求发生未处理异常', error_code='INTERNAL_ERROR',
-                  incident=True, exc_info=True, resource_id=getattr(matched_route, 'name', None), stage=feature,
+                  incident=True, exc_info=True, resource_id=route.name if route is not None else None, stage=feature,
                   duration_ms=(monotonic() - started) * 1000)
         raise
     finally:
@@ -206,8 +212,9 @@ async def sql_request_cancelled_handler(request: Request, exc: SqlRequestCancell
 
 async def operation_timeout_handler(request: Request, exc: ReportOperationTimeout):
     request.state.operation_timeout_logged = True
+    route = _matched_route(request)
     event(logger, logging.WARNING, '请求执行超过期限', error_code='OPERATION_TIMEOUT', incident=True,
-          resource_id=getattr(request.scope.get('route'), 'name', None))
+          resource_id=route.name if route is not None else None)
     return JSONResponse(status_code=504,
         content={'success': False, 'error': {'code': 'OPERATION_TIMEOUT', 'message': str(exc)},
                  'request_id': getattr(request.state, 'request_id', 'unknown')})

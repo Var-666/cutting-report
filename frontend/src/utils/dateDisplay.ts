@@ -1,31 +1,34 @@
 const DATE_PARTS = /^(\d{4})-(\d{1,2})(?:-(\d{1,2}))?/
 const TIME_PARTS = /[T\s](\d{1,2}):(\d{1,2})(?::(\d{1,2}))?/
 
-function parseDateParts(value: unknown) {
-  const match = String(value || '').match(DATE_PARTS)
+type DateText = string | null | undefined
+
+function parseDateParts(value: DateText) {
+  const match = value?.match(DATE_PARTS)
   if (!match) return null
   return { year: match[1], month: Number(match[2]), day: match[3] ? Number(match[3]) : null }
 }
 
-export function formatChineseMonth(value: unknown, fallback = '--') {
+export function formatChineseMonth(value: DateText, fallback = '--') {
   const parts = parseDateParts(value)
   return parts ? `${parts.year}年${String(parts.month).padStart(2, '0')}月` : fallback
 }
 
-export function formatChineseDate(value: unknown, fallback = '--') {
+export function formatChineseDate(value: DateText, fallback = '--') {
   const parts = parseDateParts(value)
   if (!parts) return fallback
   if (parts.day == null) return formatChineseMonth(value, fallback)
   return `${parts.year}年${String(parts.month).padStart(2, '0')}月${String(parts.day).padStart(2, '0')}日`
 }
 
-export function formatChineseDateTime(value: unknown, fallback = '--', timeZone?: string) {
+export function formatChineseDateTime(value: DateText | Date, fallback = '--', timeZone?: string) {
   if (value instanceof Date) {
     if (!Number.isFinite(value.getTime())) return fallback
     value = value.toISOString()
   }
-  if (timeZone && /(?:Z|[+-]\d{2}:?\d{2})$/i.test(String(value))) {
-    const instant = new Date(String(value))
+  if (!value) return fallback
+  if (timeZone && /(?:Z|[+-]\d{2}:?\d{2})$/i.test(value)) {
+    const instant = new Date(value)
     if (!Number.isFinite(instant.getTime())) return fallback
     const parts = new Intl.DateTimeFormat('en-CA', {
       timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
@@ -36,7 +39,7 @@ export function formatChineseDateTime(value: unknown, fallback = '--', timeZone?
   }
   const date = formatChineseDate(value, '')
   if (!date) return fallback
-  const match = String(value).match(TIME_PARTS)
+  const match = value.match(TIME_PARTS)
   if (!match) return date
   const time = [match[1], match[2], match[3] || '00']
     .map((part) => String(part).padStart(2, '0'))
@@ -46,7 +49,8 @@ export function formatChineseDateTime(value: unknown, fallback = '--', timeZone?
 
 export function formatTableDateValue(value: unknown, fallback = '--') {
   if (value === null || value === undefined || value === '') return fallback
-  const text = String(value)
+  if (typeof value !== 'string') return value
+  const text = value
   if (!DATE_PARTS.test(text)) return value
   if (TIME_PARTS.test(text)) return formatChineseDateTime(text, fallback)
   if (/^\d{4}-\d{1,2}$/.test(text)) return formatChineseMonth(text, fallback)

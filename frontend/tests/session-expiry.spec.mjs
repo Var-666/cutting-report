@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, test } from 'vitest'
 
-import { getDatabaseStatus, executeWorkbenchSql } from '../src/api/reports.ts'
+import { getDatabaseStatus, executeWorkbenchSql } from '../src/api/configuration.ts'
 import {
   setSessionExpiredHandler,
 } from '../src/api/sessionExpiry.ts'

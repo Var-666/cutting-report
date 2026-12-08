@@ -2,18 +2,39 @@
 import type { User } from '../types/auth'
 
 import { toError } from '../utils/errors'
-import { nextTick, reactive, ref } from 'vue'
+import { computed, nextTick, reactive, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { completeAuthentication, roleHome, session } from '../state/session'
 import { NButton, NInput } from 'naive-ui'
 import { bootstrapAccount, loginAccount } from '../api/auth.ts'
 import loginIllustration from '../assets/login-illustration.png'
 import projectLogo from '../assets/project-logo.png'
 
-const props = defineProps({
-  setupRequired: Boolean,
-  workerDatabaseAuthEnabled: Boolean,
-  ssoError: String,
-})
-const emit = defineEmits<{ authenticated: [user: User] }>()
+const route = useRoute()
+const router = useRouter()
+const ssoErrors = new Map([
+  ['disabled', '统一登录尚未启用，请使用账号密码登录。'],
+  ['unavailable', '统一认证服务暂时不可用，请重试或使用账号密码登录。'],
+  ['busy', '统一登录请求过多，请稍后重试。'],
+  ['state', '登录请求已过期或与当前浏览器不符，请重新登录。'],
+  ['denied', '统一认证未完成，请重新登录。'],
+  ['token', '统一认证结果验证失败，请联系管理员。'],
+  ['account', '认证身份未关联有效的本站账号，请联系管理员核实。'],
+])
+const ssoError = computed(() => typeof route.query.sso_error === 'string'
+  ? ssoErrors.get(route.query.sso_error) ?? '统一登录失败，请重新登录。'
+  : '')
+
+async function authenticated(user: User) {
+  await completeAuthentication(user)
+  const redirect = typeof route.query.redirect === 'string'
+    && route.query.redirect.startsWith('/')
+    && !route.query.redirect.startsWith('//')
+    ? route.query.redirect
+    : roleHome(user.role)
+  await router.replace(redirect)
+}
+
 const loading = ref(false)
 const error = ref('')
 const errorElement = ref<HTMLElement | null>(null)
@@ -26,7 +47,7 @@ async function submit() {
   error.value = ''
   try {
     let result
-    if (props.setupRequired) {
+    if (session.setupRequired) {
       result = await bootstrapAccount(form)
     } else {
       result = await loginAccount({
@@ -34,7 +55,7 @@ async function submit() {
         password: form.password,
       })
     }
-    emit('authenticated', result.user)
+    await authenticated(result.user)
   } catch (caught) {
     const exception = toError(caught)
     error.value = exception.message
@@ -53,14 +74,14 @@ async function submit() {
       <img class="login-scene__illustration" :src="loginIllustration" alt="" width="2048" height="2048" />
     </div>
     <section class="login-card">
-      <h1>{{ setupRequired ? '初始化管理员' : '系统登录' }}</h1>
+      <h1>{{ session.setupRequired ? '初始化管理员' : '系统登录' }}</h1>
       <form @submit.prevent="submit">
-        <label><span>{{ !setupRequired && workerDatabaseAuthEnabled ? '集团工号 / 管理员账号' : '管理员账号' }}</span><NInput v-model:value="form.username" name="username" :input-props="{ name: 'username', minlength: setupRequired ? 2 : 1, autocomplete: 'username', spellcheck: false, required: true }" :maxlength="64" /></label>
-        <label v-if="setupRequired"><span>显示姓名</span><NInput v-model:value="form.display_name" :input-props="{ name: 'display_name', autocomplete: 'name', required: true }" :maxlength="64" /></label>
-        <label><span>{{ setupRequired ? '密码（至少 8 位）' : '密码' }}</span><NInput v-model:value="form.password" type="password" show-password-on="click" :input-props="{ name: 'password', minlength: setupRequired ? 8 : 1, autocomplete: setupRequired ? 'new-password' : 'current-password', required: true }" :maxlength="128" /></label>
+        <label><span>{{ !session.setupRequired && session.workerDatabaseAuthEnabled ? '集团工号 / 管理员账号' : '管理员账号' }}</span><NInput v-model:value="form.username" name="username" :input-props="{ name: 'username', minlength: session.setupRequired ? 2 : 1, autocomplete: 'username', spellcheck: false, required: true }" :maxlength="64" /></label>
+        <label v-if="session.setupRequired"><span>显示姓名</span><NInput v-model:value="form.display_name" :input-props="{ name: 'display_name', autocomplete: 'name', required: true }" :maxlength="64" /></label>
+        <label><span>{{ session.setupRequired ? '密码（至少 8 位）' : '密码' }}</span><NInput v-model:value="form.password" type="password" show-password-on="click" :input-props="{ name: 'password', minlength: session.setupRequired ? 8 : 1, autocomplete: session.setupRequired ? 'new-password' : 'current-password', required: true }" :maxlength="128" /></label>
         <div v-if="error" ref="errorElement" class="login-error" role="alert" tabindex="-1">{{ error }}，请检查账号和密码后重试。</div>
-        <div v-if="ssoError && !setupRequired" class="login-error" role="alert">{{ ssoError }}</div>
-        <NButton type="primary" attr-type="submit" :loading="loading" :disabled="loading" block>{{ loading ? '正在提交' : setupRequired ? '创建并登录' : '登录' }}</NButton>
+        <div v-if="ssoError && !session.setupRequired" class="login-error" role="alert">{{ ssoError }}</div>
+        <NButton type="primary" attr-type="submit" :loading="loading" :disabled="loading" block>{{ loading ? '正在提交' : session.setupRequired ? '创建并登录' : '登录' }}</NButton>
       </form>
     </section>
   </main>

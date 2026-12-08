@@ -18,7 +18,7 @@ import { NAutoComplete, NTag } from 'naive-ui'
 import CatalogTreeNode from '../components/CatalogTreeNode.vue'
 import AppIcon from '../components/AppIcon.vue'
 import { cuttingFileKey as fileKey } from '../utils/cuttingDispatchBatch.ts'
-import { formatChineseDateTime } from '../utils/dateDisplay.ts'
+import { formatChineseDateTime as formatTime } from '../utils/dateDisplay.ts'
 import { useUnsavedChanges } from '../composables/useUnsavedChanges.ts'
 import { getCuttingStatus, listCuttingMachines } from '../api/dispatch.ts'
 import { mergeOwnedQuery, queryPositiveInteger, queryText, sameRouteQuery } from '../utils/reportRouteState.ts'
@@ -194,8 +194,6 @@ async function loadMachines({ signal }: ReadOptions = {}) {
     showNotice(`机床在线状态读取失败：${error.message}。仍可选择 SYS_CONFIG 中配置的机床。`, 'error')
   }
 }
-
-function formatTime(value: unknown) { return formatChineseDateTime(value) }
 
 async function loadRuntimeStatus({ signal, force = false }: ReadOptions = {}) {
   if (!pageActive.value || signal?.aborted) return

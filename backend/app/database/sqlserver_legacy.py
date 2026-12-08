@@ -15,6 +15,7 @@ from app.core.request_cancellation import (
 )
 from app.models.database_sources import DatabaseSourceConfig
 from app.core.sql_capacity import inherited_sql_permit, sql_permit_fds
+from app.database.sqlserver import LegacySqlServerQueryError
 
 
 def fetch_all(config: DatabaseSourceConfig, sql: str, parameters: tuple[Any, ...]) -> list[dict[str, Any]]:
@@ -61,11 +62,11 @@ def fetch_all(config: DatabaseSourceConfig, sql: str, parameters: tuple[Any, ...
             raise SqlRequestCancelled('SQL 查询已取消')
         ensure_time_remaining()
         if process.returncode != 0 or not output:
-            raise RuntimeError('旧版 SQL Server 隔离查询进程失败')
+            raise LegacySqlServerQueryError('旧版 SQL Server 隔离查询进程失败')
         # Both ends are this trusted module, connected by private anonymous pipes.
         success, result = pickle.loads(output)
         if not success:
-            raise RuntimeError(f'旧版 SQL Server 只读查询失败（{result}）')
+            raise LegacySqlServerQueryError(f'旧版 SQL Server 只读查询失败（{result}）')
         return result
     finally:
         sql_request_cancellations.unregister(request_id, pending)

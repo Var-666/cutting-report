@@ -88,7 +88,7 @@ def test_worker_auth_available_value_is_configurable() -> None:
     assert service.authenticate("G0021", "password")["external_id"] == "9123"
 
 
-def test_worker_auth_reports_configuration_or_connection_outage() -> None:
+def test_worker_auth_reports_disabled_or_unconfigured_source() -> None:
     disabled = WorkerAuthService(
         replace(settings, worker_database_auth_enabled=False),
         client=FakeSqlServerClient(),
@@ -96,12 +96,24 @@ def test_worker_auth_reports_configuration_or_connection_outage() -> None:
     with pytest.raises(WorkerAuthenticationUnavailableError):
         disabled.authenticate("G0021", "password")
 
-    unavailable = WorkerAuthService(
-        _enabled_settings(),
-        client=FakeSqlServerClient(error=RuntimeError("network unavailable")),
-    )
     with pytest.raises(WorkerAuthenticationUnavailableError):
-        unavailable.authenticate("G0021", "password")
+        WorkerAuthService(_enabled_settings()).authenticate("G0021", "password")
+
+
+@pytest.mark.parametrize(('method', 'args'), [
+    ('authenticate', ('G0021', 'password')),
+    ('search_people', ('张三',)),
+    ('find_person', ('9123',)),
+])
+def test_worker_auth_distinguishes_connection_outages_from_programming_errors(method, args):
+    client = FakeSqlServerClient(error=OSError('network unavailable'))
+    service = WorkerAuthService(_enabled_settings(), client=client)
+    with pytest.raises(WorkerAuthenticationUnavailableError):
+        getattr(service, method)(*args)
+
+    client.error = TypeError('unexpected result shape')
+    with pytest.raises(TypeError, match='unexpected result shape'):
+        getattr(service, method)(*args)
 
 
 def test_hr_directory_search_never_reads_or_returns_passwords() -> None:

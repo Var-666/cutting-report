@@ -19,6 +19,7 @@ from app.models.domain import (
     ProjectDistributionRecord,
     QueryBundle,
     ReportFilter,
+    SummaryBaseRecord,
     WorkshopRecord,
     to_primitive,
 )
@@ -83,7 +84,7 @@ def _number(value: Decimal | None) -> Decimal:
 
 def _total(
     period_start: date,
-    records: Iterable,
+    records: Iterable[SummaryBaseRecord],
     *,
     remark: str | None = None,
 ) -> LeadershipPeriodRecord:
@@ -93,7 +94,7 @@ def _total(
         task_count=len(rows),
         cut_length_m=sum((_number(row.cut_length) for row in rows), Decimal("0")),
         groove_length_m=sum(
-            (_number(getattr(row, "groove_length", None)) for row in rows),
+            (_number(row.groove_length) for row in rows),
             Decimal("0"),
         ),
         work_time_seconds=int(
@@ -163,9 +164,9 @@ class RangeReportService:
         self, start_date: date, end_date: date, *, force: bool = False
     ) -> LeadershipReportResult:
         bundle = self.summary_bundle(start_date, end_date, force=force)
-        by_day: dict[date, list] = defaultdict(list)
-        by_month: dict[date, list] = defaultdict(list)
-        by_project: dict[str, list] = defaultdict(list)
+        by_day: dict[date, list[SummaryBaseRecord]] = defaultdict(list)
+        by_month: dict[date, list[SummaryBaseRecord]] = defaultdict(list)
+        by_project: dict[str, list[SummaryBaseRecord]] = defaultdict(list)
         for row in bundle.summary_records:
             stamp = production_day(row)
             if stamp is None:
@@ -175,15 +176,7 @@ class RangeReportService:
             by_project[row.project_code or "未标注工程"].append(row)
 
         daily = [
-            _total(
-                stamp,
-                rows,
-                remark=(
-                    f"含 {sum(bool(getattr(row, 'remark', None)) for row in rows)} 条任务备注"
-                    if any(getattr(row, "remark", None) for row in rows)
-                    else None
-                ),
-            )
+            _total(stamp, rows)
             for stamp, rows in sorted(by_day.items(), reverse=True)
         ]
         monthly = [
@@ -301,13 +294,15 @@ class RangeReportService:
         return rows
 
     @staticmethod
-    def _energy_channel(records: list[EquipmentRecord], field: str) -> dict:
-        status_field = field.replace("_consumption", "_data_status")
-        return total_channel(
-            [{field: channel_result(getattr(row, field), getattr(row, status_field))}
-             for row in records],
-            field,
-        )
+    def _energy_channels(records: list[EquipmentRecord]) -> dict:
+        rows = [
+            {
+                "electricity": channel_result(row.electricity_consumption, row.electricity_data_status),
+                "gas": channel_result(row.gas_consumption, row.gas_data_status),
+            }
+            for row in records
+        ]
+        return {channel: total_channel(rows, channel) for channel in ("electricity", "gas")}
 
     def equipment_tasks(
         self, start_date: date, end_date: date, *, force: bool = False
@@ -347,10 +342,7 @@ class RangeReportService:
                     "report_date": stamp.isoformat(),
                     "task_count": len(rows),
                     "work_time_seconds": summary["total_work_time"],
-                    "electricity": self._energy_channel(
-                        rows, "electricity_consumption"
-                    ),
-                    "gas": self._energy_channel(rows, "gas_consumption"),
+                    **self._energy_channels(rows),
                     "is_future": stamp > today,
                     "is_today": stamp == today,
                     "saved": False,
@@ -366,12 +358,7 @@ class RangeReportService:
             "period_start": start_date.isoformat(),
             "period_end": end_date.isoformat(),
             "rows": to_primitive(daily_rows),
-            "summary": {
-                "electricity": self._energy_channel(
-                    records, "electricity_consumption"
-                ),
-                "gas": self._energy_channel(records, "gas_consumption"),
-            },
+            "summary": self._energy_channels(records),
             "total_task_count": len(records),
             "total_work_time_seconds": summary["total_work_time"],
             "saved_day_count": 0,
