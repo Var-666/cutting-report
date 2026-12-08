@@ -133,7 +133,7 @@ pnpm run build
 | `frontend/tests/components/` | Vitest 与 Vue Test Utils 组件行为、公共前端逻辑，使用 `.spec.ts` |
 | `frontend/tests/e2e/` | Playwright 桌面 Chromium，通过实际页面调用应用及隔离状态库 |
 
-现有平铺用例继续收集，修改相关业务时逐步迁移，编写规则见[开发规范](../../AGENTS.md#测试与交付)。
+后端测试用例放入上述分层目录，公共夹具与测试辅助模块仍放在 `backend/tests/`。编写规则见[开发规范](../../AGENTS.md#测试与交付)。
 
 ### 一键回归
 
