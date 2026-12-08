@@ -1,14 +1,16 @@
 // @vitest-environment jsdom
 
+import assert from 'node:assert/strict'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { NSelect } from 'naive-ui'
 import { nextTick } from 'vue'
 import { afterEach, expect, test, vi } from 'vitest'
-import AppSelect from '../src/components/AppSelect.vue'
 import ConfigurationDiagnosticsView from '../src/views/ConfigurationDiagnosticsView.vue'
 import { stubTableLayout } from './table-layout-fixture.mjs'
+import { deferred } from './type-fixtures'
 
 const categoryNames = ['数据库连接配置', 'AI 模型配置']
-const item = (key, category, status = 'error') => ({
+const item = (key: string, category: string, status = 'error') => ({
   key, category, status, saved_value: false, saved_source: 'settings.env', valid: false, process_mismatch: true,
   rule: '需要重启', processes: { web: { status, source: 'Web快照', value: 0 } },
 })
@@ -17,34 +19,41 @@ const items = [
   item('LLM_MAX_CONCURRENT', categoryNames[1]),
   item('LLM_ENABLED', categoryNames[1], 'effective'),
 ]
-const report = (items, processes = {}) => Response.json({ success: true, data: {
+const report = (items: ReturnType<typeof item>[], processes = {}) => Response.json({ success: true, data: {
   items, processes, categories: categoryNames, errors: [],
   notes: ['内部说明不显示'], precedence: { private: '内部优先级不显示' },
 } })
 
 enableAutoUnmount(afterEach)
 
-function open(read) {
-  const requests = []
+function open(read: () => Response | Promise<Response>) {
+  const requests: AbortSignal[] = []
   stubTableLayout()
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = new URL(String(input), 'http://localhost')
     if (url.pathname.endsWith('/cancel') || url.pathname === '/api/v1/operations/browser') return Response.json({})
     expect(url.pathname).toBe('/api/v1/configuration/diagnostics')
-    expect(init.method ?? 'GET').toBe('GET')
-    expect(init.signal).toBeInstanceOf(AbortSignal)
+    expect(init?.method ?? 'GET').toBe('GET')
+    assert.ok(init?.signal instanceof AbortSignal)
     requests.push(init.signal)
     return read()
   })
   const wrapper = mount(ConfigurationDiagnosticsView)
-  const button = label => wrapper.findAll('button').find(candidate => candidate.text() === label)
+  const button = (label: string) => {
+    const match = wrapper.findAll('button').find(candidate => candidate.text() === label)
+    assert.ok(match, label)
+    return match
+  }
   return {
     wrapper, requests, button,
-    filterCategory: async category => {
-      wrapper.getComponent(AppSelect).vm.$emit('update:modelValue', category)
+    filterCategory: async (category: string) => {
+      const select = wrapper.getComponent(NSelect)
+      const option = select.props('options')?.find(item => item.label === (category || '全部分类'))
+      assert.ok(option)
+      select.vm.$emit('update:value', option.value)
       await flushPromises()
     },
-    filterName: value => wrapper.get('input[aria-label="配置项名称"]').setValue(value),
+    filterName: (value: string) => wrapper.get('input[aria-label="配置项名称"]').setValue(value),
     keys: () => wrapper.findAll('tbody tr').flatMap(row => row.findAll('td:first-child strong').map(cell => cell.text())),
     page: () => wrapper.get('button[aria-current="page"]').attributes('aria-label'),
   }
@@ -148,9 +157,9 @@ test('diagnostics errors hide raw data, preserve successful rows and allow retry
 })
 
 test('a pending refresh locks repeated requests and aborts cleanly when leaving', async () => {
-  let finish
+  const refresh = deferred<Response>()
   let pending = false
-  const page = open(() => pending ? new Promise(resolve => { finish = resolve }) : report(items))
+  const page = open(() => pending ? refresh.promise : report(items))
   await flushPromises()
   pending = true
   await page.button('刷新快照').trigger('click')
@@ -159,6 +168,6 @@ test('a pending refresh locks repeated requests and aborts cleanly when leaving'
   expect(page.keys()).toEqual(['LLM_MAX_CONCURRENT'])
   page.wrapper.unmount()
   expect(page.requests[1].aborted).toBe(true)
-  finish(report([item('LATE', categoryNames[0])]))
+  refresh.resolve(report([item('LATE', categoryNames[0])]))
   await flushPromises()
 })

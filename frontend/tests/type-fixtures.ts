@@ -1,4 +1,4 @@
-import type { PublicProductionLine, WeldingSummary } from '../src/api/generated/types.gen'
+import type { CuttingFile, PublicProductionLine, WeldingSummary } from '../src/api/generated/types.gen'
 
 export function cuttingLine(id: string): PublicProductionLine {
   return { id, type: 'cutting', enabled: true, name: id, source_key: 'test-source',
@@ -7,6 +7,16 @@ export function cuttingLine(id: string): PublicProductionLine {
 
 export function weldingLine(id: string): PublicProductionLine {
   return { ...cuttingLine(id), type: 'welding', type_name: '焊接', home_path: '/admin/welding/reports' }
+}
+
+export function cuttingFile(id: string, name: string): CuttingFile {
+  return {
+    document_id: id, version_id: 'v1', version: 'V1', normalized_path: `files/${name}`, document_no: name,
+    pbs_info: null, operator: null, operator_job_no: null, operate_time: null, physical_version_no: null,
+    physical_file_name: name, physical_file_date: null, physical_file_operator: null,
+    physical_file_operator_job_no: null, physical_version_code: null, status: 'ready',
+    status_label: '可派发', path_available: true, path_error: null,
+  }
 }
 
 export const emptyWeldingSummary = {
@@ -20,6 +30,7 @@ export const emptyWeldingSummary = {
 
 export function deferred<T>() {
   let resolve: (value: T) => void = () => { throw new Error('Request was not started') }
-  const promise = new Promise<T>(done => { resolve = done })
-  return { promise, resolve }
+  let reject: (reason: unknown) => void = () => { throw new Error('Request was not started') }
+  const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail })
+  return { promise, resolve, reject }
 }

@@ -1,36 +1,45 @@
 // @vitest-environment jsdom
 
+import assert from 'node:assert/strict'
+import type { DOMWrapper, VueWrapper } from '@vue/test-utils'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import { NDialogProvider } from 'naive-ui'
+import { NDialogProvider, NSelect } from 'naive-ui'
 import { afterEach, expect, test, vi } from 'vitest'
 import { h } from 'vue'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import AppSelect from '../src/components/AppSelect.vue'
 import DatabaseSourcesPanel from '../src/components/DatabaseSourcesPanel.vue'
 import { stubTableLayout } from './table-layout-fixture.mjs'
+import { deferred } from './type-fixtures'
 
 enableAutoUnmount(afterEach)
 
 const root = '/api/v1/database/sources'
 const row = { id: 'quality', name: '质量检测', engine: 'sqlserver', enabled: true, host: 'old-host', port: 1433,
   database: 'quality', username: 'reader', password_configured: true, configured: true, references: [] }
-const response = data => Response.json({ success: true, data })
+const response = (data: unknown) => Response.json({ success: true, data })
 
-async function openPage(overrides = {}) {
-  const requests = []
-  let current = overrides.row || row
+async function openPage(overrides: {
+  row?: typeof row & { legacy_tls?: boolean }; list?: () => Response | Promise<Response>; save?: () => Response | Promise<Response>;
+} = {}) {
+  const requests: { pathname: string; method: string; body: Record<string, unknown> }[] = []
+  let current: typeof overrides.row | null = overrides.row || row
   stubTableLayout()
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const { pathname } = new URL(String(input), 'http://localhost')
     if (pathname === '/api/v1/operations/browser' || pathname.endsWith('/cancel')) return Response.json({})
     const method = init?.method ?? 'GET'
-    const body = init?.body && JSON.parse(init.body)
+    const body: Record<string, unknown> = init?.body ? JSON.parse(String(init.body)) : {}
     requests.push({ pathname, method, body })
     if (pathname === root && method === 'GET') return overrides.list ? overrides.list() : response({ items: current ? [current] : [] })
     if (pathname === root + '/test-connection') return response({ connected: true, elapsed_ms: 8, message: '参数未保存' })
     if (pathname === root + '/quality' && method === 'GET') return response({ ...current, host: 'latest-host' })
     if (method === 'PUT') return overrides.save ? overrides.save() : response(row)
-    if (method === 'PATCH') { current = { ...current, enabled: body.enabled }; return response(current) }
+    if (method === 'PATCH') {
+      assert.ok(current && typeof body.enabled === 'boolean')
+      current = { ...current, enabled: body.enabled }
+      return response(current)
+    }
     if (method === 'DELETE') { current = null; return response({ id: 'quality' }) }
     throw new Error(`Unexpected request ${method} ${pathname}`)
   })
@@ -40,12 +49,22 @@ async function openPage(overrides = {}) {
     attachTo: document.body,
     global: { plugins: [router], components: { AppSelect }, stubs: { teleport: true, transition: false } },
   })
-  const input = label => wrapper.get(`input[aria-label="${label}"]`)
-  const button = (label, scope = wrapper) => scope.findAll('button').find(candidate => candidate.text() === label)
-  const click = async (label, scope) => { await button(label, scope).trigger('click'); await flushPromises() }
+  const input = (label: string) => wrapper.get<HTMLInputElement>(`input[aria-label="${label}"]`)
+  const button = (label: string, scope: VueWrapper | Omit<DOMWrapper<Element>, 'exists'> = wrapper) => {
+    const match = scope.findAll('button').find(candidate => candidate.text() === label)
+    assert.ok(match, label)
+    return match
+  }
+  const click = async (label: string, scope?: VueWrapper | Omit<DOMWrapper<Element>, 'exists'>) => {
+    await button(label, scope).trigger('click')
+    await flushPromises()
+  }
   const form = () => wrapper.get('form')
-  const chooseEngine = async engine => {
-    wrapper.getComponent(AppSelect).vm.$emit('update:modelValue', engine)
+  const chooseEngine = async (engine: 'mysql' | 'sqlserver') => {
+    const select = wrapper.getComponent(NSelect)
+    const option = select.props('options')?.find(item => item.label === (engine === 'mysql' ? 'MySQL' : 'SQL Server'))
+    assert.ok(option)
+    select.vm.$emit('update:value', option.value)
     await flushPromises()
   }
   return { wrapper, requests, input, button, click, form, chooseEngine }
@@ -89,8 +108,11 @@ test('an edited source can be tested without saving and a blank password preserv
 })
 
 test('a pending save locks the editor and a failed save keeps unsaved fields and the entered password', async () => {
-  let finish
-  const page = await openPage({ save: () => new Promise(resolve => { finish = resolve }) })
+  const save = vi.fn<() => Promise<Response>>()
+  const first = deferred<Response>()
+  const second = deferred<Response>()
+  save.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+  const page = await openPage({ save })
   await flushPromises()
   await page.click('编辑')
   const editor = page.wrapper.get('[aria-label="编辑数据源"]')
@@ -104,8 +126,8 @@ test('a pending save locks the editor and a failed save keeps unsaved fields and
   await page.click('测试连接', editor)
   await page.click('取消', editor)
   expect(page.requests.some(call => call.method === 'POST')).toBe(false)
-  expect(page.form().exists()).toBe(true)
-  finish(Response.json({ detail: '保存失败' }, { status: 409 }))
+  expect(page.wrapper.find('form').exists()).toBe(true)
+  first.resolve(Response.json({ detail: '保存失败' }, { status: 409 }))
   await flushPromises()
   expect(page.form().get('[role="alert"]').text()).toBe('保存失败')
   expect(page.wrapper.getComponent(DatabaseSourcesPanel).emitted('changed')).toBeUndefined()
@@ -116,7 +138,7 @@ test('a pending save locks the editor and a failed save keeps unsaved fields and
   await page.click('继续编辑')
   expect(page.input('密码').element.value).toBe('fixture-password')
   await page.form().trigger('submit')
-  finish(response(row))
+  second.resolve(response(row))
   await flushPromises()
   await page.click('编辑')
   expect(page.input('密码').element.value).toBe('')
@@ -127,34 +149,38 @@ test('legacy TLS is opt-in, reaches test and save, and is removed when switching
   await flushPromises()
   await page.click('编辑')
   const tls = () => page.wrapper.findAll('[role="checkbox"]').find(control => control.text().includes('兼容旧版 SQL Server TLS'))
-  expect(tls().attributes('aria-checked')).toBe('true')
+  expect(tls()?.attributes('aria-checked')).toBe('true')
   await page.chooseEngine('mysql')
   expect(tls()).toBeUndefined()
   expect(page.input('端口').element.value).toBe('3306')
   expect(page.form().text()).toContain('使用只读事务')
   const editor = page.wrapper.get('[aria-label="编辑数据源"]')
   await page.click('测试连接', editor)
-  expect(page.requests.at(-1).body).toMatchObject({ engine: 'mysql', port: 3306, readonly: true, legacy_tls: false })
+  expect(page.requests.at(-1)?.body).toMatchObject({ engine: 'mysql', port: 3306, readonly: true, legacy_tls: false })
   await page.chooseEngine('sqlserver')
   expect(page.form().text()).not.toContain('参数未保存')
-  expect(tls().attributes('aria-checked')).toBe('false')
-  await tls().trigger('click')
+  const control = tls()
+  assert.ok(control)
+  expect(control.attributes('aria-checked')).toBe('false')
+  await control.trigger('click')
   await page.click('测试连接', editor)
-  expect(page.requests.at(-1).body).toMatchObject({ engine: 'sqlserver', legacy_tls: true })
+  expect(page.requests.at(-1)?.body).toMatchObject({ engine: 'sqlserver', legacy_tls: true })
   await page.form().trigger('submit')
   await flushPromises()
-  expect(page.requests.find(call => call.method === 'PUT').body.legacy_tls).toBe(true)
+  expect(page.requests.find(call => call.method === 'PUT')?.body.legacy_tls).toBe(true)
 })
 
 test('a failed source list is announced and can be retried', async () => {
-  let finish
-  const page = await openPage({ list: () => new Promise(resolve => { finish = resolve }) })
+  const rejected = deferred<Response>()
+  const retry = deferred<Response>()
+  const list = vi.fn<() => Promise<Response>>().mockReturnValueOnce(rejected.promise).mockReturnValueOnce(retry.promise)
+  const page = await openPage({ list })
   expect(page.wrapper.get('section[aria-busy]').attributes('aria-busy')).toBe('true')
-  finish(Response.json({ detail: '读取失败' }, { status: 502 }))
+  rejected.resolve(Response.json({ detail: '读取失败' }, { status: 502 }))
   await flushPromises()
   expect(page.wrapper.get('[role="alert"]').text()).toContain('读取失败')
   await page.click('重新加载')
-  finish(response({ items: [] }))
+  retry.resolve(response({ items: [] }))
   await flushPromises()
   expect(page.wrapper.text()).toContain('暂无其他数据源')
   expect(page.wrapper.text()).not.toContain('读取失败')
