@@ -1,20 +1,48 @@
+// @vitest-environment jsdom
+
 import assert from 'node:assert/strict'
-import { test } from 'vitest'
+import { afterEach, test, vi } from 'vitest'
+import { h } from 'vue'
+import type { DirectiveBinding } from 'vue'
 import { contentFit, contentTable, contentWidthUnits, distributeColumnWidths, tableColumnWeight } from '../src/directives/contentTable.ts'
 
-function mountTable(table, binding = {}) {
-  const style = { setProperty() {} }
-  table.dataset ??= {}
-  table.style ??= style
-  table.children ??= []
-  table.insertBefore ??= (node) => table.children.unshift(node)
-  table.ownerDocument ??= { defaultView: null, createElement: tag => ({
-    tagName: tag.toUpperCase(), dataset: {}, style, children: [], appendChild(child) { this.children.push(child) },
-  }) }
-  for (const section of [table.tHead, ...table.tBodies, table.tFoot]) {
-    for (const row of section?.rows ?? []) for (const cell of row.cells) cell.style ??= style
+const hosts: HTMLDivElement[] = []
+afterEach(() => { for (const host of hosts.splice(0)) host.remove() })
+
+function cell(text: string, alignment = '', span = 1, header = false) {
+  const element = document.createElement(header ? 'th' : 'td')
+  element.textContent = text
+  element.colSpan = span
+  element.style.padding = '0'
+  if (alignment) element.dataset.contentAlign = alignment
+  return element
+}
+
+function tableFixture(headers: HTMLTableCellElement[], body: HTMLTableCellElement[][], options: {
+  width?: number; alignments?: string; totals?: HTMLTableCellElement[];
+} = {}) {
+  const host = document.createElement('div')
+  const geometry = { width: options.width ?? 0 }
+  Object.defineProperty(host, 'clientWidth', { get: () => geometry.width })
+  document.body.append(host)
+  hosts.push(host)
+  const table = document.createElement('table')
+  host.append(table)
+  table.createTHead().insertRow().append(...headers)
+  const rows = table.createTBody()
+  for (const row of body) rows.insertRow().append(...row)
+  if (options.totals) table.createTFoot().insertRow().append(...options.totals)
+  if (options.alignments) table.dataset.contentColumns = options.alignments
+  const vnode = { ...h('table'), el: table, transition: null, target: null }
+  const binding = (value?: boolean, oldValue?: boolean): DirectiveBinding<boolean | undefined> => ({
+    value, oldValue, instance: null, modifiers: {}, dir: contentTable,
+  })
+  return {
+    table, geometry,
+    mount(value?: boolean) { contentTable.mounted?.(table, binding(value), vnode, null) },
+    update(value?: boolean, oldValue?: boolean) { contentTable.updated?.(table, binding(value, oldValue), vnode, vnode) },
+    unmount() { contentTable.beforeUnmount?.(table, binding(), vnode, null) },
   }
-  contentTable.mounted(table, binding)
 }
 
 test('report, welding, dispatch and settings columns share compact and flexible width rules', () => {
@@ -50,24 +78,22 @@ test('short numbers, empty fields and timestamps shrink to their content, not fi
 })
 
 test('new rows reclassify a column; summary rows cannot distort sizing', () => {
-  const cell = (textContent, colSpan = 1) => ({ textContent, colSpan, dataset: {} })
-  const header = cell('工程号')
-  const row = { cells: [cell('--')] }
-  const summary = { cells: [cell('跨列汇总不应该影响单列'), cell('100', 2)] }
-  const classes = new Set()
-  const table = { classList: { add: (name) => classes.add(name) }, tHead: { rows: [{ cells: [header] }] }, tBodies: [{ rows: [row, summary] }] }
-  mountTable(table)
+  const header = cell('工程号', '', 1, true)
+  const row = cell('--')
+  const summary = [cell('跨列汇总不应该影响单列'), cell('100', '', 2)]
+  const fixture = tableFixture([header], [[row], summary])
+  fixture.mount()
   assert.equal(header.dataset.contentFit, 'compact')
-  assert.ok(classes.has('content-table'))
-  row.cells[0].textContent = 'new-long-project-code-12345'
-  contentTable.updated(table, {})
+  assert.ok(fixture.table.classList.contains('content-table'))
+  row.textContent = 'new-long-project-code-12345'
+  fixture.update()
   assert.equal(header.dataset.contentFit, 'text')
-  assert.equal(row.cells[0].dataset.contentFit, 'text')
-  assert.deepEqual(summary.cells[0].dataset, {})
+  assert.equal(row.dataset.contentFit, 'text')
+  assert.deepEqual(Object.keys(summary[0].dataset), [])
 })
 
 test('intrinsic widths use every heading and keep program columns naturally wider', () => {
-  const columns = [
+  const columns: Array<[string, string[]]> = [
     ['序号', ['1', '10']],
     ['工程号', ['--']],
     ['船号', ['--']],
@@ -90,39 +116,17 @@ test('intrinsic widths use every heading and keep program columns naturally wide
 })
 
 test('native tables preserve numeric widths and allocate remaining space to text columns', () => {
-  const headers = [{ textContent: '名称', dataset: {} }, { textContent: '切割时长', dataset: {} }, { textContent: '电耗 kWh', dataset: {} }]
-  const rowCells = [
-    { textContent: '生产任务名称', colSpan: 1, dataset: {} },
-    { textContent: '00:00:00', colSpan: 1, dataset: {} },
-    { textContent: '--', colSpan: 1, dataset: {} },
-  ]
-  let minimumWidth = ''
-  const children = []
-  const createElement = (tagName) => ({
-    tagName: tagName.toUpperCase(),
-    dataset: {},
-    children: [],
-    style: { values: {}, setProperty(name, value) { this.values[name] = value } },
-    appendChild(child) { this.children.push(child); this.lastElementChild = child },
-  })
-  const table = {
-    classList: { add() {} },
-    style: { setProperty: (name, value) => { if (name === '--content-table-min-width') minimumWidth = value } },
-    parentElement: { clientWidth: 900 },
-    ownerDocument: { createElement },
-    children,
-    insertBefore(node) { children.unshift(node) },
-    tHead: { rows: [{ cells: headers }] },
-    tBodies: [{ rows: [{ cells: rowCells }] }],
-  }
-
-  mountTable(table)
-  assert.ok(headers.every((header) => header.dataset.contentFit === 'compact'))
-  assert.ok(rowCells.every((cell) => cell.dataset.contentFit === 'compact'))
-  assert.equal(minimumWidth, '900px')
-  assert.equal(children[0].tagName, 'COLGROUP')
-  assert.equal(children[0].children.length, 3)
-  const widths = children[0].children.map((column) => Number.parseFloat(column.style.values.width))
+  const headers = ['名称', '切割时长', '电耗 kWh'].map(label => cell(label, '', 1, true))
+  const rows = ['生产任务名称', '00:00:00', '--'].map(value => cell(value))
+  const fixture = tableFixture(headers, [rows], { width: 900 })
+  fixture.mount()
+  assert.ok(headers.every(header => header.dataset.contentFit === 'compact'))
+  assert.ok(rows.every(item => item.dataset.contentFit === 'compact'))
+  assert.equal(fixture.table.style.getPropertyValue('--content-table-min-width'), '900px')
+  assert.equal(fixture.table.firstElementChild?.tagName, 'COLGROUP')
+  const columns = [...fixture.table.querySelectorAll<HTMLTableColElement>('colgroup > col')]
+  assert.equal(columns.length, 3)
+  const widths = columns.map(column => Number.parseFloat(column.style.width))
   assert.ok(Math.abs(widths.reduce((sum, width) => sum + width, 0) - 900) < 0.02)
   assert.ok(widths[0] > widths[2])
 
@@ -141,114 +145,87 @@ test('native tables preserve numeric widths and allocate remaining space to text
 })
 
 test('symmetric track padding follows allocated width on headers, data and totals and clears stale padding', () => {
-  const cell = textContent => ({ textContent, colSpan: 1, dataset: {},
-    style: { values: { '--content-extra-pad': '999px' }, setProperty(name, value) { this.values[name] = value } } })
-  const headers = ['名称', '说明', '数量', '状态', '操作', '别名'].map(cell)
-  const cells = ['甲', '说明文本', '0', '完成', '编辑', '--'].map(cell)
-  const totals = ['汇总', '--', '100', '--', '--', '—'].map(cell)
-  const empty = cell('暂无数据'); empty.colSpan = headers.length
-  const table = { dataset: { contentColumns: 'left left right center actions left' },
-    classList: { add() {} }, parentElement: { clientWidth: 1200 },
-    tHead: { rows: [{ cells: headers }] }, tBodies: [{ rows: [{ cells }, { cells: [empty] }] }], tFoot: { rows: [{ cells: totals }] } }
-  const padding = row => row.map(item => item.style.values['--content-extra-pad'])
+  const headers = ['名称', '说明', '数量', '状态', '操作', '别名'].map(label => cell(label, '', 1, true))
+  const cells = ['甲', '说明文本', '0', '完成', '编辑', '--'].map(value => cell(value))
+  const totals = ['汇总', '--', '100', '--', '--', '—'].map(value => cell(value))
+  const empty = cell('暂无数据', '', headers.length)
+  const fixture = tableFixture(headers, [cells, [empty]], { width: 1200, alignments: 'left left right center actions left', totals })
+  for (const item of [...headers, ...cells, ...totals, empty]) item.style.setProperty('--content-extra-pad', '999px')
+  const padding = (row: HTMLTableCellElement[]) => row.map(item => item.style.getPropertyValue('--content-extra-pad'))
 
-  mountTable(table)
+  fixture.mount()
   for (const row of [headers, cells, totals]) assert.deepEqual(padding(row), ['66px', '215px', '0px', '0px', '0px', '0px'])
   assert.deepEqual(headers.map(item => item.dataset.contentAlign), ['left', 'left', 'right', 'center', 'center', 'left'])
-  assert.equal(empty.style.values['--content-extra-pad'], '999px', 'merged empty rows must not be treated as a column')
+  assert.equal(empty.style.getPropertyValue('--content-extra-pad'), '999px', 'merged empty rows must not be treated as a column')
 
   cells[5].textContent = '0'
-  contentTable.updated(table, {})
+  fixture.update()
   assert.equal(padding(headers)[5], '66px', 'zero is valid data, not a missing-value placeholder')
   assert.equal(padding(cells)[5], '66px')
   assert.equal(padding(totals)[5], '66px')
 
-  table.parentElement.clientWidth = 600
-  contentTable.updated(table, {})
+  fixture.geometry.width = 600
+  fixture.update()
   for (const row of [headers, cells, totals]) assert.deepEqual(padding(row), ['6px', '35px', '0px', '0px', '0px', '6px'])
 
   for (const item of [...cells, ...totals]) item.textContent = '--'
-  contentTable.updated(table, {})
+  fixture.update()
   for (const row of [headers, cells, totals]) assert.deepEqual(padding(row), headers.map(() => '0px'))
 })
 
 test('cached tables disconnect and restore exactly one ResizeObserver', () => {
-  const OriginalResizeObserver = globalThis.ResizeObserver
-  const observers = []
-  globalThis.ResizeObserver = class {
-    constructor(callback) {
-      this.callback = callback
-      this.connected = false
-      observers.push(this)
-    }
+  const observers: { connected: boolean }[] = []
+  vi.stubGlobal('ResizeObserver', class {
+    connected = false
+    constructor() { observers.push(this) }
     observe() { this.connected = true }
     disconnect() { this.connected = false }
-  }
-  const table = {
-    classList: { add() {} },
-    style: { setProperty() {} },
-    parentElement: { clientWidth: 800 },
-    tHead: { rows: [{ cells: [] }] },
-    tBodies: [],
-    isConnected: true,
-  }
-
-  try {
-    mountTable(table, { value: true })
-    assert.equal(observers.filter((observer) => observer.connected).length, 1)
-    contentTable.updated(table, { value: true, oldValue: true })
-    assert.equal(observers.filter((observer) => observer.connected).length, 1)
-    contentTable.updated(table, { value: false, oldValue: true })
-    assert.equal(observers.filter((observer) => observer.connected).length, 0)
-    contentTable.updated(table, { value: true, oldValue: false })
-    assert.equal(observers.filter((observer) => observer.connected).length, 1)
-    contentTable.beforeUnmount(table)
-    assert.equal(observers.filter((observer) => observer.connected).length, 0)
-  } finally {
-    globalThis.ResizeObserver = OriginalResizeObserver
-  }
+  })
+  const fixture = tableFixture([], [], { width: 800 })
+  const active = () => observers.filter(observer => observer.connected).length
+  fixture.mount(true)
+  assert.equal(active(), 1)
+  fixture.update(true, true)
+  assert.equal(active(), 1)
+  fixture.update(false, true)
+  assert.equal(active(), 0)
+  fixture.update(true, false)
+  assert.equal(active(), 1)
+  fixture.unmount()
+  assert.equal(active(), 0)
 })
 
-
-
-
-
 test('explicit field alignment reaches headings, placeholders and totals with safe hover text', () => {
-  const cell = (textContent, align) => ({ textContent, colSpan: 1, dataset: align ? { contentAlign: align } : {} })
   const headers = [cell('船号'), cell('切割时长', 'right'), cell('状态', 'center'), cell('操作', 'center')]
   headers[3].dataset.contentAction = 'true'
   const cells = [cell('00123456'), cell('--'), cell('已完成'), cell('编辑')]
   cells[0].title = '现有的完整船号说明'
   const totals = [cell('汇总'), cell('12345:59:59'), cell('--'), cell('--')]
-  const empty = cell('暂无数据'); empty.colSpan = 4
-  const table = { dataset: { contentColumns: 'left right center actions' }, classList: { add() {} }, tHead: { rows: [{ cells: headers }] }, tBodies: [{ rows: [{ cells }, { cells: [empty] }] }], tFoot: { rows: [{ cells: totals }] } }
-  mountTable(table)
+  const empty = cell('暂无数据', '', 4)
+  const fixture = tableFixture(headers, [cells, [empty]], { alignments: 'left right center actions', totals })
+  fixture.mount()
   for (const row of [headers, cells, totals]) assert.deepEqual(row.map(c => c.dataset.contentAlign), ['left', 'right', 'center', 'center'])
   assert.equal(cells[3].dataset.contentAction, 'true')
   assert.equal(cells[0].title, '现有的完整船号说明')
   assert.equal(cells[1].title, '--')
   cells[1].textContent = '99999:59:59'
-  contentTable.updated(table, {})
+  fixture.update()
   assert.equal(cells[1].title, '99999:59:59')
   assert.equal(totals[1].title, '12345:59:59')
-  assert.deepEqual(empty.dataset, {})
+  assert.deepEqual(Object.keys(empty.dataset), [])
 })
 
 
 test('action tracks reserve the complete button group including padding and margins', () => {
-  const cell = textContent => ({ textContent, colSpan: 1, dataset: {}, children: [] })
-  const headers = [cell('文件名'), cell('程序号'), cell('操作')]
+  const headers = ['文件名', '程序号', '操作'].map(label => cell(label, '', 1, true))
   const cells = [cell('A'.repeat(40)), cell('B'.repeat(40)), cell('立即执行 编辑 删除')]
-  cells[2].children = [{ getBoundingClientRect: () => ({ width: 176 }) }]
-  const createElement = tag => ({ tagName: tag.toUpperCase(), dataset: {}, children: [], style: { setProperty() {} }, appendChild(child) { this.children.push(child) } })
-  let minimumWidth = 0
-  const table = {
-    dataset: { contentColumns: 'left left actions' }, classList: { add() {} },
-    style: { setProperty: (name, value) => { if (name === '--content-table-min-width') minimumWidth = parseFloat(value) } },
-    parentElement: { clientWidth: 600 }, children: [], insertBefore(node) { this.children.push(node) },
-    ownerDocument: { createElement, defaultView: { getComputedStyle: () => ({ paddingLeft: '12px', paddingRight: '12px', marginLeft: '4px', marginRight: '4px' }) } },
-    tHead: { rows: [{ cells: headers }] }, tBodies: [{ rows: [{ cells }] }],
-  }
-  mountTable(table)
+  const buttons = document.createElement('span')
+  buttons.style.margin = '0 4px'
+  vi.spyOn(buttons, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 176, 24))
+  cells[2].style.padding = '0 12px'
+  cells[2].append(buttons)
+  const fixture = tableFixture(headers, [cells], { width: 600, alignments: 'left left actions' })
+  fixture.mount()
+  const minimumWidth = parseFloat(fixture.table.style.getPropertyValue('--content-table-min-width'))
   assert.ok(minimumWidth >= 864, 'two long identifiers plus the complete action group must fit without clipping')
 })

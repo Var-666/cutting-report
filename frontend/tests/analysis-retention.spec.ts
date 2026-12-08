@@ -4,49 +4,56 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { KeepAlive, h, nextTick, ref } from 'vue'
 import { resetDeviceContext, selectDevice, setDeviceCatalog } from '../src/api/deviceContext'
+import type { ReportAnalysis as Analysis } from '../src/api/generated/types.gen'
 import AnalysisPanel from '../src/components/AnalysisPanel.vue'
 import ReportAnalysis from '../src/components/ReportAnalysis.vue'
 import ReportJobStatus from '../src/components/ReportJobStatus.vue'
 import AutomationRunProgress from '../src/components/automation/AutomationRunProgress.vue'
+import { cuttingLine, deferred } from './type-fixtures'
 
-const result = (time, overview = time) => ({
+const result = (time: string, overview = time): Analysis => ({
   status: 'success', mode: 'model', overview, facts: [], data_version: 'v1.v1', cached: true,
-  generated_at: `2026-10-21T${time}:00+08:00`,
+  generated_at: `2026-10-21T${time}:00+08:00`, features: '', alerts: '', suggestions: '',
 })
-const data = value => Response.json({ success: true, data: value })
-const failure = (detail, status = 502, headers) => Response.json({ detail }, { status, headers })
+const data = (value: unknown) => Response.json({ success: true, data: value })
+const failure = (detail: string, status = 502, headers?: HeadersInit) => Response.json({ detail }, { status, headers })
 
 enableAutoUnmount(afterEach)
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
-  setDeviceCatalog({ default_device_id: 'Cutter01', items: ['Cutter01', 'Cutter02'].map(id => ({ id })) })
+  setDeviceCatalog({ default_device_id: 'Cutter01', items: ['Cutter01', 'Cutter02'].map(cuttingLine) })
 })
 afterEach(() => {
   vi.useRealTimers()
   resetDeviceContext()
 })
 
+type Props = InstanceType<typeof AnalysisPanel>['$props']
+type Send = () => Response | Promise<Response>
+type Read = { query: Record<string, string>; signal?: AbortSignal | null }
+
 function openPanel({ props: initial = {}, latest = () => data(null), generate = () => data(result('10:00')),
-  version = () => data({ data_version: 'v1.v1' }) } = {}) {
-  const props = ref({ reportType: 'workshop', reportDate: '2026-10-21', ready: true, dataVersion: 'v1', versionCheckEnabled: true, ...initial })
+  version = () => data({ data_version: 'v1.v1' }) }: {
+  props?: Partial<Props>; latest?: Send; generate?: Send; version?: Send;
+} = {}) {
+  const props = ref<Props>({ reportType: 'workshop', reportDate: '2026-10-21', ready: true, dataVersion: 'v1', versionCheckEnabled: true, ...initial })
   const shown = ref(true)
-  const requests = { latest: [], generate: [], version: [] }
+  const requests: { latest: Read[]; generate: (Read & { body: Record<string, unknown> })[]; version: Read[] } = { latest: [], generate: [], version: [] }
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = new URL(String(input), 'http://localhost')
     if (url.pathname.endsWith('/cancel')) return data({})
-    const request = { query: Object.fromEntries(url.searchParams), signal: init.signal }
+    const request = { query: Object.fromEntries(url.searchParams), signal: init?.signal }
     if (url.pathname === '/api/v1/analysis/latest') {
       requests.latest.push(request)
-      return latest(request)
+      return latest()
     }
     if (url.pathname === '/api/v1/analysis/version') {
       requests.version.push(request)
-      return version(request)
+      return version()
     }
-    if (url.pathname === '/api/v1/analysis' && init.method === 'POST') {
-      request.body = JSON.parse(init.body)
-      requests.generate.push(request)
-      return generate(request)
+    if (url.pathname === '/api/v1/analysis' && init?.method === 'POST') {
+      requests.generate.push({ ...request, body: JSON.parse(String(init.body)) })
+      return generate()
     }
     throw new Error(`Unexpected request ${url.pathname}`)
   })
@@ -54,13 +61,13 @@ function openPanel({ props: initial = {}, latest = () => data(null), generate = 
   const wrapper = mount({
     render: () => h(KeepAlive, {}, { default: () => shown.value ? h(AnalysisPanel, { ...props.value, onRefreshReport: refreshed }) : null }),
   })
-  function button(label) {
-    const found = wrapper.findAll('button').find(control => control.text() === label)
+  function button(label: string) {
+    const found = wrapper.findAll<HTMLButtonElement>('button').find(control => control.text() === label)
     if (!found) throw new Error(`Missing analysis action ${label}`)
     return found
   }
   return { wrapper, requests, refreshed, shown, button,
-    change: async values => { props.value = { ...props.value, ...values }; await nextTick() },
+    change: async (values: Partial<Props>) => { props.value = { ...props.value, ...values }; await nextTick() },
     tick: async (ms = 10_000) => { await vi.advanceTimersByTimeAsync(ms); await flushPromises() },
   }
 }
@@ -111,26 +118,26 @@ test('a conflict asks the page to refresh the source and shows synchronization f
 })
 
 test('a pending version check is aborted when hidden and its late response cannot trigger refresh', async () => {
-  let finish
-  const page = openPanel({ latest: () => data(result('10:00')), version: () => new Promise(resolve => { finish = resolve }) })
+  const pending = deferred<Response>()
+  const page = openPanel({ latest: () => data(result('10:00')), version: () => pending.promise })
   await flushPromises()
   await page.tick(300_000)
   expect(page.requests.version).toHaveLength(1)
   page.shown.value = false
   await nextTick()
-  expect(page.requests.version[0].signal.aborted).toBe(true)
-  finish(data({ data_version: 'v3.v3' }))
+  expect(page.requests.version[0].signal?.aborted).toBe(true)
+  pending.resolve(data({ data_version: 'v3.v3' }))
   await flushPromises()
   expect(page.refreshed).not.toHaveBeenCalled()
 })
 
 test('cached analysis is visible before the report loads and remains visible through a failed read and manual refresh', async () => {
   let latest = data(result('09:55', '上一份成功分析'))
-  let finish
+  const pending = deferred<Response>()
   const page = openPanel({
     props: { ready: false, prefetchLatest: true, dataVersion: '' },
     latest: () => latest,
-    generate: () => new Promise(resolve => { finish = resolve }),
+    generate: () => pending.promise,
   })
   await flushPromises()
   expect(page.wrapper.text()).toContain('上一份成功分析')
@@ -144,7 +151,7 @@ test('cached analysis is visible before the report loads and remains visible thr
   expect(page.wrapper.text()).toContain('上一份成功分析')
   expect(page.wrapper.text()).not.toContain('正在整理报表指标')
   expect(page.requests.generate[0].body).toMatchObject({ force: true, data_version: 'v2.v2' })
-  finish(data({ ...result('10:05', '新分析'), data_version: 'v2.v2' }))
+  pending.resolve(data({ ...result('10:05', '新分析'), data_version: 'v2.v2' }))
   await flushPromises()
   expect(page.wrapper.text()).toContain('新分析')
 })
@@ -202,12 +209,12 @@ test('an older background snapshot cannot replace a manual model refresh', async
 })
 
 test('switching devices or report dates cancels an old snapshot and ignores its late result', async () => {
-  const pending = []
+  const pending: ((value: Response) => void)[] = []
   const page = openPanel({ latest: () => new Promise(resolve => pending.push(resolve)) })
   await flushPromises()
   selectDevice('Cutter02')
   await flushPromises()
-  expect(page.requests.latest[0].signal.aborted).toBe(true)
+  expect(page.requests.latest[0].signal?.aborted).toBe(true)
   expect(page.requests.latest[1].query.device_id).toBe('Cutter02')
   pending[1](data(result('10:00', '二号机分析')))
   pending[0](data(result('10:01', '一号机分析')))
@@ -262,11 +269,11 @@ test.each([true, false])('a temporarily unavailable analysis respects the server
 
 test('same-query updates and failures preserve the visible result but a different range clears it', async () => {
   let first = true
-  let finish
+  const pending = deferred<Response>()
   const page = openPanel({
     props: { versionCheckEnabled: false },
     generate: () => {
-      if (!first) return new Promise(resolve => { finish = resolve })
+      if (!first) return pending.promise
       first = false
       return data(result('10:00', '此前结果'))
     },
@@ -274,7 +281,7 @@ test('same-query updates and failures preserve the visible result but a differen
   await flushPromises()
   await page.change({ dataVersion: 'v2' })
   expect(page.wrapper.text()).toContain('此前结果')
-  finish(failure('模型暂时不可用'))
+  pending.resolve(failure('模型暂时不可用'))
   await flushPromises()
   expect(page.wrapper.text()).toContain('此前结果')
   expect(page.wrapper.get('[role="alert"]').text()).toContain('模型暂时不可用')
@@ -286,9 +293,11 @@ test('waiting report and automation progress are visible without download or mai
   const job = mount(ReportJobStatus, { props: { job: { report_id: 'waiting', report_type: 'leadership',
     status: 'pending', stage_message: '等待智能分析完成，系统将自动重试', ai_status: 'waiting' } } })
   expect(job.text()).toContain('等待智能分析完成')
-  expect(job.text()).not.toMatch(/打开报告|下载 HTML|暂不可用/)
+  expect(job.find('a').exists()).toBe(false)
+  expect(job.text()).not.toContain('暂不可用')
   const run = mount(AutomationRunProgress, { props: { execution: { schedule_id: 'schedule',
     schedule_name: '每日生产报告', status: 'analysis_wait' } } })
   expect(run.text()).toContain('等待智能分析成功，后台将自动重试')
-  expect(run.text()).not.toMatch(/邮件已发送|执行失败/)
+  expect(run.get('section').attributes('aria-busy')).toBe('true')
+  expect(run.find('[role="alert"]').exists()).toBe(false)
 })

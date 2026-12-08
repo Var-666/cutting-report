@@ -1,4 +1,4 @@
-import type { CuttingFile, PublicProductionLine, WeldingSummary } from '../src/api/generated/types.gen'
+import type { CuttingFile, PublicProductionLine, WeldingMeta, WeldingSummary } from '../src/api/generated/types.gen'
 
 export function cuttingLine(id: string): PublicProductionLine {
   return { id, type: 'cutting', enabled: true, name: id, source_key: 'test-source',
@@ -27,6 +27,14 @@ export const emptyWeldingSummary = {
   unknown_length_m: 0, wrap_length_m: 0, completed_part_count: null, arc_rate: null,
   weld_rate: null, additional_wrap_length_m: null,
 } satisfies WeldingSummary
+
+export function weldingMeta(changes: Partial<WeldingMeta> = {}): WeldingMeta {
+  return {
+    line_key: 'welding', timezone: 'Asia/Shanghai', calculated_at: '2026-08-21T00:00:00+08:00',
+    data_updated_at: {}, devices: [], units: {}, pending_metrics: {}, quality: {},
+    unlinked_part_count: 0, ambiguous_part_count: 0, notices: [], ...changes,
+  }
+}
 
 export function deferred<T>() {
   let resolve: (value: T) => void = () => { throw new Error('Request was not started') }

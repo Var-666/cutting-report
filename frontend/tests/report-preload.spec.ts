@@ -13,35 +13,40 @@ import { resetDeviceContext, setDeviceCatalog, selectDevice, getDeviceId } from 
 import { deviceSelection } from '../src/state/devices.ts'
 import { getWeldingReport } from '../src/api/welding.ts'
 import { weldingProductionQuery } from '../src/utils/weldingRouteState.ts'
+import { cuttingLine, deferred, weldingLine } from './type-fixtures'
+import type { User } from '../src/types/auth'
 
 const originalFetch = globalThis.fetch
 const originalLocation = Object.getOwnPropertyDescriptor(globalThis, 'location')
-const admin = { user_id: 'admin-1', role: 'admin' }
+const admin: User = { user_id: 'admin-1', username: 'admin', display_name: '管理员', role: 'admin', active: true }
+const worker: User = { user_id: 'worker-1', username: 'worker', display_name: '工人', role: 'worker', active: true }
 const today = reportToday()
 const month = today.slice(0, 7)
-const response = (data) => Response.json({ success: true, data })
-function mockApi(override = () => undefined) {
+const currentSystemVersion = () => session.systemInfo?.version
+const response = (data: unknown) => Response.json({ success: true, data })
+function mockApi(override: (url: string, options: RequestInit) => Response | Promise<Response> | undefined = () => undefined) {
   Object.defineProperty(globalThis, 'location', { configurable: true, value: { pathname: '/admin/cutting/home', search: '' } })
-  const calls = []
-  if (!getDeviceId()) setDeviceCatalog({ default_device_id: 'Cutter01', items: [{ id: 'Cutter01' }] })
-  globalThis.fetch = async (url, options) => {
+  const calls: { url: string; options: RequestInit }[] = []
+  if (!getDeviceId()) setDeviceCatalog({ default_device_id: 'Cutter01', items: [cuttingLine('Cutter01')] })
+  globalThis.fetch = async (input, options = {}) => {
+    const url = String(input)
     calls.push({ url, options })
     const custom = override(url, options)
     if (custom !== undefined) return custom
     if (url.includes('latest-date')) return response({ report_date: today })
     if (url === '/api/v1/auth/status') return response({ user: admin, setup_required: false })
-    if (url === '/api/v1/devices' || url === '/api/v1/production-lines') return response({ default_device_id: 'Cutter01', items: [{ id: 'Cutter01' }] })
+    if (url === '/api/v1/devices' || url === '/api/v1/production-lines') return response({ default_device_id: 'Cutter01', items: [cuttingLine('Cutter01')] })
     return response({ report_date: today, items: [], total: 0 })
   }
   return calls
 }
-afterEach(() => { stopReportPreload(); resetDeviceContext(); globalThis.fetch = originalFetch; if (originalLocation) Object.defineProperty(globalThis, 'location', originalLocation); else delete globalThis.location })
+afterEach(() => { stopReportPreload(); resetDeviceContext(); globalThis.fetch = originalFetch; if (originalLocation) Object.defineProperty(globalThis, 'location', originalLocation); else Reflect.deleteProperty(globalThis, 'location') })
 
 test('restored welding sessions on the old overview URL preload and share the report read', async () => {
-  let complete
+  const report = deferred<Response>()
   const calls = mockApi(url => {
-    if (url === '/api/v1/production-lines') return response({ default_device_id: 'welding', items: [{ id: 'welding', type: 'welding' }] })
-    if (url.includes('/welding/jobs?')) return new Promise(resolve => { complete = resolve })
+    if (url === '/api/v1/production-lines') return response({ default_device_id: 'welding', items: [weldingLine('welding')] })
+    if (url.includes('/welding/jobs?')) return report.promise
   })
   globalThis.location.pathname = '/admin/welding/home'
   globalThis.location.search = '?device_no=0'
@@ -51,7 +56,7 @@ test('restored welding sessions on the old overview URL preload and share the re
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(calls.filter(call => call.url.includes('/welding/jobs?')).length, 1)
   assert.ok(calls.every(call => !/leadership-report|energy-report|\/reports\?|\/welding\/dashboard/.test(call.url)))
-  complete(response({ data_version: 'welding-report' }))
+  report.resolve(response({ data_version: 'welding-report' }))
   assert.equal((await page).data_version, 'welding-report')
   await startReportPreload(admin)
   assert.deepEqual(reportPreload.items, [{ key: 'welding', label: '焊接报表', status: 'ready' }])
@@ -59,7 +64,7 @@ test('restored welding sessions on the old overview URL preload and share the re
 
 test('old daily welding bookmarks preload the production table', async () => {
   const calls = mockApi()
-  setDeviceCatalog({ default_device_id: 'welding', items: [{ id: 'welding', type: 'welding' }] })
+  setDeviceCatalog({ default_device_id: 'welding', items: [weldingLine('welding')] })
   await startReportPreload(admin, { pathname: '/admin/welding/reports/daily' })
   assert.equal(calls.length, 1)
   assert.ok(calls[0].url.startsWith('/api/v1/welding/jobs?'))
@@ -67,7 +72,7 @@ test('old daily welding bookmarks preload the production table', async () => {
 
 test('the unified welding URL preloads the job table and its project filter', async () => {
   const calls = mockApi()
-  setDeviceCatalog({ default_device_id: 'welding', items: [{ id: 'welding', type: 'welding' }] })
+  setDeviceCatalog({ default_device_id: 'welding', items: [weldingLine('welding')] })
   globalThis.location.pathname = '/admin/welding/reports'
   globalThis.location.search = '?project_no=P1'
   await startReportPreload(admin)
@@ -83,8 +88,8 @@ test('snapshot synchronization forwards cancellation and invalidates the task ca
   await generateWorkshopDailyReport(today, { signal: controller.signal })
   await listWorkshopTasks({ reportDate: today })
   const sync = calls.find((call) => call.url === '/api/v1/workshop/reports?device_id=Cutter01')
-  assert.equal(sync.options.signal, controller.signal)
-  assert.equal(sync.options.method, 'POST')
+  assert.equal(sync?.options.signal, controller.signal)
+  assert.equal(sync?.options.method, 'POST')
   assert.equal(calls.filter((call) => call.url.includes('/workshop/tasks?')).length, 2)
 })
 
@@ -110,7 +115,7 @@ test('admin home warms only its own overview and history', async () => {
 
 test('worker preloads only workshop and uses worker sorting', async () => {
   const calls = mockApi()
-  await startReportPreload({ user_id: 'worker-1', role: 'worker' })
+  await startReportPreload(worker)
   assert.equal(calls.length, 2)
   assert.ok(calls.every((c) => c.url.startsWith('/api/v1/workshop/')))
   assert.ok(calls.some((c) => c.url.includes('sort_mode=worker')))
@@ -141,21 +146,21 @@ test('one unavailable report does not stop others; failed pages can retry', asyn
     if (fail && url.includes('leadership-report')) return Promise.reject(new Error('offline'))
   })
   await startReportPreload(admin, { pathname: '/admin/cutting/home' })
-  assert.equal(reportPreload.items.find((i) => i.key === 'leadership').status, 'failed')
+  assert.equal(reportPreload.items.find((i) => i.key === 'leadership')?.status, 'failed')
   assert.equal(reportPreload.items.filter((i) => i.status === 'ready').length, 1)
   fail = false
   assert.ok(await getLeadershipReport(month))
 })
 
 test('logout during latest-date request prevents follow-on warmup even if fetch ignores abort', async () => {
-  let finish
+  const latest = deferred<Response>()
   const calls = mockApi((url) => {
-    if (url.includes('latest-date')) return new Promise((done) => { finish = done })
+    if (url.includes('latest-date')) return latest.promise
   })
-  const pending = startReportPreload({ user_id: 'worker-1', role: 'worker' })
+  const pending = startReportPreload(worker)
   await new Promise((done) => setImmediate(done))
   stopReportPreload()
-  finish(response({ report_date: today }))
+  latest.resolve(response({ report_date: today }))
   await pending
   assert.equal(calls.filter((call) => call.url.includes('latest-date')).length, 1)
   assert.equal(calls.filter((call) => call.url.includes('/requests/') && call.url.endsWith('/cancel')).length, 1)
@@ -187,22 +192,22 @@ test('forced leadership reads bypass preload cache; daily snapshots invalidate m
 test('a forced energy range refresh replaces the normal cached view', async () => {
   let version = 0
   const calls = mockApi((url) => {
-    if (url.includes('/energy-report/range?')) return response({ version: ++version })
+    if (url.includes('/energy-report/range?')) return response({ task_report: { analysis_source_version: String(++version) } })
   })
 
   const first = await getEnergyRange(today, today)
   const refreshed = await getEnergyRange(today, today, { force: true })
   const reused = await getEnergyRange(today, today)
 
-  assert.equal(first.version, 1)
-  assert.equal(refreshed.version, 2)
-  assert.equal(reused.version, 2)
+  assert.equal(first.task_report.analysis_source_version, '1')
+  assert.equal(refreshed.task_report.analysis_source_version, '2')
+  assert.equal(reused.task_report.analysis_source_version, '2')
   assert.equal(calls.filter((c) => c.url.includes('/energy-report/range?')).length, 2)
 })
 
 test('confirmation, revocation and correction invalidate cached workshop rows', async () => {
   const calls = mockApi()
-  await startReportPreload({ user_id: 'worker-1', role: 'worker' })
+  await startReportPreload(worker)
   await confirmWorkshopTasks(['task-1'], today, { 'task-1': 1 })
   await listWorkshopTasks({ reportDate: today, sortMode: 'worker' })
   await revokeWorkshopTask('task-1', today, '误确认')
@@ -212,49 +217,51 @@ test('confirmation, revocation and correction invalidate cached workshop rows', 
   assert.equal(calls.filter((c) => c.url.includes('/workshop/tasks?')).length, 4)
   const revoke = calls.find((c) => c.url.includes('/workshop/tasks/task-1/revoke?'))
   const correction = calls.find((c) => c.url.includes('/workshop/tasks/task-1/correct?'))
-  assert.equal(JSON.parse(revoke.options.body).reason, '误确认')
-  assert.equal(JSON.parse(correction.options.body).worker_id, 'worker-2')
+  assert.equal(JSON.parse(String(revoke?.options.body)).reason, '误确认')
+  assert.equal(JSON.parse(String(correction?.options.body)).worker_id, 'worker-2')
 })
 
 test('login and restored sessions only warm the active route without waiting for health', async () => {
-  let finishHealth
+  const oldHealth = deferred<Response>()
+  const newHealth = deferred<Response>()
+  const replies = [oldHealth.promise, newHealth.promise]
   const calls = mockApi((url) => {
-    if (url.includes('/health')) return new Promise((done) => { finishHealth = done })
+    if (url.includes('/health')) return replies.shift()
   })
   await completeAuthentication(admin)
-  assert.equal(session.user.user_id, admin.user_id)
+  assert.equal(session.user?.user_id, admin.user_id)
   assert.equal(session.ready, true)
   assert.equal(session.systemInfo, null)
   await startReportPreload(admin)
   assert.ok(calls.some((c) => c.url.includes('leadership-report')))
   assert.ok(calls.every((c) => !c.url.includes('energy-report')))
   await endSession()
-  finishHealth(response({ version: 'stale' }))
+  oldHealth.resolve(response({ version: 'stale' }))
   await new Promise((done) => setImmediate(done))
   assert.equal(session.systemInfo, null)
   assert.equal(reportPreload.identity, '')
   await loadSession({ force: true })
-  assert.equal(session.user.user_id, admin.user_id)
+  assert.equal(session.user?.user_id, admin.user_id)
   await new Promise((done) => setImmediate(done))
   assert.equal(reportPreload.identity, `admin:${admin.user_id}`)
   await startReportPreload(admin)
-  finishHealth(response({ version: 'current' }))
+  newHealth.resolve(response({ version: 'current' }))
   await new Promise((done) => setImmediate(done))
-  assert.equal(session.systemInfo.version, 'current')
+  assert.equal(currentSystemVersion(), 'current')
 })
 
 test('session restoration validates the saved device before any report warmup', async () => {
-  setDeviceCatalog({ default_device_id: 'Cutter01', items: [{ id: 'Cutter01' }, { id: 'Cutter02' }] })
+  setDeviceCatalog({ default_device_id: 'Cutter01', items: ['Cutter01', 'Cutter02'].map(cuttingLine) })
   selectDevice('Cutter02')
-  let finishCatalog
+  const catalog = deferred<Response>()
   const calls = mockApi((url) => {
-    if (url === '/api/v1/production-lines') return new Promise((done) => { finishCatalog = done })
+    if (url === '/api/v1/production-lines') return catalog.promise
   })
   await loadSession({ force: true })
   assert.equal(session.ready, true)
   assert.equal(reportPreload.identity, '')
   assert.ok(calls.every((call) => !/leadership-report|\/reports\?/.test(call.url)))
-  finishCatalog(response({ default_device_id: 'Cutter01', items: [{ id: 'Cutter01' }, { id: 'Cutter02' }] }))
+  catalog.resolve(response({ default_device_id: 'Cutter01', items: ['Cutter01', 'Cutter02'].map(cuttingLine) }))
   await new Promise((done) => setImmediate(done))
   await startReportPreload(admin)
   const reports = calls.filter((call) => /leadership-report|\/reports\?/.test(call.url))
@@ -263,47 +270,53 @@ test('session restoration validates the saved device before any report warmup', 
 })
 
 test('restored-session preload shares home queries already started when the device becomes ready', async () => {
-  let finishCatalog
-  const pending = []
+  const catalog = deferred<Response>()
+  const pending: { url: string; resolve: (response: Response) => void; signal: AbortSignal }[] = []
   const calls = mockApi((url, options) => {
-    if (url === '/api/v1/production-lines') return new Promise((done) => { finishCatalog = done })
+    if (url === '/api/v1/production-lines') return catalog.promise
     if (/leadership-report|\/reports\?|energy-report\/month\?/.test(url)) {
       return new Promise((resolve, reject) => {
-        pending.push({ url, resolve, signal: options.signal })
-        options.signal.addEventListener('abort', () => reject(new DOMException('请求已取消', 'AbortError')), { once: true })
+        const signal = options.signal
+        assert.ok(signal)
+        pending.push({ url, resolve, signal })
+        signal.addEventListener('abort', () => reject(new DOMException('请求已取消', 'AbortError')), { once: true })
       })
     }
   })
-  let home
+  const home = deferred<PromiseSettledResult<unknown>[]>()
+  let loading: Promise<PromiseSettledResult<unknown>[]> | undefined
   const stop = watch(() => deviceSelection.ready, (ready) => {
-    if (ready) home = Promise.allSettled([
+    if (ready) {
+      loading = Promise.allSettled([
       getLeadershipReport(month),
       listReports({ page: 1, pageSize: 10 }),
-      getEnergyMonth(month),
-    ])
+        getEnergyMonth(month),
+      ])
+      loading.then(home.resolve, home.reject)
+    }
   })
   try {
     await loadSession({ force: true })
-    finishCatalog(response({ default_device_id: 'Cutter01', items: [{ id: 'Cutter01' }] }))
+    catalog.resolve(response({ default_device_id: 'Cutter01', items: [cuttingLine('Cutter01')] }))
     await new Promise((done) => setImmediate(done))
     await nextTick()
-    assert.ok(home, 'the home page must start loading after device readiness')
+    assert.ok(loading, 'the home page must start loading after device readiness')
     assert.equal(pending.length, 3, 'preload must reuse the three pending home queries')
     assert.ok(pending.every((item) => !item.signal.aborted), 'starting preload must not cancel home data reads')
     for (const item of pending) item.resolve(response({ items: [], total: 0 }))
-    assert.ok((await home).every((result) => result.status === 'fulfilled'))
+    assert.ok((await home.promise).every((result) => result.status === 'fulfilled'))
     await startReportPreload(admin)
     assert.ok(reportPreload.items.every((item) => item.status === 'ready'))
     assert.equal(calls.filter((call) => /leadership-report|\/reports\?|energy-report\/month\?/.test(call.url)).length, 3)
   } finally {
     stop()
     for (const item of pending) item.resolve(response({ items: [], total: 0 }))
-    await home
+    await loading
   }
 })
 
 test('a device removed from configuration is never used for restored report warmup', async () => {
-  setDeviceCatalog({ default_device_id: 'Cutter01', items: [{ id: 'Cutter01' }, { id: 'Cutter02' }] })
+  setDeviceCatalog({ default_device_id: 'Cutter01', items: ['Cutter01', 'Cutter02'].map(cuttingLine) })
   selectDevice('Cutter02')
   const calls = mockApi()
   await loadSession({ force: true })
@@ -322,9 +335,9 @@ test('file pages do not start unrelated report preload jobs', async () => {
   assert.equal(calls.length, 0)
 })
 
-for (const type of ['cutting', 'welding']) test(`shared home never preloads the remembered ${type} line`, async () => {
+for (const line of [cuttingLine('remembered'), weldingLine('remembered')]) test(`shared home never preloads the remembered ${line.type} line`, async () => {
   const calls = mockApi()
-  setDeviceCatalog({ default_device_id: 'remembered', items: [{ id: 'remembered', type }] })
+  setDeviceCatalog({ default_device_id: 'remembered', items: [line] })
   await startReportPreload(admin, { pathname: '/admin/home' })
   assert.equal(calls.length, 0)
   assert.deepEqual(reportPreload.items, [])

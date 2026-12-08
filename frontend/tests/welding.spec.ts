@@ -2,17 +2,21 @@ import { renderComponent } from './vue-component-helpers.mjs'
 import { afterEach, beforeEach, test, vi } from 'vitest'
 import assert from 'node:assert/strict'
 import { createPinia, setActivePinia } from 'pinia'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import type { RouteRecordRaw } from 'vue-router'
 import { lineHome, productionGroups, selectedLineType } from '../src/utils/productionLines.ts'
 import { adminMenus } from '../src/router/menus.ts'
 import { analyzeWelding, getLatestWeldingAnalysis, downloadWelding, getWeldingPart, getWeldingReport, weldingQuery } from '../src/api/welding.ts'
 import { weldingDisplay, weldingDailyKpis } from '../src/utils/weldingReport.ts'
 import { weldingRoutes } from '../src/router/weldingRoutes.ts'
 import { setDeviceCatalog, selectDevice } from '../src/api/deviceContext.ts'
+import { getProductionLines } from '../src/api/devices'
 import { reportCache } from '../src/api/reportCache.ts'
 import { REPORT_POLL_INTERVAL, REPORT_POLL_LIMIT } from '../src/api/reportRequests.ts'
 import { parseWeldingRouteQuery, weldingRouteQuery } from '../src/utils/weldingRouteState.ts'
+import { cuttingLine, deferred, weldingLine, weldingMeta } from './type-fixtures'
 
-beforeEach(() => setDeviceCatalog({ default_device_id: 'welding', items: [{ id: 'welding', name: '焊接', type: 'welding' }] }))
+beforeEach(() => setDeviceCatalog({ default_device_id: 'welding', items: [weldingLine('welding')] }))
 afterEach(() => { vi.useRealTimers(); reportCache.clear() })
 
 test('welding KPI layouts preserve zero and missing measurements with their scope notes', async () => {
@@ -22,29 +26,36 @@ test('welding KPI layouts preserve zero and missing measurements with their scop
       title: '焊接长度', value: 0, unit: 'm', precision: 2, variant,
       trendLabel: '仅使用长度、用时均有效的作业',
     })
-    assert.match(html, /aria-label="焊接长度：0\.00 m"/)
+    assert.ok(html.includes('aria-label="焊接长度：0.00 m"'))
     assert.ok(html.includes('仅使用长度、用时均有效的作业'))
     assert.ok(!html.includes('暂无趋势'))
     const missing = await renderComponent('components/HomeKpiCard', { title: '焊接长度', value: null, unit: 'm', variant })
-    assert.match(missing, /aria-label="焊接长度：暂无数据"/)
+    assert.ok(missing.includes('aria-label="焊接长度：暂无数据"'))
     assert.ok(!missing.includes('>m<'))
     const loading = await renderComponent('components/HomeKpiCard', { title: '焊接长度', value: null, unit: 'm', loading: true, variant })
-    assert.match(loading, /aria-label="焊接长度：正在加载"/)
-    assert.match(loading, /aria-label="正在获取生产数据"/)
+    assert.ok(loading.includes('aria-label="焊接长度：正在加载"'))
+    assert.ok(loading.includes('aria-label="正在获取生产数据"'))
   }
 })
 
 test('device types contain independent welding lines without adding a third navigation level', () => {
-  const items = [{ id: 'Cutter01', type: 'cutting', name: '20KW' }, { id: 'Cutter02', type: 'cutting', name: '30KW' }, { id: 'welding', type: 'welding', name: '小组立焊接线' }, { id: 'other-welding', type: 'welding', name: '另一焊接线' }]
+  const items = [cuttingLine('Cutter01'), cuttingLine('Cutter02'), weldingLine('welding'), weldingLine('other-welding')]
   const groups = productionGroups(items)
   assert.deepEqual(groups.map(group => [group.name, group.items.length]), [['切割', 2], ['焊接', 2]])
   assert.equal(selectedLineType(items, 'other-welding'), 'welding')
   assert.equal(selectedLineType(items, 'Cutter01'), 'cutting')
 })
 
-test('business menus isolate cutting capabilities and flatten the welding layout', () => {
-  const routes = [{ path: 'alarms', name: 'alarms', meta: { line: 'cutting', title: '告警' } }, weldingRoutes,
-    { path: 'settings', meta: { title: '设置' }, children: [{ path: 'database', name: 'database', meta: { title: '数据库' } }, { path: 'automation', name: 'automation', meta: { title: '自动化', line: 'cutting' } }] }]
+test('business menus isolate cutting capabilities and flatten the welding layout', async () => {
+  const page = { render: () => null }
+  const routes: RouteRecordRaw[] = [
+    { path: 'alarms', name: 'alarms', component: page, meta: { line: 'cutting', title: '告警' } },
+    weldingRoutes,
+    { path: 'settings', meta: { title: '设置' }, children: [
+      { path: 'database', name: 'database', component: page, meta: { title: '数据库' } },
+      { path: 'automation', name: 'automation', component: page, meta: { title: '自动化', line: 'cutting' } },
+    ] },
+  ]
   const menus = adminMenus(routes, '/admin', 'welding')
   assert.deepEqual(menus.filter(menu => String(menu.key).startsWith('welding-')).map(menu => menu.key), ['welding-report', 'welding-report-history'])
   const text = JSON.stringify(menus)
@@ -52,10 +63,11 @@ test('business menus isolate cutting capabilities and flatten the welding layout
   assert.ok(JSON.stringify(adminMenus(routes)).includes('alarms'))
   assert.ok(!JSON.stringify(adminMenus(routes)).includes('welding-report'))
   assert.ok(!menus.some(menu => menu.label === '智能分析'))
-  const legacyAnalysis = weldingRoutes.children.find(route => route.path === 'analysis')
-  assert.deepEqual(legacyAnalysis.redirect({ query: { start: '2026-09-01', end: '2026-09-02' } }), {
-    name: 'welding-report', query: { start: '2026-09-01', end: '2026-09-02' },
-  })
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/admin', children: routes }] })
+  const query = { start: '2026-09-01', end: '2026-09-02' }
+  await router.push({ path: '/admin/welding/analysis', query })
+  assert.equal(router.currentRoute.value.name, 'welding-report')
+  assert.deepEqual(router.currentRoute.value.query, query)
 })
 
 test('query parameters retain zero device, robot and process codes; unknown is not zero', () => {
@@ -63,7 +75,7 @@ test('query parameters retain zero device, robot and process codes; unknown is n
   assert.equal(weldingDisplay(null, 'completed_part_count'), '待核实')
   assert.equal(weldingDisplay(0, 'weld_length_m'), '0.000')
   assert.equal(weldingDisplay(null, 'weld_length_m'), '未记录')
-  const cards = weldingDailyKpis({ summary: { weld_length_m: 0, involved_part_count: 0 }, meta: { pending_metrics: { job_count: 'pending' } } })
+  const cards = weldingDailyKpis({ summary: { weld_length_m: 0, involved_part_count: 0 }, meta: weldingMeta({ pending_metrics: { job_count: 'pending' } }) })
   assert.equal(cards[1].value, 0)
   assert.equal(cards[2].value, 0)
   assert.equal(cards[3].value, null)
@@ -71,19 +83,18 @@ test('query parameters retain zero device, robot and process codes; unknown is n
 })
 
 test('equivalent query defaults and field order share one HTTP request while filters stay isolated', async t => {
-  let finish
-  const gate = new Promise(resolve => { finish = resolve })
-  const calls = []
+  const gate = deferred<void>()
+  const calls: string[] = []
   vi.spyOn(globalThis, 'fetch').mockImplementation(async url => {
-    calls.push(url)
-    await gate
+    calls.push(String(url))
+    await gate.promise
     return new Response(JSON.stringify({ success: true, data: { data_version: 'shared' } }), { headers: { 'Content-Type': 'application/json' } })
   })
   const first = getWeldingReport('daily', { start: '2026-10-01', end: '2026-10-02' })
   const second = getWeldingReport('daily', { page_size: 20, page: 1, end: '2026-10-02', start: '2026-10-01', descending: true, sort_by: 'time', anomalies_only: false })
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(calls.length, 1)
-  finish()
+  gate.resolve()
   assert.equal(await first, await second)
   await getWeldingReport('daily', { start: '2026-10-01', end: '2026-10-02', device_no: 0 })
   assert.equal(calls.length, 2)
@@ -93,7 +104,7 @@ test('equivalent query defaults and field order share one HTTP request while fil
 
 test('a successful JSON response cannot be downloaded as a PDF', async t => {
   vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('{}', { headers: { 'Content-Type': 'application/json' } }))
-  await assert.rejects(downloadWelding('/api/v1/welding/export', 'test.pdf'), /文件格式不正确/)
+  await assert.rejects(downloadWelding('/api/v1/welding/export', 'test.pdf'), { message: '服务器返回的文件格式不正确，请重试' })
 })
 
 const period = { start: '2026-10-26', end: '2026-10-26' }
@@ -111,7 +122,7 @@ test('welding route parsing validates all boundaries, preserves numeric zero and
   const parts = parseWeldingRouteQuery(all, 'parts', '2026-10-26')
   assert.deepEqual([parts.project_no, parts.section_no, parts.part_no, parts.part_state], ['P', 'SEC', 'PART', 0])
   assert.equal(parts.robot_no, '')
-  for (const kind of ['daily', 'equipment', 'dashboard']) {
+  for (const kind of ['daily', 'equipment', 'dashboard'] as const) {
     const parsed = parseWeldingRouteQuery(all, kind, '2026-10-26')
     assert.equal(parsed.serial_number, '')
     assert.equal(parsed.project_no, '')
@@ -132,10 +143,11 @@ test('welding route parsing validates all boundaries, preserves numeric zero and
   assert.equal(query.descending, 'false')
   assert.equal('project_no' in query, false)
   assert.deepEqual(parseWeldingRouteQuery(query, 'jobs', '2026-10-26'), jobs)
-  for (const [source, expected] of [
+  const states: Array<[Record<string, string>, string | number]> = [
     [{ state: '0' }, 0], [{ state: '3', part_state: '0' }, 0], [{ state: '3', part_state: '4' }, 4],
     [{ state: '3', part_state: '' }, ''], [{ state: '3', part_state: 'bad' }, ''],
-  ]) {
+  ]
+  for (const [source, expected] of states) {
     const restored = parseWeldingRouteQuery(source, 'parts', '2026-10-26')
     assert.equal(restored.part_state, expected)
     const canonical = weldingRouteQuery(source, restored)
@@ -165,11 +177,11 @@ test('source, authentication and network failures remain visible without replay'
 test('latest welding analysis reads cache with the applied scope and cancellation without a model request', async t => {
   const current = new AbortController()
   const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, options) => {
-    const parsed = new URL(url, 'http://localhost')
+    const parsed = new URL(String(url), 'http://localhost')
     assert.equal(parsed.pathname, '/api/v1/welding/analysis/latest')
-    assert.equal(options.method || 'GET', 'GET')
-    assert.equal(options.headers['X-Production-Line'], 'welding')
-    assert.equal(options.signal, current.signal)
+    assert.equal(options?.method || 'GET', 'GET')
+    assert.equal(new Headers(options?.headers).get('X-Production-Line'), 'welding')
+    assert.equal(options?.signal, current.signal)
     assert.equal(parsed.searchParams.get('device_no'), '0')
     assert.equal(parsed.searchParams.get('report_type'), 'jobs')
     assert.equal(parsed.searchParams.get('data_version'), 'a'.repeat(64))
@@ -182,21 +194,24 @@ test('latest welding analysis reads cache with the applied scope and cancellatio
 
 test('reports, details, downloads and analysis never replay a capacity rejection', async t => {
   for (const read of [
-    ...['dashboard', 'daily', 'parts', 'jobs', 'equipment'].map(kind => () => getWeldingReport(kind, period)),
+    ...(['dashboard', 'daily', 'parts', 'jobs', 'equipment'] as const).map(kind => () => getWeldingReport(kind, period)),
     () => getWeldingPart(1, 1),
     () => downloadWelding('/api/v1/welding/export', 'report.pdf'),
     () => analyzeWelding('jobs', period, 'version'),
     () => getLatestWeldingAnalysis('jobs', period, 'version'),
   ]) {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => busyResponse())
-    await assert.rejects(read(), /请求繁忙/)
+    await assert.rejects(read(), { status: 503, message: '焊接数据查询请求繁忙，请稍后重试。' })
     assert.equal(fetchMock.mock.calls.length, 1)
     fetchMock.mockRestore()
   }
 })
 
-test('new line types keep registered labels and destinations', () => {
-  const items = [{ id: 'paint-1', type: 'coating', type_name: '涂装', name: '涂装一线', home_path: '/admin/coating/home' }]
+test('new line types keep registered labels and destinations', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(ok({ default_device_id: 'paint-1', items: [{
+    ...cuttingLine('paint-1'), type: 'coating', type_name: '涂装', name: '涂装一线', home_path: '/admin/coating/home',
+  }] }))
+  const { items } = await getProductionLines()
   assert.equal(productionGroups(items)[0].name, '涂装')
   assert.equal(selectedLineType(items, 'paint-1'), 'coating')
   assert.equal(lineHome(items, 'paint-1'), '/admin/coating/home')
@@ -221,46 +236,46 @@ test('welding table dates preserve timestamps and handle non-date cells', () => 
 })
 
 test('welding paginated reports and part details use ten rows', async t => {
-  for (const kind of ['daily', 'parts', 'jobs', 'equipment']) {
+  for (const kind of ['daily', 'parts', 'jobs', 'equipment'] as const) {
     for (const size of [undefined, '20', '50', 'bad']) {
-      assert.equal(parseWeldingRouteQuery({ page_size: size }, kind, '2026-10-30').page_size, 10)
+      assert.equal(parseWeldingRouteQuery(size === undefined ? {} : { page_size: size }, kind, '2026-10-30').page_size, 10)
     }
   }
   const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ part: { id: 2 }, items: [], total: 0 }))
   await getWeldingPart(2, 3)
-  const url = new URL(fetchMock.mock.calls[0][0], 'http://localhost')
+  const url = new URL(String(fetchMock.mock.calls[0][0]), 'http://localhost')
   assert.equal(url.searchParams.get('page'), '3')
   assert.equal(url.searchParams.get('page_size'), '10')
 })
 
 test('two welding instances use distinct cache entries and explicit request scopes', async (t) => {
   setDeviceCatalog({ default_device_id: 'welding', items: [
-    { id: 'welding', name: '一号焊接', type: 'welding' },
-    { id: 'weld-2', name: '二号焊接', type: 'welding' },
+    weldingLine('welding'), weldingLine('weld-2'),
   ] })
-  const scopes = []
+  const scopes: (string | null)[] = []
   const original = globalThis.fetch
   globalThis.fetch = async (_url, options) => {
-    scopes.push(options.headers['X-Production-Line'])
-    return new Response(JSON.stringify({ success: true, data: { line: scopes.at(-1) } }), { headers: { 'Content-Type': 'application/json' } })
+    const line = new Headers(options?.headers).get('X-Production-Line')
+    scopes.push(line)
+    return ok({ meta: weldingMeta({ line_key: line ?? '' }) })
   }
   t.onTestFinished(() => { globalThis.fetch = original })
   const query = { start: '2026-10-01', end: '2026-10-02' }
-  assert.equal((await getWeldingReport('daily', query)).line, 'welding')
+  assert.equal((await getWeldingReport('daily', query)).meta.line_key, 'welding')
   selectDevice('weld-2')
-  assert.equal((await getWeldingReport('daily', query)).line, 'weld-2')
+  assert.equal((await getWeldingReport('daily', query)).meta.line_key, 'weld-2')
   selectDevice('welding')
-  assert.equal((await getWeldingReport('daily', query)).line, 'welding')
+  assert.equal((await getWeldingReport('daily', query)).meta.line_key, 'welding')
   assert.deepEqual(scopes, ['welding', 'weld-2'])
 })
 
-const ok = data => Response.json({ success: true, data })
+const ok = (data: unknown) => Response.json({ success: true, data })
 
 test('an explicit refresh drops its refresh flag after snapshot preparation and returns the completed data', async () => {
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
-  const urls = []
+  const urls: URL[] = []
   vi.spyOn(globalThis, 'fetch').mockImplementation(async url => {
-    urls.push(new URL(url, 'http://localhost'))
+    urls.push(new URL(String(url), 'http://localhost'))
     return urls.length === 1 ? preparingResponse() : ok({ data_version: 'completed' })
   })
   const pending = getWeldingReport('daily', period, undefined, true)
@@ -286,9 +301,9 @@ test('snapshot preparation stops after 75 checks instead of retrying forever', a
 
 test('aborting a preparation scope does not retry it or affect another filter', async () => {
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
-  const requests = []
+  const requests: (string | null)[] = []
   vi.spyOn(globalThis, 'fetch').mockImplementation(async value => {
-    const url = new URL(value, 'http://localhost')
+    const url = new URL(String(value), 'http://localhost')
     if (url.pathname.endsWith('/cancel')) return Response.json({})
     requests.push(url.searchParams.get('device_no'))
     return requests.at(-1) === '0' ? preparingResponse() : ok({ data_version: 'new-filter' })

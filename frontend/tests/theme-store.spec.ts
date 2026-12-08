@@ -9,6 +9,7 @@ import { renderToString } from '@vue/server-renderer'
 import { getPaletteColorByNumber } from '@sa/color'
 import { resetSetupStore } from '../src/store/plugins/index.ts'
 import { themeSettings } from '../src/theme/settings.ts'
+import { cuttingLine } from './type-fixtures'
 
 const flush = Vue.nextTick
 const flushStorage = () => window.dispatchEvent(new Event('beforeunload'))
@@ -28,13 +29,18 @@ afterEach(() => {
   setActivePinia(undefined)
 })
 
-async function mountTheme(saved) {
+function storedPreference(key: string, storage = localStorage) {
+  const saved = storage.getItem(key)
+  assert.ok(saved, key)
+  return JSON.parse(saved)
+}
+
+async function mountTheme(saved?: Record<string, unknown>) {
   if (saved) localStorage.setItem('cutting:themeSettings', JSON.stringify(saved))
-  const dark = new EventTarget()
-  dark.matches = false
-  vi.stubGlobal('matchMedia', query => query.includes('dark') ? dark : Object.assign(new EventTarget(), { matches: false }))
+  const dark = Object.assign(new EventTarget(), { matches: false })
+  vi.stubGlobal('matchMedia', (query: string) => query.includes('dark') ? dark : Object.assign(new EventTarget(), { matches: false }))
   const { session } = await import('../src/state/session.ts')
-  session.user = { display_name: '测试管理员' }
+  session.user = { user_id: 'admin', username: 'admin', role: 'admin', active: true, display_name: '测试管理员' }
   const { useThemeStore } = await import('../src/store/modules/theme/index.ts')
   const pinia = createPinia().use(resetSetupStore)
   Vue.createApp({}).use(pinia)
@@ -45,8 +51,12 @@ async function mountTheme(saved) {
       dark.matches = true
       dark.dispatchEvent(Object.assign(new Event('change'), { matches: true }))
     },
-    color(property, selector = ':root') {
-      const rule = [...document.getElementById('theme-vars').sheet.cssRules].find(rule => rule.selectorText === selector)
+    color(property: string, selector = ':root') {
+      const sheet = document.querySelector<HTMLStyleElement>('#theme-vars')?.sheet
+      assert.ok(sheet)
+      const rule = [...sheet.cssRules].find((rule): rule is CSSStyleRule =>
+        rule instanceof CSSStyleRule && rule.selectorText === selector)
+      assert.ok(rule, selector)
       return rule.style.getPropertyValue(property).trim()
     },
     close: () => disposePinia(pinia),
@@ -85,7 +95,7 @@ test('official store restores every setting, follows the OS and injects full lig
     await flush()
     assert.equal(document.documentElement.classList.contains('dark'), false)
     flushStorage()
-    assert.equal(JSON.parse(localStorage.getItem('cutting:themeSettings')).themeRadius, 12)
+    assert.equal(storedPreference('cutting:themeSettings').themeRadius, 12)
     assert.deepEqual(Object.keys(JSON.parse(store.settingsJson)).sort(), Object.keys(themeSettings).sort())
   } finally { app.close() }
 })
@@ -101,9 +111,9 @@ test('semantic colors, recommendation algorithm, custom tokens and Naive radius 
     store.themeRadius = 11
     await flush()
     assert.equal(store.themeColors.info, '#06b6d4')
-    assert.equal(store.naiveTheme.common.successColor, '#18a058')
-    assert.equal(store.naiveTheme.common.borderRadius, '11px')
-    assert.equal(store.naiveTheme.Tag.borderRadius, '11px')
+    assert.equal(store.naiveTheme.common?.successColor, '#18a058')
+    assert.equal(store.naiveTheme.common?.borderRadius, '11px')
+    assert.equal(store.naiveTheme.Tag?.borderRadius, '11px')
     store.recommendColor = true
     store.updateThemeColors('primary', '#123abc')
     await flush()
@@ -112,8 +122,9 @@ test('semantic colors, recommendation algorithm, custom tokens and Naive radius 
     await flush()
     assert.equal(app.color('--layout-bg-color'), '230 231 232')
     for (const dark of [false, true]) {
-      let resolved
+      let resolved: ReturnType<typeof useThemeVars>['value'] | undefined
       await renderToString(Vue.createSSRApp({ render: () => Vue.h(NConfigProvider, { theme: dark ? darkTheme : null, themeOverrides: store.naiveTheme }, { default: () => Vue.h({ setup() { resolved = useThemeVars().value; return () => null } }) }) }))
+      assert.ok(resolved)
       assert.equal(resolved.primaryColor, store.themeColor)
       assert.equal(resolved.borderRadius, '11px')
       assert.ok(resolved.cardColor)
@@ -138,14 +149,14 @@ test('reset and preset overrides preserve native behavior and watermark modes ar
     assert.equal(store.watermarkContent, '测试管理员')
     assert.equal(vi.getTimerCount(), 0)
     store.setNaiveThemeOverrides({ common: { borderRadius: '15px' } })
-    assert.equal(store.naiveTheme.common.borderRadius, '15px')
+    assert.equal(store.naiveTheme.common?.borderRadius, '15px')
     store.setThemeLayout('vertical-mix')
     store.themeRadius = 16
     store.resetStore()
     await flush()
     assert.equal(store.layout.mode, themeSettings.layout.mode)
     assert.equal(store.themeRadius, themeSettings.themeRadius)
-    assert.equal(store.naiveTheme.common.borderRadius, '6px')
+    assert.equal(store.naiveTheme.common?.borderRadius, '6px')
   } finally { app.close() }
 })
 
@@ -163,7 +174,7 @@ test('light canvas separates white cards and migrates only the former default to
   }
 })
 
-for (const property of ['localStorage', 'sessionStorage']) {
+for (const property of ['localStorage', 'sessionStorage'] as const) {
   test(`${property} acquisition failure allows startup and preserves stored theme when access recovers`, async () => {
     const browser = window[property]
     localStorage.setItem('cutting:themeSettings', JSON.stringify({ themeScheme: 'dark', themeRadius: 17 }))
@@ -183,7 +194,7 @@ for (const property of ['localStorage', 'sessionStorage']) {
       assert.equal(app.store.darkMode, true)
       access.mockReturnValue(browser)
       flushStorage()
-      assert.equal(JSON.parse(localStorage.getItem('cutting:themeSettings')).themeRadius, 17)
+      assert.equal(storedPreference('cutting:themeSettings').themeRadius, 17)
     } finally { app.close() }
     vi.resetModules()
     const restored = await mountTheme()
@@ -193,7 +204,7 @@ for (const property of ['localStorage', 'sessionStorage']) {
     } finally { restored.close() }
   })
 
-  for (const method of ['getItem', 'setItem', 'removeItem', 'clear']) {
+  for (const method of ['getItem', 'setItem', 'removeItem', 'clear'] as const) {
     test(`${property} ${method} failures keep preferences in memory and preserve native data after recovery`, async () => {
       const browser = window[property]
       browser.setItem('cutting:themeColor', JSON.stringify('#18a058'))
@@ -222,7 +233,7 @@ for (const property of ['localStorage', 'sessionStorage']) {
       assert.equal(storage.get('themeColor'), '#abcdef')
       storage.remove('themeColor')
       assert.equal(storage.get('themeColor'), null)
-      assert.equal(JSON.parse(browser.getItem('cutting:themeColor')), '#18a058')
+      assert.equal(storedPreference('cutting:themeColor', browser), '#18a058')
       assert.equal(browser.getItem('unrelated'), 'preserve')
     })
   }
@@ -237,11 +248,11 @@ test('read access failure during module initialization allows the theme and devi
   const app = await mountTheme()
   try {
     assert.equal(typeof app.store.darkMode, 'boolean')
-    setDeviceCatalog({ default_device_id: 'Cutter01', items: [{ id: 'Cutter01' }, { id: 'Cutter02' }] })
+    setDeviceCatalog({ default_device_id: 'Cutter01', items: ['Cutter01', 'Cutter02'].map(cuttingLine) })
     selectDevice('Cutter02')
     assert.match(deviceUrl('/api/v1/workshop/tasks?report_date=2026-10-27'), /device_id=Cutter02/)
     access.mockRestore()
     flushStorage()
-    assert.equal(JSON.parse(localStorage.getItem('cutting:themeSettings')).themeRadius, 19)
+    assert.equal(storedPreference('cutting:themeSettings').themeRadius, 19)
   } finally { app.close() }
 })
