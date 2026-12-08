@@ -24,9 +24,8 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
-      P5_TEST_POSTGRES: '1'
-      P5_TEST_POSTGRES_PORT: '5432'
-      P5_TEST_POSTGRES_PASSWORD: p5-isolated-test-only
+      TEST_POSTGRES_PORT: '5432'
+      TEST_POSTGRES_PASSWORD: p5-isolated-test-only
       UV_PROJECT_ENVIRONMENT: ${{ github.workspace }}/.venv
       UV_PYTHON_DOWNLOADS: never
     steps:
@@ -52,8 +51,8 @@ jobs:
       - name: Check documented JSON contracts against local responses
         run: >-
           .venv/bin/python -m pytest -q -ra --junitxml=api-contract-results.xml
-          backend/tests/test_api_contract_generation.py
-          backend/tests/test_frontend_response_contracts.py
+          backend/tests/contracts/test_api_contract_generation.py
+          backend/tests/contracts/test_frontend_response_contracts.py
           backend/tests/test_settings_boundary.py
           backend/tests/test_runtime_shape_boundary.py
           backend/tests/test_database_runtime.py::test_direct_and_injected_dependencies_share_one_request_snapshot

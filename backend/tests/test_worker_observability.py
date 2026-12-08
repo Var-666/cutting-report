@@ -4,6 +4,7 @@ from threading import Event
 from types import SimpleNamespace
 
 import anyio
+from psycopg import OperationalError
 import pytest
 
 from app.config import Settings
@@ -114,7 +115,7 @@ def test_health_uses_cached_queue_observation_and_db_failure_is_visible(monkeypa
 
         def queue_observation(self):
             self.calls += 1
-            raise RuntimeError("temporary database failure")
+            raise OperationalError("temporary database failure")
 
     metadata = Metadata()
     worker = ReportWorker(settings, metadata, SimpleNamespace())

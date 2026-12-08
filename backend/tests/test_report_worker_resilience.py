@@ -7,12 +7,28 @@ import json
 
 import anyio
 import pytest
+from psycopg import OperationalError
 
 from app.config import Settings
 from app.workers.report_worker import ReportWorker
 
 
 settings = Settings()
+
+
+def test_queue_observation_distinguishes_database_outages_from_programming_errors():
+    def observe():
+        raise error
+
+    error = OperationalError("database unavailable")
+    worker = ReportWorker(settings, SimpleNamespace(queue_observation=observe))
+    worker._observe_queue()
+    assert worker.status()["queue"]["available"] is False
+
+    error = TypeError("unexpected queue observation shape")
+    worker = ReportWorker(settings, SimpleNamespace(queue_observation=observe))
+    with pytest.raises(TypeError, match="unexpected queue observation shape"):
+        worker._observe_queue()
 
 
 def test_claim_and_failure_record_errors_do_not_kill_report_worker():

@@ -33,8 +33,10 @@ export const weldingColumnLayout = {
 
 export function weldingDisplay(value: unknown, key = '', fractionDigits?: number) {
   if (value === null || value === undefined || value === '') return ['completed_part_count', 'arc_rate', 'waiting_time'].includes(key) ? '待核实' : '未记录'
-  if (key === 'production_date') return formatChineseDate(value, '未记录')
-  if (key === 'start_time' || key === 'end_time') return formatChineseDateTime(value, '未记录')
+  if (key === 'production_date') return typeof value === 'string' ? formatChineseDate(value, '未记录') : '未记录'
+  if (key === 'start_time' || key === 'end_time') {
+    return typeof value === 'string' || value instanceof Date ? formatChineseDateTime(value, '未记录') : '未记录'
+  }
   if (Array.isArray(value)) return value.join('；') || '—'
   if (typeof value === 'number') {
     if (!/length|hours|count|output|speed|duration|seconds|consumption|rate|welding_time/.test(key)) return String(value)

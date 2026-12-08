@@ -5,62 +5,12 @@ from pathlib import Path
 import zipfile
 
 import pytest
-import yaml
 
 
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location("build_docker_package", ROOT / "scripts/build_docker_package.py")
 packager = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(packager)
-
-
-def test_frontend_delivery_uses_the_pinned_pnpm_and_one_frozen_lockfile():
-    manager = json.loads((ROOT / 'frontend/package.json').read_text())['packageManager']
-    assert manager.startswith('pnpm@')
-    assert f'npm install --global {manager}' in (ROOT / 'Dockerfile').read_text()
-    for name in ('Dockerfile', '.github/workflows/frontend.yml', '.github/workflows/api-contracts.yml'):
-        source = (ROOT / name).read_text()
-        assert 'pnpm install --frozen-lockfile' in source, name
-        assert 'frontend/pnpm-lock.yaml' in source, name
-        assert 'npm ci' not in source and 'frontend/package-lock.json' not in source, name
-        if name.endswith('.yml'):
-            workflow = yaml.safe_load(source)
-            for job in workflow['jobs'].values():
-                steps = job['steps']
-                pnpm_step = next(i for i, step in enumerate(steps) if step.get('uses', '').startswith('pnpm/action-setup@'))
-                node_step = next(i for i, step in enumerate(steps) if step.get('uses', '').startswith('actions/setup-node@'))
-                assert pnpm_step < node_step
-                assert steps[pnpm_step]['with']['package_json_file'] == 'frontend/package.json'
-                assert steps[node_step]['with']['cache'] == 'pnpm'
-    assert {'frontend/pnpm-lock.yaml', 'frontend/pnpm-workspace.yaml'} <= set(packager.FILES)
-    assert 'frontend/package-lock.json' not in packager.FILES
-    assert not (ROOT / 'frontend/package-lock.json').exists()
-
-
-def test_offline_postgres_uses_the_exported_version_tag_without_pulling():
-    base = yaml.safe_load((ROOT / 'compose.yaml').read_text())['services']['postgres']
-    offline = yaml.safe_load((ROOT / 'compose.offline.yaml').read_text())['services']['postgres']
-    assert base['image'].startswith(offline['image'] + '@sha256:')
-    assert offline['pull_policy'] == 'never'
-
-
-def test_compose_runs_one_supervised_app_and_keeps_migration_opt_in():
-    base = yaml.safe_load((ROOT / 'compose.yaml').read_text())['services']
-    offline = yaml.safe_load((ROOT / 'compose.offline.yaml').read_text())['services']
-    assert set(base) == set(offline) == {'app', 'postgres', 'migrate'}
-    assert base['app']['command'] == ['python', '-m', 'app.docker_runtime']
-    assert base['app']['healthcheck']['test'] == ['CMD', 'python', '-m', 'app.docker_runtime', '--health']
-    assert base['app']['init'] is True
-    assert base['migrate']['profiles'] == ['tools']
-    assert './backend:/app/backend:ro,z' in offline['app']['volumes']
-
-
-def test_completion_date_reconciliation_is_available_in_image_and_offline_package():
-    script = 'scripts/reconcile_cutting_completion_dates.py'
-    assert script in packager.FILES
-    assert f'COPY --chown=app:app {script} ./{script}' in (ROOT / 'Dockerfile').read_text()
-    app = yaml.safe_load((ROOT / 'compose.offline.yaml').read_text())['services']['app']
-    assert f'./{script}:/app/{script}:ro,z' in app['volumes']
 
 
 @pytest.mark.parametrize("name", [
@@ -131,6 +81,12 @@ def test_source_package_keeps_soybean_build_configuration_and_license(tmp_path):
     assert payload['scripts/check_welding.py'] == b'fixture'
     assert payload['scripts/export_api_contracts.py'] == b'fixture'
     assert payload['scripts/manage_postgres.py'] == b'fixture'
+    assert payload['scripts/reconcile_cutting_completion_dates.py'] == b'fixture'
+    for name in ('frontend/pnpm-lock.yaml', 'frontend/pnpm-workspace.yaml', 'backend/pyproject.toml',
+                 'backend/uv.lock', 'backend/.python-version'):
+        assert payload[name] == b'fixture'
+    assert 'frontend/package-lock.json' not in payload
+    assert not any(name.startswith('backend/requirements') for name in payload)
     assert payload['docs/project/welding-integration.md'] == b'fixture'
     assert payload['docs/project/multi-line-report-data.md'] == b'fixture'
     assert payload['backend/app/modules/welding/routes.py'] == b'fixture'

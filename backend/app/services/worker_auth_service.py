@@ -6,12 +6,12 @@ from time import monotonic
 import threading
 
 from app.core.report_deadline import ReportOperationTimeout
-from app.core.sql_capacity import SqlCapacityError
 from app.config import Settings
-from app.database.sqlserver import SqlServerClient
+from app.database.sqlserver import (
+    LegacySqlServerQueryError, SqlServerClient, SqlServerConfigurationError, sqlserver_driver_errors,
+)
 from app.database.hr import HrRepository
 from app.database.identity_security import AuthenticationError
-from app.core.request_cancellation import SqlRequestCancelled
 
 
 class WorkerAuthenticationUnavailableError(RuntimeError):
@@ -67,9 +67,9 @@ class WorkerAuthService:
         normalized_group_no = group_no.strip()
         try:
             rows = self.repository.authentication_rows(normalized_group_no, password)
-        except (SqlRequestCancelled, SqlCapacityError, ReportOperationTimeout):
+        except ReportOperationTimeout:
             raise
-        except Exception as exc:
+        except (OSError, SqlServerConfigurationError, LegacySqlServerQueryError, *sqlserver_driver_errors()) as exc:
             raise WorkerAuthenticationUnavailableError(
                 "HR人员数据库暂时不可用"
             ) from exc
@@ -134,9 +134,9 @@ class WorkerAuthService:
             return []
         try:
             rows = self.repository.search_people(normalized, self.settings.worker_database_available_value)
-        except (SqlRequestCancelled, SqlCapacityError, ReportOperationTimeout):
+        except ReportOperationTimeout:
             raise
-        except Exception as exc:
+        except (OSError, SqlServerConfigurationError, LegacySqlServerQueryError, *sqlserver_driver_errors()) as exc:
             raise WorkerAuthenticationUnavailableError(
                 "HR人员数据库暂时不可用"
             ) from exc
@@ -146,9 +146,9 @@ class WorkerAuthService:
         self._ensure_enabled()
         try:
             rows = self.repository.person_rows(external_id.strip())
-        except (SqlRequestCancelled, SqlCapacityError, ReportOperationTimeout):
+        except ReportOperationTimeout:
             raise
-        except Exception as exc:
+        except (OSError, SqlServerConfigurationError, LegacySqlServerQueryError, *sqlserver_driver_errors()) as exc:
             raise WorkerAuthenticationUnavailableError(
                 "HR人员数据库暂时不可用"
             ) from exc

@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["node", "vite/client"],
+    "allowJs": true
+  },
+  "include": [
+    "src/**/*.d.ts",
+    "playwright.config.ts",
+    "tests/components/**/*.ts",
+    "tests/e2e/**/*.ts"
+  ]
+}

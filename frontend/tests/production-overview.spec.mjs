@@ -247,5 +247,6 @@ test('overview cards render disabled, loading, preparing, empty and retained fai
   const healthy = await renderComponent('components/ProductionOverviewCard', { row: {
     ...row, data: data({ empty: false, calculatedAt: '2026-11-17T08:00:00+08:00' }),
   } })
-  assert.doesNotMatch(healthy, /<footer\b|统计生成|统计截止/)
+  assert.ok(healthy.includes('role="status"'))
+  assert.ok(healthy.includes('统计生成 2026年11月17日 08:00:00'))
 })

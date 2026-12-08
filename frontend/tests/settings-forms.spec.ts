@@ -438,7 +438,7 @@ test('the schedule drawer keeps inputs on save failure and closes after a succes
   expect(wrapper.findAll('input[name="schedule_name"]').some(input => input.isVisible())).toBe(false)
   expect(submitted).toEqual([
     expect.objectContaining({ name: '装配车间日报', recipients: ['manager@example.com'],
-      report_type: 'workshop', report_period: 'custom_time', query_window: { start_day: -1, start_time: '07:00', end_day: 0, end_time: '17:00' },
+      report_type: 'workshop', report_period: 'custom_time', query_window: { start_day: -1, start_time: '07:00', end_day: 0, end_time: '17:00', layout: 'standard' },
       message_body: '请查收本班数据。\n异常记录请核对。' }),
     expect.objectContaining({ name: '装配车间日报', recipients: ['manager@example.com'],
       report_type: 'workshop', report_period: 'custom_time', message_body: '请查收本班数据。\n异常记录请核对。' }),

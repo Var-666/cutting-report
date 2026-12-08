@@ -154,6 +154,23 @@ def alarm(
     }
 
 
+def test_invalid_alarm_start_time_is_reported_without_skipping_ingestion(state_database, caplog):
+    repository = AlarmRepository(state_database, source_name="production")
+    repository.initialize()
+    now = datetime(2026, 11, 17, tzinfo=TZ)
+    result = repository.ingest(
+        [
+            alarm(1, start_time="2026-09-09 09:00:00", remove_time="2026-09-09 09:05:00"),
+            alarm(2, start_time="invalid", remove_time="2026-11-16 09:05:00"),
+        ],
+        now=now, cursor=2, debounce_minutes=10, expired_before=now - timedelta(days=30),
+    )
+    assert result["created_incidents"] == 1
+    assert repository.get_cursor() == 2
+    assert any(getattr(record, "operations_fields", {}).get("error_code") == "ALARM_INVALID_START_TIME"
+               for record in caplog.records)
+
+
 def incident() -> dict:
     return {
         "incident_id": "incident-1",

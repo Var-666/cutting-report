@@ -9,6 +9,9 @@
 **/.pytest_cache
 **/node_modules
 frontend/dist
+frontend/coverage
+frontend/playwright-report
+frontend/test-results
 data
 reports
 logs

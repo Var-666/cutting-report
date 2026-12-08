@@ -2,7 +2,7 @@
 from typing import Any
 
 from app.core.sql_capacity import sql_identity
-from app.database.sqlserver import SqlServerClient
+from app.database.sqlserver import SqlServerClient, SqlServerConfigurationError
 
 
 class HrRepository:
@@ -50,6 +50,8 @@ class HrRepository:
         self.client = client
 
     def _fetch_all(self, sql: str, parameters: tuple) -> list[dict[str, Any]]:
+        if self.client is None:
+            raise SqlServerConfigurationError('未配置 HR 数据源')
         with sql_identity(None):
             return self.client.fetch_all(sql, parameters)
 

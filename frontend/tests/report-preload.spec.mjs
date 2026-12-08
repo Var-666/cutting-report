@@ -3,7 +3,11 @@ import { afterEach, test } from 'vitest'
 import { nextTick, watch } from 'vue'
 import { startReportPreload, stopReportPreload, reportPreload } from '../src/state/reportPreload.ts'
 import { recentTwelveMonthStart, reportToday } from '../src/api/reportDates.ts'
-import * as api from '../src/api/reports.ts'
+import {
+  confirmWorkshopTasks, correctWorkshopTask, generateWorkshopDailyReport, getLeadershipReport,
+  listReports, listWorkshopRangeTasks, listWorkshopTasks, revokeWorkshopTask,
+} from '../src/api/cutting.ts'
+import { getEnergyDay, getEnergyMonth, getEnergyMonthlyRange, getEnergyRange, getTaskEnergyDay } from '../src/api/energy.ts'
 import { session, loadSession, completeAuthentication, endSession } from '../src/state/session.ts'
 import { resetDeviceContext, setDeviceCatalog, selectDevice, getDeviceId } from '../src/api/deviceContext.ts'
 import { deviceSelection } from '../src/state/devices.ts'
@@ -74,10 +78,10 @@ test('the unified welding URL preloads the job table and its project filter', as
 
 test('snapshot synchronization forwards cancellation and invalidates the task cache', async () => {
   const calls = mockApi()
-  await api.listWorkshopTasks({ reportDate: today })
+  await listWorkshopTasks({ reportDate: today })
   const controller = new AbortController()
-  await api.generateWorkshopDailyReport(today, { signal: controller.signal })
-  await api.listWorkshopTasks({ reportDate: today })
+  await generateWorkshopDailyReport(today, { signal: controller.signal })
+  await listWorkshopTasks({ reportDate: today })
   const sync = calls.find((call) => call.url === '/api/v1/workshop/reports?device_id=Cutter01')
   assert.equal(sync.options.signal, controller.signal)
   assert.equal(sync.options.method, 'POST')
@@ -89,10 +93,10 @@ test('admin home warms only its own overview and history', async () => {
   const completion = startReportPreload(admin, { pathname: '/admin/cutting/home' })
   await completion
   assert.equal(calls.length, 2)
-  await Promise.all([api.getLeadershipReport(month), api.listReports({ page: 1, pageSize: 10 })])
-  await Promise.all([api.getEnergyDay(today), api.getTaskEnergyDay(today)])
-  await api.getEnergyMonthlyRange(recentTwelveMonthStart(today), today)
-  await api.listWorkshopRangeTasks({ startDate: today, endDate: today })
+  await Promise.all([getLeadershipReport(month), listReports({ page: 1, pageSize: 10 })])
+  await Promise.all([getEnergyDay(today), getTaskEnergyDay(today)])
+  await getEnergyMonthlyRange(recentTwelveMonthStart(today), today)
+  await listWorkshopRangeTasks({ startDate: today, endDate: today })
   assert.equal(calls.length, 6)
   assert.equal(new Set(calls.map((c) => c.url)).size, 6)
   assert.equal(calls.filter((c) => c.url.includes('/energy-report/monthly-range?')).length, 1)
@@ -140,7 +144,7 @@ test('one unavailable report does not stop others; failed pages can retry', asyn
   assert.equal(reportPreload.items.find((i) => i.key === 'leadership').status, 'failed')
   assert.equal(reportPreload.items.filter((i) => i.status === 'ready').length, 1)
   fail = false
-  assert.ok(await api.getLeadershipReport(month))
+  assert.ok(await getLeadershipReport(month))
 })
 
 test('logout during latest-date request prevents follow-on warmup even if fetch ignores abort', async () => {
@@ -168,11 +172,11 @@ test('different accounts do not reuse the previous account report cache', async 
 test('forced leadership reads bypass preload cache; daily snapshots invalidate monthly totals', async () => {
   const calls = mockApi()
   await startReportPreload(admin, { pathname: '/admin/cutting/home' })
-  await api.getLeadershipReport(month, { force: true })
-  await api.getLeadershipReport(month)
-  await api.getEnergyMonth(month)
-  await api.getEnergyDay(today, { force: true })
-  await api.getEnergyMonth(month)
+  await getLeadershipReport(month, { force: true })
+  await getLeadershipReport(month)
+  await getEnergyMonth(month)
+  await getEnergyDay(today, { force: true })
+  await getEnergyMonth(month)
   assert.equal(calls.filter((c) => c.url.includes('leadership-report')).length, 2)
   assert.ok(calls.filter((c) => c.url.includes('leadership-report')).every((c) => (c.options.method || 'GET') === 'GET'))
   assert.equal(calls.filter((c) => c.url.includes('energy-report/month?')).length, 2)
@@ -186,9 +190,9 @@ test('a forced energy range refresh replaces the normal cached view', async () =
     if (url.includes('/energy-report/range?')) return response({ version: ++version })
   })
 
-  const first = await api.getEnergyRange(today, today)
-  const refreshed = await api.getEnergyRange(today, today, { force: true })
-  const reused = await api.getEnergyRange(today, today)
+  const first = await getEnergyRange(today, today)
+  const refreshed = await getEnergyRange(today, today, { force: true })
+  const reused = await getEnergyRange(today, today)
 
   assert.equal(first.version, 1)
   assert.equal(refreshed.version, 2)
@@ -199,12 +203,12 @@ test('a forced energy range refresh replaces the normal cached view', async () =
 test('confirmation, revocation and correction invalidate cached workshop rows', async () => {
   const calls = mockApi()
   await startReportPreload({ user_id: 'worker-1', role: 'worker' })
-  await api.confirmWorkshopTasks(['task-1'], today, { 'task-1': 1 })
-  await api.listWorkshopTasks({ reportDate: today, sortMode: 'worker' })
-  await api.revokeWorkshopTask('task-1', today, '误确认')
-  await api.listWorkshopTasks({ reportDate: today, sortMode: 'worker' })
-  await api.correctWorkshopTask('task-1', { reportDate: today, action: 'reassign', workerId: 'worker-2', reason: '现场更正' })
-  await api.listWorkshopTasks({ reportDate: today, sortMode: 'worker' })
+  await confirmWorkshopTasks(['task-1'], today, { 'task-1': 1 })
+  await listWorkshopTasks({ reportDate: today, sortMode: 'worker' })
+  await revokeWorkshopTask('task-1', today, '误确认')
+  await listWorkshopTasks({ reportDate: today, sortMode: 'worker' })
+  await correctWorkshopTask('task-1', { reportDate: today, action: 'reassign', workerId: 'worker-2', reason: '现场更正' })
+  await listWorkshopTasks({ reportDate: today, sortMode: 'worker' })
   assert.equal(calls.filter((c) => c.url.includes('/workshop/tasks?')).length, 4)
   const revoke = calls.find((c) => c.url.includes('/workshop/tasks/task-1/revoke?'))
   const correction = calls.find((c) => c.url.includes('/workshop/tasks/task-1/correct?'))
@@ -273,9 +277,9 @@ test('restored-session preload shares home queries already started when the devi
   let home
   const stop = watch(() => deviceSelection.ready, (ready) => {
     if (ready) home = Promise.allSettled([
-      api.getLeadershipReport(month),
-      api.listReports({ page: 1, pageSize: 10 }),
-      api.getEnergyMonth(month),
+      getLeadershipReport(month),
+      listReports({ page: 1, pageSize: 10 }),
+      getEnergyMonth(month),
     ])
   })
   try {

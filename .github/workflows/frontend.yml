@@ -9,6 +9,9 @@ jobs:
   frontend:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      UV_PROJECT_ENVIRONMENT: ${{ github.workspace }}/.venv
+      UV_PYTHON_DOWNLOADS: never
     defaults:
       run:
         working-directory: frontend
@@ -25,5 +28,30 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm run lint
       - run: pnpm run typecheck
-      - run: pnpm test
+      - run: pnpm run test:coverage
+      - uses: actions/upload-artifact@v7
+        if: ${{ always() }}
+        with:
+          name: frontend-coverage
+          path: frontend/coverage/coverage-summary.json
       - run: pnpm run build:bundle
+      - uses: actions/setup-python@v6
+        with:
+          python-version-file: backend/.python-version
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: '0.13.6'
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: uv sync --project backend --locked --no-build --python python
+        working-directory: .
+      - run: .venv/bin/python -m playwright install --with-deps chromium
+        working-directory: .
+      - run: pnpm exec playwright install chromium
+      - run: scripts/test_local.sh e2e
+        working-directory: .
+      - uses: actions/upload-artifact@v7
+        if: ${{ failure() }}
+        with:
+          name: browser-test-traces
+          path: frontend/test-results/

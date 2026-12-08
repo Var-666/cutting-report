@@ -63,6 +63,6 @@ docker compose exec -T postgres pg_restore -l \
 
 ## 验证与故障边界
 
-真实PG回归复用`backend/tests/postgres_fixtures.py`，仅在显式启用的隔离PG18实例中创建/删除随机测试库。维护CLI、结构与事务回归位于`test_postgres_maintenance.py`、`test_postgres_migration.py`、`test_postgres_runtime.py`；未启用而跳过不算通过。
+真实 PG 回归复用 `backend/tests/postgres_fixtures.py`，只在 `TEST_POSTGRES_PORT` 指定的本机隔离 PG 18 实例中创建和删除随机测试库。迁移用例在 `backend/tests/integration/test_postgres_migration.py`，其余维护 CLI 和事务用例随改动分批迁移。测试配置或数据库缺失会直接报错，启动方式见[一键回归](../project/development.md#一键回归)。
 
 PG不可用时启动或请求明确失败，不返回假空数据、不回退SQLite。租约、提交围栏、连接与队列验证见[容量验证](PostgreSQL并发与队列容量验证.md)，本地结果不代替生产连接及负载验收。

@@ -1,32 +1,51 @@
+// @vitest-environment jsdom
+
 import assert from 'node:assert/strict'
+import { enableAutoUnmount, mount } from '@vue/test-utils'
 import { afterEach, test } from 'vitest'
-import { renderComponent } from './vue-component-helpers.mjs'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import { loadSession, session } from '../src/state/session.ts'
+import LoginView from '../src/views/LoginView.vue'
+
+enableAutoUnmount(afterEach)
 
 const originalFetch = globalThis.fetch
-afterEach(() => { globalThis.fetch = originalFetch; session.ssoEnabled = false })
-
-test('SSO failure keeps the password form and displays an escaped message without an SSO button', async () => {
-  const html = await renderComponent('views/LoginView', {
-    ssoError: '认证身份未关联，请联系管理员。<script>unsafe</script>',
-  })
-  assert.doesNotMatch(html, /统一认证登录/)
-  assert.match(html, /name="username"/)
-  assert.match(html, /name="password"/)
-  assert.equal((html.match(/<button\b/g) || []).length, 1)
-  assert.match(html, /role="alert"/)
-  assert.match(html, /认证身份未关联/)
-  assert.doesNotMatch(html, /<script>unsafe/)
+afterEach(() => {
+  globalThis.fetch = originalFetch
+  Object.assign(session, { setupRequired: false, workerDatabaseAuthEnabled: false, ssoEnabled: false })
 })
 
-test('ordinary login and bootstrap retain the existing login choices', async () => {
-  const disabled = await renderComponent('views/LoginView')
-  assert.doesNotMatch(disabled, /统一认证登录/)
-  assert.match(disabled, /管理员账号/)
-  const bootstrap = await renderComponent('views/LoginView', { setupRequired: true, ssoError: '不应显示的认证错误' })
-  assert.match(bootstrap, /初始化管理员/)
-  assert.doesNotMatch(bootstrap, /统一认证登录/)
-  assert.doesNotMatch(bootstrap, /不应显示的认证错误/)
+async function openLogin(location) {
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/login', component: LoginView }] })
+  await router.push(location)
+  return mount(LoginView, { global: { plugins: [router] } })
+}
+
+test('SSO failure keeps the password form and displays the route error', async () => {
+  const login = await openLogin('/login?sso_error=account')
+  assert.equal(login.findAll('button').length, 1)
+  assert.ok(login.get('input[name="username"]').exists())
+  assert.ok(login.get('input[name="password"]').exists())
+  assert.match(login.get('[role="alert"]').text(), /认证身份未关联/)
+  await login.vm.$router.replace('/login?sso_error=constructor')
+  assert.match(login.get('[role="alert"]').text(), /统一登录失败/)
+})
+
+test('ordinary login, HR login and bootstrap retain their labels', async () => {
+  const login = await openLogin('/login?sso_error=unavailable')
+  assert.match(login.text(), /管理员账号/)
+  assert.doesNotMatch(login.text(), /集团工号/)
+  session.workerDatabaseAuthEnabled = true
+  await login.vm.$nextTick()
+  assert.match(login.text(), /集团工号 \/ 管理员账号/)
+  assert.doesNotMatch(login.text(), /公司工号/)
+
+  session.setupRequired = true
+  await login.vm.$nextTick()
+  assert.match(login.text(), /初始化管理员/)
+  assert.match(login.text(), /密码（至少 8 位）/)
+  assert.match(login.text(), /创建并登录/)
+  assert.doesNotMatch(login.text(), /集团工号|统一认证服务暂时不可用/)
 })
 
 test('session consumes the server SSO flag and clears it when disabled', async () => {

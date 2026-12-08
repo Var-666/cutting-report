@@ -214,6 +214,12 @@ test('welding measurements keep fixed decimals while counts and identifiers reta
   assert.equal(weldingDisplay(null, 'arc_rate'), '待核实')
 })
 
+test('welding table dates preserve timestamps and handle non-date cells', () => {
+  assert.equal(weldingDisplay('2026-11-19', 'production_date'), '2026年11月19日')
+  assert.equal(weldingDisplay(new Date('2026-11-19T02:21:57Z'), 'end_time'), '2026年11月19日 02:21:57')
+  assert.equal(weldingDisplay(20261119, 'production_date'), '未记录')
+})
+
 test('welding paginated reports and part details use ten rows', async t => {
   for (const kind of ['daily', 'parts', 'jobs', 'equipment']) {
     for (const size of [undefined, '20', '50', 'bad']) {

@@ -5,6 +5,7 @@
 | 脚本 | 用途与边界 |
 | --- | --- |
 | `build_docker_package.py` | 构建前端并生成带SHA-256清单的源码ZIP，不生成镜像或收录运行数据 |
+| `test_local.sh` | 在源码仓库启动隔离 PostgreSQL/MySQL 并执行回归，见[一键回归](../docs/project/development.md#一键回归) |
 | `linux/start_offline_docker.sh` | 校验配套镜像与 PG 结构，启动单一应用容器并等待四种进程就绪 |
 | `linux/update_offline_docker.sh` | 已有 PG 部署更新。预检、停止旧应用、备份、追加迁移并启动新应用容器 |
 | `linux/install_kylin.sh`、`start_kylin.sh` | 麒麟原生安装及按web/scheduler/worker/automation角色启动 |

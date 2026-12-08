@@ -34,7 +34,7 @@ def test_alarm_contract_export_has_typed_json_responses_and_no_database_side_eff
     def forbidden(*args, **kwargs):
         raise AssertionError("Schema export must not access databases")
     monkeypatch.setattr(PostgresDatabase, "connect", forbidden)
-    path = Path(__file__).resolve().parents[2] / 'scripts/export_api_contracts.py'
+    path = Path(__file__).resolve().parents[3] / 'scripts/export_api_contracts.py'
     spec = importlib.util.spec_from_file_location('export_api_contracts', path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

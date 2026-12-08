@@ -1,9 +1,10 @@
 """Export analysis validates current input before using historical success."""
-from copy import deepcopy
 from dataclasses import replace
 from datetime import date
+import json
 from unittest.mock import Mock
 
+import httpx
 import pytest
 
 from app.core.report_deadline import ReportOperationTimeout
@@ -11,40 +12,49 @@ from app.core.request_cancellation import SqlRequestCancelled
 from app.modules.reports.repository import MetadataRepository
 from app.models.domain import EquipmentRecord, WorkshopRecord
 from app.modules.cutting.leadership import LeadershipReportService
-from app.modules.reports.analysis.llm import LlmRequestTimeout
 from app.modules.cutting.pipeline import ReportPipeline, ReportPipelineCancelled, ReportAnalysisPendingError
 from app.modules.reports.generation.common import report_analysis_payload
 from app.modules.reports.analysis.execution import AnalysisUnavailableError, AnalysisDataVersionMismatch
 from app.modules.reports.analysis.service import ReportAnalysisService
-from tests.analysis_fakes import model_analysis
 from tests.line_fixtures import cutting_settings
 
 
+def model_response(request):
+    payload = json.loads(request.content)
+    body = json.loads(payload['messages'][1]['content'])
+    content = {
+        'headline': '本期生产记录已整理',
+        'summary': '请结合实际周期和数据覆盖理解生产情况。',
+        'key_metric_ids': [],
+        'findings': [
+            dict(candidate_id=candidate['id'], title=candidate['title'],
+                 detail='{{F020}}。请核对原始任务记录。')
+            for candidate in body['candidates'] if candidate.get('required')
+        ],
+        'actions': [],
+    }
+    return httpx.Response(200, json={'choices': [{'message': {'content': json.dumps(content)}}]})
+
+
 @pytest.fixture
-def analysis_export(tmp_path):
-    settings = cutting_settings(project_root=tmp_path, llm_enabled=True)
-    metadata = analysis_metadata(settings.device_id)
-    service = ReportAnalysisService(settings, metadata)
-    model = Mock(side_effect=model_analysis)
-    service.llm.analyze_context = model
-    pipeline = ReportPipeline.__new__(ReportPipeline)
-    pipeline.settings, pipeline._cancellation_check = settings, None
-    return service, pipeline, model
+def model_transport(monkeypatch):
+    respond = Mock(side_effect=model_response)
+    client = httpx.Client
+    monkeypatch.setattr(httpx, 'Client', lambda **kwargs: client(**kwargs, transport=httpx.MockTransport(respond)))
+    return respond
 
 
-def analysis_metadata(device_id):
-    metadata = Mock(spec=MetadataRepository)
-    metadata.database = None
-    metadata.device_id, metadata.analysis_scope = device_id, 'isolated-source'
-    exact, historical = {}, {}
-    def save(**values):
-        exact[values['cache_key']] = deepcopy(values['result'])
-        historical[values['reuse_key']] = deepcopy(values['result'])
-    metadata.save_analysis.side_effect = save
-    metadata.get_analysis.side_effect = lambda key, **kwargs: deepcopy(exact.get(key))
-    metadata.get_reusable_analysis.side_effect = lambda key: deepcopy(historical.get(key))
-    metadata.get_latest_analysis.return_value = None
-    return metadata
+def analysis_settings(root):
+    return cutting_settings(project_root=root, llm_enabled=True, llm_model='fixture',
+                            llm_base_url='http://model.test.invalid', llm_api_key='test-key')
+
+
+@pytest.fixture
+def analysis_export(tmp_path, state_database, model_transport):
+    settings = analysis_settings(tmp_path)
+    metadata = MetadataRepository(state_database, device_id=settings.device_id, analysis_scope='cutting-export-fixture')
+    pipeline = ReportPipeline(settings, metadata)
+    return pipeline.analysis_service, pipeline, model_transport
 
 
 def operation(service, kind, count):
@@ -77,7 +87,7 @@ def test_export_reuses_exact_input_regenerates_changes_and_falls_back_only_after
     assert not changed.cached and model.call_count == 2
     assert changed.data_version != first.data_version
     assert not changed.cache_note
-    model.side_effect = LlmRequestTimeout('fixture model outage')
+    model.side_effect = httpx.ReadTimeout('fixture model outage')
     failed = export(pipeline, operation(service, kind, 9))
     assert model.call_count == 3
     assert failed.cached and failed.cache_note
@@ -85,7 +95,7 @@ def test_export_reuses_exact_input_regenerates_changes_and_falls_back_only_after
         changed.generated_at, changed.data_version, changed.facts, changed.brief)
     assert report_analysis_payload(failed)['status'] == 'unavailable'
     assert '历史分析' in report_analysis_payload(failed)['overview']
-    model.side_effect = model_analysis
+    model.side_effect = model_response
     recovered = export(pipeline, operation(service, kind, 9))
     assert model.call_count == 4 and not recovered.cached and not recovered.cache_note
     assert recovered.data_version != changed.data_version
@@ -95,24 +105,24 @@ def test_export_reuses_exact_input_regenerates_changes_and_falls_back_only_after
 def test_cutting_cache_does_not_relabel_a_stale_payload_as_a_current_result(analysis_export):
     service, pipeline, model = analysis_export
     current = export(pipeline, operation(service, 'workshop', 8))
-    service.metadata.get_analysis.side_effect = None
-    service.metadata.get_analysis.return_value = {
-        **report_analysis_payload(current), 'data_version': 'stale-without-cache-note',
-    }
+    with service.metadata.connect() as connection:
+        connection.execute("""
+            UPDATE report_analyses
+            SET result_json = jsonb_set(result_json::jsonb, '{data_version}', to_jsonb(%s::text))::text
+            WHERE data_version = %s
+            """, ('stale-without-cache-note', current.data_version))
     updated = export(pipeline, operation(service, 'workshop', 8))
     assert model.call_count == 2
     assert not updated.cached and updated.data_version == current.data_version
 
 
-def test_workshop_scoped_analysis_never_replaces_default_version_or_reuses_other_ranges(state_database, tmp_path):
-    cfg = cutting_settings(project_root=tmp_path, llm_enabled=True)
+def test_workshop_scoped_analysis_never_replaces_default_version_or_reuses_other_ranges(state_database, tmp_path, model_transport):
+    cfg = analysis_settings(tmp_path)
     date_label = '2026-08-18'
     make = lambda device, scope: ReportAnalysisService(replace(cfg, device_id=device),
         MetadataRepository(state_database, device_id=device, analysis_scope=scope))
     service = make(cfg.device_id, 'workshop-source-A')
     other_line = make('Cutter02', 'workshop-source-B')
-    service.llm.analyze_context = Mock(side_effect=model_analysis)
-    other_line.llm.analyze_context = Mock(side_effect=AssertionError('model unavailable'))
     t8 = WorkshopRecord('T-8', 'P1', None, None, None, None, None, None, confirmed_by='工人甲')
     t9 = replace(t8, task_id='T-9')
     default = service.analyze_workshop(date_label, [t8, t9], publish_latest=True)
@@ -125,11 +135,11 @@ def test_workshop_scoped_analysis_never_replaces_default_version_or_reuses_other
         assert service.cached_analysis('workshop', date_label, cache_filters=differing) is None
     assert other_line.cached_analysis('workshop', date_label, cache_filters=filters) is None
     changed = replace(t8, cut_length=8)
-    service.llm.analyze_context.side_effect = LlmRequestTimeout('fixture outage')
+    model_transport.side_effect = httpx.ReadTimeout('fixture outage')
     history = service.analyze_workshop(date_label, [changed], cache_filters=filters)
     assert history.cache_note and history.data_version == selected.data_version
     assert history.generated_at == selected.generated_at and history.facts == selected.facts
-    service.llm.analyze_context.side_effect = model_analysis
+    model_transport.side_effect = model_response
     latest = service.analyze_workshop(date_label, [changed], cache_filters=filters)
     assert not latest.cached and latest.data_version != selected.data_version
 
@@ -162,67 +172,3 @@ def test_cancellation_never_returns_history(analysis_export, error):
     with pytest.raises(error):
         export(pipeline, (analyze, cached))
     cached.assert_not_called()
-
-
-@pytest.mark.parametrize('kind', ['daily', 'jobs', 'parts', 'equipment'])
-@pytest.mark.parametrize('format', ['html', 'pdf'])
-def test_welding_export_keeps_history_for_viewing_and_uses_only_matching_analysis_in_file(tmp_path, monkeypatch, kind, format):
-    from app.models.domain import AnalysisResult
-    from app.modules.welding.models import WeldingQuery
-    from app.modules.welding.export import WeldingExport
-    from app.modules.welding.service import WeldingService
-    from tests.line_fixtures import welding_settings
-
-    settings = welding_settings(project_root=tmp_path, llm_enabled=True)
-    metadata = analysis_metadata(settings.device_id)
-    service = WeldingService(settings, None, analyses=metadata)
-    query = WeldingQuery(start=date(2026, 8, 18), end=date(2026, 8, 18))
-    count = 2
-    version = 'a' * 64
-    def current_report(*args, **kwargs):
-        return dict(data_version=version, query=query.model_dump(mode='json'), total=count, items=[],
-            summary=dict(job_count=count, weld_length_m=20, involved_part_count=1, working_hours=1),
-            daily=[], equipment=[], meta=dict(calculated_at='2026-08-18T10:00:00', timezone='Asia/Shanghai',
-                data_updated_at={}, notices=[], quality={}, unlinked_part_count=0))
-    service.report = current_report
-    model = Mock(side_effect=lambda *_: AnalysisResult(status='success', overview=f'本次分析{count}项',
-        features='特点', alerts='关注', suggestions='建议', facts=[dict(label='分析任务数', value=count)]))
-    monkeypatch.setattr('app.modules.welding.service.LlmService.analyze_context', model)
-    exporter = WeldingExport(settings, service, None)
-    first = exporter.prepare(kind, query, format)[0].decode()
-    assert '本次分析2项' in first and model.call_count == 1
-    exporter.prepare(kind, query, format)
-    assert model.call_count == 1
-    count, version = 8, 'b' * 64
-    changed = exporter.prepare(kind, query, format)[0].decode()
-    assert '本次分析8项' in changed and '本次分析2项' not in changed and model.call_count == 2
-    previous = service.cached_analysis(version, kind=kind, query=query)
-    count, version = 9, 'c' * 64
-    model.side_effect = TimeoutError('fixture model outage')
-    failed = exporter.prepare(kind, query, format)[0].decode()
-    assert model.call_count == 3 and '本次分析8项' not in failed
-    assert '历史分析与本次导出统计不匹配' in failed
-    historical = service.cached_analysis(version, kind=kind, query=query, historical=True)
-    assert historical['cache_note']
-    assert (historical['data_version'], historical['generated_at'], historical['facts']) == (
-        previous['data_version'], previous['generated_at'], previous['facts'])
-    exporter.prepare(kind, query, 'csv')
-    assert model.call_count == 3
-
-
-def test_welding_export_without_success_maps_failure_to_retryable_response(tmp_path):
-    from fastapi import HTTPException
-    from app.modules.welding.routes import source_errors
-    from app.modules.welding.models import WeldingQuery
-    from app.modules.welding.export import WeldingExport
-    from app.modules.welding.service import WeldingService
-    from tests.line_fixtures import welding_settings
-
-    settings = welding_settings(project_root=tmp_path, llm_enabled=False)
-    service = WeldingService(settings, None)
-    query = WeldingQuery(start=date(2026, 8, 18), end=date(2026, 8, 18))
-    service.report = lambda *a, **kw: dict(data_version='a' * 64, query=query.model_dump(mode='json'),
-        total=0, items=[], meta=dict(calculated_at='', timezone='Asia/Shanghai', data_updated_at={}))
-    with pytest.raises(HTTPException) as error, source_errors():
-        WeldingExport(settings, service, None).prepare('jobs', query, 'html')
-    assert error.value.status_code == 503 and error.value.headers['Retry-After'] == '60'

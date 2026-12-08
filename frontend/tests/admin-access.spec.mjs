@@ -9,27 +9,9 @@ import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { session } from '../src/state/session'
 import { setupSoybeanComponents } from '../src/vendor/soybean-admin/components'
 import AdminAccountsView from '../src/views/AdminAccountsView.vue'
-import LoginView from '../src/views/LoginView.vue'
 import { stubTableLayout } from './table-layout-fixture.mjs'
 
 enableAutoUnmount(afterEach)
-
-test('login offers group numbers for HR accounts and keeps local administrator modes', () => {
-  const login = mount(LoginView, { props: { workerDatabaseAuthEnabled: true } }).text()
-  assert.match(login, /系统登录/)
-  assert.match(login, /集团工号 \/ 管理员账号/)
-  assert.doesNotMatch(login, /公司工号/)
-
-  const local = mount(LoginView).text()
-  assert.match(local, /管理员账号/)
-  assert.doesNotMatch(local, /集团工号/)
-
-  const setup = mount(LoginView, { props: { setupRequired: true, workerDatabaseAuthEnabled: true } }).text()
-  assert.match(setup, /初始化管理员/)
-  assert.match(setup, /密码（至少 8 位）/)
-  assert.match(setup, /创建并登录/)
-  assert.doesNotMatch(setup, /集团工号/)
-})
 
 test('administrator changes require the current password and preserve protections on the current and emergency accounts', async () => {
   const original = session.user

@@ -1,4 +1,5 @@
 """Explicit PostgreSQL integration fixture; creates/drops only randomly named test DBs."""
+from contextlib import contextmanager
 from dataclasses import replace
 import os
 from pathlib import Path
@@ -8,43 +9,64 @@ from psycopg import sql
 import pytest
 from app.database.postgres import PostgresDatabase
 from app.database.postgres_migrations import apply_migrations
+from tests.database_test_config import database_test_port
 from tests.line_fixtures import configuration
 
-PASSWORD = os.environ.get('P5_TEST_POSTGRES_PASSWORD', 'p5-isolated-test-only')
-PORT = int(os.environ.get('P5_TEST_POSTGRES_PORT', '55435'))
+RUNTIME_GRANTS = Path(__file__).resolve().parents[2] / 'scripts/postgres/grant_runtime.sql'
+
+
+def postgres_admin_options() -> dict[str, str | int]:
+    return dict(host='127.0.0.1', port=database_test_port('TEST_POSTGRES_PORT'), user='postgres',
+                password=os.environ.get('TEST_POSTGRES_PASSWORD', 'p5-isolated-test-only'), dbname='p5_test',
+                connect_timeout=2)
+
+
+@contextmanager
+def temporary_postgres_database(*, owner: str):
+    name = 'cutting_test_' + uuid4().hex
+    admin = postgres_admin_options()
+    with psycopg.connect(**admin, autocommit=True) as connection:
+        connection.execute(sql.SQL('CREATE DATABASE {} OWNER {}').format(sql.Identifier(name), sql.Identifier(owner)))
+    try:
+        yield name, admin
+    finally:
+        with psycopg.connect(**admin, autocommit=True) as connection:
+            connection.execute(sql.SQL('DROP DATABASE {} WITH (FORCE)').format(sql.Identifier(name)))
+
+
+@contextmanager
+def provisioned_postgres_state(tmp_path, **settings):
+    with temporary_postgres_database(owner='cutting_migrator') as (name, admin):
+        cfg = configuration(
+            tmp_path, app_env='test', postgres_host='127.0.0.1', postgres_port=int(admin['port']),
+            postgres_database=name, postgres_user='cutting_app', postgres_password='p5-app-test-only',
+            postgres_pool_max_size=8, postgres_connect_timeout_seconds=2, **settings,
+        )
+        migrator = replace(cfg, postgres_user='cutting_migrator', postgres_password='p5-migrator-test-only')
+        with PostgresDatabase(migrator) as database:
+            apply_migrations(database)
+            with database.connect() as connection:
+                connection.execute('GRANT USAGE ON SCHEMA app_state TO cutting_app')
+                grants = RUNTIME_GRANTS.read_text().replace('BEGIN;', '').replace('COMMIT;', '')
+                connection.execute(grants, prepare=False)
+        with PostgresDatabase(cfg) as database:
+            database.check_runtime()
+            yield database, cfg, migrator
 
 
 def _isolated_state(tmp_path, monkeypatch):
-    if os.environ.get("P5_TEST_POSTGRES") != "1":
-        pytest.skip("requires explicitly enabled isolated PostgreSQL")
-    name = 'cutting_p5_' + uuid4().hex
-    admin = dict(host='127.0.0.1', port=PORT, user='postgres', password=PASSWORD, dbname='p5_test')
-    with psycopg.connect(**admin, autocommit=True) as connection:
-        connection.execute(sql.SQL('CREATE DATABASE {} OWNER cutting_migrator').format(sql.Identifier(name)))
-    cfg = configuration(tmp_path, app_env='test', postgres_host='127.0.0.1', postgres_port=PORT,
-        postgres_database=name, postgres_user='cutting_app', postgres_password='p5-app-test-only',
-        postgres_pool_max_size=8, postgres_connect_timeout_seconds=2)
-    migrator = replace(cfg, postgres_user='cutting_migrator', postgres_password='p5-migrator-test-only')
     pools = []
     original_enter = PostgresDatabase.__enter__
     def entered(database):
         pools.append(database)
         return original_enter(database)
     monkeypatch.setattr(PostgresDatabase, '__enter__', entered)
-    try:
-        with PostgresDatabase(migrator) as database:
-            apply_migrations(database)
-            with database.connect() as connection:
-                connection.execute('GRANT USAGE ON SCHEMA app_state TO cutting_app')
-                connection.execute(Path('scripts/postgres/grant_runtime.sql').read_text().replace('BEGIN;', '').replace('COMMIT;', ''), prepare=False)
-        with PostgresDatabase(cfg) as database:
-            database.check_runtime()
-            yield database, cfg, migrator
-    finally:
-        for database in reversed(pools):
-            database.close()
-        with psycopg.connect(**admin, autocommit=True) as connection:
-            connection.execute(sql.SQL('DROP DATABASE {} WITH (FORCE)').format(sql.Identifier(name)))
+    with provisioned_postgres_state(tmp_path) as state:
+        try:
+            yield state
+        finally:
+            for database in reversed(pools):
+                database.close()
 
 
 @pytest.fixture

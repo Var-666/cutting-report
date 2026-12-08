@@ -1,10 +1,9 @@
 from tests.web_fixtures import embedded_app
 from tests.postgres_fixtures import state_settings
-"""Opt-in integration against an isolated MySQL fixture; never a production host.
+"""Integration against an isolated MySQL fixture; never a production host.
 
-Run with WELD_TEST_MYSQL_PORT=<local-test-port> pytest backend/tests/test_welding_mysql.py.
+Run with TEST_MYSQL_PORT=<local-test-port> pytest backend/tests/test_welding_mysql.py.
 """
-import os
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
@@ -13,6 +12,7 @@ import pytest
 from dataclasses import replace
 from app.config import Settings
 from app.database.source_registry import DatabaseSourceRegistry, source_configs_json
+from tests.database_test_config import database_test_port
 from tests.line_fixtures import line_settings
 from app.runtime.application import build_runtime
 from app.core.sql_capacity import SqlCapacity
@@ -29,12 +29,10 @@ from app.modules.welding.service import WeldingService
 
 @pytest.fixture(scope='module')
 def weld_mysql():
-    port = os.environ.get('WELD_TEST_MYSQL_PORT')
-    if not port:
-        pytest.skip('requires an explicitly started local MySQL test container')
+    port = database_test_port('TEST_MYSQL_PORT')
     import mysql.connector
     # Fixed local credentials deliberately identify the disposable test instance.
-    root = mysql.connector.connect(host='127.0.0.1', port=int(port), user='root', password='weld-local-test-only')
+    root = mysql.connector.connect(host='127.0.0.1', port=port, user='root', password='weld-local-test-only')
     cursor = root.cursor()
     cursor.execute('CREATE DATABASE codex_welding_test')
     cursor.execute("CREATE USER 'codex_weld_reader'@'%' IDENTIFIED BY 'weld-readonly-test-only'")
@@ -77,7 +75,7 @@ def weld_mysql():
     cursor.executemany('INSERT INTO welding_seam_info_table (id,serial_number,robot_no,reality_lenght,update_date) VALUES (%s,%s,%s,%s,\'2026-10-02 01:00:00\')', [(1, 'p-A', 2, 2000), (2, 'p-A', 2, 4000), (3, 'p-dup', 2, 1000)])
     root.commit()
     cfg = welding_settings()
-    source = DatabaseSourceConfig(id='mysql-test', name='测试库', engine='mysql', host='127.0.0.1', port=int(port),
+    source = DatabaseSourceConfig(id='mysql-test', name='测试库', engine='mysql', host='127.0.0.1', port=port,
         database='codex_welding_test', username='codex_weld_reader', password='weld-readonly-test-only', pool_size=2)
     configs = DatabaseSourceRegistry.from_json(cfg.database_sources_json).configs()
     configs = [item if item.id != 'welding-production' else source.model_copy(update={'id': item.id}) for item in configs]
@@ -229,7 +227,7 @@ def test_real_mysql_recent_months_ignore_detail_dates_and_page(weld_mysql, monke
 def collaborative_weld_mysql(weld_mysql):
     import mysql.connector
 
-    with mysql.connector.connect(host='127.0.0.1', port=int(os.environ['WELD_TEST_MYSQL_PORT']), user='root',
+    with mysql.connector.connect(host='127.0.0.1', port=database_test_port('TEST_MYSQL_PORT'), user='root',
                                  password='weld-local-test-only', database='codex_welding_test') as root, root.cursor() as cursor:
         cursor.executemany('''INSERT INTO weld_info_table
             (id, serial_number, device_no, robot_no, weld_task_serial_number, welding_seam_no, weld_type, weld_lenght, used_time, start_time, end_time, state, update_date)
@@ -393,7 +391,7 @@ def test_real_mysql_week_and_month_use_complete_calendar_days(weld_mysql):
 
     stamps = ['2026-10-31 23:59:59', '2026-11-01 00:00:00', '2026-11-15 23:59:59',
               '2026-11-16 00:00:00', '2026-11-17 17:00:00', '2026-11-18 16:59:59', '2026-11-18 17:00:00']
-    root = mysql.connector.connect(host='127.0.0.1', port=int(os.environ['WELD_TEST_MYSQL_PORT']), user='root',
+    root = mysql.connector.connect(host='127.0.0.1', port=database_test_port('TEST_MYSQL_PORT'), user='root',
                                    password='weld-local-test-only', database='codex_welding_test')
     cursor = root.cursor()
     try:

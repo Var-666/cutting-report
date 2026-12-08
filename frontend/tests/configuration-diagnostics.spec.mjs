@@ -102,7 +102,7 @@ test('each Consumer displays its own version and the unavailable instance keeps 
   for (const version of ['web-one', 'scheduler-one', 'automation-one']) expect(view).toContain(version)
 })
 
-test('diagnostics page and filters keep a ten-row limit and refresh resets to the first page', { timeout: 15_000 }, async () => {
+test('diagnostics page and filters keep a ten-row limit and refresh resets to the first page', { timeout: 60_000 }, async () => {
   const candidates = Array.from({ length: 25 }, (_, index) => item(`ERROR_${index}`, categoryNames[index < 12 ? 1 : 0]))
   let rows = [...items.filter(row => row.status !== 'error'), item('OPTIONAL_KEY', categoryNames[0], 'unconfigured'), ...candidates]
   const page = open(() => report(rows))

@@ -21,6 +21,10 @@ class SqlServerConfigurationError(RuntimeError):
     pass
 
 
+class LegacySqlServerQueryError(RuntimeError):
+    pass
+
+
 def sqlserver_driver_errors() -> tuple[type[Exception], ...]:
     # ODBC is optional, and a driver exception can only come from an already loaded driver.
     driver = modules.get('pyodbc')

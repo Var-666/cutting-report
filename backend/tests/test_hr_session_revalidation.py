@@ -74,7 +74,7 @@ def test_write_rechecks_even_fresh_positive_cache_and_cannot_mutate_when_disable
 def test_hr_outage_denies_request_but_preserves_session_for_recovery(hr_sessions):
     client, sessions, source, auth, clock, first, _, writes = hr_sessions
     assert client.get("/protected").status_code == 200
-    source.error = RuntimeError("HR unavailable")
+    source.error = OSError("HR unavailable")
     response = client.post("/protected")
     assert response.status_code == 503
     assert "X-Session-Expired" not in response.headers
@@ -95,7 +95,7 @@ def test_local_admin_session_does_not_depend_on_hr_availability(hr_sessions):
                                   password="test-password", role="admin", now=now.isoformat())
     token, _ = sessions.create_session(user["user_id"], now=now, hours=1)
     client.cookies.set("cutting_session", token)
-    source.error = RuntimeError("HR unavailable")
+    source.error = OSError("HR unavailable")
     assert client.post("/protected").status_code == 200
     assert source.calls == []
 

@@ -6,6 +6,9 @@ __pycache__/
 .pytest_cache/
 .coverage
 htmlcov/
+frontend/coverage/
+frontend/playwright-report/
+frontend/test-results/
 node_modules/
 .npm-cache/
 frontend/dist/

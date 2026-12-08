@@ -63,7 +63,16 @@ test('login sends the entered credentials and moves keyboard focus to a failed s
   login.mockRejectedValueOnce(new Error('账号或密码错误'))
   const user = { user_id: 'u1', username: '工人01', display_name: '工人', role: 'worker' as const, active: true }
   login.mockResolvedValueOnce({ user, expires_at: '2026-12-31T00:00:00Z' })
-  const wrapper = mount(LoginView, { attachTo: document.body, props: { workerDatabaseAuthEnabled: true } })
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/login', component: LoginView },
+      { path: '/worker/tasks', component: { template: '<p>待确认任务</p>' } },
+      { path: '/worker/history', component: { template: '<p>确认历史</p>' } },
+    ],
+  })
+  await router.push('/login?redirect=/worker/history')
+  const wrapper = mount(LoginView, { attachTo: document.body, global: { plugins: [router] } })
   const username = wrapper.get('input[name="username"]')
   expect(username.attributes('required')).toBeDefined()
   expect(username.attributes('spellcheck')).toBe('false')
@@ -78,12 +87,12 @@ test('login sends the entered credentials and moves keyboard focus to a failed s
   const alert = wrapper.get('[role="alert"]')
   expect(alert.text()).toContain('账号或密码错误')
   expect(document.activeElement).toBe(alert.element)
-  expect(wrapper.emitted('authenticated')).toBeUndefined()
+  expect(router.currentRoute.value.path).toBe('/login')
 
   await wrapper.get('form').trigger('submit')
   await flushPromises()
   expect(wrapper.find('[role="alert"]').exists()).toBe(false)
-  expect(wrapper.emitted('authenticated')).toEqual([[user]])
+  expect(router.currentRoute.value.path).toBe('/worker/history')
 })
 
 test('KPI text and accessible labels distinguish measured values, zero, missing and loading states', async () => {

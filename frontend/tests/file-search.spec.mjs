@@ -11,7 +11,7 @@ import {
   listCuttingFiles,
   listCuttingProjects,
   listCuttingDispatches,
-} from '../src/api/reports.ts'
+} from '../src/api/dispatch.ts'
 import { reportCache } from '../src/api/reportCache.ts'
 import * as dispatch from '../src/api/dispatch.ts'
 import { useCuttingDispatchBatch } from '../src/composables/useCuttingDispatchBatch'

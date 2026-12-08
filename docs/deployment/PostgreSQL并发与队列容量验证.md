@@ -58,11 +58,11 @@ Python 3.12、uv 0.13.6 及 `backend/uv.lock` 保持不变；本地实际 Python
 使用原 PostgreSQL 测试夹具，先按 CI 初始化独立 PG18 及测试角色，再执行：
 
 ```bash
-P5_TEST_POSTGRES=1 P5_TEST_POSTGRES_PORT=55437 .venv/bin/python -m pytest -q -s \
+TEST_POSTGRES_PORT=55437 .venv/bin/python -m pytest -q -s \
   backend/tests/test_postgres_consumer_stability.py \
   backend/tests/test_queue_capacity_boundaries.py
 ```
 
-不得把上述端口或固定测试密码用于生产。仅在明确隔离环境开启 `P5_TEST_POSTGRES`；夹具会创建并清理随机测试库。
+不得把上述端口或固定测试密码用于生产。仅在明确隔离环境开启 `TEST_POSTGRES_PORT`；夹具会创建并清理随机测试库。
 
 本轮没有更改业务运行代码、生产查询、统计口径、迁移脚本、锁定依赖、前端或四角色职责。未执行生产迁移、部署及真实 SQL Server/MySQL、LLM、SMTP、能管/Chromium 负载验收；现场须单独核对配置、积压、连接预算和延迟。后续工作为生产迁移、现场联调与具体业务修复，不新增架构阶段。
