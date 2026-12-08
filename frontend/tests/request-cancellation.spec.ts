@@ -4,13 +4,13 @@ import { test } from 'vitest'
 import { createRequestCancellation } from '../src/api/requestCancellation.ts'
 
 test('abort notifies the backend once using the same request id', async () => {
-  const calls = []
+  const calls: Parameters<typeof fetch>[] = []
   const controller = new AbortController()
   const cancellation = createRequestCancellation(controller.signal, {
     createId: () => 'fixed-id',
     fetchImpl: (...args) => {
       calls.push(args)
-      return Promise.resolve({ ok: true })
+      return Promise.resolve(new Response())
     },
   })
 
@@ -21,9 +21,9 @@ test('abort notifies the backend once using the same request id', async () => {
 
   assert.equal(calls.length, 1)
   assert.equal(calls[0][0], '/api/v1/requests/web_fixed-id/cancel')
-  assert.equal(calls[0][1].method, 'POST')
-  assert.equal(calls[0][1].keepalive, true)
-  assert.equal(calls[0][1].credentials, 'same-origin')
+  assert.equal(calls[0][1]?.method, 'POST')
+  assert.equal(calls[0][1]?.keepalive, true)
+  assert.equal(calls[0][1]?.credentials, 'same-origin')
 })
 
 test('disposing a completed request removes the abort notification', () => {
@@ -33,7 +33,7 @@ test('disposing a completed request removes the abort notification', () => {
     createId: () => 'completed',
     fetchImpl: () => {
       calls += 1
-      return Promise.resolve({ ok: true })
+      return Promise.resolve(new Response())
     },
   })
 

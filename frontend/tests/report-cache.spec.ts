@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
+import { deferred } from './type-fixtures'
 import { createReportCache } from '../src/api/reportCache.ts'
 import { recentTwelveMonthStart, reportToday } from '../src/api/reportDates.ts'
 import { createActivationBinding, createActivationTimer } from '../src/utils/activationTimer.ts'
@@ -34,12 +35,6 @@ test('shared business caches do not change with the selected production line', a
   assert.equal(await cache.read('pdm', () => assert.fail('shared scope missed'), { cacheScope: '@pdm-statistics' }), 1)
 })
 
-function deferred() {
-  let resolve
-  const promise = new Promise((done) => { resolve = done })
-  return { promise, resolve }
-}
-
 test('report date is stable in Shanghai, including month rollover', () => {
   assert.equal(reportToday(new Date('2026-08-31T16:00:01Z')), '2026-09-01')
   assert.equal(reportToday(new Date('2026-08-31T15:59:59Z')), '2026-08-31')
@@ -54,7 +49,7 @@ test('shares inflight requests and cached data, separates keys and expires resul
   let now = 0
   let calls = 0
   const cache = createReportCache({ now: () => now })
-  const data = deferred()
+  const data = deferred<{ count: number }>()
   const load = () => { calls++; return data.promise }
   const a = cache.read('a', load, { ttl: 10 })
   const b = cache.read('a', load)
@@ -71,15 +66,15 @@ test('shares inflight requests and cached data, separates keys and expires resul
 
 test('navigation abort cancels only that subscriber, preserving login prefetch', async () => {
   const cache = createReportCache()
-  const data = deferred()
+  const data = deferred<number>()
   const controller = new AbortController()
-  let signal
+  let signal: AbortSignal | undefined
   const preload = cache.read('report', (s) => { signal = s; return data.promise })
   const page = cache.read('report', () => assert.fail('duplicate'), { signal: controller.signal })
   const rejected = assert.rejects(page, { name: 'AbortError' })
   controller.abort()
   await rejected
-  assert.equal(signal.aborted, false)
+  assert.equal(signal?.aborted, false)
   data.resolve(42)
   assert.equal(await preload, 42)
   assert.equal(await cache.read('report', () => assert.fail('cache missed')), 42)
@@ -87,9 +82,9 @@ test('navigation abort cancels only that subscriber, preserving login prefetch',
 
 test('the final subscriber abort cancels the underlying request and stale data cannot win', async () => {
   const cache = createReportCache()
-  const stale = deferred()
+  const stale = deferred<string>()
   const controller = new AbortController()
-  let requestSignal
+  let requestSignal: AbortSignal | undefined
   const page = cache.read('report', (signal) => {
     requestSignal = signal
     return stale.promise
@@ -98,9 +93,9 @@ test('the final subscriber abort cancels the underlying request and stale data c
   await Promise.resolve()
   controller.abort()
   await rejected
-  assert.equal(requestSignal.aborted, true)
+  assert.equal(requestSignal?.aborted, true)
 
-  const latest = await cache.read('report', () => 'latest')
+  const latest = await cache.read('report', async () => 'latest')
   stale.resolve('stale')
   await Promise.resolve()
   assert.equal(latest, 'latest')
@@ -108,7 +103,7 @@ test('the final subscriber abort cancels the underlying request and stale data c
 })
 
 test('activation timer keeps one timeout and never fires while deactivated', () => {
-  const scheduled = new Map()
+  const scheduled = new Map<number, () => void>()
   let nextTimer = 0
   let calls = 0
   const timer = createActivationTimer({
@@ -137,6 +132,7 @@ test('activation timer keeps one timeout and never fires while deactivated', () 
   timer.activate()
   timer.schedule(() => { calls += 1 }, 4000)
   const callback = scheduled.values().next().value
+  assert.ok(callback)
   callback()
   assert.equal(calls, 1)
   assert.equal(timer.isPending(), false)
@@ -163,15 +159,15 @@ test('activation binding never registers duplicate global listeners', () => {
 
 test('force replaces an old preload and coalesces concurrent forced refreshes', async () => {
   const cache = createReportCache()
-  const stale = deferred()
-  const fresh = deferred()
-  let oldSignal
+  const stale = deferred<string>()
+  const fresh = deferred<string>()
+  let oldSignal: AbortSignal | undefined
   const a = cache.read('report', (signal) => { oldSignal = signal; return stale.promise })
   const rejected = assert.rejects(a, { name: 'AbortError' })
   await Promise.resolve()
   const b = cache.read('report', () => fresh.promise, { force: true })
   const c = cache.read('report', () => assert.fail('duplicate force'), { force: true })
-  assert.equal(oldSignal.aborted, true)
+  assert.equal(oldSignal?.aborted, true)
   fresh.resolve('new')
   assert.equal(await b, 'new')
   assert.equal(await c, 'new')
@@ -182,12 +178,12 @@ test('force replaces an old preload and coalesces concurrent forced refreshes', 
 
 test('logout clears cached results and a late response cannot restore another account data', async () => {
   const cache = createReportCache()
-  const stale = deferred()
+  const stale = deferred<string>()
   const a = cache.read('report', () => stale.promise)
   const rejected = assert.rejects(a, { name: 'AbortError' })
   await Promise.resolve()
   cache.clear()
-  assert.equal(await cache.read('report', () => 'new user'), 'new user')
+  assert.equal(await cache.read('report', async () => 'new user'), 'new user')
   stale.resolve('old user')
   await rejected
   assert.equal(await cache.read('report', () => assert.fail('late data cached')), 'new user')
@@ -196,8 +192,8 @@ test('logout clears cached results and a late response cannot restore another ac
 test('failed requests can be retried and cache size is bounded', async () => {
   const cache = createReportCache({ limit: 2 })
   await assert.rejects(cache.read('a', () => { throw new Error('offline') }), /offline/)
-  assert.equal(await cache.read('a', () => 1), 1)
-  await cache.read('b', () => 2)
-  await cache.read('c', () => 3)
-  assert.equal(await cache.read('a', () => 4), 4)
+  assert.equal(await cache.read('a', async () => 1), 1)
+  await cache.read('b', async () => 2)
+  await cache.read('c', async () => 3)
+  assert.equal(await cache.read('a', async () => 4), 4)
 })

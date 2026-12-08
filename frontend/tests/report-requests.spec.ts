@@ -1,3 +1,4 @@
+import { cuttingLine } from './type-fixtures'
 import assert from 'node:assert/strict'
 import { afterEach, test, vi } from 'vitest'
 import { readReport, pollReportUpdates, REPORT_POLL_LIMIT } from '../src/api/reportRequests.ts'
@@ -12,29 +13,29 @@ afterEach(() => { vi.useRealTimers(); reportCache.clear(); resetDeviceContext() 
 
 test('a device switch before the HTTP loader starts cannot place another line in the original cache', async t => {
   setDeviceCatalog({ default_device_id: 'Cutter01', items: [
-    { id: 'Cutter01', type: 'cutting', enabled: true }, { id: 'Cutter02', type: 'cutting', enabled: true },
+    cuttingLine('Cutter01'), cuttingLine('Cutter02'),
   ] })
-  const calls = []
+  const calls: (string | null)[] = []
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, options) => {
-    const line = options.headers['X-Production-Line']
-    assert.equal(new URL(url, 'http://test').searchParams.get('device_id'), line)
+    const line = new Headers(options?.headers).get('X-Production-Line')
+    assert.equal(new URL(String(url), 'http://test').searchParams.get('device_id'), line)
     calls.push(line)
-    return Response.json({ success: true, data: { line } })
+    return Response.json({ success: true, data: { meta: { report_data: { line_id: line } } } })
   })
   const first = getEnergyRange('2026-11-19', '2026-11-19')
   selectDevice('Cutter02')
-  assert.equal((await first).line, 'Cutter01')
-  assert.equal((await getEnergyRange('2026-11-19', '2026-11-19')).line, 'Cutter02')
+  assert.equal((await first)?.meta?.report_data?.line_id, 'Cutter01')
+  assert.equal((await getEnergyRange('2026-11-19', '2026-11-19'))?.meta?.report_data?.line_id, 'Cutter02')
   selectDevice('Cutter01')
-  assert.equal((await getEnergyRange('2026-11-19', '2026-11-19')).line, 'Cutter01')
+  assert.equal((await getEnergyRange('2026-11-19', '2026-11-19'))?.meta?.report_data?.line_id, 'Cutter01')
   assert.deepEqual(calls, ['Cutter01', 'Cutter02'])
 })
 
 test('PDM uses the shared HTTP preparation code and sends manual refresh only once', async t => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-  const urls = []
+  const urls: URL[] = []
   vi.spyOn(globalThis, 'fetch').mockImplementation(async url => {
-    urls.push(new URL(url, 'http://test'))
+    urls.push(new URL(String(url), 'http://test'))
     return urls.length === 1 ? Response.json({ detail: '准备中' }, { status: 503, headers: { 'X-Report-Error': 'snapshot_refresh_busy' } })
       : Response.json({ success: true, data: { equipment: null, drawing: null } })
   })
@@ -50,11 +51,11 @@ test('PDM uses the shared HTTP preparation code and sends manual refresh only on
 test('background result polling continues through active retries and stops on a terminal failure', async t => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   const old = { meta: { report_data: { refreshing: true } }, count: 1 }
-  const updated = []
+  const updated: typeof old[] = []
   const replies = [{ meta: { report_data: { refreshing: true, refresh_failed: true } }, count: 1 },
     { meta: { report_data: { refreshing: false } }, count: 2 }]
-  const pending = pollReportUpdates(old, async () => replies.shift(), value => updated.push(value))
-  assert.deepEqual(updated, [])
+  const pending = pollReportUpdates(old, async () => replies.shift() ?? assert.fail('Unexpected poll'), value => updated.push(value))
+  assert.equal(updated.length, 0)
   vi.advanceTimersByTime(5000)
   await flush()
   assert.equal(updated[0].count, 1)
@@ -68,7 +69,7 @@ test('background result polling continues through active retries and stops on a 
 
 test('only explicit refresh asks for source refresh and preparation polls never repeat it', async t => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-  const modes = []
+  const modes: boolean[] = []
   const pending = readReport('preparing', async (_signal, refresh) => {
     modes.push(refresh)
     if (modes.length === 1) throw busy()
@@ -80,7 +81,7 @@ test('only explicit refresh asks for source refresh and preparation polls never 
   vi.advanceTimersByTime(1)
   assert.deepEqual(await pending, { result: 7 })
   assert.deepEqual(modes, [true, false])
-  for (const mode of ['read', 'reload', 'poll']) {
+  for (const mode of ['read', 'reload', 'poll'] as const) {
     await readReport(mode, async (_signal, refresh) => { assert.equal(refresh, false); return {} }, { mode })
   }
 })
@@ -148,15 +149,15 @@ test('cancellation clears the shared preparation wait and source failures do not
 
 test('report reads wait for temporary HTTP capacity errors and cap retries', async t => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-  const calls = []
+  const calls: (string | null)[] = []
   const headers = ['X-SQL-Resource-Error', 'X-Workload-Error', 'X-Report-Error']
   const codes = ['queue_timeout', 'queue_full', 'snapshot_queue_full']
   vi.spyOn(globalThis, 'fetch').mockImplementation(async url => {
     const index = calls.length
-    calls.push(new URL(url, 'http://test').searchParams.get('refresh'))
+    calls.push(new URL(String(url), 'http://test').searchParams.get('refresh'))
     return Response.json({ detail: '队列繁忙' }, { status: 503, headers: { [headers[index]]: codes[index], 'Retry-After': '1' } })
   })
-  const pending = getPdmOverview(undefined, { mode: 'refresh' })
+  const pending = getPdmOverview(new AbortController().signal, { mode: 'refresh' })
   const rejected = assert.rejects(pending, /队列繁忙/)
   for (let i = 0; i < 2; i++) {
     await flush()

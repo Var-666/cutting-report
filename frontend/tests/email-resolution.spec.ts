@@ -4,27 +4,40 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { NDialogProvider } from 'naive-ui'
 import { afterEach, expect, test, vi } from 'vitest'
 import { h } from 'vue'
+import type { DeliveryResolutionRequest, EmailDelivery, RecipientOutcome } from '../src/types/automation'
+import { deferred } from './type-fixtures'
 import AppSelect from '../src/components/AppSelect.vue'
 import EmailDeliveryResolution from '../src/components/EmailDeliveryResolution.vue'
 import { setupSoybeanComponents } from '../src/vendor/soybean-admin/components'
 
 const addresses = ['a@example.com', 'b@example.com']
-const delivery = {
+const timestamp = '2026-10-01T08:00:00+08:00'
+const delivery: EmailDelivery = {
   delivery_id: 'd1', status: 'unknown', message_id: '<stable@host>',
   schedule_name: '日报', subject: '统计日报', recipients: addresses, recipient_results: {},
+  run_id: 'r1', report_id: 'report-1', attempt_count: 1, max_attempts: 3, next_attempt_at: timestamp,
+  last_error: null, created_at: timestamp, updated_at: timestamp, sent_at: null, report_type: 'workshop',
+  report_date: '2026-10-01', trigger_type: 'scheduled', filename: 'report.html', relative_path: 'report.html',
+  generated_at: timestamp,
 }
 
 enableAutoUnmount(afterEach)
 
+type ResolutionFixture = {
+  send?: () => Response | Promise<Response>
+  read?: (signal: AbortSignal | null | undefined) => Response | Promise<Response>
+  recipientResults?: EmailDelivery['recipient_results']
+}
+
 function mountResolution({ send = () => Response.json({ success: true, data: {} }),
-  read = () => Response.json({ success: true, data: { items: [] } }), recipientResults = {} } = {}) {
-  const requests = []
+  read = () => Response.json({ success: true, data: { items: [] } }), recipientResults = {} }: ResolutionFixture = {}) {
+  const requests: DeliveryResolutionRequest[] = []
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = String(input)
     if (url.includes('/cancel')) return Response.json({})
-    if (url.endsWith('/d1/resolutions')) return read(init.signal)
-    if (url.endsWith('/d1/resolve') && init.method === 'POST') {
-      const body = JSON.parse(init.body)
+    if (url.endsWith('/d1/resolutions')) return read(init?.signal)
+    if (url.endsWith('/d1/resolve') && init?.method === 'POST') {
+      const body = JSON.parse(String(init.body))
       requests.push(body)
       return send()
     }
@@ -39,10 +52,10 @@ function mountResolution({ send = () => Response.json({ success: true, data: {} 
     global: { plugins: [{ install: setupSoybeanComponents }], components: { AppSelect } },
   })
   const panel = wrapper.getComponent(EmailDeliveryResolution)
-  const field = () => panel.get('textarea[name="verification_evidence"]')
-  async function choose(address, outcome) {
+  const field = () => panel.get<HTMLTextAreaElement>('textarea[name="verification_evidence"]')
+  async function choose(address: string, outcome: RecipientOutcome) {
     const label = `${address} 接收结果`
-    const select = panel.findAllComponents(AppSelect).find(component =>
+    const select = wrapper.findAllComponents({ name: 'AppSelect' }).find(component =>
       component.find('[role="combobox"]').attributes('aria-label') === label)
     if (!select) throw new Error(`Missing recipient control ${address}`)
     select.vm.$emit('update:modelValue', outcome)
@@ -50,7 +63,7 @@ function mountResolution({ send = () => Response.json({ success: true, data: {} 
   }
   return { wrapper, panel, requests, field, choose,
     submit: () => panel.get('form').trigger('submit'),
-    button: () => panel.get('button[type="submit"]'),
+    button: () => panel.get<HTMLButtonElement>('button[type="submit"]'),
   }
 }
 
@@ -76,8 +89,8 @@ test('verification requires every pending recipient and evidence and preserves t
 })
 
 test('a pending verification saves once and leaves email retry as a separate action', async () => {
-  let finish
-  const page = mountResolution({ send: () => new Promise(resolve => { finish = resolve }) })
+  const save = deferred<Response>()
+  const page = mountResolution({ send: () => save.promise })
   await page.choose(addresses[0], 'accepted')
   await page.choose(addresses[1], 'not_accepted')
   await page.field().setValue('已核对 SMTP 日志')
@@ -85,7 +98,7 @@ test('a pending verification saves once and leaves email retry as a separate act
   await page.submit()
   expect(page.requests).toHaveLength(1)
   expect(page.button().element.disabled).toBe(true)
-  finish(Response.json({ success: true, data: { resolved: true } }))
+  save.resolve(Response.json({ success: true, data: { resolved: true } }))
   await flushPromises()
   expect(page.panel.find('form').exists()).toBe(false)
   expect(page.panel.emitted('resolved')).toEqual([[]])
@@ -94,10 +107,12 @@ test('a pending verification saves once and leaves email retry as a separate act
 })
 
 test('leaving aborts the audit request and suppresses a late save completion', async () => {
-  let finishRead, finishSave, signal
+  const audit = deferred<Response>()
+  const save = deferred<Response>()
+  let signal: AbortSignal | null | undefined
   const page = mountResolution({
-    read: value => { signal = value; return new Promise(resolve => { finishRead = resolve }) },
-    send: () => new Promise(resolve => { finishSave = resolve }),
+    read: value => { signal = value; return audit.promise },
+    send: () => save.promise,
   })
   await page.choose(addresses[0], 'accepted')
   await page.choose(addresses[1], 'accepted')
@@ -105,9 +120,9 @@ test('leaving aborts the audit request and suppresses a late save completion', a
   await page.submit()
   expect(page.panel.text()).toContain('正在读取核对记录')
   page.wrapper.unmount()
-  expect(signal.aborted).toBe(true)
-  finishRead(Response.json({ success: true, data: { items: [{ resolution_id: 'late' }] } }))
-  finishSave(Response.json({ success: true, data: { resolved: true } }))
+  expect(signal?.aborted).toBe(true)
+  audit.resolve(Response.json({ success: true, data: { items: [{ resolution_id: 'late' }] } }))
+  save.resolve(Response.json({ success: true, data: { resolved: true } }))
   await flushPromises()
   expect(page.panel.emitted('resolved')).toBeUndefined()
 })

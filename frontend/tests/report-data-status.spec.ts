@@ -19,7 +19,7 @@ test('report refresh states show only the relevant action', async () => {
   for (const [changes, label] of [[{ stale: true }, '刷新'], [{ refreshing: true }, '刷新'],
     [{ stale: true, refreshing: true }, '刷新'],
     [{ refresh_failed: true, stale: true, refreshing: true }, '刷新'],
-    [{ refresh_failed: true, stale: true }, '重试刷新']]) {
+    [{ refresh_failed: true, stale: true }, '重试刷新']] as const) {
     await wrapper.setProps({ meta: { report_data: { ...report, ...changes } }, busy: true })
     expect(wrapper.find('time').exists()).toBe(false)
     expect(wrapper.get('[role="status"]').text()).toBe(label)

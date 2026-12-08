@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
-import { afterEach, beforeEach, test } from 'vitest'
+import { afterEach, beforeEach, test, vi } from 'vitest'
+import { createRouter, createMemoryHistory } from 'vue-router'
+import { deferred } from './type-fixtures'
 
 import { getDatabaseStatus, executeWorkbenchSql } from '../src/api/configuration.ts'
 import {
@@ -13,18 +15,12 @@ import { installSessionExpiryRedirect } from '../src/state/sessionExpiry.ts'
 const originalFetch = globalThis.fetch
 let restoreHandler = () => {}
 
-function errorResponse(message, { sessionExpired = false } = {}) {
-  return {
-    ok: false,
-    status: 401,
-    headers: {
-      get(name) {
-        return sessionExpired && name.toLowerCase() === 'x-session-expired' ? '1' : null
-      },
-    },
-    json: async () => ({ detail: message }),
-  }
+function errorResponse(message: string, { sessionExpired = false } = {}) {
+  return Response.json({ detail: message }, { status: 401,
+    headers: sessionExpired ? { 'X-Session-Expired': '1' } : {} })
 }
+
+const admin = { user_id: 'admin-1', role: 'admin' as const, username: 'admin', display_name: 'Admin', active: true }
 
 beforeEach(() => {
   setDeviceCatalog({ default_device_id: 'Cutter01', items: [{
@@ -46,11 +42,11 @@ afterEach(() => {
 })
 
 test('concurrent expired-session responses trigger one global recovery', async () => {
-  let release
+  const gate = deferred<void>()
   let handled = 0
   restoreHandler = setSessionExpiredHandler(() => {
     handled += 1
-    return new Promise((resolve) => { release = resolve })
+    return gate.promise
   })
   globalThis.fetch = async () => errorResponse('请先登录', { sessionExpired: true })
 
@@ -58,21 +54,23 @@ test('concurrent expired-session responses trigger one global recovery', async (
   await new Promise((resolve) => setImmediate(resolve))
 
   assert.equal(handled, 1)
-  release()
+  gate.resolve()
   const results = await requests
-  assert.ok(results.every((result) => result.status === 'rejected'))
-  assert.ok(results.every((result) => result.reason.message === '请先登录'))
+  for (const result of results) {
+    assert.equal(result.status, 'rejected')
+    assert.equal(result.reason.message, '请先登录')
+  }
 })
 
 test('ordinary 401 errors do not discard the signed-in session', async () => {
   let handled = 0
   restoreHandler = setSessionExpiredHandler(() => { handled += 1 })
-  session.user = { user_id: 'admin-1', role: 'admin' }
+  session.user = admin
   const signedIn = session.user
   let calls = 0
   globalThis.fetch = async url => {
     calls++
-    assert.equal(new URL(url, 'http://localhost').searchParams.get('device_id'), 'Cutter01')
+    assert.equal(new URL(String(url), 'http://localhost').searchParams.get('device_id'), 'Cutter01')
     return errorResponse('SQL 工作台管理员令牌无效')
   }
 
@@ -86,22 +84,19 @@ test('ordinary 401 errors do not discard the signed-in session', async () => {
 })
 
 test('expired sessions clear account data and redirect back through login', async () => {
-  session.user = { user_id: 'admin-1', role: 'admin' }
-  session.systemInfo = { version: 'stale' }
+  session.user = admin
+  session.systemInfo = { version: 'stale', status: 'ok', background_ready: true, background_status: 'running',
+    workers: {}, demo_mode: false, data_source_mode: 'sqlserver', data_source_name: 'fixture' }
   session.error = 'stale error'
-  await reportCache.read('account-data', () => 'old account')
+  await reportCache.read('account-data', async () => 'old account')
 
-  const navigations = []
-  const router = {
-    currentRoute: {
-      value: {
-        name: 'equipment-report',
-        fullPath: '/admin/reports/equipment?report_date=2026-09-22',
-        matched: [{ meta: { role: 'admin' } }],
-      },
-    },
-    async replace(target) { navigations.push(target) },
-  }
+  const page = { render: () => null }
+  const router = createRouter({ history: createMemoryHistory(), routes: [
+    { path: '/admin/reports/equipment', name: 'equipment-report', component: page, meta: { role: 'admin' } },
+    { path: '/login', name: 'login', component: page },
+  ] })
+  await router.push('/admin/reports/equipment?report_date=2026-09-22')
+  const navigation = vi.spyOn(router, 'replace')
   restoreHandler = installSessionExpiryRedirect(router)
 
   globalThis.fetch = async () => errorResponse('请先登录', { sessionExpired: true })
@@ -111,9 +106,9 @@ test('expired sessions clear account data and redirect back through login', asyn
   assert.equal(session.systemInfo, null)
   assert.equal(session.error, '')
   assert.equal(session.ready, true)
-  assert.deepEqual(navigations, [{
+  assert.deepEqual(navigation.mock.calls, [[{
     name: 'login',
     query: { redirect: '/admin/reports/equipment?report_date=2026-09-22' },
-  }])
-  assert.equal(await reportCache.read('account-data', () => 'new login'), 'new login')
+  }]])
+  assert.equal(await reportCache.read('account-data', async () => 'new login'), 'new login')
 })
