@@ -109,7 +109,9 @@ class ReportService:
                 "缺少 vendor/echarts.min.js，请先执行 npm run sync:echarts"
             )
         echarts_source = self.settings.echarts_vendor_path.read_text(encoding="utf-8")
-        if report.get("comprehensive"):
+        if report.get("production_layout"):
+            template_name = "production_comprehensive.html.j2"
+        elif report.get("comprehensive"):
             template_name = "comprehensive_report.html.j2"
         elif report["meta"]["report_type"] == "custom":
             template_name = "custom_report.html.j2"

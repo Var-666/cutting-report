@@ -37,6 +37,7 @@ from app.modules.reports.generation.equipment import prepare_report as prepare_e
 from app.modules.reports.generation.custom import prepare_report as prepare_custom_report
 from app.modules.reports.generation.common import _job_parameters
 from app.modules.reports.generation.comprehensive import DeviceReportSource, prepare_report as prepare_comprehensive_report
+from app.modules.welding.service import WeldingService
 
 
 # Persisted operations incident fingerprints include the logger name.
@@ -134,6 +135,7 @@ class ReportPipeline:
         *,
         cancellation_check: Callable[[], bool] | None = None,
         device_pipelines: Mapping[str, DeviceReportSource] | None = None,
+        welding_services: Mapping[str, WeldingService] | None = None,
     ) -> None:
         if job.get("device_id") != self.settings.device_id:
             raise ValueError("报表任务与执行设备不一致")
@@ -156,6 +158,7 @@ class ReportPipeline:
                         job, settings=self.settings, devices=device_pipelines or {self.settings.device_id: self},
                         analysis_service=self.analysis_service, ensure_active=self._ensure_active,
                         update_status=update_status, analyze=analyze,
+                        welding_services=welding_services,
                     )
                 elif report_type == "custom" and job.get("definition_id"):
                     prepared = prepare_custom_report(

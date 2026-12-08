@@ -18,6 +18,7 @@ import ReportPanelState from '../components/ReportPanelState.vue'
 import ReportTrendPanel from '../components/ReportTrendPanel.vue'
 import StandardReportQuery from '../components/StandardReportQuery.vue'
 import WeldingAnalysisPanel from '../components/WeldingAnalysisPanel.vue'
+import WeldingDailyWaitCard from '../components/WeldingDailyWaitCard.vue'
 import WeldingMonthlyTable from '../components/WeldingMonthlyTable.vue'
 import WeldingProductionCharts from '../components/WeldingProductionCharts.vue'
 import WeldingWorkpieceJobsDrawer from '../components/WeldingWorkpieceJobsDrawer.vue'
@@ -328,7 +329,7 @@ onBeforeUnmount(cancel)
     <ReportFeedback v-else-if="exportProgress" title="导出报表" :message="exportProgress" />
     <ReportFeedback v-if="actionError" type="error" title="操作未完成" :message="actionError" dismissible @dismiss="actionError = ''" />
     <template v-if="report && activeQuery">
-      <section class="report-kpi-grid welding-report-kpis" :aria-label="`区间汇总，${appliedLabel}`">
+      <section class="report-kpi-grid welding-report-kpis" :aria-label="`焊接生产指标，${appliedLabel}`">
         <article v-for="card in kpis" :key="card.title" class="report-kpi-card"
           :style="{ '--kpi-color': `rgb(var(--${card.color}-color))`, '--kpi-soft': `rgb(var(--${card.color}-color) / .1)` }">
           <span class="report-kpi-card__icon"><AppIcon :name="card.icon" size="22" tone="current" /></span>
@@ -338,6 +339,8 @@ onBeforeUnmount(cancel)
             <small>{{ card.unit }}</small>
           </p>
         </article>
+        <WeldingDailyWaitCard v-if="auxiliary" :line-id="appliedLine" :day="activeQuery.end" :devices="report.meta.devices"
+          :refresh="auxiliary.refresh" :active="pageActive" />
       </section>
     </template>
     <WeldingProductionCharts v-if="auxiliary" v-bind="auxiliary" :active="pageActive" :report="report" :today="today" />

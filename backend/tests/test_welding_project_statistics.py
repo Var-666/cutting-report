@@ -2,7 +2,9 @@
 import calendar
 import re
 import sqlite3
-from datetime import date
+from contextlib import nullcontext
+from datetime import date, datetime
+from types import SimpleNamespace
 
 import pytest
 
@@ -20,6 +22,7 @@ def project_statistics(tmp_path):
     connection.create_function('regexp', 2, lambda pattern, value: bool(re.search(pattern, value)) if value is not None else None)
     connection.create_function('LEFT', 2, lambda value, length: value[:length] if value is not None else None)
     connection.create_function('CONCAT', -1, lambda *values: ''.join(map(str, values)) if None not in values else None)
+    connection.create_function('SUBSTRING_INDEX', 3, lambda value, separator, count: separator.join(value.split(separator)[:count]))
     def last_day(value):
         parsed = date.fromisoformat(value)
         return parsed.replace(day=calendar.monthrange(parsed.year, parsed.month)[1]).isoformat()
@@ -103,6 +106,65 @@ def test_daily_by_project_deduplicates_counts_and_keeps_unassigned_length(projec
     assert total == 2
     assert [row['project_no'] for row in matched] == ['P2']
     assert service.repository.daily_by_project(session, query, limit=6) == ([], 6)
+
+
+def test_daily_wait_uses_each_device_cutoff_and_preserves_unknowns(project_statistics, monkeypatch):
+    service, session = project_statistics
+    service.repository = WeldingRepository(SimpleNamespace(snapshot=lambda: nullcontext(session)), device_nos=(0, 1, 2, 3, 4, 5))
+
+    class CurrentTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 10, 28, 17, 30, tzinfo=tz)
+
+    monkeypatch.setattr('app.modules.welding.service.datetime', CurrentTime)
+    session.fetch("ATTACH DATABASE ':memory:' AS xirobot")
+    session.fetch('CREATE TABLE xirobot.common_para_table_production_data_magnet_server '
+                  '(id INTEGER PRIMARY KEY, para_station TEXT, para_name TEXT, para_0 TEXT)')
+    for station, name, value in [
+        ('设备0-2026.10.28-运行时间', 'dTime', '3600'),
+        ('设备0-2026.10.28-运行时间', 'strTime', '10:00:00'),
+        ('设备0-2026.10.28-运行时间', 'dTime', '36000.000000'),
+        ('设备0-2026.10.28-更新时间', 'strUpdateTime', '2026-10-28 17:00:00'),
+        ('设备0-2026.10.28-线扫时间', 'dTime', '600'),
+        ('设备0-2026.10.27-运行时间', 'dTime', '70000'),
+        ('设备1-2026.10.28-运行时间', 'dTime', '18000'),
+        ('设备1-2026.10.28-更新时间', 'strUpdateTime', '2026-10-28 17:30:00'),
+        ('设备2-2026.10.28-运行时间', 'dTime', '7200'),
+        ('设备3-2026.10.28-运行时间', 'dTime', '600'),
+        ('设备3-2026.10.28-更新时间', 'strUpdateTime', '2026-10-28 17:00:00'),
+        ('设备4-2026.10.28-运行时间', 'dTime', '3600'),
+        ('设备4-2026.10.28-更新时间', 'strUpdateTime', '2026-10-28 17:00:00'),
+        ('设备5-2026.10.28-运行时间', 'dTime', '7200'),
+        ('设备5-2026.10.28-更新时间', 'strUpdateTime', '2026-10-28 17:00:00'),
+        ('设备6-2026.10.28-运行时间', 'dTime', '600'),
+    ]:
+        session.fetch('INSERT INTO xirobot.common_para_table_production_data_magnet_server '
+                      '(para_station, para_name, para_0) VALUES (%s,%s,%s)', (station, name, value))
+    session.fetch('DELETE FROM weld_info_table')
+    for values in [
+        ('previous-day', 0, 0, '2026-10-27 23:59:59', 3600),
+        ('weld-a', 0, 0, '2026-10-28 16:30:00', 3600),
+        ('weld-a', 0, 1, '2026-10-28 16:30:00', 3600),
+        ('weld-b', 0, 0, '2026-10-28 17:00:00', 1800),
+        ('weld-c', 0, 0, '2026-10-28 17:00:01', 3600),
+        ('weld-c', 1, 0, '2026-10-28 17:00:01', 3600),
+        ('invalid-duration', 3, 0, '2026-10-28 16:00:00', None),
+        ('longer-than-power', 4, 0, '2026-10-28 16:00:00', 7200),
+    ]:
+        session.fetch('INSERT INTO weld_info_table (serial_number,device_no,robot_no,end_time,used_time,weld_lenght,weld_type) '
+                      'VALUES (%s,%s,%s,%s,%s,1000,1)', values)
+
+    day = date(2026, 10, 28)
+    rows = service.daily_wait(day, None).rows
+    assert [(row.device_no, row.power_on_hours, row.welding_hours, row.waiting_hours) for row in rows] == [
+        (0, 10, 1.5, 8.5), (1, 5, 1, 4), (2, 2, None, None), (3, 600 / 3600, None, None),
+        (4, 1, 2, None), (5, 2, 0, 2),
+    ]
+    assert rows[0].data_as_of.isoformat() == '2026-10-28T17:00:00+08:00'
+    assert rows[2].data_as_of is None
+    assert service.daily_wait(day, 0).rows == rows[:1]
+    assert not service.daily_wait(day, 6).rows
 
 
 def test_shared_source_scope_applies_to_parts_seams_and_direct_drilldown(project_statistics):

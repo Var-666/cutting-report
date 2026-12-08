@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 ReportPeriod = Literal['current_day', 'previous_day', 'current_month', 'previous_month', 'custom_time']
 CLOCK_PATTERN = r'^(?:[01]\d|2[0-3]):[0-5]\d$'
+PRODUCTION_LAYOUT_RUN = 'comprehensive_production'
 
 
 class ScheduleQueryWindow(BaseModel):
@@ -13,6 +14,7 @@ class ScheduleQueryWindow(BaseModel):
     start_time: str = Field(pattern=CLOCK_PATTERN)
     end_day: Literal[-1, 0] = 0
     end_time: str = Field(pattern=CLOCK_PATTERN)
+    layout: Literal['standard', 'production'] = 'standard'
 
     @model_validator(mode='after')
     def validate_order(self):

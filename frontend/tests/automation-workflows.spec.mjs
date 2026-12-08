@@ -390,3 +390,20 @@ test('changing the schedule type resets only incompatible periods', async () => 
     assert.equal(state.hasUnsavedChanges.value, true)
   }
 })
+
+test('production layout is saved with the comprehensive query window', async () => {
+  const { state, calls } = await mountAutomation()
+  state.reportType.value = 'comprehensive'
+  state.form.device_id = 'Cutter01'
+  state.form.recipients = ['manager@example.com']
+  state.form.query_window.layout = 'production'
+  await state.submit()
+  assert.equal(calls.savedSchedules[0].body.report_period, 'custom_time')
+  assert.equal(calls.savedSchedules[0].body.query_window.layout, 'production')
+
+  state.editSchedule({ ...calls.savedSchedules[0].body, schedule_id: 'saved-plan' })
+  assert.equal(state.form.query_window.layout, 'production')
+  state.reportType.value = 'workshop'
+  await state.submit()
+  assert.equal(calls.savedSchedules[1].body.query_window, undefined)
+})

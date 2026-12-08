@@ -1,5 +1,5 @@
 """Welding wire data; raw source columns and normalized units both remain visible."""
-from datetime import date
+from datetime import date, datetime
 from typing import Generic, Literal, TypeVar
 
 from pydantic import BaseModel
@@ -63,6 +63,19 @@ class WeldingMonthlyRow(BaseModel):
 class WeldingMonthlyReport(BaseModel):
     rows: list[WeldingMonthlyRow]
     meta: ReportMeta | None = None
+
+
+class WeldingDailyWaitRow(BaseModel):
+    device_no: int
+    data_as_of: datetime | None
+    power_on_hours: float | None
+    welding_hours: float | None
+    waiting_hours: float | None
+
+
+class WeldingDailyWait(BaseModel):
+    production_date: date
+    rows: list[WeldingDailyWaitRow]
 
 
 class WeldingProjectOutput(BaseModel):

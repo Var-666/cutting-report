@@ -43,13 +43,19 @@ def test_query_window_and_body_validate_at_schedule_boundary():
         datetime(2026, 11, 23, 17, tzinfo=TZ), datetime(2026, 11, 24, 7, tzinfo=TZ))
 
 
-def test_run_preserves_window_and_body_across_schedule_edits_and_mail_retry(workflow):
+@pytest.mark.parametrize("layout", ["standard", "production"])
+def test_run_preserves_window_and_body_across_schedule_edits_and_mail_retry(workflow, layout):
     repository, metadata, service, old_run = workflow
+    service.line_services["welding"] = SimpleNamespace(
+        config=SimpleNamespace(enabled=True, type="welding"),
+        report_provider=SimpleNamespace(source_identity=lambda: "weld-source"),
+        pipeline=None,
+    )
     old_schedule = repository.get_schedule(old_run['schedule_id'])
     now = datetime(2026, 11, 25, 6, tzinfo=TZ)
     stamp = now.isoformat()
     data = {**old_schedule, 'report_type': 'workshop', 'report_period': 'custom_time',
-            'run_time': '07:10', 'query_window': NIGHT, 'message_body': '原始正文'}
+            'run_time': '07:10', 'query_window': {**NIGHT, 'layout': layout}, 'message_body': '原始正文'}
     schedule = repository.create_schedule(service.enrich_schedule(data, now),
         user={'user_id': old_schedule['created_by_id'], 'display_name': old_schedule['created_by_name']}, now=stamp)
     run = service.run_now(schedule['schedule_id'], now)
@@ -65,6 +71,12 @@ def test_run_preserves_window_and_body_across_schedule_edits_and_mail_retry(work
     assert options['query_start'] == run['query_start'] and options['query_end'] == run['query_end']
     assert options['comprehensive_timezone'] == TZ.key
     assert [item['id'] for item in options['comprehensive_devices']] == ['Cutter01']
+    assert bool(options.get('production_layout')) == (layout == 'production')
+    assert job['report_type'] == 'workshop'
+    if layout == 'production':
+        assert options['comprehensive_welding'] == [{'id': 'welding', 'source': 'weld-source'}]
+    else:
+        assert 'comprehensive_welding' not in options
 
     complete_report(metadata, report_id)
     service.report_completed(report_id, now)
@@ -89,7 +101,28 @@ def test_run_preserves_window_and_body_across_schedule_edits_and_mail_retry(work
     assert automatic['report_date'] == '2026-11-24'
     automatic_job = metadata.get_job(automatic['report_id'])
     assert automatic_job['period_end'] == automatic['report_date']
+    assert 'production_layout' not in json.loads(automatic_job['parameters_json'])
     assert automatic['message_body'] == '后来修改'
+
+
+def test_production_layout_keeps_shift_run_queued_during_ending_sample(workflow):
+    repository, _, service, old_run = workflow
+    service.line_services["welding"] = SimpleNamespace(
+        config=SimpleNamespace(enabled=True, type="welding"),
+        report_provider=SimpleNamespace(source_identity=lambda: "weld-source"),
+        pipeline=None,
+    )
+    old = repository.get_schedule(old_run["schedule_id"])
+    now = datetime(2026, 11, 25, 7, tzinfo=TZ)
+    schedule = repository.create_schedule(service.enrich_schedule({
+        **old, "report_type": "workshop", "report_period": "custom_time", "run_time": "07:00",
+        "query_window": {**NIGHT, "layout": "production"},
+    }, now), user={"user_id": old["created_by_id"], "display_name": old["created_by_name"]}, now=now.isoformat())
+    run = service.run_now(schedule["schedule_id"], now)
+    assert not service._create_report_job(run, now)
+    assert repository.get_run(run["run_id"])["status"] == "queued"
+    assert service._create_report_job(run, now + timedelta(seconds=11))
+    assert repository.get_run(run["run_id"])["report_id"]
 
 
 def test_custom_report_uses_exact_windows_for_data_comparison_and_analysis(tmp_path):

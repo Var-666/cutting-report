@@ -1,0 +1,208 @@
+{% from 'industrial_chrome.html.j2' import report_brand %}
+{% from 'comprehensive_report_icons.html.j2' import report_icon, tabler_notice %}
+{% from 'closing_comparison.html.j2' import highlight_percent %}
+{% macro decimal(value, places=2) -%}
+{{ '—' if value is none or value < 0 else ('{:,.%df}' % places).format(value) }}
+{%- endmacro %}
+{% macro stamp(value) -%}
+{% if value %}<time datetime="{{ value.isoformat() }}" title="{{ value.strftime('%Y-%m-%d %H:%M:%S') }}">{{ value.strftime('%m-%d %H:%M:%S') }}</time>{% else %}—{% endif %}
+{%- endmacro %}
+{% macro metric(label, value, unit='') -%}
+<div><b>{{ label }}</b><strong>{{ value }}{% if unit %} <small>{{ unit }}</small>{% endif %}</strong></div>
+{%- endmacro %}
+{% macro waiting(value) -%}
+{{ decimal(value) ~ ' 设备小时' if value is not none else '待核实' }}
+{%- endmacro %}
+{% macro energy(device) -%}
+{% if not device.energy_connected and not (device.energy.electricity_record_count or device.energy.gas_record_count) %}
+<span>未接入计量</span>
+{% else %}
+{% for label, channel in [('电', 'electricity'), ('气', 'gas')] %}
+{% set count = device.energy[channel ~ '_record_count'] %}
+<span title="{{ label }}耗已匹配 {{ count }}/{{ device.task_count }} 项">{{ label }} {{ decimal(device.energy['total_' ~ channel ~ '_consumption'], 1) }} {{ device.energy_units[channel] }}</span>
+{% endfor %}
+{% endif %}
+{%- endmacro %}
+{% macro comparison(column, metric) -%}
+{% set change = column.changes[metric] %}
+<span title="{{ column.comparison_start.strftime('%Y-%m-%d %H:%M') }} 至 {{ column.comparison_end.strftime('%Y-%m-%d %H:%M') }}">
+{{ column.comparison_label }} <strong{% if change and change[:-1]|float|abs >= highlight_percent %} class="{{ 'sc-favorable' if change[:-1]|float > 0 else 'sc-unfavorable' }}"{% endif %}>{{ change or '—' }}</strong>
+</span>
+{%- endmacro %}
+{% macro metrics(device, weld=false) -%}
+  {% if weld %}
+    {{ metric('焊接长度', decimal(device.length), '米') }}
+    {{ metric('焊接时间', decimal(device.hours), '小时') }}
+    {{ metric('焊接件数', device.parts, '件') }}
+    {{ metric('等待时长', waiting(device.waiting)) }}
+  {% else %}
+    {{ metric('切割长度', decimal(device.cut), '米') }}
+    {{ metric('任务数', device.task_count, '项') }}
+    {{ metric('切割工时', device.work_time|duration) }}
+    {% if device.energy is defined %}<div><b>能耗</b>{{ energy(device) }}</div>{% endif %}
+  {% endif %}
+{%- endmacro %}
+{% macro analysis_panel(analysis, issues) -%}
+{% set brief = analysis.brief if analysis else none %}
+<section class="sc-production-analysis">
+  <h3>AI 智能分析与建议</h3>
+  <div class="sc-card sc-production-analysis-card">
+    <h4>{{ brief.headline if brief else (analysis.overview if analysis else '智能分析暂无可用结果') }}</h4>
+    {% if issues %}
+      {% set focus = issues[0] %}
+      <p class="sc-production-priority"><b>优先核查</b> {{ focus.device }}{% if focus.program %} · {{ focus.program }}{% endif %} <strong>{{ focus.reasons|join('、') }}</strong></p>
+    {% endif %}
+    {% if brief %}
+    <div class="sc-analysis-grid">
+      <div><h5>主要发现</h5>{% for finding in brief.findings %}<p>{{ finding.detail or finding.title }}</p>{% else %}<p>—</p>{% endfor %}</div>
+      <div><h5>影响评估</h5><p>{{ brief.summary or '—' }}</p></div>
+      <div><h5>处理建议</h5>{% for action in brief.actions[:2] %}<p>{{ action.detail or action.title }}</p>{% else %}<p>—</p>{% endfor %}</div>
+    </div>
+    {% endif %}
+  </div>
+</section>
+{%- endmacro %}
+{% macro issue_table(issues, count) -%}
+<section class="sc-production-table-section">
+  <h3>待核查记录 <small>{{ issues|length }}{% if issues|length < count %} / {{ count }}{% endif %} 项</small></h3>
+  {% if issues %}
+  <div class="sc-card sc-detail-table sc-detail-table--paged" tabindex="0" role="region" aria-label="待核查记录">
+    <table>
+      <thead><tr><th scope="col">序号</th><th scope="col">设备 / 工位</th><th scope="col">任务 / 作业</th><th scope="col">结束时间</th><th scope="col">登记用时 / 长度</th><th scope="col">待核查原因</th><th scope="col">影响口径</th></tr></thead>
+      <tbody>{% for item in issues %}
+      {% set length = item.weld_length if item.weld_length is defined else item.cut_length %}
+      <tr><td>{{ loop.index }}</td><td title="{{ item.device }}">{{ item.device }}</td><td title="{{ item.program or '' }}">{{ item.program or '—' }}</td><td>{{ stamp(item.time) }}</td>
+          <td>{{ item.work_time|duration if item.work_time is not none and item.work_time >= 0 else '—' }} / {{ decimal(length) }}{% if length is not none and length >= 0 %} 米{% endif %}</td>
+          <td title="{{ item.reasons|join('、') }}">{{ item.reasons|join('、') }}</td><td>{{ item.impact }}</td></tr>
+      {% endfor %}</tbody>
+    </table>
+  </div>
+  {% else %}<p class="sc-card sc-empty">本期无待核查记录。</p>{% endif %}
+</section>
+{%- endmacro %}
+{% macro task_table(device, weld) -%}
+{% set records = device.jobs if weld else device.tasks %}
+{% set pages = records|batch(10)|list %}
+<section class="sc-production-table-section">
+  <h3>{{ '焊接作业明细' if weld else '切割任务明细' }} <small>{{ records|length }} 项</small></h3>
+  {% if records %}
+  <div class="sc-card sc-detail-table sc-detail-table--paged" role="region" aria-label="任务明细" tabindex="0">
+    <table>
+      <thead><tr>
+        <th scope="col">序号</th>
+        {% if weld %}<th scope="col">项目号</th><th scope="col">工件流水号</th><th scope="col">作业编号</th><th scope="col">参与工位</th>
+        {% else %}<th scope="col">工程号</th><th scope="col">船号</th><th scope="col">工段</th><th scope="col">任务文件</th>{% endif %}
+        <th scope="col">开始时间</th><th scope="col">结束时间</th><th scope="col" class="sc-table-num">用时</th><th scope="col" class="sc-table-num">长度（米）</th>
+        {% if weld %}<th scope="col">核查状态</th>
+        {% else %}<th scope="col" class="sc-table-num">坡口（米）</th><th scope="col" class="sc-table-num">电耗（{{ device.energy_units.electricity }}）</th><th scope="col" class="sc-table-num">气耗（{{ device.energy_units.gas }}）</th>{% endif %}
+      </tr></thead>
+      {% for rows in pages %}{% set offset = loop.index0 * 10 %}
+      <tbody{% if not loop.first %} hidden{% endif %}>
+        {% for row in rows %}<tr>
+          <td>{{ offset + loop.index }}</td>
+          {% if weld %}
+            <td title="{{ row.project_no or '' }}">{{ row.project_no or '—' }}</td><td title="{{ row.serial_number or '' }}">{{ row.serial_number or '—' }}</td><td>{{ row.weld_task_serial_number or row.id }}</td>
+            {% set stations %}{% for station in row.stations %}{{ station.device_no if station.device_no is not none else '未识别' }}{% if station.robot_no is not none %}/{{ station.robot_no }}{% endif %}{% if not loop.last %}、{% endif %}{% endfor %}{% endset %}
+            <td title="{{ stations }}">{{ stations or '—' }}</td><td>{{ stamp(row.start) }}</td><td>{{ stamp(row.end) }}</td>
+            <td class="sc-table-num">{{ row.seconds|duration if row.seconds is not none and row.seconds >= 0 else '—' }}</td><td class="sc-table-num">{{ decimal(row.length) }}</td>
+            <td title="{{ row.quality_reasons|join('、') }}">{{ row.quality_reasons|join('、') or '正常' }}</td>
+          {% else %}{% set task = row.task %}
+            {% for value in [task.project_code, task.ship_no, task.segment_name, task.program_no] %}<td title="{{ value or '' }}">{{ value or '—' }}</td>{% endfor %}
+            <td>{{ stamp(row.start) }}</td><td>{{ stamp(row.end) }}</td>
+            <td class="sc-table-num">{{ task.work_time|duration if task.work_time is not none and task.work_time >= 0 else '—' }}</td><td class="sc-table-num">{{ decimal(task.cut_length) }}</td><td class="sc-table-num">{{ decimal(task.groove_length) }}</td>
+            {% for channel in ['electricity', 'gas'] %}{% set value = row.energy.get(channel ~ '_consumption') %}<td class="sc-table-num" title="{{ report.energy_status_labels.get(row.energy.get(channel ~ '_data_status'), '未匹配到读数' if value is none else '已有读数') }}">{{ decimal(value, 3) }}</td>{% endfor %}
+          {% endif %}
+        </tr>{% endfor %}
+      </tbody>{% endfor %}
+    </table>
+  </div>
+  {% if pages|length > 1 %}<nav class="sc-task-pagination" aria-label="任务明细分页">
+    <button type="button" value="-1" disabled>上一页</button><output aria-live="polite">第 <span>1</span> / {{ pages|length }} 页</output><button type="button" value="1">下一页</button>
+  </nav>{% endif %}
+  {% else %}<p class="sc-card sc-empty">本期暂无完工记录。</p>{% endif %}
+</section>
+{%- endmacro %}
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="report-data-version" content="{{ report.data_version }}">
+  <title>{{ report.meta.title }}</title>
+  {{ tabler_notice() }}
+  <style>{% include 'comprehensive_report.css.j2' %}{% include 'production_comprehensive.css.j2' %}</style>
+</head>
+<body>
+<main class="industrial-document production-comprehensive">
+  <header class="sc-header">
+    {% set cover = analysis_cover() %}{% if cover %}<img class="sc-cover" src="{{ cover }}" alt="">{% endif %}
+    {{ report_brand(demo_mode) }}
+    <h1>{{ report.meta.title }}</h1>
+    <div class="sc-period">{{ report_icon('calendar') }} <b>统计周期</b><span>{{ report.window[0].strftime('%Y-%m-%d %H:%M') }} 至 {{ report.window[1].strftime('%Y-%m-%d %H:%M') }}</span></div>
+  </header>
+  <div id="production-overview">
+    <section class="sc-section">
+      <h2>本期生产概览</h2>
+      <div class="sc-production-grid">
+        <article class="sc-card sc-production-summary"><h3>切割机</h3><div class="sc-metrics">{{
+          metric('切割长度', decimal(report.summary.cut), '米') }}{{ metric('任务数', report.summary.task_count, '项') }}{{ metric('切割工时', report.summary.work_time|duration)
+        }}</div><p>坡口长度 {{ decimal(report.summary.groove) }} 米</p></article>
+        <article class="sc-card sc-production-summary"><h3>小组立焊接线</h3>
+          {% if report.welding %}<div class="sc-metrics">{{ metrics(report.welding_summary, true) }}</div>
+          {% else %}<p>小组立焊接线未启用。</p>{% endif %}
+        </article>
+      </div>
+      <article class="sc-card sc-production-review"><h3>待核查任务 <small>合计 {{ report.issue_count }} 项</small></h3>
+        <dl>{% for item in report.review_counts %}<div><dt>{{ item.name }}</dt><dd>{{ item.count }} 项</dd></div>{% endfor %}</dl>
+      </article>
+    </section>
+    <section class="sc-section">
+      <h2>各类设备生产概况</h2>
+      <div class="sc-devices">
+        {% for device in report.devices + report.welding %}
+          {% set weld = device.jobs is defined %}
+          {% set unit = 'weld_length_m' if weld else 'cut_length_m' %}
+          <article class="sc-card sc-device sc-click-card">
+            <h3>{{ report_icon('welding' if weld else 'laser-cutting') }} {{ device.name }}</h3>
+            <div class="sc-production">
+              <div>本期{{ '焊接' if weld else '切割' }}长度<strong>{{ decimal(device.length if weld else device.cut) }} <small>米</small></strong></div>
+              <div class="sc-comparison">{{ comparison(device.comparisons[0], unit) }}</div>
+            </div>
+            <div class="sc-metrics">
+              {% if weld %}{{ metric('焊接时间', decimal(device.hours), '小时') }}{{ metric('焊接件数', device.parts, '件') }}{{ metric('等待时长', waiting(device.waiting)) }}
+              {% else %}{{ metric('任务数', device.task_count, '项') }}{{ metric('切割工时', device.work_time|duration) }}<div><b>能耗</b>{{ energy(device) }}</div>{% endif %}
+            </div>
+            <div class="sc-periods">{% for period in device.comparisons[1:] %}<div>{{ period.label }}<b>{{ decimal(period.totals[unit]) }} <small>米</small></b>{{ comparison(period, unit) }}</div>{% endfor %}</div>
+            <a class="sc-card-hit sc-attachment-only" data-production-device="{{ device.id }}" href="#production-device-{{ device.id }}" aria-label="查看{{ device.name }}明细">{{ report_icon('chevron-right') }}</a>
+          </article>
+        {% endfor %}
+      </div>
+    </section>
+    <section class="sc-section">
+      <h2>生产过程与设备表现</h2>
+      <div class="sc-production-grid">
+        <article class="sc-card sc-chart"><h3>切割任务分时趋势（项）</h3><div id="production-cut-trend" class="chart" role="img" aria-label="切割任务分时趋势"></div></article>
+        <article class="sc-card sc-chart"><h3>焊接分时趋势</h3>{% if report.welding %}<div id="production-weld-trend" class="chart" role="img" aria-label="焊接长度和任务数分时趋势"></div>{% else %}<p class="sc-empty">小组立焊接线未启用。</p>{% endif %}</article>
+      </div>
+    </section>
+    <div class="sc-section">{{ issue_table(report.issues, report.issue_count) }}</div>
+    <div class="sc-section">{{ analysis_panel(report.analysis, report.issues) }}</div>
+  </div>
+  {% for device in report.devices + report.welding %}
+  {% set weld = device.jobs is defined %}
+  <section id="production-device-{{ device.id }}" class="sc-section sc-attachment-only sc-production-detail" hidden>
+    <div class="sc-production-detail-heading"><h2>{{ device.name }}明细</h2><a href="#production-overview" class="sc-production-back">返回概览</a></div>
+    <div class="sc-card sc-metrics sc-detail-metrics">{{ metrics(device, weld) }}</div>
+    {{ analysis_panel(device.analysis, device.issues) }}
+    {{ issue_table(device.issues, device.issues|length) }}
+    {{ task_table(device, weld) }}
+  </section>
+  {% endfor %}
+  <footer><span>切割生产智能产报系统　|　生产综合报表</span><span>生成时间 {{ report.meta.generated_at[:16]|replace('T', ' ') }}</span><span hidden>报告结束</span></footer>
+</main>
+<script>{{ echarts_source|safe }}</script>
+<script>
+{% include 'production_comprehensive.js.j2' %}
+</script>
+</body>
+</html>

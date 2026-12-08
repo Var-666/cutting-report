@@ -16,6 +16,7 @@ from app.database.postgres import ExecutionLeaseLost
 from app.modules.cutting.pipeline import ReportPipeline
 from app.modules.reports.execution import ReportPipelineCancelled, ReportAnalysisPendingError
 from app.modules.welding.pipeline import WeldingReportPipeline
+from app.modules.welding.service import WeldingService
 from app.modules.automation.schedules import AutomationService
 from app.modules.reports.analysis.llm import background_llm_work
 from app.modules.reports.generation.common import _job_parameters
@@ -34,12 +35,14 @@ class ReportWorker:
         pipelines: dict[str, ReportPipeline] | Callable[[], dict[str, ReportPipeline]] | None = None,
         execution_context=None,
         welding_pipeline: Callable[[str], WeldingReportPipeline] | None = None,
+        welding_services: Callable[[], dict[str, WeldingService]] | None = None,
     ) -> None:
         self.settings = settings
         self.metadata = metadata
         self.pipeline = pipeline
         self.pipelines = pipelines
         self.welding_pipeline = welding_pipeline
+        self.welding_services = welding_services
         self.execution_context = execution_context or nullcontext
         self.automation_service = automation_service
         self.stop_event = threading.Event()
@@ -157,8 +160,13 @@ class ReportWorker:
                     else:
                         pipelines = self.pipelines() if callable(self.pipelines) else self.pipelines
                         pipeline = self.pipeline if pipelines is None else pipelines[job["device_id"]]
-                        if _job_parameters(job).get("comprehensive_devices"):
-                            pipeline.run(job, cancellation_check=self.stop_event.is_set, device_pipelines=pipelines)
+                        parameters = _job_parameters(job)
+                        if parameters.get("comprehensive_devices"):
+                            if parameters.get("production_layout") and self.welding_services is not None:
+                                pipeline.run(job, cancellation_check=self.stop_event.is_set,
+                                             device_pipelines=pipelines, welding_services=self.welding_services())
+                            else:
+                                pipeline.run(job, cancellation_check=self.stop_event.is_set, device_pipelines=pipelines)
                         else:
                             pipeline.run(job, cancellation_check=self.stop_event.is_set)
             except ReportAnalysisPendingError as exc:

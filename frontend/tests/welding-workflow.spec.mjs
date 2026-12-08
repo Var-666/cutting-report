@@ -9,7 +9,7 @@ import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { createReport, waitForReport, downloadReportPdf } from '../src/api/reportExport'
 import { getReportStatus, listReports } from '../src/api/cutting'
 import { resetDeviceContext, setDeviceCatalog } from '../src/api/deviceContext'
-import { analyzeWelding, downloadWelding, getLatestWeldingAnalysis, getWeldingMonths, getWeldingWorkpieceJobs } from '../src/api/welding'
+import { analyzeWelding, downloadWelding, getLatestWeldingAnalysis, getWeldingDailyWait, getWeldingMonths, getWeldingWorkpieceJobs } from '../src/api/welding'
 import AppDatePicker from '../src/components/AppDatePicker.vue'
 import AppSelect from '../src/components/AppSelect.vue'
 import ReportExportMenu from '../src/components/ReportExportMenu.vue'
@@ -24,7 +24,7 @@ const { getWeldingWorkpieces, getWeeklyReport } = vi.hoisted(() => ({ getWelding
 vi.mock('../src/api/welding', async importOriginal => ({
   ...await importOriginal(), downloadWelding: vi.fn(),
   getWeldingReport: (kind, ...args) => (kind === 'dashboard' ? getWeeklyReport : getWeldingWorkpieces)(kind, ...args),
-  analyzeWelding: vi.fn(), getLatestWeldingAnalysis: vi.fn(), getWeldingMonths: vi.fn(), getWeldingWorkpieceJobs: vi.fn(),
+  analyzeWelding: vi.fn(), getLatestWeldingAnalysis: vi.fn(), getWeldingDailyWait: vi.fn(), getWeldingMonths: vi.fn(), getWeldingWorkpieceJobs: vi.fn(),
 }))
 vi.mock('../src/api/reportExport', async importOriginal => ({
   ...await importOriginal(), createReport: vi.fn(), waitForReport: vi.fn(), downloadReportPdf: vi.fn(),
@@ -61,6 +61,7 @@ beforeEach(() => {
   }))
   downloadWelding.mockResolvedValue(undefined)
   getLatestWeldingAnalysis.mockResolvedValue(null)
+  getWeldingDailyWait.mockResolvedValue({ rows: [] })
   getWeldingMonths.mockResolvedValue({ rows: [] })
   getWeldingWorkpieceJobs.mockImplementation(async (_line, query) => ({ items: [job(query)], total: 1 }))
 })
@@ -103,6 +104,44 @@ async function open(query = dates, enabled = true) {
     },
   }
 }
+
+test('daily waiting KPI sums both devices regardless of report filters and hides incomplete totals', async () => {
+  const rows = [
+    { device_no: 0, data_as_of: '2026-09-02T17:00:00+08:00', power_on_hours: 9, welding_hours: 2.5, waiting_hours: 6.5 },
+    { device_no: 1, data_as_of: '2026-09-02T16:59:00+08:00', power_on_hours: 8, welding_hours: 5, waiting_hours: 3 },
+  ]
+  getWeldingDailyWait.mockResolvedValueOnce({ rows })
+  getWeldingWorkpieces.mockImplementation(async (_kind, query) => {
+    const payload = data(query)
+    payload.meta.devices = [0, 1]
+    return payload
+  })
+  const page = await open({ ...dates, project_no: 'P01' })
+  const card = page.wrapper.get('.welding-report-kpis article[aria-label="每日等待时长"]')
+  expect(getWeldingDailyWait).toHaveBeenCalledWith('weld-a', dates.end, expect.any(AbortSignal))
+  expect(card.text()).toContain('9.50')
+  expect(card.text()).toContain('2026年09月02日 · 2 台合计')
+  expect(card.text()).toContain('累计截至 16:59:00–17:00:00')
+
+  await page.select('设备', 0)
+  await page.submit()
+  expect(card.text()).toContain('9.50')
+  expect(getWeldingDailyWait).toHaveBeenCalledOnce()
+
+  let resolveRead
+  getWeldingDailyWait.mockImplementationOnce(() => new Promise(resolve => { resolveRead = resolve }))
+  await page.submit()
+  expect(card.attributes('aria-busy')).toBe('true')
+  resolveRead({ rows: [rows[0]] })
+  await flushPromises()
+  expect(card.text()).toContain('待核实')
+  expect(card.text()).not.toContain('6.50')
+
+  getWeldingDailyWait.mockRejectedValueOnce(new Error('只读权限不足'))
+  await page.submit()
+  expect(card.text()).toContain('读取失败')
+  expect(page.wrapper.text()).toContain('当前明细')
+})
 
 test('the production page displays all aggregate rows when some workpiece details exceed the snapshot budget', async () => {
   getWeldingWorkpieces.mockImplementationOnce(async (_kind, query) => data(query, '当前明细', {
@@ -154,9 +193,9 @@ test('production cards and charts use interval statistics and stay tied to appli
   }))
   const page = await open()
   const cards = () => page.wrapper.findAll('.welding-report-kpis article').map(card => [
-    card.get('.welding-kpi-title').text(), card.get('strong').text(), card.find('small').exists() ? card.get('small').text() : '',
+    card.get('.welding-kpi-title').text(), card.get('strong').text(), card.find('.welding-kpi-value small').exists() ? card.get('.welding-kpi-value small').text() : '',
   ])
-  const appliedCards = [['焊接长度', '48.0', 'm'], ['焊接时间', '1.3', 'h'], ['焊接件数', '2.0', '件']]
+  const appliedCards = [['焊接长度', '48.0', 'm'], ['焊接时间', '1.3', 'h'], ['焊接件数', '2.0', '件'], ['每日等待时长', '待核实', '']]
   expect(cards()).toEqual(appliedCards)
   expect(page.button('查看趋势图')).toBeUndefined()
   expect(page.button('收起趋势图')).toBeUndefined()
@@ -199,7 +238,7 @@ test('production cards and charts use interval statistics and stay tied to appli
   expect(trend.props('option').series[0].data.at(-1)).toBe(2)
   expect(cards()).toEqual(appliedCards)
   await page.submit()
-  expect(cards().map(([, value]) => value)).toEqual(['0.0', '0.0', '0.0'])
+  expect(cards().map(([, value]) => value)).toEqual(['0.0', '0.0', '0.0', '待核实'])
   expect(page.wrapper.text()).toContain('当前条件下暂无焊接工件')
   expect(page.wrapper.findAllComponents(WeldingChart)).toHaveLength(1)
   expect(page.wrapper.getComponent(WeldingChart).props('option').series[0].data).toEqual(Array(7).fill(0))

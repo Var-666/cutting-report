@@ -1,5 +1,5 @@
 import type { WeldingAnalysis, WeldingPart, WeldingQuery, WeldingReport, WeldingReportKind, WeldingReportType } from '../types/welding'
-import type { WeldingMonthlyReport, WeldingWorkpieceJobs, WeldingWorkpiecesReport } from './generated/types.gen'
+import type { WeldingDailyWait, WeldingMonthlyReport, WeldingWorkpieceJobs, WeldingWorkpiecesReport } from './generated/types.gen'
 import { request } from './client.ts'
 import { getDeviceId } from './deviceContext.ts'
 import { recentTwelveMonthStart, reportToday } from './reportDates.ts'
@@ -36,6 +36,12 @@ export function getWeldingWorkpieceJobs(lineId: string, values: WeldingQuery, se
 }
 export function getWeldingPart(id: number, page: number, signal?: AbortSignal) {
   return request<WeldingPart>(`/api/v1/welding/parts/${encodeURIComponent(id)}?page=${page}&page_size=10`, { signal })
+}
+export function getWeldingDailyWait(lineId: string, day: string, signal: AbortSignal) {
+  const query = new URLSearchParams({ day })
+  return request<WeldingDailyWait>(`/api/v1/welding/statistics/daily-wait?${query}`, {
+    signal, headers: { 'X-Production-Line': lineId },
+  })
 }
 export function getWeldingMonths(lineId: string, projectNo: string, deviceNo: string, signal: AbortSignal, mode: ReportReadMode) {
   const end = reportToday()

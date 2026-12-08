@@ -27,6 +27,7 @@ from app.modules.reports.snapshot_repository import ReportKey, ReportSnapshotRep
 from app.modules.reports.snapshots import ReportData, ReportSnapshotService
 from app.database.mysql import MySqlSession
 from app.database.mysql import MySqlUnavailable
+from app.modules.welding.contracts import WeldingDailyWait, WeldingDailyWaitRow
 from app.modules.welding.repository import CLOSING_JOB_METRICS, MONTHLY_JOB_METRICS, WeldingRepository, aggregate_sort_key
 from app.modules.reports.repository import MetadataRepository
 from app.models.domain import to_primitive
@@ -319,6 +320,46 @@ class WeldingService:
                         include_closing_comparison: bool = False) -> dict:
         return self._read_report(kind, query, mode='export', row_limit=row_limit,
                                  include_closing_comparison=include_closing_comparison)
+
+    def daily_wait(self, selected: date, device_no: int | None) -> WeldingDailyWait:
+        timezone = ZoneInfo(self.settings.weld_db_timezone)
+        if selected > datetime.now(timezone).date():
+            return WeldingDailyWait(production_date=selected, rows=[])
+        repo = self.repository
+        cutoffs: dict[int, str] = {}
+        updated_at: dict[int, datetime] = {}
+        with repo.client.snapshot() as session:
+            readings = repo.daily_power(session, selected, device_no)
+            now = datetime.now(timezone)
+            for device, reading in readings.items():
+                source_time = reading.get('strUpdateTime') or ''
+                try:
+                    local_time = datetime.strptime(source_time, '%Y-%m-%d %H:%M:%S').replace(tzinfo=timezone)
+                except ValueError:
+                    continue
+                if local_time.date() == selected and local_time <= now:
+                    cutoffs[device] = local_time.strftime('%Y-%m-%d %H:%M:%S')
+                    updated_at[device] = local_time
+            totals = repo.daily_device_welding(session, selected, cutoffs)
+
+        rows = []
+        for device, reading in sorted(readings.items()):
+            power = number(reading.get('dTime'))
+            if power is not None and not 0 <= power <= 86400:
+                power = None
+            welding = None
+            if device in cutoffs:
+                total = totals.get(device)
+                if total is None:
+                    welding = 0.0
+                elif not total['invalid_durations']:
+                    welding = number(total['seconds'])
+            waiting = power - welding if power is not None and welding is not None and power >= welding else None
+            rows.append(WeldingDailyWaitRow(device_no=device, data_as_of=updated_at.get(device),
+                power_on_hours=power / 3600 if power is not None else None,
+                welding_hours=welding / 3600 if welding is not None else None,
+                waiting_hours=waiting / 3600 if waiting is not None else None))
+        return WeldingDailyWait(production_date=selected, rows=rows)
 
     def _read_report(self, kind: ReportType, query: WeldingQuery, *, mode: Literal['query', 'snapshot', 'export'],
                      row_limit: int | None = None, force: bool = False, dashboard: bool = False,

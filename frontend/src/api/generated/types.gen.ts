@@ -1714,6 +1714,21 @@ export type ApiEnvelopeWeldingDailyReport = {
 };
 
 /**
+ * ApiEnvelope[WeldingDailyWait]
+ */
+export type ApiEnvelopeWeldingDailyWait = {
+    /**
+     * Success
+     */
+    success: true;
+    data: WeldingDailyWait;
+    /**
+     * Request Id
+     */
+    request_id: string;
+};
+
+/**
  * ApiEnvelope[WeldingEquipmentReport]
  */
 export type ApiEnvelopeWeldingEquipmentReport = {
@@ -7661,6 +7676,10 @@ export type ScheduleQueryWindow = {
      * End Time
      */
     end_time: string;
+    /**
+     * Layout
+     */
+    layout?: 'standard' | 'production';
 };
 
 /**
@@ -8350,6 +8369,46 @@ export type WeldingDailyRow = {
      * Production Date
      */
     production_date: string;
+};
+
+/**
+ * WeldingDailyWait
+ */
+export type WeldingDailyWait = {
+    /**
+     * Production Date
+     */
+    production_date: string;
+    /**
+     * Rows
+     */
+    rows: Array<WeldingDailyWaitRow>;
+};
+
+/**
+ * WeldingDailyWaitRow
+ */
+export type WeldingDailyWaitRow = {
+    /**
+     * Device No
+     */
+    device_no: number;
+    /**
+     * Data As Of
+     */
+    data_as_of: string | null;
+    /**
+     * Power On Hours
+     */
+    power_on_hours: number | null;
+    /**
+     * Welding Hours
+     */
+    welding_hours: number | null;
+    /**
+     * Waiting Hours
+     */
+    waiting_hours: number | null;
 };
 
 /**
@@ -13630,6 +13689,40 @@ export type DailyApiV1WeldingStatisticsDailyGetResponses = {
 };
 
 export type DailyApiV1WeldingStatisticsDailyGetResponse = DailyApiV1WeldingStatisticsDailyGetResponses[keyof DailyApiV1WeldingStatisticsDailyGetResponses];
+
+export type DailyWaitApiV1WeldingStatisticsDailyWaitGetData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * Day
+         */
+        day: string;
+        /**
+         * Device No
+         */
+        device_no?: number | null;
+    };
+    url: '/api/v1/welding/statistics/daily-wait';
+};
+
+export type DailyWaitApiV1WeldingStatisticsDailyWaitGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type DailyWaitApiV1WeldingStatisticsDailyWaitGetError = DailyWaitApiV1WeldingStatisticsDailyWaitGetErrors[keyof DailyWaitApiV1WeldingStatisticsDailyWaitGetErrors];
+
+export type DailyWaitApiV1WeldingStatisticsDailyWaitGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: ApiEnvelopeWeldingDailyWait;
+};
+
+export type DailyWaitApiV1WeldingStatisticsDailyWaitGetResponse = DailyWaitApiV1WeldingStatisticsDailyWaitGetResponses[keyof DailyWaitApiV1WeldingStatisticsDailyWaitGetResponses];
 
 export type PartsApiV1WeldingPartsGetData = {
     body?: never;

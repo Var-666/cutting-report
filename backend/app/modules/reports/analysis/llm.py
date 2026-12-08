@@ -404,6 +404,7 @@ class LlmService:
         analysis_observation(input_chars=len(user_content))
         prompt = analysis_system_prompt(
             report_type, anomaly_focus=context.get("scope", {}).get("analysis_focus") == "task_anomalies",
+            production_focus=context.get("scope", {}).get("analysis_focus") == "production_comprehensive",
         )
         payload = {
             "model": self.settings.llm_model,

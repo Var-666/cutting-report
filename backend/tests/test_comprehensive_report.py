@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 from dataclasses import replace
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -13,6 +14,7 @@ from app.modules.reports.analysis.brief_validation import validate_brief
 from app.modules.reports.analysis.service import ReportAnalysisService
 from app.modules.reports.generation.comprehensive import _trend_labels, comparison_windows, prepare_report
 from app.modules.reports.service import ReportService
+from app.modules.welding import shift_readings
 from tests.line_fixtures import cutting_settings
 
 
@@ -215,3 +217,148 @@ def test_trend_labels_clip_the_last_bucket_to_the_query_end():
     labels = _trend_labels((START, multi_day_end), timedelta(hours=4))
     assert labels[0] == "11-24 17:00–11-24 21:00"
     assert labels[-1] == "11-25 17:00–11-25 19:45"
+
+
+def test_production_layout_reconciles_welding_summary_trend_details_and_analysis(tmp_path):
+    cut = _device("Cutter01", tmp_path, "20", START, [])
+    parameters = {
+        "query_start": START.isoformat(), "query_end": END.isoformat(), "comprehensive_timezone": ZONE.key,
+        "production_layout": True, "comprehensive_welding": [{"id": "welding", "source": "weld-source"}],
+        "comprehensive_devices": [{"id": "Cutter01", "source": cut.settings.source_fingerprint,
+                                   "machine": cut.settings.report_machine_no, "timezone": ZONE.key}],
+    }
+    job = {"report_id": "production", "report_type": "workshop", "report_date": END.date().isoformat(),
+           "period_start": START.date().isoformat(), "period_end": END.date().isoformat(),
+           "parameters_json": json.dumps(parameters)}
+    bounds_today = ("2025-11-24 17:00:00", "2025-11-25 07:00:00")
+    jobs = [
+        {"id": 101, "weld_task_serial_number": "W101", "serial_number": "P101", "project_no": "P",
+         "start_time": "2025-11-24 17:00:00", "end_time": "2025-11-24 17:06:00", "weld_lenght": 1200,
+         "used_time": 360, "stations": [{"device_no": 0, "robot_no": 1}]},
+        {"id": 102, "weld_task_serial_number": "W102", "serial_number": None, "project_no": None,
+         "start_time": "2025-11-25 03:00:00", "end_time": "2025-11-25 03:06:00", "weld_lenght": 800,
+         "used_time": 360, "stations": [{"device_no": 0, "robot_no": 1}]},
+    ]
+
+    def summary(session, query, *, bounds):
+        return {"job_count": 2, "involved_part_count": 1, "working_hours": Decimal("0.2"),
+                "weld_length_m": Decimal(2 if bounds == bounds_today else 1)}
+
+    def load_jobs(session, query, *, bounds, limit):
+        assert bounds == bounds_today and limit == cut.settings.report_max_detail_rows + 1
+        return jobs, 2
+
+    def snapshot(key):
+        captured = key.filters["at"][11:16]
+        seconds = {"17:00": 36000, "00:00": 54000, "07:00": 14400}[captured]
+        assert key.filters["closing"] == (captured == "00:00")
+        return SimpleNamespace(payload={"counters": {"0": {"seconds": seconds}}})
+
+    weld = SimpleNamespace(
+        settings=SimpleNamespace(device_id="welding", device_name="小组立焊接线", weld_db_timezone=ZONE.key),
+        source_identity=lambda: "weld-source",
+        snapshot_service=SimpleNamespace(repository=SimpleNamespace(get=snapshot)),
+        repository=SimpleNamespace(client=SimpleNamespace(snapshot=nullcontext), device_nos=(0,),
+                                   summary=summary, jobs=load_jobs, crosses_window_end=lambda *_: False),
+    )
+    analyses = {}
+    versions = set()
+    analysis_service = ReportAnalysisService(cut.settings, SimpleNamespace(database=None))
+
+    def analyze_context(**options):
+        context = options["context"]
+        assert context["scope"]["analysis_focus"] == "production_comprehensive"
+        visible = [fact for fact in context["facts"] if fact["id"].startswith("F1")]
+        analyses[tuple(fact["label"] for fact in visible)] = visible
+        version = options["source_data_version"]
+        versions.add(version)
+        return AnalysisResult(status="success", overview="已核对本期事实", features="", alerts="", suggestions="",
+                              data_version=version)
+
+    analysis_service._analyze = analyze_context
+
+    def analyze_facts(*args, **kwargs):
+        return analysis_service.analyze_comprehensive.__wrapped__(analysis_service, *args, **kwargs)
+
+    def prepare():
+        return prepare_report(
+            job, settings=cut.settings, devices={"Cutter01": cut}, welding_services={"welding": weld},
+            analysis_service=SimpleNamespace(analyze_comprehensive=analyze_facts),
+            ensure_active=lambda: None, update_status=lambda *_: None, analyze=lambda run, **_: run(),
+        )
+
+    report = prepare().report
+    assert report["welding_summary"] == {"length": Decimal(2), "hours": Decimal("0.2"), "parts": 1,
+                                         "waiting": Decimal("8.8")}
+    actual = report["welding"][0]
+    assert actual["trend_counts"] == [1, 0, 0, 0, 0, 1, 0]
+    assert actual["trend_lengths"] == [1.2, 0, 0, 0, 0, 0.8, 0]
+    assert actual["comparisons"][0]["changes"]["weld_length_m"] == "+100.0%"
+    assert report["issue_count"] == 2
+    assert report["review_counts"][-1] == {"name": "小组立焊接线 · 设备 0", "count": 1}
+    assert "8.80 设备小时" in analyses[("小组立焊接线",)][0]["value"]
+    assert (cut.settings.device_name, "小组立焊接线") in analyses
+    assert versions == {report["data_version"]}
+
+    template = ReportService(cut.settings).environment.get_template("production_comprehensive.html.j2")
+    html = template.render(report=report, demo_mode=False, echarts_source="")
+    assert html.count("AI 智能分析与建议") == 3
+    assert 'data-production-device="welding"' in html and "焊接作业明细" in html
+    assert "W102" in html and "流水号无效" in html
+    assert html.count('scope="col">序号') == 5
+    assert "8.80 设备小时" in html and "焊接等待时长核对" not in html
+    (tmp_path / "production-preview.html").write_text(html)
+
+    weld.repository.crosses_window_end = lambda *_: True
+    degraded = prepare().report
+    assert degraded["welding_summary"]["waiting"] is None
+    assert degraded["data_version"] != report["data_version"]
+
+
+def test_shift_capture_preserves_boundary_counter_and_rejects_later_update(monkeypatch):
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return (END + timedelta(seconds=5)).astimezone(tz)
+
+    monkeypatch.setattr(shift_readings, "datetime", Clock)
+    writes = []
+
+    def read(session, day, device_no):
+        assert day == END.date() and device_no is None
+        return {
+            0: {"dTime": "14400", "strUpdateTime": "2025-11-25 07:00:00"},
+            1: {"dTime": "7201", "strUpdateTime": "2025-11-25 07:00:01"},
+        }
+
+    service = SimpleNamespace(
+        settings=SimpleNamespace(device_id="welding", weld_db_timezone=ZONE.key),
+        source_identity=lambda: "weld-source",
+        snapshot_service=SimpleNamespace(repository=SimpleNamespace(get=lambda _: None, save=writes.append)),
+        repository=SimpleNamespace(client=SimpleNamespace(snapshot=nullcontext), daily_power=read),
+    )
+    shift_readings.capture_shift_reading(service, END, closing=False)
+    assert len(writes) == 1
+    assert writes[0].data_as_of == END
+    assert writes[0].payload["counters"] == {
+        "0": {"seconds": 14400, "updated_at": "2025-11-25T07:00:00+08:00"},
+    }
+
+
+def test_day_shift_uses_both_counters_per_device():
+    start = START.replace(hour=7)
+    end = START
+    readings = {
+        start.isoformat(): {"0": {"seconds": 3600}, "1": {"seconds": 7200}},
+        end.isoformat(): {"0": {"seconds": 18000}, "1": {"seconds": 21600}},
+    }
+    service = SimpleNamespace(
+        settings=SimpleNamespace(device_id="welding", weld_db_timezone=ZONE.key),
+        source_identity=lambda: "weld-source", repository=SimpleNamespace(device_nos=(0, 1)),
+        snapshot_service=SimpleNamespace(repository=SimpleNamespace(
+            get=lambda key: SimpleNamespace(payload={"counters": readings[key.filters["at"]]}),
+        )),
+    )
+    assert shift_readings.shift_running_seconds(service, (start, end)) == {0: Decimal(14400), 1: Decimal(14400)}
+    del readings[end.isoformat()]["1"]
+    assert shift_readings.shift_running_seconds(service, (start, end)) is None

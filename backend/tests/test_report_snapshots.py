@@ -10,7 +10,7 @@ import pytest
 
 from app.config import Settings
 from app.database.coordination import CoordinationRepository
-from app.modules.reports.snapshot_repository import ReportKey, ReportSnapshot, ReportSnapshotRepository, fingerprint
+from app.modules.reports.snapshot_repository import SHIFT_COUNTER, ReportKey, ReportSnapshot, ReportSnapshotRepository, fingerprint
 from app.database.postgres import PostgresDatabase, ExecutionLeaseLost, execution_scope
 from app.modules.reports.snapshots import ReportSnapshotService, SnapshotRefreshBusy
 
@@ -66,11 +66,15 @@ def test_snapshot_is_additive_atomic_versioned_and_bounded(tmp_path, postgres_st
     with repo.connect() as connection:
         connection.execute("UPDATE report_snapshots SET payload='{}'")
     assert repo.get(key()) is None
+    shift_key = key(report_type=SHIFT_COUNTER)
+    repo.save(record(shift_key))
+    repo.save(record(shift_key, payload={'count': 4}, data_version=fingerprint({'count': 4})))
     for i in range(130):
         repo.save(record(key(filters={'device_no': i})))
     with repo.connect() as connection:
-        assert connection.execute('SELECT COUNT(*) AS count FROM report_snapshots').fetchone()['count'] == 128
+        assert connection.execute('SELECT COUNT(*) AS count FROM report_snapshots').fetchone()['count'] == 129
         assert connection.execute('SELECT waiter_id FROM llm_waiters').fetchone()['waiter_id'] == 'keep'
+    assert repo.get(shift_key).payload == {'count': 3}
 
 
 @pytest.mark.parametrize('changes', [

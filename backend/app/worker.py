@@ -24,6 +24,7 @@ from app.runtime.database import database_context
 from app.modules.reports.analysis.llm import background_llm_work, generation_priority
 from app.services.worker_status import role_health
 from app.modules.reports.provider import report_provider
+from app.modules.welding.shift_readings import capture_shift_reading
 from app.workers.bounded_executor import BoundedExecutor
 from app.workers.report_worker import ReportWorker
 
@@ -77,6 +78,10 @@ class WorkerProcess:
                     pipelines=lambda: {key: value.pipeline for key, value in database_context(self.runtime).lines.items() if value.config.enabled and value.pipeline is not None},
                     execution_context=self.scope,
                     welding_pipeline=self._welding_pipeline,
+                    welding_services=lambda: {
+                        key: line.service for key, line in database_context(self.runtime).lines.items()
+                        if line.config.enabled and isinstance(line.service, WeldingService)
+                    },
                 )
                 self.report_worker.start()
             self._heartbeat()
@@ -258,6 +263,11 @@ class WorkerProcess:
                 return
             if kind == 'analysis_welding' and isinstance(line.service, WeldingService):
                 line.service.refresh_analysis(date.fromisoformat(payload['date']))
+                return
+            if kind == 'welding_shift_counter' and isinstance(line.service, WeldingService):
+                if payload['scope'] != line.service.source_identity():
+                    raise TaskSourceUnavailable('焊接换班读数来源已变化')
+                capture_shift_reading(line.service, datetime.fromisoformat(payload['at']), closing=payload['closing'])
                 return
             if line.background is None:
                 raise ValueError("产线不支持此后台任务")

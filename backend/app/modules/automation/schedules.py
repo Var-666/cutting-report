@@ -11,6 +11,7 @@ from psycopg import Error as PostgresError
 from app.core.operations_logging import event
 from app.core.sql_capacity import sql_identity
 from app.config import Settings
+from app.modules.automation.contracts import PRODUCTION_LAYOUT_RUN
 from app.modules.automation.repository import AutomationRepository
 from app.modules.reports.repository import MetadataRepository
 from app.modules.reports.closing_comparison import Window
@@ -19,6 +20,7 @@ from app.models.domain import ReportFilter
 from app.modules.automation.delivery import DeliveryService
 from app.modules.automation.email import EmailService
 from app.modules.automation.runtime import AutomationRuntime
+from app.modules.welding.shift_readings import BOUNDARY_GRACE, is_shift_window
 
 if TYPE_CHECKING:
     from app.runtime.database import DatabaseRuntime
@@ -198,11 +200,15 @@ class AutomationService:
             if line is None or not line.config.enabled or line.pipeline is None:
                 raise ValueError("计划产线未启用或不支持自动化报表")
             query_start, query_end = run.get("query_start"), run.get("query_end")
+            production_layout = run["report_type"] == PRODUCTION_LAYOUT_RUN
+            if production_layout and not (query_start and query_end):
+                raise ValueError("切割与焊接新版式缺少查询区间")
             period_start = period_end = None
             scope = {}
             if query_start and query_end:
-                period_start = datetime.fromisoformat(query_start).date().isoformat()
-                period_end = (datetime.fromisoformat(query_end) - timedelta(microseconds=1)).date().isoformat()
+                window = datetime.fromisoformat(query_start), datetime.fromisoformat(query_end)
+                period_start = window[0].date().isoformat()
+                period_end = (window[1] - timedelta(microseconds=1)).date().isoformat()
                 scope = {
                     "comprehensive_timezone": self.settings.timezone,
                     "comprehensive_devices": [
@@ -212,6 +218,18 @@ class AutomationService:
                         if device.config.enabled and device.config.type == "cutting" and device.pipeline is not None
                     ],
                 }
+                if production_layout:
+                    scope["production_layout"] = True
+                    scope["comprehensive_welding"] = [
+                        {"id": key, "source": provider.source_identity()}
+                        for key, device in lines.items()
+                        if device.config.enabled and device.config.type == "welding"
+                        and (provider := device.report_provider) is not None
+                    ]
+                    if (scope["comprehensive_welding"] and is_shift_window(window)
+                            and timedelta(0) <= now - window[1] <= BOUNDARY_GRACE):
+                        # Keep the reserved run queued while the Consumer reads the ending counter.
+                        return False
             elif run["report_type"] == "workshop":
                 self._ensure_workshop_report(run, now, line.cutting())
             report_id = f"rpt_{now:%Y%m%d_%H%M%S}_{uuid4().hex[:6]}"
@@ -226,7 +244,7 @@ class AutomationService:
                     ship_no=None,
                     request_id=f"automation:{run['run_id']}",
                     created_at=now.isoformat(timespec="seconds"),
-                    report_type=run["report_type"],
+                    report_type="workshop" if production_layout else run["report_type"],
                     period_start=period_start,
                     period_end=period_end,
                     parameters={
@@ -302,7 +320,7 @@ class AutomationService:
         subject = values["subject_template"]
         replacements = {
             "{report_name}": values["schedule_name"],
-            "{report_type}": ("生产综合报表" if values["report_type"] == "workshop" and values.get("query_start")
+            "{report_type}": ("生产综合报表" if values["report_type"] in ("workshop", PRODUCTION_LAYOUT_RUN) and values.get("query_start")
                               else REPORT_NAMES.get(values["report_type"], values["report_type"])),
             "{report_date}": values["report_date"],
         }

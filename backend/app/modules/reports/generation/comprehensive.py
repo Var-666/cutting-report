@@ -1,6 +1,7 @@
 """Prepare the multi-device report for a frozen automation query window."""
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Mapping
 from datetime import datetime, time, timedelta
 from decimal import Decimal
@@ -10,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 from app.config import Settings
 from app.core.sql_capacity import sql_identity
-from app.models.domain import AnalysisResult, EquipmentRecord, QueryBundle, WorkshopRecord
+from app.models.domain import AnalysisResult, EquipmentRecord, QueryBundle, WorkshopRecord, to_primitive
 from app.modules.cutting.service import QueryService
 from app.modules.energy.periods import LABELS, EnergyPeriodService
 from app.modules.reports.analysis.common import task_quality_issues
@@ -19,6 +20,9 @@ from app.modules.reports.closing_comparison import Window, comparison_column
 from app.modules.reports.generation.common import (
     PreparedReport, _job_parameters, _period_label, report_analysis_payload, report_meta,
 )
+from app.modules.reports.snapshot_repository import fingerprint
+from app.modules.welding.production_report import read_production_welding
+from app.modules.welding.service import WeldingService
 
 TREND_COLORS = ("#0963FD", "#0B940D", "#8D61FA", "#BF6008", "#008390", "#BA397C")
 
@@ -99,6 +103,7 @@ def prepare_report(
     job: dict, *, settings: Settings, devices: Mapping[str, DeviceReportSource],
     analysis_service: ReportAnalysisService, ensure_active: Callable[[], None],
     update_status: Callable[[str, str], None], analyze: Callable[..., AnalysisResult],
+    welding_services: Mapping[str, WeldingService] | None = None,
 ) -> PreparedReport:
     parameters = _job_parameters(job)
     zone = ZoneInfo(parameters["comprehensive_timezone"])
@@ -113,6 +118,7 @@ def prepare_report(
     history_start = min(span[0] for _, _, current, prior, paired in comparisons for span in (current, prior, paired))
     step = timedelta(hours=4 if end - start > timedelta(days=1) else 2)
     labels = _trend_labels(window, step)
+    production = bool(parameters.get("production_layout"))
 
     cards, issues, series, updates = [], [], [], []
     total_tasks = 0
@@ -176,6 +182,7 @@ def prepare_report(
             "id": cfg.device_id, "name": cfg.device_name, "tasks": task_details,
             "cut": cut, "work_time": work, "task_count": len(tasks),
             "energy": energy["summary"], "energy_units": energy["units"], "comparisons": columns,
+            "energy_connected": cfg.energy_connected,
             "issues": device_issues,
         })
         if bundle.data_updated_at is not None:
@@ -192,6 +199,30 @@ def prepare_report(
                 "colorStops": [{"offset": 0, "color": "#BBD5FC"}, {"offset": 1, "color": "rgba(187,213,252,0.05)"}]}}
         series.append(line)
 
+    welding = []
+    if production:
+        for scope in parameters["comprehensive_welding"]:
+            ensure_active()
+            service = (welding_services or {}).get(scope["id"])
+            if service is None or service.source_identity() != scope["source"]:
+                raise ValueError(f"综合报表焊接产线已停用或来源已变更：{scope['id']}")
+            welding.append(read_production_welding(service, window, comparisons, step, settings.report_max_detail_rows))
+        issues.extend(item for card in welding for item in card["issues"])
+        for issue in issues:
+            reasons = issue["reasons"]
+            effects = []
+            if any("长度" in reason for reason in reasons):
+                effects.append("焊接长度" if "weld_length" in issue else "切割长度")
+            if any("用时" in reason for reason in reasons):
+                effects.append("焊接用时" if "weld_length" in issue else "切割工时")
+            if any("流水号" in reason for reason in reasons):
+                effects.append("焊接件数")
+            if any("时间" in reason for reason in reasons):
+                effects.append("作业起止记录")
+            issue["impact"] = "、".join(effects) or "任务记录"
+        for card in cards + welding:
+            card["issues"].sort(key=lambda item: (len(item["reasons"]), item["time"] or start), reverse=True)
+
     issues.sort(key=lambda item: (len(item["reasons"]), item["time"] or start), reverse=True)
     kwargs = {
         "business_window": window,
@@ -199,13 +230,69 @@ def prepare_report(
     }
     period = _period_label(start.date(), (end - timedelta(microseconds=1)).date())
     update_status("analyzing", "正在分析异常任务")
-    analysis = analyze(lambda: analysis_service.analyze_comprehensive(period, issues, **kwargs),
-                       cached=lambda: analysis_service.cached_analysis("workshop", period, **kwargs))
+    data_version = None
+    if production:
+        data_version = fingerprint(to_primitive({
+            "window": window, "devices": cards, "welding": welding,
+            "sources": [parameters["comprehensive_devices"], parameters["comprehensive_welding"]],
+        }))
+        kwargs["cache_filters"]["welding"] = parameters["comprehensive_welding"]
+        kwargs["cache_filters"]["production_layout"] = True
+        facts = []
+        for device in cards + welding:
+            if "jobs" in device:
+                values = f'{device["length"]:,.2f} 米，{device["task_count"]} 项，{device["parts"]} 件'
+                values += f'，用时 {device["hours"]:,.2f} 小时'
+                waiting = device["waiting"]
+                values += '，等待时长待核实' if waiting is None else f'，等待 {waiting:,.2f} 设备小时'
+                trend = device["trend_lengths"]
+                peak = max(range(len(trend)), key=trend.__getitem__)
+                if trend[peak] > 0:
+                    values += f'，焊接长度最多的时段 {labels[peak]}，{trend[peak]:,.2f} 米'
+                metric = "weld_length_m"
+            else:
+                values = f'{device["cut"]:,.2f} 米，{device["task_count"]} 项，工时 {device["work_time"]:,.0f} 秒'
+                for channel, name in (("electricity", "电耗"), ("gas", "气耗")):
+                    coverage = device["energy"][channel + "_record_count"]
+                    values += f'，{name}已匹配 {coverage}/{device["task_count"]} 项'
+                metric = "cut_length_m"
+            change = device["comparisons"][0]["changes"][metric]
+            if change is not None:
+                values += f'，{device["comparisons"][0]["comparison_label"]}长度 {change}'
+            fact = (device["name"], values)
+            facts.append(fact)
+            own_kwargs = {**kwargs, "cache_filters": {**kwargs["cache_filters"], "device": device["id"]}}
+            own = analyze(lambda: analysis_service.analyze_comprehensive(
+                period, device["issues"], production_facts=[fact], production_version=data_version, **own_kwargs,
+            ))
+            device["analysis"] = report_analysis_payload(own, data_version=data_version)
+        analysis = analyze(lambda: analysis_service.analyze_comprehensive(
+            period, issues, production_facts=facts, production_version=data_version, **kwargs,
+        ))
+    else:
+        analysis = analyze(lambda: analysis_service.analyze_comprehensive(period, issues, **kwargs),
+                           cached=lambda: analysis_service.cached_analysis("workshop", period, **kwargs))
     ensure_active()
     generated_at = datetime.now(zone)
     meta = report_meta(settings, job=job, report_type="workshop", generated_at=generated_at,
                        data_updated_at=max(updates, default=None))
     meta["title"] = "生产综合报表"
+    counts_by_device = Counter((item["device_id"], item["device"]) for item in issues)
+    devices_in_report = [
+        *((card["id"], card["name"]) for card in cards),
+        *((card["id"], name) for card in welding for name in (card["equipment"] or [card["name"]])),
+    ]
+    review_counts = [
+        {"name": name, "count": counts_by_device[key, name]}
+        for key, name in dict.fromkeys(devices_in_report + list(counts_by_device))
+    ]
+    welding_summary = {
+        "length": sum(card["length"] for card in welding),
+        "hours": sum(card["hours"] for card in welding),
+        "parts": sum(card["parts"] for card in welding),
+        "waiting": (sum(card["waiting"] for card in welding)
+                    if welding and all(card["waiting"] is not None for card in welding) else None),
+    }
 
     return PreparedReport(
         report={
@@ -219,7 +306,10 @@ def prepare_report(
             },
             "summary": {"task_count": total_tasks, "cut": total_cut, "groove": total_groove, "work_time": total_work},
             "trend": {"labels": labels, "series": series},
-            "analysis": report_analysis_payload(analysis),
+            "analysis": report_analysis_payload(analysis, data_version=data_version),
+            "data_version": data_version,
+            "production_layout": production, "welding": welding,
+            "welding_summary": welding_summary, "review_counts": review_counts,
         },
         generated_at=generated_at, task_count=total_tasks, analysis_status=analysis.status,
     )

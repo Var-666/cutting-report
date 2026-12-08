@@ -16,7 +16,7 @@ const cards = computed(() => props.schedules.map(item => ({
   item,
   execution: props.executions?.[item.schedule_id],
   scopeLabel: item.report_period === 'custom_time'
-    ? '生产综合报表 · 已启用切割设备'
+    ? (item.query_window?.layout === 'production' ? '生产综合报表 · 切割与焊接' : '生产综合报表 · 已启用切割设备')
     : `${props.reportLabels[item.report_type]} · ${formatDeviceDisplay(item.device_id)}`,
 })))
 const emit = defineEmits<{

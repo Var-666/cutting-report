@@ -48,9 +48,15 @@ actions是对象数组，每项包含priority、action、evidence_ids；possible
 语言简洁、客观，适合直接写入正式告警报告。"""
 
 
-def analysis_system_prompt(report_type: str, *, anomaly_focus: bool = False) -> str:
+def analysis_system_prompt(report_type: str, *, anomaly_focus: bool = False, production_focus: bool = False) -> str:
     if report_type == 'welding':
         return WELDING_SYSTEM_PROMPT
+    if production_focus:
+        return SYSTEM_PROMPT + (
+            "\n\n生产综合报表新版式：仅概括已提供的切割或焊接产出、同期比较及待核查记录。"
+            "设备页只讨论该设备。结论优先点出最值得复核的事实，区分切割任务和焊接作业。"
+            "数据缺失的等待时长保留待核实，不推断故障、闲置原因或效率。"
+        )
     if anomaly_focus:
         return SYSTEM_PROMPT + (
             "\n\n生产综合报表的范围仅限本期待核查任务。只分析已命中的异常类别、涉及设备、可核对的影响，"

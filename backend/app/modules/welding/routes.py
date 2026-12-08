@@ -3,7 +3,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from datetime import datetime
 from zoneinfo import ZoneInfo
-from typing import Literal, cast
+from typing import Annotated, Literal, cast
 from time import monotonic
 import logging
 
@@ -16,11 +16,11 @@ from app.runtime.production_lines import resolve_line_service
 from app.modules.reports.snapshots import SnapshotRefreshBusy, SnapshotRefreshRejected, SnapshotRefreshFailed
 from app.api.workloads import query_requests, snapshot_requests, analysis_requests, pdf_requests
 from app.models.domain import to_primitive
-from app.modules.welding.models import WeldingAnalysisRequest, WeldingQuery, ReportType
+from app.modules.welding.models import WeldingAnalysisRequest, WeldingDailyWaitQuery, WeldingQuery, ReportType
 from app.models.contracts import ApiEnvelope
 from app.models.report_contracts import ReportAnalysis
 from app.modules.welding.contracts import WeldingDailyReport, WeldingJobsReport, WeldingPartsReport, WeldingEquipmentReport, WeldingMonthlyReport, WeldingPart, WeldingHealth
-from app.modules.welding.contracts import WeldingWorkpieceJobs, WeldingWorkpiecesReport
+from app.modules.welding.contracts import WeldingDailyWait, WeldingWorkpieceJobs, WeldingWorkpiecesReport
 from app.database.mysql import MySqlUnavailable
 from app.modules.reports.analysis.execution import AnalysisDataVersionMismatch, AnalysisUnavailableError
 from app.modules.reports.pdf import PdfRenderError
@@ -146,6 +146,16 @@ async def dashboard(request: Request):
 @router.get('/statistics/daily', response_model=None, responses={200: {'model': ApiEnvelope[WeldingDailyReport]}}, openapi_extra=WELD_REPORT_QUERY)
 async def daily(request: Request):
     return await _page_response(request, 'daily')
+
+
+@query_requests.route(router.get('/statistics/daily-wait', response_model=None, responses={200: {'model': ApiEnvelope[WeldingDailyWait]}}))
+def daily_wait(request: Request, reply: Response, query: Annotated[WeldingDailyWaitQuery, Query()]):
+    if any(len(request.query_params.getlist(key)) != 1 for key in request.query_params):
+        raise HTTPException(status_code=422, detail='查询参数不允许重复')
+    with source_errors():
+        result = service(request).daily_wait(query.day, query.device_no)
+    reply.headers['Cache-Control'] = 'no-store'
+    return response(request, result.model_dump(mode='json'))
 
 
 @router.get('/parts', response_model=None, responses={200: {'model': ApiEnvelope[WeldingPartsReport]}}, openapi_extra=WELD_REPORT_QUERY)

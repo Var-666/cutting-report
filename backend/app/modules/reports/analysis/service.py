@@ -152,7 +152,8 @@ def _report_analysis_operation(report_type: str):
                                         background=is_background_llm_work()):
                     return method(self, *args, **kwargs)
             except (AnalysisUnavailableError, ReportOperationTimeout):
-                cached = self.cached_analysis(report_type, value, **kwargs)
+                cached = (self.cached_analysis(report_type, value, **kwargs)
+                          if kwargs.get('production_facts') is None else None)
                 if cached:
                     analysis_observation(cache='historical')
                     logger.info('analysis reused after refresh failure: device=%s report_type=%s report_date=%s',
@@ -493,10 +494,13 @@ class ReportAnalysisService:
     @_report_analysis_operation("workshop")
     def analyze_comprehensive(
         self, report_date: str, issues: list[dict], *, business_window: Window,
-        cache_filters: dict, _reuse_key: str | None = None,
+        cache_filters: dict, production_facts: list[tuple[str, str]] | None = None,
+        production_version: str | None = None,
+        _reuse_key: str | None = None,
     ) -> AnalysisResult:
         scope = period_scope("workshop", report_date)
-        scope.update(analysis_focus="task_anomalies", brief_style="diagnostic",
+        scope.update(analysis_focus="production_comprehensive" if production_facts is not None else "task_anomalies",
+                     brief_style="diagnostic",
                      window_start=business_window[0].isoformat(), window_end=business_window[1].isoformat(),
                      comprehensive_device_ids=[row["id"] for row in cache_filters["comprehensive"]])
         counts = Counter(reason for issue in issues for reason in issue["reasons"])
@@ -529,14 +533,27 @@ class ReportAnalysisService:
             "tables": [_table("异常任务样本", [
                 {"task_id": ref["id"], "device": row["device"], "time": row["time"],
                  "reasons": row["reasons"], "cut_length": row["cut_length"],
-                 "groove_length": row["groove_length"], "work_time": row["work_time"]}
+                 "groove_length": row["groove_length"], "work_time": row["work_time"],
+                 **({"weld_length_m": row.get("weld_length"), "impact": row["impact"]}
+                    if production_facts is not None else {})}
                 for row, ref in zip(issues, references, strict=True)
             ])],
             "_references": {candidate_id: references} if issues else {},
             "data_quality": ["这些是待核查的任务记录，缺少停机、延误时长和现场故障原因的数据。"],
         }
+        if production_facts:
+            figures = [_fact(f"F{100 + index}", name, value, "本期报表汇总")
+                       for index, (name, value) in enumerate(production_facts)]
+            facts.extend(figures)
+            context["candidates"].append({
+                "id": "C_production", "category": "production", "title": "本期生产与同期比较",
+                "required": False, "priority": 3, "evidence_ids": [fact["id"] for fact in figures],
+                "reference_count": 0, "boundary": "仅引用本次报表指标和已给出的同期比较。",
+            })
+            context["_references"]["C_production"] = []
         return self._analyze(report_type="workshop", report_date=report_date, context=context, force=False,
-                             reuse_key=_reuse_key, record_source_version=False, ongoing_until=business_window[1])
+                             reuse_key=_reuse_key, record_source_version=False, ongoing_until=business_window[1],
+                             source_data_version=production_version)
 
     @_report_analysis_operation("equipment")
     def analyze_equipment(

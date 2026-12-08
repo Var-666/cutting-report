@@ -53,3 +53,9 @@ class WeldingAnalysisRequest(BaseModel):
     query: WeldingQuery
     data_version: str = Field(pattern=r'^[0-9a-f]{64}$')
     force: bool = False
+
+
+class WeldingDailyWaitQuery(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    day: date
+    device_no: int | None = Field(default=None, ge=0)

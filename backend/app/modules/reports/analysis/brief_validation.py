@@ -139,7 +139,7 @@ def _length_values(value: object) -> set[Decimal]:
     if isinstance(value, dict):
         lengths = set()
         for key, item in value.items():
-            if key in {'cut_length', 'groove_length', 'cut_length_m', 'groove_length_m'} and type(item) in (int, float):
+            if key in {'cut_length', 'groove_length', 'cut_length_m', 'groove_length_m', 'weld_length_m'} and type(item) in (int, float):
                 lengths.add(Decimal(str(item)))
             elif isinstance(item, (dict, list)):
                 lengths.update(_length_values(item))

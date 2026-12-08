@@ -48,5 +48,6 @@ tmp/
 /docs/design/*
 !/docs/design/PostgreSQL仓储与事务设计.md
 !/docs/design/API契约与迁移约定.md
+!/docs/design/生产综合报表新版式设计.md
 !/docs/design/PDM对接接口.md
 /packages/

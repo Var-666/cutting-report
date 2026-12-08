@@ -1,0 +1,65 @@
+const overview = document.getElementById("production-overview");
+for (const link of overview.querySelectorAll("[data-production-device]")) {
+  const panel = document.getElementById("production-device-" + link.dataset.productionDevice);
+  const back = panel.querySelector(".sc-production-back");
+  link.addEventListener("click", event => {
+    event.preventDefault();
+    overview.hidden = true;
+    panel.hidden = false;
+    back.focus({ preventScroll: true });
+    panel.scrollIntoView({ block: "start" });
+  });
+  back.addEventListener("click", event => {
+    event.preventDefault();
+    panel.hidden = true;
+    overview.hidden = false;
+    link.focus({ preventScroll: true });
+    link.closest(".sc-device").scrollIntoView({ block: "nearest" });
+  });
+}
+for (const pager of document.querySelectorAll(".sc-task-pagination")) {
+  const pages = pager.previousElementSibling.querySelector("table").tBodies;
+  const [previous, next] = pager.querySelectorAll("button");
+  const position = pager.querySelector("output span");
+  let page = 0;
+  pager.addEventListener("click", event => {
+    const button = event.target.closest("button");
+    if (!button || button.disabled) return;
+    pages[page].hidden = true;
+    page += Number(button.value);
+    pages[page].hidden = false;
+    position.textContent = String(page + 1);
+    previous.disabled = page === 0;
+    next.disabled = page === pages.length - 1;
+    if (document.activeElement === button && button.disabled) (button === previous ? next : previous).focus();
+  });
+}
+
+const labels = {{ report.trend.labels|tojson }};
+const palette = ["#2362bf", "#4c7c96", "#6c62a0", "#846c49"];
+function trend(id, axes, series) {
+  const node = document.getElementById(id);
+  if (!node) return;
+  const chart = echarts.init(node, null, { renderer: "svg" });
+  chart.setOption({
+    animation: false,
+    color: palette,
+    grid: { left: 9, right: 8, top: 43, bottom: 2, containLabel: true },
+    legend: { type: "scroll" },
+    tooltip: { trigger: "axis", renderMode: "richText" },
+    xAxis: { type: "category", data: labels, axisLabel: { showMinLabel: true, showMaxLabel: true } },
+    yAxis: axes,
+    series,
+  });
+  new ResizeObserver(() => chart.resize()).observe(node);
+}
+const cutSeries = {{ report.trend.series|tojson }}.map(({ itemStyle, areaStyle, ...line }) => line);
+trend("production-cut-trend", [{ type: "value", minInterval: 1 }], cutSeries);
+{% if report.welding %}
+const weldingSeries = {% for device in report.welding %}{% if loop.first %}[{% endif %}
+  { name: {{ ('焊接长度' if report.welding|length == 1 else device.name ~ '长度')|tojson }}, type: "bar", yAxisIndex: 0, data: {{ device.trend_lengths|tojson }}, barMaxWidth: 28, itemStyle: { color: palette[{{ (loop.index0 + 1) % 4 }}], borderRadius: [3, 3, 0, 0] } },
+  { name: {{ ('焊接任务数' if report.welding|length == 1 else device.name ~ '任务数')|tojson }}, type: "line", yAxisIndex: 1, smooth: 0.3, smoothMonotone: "x", symbol: "emptyCircle", data: {{ device.trend_counts|tojson }}, itemStyle: { color: palette[{{ loop.index0 % 4 }}] } }{% if not loop.last %},{% else %}];{% endif %}
+{% endfor %}
+trend("production-weld-trend", [{ type: "value", name: "米" }, { type: "value", name: "项", minInterval: 1 }], weldingSeries);
+{% endif %}
+window.__REPORT_READY__ = true;

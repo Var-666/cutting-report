@@ -8,6 +8,8 @@ import json
 
 from app.database.postgres import PostgresRepository, lock_key
 
+SHIFT_COUNTER = 'shift_counter'
+
 
 def fingerprint(value: object) -> str:
     return sha256(json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(',', ':'), allow_nan=False).encode()).hexdigest()
@@ -85,14 +87,18 @@ class ReportSnapshotRepository(PostgresRepository):
                 ON CONFLICT(line_id, report_type, period_start, period_end, query_fingerprint,
                             source_fingerprint, snapshot_schema_version) DO UPDATE SET
                 data_version=excluded.data_version, data_as_of=excluded.data_as_of,
-                refreshed_at=excluded.refreshed_at, expires_at=excluded.expires_at, payload=excluded.payload''',
+                refreshed_at=excluded.refreshed_at, expires_at=excluded.expires_at, payload=excluded.payload
+                WHERE report_snapshots.report_type<>%s''',
                 (*snapshot.key.values, snapshot.data_version, snapshot.data_as_of.isoformat(),
-                 snapshot.refreshed_at.isoformat(), snapshot.expires_at.isoformat(), payload))
-            # Cache eviction never touches existing business snapshots or production records.
-            connection.execute('''DELETE FROM report_snapshots WHERE line_id=%s AND insertion_order NOT IN
-                (SELECT insertion_order FROM report_snapshots WHERE line_id=%s ORDER BY refreshed_at DESC, insertion_order DESC LIMIT 128)''',
-                (snapshot.key.line_id, snapshot.key.line_id))
+                 snapshot.refreshed_at.isoformat(), snapshot.expires_at.isoformat(), payload, SHIFT_COUNTER))
+            # Shift counters are irreplaceable and have their own time-based expiry.
+            connection.execute('''DELETE FROM report_snapshots WHERE line_id=%s AND report_type<>%s AND insertion_order NOT IN
+                (SELECT insertion_order FROM report_snapshots WHERE line_id=%s AND report_type<>%s
+                 ORDER BY refreshed_at DESC, insertion_order DESC LIMIT 128)''',
+                (snapshot.key.line_id, SHIFT_COUNTER, snapshot.key.line_id, SHIFT_COUNTER))
             # Other lines may be publishing concurrently; skip their locked rows.
+            now = datetime.now(timezone.utc)
             connection.execute('''DELETE FROM report_snapshots WHERE insertion_order IN
-                (SELECT insertion_order FROM report_snapshots WHERE expires_at<%s FOR UPDATE SKIP LOCKED)''',
-                               ((datetime.now(timezone.utc) - timedelta(days=30)).isoformat(),))
+                (SELECT insertion_order FROM report_snapshots
+                 WHERE expires_at<%s OR (report_type=%s AND expires_at<%s) FOR UPDATE SKIP LOCKED)''',
+                               ((now - timedelta(days=30)).isoformat(), SHIFT_COUNTER, now.isoformat()))

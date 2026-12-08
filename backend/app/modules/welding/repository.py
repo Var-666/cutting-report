@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import re
+from datetime import date
 from typing import Any
 
 from app.modules.welding.models import WeldingQuery
@@ -90,8 +92,9 @@ def job_conditions(query: WeldingQuery, alias: str = 'j', device_nos: tuple[int,
     return ' AND '.join(clauses), tuple(values)
 
 
-def job_source(query: WeldingQuery, device_nos: tuple[int, ...] = ()) -> tuple[str, tuple]:
-    sql, values = job_rows(query, device_nos=device_nos)
+def job_source(query: WeldingQuery, device_nos: tuple[int, ...] = (), *,
+               bounds: tuple[str, str] | None = None) -> tuple[str, tuple]:
+    sql, values = job_rows(query, device_nos=device_nos, bounds=bounds)
     return f'({sql}) j', values
 
 
@@ -162,13 +165,59 @@ class WeldingRepository:
     def conditions(self, query: WeldingQuery, alias: str = "j") -> tuple[str, tuple]:
         return job_conditions(query, alias, self.device_nos)
 
-    def summary(self, session: MySqlSession, query: WeldingQuery) -> dict:
-        source, values = job_source(query, self.device_nos)
+    def summary(self, session: MySqlSession, query: WeldingQuery, *,
+                bounds: tuple[str, str] | None = None) -> dict:
+        source, values = job_source(query, self.device_nos, bounds=bounds)
         return session.fetch(f'SELECT {job_aggregate()} FROM {source}', values, limit=1)[0]
+
+    def crosses_window_end(self, session: MySqlSession, end: str) -> bool:
+        scope = device_scope('device_no', self.device_nos)
+        return bool(session.fetch(
+            f"""SELECT 1 FROM weld_info_table WHERE start_time < %s
+                AND (end_time >= %s OR end_time IS NULL OR end_time = ''){scope} LIMIT 1""",
+            (end, end, *self.device_nos), limit=1,
+        ))
 
     def daily(self, session: MySqlSession, query: WeldingQuery) -> list[dict]:
         source, values = job_source(query, self.device_nos)
         return session.fetch(f'SELECT LEFT(j.end_time, 10) AS production_date, {job_aggregate()} FROM {source} WHERE j.valid_end_time GROUP BY LEFT(j.end_time, 10) ORDER BY production_date', values, limit=367)
+
+    def daily_power(self, session: MySqlSession, selected: date, device_no: int | None) -> dict[int, dict[str, str | None]]:
+        devices = self.device_nos
+        if device_no is not None:
+            if devices and device_no not in devices:
+                return {}
+            devices = (device_no,)
+        day = f'{selected.year}.{selected.month}.{selected.day}'
+        scope = device_scope("SUBSTRING_INDEX(para_station, '-', 1)", devices)
+        rows = session.fetch(f'''SELECT para_station, para_name, para_0
+            FROM xirobot.common_para_table_production_data_magnet_server
+            WHERE ((para_name = 'dTime' AND para_station LIKE %s)
+                OR (para_name = 'strUpdateTime' AND para_station LIKE %s)){scope}
+            ORDER BY id DESC LIMIT 10001''',
+            (f'设备%-{day}-运行时间', f'设备%-{day}-更新时间', *(f'设备{device}' for device in devices)), limit=10001)
+        if len(rows) > 10000:
+            raise ValueError('当天设备运行记录过多，请选择单台设备查询')
+        readings: dict[int, dict[str, str | None]] = {}
+        for row in rows:
+            prefix, _, suffix = row['para_station'].partition('-')
+            station = re.fullmatch(r'设备([0-9]{1,10})', prefix)
+            if station is not None and suffix in (f'{day}-运行时间', f'{day}-更新时间'):
+                readings.setdefault(int(station[1]), {}).setdefault(row['para_name'], row['para_0'])
+        return readings
+
+    def daily_device_welding(self, session: MySqlSession, selected: date, cutoffs: dict[int, str]) -> dict[int, dict]:
+        if not cutoffs:
+            return {}
+        source, values = job_rows(WeldingQuery(start=selected, end=selected), device_nos=tuple(cutoffs))
+        device_cutoff = ' '.join('WHEN %s THEN %s' for _ in cutoffs)
+        cutoff_params = tuple(value for pair in cutoffs.items() for value in pair)
+        rows = session.fetch(f'''SELECT device_no, SUM(CASE WHEN used_time > 0 THEN used_time ELSE 0 END) AS seconds,
+                SUM(CASE WHEN used_time IS NULL OR used_time <= 0 THEN 1 ELSE 0 END) AS invalid_durations
+            FROM (SELECT DISTINCT j.device_no, j.task_id, j.used_time FROM ({source}) j
+                WHERE j.valid_end_time AND j.end_time <= CASE j.device_no {device_cutoff} END) device_jobs
+            GROUP BY device_no''', (*values, *cutoff_params), limit=len(cutoffs) + 1)
+        return {row['device_no']: row for row in rows}
 
     def monthly(self, session: MySqlSession, query: WeldingQuery) -> list[dict]:
         source, values = job_source(query, self.device_nos)
@@ -292,9 +341,12 @@ class WeldingRepository:
             (*values, query.page_size, offset, *self.device_nos), limit=query.page_size)
 
     def jobs(self, session: MySqlSession, query: WeldingQuery, *, limit: int | None = None, total: int | None = None,
-             workpiece_only: bool = False, workpiece_serials: tuple[str, ...] = ()) -> tuple[list[dict], int]:
-        source, values = job_rows(query, device_nos=self.device_nos, workpiece_serials=workpiece_serials)
+             workpiece_only: bool = False, workpiece_serials: tuple[str, ...] = (),
+             bounds: tuple[str, str] | None = None) -> tuple[list[dict], int]:
+        source, values = job_rows(query, device_nos=self.device_nos, workpiece_serials=workpiece_serials, bounds=bounds)
         predicate = 'id = task_id'
+        if bounds is not None:
+            predicate += ' AND valid_end_time'
         if workpiece_only:
             predicate += ' AND valid_end_time AND valid_serial_number'
         if total is None:

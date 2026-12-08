@@ -40,7 +40,8 @@ class ReportCreateRequest(BaseModel):
     @model_validator(mode="after")
     def validate_custom_definition(self):
         if self.report_type == 'workshop':
-            if {'query_start', 'query_end', 'comprehensive_devices', 'comprehensive_timezone'} & self.parameters.keys():
+            if {'query_start', 'query_end', 'comprehensive_devices', 'comprehensive_timezone',
+                    'production_layout', 'comprehensive_welding'} & self.parameters.keys():
                 raise ValueError('自定义时段由邮件计划生成')
             scope = WorkshopAnalysisScope(task_id=self.parameters.get('task_id'),
                 confirmation_status=self.parameters.get('confirmation_status', 'all'))

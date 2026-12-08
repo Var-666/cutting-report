@@ -9,6 +9,7 @@ from typing import Any
 from uuid import uuid4
 
 from app.database.postgres import PostgresDatabase, PostgresRepository
+from app.modules.automation.contracts import PRODUCTION_LAYOUT_RUN
 from app.modules.automation.delivery_repository import DeliveryRepository
 from app.modules.automation.run_state import read_run, update_run
 
@@ -171,6 +172,9 @@ class AutomationRepository(PostgresRepository):
                 ):
                     return None
                 snapshot = self._decode_schedule(current)
+                query_window = snapshot.get("query_window") or {}
+                report_type = (PRODUCTION_LAYOUT_RUN if query_window.get("layout") == "production"
+                               else snapshot["report_type"])
                 if trigger_type == "scheduled":
                     updated = connection.execute(
                         """
@@ -202,7 +206,7 @@ class AutomationRepository(PostgresRepository):
                     """,
                     (
                         run_id, snapshot["schedule_id"], snapshot["name"],
-                        snapshot["report_type"], report_date, scheduled_for, trigger_type,
+                        report_type, report_date, scheduled_for, trigger_type,
                         json.dumps(snapshot["recipients"], ensure_ascii=False),
                         snapshot["subject_template"], snapshot["chart_type"],
                         int(snapshot["attach_report"]),

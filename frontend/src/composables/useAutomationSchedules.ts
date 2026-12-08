@@ -84,7 +84,7 @@ export function useAutomationSchedules({ hasUnsavedChanges, message, error, refr
   const recipientDraft = ref('')
   const recipientError = ref('')
   const emptyQueryWindow = (): NonNullable<SchedulePayload['query_window']> => ({
-    start_day: 0, start_time: '07:00', end_day: 0, end_time: '17:00',
+    start_day: 0, start_time: '07:00', end_day: 0, end_time: '17:00', layout: 'standard',
   })
   const emptyForm = (): Omit<Required<SchedulePayload>, 'weekday' | 'query_window'> & {
     weekday: number
@@ -176,7 +176,7 @@ export function useAutomationSchedules({ hasUnsavedChanges, message, error, refr
       weekday: item.weekday || 1,
       month_day: item.month_day || 1,
       report_period: item.report_period,
-      query_window: item.query_window ? { ...item.query_window } : emptyQueryWindow(),
+      query_window: { ...emptyQueryWindow(), ...item.query_window },
       message_body: item.message_body ?? '',
       recipients: [...item.recipients],
       subject_template: item.subject_template,
