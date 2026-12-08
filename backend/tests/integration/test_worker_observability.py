@@ -11,7 +11,7 @@ from app.config import Settings
 from app.modules.reports.repository import MetadataRepository
 from app.main import health
 from app.workers.report_worker import ReportWorker
-from test_report_worker_resilience import IdleMetadata
+from tests.integration.test_report_worker_resilience import IdleMetadata
 
 
 settings = Settings()

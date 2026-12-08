@@ -63,7 +63,7 @@ def connect(connection_string, **options):
     assert 'PWD=private-password' in connection_string
     return Connection()
 ''')
-    backend = Path(__file__).resolve().parents[1]
+    backend = Path(__file__).resolve().parents[2]
     monkeypatch.setenv('PYTHONPATH', os.pathsep.join((str(tmp_path), str(backend))))
     monkeypatch.setenv('QUERY_STARTED', str(tmp_path / 'started'))
     monkeypatch.setenv('QUERY_CLOSED', str(tmp_path / 'closed'))

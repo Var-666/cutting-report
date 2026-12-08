@@ -660,7 +660,7 @@ def test_retention_worker_runs_immediately_and_stops_cleanly() -> None:
 
 
 def test_retention_removes_only_expired_device_confirmation_when_task_numbers_match(state_database, tmp_path):
-    from test_workshop_snapshot_sync import record
+    from tests.integration.test_workshop_snapshot_sync import record
     database, one, metadata, automation, alarms, dispatches, downloads, retention, admin = _repositories(state_database, tmp_path)
     two = WorkshopReportRepository(database, scope_machine_no='Cutter02')
     for repo, generated in ((one, OLD), (two, RECENT)):

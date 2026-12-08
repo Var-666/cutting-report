@@ -4,7 +4,7 @@ import pytest
 
 from app.modules.cutting.confirmations import ConfirmationRepository
 from app.modules.cutting.workshop_errors import ConfirmationConflictError, DailyReportRecordMismatchError, DailyReportScopeMismatchError
-from test_workshop_snapshot_sync import record, setup
+from tests.integration.test_workshop_snapshot_sync import record, setup
 
 
 def sync_arguments(repository):
