@@ -17,7 +17,7 @@ from app.modules.reports.analysis.llm import llm_capacity
 from app.worker import WorkerProcess
 from tests.line_fixtures import configuration
 from tests.postgres_fixtures import state_settings
-from tests.test_consumer_scaling import create_report
+from tests.consumer_scaling_fixtures import create_report
 
 
 def _consumer(cfg, stopped, ready, go, events, hold=None):
