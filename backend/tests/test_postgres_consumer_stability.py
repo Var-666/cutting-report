@@ -22,7 +22,7 @@ from app.worker import WorkerProcess
 from tests.line_fixtures import configuration
 from tests.postgres_fixtures import state_settings
 from tests.test_consumer_scaling import create_report
-from tests.test_consumer_scaling_load import _stop
+from tests.integration.test_consumer_scaling_load import _stop
 
 
 def _save_metrics(path, item):

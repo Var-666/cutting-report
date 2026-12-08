@@ -28,7 +28,7 @@ END = datetime(2026, 9, 30, 1)
 @pytest.mark.parametrize('source', ['summary_base', 'workshop', 'equipment', 'leadership_report',
     'leadership_projects', 'equipment_month_work_time', 'list_projects', 'list_ships', 'latest_production_date'])
 def test_source_queries_assign_cross_day_and_cross_month_tasks_to_completion_day(source):
-    query = (Path(__file__).parents[1] / 'app/modules/cutting/queries' / f'{source}.sql').read_text()
+    query = (Path(__file__).parents[2] / 'app/modules/cutting/queries' / f'{source}.sql').read_text()
     # Exercise the production date expression using SQLite's date conversion;
     # the SQL Server batch, driver and query plan still require site validation.
     line = next(line for line in query.splitlines() if ' AS production_date' in line)

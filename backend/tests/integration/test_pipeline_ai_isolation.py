@@ -193,7 +193,7 @@ def test_report_reuses_current_analysis_and_omits_it_when_history_changes(state_
     pipeline, job = pipeline_job(state_database, tmp_path, report_type, interval)
     if report_type == 'leadership' and not interval:
         from pathlib import Path
-        pipeline.settings.echarts_vendor_path.write_text((Path(__file__).parents[2] / 'vendor/echarts.min.js').read_text())
+        pipeline.settings.echarts_vendor_path.write_text((Path(__file__).parents[3] / 'vendor/echarts.min.js').read_text())
     pipeline.analysis_service.llm.analyze_context = model_analysis
     pipeline.run(job)
     original = pipeline.metadata.get_job(job['report_id'])

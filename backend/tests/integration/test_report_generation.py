@@ -12,7 +12,7 @@ from app.modules.cutting.service import QueryService
 from app.modules.reports.analysis.service import ReportAnalysisService
 from app.modules.reports.generation.equipment import analyze_legacy_daily
 from tests.analysis_fakes import model_analysis
-from test_pipeline_ai_isolation import pipeline_job
+from tests.integration.test_pipeline_ai_isolation import pipeline_job
 
 
 SCENARIOS = [(kind, interval) for kind in ('leadership', 'workshop', 'equipment')
