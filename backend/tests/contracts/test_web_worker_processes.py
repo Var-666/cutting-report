@@ -214,7 +214,8 @@ def test_web_push_cleanup_and_worker_retention_preserve_one_cleanup_audit(tmp_pa
     from concurrent.futures import ThreadPoolExecutor, TimeoutError
     from datetime import datetime, timedelta
     from zoneinfo import ZoneInfo
-    from tests.test_file_downloads import make_service, ADMIN
+    from tests.file_download_fixtures import make_service
+    from tests.file_download_fixtures import ADMIN
     service, payload = make_service(tmp_path, postgres_state[0])
     downloaded = service.download(**payload, user=ADMIN)
     context = mp.get_context("spawn")

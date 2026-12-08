@@ -4,7 +4,7 @@ from tests.line_fixtures import as_line_services, runtime_line
 
 from app.database import condition_fields, condition_query
 from app.models.conditions import ConditionGroup, ConditionRule
-from test_conditions import api
+from tests.condition_search_fixtures import api
 
 
 def test_condition_sql_uses_server_fields_and_bound_values():

@@ -132,7 +132,7 @@ def _publish_cache(root):
 
 
 def _cleanup_after_push(root, download_id, entered, release, output):
-    from tests.test_file_downloads import make_service
+    from tests.file_download_fixtures import make_service
     database = PostgresDatabase(root).__enter__()
     service, _ = make_service(root.project_root, database)
     original = service.repository.save
