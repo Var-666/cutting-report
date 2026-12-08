@@ -2,8 +2,9 @@ import assert from 'node:assert/strict'
 import { test } from 'vitest'
 import { renderComponent } from './vue-component-helpers.mjs'
 import { analysisTaskLocation, analysisReferenceLabel } from '../src/utils/analysisReferences.ts'
+import type { BusinessReference } from '../src/api/generated/types.gen'
 
-const reference = { kind: 'task', id: 'real-task-1', label: 'real-task-1', device_id: 'Cutter01', period_start: '2026-08-18', period_end: '2026-08-20', production_date: '2026-08-19' }
+const reference: BusinessReference = { kind: 'task', id: 'real-task-1', label: 'real-task-1', device_id: 'Cutter01', period_start: '2026-08-18', period_end: '2026-08-20', production_date: '2026-08-19' }
 const brief = {
   headline: '已有切割记录，确认归属待补齐', summary: '生产记录和人员确认是两个不同的统计口径。', key_metric_ids: [],
   scope: { report_type: 'workshop', device_id: 'Cutter01', line_name: '切割一线', period_start: '2026-08-18', period_end: '2026-08-20', period_mode: 'range' },
@@ -33,7 +34,7 @@ test('task references stay out of the initial brief while retaining business lab
     findings: [{ ...brief.findings[0], references: [task], reference_count: 1 }] }, facts: [] })
   assert.ok(!html.includes('806C-01.gen') && !html.includes('CMYZ0170'))
   assert.ok(!html.includes('30984'))
-  assert.equal(analysisTaskLocation(task, 'Cutter01').query.task, '30984')
+  assert.equal(analysisTaskLocation(task, 'Cutter01')?.query.task, '30984')
 })
 
 test('missing task business fields use a readable notice and project names remain unchanged', () => {

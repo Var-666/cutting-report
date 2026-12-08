@@ -1,6 +1,6 @@
 export function createActivationTimer({
-  setTimer = (callback, delay) => globalThis.setTimeout(callback, delay),
-  clearTimer = (timer) => globalThis.clearTimeout(timer),
+  setTimer = (callback, delay) => window.setTimeout(callback, delay),
+  clearTimer = (timer) => window.clearTimeout(timer),
 }: { setTimer?: (callback: () => void, delay: number) => number; clearTimer?: (timer: number) => void } = {}) {
   let active = true
   let timer: number | null = null

@@ -129,8 +129,8 @@ const ok = (data: object) => Response.json({ success: true, data })
 const catalog = {
   default_device_id: 'Cutter01',
   items: [
-    { id: 'Cutter01', name: '切割线', type: 'cutting' as const },
-    { id: 'weld-a', name: '焊接线', type: 'welding' as const },
+    { id: 'Cutter01', name: '切割线', type: 'cutting' as const, enabled: true, source_key: 'cutting', type_name: '切割', capabilities: [], home_path: '/admin/cutting/home' },
+    { id: 'weld-a', name: '焊接线', type: 'welding' as const, enabled: true, source_key: 'welding', type_name: '焊接', capabilities: [], home_path: '/admin/welding/reports' },
   ],
 }
 const connection = {
@@ -164,7 +164,7 @@ test('database status distinguishes failed reads from actual configuration and r
   expect(status.findAll('strong').map(card => card.text())).toEqual(['SQL Server', '已安装', '已配置', '全部就绪'])
   expect(document.activeElement).toBe(status.element)
   fail = true
-  const picker = wrapper.findAllComponents(AppSelect).find(select => select.props('modelValue') === 'Cutter01')!
+  const picker = wrapper.findAllComponents({ name: 'AppSelect' }).find(select => select.props('modelValue') === 'Cutter01')!
   picker.vm.$emit('update:modelValue', 'weld-a')
   await flushPromises()
   expect(status.text()).toContain('全部就绪')
@@ -175,7 +175,7 @@ test('database edits isolate connection drafts and refresh saved settings withou
   let settings = structuredClone(databaseSettings)
   let fail = false
   const requests: string[] = []
-  const writes = []
+  const writes: { path: string; method?: string; body?: unknown }[] = []
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const path = String(input).split('/api/v1/')[1]
     requests.push(path)
@@ -200,7 +200,7 @@ test('database edits isolate connection drafts and refresh saved settings withou
   const edit = (label: string) => row(label).get('button').trigger('click')
   const save = async () => { await editor().trigger('submit'); await flushPromises() }
 
-  expect(wrapper.get('[aria-label="数据库状态"]').exists()).toBe(true)
+  expect(wrapper.find('[aria-label="数据库状态"]').exists()).toBe(true)
   expect(wrapper.text()).not.toMatch(/生产查询映射|固定数据集预览|SQL 工作台/)
   expect(wrapper.text()).toContain('保存后自动热加载')
   await edit('工人 HR 库')
@@ -217,7 +217,7 @@ test('database edits isolate connection drafts and refresh saved settings withou
   expect(row('工人 HR 库').text()).toContain('updated-hr')
   expect(wrapper.text()).toContain('配置已保存并热加载')
 
-  const sourceMode = wrapper.findAllComponents(AppSelect).find(select => select.find('select[name="data_source_mode"]').exists())!
+  const sourceMode = wrapper.findAllComponents({ name: 'AppSelect' }).find(select => select.find('select[name="data_source_mode"]').exists())!
   expect(sourceMode.findAll('select option').map(item => item.text())).toEqual(['演示数据', 'SQL Server'])
   sourceMode.vm.$emit('update:modelValue', 'sqlserver')
   sourceMode.vm.$emit('change', { target: { value: 'sqlserver' }, value: 'sqlserver' })
@@ -261,7 +261,7 @@ test.each([false, true])('a late database response cannot overwrite the selected
   })
   const { wrapper } = await mountSettings(DatabaseView)
   expect(wrapper.text()).toContain('正在读取数据库配置')
-  wrapper.findAllComponents(AppSelect).find(select => select.props('id') === 'configuration-line')!.vm.$emit('update:modelValue', 'weld-a')
+  wrapper.findAllComponents({ name: 'AppSelect' }).find(select => select.props('id') === 'configuration-line')!.vm.$emit('update:modelValue', 'weld-a')
   await flushPromises()
   expect(wrapper.text()).toContain('active-welding')
   finishOld(fail ? Response.json({ detail: '过期配置失败' }, { status: 500 }) : ok(databaseSettings))
@@ -271,7 +271,7 @@ test.each([false, true])('a late database response cannot overwrite the selected
 })
 
 test('the same connection form tests SQL Server and MySQL without persisting credentials', async () => {
-  const writes = []
+  const writes: { path: string; method?: string; body?: unknown }[] = []
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const path = String(input).split('/api/v1/')[1]
     if (path === 'production-lines') return ok(catalog)
@@ -289,11 +289,11 @@ test('the same connection form tests SQL Server and MySQL without persisting cre
   await fill('username', 'reader')
   await fill('password', 'fixture-password')
   await submit()
-  wrapper.findAllComponents(AppSelect).find(select => select.find('select[name="test_source"]').exists())!.vm.$emit('update:modelValue', 'welding')
+  wrapper.findAllComponents({ name: 'AppSelect' }).find(select => select.find('select[name="test_source"]').exists())!.vm.$emit('update:modelValue', 'welding')
   await flushPromises()
   await fill('host', 'fixture-mysql')
   await fill('database', 'welding')
-  expect(wrapper.get('input[name="test_timezone"]').exists()).toBe(true)
+  expect(wrapper.find('input[name="test_timezone"]').exists()).toBe(true)
   expect(wrapper.find('input[name="test_driver"]').exists()).toBe(false)
   await submit()
   expect(writes).toEqual([
@@ -308,7 +308,7 @@ test('the same connection form tests SQL Server and MySQL without persisting cre
 test('automation searches schedules and refreshes the current delivery page after a pause or retry', async () => {
   let enabled = true
   let release: () => void = () => { throw new Error('Missing pause request') }
-  const writes = []
+  const writes: { path: string; method?: string; body?: unknown }[] = []
   const reads = { status: 0, schedules: 0, deliveries: [] as number[] }
   const schedule = { schedule_id: 'saved', name: '每日车间报表', enabled, device_id: 'Cutter01', report_type: 'workshop',
     frequency: 'daily', run_time: '18:00', report_period: 'custom_time', recipients: ['one@example.com'] }
@@ -386,7 +386,7 @@ test('automation searches schedules and refreshes the current delivery page afte
 
 test('the schedule drawer keeps inputs on save failure and closes after a successful retry', async () => {
   let fail = true
-  const submitted = []
+  const submitted: Record<string, unknown>[] = []
   setDeviceCatalog(catalog)
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = String(input)
@@ -408,11 +408,14 @@ test('the schedule drawer keeps inputs on save failure and closes after a succes
   await press('＋ 添加邮箱')
   await wrapper.get('input[aria-label="收件人邮箱"]').setValue('manager@example.com')
   await press('添加')
-  const form = () => wrapper.get('form:has(input[name="schedule_name"])')
+  const form = () => wrapper.find('form:has(input[name="schedule_name"])')
   const selectOption = async (control: string, label: string) => {
-    const field = form().findAllComponents(AppSelect).find(select => select.find(`select[name="${control}"]`).exists())!
+    const field = wrapper.findAllComponents({ name: 'AppSelect' }).find(select =>
+      form().element.contains(select.element) && select.find(`select[name="${control}"]`).exists())!
     const select = field.getComponent(NSelect)
-    select.vm.$emit('update:value', select.props('options').find(item => item.label === label)!.value)
+    const option = select.props('options')?.find(item => item.label === label)
+    if (!option || !('value' in option)) throw new Error(`Missing option: ${label}`)
+    select.vm.$emit('update:value', option.value)
     await flushPromises()
   }
   await selectOption('report_type', '生产综合报表')

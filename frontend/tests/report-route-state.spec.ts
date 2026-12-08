@@ -59,7 +59,7 @@ test('report queries retain focus and block repeated submission while loading', 
   const wrapper = mount(StandardReportQuery, { attachTo: document.body, props: { ...range, hasData: true, showLoading: false },
     global: { components: { AppSelect, AppDatePicker } } })
   t.onTestFinished(() => wrapper.unmount())
-  const submit = wrapper.get('button[type="submit"]')
+  const submit = wrapper.get<HTMLButtonElement>('button[type="submit"]')
   submit.element.focus()
   submit.element.click()
   expect(wrapper.emitted('submit')).toHaveLength(1)

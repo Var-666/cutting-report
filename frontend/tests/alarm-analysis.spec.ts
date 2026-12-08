@@ -1,19 +1,31 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
+import type { AlarmReport } from '../src/types/alarms'
 import { formatDeviceDisplay } from '../src/utils/deviceDisplay.ts'
 import {
   alarmConfidencePercent,
   latestModelAlarmReport,
 } from '../src/utils/alarmAnalysis.ts'
 
-function report(overrides = {}) {
+function report(overrides: Partial<AlarmReport> = {}): AlarmReport {
   return {
     report_id: 'alarm-report',
     status: 'completed',
     model_status: 'model',
+    emission_key: 'browser-event',
+    machine_no: 'Cutter01',
+    incident_ids: [],
+    html_relative_path: null,
+    pdf_relative_path: null,
+    pdf_filename: null,
+    file_size: null,
+    sha256: null,
+    error_message: null,
+    created_at: '2026-09-29T08:00:00+08:00',
     completed_at: '2026-09-29T08:00:00+08:00',
     analysis: {
       summary: '模型摘要 [E001]',
+      overall_risk: 'warning',
       findings: [],
       actions: [],
       facts: [],

@@ -8,7 +8,7 @@ test('sparkline geometry is derived from values and keeps the last point', () =>
   assert.equal(result.count, 4)
   assert.equal(result.direction, 'up')
   assert.match(result.path, /^M/)
-  assert.equal(result.lastPoint.value, 20)
+  assert.equal(result.lastPoint?.value, 20)
 })
 
 test('sparkline handles constant, missing, and invalid values without inventing a trend', () => {
@@ -30,7 +30,7 @@ test('indicator cards omit empty sparklines and label valid zero data', async ()
 test('sparkline limits large series to the most recent samples', () => {
   const result = sparklineGeometry([1, 2, 3, 4, 5], { maxPoints: 3 })
   assert.equal(result.count, 3)
-  assert.equal(result.lastPoint.value, 5)
+  assert.equal(result.lastPoint?.value, 5)
 })
 
 test('sparkline bars use a zero baseline and keep missing days as gaps', () => {
@@ -43,7 +43,7 @@ test('sparkline bars use a zero baseline and keep missing days as gaps', () => {
 })
 
 test('bar heights follow rising, falling, flat and fractional input values', () => {
-  const heights = values => sparklineGeometry(values).bars.map(bar => bar.height)
+  const heights = (values: number[]) => sparklineGeometry(values).bars.map(bar => bar.height)
   assert.deepEqual(heights([2, 10, 4]), [4.4, 22, 8.8])
   assert.deepEqual(heights([4, 4, 4]), [22, 22, 22])
   assert.deepEqual(heights([0.1, 0.2]), [11, 22])

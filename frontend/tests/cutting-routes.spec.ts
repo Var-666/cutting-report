@@ -24,8 +24,9 @@ function routerForTest() {
     routes: [{
       path: '/admin', component: RouterView, meta: { role: 'admin' },
       children: [{
-        ...cuttingRoutes, component: CuttingLayout,
-        children: cuttingRoutes.children.map((route) => route.component ? { ...route, component: page } : route),
+        path: cuttingRoutes.path, meta: cuttingRoutes.meta, component: CuttingLayout,
+        children: cuttingRoutes.children?.map((route) => 'component' in route && route.component
+          ? { ...route, component: page } : route),
       }],
     }],
   })

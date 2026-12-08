@@ -247,7 +247,9 @@ test('the admin menu toggles, switches modes and exposes a skip link to the main
     },
   })
   await flushPromises()
-  const main = wrapper.get(wrapper.get('a[href="#admin-main"]').attributes('href'))
+  const skip = wrapper.get('a[href="#admin-main"]')
+  expect(skip.attributes('href')).toBe('#admin-main')
+  const main = wrapper.get('#admin-main')
   expect(main.element.tagName).toBe('MAIN')
   expect(main.attributes('tabindex')).toBe('-1')
   const toggler = wrapper.get('button[aria-label="收起主导航"]')
@@ -308,7 +310,7 @@ test('worker navigation announces catalog failure, retries, and switches the tas
   await device.get('button').trigger('click')
   await flushPromises()
   expect(wrapper.get('h1').text()).toBe('设备任务 cut-a')
-  device.getComponent(AppSelect).vm.$emit('update:modelValue', 'cut-b')
+  device.getComponent({ name: 'AppSelect' }).vm.$emit('update:modelValue', 'cut-b')
   await flushPromises()
   expect(unmounted).toEqual(['cut-a'])
   expect(wrapper.get('h1').text()).toBe('设备任务 cut-b')
@@ -327,7 +329,9 @@ test('editing a scheduled report keeps its fixed device when the active cutting 
     },
   }))
   if (!workflow) throw new Error('Automation workflow did not mount')
-  const current = { ...workflow.form, schedule_id: 'fixed', device_id: 'cut-b', recipients: ['report@example.test'] }
+  const current = { ...workflow.form, schedule_id: 'fixed', device_id: 'cut-b', recipients: ['report@example.test'],
+    next_run_at: '2026-08-18T10:00:00+08:00', last_run_at: null, last_status: null, created_by_id: 'admin',
+    created_by_name: 'Administrator', created_at: '2026-08-17T10:00:00+08:00', updated_at: '2026-08-17T10:00:00+08:00' }
   workflow.editSchedule(current)
   selectDevice('cut-a')
   const requests: unknown[] = []
@@ -366,7 +370,7 @@ test('report query changes preserve scroll and reuse the tab, then closing it re
     await flushPromises()
     expect(scrollPage).not.toHaveBeenCalled()
     expect(wrapper.findAll('[role="tab"]').map(tab => tab.text())).toEqual(['首页', '数据库配置', '领导报表'])
-    const active = wrapper.get('[role="tab"][aria-selected="true"]')
+    const active = wrapper.get<HTMLElement>('[role="tab"][aria-selected="true"]')
     expect(active.text()).toBe('领导报表')
     const databaseTab = wrapper.findAll('[role="tab"]').find(tab => tab.text() === '数据库配置')!
     active.element.focus()
