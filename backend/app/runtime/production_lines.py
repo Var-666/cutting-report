@@ -21,9 +21,9 @@ if TYPE_CHECKING:
 LINE_TYPES = {
     'cutting': {'type_name': '切割', 'home_path': '/admin/cutting/home',
                 'capabilities': ['reports', 'alarms', 'dispatch', 'settings'],
-                'api_modules': ('cutting', 'downloads', 'alarms', 'automation', 'workshop',
+                'api_modules': ('cutting', 'alarms', 'automation', 'workshop',
                                 'leadership-report', 'equipment-report', 'energy-report', 'analysis',
-                                'reports', 'options', 'projects', 'ships', 'conditions', 'designer')},
+                                'reports', 'options', 'projects', 'ships')},
     'welding': {'type_name': '焊接', 'home_path': '/admin/welding/reports',
                 'capabilities': ['reports', 'analysis', 'settings'], 'api_modules': ('welding', 'reports')},
     'profile_cutting': {'type_name': '型材切割', 'home_path': '/admin/profile-cutting/reports',

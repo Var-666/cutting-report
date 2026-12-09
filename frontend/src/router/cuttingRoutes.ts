@@ -11,11 +11,6 @@ export const cuttingRoutes: RouteRecordRaw = {
       meta: { title: '文件派发', icon: 'send' },
     },
     {
-      path: 'downloads',
-      name: 'cutting-downloads',
-      redirect: { name: 'cutting-dispatch' },
-    },
-    {
       path: 'push',
       name: 'cutting-push',
       redirect: { name: 'cutting-dispatch' },

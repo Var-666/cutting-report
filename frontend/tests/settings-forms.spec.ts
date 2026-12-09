@@ -201,7 +201,7 @@ test('database edits isolate connection drafts and refresh saved settings withou
   const save = async () => { await editor().trigger('submit'); await flushPromises() }
 
   expect(wrapper.find('[aria-label="数据库状态"]').exists()).toBe(true)
-  expect(wrapper.text()).not.toMatch(/生产查询映射|固定数据集预览|SQL 工作台/)
+  expect(wrapper.text()).not.toMatch(/生产查询映射|固定数据集预览/)
   expect(wrapper.text()).toContain('保存后自动热加载')
   await edit('工人 HR 库')
   expect(field('worker_password').element.value).toBe('')

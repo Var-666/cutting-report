@@ -41,6 +41,15 @@ def report_client(tmp_path, monkeypatch):
     return client, job, calls, html
 
 
+def test_new_custom_report_requests_are_rejected(report_client):
+    client, _, _, _ = report_client
+    response = client.post('/api/v1/reports?device_id=Cutter01', json={
+        'report_type': 'custom', 'report_date': '2026-08-18', 'definition_id': 'saved-definition',
+    })
+    assert response.status_code == 422
+    assert response.json()['detail'][0]['loc'] == ['body', 'report_type']
+
+
 def test_html_download_stays_unchanged_and_does_not_render_pdf(report_client):
     client, _, calls, html = report_client
     response = client.get('/api/v1/reports/saved/download?device_id=Cutter01')

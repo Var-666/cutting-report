@@ -73,7 +73,6 @@ def test_public_bootstrap_login_and_health_routes_stay_public() -> None:
         "/api/v1/reports",
         "/api/v1/reports/not-found/download?format=pdf",
         "/api/v1/database/status",
-        "/api/v1/designer/published-definitions",
         "/api/v1/leadership-report?report_month=2026-08",
         "/api/v1/equipment-report?report_date=2026-08-18",
         "/api/v1/energy-report/day?report_date=2026-08-18",
@@ -85,7 +84,6 @@ def test_public_bootstrap_login_and_health_routes_stay_public() -> None:
         "/api/v1/alarms/status",
         "/api/v1/llm-usage",
         "/api/v1/cutting/status",
-        "/api/v1/conditions/cutting_files/schema",
         "/reports/not-found/view",
     ],
 )

@@ -104,8 +104,8 @@ async def request_id_middleware(request: Request, call_next):
         selected = line_id or request.query_params.get('device_id')
         if selected and request.url.path.startswith(('/api/v1/workshop', '/api/v1/leadership-report',
                 '/api/v1/equipment-report', '/api/v1/energy-report', '/api/v1/analysis', '/api/v1/welding', '/api/v1/profile-cutting',
-                '/api/v1/options', '/api/v1/projects', '/api/v1/ships', '/api/v1/reports', '/api/v1/designer',
-                '/api/v1/database/preview', '/api/v1/database/sql/execute')):
+                '/api/v1/options', '/api/v1/projects', '/api/v1/ships', '/api/v1/reports',
+                '/api/v1/database/preview')):
             context = await run_in_threadpool(runtime_state, request)
             line = context.lines.get(selected)
             if line is not None:
@@ -265,7 +265,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             allow_origins=list(settings.cors_origins),
             allow_credentials=False,
             allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-            allow_headers=["Content-Type", "X-Request-ID", "X-SQL-Workbench-Token", "X-Production-Line"],
+            allow_headers=["Content-Type", "X-Request-ID", "X-Production-Line"],
         )
     app.middleware("http")(request_id_middleware)
 

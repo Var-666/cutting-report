@@ -154,7 +154,6 @@ const router = createRouter({
           ],
         },
         { path: 'database', redirect: '/admin/settings/database' },
-        { path: 'designer', redirect: '/admin/settings' },
         { path: 'admins', redirect: '/admin/settings/admins' },
       ],
     },

@@ -10,7 +10,7 @@ from app.database.sqlserver import SqlServerClient
 from app.modules.reports.custom import CustomReportService
 from app.modules.reports.generation.custom import prepare_report
 from app.modules.reports.service import ReportService
-from app.models.designer import TemplateConfig
+from tests.report_style_fixtures import SAVED_CUSTOM_TEMPLATE
 from app.core.report_deadline import report_deadline
 
 
@@ -35,7 +35,7 @@ def test_custom_report_query_and_display_use_the_same_period(tmp_path, period_ty
                          "AND END_TIME >= :period_start AND END_TIME < :period_end"}
     definition = {**DEFINITION, "enabled": True, "is_builtin": False, "name": "自定义产量",
                   "query_task_id": "q", "template_id": "t", "period_type": period_type}
-    template = {"config": TemplateConfig().model_dump(), "enabled": True, "template_id": "t", "name": "模板", "version": 1}
+    template = {"config": SAVED_CUSTOM_TEMPLATE, "enabled": True, "template_id": "t", "name": "模板", "version": 1}
     start, end = date(2026, 11, 1), date(2026, 11, 3)
     job = {"report_id": "custom-period", "report_type": "custom", "definition_id": "custom",
            "report_date": start.isoformat()}
@@ -61,7 +61,6 @@ def test_custom_report_query_and_display_use_the_same_period(tmp_path, period_ty
     assert prepared.task_count == (3 if explicit_range or period_type == "month" else 1)
     html_template = ReportService(settings).environment.get_template("custom_report.html.j2")
     html = html_template.render(report=prepared.report, device_name="测试切割机", demo_mode=False, echarts="")
-    assert TemplateConfig().logo_text == ""
     assert "PRODUCTION REPORT" not in html
 
     prepared.report["custom"]["template"]["logo_text"] = "PRODUCTION REPORT"
@@ -142,28 +141,6 @@ def test_full_metric_scan_observes_report_deadline(tmp_path):
             service.build_report_data(
                 definition=DEFINITION, query_task=QUERY, template=TEMPLATE, rows=rows
             )
-
-
-def test_preview_closes_source_at_display_limit(tmp_path, monkeypatch):
-    service = CustomReportService(cutting_settings(project_root=tmp_path,
-                                           data_source_mode="sqlserver", report_max_detail_rows=2), client=source_client(cutting_settings(project_root=tmp_path,
-                                           data_source_mode="sqlserver", report_max_detail_rows=2)))
-    consumed = []
-    closed = []
-
-    def source(sql, values):
-        assert "MACHINE_NO = ?" in sql and values == (service.settings.report_machine_no,)
-        try:
-            for value in range(1000):
-                consumed.append(value)
-                yield {"amount": value}
-        finally:
-            closed.append(True)
-
-    monkeypatch.setattr(service.client, "iter_rows", source)
-    assert len(service.execute(QUERY, report_date=date(2026, 9, 1), period_type="day")) == 2
-    assert consumed == [0, 1]
-    assert closed == [True]
 
 
 @pytest.mark.parametrize("early_exit", [False, True])

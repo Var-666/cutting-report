@@ -35,13 +35,6 @@ class ConditionSearch(BaseModel):
     sort: list[SortRule] = Field(default_factory=list, max_length=5)
 
 
-OPERATORS = {
-    "eq": "等于", "ne": "不等于", "contains": "包含", "not_contains": "不包含",
-    "starts_with": "开头是", "ends_with": "结尾是", "in": "属于其中之一", "not_in": "不属于其中任何一个",
-    "gt": "大于 / 晚于", "gte": "大于等于 / 不早于", "lt": "小于 / 早于", "lte": "小于等于 / 不晚于",
-    "between": "介于（含边界）", "is_empty": "为空", "not_empty": "不为空",
-}
-
 TEXT_OPS = ("contains", "eq", "ne", "not_contains", "starts_with", "ends_with", "in", "not_in", "is_empty", "not_empty")
 
 ORDERED_OPS = ("eq", "ne", "gt", "gte", "lt", "lte", "between", "in", "not_in", "is_empty", "not_empty")
@@ -60,29 +53,11 @@ class FieldSpec:
     expression: LiteralString
     source_key: LiteralString = ""
     options: tuple[tuple[str, str], ...] = ()
-    hint: str = ""
 
     @property
     def operators(self):
         return ENUM_OPS if self.type == "enum" else ORDERED_OPS if self.type in {"number", "date"} else TEXT_OPS
 
-    def public(self):
-        if self.key in {"project_id", "ship_no", "project_name"}:
-            group = "工程信息"
-        elif self.key.startswith("catalog_") or self.key == "classification_type":
-            group = "文件分类 / 分组"
-        elif self.key.startswith("physical_") or self.key == "file_path":
-            group = "物理文件"
-        elif self.key.startswith("downloaded_") or self.key == "dispatch_state":
-            group = "PDM下载 / 派发"
-        elif self.key in {"filename", "relative_path", "created_by_name", "download_date", "size", "status", "source_mode"}:
-            group = "本地下载记录"
-        else:
-            group = "设计文档"
-        return {"key": self.key, "label": self.label, "type": self.type,
-                "operators": [{"value": op, "label": OPERATORS[op]} for op in self.operators],
-                "options": [{"value": value, "label": label} for value, label in self.options],
-                "hint": self.hint, "group": group}
 
 def _value(value, field):
     if value is None or isinstance(value, (list, dict, bool)):

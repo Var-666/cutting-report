@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { reportAsyncError } from '../api/browserObservations.ts'
 
-import type { ReportCreateRequest, ReportDefinition, ReportJob, ReportJobState } from '../types/reports'
+import type { ReportCreateRequest, ReportJob, ReportJobState } from '../types/reports'
 
 import { toError } from '../utils/errors'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -11,7 +11,6 @@ import ReportJobStatus from '../components/ReportJobStatus.vue'
 import ReportTable from '../components/ReportTable.vue'
 import ManagementPageHero from '../components/ManagementPageHero.vue'
 import { createReport, getReportStatus, listProjects, listReports, listShips } from '../api/cutting.ts'
-import { listPublishedDefinitions } from '../api/designer.ts'
 import { createReportKey } from '../api/reportExport.ts'
 import { getDeviceId } from '../api/deviceContext.ts'
 import { mergeOwnedQuery, queryPositiveInteger, sameRouteQuery } from '../utils/reportRouteState.ts'
@@ -33,7 +32,6 @@ let shipsController: AbortController | null = null
 let optionsDate = ''
 let optionsDisposed = false
 const areOptionsDisposed = () => optionsDisposed
-const customDefinitions = ref<ReportDefinition[]>([])
 const generating = ref(false)
 const loadingHistory = ref(false)
 const error = ref('')
@@ -144,15 +142,6 @@ async function loadShips({ reportDate, projectCode }: { reportDate: string; proj
   }
 }
 
-async function loadCustomDefinitions() {
-  try {
-    customDefinitions.value = (await listPublishedDefinitions()).items
-  } catch (caught) {
-    const exception = toError(caught)
-    error.value = exception.message
-  }
-}
-
 async function generate(form: ReportCreateRequest) {
   if (generating.value || !isPageActive()) return
   stopPolling()
@@ -247,10 +236,7 @@ watch(
 
 onMounted(async () => {
   pageActive = true
-  await Promise.all([
-    loadHistory(queryPositiveInteger(route.query.page)),
-    props.historyOnly ? undefined : loadCustomDefinitions(),
-  ])
+  await loadHistory(queryPositiveInteger(route.query.page))
   routeStateReady = true
   if (isPageActive() && typeof route.query.job === 'string' && route.query.job) {
     await pollStatus(route.query.job)
@@ -283,7 +269,6 @@ onBeforeUnmount(() => {
       :projects-loading="projectsLoading"
       :ships-loading="shipsLoading"
       :ships="ships"
-      :custom-definitions="customDefinitions"
       @submit="generate"
       @date-change="loadProjects"
       @project-change="loadShips"

@@ -41,7 +41,7 @@ def package_root(tmp_path):
         "backend/app/modules/energy/routes.py", "backend/app/modules/energy/repository.py",
         "backend/app/modules/energy/periods.py",
         "frontend/src/views/EnergyPeriodReportView.vue",
-        "backend/app/api/downloads.py", "backend/app/database/downloads.py",
+        "backend/app/database/downloads.py",
         "backend/app/services/file_download_service.py",
         "frontend/src/views/CuttingDispatchView.vue",
         "backend/app/modules/welding/routes.py", "backend/app/modules/welding/repository.py",

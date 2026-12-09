@@ -24,7 +24,6 @@ from app.database.downloads import DownloadRepository
 from app.modules.energy.repository import EnergyReportRepository
 from app.modules.reports.snapshot_repository import ReportSnapshotRepository, ReportKey, ReportSnapshot, fingerprint
 from app.database.llm_usage import LlmUsageRepository
-from app.models.conditions import ConditionGroup, ConditionRule
 
 
 from tests.postgres_runtime_fixtures import _acquire_process
@@ -126,7 +125,7 @@ def test_expired_owner_cannot_commit_finish_or_recover(postgres_state):
         assert connection.execute('SELECT status FROM background_tasks WHERE task_id=%s', (task['task_id'],)).fetchone()['status'] == 'completed'
 
 
-def test_download_conditions_snapshots_energy_and_llm(postgres_state):
+def test_downloads_snapshots_energy_and_llm(postgres_state):
     database, cfg, _ = postgres_state
     now = datetime.now(timezone.utc)
     downloads = DownloadRepository(database)
@@ -134,8 +133,6 @@ def test_download_conditions_snapshots_energy_and_llm(postgres_state):
         created_at=now.isoformat(), updated_at=now.isoformat(), filename='A_100%.TXT', size=100,
         project_id='project', catalog_id='catalog', version_id='v1', relative_path='a.txt')
     downloads.save(item)
-    filters = ConditionGroup(rules=[ConditionRule(field='filename', operator='contains', value='a_100%')])
-    assert downloads.list(1, 20, filters)[0] == [item]
     assert downloads.find_latest('doc-1', 'v1', 'a.txt') == item
     assert downloads.list_cleanup_candidates((now+timedelta(days=1)).isoformat()) == [item]
     report = {'report_date':'2026-11-04', 'updated_at':now.isoformat(), 'total':12.3}
@@ -205,16 +202,12 @@ def test_workshop_confirmation_serializes_and_audits(postgres_state):
 def test_automation_email_alarm_dispatch_and_retention(postgres_state):
     from app.modules.automation.repository import AutomationRepository
     from app.modules.alarms.repository import AlarmRepository
-    from app.database.definitions import DefinitionRepository
     from app.modules.dispatch.repository import DispatchRepository
     from app.database.retention import RetentionRepository
     database, _, _ = postgres_state
     now = datetime.now(timezone.utc)
     stamp = now.isoformat(timespec='seconds')
     user = new_user(UserRepository(database))
-    defs = DefinitionRepository(database)
-    defs.initialize()
-    assert len(defs.list_definitions()) == 3
     auto = AutomationRepository(database)
     schedule = auto.create_schedule(dict(name='日报',report_type='workshop',frequency='daily',run_time='08:00',
         report_period='previous_day',recipients=['test@example.test'],subject_template='日报',chart_type='bar',

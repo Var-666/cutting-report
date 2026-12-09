@@ -1,4 +1,4 @@
-import type { DatabaseConfigurationRequestWritable as DatabaseConfigurationRequest, DatabaseConfiguration as DatabaseConfigurationData, DatabasePreview, ValidatedWorkbenchSql, WorkbenchQueryResult, ConnectionTestRequestWritable as ConnectionTestRequest, WeldingConnectionRequestWritable as WeldingConnectionRequest } from './generated/types.gen'
+import type { DatabaseConfigurationRequestWritable as DatabaseConfigurationRequest, DatabaseConfiguration as DatabaseConfigurationData, DatabasePreview, ConnectionTestRequestWritable as ConnectionTestRequest, WeldingConnectionRequestWritable as WeldingConnectionRequest } from './generated/types.gen'
 import type { ConfigurationDiagnostics, ConnectionTestResult, DatabasePreviewRequest, DatabaseStatus, SaveResult } from '../types/configuration'
 import type { ReadOptions } from '../types/api'
 import { reportCache } from './reportCache.ts'
@@ -45,21 +45,6 @@ export function previewDatabaseDataset(filters: DatabasePreviewRequest) {
   return request<DatabasePreview>('/api/v1/database/preview', {
     method: 'POST',
     body: JSON.stringify(filters),
-  })
-}
-
-export function validateWorkbenchSql(sql: string) {
-  return request<ValidatedWorkbenchSql>('/api/v1/database/sql/validate', {
-    method: 'POST',
-    body: JSON.stringify({ sql }),
-  })
-}
-
-export function executeWorkbenchSql({ sql, maxRows, token }: { sql: string; maxRows: number; token: string }) {
-  return request<WorkbenchQueryResult>('/api/v1/database/sql/execute', {
-    method: 'POST',
-    headers: token ? { 'X-SQL-Workbench-Token': token } : {},
-    body: JSON.stringify({ sql, max_rows: maxRows }),
   })
 }
 

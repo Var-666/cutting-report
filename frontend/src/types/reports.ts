@@ -8,7 +8,7 @@ export type ReportCreateRequest = Omit<ApiReportCreateRequest, 'report_type' | '
 // A newly accepted job has only an ID/status; polling supplies the remaining display fields.
 export type ReportJobState = Pick<ReportJob, 'report_id' | 'status'> & Partial<ReportJob>
 export interface AnalysisRequest {
-  reportType: Exclude<ReportType, 'custom' | 'welding'>;
+  reportType: Exclude<ReportType, 'welding'>;
   reportDate: string;
   periodStart?: string;
   periodEnd?: string;
@@ -30,9 +30,4 @@ export interface WorkshopRangeQuery extends Omit<WorkshopQuery, 'reportDate'> {
   startDate: string;
   endDate: string;
   taskId?: string;
-}
-export interface ReportDefinition {
-  definition_id: string;
-  name: string;
-  period_type: string;
 }

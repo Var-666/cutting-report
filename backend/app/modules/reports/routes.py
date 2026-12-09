@@ -30,7 +30,6 @@ from app.models.report_contracts import ReportAccepted, ReportJob, ReportType
 from app.modules.reports.pdf import PdfRenderError
 from app.modules.reports.repository import MetadataRepository
 from app.modules.reports.service import archived_report_path
-from app.modules.reports.custom import PARAMETER_PATTERN
 from app.modules.welding.models import WeldingQuery
 from app.runtime.production_lines import ProductionLineRuntime
 
@@ -148,25 +147,16 @@ def create_report(payload: ReportCreateRequest, request: Request,
     fields = {
         "report_date": report_date.isoformat(),
         "project_code": payload.project_code, "ship_no": payload.ship_no,
-        "report_type": payload.report_type, "definition_id": payload.definition_id,
+        "report_type": payload.report_type, "definition_id": None,
         "period_start": start.isoformat() if explicit_period else None,
         "period_end": end.isoformat() if explicit_period else None,
     }
     metadata = _metadata(line)
     existing = metadata.get_job(report_id) if idempotency_key is not None else None
-    definition = None
-    if existing is None and payload.report_type == "custom":
-        if payload.definition_id is not None:
-            definition = application_state(request).definitions.get_definition(payload.definition_id)
-        if not definition or definition["is_builtin"] or not definition["enabled"]:
-            raise HTTPException(status_code=400, detail="报表定义不存在或尚未启用")
-        query = application_state(request).definitions.get_query_task(definition['query_task_id'])
-        if query is None or 'machine_no' not in PARAMETER_PATTERN.findall(query['sql_text']):
-            raise HTTPException(status_code=400, detail='该自定义报表尚未声明设备参数，请更新 SQL 定义')
     if existing is None:
         created = metadata.create_job(
             report_id=report_id, request_id=_request_id(request), created_at=now.isoformat(timespec="seconds"),
-            report_title=definition["name"] if definition else None, parameters=parameters,
+            parameters=parameters,
             **({"allow_existing": True} if idempotency_key is not None else {}), **fields,
         )
         if idempotency_key is not None and not created:

@@ -4,14 +4,13 @@ import calendar
 import re
 import math
 from contextlib import closing
-from itertools import islice
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Generator, Iterable
 
 from app.config import Settings
 from app.database.sqlserver import SqlServerClient, SqlServerConfigurationError
-from app.services.sql_workbench_service import SqlWorkbenchService
+from app.modules.reports.custom_sql import validate_readonly_sql
 from app.modules.cutting.range_reports import validate_report_range
 from app.core.report_deadline import ensure_time_remaining
 
@@ -31,17 +30,6 @@ class CustomReportService:
     def __init__(self, settings: Settings, *, client: SqlServerClient | None = None) -> None:
         self.settings = settings
         self.client = client
-        self.validator = SqlWorkbenchService(settings, client=client)
-
-    def validate(self, sql_text: str) -> dict[str, Any]:
-        validated = self.validator.validate(sql_text)
-        parameters = PARAMETER_PATTERN.findall(validated.formatted_sql)
-        return {
-            "formatted_sql": validated.formatted_sql,
-            "tables": validated.tables,
-            "columns": validated.columns,
-            "parameters": list(dict.fromkeys(parameters)),
-        }
 
     @staticmethod
     def _period_end(report_date: date, period_type: str) -> date:
@@ -62,12 +50,12 @@ class CustomReportService:
         period_start: date | None = None,
         period_end: date | None = None,
     ) -> tuple[str, tuple[Any, ...]]:
-        validated = self.validator.validate(sql_text)
-        if "machine_no" not in PARAMETER_PATTERN.findall(validated.formatted_sql):
+        formatted_sql = validate_readonly_sql(sql_text)
+        if "machine_no" not in PARAMETER_PATTERN.findall(formatted_sql):
             raise ValueError("自定义 SQL 未声明 :machine_no 设备参数，不能用于当前设备")
         if (
             period_start is not None and period_end is not None
-            and not {"period_start", "period_end"}.issubset(PARAMETER_PATTERN.findall(validated.formatted_sql))
+            and not {"period_start", "period_end"}.issubset(PARAMETER_PATTERN.findall(formatted_sql))
         ):
             raise ValueError("自定义区间查询必须同时声明 :period_start 和 :period_end")
         available = {
@@ -90,7 +78,7 @@ class CustomReportService:
             values.append(available[name])
             return "?"
 
-        return PARAMETER_PATTERN.sub(replace, validated.formatted_sql), tuple(values)
+        return PARAMETER_PATTERN.sub(replace, formatted_sql), tuple(values)
 
     @staticmethod
     def _demo_rows(columns: list[dict[str, Any]], report_date: date, max_rows: int) -> list[dict[str, Any]]:
@@ -113,24 +101,6 @@ class CustomReportService:
                     row[field] = f"示例{index + 1}"
             rows.append(row)
         return rows
-
-    def execute(
-        self,
-        query_task: dict[str, Any],
-        *,
-        report_date: date,
-        period_type: str,
-        project_code: str | None = None,
-        ship_no: str | None = None,
-        parameters: dict[str, Any] | None = None,
-        max_rows: int | None = None,
-    ) -> list[dict[str, Any]]:
-        limit = min(max_rows or self.settings.report_max_detail_rows, self.settings.report_max_detail_rows)
-        with closing(self.iter_rows(
-            query_task, report_date=report_date, period_type=period_type,
-            project_code=project_code, ship_no=ship_no, parameters=parameters,
-        )) as rows:
-            return list(islice(rows, limit))
 
     def iter_rows(
         self,

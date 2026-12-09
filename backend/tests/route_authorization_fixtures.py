@@ -12,7 +12,6 @@ ADMIN_PREFIXES = (
     "/api/v1/options",
     "/api/v1/database",
     "/api/v1/configuration",
-    "/api/v1/designer",
     "/api/v1/leadership-report",
     "/api/v1/equipment-report",
     "/api/v1/energy-report",
@@ -21,7 +20,6 @@ ADMIN_PREFIXES = (
     "/api/v1/llm-usage",
     "/api/v1/automation",
     "/api/v1/cutting",
-    "/api/v1/conditions",
 )
 
 

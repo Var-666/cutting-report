@@ -57,11 +57,7 @@ class ReportPipeline:
         self.settings = settings
         self.metadata = metadata
         self.database = metadata.database
-        self.definitions = definitions or DefinitionRepository(
-            self.database, settings.timezone
-        )
-        if definitions is None:
-            self.definitions.initialize()
+        self.definitions = definitions or DefinitionRepository(self.database)
         self.query_service = query_service or QueryService(settings)
         self.energy_service = EquipmentEnergyService(settings)
         energy_reports = EnergyReportRepository(self.database)

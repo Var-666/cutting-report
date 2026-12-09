@@ -38,7 +38,7 @@ FastAPI API → Service → Repository / 外部客户端
 - 领域路由负责 HTTP 输入、角色权限、请求容量和状态映射。默认调用方向为 `Routes → Service → Repository`，跨领域调用使用公开接口。登录和共享角色校验入口位于 `api/auth.py`，SSO 和 HR 服务位于 `modules/auth/`。PDM 统计接口和查询仓储位于 `modules/pdm/`，配置和运维入口继续使用现有目录。
 - `models/`保存领域与HTTP契约，`core/`保存共享取消注册表、执行期限、进程锁和SQL容量，不放业务字段或服务定位器。
 - `runtime/application.py` 装配进程共享资源，各产线的 `runtime.py` 构建对应实例。Web 通过 `runtime/web.py` 管理锁、运行时与连接清理。`api/routes.py` 注册领域和共享 API 导出的路由。`services/frontend_static.py` 负责 Web 静态资源。
-- 取消、期限、进程锁统一从`app.core`导入。条件模型/校验在`models/conditions.py`，字段映射与SQL/Mock编译在`database/condition_fields.py`和`condition_query.py`；`condition_service.py`只提供公开schema。
+- 取消、期限、进程锁统一从`app.core`导入。条件模型/校验在`models/conditions.py`，字段映射与SQL/Mock编译在`database/condition_fields.py`和`condition_query.py`，供 PDM 文件查询使用。
 - 切割报表、筛选和最近生产日 SQL 位于 `modules/cutting/queries/`，由领域仓储执行。HR 查询位于 `database/hr.py`，魔盒配置查询位于 `modules/dispatch/magic_box_repository.py`。焊接 SQL 和模型等待登记分别归焊接、协调仓储，Service 保留业务编排。
 - 确认归属、派发唯一性、告警归并和游标推进、报告认领和事件关联、邮件投递和计划运行状态更新各自保留同一事务。告警与自动化分别使用专属报告和投递仓储，绑定已有连接时沿用原事务。
 
@@ -113,7 +113,7 @@ Web健康检查区分Web/PG可用性与`background_ready`；后台状态读取�
 - 提示词和版本统一在`modules/reports/analysis/prompts.py`。`analysis/llm.py`保留请求、限流、重试、取消/期限、用量和JSON校验；焊接与告警保留独立单位及输出契约。
 - 焊接分析由 `WeldingService` 复用 `MetadataRepository` 的持久成功缓存和009迁移；同范围更新失败保留原分析、时间与事实，页面重开只读缓存，HTML/PDF同样复用。隔离和首次无缓存规则见[焊接集成](welding-integration.md#api)。
 - 切割分析新增可选 `brief`，模型只返回结论、事实ID、候选发现和跟进动作；后端校验引用、数字/日期及变化方向，再绑定原产线/周期内的真实业务对象。完整关联保存在既有分析JSON中，前端预览3项并按页查看全部；任务通过车间区间接口的精确 `task_id` 筛选定位。旧四字段由确定性适配保留，历史JSON无需迁移；焊接四段契约及告警专用契约独立保留。输入、输出和示例见[智能分析依据](功能与接口参考.md#智能分析依据)。
-- `modules/reports/generation/` 按领导、车间、设备和自定义报表准备内容，显式接收协作服务。`ReportPipeline`统一校验设备、取消/超时和分析交付条件，渲染后在一个UnitOfWork保存报告及完成状态。
+- `modules/reports/generation/` 准备领导、车间和设备报表内容，并处理已入队的历史自定义报表，显式接收协作服务。`ReportPipeline`统一校验设备、取消/超时和分析交付条件，渲染后在一个UnitOfWork保存报告及完成状态。
 - 生产数据刷新与模型执行分开；默认页先读同设备/来源/周期成功分析，后台按配置更新，失败保留已有结果。新报表及邮件先校验本次分析输入，匹配版本才复用，变化时重新分析，失败后才回退同范围历史成功结果；无成功结果时不发布，切割继续使用009迁移的持久等待及退避。历史分析保留原时间、版本与事实，并通过 `cache_note` 标明旧数据依据；范围隔离及交付规则见[智能分析依据](功能与接口参考.md#智能分析依据)。分析版本冲突及导出现场校验继续生效，不能用旧快照绕过业务校验。
 - 系统设置中的数据库监控按管理员登记的独立 IP/端口检测 TCP 可达性，不登记业务数据源、不获取凭据或调用模型。Scheduler 每60秒提交全局 `database_monitor` 任务，Consumer复用原队列及租约串行执行，每个连接超时5秒；过期轮次丢弃，已检测过的旧轮次不补探测。目标修订号和观察版本保护在途结果；目标、故障与恢复记录由 `database_monitors/database_monitor_incidents` 保存，部署追加008迁移。规则及页面语义见[数据库端口监控](功能与接口参考.md#数据库端口监控)。
 

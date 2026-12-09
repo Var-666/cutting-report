@@ -40,7 +40,7 @@ def category(key: str) -> str:
         return CATEGORIES[8]
     if key in HOT_SETTINGS:
         return CATEGORIES[5]
-    if key.endswith("_SOURCE_KEY") or key.startswith(("DATABASE_SOURCES_", "connections.", "WELD_", "SQLSERVER_", "WORKER_SQLSERVER_", "WORKER_DATABASE_", "FILE_SQLSERVER_", "FILE_DATABASE_", "SQL_WORKBENCH_")):
+    if key.endswith("_SOURCE_KEY") or key.startswith(("DATABASE_SOURCES_", "connections.", "WELD_", "SQLSERVER_", "WORKER_SQLSERVER_", "WORKER_DATABASE_", "FILE_SQLSERVER_", "FILE_DATABASE_")):
         return CATEGORIES[1]
     if key.startswith("LLM_"):
         return CATEGORIES[3]

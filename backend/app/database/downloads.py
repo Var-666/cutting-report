@@ -3,9 +3,6 @@ from __future__ import annotations
 import json
 
 from app.database.postgres import PostgresRepository
-from app.models.conditions import ConditionGroup
-from app.database.condition_fields import fields_for, sort_expression
-from app.database.condition_query import compile_conditions, prepare_sort
 
 
 class DownloadRepository(PostgresRepository):
@@ -65,18 +62,6 @@ class DownloadRepository(PostgresRepository):
             for row in rows
             if not (item := json.loads(row['payload'])).get("file_deleted_at")
         ]
-
-    def list(self, page, page_size, filters=None, sort=()):
-        where, parameters = compile_conditions(filters or ConditionGroup(), fields_for("cutting_downloads"), postgres=True)
-        prepared = prepare_sort(sort, "cutting_downloads")
-        order = ", ".join(f"{sort_expression(field)} {direction} NULLS {'FIRST' if direction == 'ASC' else 'LAST'}" for field, direction in prepared)
-        order = f"{order}, download_id DESC" if order else "created_at DESC, download_id DESC"
-        with self.connect() as connection:
-            total = next(connection.execute(f"SELECT COUNT(*) AS count FROM cutting_downloads WHERE {where}", parameters))['count']
-            rows = connection.execute(f"""
-                SELECT payload FROM cutting_downloads WHERE {where} ORDER BY {order} LIMIT %s OFFSET %s
-            """, (*parameters, page_size, (page - 1) * page_size)).fetchall()
-        return [json.loads(row['payload']) for row in rows], total
 
     def recover_interrupted(self, now):
         # Called once at application startup (the deployment uses one worker).

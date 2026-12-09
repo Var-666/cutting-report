@@ -2,13 +2,15 @@
 
 ## API 契约
 
-FastAPI/Pydantic 是 HTTP 数据契约的来源。业务模型在所属模块的 `contracts.py` 或共享 `backend/app/models/`。新增 JSON 接口优先使用明确的请求模型和 `ApiEnvelope[T]`，分页复用 `Items/Page` 并如实描述部署中的响应。焊接分页字段在 `query` 下。动态 SQL 列、能耗诊断等确实动态的字段可保留 JSON 类型，稳定响应使用具体模型。
+FastAPI/Pydantic 是 HTTP 数据契约的来源。业务模型在所属模块的 `contracts.py` 或共享 `backend/app/models/`。新增 JSON 接口优先使用明确的请求模型和 `ApiEnvelope[T]`，分页复用 `Items/Page` 并如实描述部署中的响应。焊接分页字段在 `query` 下。能耗诊断等确实动态的字段可保留 JSON 类型，稳定响应使用具体模型。
 
 补齐旧接口类型时保留数字及 Decimal、日期、空值、缺失字段、附加字段和各状态分支。配置、自动化、焊接、领导、设备、能耗、报表任务及 AI 等既有接口使用 `responses={状态码: {'model': ApiEnvelope[T]}}` 配合 `response_model=None` 描述契约。该写法沿用现行序列化，不引入响应过滤和额外查询。修改契约或给新接口启用运行时响应校验时，用实际 HTTP 或 Service 载荷验证。下载按实际 MIME 描述并沿用文件响应。
 
 前端 `src/api/generated/` 由现有 `@hey-api/openapi-ts` TypeScript 插件生成。业务调用优先引用生成的数据类型，稳定的已有名称可保留为类型别名。只写请求字段使用对应的 `*Writable` 类型。`request<T>()` 已解包 `data`，因此 `T` 使用业务数据类型。Cookie、产线和设备、取消、重试、缓存及下载继续由现有 API 适配层负责。
 
 页面草稿、URL 字符串筛选、驼峰参数适配、图表补零与任务轮询展示状态由前端处理，优先从生成类型派生。创建报表的最小接受响应和完整任务详情使用各自的类型。字段不一致时修正契约或调用方。
+
+开发环境可从 [本地 API 文档](http://127.0.0.1:8000/api/docs) 查看接口。生产环境关闭此入口。
 
 ### 生成类型
 
@@ -20,7 +22,7 @@ pnpm run api:check
 pnpm run typecheck
 ```
 
-使用 [开发指南](../project/development.md#环境准备) 的 Node 版本及 `.venv`，可通过 `PYTHON` 指定已安装后端依赖的解释器。`api:check` 在临时目录重新生成并比对。更新生成类型后修正调用方，并定向验证受影响的响应与调用。认证、设计器和系统诊断的历史接口按实际改动逐步纳入。
+使用 [开发指南](../project/development.md#环境准备) 的 Node 版本及 `.venv`，可通过 `PYTHON` 指定已安装后端依赖的解释器。`api:check` 在临时目录重新生成并比对。更新生成类型后修正调用方，并定向验证受影响的响应与调用。认证和系统诊断的历史接口按实际改动逐步纳入。
 
 ### 契约检查
 

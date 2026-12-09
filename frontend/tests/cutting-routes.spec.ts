@@ -40,31 +40,12 @@ test('file dispatch is the single canonical page', async () => {
   assert.equal(router.currentRoute.value.meta.title, '文件派发')
 })
 
-test('old download and push deep links redirect to unified dispatch', async () => {
+test('the previous push link resolves under admin and redirects to unified dispatch', async () => {
   const router = routerForTest()
-  for (const path of ['downloads', 'push']) {
-    await router.push(`/admin/cutting-dispatch/${path}`)
-    assert.equal(router.currentRoute.value.name, 'cutting-dispatch')
-    assert.equal(router.currentRoute.value.path, '/admin/cutting-dispatch')
-    assert.equal(router.currentRoute.value.meta.title, '文件派发')
-  }
-})
-
-test('both nested pages inherit admin authorization', () => {
-  const router = routerForTest()
-  for (const path of ['downloads', 'push']) {
-    const route = router.resolve(`/admin/cutting-dispatch/${path}`)
-    assert.equal(route.meta.role, 'admin')
-    assert.equal(route.matched.find((record) => record.meta.role)?.meta.role, 'admin')
-    assert.equal(route.matched[1].path, '/admin/cutting-dispatch')
-  }
-})
-
-test('legacy deep links remain resolvable without first visiting parent', () => {
-  for (const path of ['downloads', 'push']) {
-    const route = routerForTest().resolve(`/admin/cutting-dispatch/${path}`)
-    assert.equal(route.matched.length, 3)
-    assert.equal(route.redirectedFrom, undefined)
-    assert.ok(route.name)
-  }
+  const path = '/admin/cutting-dispatch/push'
+  assert.equal(router.resolve(path).meta.role, 'admin')
+  await router.push(path)
+  assert.equal(router.currentRoute.value.name, 'cutting-dispatch')
+  assert.equal(router.currentRoute.value.path, '/admin/cutting-dispatch')
+  assert.equal(router.currentRoute.value.meta.title, '文件派发')
 })

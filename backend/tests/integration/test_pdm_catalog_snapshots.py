@@ -81,11 +81,10 @@ def test_pdm_snapshot_serves_normal_catalog_download_and_dispatch_paths(postgres
         assert result.status_code == 200, result.text
         assert [row['document_id'] for row in result.json()['data']['items']] == ['D001']
 
-        download = client.post('/api/v1/cutting/downloads', json={
-            'document_id': 'D001', 'version_id': 'V1', 'file_path': 'P001/GEN/file_A.gen',
-        })
-        assert download.status_code == 201, download.text
-        old = service.create_dispatch(document_id=None, download_id=download.json()['data']['download_id'],
+        download = context.file_downloads.download(
+            document_id='D001', version_id='V1', file_path='P001/GEN/file_A.gen', user=admin,
+        )
+        old = service.create_dispatch(document_id=None, download_id=download['download_id'],
                                       machine_ip='10.1.133.197', material='A0', thickness=16, quantity=1, user=admin)
 
         updated = deepcopy(body)

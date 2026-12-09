@@ -7,23 +7,12 @@ from app.models.conditions import ConditionSearch, SortRule
 from app.models.conditions import ConditionError, prepare
 from app.database.condition_fields import fields_for
 from app.database.condition_query import compile_conditions, matches_conditions
-from app.services.condition_service import schema_for
 
 
 from tests.condition_search_fixtures import SqlClient
 from tests.condition_search_fixtures import group
 from tests.condition_search_fixtures import rule
 from tests.condition_search_fixtures import settings
-
-
-@pytest.mark.parametrize("dataset", ["cutting_files", "cutting_downloads"])
-def test_schemas_only_expose_allowed_fields_not_sql(dataset):
-    schema = schema_for(dataset)
-    assert schema["max_rules"] == 50 and schema["max_page_size"] == 100
-    assert schema["requires_filter"] == (dataset == "cutting_files")
-    assert len({field["key"] for field in schema["fields"]}) == len(schema["fields"])
-    assert all("expression" not in field and "source_key" not in field for field in schema["fields"])
-    assert all(field["group"] for field in schema["fields"])
 
 
 def test_registry_supports_configured_status_values():
@@ -159,7 +148,8 @@ def test_mock_and_or_pagination_and_cross_project_search():
     ("in", [0, 2], True), ("not_in", [1, 2], True), ("is_empty", None, False),
 ])
 def test_numeric_zero_and_boundaries(operator, value, expected):
-    assert matches_conditions({"size": 0}, group(rule("size", operator, value)), fields_for("cutting_downloads")) is expected
+    criteria = group(rule("physical_version_no", operator, value))
+    assert matches_conditions({"physical_version_no": 0}, criteria, fields_for("cutting_files")) is expected
 
 
 @pytest.mark.parametrize("operator,value,expected", [
@@ -167,7 +157,8 @@ def test_numeric_zero_and_boundaries(operator, value, expected):
     ("not_contains", "x", False), ("is_empty", None, True), ("not_empty", None, False),
 ])
 def test_null_matches_sql_semantics(operator, value, expected):
-    assert matches_conditions({"filename": None}, group(rule("filename", operator, value)), fields_for("cutting_downloads")) is expected
+    criteria = group(rule("document_no", operator, value))
+    assert matches_conditions({"document_no": None}, criteria, fields_for("cutting_files")) is expected
 
 
 def test_pdm_project_and_catalog_queries_are_cached(monkeypatch):
