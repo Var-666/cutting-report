@@ -8,11 +8,10 @@ import DispatchHistoryTrend from '../components/dispatch/DispatchHistoryTrend.vu
 import { useCuttingFileBrowser, type FileBrowserScope } from '../composables/useCuttingFileBrowser'
 import { useCuttingDispatchHistory } from '../composables/useCuttingDispatchHistory'
 import { useCuttingDispatchBatch } from '../composables/useCuttingDispatchBatch'
-import type { ReadOptions } from '../types/api'
-import type { CuttingFile, CuttingMachine, CuttingStatus } from '../types/cutting'
+import type { CuttingFile } from '../types/cutting'
 
 import { toError } from '../utils/errors'
-import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { NAutoComplete, NTag } from 'naive-ui'
 import CatalogTreeNode from '../components/CatalogTreeNode.vue'
@@ -20,7 +19,8 @@ import AppIcon from '../components/AppIcon.vue'
 import { cuttingFileKey as fileKey } from '../utils/cuttingDispatchBatch.ts'
 import { formatChineseDateTime as formatTime } from '../utils/dateDisplay.ts'
 import { useUnsavedChanges } from '../composables/useUnsavedChanges.ts'
-import { getCuttingStatus, listCuttingMachines } from '../api/dispatch.ts'
+import { useCuttingDispatchStatus } from '../composables/useCuttingDispatchStatus'
+import DispatchSourceHeader from '../components/dispatch/DispatchSourceHeader.vue'
 import { mergeOwnedQuery, queryPositiveInteger, queryText, sameRouteQuery } from '../utils/reportRouteState.ts'
 
 const pageActive = ref(true)
@@ -28,20 +28,16 @@ const route = useRoute()
 const router = useRouter()
 let lifecycleSequence = 0
 let lifecycleController: AbortController | null = null
-let statusController: AbortController | null = null
 let firstActivation = true
-const STATUS_CHECK_TIMEOUT_MS = 30_000
 
 function beginLifecycleRequest() {
   lifecycleController?.abort()
   lifecycleController = new AbortController()
   return { sequence: ++lifecycleSequence, signal: lifecycleController.signal }
 }
-const dispatchForm = reactive({ machineIp: '' })
-const systemStatus = ref<CuttingStatus | null>(null)
-const statusLoading = ref(false)
-const statusError = ref('')
-const machines = ref<CuttingMachine[]>([])
+const {
+  dispatchForm, systemStatus, statusLoading, statusError, machines, machineName, loadRuntimeStatus, cancelStatusRead,
+} = useCuttingDispatchStatus({ pageActive, activation: () => lifecycleSequence, showNotice })
 const operatingId = ref('')
 const notice = ref('')
 const noticeType = ref('info')
@@ -145,14 +141,6 @@ const historyMachineIps = computed(() => [...new Set([
   ...(trendFilters.value.machine_ip ? [trendFilters.value.machine_ip] : []),
 ])].sort())
 
-function machineName(machineIp: string) {
-  const names: Record<string, string> = {
-    '10.147.1.40': '20kW 切割机',
-    '10.147.1.38': '30kW 切割机',
-  }
-  return names[machineIp] || machines.value.find((machine) => machine.machine_ip === machineIp)?.server_name || '未命名机床'
-}
-
 function showNotice(message: string, type = 'info') {
   notice.value = message
   noticeType.value = type
@@ -171,71 +159,6 @@ function openSinglePush(file: CuttingFile) {
   if (pushBatch.visible || dispatchBusy.value || fileSelectionBlocked.value) return
   selectedFiles.value = new Map([[fileKey(file), file]])
   openPushBatch()
-}
-
-async function loadMachines({ signal }: ReadOptions = {}) {
-  if (!systemStatus.value?.magic_box.configured) return
-  try {
-    const data = await listCuttingMachines({ signal })
-    if (signal?.aborted || !pageActive.value) return
-    machines.value = data.items
-    if (!dispatchForm.machineIp && machines.value.length) {
-      dispatchForm.machineIp = machines.value[0].machine_ip
-    }
-  } catch (caught) {
-    const error = toError(caught)
-    if (signal?.aborted || !pageActive.value || error.name === 'AbortError') return
-    machines.value = systemStatus.value.magic_box.machine_ips.map((machineIp) => ({
-      machine_ip: machineIp,
-      online: false,
-      configured: true,
-    }))
-    if (!dispatchForm.machineIp && machines.value.length) dispatchForm.machineIp = machines.value[0].machine_ip
-    showNotice(`机床在线状态读取失败：${error.message}。仍可选择 SYS_CONFIG 中配置的机床。`, 'error')
-  }
-}
-
-async function loadRuntimeStatus({ signal, force = false }: ReadOptions = {}) {
-  if (!pageActive.value || signal?.aborted) return
-  statusController?.abort()
-  const controller = new AbortController()
-  statusController = controller
-  const sequence = lifecycleSequence
-  const isCurrent = () => pageActive.value && sequence === lifecycleSequence && statusController === controller
-  const cancel = () => controller.abort()
-  signal?.addEventListener('abort', cancel, { once: true })
-  let timedOut = false
-  const didTimeOut = () => timedOut
-  const timer = window.setTimeout(() => {
-    timedOut = true
-    controller.abort()
-  }, STATUS_CHECK_TIMEOUT_MS)
-  statusLoading.value = true
-  statusError.value = ''
-  try {
-    const data = await getCuttingStatus('push', { signal: controller.signal, force })
-    if (controller.signal.aborted || !isCurrent()) return
-    systemStatus.value = data
-    window.clearTimeout(timer)
-    statusLoading.value = false
-    await loadMachines({ signal: controller.signal })
-  } catch (caught) {
-    const error = toError(caught)
-    if (signal?.aborted || !isCurrent()) return
-    if (didTimeOut() || error.name !== 'AbortError') {
-      systemStatus.value = null
-      statusError.value = didTimeOut()
-        ? '文件派发状态检查超时（30秒），项目目录可继续浏览，请重新检查后再派发。'
-        : `文件派发状态检查失败：${error.message}`
-    }
-  } finally {
-    window.clearTimeout(timer)
-    signal?.removeEventListener('abort', cancel)
-    if (statusController === controller) {
-      statusLoading.value = false
-      statusController = null
-    }
-  }
 }
 
 async function initializePage({ refreshProjects = true } = {}) {
@@ -263,9 +186,7 @@ function pausePage() {
   lifecycleSequence += 1
   lifecycleController?.abort()
   lifecycleController = null
-  statusController?.abort()
-  statusController = null
-  statusLoading.value = false
+  cancelStatusRead()
   pauseDirectory()
   pauseHistory()
 }
@@ -303,14 +224,7 @@ const fileTableColumns = [
 </script>
 
 <template>
-  <header class="page-heading">
-    <div class="dispatch-title"><h1 class="page-heading__title">文件派发</h1><span>切割产线共享</span></div>
-    <div class="dispatch-source-status" aria-label="文件派发服务状态">
-      <span><i :class="{ ready: systemStatus?.can_push }"></i>{{ systemStatus?.pdm?.label || (statusError ? '数据源检查失败' : '正在检查数据源') }}</span>
-      <span>{{ systemStatus?.file_source?.label || (statusError ? '文件服务状态未确认' : '文件服务检查中') }}</span>
-      <span>{{ systemStatus?.safe_mode ? '安全联调模式' : '生产数据模式' }}</span>
-    </div>
-  </header>
+  <DispatchSourceHeader :status="systemStatus" :has-error="Boolean(statusError)" />
 
   <div v-if="statusError" class="dispatch-notice error" role="alert">
     <span>{{ statusError }}</span>
@@ -431,10 +345,6 @@ const fileTableColumns = [
 </template>
 
 <style scoped>
-.dispatch-title { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
-.dispatch-title>span { font-size:var(--font-auxiliary); color:var(--text-color-3); }
-
-
 .dispatch-project-name { color:var(--muted); font-size:var(--font-auxiliary); white-space:nowrap; }
 .dispatch-notice { display:flex; align-items:center; gap:12px; margin-bottom:22px; padding:4px 0; color:var(--text-color-1); font-size:12px; margin:10px 0 0; }
 .dispatch-notice.error { color:rgb(var(--error-color)); }
@@ -509,10 +419,6 @@ const fileTableColumns = [
 }
 
 /* 与生产指挥中心统一的文件派发视觉层 */
-.dispatch-source-status { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0 0; }
-.dispatch-source-status span { display:inline-flex; align-items:center; gap:6px; padding:4px 8px; color:var(--text-color-2); border:1px solid var(--theme-border-color); border-radius:999px; background:rgb(var(--container-bg-color)); font-size:var(--font-auxiliary); }
-.dispatch-source-status i { width:7px; height:7px; display:inline-block; flex:0 0 auto; border-radius:50%; background:rgb(var(--warning-color)); box-shadow:var(--theme-shadow); }
-.dispatch-source-status i.ready { background:rgb(var(--success-color)); box-shadow:var(--theme-shadow); }
 .dispatch-workspace.download-workspace { grid-template-columns:280px minmax(0,1fr); gap:12px; margin-top:12px; align-items:stretch; }
 .dispatch-workspace>.panel { margin-bottom:0; }
 .dispatch-workspace>.panel,.dispatch-history-panel { overflow:hidden; border:1px solid var(--theme-border-color); border-radius:11px; box-shadow:var(--theme-shadow); animation:surface-in .44s cubic-bezier(.2,.75,.25,1) both; }
@@ -557,7 +463,6 @@ const fileTableColumns = [
   .directory-scroll { position:static; min-height:220px; max-height:410px; flex:0 1 auto; }
 }
 @media (max-width:680px) {
-  .dispatch-source-status { gap:8px; margin:12px 0 0; }
   .file-name-search { align-items:stretch; gap:8px; padding:16px; }
   .download-batch-toolbar { align-items:stretch; gap:8px; padding:12px 16px; }
   .mobile-selection-bar-spacer { display:block; height:calc(72px + env(safe-area-inset-bottom)); }
