@@ -1,7 +1,7 @@
 """Start the actual Web application against a fresh browser-test database."""
 from contextlib import contextmanager
 from dataclasses import replace
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from email import policy
 from email.parser import BytesParser
 from hashlib import sha256
@@ -16,6 +16,7 @@ from unittest.mock import patch
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
+import mysql.connector
 import uvicorn
 
 from app.database.pdm import MockPdmRepository
@@ -27,7 +28,9 @@ from app.main import create_app
 from app.models.database_sources import DatabaseSourceConfig
 from app.modules.reports.repository import MetadataRepository
 from app.runtime.application import build_runtime
+from tests.database_test_config import database_test_port
 from tests.postgres_fixtures import provisioned_postgres_state
+from tests.welding_mysql_fixtures import create_welding_tables
 
 MACHINE = '192.0.2.10'
 DOCUMENT = 'Z806C080A001.GEN'
@@ -112,8 +115,69 @@ def seed_browser_state(database, cfg):
     (source / DOCUMENT).write_bytes(FILE_BYTES)
 
 
+@contextmanager
+def welding_fixture():
+    port = database_test_port('TEST_MYSQL_PORT')
+    with mysql.connector.connect(host='127.0.0.1', port=port, user='root', password='weld-local-test-only') as root:
+        with root.cursor() as cursor:
+            cursor.execute('CREATE DATABASE browser_welding_test')
+            try:
+                cursor.execute("CREATE USER 'browser_weld_reader'@'%' IDENTIFIED BY 'browser-weld-test-only'")
+                try:
+                    cursor.execute("GRANT SELECT ON browser_welding_test.* TO 'browser_weld_reader'@'%'")
+                    cursor.execute('USE browser_welding_test')
+                    create_welding_tables(cursor)
+                    cursor.execute("""
+                        INSERT INTO weld_info_table (
+                            id, serial_number, device_no, robot_no, weld_type, weld_lenght, used_time,
+                            start_time, end_time, state, update_date
+                        ) VALUES (1, 'BROWSER-WELD-001', 0, 0, 1, 2500, 1800,
+                            '2026-08-18 10:00:00', '2026-08-18 10:30:00', 0, '2026-08-18 11:00:00')
+                    """)
+                    cursor.execute("""
+                        INSERT INTO weld_part_info_table (id, serial_number, project_no, project_name, update_date)
+                        VALUES (1, 'BROWSER-WELD-001', 'BROWSER-WELD', 'Browser welding project', '2026-08-18 11:00:00')
+                    """)
+                    root.commit()
+                    yield DatabaseSourceConfig(
+                        id='welding-production', name='Browser welding', engine='mysql', host='127.0.0.1', port=port,
+                        database='browser_welding_test', username='browser_weld_reader', password='browser-weld-test-only',
+                    )
+                finally:
+                    cursor.execute("DROP USER 'browser_weld_reader'@'%'")
+            finally:
+                cursor.execute('DROP DATABASE browser_welding_test')
+
+
+def seed_report_state(worker):
+    lines = worker.database_runtime.current_context.lines
+    cutter = lines['Cutter01'].cutting()
+    day = date(2026, 8, 18)
+    now = datetime.now(ZoneInfo(cutter.settings.timezone))
+    cutter.report_provider.refresh_summary('leadership', {'report_month': now.date().replace(day=1)})
+    for kind in ('workshop:source', 'leadership-range', 'energy:range'):
+        cutter.report_provider.refresh_summary(kind, {'start': day, 'end': day})
+
+    welding = lines['welding'].report_provider
+    assert welding is not None
+    welding.refresh_summary('page:workpieces', {'start': day, 'end': day, 'page_size': 10})
+
+    started_at = (now - timedelta(minutes=2)).isoformat(timespec='seconds')
+    resolved_at = (now - timedelta(minutes=1)).isoformat(timespec='seconds')
+    alarm = {'machine_no': cutter.settings.report_machine_no, 'start_time': started_at, 'alarm_class': 'fixture'}
+    cutter.alarm_repository.ingest([
+        {**alarm, 'alarm_info_id': 1, 'alarm_code': 'E2E-OPEN', 'alarm_desc': 'Open fixture event'},
+        {**alarm, 'alarm_info_id': 2, 'alarm_code': 'E2E-CLOSED', 'alarm_desc': 'Resolved fixture event',
+         'remove_time': resolved_at},
+    ], now=now, cursor=2, debounce_minutes=10)
+
+
 def main():
-    with TemporaryDirectory(prefix='cutting-browser-') as workdir, magic_box_fixture() as gateway:
+    with (
+        TemporaryDirectory(prefix='cutting-browser-') as workdir,
+        magic_box_fixture() as gateway,
+        welding_fixture() as welding_source,
+    ):
         root = Path(workdir)
         subprocess.run(['pnpm', '--dir', 'frontend', 'exec', 'vite', 'build', '--outDir',
                         str(root / 'frontend' / 'dist')], check=True)
@@ -122,8 +186,9 @@ def main():
                                       username='fixture', password='fixture')
         options = dict(file_source_mode='local', file_source_local_root=str(root / 'file-fixtures'),
                        auth_cookie_secure=False, sso_enabled=False)
-        with provisioned_postgres_state(root, **options) as (database, cfg, _):
+        with provisioned_postgres_state(root, welding=True, **options) as (database, cfg, _):
             configs = SOURCE_CONFIGS.validate_json(cfg.database_sources_json)
+            configs = [welding_source if item.id == welding_source.id else item for item in configs]
             cfg = replace(cfg, magic_box_enabled=True, dispatch_source_key=source.id,
                           database_sources_json=source_configs_json([*configs, source]))
             seed_browser_state(database, cfg)
@@ -138,9 +203,7 @@ def main():
             with patch.object(SqlServerClient, 'fetch_all', sqlserver_fetch):
                 worker = build_runtime(cfg, role='worker')
                 try:
-                    provider = worker.database_runtime.current_context.lines['Cutter01'].report_provider
-                    day = date(2026, 8, 18)
-                    provider.refresh_summary('workshop:source', {'start': day, 'end': day})
+                    seed_report_state(worker)
                 finally:
                     worker.database_runtime.close()
                     worker.database.close()

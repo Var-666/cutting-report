@@ -62,7 +62,7 @@ PDM 筛选字典按设备资料／详设图纸各保存一份去重关联快照�
 
 焊接查询日志记录产线、类型、日期、命中和分阶段耗时。禁止记录凭据、完整筛选或 SQL 参数。现场索引或扫描结论需要真实表结构、规模及 EXPLAIN 证据。
 
-仓储、隔离与并发回归位于 `test_report_snapshots.py/test_cutting_statistics_snapshots.py/test_welding_snapshots.py/test_pdm_statistics_snapshots.py`，配置与策略位于 `test_database_runtime.py/test_report_cache_policy.py`；前端缓存、轮询、取消及页面状态分别由对应局部测试覆盖。使用模拟源和隔离 PostgreSQL 验证，不由本地结果推导生产提升比例；现场性能需要真实规模及执行计划。
+仓储、隔离与并发回归位于 `test_report_snapshots.py/test_cutting_statistics_snapshots.py/test_welding_snapshot_pages.py/test_pdm_statistics_snapshots.py`，配置与策略位于 `test_database_runtime.py/test_report_cache_policy.py`；前端缓存、轮询、取消及页面状态分别由对应局部测试覆盖。使用模拟源和隔离 PostgreSQL 验证，不由本地结果推导生产提升比例；现场性能需要真实规模及执行计划。
 
 首次发布需统一更新 Web、Scheduler、Consumer、Automation；此后四项缓存配置按新操作热加载，无需为参数调整重启。不新增缓存数据库、后台进程或生产数据源写入。
 

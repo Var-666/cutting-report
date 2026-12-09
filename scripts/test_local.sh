@@ -20,17 +20,13 @@ fi
 
 compose=(docker compose --env-file /dev/null --project-directory "$PWD" -f scripts/test.compose.yaml -p "cutting-test-$$")
 trap '"${compose[@]}" down --volumes --remove-orphans' EXIT
-services=(postgres)
-if [[ "$mode" != e2e ]]; then services+=(mysql); fi
-"${compose[@]}" up -d --wait --wait-timeout 120 "${services[@]}"
+"${compose[@]}" up -d --wait --wait-timeout 120 postgres mysql
 postgres_endpoint=$("${compose[@]}" port postgres 5432)
 export TEST_POSTGRES_PORT="${postgres_endpoint##*:}"
 export TEST_POSTGRES_PASSWORD=p5-isolated-test-only
 
-if [[ "$mode" != e2e ]]; then
-  mysql_endpoint=$("${compose[@]}" port mysql 3306)
-  export TEST_MYSQL_PORT="${mysql_endpoint##*:}"
-fi
+mysql_endpoint=$("${compose[@]}" port mysql 3306)
+export TEST_MYSQL_PORT="${mysql_endpoint##*:}"
 if [[ "$mode" != backend ]]; then command -v pnpm >/dev/null; fi
 
 # Run each requested suite even if an earlier one fails. Keep its failing exit status.

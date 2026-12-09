@@ -1,15 +1,6 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 import { open } from 'node:fs/promises'
-
-async function login(page: Page, target: string) {
-  await page.goto(target)
-  await page.locator('input[name="username"]').fill('browser-admin')
-  await page.locator('input[name="password"]').fill('browser-test-only')
-  const response = page.waitForResponse(result => new URL(result.url()).pathname === '/api/v1/auth/login')
-  await page.locator('button[type="submit"]').click()
-  expect((await response).status()).toBe(200)
-  await expect(page).toHaveURL(url => url.pathname === new URL(target, url).pathname)
-}
+import { login } from './session-fixture'
 
 test('password login establishes a session across a page reload', async ({ page }) => {
   await login(page, '/admin/home')
@@ -68,4 +59,6 @@ test('file dispatch persists a successful assignment to a configured machine', a
   await page.reload()
   const saved = await page.request.get(`/api/v1/cutting/dispatches/${dispatch.dispatch_id}`)
   expect((await saved.json()).data.status).toBe('sent')
+  const row = page.getByRole('row').filter({ has: page.getByRole('cell', { name: document, exact: true }) })
+  await expect(row.getByRole('cell', { name: 'E2E machine', exact: true })).toBeVisible()
 })

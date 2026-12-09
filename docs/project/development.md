@@ -100,7 +100,7 @@ pnpm run dev
 
 ```bash
 # 项目根目录：单个后端用例
-./.venv/bin/python -m pytest backend/tests/test_operations.py::test_log_instance_filter_applies_before_scan_budget
+./.venv/bin/python -m pytest backend/tests/integration/test_operations_logs.py::test_log_instance_filter_applies_before_scan_budget
 ```
 
 涉及真实数据库的测试需要本机回环地址的隔离服务。PostgreSQL 使用 `TEST_POSTGRES_PORT` 和可选的 `TEST_POSTGRES_PASSWORD`，MySQL 使用 `TEST_MYSQL_PORT`。夹具缺少配置或连不上库时直接报错。隔离库、固定测试账号和随机库名由[夹具](../../backend/tests/postgres_fixtures.py)和[测试 Compose](../../scripts/test.compose.yaml)提供。
@@ -133,7 +133,7 @@ pnpm run build
 | `frontend/tests/components/` | Vitest 与 Vue Test Utils 组件行为、公共前端逻辑，使用 `.spec.ts` |
 | `frontend/tests/e2e/` | Playwright 桌面 Chromium，通过实际页面调用应用及隔离状态库 |
 
-现有平铺用例继续收集，修改相关业务时逐步迁移，编写规则见[开发规范](../../AGENTS.md#测试与交付)。
+后端测试用例放入上述分层目录，公共夹具与测试辅助模块仍放在 `backend/tests/`。编写规则见[开发规范](../../AGENTS.md#测试与交付)。
 
 ### 一键回归
 
@@ -145,7 +145,7 @@ pnpm --dir frontend exec playwright install chromium
 ./scripts/test_local.sh
 ```
 
-脚本为每次运行启动独立的 PostgreSQL 与 MySQL 容器，动态分配本机端口，退出时清理测试容器与专属卷。`backend` 参数只跑后端，`e2e` 参数只启动 PostgreSQL 并跑浏览器回归。使用其他已同步的 Python 环境时可传绝对路径 `TEST_PYTHON`。覆盖率只收集和上传，测试失败仍返回非零退出码。后端报告在 `tmp/test-results/`，前端覆盖率在 `frontend/coverage/`，浏览器失败跟踪在 `frontend/test-results/`。
+脚本为每次运行启动独立的 PostgreSQL 与 MySQL 容器，动态分配本机端口，退出时清理测试容器与专属卷。`backend` 参数只跑后端，`e2e` 参数只跑浏览器回归及其类型检查。浏览器用例连接隔离的 PostgreSQL 状态库和 MySQL 焊接数据源。使用其他已同步的 Python 环境时可传绝对路径 `TEST_PYTHON`。覆盖率只收集和上传，测试失败仍返回非零退出码。后端报告在 `tmp/test-results/`，前端覆盖率在 `frontend/coverage/`，浏览器失败跟踪在 `frontend/test-results/`。
 
 ## 依赖维护
 

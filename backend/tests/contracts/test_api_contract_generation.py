@@ -280,7 +280,7 @@ def test_alarm_http_contracts_cover_empty_and_populated_reports(state_database, 
     from app.config import Settings
     from app.modules.alarms.repository import AlarmRepository
     from app.modules.alarms.analysis import AlarmAnalysisService
-    from tests.test_alarm_monitor import alarm
+    from tests.alarm_fixtures import alarm
 
     repository = AlarmRepository(state_database, source_name='production')
     repository.initialize()
