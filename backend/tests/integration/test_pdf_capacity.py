@@ -77,6 +77,7 @@ def test_render_exception_always_releases_capacity():
 def test_isolated_renderer_is_terminated_after_operation_deadline(tmp_path, monkeypatch):
     class StuckProcess:
         exitcode = None
+        pid = None
 
         def __init__(self, **_kwargs):
             self.terminated = False
