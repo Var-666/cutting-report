@@ -6,7 +6,6 @@ from starlette.routing import Route
 import logging
 import uuid
 from time import monotonic
-from contextlib import asynccontextmanager
 from functools import cache, partial
 
 from fastapi import FastAPI, HTTPException, Request
@@ -17,41 +16,15 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from app.services.frontend_static import FrontendAssets
 from app.runtime.production_lines import supports_path
 
-from app.api.configuration import router as configuration_router
-from app.api.database import router as database_router
-from app.modules.cutting.analysis_routes import router as analysis_router
-from app.modules.automation.routes import router as automation_router
-from app.modules.dispatch.routes import router as cutting_router, callback_router as magic_box_callback_router
-from app.modules.cutting.pdm_routes import router as pdm_integration_router
-from app.api.downloads import router as downloads_router
-from app.api.conditions import router as conditions_router
-from app.api.auth import SESSION_COOKIE, router as auth_router
-from app.modules.alarms.routes import router as alarms_router
-from app.api.database_monitors import router as database_monitors_router
-from app.api.operations import router as operations_router
-from app.api.llm_usage import router as llm_usage_router
-from app.api.designer import router as designer_router
-from app.modules.cutting.equipment_routes import router as equipment_router
-from app.modules.energy.routes import router as energy_router
-from app.modules.cutting.leadership_routes import router as leadership_router
-from app.modules.cutting.options_routes import router as options_router
-from app.modules.reports.routes import router as reports_router
-from app.modules.reports.routes import view_router
-from app.api.requests import REQUEST_ID_PATTERN, router as requests_router
-from app.modules.cutting.workshop_routes import router as workshop_router
+from app.api.auth import SESSION_COOKIE
+from app.api.requests import REQUEST_ID_PATTERN
 from app.config import Settings
-from app.api.devices import router as devices_router
 from app.api.runtime import application_state, request_settings, runtime_state
-from app.api.workloads import build_workloads
-from app.modules.welding.routes import router as welding_router
-from app.api.production_lines import router as production_lines_router
-from app.modules.profile_cutting.routes import router as profile_cutting_router
-from app.modules.pdm.routes import router as pdm_statistics_router
-from app.runtime.application import build_runtime
-from app.core.operations_logging import configured_logging, event, operation_context
+from app.api.routes import register_routes
+from app.runtime.web import web_lifespan
+from app.core.operations_logging import event, operation_context
 from app.core.sql_capacity import SqlCapacityError, sql_identity
 from app.core.report_deadline import ReportOperationTimeout
-from app.core.process_lock import FileLock
 from app.services.worker_status import background_ready, public_status
 from app.core.request_cancellation import (
     SqlRequestCancelled, bind_request_id, cancellation_session_scope,
@@ -75,29 +48,6 @@ def _redact_sso_callback(record: logging.LogRecord) -> bool:
 
 
 logging.getLogger('uvicorn.access').addFilter(_redact_sso_callback)
-
-
-@asynccontextmanager
-async def lifespan(app: FastAPI, *, settings: Settings):
-    # Dispatch recovery is safe only after the previous Web process has exited.
-    lock = FileLock(settings.data_dir / ".web-process.lock")
-    if not lock.acquire(blocking=False):
-        raise RuntimeError("已有 Web 进程运行；请保持单 Web，后台角色独立启动")
-    try:
-        with configured_logging(settings.logs_dir, 'web', 'web', settings.operations_log_retention_days) as logs:
-            runtime = build_runtime(settings, role="web")
-            app.state.runtime = runtime
-            app.state.workloads = build_workloads(settings, runtime.database_runtime.current_context.database_sources.capacity)
-            try:
-                with runtime.operations.collect(logs):
-                    yield
-            finally:
-                try:
-                    runtime.database_runtime.close()
-                finally:
-                    runtime.database.close()
-    finally:
-        lock.release()
 
 
 async def safe_connection_validation(request: Request, exc: RequestValidationError):
@@ -297,7 +247,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(
         title="切割生产智能产报系统 API",
         version=settings.app_version,
-        lifespan=partial(lifespan, settings=settings),
+        lifespan=partial(web_lifespan, settings=settings),
         docs_url="/api/docs" if settings.app_env != "production" else None,
         redoc_url=None,
     )
@@ -316,34 +266,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
     app.middleware("http")(request_id_middleware)
 
-    app.include_router(devices_router)
-    app.include_router(production_lines_router)
-    app.include_router(pdm_statistics_router)
-    app.include_router(welding_router)
-    app.include_router(profile_cutting_router)
-    app.include_router(reports_router)
-    app.include_router(auth_router)
-    app.include_router(alarms_router)
-    app.include_router(database_monitors_router)
-    app.include_router(operations_router)
-    app.include_router(llm_usage_router)
-    app.include_router(options_router)
-    app.include_router(database_router)
-    app.include_router(configuration_router)
-    app.include_router(designer_router)
-    app.include_router(leadership_router)
-    app.include_router(equipment_router)
-    app.include_router(energy_router)
-    app.include_router(workshop_router)
-    app.include_router(analysis_router)
-    app.include_router(automation_router)
-    app.include_router(cutting_router)
-    app.include_router(magic_box_callback_router)
-    app.include_router(pdm_integration_router)
-    app.include_router(downloads_router)
-    app.include_router(conditions_router)
-    app.include_router(requests_router)
-    app.include_router(view_router)
+    register_routes(app)
 
     app.add_api_route("/api/v1/health", health)
     assets_dir = settings.frontend_dist_dir / "assets"

@@ -37,7 +37,7 @@ FastAPI API → Service → Repository / 外部客户端
 
 - 领域路由负责 HTTP 输入、角色权限、请求容量和状态映射。默认调用方向为 `Routes → Service → Repository`，跨领域调用使用公开接口。登录和共享角色校验入口位于 `api/auth.py`，SSO 和 HR 服务位于 `modules/auth/`。PDM 统计接口和查询仓储位于 `modules/pdm/`，配置和运维入口继续使用现有目录。
 - `models/`保存领域与HTTP契约，`core/`保存共享取消注册表、执行期限、进程锁和SQL容量，不放业务字段或服务定位器。
-- `runtime/application.py` 是 Composition Root，切割及焊接的模块内 `runtime.py` 构建各自实例。Web 和后台入口复用同一套装配。`services/frontend_static.py`仅供Web提供静态资源。
+- `runtime/application.py` 装配进程共享资源，各产线的 `runtime.py` 构建对应实例。Web 通过 `runtime/web.py` 管理锁、运行时与连接清理。`api/routes.py` 注册领域和共享 API 导出的路由。`services/frontend_static.py` 负责 Web 静态资源。
 - 取消、期限、进程锁统一从`app.core`导入。条件模型/校验在`models/conditions.py`，字段映射与SQL/Mock编译在`database/condition_fields.py`和`condition_query.py`；`condition_service.py`只提供公开schema。
 - 切割报表、筛选和最近生产日 SQL 位于 `modules/cutting/queries/`，由领域仓储执行。HR 查询位于 `database/hr.py`，魔盒配置查询位于 `modules/dispatch/magic_box_repository.py`。焊接 SQL 和模型等待登记分别归焊接、协调仓储，Service 保留业务编排。
 - 确认归属、派发唯一性、告警归并和游标推进、报告认领和事件关联、邮件投递和计划运行状态更新各自保留同一事务。告警与自动化分别使用专属报告和投递仓储，绑定已有连接时沿用原事务。
