@@ -4,6 +4,7 @@ from queue import Empty
 from threading import Lock
 from time import monotonic, sleep, time
 from psycopg_pool import PoolTimeout
+from app.database.coordination import CONSUMER_INSTANCE
 from app.core.sql_capacity import sql_identity
 from app.modules.reports.analysis.llm import llm_capacity
 from app.modules.reports.pdf import PdfService
@@ -21,10 +22,10 @@ def _stress_consumer(cfg, stopped, ready, go, release, events, results):
     from tests.analysis_fakes import worker_settings_with_fake_model
 
     worker = WorkerProcess(worker_settings_with_fake_model(cfg))
-    # A stress round releases up to 45 tasks at once. Keep one render slot shared across consumers.
-    phase_pdf = PdfService(max_waiters=44, coordination_path=worker.runtime.pdf_service.coordination_path)
+    # Keep the report execution slot shared with the bounded operation and analysis workload.
+    phase_pdf = PdfService(max_waiters=14, coordination_path=worker.runtime.pdf_service.coordination_path)
     pool = worker.runtime.database.pool
-    metrics = {'instance': worker.instance_id, 'pool_limit': cfg.postgres_pool_max_size,
+    metrics = {'instance': CONSUMER_INSTANCE, 'pool_limit': cfg.postgres_pool_max_size,
                'peak_checked_out': 0, 'pool_timeouts': 0, 'getconn_max_seconds': 0,
                'heartbeat_max_seconds': 0, 'heartbeats': 0, 'loop_errors': 0}
     lock, in_use, backend_pids = Lock(), set(), set()
@@ -57,7 +58,7 @@ def _stress_consumer(cfg, stopped, ready, go, release, events, results):
             metrics['heartbeats'] += 1
     worker._heartbeat = renew
     def phase(task_id, line, delay=0):
-        events.put(('task', 'start', time(), task_id, worker.instance_id, line))
+        events.put(('task', 'start', time(), task_id, CONSUMER_INSTANCE, line))
         deadline = monotonic() + 60
         while not release.exists():
             assert monotonic() < deadline, 'external substitute release timed out'
@@ -66,24 +67,24 @@ def _stress_consumer(cfg, stopped, ready, go, release, events, results):
         context = worker.runtime.database_runtime.snapshot()
         source = context.database_sources.get(context.lines[line].config.source_key)
         with sql_identity(line), context.database_sources.capacity.slot(source):
-            events.put(('sql', 'start', time(), task_id, worker.instance_id, line, source.id))
+            events.put(('sql', 'start', time(), task_id, CONSUMER_INSTANCE, line, source.id))
             sleep(.025)
-            events.put(('sql', 'end', time(), task_id, worker.instance_id, line, source.id))
+            events.put(('sql', 'end', time(), task_id, CONSUMER_INSTANCE, line, source.id))
         with llm_capacity(cfg, worker.runtime.database):
-            events.put(('model', 'start', time(), task_id, worker.instance_id, line))
+            events.put(('model', 'start', time(), task_id, CONSUMER_INSTANCE, line))
             sleep(.015)
-            events.put(('model', 'end', time(), task_id, worker.instance_id, line))
+            events.put(('model', 'end', time(), task_id, CONSUMER_INSTANCE, line))
         with phase_pdf._render_slot():
-            events.put(('pdf', 'start', time(), task_id, worker.instance_id, line))
+            events.put(('pdf', 'start', time(), task_id, CONSUMER_INSTANCE, line))
             sleep(.01)
-            events.put(('pdf', 'end', time(), task_id, worker.instance_id, line))
+            events.put(('pdf', 'end', time(), task_id, CONSUMER_INSTANCE, line))
     def handle(task):
         with worker.runtime.database.connect() as conn:
             conn.execute('UPDATE background_tasks SET last_error=%s WHERE task_id=%s', ('TEST_STAGE', task['task_id']))
         phase(task['task_id'], task['device_id'], task['payload'].get('arrival_delay', 0))
         with worker.runtime.database.connect() as conn:
             conn.execute('UPDATE background_tasks SET last_error=NULL WHERE task_id=%s', (task['task_id'],))
-        events.put(('task', 'end', time(), task['task_id'], worker.instance_id, task['device_id']))
+        events.put(('task', 'end', time(), task['task_id'], CONSUMER_INSTANCE, task['device_id']))
     worker._handle = handle
     for line in worker.runtime.database_runtime.snapshot().lines.values():
         if line.pipeline is not None:
@@ -91,11 +92,11 @@ def _stress_consumer(cfg, stopped, ready, go, release, events, results):
             def run(job, cancellation_check=None, original=original):
                 phase(job['report_id'], job['device_id'])
                 original(job, cancellation_check=cancellation_check)
-                events.put(('task', 'end', time(), job['report_id'], worker.instance_id, job['device_id']))
+                events.put(('task', 'end', time(), job['report_id'], CONSUMER_INSTANCE, job['device_id']))
             line.pipeline.run = run
     try:
         worker.start()
-        ready.put((worker.instance_id, worker.owner))
+        ready.put((CONSUMER_INSTANCE, worker.owner))
         assert go.wait(20)
         while not stopped.is_set():
             try:
@@ -124,3 +125,12 @@ def _drain(channel):
             items.append(channel.get_nowait())
         except Empty:
             return items
+
+
+def stop_consumer(process, stopped):
+    if process.is_alive():
+        stopped.set()
+    process.join(8)
+    if process.is_alive():
+        process.kill()
+        process.join(5)

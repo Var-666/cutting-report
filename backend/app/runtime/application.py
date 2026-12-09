@@ -255,7 +255,7 @@ def _build_runtime(settings: Settings, database: PostgresDatabase, *, role: Lite
     )
     monitor = DatabaseMonitorService(DatabaseMonitorRepository(database), settings.timezone)
     diagnostics = ConfigurationDiagnostics(settings, automation_runtime, database_runtime=database_runtime)
-    reader = WorkerStatusReader(database, expected_consumers=settings.consumer_replicas)
+    reader = WorkerStatusReader(database)
     return ApplicationRuntime(
         coordination=coordination, worker_status_reader=reader,
         database=database, metadata=metadata, llm_usage=llm_usage,

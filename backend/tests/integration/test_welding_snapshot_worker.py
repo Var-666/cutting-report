@@ -43,7 +43,7 @@ def test_refresh_plan_warms_each_default_page_with_homepage_first(configured, mo
     assert [payload['report_type'] for payload, _ in plan] == ['dashboard', 'page:daily', 'page:jobs', 'page:monthly']
     assert 'page_size' not in plan[2][0]['query'] and 'page' not in plan[2][0]['query']
     assert all(interval == max(30, cfg.report_background_refresh_seconds) for _, interval in plan)
-    owner = queue.acquire('worker:test-consumer', ttl=30)
+    owner = queue.acquire('worker:consumer', ttl=30)
     for payload, interval in plan:
         assert queue.request_snapshot_refresh(cfg.device_id, payload, interval=interval)
         task = queue.claim_task(owner, analysis=False)
@@ -87,11 +87,11 @@ def test_worker_uses_registry_dedup_capacity_and_current_database_context(config
             tasks = connection.execute("SELECT * FROM background_tasks WHERE kind='report_snapshot_refresh'").fetchall()
         assert len(tasks) == len(current.lines['welding'].service.refresh_plan())
         assert {task['device_id'] for task in tasks} == {'welding'}
-        owner = queue.acquire('worker:test-consumer', ttl=30)
+        owner = queue.acquire('worker:consumer', ttl=30)
         for _ in tasks:
             task = queue.claim_task(owner, analysis=False)
             assert task['kind'] == 'report_snapshot_refresh'
-            with execution_scope(runtime.database, 'worker:test-consumer', owner):
+            with execution_scope(runtime.database, 'worker:consumer', owner):
                 process._handle(task)
                 queue.finish_task(task, owner)
         assert current.lines['welding'].service.repository.calls['summary'] == len(tasks), 'homepage also computes today, while monthly reads grouped totals'
@@ -184,7 +184,7 @@ def test_upgrade_drains_old_aggregate_tasks_before_building_the_new_homepage(con
         selected = WeldingQuery(start=start, end=date(2026, 10, 28))
         queue.request_snapshot_refresh('welding', service.snapshot_service.task_payload(service._snapshot_key(selected)))
     process = WorkerProcess(cfg, runtime)
-    process.owner = queue.acquire('worker:test-consumer', ttl=30)
+    process.owner = queue.acquire('worker:consumer', ttl=30)
     try:
         welding_only_scheduler(cfg, runtime, current)._schedule()
         with caplog.at_level('INFO'), process.scope():

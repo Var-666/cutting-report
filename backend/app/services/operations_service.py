@@ -122,7 +122,7 @@ class OperationsService:
                 # Leave unavailable PostgreSQL sections unset while serving the rest of the dashboard.
                 event(logger, logging.WARNING, '运维状态读取失败', error_code='OPERATIONS_READ_FAILED', exc_info=True)
         return dict(observed_at=now, roles=states, postgres='healthy' if available else 'abnormal' if available is False else 'unknown',
-                    consumers_ready=worker.get('consumer_running_count'), consumers_expected=self.settings.consumer_replicas,
+                    consumers_ready=worker.get('consumer_running_count'), consumers_expected=1,
                     monitors=monitors, work=work)
 
     def overview(self):

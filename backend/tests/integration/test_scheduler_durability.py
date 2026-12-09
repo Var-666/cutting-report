@@ -58,7 +58,7 @@ def test_periodic_rounds_are_durable_device_scoped_and_do_not_duplicate_reconcil
 def test_task_failure_retries_after_backoff_and_stale_owner_cannot_finish(postgres_state, tmp_path, monkeypatch):
     process = WorkerProcess(state_settings(configuration(tmp_path),postgres_state))
     repository = process.repository
-    process.owner = repository.acquire("worker:test-consumer", ttl=30)
+    process.owner = repository.acquire("worker:consumer", ttl=30)
     repository.enqueue("analysis_workshop", "Cutter02", {"date": "2026-10-24"})
     task = repository.claim_task(process.owner, analysis=True)
     monkeypatch.setattr(process, "_handle", lambda _: (_ for _ in ()).throw(TimeoutError("model fixture")))
@@ -79,7 +79,7 @@ def test_task_failure_retries_after_backoff_and_stale_owner_cannot_finish(postgr
     old = process.owner
     with repository.connect() as connection:
         connection.execute("UPDATE process_leases SET expires_at=0")
-    process.owner = repository.acquire("worker:test-consumer", ttl=30)
+    process.owner = repository.acquire("worker:consumer", ttl=30)
     with process.scope():
         repository.recover_tasks(process.owner)
         repository.admit_deferred()
@@ -96,7 +96,7 @@ def test_malformed_snapshot_task_is_recorded_as_failed_without_breaking_completi
     from tests.line_fixtures import configuration as line_configuration
     process = WorkerProcess(state_settings(line_configuration(tmp_path, welding=True),postgres_state))
     queue = process.repository
-    process.owner = queue.acquire('worker:test-consumer', ttl=30)
+    process.owner = queue.acquire('worker:consumer', ttl=30)
     queue.enqueue('report_snapshot_refresh', 'welding', payload)
     try:
         task = queue.claim_task(process.owner, analysis=False)

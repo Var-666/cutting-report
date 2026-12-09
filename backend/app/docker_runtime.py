@@ -1,4 +1,4 @@
-"""Run the application roles together under Docker's init process."""
+"""Run the four application roles together under one supervisor."""
 from __future__ import annotations
 
 import argparse
@@ -6,26 +6,21 @@ from contextlib import suppress
 import json
 import os
 import signal
-import socket
 import subprocess
 import sys
 import time
 from urllib.request import urlopen
 
 
-def role_commands(consumer_replicas: int, hostname: str) -> dict[str, tuple[str, ...]]:
+def role_commands(host: str, port: int) -> dict[str, tuple[str, ...]]:
     python = sys.executable
-    roles = {
+    return {
         'web': (python, '-m', 'uvicorn', 'app.main:app', '--app-dir', 'backend',
-                '--host', '0.0.0.0', '--port', '8000', '--workers', '1'),
+                '--host', host, '--port', str(port), '--workers', '1'),
         'scheduler': (python, '-m', 'app.scheduler'),
+        'worker': (python, '-m', 'app.worker'),
         'automation': (python, '-m', 'app.automation_worker'),
     }
-    for index in range(1, consumer_replicas + 1):
-        suffix = f'-consumer-{index}'
-        identity = hostname[:64 - len(suffix)] + suffix
-        roles[identity] = (python, '-m', 'app.worker', '--instance-id', identity)
-    return roles
 
 
 def supervise(roles: dict[str, tuple[str, ...]], environment: dict[str, str]) -> int:
@@ -67,9 +62,12 @@ def supervise(roles: dict[str, tuple[str, ...]], environment: dict[str, str]) ->
             signal.signal(signum, handler)
 
 
-def health() -> int:
+def health(host: str, port: int) -> int:
+    address = {'0.0.0.0': '127.0.0.1', '::': '::1'}.get(host, host)
+    if ':' in address:
+        address = f'[{address}]'
     try:
-        with urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3) as response:
+        with urlopen(f'http://{address}:{port}/api/v1/health', timeout=3) as response:
             payload = json.load(response)
     except (OSError, ValueError):
         print('Web 或 PostgreSQL 尚未就绪', file=sys.stderr)
@@ -83,14 +81,15 @@ def health() -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--health', action='store_true')
-    if parser.parse_args().health:
-        return health()
-
     from app.config import PROCESS_ENVIRONMENT, Settings
 
-    return supervise(role_commands(Settings().consumer_replicas, socket.gethostname()), PROCESS_ENVIRONMENT)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--health', action='store_true')
+    args = parser.parse_args()
+    settings = Settings()
+    if args.health:
+        return health(settings.app_host, settings.app_port)
+    return supervise(role_commands(settings.app_host, settings.app_port), PROCESS_ENVIRONMENT)
 
 
 if __name__ == '__main__':

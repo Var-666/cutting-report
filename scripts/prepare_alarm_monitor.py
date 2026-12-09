@@ -56,8 +56,9 @@ def main(*, settings: Settings | None = None) -> int:
             with database.connect() as connection:
                 connection.execute('SELECT pg_advisory_xact_lock(%s)', (MIGRATION_LOCK,))
                 coordination = CoordinationRepository(database, connection=connection)
-                statuses = [*coordination.consumer_statuses(), *(coordination.worker_status(role) for role in ('scheduler', 'automation'))]
-                if any(item['state'] in ('running', 'stalled') for item in statuses):
+                if coordination.has_live_consumer_lease() or any(
+                    coordination.worker_status(role)['state'] in ('running', 'stalled') for role in ('scheduler', 'automation')
+                ):
                     raise RuntimeError('请先停止所有后台角色并等待租约释放')
                 bound = AlarmRepository(database, connection=connection, machine_no=cfg.report_machine_no, source_name=cfg.alarm_source_name)
                 bound.configure_monitoring_window(cfg.alarm_monitor_start_at, force=True)

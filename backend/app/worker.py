@@ -10,9 +10,9 @@ from threading import Event, Lock
 from time import monotonic, time
 from zoneinfo import ZoneInfo
 
-from app.config import Settings, consumer_identity
+from app.config import Settings
 from app.core.sql_capacity import sql_identity
-from app.database.coordination import periodic_analysis_task
+from app.database.coordination import CONSUMER_INSTANCE, CONSUMER_LEASE, periodic_analysis_task
 from app.modules.welding.service import WeldingService
 from app.modules.welding.pipeline import WeldingReportPipeline
 from app.database.postgres import ExecutionLeaseLost, execution_scope
@@ -39,11 +39,10 @@ class TaskSourceUnavailable(RuntimeError):
 class WorkerProcess:
     LEASE_SECONDS = 30
     DEFERRED_SCAN_SECONDS = 5
+    lease_name = CONSUMER_LEASE
 
     def __init__(self, configuration: Settings, runtime: ApplicationRuntime | None = None) -> None:
         self.settings = configuration
-        self.instance_id = consumer_identity(configuration)
-        self.lease_name = f'worker:{self.instance_id}'
         self.runtime = runtime or build_runtime(configuration, role="worker")
         self.repository = self.runtime.coordination
         self.owner = None
@@ -68,7 +67,7 @@ class WorkerProcess:
         try:
             self.owner = self.repository.acquire(self.lease_name, ttl=self.LEASE_SECONDS)
             if self.owner is None:
-                raise RuntimeError(f"已有有效 Consumer 实例租约：{self.instance_id}")
+                raise RuntimeError('已有有效 Consumer 租约')
             with self.scope():
                 self.repository.recover_tasks(self.owner)
                 self._initialize_lines()
@@ -105,7 +104,7 @@ class WorkerProcess:
         status["stalled_workers"] = [*status.get("stalled_workers", []), *stalled]
         status["background_queue"] = self.repository.task_counts()
         status["active_tasks"] = len(running)
-        status['instance_id'] = self.instance_id
+        status['instance_id'] = CONSUMER_INSTANCE
         status['lease_name'] = self.lease_name
         status['operation_capacity'] = self.settings.consumer_operation_concurrency
         status['analysis_capacity'] = self.settings.consumer_analysis_concurrency
@@ -281,7 +280,7 @@ class WorkerProcess:
                     self.tick()
                 except ExecutionLeaseLost:
                     event(logging.getLogger('app.leases'), logging.ERROR, 'Consumer 执行租约失效', error_code='EXECUTION_LEASE_LOST',
-                          resource_id=self.instance_id, incident=True, exc_info=True)
+                          resource_id=CONSUMER_INSTANCE, incident=True, exc_info=True)
                     break
                 except Exception:
                     logger.exception("Worker consumer cycle failed")
@@ -318,12 +317,11 @@ class WorkerProcess:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--health", action="store_true")
-    parser.add_argument("--instance-id", help="Consumer instance ID for a supervised process")
     args = parser.parse_args()
-    settings = Settings(consumer_instance_id=args.instance_id) if args.instance_id is not None else Settings()
+    settings = Settings()
     if args.health:
-        return role_health(settings, f'worker:{consumer_identity(settings)}')
-    with configured_logging(settings.logs_dir, 'worker', consumer_identity(settings), settings.operations_log_retention_days) as logs:
+        return role_health(settings, CONSUMER_LEASE)
+    with configured_logging(settings.logs_dir, 'worker', CONSUMER_INSTANCE, settings.operations_log_retention_days) as logs:
         process = WorkerProcess(settings)
         process.operations_collector = process.runtime.operations.collect(logs)
         for signum in (signal.SIGTERM, signal.SIGINT):

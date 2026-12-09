@@ -15,7 +15,7 @@ from tests.scheduler_fixtures import trace_sql
 def test_empty_and_backing_off_queues_do_not_acquire_a_write_transaction(postgres_state, tmp_path, monkeypatch, clock):
     from app.database.coordination import CoordinationRepository
     repository = CoordinationRepository(postgres_state[0])
-    owner = repository.acquire('worker:test-consumer', ttl=300)
+    owner = repository.acquire('worker:consumer', ttl=300)
     statements = trace_sql(repository.database, monkeypatch)
     repository.admit_deferred()
     assert repository.claim_task(owner, analysis=False) is None
@@ -44,7 +44,7 @@ def test_web_submissions_are_polled_each_tick_and_capacity_release_admits_deferr
     from tests.line_fixtures import configuration
     from app.database.coordination import CoordinationRepository
     process = WorkerProcess(state_settings(configuration(tmp_path),postgres_state))
-    process.owner = process.repository.acquire('worker:test-consumer', ttl=30)
+    process.owner = process.repository.acquire('worker:consumer', ttl=30)
     received = []
     process.operations = process.analysis = SimpleNamespace(available=lambda: True, submit=lambda fn, task: received.append(task))
     admit = Mock(wraps=process.repository.admit_deferred)
@@ -195,7 +195,7 @@ def test_snapshot_completion_updates_the_deadline_without_shared_memory(postgres
     cfg=state_settings(configuration(tmp_path, welding=True),postgres_state)
     scheduler=SchedulerProcess(cfg)
     consumer=WorkerProcess(cfg)
-    consumer.owner=consumer.repository.acquire('worker:test-consumer',ttl=600)
+    consumer.owner=consumer.repository.acquire('worker:consumer',ttl=600)
     payload=database_context(scheduler.runtime).lines['welding'].report_provider.refresh_plan()[0][0]
     scheduler._schedule_snapshot('welding',payload,300)
     task=consumer.repository.claim_task(consumer.owner,analysis=False)
@@ -217,7 +217,7 @@ def test_snapshot_completion_updates_the_deadline_without_shared_memory(postgres
 def test_retired_snapshot_task_finishes_without_recreating_its_removed_plan(postgres_state, tmp_path):
     from tests.line_fixtures import configuration
     process = WorkerProcess(state_settings(configuration(tmp_path),postgres_state))
-    process.owner = process.repository.acquire('worker:test-consumer', ttl=30)
+    process.owner = process.repository.acquire('worker:consumer', ttl=30)
     process.repository.enqueue('report_snapshot_refresh', 'welding', {})
     task = process.repository.claim_task(process.owner, analysis=False)
     with process.scope():

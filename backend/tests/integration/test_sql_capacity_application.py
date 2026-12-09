@@ -240,7 +240,7 @@ def test_worker_and_automation_share_web_quota_and_retry_without_losing_task(pos
     cfg = replace(cfg, database_sources_json=source_configs_json(configs))
     web = build_runtime(state_settings(cfg,postgres_state), role='web')
     worker = WorkerProcess(state_settings(cfg,postgres_state))
-    worker.owner = worker.repository.acquire('worker:test-consumer', ttl=30)
+    worker.owner = worker.repository.acquire('worker:consumer', ttl=30)
     context = database_context(worker.runtime)
     resource = context.database_sources.capacity
     line = context.lines['Cutter01']
