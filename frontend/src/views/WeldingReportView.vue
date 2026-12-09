@@ -1,29 +1,27 @@
 <script setup lang="ts">
-import type { ExportFormat } from '../types/api'
 import type { WeldingWorkpiecesReport } from '../api/generated/types.gen'
 import type { WeldingQuery } from '../types/welding'
 import { computed, onActivated, onBeforeUnmount, onDeactivated, reactive, ref, shallowRef, watch } from 'vue'
-import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { NButton, NInput, NInputNumber } from 'naive-ui'
+import { useRoute, useRouter } from 'vue-router'
+import { NInput, NInputNumber } from 'naive-ui'
 import { reportAsyncError } from '../api/browserObservations.ts'
 import { reportToday } from '../api/reportDates.ts'
 import { REPORT_ANALYSIS_SOURCE_CHECK_INTERVAL, REPORT_POLL_INTERVAL, REPORT_POLL_LIMIT } from '../api/reportRequests'
-import { downloadWelding, getWeldingReport, weldingQuery } from '../api/welding.ts'
+import { getWeldingReport } from '../api/welding.ts'
 import AppIcon from '../components/AppIcon.vue'
 import AppSelect from '../components/AppSelect.vue'
 import ReportExportMenu from '../components/ReportExportMenu.vue'
 import ReportDataStatus from '../components/ReportDataStatus.vue'
 import ReportFeedback from '../components/ReportFeedback.vue'
 import ReportPanelState from '../components/ReportPanelState.vue'
-import ReportTrendPanel from '../components/ReportTrendPanel.vue'
 import StandardReportQuery from '../components/StandardReportQuery.vue'
 import WeldingAnalysisPanel from '../components/WeldingAnalysisPanel.vue'
 import WeldingDailyWaitCard from '../components/WeldingDailyWaitCard.vue'
 import WeldingMonthlyTable from '../components/WeldingMonthlyTable.vue'
 import WeldingProductionCharts from '../components/WeldingProductionCharts.vue'
 import WeldingWorkpieceJobsDrawer from '../components/WeldingWorkpieceJobsDrawer.vue'
-import WeldingWorkpieceTable from '../components/WeldingWorkpieceTable.vue'
-import { useReportExport } from '../composables/useReportExport'
+import WeldingWorkpieceResults from '../components/WeldingWorkpieceResults.vue'
+import { useWeldingReportExport } from '../composables/useWeldingReportExport'
 import { deviceSelection } from '../state/devices.ts'
 import { formatChineseDate } from '../utils/dateDisplay'
 import { toError } from '../utils/errors'
@@ -50,12 +48,10 @@ const readState = shallowRef<'idle' | 'loading' | 'refreshing' | 'paging' | 'pre
 const loading = computed(() => readState.value !== 'idle')
 const error = ref('')
 const actionError = ref('')
-const exportingCsv = ref(false)
-const { exporting, error: exportError, progress: exportProgress, retryLabel, exportReport: queueReport, retryExport } =
-  useReportExport('welding-report-history')
+const { exporting, exportError, exportProgress, retryLabel, exportReport, retryExport, cancelExport } =
+  useWeldingReportExport(activeQuery, actionError)
 const sourceEnabled = computed(() => deviceSelection.items.find(item => item.id === deviceSelection.id)?.enabled !== false)
 let controller: AbortController | undefined
-let exportController: AbortController | undefined
 let appliedLine = ''
 const pageActive = ref(true)
 const auxiliary = shallowRef<{ lineId: string; projectNo: string; deviceNo: string; refresh: number }>()
@@ -203,39 +199,12 @@ function refreshWorkpieceReport() {
   if (checkCurrentReport()) selectedWorkpiece.value = undefined
 }
 
-async function exportReport(format: ExportFormat | 'csv') {
-  const values = activeQuery.value
-  if (!values || exporting.value || exportingCsv.value) return
-  if (format !== 'csv') {
-    const { project_no, device_no, anomalies_only, sort_by, descending, start, end } = values
-    return queueReport({
-      report_type: 'welding', report_date: start, period_start: start, period_end: end,
-      parameters: weldingQuery({ project_no, device_no, anomalies_only, sort_by, descending }),
-    }, format)
-  }
-  exportController = new AbortController()
-  exportingCsv.value = true
-  actionError.value = ''
-  try {
-    const { page: _page, page_size: _pageSize, ...filters } = values
-    const query = new URLSearchParams(Object.entries({
-      ...weldingQuery(filters), report_type: 'production', format,
-    }).map(([key, value]) => [key, String(value)]))
-    await downloadWelding(`/api/v1/welding/export?${query}`, `小组立焊接线-生产统计报表-${values.start}-${values.end}.${format}`, exportController.signal)
-  } catch (caught) {
-    const exception = toError(caught)
-    if (exception.name !== 'AbortError') actionError.value = exception.message
-  } finally {
-    exportingCsv.value = false
-  }
-}
-
 function cancel() {
   clearTimeout(refreshTimer)
   generation += 1
   readState.value = 'idle'
   controller?.abort()
-  exportController?.abort()
+  cancelExport()
 }
 
 function restoreRouteState() {
@@ -317,7 +286,7 @@ onBeforeUnmount(cancel)
         </template>
         <template #pending>{{ report ? '筛选条件已修改，仍显示上次结果' : '所选筛选条件尚未应用' }}</template>
         <template #export>
-          <ReportExportMenu :formats="['csv', 'html', 'pdf']" :disabled="!report || loading" :loading="exporting || exportingCsv" @select="exportReport" />
+          <ReportExportMenu :formats="['csv', 'html', 'pdf']" :disabled="!report || loading" :loading="exporting" @select="exportReport" />
         </template>
       </StandardReportQuery>
     </section>
@@ -344,44 +313,9 @@ onBeforeUnmount(cancel)
       </section>
     </template>
     <WeldingProductionCharts v-if="auxiliary" v-bind="auxiliary" :active="pageActive" :report="report" :today="today" />
-    <template v-if="report && activeQuery">
-      <ReportTrendPanel
-        class="welding-results welding-report-panel"
-        title="焊接工件明细"
-        :show-chart="false"
-        :height="report.items.length ? undefined : 128"
-        :loading="report.items.length > 0 && updating"
-        :has-data="report.items.length > 0"
-        :empty="report.items.length === 0"
-        empty-title="当前条件下暂无焊接工件"
-        empty-message="可在上方调整日期、设备或项目。"
-        retry-label=""
-        fit-table-content
-      >
-        <template #actions>
-          <span v-if="readState === 'preparing'" role="status">后台正在准备焊接报表</span>
-          <div class="welding-history-actions">
-            <RouterLink v-slot="{ href, navigate }" :to="{ name: 'welding-report-history' }" custom>
-              <NButton tag="a" :href="href" type="primary" secondary size="tiny" class="welding-history-link" @click="navigate">
-                <template #icon><AppIcon name="clock" :size="14" tone="current" /></template>
-                生成与历史
-              </NButton>
-            </RouterLink>
-          </div>
-        </template>
-        <template #summary>
-          <div class="welding-results-summary">
-            <span>{{ appliedLabel }}</span>
-            <span>{{ report.total }} 件工件 · {{ report.summary.job_count }} 条作业</span>
-            <span v-if="report.workpiece_jobs_limited">部分工件的作业未纳入明细快照，可缩小查询范围后查看</span>
-          </div>
-        </template>
-        <template #table>
-          <WeldingWorkpieceTable :items="report.items" :total="report.total" :page="activeQuery.page" :page-size="activeQuery.page_size"
-            @page="changePage" @open="openWorkpiece($event.serial_number)" />
-        </template>
-      </ReportTrendPanel>
-    </template>
+    <WeldingWorkpieceResults v-if="report && activeQuery" class="welding-report-panel"
+      :report="report" :applied-label="appliedLabel" :updating="Boolean(updating)" :preparing="readState === 'preparing'"
+      @page="changePage" @open="openWorkpiece" />
     <WeldingMonthlyTable v-if="auxiliary" class="welding-report-panel" v-bind="auxiliary" :active="pageActive" />
     <WeldingAnalysisPanel v-if="report" :key="analysisScope" :report="report" :line-id="appliedLine" :busy="loading" :active="pageActive" @refresh-report="checkCurrentReport" />
     <WeldingWorkpieceJobsDrawer v-if="selectedWorkpiece && selectedWorkpiece.lineId === deviceSelection.id"
@@ -395,12 +329,4 @@ onBeforeUnmount(cancel)
 .welding-kpi-value { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 var(--space-1); }
 .welding-report-panel { min-width:0; border:1px solid var(--theme-border-color); border-radius:var(--report-panel-radius); box-shadow:var(--theme-shadow); }
 .welding-report-panel :deep(.report-trend-panel__table) { border-radius:var(--card-radius); }
-.welding-history-actions { margin-inline-start:auto; justify-content:flex-end; }
-.welding-history-link :deep(.n-button__content) { color:inherit; font:inherit; }
-.welding-results :deep(.report-trend-panel__content.is-obscured) { display:none; }
-.welding-results :deep(.report-panel-state--empty) { margin:0; border:0; text-align:center; }
-.welding-results :deep(.report-panel-state--empty .n-empty__description) { color:var(--text-color-2); font-weight:600; }
-.welding-results :deep(.report-panel-state--empty .n-empty__extra) { color:var(--text-color-3); font-size:var(--font-auxiliary); }
-.welding-results-summary { display:flex; flex-wrap:wrap; justify-content:space-between; gap:var(--space-2) var(--space-4); }
-.welding-results-summary { margin:0; padding:var(--space-3) var(--space-4) 0; color:var(--text-color-2); font-size:var(--font-auxiliary); }
 </style>
