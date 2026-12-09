@@ -34,7 +34,7 @@ if [[ "$mode" != backend ]]; then command -v pnpm >/dev/null; fi
 result=0
 mkdir -p tmp/test-results
 if [[ "$mode" != e2e ]]; then
-  "$TEST_PYTHON" -m pytest backend/tests -ra -n auto --dist loadgroup "$@" --cov=app --cov-report=term \
+  "$TEST_PYTHON" -m pytest backend/tests -ra -n auto --dist loadgroup "$@" --cov="$PWD/backend/app" --cov-report=term \
     --cov-report=xml:tmp/test-results/backend-coverage.xml \
     --junitxml=tmp/test-results/backend.xml || result=1
 fi
