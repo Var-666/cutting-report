@@ -207,7 +207,7 @@ class PdmStatisticsService:
         tables, expanded = [], []
         summaries = {}
         for kind in query.document_kinds:
-            filters = getattr(query, kind)
+            filters = query.filters_for(kind)
             records = self.repository.summary(kind, filters, query)
             pairs = records
             summaries[kind] = PdmCounts(**counts(records))
