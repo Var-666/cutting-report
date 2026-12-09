@@ -306,6 +306,8 @@ class PdfService:
                 browser.close()
 
     def _render_in_process(self, html_path: Path, temporary_path: Path, *, email: bool = False) -> None:
+        timeout = self.operation_timeout_seconds
+        assert timeout is not None
         process = None
         try:
             process = mp.get_context("spawn").Process(
@@ -314,7 +316,7 @@ class PdfService:
                 name="pdf-renderer",
             )
             process.start()
-            deadline = monotonic() + self.operation_timeout_seconds
+            deadline = monotonic() + timeout
             while process.is_alive():
                 self._check_cancelled()
                 remaining = deadline - monotonic()

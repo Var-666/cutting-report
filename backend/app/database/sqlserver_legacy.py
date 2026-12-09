@@ -30,7 +30,7 @@ def fetch_all(config: DatabaseSourceConfig, sql: str, parameters: tuple[Any, ...
     started = monotonic()
     process = subprocess.Popen([sys.executable, '-m', 'app.database.sqlserver_legacy'],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env,
-        **({'pass_fds': sql_permit_fds()} if os.name == 'posix' else {}))
+        pass_fds=sql_permit_fds() if os.name == 'posix' else ())
     # Popen.kill also implements the cancellation registry's cursor.cancel contract.
     class PendingQuery:
         def cancel(self) -> None:

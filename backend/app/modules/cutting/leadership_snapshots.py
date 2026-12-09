@@ -97,8 +97,7 @@ class LeadershipSnapshotRepository(PostgresRepository):
         if not report_months:
             return {}
         placeholders = ",".join("%s" for _ in report_months)
-        parameters = [month.isoformat() for month in report_months]
-        parameters.extend((source_fingerprint, snapshot_version))
+        parameters = (*(month.isoformat() for month in report_months), source_fingerprint, snapshot_version)
         with self.connect() as connection:
             rows = connection.execute(
                 f"""
@@ -107,7 +106,7 @@ class LeadershipSnapshotRepository(PostgresRepository):
                   AND source_fingerprint = %s
                   AND snapshot_version = %s
                 """,
-                tuple(parameters),
+                parameters,
             ).fetchall()
         snapshots = [self._from_row(row) for row in rows]
         return {snapshot.report_month: snapshot for snapshot in snapshots}

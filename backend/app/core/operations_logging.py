@@ -79,7 +79,7 @@ def safe_record(record, role, instance):
     for name in FIELDS:
         if name in record.__dict__:
             fields.setdefault(name, record.__dict__[name])
-    captured = {name: value for name in FIELDS if (value := safe_id(fields.get(name))) is not None}
+    captured: dict[str, object] = {name: value for name in FIELDS if (value := safe_id(fields.get(name))) is not None}
     if 'request_id' in captured:
         captured['request_id'] = log_request_id(captured['request_id'])
     if type(fields.get('duration_ms')) in (int, float) and 0 <= fields['duration_ms'] < 1e10:

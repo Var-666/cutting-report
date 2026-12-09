@@ -20,8 +20,10 @@ def _numbers(text: str) -> set[Decimal]:
 
 def _matches_precision(number: str, values: set[Decimal]) -> bool:
     amount = Decimal(number.replace(',', ''))
-    precision = Decimal(1).scaleb(amount.as_tuple().exponent)
-    return any(value == amount or (value.as_tuple().exponent <= amount.as_tuple().exponent
+    exponent = int(amount.as_tuple().exponent)
+    precision = Decimal(1).scaleb(exponent)
+    return any(value == amount or (isinstance(value_exponent := value.as_tuple().exponent, int)
+               and value_exponent <= exponent
                and value.quantize(precision, rounding=ROUND_HALF_UP) == amount) for value in values)
 
 
@@ -105,8 +107,8 @@ def validate_welding_quantities(content: dict, context: dict) -> None:
                 evidence = [summary] if facts_by_id else rows
             else:
                 evidence = [summary]
-            values = {Decimal(str(value)) for row in evidence if type(value := row.get(metric)) in (int, float)
-                      and math.isfinite(value) and value >= 0}
+            values = {Decimal(str(value)) for row in evidence if isinstance(value := row.get(metric), (int, float))
+                      and type(value) in (int, float) and math.isfinite(value) and value >= 0}
             if not _matches_precision(claim['amount'], values):
                 raise ValueError('焊接分析中的数量与报表事实不符')
     quality_terms = {'invalid_length_rows': ('长度',), 'invalid_duration_rows': ('用时', '时长', '工时'),
@@ -192,7 +194,7 @@ def _check_durations(text: str, durations: set[Decimal]) -> str:
                 amount = Decimal(number.replace(',', ''))
                 scale = {'小时': 3600, '分钟': 60, '分': 60, '秒': 1}[unit]
                 total += amount * scale
-            precision = Decimal(1).scaleb(amount.as_tuple().exponent) * scale
+            precision = Decimal(1).scaleb(int(amount.as_tuple().exponent)) * scale
         # Natural-language units express rounded values; clock notation stays exact.
         valid = total in durations if match['clock'] else any(
             (seconds / precision).to_integral_value(rounding=ROUND_HALF_UP) * precision == total

@@ -15,7 +15,7 @@ class SsoRequestRepository(PostgresRepository):
         with self.connect() as connection:
             lock_key(connection, 'sso:requests')
             connection.execute('DELETE FROM sso_requests WHERE expires_at <= EXTRACT(EPOCH FROM clock_timestamp())')
-            if connection.execute('SELECT count(*) AS n FROM sso_requests').fetchone()['n'] >= 1000:
+            if next(connection.execute('SELECT count(*) AS n FROM sso_requests'))['n'] >= 1000:
                 raise ValueError('统一登录请求过多，请稍后重试')
             connection.execute('''INSERT INTO sso_requests VALUES (%s,%s,%s,%s,%s,
                 EXTRACT(EPOCH FROM clock_timestamp()) + 300)''',

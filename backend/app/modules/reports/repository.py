@@ -1,11 +1,10 @@
 from __future__ import annotations
 
 import json
-from psycopg import Connection
 
-from typing import Any
+from typing import Any, LiteralString
 
-from app.database.postgres import PostgresDatabase, PostgresRepository, execution_owner, require_role_recovery, ExecutionLeaseLost, recovery_owners
+from app.database.postgres import PostgresDatabase, PostgresRepository, execution_owner, require_role_recovery, ExecutionLeaseLost, recovery_owners, StateConnection
 
 
 class MetadataRepository(PostgresRepository):
@@ -13,7 +12,7 @@ class MetadataRepository(PostgresRepository):
         self,
         database: PostgresDatabase,
         *,
-        connection: Connection | None = None,
+        connection: StateConnection | None = None,
         device_id: str | None = None,
         analysis_scope: str | None = None,
     ) -> None:
@@ -52,14 +51,14 @@ class MetadataRepository(PostgresRepository):
 
     def queue_observation(self) -> dict:
         with self.connect() as connection:
-            row = connection.execute("""
+            row = next(connection.execute("""
                 SELECT COUNT(CASE WHEN status='pending' THEN 1 END) AS queued_count,
                     MIN(CASE WHEN status='pending' THEN created_at END) AS oldest_queued_at,
                     COUNT(CASE WHEN status IN ('querying','calculating','analyzing','rendering')
                         THEN 1 END) AS running_count
                 FROM report_jobs WHERE status IN
                     ('pending','querying','calculating','analyzing','rendering')
-            """).fetchone()
+            """))
         return dict(row)
 
     def recover_interrupted_jobs(self) -> int:
@@ -439,25 +438,26 @@ class MetadataRepository(PostgresRepository):
         ship_no: str | None = None,
         report_type: str | None = None,
     ) -> tuple[list[dict[str, Any]], int]:
-        filters: list[str] = []
+        filters: list[LiteralString] = []
         parameters: list[Any] = []
         if self.device_id is not None:
             filters.append("j.device_id = %s")
             parameters.append(self.device_id)
-        for column, value in (
+        predicates: tuple[tuple[LiteralString, str | None], ...] = (
             ("j.report_date", report_date),
             ("j.project_code", project_code),
             ("j.ship_no", ship_no),
             ("j.report_type", report_type),
-        ):
+        )
+        for column, value in predicates:
             if value:
                 filters.append(f"{column} = %s")
                 parameters.append(value)
         where = f"WHERE {' AND '.join(filters)}" if filters else ""
         with self.connect() as connection:
-            total = connection.execute(
+            total = next(connection.execute(
                 f"SELECT COUNT(*) AS count FROM report_jobs j {where}", parameters
-            ).fetchone()['count']
+            ))['count']
             rows = connection.execute(
                 f"""
                 SELECT j.*, r.filename, r.relative_path, r.file_size, r.task_count, r.generated_at

@@ -1,4 +1,6 @@
 """Server-owned query fields and ordering expressions for PDM and downloads."""
+from typing import LiteralString
+
 from app.models.conditions import ConditionError, FieldSpec
 
 
@@ -68,7 +70,8 @@ def sort_fields_for(dataset, settings=None):
     return fields
 
 
-def sort_expression(field):
+def sort_expression(field: FieldSpec) -> LiteralString:
     # Date filters use a whole day, but sorting retains the full timestamp.
-    return {"operate_date": "a.OperateTime", "physical_file_date": "physical.FileDate",
-            "download_date": "created_at"}.get(field.key, field.expression)
+    expressions: dict[str, LiteralString] = {"operate_date": "a.OperateTime", "physical_file_date": "physical.FileDate",
+                                             "download_date": "created_at"}
+    return expressions.get(field.key, field.expression)

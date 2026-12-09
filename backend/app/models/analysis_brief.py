@@ -55,7 +55,7 @@ class BusinessReference(BaseModel):
 
 
 class BriefFinding(BriefFindingInput):
-    evidence_ids: list[str]
+    evidence_ids: list[str] = Field()
     references: list[BusinessReference]
     reference_count: int
 

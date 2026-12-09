@@ -122,13 +122,16 @@ class EnergyApiClient:
         if not isinstance(data, dict) or data.get("IsSuccess") is not True or not isinstance(content, dict):
             raise EnergyAuthenticationError("能管登录未成功，请核对账号与密码")
         company_id, auth_id = content.get("CompanyId"), content.get("AuthId")
-        if not all(isinstance(value, str) and value.strip() and "\r" not in value and "\n" not in value for value in (company_id, auth_id)):
+        if not isinstance(company_id, str) or not isinstance(auth_id, str) or any(
+            not value.strip() or "\r" in value or "\n" in value for value in (company_id, auth_id)
+        ):
             raise EnergyApiError("能管登录结果缺少 CompanyId 或 AuthId")
         self._company_id, self._auth_id = company_id, auth_id
         self._auth_until = time.monotonic() + 600
 
-    def _query(self, ids, start, end):
-        for attempt in range(2):
+    def _query(self, ids, start, end) -> list[dict]:
+        retry = True
+        while True:
             if time.monotonic() >= self._auth_until:
                 with self._auth_lock:
                     if time.monotonic() >= self._auth_until:
@@ -149,8 +152,9 @@ class EnergyApiClient:
                 with self._auth_lock:
                     self._auth_id = ""
                     self._auth_until = 0
-                if attempt:
+                if not retry:
                     raise
+                retry = False
 
     def fetch(self, ids: tuple[str, ...], start: datetime, end: datetime, *, force=False) -> list[dict]:
         return self.fetch_observed(ids, start, end, force=force)[0]

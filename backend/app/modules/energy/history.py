@@ -55,10 +55,11 @@ class EnergyHistoryWorker:
         )
 
     def start(self) -> None:
-        if not self.enabled:
+        thread = self.thread
+        if not self.enabled or thread is None:
             return
         self.prepare()
-        self.thread.start()
+        thread.start()
 
     def prepare(self) -> None:
         self.recover()
@@ -77,9 +78,12 @@ class EnergyHistoryWorker:
     def stop(self) -> None:
         self.stop_event.set()
         self.wake_event.set()
-        if self.thread.ident is not None:
-            self.thread.join(timeout=5)
-        if self.thread.is_alive():
+        thread = self.thread
+        if thread is None:
+            return
+        if thread.ident is not None:
+            thread.join(timeout=5)
+        if thread.is_alive():
             logger.warning("energy history worker still running after shutdown timeout")
 
     def schedule_range(self, start_date: date, end_date: date) -> bool:

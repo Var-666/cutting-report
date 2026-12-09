@@ -2,13 +2,12 @@ from __future__ import annotations
 
 import json
 
-from psycopg import Connection
 
-from typing import Any, Iterable
+from typing import Any, Iterable, LiteralString
 from uuid import uuid4
 
 from app.database.pdm_catalog import CATALOG_PUBLICATION_LOCK
-from app.database.postgres import PostgresDatabase, PostgresRepository, lock_key
+from app.database.postgres import PostgresDatabase, PostgresRepository, lock_key, StateConnection
 
 
 DISPATCH_STATUSES = {
@@ -53,7 +52,7 @@ class DispatchRepository(PostgresRepository):
         self,
         database: PostgresDatabase,
         *,
-        connection: Connection | None = None,
+        connection: StateConnection | None = None,
     ) -> None:
         super().__init__(database, connection=connection)
 
@@ -62,7 +61,7 @@ class DispatchRepository(PostgresRepository):
             self._sync_file_summaries(connection)
 
     @staticmethod
-    def _sync_file_summaries(connection: Connection, dispatch_id: str | None = None) -> None:
+    def _sync_file_summaries(connection: StateConnection, dispatch_id: str | None = None) -> None:
         where = "WHERE dispatch_id = %s" if dispatch_id is not None else ""
         connection.execute(
             f"""
@@ -104,7 +103,7 @@ class DispatchRepository(PostgresRepository):
 
     @staticmethod
     def _active_row(
-        connection: Connection,
+        connection: StateConnection,
         document_id: str,
         version_id: str | None,
         machine_ip: str,
@@ -130,7 +129,7 @@ class DispatchRepository(PostgresRepository):
 
     @staticmethod
     def _insert(
-        connection: Connection,
+        connection: StateConnection,
         dispatch_id: str,
         data: dict[str, Any],
         *,
@@ -237,8 +236,9 @@ class DispatchRepository(PostgresRepository):
 
     @staticmethod
     def _history_filter(*, sent_start: str | None, sent_end: str | None,
-                        machine_ip: str | None, date_type: str = "sent") -> tuple[str, list[str]]:
-        clauses, parameters = [], []
+                        machine_ip: str | None, date_type: str = "sent") -> tuple[LiteralString, list[str]]:
+        clauses: list[LiteralString] = []
+        parameters: list[str] = []
         if sent_start is not None and sent_end is not None:
             column = 'processing_finished_at' if date_type == 'completed' else 'sent_at'
             clauses.extend([f'{column} IS NOT NULL', 'is_simulation = 0',
@@ -257,9 +257,9 @@ class DispatchRepository(PostgresRepository):
         order = f'state_timestamp({column})' if sent_start is not None else 'created_at'
         with self.connect(repeatable_read=True) as connection:
             total = int(
-                connection.execute(
+                next(connection.execute(
                     'SELECT COUNT(*) AS count FROM cutting_dispatches' + where, parameters
-                ).fetchone()['count']
+                ))['count']
             )
             rows = connection.execute(
                 f"""
@@ -440,6 +440,7 @@ class DispatchRepository(PostgresRepository):
             row = connection.execute(
                 "SELECT * FROM cutting_dispatches WHERE dispatch_id = %s", (dispatch_id,)
             ).fetchone()
+            assert row is not None
             self._sync_file_summaries(connection, dispatch_id)
             return self._decode(row)
 

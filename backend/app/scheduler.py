@@ -16,6 +16,7 @@ from app.core.operations_logging import configured_logging, event
 from app.runtime.application import build_runtime
 from app.runtime.database import database_context
 from app.modules.reports.provider import report_providers
+from app.services.operations_service import OperationsCollector
 from app.services.worker_status import role_health
 
 logger = logging.getLogger(__name__)
@@ -37,7 +38,7 @@ class SchedulerProcess:
         self.owner = None
         self.stop_event = Event()
         self._closed = False
-        self.operations_collector = None
+        self.operations_collector: OperationsCollector | None = None
         self._next_heartbeat = 0.0
         self._next_due = {}
         self._reconciled = {}
@@ -46,7 +47,10 @@ class SchedulerProcess:
         self._clock_offset = None
 
     def scope(self):
-        return execution_scope(self.runtime.database, 'scheduler', self.owner)
+        owner = self.owner
+        if owner is None:
+            raise ExecutionLeaseLost('Scheduler 未持有执行租约')
+        return execution_scope(self.runtime.database, 'scheduler', owner)
 
     def start(self):
         self.owner = self.repository.acquire('scheduler', ttl=self.LEASE_SECONDS)
@@ -56,12 +60,15 @@ class SchedulerProcess:
         self._heartbeat()
 
     def _heartbeat(self):
+        owner = self.owner
+        if owner is None:
+            raise ExecutionLeaseLost('Scheduler 未持有执行租约')
         status = {'scheduler_alive': True, 'stalled_workers': []}
         try:
-            status['configuration'] = self.runtime.configuration_diagnostics.observed(self.owner)
+            status['configuration'] = self.runtime.configuration_diagnostics.observed(owner)
         except (OSError, ValueError, RuntimeError):
             status['configuration'] = {'error': '配置快照暂不可用'}
-        if not self.repository.renew('scheduler', self.owner, ttl=self.LEASE_SECONDS, status=status):
+        if not self.repository.renew('scheduler', owner, ttl=self.LEASE_SECONDS, status=status):
             raise ExecutionLeaseLost('Scheduler 租约失效')
         self._next_heartbeat = monotonic() + 5
 
@@ -168,10 +175,11 @@ def main():
     if args.health: return role_health(settings, 'scheduler')
     with configured_logging(settings.logs_dir, 'scheduler', 'scheduler', settings.operations_log_retention_days) as logs:
         process = SchedulerProcess(settings)
-        process.operations_collector = process.runtime.operations.collect(logs)
+        collector = process.runtime.operations.collect(logs)
+        process.operations_collector = collector
         for signum in (signal.SIGTERM, signal.SIGINT):
             signal.signal(signum, lambda *_: process.stop_event.set())
-        with process.operations_collector:
+        with collector:
             process.run()
     return 0
 

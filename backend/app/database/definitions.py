@@ -1,14 +1,13 @@
 from __future__ import annotations
 
 import json
-from psycopg import Connection
 import uuid
 from datetime import datetime
 
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from app.database.postgres import PostgresDatabase, PostgresRepository
+from app.database.postgres import PostgresDatabase, PostgresRepository, StateConnection
 
 
 DEFAULT_TEMPLATE_CONFIG = {
@@ -36,7 +35,7 @@ class DefinitionRepository(PostgresRepository):
         database: PostgresDatabase,
         timezone: str = "Asia/Shanghai",
         *,
-        connection: Connection | None = None,
+        connection: StateConnection | None = None,
     ) -> None:
         super().__init__(database, connection=connection)
         self.timezone = timezone
@@ -90,9 +89,7 @@ class DefinitionRepository(PostgresRepository):
                 )
 
     @staticmethod
-    def _decode(row: dict[str, Any] | None, json_fields: dict[str, str]) -> dict[str, Any] | None:
-        if row is None:
-            return None
+    def _decode(row: dict[str, Any], json_fields: dict[str, str]) -> dict[str, Any]:
         item = dict(row)
         for source, target in json_fields.items():
             item[target] = json.loads(item.pop(source) or "null")
@@ -112,7 +109,7 @@ class DefinitionRepository(PostgresRepository):
             row = connection.execute(
                 "SELECT * FROM query_tasks WHERE query_task_id = %s", (query_task_id,)
             ).fetchone()
-        return self._decode(row, {"columns_json": "columns"})
+        return self._decode(row, {"columns_json": "columns"}) if row is not None else None
 
     def save_query_task(self, payload: dict[str, Any], query_task_id: str | None = None) -> dict[str, Any]:
         now = self._now()
@@ -150,7 +147,9 @@ class DefinitionRepository(PostgresRepository):
                         int(payload.get("enabled", True)), now, now,
                     ),
                 )
-        return self.get_query_task(query_task_id)
+        saved = self.get_query_task(query_task_id)
+        assert saved is not None
+        return saved
 
     def delete_query_task(self, query_task_id: str) -> None:
         with self.connect() as connection:
@@ -161,9 +160,9 @@ class DefinitionRepository(PostgresRepository):
                 raise KeyError(query_task_id)
             if row["is_builtin"]:
                 raise PermissionError("系统内置查询任务不能删除")
-            used = connection.execute(
+            used = next(connection.execute(
                 "SELECT COUNT(*) AS count FROM report_definitions WHERE query_task_id=%s", (query_task_id,)
-            ).fetchone()['count']
+            ))['count']
             if used:
                 raise ValueError("查询任务正在被报表定义使用")
             connection.execute("DELETE FROM query_tasks WHERE query_task_id=%s", (query_task_id,))
@@ -180,7 +179,7 @@ class DefinitionRepository(PostgresRepository):
             row = connection.execute(
                 "SELECT * FROM report_templates WHERE template_id=%s", (template_id,)
             ).fetchone()
-        return self._decode(row, {"config_json": "config"})
+        return self._decode(row, {"config_json": "config"}) if row is not None else None
 
     def save_template(self, payload: dict[str, Any], template_id: str | None = None) -> dict[str, Any]:
         now = self._now()
@@ -216,7 +215,9 @@ class DefinitionRepository(PostgresRepository):
                         json.dumps(config, ensure_ascii=False), int(payload.get("enabled", True)), now, now,
                     ),
                 )
-        return self.get_template(template_id)
+        saved = self.get_template(template_id)
+        assert saved is not None
+        return saved
 
     def delete_template(self, template_id: str) -> None:
         with self.connect() as connection:
@@ -227,9 +228,9 @@ class DefinitionRepository(PostgresRepository):
                 raise KeyError(template_id)
             if row["is_builtin"]:
                 raise PermissionError("系统内置模板不能删除")
-            used = connection.execute(
+            used = next(connection.execute(
                 "SELECT COUNT(*) AS count FROM report_definitions WHERE template_id=%s", (template_id,)
-            ).fetchone()['count']
+            ))['count']
             if used:
                 raise ValueError("模板正在被报表定义使用")
             connection.execute("DELETE FROM report_templates WHERE template_id=%s", (template_id,))
@@ -266,7 +267,7 @@ class DefinitionRepository(PostgresRepository):
                 """,
                 (definition_id,),
             ).fetchone()
-        return self._decode(row, {"visual_config_json": "visual_config"})
+        return self._decode(row, {"visual_config_json": "visual_config"}) if row is not None else None
 
     def save_definition(self, payload: dict[str, Any], definition_id: str | None = None) -> dict[str, Any]:
         now = self._now()
@@ -311,7 +312,9 @@ class DefinitionRepository(PostgresRepository):
                     """,
                     (definition_id, *values[:-1], now, now),
                 )
-        return self.get_definition(definition_id)
+        saved = self.get_definition(definition_id)
+        assert saved is not None
+        return saved
 
     def delete_definition(self, definition_id: str) -> None:
         with self.connect() as connection:

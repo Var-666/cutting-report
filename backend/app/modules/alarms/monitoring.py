@@ -127,7 +127,7 @@ class AlarmMonitorService:
         metrics = ("incident_count", "critical_count", "high_count")
 
         def load(windows: tuple[Window, ...]) -> dict[Window, Totals]:
-            totals = {window: dict.fromkeys(metrics) for window in windows}
+            totals: dict[Window, Totals] = {window: {metric: None for metric in metrics} for window in windows}
             covered = [window for window in windows if caught_up and window[0] >= covered_from]
             if not covered:
                 return totals

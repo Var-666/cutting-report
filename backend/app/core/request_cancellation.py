@@ -89,7 +89,9 @@ class SqlRequestCancellationRegistry:
             state = self._requests.get(request_id)
             return bool(state and state["cancelled"])
 
-    def cancel(self, request_id: str) -> bool:
+    def cancel(self, request_id: str | None) -> bool:
+        if request_id is None:
+            return False
         with self._lock:
             state = self._requests.get(request_id)
             if state is None:

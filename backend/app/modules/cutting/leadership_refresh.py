@@ -60,7 +60,7 @@ class LeadershipRefreshWorker:
         )
 
     def start(self) -> None:
-        if not self.enabled:
+        if not self.enabled or self.thread is None or self.analysis_thread is None:
             return
         today = self._now().date()
         current_month = today.replace(day=1)
@@ -76,13 +76,15 @@ class LeadershipRefreshWorker:
     def stop(self) -> None:
         deadline = monotonic() + 5
         self.stop_event.set()
+        if self._analysis_tasks is None:
+            return
         self._analysis_tasks.stop(timeout=0)
         self._analysis_wake.set()
         self.wake_event.set()
         with self._lock:
             self._analysis_pending.clear()
         for thread in (self.thread, self.analysis_thread):
-            if thread.is_alive():
+            if thread is not None and thread.is_alive():
                 thread.join(timeout=max(0, deadline - monotonic()))
         self._analysis_tasks.stop(timeout=max(0, deadline - monotonic()))
 
@@ -158,6 +160,7 @@ class LeadershipRefreshWorker:
 
     @background_llm_work()
     def _analysis_loop(self) -> None:
+        assert self._analysis_tasks is not None
         while not self.stop_event.is_set():
             self._analysis_wake.wait(1)
             self._analysis_wake.clear()
@@ -177,6 +180,7 @@ class LeadershipRefreshWorker:
                 self._analysis_wake.set()
 
     def _analyze(self, report_month: date) -> None:
+        assert self.analysis_service is not None
         self.analysis_service.analyze_leadership(
             self.service.fetch(report_month), force=True, publish_latest=True
         )

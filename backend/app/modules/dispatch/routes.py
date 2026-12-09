@@ -4,7 +4,10 @@ import ipaddress
 from datetime import date
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.exceptions import HTTPException
+from fastapi.param_functions import Depends, Query
+from fastapi.routing import APIRouter
+from starlette.requests import Request
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.api.workloads import query_requests

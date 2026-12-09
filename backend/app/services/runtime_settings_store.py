@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import re
 import tempfile
+from collections.abc import Mapping
 from pathlib import Path
 from threading import RLock
 
@@ -33,7 +34,7 @@ def _dotenv_quote(value: object) -> str:
     return "'" + text.replace("\\", "\\\\").replace("'", "\\'") + "'"
 
 
-def write_runtime_env(path: Path, values: dict[str, object]) -> None:
+def write_runtime_env(path: Path, values: Mapping[str, object]) -> None:
     with runtime_settings_lock, settings_file_lock(path):
         path.parent.mkdir(parents=True, exist_ok=True)
         original = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
@@ -43,7 +44,7 @@ def write_runtime_env(path: Path, values: dict[str, object]) -> None:
         for line in original:
             match = key_pattern.match(line)
             key = match.group(1) if match else None
-            if key in values:
+            if key is not None and key in values:
                 output.append(f"{key}={_dotenv_quote(values[key])}")
                 written.add(key)
             else:

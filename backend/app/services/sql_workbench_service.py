@@ -11,7 +11,7 @@ from sqlglot import exp, parse
 from sqlglot.errors import ParseError
 
 from app.config import Settings
-from app.database.sqlserver import SqlServerClient
+from app.database.sqlserver import SqlServerClient, SqlServerConfigurationError
 from app.core.request_cancellation import cancellable_cursor
 
 
@@ -71,8 +71,8 @@ def _json_value(value: Any) -> Any:
         return value
     if isinstance(value, Decimal):
         return float(value)
-    if isinstance(value, (date, datetime, time, UUID)):
-        return value.isoformat() if hasattr(value, "isoformat") else str(value)
+    if isinstance(value, (date, datetime, time)):
+        return value.isoformat()
     if isinstance(value, bytes):
         return value.hex()
     return str(value)
@@ -140,6 +140,8 @@ class SqlWorkbenchService:
         validated = self.validate(sql)
         limit = max(1, min(max_rows, self.settings.sql_workbench_max_rows))
         started = perf_counter()
+        if self.client is None:
+            raise SqlServerConfigurationError("SQL 工作台数据库连接未配置")
         with self.client.connect() as connection, cancellable_cursor(connection) as cursor:
             cursor.execute(validated.formatted_sql)
             if cursor.description is None:

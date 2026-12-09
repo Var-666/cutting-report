@@ -110,9 +110,10 @@ def valid_segment(segment: str) -> bool:
 
 def standard_instruction_segment(filename: str) -> str | None:
     basename = str(filename).strip().replace("\\", "/").split("/")[-1]
-    if standard_instruction_parameters(basename) is None:
+    match = STANDARD_INSTRUCTION_NAME.match(basename)
+    if match is None or standard_instruction_parameters(basename) is None:
         return None
-    segment = STANDARD_INSTRUCTION_NAME.match(basename).group("segment").upper()
+    segment = match.group("segment").upper()
     return segment if valid_segment(segment) else None
 
 
@@ -493,6 +494,7 @@ class CuttingDispatchService:
 
     def dispatch_trend(self, *, start_date: date, end_date: date, machine_ip: str | None = None) -> dict[str, Any]:
         sent_start, sent_end = self._sent_period(start_date, end_date)
+        assert sent_start is not None and sent_end is not None
         counts, completed, machines = self.dispatches.daily_dispatch_counts(sent_start=sent_start, sent_end=sent_end,
             timezone=self.settings.timezone, machine_ip=machine_ip)
         days = [start_date + timedelta(days=index) for index in range((end_date - start_date).days + 1)]

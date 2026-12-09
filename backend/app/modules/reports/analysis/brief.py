@@ -79,10 +79,11 @@ def add_candidates(context: dict, kind: str, records: list | None = None) -> dic
     else:
         records = records or []
         if records:
-            dates = Counter(production_day(r).isoformat() for r in records if production_day(r))
+            days = [day.isoformat() for row in records if (day := production_day(row)) is not None]
+            dates = Counter(days)
             context['daily_distribution'] = [dict(date=stamp, task_count=count) for stamp, count in sorted(dates.items())]
             add('C_production', 'production', '本期实际切割记录', ['F001', 'F002', 'F003'] if kind == 'workshop' else ['F001', 'F002', 'F005'],
-                [ref('date', production_day(r).isoformat()) for r in records if production_day(r)])
+                [ref('date', day) for day in days])
         if records and comparison.get('comparison_date'):
             production = next(candidate for candidate in candidates if candidate['id'] == 'C_production')
             production['boundary'] = '生产概况与周期变化合并叙述；只比较任务量，不推断效率或能耗改善。'

@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any, Iterable
 
 from app.config import Settings
-from app.database.sqlserver import SqlServerClient
+from app.database.sqlserver import SqlServerClient, SqlServerConfigurationError
 
 
 ALARM_COLUMNS = """
@@ -29,6 +29,11 @@ class SqlServerAlarmSource:
     def machine_nos(self) -> tuple[str, ...]:
         return self.settings.alarm_monitor_machine_nos
 
+    def _source(self) -> SqlServerClient:
+        if self.client is None:
+            raise SqlServerConfigurationError("告警数据库连接未配置")
+        return self.client
+
     def fetch_new(
         self, after_id: int, through_id: int, limit: int
     ) -> list[dict[str, Any]]:
@@ -36,7 +41,7 @@ class SqlServerAlarmSource:
             return []
         safe_limit = min(5000, max(1, int(limit)))
         placeholders = ",".join("?" for _ in self.machine_nos)
-        return self.client.fetch_all(
+        return self._source().fetch_all(
             f"""
             SELECT TOP {safe_limit} {ALARM_COLUMNS}
             FROM dbo.alarm_info
@@ -67,7 +72,7 @@ class SqlServerAlarmSource:
             return []
         safe_limit = min(5000, max(1, int(limit)))
         placeholders = ",".join("?" for _ in self.machine_nos)
-        return self.client.fetch_all(
+        return self._source().fetch_all(
             f"""
             SELECT TOP {safe_limit} {ALARM_COLUMNS}
             FROM dbo.alarm_info
@@ -86,7 +91,7 @@ class SqlServerAlarmSource:
         if not self.machine_nos:
             return 0
         placeholders = ",".join("?" for _ in self.machine_nos)
-        rows = self.client.fetch_all(
+        rows = self._source().fetch_all(
             f"""
             SELECT COALESCE(MAX(ALARM_INFO_ID), 0) AS latest_id
             FROM dbo.alarm_info
@@ -105,7 +110,7 @@ class SqlServerAlarmSource:
             chunk = ids[start : start + 500]
             placeholders = ",".join("?" for _ in chunk)
             rows.extend(
-                self.client.fetch_all(
+                self._source().fetch_all(
                     f"""
                     SELECT {ALARM_COLUMNS}
                     FROM dbo.alarm_info

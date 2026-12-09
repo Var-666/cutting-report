@@ -7,10 +7,10 @@ from contextlib import closing
 from itertools import islice
 from datetime import date, datetime, timedelta
 from decimal import Decimal
-from typing import Any, Iterable, Iterator
+from typing import Any, Generator, Iterable
 
 from app.config import Settings
-from app.database.sqlserver import SqlServerClient
+from app.database.sqlserver import SqlServerClient, SqlServerConfigurationError
 from app.services.sql_workbench_service import SqlWorkbenchService
 from app.modules.cutting.range_reports import validate_report_range
 from app.core.report_deadline import ensure_time_remaining
@@ -143,7 +143,7 @@ class CustomReportService:
         parameters: dict[str, Any] | None = None,
         period_start: date | None = None,
         period_end: date | None = None,
-    ) -> Iterator[dict[str, Any]]:
+    ) -> Generator[dict[str, Any], None, None]:
         ensure_time_remaining()
         if period_start is not None or period_end is not None:
             if period_start is None or period_end is None:
@@ -157,6 +157,8 @@ class CustomReportService:
             project_code=project_code, ship_no=ship_no, parameters=parameters or {},
             period_start=period_start, period_end=period_end,
         )
+        if self.client is None:
+            raise SqlServerConfigurationError("自定义报表数据库连接未配置")
         source = self.client.iter_rows(sql, values)
         with closing(source):
             for index, row in enumerate(source, start=1):
@@ -243,7 +245,8 @@ class CustomReportService:
             "grid": {"left": 62, "right": 28, "bottom": 58, "top": 52},
             "xAxis": {
                 "type": "category",
-                "data": [str(row.get(category_field, index + 1)) for index, row in enumerate(rows)],
+                "data": [str(row.get(category_field, index + 1) if category_field is not None else index + 1)
+                         for index, row in enumerate(rows)],
                 "axisLabel": {"rotate": 25 if len(rows) > 8 else 0},
             },
             "yAxis": {"type": "value"},

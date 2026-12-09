@@ -69,10 +69,14 @@ class WorkshopService:
         return report, records
 
     def latest_production_date(self, on_or_before: date, user: dict):
+        if self.query_service is None:
+            raise RuntimeError('车间报表查询服务未配置')
         latest = self.query_service.latest_production_date(on_or_before)
         return {'report_date': latest.isoformat() if latest else None}
 
     def generate_daily_report(self, payload: ConfirmTaskRequest, user: dict):
+        if self.query_service is None:
+            raise RuntimeError('车间报表查询服务未配置')
         bundle = self.query_service.prepare_workshop_data(payload.report_date)
         now = datetime.now(ZoneInfo(self.settings.timezone)).isoformat(timespec='seconds')
         report = self.reports.sync_daily_report(report_date=payload.report_date.isoformat(), source_mode=self.settings.effective_data_source_mode, records=bundle.workshop_records, user=user, now=now, scope_machine_no=self.settings.report_machine_no)
@@ -81,6 +85,8 @@ class WorkshopService:
     def list_tasks(self, report_date: date, project_name: str | None, confirmation_status: Literal['all', 'confirmed', 'unconfirmed'], sort_mode: Literal['manager', 'worker'], page: int, page_size: int, warmup: bool, user: dict):
         report, records = self._records_for_date(report_date)
         if warmup and (report is None or not report['item_count']):
+            if self.query_service is None:
+                raise RuntimeError('车间报表查询服务未配置')
             self.query_service.prepare_workshop_data(report_date)
         if report is None:
             return {
@@ -131,6 +137,8 @@ class WorkshopService:
         }
 
     def list_range_tasks(self, start_date: date, end_date: date, project_name: str | None, confirmation_status: Literal['all', 'confirmed', 'unconfirmed'], page: int, page_size: int, task_id: str | None = None, refresh: bool = False):
+        if self.range_report_service is None:
+            raise RuntimeError('车间区间报表服务未配置')
         metadata = None
         if self.report_provider is not None and self.report_provider.snapshot_service is not None:
             bundle, metadata = self.report_provider.workshop_source(start_date, end_date, force=refresh)

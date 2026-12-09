@@ -34,7 +34,7 @@ def _waiting_hours(window: Window, rows: list[dict], running: dict[int, Decimal]
         spans.sort()
         if any(left[1] > right[0] for left, right in zip(spans, spans[1:])) or used[station] > running[station]:
             return None
-    return (sum(running.values()) - sum(used.values())) / 3600
+    return (sum(running.values(), Decimal(0)) - sum(used.values(), Decimal(0))) / 3600
 
 
 def read_production_welding(

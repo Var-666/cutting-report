@@ -1,5 +1,5 @@
 """Bound blocking HTTP work without borrowing FastAPI's default thread tokens."""
-from functools import wraps
+from functools import partial, wraps
 from inspect import signature
 from collections import deque
 import logging
@@ -7,9 +7,11 @@ from threading import BoundedSemaphore, Event, Lock
 from time import monotonic
 from typing import Any, Callable
 
-from anyio import CapacityLimiter, create_task_group, fail_after, get_cancelled_exc_class, sleep, sleep_forever, to_thread
+# AnyIO exposes these public names through its lazy package exports.
+from anyio import CapacityLimiter, create_task_group, fail_after, get_cancelled_exc_class, sleep, sleep_forever, to_thread  # pyright: ignore[reportPrivateImportUsage]
 from anyio.lowlevel import checkpoint_if_cancelled
-from fastapi import HTTPException, Request
+from fastapi.exceptions import HTTPException
+from starlette.requests import Request
 
 from app.core.request_cancellation import SqlRequestCancelled, current_request_id, sql_request_cancellations
 from app.api.runtime import request_settings
@@ -158,11 +160,14 @@ class RequestWorkload:
                 if self.max_waiters:
                     logger.info('workload finished request_id=%s operation=%s elapsed_ms=%d', current_request_id.get(), getattr(operation, '__name__', type(operation).__name__), round((monotonic() - queued_at) * 1000))
 
+        cancelled: type[BaseException] = get_cancelled_exc_class()
+        error: Exception | None = None
         try:
             async def watch_disconnect():
                 try:
                     if request is None:
                         await sleep_forever()
+                        return
                     while True:
                         if await request.is_disconnected():
                             sql_request_cancellations.cancel(current_request_id.get())
@@ -173,7 +178,6 @@ class RequestWorkload:
                         sql_request_cancellations.cancel(current_request_id.get())
             async with create_task_group() as group:
                 group.start_soon(watch_disconnect)
-                error = None
                 try:
                     result = await to_thread.run_sync(execute, limiter=self._threads)
                 # Propagate endpoint exceptions outside the AnyIO group to keep their HTTP mapping.
@@ -185,7 +189,7 @@ class RequestWorkload:
             if error is not None:
                 raise error
             return result
-        except get_cancelled_exc_class():
+        except cancelled:
             sql_request_cancellations.cancel(current_request_id.get())
             raise
         finally:
@@ -198,18 +202,19 @@ class RequestWorkload:
         @wraps(endpoint)
         async def run(*args: Any, **kwargs: Any) -> Any:
             return await self.run_sync(endpoint, *args, **kwargs)
-        run.__signature__ = signature(endpoint, eval_str=True)
+        setattr(run, "__signature__", signature(endpoint, eval_str=True))
         return run
 
 
 def build_workloads(settings: Settings, sql_capacity: SqlCapacity) -> dict[str, RequestWorkload]:
-    queue = dict(max_waiters=settings.http_max_waiters, queue_timeout_seconds=settings.sql_queue_timeout_seconds)
+    workload = partial(RequestWorkload, max_waiters=settings.http_max_waiters,
+                       queue_timeout_seconds=settings.sql_queue_timeout_seconds)
     return {
-        'query': RequestWorkload(settings.http_query_max_concurrent, "报表查询", sql_capacity=sql_capacity, **queue),
-        'snapshot': RequestWorkload(settings.http_snapshot_max_concurrent, "快照读取", **queue),
-        'analysis': RequestWorkload(settings.http_analysis_max_concurrent, "智能分析", **queue),
-        'pdf': RequestWorkload(settings.http_pdf_max_concurrent, "PDF 导出", **queue),
-        'authentication': RequestWorkload(settings.http_auth_max_concurrent, "身份验证", **queue),
+        'query': workload(settings.http_query_max_concurrent, "报表查询", sql_capacity=sql_capacity),
+        'snapshot': workload(settings.http_snapshot_max_concurrent, "快照读取"),
+        'analysis': workload(settings.http_analysis_max_concurrent, "智能分析"),
+        'pdf': workload(settings.http_pdf_max_concurrent, "PDF 导出"),
+        'authentication': workload(settings.http_auth_max_concurrent, "身份验证"),
     }
 
 
@@ -240,7 +245,7 @@ class WorkloadRoute:
                 workload = snapshot_requests if local_when and local_when(request) else self
                 return await workload.run_sync(endpoint, *args, _request=request, **kwargs)
 
-            run.__signature__ = signature(endpoint, eval_str=True)
+            setattr(run, "__signature__", signature(endpoint, eval_str=True))
             register(run)
             return endpoint
         return decorate

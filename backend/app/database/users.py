@@ -31,9 +31,9 @@ class UserRepository(PostgresRepository):
     def admin_count(self) -> int:
         with self.connect() as connection:
             return int(
-                connection.execute(
+                next(connection.execute(
                     "SELECT COUNT(*) AS count FROM users WHERE role = 'admin'"
-                ).fetchone()['count']
+                ))['count']
             )
 
     def create_user(
@@ -70,6 +70,7 @@ class UserRepository(PostgresRepository):
                 ).fetchone()
         except IntegrityError as exc:
             raise ValueError("登录账号已存在") from exc
+        assert row is not None
         return self.public_user(row)
 
     def bootstrap_admin(
@@ -78,9 +79,9 @@ class UserRepository(PostgresRepository):
         user_id = f"usr_{uuid4().hex[:16]}"
         with self.connect() as connection:
             lock_key(connection, 'users:admin-membership')
-            if connection.execute(
+            if next(connection.execute(
                 "SELECT COUNT(*) AS count FROM users WHERE role = 'admin'"
-            ).fetchone()['count']:
+            ))['count']:
                 raise AuthenticationError("系统已经完成账号初始化")
             connection.execute(
                 """
@@ -101,6 +102,7 @@ class UserRepository(PostgresRepository):
             row = connection.execute(
                 "SELECT * FROM users WHERE user_id = %s", (user_id,)
             ).fetchone()
+        assert row is not None
         return self.public_user(row)
 
     def authenticate(self, username: str, password: str) -> dict[str, Any]:
@@ -176,6 +178,7 @@ class UserRepository(PostgresRepository):
             saved = connection.execute(
                 "SELECT * FROM users WHERE user_id = %s", (user_id,)
             ).fetchone()
+        assert saved is not None
         return self.public_user(saved)
 
     def list_users(self) -> list[dict[str, Any]]:
@@ -333,6 +336,7 @@ class UserRepository(PostgresRepository):
             saved = connection.execute(
                 "SELECT * FROM users WHERE user_id = %s", (user_id,)
             ).fetchone()
+        assert saved is not None
         return self.public_user(saved)
 
     def revoke_external_admin(
@@ -354,9 +358,9 @@ class UserRepository(PostgresRepository):
                 raise ValueError("应急管理员不能在此撤销")
             if target["user_id"] == operator["user_id"]:
                 raise ValueError("不能撤销当前登录管理员自己的权限")
-            if connection.execute(
+            if next(connection.execute(
                 "SELECT COUNT(*) AS count FROM users WHERE role = 'admin' AND active = 1"
-            ).fetchone()['count'] <= 1:
+            ))['count'] <= 1:
                 raise ValueError("必须至少保留一个有效管理员")
 
             connection.execute(
@@ -382,4 +386,5 @@ class UserRepository(PostgresRepository):
             saved = connection.execute(
                 "SELECT * FROM users WHERE user_id = %s", (user_id,)
             ).fetchone()
+        assert saved is not None
         return self.public_user(saved)

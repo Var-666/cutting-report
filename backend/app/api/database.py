@@ -10,7 +10,10 @@ from datetime import date
 from time import perf_counter
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi.exceptions import HTTPException
+from fastapi.param_functions import Depends, Header
+from fastapi.routing import APIRouter
+from starlette.requests import Request
 from pydantic import BaseModel, Field, SecretStr, field_validator
 
 from app.core.report_deadline import ReportOperationTimeout
@@ -214,6 +217,8 @@ def test_welding_connection(payload: WeldingConnectionRequest, request: Request)
     context = runtime_state(request)
     line_id = request.headers.get("X-Production-Line")
     try:
+        if line_id is None:
+            raise ValueError("产线未登记")
         line = context.catalog.get(line_id)
         if line.type != "welding":
             raise ValueError("请选择焊接产线")

@@ -1,6 +1,9 @@
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.exceptions import HTTPException
+from fastapi.param_functions import Depends
+from fastapi.routing import APIRouter
+from starlette.requests import Request
 
 from app.api.auth import require_user
 from app.config import Settings

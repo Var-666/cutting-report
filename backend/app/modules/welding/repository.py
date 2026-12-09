@@ -1,5 +1,4 @@
 """Read-only welding queries; business SQL stays separate from MySQL connections."""
-# pyright: basic
 from __future__ import annotations
 
 import json

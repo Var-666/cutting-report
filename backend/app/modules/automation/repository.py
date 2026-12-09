@@ -1,14 +1,13 @@
 from __future__ import annotations
 
 import json
-from psycopg import Connection
 from psycopg.errors import LockNotAvailable, UniqueViolation
 from psycopg.types.json import Jsonb
 
 from typing import Any
 from uuid import uuid4
 
-from app.database.postgres import PostgresDatabase, PostgresRepository
+from app.database.postgres import PostgresDatabase, PostgresRepository, StateConnection
 from app.modules.automation.contracts import PRODUCTION_LAYOUT_RUN
 from app.modules.automation.delivery_repository import DeliveryRepository
 from app.modules.automation.run_state import read_run, update_run
@@ -19,7 +18,7 @@ class AutomationRepository(PostgresRepository):
         self,
         database: PostgresDatabase,
         *,
-        connection: Connection | None = None,
+        connection: StateConnection | None = None,
     ) -> None:
         super().__init__(database, connection=connection)
         self.deliveries = DeliveryRepository(database, connection=connection)
@@ -56,7 +55,9 @@ class AutomationRepository(PostgresRepository):
                     Jsonb(data["query_window"]) if data.get("query_window") else None, data.get("message_body", ""),
                 ),
             )
-        return self.get_schedule(schedule_id)
+        saved = self.get_schedule(schedule_id)
+        assert saved is not None
+        return saved
 
     def update_schedule(self, schedule_id: str, data: dict[str, Any], *, now: str) -> dict | None:
         with self.connect() as connection:
@@ -298,14 +299,14 @@ class AutomationRepository(PostgresRepository):
 
     def summary(self) -> dict[str, int]:
         with self.connect() as connection:
-            schedule = connection.execute(
+            schedule = next(connection.execute(
                 """
                 SELECT COUNT(*) AS total,
                        SUM(CASE WHEN enabled = 1 THEN 1 ELSE 0 END) AS enabled
                 FROM report_schedules
                 """
-            ).fetchone()
-            delivery = connection.execute(
+            ))
+            delivery = next(connection.execute(
                 """
                 SELECT COUNT(*) AS total,
                        SUM(CASE WHEN status = 'sent' THEN 1 ELSE 0 END) AS sent,
@@ -314,7 +315,7 @@ class AutomationRepository(PostgresRepository):
                        SUM(CASE WHEN status = 'unknown' THEN 1 ELSE 0 END) AS unknown
                 FROM email_deliveries
                 """
-            ).fetchone()
+            ))
         return {
             "schedule_total": int(schedule["total"] or 0),
             "schedule_enabled": int(schedule["enabled"] or 0),

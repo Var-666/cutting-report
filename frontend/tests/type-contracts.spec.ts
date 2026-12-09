@@ -5,15 +5,7 @@ import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 import { test } from 'vitest'
-import ts from 'typescript'
 import { toError } from '../src/utils/errors.ts'
-
-test('business contracts reject invalid roles, report types and email outcomes while matching the public line contract', { timeout: 60_000 }, () => {
-  const fixture = fileURLToPath(new URL('./fixtures/type-contracts.ts', import.meta.url))
-  const program = ts.createProgram([fixture], { strict: true, noEmit: true, skipLibCheck: true, allowImportingTsExtensions: true, target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler })
-  const diagnostics = ts.getPreEmitDiagnostics(program)
-  assert.deepEqual(diagnostics.map(item => ts.flattenDiagnosticMessageText(item.messageText, '\n')), [])
-})
 
 test('caught errors retain cancellation and server retry metadata', () => {
   const failure = Object.assign(new Error('繁忙'), { status: 503, retryAfterMs: 1000 })

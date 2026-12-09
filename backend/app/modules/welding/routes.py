@@ -7,7 +7,11 @@ from typing import Annotated, Literal, cast
 from time import monotonic
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi.exceptions import HTTPException
+from fastapi.param_functions import Depends, Query
+from fastapi.responses import Response
+from fastapi.routing import APIRouter
+from starlette.requests import Request
 from pydantic import ValidationError
 
 from app.api.auth import require_admin
@@ -220,10 +224,9 @@ def seam_export(request: Request, part_id: int):
     instance = service(request)
     with source_errors(), instance.repository.client.snapshot() as session:
         raw = instance.repository.part(session, part_id)
-        data = None if raw is None else instance.repository.seams(session, raw, 1, 100001)
-    if data is None:
-        raise HTTPException(status_code=404, detail='工件不存在')
-    rows, total, ambiguous = data
+        if raw is None:
+            raise HTTPException(status_code=404, detail='工件不存在')
+        rows, total, ambiguous = instance.repository.seams(session, raw, 1, 100001)
     if ambiguous:
         raise HTTPException(status_code=409, detail='工件关联待核实，暂不能导出焊缝')
     if total > 100000:

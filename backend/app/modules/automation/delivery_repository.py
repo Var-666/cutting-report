@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, LiteralString
 from uuid import uuid4
 
 from app.database.postgres import PostgresRepository, execution_owner, require_role_recovery
@@ -155,7 +155,11 @@ class DeliveryRepository(PostgresRepository):
                     next_attempt_at=now, now=now)
                 return
             run = read_run(connection, row['run_id'], for_update=True)
+            if run is None:
+                raise LookupError('邮件计划记录不存在，拒绝重新生成')
             old = MetadataRepository(self.database, connection=connection).get_job(run['report_id'])
+            if old is None:
+                raise LookupError('原报告任务不存在，拒绝重新生成')
             report_id = f'rpt_{uuid4().hex}'
             metadata = MetadataRepository(self.database, connection=connection, device_id=run['device_id'])
             metadata.create_job(report_id=report_id, device_id=run['device_id'], report_date=old['report_date'],
@@ -345,7 +349,7 @@ class DeliveryRepository(PostgresRepository):
         return True
 
     def list_deliveries(self, *, page: int, page_size: int, search: str = "") -> tuple[list[dict], int]:
-        source = """
+        source: LiteralString = """
             FROM email_deliveries AS d
             JOIN scheduled_report_runs AS r ON r.run_id = d.run_id
             JOIN reports AS p ON p.report_id = d.report_id
@@ -355,7 +359,7 @@ class DeliveryRepository(PostgresRepository):
             source += "WHERE strpos(lower(concat_ws(' ', r.schedule_name, d.subject, r.recipients_json)), lower(%s)) > 0"
             parameters = (search.strip(),)
         with self.connect() as connection:
-            total = int(connection.execute(f"SELECT COUNT(*) AS count {source}", parameters).fetchone()['count'])
+            total = int(next(connection.execute(f"SELECT COUNT(*) AS count {source}", parameters))['count'])
             rows = connection.execute(
                 f"""
                 SELECT d.*, r.schedule_name, r.report_type, r.report_date, r.trigger_type, r.query_start, r.query_end,

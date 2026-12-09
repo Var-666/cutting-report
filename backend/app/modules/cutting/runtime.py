@@ -80,7 +80,7 @@ class DeviceRuntime:
         return self.pipeline.range_service
 
     @property
-    def workers(self) -> tuple[LeadershipRefreshWorker, CurrentReportRefreshWorker, EnergyHistoryWorker, AlarmWorker]:
+    def workers(self) -> tuple[LeadershipRefreshWorker | CurrentReportRefreshWorker | EnergyHistoryWorker | AlarmWorker, ...]:
         return tuple(worker for worker in (self.leadership_refresh_worker, self.current_report_refresh_worker,
                 self.energy_history_worker, self.alarm_worker) if worker.thread is not None)
 

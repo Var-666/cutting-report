@@ -2,7 +2,7 @@
 from typing import Any
 
 from app.core.sql_capacity import sql_identity
-from app.database.sqlserver import SqlServerClient
+from app.database.sqlserver import SqlServerClient, SqlServerConfigurationError
 
 
 CONFIG_KEYS = (
@@ -19,6 +19,8 @@ class MagicBoxConfigRepository:
         self.client = client
 
     def configuration_rows(self) -> list[dict[str, Any]]:
+        if self.client is None:
+            raise SqlServerConfigurationError('魔盒配置数据源未配置')
         with sql_identity(None):
             return self.client.fetch_all(
                 """

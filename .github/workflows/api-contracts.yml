@@ -38,7 +38,7 @@ jobs:
           version: '0.13.6'
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
-      - run: uv sync --project backend --locked --no-build --python python
+      - run: uv sync --project backend --locked --no-build --extra sqlserver --python python
       - name: Initialize isolated PostgreSQL test roles
         run: >-
           docker exec -i

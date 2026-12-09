@@ -1,7 +1,10 @@
 from datetime import date
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.exceptions import HTTPException
+from fastapi.param_functions import Depends, Query
+from fastapi.routing import APIRouter
+from starlette.requests import Request
 
 from app.api.workloads import query_requests
 from app.api.devices import device_state

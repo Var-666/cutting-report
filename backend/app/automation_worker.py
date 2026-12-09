@@ -12,6 +12,7 @@ from app.config import Settings
 from app.database.postgres import execution_scope, ExecutionLeaseLost
 from app.core.operations_logging import configured_logging, event
 from app.runtime.application import build_runtime
+from app.services.operations_service import OperationsCollector
 from app.services.worker_status import role_health
 
 logger = logging.getLogger(__name__)
@@ -29,14 +30,17 @@ class AutomationProcess:
         self.owner = None
         self.stop_event = threading.Event()
         self._closed = False
-        self.operations_collector = None
+        self.operations_collector: OperationsCollector | None = None
         self._status_lock = threading.Lock()
         self._progress = {}
         self.threads = [threading.Thread(target=self._owned, args=(handler,), name=name, daemon=True)
                         for name,handler in [('automation-worker',self._automation_loop),('email-worker',self._email_loop)]]
 
     def scope(self):
-        return execution_scope(self.runtime.database, 'automation', self.owner)
+        owner = self.owner
+        if owner is None:
+            raise ExecutionLeaseLost('Automation 未持有执行租约')
+        return execution_scope(self.runtime.database, 'automation', owner)
 
     def _owned(self, handler):
         try:
@@ -72,14 +76,17 @@ class AutomationProcess:
             raise
 
     def _heartbeat(self):
+        owner = self.owner
+        if owner is None:
+            raise ExecutionLeaseLost('Automation 未持有执行租约')
         status = self.status()
         context = self.runtime.database_runtime.snapshot()
         status['sql_resources'] = context.database_sources.capacity.status(context.database_sources.configs())
         try:
-            status['configuration'] = self.runtime.configuration_diagnostics.observed(self.owner)
+            status['configuration'] = self.runtime.configuration_diagnostics.observed(owner)
         except (OSError, ValueError, RuntimeError):
             status['configuration'] = {'error': '配置快照暂不可用'}
-        if not self.repository.renew('automation',self.owner,ttl=self.LEASE_SECONDS,status=status):
+        if not self.repository.renew('automation',owner,ttl=self.LEASE_SECONDS,status=status):
             raise ExecutionLeaseLost('Automation 租约失效')
 
     def run(self):
@@ -176,10 +183,11 @@ def main():
     if args.health: return role_health(settings,'automation')
     with configured_logging(settings.logs_dir, 'automation', 'automation', settings.operations_log_retention_days) as logs:
         process = AutomationProcess(settings)
-        process.operations_collector = process.runtime.operations.collect(logs)
+        collector = process.runtime.operations.collect(logs)
+        process.operations_collector = collector
         for signum in (signal.SIGTERM, signal.SIGINT):
             signal.signal(signum, lambda *_: process.stop_event.set())
-        with process.operations_collector:
+        with collector:
             process.run()
     return 0
 

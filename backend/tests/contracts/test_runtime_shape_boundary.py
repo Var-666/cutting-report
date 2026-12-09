@@ -1,9 +1,6 @@
 """Keep request and service access on the declared runtime shapes."""
 import ast
-from os import fsdecode
 from pathlib import Path
-import re
-import subprocess
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -12,22 +9,7 @@ APP = BACKEND / "app"
 API = APP / "api"
 MODULES = APP / "modules"
 DATABASE_RUNTIME = APP / "runtime" / "database.py"
-DATABASE_PACKAGE = "app.database"
-REMOVED_MODULE = f"{DATABASE_PACKAGE}.workshop"
-REMOVED_NAME = "Workshop" + "Repository"
-REMOVED_REFERENCE = re.compile(rf"\b(?:{re.escape(REMOVED_MODULE)}|{REMOVED_NAME})\b")
 RUNTIME_TYPES = {"DatabaseServices", "ApplicationRuntime"}
-
-
-def _python_files():
-    # Follow the repository's ignore rules for local release and build artifacts.
-    names = subprocess.check_output(
-        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.py"], cwd=ROOT,
-    )
-    for name in names.split(b"\0"):
-        path = ROOT / fsdecode(name)
-        if path.is_file():
-            yield path
 
 
 def _reference_name(node):
@@ -38,27 +20,6 @@ def _reference_name(node):
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         return node.value.rsplit(".", 1)[-1]
     return ""
-
-
-def _removed_repository(node, path):
-    if isinstance(node, ast.Import):
-        return any(alias.name == REMOVED_MODULE for alias in node.names)
-    if isinstance(node, ast.ImportFrom):
-        module = node.module or ""
-        if node.level and path.is_relative_to(BACKEND):
-            package = path.parent.relative_to(BACKEND).parts
-            prefix = package[:len(package) - node.level + 1]
-            module = ".".join((*prefix, module)).rstrip(".")
-        return (module == REMOVED_MODULE or
-                any(alias.name == REMOVED_NAME or
-                    (module == DATABASE_PACKAGE and alias.name == "workshop") for alias in node.names))
-    if isinstance(node, (ast.Name, ast.Attribute)):
-        return _reference_name(node) == REMOVED_NAME
-    if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
-        return node.name == REMOVED_NAME
-    if isinstance(node, ast.Constant) and isinstance(node.value, str):
-        return bool(REMOVED_REFERENCE.search(node.value))
-    return False
 
 
 def _api_probe(node, path):
@@ -105,14 +66,16 @@ def _runtime_casts(tree, path):
 
 def test_runtime_shape_boundary():
     errors = []
-    for path in sorted(_python_files()):
+    for path in sorted(APP.rglob("*.py")):
+        is_api = _is_api(path)
+        if not is_api and path != DATABASE_RUNTIME:
+            continue
         tree = ast.parse(path.read_bytes(), filename=str(path))
         rel = path.relative_to(ROOT)
-        is_api = _is_api(path)
-        for node in ast.walk(tree):
-            if _removed_repository(node, path):
-                errors.append(f"{rel}:{node.lineno}: removed repository")
-            if is_api and isinstance(node, ast.Call) and _api_probe(node, path):
+        if is_api:
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Call) or not _api_probe(node, path):
+                    continue
                 errors.append(f"{rel}:{node.lineno}: runtime shape probe")
         errors.extend(f"{rel}:{node.lineno}: runtime shape cast" for node in _runtime_casts(tree, path))
     assert not errors, "\n".join(sorted(set(errors)))

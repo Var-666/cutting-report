@@ -4,6 +4,7 @@ import heapq
 import json
 import os
 import stat
+from typing import Any, Literal, overload, TypedDict
 
 from app.core.operations_logging import MAX_FILE_BYTES, MAX_INSTANCES, log_instance_suffix, log_paths, log_root
 from app.models.operations import LogFilters, LogRecord, LogSelection
@@ -11,6 +12,14 @@ from app.models.operations import LogFilters, LogRecord, LogSelection
 MAX_SCAN_BYTES = 64 * 1024 * 1024
 MAX_LINE_BYTES = 8192
 MAX_EXPORT_RECORDS = 2000
+
+
+class LogQueryPage(TypedDict):
+    items: list[dict[str, Any]]
+    next_cursor: str | None
+    coverage_warnings: list[str]
+    earliest_scanned_at: datetime | None
+    latest_scanned_at: datetime | None
 
 
 class OperationsLogQuery:
@@ -27,7 +36,16 @@ class OperationsLogQuery:
                           for row in result['items'])
         return content, warnings
 
-    def query(self, filters: LogFilters, *, totals=False, row_limit: int | None = None):
+    @overload
+    def query(self, filters: LogFilters, *, totals: Literal[False] = False,
+              row_limit: int | None = None) -> LogQueryPage: ...
+
+    @overload
+    def query(self, filters: LogFilters, *, totals: Literal[True],
+              row_limit: int | None = None) -> dict[str, int | bool] | None: ...
+
+    def query(self, filters: LogFilters, *, totals: bool = False,
+              row_limit: int | None = None) -> LogQueryPage | dict[str, int | bool] | None:
         limit = filters.limit if row_limit is None else row_limit
         cutoff = datetime.now(UTC) - timedelta(days=self.retention_days)
         issues = set()
@@ -125,5 +143,7 @@ class OperationsLogQuery:
             return dict(errors=errors, warnings=warnings, complete=not issues)
         rows = [json.loads(raw) for _, _, raw in sorted(results, reverse=True)[:limit]]
         cursor = f'{rows[-1]["timestamp"]}/{rows[-1]["id"]}' if len(results) > limit else None
-        return dict(items=rows, next_cursor=cursor, coverage_warnings=sorted(issues),
-                    earliest_scanned_at=earliest, latest_scanned_at=latest)
+        return {
+            'items': rows, 'next_cursor': cursor, 'coverage_warnings': sorted(issues),
+            'earliest_scanned_at': earliest, 'latest_scanned_at': latest,
+        }

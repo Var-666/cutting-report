@@ -75,5 +75,5 @@ class WeldingReportPipeline:
         except (ReportPipelineCancelled, ReportAnalysisPendingError, ExecutionLeaseLost):
             raise
         except Exception as exc:
-            exc.report_stage = stage
+            setattr(exc, 'report_stage', stage)
             raise

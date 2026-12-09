@@ -66,7 +66,7 @@ class ProductionLineInstance(ConfigModel):
         except (ValueError, ZoneInfoNotFoundError):
             raise ValueError("生产时区无效") from None
         if self.type == "cutting":
-            if not all((self.device_id, self.production_line_id, self.machine_no, self.alarm)):
+            if not self.device_id or not self.production_line_id or not self.machine_no or not self.alarm:
                 raise ValueError("切割线必须指定设备、生产线、机床和告警起点")
             if self.device_nos:
                 raise ValueError("切割线不使用焊接设备范围")
@@ -98,6 +98,7 @@ class ProductionLineCatalog(ConfigModel):
         scopes: dict[tuple[str, str], list[ProductionLineInstance]] = {}
         for line in self.lines:
             if line.type == "cutting":
+                assert line.device_id is not None and line.machine_no is not None
                 if line.device_id.casefold() in physical:
                     raise ValueError("物理设备不能重复登记")
                 physical.add(line.device_id.casefold())
@@ -112,6 +113,7 @@ class ProductionLineCatalog(ConfigModel):
             siblings = scopes.setdefault((line.type, line.source_key), [])
             for other in siblings:
                 if line.type == "cutting":
+                    assert line.machine_no is not None and other.machine_no is not None
                     own = {x.casefold() for x in (line.machine_no, *(line.energy.equipment_ids if line.energy else ()))}
                     theirs = {x.casefold() for x in (other.machine_no, *(other.energy.equipment_ids if other.energy else ()))}
                     overlap = bool(own & theirs)

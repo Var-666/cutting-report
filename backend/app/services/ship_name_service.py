@@ -7,10 +7,11 @@ from app.core.request_cancellation import SqlRequestCancelled
 from app.core.report_deadline import ReportOperationTimeout
 from app.database.sqlserver import sqlserver_driver_errors
 from app.database.bm_projects import BmProjectRepository
+from app.models.domain import EquipmentRecord, SummaryBaseRecord, WorkshopRecord
 from app.modules.reports.query_cache import QueryCache
 
 logger = logging.getLogger(__name__)
-T = TypeVar('T')
+T = TypeVar('T', bound=EquipmentRecord | SummaryBaseRecord | WorkshopRecord)
 
 
 class ShipNameService:
@@ -19,7 +20,7 @@ class ShipNameService:
         self.cache_seconds = cache_seconds
         self._cache = QueryCache[dict[str, str | None]]()
 
-    def names_for(self, project_numbers: list[str], *, force: bool = False) -> dict[str, str | None] | None:
+    def names_for(self, project_numbers: list[str | None], *, force: bool = False) -> dict[str, str | None] | None:
         numbers = tuple(sorted({number.strip().upper() for number in project_numbers if number and number.strip()}))
         if not numbers:
             return {}

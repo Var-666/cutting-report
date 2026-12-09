@@ -2,6 +2,7 @@
 from datetime import datetime, timedelta
 from hashlib import sha256
 import json
+from typing import LiteralString
 from uuid import uuid4
 
 from psycopg.types.json import Jsonb
@@ -108,7 +109,7 @@ class OperationsRepository(PostgresRepository):
         with self.connect() as connection:
             self._limits(connection)
             # Web and Scheduler both observe. Only one committed observer per window counts.
-            if not connection.execute("SELECT pg_try_advisory_xact_lock(740314010) AS locked").fetchone()['locked']:
+            if not next(connection.execute("SELECT pg_try_advisory_xact_lock(740314010) AS locked"))['locked']:
                 return
             if not connection.execute("""
                 INSERT INTO operations_samples(sample_key,healthy,bucket,streak) VALUES ('cycle',true,%s,1)
@@ -129,6 +130,7 @@ class OperationsRepository(PostgresRepository):
                             THEN LEAST(100, operations_samples.streak+1) ELSE 1 END
                     RETURNING streak
                 """, (sample_key, healthy, bucket)).fetchone()
+                assert state is not None
                 if state['streak'] >= 2:
                     if healthy:
                         self._recover(connection, item, evidence)
@@ -145,18 +147,21 @@ class OperationsRepository(PostgresRepository):
                     """, (row['recovered_at'], row['evidence'], row['fingerprint'], row['recovered_at']))
 
     def list(self, filters: IncidentFilters):
-        where = ['last_seen_at <= %s']
-        values = [filters.end]
+        where: list[LiteralString] = ['last_seen_at <= %s']
+        values: list[datetime | str] = [filters.end]
         start = filters.start
         if start is None and filters.status not in ('open', 'acknowledged'):
             start = filters.end - timedelta(days=30)
         if start is not None:
             where.append('last_seen_at >= %s')
             values.append(start)
-        for name, value in (('status', filters.status), ('level', filters.level), ('component', filters.component),
-                            ('line_id', filters.line_id), ('error_code', filters.error_code)):
+        predicates: tuple[tuple[LiteralString, str | None], ...] = (
+            ('status=%s', filters.status), ('level=%s', filters.level), ('component=%s', filters.component),
+            ('line_id=%s', filters.line_id), ('error_code=%s', filters.error_code),
+        )
+        for predicate, value in predicates:
             if value is not None:
-                where.append(f'{name}=%s')
+                where.append(predicate)
                 values.append(value)
         if filters.min_level == 'ERROR':
             where.append("level IN ('ERROR', 'CRITICAL')")
@@ -166,7 +171,7 @@ class OperationsRepository(PostgresRepository):
         clause = ' AND '.join(where)
         with self.connect(repeatable_read=True) as connection:
             self._limits(connection)
-            total = connection.execute(f'SELECT count(*) AS count FROM system_incidents WHERE {clause}', values).fetchone()['count']
+            total = next(connection.execute(f'SELECT count(*) AS count FROM system_incidents WHERE {clause}', values))['count']
             rows = connection.execute(f'SELECT * FROM system_incidents WHERE {clause} ORDER BY last_seen_at DESC,incident_id DESC LIMIT %s OFFSET %s',
                                       (*values, filters.page_size, (filters.page - 1) * filters.page_size)).fetchall()
         return dict(items=rows, total=total, page=filters.page, page_size=filters.page_size)
@@ -174,12 +179,12 @@ class OperationsRepository(PostgresRepository):
     def has_pending_incident(self) -> bool:
         with self.connect() as connection:
             self._limits(connection)
-            return connection.execute("SELECT EXISTS (SELECT 1 FROM system_incidents WHERE status='open') AS pending").fetchone()['pending']
+            return next(connection.execute("SELECT EXISTS (SELECT 1 FROM system_incidents WHERE status='open') AS pending"))['pending']
 
     def summary(self):
         with self.connect(repeatable_read=True) as connection:
             self._limits(connection)
-            count = connection.execute("SELECT count(*) AS n FROM system_incidents WHERE status='open'").fetchone()['n']
+            count = next(connection.execute("SELECT count(*) AS n FROM system_incidents WHERE status='open'"))['n']
             rows = connection.execute('SELECT * FROM system_incidents ORDER BY last_seen_at DESC,incident_id DESC LIMIT 10').fetchall()
             recurring = connection.execute('''SELECT * FROM system_incidents
                 WHERE recovered_at IS NULL AND occurrences>1
@@ -224,11 +229,11 @@ class OperationsRepository(PostgresRepository):
                   (SELECT status FROM email_deliveries WHERE status IN ('failed','unknown','retry_wait','pending','sending')
                       AND (status<>'failed' OR updated_at >= %s) LIMIT 10001) e GROUP BY status
             """, (now, now, now)).fetchall()
-            pressure = connection.execute("""
+            pressure = next(connection.execute("""
                 SELECT
                   EXISTS(SELECT 1 FROM background_tasks WHERE status IN ('pending','deferred') AND next_attempt < extract(epoch FROM now())-%s) AS queue_late,
                   EXISTS(SELECT 1 FROM background_tasks WHERE status='running' AND updated_at < extract(epoch FROM now())-%s) AS task_stalled
-            """, (stall_seconds, stall_seconds)).fetchone()
+            """, (stall_seconds, stall_seconds)))
         return rows, pressure
 
     def business_status(self, since, error_codes: dict[tuple[str, str], str]):
@@ -342,7 +347,7 @@ class OperationsRepository(PostgresRepository):
     def related(self, kind, identifier):
         # Only state and identifiers cross this boundary. Operational errors and
         # business payloads from the originating repositories remain private.
-        queries = {
+        queries: dict[str, LiteralString] = {
             'reports': """SELECT report_id AS id,status,device_id AS line_id,report_id,report_type AS stage
                           FROM report_jobs WHERE report_id=%s""",
             'background': """SELECT task_id AS id,status,device_id AS line_id,NULL AS report_id,kind AS stage

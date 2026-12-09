@@ -32,9 +32,7 @@ class QueryCache(Generic[_CachedResult]):
             now = monotonic()
             with self._lock:
                 cached = self._entries.get(key)
-                cache_is_fresh = cached and cached[0] > now
-                refreshed_after_request = cached and cached[1] >= requested_at
-                if (not force and cache_is_fresh) or refreshed_after_request:
+                if cached is not None and ((not force and cached[0] > now) or cached[1] >= requested_at):
                     return cached[2]
             result = loader()
             created_at = monotonic()

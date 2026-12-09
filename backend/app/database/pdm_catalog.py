@@ -1,13 +1,12 @@
 from dataclasses import replace
-from typing import Any, Sequence
+from typing import Any, LiteralString, Sequence
 
-from psycopg import Connection
 from psycopg.types.json import Jsonb
 
 from app.config import Settings
 from app.database.condition_fields import fields_for
 from app.database.condition_query import compile_conditions, prepare_sort
-from app.database.postgres import PostgresDatabase, PostgresRepository, lock_key
+from app.database.postgres import PostgresDatabase, PostgresRepository, lock_key, StateConnection
 from app.models.conditions import ConditionError, ConditionGroup, FieldSpec, SortRule
 
 
@@ -22,7 +21,7 @@ class CatalogSnapshotOmission(ValueError):
 CATALOG_PUBLICATION_LOCK = 'pdm-catalog-publication'
 
 
-def _publication_revision(connection: Connection, request_id: str, revision: int, payload_hash: str) -> int | None:
+def _publication_revision(connection: StateConnection, request_id: str, revision: int, payload_hash: str) -> int | None:
     receipt = connection.execute(
         'SELECT revision, payload_hash FROM pdm_catalog_snapshots WHERE snapshot_id=%s', (request_id,),
     ).fetchone()
@@ -47,7 +46,7 @@ FILE_COLUMNS = '''f.payload || jsonb_build_object(
 ) AS item'''
 
 
-def postgres_file_suffix(column: str) -> str:
+def postgres_file_suffix(column: LiteralString) -> LiteralString:
     basename = f"regexp_replace(replace(rtrim({column}), chr(92), '/'), '^.*/', '')"
     return f"lower(substring({basename} from '.([.][^.]+)$'))"
 
@@ -56,7 +55,7 @@ FILE_FORMAT = "COALESCE({}, {})".format(
     postgres_file_suffix("f.document_no"), postgres_file_suffix("f.payload->>'file_path'"),
 )
 
-SEARCH_COLUMNS = {
+SEARCH_COLUMNS: dict[str, LiteralString] = {
     'document_id': 'f.document_id', 'project_id': 'f.project_id', 'catalog_id': 'f.catalog_id',
     'catalog_title': 'c.title', 'catalog_parent_id': 'c.parent_id',
     'catalog_type': "c.payload->>'catalog_type'", 'classification_type': "c.payload->>'classification_type'",
@@ -65,7 +64,7 @@ SEARCH_COLUMNS = {
 }
 
 
-def _search_column(field: FieldSpec) -> str:
+def _search_column(field: FieldSpec) -> LiteralString:
     key = field.source_key or field.key
     return SEARCH_COLUMNS.get(key, f"f.payload->>'{key}'")
 
@@ -195,7 +194,7 @@ class PostgresPdmCatalogRepository(PostgresRepository):
             row = connection.execute(f'SELECT {FILE_COLUMNS} {FILE_FROM} WHERE f.document_id=%s', (document_id,)).fetchone()
         return row['item'] if row else None
 
-    def _list_files(self, where: str, parameters: Sequence[Any], order: str, page: int, page_size: int) -> tuple[list[dict[str, Any]], int]:
+    def _list_files(self, where: LiteralString, parameters: Sequence[Any], order: LiteralString, page: int, page_size: int) -> tuple[list[dict[str, Any]], int]:
         offset = (page - 1) * page_size
         with self.connect(repeatable_read=True) as connection:
             count = connection.execute(f'SELECT count(*) AS total {FILE_FROM} WHERE {where}', parameters).fetchone()
@@ -212,7 +211,7 @@ class PostgresPdmCatalogRepository(PostgresRepository):
 
     def list_files(self, project_id: str, *, catalog_id: str | None, status: str, keyword: str,
                    page: int, page_size: int, file_format: str = "") -> tuple[list[dict[str, Any]], int]:
-        clauses = ['f.project_id=%s']
+        clauses: list[LiteralString] = ['f.project_id=%s']
         parameters = [project_id]
         if catalog_id:
             clauses.append('f.catalog_id=%s')

@@ -5,6 +5,7 @@ from copy import copy
 from dataclasses import dataclass, field, fields, replace
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Callable
+from pydantic import SecretStr
 
 from app.config import LOADED_SOURCES, Settings
 from app.configuration_sources import configured_sql_sources
@@ -90,12 +91,12 @@ def parse_database_settings(base: Settings, values: dict[str, object], *, curren
                 changes[flag] = changes.get(source, getattr(base, source)) in connected
     updated = replace(base, **changes)
     if 'LLM_MODEL' in values:
-        model = LlmConfigurationRequest(
-            enabled=values.get('LLM_ENABLED', base.llm_enabled),
-            base_url=values.get('LLM_BASE_URL', base.llm_base_url),
-            api_key=values.get('LLM_API_KEY') or base.llm_api_key,
-            model=values['LLM_MODEL'],
-        )
+        model = LlmConfigurationRequest.model_validate({
+            'enabled': values.get('LLM_ENABLED', base.llm_enabled),
+            'base_url': values.get('LLM_BASE_URL', base.llm_base_url),
+            'api_key': values.get('LLM_API_KEY') or base.llm_api_key,
+            'model': values['LLM_MODEL'],
+        })
         if model.enabled and not model.model:
             raise ValueError('模型 ID 不能为空')
         key = model.api_key.get_secret_value() if model.api_key is not None else ''
@@ -226,7 +227,7 @@ class DatabaseRuntime:
                     password = self._context.database_sources.get(payload.id).password.get_secret_value()
             except SourceNotFound:
                 password = ''
-        return DatabaseSourceConfig(**payload.model_dump(exclude={'password'}), password=password)
+        return DatabaseSourceConfig(**payload.model_dump(exclude={'password'}), password=SecretStr(password))
 
     def save_source(self, payload: DatabaseSourceRequest, *, create: bool = False) -> None:
         path = self._base.runtime_settings_env_path

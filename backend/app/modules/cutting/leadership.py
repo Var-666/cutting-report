@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from calendar import monthrange
+from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 import logging
@@ -67,7 +68,7 @@ class LeadershipReportService:
         self._cache_lock = Lock()
         self._query_cache = QueryCache[LeadershipReportResult]()
         self._cache: dict[tuple, tuple[float, float, LeadershipReportResult]] = {}
-        self.on_snapshot_saved = None
+        self.on_snapshot_saved: Callable[[], None] | None = None
 
     def fetch(
         self, report_month: date, *, force: bool = False

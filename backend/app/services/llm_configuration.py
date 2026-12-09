@@ -29,12 +29,12 @@ class LlmConfigurationService:
     def _saved(self) -> LlmConfigurationRequest:
         try:
             saved = read_runtime_env(self.settings.runtime_settings_env_path)
-            return LlmConfigurationRequest(
-                enabled=saved.get("LLM_ENABLED", self.settings.llm_enabled),
-                base_url=saved.get("LLM_BASE_URL", self.settings.llm_base_url),
-                model=saved.get("LLM_MODEL", self.settings.llm_model),
-                api_key=saved.get("LLM_API_KEY") or self.settings.llm_api_key,
-            )
+            return LlmConfigurationRequest.model_validate({
+                "enabled": saved.get("LLM_ENABLED", self.settings.llm_enabled),
+                "base_url": saved.get("LLM_BASE_URL", self.settings.llm_base_url),
+                "model": saved.get("LLM_MODEL", self.settings.llm_model),
+                "api_key": saved.get("LLM_API_KEY") or self.settings.llm_api_key,
+            })
         except (OSError, ValueError):
             raise RuntimeSettingsSaveError("模型配置无法读取，请检查运行配置文件") from None
 

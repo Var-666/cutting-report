@@ -4,8 +4,10 @@ import os
 import ipaddress
 import logging
 from contextvars import ContextVar
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from typing import TypeVar
 
 from app.configuration_sources import DEFAULT_ENERGY_API_URL, EXTERNAL_SWITCHES, PAGE_OWNED_SWITCHES, load_environment, resolve_external_settings
 
@@ -54,7 +56,10 @@ def warn_deprecated_environment() -> None:
         logging.getLogger(__name__).warning('以下环境变量已废弃并忽略：%s', ', '.join(sorted(keys)))
 
 
-def configuration_field(key, factory, *, hidden=False):
+T = TypeVar('T')
+
+
+def configuration_field(key: str, factory: Callable[[], T], *, hidden: bool = False) -> T:
     hidden = hidden or any(part in key for part in ("PASSWORD", "API_KEY", "TOKEN", "AUTHORIZATION", "COOKIE", "USERNAME"))
     return field(default_factory=factory, metadata={"env": key}, repr=not hidden)
 

@@ -9,7 +9,7 @@ from itertools import islice
 import json
 import logging
 import threading
-from typing import Protocol
+from typing import Callable, Protocol
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -115,7 +115,7 @@ class EnergyPeriodService:
         self.query_service = query_service
         self._lock = threading.RLock()
         self._month_sync_locks = [threading.Lock() for _ in range(12)]
-        self.on_snapshot_saved = None
+        self.on_snapshot_saved: Callable[[date, date], None] | None = None
 
     def now(self):
         stamp = self.clock()

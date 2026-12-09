@@ -43,14 +43,14 @@ class ReportCreateRequest(BaseModel):
             if {'query_start', 'query_end', 'comprehensive_devices', 'comprehensive_timezone',
                     'production_layout', 'comprehensive_welding'} & self.parameters.keys():
                 raise ValueError('自定义时段由邮件计划生成')
-            scope = WorkshopAnalysisScope(task_id=self.parameters.get('task_id'),
-                confirmation_status=self.parameters.get('confirmation_status', 'all'))
+            scope = WorkshopAnalysisScope.model_validate({'task_id': self.parameters.get('task_id'),
+                'confirmation_status': self.parameters.get('confirmation_status', 'all')})
             if scope.model_dump(exclude_defaults=True) and not {'period_start', 'period_end'} & self.model_fields_set:
                 raise ValueError('车间明细筛选须提供报表区间')
         start = self.period_start or self.report_date
-        end = self.period_end or start
         if start is None:
             raise ValueError("请选择报表开始日期")
+        end = self.period_end or start
         if end < start:
             raise ValueError("结束日期不能早于开始日期")
         if (end - start).days >= 366:

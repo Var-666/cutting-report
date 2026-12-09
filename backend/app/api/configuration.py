@@ -1,4 +1,7 @@
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.exceptions import HTTPException
+from fastapi.param_functions import Depends
+from fastapi.routing import APIRouter
+from starlette.requests import Request
 
 from app.api.runtime import application_state, request_settings
 from app.api.auth import require_admin

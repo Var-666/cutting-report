@@ -122,8 +122,8 @@ class WorkshopReportRepository(WorkshopScopeRepository):
                         (target['report_id'], day, canonical['report_id']))
                 connection.execute('DELETE FROM workshop_report_items WHERE report_item_id=ANY(%s)',
                     ([row['report_item_id'] for row in snapshots if row['report_item_id'] != canonical['report_item_id']],))
-                ordinal = connection.execute('SELECT COALESCE(MAX(ordinal),0)+1 AS ordinal FROM workshop_report_items WHERE report_id=%s',
-                    (target['report_id'],)).fetchone()['ordinal']
+                ordinal = next(connection.execute('SELECT COALESCE(MAX(ordinal),0)+1 AS ordinal FROM workshop_report_items WHERE report_id=%s',
+                    (target['report_id'],)))['ordinal']
                 connection.execute('''UPDATE workshop_report_items SET report_id=%s,production_date=%s,
                     ordinal=%s,snapshot_revision=%s WHERE report_item_id=%s''',
                     (target['report_id'], day, ordinal, max(row['snapshot_revision'] for row in snapshots) + 1, canonical['report_item_id']))
@@ -189,7 +189,7 @@ class WorkshopReportRepository(WorkshopScopeRepository):
         with self.connect() as connection:
             self.lock_scope(connection)
             repository = WorkshopReportRepository(self.database, connection=connection, scope_machine_no=self.scope_machine_no)
-            arguments = dict(
+            report = repository.populate_empty_daily_report(
                 report_date=report_date,
                 source_mode=source_mode,
                 records=records,
@@ -197,10 +197,12 @@ class WorkshopReportRepository(WorkshopScopeRepository):
                 now=now,
                 scope_machine_no=scope_machine_no,
             )
-            report = repository.populate_empty_daily_report(**arguments)
             if report is not None:
                 return report
-            return repository.create_daily_report(**arguments)
+            return repository.create_daily_report(
+                report_date=report_date, source_mode=source_mode, records=records,
+                user=user, now=now, scope_machine_no=scope_machine_no,
+            )
 
     def create_daily_report(
         self,
@@ -352,10 +354,10 @@ class WorkshopReportRepository(WorkshopScopeRepository):
                     with connection.cursor() as cursor:
                         cursor.executemany('UPDATE workshop_report_items SET ship_no = %s WHERE report_item_id = %s', ship_backfills)
                 if unique_records:
-                    ordinal = int(connection.execute(
+                    ordinal = int(next(connection.execute(
                         "SELECT COALESCE(MAX(ordinal), 0) AS count FROM workshop_report_items WHERE report_id = %s",
                         (report["report_id"],),
-                    ).fetchone()['count'])
+                    ))['count'])
                     with connection.cursor() as cursor:
                         cursor.executemany(
                             """

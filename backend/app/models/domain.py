@@ -196,7 +196,7 @@ class StatisticsResult:
 
 
 def to_primitive(value: Any) -> Any:
-    if is_dataclass(value):
+    if is_dataclass(value) and not isinstance(value, type):
         return {key: to_primitive(item) for key, item in asdict(value).items()}
     if isinstance(value, dict):
         return {key: to_primitive(item) for key, item in value.items()}

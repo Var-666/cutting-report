@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from random import uniform
 from time import monotonic, sleep
-from typing import Any
+from typing import Any, Protocol
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -51,7 +51,11 @@ class LlmRequestTimeout(TimeoutError):
 
 
 _BACKGROUND_LLM: ContextVar[bool] = ContextVar("background_llm", default=False)
-_GENERATION_PRIORITY: ContextVar[threading.Event | None] = ContextVar("generation_priority", default=None)
+class GenerationPriority(Protocol):
+    def is_set(self) -> bool: ...
+
+
+_GENERATION_PRIORITY: ContextVar[GenerationPriority | None] = ContextVar("generation_priority", default=None)
 
 
 def is_background_llm_work() -> bool:
@@ -59,7 +63,7 @@ def is_background_llm_work() -> bool:
 
 
 @contextmanager
-def generation_priority(foreground_waiting: threading.Event):
+def generation_priority(foreground_waiting: GenerationPriority):
     token = _GENERATION_PRIORITY.set(foreground_waiting)
     try:
         yield
@@ -260,7 +264,8 @@ def request_llm_json(
     outcome = "success"
     try:
         with operation_deadline(budget):
-            for attempt in range(1, 4):
+            attempt = 1
+            while True:
                 try:
                     with llm_capacity(settings, database):
                         ensure_time_remaining()
@@ -312,6 +317,7 @@ def request_llm_json(
                                    analysis_id, attempt + 1, round(delay * 1000))
                     with analysis_stage("retry_wait"):
                         _wait_for_retry(delay)
+                    attempt += 1
     except BaseException as exc:
         outcome = type(exc).__name__
         if isinstance(exc, Exception) and not isinstance(exc, SqlRequestCancelled):
@@ -422,7 +428,8 @@ class LlmService:
         url = self.settings.llm_base_url.rstrip("/") + "/chat/completions"
         with operation_deadline(self.settings.llm_queue_timeout_seconds + self.settings.llm_timeout), \
                 httpx.Client(timeout=self.settings.llm_timeout) as client:
-            for attempt in range(2):
+            attempt = 0
+            while True:
                 response_body = request_llm_json(self.settings, client, url, headers=headers,
                                                 database=self.database, payload=payload, scene=report_type)
                 try:
@@ -455,6 +462,7 @@ class LlmService:
                     payload['messages'].extend([{'role': 'assistant', 'content': raw_content},
                                                 {'role': 'user', 'content': feedback}])
                     analysis_observation(input_chars=len(user_content) + len(raw_content) + len(feedback))
+                    attempt += 1
 
     def _analysis_result(self, report_type: str, context: dict[str, Any], raw_content: Any) -> AnalysisResult:
         if not isinstance(raw_content, str) or len(raw_content) > self.settings.llm_max_output_chars:

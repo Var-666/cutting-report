@@ -19,7 +19,8 @@ class ProductionReportProvider(Protocol[Query]):
     version. ReportData metadata describes freshness; payload versions retain
     their existing business algorithms.
     """
-    report_types: tuple[str, ...]
+    @property
+    def report_types(self) -> tuple[str, ...]: ...
 
     def source_identity(self) -> str: ...
     def fetch_summary(self, report_type: str, query: Query, *, force: bool = False,
