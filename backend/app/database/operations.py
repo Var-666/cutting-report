@@ -7,6 +7,7 @@ from uuid import uuid4
 from psycopg.types.json import Jsonb
 
 from app.database.postgres import PostgresRepository, lock_key
+from app.models.operations import IncidentFilters
 
 INCIDENT_COLUMNS = ('error_code', 'level', 'component', 'role', 'instance_id',
                     'line_id', 'source_id', 'resource_id', 'message')
@@ -143,7 +144,7 @@ class OperationsRepository(PostgresRepository):
                         WHERE fingerprint=%s AND recovered_at IS NULL AND last_seen_at <= %s
                     """, (row['recovered_at'], row['evidence'], row['fingerprint'], row['recovered_at']))
 
-    def list(self, filters):
+    def list(self, filters: IncidentFilters):
         where = ['last_seen_at <= %s']
         values = [filters.end]
         start = filters.start
@@ -152,8 +153,8 @@ class OperationsRepository(PostgresRepository):
         if start is not None:
             where.append('last_seen_at >= %s')
             values.append(start)
-        for name in ('status', 'level', 'component', 'line_id', 'error_code'):
-            value = getattr(filters, name)
+        for name, value in (('status', filters.status), ('level', filters.level), ('component', filters.component),
+                            ('line_id', filters.line_id), ('error_code', filters.error_code)):
             if value is not None:
                 where.append(f'{name}=%s')
                 values.append(value)

@@ -86,13 +86,15 @@ class LogSelection(TimeFilters):
     task_id: str | None = Field(None, max_length=128)
     report_id: str | None = Field(None, max_length=128)
 
-    def matches(self, item: LogRecord):
-        for name in ('level', 'role', 'instance_id', 'component', 'line_id', 'error_code', 'resource_id', 'source_id',
-                     'request_id', 'analysis_id', 'task_id', 'report_id'):
-            value = getattr(self, name)
-            if name == 'request_id' and value is not None:
-                value = log_request_id(value) or value
-            if value is not None and getattr(item, name) != value:
+    def matches(self, item: LogRecord) -> bool:
+        for value, recorded in (
+            (self.level, item.level), (self.role, item.role), (self.instance_id, item.instance_id),
+            (self.component, item.component), (self.line_id, item.line_id), (self.error_code, item.error_code),
+            (self.resource_id, item.resource_id), (self.source_id, item.source_id),
+            (log_request_id(self.request_id) or self.request_id, item.request_id),
+            (self.analysis_id, item.analysis_id), (self.task_id, item.task_id), (self.report_id, item.report_id),
+        ):
+            if value is not None and recorded != value:
                 return False
         return self.keyword is None or self.keyword.casefold() in item.message.casefold()
 

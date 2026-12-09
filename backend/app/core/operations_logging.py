@@ -154,6 +154,8 @@ def _prune_inactive_segments(root: Path, cutoff: float) -> None:
 
 
 class PrivateRotatingFile(RotatingFileHandler):
+    failed = False
+
     def _open(self):
         fd = os.open(self.baseFilename, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
         if not stat.S_ISREG(os.fstat(fd).st_mode):
@@ -161,8 +163,8 @@ class PrivateRotatingFile(RotatingFileHandler):
             raise OSError('invalid operations log file')
         return os.fdopen(fd, 'a', encoding='utf-8')
 
-    def handleError(self, record):
-        if not getattr(self, 'failed', False):
+    def handleError(self, record: logging.LogRecord) -> None:
+        if not self.failed:
             self.failed = True
             print('operations: rolling log file write failed; see stdout', file=sys.stderr)
 
@@ -244,7 +246,7 @@ class OperationsLogging(logging.Handler):
                                     # Keep the current path reserved for this live writer.
                                     self.file.stream.truncate(0)
                         except FileNotFoundError:
-                            pass
+                            continue
                         except OSError:
                             print('operations: expired segment cleanup failed', file=sys.stderr)
                 try:
