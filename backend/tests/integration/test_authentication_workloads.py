@@ -15,7 +15,7 @@ from app.config import Settings
 from app.database import users as workshop
 from app.database.sessions import SessionRepository
 from app.database.users import UserRepository
-from app.main import app
+from tests.web_fixtures import app
 from app.modules.auth.worker import WorkerAuthService
 from tests.auth_fixtures import FakeSqlServerClient, enabled_settings as _enabled_settings, valid_row as _valid_row
 

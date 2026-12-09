@@ -16,7 +16,7 @@ from app.api import workloads
 from app.api.auth import require_admin, require_user
 from tests.line_fixtures import cutting_settings, as_line_services
 from app.device_config import ProductionLineCatalog
-from app.main import app
+from tests.web_fixtures import app
 from app.core.request_cancellation import SqlRequestCancelled
 
 

@@ -12,7 +12,7 @@ from time import perf_counter
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'backend'))
 
 from app.core.sql_capacity import SqlCapacity, sql_identity
-from app.config import Settings
+from app.configuration_loader import load_process_settings
 from app.device_config import load_line_catalog
 from app.database.mysql import MySqlClient
 from app.database.source_registry import DatabaseSourceRegistry
@@ -57,7 +57,7 @@ def main() -> int:
     parser.add_argument('--end', type=date.fromisoformat, required=True, help='typical production date YYYY-MM-DD')
     parser.add_argument('--runs', type=int, choices=range(1, 11), default=3)
     args = parser.parse_args()
-    cfg = Settings()
+    cfg = load_process_settings()
     line = load_line_catalog(cfg.production_lines_json).get(args.line_id)
     if line.type != 'welding' or not line.enabled:
         parser.error('请选择已启用的焊接产线')

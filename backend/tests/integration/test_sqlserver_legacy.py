@@ -86,8 +86,12 @@ def connect(connection_string, **options):
     assert all(item['executing'] == item['waiting'] == 0 for item in resource.status()['items'])
 
 
-def test_isolated_query_preserves_values_credentials_and_parent_tls(legacy):
+@pytest.mark.parametrize('inherit_pythonpath', [True, False])
+def test_isolated_query_preserves_values_credentials_and_parent_tls(legacy, monkeypatch, inherit_pythonpath):
     client, processes, path = legacy
+    if not inherit_pythonpath:
+        monkeypatch.delenv('PYTHONPATH')
+        monkeypatch.chdir(path)
     original_policy = os.environ.get('OPENSSL_CONF')
     rows = client.fetch_all('SELECT value WHERE key = ?', ('CMYZ0170',))
     assert len(rows) == 1

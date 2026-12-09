@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Callable
 from pydantic import SecretStr
 
-from app.config import LOADED_SOURCES, Settings
+from app.config import Settings
 from app.configuration_sources import configured_sql_sources
 from app.device_config import ProductionLineCatalog, ProductionLineInstance, load_line_catalog
 from app.runtime.production_lines import ProductionLineRuntime
@@ -162,7 +162,7 @@ class DatabaseRuntime:
         self._file_version = None
         self._revision = 0
         self._loaded_at = datetime.now(timezone.utc).isoformat()
-        self._base_sources = {key: LOADED_SOURCES.get(key, 'default') for key in DATABASE_SETTINGS}
+        self._base_sources = {key: settings.origin.sources.get(key, 'default') for key in DATABASE_SETTINGS}
         self._sources = dict(self._base_sources)
         self._error = None
 

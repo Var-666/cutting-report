@@ -25,7 +25,11 @@ def fetch_all(config: DatabaseSourceConfig, sql: str, parameters: tuple[Any, ...
         raise SqlRequestCancelled('SQL 查询已取消')
     # Credentials travel only through the child's stdin, never argv, environment or disk.
     payload = pickle.dumps((config.model_copy(update={'legacy_tls': False}), sql, parameters))
-    env = {**os.environ, 'OPENSSL_CONF': str(Path(__file__).with_suffix('.cnf'))}
+    module_path = Path(__file__).resolve()
+    env = dict(os.environ)
+    # Uvicorn's --app-dir is a Python path entry in the parent, not a child environment setting.
+    env['PYTHONPATH'] = os.pathsep.join(filter(None, (str(module_path.parents[2]), env.get('PYTHONPATH'))))
+    env['OPENSSL_CONF'] = str(module_path.with_suffix('.cnf'))
     timeout = config.connect_timeout + config.query_timeout + 1
     started = monotonic()
     process = subprocess.Popen([sys.executable, '-m', 'app.database.sqlserver_legacy'],
@@ -81,6 +85,7 @@ def main() -> None:
     from app.database.sqlserver import SqlServerClient, sqlserver_driver_errors
     try:
         config, sql, parameters = pickle.load(sys.stdin.buffer)
+        # The parent supplies the driver environment and query config over separate boundaries.
         with inherited_sql_permit(), operation_deadline(config.connect_timeout + config.query_timeout):
             result = SqlServerClient(config, capacity=SqlCapacity(Settings())).fetch_all(sql, parameters)
         response = (True, result)

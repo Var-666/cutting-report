@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'backend'))
 
 from app.config import Settings
+from app.configuration_loader import load_process_settings
 from app.core.sql_capacity import SqlCapacity
 from app.modules.cutting.repository import CuttingQueryRepository
 from app.database.postgres import PostgresDatabase
@@ -23,7 +24,7 @@ from app.modules.reports.cache_revision import CacheRevision
 
 
 def main(argv=None, *, settings: Settings | None = None):
-    settings = Settings() if settings is None else settings
+    settings = load_process_settings() if settings is None else settings
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--line', required=True, help='已登记的切割产线ID，如 Cutter01')
     parser.add_argument('--apply', action='store_true', help='提交校正；默认仅预览')

@@ -1,18 +1,19 @@
 """Side-effect-free environment parsing, shared by startup and diagnostics."""
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 
 from dotenv.parser import parse_stream
 from dotenv.variables import parse_variables
 from pydantic import ValidationError
 
+from app.config import DEFAULT_ENERGY_API_URL
 from app.models.database_sources import SOURCE_CONFIGS
 
 
 PAGE_OWNED_SWITCHES = frozenset({'WORKER_DATABASE_AUTH_ENABLED', 'FILE_DATABASE_ENABLED', 'LLM_ENABLED', 'SMTP_ENABLED'})
 EXTERNAL_SWITCHES = PAGE_OWNED_SWITCHES | {'ENERGY_API_ENABLED', 'MAGIC_BOX_ENABLED', 'SSO_ENABLED'}
-DEFAULT_ENERGY_API_URL = 'http://10.147.0.38:10091'
 
 
 def configured_sql_sources(value: str) -> set[str]:
@@ -48,7 +49,7 @@ def resolve_external_settings(values: dict[str, str], sources: dict[str, str]) -
     return resolved, resolved_sources
 
 
-def read_env_file(path: Path, *, environment: dict[str, str], interpolate: bool) -> tuple[dict, list[str]]:
+def read_env_file(path: Path, *, environment: Mapping[str, str], interpolate: bool) -> tuple[dict[str, str | None], list[str]]:
     values: dict[str, str | None] = {}
     errors = []
     try:
@@ -69,7 +70,7 @@ def read_env_file(path: Path, *, environment: dict[str, str], interpolate: bool)
     return values, errors
 
 
-def load_environment(root: Path, process: dict[str, str]) -> tuple[dict, dict, list[str]]:
+def load_environment(root: Path, process: Mapping[str, str]) -> tuple[dict[str, str], dict[str, str], list[str]]:
     disabled = {"1", "true", "t", "yes", "y"}
     if process.get("PYTHON_DOTENV_DISABLED", "").casefold() in disabled:
         return dict(process), dict.fromkeys(process, "process"), []

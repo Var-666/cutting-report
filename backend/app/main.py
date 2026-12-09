@@ -6,7 +6,7 @@ from starlette.routing import Route
 import logging
 import uuid
 from time import monotonic
-from functools import cache, partial
+from functools import partial
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
@@ -19,6 +19,7 @@ from app.runtime.production_lines import supports_path
 from app.api.auth import SESSION_COOKIE
 from app.api.requests import REQUEST_ID_PATTERN
 from app.config import Settings
+from app.configuration_loader import load_process_settings
 from app.api.runtime import application_state, request_settings, runtime_state
 from app.api.routes import register_routes
 from app.runtime.web import web_lifespan
@@ -243,8 +244,7 @@ def frontend_spa(frontend_path: str, request: Request):
     raise HTTPException(status_code=404, detail="Vue 前端尚未构建")
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
-    settings = Settings() if settings is None else settings
+def create_app(settings: Settings) -> FastAPI:
     app = FastAPI(
         title="切割生产智能产报系统 API",
         version=settings.app_version,
@@ -279,12 +279,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     return app
 
 
-@cache
-def _process_app() -> FastAPI:
-    return create_app()
-
-
-def __getattr__(name: str):
-    if name == 'app':
-        return _process_app()
-    raise AttributeError(name)
+def app() -> FastAPI:
+    """Uvicorn factory for the Web process."""
+    return create_app(load_process_settings())
