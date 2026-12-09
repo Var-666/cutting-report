@@ -5,9 +5,11 @@ from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from psycopg import Error as PostgresError
+
 from app.config import Settings
 from app.database.llm_usage import LlmUsageRepository
-from app.database.postgres import PostgresDatabase
+from app.database.postgres import ExecutionLeaseLost, PostgresDatabase
 
 
 logger = logging.getLogger(__name__)
@@ -25,23 +27,25 @@ def record_llm_call(
     total = None
     prompt = completion = cached = reasoning = None
     if response is not None:
-        try:
-            body = response_body if response_body is not None else response.json()
-            usage = body.get("usage") or {}
-            if isinstance(usage, dict):
-                prompt = _token_count(usage.get("prompt_tokens"))
-                completion = _token_count(usage.get("completion_tokens"))
-                prompt_details = usage.get("prompt_tokens_details")
-                completion_details = usage.get("completion_tokens_details")
-                if isinstance(prompt_details, dict):
-                    cached = _token_count(prompt_details.get("cached_tokens"))
-                if isinstance(completion_details, dict):
-                    reasoning = _token_count(completion_details.get("reasoning_tokens"))
-                total = _token_count(usage.get("total_tokens"))
-                if total is None and prompt is not None and completion is not None:
-                    total = prompt + completion
-        except (ValueError, AttributeError, TypeError):
-            pass
+        body = response_body
+        if body is None:
+            try:
+                body = response.json()
+            except ValueError:
+                logger.debug("LLM response has no readable usage metadata")
+        usage = body.get("usage") if isinstance(body, dict) else None
+        if isinstance(usage, dict):
+            prompt = _token_count(usage.get("prompt_tokens"))
+            completion = _token_count(usage.get("completion_tokens"))
+            prompt_details = usage.get("prompt_tokens_details")
+            completion_details = usage.get("completion_tokens_details")
+            if isinstance(prompt_details, dict):
+                cached = _token_count(prompt_details.get("cached_tokens"))
+            if isinstance(completion_details, dict):
+                reasoning = _token_count(completion_details.get("reasoning_tokens"))
+            total = _token_count(usage.get("total_tokens"))
+            if total is None and prompt is not None and completion is not None:
+                total = prompt + completion
     try:
         repository = LlmUsageRepository(database)
         repository.record_call(
@@ -51,6 +55,6 @@ def record_llm_call(
             duration_ms=max(0, duration_ms), input_tokens=prompt, output_tokens=completion,
             cached_tokens=cached, reasoning_tokens=reasoning,
         )
-    except Exception:
+    except (PostgresError, ExecutionLeaseLost):
         # Usage accounting must not turn an otherwise valid analysis into a failure.
         logger.exception("failed to record LLM usage")

@@ -228,7 +228,7 @@ def _retry_delay(response: httpx.Response, attempt: int) -> float:
                 retry_at = retry_at.replace(tzinfo=timezone.utc)
             return max(0.0, (retry_at - datetime.now(timezone.utc)).total_seconds())
     except (ValueError, TypeError, OverflowError):
-        pass
+        logger.debug("Ignoring an invalid Retry-After header")
     return 5 * 2 ** (attempt - 1) + uniform(0, 1)
 
 
