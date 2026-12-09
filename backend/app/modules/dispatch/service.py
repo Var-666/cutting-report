@@ -10,14 +10,14 @@ from zoneinfo import ZoneInfo
 
 from app.core.operations_logging import event
 from app.config import Settings
-from app.modules.cutting.dispatch_repository import DispatchRepository, dispatch_retry_safe
-from app.modules.cutting.contracts import PdmProcessingStatusItem
-from app.modules.cutting.processing_status import query_processing_status
-from app.database.pdm import PdmRepository
+from app.modules.dispatch.repository import DispatchRepository, dispatch_retry_safe
+from app.modules.dispatch.contracts import PdmProcessingStatusItem
+from app.modules.dispatch.processing_status import query_processing_status
+from app.modules.pdm.repository import PdmRepository
 from app.core.file_names import file_suffix, fit_file_name
 from app.services.file_download_service import DownloadError, FileDownloadService, build_catalog_path, download_filename, safe_component
 from app.services.file_source import FileSource, normalize_relative_path
-from app.services.magic_box_service import (
+from app.modules.dispatch.magic_box import (
     MagicBoxClient,
     MagicBoxConfig,
     MagicBoxConfigProvider,
@@ -541,7 +541,7 @@ class CuttingDispatchService:
                 _record, path = self.downloads.local_file(item["download_id"])
                 return item, path
             except DownloadError:
-                pass
+                logger.debug("local dispatch file unavailable; preparing a new copy")
         item = self._transition(
             item["dispatch_id"], expected={item["status"]},
             expected_stage=item.get("stage"), expected_attempt_count=item["attempt_count"],

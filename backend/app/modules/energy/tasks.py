@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from hashlib import sha256
 import json
@@ -89,7 +89,11 @@ def task_energy_note(gas, meters, electric_status):
     return note
 
 
-def observe_task_energy(cfg, source_key, usable, cutoff, start_date, end_date, *, records=None, channels=('gas', 'electricity')):
+def observe_task_energy(
+    cfg: Settings, source_key: str, usable: dict[str, tuple[datetime, datetime]], cutoff: datetime,
+    start_date: date, end_date: date, *, records: list[EquipmentRecord] | None = None,
+    channels: tuple[str, ...] = ('gas', 'electricity'),
+) -> None:
     if records is None:
         state, message, level = 'source_failed', '任务能耗取数失败，仪表数据不可用', logging.ERROR
         missing = estimates = None
@@ -97,7 +101,12 @@ def observe_task_energy(cfg, source_key, usable, cutoff, start_date, end_date, *
         compared = [row for row in records if row.task_id in usable and usable[row.task_id][1] <= cutoff]
         if not compared:
             return
-        states = [getattr(row, f'{channel}_data_status') for row in compared for channel in channels]
+        states = [
+            status
+            for row in compared
+            for channel, status in (('gas', row.gas_data_status), ('electricity', row.electricity_data_status))
+            if channel in channels
+        ]
         valid = ('measured', 'estimated', 'interpolated')
         missing = sum(state not in valid for state in states)
         estimates = sum(state in ('estimated', 'interpolated') for state in states)

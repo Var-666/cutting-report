@@ -4,6 +4,7 @@ import base64
 import json
 import logging
 import multiprocessing as mp
+from multiprocessing.process import BaseProcess
 import os
 import shutil
 import signal
@@ -333,10 +334,8 @@ class PdfService:
                         process.close()
 
     @staticmethod
-    def _terminate_process_tree(process) -> None:
-        if process is None:
-            return
-        pid = getattr(process, "pid", None)
+    def _terminate_process_tree(process: BaseProcess) -> None:
+        pid = process.pid
         if pid and os.name == "posix":
             with suppress(OSError):
                 os.killpg(pid, signal.SIGTERM)

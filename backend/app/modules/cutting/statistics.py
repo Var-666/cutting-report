@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from decimal import Decimal
 from typing import Any
 
@@ -13,15 +14,8 @@ from app.models.domain import (
 from app.modules.reports.analysis.common import task_quality_issues
 
 
-NUMERIC_FIELDS = ("cut_length", "groove_length", "work_time")
-
-
-def _valid_values(records: list[SummaryBaseRecord], field: str) -> list[Decimal]:
-    return [
-        value
-        for record in records
-        if (value := getattr(record, field)) is not None and value >= 0
-    ]
+def _valid_values(values: Iterable[Decimal | None]) -> list[Decimal]:
+    return [value for value in values if value is not None and value >= 0]
 
 
 def _average(values: list[Decimal]) -> Decimal | None:
@@ -171,8 +165,12 @@ class StatisticsService:
                 continue
             invalid_fields = [
                 field
-                for field in NUMERIC_FIELDS
-                if (value := getattr(record, field)) is not None and value < 0
+                for field, value in (
+                    ("cut_length", record.cut_length),
+                    ("groove_length", record.groove_length),
+                    ("work_time", record.work_time),
+                )
+                if value is not None and value < 0
             ]
             if invalid_fields:
                 quality.append(
@@ -190,9 +188,9 @@ class StatisticsService:
             reasons = [reason for reason in reasons if reason != '长度或用时为负数']
             if reasons:
                 quality.append(AttentionItem('warning', 'task_quality', record.task_id, '；'.join(reasons)))
-        cut_values = _valid_values(valid_records, "cut_length")
-        groove_values = _valid_values(valid_records, "groove_length")
-        work_values = _valid_values(valid_records, "work_time")
+        cut_values = _valid_values(record.cut_length for record in valid_records)
+        groove_values = _valid_values(record.groove_length for record in valid_records)
+        work_values = _valid_values(record.work_time for record in valid_records)
         summary = SummaryMetrics(
             task_count=len(valid_records),
             total_cut_length=sum(cut_values, Decimal("0")),

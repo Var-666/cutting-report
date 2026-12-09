@@ -6,13 +6,13 @@ from psycopg import sql
 from psycopg.errors import CheckViolation
 
 from app.database.postgres import PostgresDatabase
-from app.modules.cutting.dispatch import (
+from app.modules.dispatch.service import (
     CuttingDispatchError,
     DispatchConflictError,
     DuplicateDispatchError,
 )
 from app.services.file_source import FileSourceError
-from app.services.magic_box_service import MagicBoxError
+from app.modules.dispatch.magic_box import MagicBoxError
 from tests.dispatch_fixtures import RecordingMagicClient
 from tests.dispatch_fixtures import push_service as _push_service
 

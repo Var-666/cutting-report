@@ -206,7 +206,7 @@ def test_automation_email_alarm_dispatch_and_retention(postgres_state):
     from app.modules.automation.repository import AutomationRepository
     from app.modules.alarms.repository import AlarmRepository
     from app.database.definitions import DefinitionRepository
-    from app.modules.cutting.dispatch_repository import DispatchRepository
+    from app.modules.dispatch.repository import DispatchRepository
     from app.database.retention import RetentionRepository
     database, _, _ = postgres_state
     now = datetime.now(timezone.utc)

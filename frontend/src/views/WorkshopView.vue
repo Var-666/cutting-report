@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import { reportAsyncError } from '../api/browserObservations.ts'
-
 import { NModal, NTag } from 'naive-ui'
 import AppReportTable from '../components/AppReportTable.vue'
 import WorkshopCorrectionDialog from '../components/workshop/WorkshopCorrectionDialog.vue'
@@ -12,28 +10,25 @@ import type { ReportCreateRequest } from '../types/reports'
 import type { PropType } from 'vue'
 import type { ExportFormat } from '../types/api'
 import type { User } from '../types/auth'
-import type { WorkshopResult, WorkshopTask } from '../types/reports'
+import type { WorkshopTask } from '../types/reports'
 import type { WorkshopAnalysisScope } from '../api/generated/types.gen'
 
-import { toError } from '../utils/errors'
-import { computed, nextTick, onActivated, onDeactivated, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { generateWorkshopDailyReport, getLatestWorkshopProductionDate, listWorkshopRangeTasks, listWorkshopTasks } from '../api/cutting.ts'
+import { computed, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import AnalysisPanel from '../components/AnalysisPanel.vue'
 import AppIcon from '../components/AppIcon.vue'
-import MetricSparkline from '../components/MetricSparkline.vue'
+import WorkshopMetrics from '../components/workshop/WorkshopMetrics.vue'
 import ReportDataStatus from '../components/ReportDataStatus.vue'
 import ReportFeedback from '../components/ReportFeedback.vue'
-import { pollReportUpdates } from '../api/reportRequests'
 import ReportTrendPanel from '../components/ReportTrendPanel.vue'
 import StandardReportQuery from '../components/StandardReportQuery.vue'
 import WorkshopStructureCharts from '../components/WorkshopStructureCharts.vue'
-import { reportToday, taskProductionDate } from '../api/reportDates.ts'
+import { taskProductionDate } from '../api/reportDates.ts'
 import { formatChineseDate, formatChineseDateTime as time } from '../utils/dateDisplay.ts'
 import { useUnsavedChanges } from '../composables/useUnsavedChanges'
-import { getDeviceId, registerDeviceSwitchGuard } from '../api/deviceContext.ts'
-import { useDeviceSwitchQuery } from '../composables/useDeviceSwitchQuery.ts'
-import { mergeOwnedQuery, queryChoice, queryDateRange, queryPositiveInteger, queryText, sameRouteQuery } from '../utils/reportRouteState.ts'
+import { registerDeviceSwitchGuard } from '../api/deviceContext.ts'
+import { useWorkshopReportData } from '../composables/useWorkshopReportData'
+import { queryDateRange } from '../utils/reportRouteState'
 
 const props = defineProps({
   exporting: Boolean,
@@ -42,22 +37,17 @@ const props = defineProps({
 })
 const emit = defineEmits<{ export: [payload: ReportCreateRequest, format: ExportFormat]; refreshed: [] }>()
 const route = useRoute()
-const router = useRouter()
-const today = reportToday()
-const pageSize = 10
-const filters = reactive({ reportDate: today, startDate: today, endDate: today, projectName: '', taskId: '', confirmationStatus: 'all' })
-const appliedRouteState = reactive({ startDate: today, endDate: today, projectName: '', taskId: '', confirmationStatus: 'all', page: 1, defaultView: true })
-const result = ref<WorkshopResult>({ analysis_source_version: '', report: null, items: [], total: 0, page: 1, page_size: pageSize, project_names: [], confirmed_count: 0, worker_summaries: [], duration_distribution: [], status_distribution: [], top_cut_length_tasks: [] })
-const loading = ref(false)
-const error = ref('')
-const pageActive = ref(true)
-const defaultReportView = ref(true)
-const chartType = ref(props.mode === 'manager' ? queryChoice(route.query.chart, ['bar_line', 'bar', 'line', 'area'], 'bar_line') : 'bar_line')
 const exportOpen = ref(false)
-const isWorker = computed(() => props.mode === 'worker')
-const dateQueryDirty = computed(() => !isWorker.value && (
-  filters.startDate !== appliedRouteState.startDate || filters.endDate !== appliedRouteState.endDate
-))
+const {
+  isWorker, filters, appliedRouteState, result, loading, error, pageActive, chartType, dateQueryDirty,
+  restoringRouteState, load, refreshAnalysisReport, applyTaskFilters, clearTaskLocation, retryReport,
+  changePage, changeChartType, resetWorkerReport, mountReport, resumeReport, pauseReport,
+} = useWorkshopReportData({
+  mode: () => props.mode,
+  beforeApply: () => clearSelectedTasks(),
+  onRows: rows => reconcileVisibleTaskSelection(rows),
+  onWorkerRefreshed: () => emit('refreshed'),
+})
 const workshopScope = computed<WorkshopAnalysisScope>(() => ({
   project_code: appliedRouteState.projectName || undefined,
   task_id: appliedRouteState.taskId || undefined,
@@ -109,82 +99,7 @@ const analysisReady = computed(() => Boolean(
   && result.value.report.period_end === appliedRouteState.endDate
   && !loading.value
 ))
-const workshopMetrics = computed(() => {
-  const taskCount = Math.max(0, Number(result.value.report?.item_count || 0))
-  const confirmedCount = Math.max(0, Number(result.value.report?.confirmed_count || 0))
-  return {
-    taskCount,
-    confirmedCount,
-    pendingCount: Math.max(0, taskCount - confirmedCount),
-    projectCount: result.value.report?.project_count ?? null,
-    confirmationRate: taskCount ? Math.round((confirmedCount / taskCount) * 1000) / 10 : null,
-  }
-})
-const workshopMetricSeries = computed(() => {
-  const rows = result.value.trend || []
-  return {
-    tasks: rows.map((row) => row.task_count),
-    pending: rows.map((row) => row.pending_count),
-    confirmed: rows.map((row) => row.confirmed_count),
-    projects: rows.map((row) => row.project_count),
-    confirmationRate: rows.map((row) => row.confirmation_rate),
-  }
-})
 let refreshTimer: number | null = null
-let statisticsPollController: AbortController | null = null
-let requestController: AbortController | null = null
-let requestSequence = 0
-let routeStateReady = false
-let restoringRouteState = false
-let requestPending = false
-let retryFailedLoad: (() => Promise<void>) | null = null
-
-const routeQueryKeys = ['start', 'end', 'project', 'confirmation', 'page', 'chart', 'task', 'task_line']
-
-function routeStateQuery() {
-  return mergeOwnedQuery(route.query, routeQueryKeys, {
-    start: appliedRouteState.defaultView ? '' : appliedRouteState.startDate,
-    end: appliedRouteState.defaultView ? '' : appliedRouteState.endDate,
-    project: appliedRouteState.projectName,
-    task: appliedRouteState.taskId,
-    task_line: appliedRouteState.taskId ? getDeviceId() : '',
-    confirmation: appliedRouteState.confirmationStatus === 'all' ? '' : appliedRouteState.confirmationStatus,
-    page: appliedRouteState.page === 1 ? '' : appliedRouteState.page,
-    chart: chartType.value === 'bar_line' ? '' : chartType.value,
-  })
-}
-
-useDeviceSwitchQuery(isWorker.value ? 'worker-tasks' : 'workshop-report', () => ({
-  ...routeStateQuery(),
-  task: undefined,
-  task_line: undefined,
-  page: undefined,
-  start: isWorker.value ? filters.reportDate : appliedRouteState.startDate,
-  end: isWorker.value ? filters.reportDate : appliedRouteState.endDate,
-}))
-
-async function syncRouteState() {
-  if (isWorker.value || route.name !== 'workshop-report') return
-  const query = routeStateQuery()
-  if (sameRouteQuery(query, route.query)) return
-  await router.push({ query })
-}
-
-async function changeChartType(value: string) {
-  chartType.value = value
-  const query = mergeOwnedQuery(route.query, ['chart'], { chart: value === 'bar_line' ? '' : value })
-  if (routeStateReady && pageActive.value && !sameRouteQuery(query, route.query)) await router.push({ query })
-}
-
-function beginRequest() {
-  requestController?.abort()
-  statisticsPollController?.abort()
-  statisticsPollController = null
-  requestController = new AbortController()
-  requestPending = true
-  return { sequence: ++requestSequence, signal: requestController.signal }
-}
-
 function stopRefreshTimer() {
   if (!refreshTimer) return
   window.clearTimeout(refreshTimer)
@@ -211,22 +126,15 @@ function startRefreshTimer() {
 }
 
 watch(() => [filters.reportDate, filters.startDate, filters.endDate], () => {
-  if (restoringRouteState) return
+  if (restoringRouteState.value) return
   filters.projectName = ''
   filters.confirmationStatus = 'all'
   clearSelectedTasks()
   batchConfirmation.visible = false
-  if (isWorker.value) {
-    clearReport()
-    error.value = ''
-    retryFailedLoad = null
-  }
+  if (isWorker.value) resetWorkerReport()
 })
-function clearReport() {
-  result.value = { analysis_source_version: '', report: null, items: [], total: 0, page: 1, page_size: pageSize, project_names: [], confirmed_count: 0, worker_summaries: [], duration_distribution: [], status_distribution: [], top_cut_length_tasks: [] }
-}
 watch(() => [filters.projectName, filters.confirmationStatus], () => {
-  if (restoringRouteState) return
+  if (restoringRouteState.value) return
   clearSelectedTasks()
   batchConfirmation.visible = false
 })
@@ -239,130 +147,6 @@ function duration(value: unknown) {
   return [Math.floor(seconds / 3600), Math.floor(seconds % 3600 / 60), seconds % 60].map((item) => String(item).padStart(2, '0')).join(':')
 }
 function rowDate(row: WorkshopTask) { return taskProductionDate(row, filters.reportDate) }
-
-function appliedTaskFilters() {
-  const { startDate, endDate, taskId, projectName, confirmationStatus } = appliedRouteState
-  return { ...filters, startDate, endDate, taskId, projectName, confirmationStatus }
-}
-
-async function load(page = 1, { silent = false, ensureReport = true, force = false, syncRoute = false, useAppliedFilters = false,
-  scope = undefined as typeof filters | undefined, defaultView = undefined as boolean | undefined } = {}) {
-  const appliedDefaultView = defaultView ?? (useAppliedFilters ? appliedRouteState.defaultView : defaultReportView.value)
-  const submitted = scope ?? (!isWorker.value && useAppliedFilters ? appliedTaskFilters() : { ...filters })
-  if (!isWorker.value && !queryDateRange({ start: submitted.startDate, end: submitted.endDate })) {
-    retryFailedLoad = null
-    error.value = '结束日期不能早于开始日期'
-    return
-  }
-  const { sequence, signal } = beginRequest()
-  const isCurrent = () => pageActive.value && !signal.aborted && sequence === requestSequence
-    && (!isWorker.value || submitted.reportDate === filters.reportDate)
-  if (!silent) {
-    loading.value = true
-    error.value = ''
-    retryFailedLoad = null
-  }
-  let savedWorkerResult: WorkshopResult | undefined
-  try {
-    const query = {
-      ...submitted,
-      sortMode: props.mode,
-      page,
-      pageSize: result.value.page_size,
-    }
-    let data = isWorker.value
-      ? await listWorkshopTasks(query, { force, signal })
-      : await listWorkshopRangeTasks(query, { force, signal })
-    if (isWorker.value && ensureReport) {
-      if (!isCurrent()) return
-      if (data.report) savedWorkerResult = data
-      await generateWorkshopDailyReport(query.reportDate, { signal })
-      if (!isCurrent()) return
-      data = await listWorkshopTasks(query, { force: true, signal })
-    }
-    if (isCurrent()) {
-      requestPending = false
-      result.value = data
-      if (!isWorker.value) {
-        filters.taskId = query.taskId
-        Object.assign(appliedRouteState, {
-          startDate: query.startDate,
-          endDate: query.endDate,
-          taskId: query.taskId,
-          projectName: query.projectName,
-          confirmationStatus: query.confirmationStatus,
-          page: data.page,
-          defaultView: appliedDefaultView,
-        })
-      }
-      reconcileVisibleTaskSelection(data.items)
-      if (!isWorker.value && data.meta?.report_data.refreshing) {
-        const pollController = new AbortController()
-        statisticsPollController = pollController
-        void pollReportUpdates(data, () => listWorkshopRangeTasks(query, { mode: 'poll', signal: pollController.signal }), updated => {
-          if (pageActive.value && !pollController.signal.aborted && sequence === requestSequence) {
-            result.value = updated
-            reconcileVisibleTaskSelection(updated.items)
-          }
-        }, pollController.signal).catch(caught => {
-          if (pageActive.value && !pollController.signal.aborted && sequence === requestSequence) {
-            retryFailedLoad = () => load(data.page, { force: true, useAppliedFilters: true })
-            error.value = toError(caught).message
-          }
-        }).finally(() => { if (statisticsPollController === pollController) statisticsPollController = null })
-      }
-      if (syncRoute) await syncRouteState()
-    }
-  } catch (caught) {
-    const exception = toError(caught)
-    if (exception.name !== 'AbortError' && isCurrent() && !silent) {
-      if (savedWorkerResult) {
-        result.value = savedWorkerResult
-        reconcileVisibleTaskSelection(savedWorkerResult.items)
-      }
-      retryFailedLoad = () => load(page, { ensureReport, force: true, syncRoute, scope: submitted, defaultView: appliedDefaultView })
-      error.value = savedWorkerResult ? `已显示保存的日报。刷新失败：${exception.message}` : exception.message
-    }
-  } finally {
-    if (sequence === requestSequence) {
-      requestPending = false
-      if (!silent) loading.value = false
-      requestController = null
-      if (isWorker.value && pageActive.value && !signal.aborted) emit('refreshed')
-    }
-  }
-}
-
-function refreshAnalysisReport() {
-  if (!pageActive.value || isWorker.value || loading.value) return
-  return load(result.value.page, { ensureReport: false, force: true, useAppliedFilters: true })
-}
-
-function applyTaskFilters() {
-  if (!isWorker.value && result.value.report && !dateQueryDirty.value
-      && filters.projectName === appliedRouteState.projectName
-      && filters.taskId === appliedRouteState.taskId
-      && filters.confirmationStatus === appliedRouteState.confirmationStatus) {
-    return refreshAnalysisReport()
-  }
-  filters.taskId = ''
-  defaultReportView.value = false
-  clearSelectedTasks()
-  load(1, { force: isWorker.value, syncRoute: !isWorker.value }).catch(reportAsyncError)
-}
-
-function clearTaskLocation() {
-  if (loading.value) return
-  return load(1, { scope: { ...appliedTaskFilters(), taskId: '' }, syncRoute: true })
-}
-
-function retryReport() {
-  if (!loading.value) return retryFailedLoad ? retryFailedLoad() : applyTaskFilters()
-}
-
-function changePage(page: number) {
-  return load(page, { syncRoute: !isWorker.value, useAppliedFilters: !isWorker.value })
-}
 
 function exportReport(format: ExportFormat) {
   if (isWorker.value || loading.value || !result.value.report || props.exporting) return
@@ -379,113 +163,9 @@ function exportReport(format: ExportFormat) {
   }, format)
 }
 
-function requestedRouteState() {
-  const range = queryDateRange(route.query)
-  return {
-    range,
-    chartType: queryChoice(route.query.chart, ['bar_line', 'bar', 'line', 'area'], 'bar_line'),
-    taskId: range && queryText(route.query.task_line) === getDeviceId() ? queryText(route.query.task).trim() : '',
-    projectName: range ? queryText(route.query.project).trim() : '',
-    confirmationStatus: range ? queryChoice(route.query.confirmation, ['all', 'unconfirmed', 'confirmed'], 'all') : 'all',
-    page: range ? queryPositiveInteger(route.query.page) : 1,
-  }
-}
-
-async function applyRequestedRouteState(state: ReturnType<typeof requestedRouteState>) {
-  restoringRouteState = true
-  chartType.value = state.chartType
-  if (state.range) {
-    if (isWorker.value) filters.reportDate = state.range.start
-    filters.startDate = state.range.start
-    filters.endDate = state.range.end
-    filters.taskId = state.taskId
-    filters.projectName = state.projectName
-    filters.confirmationStatus = state.confirmationStatus
-  }
-  await nextTick()
-  restoringRouteState = false
-}
-
-async function initializeReport({ restoreQuery = false } = {}) {
-  const requested = restoreQuery ? requestedRouteState() : null
-  const { sequence, signal } = beginRequest()
-  loading.value = true
-  error.value = ''
-  try {
-    const selectedDate = reportToday()
-    const reportDate = isWorker.value
-      ? (await getLatestWorkshopProductionDate(selectedDate, { signal })).report_date
-      : selectedDate
-    if (!pageActive.value || signal.aborted || sequence !== requestSequence) return
-    if (reportDate) {
-      if (!isWorker.value && (filters.startDate !== reportDate || filters.endDate !== reportDate)) clearReport()
-      filters.reportDate = reportDate
-      filters.startDate = reportDate
-      filters.endDate = reportDate
-    }
-    if (!isWorker.value) {
-      filters.taskId = ''
-      filters.projectName = ''
-      filters.confirmationStatus = 'all'
-    }
-    defaultReportView.value = true
-  } catch (caught) {
-    const exception = toError(caught)
-    if (exception.name !== 'AbortError' && sequence === requestSequence) error.value = exception.message
-  }
-  if (!pageActive.value || signal.aborted || sequence !== requestSequence) return
-  if (requested?.range) {
-    await applyRequestedRouteState(requested)
-    defaultReportView.value = false
-  }
-  await load(requested?.page || 1, { force: false })
-}
-
-async function restoreRouteState() {
-  if (isWorker.value || route.name !== 'workshop-report') return false
-  if (result.value.report && sameRouteQuery(route.query, routeStateQuery())) return false
-  const requested = requestedRouteState()
-  await applyRequestedRouteState(requested)
-
-  if (!requested.range) {
-    if (!result.value.report || !defaultReportView.value) {
-      await initializeReport()
-      return true
-    }
-    return false
-  }
-
-  defaultReportView.value = false
-  if (
-    !result.value.report
-    || appliedRouteState.startDate !== requested.range.start
-    || appliedRouteState.endDate !== requested.range.end
-    || appliedRouteState.taskId !== requested.taskId
-    || appliedRouteState.projectName !== requested.projectName
-    || appliedRouteState.confirmationStatus !== requested.confirmationStatus
-    || appliedRouteState.page !== requested.page
-  ) {
-    await load(requested.page, { force: false })
-    return true
-  }
-  return false
-}
-
-function cancelPendingRead() {
-  requestSequence += 1
-  requestController?.abort()
-  requestController = null
-  requestPending = false
-  loading.value = false
-}
-
 function pausePage() {
-  statisticsPollController?.abort()
-  statisticsPollController = null
-  if (!pageActive.value) return
-  pageActive.value = false
+  if (!pauseReport()) return
   exportOpen.value = false
-  cancelPendingRead()
   stopRefreshTimer()
   closeCorrection()
   closeBatchConfirmation()
@@ -493,40 +173,16 @@ function pausePage() {
 }
 
 onMounted(async () => {
-  await initializeReport({ restoreQuery: true })
-  routeStateReady = true
+  await mountReport()
   startRefreshTimer()
 })
-onActivated(async () => {
+onActivated(() => {
   pageActive.value = true
   startRefreshTimer()
-  if (routeStateReady && await restoreRouteState()) return
-  if (!result.value.report && !loading.value) {
-    await initializeReport({ restoreQuery: true })
-    return
-  }
-  if (isWorker.value && result.value.report && !loading.value && !batchConfirmation.visible && !batchConfirmation.saving) {
-    load(result.value.page, { silent: true, ensureReport: false, force: true }).catch(reportAsyncError)
-  } else if (!isWorker.value && routeStateReady && result.value.report && !loading.value) {
-    if (defaultReportView.value && !dateQueryDirty.value
-        && filters.projectName === appliedRouteState.projectName
-        && filters.confirmationStatus === appliedRouteState.confirmationStatus) initializeReport().catch(reportAsyncError)
-    else load(result.value.page, { ensureReport: false, useAppliedFilters: true }).catch(reportAsyncError)
-  }
+  return resumeReport(!batchConfirmation.visible && !batchConfirmation.saving)
 })
 onDeactivated(pausePage)
-onUnmounted(() => {
-  pausePage()
-})
-watch(() => route.query, async (query, previous) => {
-  if (!routeStateReady || !pageActive.value || isWorker.value || route.name !== 'workshop-report') return
-  if (routeQueryKeys.every(key => key === 'chart' || queryText(query[key]) === queryText(previous[key]))) {
-    chartType.value = requestedRouteState().chartType
-    return
-  }
-  if (requestPending) cancelPendingRead()
-  await restoreRouteState()
-}, { deep: true })
+onUnmounted(pausePage)
 
 const taskTableColumns = computed(() => [
   ...(isWorker.value ? [{ key: 'c0', title: '', width: 48, align: 'center' as const, fixed: 'left' as const, ellipsis: false }] : []),
@@ -604,33 +260,7 @@ const workerTableColumns = [
       @dismiss="error = ''"
     />
 
-    <section v-if="!isWorker" class="report-kpi-grid report-kpi-grid--five" aria-label="车间任务概况" :aria-busy="loading">
-      <article class="workshop-kpi report-kpi-card kpi-blue">
-        <span class="report-kpi-card__icon"><AppIcon name="tasks" size="22" tone="current" /></span>
-        <div><span class="report-kpi-card__label">全部任务</span><p><strong>{{ result.report ? workshopMetrics.taskCount : '--' }}</strong> <small>项</small></p></div>
-        <MetricSparkline class="report-kpi-card__trend" variant="bar" :values="workshopMetricSeries.tasks" label="每日任务数量趋势" />
-      </article>
-      <article class="workshop-kpi report-kpi-card kpi-amber">
-        <span class="report-kpi-card__icon"><AppIcon name="clock" size="22" tone="current" /></span>
-        <div><span class="report-kpi-card__label">待确认</span><p><strong>{{ result.report ? workshopMetrics.pendingCount : '--' }}</strong> <small>项</small></p></div>
-        <MetricSparkline class="report-kpi-card__trend" variant="bar" :values="workshopMetricSeries.pending" label="每日待确认任务趋势" />
-      </article>
-      <article class="workshop-kpi report-kpi-card kpi-green">
-        <span class="report-kpi-card__icon"><AppIcon name="check" size="22" tone="current" /></span>
-        <div><span class="report-kpi-card__label">已确认</span><p><strong>{{ result.report ? workshopMetrics.confirmedCount : '--' }}</strong> <small>项</small></p></div>
-        <MetricSparkline class="report-kpi-card__trend" variant="bar" :values="workshopMetricSeries.confirmed" label="每日已确认任务趋势" />
-      </article>
-      <article class="workshop-kpi report-kpi-card kpi-red">
-        <span class="report-kpi-card__icon"><AppIcon name="briefcase" size="22" tone="current" /></span>
-        <div><span class="report-kpi-card__label">涉及工程</span><p><strong>{{ workshopMetrics.projectCount ?? '--' }}</strong> <small v-if="workshopMetrics.projectCount != null">个</small></p></div>
-        <MetricSparkline class="report-kpi-card__trend" variant="bar" :values="workshopMetricSeries.projects" label="每日涉及工程趋势" />
-      </article>
-      <article class="workshop-kpi report-kpi-card kpi-violet">
-        <span class="report-kpi-card__icon"><AppIcon name="activity" size="22" tone="current" /></span>
-        <div><span class="report-kpi-card__label">确认率</span><p><strong>{{ number(workshopMetrics.confirmationRate) }}</strong> <small v-if="workshopMetrics.confirmationRate != null">%</small></p></div>
-        <MetricSparkline class="report-kpi-card__trend" variant="bar" :values="workshopMetricSeries.confirmationRate" label="每日任务确认率趋势" />
-      </article>
-    </section>
+    <WorkshopMetrics v-if="!isWorker" :result="result" :loading="loading" />
 
     <ReportTrendPanel
     class="workshop-panel"
@@ -753,27 +383,8 @@ const workerTableColumns = [
 .workshop-heading { display:flex; align-items:center; justify-content:space-between; gap:var(--space-4); min-height:var(--control-height); }
 .workshop-dashboard--worker .workshop-heading h1 { margin:0; font-size:20px; font-weight:600; }
 .workshop-heading span { color:var(--text-color-3); font-size:var(--font-auxiliary); }
-.workshop-kpi {
-  --kpi-color:rgb(var(--info-color)); --kpi-soft:rgb(var(--info-color) / .1);
-  transition:transform .18s ease,box-shadow .18s ease;
-  animation:surface-in .42s cubic-bezier(.2,.75,.25,1) both;
-}
-.workshop-kpi:hover { transform:translateY(-2px); box-shadow:var(--theme-shadow); }
-.workshop-kpi:nth-child(2) { animation-delay:.04s; }
-.workshop-kpi:nth-child(3) { animation-delay:.08s; }
-.workshop-kpi:nth-child(4) { animation-delay:.12s; }
-.workshop-kpi:nth-child(5) { animation-delay:.16s; }
-.workshop-kpi.kpi-amber { --kpi-color:rgb(var(--warning-color)); --kpi-soft:rgb(var(--warning-color) / .1); }
-.workshop-kpi.kpi-green { --kpi-color:rgb(var(--success-color)); --kpi-soft:rgb(var(--success-color) / .1); }
-.workshop-kpi.kpi-red { --kpi-color:var(--text-color-3); }
-.workshop-kpi.kpi-violet { --kpi-color:rgb(var(--primary-color)); --kpi-soft:rgb(var(--primary-color) / .1); }
-.workshop-kpi:hover .report-kpi-card__icon { transform:scale(1.08) rotate(-3deg); }
-.workshop-kpi .report-kpi-card__trend { opacity:.72; align-self:end; }
 :deep(.workshop-panel),:deep(.worker-time-summary){margin-bottom:24px;border:1px solid var(--theme-border-color);border-radius:var(--report-panel-radius);box-shadow:var(--theme-shadow)}.workshop-filters{grid-template-columns:1.2fr 1fr auto!important;gap:16px;padding:16px;border-bottom:1px solid var(--theme-border-color)}.workshop-dashboard--worker .workshop-filters{grid-template-columns:1fr 1fr 1fr auto!important}.workshop-filters.manager{display:flex;flex-wrap:wrap}.workshop-filters.manager>label{flex:0 1 12rem;min-width:0}.workshop-filters.manager>label:nth-child(2){flex-basis:9rem}.workshop-filters label span{margin-bottom:5px;font-size:var(--font-auxiliary)}.workshop-filters>button{min-height:38px;display:flex;align-items:center;justify-content:center;gap:6px;padding:0 15px}.workshop-report-state,.workshop-empty-report{margin:0 16px 8px;padding:8px 12px;border:0;font-size:var(--font-auxiliary)}.workshop-report-state strong,.workshop-empty-report strong{font-size:var(--font-auxiliary)}.workshop-summary{padding:0 16px 16px;font-size:var(--font-auxiliary)}:deep(.workshop-panel .report-trend-panel__table),:deep(.worker-time-summary .report-trend-panel__table){overflow-x:auto;border-color:var(--theme-border-color);border-radius:7px}.pending-confirmation{display:inline-flex;align-items:center;justify-content:center;min-height:22px;padding:0 9px;border-radius:999px;background:rgb(var(--warning-color) / .1);color:rgb(var(--warning-color));font-weight:700}.confirm-cell{white-space:nowrap}.confirmation-person{display:inline-flex;align-items:center;gap:8px;width:auto}.confirmed-mark{display:inline-flex;flex-direction:row;white-space:nowrap;color:rgb(var(--success-color))}.confirmed-mark small{margin:0 0 0 8px}.workshop-batch-actions{margin:0 14px 9px;border:1px solid var(--theme-border-color);border-radius:7px}
 @media(max-width:900px){.workshop-filters,.workshop-dashboard--worker .workshop-filters{grid-template-columns:1fr 1fr!important}}
 @media(max-width:560px){.workshop-filters,.workshop-dashboard--worker .workshop-filters{grid-template-columns:1fr!important}.workshop-report-state,.workshop-empty-report{align-items:flex-start;flex-direction:column;margin:0 16px 8px;padding:8px 12px}}
-@media(prefers-reduced-motion:reduce){.workshop-kpi{animation:none}.workshop-kpi{transition:none}}
-
-
 /* Match the table and panel density used by the other management reports. */
 </style>

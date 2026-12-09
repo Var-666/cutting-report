@@ -12,16 +12,16 @@ from app.api.runtime import runtime_state, request_settings
 from app.api.auth import require_admin
 from app.models.conditions import ConditionSearch
 from app.models.conditions import ConditionError
-from app.modules.cutting.dispatch import (
+from app.modules.dispatch.service import (
     CuttingDispatchError,
     CuttingFileNotFoundError,
     DispatchConflictError,
     DispatchNotFoundError,
     DuplicateDispatchError,
 )
-from app.services.magic_box_service import MagicBoxError
+from app.modules.dispatch.magic_box import MagicBoxError
 from app.models.contracts import ApiEnvelope, Items, Page
-from app.modules.cutting.contracts import (
+from app.modules.dispatch.contracts import (
     CuttingStatus, CuttingProject, CatalogResult, CuttingFile, CuttingFilePage,
     MachineResult, CuttingDispatch, BatchCreationResult, DispatchTrend,
     MagicBoxTaskFinishedRequest, MagicBoxCallbackResponse,

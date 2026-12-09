@@ -1,10 +1,14 @@
-from typing import Annotated
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Annotated
 
 from fastapi import Depends, Request
 
 from app.config import Settings
-from app.runtime.application import ApplicationRuntime
 from app.runtime.database import DatabaseServices, database_context
+
+if TYPE_CHECKING:
+    from app.runtime.application import ApplicationRuntime
 
 
 def application_state(request: Request) -> ApplicationRuntime:

@@ -5,7 +5,7 @@ from typing import Any
 
 
 from datetime import date, datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from uuid import uuid4
 from app.models.domain import WorkshopRecord
 from app.modules.cutting.workshop_scope import WorkshopScopeRepository
@@ -17,12 +17,12 @@ _SNAPSHOT_DECIMAL_FIELDS = frozenset(
 )
 
 def _snapshot_field_equal(field: str, actual: Any, expected: Any) -> bool:
-    if field in _SNAPSHOT_DECIMAL_FIELDS and actual is not None and expected is not None:
-        try:
-            return Decimal(str(actual)) == Decimal(str(expected))
-        except (TypeError, ValueError, ArithmeticError):
-            pass
-    return actual == expected
+    if field not in _SNAPSHOT_DECIMAL_FIELDS or actual is None or expected is None:
+        return actual == expected
+    try:
+        return Decimal(str(actual)) == Decimal(str(expected))
+    except InvalidOperation:
+        return actual == expected
 
 def _snapshot_values_equal(actual: dict[str, Any], expected: dict[str, Any]) -> bool:
     return all(

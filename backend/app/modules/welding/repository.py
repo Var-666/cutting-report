@@ -63,8 +63,8 @@ def job_conditions(query: WeldingQuery, alias: str = 'j', device_nos: tuple[int,
     if device_nos:
         clauses.append(f"{alias}.device_no IN ({','.join('%s' for _ in device_nos)})")
         values.extend(device_nos)
-    for name in ('device_no', 'robot_no', 'weld_type', 'serial_number'):
-        value = getattr(query, name)
+    for name, value in (('device_no', query.device_no), ('robot_no', query.robot_no),
+                        ('weld_type', query.weld_type), ('serial_number', query.serial_number)):
         if value is not None and value != '':
             clauses.append(f'{alias}.{name} = %s')
             values.append(value)
@@ -78,8 +78,7 @@ def job_conditions(query: WeldingQuery, alias: str = 'j', device_nos: tuple[int,
     if any((query.project_no, query.section_no, query.part_no)) or query.part_state is not None:
         linked = [f'p.serial_number = {alias}.serial_number', valid_serial('p.serial_number') + device_scope('p.device_no', device_nos)]
         values.extend(device_nos)
-        for name in ('project_no', 'section_no', 'part_no'):
-            value = getattr(query, name)
+        for name, value in (('project_no', query.project_no), ('section_no', query.section_no), ('part_no', query.part_no)):
             if value:
                 linked.append(f'p.{name} = %s')
                 values.append(value)
@@ -385,8 +384,8 @@ class WeldingRepository:
     @staticmethod
     def part_filters(query: WeldingQuery) -> tuple[str, tuple]:
         clauses, values = [], []
-        for name in ('project_no', 'section_no', 'part_no', 'state'):
-            value = query.part_state if name == 'state' else getattr(query, name)
+        for name, value in (('project_no', query.project_no), ('section_no', query.section_no),
+                            ('part_no', query.part_no), ('state', query.part_state)):
             if value is not None and value != '':
                 clauses.append(f'p.{name} = %s')
                 values.append(value)

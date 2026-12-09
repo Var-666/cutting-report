@@ -226,7 +226,7 @@ class FileDownloadService:
                 if partial is not None and completed is None:
                     partial.parent.rmdir()
             except OSError:
-                pass
+                logger.debug("temporary download cleanup failed")
             finally:
                 self._slots.release()
 
@@ -243,8 +243,8 @@ class FileDownloadService:
                 return self.public(item), path
             except DownloadError:
                 # Keep history immutable and replace an invalid local copy with a
-                # new UUID download instead of silently uploading stale bytes.
-                pass
+                # new UUID download.
+                logger.debug("stored download failed validation; fetching a new copy")
         item = self.download(
             document_id=document_id,
             version_id=version_id,

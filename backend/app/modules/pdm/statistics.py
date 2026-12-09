@@ -7,7 +7,7 @@ from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
 from app.config import Settings
-from app.database.pdm_statistics import PdmStatisticsRepository
+from app.modules.pdm.statistics_repository import PdmStatisticsRepository
 from app.modules.reports.snapshot_repository import ReportKey, fingerprint
 from app.modules.reports.snapshots import ReportData, ReportSnapshotService
 from app.modules.reports.cache_policy import report_refresh_seconds
@@ -207,7 +207,7 @@ class PdmStatisticsService:
         tables, expanded = [], []
         summaries = {}
         for kind in query.document_kinds:
-            filters = getattr(query, kind)
+            filters = query.filters_for(kind)
             records = self.repository.summary(kind, filters, query)
             pairs = records
             summaries[kind] = PdmCounts(**counts(records))

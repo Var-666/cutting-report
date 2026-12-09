@@ -10,14 +10,14 @@ from app.api.auth import require_user
 from app.database.sessions import SessionRepository
 from app.database.users import UserRepository
 from app.core.request_cancellation import SqlRequestCancelled
-from app.services.worker_auth_service import WorkerAuthService
+from app.modules.auth.worker import WorkerAuthService
 from tests.auth_fixtures import FakeSqlServerClient, enabled_settings as _enabled_settings, valid_row as _valid_row
 
 
 @pytest.fixture
 def hr_sessions(state_database, tmp_path, monkeypatch):
     clock = [100.0]
-    monkeypatch.setattr("app.services.worker_auth_service.monotonic", lambda: clock[0])
+    monkeypatch.setattr("app.modules.auth.worker.monotonic", lambda: clock[0])
     repository = UserRepository(state_database)
     sessions = SessionRepository(state_database)
     now = datetime.now(ZoneInfo("Asia/Shanghai"))

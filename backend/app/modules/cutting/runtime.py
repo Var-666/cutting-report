@@ -218,4 +218,4 @@ def build_cutting_line(
                                    statistics_source=statistics_source)
     if previous:
         service.reuse_pending(previous.cutting())
-    return ProductionLineRuntime(line, service, background=service, pipeline=service.pipeline)
+    return ProductionLineRuntime(line, service, background=service, pipeline=service.pipeline, background_lifecycle=service)

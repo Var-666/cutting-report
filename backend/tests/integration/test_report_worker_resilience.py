@@ -54,7 +54,7 @@ def test_claim_and_failure_record_errors_do_not_kill_report_worker():
         def update_status(self, *args, **kwargs):
             writes.append(args)
             if len(writes) == 1:
-                raise RuntimeError("temporary failure status write outage")
+                raise OperationalError("temporary failure status write outage")
 
     class Pipeline:
         def run(self, job, *, cancellation_check=None):

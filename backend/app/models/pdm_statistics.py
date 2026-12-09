@@ -44,7 +44,7 @@ class PdmBranchFilters(BaseModel):
 
     @model_validator(mode='after')
     def bounded_parameters(self):
-        if sum(len(getattr(self, name) or []) for name in type(self).model_fields) > 1800:
+        if sum(len(selection or []) for _, selection in self) > 1800:
             raise ValueError('筛选项过多，请缩小项目或专业范围')
         return self
 
@@ -58,8 +58,10 @@ class PdmOptionsQuery(BaseModel):
     def valid_types(self):
         if set(self.filters.types) - PDM_TYPES[self.kind].keys():
             raise ValueError('无效的资料类型')
-        invalid = ('batches', 'classifications', 'weights') if self.kind == 'equipment' else ('levels', 'manufactory')
-        if any(getattr(self.filters, field) for field in invalid):
+        filters = self.filters
+        invalid = ((filters.batches, filters.classifications, filters.weights) if self.kind == 'equipment'
+                   else (filters.levels, filters.manufactory))
+        if any(invalid):
             raise ValueError('筛选字段不适用于所选文档类型')
         return self
 
@@ -74,6 +76,9 @@ class PdmStatisticsQuery(BaseModel):
     equipment: PdmBranchFilters = Field(default_factory=PdmBranchFilters)
     drawing: PdmBranchFilters = Field(default_factory=PdmBranchFilters)
 
+    def filters_for(self, kind: PdmKind) -> PdmBranchFilters:
+        return self.equipment if kind == 'equipment' else self.drawing
+
     @model_validator(mode='after')
     def valid_query(self):
         if self.end_date < self.start_date or self.end_date == date.max:
@@ -81,7 +86,7 @@ class PdmStatisticsQuery(BaseModel):
         if len(set(self.document_kinds)) != len(self.document_kinds):
             raise ValueError('文档类型不能重复')
         for kind in self.document_kinds:
-            PdmOptionsQuery(kind=kind, filters=getattr(self, kind))
+            PdmOptionsQuery(kind=kind, filters=self.filters_for(kind))
         return self
 
 

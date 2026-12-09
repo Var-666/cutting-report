@@ -22,8 +22,8 @@ from app.database.sessions import SessionRepository
 from app.database.sso import SsoRequestRepository
 from app.database.users import UserRepository
 from app.models.sso import AuthStatus, account_bindings
-from app.services.sso_service import SsoError, SsoService, safe_return_to
-from app.services.worker_auth_service import WorkerAuthenticationUnavailableError
+from app.modules.auth.sso import SsoError, SsoService, safe_return_to
+from app.modules.auth.worker import WorkerAuthenticationUnavailableError
 from tests.line_fixtures import configuration
 
 ISSUER = 'https://auth.test'

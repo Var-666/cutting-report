@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, is_dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -83,12 +83,12 @@ class EquipmentRecord:
     production_date: date | None = None
 
 
-def production_day(record: Any) -> date | None:
+def production_day(record: SummaryBaseRecord | WorkshopRecord | EquipmentRecord) -> date | None:
     """Source queries supply the completion date; start-time fallback is for legacy records only."""
-    stamp = getattr(record, "production_date", None)
+    stamp = record.production_date
     if stamp is not None:
         return stamp
-    event_time = getattr(record, "production_time", None)
+    event_time = record.production_time
     return event_time.date() if event_time is not None else None
 
 
@@ -196,7 +196,7 @@ class StatisticsResult:
 
 
 def to_primitive(value: Any) -> Any:
-    if hasattr(value, "__dataclass_fields__"):
+    if is_dataclass(value):
         return {key: to_primitive(item) for key, item in asdict(value).items()}
     if isinstance(value, dict):
         return {key: to_primitive(item) for key, item in value.items()}

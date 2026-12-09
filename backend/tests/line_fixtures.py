@@ -55,7 +55,7 @@ def runtime_line(service, line_id='Cutter01'):
     cfg = configuration(Path('/tmp/line-unit-test'), welding=True)
     line = load_line_catalog(cfg.production_lines_json).get(line_id)
     if line.type == 'cutting':
-        return ProductionLineRuntime(line, service, background=service, pipeline=service.pipeline)
+        return ProductionLineRuntime(line, service, background=service, pipeline=service.pipeline, background_lifecycle=service)
     return ProductionLineRuntime(line, service)
 
 

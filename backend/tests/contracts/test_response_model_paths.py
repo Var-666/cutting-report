@@ -12,7 +12,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.modules.alarms import routes as alarms
-from app.modules.cutting import routes as cutting, workshop_routes as workshop
+from app.modules.cutting import workshop_routes as workshop
+from app.modules.dispatch import routes as cutting
 from app.api.auth import require_admin, require_user, require_worker
 from app.modules.alarms.repository import AlarmRepository
 from app.modules.cutting.confirmations import ConfirmationRepository

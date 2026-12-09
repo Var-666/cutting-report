@@ -110,16 +110,25 @@ class PdmStatisticsRepository:
         end_exclusive = query.end_date + timedelta(days=1)
         parameters.extend([query.start_date, end_exclusive, query.start_date, end_exclusive])
         fields = self.fields(kind)
+        selections = {
+            'responsible_people': filters.responsible_people,
+            'levels': filters.levels,
+            'areas': filters.areas,
+            'manufactory': filters.manufactory,
+            'batches': filters.batches,
+            'classifications': filters.classifications,
+            'weights': filters.weights,
+        }
         for key, expression in fields.items():
             if key in ('projects', 'professions'):
                 continue
-            values = getattr(filters, key)
+            values = selections[key]
             if values or (key == 'responsible_people' and values is not None):
                 population += ' AND ' + self._in(expression, values, parameters)
         scope = self._types(kind, filters, parameters)
-        for key in ('projects', 'professions'):
-            if getattr(filters, key):
-                scope += ' AND ' + self._in(fields[key], getattr(filters, key), parameters)
+        for key, values in (('projects', filters.projects), ('professions', filters.professions)):
+            if values:
+                scope += ' AND ' + self._in(fields[key], values, parameters)
         # One read retains all candidate groups, including groups with zero in-period documents.
         return self._fetch(f'''SELECT j.type_name, j.project_id, j.project_name, j.ship_no,
             j.profession_id, j.profession_name,

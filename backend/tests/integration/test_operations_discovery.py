@@ -11,7 +11,7 @@ from app.database.operations import OperationsRepository
 from app.models.database_monitor import DatabaseMonitorInput
 from app.models.operations import IncidentFilters, LogFilters
 from app.runtime.application import build_runtime
-from app.services.magic_box_service import MagicBoxError
+from app.modules.dispatch.magic_box import MagicBoxError
 from app.services.operations_log_query import OperationsLogQuery
 from app.services.operations_service import BUSINESS_ERROR_CODES
 from tests.dispatch_fixtures import RecordingMagicClient, push_service
@@ -144,7 +144,7 @@ def test_dispatch_incident_recovers_only_when_the_original_dispatch_is_sent(post
                 def now(cls, tz=None):
                     return when.astimezone(tz)
 
-            monkeypatch.setattr('app.modules.cutting.dispatch.datetime', DispatchClock)
+            monkeypatch.setattr('app.modules.dispatch.service.datetime', DispatchClock)
             assert dispatch.execute_dispatch(original, user=admin)['status'] == 'sent'
 
         operations.discover()

@@ -24,19 +24,22 @@ FastAPI API → Service → Repository / 外部客户端
 
 | 模块 | 主要职责 |
 | --- | --- |
-| `cutting` | 切割查询和 SQL，领导、车间及设备统计，确认、派发、报表 Provider 与刷新 |
+| `cutting` | 切割查询和 SQL，领导、车间及设备统计，任务确认、报表 Provider 与刷新 |
 | `welding` | MySQL 只读仓储，焊接统计、明细、快照访问、分析与导出 |
 | `profile_cutting` | SQL Server 型材切割只读仓储、套料完工统计与明细 |
 | `energy` | 能管接口、仪表算法、任务能耗、日/月/区间统计和历史同步 |
 | `alarms` | 告警源、监测、事件归并、分析及报告生成与持久化 |
 | `automation` | 配置热加载、计划认领与执行、SMTP 投递与结果核对 |
 | `reports` | Provider 契约、快照和缓存、AI 分析、报告归档及 HTML/PDF 渲染 |
+| `auth` | SSO 认证流程、HR 登录和会话身份复核 |
+| `pdm` | 文件库查询、生产统计接口及对应的只读仓储 |
+| `dispatch` | 文件派发、魔盒回调、加工状态查询及派发状态仓储 |
 
-- 领域路由负责 HTTP 输入、角色权限、请求容量和状态映射。默认调用方向为 `Routes → Service → Repository`，跨领域调用使用公开接口。认证、PDM、配置和运维入口继续使用现有目录。
+- 领域路由负责 HTTP 输入、角色权限、请求容量和状态映射。默认调用方向为 `Routes → Service → Repository`，跨领域调用使用公开接口。登录和共享角色校验入口位于 `api/auth.py`，SSO 和 HR 服务位于 `modules/auth/`。PDM 统计接口和查询仓储位于 `modules/pdm/`，配置和运维入口继续使用现有目录。
 - `models/`保存领域与HTTP契约，`core/`保存共享取消注册表、执行期限、进程锁和SQL容量，不放业务字段或服务定位器。
-- `runtime/application.py` 是 Composition Root，切割及焊接的模块内 `runtime.py` 构建各自实例。Web 和后台入口复用同一套装配。`services/frontend_static.py`仅供Web提供静态资源。
+- `runtime/application.py` 装配进程共享资源，各产线的 `runtime.py` 构建对应实例。Web 通过 `runtime/web.py` 管理锁、运行时与连接清理。`api/routes.py` 注册领域和共享 API 导出的路由。`services/frontend_static.py` 负责 Web 静态资源。
 - 取消、期限、进程锁统一从`app.core`导入。条件模型/校验在`models/conditions.py`，字段映射与SQL/Mock编译在`database/condition_fields.py`和`condition_query.py`；`condition_service.py`只提供公开schema。
-- 切割报表、筛选和最近生产日 SQL 位于 `modules/cutting/queries/`，由领域仓储执行；HR与魔盒配置查询分别归`database/hr.py`、`magic_box.py`。焊接SQL和模型等待登记分别归已有焊接、协调仓储，Service保留业务编排。
+- 切割报表、筛选和最近生产日 SQL 位于 `modules/cutting/queries/`，由领域仓储执行。HR 查询位于 `database/hr.py`，魔盒配置查询位于 `modules/dispatch/magic_box_repository.py`。焊接 SQL 和模型等待登记分别归焊接、协调仓储，Service 保留业务编排。
 - 确认归属、派发唯一性、告警归并和游标推进、报告认领和事件关联、邮件投递和计划运行状态更新各自保留同一事务。告警与自动化分别使用专属报告和投递仓储，绑定已有连接时沿用原事务。
 
 ### 兼容边界
@@ -60,7 +63,7 @@ API 和 Service 只按 `ApplicationRuntime`、`DatabaseServices` 和 `DeviceRunt
 ## 产线、设备与权限
 
 - `ProductionLineCatalog`从`PRODUCTION_LINES_JSON`校验稳定ID、类型、物理设备范围和`source_key`；外部连接只从`DATABASE_SOURCES_JSON`进入`DatabaseSourceRegistry`。
-- `settings_for_line` 派生实例配置。同类型新实例通过配置接入并验证绑定与隔离。新类型在 `runtime/production_lines.py` 的 `ProductionLineRuntime` 接入可选能力，在 `runtime/application.py` 登记构建函数并实现领域 Repository 和 Service。配置了 Provider 的产线通过 `refresh_plan` 和 `report_snapshot_refresh` 接入通用 Worker。切割月报沿用专属 bootstrap 与 AI 调度。
+- `settings_for_line` 派生实例配置。同类型新实例通过配置接入并验证绑定与隔离。新类型在 `runtime/application.py` 登记构建函数。各领域的 `runtime.py` 在 `ProductionLineRuntime` 注册任务调度、执行和可选的恢复流程。切割保留月报初始化及分析调度，焊接注册换班采集和分析。报告 Provider 通过 `refresh_plan` 和 `report_snapshot_refresh` 共用快照队列。
 - 数据源连接使用 `models/database_sources.py` 的配置模型与现有 SQL Server/MySQL 客户端。共享用途在 `runtime.database.source_bindings` 显式登记。装配时将当前来源客户端交给 Repository，再注入 Service。
 - 切割API必须显式提供唯一有效的`device_id`，焊接API明确提供`X-Production-Line`。产线头只限制能力，不能代替管理员/工人授权；前后端权限一致。
 - 任务确认以`(scope_machine_no, task_id)`隔离；日报按设备和日期保存，队列、导出、缓存、告警和分析继续保留设备/来源身份。不得凭当前默认设备猜历史归属。

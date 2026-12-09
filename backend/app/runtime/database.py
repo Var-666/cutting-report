@@ -31,9 +31,9 @@ from app.database.pdm_catalog import PostgresPdmCatalogRepository
 if TYPE_CHECKING:
     from app.database.postgres import PostgresDatabase
     from app.runtime.application import ApplicationRuntime
-    from app.modules.cutting.dispatch import CuttingDispatchService
+    from app.modules.dispatch.service import CuttingDispatchService
     from app.services.file_download_service import FileDownloadService
-    from app.services.worker_auth_service import WorkerAuthService
+    from app.modules.auth.worker import WorkerAuthService
     from app.modules.reports.provider import ProductionReportProvider
 
 
@@ -225,7 +225,7 @@ class DatabaseRuntime:
                 if not password:
                     password = self._context.database_sources.get(payload.id).password.get_secret_value()
             except SourceNotFound:
-                pass
+                password = ''
         return DatabaseSourceConfig(**payload.model_dump(exclude={'password'}), password=password)
 
     def save_source(self, payload: DatabaseSourceRequest, *, create: bool = False) -> None:

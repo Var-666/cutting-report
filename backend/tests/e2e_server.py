@@ -19,7 +19,7 @@ from zoneinfo import ZoneInfo
 import mysql.connector
 import uvicorn
 
-from app.database.pdm import MockPdmRepository
+from app.modules.pdm.repository import MockPdmRepository
 from app.database.pdm_catalog import PostgresPdmCatalogRepository
 from app.database.source_registry import SOURCE_CONFIGS, source_configs_json
 from app.database.sqlserver import SqlServerClient

@@ -7,7 +7,7 @@ from app.api.runtime import application_state, request_settings, runtime_state
 from app.api.workloads import query_requests
 from app.database.pdm_catalog import CatalogSnapshotConflict, CatalogSnapshotOmission, PostgresPdmCatalogRepository
 from app.models.contracts import ApiEnvelope
-from app.modules.cutting.contracts import PdmProcessingStatusItem
+from app.modules.dispatch.contracts import PdmProcessingStatusItem
 from app.modules.cutting.pdm_catalog import PdmCatalogValidationError, publish_catalog_snapshot, update_catalog_files
 from app.modules.cutting.pdm_catalog_contracts import (
     PdmCatalogFilesReceipt, PdmCatalogFilesRequest, PdmCatalogSnapshotReceipt, PdmCatalogSnapshotRequest,

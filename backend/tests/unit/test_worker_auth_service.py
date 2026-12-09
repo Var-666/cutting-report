@@ -5,7 +5,7 @@ import pytest
 
 from app.config import Settings
 from app.database.identity_security import AuthenticationError
-from app.services.worker_auth_service import (
+from app.modules.auth.worker import (
     WorkerAuthenticationUnavailableError,
     WorkerAuthService,
 )

@@ -1,8 +1,8 @@
 import pytest
 import sqlglot
-from app.database.pdm_statistics import PdmStatisticsRepository
+from app.modules.pdm.statistics_repository import PdmStatisticsRepository
 from app.models.pdm_statistics import PdmOptionsQuery
-from app.services.pdm_statistics import PdmStatisticsService
+from app.modules.pdm.statistics import PdmStatisticsService
 
 
 from tests.pdm_statistics_fixtures import DOCUMENT_CATEGORIES

@@ -4,7 +4,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlsplit
 import pytest
 from app.database.downloads import DownloadRepository
-from app.database.pdm import SqlServerPdmRepository
+from app.modules.pdm.repository import SqlServerPdmRepository
 from app.services.file_download_service import DownloadError, download_filename
 from app.services.file_source import HttpFileSource, normalize_relative_path
 

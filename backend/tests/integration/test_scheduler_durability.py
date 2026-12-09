@@ -159,9 +159,9 @@ def test_idle_schedule_stays_in_memory_and_due_rounds_keep_the_same_cadence(post
         monkeypatch.setattr(process.repository, name, calls[name])
     bootstraps = []
     for line in process.runtime.database_runtime.snapshot().lines.values():
-        if line.background:
+        if line.config.type == 'cutting':
             probe = Mock(return_value=True)
-            monkeypatch.setattr(line.service.leadership_report_service, 'needs_bootstrap', probe)
+            monkeypatch.setattr(line.cutting().leadership_report_service, 'needs_bootstrap', probe)
             bootstraps.append(probe)
     snapshots_per_round = len(snapshot_plan_keys(process))
     process._schedule()

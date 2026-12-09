@@ -19,8 +19,8 @@ from app.core.request_cancellation import (
     cancellation_owner, current_request_id, sql_request_cancellations,
 )
 from app.database.identity_security import AuthenticationError
-from app.services.worker_auth_service import WorkerAuthenticationUnavailableError
-from app.services.sso_service import SsoError
+from app.modules.auth.worker import WorkerAuthenticationUnavailableError
+from app.modules.auth.sso import SsoError
 from app.models.contracts import ApiEnvelope
 from app.models.sso import AuthStatus
 
@@ -284,15 +284,14 @@ def bootstrap(payload: BootstrapRequest, request: Request, response: Response) -
 @authentication_requests.route(router.post("/login"))
 def login(payload: LoginRequest, request: Request, response: Response) -> dict:
     settings = request_settings(request)
-    user = None
     try:
         local_user = _users(request).authenticate(
             payload.username, payload.password
         )
-        if not settings.worker_database_auth_enabled or local_user["role"] == "admin":
-            user = local_user
     except AuthenticationError:
-        pass
+        user = None
+    else:
+        user = local_user if not settings.worker_database_auth_enabled or local_user["role"] == "admin" else None
 
     if user is None and settings.worker_database_auth_enabled:
         try:

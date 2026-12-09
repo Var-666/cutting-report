@@ -118,7 +118,8 @@ def validate_values(settings: Settings, values: dict) -> set[str]:
     if settings.smtp_enabled:
         required.extend([("SMTP_HOST", settings.smtp_host), ("SMTP_FROM_EMAIL", settings.smtp_from_email if "@" in settings.smtp_from_email else "")])
     if settings.llm_enabled:
-        required.extend((key, getattr(settings, name)) for key, name in [("LLM_API_KEY", "llm_api_key"), ("LLM_BASE_URL", "llm_base_url"), ("LLM_MODEL", "llm_model")])
+        required.extend((("LLM_API_KEY", settings.llm_api_key), ("LLM_BASE_URL", settings.llm_base_url),
+                         ("LLM_MODEL", settings.llm_model)))
     invalid.update(key for key, value in required if not value)
     try:
         ZoneInfo(settings.timezone)

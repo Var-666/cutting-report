@@ -2,7 +2,7 @@ from datetime import date
 import sqlite3
 import pytest
 import sqlglot
-from app.database.pdm_statistics import PdmStatisticsRepository
+from app.modules.pdm.statistics_repository import PdmStatisticsRepository
 from app.models.pdm_statistics import PdmStatisticsQuery
 
 

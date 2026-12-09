@@ -3,7 +3,7 @@ from collections import defaultdict
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 from typing import Literal
-from app.models.domain import to_primitive, production_day
+from app.models.domain import WorkshopRecord, production_day, to_primitive
 from app.models.workshop_requests import (
     ConfirmTaskRequest, ConfirmSnapshotTaskRequest, ConfirmTasksRequest,
     RevokeTaskRequest, CorrectTaskRequest,
@@ -18,12 +18,9 @@ class WorkshopTaskNotFoundError(ValueError):
     pass
 
 
-def _workshop_analysis_source_version(report_date: str, records: list) -> str:
-    return workshop_analysis_source_version(report_date, records)
-
-def _workshop_trend(records: list) -> list[dict]:
+def _workshop_trend(records: list[WorkshopRecord]) -> list[dict]:
     """Aggregate the filtered report rows into truthful daily KPI samples."""
-    days: dict[str, list] = defaultdict(list)
+    days: dict[str, list[WorkshopRecord]] = defaultdict(list)
     for row in records:
         stamp = production_day(row)
         if stamp is None:
@@ -32,14 +29,8 @@ def _workshop_trend(records: list) -> list[dict]:
     result = []
     for stamp, rows in sorted(days.items()):
         task_count = len(rows)
-        confirmed_count = sum(bool(getattr(row, "confirmed_by", None)) for row in rows)
-        project_count = len(
-            {
-                row.project_code
-                for row in rows
-                if getattr(row, "project_code", None)
-            }
-        )
+        confirmed_count = sum(bool(row.confirmed_by) for row in rows)
+        project_count = len({row.project_code for row in rows if row.project_code})
         result.append(
             {
                 "report_date": stamp,
@@ -108,7 +99,7 @@ class WorkshopService:
                 'current_user': user,
             }
         records = self.query_service.enrich_ship_names(records) if self.query_service else records
-        analysis_source_version = _workshop_analysis_source_version(report_date.isoformat(), records)
+        analysis_source_version = workshop_analysis_source_version(report_date.isoformat(), records)
         project_names = sorted({row.project_code for row in records if row.project_code})
         if project_name:
             records = [row for row in records if row.project_code == project_name]
@@ -148,7 +139,7 @@ class WorkshopService:
             bundle, records = self.range_report_service.workshop_records(start_date, end_date)
         project_names = sorted({row.project_code for row in records if row.project_code})
         records = filter_workshop_records(records, project_code=project_name, task_id=task_id, confirmation_status=confirmation_status)
-        analysis_source_version = _workshop_analysis_source_version(analysis_period_label(start_date, end_date), records)
+        analysis_source_version = workshop_analysis_source_version(analysis_period_label(start_date, end_date), records)
         worker_summaries = build_worker_work_summaries(records)
         distributions = build_workshop_task_distributions(records)
         top_cut_length_tasks = build_top_cut_length_tasks(records)
