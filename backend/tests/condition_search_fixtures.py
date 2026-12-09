@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 import pytest
 from app.api.auth import optional_user
 from app.api.conditions import router as conditions_router
-from app.modules.cutting.routes import router as cutting_router
+from app.modules.dispatch.routes import router as cutting_router
 from app.api.downloads import router as downloads_router
 from app.config import Settings
 from app.database.downloads import DownloadRepository

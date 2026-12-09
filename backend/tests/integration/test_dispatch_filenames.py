@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from app.modules.dispatch.service import standard_instruction_parameters
-from app.modules.cutting.routes import (
+from app.modules.dispatch.routes import (
     DispatchBatchCreateRequest,
 )
 from tests.dispatch_fixtures import RecordingMagicClient

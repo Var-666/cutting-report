@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 from app.core.operations_logging import event
 from app.config import Settings
 from app.modules.dispatch.repository import DispatchRepository, dispatch_retry_safe
-from app.modules.cutting.contracts import PdmProcessingStatusItem
+from app.modules.dispatch.contracts import PdmProcessingStatusItem
 from app.modules.dispatch.processing_status import query_processing_status
 from app.modules.pdm.repository import PdmRepository
 from app.core.file_names import file_suffix, fit_file_name

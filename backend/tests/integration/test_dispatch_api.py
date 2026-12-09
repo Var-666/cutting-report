@@ -5,17 +5,17 @@ import pytest
 from app.modules.dispatch.service import (
     DispatchNotFoundError,
 )
-from app.modules.cutting.routes import (
+from app.modules.dispatch.routes import (
     DispatchCreateRequest,
     DispatchExecuteRequest,
 )
-from app.modules.cutting.routes import (
+from app.modules.dispatch.routes import (
     create_dispatch as create_dispatch_api,
 )
-from app.modules.cutting.routes import (
+from app.modules.dispatch.routes import (
     execute_dispatch as execute_dispatch_api,
 )
-from app.modules.cutting.routes import (
+from app.modules.dispatch.routes import (
     get_dispatch as get_dispatch_api,
 )
 from tests.dispatch_fixtures import RecordingMagicClient

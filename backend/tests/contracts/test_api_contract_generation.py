@@ -9,7 +9,7 @@ import importlib.util
 from pydantic import ValidationError
 import pytest
 
-from app.modules.cutting.contracts import CuttingFile, CuttingDispatch
+from app.modules.dispatch.contracts import CuttingFile, CuttingDispatch
 from tests.dispatch_fixtures import dispatch_service as _service
 
 
@@ -183,7 +183,7 @@ def test_required_dispatch_fields_cannot_silently_disappear():
 def test_file_list_and_search_preserve_pdm_file_type(state_database, tmp_path, file_type):
     from tests.web_fixtures import embedded_app
     from fastapi.testclient import TestClient
-    from app.modules.cutting import routes as cutting
+    from app.modules.dispatch import routes as cutting
     from app.api.auth import require_user
 
     service, _, admin = _service(state_database, tmp_path)
@@ -224,7 +224,8 @@ def test_http_response_validation_matches_workshop_and_dispatch_records(state_da
     from types import SimpleNamespace
     from tests.web_fixtures import embedded_app
     from fastapi.testclient import TestClient
-    from app.modules.cutting import routes as cutting, workshop_routes as workshop
+    from app.modules.cutting import workshop_routes as workshop
+    from app.modules.dispatch import routes as cutting
     from app.api.auth import require_admin, require_user, require_worker
     from app.models.domain import WorkshopRecord
 

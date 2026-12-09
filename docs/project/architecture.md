@@ -33,7 +33,7 @@ FastAPI API → Service → Repository / 外部客户端
 | `reports` | Provider 契约、快照和缓存、AI 分析、报告归档及 HTML/PDF 渲染 |
 | `auth` | SSO 认证流程、HR 登录和会话身份复核 |
 | `pdm` | 文件库查询、生产统计接口及对应的只读仓储 |
-| `dispatch` | 文件派发、魔盒配置与加工状态查询、派发状态仓储 |
+| `dispatch` | 文件派发、魔盒回调、加工状态查询及派发状态仓储 |
 
 - 领域路由负责 HTTP 输入、角色权限、请求容量和状态映射。默认调用方向为 `Routes → Service → Repository`，跨领域调用使用公开接口。登录和共享角色校验入口位于 `api/auth.py`，SSO 和 HR 服务位于 `modules/auth/`。PDM 统计接口和查询仓储位于 `modules/pdm/`，配置和运维入口继续使用现有目录。
 - `models/`保存领域与HTTP契约，`core/`保存共享取消注册表、执行期限、进程锁和SQL容量，不放业务字段或服务定位器。

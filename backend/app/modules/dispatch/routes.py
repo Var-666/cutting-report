@@ -21,7 +21,7 @@ from app.modules.dispatch.service import (
 )
 from app.modules.dispatch.magic_box import MagicBoxError
 from app.models.contracts import ApiEnvelope, Items, Page
-from app.modules.cutting.contracts import (
+from app.modules.dispatch.contracts import (
     CuttingStatus, CuttingProject, CatalogResult, CuttingFile, CuttingFilePage,
     MachineResult, CuttingDispatch, BatchCreationResult, DispatchTrend,
     MagicBoxTaskFinishedRequest, MagicBoxCallbackResponse,

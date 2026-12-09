@@ -21,7 +21,7 @@ from app.api.configuration import router as configuration_router
 from app.api.database import router as database_router
 from app.modules.cutting.analysis_routes import router as analysis_router
 from app.modules.automation.routes import router as automation_router
-from app.modules.cutting.routes import router as cutting_router, callback_router as magic_box_callback_router
+from app.modules.dispatch.routes import router as cutting_router, callback_router as magic_box_callback_router
 from app.modules.cutting.pdm_routes import router as pdm_integration_router
 from app.api.downloads import router as downloads_router
 from app.api.conditions import router as conditions_router
