@@ -147,6 +147,8 @@ pnpm --dir frontend exec playwright install chromium
 
 脚本为每次运行启动独立的 PostgreSQL 与 MySQL 容器，动态分配本机端口，退出时清理测试容器与专属卷。`backend` 参数只跑后端，`e2e` 参数只跑浏览器回归及其类型检查。浏览器用例连接隔离的 PostgreSQL 状态库和 MySQL 焊接数据源。使用其他已同步的 Python 环境时可传绝对路径 `TEST_PYTHON`。覆盖率只收集和上传，测试失败仍返回非零退出码。后端报告在 `tmp/test-results/`，前端覆盖率在 `frontend/coverage/`，浏览器失败跟踪在 `frontend/test-results/`。
 
+后端使用 `pytest-xdist` 并行。Backend Tests 将完整后端套件分为四组，在独立 runner 和数据库中运行。`backend` 合并检查汇总各组的 JUnit 和覆盖率，要求关键集成用例执行且零跳过。复现单组可运行 `scripts/test_local.sh backend --test-shard 1/4`。
+
 ## 依赖维护
 
 后端以 `backend/pyproject.toml` 和 `backend/uv.lock` 为唯一依赖清单与锁文件，不维护 requirements 导出文件。项目根目录的 `.venv` 是专用开发环境，显式设置 `UV_PROJECT_ENVIRONMENT`，避免与 uv 默认的 `backend/.venv` 混用。

@@ -25,6 +25,9 @@ from tests.welding_mysql_integration_fixtures import reference_common_statistics
 from tests.welding_mysql_integration_fixtures import weld_mysql as weld_mysql
 
 
+pytestmark = pytest.mark.xdist_group('welding-mysql')
+
+
 def test_real_mysql_export_closes_at_17_and_counts_parts_per_window(weld_mysql, monkeypatch):
 
     jobs = weld_mysql.read_for_export('jobs', period(), row_limit=5001, include_closing_comparison=True)

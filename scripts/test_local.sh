@@ -3,6 +3,7 @@ set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 mode="${1:-all}"
+if (( $# )); then shift; fi
 case "$mode" in
   all|backend|e2e) ;;
   *) echo "Usage: $0 [all|backend|e2e]" >&2; exit 2 ;;
@@ -33,7 +34,7 @@ if [[ "$mode" != backend ]]; then command -v pnpm >/dev/null; fi
 result=0
 mkdir -p tmp/test-results
 if [[ "$mode" != e2e ]]; then
-  "$TEST_PYTHON" -m pytest backend/tests -ra --cov=app --cov-report=term \
+  "$TEST_PYTHON" -m pytest backend/tests -ra -n auto --dist loadgroup "$@" --cov=app --cov-report=term \
     --cov-report=xml:tmp/test-results/backend-coverage.xml \
     --junitxml=tmp/test-results/backend.xml || result=1
 fi
