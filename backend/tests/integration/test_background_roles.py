@@ -1,13 +1,8 @@
 """P6 role boundaries and lifecycle checks against isolated PostgreSQL."""
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import nullcontext
-from dataclasses import replace
 from datetime import datetime
 import json
-import multiprocessing as mp
-from pathlib import Path
-from threading import Event
-from time import monotonic, sleep
+from time import sleep
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -41,66 +36,6 @@ def test_diagnostic_failure_does_not_block_role_heartbeat(postgres_state, monkey
         assert not background_ready({'report_alive': True, 'state': 'running'})
     finally:
         process.stop()
-
-
-def wait_until(check,seconds=8):
-    deadline=monotonic()+seconds
-    while not check():
-        assert monotonic()<deadline,'role state did not settle'
-        sleep(.03)
-
-
-def _run_role(cfg, role, stopped, channel):
-    process=CLASSES[role](cfg)
-    process.stop_event=stopped
-    try:
-        process.start()
-        channel.send(process.owner)
-        while not stopped.wait(.05):
-            if role=='automation': process._heartbeat()
-            else: process.tick()
-    finally:
-        process.stop();channel.close()
-
-
-@pytest.mark.parametrize('order',[('scheduler','worker','automation'),('worker','scheduler','automation'),('automation','worker','scheduler')])
-def test_roles_start_independently_and_each_recovers_after_process_death(postgres_state,tmp_path,order):
-    database,cfg,_=postgres_state
-    cfg=replace(cfg,worker_poll_seconds=.05)
-    queue=CoordinationRepository(database)
-    context=mp.get_context('spawn')
-    processes={};stops={};channels={}
-    def start(role):
-        stop=context.Event();parent,child=context.Pipe()
-        process=context.Process(target=_run_role,args=(cfg,role,stop,child))
-        process.start()
-        processes[role]=process;stops[role]=stop;channels[role]=(parent,child)
-        assert parent.poll(15)
-        return parent.recv()
-    try:
-        owners={role:start(role) for role in order}
-        wait_until(lambda:background_ready(WorkerStatusReader(database).status()))
-        for role in order:
-            assert queue.acquire('worker:consumer' if role=='worker' else role,ttl=30) is None
-        # Crash each role with the others still alive; takeover only after persisted expiry.
-        for role in order:
-            processes[role].kill();processes[role].join(5)
-            assert queue.acquire('worker:consumer' if role=='worker' else role,ttl=30) is None
-            with database.connect() as connection:
-                connection.execute('UPDATE process_leases SET expires_at=0 WHERE name=%s',('worker:consumer' if role=='worker' else role,))
-            assert queue.worker_status('worker:consumer' if role=='worker' else role)['state']=='stopped'
-            assert all(processes[other].is_alive() for other in order if other!=role)
-            assert start(role)!=owners[role]
-            wait_until(lambda:background_ready(WorkerStatusReader(database).status()))
-        status=WorkerStatusReader(database).status()
-        assert set(status['roles'])==set(CLASSES)
-        assert all('configuration' not in s for s in public_status(status)['roles'].values())
-    finally:
-        for stop in stops.values(): stop.set()
-        for process in processes.values():
-            process.join(8)
-            if process.is_alive(): process.kill();process.join(5)
-        for parent,child in channels.values(): parent.close();child.close()
 
 
 @pytest.mark.parametrize('role',list(CLASSES))

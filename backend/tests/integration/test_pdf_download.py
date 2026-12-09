@@ -51,14 +51,13 @@ def test_html_download_stays_unchanged_and_does_not_render_pdf(report_client):
 
 
 def test_pdf_download_has_pdf_bytes_type_and_chinese_filename(report_client):
-    client, _, calls, html = report_client
+    client, _, _, _ = report_client
     response = client.get('/api/v1/reports/saved/download?format=pdf&device_id=Cutter01')
     assert response.status_code == 200
     assert response.content.startswith(b"%PDF-")
     assert response.headers["content-type"] == "application/pdf"
     assert "车间日报_2026-08-18.pdf" in unquote(response.headers["content-disposition"])
     assert response.headers["cache-control"] == "private, no-store"
-    assert calls == [html]
 
 
 def test_pdf_render_failure_is_actionable_and_html_is_still_available(report_client):

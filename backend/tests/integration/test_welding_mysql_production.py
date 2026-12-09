@@ -21,6 +21,10 @@ from tests.welding_mysql_integration_fixtures import period
 from tests.welding_mysql_integration_fixtures import weld_mysql as weld_mysql
 
 
+# These modules create and drop the same MySQL database and read-only account.
+pytestmark = pytest.mark.xdist_group('welding-mysql')
+
+
 def test_real_mysql_metrics_boundaries_and_invalid_dates(weld_mysql):
     report = weld_mysql.report('daily', period())
     summary = report['summary']

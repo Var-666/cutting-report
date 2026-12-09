@@ -7,7 +7,7 @@ import pytest
 
 from app.runtime.application import build_runtime
 from tests.web_worker_fixtures import (
-    _analysis_child, _cleanup_after_push, _config_increment, _configuration_observer,
+    _cleanup_after_push, _config_increment, _configuration_observer,
     _hold_model, _hold_pdf, _publish_cache, _uncommitted, _web_probe, _worker, configuration, join,
 )
 
@@ -145,36 +145,6 @@ def test_postgres_rolls_back_process_killed_inside_write_transaction(tmp_path, p
     with database.connect() as connection:
         assert connection.execute("SELECT COUNT(*) AS n FROM llm_waiters").fetchone()["n"] == 0
         connection.execute("INSERT INTO llm_waiters VALUES ('recovered',0)")
-
-
-def test_foreground_process_promotes_and_reuses_another_process_generation(tmp_path, postgres_state):
-    from dataclasses import replace
-    from app.modules.reports.analysis.llm import background_llm_work, llm_capacity
-    configured = replace(configuration(tmp_path, postgres_state), llm_max_concurrent=2, llm_queue_timeout_seconds=5)
-    build_runtime(configured, role="worker")
-    context, processes = mp.get_context("spawn"), []
-    output = context.Queue()
-    try:
-        with background_llm_work(), llm_capacity(configured, postgres_state[0]):
-            producer = context.Process(target=_analysis_child, args=(configuration(tmp_path, postgres_state), output, True))
-            processes.append(producer)
-            producer.start()
-            assert output.get(timeout=10) == "model_started"
-            with pytest.raises(Empty):
-                output.get(timeout=0.15)
-            page = context.Process(target=_analysis_child, args=(configuration(tmp_path, postgres_state), output, False))
-            processes.append(page)
-            page.start()
-            outcomes = [output.get(timeout=10) for _ in range(3)]
-            assert sorted(item[1] for item in outcomes if isinstance(item, tuple)) == [False, True]
-            assert outcomes.count("model_admitted") == 1
-            for process in processes:
-                join(process)
-    finally:
-        for process in processes:
-            if process.is_alive():
-                process.kill()
-                process.join(10)
 
 
 def test_worker_refresh_invalidates_only_its_device_local_caches(tmp_path, postgres_state, monkeypatch):

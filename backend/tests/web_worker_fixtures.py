@@ -146,30 +146,6 @@ def _cleanup_after_push(root, download_id, entered, release, output):
     output.put(service.delete_after_push(download_id, dispatch_id="dispatch-process-test"))
 
 
-def _analysis_child(root, output, background):
-    from contextlib import nullcontext
-    from dataclasses import replace
-    from app.modules.reports.repository import MetadataRepository
-    from app.modules.reports.analysis.llm import background_llm_work, llm_capacity
-    from app.modules.reports.analysis.workshop import build_context
-    from app.modules.reports.analysis.service import ReportAnalysisService
-    from tests.analysis_fakes import model_analysis
-    with PostgresDatabase(configuration(root)) as database:
-        configured = replace(configuration(root), llm_enabled=True, llm_max_concurrent=2, llm_queue_timeout_seconds=5)
-        service = ReportAnalysisService(configured, MetadataRepository(database, device_id='Cutter01'))
-
-        def model(report_type, context):
-            output.put("model_started")
-            with llm_capacity(configured, database):
-                output.put("model_admitted")
-                return model_analysis(report_type, context)
-
-        service.llm.analyze_context = model
-        with background_llm_work() if background else nullcontext():
-            result = service._analyze(report_type="workshop", report_date="2026-10-24", context=build_context("2026-10-24", []), force=False)
-            output.put(("result", result.cached))
-
-
 def join(process):
     process.join(10)
     assert process.exitcode == 0

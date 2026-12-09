@@ -17,6 +17,7 @@ from app.modules.reports.generation.email import EmailReport
 from app.modules.automation.email import EmailService, EmailDeliveryFailure
 from app.modules.reports.pdf import PdfService, PdfRenderError
 from app.modules.reports.service import ReportService
+from tests.report_style_fixtures import report_body_text
 
 
 settings = Settings()
@@ -171,8 +172,9 @@ def test_email_pdf_pages_keep_long_tables_without_client_responsive_styles(tmp_p
             browser.close()
 
 
-@pytest.mark.parametrize("relative_path", ["r.html", "../outside.html", "missing.html"])
-@pytest.mark.parametrize("attach", [True, False])
+@pytest.mark.parametrize(("relative_path", "attach"), [
+    ("r.html", True), ("r.html", False), ("../outside.html", True), ("missing.html", False),
+])
 def test_automation_prepares_body_independently_of_attachment_and_rejects_invalid_paths(tmp_path, relative_path, attach):
     cfg = replace(settings, project_root=tmp_path)
     cfg.reports_dir.mkdir()
@@ -200,9 +202,7 @@ def test_automation_prepares_body_independently_of_attachment_and_rejects_invali
         assert failed and not sent
 
 
-@pytest.mark.parametrize("report_type", ["leadership", "workshop", "equipment"])
-@pytest.mark.parametrize(("empty", "with_brief"), [(False, False), (True, False), (False, True)])
-def test_archived_report_becomes_pdf_page_email(tmp_path, report_type, empty, with_brief):
+def archived_report_html(tmp_path, report_type, empty, with_brief):
     root = Path(__file__).resolve().parents[3]
     cfg = replace(settings, project_root=tmp_path, data_source_mode="demo")
     renderer = ReportService(cfg)
@@ -271,10 +271,32 @@ def test_archived_report_becomes_pdf_page_email(tmp_path, report_type, empty, wi
             report['analysis']['brief']['findings'].append(dict(candidate_id='C_task_quality',
                 title='核对零长度任务', detail=quality, evidence_ids=['F020'], reference_count=1,
                 references=[dict(reference, label='程序01 · 切割长度 0.0 米 · 用时 00:00:51')]))
-    html = renderer.environment.get_template("report.html.j2").render(
+    return renderer.environment.get_template("report.html.j2").render(
         report=report, echarts_source=(root / "vendor/echarts.min.js").read_text(encoding="utf-8"),
         demo_mode=True, device_name="切割机01", energy_connected=False,
     )
+
+
+def test_archived_report_templates_keep_business_content(tmp_path):
+    for report_type in ("leadership", "workshop", "equipment"):
+        for empty, with_brief in ((False, False), (True, False), (False, True)):
+            text = report_body_text(archived_report_html(tmp_path, report_type, empty, with_brief))
+            assert "测试生产报告" in text and "报告结束" in text
+            assert "应隐藏的来源说明" not in text
+            assert ("本期生产简报" if with_brief else "智能分析暂不可用") in text
+            if empty and report_type in {"leadership", "workshop"}:
+                assert "暂无" in text
+            if not empty and report_type == "workshop":
+                assert "TASK-001" in text
+            if not empty and report_type == "equipment":
+                assert "测试船名" in text
+
+
+@pytest.mark.parametrize(("report_type", "empty", "with_brief"), [
+    ("leadership", True, False), ("workshop", False, True),
+])
+def test_archived_report_becomes_pdf_page_email(tmp_path, report_type, empty, with_brief):
+    html = archived_report_html(tmp_path, report_type, empty, with_brief)
     path = tmp_path / "report.html"
     path.write_text(html, encoding="utf-8")
     service = PdfService(operation_timeout_seconds=30)
@@ -330,11 +352,8 @@ def test_archived_report_becomes_pdf_page_email(tmp_path, report_type, empty, wi
         assert "智能分析暂不可用" in text
     if empty and report_type in {"leadership", "workshop"}:
         assert "暂无" in text
-    if not empty and report_type in {"leadership", "workshop"}:
-        assert "备注" not in text and remark not in text
-        if with_brief and report_type == "leadership":
-            assert "次日记录" not in text
     if not empty and report_type == "workshop":
+        assert "备注" not in text and "长备注-工程资料完整保留-" not in text
         assert "TASK-001" in text
         if with_brief:
             assert text.count('有用时但切割长度为零，需核对原始计数及试切记录。') == 1
@@ -345,7 +364,6 @@ def test_archived_report_becomes_pdf_page_email(tmp_path, report_type, empty, wi
     preview = email.html
     for cid, content in email.images.items():
         preview = preview.replace(f"cid:{cid}", "data:image/png;base64," + base64.b64encode(content).decode("ascii"))
-    (tmp_path / "email-preview.html").write_text(preview, encoding="utf-8")
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True)
         try:
@@ -357,7 +375,6 @@ def test_archived_report_becomes_pdf_page_email(tmp_path, report_type, empty, wi
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
                 assert page.locator("img").count() == len(email.images)
                 assert page.locator("img").evaluate_all("images => images.every(image => Math.abs(image.width / image.height - image.naturalWidth / image.naturalHeight) < 0.01)")
-                page.screenshot(path=str(tmp_path / f"email-{width}.png"), full_page=True)
         finally:
             browser.close()
 

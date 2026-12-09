@@ -22,7 +22,7 @@ from tests.postgres_consumer_fixtures import _stress_consumer, stop_consumer
 
 
 @pytest.mark.parametrize('expires', [False, True])
-def test_observed_lease_row_wait_and_commit_fence(postgres_state, expires):
+def test_observed_lease_row_wait_and_commit_fence(postgres_state, tmp_path, expires):
     observer, cfg, _ = postgres_state
     with PostgresDatabase(replace(cfg, postgres_pool_max_size=4, postgres_connect_timeout_seconds=5)) as database:
         queue = CoordinationRepository(database)
@@ -70,14 +70,14 @@ def test_observed_lease_row_wait_and_commit_fence(postgres_state, expires):
                 replacement=queue.acquire(name,ttl=30) if expires else None
                 if expires:
                     assert replacement and replacement != owner
-                _save_metrics('/tmp/stability-consumer-metrics.json', {'scenario':'expired_row_lock' if expires else 'valid_row_lock',
+                _save_metrics(tmp_path / 'stability-consumer-metrics.json', {'scenario':'expired_row_lock' if expires else 'valid_row_lock',
                     'heartbeat_wait_seconds':elapsed,'blocking_pids':blocked['blockers'],'wait_event':blocked['wait_event'],
                     'old_transaction':written,'renewed':renewed,'pool_stats':database.pool.get_stats(),'invalid_commits':0})
             finally:
                 release.set()
 
 
-def test_pool_exhaustion_times_out_then_returns_all_connections_and_fences_owner(postgres_state):
+def test_pool_exhaustion_times_out_then_returns_all_connections_and_fences_owner(postgres_state, tmp_path):
     observer,cfg,_=postgres_state
     with PostgresDatabase(replace(cfg, postgres_pool_max_size=4, postgres_connect_timeout_seconds=1)) as database:
         queue=CoordinationRepository(database)
@@ -117,7 +117,7 @@ def test_pool_exhaustion_times_out_then_returns_all_connections_and_fences_owner
         assert stats['requests_errors']==3 and stats['requests_waiting']==0
         assert stats['pool_available']==stats['pool_size']==4
         assert queue.task_counts()=={'completed':1}
-        _save_metrics('/tmp/stability-consumer-metrics.json',{'scenario':'deliberate_pool_exhaustion','expected_pool_timeouts':3,
+        _save_metrics(tmp_path / 'stability-consumer-metrics.json',{'scenario':'deliberate_pool_exhaustion','expected_pool_timeouts':3,
             'timeout_seconds':durations,'row_lock_waits':before,'pool_stats_after_recovery':stats,'invalid_commits':0})
 
 
@@ -178,7 +178,7 @@ def test_single_consumer_recovers_a_crashed_task_and_report_after_natural_lease_
         with database.connect() as conn:
             task = conn.execute("SELECT status, attempts FROM background_tasks WHERE dedup_key='crash-task'").fetchone()
         assert task == {'status': 'completed', 'attempts': 2}
-        _save_metrics('/tmp/stability-consumer-metrics.json', {'scenario': 'single_process_natural_crash_recovery',
+        _save_metrics(tmp_path / 'stability-consumer-metrics.json', {'scenario': 'single_process_natural_crash_recovery',
             'recovery_seconds': monotonic() - started, 'invalid_commits': 0, 'final_task': task})
     finally:
         release.touch()

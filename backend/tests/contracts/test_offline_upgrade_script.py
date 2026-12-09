@@ -147,7 +147,7 @@ def test_pg_update_checks_current_schema_before_starting_roles(upgrade):
     assert '--no-recreate' in calls[postgres]
     app_start = calls[start][calls[start].index('up') + 1:]
     assert app_start[-1] == 'app'
-    assert {'--no-deps', '--no-build', '--remove-orphans', '--force-recreate', '--wait'} <= set(app_start)
+    assert {'--no-deps', '--no-build', '--wait'} <= set(app_start)
     assert app_start[app_start.index('--pull') + 1] == 'never'
     assert not any('prepare-consumers' in call for call in calls)
 

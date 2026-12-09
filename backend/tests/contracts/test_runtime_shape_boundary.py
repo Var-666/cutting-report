@@ -108,10 +108,11 @@ def test_runtime_shape_boundary():
     for path in sorted(_python_files()):
         tree = ast.parse(path.read_bytes(), filename=str(path))
         rel = path.relative_to(ROOT)
+        is_api = _is_api(path)
         for node in ast.walk(tree):
             if _removed_repository(node, path):
                 errors.append(f"{rel}:{node.lineno}: removed repository")
-            if _is_api(path) and isinstance(node, ast.Call) and _api_probe(node, path):
+            if is_api and isinstance(node, ast.Call) and _api_probe(node, path):
                 errors.append(f"{rel}:{node.lineno}: runtime shape probe")
         errors.extend(f"{rel}:{node.lineno}: runtime shape cast" for node in _runtime_casts(tree, path))
     assert not errors, "\n".join(sorted(set(errors)))

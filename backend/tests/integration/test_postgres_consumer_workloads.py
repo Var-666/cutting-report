@@ -107,7 +107,7 @@ def test_single_consumer_keeps_full_local_concurrency_pool_and_heartbeat(postgre
                   'postgres_peak_connections_excluding_observer':peak_connections,'postgres_peak_active':peak_active_pg,
                   'lock_wait_samples':lock_wait_samples,'false_expiry':false_expiry,'false_recoveries':0,
                   'duplicate_claims':0,'resource_peaks':peaks,'instances':[metrics]}
-        _save_metrics('/tmp/stability-consumer-metrics.json', record)
+        _save_metrics(tmp_path / 'stability-consumer-metrics.json', record)
         print(json.dumps(record))
     finally:
         release.touch();go.set()

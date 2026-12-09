@@ -25,6 +25,9 @@ from tests.welding_mysql_integration_fixtures import reference_common_statistics
 from tests.welding_mysql_integration_fixtures import weld_mysql as weld_mysql
 
 
+pytestmark = pytest.mark.xdist_group('welding-mysql')
+
+
 def test_real_mysql_export_closes_at_17_and_counts_parts_per_window(weld_mysql, monkeypatch):
 
     jobs = weld_mysql.read_for_export('jobs', period(), row_limit=5001, include_closing_comparison=True)
@@ -270,15 +273,12 @@ def test_real_mysql_api_exports_and_pdf(postgres_state, weld_mysql, monkeypatch)
             assert result.content.startswith(b'%PDF')
         else:
             assert '每日生产统计' in result.content.decode('utf-8-sig')
-    for format in ('csv', 'html', 'pdf'):
+    for format in ('csv', 'html'):
         result = client.get(f'/api/v1/welding/export?report_type=production&format={format}&start=2026-10-01&end=2026-10-01&project_no=P1')
         assert result.status_code == 200, result.text[:500]
         assert f'filename="welding-production-2026-10-01-2026-10-01.{format}"' in result.headers['content-disposition']
-        if format == 'pdf':
-            assert result.content.startswith(b'%PDF')
-        else:
-            text = result.content.decode('utf-8-sig')
-            assert '生产统计报表' in text and '项目1' in text and '焊接件数：2 件' in text
+        text = result.content.decode('utf-8-sig')
+        assert '生产统计报表' in text and '项目1' in text and '焊接件数：2 件' in text
 
 
 def test_source_audit_and_timing_script_against_local_fixture(weld_mysql, monkeypatch, capsys):

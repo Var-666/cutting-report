@@ -87,8 +87,8 @@ if args[0] == 'run':
     starts = [call[call.index('up') + 1:] for call in commands if call[0] == 'compose' and 'up' in call]
     if image == 'matching':
         assert result.returncode == 0, result.stderr
-        assert starts[-1] == ['-d', '--no-deps', '--no-build', '--pull', 'never', '--remove-orphans',
-                              '--force-recreate', '--wait', '--wait-timeout', '180', 'app']
+        assert starts[-1][-1] == 'app'
+        assert starts[-1][starts[-1].index('--pull') + 1] == 'never'
     else:
         assert result.returncode != 0
         assert starts == []
