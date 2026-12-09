@@ -34,7 +34,7 @@ REPORT_DATE = date(2026, 8, 18)
 
 
 def pipeline_job(state_database, tmp_path, report_type, interval, *, llm_enabled=True):
-    settings = cutting_settings(project_root=tmp_path, data_source_mode="demo", demo_mode=True,
+    settings = cutting_settings(project_root=tmp_path, data_source_mode="demo",
                         llm_enabled=llm_enabled)
     settings.ensure_runtime_dirs()
     vendor_dir = tmp_path / "vendor"

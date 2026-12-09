@@ -36,7 +36,7 @@ def report_flow(state_database, tmp_path, monkeypatch):
     vendor_dir = tmp_path / "vendor"
     vendor_dir.mkdir()
     (vendor_dir / "echarts.min.js").write_text("window.echarts={};")
-    settings = cutting_settings(project_root=tmp_path, data_source_mode="sqlserver", demo_mode=False,
+    settings = cutting_settings(project_root=tmp_path, data_source_mode="sqlserver",
                         report_machine_no="Cutter01",
                         energy_report_equipment_ids=("Cutter01",), energy_api_enabled=False,
                         llm_enabled=True, app_version="test")

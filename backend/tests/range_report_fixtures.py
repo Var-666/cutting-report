@@ -20,7 +20,6 @@ def _pipeline(state_database, tmp_path: Path) -> tuple[Settings, MetadataReposit
     )
     settings = cutting_settings(
         project_root=tmp_path,
-        demo_mode=True,
         data_source_mode="demo",
         llm_enabled=True,
         app_version="test",

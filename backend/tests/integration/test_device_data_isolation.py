@@ -38,7 +38,7 @@ from tests.multi_device_fixtures import workshop_record
 
 
 def test_cutter02_uses_shared_connection_but_cannot_inherit_any_cutter01_meter(tmp_path):
-    base = cutting_settings(project_root=tmp_path, data_source_mode='sqlserver', demo_mode=False, energy_api_enabled=True)
+    base = cutting_settings(project_root=tmp_path, data_source_mode='sqlserver', energy_api_enabled=True)
     cfg = line_settings(base, 'Cutter02')
     assert cfg.production_data_source == base.production_data_source
     assert (cfg.device_id, cfg.device_name, cfg.report_machine_no) == ('Cutter02', '30KW切割机', 'Cutter02')
@@ -190,7 +190,7 @@ def test_custom_sql_cannot_silently_use_cutter01_scope_or_override_device_parame
 
 def test_cutter02_export_explains_disconnected_energy_even_without_tasks(tmp_path, state_database):
     cfg = line_settings(cutting_settings(project_root=tmp_path, data_source_mode='demo',
-                                       demo_mode=True, llm_enabled=True), 'Cutter02')
+                                       llm_enabled=True), 'Cutter02')
     cfg.ensure_runtime_dirs()
     cfg.echarts_vendor_path.parent.mkdir(exist_ok=True)
     cfg.echarts_vendor_path.write_text('window.echarts = {};')

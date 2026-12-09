@@ -30,8 +30,8 @@ def equipment(
 
 def test_leadership_charts_match_daily_and_monthly_periods(tmp_path) -> None:
     report = LeadershipReportService(
-        cutting_settings(project_root=tmp_path, demo_mode=True, data_source_mode="demo")
-    , client=source_client(cutting_settings(project_root=tmp_path, demo_mode=True, data_source_mode="demo"))).fetch(date(2026, 8, 1))
+        cutting_settings(project_root=tmp_path, data_source_mode="demo")
+    , client=source_client(cutting_settings(project_root=tmp_path, data_source_mode="demo"))).fetch(date(2026, 8, 1))
 
     charts = ChartService().build_leadership(report)
 

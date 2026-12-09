@@ -37,7 +37,6 @@ from tests.report_analysis_fixtures import use_model_fixture
 def test_disabled_model_does_not_generate_report_data_analysis(state_database, tmp_path: Path) -> None:
     settings = cutting_settings(
         project_root=tmp_path,
-        demo_mode=True,
         data_source_mode="demo",
         llm_enabled=False,
     )

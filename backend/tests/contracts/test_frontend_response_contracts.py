@@ -31,7 +31,7 @@ from app.modules.welding.service import WeldingService
 
 @pytest.fixture
 def client(state_database, tmp_path, monkeypatch):
-    cfg = cutting_settings(project_root=tmp_path, data_source_mode='demo', demo_mode=True,
+    cfg = cutting_settings(project_root=tmp_path, data_source_mode='demo',
                    weld_enabled=True, worker_database_auth_enabled=False, auth_cookie_secure=False)
     cfg.ensure_runtime_dirs()
     users = UserRepository(state_database)

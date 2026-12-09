@@ -79,8 +79,8 @@ def test_definition_repository_seeds_builtins_and_versions_updates(state_databas
 
 def test_custom_query_named_parameters_are_compiled_safely(tmp_path: Path) -> None:
     service = CustomReportService(
-        cutting_settings(project_root=tmp_path, demo_mode=False, data_source_mode="sqlserver")
-    , client=source_client(cutting_settings(project_root=tmp_path, demo_mode=False, data_source_mode="sqlserver")))
+        cutting_settings(project_root=tmp_path, data_source_mode="sqlserver")
+    , client=source_client(cutting_settings(project_root=tmp_path, data_source_mode="sqlserver")))
     sql, values = service._compile(
         QUERY_PAYLOAD["sql_text"],
         report_date=datetime(2026, 8, 18).date(),
@@ -106,7 +106,6 @@ def test_custom_demo_pipeline_generates_configured_report(state_database, tmp_pa
     )
     settings = cutting_settings(
         project_root=tmp_path,
-        demo_mode=True,
         data_source_mode="demo",
         app_version="test",
         report_max_detail_rows=detail_limit,

@@ -289,7 +289,7 @@ def test_http_generation_and_task_list_accept_changed_production_data(state_data
     repository = setup(state_database, tmp_path)
     confirmations = ConfirmationRepository(state_database, scope_machine_no='Cutter01')
     admin = {'user_id': repository.test_admin_id, 'username': 'admin', 'display_name': '管理员', 'role': 'admin', 'active': True}
-    cfg = cutting_settings(project_root=tmp_path, data_source_mode='sqlserver', demo_mode=False)
+    cfg = cutting_settings(project_root=tmp_path, data_source_mode='sqlserver')
     repository.sync_daily_report(report_date='2026-09-30', source_mode='sqlserver',
                                  records=[record('A')], user=admin, now='2026-10-01T01:00:00')
     confirmations.confirm_task(task_id='A', user=admin, report_id=repository.get_daily_report('2026-09-30')['report_id'],
@@ -336,7 +336,7 @@ def test_automation_preparation_syncs_existing_snapshot(state_database, tmp_path
     from app.modules.automation.schedules import AutomationService
 
     workshop = setup(state_database, tmp_path)
-    cfg = cutting_settings(project_root=tmp_path, data_source_mode='sqlserver', demo_mode=False)
+    cfg = cutting_settings(project_root=tmp_path, data_source_mode='sqlserver')
     metadata = MetadataRepository(workshop.database, device_id='Cutter01')
     automation = AutomationRepository(workshop.database)
     user = {'user_id': workshop.test_admin_id, 'display_name': '管理员'}
