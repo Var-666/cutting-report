@@ -2,32 +2,46 @@
 from __future__ import annotations
 
 import argparse
-from dataclasses import replace
 import json
 import os
-from pathlib import Path
 import re
 from collections.abc import Callable
-from stat import S_IMODE, S_ISREG
+from dataclasses import replace
+from pathlib import Path
+from stat import S_IMODE, S_ISDIR, S_ISREG
 from typing import Literal
-
-from psycopg import sql
 
 from app.config import DEPRECATED_ENV_KEYS, Settings
 from app.configuration_loader import ENV_FIELDS, load_settings
 from app.configuration_sources import read_env_file
 from app.database.business_configuration import (
-    BusinessConfigurationRepository, ConfigurationNotInitialized, ConfigurationRecord,
+    BusinessConfigurationRepository,
+    ConfigurationNotInitialized,
+    ConfigurationRecord,
+    ConfigurationRevisionConflict,
 )
 from app.database.postgres import PostgresDatabase, StateConnection
 from app.database.postgres_migrations import (
-    MIGRATION_LOCK, VERSIONS, MigrationError, assert_application_stopped, validate_predecessor_schema, validate_schema,
+    MIGRATION_LOCK,
+    VERSIONS,
+    MigrationError,
+    assert_application_stopped,
+    validate_predecessor_schema,
+    validate_schema,
 )
+from app.database.source_registry import DatabaseSourceRegistry
+from app.device_config import load_line_catalog
 from app.models.business_configuration import (
-    BusinessConfiguration, BusinessConfigurationError, STRUCTURED_SETTINGS, SWITCH_KEYS,
+    STRUCTURED_SETTINGS,
+    SWITCH_KEYS,
+    BusinessConfiguration,
+    BusinessConfigurationError,
 )
+from app.models.sso import account_bindings
+from app.runtime.database import configured_line_catalog, source_bindings
 from app.services.runtime_settings_store import write_runtime_env
-
+from psycopg import sql
+from psycopg.types.json import Jsonb
 
 APP_ROLE = 'cutting_app'
 MIGRATOR_ROLE = 'cutting_migrator'
@@ -52,6 +66,9 @@ def add_commands(commands: argparse._SubParsersAction) -> None:
     init.add_argument('--demo', action='store_true')
     migrate = commands.add_parser('config-migrate', help='停机后保存并核验旧配置')
     migrate.add_argument('--legacy-capture', type=Path, required=True)
+    for parser in (init, migrate):
+        parser.add_argument('--recover-pending-to', type=Path, metavar='NEW_PRIVATE_FILE',
+                            help='停机时归档并替换同一初始化流程的未核验首版记录')
     rollback = commands.add_parser('config-rollback', help='导出最新配置，可显式回退 017')
     rollback.add_argument('--legacy-capture', type=Path, required=True)
     rollback.add_argument('--output', type=Path, required=True)
@@ -131,12 +148,40 @@ def _equivalent(actual: BusinessConfiguration, requested: BusinessConfiguration)
     return actual == requested and actual.to_storage() == requested.to_storage()
 
 
+def _require_legacy_equivalence(old: Settings, configuration: BusinessConfiguration) -> None:
+    actual = configuration.to_settings(old)
+    scalars = (SETTING_NAMES - set(STRUCTURED_SETTINGS.values())) | {
+        'energy_api_enabled', 'sso_enabled', 'magic_box_enabled', 'effective_data_source_mode',
+    }
+    mismatches = {name for name in scalars if getattr(old, name) != getattr(actual, name)}
+    for name, env_key in SWITCH_KEYS.items():
+        expected = getattr(old, name) if old.origin.sources.get(env_key) == 'data/settings.env' else None
+        if getattr(configuration, name) is not expected:
+            mismatches.add(name)
+    if account_bindings(old.sso_account_bindings_json) != account_bindings(actual.sso_account_bindings_json):
+        mismatches.add('sso_account_bindings')
+    old_lines, new_lines = configured_line_catalog(old), configured_line_catalog(actual)
+    if (load_line_catalog(old.production_lines_json) != load_line_catalog(actual.production_lines_json)
+            or old_lines != new_lines or source_bindings(old, old_lines) != source_bindings(actual, new_lines)):
+        mismatches.add('production_lines')
+    old_sources = DatabaseSourceRegistry.from_json(old.database_sources_json)
+    new_sources = DatabaseSourceRegistry.from_json(actual.database_sources_json)
+    if old_sources.configs() != new_sources.configs() or any(
+        old_sources.fingerprint(item.id) != new_sources.fingerprint(item.id)
+        or old_sources.connection_identity(item.id) != new_sources.connection_identity(item.id)
+        for item in old_sources.configs()
+    ):
+        mismatches.add('database_sources')
+    if mismatches:
+        raise MigrationError('旧配置与迁移配置生效语义不一致：' + '、'.join(sorted(mismatches)))
+
+
 def _prepare(database: PostgresDatabase, config: BusinessConfiguration, *,
-             source: Literal['install', 'legacy_import']) -> ConfigurationRecord:
+             source: Literal['install', 'legacy_import'], deployment: Settings | None = None) -> ConfigurationRecord:
     with database.connect() as conn:
         _lock(conn)
         validate_schema(conn)
-        repo = BusinessConfigurationRepository(database, connection=conn)
+        repo = BusinessConfigurationRepository(database, connection=conn, deployment=deployment)
         current = _existing(repo)
         if current is not None:
             if current.initialized_by != source:
@@ -150,7 +195,8 @@ def _prepare(database: PostgresDatabase, config: BusinessConfiguration, *,
         return repo.initialize(config, initialized_by=source, updated_by=MIGRATOR_ROLE)
 
 
-def _finish(database: PostgresDatabase, runtime: Settings, record: ConfigurationRecord) -> dict:
+def _finish(database: PostgresDatabase, runtime: Settings, record: ConfigurationRecord, *,
+            legacy: Settings | None = None) -> dict:
     if record.verified_at:
         return {'state': 'already_verified', 'revision': record.revision, 'changed': False}
     # A failed connection, grant, or read leaves the committed row unverified for a controlled retry.
@@ -161,13 +207,15 @@ def _finish(database: PostgresDatabase, runtime: Settings, record: Configuration
         visible = BusinessConfigurationRepository(app_db, connection=conn).read(allow_unverified=True)
         if visible.revision != record.revision or not _equivalent(visible.configuration, record.configuration):
             raise MigrationError('运行角色读回结果与待核验记录不一致')
+    if legacy is not None:
+        _require_legacy_equivalence(legacy, visible.configuration)
     with database.connect() as conn:
         _lock(conn)
-        repo = BusinessConfigurationRepository(database, connection=conn)
-        current = repo.read(allow_unverified=True)
-        if current.revision != record.revision or not _equivalent(current.configuration, record.configuration):
-            raise MigrationError('核验期间配置已改变，禁止完成迁移')
-        verified = repo.mark_verified(expected_revision=record.revision)
+        repo = BusinessConfigurationRepository(database, connection=conn, deployment=runtime)
+        try:
+            verified = repo.mark_verified(expected_revision=visible.revision, expected_configuration=visible.configuration)
+        except ConfigurationRevisionConflict as exc:
+            raise MigrationError(str(exc)) from None
     return {'state': 'verified', 'revision': verified.revision}
 
 
@@ -178,7 +226,7 @@ def _precheck(database: PostgresDatabase, configuration: BusinessConfiguration, 
         version = (validate_schema(conn) if conn.execute(
             'SELECT to_regclass(%s) AS name', ('app_state.business_configuration',)
         ).fetchone()['name'] else validate_predecessor_schema(conn))[-1]['version']
-        current = _existing(BusinessConfigurationRepository(database, connection=conn)) if version == VERSIONS[-1] else None
+        current = conn.execute('SELECT verified_at FROM business_configuration WHERE singleton=1').fetchone() if version == VERSIONS[-1] else None
     keys = BUSINESS_KEYS
     other = sources.keys() - keys
     prefixes = ('APP_', 'PRODUCTION_', 'DATABASE_', 'LLM_', 'SMTP_', 'SSO_', 'WORKER_', 'FILE_', 'DISPATCH_', 'AUTOMATION_')
@@ -187,7 +235,7 @@ def _precheck(database: PostgresDatabase, configuration: BusinessConfiguration, 
     if unknown:
         raise MigrationError('旧配置存在未识别的业务键：' + '、'.join(unknown))
     return {'schema': version,
-        'state': 'verified' if current and current.verified_at else 'pending' if current else 'uninitialized',
+        'state': 'verified' if current and current['verified_at'] else 'pending' if current else 'uninitialized',
         'migration_requires_schema': version != VERSIONS[-1],
         'config_fields': len(keys), 'data_sources': len(configuration.database_sources),
         'enabled_sources': sum(entry.enabled for entry in configuration.database_sources),
@@ -201,12 +249,56 @@ def _precheck(database: PostgresDatabase, configuration: BusinessConfiguration, 
         'other_environment_count': len(other)}
 
 
-def _write_private_text(path: Path, value: str) -> None:
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+def _write_private_text(path: Path, value: str, *, parent: int | None = None) -> None:
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=parent)
     with os.fdopen(fd, 'w', encoding='utf-8') as stream:
         stream.write(value)
         stream.flush()
         os.fsync(stream.fileno())
+
+
+def _recover_pending(database: PostgresDatabase, config: BusinessConfiguration, archive: Path, *,
+                     source: Literal['install', 'legacy_import'], deployment: Settings) -> ConfigurationRecord:
+    def pending(conn: StateConnection, *, lock: bool) -> dict:
+        row = conn.execute("""SELECT to_jsonb(b) AS snapshot FROM business_configuration b WHERE singleton=1"""
+                           + (' FOR UPDATE' if lock else '')).fetchone()
+        raw = row['snapshot'] if row else None
+        if (not raw or raw['verified_at'] is not None or raw['revision'] != 1 or raw['initialized_by'] != source
+                or raw['updated_by'] != MIGRATOR_ROLE or raw['updated_at'] != raw['initialized_at']):
+            raise MigrationError('仅可恢复同一初始化流程、尚未核验且未被修改的首版记录')
+        return raw
+
+    with database.connect() as conn:
+        _require_role(conn, MIGRATOR_ROLE)
+        validate_schema(conn)
+        assert_application_stopped(conn)
+        original = pending(conn, lock=False)
+        if source == 'install':
+            _require_empty(conn)
+    # Keep the file I/O outside the write transaction; recheck the exact archived row under lock.
+    directory = os.open(archive.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        info = os.fstat(directory)
+        if not S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or S_IMODE(info.st_mode) != 0o700:
+            raise MigrationError('恢复归档目录必须由当前操作用户拥有且权限为 0700')
+        _write_private_text(Path(archive.name), json.dumps(original, ensure_ascii=False) + '\n', parent=directory)
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+    with database.connect() as conn:
+        _lock(conn)
+        validate_schema(conn)
+        assert_application_stopped(conn)
+        if pending(conn, lock=True) != original:
+            raise MigrationError('待核验记录已改变，保留归档，请重新核对')
+        if source == 'install':
+            _require_empty(conn)
+        values = config.to_storage()
+        conn.execute('UPDATE business_configuration SET configuration=%s WHERE singleton=1', (Jsonb(values),))
+        record = BusinessConfigurationRepository(database, connection=conn, deployment=deployment).read(allow_unverified=True)
+        if not _equivalent(record.configuration, config):
+            raise MigrationError('恢复配置写入后读回不一致')
+        return record
 
 
 def _export(record: ConfigurationRecord, old: Settings, root: Path) -> None:
@@ -245,7 +337,7 @@ def _rollback(database: PostgresDatabase, old: Settings, args: argparse.Namespac
         validate_schema(conn)
         if args.rollback_schema:
             assert_application_stopped(conn)
-        record = BusinessConfigurationRepository(database, connection=conn).read()
+        record = BusinessConfigurationRepository(database, connection=conn, deployment=old).read()
     _export(record, old, args.output)
     if args.rollback_schema:
         stop_check()
@@ -254,7 +346,7 @@ def _rollback(database: PostgresDatabase, old: Settings, args: argparse.Namespac
             validate_schema(conn)
             assert_application_stopped(conn)
             conn.execute('SELECT singleton FROM business_configuration WHERE singleton=1 FOR UPDATE').fetchone()
-            current = BusinessConfigurationRepository(database, connection=conn).read()
+            current = BusinessConfigurationRepository(database, connection=conn, deployment=old).read()
             if current.revision != record.revision or not _equivalent(current.configuration, record.configuration):
                 raise MigrationError('导出期间配置已改变；保留 Schema，请重新导出')
             conn.execute('DROP TABLE app_state.business_configuration')
@@ -283,11 +375,14 @@ def run(args: argparse.Namespace, settings: Settings | None = None) -> dict:
                 raise MigrationError('普通运行角色凭据文件不能为空')
             runtime = replace(settings, postgres_user=APP_ROLE, postgres_password=password)
             with PostgresDatabase(settings) as database:
-                return _finish(database, runtime, _prepare(database, config, source='install'))
+                record = (_recover_pending(database, config, args.recover_pending_to, source='install', deployment=runtime)
+                          if args.recover_pending_to else _prepare(database, config, source='install', deployment=runtime))
+                return _finish(database, runtime, record)
         captured = read_capture(args.legacy_capture)
         _same_target(settings, captured.settings)
         with PostgresDatabase(settings) as database:
             if args.action == 'config-precheck':
+                _require_legacy_equivalence(captured.settings, captured.configuration)
                 return _precheck(database, captured.configuration, dict(captured.sources))
             if args.action == 'config-rollback':
                 if not args.rollback_schema:
@@ -297,8 +392,14 @@ def run(args: argparse.Namespace, settings: Settings | None = None) -> dict:
                 with captured.stopped_guard():
                     return _rollback(database, captured.settings, args, captured.assert_stopped)
             with captured.stopped_guard():
+                _require_legacy_equivalence(captured.settings, captured.configuration)
                 _precheck(database, captured.configuration, dict(captured.sources))
-                return _finish(database, captured.settings, _prepare(database, captured.configuration, source='legacy_import'))
+                if args.recover_pending_to:
+                    record = _recover_pending(database, captured.configuration, args.recover_pending_to,
+                                              source='legacy_import', deployment=captured.settings)
+                else:
+                    record = _prepare(database, captured.configuration, source='legacy_import', deployment=captured.settings)
+                return _finish(database, captured.settings, record, legacy=captured.settings)
     except (LegacyCaptureError, BusinessConfigurationError) as exc:
         raise MigrationError(str(exc)) from None
     except (json.JSONDecodeError, UnicodeError):

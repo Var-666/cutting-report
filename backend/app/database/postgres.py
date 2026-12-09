@@ -80,6 +80,7 @@ def lock_key(connection: StateConnection, key: str) -> None:
 
 class PostgresDatabase:
     def __init__(self, settings: Settings):
+        self.settings = settings
         self.identity = (settings.postgres_host, settings.postgres_port, settings.postgres_database)
         self.timeout = settings.postgres_connect_timeout_seconds
         self.pool = ConnectionPool[StateConnection](

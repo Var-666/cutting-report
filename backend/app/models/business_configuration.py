@@ -6,15 +6,29 @@ from collections.abc import Mapping
 from dataclasses import replace
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, StrictBool, StrictFloat, StrictInt, StrictStr, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    StrictBool,
+    StrictFloat,
+    StrictInt,
+    StrictStr,
+    ValidationError,
+)
 
 from app.config import Settings
 from app.configuration_sources import resolve_external_settings
 from app.database.source_registry import DatabaseSourceRegistry, source_configs_json
 from app.device_config import ProductionLineCatalog, load_line_catalog
-from app.models.database_sources import DatabaseSourceConfig, SOURCE_CONFIGS
+from app.models.database_sources import SOURCE_CONFIGS, DatabaseSourceConfig
 from app.models.sso import SsoAccountBinding, account_bindings
-
+from app.modules.reports.cache_policy import (
+    REPORT_CACHE_FIELDS,
+    valid_reconcile_hour,
+    validate_report_cache_seconds,
+)
 
 STRUCTURED_SETTINGS = {
     'production_lines': 'production_lines_json',
@@ -134,8 +148,8 @@ class BusinessConfiguration(BaseModel):
         from app.modules.automation.runtime import validate_automation_settings
         from app.runtime.database import configured_line_catalog, validate_sources
 
+        settings = self.to_settings(deployment)
         try:
-            settings = self.to_settings(deployment)
             validate_automation_settings(settings)
             validate_sources(settings, configured_line_catalog(settings), DatabaseSourceRegistry(self.database_sources))
         except ValueError:
@@ -152,6 +166,13 @@ class BusinessConfiguration(BaseModel):
         }
 
     def to_settings(self, deployment: Settings) -> Settings:
+        for key in REPORT_CACHE_FIELDS.values():
+            try:
+                validate_report_cache_seconds(getattr(self, key))
+            except ValueError as exc:
+                raise BusinessConfigurationError(f'{key}：{exc}') from None
+        if not valid_reconcile_hour(self.leadership_report_reconcile_hour):
+            raise BusinessConfigurationError('领导报表补偿小时必须在 0 到 23 之间')
         values = {key: getattr(self, key) for key in type(self).model_fields if key not in STRUCTURED_SETTINGS}
         values.update({key: getattr(self, key).get_secret_value() for key in SECRET_FIELDS})
         sources_json = source_configs_json(list(self.database_sources))
@@ -186,9 +207,13 @@ class BusinessConfiguration(BaseModel):
             'sso_enabled': 'SSO_ENABLED', 'magic_box_enabled': 'MAGIC_BOX_ENABLED',
         }.items():
             values[field] = effective[env_key] == 'true'
-        return replace(deployment, **values)
+        try:
+            return replace(deployment, **values)
+        except ValueError as exc:
+            # Settings raises fixed validation messages, with field names but no input values.
+            raise BusinessConfigurationError(str(exc)) from None
 
-    def with_changes(self, changes: Mapping[str, object]) -> BusinessConfiguration:
+    def with_changes(self, changes: Mapping[str, object], *, deployment: Settings | None = None) -> BusinessConfiguration:
         """Apply an administrator patch to the locked/latest record."""
         original = self.to_storage()
         updated = {**original, **changes}
@@ -204,4 +229,4 @@ class BusinessConfiguration(BaseModel):
                 and source_id in passwords and _missing_credential(source.get('password')) else source
                 for source in sources
             ]
-        return type(self).from_storage(updated)
+        return type(self).from_storage(updated, deployment=deployment)

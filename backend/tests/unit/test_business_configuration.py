@@ -1,14 +1,21 @@
-from dataclasses import replace
 import json
+from dataclasses import replace
 
 import pytest
 from pydantic import SecretStr
+from scripts.configuration_maintenance import _require_legacy_equivalence
 
 from app.config import ConfigurationOrigin, Settings
 from app.configuration_loader import ENV_FIELDS
 from app.configuration_sources import PAGE_OWNED_SWITCHES
+from app.database.postgres_migrations import MigrationError
 from app.database.source_registry import DatabaseSourceRegistry, source_configs_json
-from app.models.business_configuration import BusinessConfiguration, BusinessConfigurationError, STRUCTURED_SETTINGS, SWITCH_KEYS
+from app.models.business_configuration import (
+    STRUCTURED_SETTINGS,
+    SWITCH_KEYS,
+    BusinessConfiguration,
+    BusinessConfigurationError,
+)
 from tests.line_fixtures import configuration
 
 
@@ -49,6 +56,7 @@ def test_round_trip_preserves_native_types_credentials_sources_and_line_identity
     assert payload['llm_enabled'] is False and payload['smtp_enabled'] is None
     assert type(payload['report_data_cache_seconds']) is int and payload['report_data_cache_seconds'] == 0
     assert secret not in repr(model)
+    _require_legacy_equivalence(original, restored)
     assert effective.data_source_mode == 'sqlserver' and effective.llm_enabled is False
     assert json.loads(effective.production_lines_json) == model.production_lines.model_dump(mode='json')
     old, new = map(DatabaseSourceRegistry.from_json, (original.database_sources_json, effective.database_sources_json))
@@ -79,6 +87,8 @@ def test_process_switches_do_not_become_explicit_and_database_patch_retains_pass
 
 @pytest.mark.parametrize('field, value', [
     ('smtp_port', 'bad-secret'), ('smtp_port', 0), ('worker_source_key', 'missing'),
+    ('report_data_cache_seconds', -1), ('leadership_report_cache_seconds', -1),
+    ('report_background_refresh_seconds', 2147483648), ('leadership_report_reconcile_hour', 24),
     ('llm_enabled', 0), ('llm_enabled', True), ('file_source_mode', 'unrecognized'),
 ])
 def test_invalid_candidate_does_not_leak_its_input(tmp_path, field, value):
@@ -87,3 +97,33 @@ def test_invalid_candidate_does_not_leak_its_input(tmp_path, field, value):
         model.with_changes({field: value})
     assert 'bad-secret' not in str(error.value)
     assert model.smtp_port == 587 and model.worker_source_key == ''
+
+
+@pytest.mark.parametrize('field, change, mismatch', [
+    ('llm_enabled', True, 'llm_enabled'),
+    ('smtp_enabled', False, 'smtp_enabled'),
+    ('file_http_cookie', 'changed-cookie-sentinel', 'file_http_cookie'),
+    ('report_data_cache_seconds', 1, 'report_data_cache_seconds'),
+])
+def test_legacy_equivalence_rejects_value_and_override_drift(tmp_path, field, change, mismatch):
+    legacy = configuration(tmp_path, llm_base_url='https://ai.example/v1', llm_model='model',
+                           llm_api_key='unlogged-secret-sentinel', llm_enabled=False,
+                           origin=ConfigurationOrigin(sources={'LLM_ENABLED': 'data/settings.env'}),
+                           report_data_cache_seconds=0)
+    original = BusinessConfiguration.from_settings(legacy)
+    candidate = original.with_changes({field: change})
+    with pytest.raises(MigrationError, match=mismatch) as failure:
+        _require_legacy_equivalence(legacy, candidate)
+    assert 'sentinel' not in str(failure.value)
+
+
+def test_legacy_equivalence_compares_typed_sources_not_json_whitespace(tmp_path):
+    legacy = configuration(tmp_path, real=True, welding=True)
+    data = json.loads(legacy.database_sources_json)
+    differently_formatted = replace(legacy, database_sources_json=json.dumps(data, sort_keys=True, indent=3))
+    candidate = BusinessConfiguration.from_settings(differently_formatted)
+    _require_legacy_equivalence(legacy, candidate)
+    data[0]['host'] = 'changed.example'
+    changed = candidate.with_changes({'database_sources': data})
+    with pytest.raises(MigrationError, match='database_sources'):
+        _require_legacy_equivalence(legacy, changed)

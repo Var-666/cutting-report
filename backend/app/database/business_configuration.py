@@ -7,7 +7,8 @@ from typing import Literal
 from psycopg.rows import DictRow
 from psycopg.types.json import Jsonb
 
-from app.database.postgres import PostgresRepository, StateConnection
+from app.config import Settings
+from app.database.postgres import PostgresDatabase, PostgresRepository, StateConnection
 from app.models.business_configuration import BusinessConfiguration
 
 
@@ -38,27 +39,32 @@ class ConfigurationRecord:
     updated_by: str
 
 
-def _decode(row: DictRow | None, *, allow_unverified: bool) -> ConfigurationRecord:
+def _decode(row: DictRow | None, *, allow_unverified: bool, deployment: Settings) -> ConfigurationRecord:
     if row is None:
         raise ConfigurationNotInitialized('业务配置尚未初始化')
     if not allow_unverified and row['verified_at'] is None:
         raise ConfigurationNotVerified('业务配置尚未通过核验')
     return ConfigurationRecord(
-        BusinessConfiguration.from_storage(row['configuration']), row['revision'], row['initialized_by'],
+        BusinessConfiguration.from_storage(row['configuration'], deployment=deployment), row['revision'], row['initialized_by'],
         row['verified_at'], row['initialized_at'], row['updated_at'], row['updated_by'],
     )
 
 
-def _locked(connection: StateConnection, *, allow_unverified: bool) -> ConfigurationRecord:
+def _locked(connection: StateConnection, *, allow_unverified: bool, deployment: Settings) -> ConfigurationRecord:
     row = connection.execute('SELECT * FROM business_configuration WHERE singleton=1 FOR UPDATE').fetchone()
-    return _decode(row, allow_unverified=allow_unverified)
+    return _decode(row, allow_unverified=allow_unverified, deployment=deployment)
 
 
 class BusinessConfigurationRepository(PostgresRepository):
+    def __init__(self, database: PostgresDatabase, *, connection: StateConnection | None = None,
+                 deployment: Settings | None = None) -> None:
+        super().__init__(database, connection=connection)
+        self._deployment = deployment if deployment is not None else database.settings
+
     def read(self, *, allow_unverified: bool = False) -> ConfigurationRecord:
         with self.connect() as connection:
             row = connection.execute('SELECT * FROM business_configuration WHERE singleton=1').fetchone()
-            return _decode(row, allow_unverified=allow_unverified)
+            return _decode(row, allow_unverified=allow_unverified, deployment=self._deployment)
 
     def initialize(self, configuration: BusinessConfiguration, *,
                    initialized_by: Literal['install', 'legacy_import'], updated_by: str) -> ConfigurationRecord:
@@ -72,33 +78,34 @@ class BusinessConfigurationRepository(PostgresRepository):
             """, (Jsonb(values), initialized_by, updated_by)).fetchone()
             if inserted is None:
                 raise ConfigurationAlreadyInitialized('业务配置已初始化，禁止覆盖')
-            record = _locked(connection, allow_unverified=True)
+            record = _locked(connection, allow_unverified=True, deployment=self._deployment)
             if record.configuration.to_storage() != values:
                 raise RuntimeError('业务配置写入后解码核对不一致')
             return record
 
-    def mark_verified(self, *, expected_revision: int) -> ConfigurationRecord:
+    def mark_verified(self, *, expected_revision: int, expected_configuration: BusinessConfiguration) -> ConfigurationRecord:
         with self.connect() as connection:
-            record = _locked(connection, allow_unverified=True)
-            if record.revision != expected_revision:
-                raise ConfigurationRevisionConflict('配置版本已变化，必须重新核验')
+            record = _locked(connection, allow_unverified=True, deployment=self._deployment)
+            if (record.revision != expected_revision
+                    or record.configuration.to_storage() != expected_configuration.to_storage()):
+                raise ConfigurationRevisionConflict('配置内容或版本已变化，必须重新核验')
             if record.verified_at is not None:
                 return record
             row = connection.execute("""UPDATE business_configuration SET verified_at=clock_timestamp()
                 WHERE singleton=1 AND revision=%s AND verified_at IS NULL RETURNING *""",
                 (expected_revision,)).fetchone()
-            return _decode(row, allow_unverified=False)
+            return _decode(row, allow_unverified=False, deployment=self._deployment)
 
     def update(self, changes: Mapping[str, object], *, updated_by: str) -> ConfigurationRecord:
         if not updated_by.strip():
             raise ValueError('配置更新必须有操作者')
         with self.connect() as connection:
-            record = _locked(connection, allow_unverified=False)
-            candidate = record.configuration.with_changes(changes).to_storage()
+            record = _locked(connection, allow_unverified=False, deployment=self._deployment)
+            candidate = record.configuration.with_changes(changes, deployment=self._deployment).to_storage()
             if candidate == record.configuration.to_storage():
                 return record
             row = connection.execute("""UPDATE business_configuration SET configuration=%s,
                 revision=revision+1, updated_at=clock_timestamp(), updated_by=%s
                 WHERE singleton=1 AND verified_at IS NOT NULL RETURNING *""",
                 (Jsonb(candidate), updated_by)).fetchone()
-            return _decode(row, allow_unverified=False)
+            return _decode(row, allow_unverified=False, deployment=self._deployment)

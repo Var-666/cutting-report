@@ -1,21 +1,38 @@
-from argparse import Namespace
-from dataclasses import replace
 import json
 import os
 import shutil
-from pathlib import Path
 import subprocess
 import sys
+from argparse import Namespace
+from dataclasses import replace
+from pathlib import Path
 
 import pytest
+from scripts.configuration_maintenance import (
+    _finish,
+    _precheck,
+    _prepare,
+    _recover_pending,
+    _require_no_legacy_configuration,
+    _rollback,
+)
 
 from app.config import Settings
 from app.configuration_loader import load_settings
-from app.database.business_configuration import BusinessConfigurationRepository, ConfigurationNotVerified
+from app.database.business_configuration import (
+    BusinessConfigurationRepository,
+    ConfigurationNotVerified,
+)
 from app.database.postgres import PostgresDatabase
-from app.database.postgres_migrations import MigrationError, apply_migrations, validate_predecessor_schema
-from app.models.business_configuration import BusinessConfiguration
-from scripts.configuration_maintenance import _finish, _precheck, _prepare, _require_no_legacy_configuration, _rollback
+from app.database.postgres_migrations import (
+    MigrationError,
+    apply_migrations,
+    validate_predecessor_schema,
+)
+from app.models.business_configuration import (
+    BusinessConfiguration,
+    BusinessConfigurationError,
+)
 from tests.line_fixtures import configuration
 from tests.postgres_fixtures import temporary_postgres_database
 
@@ -62,9 +79,16 @@ def test_cli_init_requires_explicit_demo_private_files_and_stays_idempotent(main
     result = _command(maintenance, *args, project_root=install)
     assert result.returncode == 1 and '演示' in result.stderr
     assert cfg.postgres_password not in result.stderr
-    result = _command(maintenance, *args, '--demo', project_root=install)
+    wrong = BusinessConfiguration.from_settings(replace(cfg, report_data_cache_seconds=111))
+    _prepare(db, wrong, source='install')
+    denied = _command(maintenance, *args, '--demo', project_root=install)
+    assert denied.returncode == 1 and '禁止覆盖' in denied.stderr
+    tmp_path.chmod(0o700)
+    archive = tmp_path / 'recovered-install.json'
+    result = _command(maintenance, *args, '--demo', '--recover-pending-to', archive, project_root=install)
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout) == {'state': 'verified', 'revision': 1}
+    assert json.loads(archive.read_text())['configuration']['report_data_cache_seconds'] == 111
     with PostgresDatabase(cfg) as app_db:
         BusinessConfigurationRepository(app_db).update({'report_data_cache_seconds': 0}, updated_by='fixture')
     retry = _command(maintenance, *args, '--demo', project_root=install)
@@ -168,3 +192,68 @@ def test_new_install_guard_refuses_legacy_file_even_if_dotenv_disabled(tmp_path)
     with pytest.raises(MigrationError, match='旧业务配置') as failure:
         _require_no_legacy_configuration(deployment)
     assert 'unlogged-test-sentinel' not in str(failure.value)
+
+
+def test_production_repository_rejects_invalid_changes_without_changing_revision(maintenance_pair):
+    db, cfg, _ = maintenance_pair
+    production = replace(cfg, app_env='production', data_source_mode='demo')
+    initial = BusinessConfiguration.from_settings(production)
+    _finish(db, production, _prepare(db, initial, source='legacy_import', deployment=production))
+    with PostgresDatabase(production) as runtime:
+        repo = BusinessConfigurationRepository(runtime)
+        before = repo.read()
+        for patch in ({'data_source_mode': ''}, {'report_data_cache_seconds': -1},
+                      {'leadership_report_reconcile_hour': 24}):
+            with pytest.raises(BusinessConfigurationError):
+                repo.update(patch, updated_by='fixture')
+            assert repo.read() == before
+
+
+def test_runtime_readback_must_match_old_effective_settings_before_verification(maintenance_pair):
+    db, cfg, _ = maintenance_pair
+    old = replace(cfg, file_http_cookie='previous-secret-sentinel')
+    candidate = BusinessConfiguration.from_settings(replace(cfg, file_http_cookie='different-secret-sentinel'))
+    pending = _prepare(db, candidate, source='legacy_import')
+    with pytest.raises(MigrationError, match='file_http_cookie') as failure:
+        _finish(db, cfg, pending, legacy=old)
+    assert 'secret-sentinel' not in str(failure.value)
+    with pytest.raises(ConfigurationNotVerified):
+        BusinessConfigurationRepository(db).read()
+
+
+def test_explicit_recovery_archives_raw_pending_row_and_protects_verified_and_history(maintenance_pair, tmp_path):
+    db, cfg, _ = maintenance_pair
+    corrected = BusinessConfiguration.from_settings(cfg)
+    _prepare(db, corrected, source='legacy_import')
+    with db.connect() as conn:
+        conn.execute('INSERT INTO llm_usage_totals(id) VALUES (1)')
+        conn.execute('UPDATE business_configuration SET configuration = %s::jsonb', (json.dumps({'bad': 'archive-only-secret'}),))
+    assert _precheck(db, corrected, {})['state'] == 'pending'
+    shared = tmp_path / 'shared'
+    shared.mkdir()
+    shared.chmod(0o755)
+    with pytest.raises(MigrationError, match='0700'):
+        _recover_pending(db, corrected, shared / 'pending.json', source='legacy_import', deployment=cfg)
+    assert not list(shared.iterdir())
+    tmp_path.chmod(0o700)
+    archive = tmp_path / 'pending.json'
+    with (PostgresDatabase(cfg) as app_db, app_db.connect(),
+          pytest.raises(MigrationError, match='运行角色')):
+        _recover_pending(db, corrected, archive, source='legacy_import', deployment=cfg)
+    assert not archive.exists()
+    archive.write_text('must-not-touch')
+    with pytest.raises(FileExistsError):
+        _recover_pending(db, corrected, archive, source='legacy_import', deployment=cfg)
+    assert archive.read_text() == 'must-not-touch'
+    saved = tmp_path / 'new.json'
+    with pytest.raises(MigrationError, match='同一初始化流程'):
+        _recover_pending(db, corrected, saved, source='install', deployment=cfg)
+    record = _recover_pending(db, corrected, saved, source='legacy_import', deployment=cfg)
+    assert saved.stat().st_mode & 0o777 == 0o600
+    assert json.loads(saved.read_text())['configuration'] == {'bad': 'archive-only-secret'}
+    assert record.revision == 1 and record.verified_at is None
+    _finish(db, cfg, record, legacy=cfg)
+    with pytest.raises(MigrationError, match='尚未核验'):
+        _recover_pending(db, corrected, tmp_path / 'must-not-exist', source='legacy_import', deployment=cfg)
+    with db.connect() as conn:
+        assert conn.execute('SELECT id FROM llm_usage_totals').fetchall() == [{'id': 1}]

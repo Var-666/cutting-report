@@ -34,12 +34,12 @@ def test_pending_verified_and_idempotent_edits(postgres_state):
         with pytest.raises(ConfigurationNotVerified):
             app.update({}, updated_by='x')
         with pytest.raises(ConfigurationRevisionConflict):
-            admin.mark_verified(expected_revision=2)
+            admin.mark_verified(expected_revision=2, expected_configuration=original)
         with pytest.raises(InsufficientPrivilege):
-            app.mark_verified(expected_revision=1)
-        verified = admin.mark_verified(expected_revision=1)
+            app.mark_verified(expected_revision=1, expected_configuration=original)
+        verified = admin.mark_verified(expected_revision=1, expected_configuration=original)
         assert verified.verified_at and app.read() == verified
-        assert admin.mark_verified(expected_revision=1) == verified
+        assert admin.mark_verified(expected_revision=1, expected_configuration=original) == verified
         assert app.update({}, updated_by='other') == verified
         changed = app.update({'smtp_host': 'test-only.invalid'}, updated_by='admin1')
         assert changed.revision == 2 and changed.updated_by == 'admin1'
@@ -65,10 +65,11 @@ def test_runtime_grants_are_column_scoped(postgres_state):
 
 def test_concurrent_disjoint_updates_preserve_both_edits(postgres_state):
     db, settings, maintenance = postgres_state
+    original = BusinessConfiguration.from_settings(settings)
     with PostgresDatabase(maintenance) as owner:
         admin = Repository(owner)
-        admin.initialize(BusinessConfiguration.from_settings(settings), initialized_by='install', updated_by='installer')
-        admin.mark_verified(expected_revision=1)
+        admin.initialize(original, initialized_by='install', updated_by='installer')
+        admin.mark_verified(expected_revision=1, expected_configuration=original)
     barrier = Barrier(2)
     app = Repository(db)
     def write(change):
@@ -125,13 +126,28 @@ def test_initialize_once_even_when_two_maintainers_race(postgres_state):
 
 def test_bound_initialization_rolls_back_with_failed_caller_verification(postgres_state):
     db, settings, maintenance = postgres_state
-    with PostgresDatabase(maintenance) as owner:
-        with pytest.raises(RuntimeError, match='test verification failed'):
-            with owner.connect() as connection:
-                repo = Repository(owner, connection=connection)
-                pending = repo.initialize(BusinessConfiguration.from_settings(settings),
-                                          initialized_by='legacy_import', updated_by='migration')
-                assert repo.read(allow_unverified=True) == pending
-                raise RuntimeError('test verification failed')
+    with (PostgresDatabase(maintenance) as owner, pytest.raises(RuntimeError, match='test verification failed'),
+          owner.connect() as connection):
+        repo = Repository(owner, connection=connection)
+        pending = repo.initialize(BusinessConfiguration.from_settings(settings),
+                                  initialized_by='legacy_import', updated_by='migration')
+        assert repo.read(allow_unverified=True) == pending
+        raise RuntimeError('test verification failed')
     with pytest.raises(ConfigurationNotInitialized):
         Repository(db).read(allow_unverified=True)
+
+
+def test_mark_verified_rejects_content_changed_without_revision(postgres_state):
+    db, settings, maintenance = postgres_state
+    original = BusinessConfiguration.from_settings(settings)
+    with PostgresDatabase(maintenance) as owner:
+        admin = Repository(owner)
+        admin.initialize(original, initialized_by='legacy_import', updated_by='migration')
+        visible = Repository(db).read(allow_unverified=True)
+        # Modify the writable JSONB column as the ordinary role, without touching revision.
+        with db.connect() as connection:
+            connection.execute("UPDATE business_configuration SET configuration = jsonb_set(configuration, '{report_data_cache_seconds}', '0')")
+        with pytest.raises(ConfigurationRevisionConflict, match='配置内容'):
+            admin.mark_verified(expected_revision=visible.revision, expected_configuration=visible.configuration)
+        with pytest.raises(ConfigurationNotVerified):
+            Repository(db).read()
