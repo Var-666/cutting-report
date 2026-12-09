@@ -198,6 +198,7 @@ def test_frontend_admin_routes_return_the_spa_shell(path: str) -> None:
     ("GET", "/api/v1/cutting/downloads"),
     ("POST", "/api/v1/cutting/downloads"),
     ("POST", "/api/v1/cutting/downloads/search"),
+    ("POST", "/api/v1/downloads"),
     ("GET", "/api/v1/conditions/cutting_files/schema"),
 ])
 def test_unregistered_api_routes_reject_requests_as_json(method: str, path: str) -> None:

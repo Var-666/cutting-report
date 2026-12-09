@@ -283,4 +283,4 @@ def test_welding_capabilities_and_api_paths_keep_cutting_actions_unavailable(tmp
     assert supports_path(context, line['id'], '/api/v1/welding/dashboard')
     assert supports_path(context, line['id'], '/api/v1/welding/analysis', 'POST')
     assert not supports_path(context, line['id'], '/api/v1/alarms/status')
-    assert not supports_path(context, line['id'], '/api/v1/downloads', 'POST')
+    assert not supports_path(context, line['id'], '/api/v1/cutting/files/search', 'POST')
