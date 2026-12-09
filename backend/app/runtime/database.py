@@ -225,7 +225,7 @@ class DatabaseRuntime:
                 if not password:
                     password = self._context.database_sources.get(payload.id).password.get_secret_value()
             except SourceNotFound:
-                pass
+                password = ''
         return DatabaseSourceConfig(**payload.model_dump(exclude={'password'}), password=password)
 
     def save_source(self, payload: DatabaseSourceRequest, *, create: bool = False) -> None:

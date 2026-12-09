@@ -283,20 +283,31 @@ class Settings:
                 ipaddress.ip_address(value)
             except ValueError:
                 raise ValueError('MAGIC_BOX_CALLBACK_ALLOWED_IPS 必须为具体IP地址，多个地址以逗号分隔') from None
-        for name in ('consumer_operation_concurrency', 'consumer_analysis_concurrency'):
-            if not 1 <= getattr(self, name) <= 32:
-                raise ValueError(f'{name.upper()} 必须在1到32之间')
+        for name, limit in (
+            ('CONSUMER_OPERATION_CONCURRENCY', self.consumer_operation_concurrency),
+            ('CONSUMER_ANALYSIS_CONCURRENCY', self.consumer_analysis_concurrency),
+        ):
+            if not 1 <= limit <= 32:
+                raise ValueError(f'{name} 必须在1到32之间')
         if not 1 <= self.postgres_port <= 65535:
             raise ValueError('POSTGRES_PORT 必须在 1 到 65535 之间')
         if not 0 <= self.postgres_pool_min_size <= self.postgres_pool_max_size <= 32 or self.postgres_pool_max_size < 1:
             raise ValueError('POSTGRES_POOL_MIN_SIZE / POSTGRES_POOL_MAX_SIZE 必须满足 0 <= min <= max <= 32，max 至少为1')
         if not 1 <= self.postgres_connect_timeout_seconds <= 60:
             raise ValueError('POSTGRES_CONNECT_TIMEOUT_SECONDS 必须在 1 到 60 秒之间')
-        for name in ('sql_global_max_concurrent', 'sqlserver_default_max_concurrent', 'mysql_default_max_concurrent',
-                     'sql_line_max_concurrent', 'http_query_max_concurrent', 'http_snapshot_max_concurrent',
-                     'http_analysis_max_concurrent', 'http_pdf_max_concurrent', 'http_auth_max_concurrent'):
-            if not 1 <= getattr(self, name) <= 64:
-                raise ValueError(f'{name.upper()} 必须在 1 到 64 之间')
+        for name, limit in (
+            ('SQL_GLOBAL_MAX_CONCURRENT', self.sql_global_max_concurrent),
+            ('SQLSERVER_DEFAULT_MAX_CONCURRENT', self.sqlserver_default_max_concurrent),
+            ('MYSQL_DEFAULT_MAX_CONCURRENT', self.mysql_default_max_concurrent),
+            ('SQL_LINE_MAX_CONCURRENT', self.sql_line_max_concurrent),
+            ('HTTP_QUERY_MAX_CONCURRENT', self.http_query_max_concurrent),
+            ('HTTP_SNAPSHOT_MAX_CONCURRENT', self.http_snapshot_max_concurrent),
+            ('HTTP_ANALYSIS_MAX_CONCURRENT', self.http_analysis_max_concurrent),
+            ('HTTP_PDF_MAX_CONCURRENT', self.http_pdf_max_concurrent),
+            ('HTTP_AUTH_MAX_CONCURRENT', self.http_auth_max_concurrent),
+        ):
+            if not 1 <= limit <= 64:
+                raise ValueError(f'{name} 必须在 1 到 64 之间')
         if not 0 <= self.sql_global_max_waiters <= 256 or not 0 <= self.http_max_waiters <= 256:
             raise ValueError('SQL_GLOBAL_MAX_WAITERS / HTTP_MAX_WAITERS 必须在 0 到 256 之间')
         if not 0 < self.sql_queue_timeout_seconds <= 60:

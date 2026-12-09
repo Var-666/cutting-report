@@ -63,7 +63,7 @@ def read_env_file(path: Path, *, environment: dict[str, str], interpolate: bool)
                         value = "".join(atom.resolve(scope) for atom in parse_variables(value))
                     values[binding.key] = value
     except FileNotFoundError:
-        pass
+        return values, errors
     except (OSError, UnicodeError):
         errors.append("文件无法读取")
     return values, errors
