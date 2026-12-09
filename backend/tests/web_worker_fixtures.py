@@ -34,14 +34,14 @@ def _web_probe(root, output):
             original(self, *args, **kwargs)
 
         threading.Thread.__init__ = observe
-        async with main.lifespan(app, settings=cfg):
+        async with app.router.lifespan_context(app):
             threading.Thread.__init__ = original
             operational_threads = {"operations-log", "operations-collector"}
             assert all(name and (name.startswith("pool-") or name in operational_threads) for name in constructed), constructed
             extra = [thread.name for thread in threading.enumerate() if thread.ident not in before]
             current = app.state.runtime.database_runtime.snapshot()
             assert app.state.workloads['query'].sql_capacity is current.database_sources.capacity
-            assert all(line.background.workers == () for line in current.lines.values() if line.background is not None)
+            assert all(line.cutting().workers == () for line in current.lines.values() if line.config.type == 'cutting')
             job = app.state.runtime.metadata.get_job("restart-test")
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
                 with anyio.fail_after(3):
