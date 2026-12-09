@@ -35,7 +35,6 @@ from app.modules.reports.generation.common import (
     report_meta,
     report_reference_at,
 )
-from app.modules.reports.generation.equipment import analyze_legacy_daily
 from app.modules.cutting.statistics import StatisticsService, build_worker_work_summaries
 from app.modules.cutting.workshop_sorting import sort_workshop_by_recency
 
@@ -189,11 +188,16 @@ def prepare_report(
                 year_ago_date=_period_label(year_ago_start, year_ago_end),
                 business_window=workshop_window,
             )
-        return analyze_legacy_daily(
-            filters.report_date, bundle.equipment_records,
-            comparison_date=filters.report_date - timedelta(days=1), energy_data_mode=energy_data_mode,
-            energy_units=energy_units, energy_notice=energy_notice,
-            query_service=query_service, analysis_service=analysis_service,
+        # Persisted jobs without a built-in template still compare raw equipment task counts.
+        comparison_date = filters.report_date - timedelta(days=1)
+        year_ago_date = _year_ago(filters.report_date)
+        previous = query_service.fetch_report_data(ReportFilter(report_date=comparison_date))
+        year_ago = query_service.fetch_report_data(ReportFilter(report_date=year_ago_date))
+        return analysis_service.analyze_equipment(
+            filters.report_date.isoformat(), bundle.equipment_records,
+            energy_data_mode=energy_data_mode, energy_units=energy_units, energy_notice=energy_notice,
+            comparison_records=previous.equipment_records, comparison_date=comparison_date.isoformat(),
+            year_ago_records=year_ago.equipment_records, year_ago_date=year_ago_date.isoformat(),
         )
 
     cache_kind = 'workshop' if workshop_window is not None else 'equipment'

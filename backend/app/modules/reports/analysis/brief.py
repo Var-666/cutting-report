@@ -5,7 +5,7 @@ from calendar import monthrange
 from collections import Counter
 from datetime import date
 
-from app.models.domain import production_day
+from app.models.domain import EquipmentRecord, WorkshopRecord, production_day
 from app.modules.reports.analysis.common import _fact, _table, _duration, _number, _change_label, task_quality_issues
 from app.modules.reports.analysis.display import analysis_reference_label
 
@@ -48,13 +48,13 @@ def add_candidates(context: dict, kind: str, records: list | None = None) -> dic
     def ref(kind, identifier, **extra):
         return dict(kind=kind, id=str(identifier), label=str(identifier), **extra)
 
-    def task(row):
+    def task(row: WorkshopRecord | EquipmentRecord):
         stamp = production_day(row)
         reference = ref('task', row.task_id, production_date=stamp.isoformat() if stamp else None,
-            project_code=row.project_code, program_no=getattr(row, 'program_no', None),
+            project_code=row.project_code, program_no=row.program_no if isinstance(row, WorkshopRecord) else None,
             work_time=float(row.work_time) if row.work_time is not None else None,
-            confirmation=('已确认' if row.confirmed_by else '待确认') if kind == 'workshop' else None,
-            energy_status=f"气耗：{row.gas_data_status}；电耗：{row.electricity_data_status}" if kind == 'equipment' else None)
+            confirmation=('已确认' if row.confirmed_by else '待确认') if isinstance(row, WorkshopRecord) else None,
+            energy_status=f"气耗：{row.gas_data_status}；电耗：{row.electricity_data_status}" if isinstance(row, EquipmentRecord) else None)
         reference['label'] = analysis_reference_label({**reference, 'segment_name': row.segment_name})
         return reference
 
@@ -152,8 +152,8 @@ def add_candidates(context: dict, kind: str, records: list | None = None) -> dic
             reference['label'] += f" · 切割长度 {_number(row.cut_length)} 米" if row.cut_length is not None else ' · 切割长度未记录'
             reference['label'] += f" · 用时 {_duration(row.work_time)}" if row.work_time is not None else ' · 用时未记录'
             references.append(reference)
-            rows.append(dict(task_id=row.task_id, program_no=getattr(row, 'program_no', None),
-                             cut_length=row.cut_length, groove_length=getattr(row, 'groove_length', None),
+            rows.append(dict(task_id=row.task_id, program_no=row.program_no if isinstance(row, WorkshopRecord) else None,
+                             cut_length=row.cut_length, groove_length=row.groove_length if isinstance(row, WorkshopRecord) else None,
                              work_time=row.work_time, reasons=reasons))
         context['tables'].append(_table('长度与用时待核查任务', rows))
         boundary = '必须解释全部待核查类别，正文引用{{F020}}并给出核对方向；短时或零长度是核查候选，不直接认定设备故障。坡口长度为零本身不是异常。'

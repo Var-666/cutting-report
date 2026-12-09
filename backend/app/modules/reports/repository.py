@@ -286,7 +286,7 @@ class MetadataRepository(PostgresRepository):
 
     def get_latest_analysis(
         self, *, report_type: str, report_date: str, model_name: str, prompt_version: str,
-        historical: bool = False, legacy_only: bool = False,
+        historical: bool = False,
     ) -> dict[str, Any] | None:
         with self.connect() as connection:
             row = connection.execute(
@@ -294,10 +294,25 @@ class MetadataRepository(PostgresRepository):
                 SELECT result_json,model_name,prompt_version FROM report_analyses
                 WHERE display_scope = %s AND report_type = %s AND report_date = %s
                   AND (%s OR (model_name = %s AND prompt_version = %s)) AND mode = 'model' AND status='success'
-                  AND (NOT %s OR reuse_key IS NULL)
                 ORDER BY generated_at DESC, insertion_order DESC LIMIT 1
                 """,
-                (self.analysis_scope, report_type, report_date, historical, model_name, prompt_version, legacy_only),
+                (self.analysis_scope, report_type, report_date, historical, model_name, prompt_version),
+            ).fetchone()
+            value = json.loads(row["result_json"]) if row else None
+            return value if isinstance(value, dict) else None
+
+    def get_published_analysis_without_reuse_key(
+        self, *, report_type: str, report_date: str,
+    ) -> dict[str, Any] | None:
+        with self.connect() as connection:
+            row = connection.execute(
+                """
+                SELECT result_json FROM report_analyses
+                WHERE display_scope = %s AND report_type = %s AND report_date = %s
+                  AND reuse_key IS NULL AND mode = 'model' AND status = 'success'
+                ORDER BY generated_at DESC, insertion_order DESC LIMIT 1
+                """,
+                (self.analysis_scope, report_type, report_date),
             ).fetchone()
             value = json.loads(row["result_json"]) if row else None
             return value if isinstance(value, dict) else None

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+from collections.abc import Sequence
 from contextlib import nullcontext
 from datetime import date, datetime
 from functools import wraps
@@ -51,8 +52,10 @@ logger = logging.getLogger('app.services.report_analysis_service')
 
 def _present_analysis(result: AnalysisResult) -> AnalysisResult:
     """Translate display copy without changing source statistics."""
-    for field in ("overview", "features", "alerts", "suggestions"):
-        setattr(result, field, _plain_language(getattr(result, field)))
+    result.overview = _plain_language(result.overview)
+    result.features = _plain_language(result.features)
+    result.alerts = _plain_language(result.alerts)
+    result.suggestions = _plain_language(result.suggestions)
     result.facts = [
         {
             key: _plain_language(value) if key in {"label", "value", "source"} and isinstance(value, str) else value
@@ -88,11 +91,11 @@ def leadership_analysis_source_version(report: LeadershipReportResult | dict) ->
     return generate_data_version(relevant)
 
 
-def workshop_analysis_source_version(report_date: str, records: list) -> str:
-    def task_id(row) -> str:
+def workshop_analysis_source_version(report_date: str, records: Sequence[WorkshopRecord | dict]) -> str:
+    def task_id(row: WorkshopRecord | dict) -> str:
         if isinstance(row, dict):
             return str(row.get("task_id") or "")
-        return str(getattr(row, "task_id", ""))
+        return str(row.task_id)
 
     ordered = sorted(records, key=task_id)
     return generate_data_version(
@@ -221,8 +224,9 @@ class ReportAnalysisService:
         reuse_key, default_date = self._reuse_identity(report_type, value, options)
         cached = self.metadata.get_reusable_analysis(reuse_key)
         if cached is None and default_date is not None:
-            cached = self.metadata.get_latest_analysis(report_type=report_type, report_date=default_date,
-                model_name=self.settings.llm_model, prompt_version=PROMPT_VERSION, historical=True, legacy_only=True)
+            cached = self.metadata.get_published_analysis_without_reuse_key(
+                report_type=report_type, report_date=default_date,
+            )
         if cached is None:
             return None
         cached['cache_note'] = '沿用同一报表范围的历史成功分析；分析依据为原生成时的数据，请结合本次报表核对。'

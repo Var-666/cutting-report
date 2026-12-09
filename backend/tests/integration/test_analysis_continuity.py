@@ -77,6 +77,23 @@ def test_success_cache_never_crosses_request_scope(service, monkeypatch, change)
         generate(service, day=day, project=project)
 
 
+def test_default_cache_excludes_other_reuse_keys_but_accepts_published_history(service):
+    day = '2026-11-12'
+    published = dict(report_type='workshop', report_date=day, input_hash='input', data_version='version',
+                     status='success', mode='model', model_name='previous-model', prompt_version='old-prompt',
+                     publish_latest=True)
+    result = dict(status='success', mode='model', features='', alerts='', suggestions='', data_version='version')
+    service.metadata.save_analysis(cache_key='other-scope', reuse_key='different-filters',
+        generated_at=f'{day}T10:00:00+08:00', result={**result, 'overview': 'Other scope'}, **published)
+    assert service.cached_analysis('workshop', day) is None
+
+    service.metadata.save_analysis(cache_key='older-default', generated_at=f'{day}T09:00:00+08:00',
+        result={**result, 'overview': 'Default scope'}, **published)
+    cached = service.cached_analysis('workshop', day)
+    assert cached is not None and cached.overview == 'Default scope' and cached.cached
+    assert service.cached_analysis('workshop', day, cache_filters={'project_code': 'A'}) is None
+
+
 def test_version_conflict_and_explicit_cancellation_do_not_return_cache(service, monkeypatch):
     generate(service)
     with pytest.raises(AnalysisDataVersionMismatch):

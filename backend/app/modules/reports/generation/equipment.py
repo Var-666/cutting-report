@@ -6,7 +6,7 @@ from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 from app.config import Settings
-from app.models.domain import AnalysisResult, EquipmentRecord, ReportFilter
+from app.models.domain import AnalysisResult, ReportFilter
 from app.modules.reports.charts import ChartService
 from app.modules.energy.periods import EnergyPeriodService, restore_task_energy_records
 from app.modules.cutting.service import QueryService
@@ -25,35 +25,6 @@ from app.modules.reports.generation.common import (
     report_meta,
     report_reference_at,
 )
-
-
-def analyze_legacy_daily(
-    report_date: date, records: list[EquipmentRecord], *,
-    comparison_date: date, energy_data_mode: str, energy_units: dict[str, str], energy_notice: str,
-    query_service: QueryService, analysis_service: ReportAnalysisService,
-) -> AnalysisResult:
-    previous_bundle = query_service.fetch_report_data(
-        ReportFilter(report_date=comparison_date)
-    )
-    # Comparisons currently concern task counts, not energy: don't make
-    # needless historical API calls or synthesize comparison energy.
-    previous_equipment = previous_bundle.equipment_records
-    year_ago_date = _year_ago(report_date)
-    year_ago_bundle = query_service.fetch_report_data(
-        ReportFilter(report_date=year_ago_date)
-    )
-    year_ago_equipment = year_ago_bundle.equipment_records
-    return analysis_service.analyze_equipment(
-        report_date.isoformat(),
-        records,
-        energy_data_mode=energy_data_mode,
-        energy_units=energy_units,
-        energy_notice=energy_notice,
-        comparison_records=previous_equipment,
-        comparison_date=comparison_date.isoformat(),
-        year_ago_records=year_ago_equipment,
-        year_ago_date=year_ago_date.isoformat(),
-    )
 
 
 def prepare_report(
