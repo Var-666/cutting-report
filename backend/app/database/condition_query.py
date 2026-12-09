@@ -50,8 +50,9 @@ def compile_conditions(group: ConditionGroup, fields, *, postgres: bool = False)
         elif operator in {"contains", "not_contains", "starts_with", "ends_with"}:
             literal = _like(values[0])
             pattern = ("" if operator == "starts_with" else "%") + literal + ("" if operator == "ends_with" else "%")
-            left = f"sqlite_nocase({column})" if postgres else column
-            right = f"sqlite_nocase({placeholder})" if postgres else placeholder
+            # Preserve the previous ASCII-only case folding regardless of the database locale.
+            left = f'LOWER(({column}) COLLATE "C")' if postgres else column
+            right = f'LOWER({placeholder} COLLATE "C")' if postgres else placeholder
             clauses.append(f"{left} {'NOT LIKE' if operator == 'not_contains' else 'LIKE'} {right} ESCAPE '!'")
             parameters.append(pattern)
         elif operator in {"in", "not_in"}:
