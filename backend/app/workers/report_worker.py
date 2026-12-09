@@ -176,9 +176,7 @@ class ReportWorker:
                     try:
                         self.metadata.defer_analysis(report_id, str(exc))
                         break
-                    except ExecutionLeaseLost:
-                        raise
-                    except Exception:
+                    except (OperationalError, OSError):
                         logger.exception('analysis waiting status write failed', extra={'report_id': report_id})
                         self.stop_event.wait(self.settings.worker_poll_seconds)
                 else:
@@ -212,9 +210,7 @@ class ReportWorker:
                             error_code=code, error_message=message,
                         )
                         break
-                    except ExecutionLeaseLost:
-                        raise
-                    except Exception:
+                    except (OperationalError, OSError):
                         logger.exception("report failure status write failed", extra={"report_id": report_id})
                         self.stop_event.wait(self.settings.worker_poll_seconds)
                 else:
