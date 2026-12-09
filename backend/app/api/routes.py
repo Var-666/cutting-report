@@ -1,5 +1,5 @@
 """Register the routers exported by the business modules and shared API."""
-from fastapi.applications import FastAPI
+from fastapi import FastAPI
 
 from app.api.configuration import router as configuration_router
 from app.api.database import router as database_router
@@ -7,14 +7,11 @@ from app.modules.cutting.analysis_routes import router as analysis_router
 from app.modules.automation.routes import router as automation_router
 from app.modules.dispatch.routes import router as cutting_router, callback_router as magic_box_callback_router
 from app.modules.cutting.pdm_routes import router as pdm_integration_router
-from app.api.downloads import router as downloads_router
-from app.api.conditions import router as conditions_router
 from app.api.auth import router as auth_router
 from app.modules.alarms.routes import router as alarms_router
 from app.api.database_monitors import router as database_monitors_router
 from app.api.operations import router as operations_router
 from app.api.llm_usage import router as llm_usage_router
-from app.api.designer import router as designer_router
 from app.modules.cutting.equipment_routes import router as equipment_router
 from app.modules.energy.routes import router as energy_router
 from app.modules.cutting.leadership_routes import router as leadership_router
@@ -46,7 +43,6 @@ def register_routes(app: FastAPI) -> None:
         options_router,
         database_router,
         configuration_router,
-        designer_router,
         leadership_router,
         equipment_router,
         energy_router,
@@ -56,8 +52,6 @@ def register_routes(app: FastAPI) -> None:
         cutting_router,
         magic_box_callback_router,
         pdm_integration_router,
-        downloads_router,
-        conditions_router,
         requests_router,
         view_router,
     ):

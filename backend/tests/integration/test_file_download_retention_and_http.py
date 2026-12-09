@@ -1,13 +1,9 @@
-from tests.web_fixtures import embedded_app, replace_database_services
 from dataclasses import replace
 from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import threading
 from urllib.parse import parse_qs, urlsplit
-from fastapi.testclient import TestClient
 import pytest
-from app.api.auth import optional_user
-from app.api.downloads import router
 from app.services.file_download_service import DownloadError
 from app.services.file_source import HttpFileSource, FileSourceError
 from app.workers.download_cleanup_worker import DownloadCleanupWorker
@@ -34,7 +30,7 @@ def test_expired_download_file_is_deleted_but_audit_record_is_retained(tmp_path,
     stored = service.repository.get(result["download_id"])
     assert stored["status"] == "downloaded"
     assert stored["cleanup_reason"] == "retention_expired"
-    public = service.list()["items"][0]
+    public = service.public(stored)
     assert public["status_label"] == "已自动清理"
     assert public["available"] is False
     with pytest.raises(DownloadError, match="保留期"):
@@ -123,42 +119,6 @@ def test_restart_marks_only_incomplete_records_failed(tmp_path, state_database):
     assert service.repository.get(finished["download_id"])["status"] == "downloaded"
 
 
-@pytest.mark.parametrize("user,expected", [(None, 401), ({"role": "worker"}, 403)])
-def test_download_routes_are_admin_only(tmp_path, state_database, user, expected):
-    service, payload = make_service(tmp_path, state_database)
-    app = embedded_app()
-    app.include_router(router)
-    replace_database_services(app, file_downloads=service)
-    app.dependency_overrides[optional_user] = lambda: user
-    client = TestClient(app)
-    assert client.post("/api/v1/cutting/downloads", json=payload).status_code == expected
-    assert client.get("/api/v1/cutting/downloads").status_code == expected
-    assert service.repository.list(1, 10)[1] == 0
-
-
-def test_api_download_saves_record_without_exposing_file_content(tmp_path, state_database):
-    service, payload = make_service(tmp_path, state_database)
-    app = embedded_app()
-    app.include_router(router)
-    replace_database_services(app, file_downloads=service)
-    app.dependency_overrides[optional_user] = lambda: ADMIN
-
-    @app.middleware("http")
-    async def request_id(request, call_next):
-        request.state.request_id = "test-request"
-        return await call_next(request)
-
-    client = TestClient(app)
-    response = client.post("/api/v1/cutting/downloads", json=payload)
-    assert response.status_code == 201, response.text
-    data = response.json()["data"]
-    listing = client.get("/api/v1/cutting/downloads").json()
-    assert "GEN DATA" not in str(listing)
-    assert client.get(f"/api/v1/cutting/downloads/{data['download_id']}/file").status_code == 404
-    assert client.get(f"/api/v1/cutting/downloads/{data['download_id']}/preview").status_code == 404
-    assert client.post("/api/v1/cutting/downloads", json={**payload, "url": "http://untrusted/"}).status_code == 422
-
-
 def test_real_http_transport_get_and_redirect_not_followed(tmp_path, state_database):
     requests = []
 
@@ -209,7 +169,8 @@ def test_concurrency_limit_does_not_create_or_fetch_file(tmp_path, state_databas
             service.download(**payload, user=ADMIN)
         assert error.value.status_code == 429
         assert not service.source.opener.requests
-        assert service.list()["total"] == 0
+        with state_database.connect() as connection:
+            assert connection.execute("SELECT COUNT(*) AS total FROM cutting_downloads").fetchone()["total"] == 0
     finally:
         service._slots.release()
         service._slots.release()

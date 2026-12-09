@@ -4,10 +4,7 @@ import logging
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
-from fastapi.exceptions import HTTPException
-from fastapi.param_functions import Depends, Query
-from fastapi.routing import APIRouter
-from starlette.requests import Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from app.core.report_deadline import ReportOperationTimeout
 from app.core.sql_capacity import SqlCapacityError

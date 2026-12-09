@@ -2,31 +2,23 @@
 import type { ReportCreateRequest, ReportType } from '../types/reports'
 
 import type { PropType } from 'vue'
-import type { ReportDefinition } from '../types/reports'
 
 import { computed, reactive, watch } from 'vue'
 
-const props = defineProps({
+defineProps({
   loading: Boolean,
   projectsLoading: Boolean,
   shipsLoading: Boolean,
   projects: { type: Array as PropType<string[]>, default: () => [] },
   ships: { type: Array as PropType<string[]>, default: () => [] },
-  customDefinitions: { type: Array as PropType<ReportDefinition[]>, default: () => [] },
 })
 
-const selectedDefinition = computed(() => {
-  if (!form.report_type.startsWith('custom:')) return null
-  const definitionId = form.report_type.slice(7)
-  return props.customDefinitions.find((item) => item.definition_id === definitionId) || null
-})
-const isMonthly = computed(() => form.report_type === 'leadership' || selectedDefinition.value?.period_type === 'month')
 const isLeadership = computed(() => form.report_type === 'leadership')
 const emit = defineEmits<{ submit: [payload: ReportCreateRequest]; 'date-change': [date: string]; 'project-change': [query: { reportDate: string; projectCode: string }] }>()
 
 const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' })
 const form = reactive({
-  report_type: 'leadership',
+  report_type: 'leadership' as ReportType,
   report_date: today,
   report_month: today.slice(0, 7),
   chart_type: 'bar_line',
@@ -34,7 +26,7 @@ const form = reactive({
   ship_no: '',
 })
 
-const reportDate = computed(() => isMonthly.value ? `${form.report_month}-01` : form.report_date)
+const reportDate = computed(() => isLeadership.value ? `${form.report_month}-01` : form.report_date)
 let resettingFilters = false
 watch(reportDate, (value) => {
   resettingFilters = true
@@ -49,14 +41,12 @@ watch(() => form.project_code, (value) => {
 }, { flush: 'sync' })
 
 function submit() {
-  const definition = selectedDefinition.value
   emit('submit', {
-    report_type: (definition ? 'custom' : form.report_type) as ReportType,
-    definition_id: definition?.definition_id || null,
+    report_type: form.report_type,
     report_date: reportDate.value,
     project_code: isLeadership.value ? null : form.project_code || null,
     ship_no: isLeadership.value ? null : form.ship_no || null,
-    parameters: definition ? {} : { chart_type: form.chart_type },
+    parameters: { chart_type: form.chart_type },
   })
 }
 
@@ -78,12 +68,9 @@ function reset() {
         <option value="leadership">领导报表</option>
         <option value="workshop">车间报表</option>
         <option value="equipment">设备报表</option>
-        <optgroup v-if="customDefinitions.length" label="自定义报表">
-          <option v-for="item in customDefinitions" :key="item.definition_id" :value="`custom:${item.definition_id}`">{{ item.name }}</option>
-        </optgroup>
       </AppSelect>
     </label>
-    <label v-if="!selectedDefinition">
+    <label>
       <span>图表类型</span>
       <AppSelect v-model="form.chart_type" :disabled="loading">
         <option value="bar_line">柱线组合</option>
@@ -93,8 +80,8 @@ function reset() {
       </AppSelect>
     </label>
     <label>
-      <span>{{ isMonthly ? '报告月份' : '报告日期' }} <b>*</b></span>
-      <AppDatePicker v-if="isMonthly" v-model="form.report_month" mode="month" required :disabled="loading" />
+      <span>{{ isLeadership ? '报告月份' : '报告日期' }} <b>*</b></span>
+      <AppDatePicker v-if="isLeadership" v-model="form.report_month" mode="month" required :disabled="loading" />
       <AppDatePicker v-else v-model="form.report_date" required :disabled="loading" />
     </label>
     <label v-if="!isLeadership">
@@ -112,7 +99,7 @@ function reset() {
       </AppSelect>
     </label>
     <div class="form-actions">
-      <NButton class="primary" attr-type="submit" :disabled="loading || (isMonthly ? !form.report_month : !form.report_date)" type="primary" :loading="loading">
+      <NButton class="primary" attr-type="submit" :disabled="loading || (isLeadership ? !form.report_month : !form.report_date)" type="primary" :loading="loading">
         {{ loading ? '生成中' : '生成报告' }}
       </NButton>
       <NButton attr-type="button" :disabled="loading" @click="reset" :loading="loading">重置</NButton>

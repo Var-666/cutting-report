@@ -6,7 +6,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from app.models.domain import to_primitive
-from app.models.designer import TemplateConfig
 from app.modules.welding.models import WeldingQuery
 from app.modules.alarms.reports import AlarmReportService
 from app.modules.reports.charts import ChartService
@@ -18,6 +17,18 @@ from app.modules.reports.service import ReportService
 from app.modules.welding.export import WeldingExport
 from tests.line_fixtures import cutting_settings, welding_settings
 
+
+SAVED_CUSTOM_TEMPLATE = {
+    'title_prefix': '切割生产',
+    'logo_text': '',
+    'primary_color': '#1f4e78',
+    'accent_color': '#56a3a6',
+    'background_color': '#eef3f7',
+    'layout': 'split',
+    'table_density': 'normal',
+    'chart_height': 300,
+    'show_meta': True,
+}
 
 STYLE_KINDS = ['leadership', 'workshop', 'equipment', 'custom', 'alarm',
                'welding-daily', 'welding-jobs', 'welding-parts', 'welding-equipment']
@@ -146,7 +157,7 @@ def style_report_html(kind: str, directory: Path, *, energy_connected: bool | No
             definition = dict(name='自定义生产', description='按配置统计生产记录', visual_config=dict(
                 metrics=[dict(field='amount', label='总产量', aggregation='sum', unit='项')],
                 chart=dict(category_field='name', value_fields=['amount'])))
-            template_meta = dict(name='生产报表模板', template_id='t', version=1, config=TemplateConfig(layout='table_first').model_dump())
+            template_meta = dict(name='生产报表模板', template_id='t', version=1, config={**SAVED_CUSTOM_TEMPLATE, 'layout': 'table_first'})
             payload.update(definition=definition, query_task=query, template_meta=template_meta,
                 custom=CustomReportService(cfg).build_report_data(definition=definition, query_task=query,
                     template=template_meta, rows=[dict(name=BUSINESS_MARKER, amount=125.6), dict(name='超出明细上限', amount=42)]))

@@ -3,7 +3,6 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
-from app.api import designer
 from app.api.auth import LoginRequest, login
 from app.database.identity_security import AuthenticationError
 from app.main import app
@@ -190,33 +189,20 @@ def test_frontend_admin_routes_return_the_spa_shell(path: str) -> None:
     assert "text/html" in response.headers["content-type"]
 
 
-def test_unknown_api_route_is_not_rewritten_to_the_spa() -> None:
-    response = TestClient(app).get("/api/v1/not-a-real-route")
+@pytest.mark.parametrize(("method", "path"), [
+    ("GET", "/api/v1/not-a-real-route"),
+    ("GET", "/api/v1/designer/published-definitions"),
+    ("POST", "/api/v1/designer/query-tasks"),
+    ("POST", "/api/v1/database/sql/validate"),
+    ("POST", "/api/v1/database/sql/execute"),
+    ("GET", "/api/v1/cutting/downloads"),
+    ("POST", "/api/v1/cutting/downloads"),
+    ("POST", "/api/v1/cutting/downloads/search"),
+    ("POST", "/api/v1/downloads"),
+    ("GET", "/api/v1/conditions/cutting_files/schema"),
+])
+def test_unregistered_api_routes_reject_requests_as_json(method: str, path: str) -> None:
+    response = TestClient(app).request(method, path)
 
-    assert response.status_code == 404
+    assert response.status_code == (404 if method == "GET" else 405)
     assert response.headers["content-type"].startswith("application/json")
-
-
-def test_demo_flag_never_bypasses_sqlserver_designer_token(monkeypatch) -> None:
-    sqlserver_settings = replace(
-        settings,
-        data_source_mode="sqlserver",
-        sql_workbench_admin_token="",
-    )
-    request = request_for(embedded_app(sqlserver_settings))
-
-    with pytest.raises(HTTPException) as exc_info:
-        designer._require_admin_token(None, request)
-
-    assert exc_info.value.status_code == 503
-
-
-def test_demo_designer_uses_admin_session_without_a_second_token(monkeypatch) -> None:
-    demo_settings = replace(
-        settings,
-        data_source_mode="demo",
-        sql_workbench_admin_token="",
-    )
-    request = request_for(embedded_app(demo_settings))
-
-    assert designer._require_admin_token(None, request) is None

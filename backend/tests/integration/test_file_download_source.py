@@ -3,7 +3,6 @@ from io import BytesIO
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlsplit
 import pytest
-from app.database.downloads import DownloadRepository
 from app.modules.pdm.repository import SqlServerPdmRepository
 from app.services.file_download_service import DownloadError, download_filename
 from app.services.file_source import HttpFileSource, normalize_relative_path
@@ -53,9 +52,9 @@ def test_http_configuration_rejects_unsafe_endpoint(base):
 def test_failed_download_not_published_and_partial_is_cleaned(tmp_path, state_database, content, headers, status):
     service, payload = make_service(tmp_path, state_database)
     service.source.opener = Opener(content, headers, status)
-    with pytest.raises(DownloadError):
+    with pytest.raises(DownloadError) as error:
         service.download(**payload, user=ADMIN)
-    record = service.list()["items"][0]
+    record = service.public(service.repository.get(error.value.download_id))
     assert record["status"] == "failed" and not record["available"]
     assert not list(service.settings.cutting_downloads_dir.rglob("*.part"))
     with pytest.raises(DownloadError):
@@ -69,7 +68,7 @@ def test_http_errors_hide_credentials_and_remote_body(tmp_path, state_database, 
     with pytest.raises(DownloadError) as error:
         service.download(**payload, user=ADMIN)
     assert "secret" not in str(error.value)
-    assert "private" not in str(service.list())
+    assert "private" not in str(service.repository.get(error.value.download_id))
 
 
 def test_connection_failure_safe_message(tmp_path, state_database):
@@ -97,7 +96,9 @@ def test_names_and_separate_downloads_persist_without_overwrite(tmp_path, state_
     record, local = service.local_file(first["download_id"])
     assert local.is_relative_to(service.settings.cutting_downloads_dir)
     assert local.read_bytes() == b"GEN DATA\n"
-    assert DownloadRepository(service.repository.database).list(1, 10)[1] == 2
+    _, second_path = service.local_file(second["download_id"])
+    assert second_path != local
+    assert second_path.read_bytes() == b"GEN DATA\n"
     service.source.enabled = False
     assert service.local_file(first["download_id"])[1].exists()
 
@@ -195,4 +196,4 @@ def test_missing_or_modified_local_file_not_served(tmp_path, state_database):
     with pytest.raises(DownloadError, match="校验失败"):
         service.local_file(result["download_id"])
     path.unlink()
-    assert service.list()["items"][0]["available"] is False
+    assert service.public(service.repository.get(result["download_id"]))["available"] is False

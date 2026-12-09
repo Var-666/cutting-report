@@ -1,9 +1,6 @@
 import logging
 
-from fastapi.exceptions import HTTPException
-from fastapi.param_functions import Depends
-from fastapi.routing import APIRouter
-from starlette.requests import Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from psycopg import Error as PostgresError
 
 from app.api.auth import require_admin

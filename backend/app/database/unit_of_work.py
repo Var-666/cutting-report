@@ -4,7 +4,6 @@ from contextlib import AbstractContextManager
 from types import TracebackType
 
 from app.modules.automation.repository import AutomationRepository
-from app.database.definitions import DefinitionRepository
 from app.modules.dispatch.repository import DispatchRepository
 from app.modules.reports.repository import MetadataRepository
 from app.database.postgres import PostgresDatabase, StateConnection
@@ -36,7 +35,6 @@ class UnitOfWork:
         self.users = UserRepository(self.database, connection=self.connection)
         self.sessions = SessionRepository(self.database, connection=self.connection)
         self.automation = AutomationRepository(self.database, connection=self.connection)
-        self.definitions = DefinitionRepository(self.database, self.timezone, connection=self.connection)
         self.dispatches = DispatchRepository(self.database, connection=self.connection)
         return self
 

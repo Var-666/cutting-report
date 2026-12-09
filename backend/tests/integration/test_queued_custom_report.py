@@ -1,5 +1,5 @@
 from app.modules.cutting.service import QueryService
-from tests.line_fixtures import source_client
+import json
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from tests.line_fixtures import cutting_settings, source_client
-from app.database.definitions import DefinitionRepository
+from tests.report_style_fixtures import SAVED_CUSTOM_TEMPLATE
 from app.modules.reports.repository import MetadataRepository
 from app.modules.reports.custom import CustomReportService
 from app.modules.cutting.pipeline import ReportPipeline
@@ -32,51 +32,6 @@ QUERY_PAYLOAD = {
 }
 
 
-def create_definition(repository: DefinitionRepository) -> dict:
-    query = repository.save_query_task(QUERY_PAYLOAD)
-    return repository.save_definition(
-        {
-            "code": "daily_output_report",
-            "name": "每日产量自定义报表",
-            "description": "配置驱动的产量报表",
-            "query_task_id": query["query_task_id"],
-            "template_id": "tpl_classic_blue",
-            "period_type": "day",
-            "visual_config": {
-                "columns": ["production_date", "task_id", "cut_length"],
-                "metrics": [
-                    {"field": "cut_length", "label": "总切割长度", "aggregation": "sum", "unit": "米"}
-                ],
-                "chart": {
-                    "type": "bar",
-                    "category_field": "production_date",
-                    "value_fields": ["cut_length"],
-                    "title": "每日切割长度",
-                },
-            },
-            "enabled": True,
-        }
-    )
-
-
-def test_definition_repository_seeds_builtins_and_versions_updates(state_database, tmp_path: Path) -> None:
-    repository = DefinitionRepository(state_database)
-    repository.initialize()
-
-    assert [item["code"] for item in repository.list_definitions()] == [
-        "leadership",
-        "workshop",
-        "equipment",
-    ]
-    definition = create_definition(repository)
-    query = repository.get_query_task(definition["query_task_id"])
-    query["name"] = "每日产量查询（更新）"
-    updated = repository.save_query_task(query, query["query_task_id"])
-
-    assert updated["version"] == 2
-    assert repository.list_definitions(enabled_only=True, include_builtin=False)[0]["code"] == "daily_output_report"
-
-
 def test_custom_query_named_parameters_are_compiled_safely(tmp_path: Path) -> None:
     service = CustomReportService(
         cutting_settings(project_root=tmp_path, data_source_mode="sqlserver")
@@ -97,7 +52,7 @@ def test_custom_query_named_parameters_are_compiled_safely(tmp_path: Path) -> No
 
 
 @pytest.mark.parametrize("detail_limit", [2, 1000])
-def test_custom_demo_pipeline_generates_configured_report(state_database, tmp_path: Path, detail_limit: int) -> None:
+def test_queued_custom_report_completes_using_saved_definition(state_database, tmp_path: Path, detail_limit: int) -> None:
     vendor_dir = tmp_path / "vendor"
     vendor_dir.mkdir()
     (vendor_dir / "echarts.min.js").write_text(
@@ -112,10 +67,32 @@ def test_custom_demo_pipeline_generates_configured_report(state_database, tmp_pa
     )
     settings.ensure_runtime_dirs()
     metadata = MetadataRepository(state_database, device_id='Cutter01')
-    definitions = DefinitionRepository(state_database, settings.timezone)
-    definitions.initialize()
-    definition = create_definition(definitions)
+    definition_id = "def_daily_output"
+    title = "每日产量自定义报表"
     now = datetime.now(ZoneInfo(settings.timezone)).isoformat(timespec="seconds")
+    visual = {
+        "columns": ["production_date", "task_id", "cut_length"],
+        "metrics": [{"field": "cut_length", "label": "总切割长度", "aggregation": "sum", "unit": "米"}],
+        "chart": {"type": "bar", "category_field": "production_date",
+                  "value_fields": ["cut_length"], "title": "每日切割长度"},
+    }
+    with state_database.connect() as connection:
+        connection.execute(
+            """INSERT INTO query_tasks (query_task_id, code, name, sql_text, columns_json, created_at, updated_at)
+               VALUES ('q1', 'daily_output', '每日产量查询', %s, %s, %s, %s)""",
+            (QUERY_PAYLOAD["sql_text"], json.dumps(QUERY_PAYLOAD["columns"]), now, now),
+        )
+        connection.execute(
+            """INSERT INTO report_templates (template_id, code, name, config_json, created_at, updated_at)
+               VALUES ('t1', 'classic_blue', '经典蓝色生产报表', %s, %s, %s)""",
+            (json.dumps(SAVED_CUSTOM_TEMPLATE), now, now),
+        )
+        connection.execute(
+            """INSERT INTO report_definitions (definition_id, code, name, query_task_id, template_id,
+                                               visual_config_json, created_at, updated_at)
+               VALUES (%s, 'daily_output_report', %s, 'q1', 't1', %s, %s, %s)""",
+            (definition_id, title, json.dumps(visual), now, now),
+        )
     metadata.create_job(
         report_id="rpt_custom_test",
         report_date="2026-08-18",
@@ -124,13 +101,13 @@ def test_custom_demo_pipeline_generates_configured_report(state_database, tmp_pa
         request_id="req_custom",
         created_at=now,
         report_type="custom",
-        definition_id=definition["definition_id"],
-        report_title=definition["name"],
+        definition_id=definition_id,
+        report_title=title,
     )
     job = metadata.claim_next_job(now)
     assert job is not None
 
-    ReportPipeline(settings, metadata, definitions, query_service=QueryService(settings, client=source_client(settings))).run(job)
+    ReportPipeline(settings, metadata, query_service=QueryService(settings, client=source_client(settings))).run(job)
 
     completed = metadata.get_job("rpt_custom_test")
     assert completed["status"] == "completed"

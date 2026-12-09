@@ -146,11 +146,6 @@ class DatabaseStatus(BaseModel):
     data_sources: list[DatabaseSourceStatus]
     query_mappings: list[QueryMapping]
     all_queries_ready: bool
-    arbitrary_sql_enabled: bool
-    sql_workbench_enabled: bool
-    sql_workbench_requires_token: bool
-    sql_workbench_token_configured: bool
-    sql_workbench_max_rows: int
 
 
 class DatabasePreview(BaseModel):
@@ -160,22 +155,6 @@ class DatabasePreview(BaseModel):
     returned: int
     total: int
     truncated: bool
-
-
-class ValidatedWorkbenchSql(BaseModel):
-    valid: bool
-    formatted_sql: str
-    tables: list[str]
-    columns: list[str]
-    read_only: bool
-
-
-class WorkbenchQueryResult(BaseModel):
-    columns: list[str]
-    items: list[dict[str, JsonValue]]
-    returned: int
-    truncated: bool
-    elapsed_ms: float
 
 
 DiagnosticStatus = Literal['effective', 'pending', 'error', 'unconfigured']

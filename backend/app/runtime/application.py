@@ -87,7 +87,6 @@ class ApplicationRuntime:
     users: UserRepository
     sessions: SessionRepository
     sso: SsoService
-    definitions: DefinitionRepository
     automation: AutomationRepository
     automation_runtime: AutomationRuntime
     database_runtime: DatabaseRuntime
@@ -131,8 +130,7 @@ def _build_runtime(settings: Settings, database: PostgresDatabase, *, role: Lite
     leadership_snapshots = LeadershipSnapshotRepository(database)
     report_snapshots = ReportSnapshotRepository(database)
     automation = AutomationRepository(database)
-    definitions = DefinitionRepository(database, settings.timezone)
-    definitions.initialize()
+    definitions = DefinitionRepository(database)
     dispatches = DispatchRepository(database)
     dispatches.initialize()
     pdf_service = PdfService(operation_timeout_seconds=settings.pdf_render_timeout_seconds,
@@ -280,7 +278,7 @@ def _build_runtime(settings: Settings, database: PostgresDatabase, *, role: Lite
         report_snapshots=report_snapshots,
         users=UserRepository(database), sessions=SessionRepository(database),
         sso=SsoService(settings, SsoRequestRepository(database), UserRepository(database)),
-        definitions=definitions, automation=automation, automation_runtime=automation_runtime,
+        automation=automation, automation_runtime=automation_runtime,
         database_runtime=database_runtime,
         configuration_diagnostics=diagnostics,
         automation_service=automation_service, email_service=email_service,

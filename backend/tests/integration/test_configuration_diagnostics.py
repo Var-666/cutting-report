@@ -176,7 +176,7 @@ def test_sensitive_values_urls_and_digests_never_leave_api(configured):
     secrets = {'DATABASE_SOURCES_JSON': configuration(Path('/tmp/diagnostic-test')).database_sources_json,
                'LLM_API_KEY': 'secret-key', 'LLM_BASE_URL': 'https://secret-user:secret-pass@server/?token=secret-query',
                'FILE_HTTP_COOKIE': 'secret-cookie', 'FILE_HTTP_AUTHORIZATION': 'secret-auth',
-               'SMTP_PASSWORD': 'secret-smtp', 'SQL_WORKBENCH_ADMIN_TOKEN': 'secret-token'}
+               'SMTP_PASSWORD': 'secret-smtp'}
     web = configured(secrets)
     app = embedded_app()
     app.include_router(router)

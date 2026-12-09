@@ -229,7 +229,7 @@ test('every device including catalog default is explicit in previews exports and
   setDeviceCatalog(catalog)
   for (const id of ['Cutter01', 'Cutter02']) {
     selectDevice(id)
-    for (const path of ['/api/v1/workshop/tasks', '/api/v1/reports/r1/status', '/api/v1/reports/r1/download?format=pdf', '/api/v1/database/preview', '/api/v1/designer/query-tasks/q1/preview']) {
+    for (const path of ['/api/v1/workshop/tasks', '/api/v1/reports/r1/status', '/api/v1/reports/r1/download?format=pdf', '/api/v1/database/preview']) {
       assert.equal(new URL(deviceUrl(path), 'http://test').searchParams.get('device_id'), id)
     }
   }
@@ -268,11 +268,4 @@ test('configuration scope guards prevent losing unsaved connection drafts and re
   assert.equal(await allowDeviceSwitch('workshop-report'), true)
   remove()
   assert.equal(await allowDeviceSwitch('database'), true)
-})
-
-
-test('SQL workbench execution keeps the explicit selected cutting line', () => {
-  setDeviceCatalog(catalog)
-  selectDevice('Cutter02')
-  assert.equal(new URL(deviceUrl('/api/v1/database/sql/execute'), 'http://test').searchParams.get('device_id'), 'Cutter02')
 })

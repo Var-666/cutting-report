@@ -2,11 +2,7 @@
 from datetime import UTC
 from typing import Annotated
 
-from fastapi.exceptions import HTTPException
-from fastapi.param_functions import Depends, Path, Query
-from fastapi.responses import Response
-from fastapi.routing import APIRouter
-from starlette.requests import Request
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
 from psycopg import Error as PostgresError
 from psycopg_pool import PoolTimeout, TooManyRequests
 

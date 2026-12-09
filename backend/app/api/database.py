@@ -1,19 +1,13 @@
 from __future__ import annotations
 
 import importlib.util
-import hashlib
 import logging
-import secrets
-from dataclasses import asdict
 from dataclasses import replace
 from datetime import date
 from time import perf_counter
 from typing import Literal
 
-from fastapi.exceptions import HTTPException
-from fastapi.param_functions import Depends, Header
-from fastapi.routing import APIRouter
-from starlette.requests import Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, SecretStr, field_validator
 
 from app.core.report_deadline import ReportOperationTimeout
@@ -37,13 +31,9 @@ from app.modules.reports.cache_policy import REPORT_CACHE_FIELDS
 from app.models.database_sources import DatabaseSourceConfig, DatabaseSourceRequest, DatabaseSourceView, SourceEnabledRequest, SourceDeleted
 from app.database.source_registry import SourceNotFound, SourceConflict
 from app.services.database_configuration import test_source_connection, SourceConnectionError
-from app.models.configuration_contracts import DatabaseConfiguration, ConfigurationSaved, DatabaseStatus, ConnectionTestResult, DatabasePreview, ValidatedWorkbenchSql, WorkbenchQueryResult
+from app.models.configuration_contracts import DatabaseConfiguration, ConfigurationSaved, DatabaseStatus, ConnectionTestResult, DatabasePreview
 from app.models.resource_contracts import ResourceReport
 from app.core.request_cancellation import SqlRequestCancelled, cancellable_cursor
-from app.services.sql_workbench_service import (
-    SqlWorkbenchService,
-    SqlWorkbenchValidationError,
-)
 
 
 logger = logging.getLogger(__name__)
@@ -123,14 +113,6 @@ class DatabasePreviewRequest(BaseModel):
             return None
         cleaned = value.strip()
         return cleaned or None
-
-
-class SqlValidateRequest(BaseModel):
-    sql: str = Field(min_length=1, max_length=50_000)
-
-
-class SqlExecuteRequest(SqlValidateRequest):
-    max_rows: int = Field(default=100, ge=1, le=500)
 
 
 def _query_mapping_status() -> list[dict]:
@@ -239,7 +221,6 @@ def database_status(request: Request) -> dict:
     settings = request_settings(request)
     mappings = _query_mapping_status()
     mode = settings.effective_data_source_mode
-    workbench_enabled = mode == "sqlserver" and settings.sql_workbench_enabled
     return {
         "success": True,
         "data": {
@@ -253,84 +234,7 @@ def database_status(request: Request) -> dict:
             "data_sources": _database_source_status(settings),
             "query_mappings": mappings,
             "all_queries_ready": all(item["ready"] for item in mappings),
-            "arbitrary_sql_enabled": workbench_enabled,
-            "sql_workbench_enabled": workbench_enabled,
-            "sql_workbench_requires_token": mode == "sqlserver",
-            "sql_workbench_token_configured": bool(settings.sql_workbench_admin_token),
-            "sql_workbench_max_rows": settings.sql_workbench_max_rows,
         },
-        "request_id": request.state.request_id,
-    }
-
-
-@router.post("/sql/validate", response_model=None, responses={200: {"model": ApiEnvelope[ValidatedWorkbenchSql]}})
-def validate_sql(payload: SqlValidateRequest, request: Request) -> dict:
-    try:
-        validated = SqlWorkbenchService(request_settings(request)).validate(payload.sql)
-    except SqlWorkbenchValidationError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return {
-        "success": True,
-        "data": {
-            "valid": True,
-            "formatted_sql": validated.formatted_sql,
-            "tables": validated.tables,
-            "columns": validated.columns,
-            "read_only": True,
-        },
-        "request_id": request.state.request_id,
-    }
-
-
-@query_requests.route(router.post("/sql/execute", response_model=None, responses={200: {"model": ApiEnvelope[WorkbenchQueryResult]}}))
-def execute_sql(
-    payload: SqlExecuteRequest,
-    request: Request,
-    workbench_token: str | None = Header(default=None, alias="X-SQL-Workbench-Token"),
-) -> dict:
-    settings = request_settings(request)
-    mode = settings.effective_data_source_mode
-    if mode == "sqlserver":
-        if not settings.sql_workbench_enabled:
-            raise HTTPException(status_code=403, detail="SQL 工作台执行功能尚未启用")
-        if not settings.sql_workbench_admin_token:
-            raise HTTPException(status_code=503, detail="SQL 工作台管理员令牌尚未配置")
-        if not workbench_token or not secrets.compare_digest(
-            workbench_token, settings.sql_workbench_admin_token
-        ):
-            raise HTTPException(status_code=401, detail="SQL 工作台管理员令牌无效")
-    else:
-        raise HTTPException(status_code=409, detail="演示数据模式不能执行 SQL 查询")
-
-    query_hash = hashlib.sha256(payload.sql.encode("utf-8")).hexdigest()[:16]
-    try:
-        service = SqlWorkbenchService(settings, client=device_state(request).query_service.repository.client)
-        result = service.execute(payload.sql, payload.max_rows)
-    except SqlWorkbenchValidationError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except (SqlRequestCancelled, SqlCapacityError, ReportOperationTimeout):
-        raise
-    except SqlServerConfigurationError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except Exception as exc:
-        logger.warning(
-            "SQL workbench query failed query_hash=%s error_type=%s",
-            query_hash,
-            type(exc).__name__,
-        )
-        raise HTTPException(
-            status_code=500,
-            detail="查询执行失败，请检查 SQL、字段名称和数据源状态。",
-        ) from exc
-    logger.info(
-        "SQL workbench query completed query_hash=%s rows=%s elapsed_ms=%s",
-        query_hash,
-        result.returned,
-        result.elapsed_ms,
-    )
-    return {
-        "success": True,
-        "data": asdict(result),
         "request_id": request.state.request_id,
     }
 

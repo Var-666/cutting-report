@@ -3,7 +3,7 @@ import { afterEach, beforeEach, test, vi } from 'vitest'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import { deferred } from './type-fixtures'
 
-import { getDatabaseStatus, executeWorkbenchSql } from '../src/api/configuration.ts'
+import { getDatabaseStatus } from '../src/api/configuration.ts'
 import {
   setSessionExpiredHandler,
 } from '../src/api/sessionExpiry.ts'
@@ -70,13 +70,13 @@ test('ordinary 401 errors do not discard the signed-in session', async () => {
   let calls = 0
   globalThis.fetch = async url => {
     calls++
-    assert.equal(new URL(String(url), 'http://localhost').searchParams.get('device_id'), 'Cutter01')
-    return errorResponse('SQL 工作台管理员令牌无效')
+    assert.equal(new URL(String(url), 'http://localhost').pathname, '/api/v1/database/status')
+    return errorResponse('请求未通过认证')
   }
 
   await assert.rejects(
-    executeWorkbenchSql({ sql: 'SELECT 1', maxRows: 1, token: 'wrong' }),
-    /SQL 工作台管理员令牌无效/,
+    getDatabaseStatus(),
+    /请求未通过认证/,
   )
   assert.equal(calls, 1)
   assert.equal(handled, 0)
@@ -100,7 +100,7 @@ test('expired sessions clear account data and redirect back through login', asyn
   restoreHandler = installSessionExpiryRedirect(router)
 
   globalThis.fetch = async () => errorResponse('请先登录', { sessionExpired: true })
-  await assert.rejects(executeWorkbenchSql({ sql: 'SELECT 1', maxRows: 1, token: 'test' }), { status: 401, message: '请先登录' })
+  await assert.rejects(getDatabaseStatus(), { status: 401, message: '请先登录' })
 
   assert.equal(session.user, null)
   assert.equal(session.systemInfo, null)

@@ -72,7 +72,7 @@ async function center({ query = {}, readHistory, readStatus }: CenterOptions = {
     if (url.pathname.endsWith('/cancel')) return Response.json({})
     if (url.pathname === '/api/v1/reports/batch-42/status' && readStatus) return readStatus(init?.signal)
     if (url.pathname === '/api/v1/reports' && readHistory) return readHistory(url.searchParams)
-    if (url.pathname === '/api/v1/reports' || url.pathname === '/api/v1/designer/published-definitions') {
+    if (url.pathname === '/api/v1/reports') {
       return Response.json({ success: true, data: { items: [], total: 0, page: 1, page_size: 10 } })
     }
     const type = url.pathname.split('/').at(-1)
@@ -189,7 +189,7 @@ test('the form clears dependent filters once on date change and submits project 
   await choose(form, '船名', '18600DWT-02')
   await form.trigger('submit')
   expect(form.emitted('submit')?.[0]?.[0]).toEqual({
-    report_type: 'workshop', definition_id: null, report_date: '2026-09-02',
+    report_type: 'workshop', report_date: '2026-09-02',
     project_code: 'CMYZ0170', ship_no: '18600DWT-02', parameters: { chart_type: 'bar_line' },
   })
   await choose(form, '报告类型', 'leadership')

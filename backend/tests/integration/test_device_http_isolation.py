@@ -87,8 +87,7 @@ def test_device_api_validates_selection_and_scopes_history_and_exports(database,
 
 def test_device_runtime_has_independent_caches_and_disables_only_cutter02_energy_worker(database, tmp_path):
     db, _ = database
-    definitions = DefinitionRepository(db, 'Asia/Shanghai')
-    definitions.initialize()
+    definitions = DefinitionRepository(db)
     snapshots = LeadershipSnapshotRepository(db)
     base = cutting_settings(project_root=tmp_path, data_source_mode='sqlserver',
                     energy_api_enabled=True, alarm_monitor_enabled=True)
@@ -147,14 +146,14 @@ def test_global_repositories_cannot_implicitly_create_device_data(database):
 def test_all_device_api_boundaries_reject_missing_unknown_and_duplicate_context(database):
     from app.modules.alarms import routes as alarms
     from app.modules.cutting import analysis_routes as analysis
-    from app.api import conditions, database as database_api, designer
+    from app.api import database as database_api
     from app.modules.energy import routes as energy
     from app.modules.cutting import equipment_routes as equipment, leadership_routes as leadership, workshop_routes as workshop
     db, admin = database
     app = embedded_app()
     replace_database_services(app, catalog=load_line_catalog(cutting_settings().production_lines_json))
-    for router in (devices_router, options_router, reports_router, alarms.router, analysis.router, conditions.router,
-                   database_api.router, designer.router, energy.router, equipment.router, leadership.router, workshop.router):
+    for router in (devices_router, options_router, reports_router, alarms.router, analysis.router,
+                   database_api.router, energy.router, equipment.router, leadership.router, workshop.router):
         app.include_router(router)
     app.dependency_overrides[require_user] = lambda: admin
     app.dependency_overrides[require_admin] = lambda: admin
@@ -165,9 +164,9 @@ def test_all_device_api_boundaries_reject_missing_unknown_and_duplicate_context(
         return await call_next(request)
     cases = [('GET', '/api/v1/workshop/tasks'), ('GET', '/api/v1/leadership-report'),
              ('GET','/api/v1/equipment-report'), ('GET','/api/v1/energy-report/day'),
-             ('GET','/api/v1/analysis/latest'), ('GET','/api/v1/conditions/workshop/schema'),
+             ('GET','/api/v1/analysis/latest'),
              ('GET','/api/v1/alarms/status'), ('GET','/api/v1/reports/r/status'),
-             ('POST','/api/v1/database/preview'), ('POST','/api/v1/designer/query-tasks/q/preview')]
+             ('POST','/api/v1/database/preview')]
     with TestClient(app) as client:
         assert client.get('/api/v1/devices').status_code == 200
         for method,path in cases:

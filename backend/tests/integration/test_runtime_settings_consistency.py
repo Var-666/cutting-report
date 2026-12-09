@@ -124,25 +124,3 @@ def test_sqlserver_query_failure_does_not_fall_back_to_local_or_demo_data(monkey
     monkeypatch.setattr(service.repository.client, "fetch_all", unavailable)
     with pytest.raises(SqlServerConfigurationError, match="生产数据库未配置"):
         service.fetch_report_data(ReportFilter(report_date=date(2026, 10, 13)))
-
-
-@pytest.mark.parametrize(("mode", "enabled", "token", "provided", "expected"), [
-    ("demo", True, "admin-secret", "admin-secret", 409),
-    ("sqlserver", False, "admin-secret", "admin-secret", 403),
-    ("sqlserver", True, "", None, 503),
-    ("sqlserver", True, "admin-secret", "wrong", 401),
-])
-def test_removing_local_workbench_keeps_production_execution_guards(monkeypatch, mode, enabled, token, provided, expected):
-    cfg = replace(settings, data_source_mode=mode, sql_workbench_enabled=enabled, sql_workbench_admin_token=token)
-    request = request_for(embedded_app(cfg))
-    with pytest.raises(HTTPException) as error:
-        database.execute_sql(database.SqlExecuteRequest(sql="SELECT 1"), request, provided)
-    assert error.value.status_code == expected
-
-
-def test_demo_status_does_not_advertise_sql_execution_even_when_flag_is_set(monkeypatch):
-    cfg = configuration(__import__('pathlib').Path('/tmp/status-test'), sql_workbench_enabled=True)
-    request = request_for(embedded_app(cfg))
-    status = database.database_status(request)["data"]
-    assert status["sql_workbench_enabled"] is False
-    assert status["arbitrary_sql_enabled"] is False

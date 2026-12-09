@@ -1,20 +1,19 @@
 from __future__ import annotations
 
 from datetime import date
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
-from app.models.report_contracts import ReportType, WorkshopAnalysisScope
+from app.models.report_contracts import WorkshopAnalysisScope
 
 
 class ReportCreateRequest(BaseModel):
-    report_type: ReportType = "workshop"
+    report_type: Literal["leadership", "workshop", "equipment", "welding"] = "workshop"
     report_date: date | None = None
     period_start: date | None = None
     period_end: date | None = None
     project_code: str | None = Field(default=None, max_length=128)
     ship_no: str | None = Field(default=None, max_length=128)
-    definition_id: str | None = Field(default=None, max_length=80)
     parameters: dict[str, str | int | float | bool | None] = Field(default_factory=dict)
 
     @model_validator(mode="before")
@@ -38,7 +37,7 @@ class ReportCreateRequest(BaseModel):
         return cleaned
 
     @model_validator(mode="after")
-    def validate_custom_definition(self):
+    def validate_report_filters(self):
         if self.report_type == 'workshop':
             if {'query_start', 'query_end', 'comprehensive_devices', 'comprehensive_timezone',
                     'production_layout', 'comprehensive_welding'} & self.parameters.keys():
@@ -64,8 +63,4 @@ class ReportCreateRequest(BaseModel):
         object.__setattr__(self, "report_date", start)
         object.__setattr__(self, "period_start", start)
         object.__setattr__(self, "period_end", end)
-        if self.report_type == "custom" and not self.definition_id:
-            raise ValueError("自定义报表必须选择报表定义")
-        if self.report_type != "custom" and self.definition_id:
-            raise ValueError("内置报表不能携带自定义定义")
         return self

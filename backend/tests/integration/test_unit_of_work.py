@@ -5,7 +5,6 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from app.modules.automation.repository import AutomationRepository
-from app.database.definitions import DefinitionRepository
 from app.modules.dispatch.repository import DispatchRepository
 from app.modules.reports.repository import MetadataRepository
 from app.database.unit_of_work import UnitOfWork
@@ -19,17 +18,15 @@ def _repositories(database):
     metadata = MetadataRepository(database, device_id='Cutter01')
     users = UserRepository(database)
     automation = AutomationRepository(database)
-    definitions = DefinitionRepository(database)
     dispatches = DispatchRepository(database)
-    definitions.initialize()
     dispatches.initialize()
-    return database, metadata, users, automation, definitions, dispatches
+    return database, metadata, users, automation, dispatches
 
 
 def test_every_repository_uses_the_same_connection_policy(state_database) -> None:
-    database, metadata, users, automation, definitions, dispatches = _repositories(state_database)
+    database, metadata, users, automation, dispatches = _repositories(state_database)
 
-    for repository in (metadata, users, automation, definitions, dispatches):
+    for repository in (metadata, users, automation, dispatches):
         assert repository.database is database
         with repository.connect() as connection:
             assert connection.execute('SELECT current_user AS name').fetchone()['name'] == 'cutting_app'
@@ -38,7 +35,7 @@ def test_every_repository_uses_the_same_connection_policy(state_database) -> Non
 
 
 def test_cross_repository_unit_of_work_rolls_back_all_changes(state_database) -> None:
-    database, metadata, users, automation, _definitions, _dispatches = _repositories(state_database)
+    database, metadata, users, automation, _dispatches = _repositories(state_database)
     now = datetime(2026, 8, 25, 10, 0, tzinfo=TZ).isoformat(timespec="seconds")
     admin = users.create_user(
         username="admin",
@@ -101,7 +98,7 @@ def test_cross_repository_unit_of_work_rolls_back_all_changes(state_database) ->
 def test_failed_cross_repository_link_does_not_leave_orphan_job(
     state_database,
 ) -> None:
-    database, metadata, _users, _automation, _definitions, _dispatches = _repositories(state_database)
+    database, metadata, _users, _automation, _dispatches = _repositories(state_database)
 
     with pytest.raises(LookupError):
         with UnitOfWork(database, device_id="Cutter01", scope_machine_no="Cutter01") as unit:

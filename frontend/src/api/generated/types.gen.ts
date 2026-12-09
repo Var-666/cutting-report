@@ -1684,21 +1684,6 @@ export type ApiEnvelopeUnionReportAnalysisNoneType = {
 };
 
 /**
- * ApiEnvelope[ValidatedWorkbenchSql]
- */
-export type ApiEnvelopeValidatedWorkbenchSql = {
-    /**
-     * Success
-     */
-    success: true;
-    data: ValidatedWorkbenchSql;
-    /**
-     * Request Id
-     */
-    request_id: string;
-};
-
-/**
  * ApiEnvelope[WeldingDailyReport]
  */
 export type ApiEnvelopeWeldingDailyReport = {
@@ -1842,21 +1827,6 @@ export type ApiEnvelopeWeldingWorkpiecesReport = {
      */
     success: true;
     data: WeldingWorkpiecesReport;
-    /**
-     * Request Id
-     */
-    request_id: string;
-};
-
-/**
- * ApiEnvelope[WorkbenchQueryResult]
- */
-export type ApiEnvelopeWorkbenchQueryResult = {
-    /**
-     * Success
-     */
-    success: true;
-    data: WorkbenchQueryResult;
     /**
      * Request Id
      */
@@ -3889,26 +3859,6 @@ export type DatabaseStatus = {
      * All Queries Ready
      */
     all_queries_ready: boolean;
-    /**
-     * Arbitrary Sql Enabled
-     */
-    arbitrary_sql_enabled: boolean;
-    /**
-     * Sql Workbench Enabled
-     */
-    sql_workbench_enabled: boolean;
-    /**
-     * Sql Workbench Requires Token
-     */
-    sql_workbench_requires_token: boolean;
-    /**
-     * Sql Workbench Token Configured
-     */
-    sql_workbench_token_configured: boolean;
-    /**
-     * Sql Workbench Max Rows
-     */
-    sql_workbench_max_rows: number;
 };
 
 /**
@@ -7146,7 +7096,7 @@ export type ReportCreateRequest = {
     /**
      * Report Type
      */
-    report_type?: 'leadership' | 'workshop' | 'equipment' | 'custom' | 'welding';
+    report_type?: 'leadership' | 'workshop' | 'equipment' | 'welding';
     /**
      * Report Date
      */
@@ -7167,10 +7117,6 @@ export type ReportCreateRequest = {
      * Ship No
      */
     ship_no?: string | null;
-    /**
-     * Definition Id
-     */
-    definition_id?: string | null;
     /**
      * Parameters
      */
@@ -7849,20 +7795,6 @@ export type SourceEnabledRequest = {
 };
 
 /**
- * SqlExecuteRequest
- */
-export type SqlExecuteRequest = {
-    /**
-     * Sql
-     */
-    sql: string;
-    /**
-     * Max Rows
-     */
-    max_rows?: number;
-};
-
-/**
  * SqlResourceUsage
  */
 export type SqlResourceUsage = {
@@ -7878,16 +7810,6 @@ export type SqlResourceUsage = {
      * Items
      */
     items: Array<ResourceUsage>;
-};
-
-/**
- * SqlValidateRequest
- */
-export type SqlValidateRequest = {
-    /**
-     * Sql
-     */
-    sql: string;
 };
 
 /**
@@ -8076,32 +7998,6 @@ export type TopCutTask = {
      * Cut Length M
      */
     cut_length_m: number | null;
-};
-
-/**
- * ValidatedWorkbenchSql
- */
-export type ValidatedWorkbenchSql = {
-    /**
-     * Valid
-     */
-    valid: boolean;
-    /**
-     * Formatted Sql
-     */
-    formatted_sql: string;
-    /**
-     * Tables
-     */
-    tables: Array<string>;
-    /**
-     * Columns
-     */
-    columns: Array<string>;
-    /**
-     * Read Only
-     */
-    read_only: boolean;
 };
 
 /**
@@ -9741,34 +9637,6 @@ export type WorkStatus = {
      * Count
      */
     count: number;
-};
-
-/**
- * WorkbenchQueryResult
- */
-export type WorkbenchQueryResult = {
-    /**
-     * Columns
-     */
-    columns: Array<string>;
-    /**
-     * Items
-     */
-    items: Array<{
-        [key: string]: JsonValue;
-    }>;
-    /**
-     * Returned
-     */
-    returned: number;
-    /**
-     * Truncated
-     */
-    truncated: boolean;
-    /**
-     * Elapsed Ms
-     */
-    elapsed_ms: number;
 };
 
 /**
@@ -12640,62 +12508,6 @@ export type DatabaseStatusApiV1DatabaseStatusGetResponses = {
 };
 
 export type DatabaseStatusApiV1DatabaseStatusGetResponse = DatabaseStatusApiV1DatabaseStatusGetResponses[keyof DatabaseStatusApiV1DatabaseStatusGetResponses];
-
-export type ValidateSqlApiV1DatabaseSqlValidatePostData = {
-    body: SqlValidateRequest;
-    path?: never;
-    query?: never;
-    url: '/api/v1/database/sql/validate';
-};
-
-export type ValidateSqlApiV1DatabaseSqlValidatePostErrors = {
-    /**
-     * Validation Error
-     */
-    422: HttpValidationError;
-};
-
-export type ValidateSqlApiV1DatabaseSqlValidatePostError = ValidateSqlApiV1DatabaseSqlValidatePostErrors[keyof ValidateSqlApiV1DatabaseSqlValidatePostErrors];
-
-export type ValidateSqlApiV1DatabaseSqlValidatePostResponses = {
-    /**
-     * Successful Response
-     */
-    200: ApiEnvelopeValidatedWorkbenchSql;
-};
-
-export type ValidateSqlApiV1DatabaseSqlValidatePostResponse = ValidateSqlApiV1DatabaseSqlValidatePostResponses[keyof ValidateSqlApiV1DatabaseSqlValidatePostResponses];
-
-export type ExecuteSqlApiV1DatabaseSqlExecutePostData = {
-    body: SqlExecuteRequest;
-    headers?: {
-        /**
-         * X-Sql-Workbench-Token
-         */
-        'X-SQL-Workbench-Token'?: string | null;
-    };
-    path?: never;
-    query?: never;
-    url: '/api/v1/database/sql/execute';
-};
-
-export type ExecuteSqlApiV1DatabaseSqlExecutePostErrors = {
-    /**
-     * Validation Error
-     */
-    422: HttpValidationError;
-};
-
-export type ExecuteSqlApiV1DatabaseSqlExecutePostError = ExecuteSqlApiV1DatabaseSqlExecutePostErrors[keyof ExecuteSqlApiV1DatabaseSqlExecutePostErrors];
-
-export type ExecuteSqlApiV1DatabaseSqlExecutePostResponses = {
-    /**
-     * Successful Response
-     */
-    200: ApiEnvelopeWorkbenchQueryResult;
-};
-
-export type ExecuteSqlApiV1DatabaseSqlExecutePostResponse = ExecuteSqlApiV1DatabaseSqlExecutePostResponses[keyof ExecuteSqlApiV1DatabaseSqlExecutePostResponses];
 
 export type TestConnectionApiV1DatabaseTestConnectionPostData = {
     body: ConnectionTestRequestWritable;

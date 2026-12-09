@@ -2,8 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Annotated
 
-from fastapi.param_functions import Depends
-from starlette.requests import Request
+from fastapi import Depends, Request
 
 from app.config import Settings
 from app.runtime.database import DatabaseServices, database_context

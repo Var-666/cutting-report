@@ -48,7 +48,7 @@ export function selectDevice(id: string) {
 }
 export function resetDeviceContext() { rememberDevice(null); rememberedId = ''; defaultDeviceId = ''; selectedId = defaultDeviceId; catalog = []; switchQueries.clear(); switchGuards.clear(); notify() }
 export function deviceUrl(url: string, deviceId = selectedId) {
-  if (!/^\/api\/v1\/(workshop|leadership-report|equipment-report|energy-report|analysis|options|projects|ships|reports|conditions|alarms)(?:[/?]|$)|^\/api\/v1\/database\/(?:preview|sql\/execute)(?:[?]|$)|^\/api\/v1\/designer\/query-tasks\/[^/?]+\/preview(?:[?]|$)/.test(url)) return url
+  if (!/^\/api\/v1\/(workshop|leadership-report|equipment-report|energy-report|analysis|options|projects|ships|reports|alarms)(?:[/?]|$)|^\/api\/v1\/database\/preview(?:[?]|$)/.test(url)) return url
   const [path, query = ''] = url.split('?')
   const values = new URLSearchParams(query)
   if (!values.has('device_id')) {
