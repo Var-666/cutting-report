@@ -7,11 +7,10 @@ from threading import BoundedSemaphore, Event, Lock
 from time import monotonic
 from typing import Any, Callable
 
-# AnyIO exposes these public names through its lazy package exports.
-from anyio import CapacityLimiter, create_task_group, fail_after, get_cancelled_exc_class, sleep, sleep_forever, to_thread  # pyright: ignore[reportPrivateImportUsage]
+import anyio.to_thread
+from anyio import CapacityLimiter, create_task_group, fail_after, get_cancelled_exc_class, sleep, sleep_forever
 from anyio.lowlevel import checkpoint_if_cancelled
-from fastapi.exceptions import HTTPException
-from starlette.requests import Request
+from fastapi import HTTPException, Request
 
 from app.core.request_cancellation import SqlRequestCancelled, current_request_id, sql_request_cancellations
 from app.api.runtime import request_settings
@@ -179,7 +178,7 @@ class RequestWorkload:
             async with create_task_group() as group:
                 group.start_soon(watch_disconnect)
                 try:
-                    result = await to_thread.run_sync(execute, limiter=self._threads)
+                    result = await anyio.to_thread.run_sync(execute, limiter=self._threads)
                 # Propagate endpoint exceptions outside the AnyIO group to keep their HTTP mapping.
                 except Exception as exc:  # noqa: BLE001
                     error = exc
@@ -232,7 +231,7 @@ class WorkloadRoute:
         self.name = name
 
     async def run_sync(self, operation: Callable[..., Any], *args: Any, _request: Request, **kwargs: Any) -> Any:
-        settings = await to_thread.run_sync(request_settings, _request)
+        settings = await anyio.to_thread.run_sync(request_settings, _request)
         pool = request_workloads(_request)[self.name]
         with operation_deadline(settings.report_operation_timeout_seconds):
             return await pool.run_sync(operation, *args, _request=_request, **kwargs)

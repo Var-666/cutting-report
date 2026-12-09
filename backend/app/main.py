@@ -8,9 +8,7 @@ import uuid
 from time import monotonic
 from functools import cache, partial
 
-from fastapi.applications import FastAPI
-from fastapi.exceptions import HTTPException
-from starlette.requests import Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.middleware.cors import CORSMiddleware
@@ -32,8 +30,8 @@ from app.core.request_cancellation import (
     SqlRequestCancelled, bind_request_id, cancellation_session_scope,
     reset_request_id, sql_request_cancellations,
 )
-# AnyIO exposes CapacityLimiter through its lazy package exports.
-from anyio import CapacityLimiter, to_thread  # pyright: ignore[reportPrivateImportUsage]
+import anyio.to_thread
+from anyio import CapacityLimiter
 
 _health_threads = CapacityLimiter(2)
 
@@ -187,10 +185,10 @@ async def unexpected_error_handler(request: Request, exc: Exception):
 
 
 async def health(request: Request) -> dict | JSONResponse:
-    settings = await to_thread.run_sync(request_settings, request, limiter=_health_threads)
+    settings = await anyio.to_thread.run_sync(request_settings, request, limiter=_health_threads)
     mode = settings.effective_data_source_mode
     reader = application_state(request).worker_status_reader
-    worker_status = await to_thread.run_sync(reader.status, limiter=_health_threads)
+    worker_status = await anyio.to_thread.run_sync(reader.status, limiter=_health_threads)
     ready = background_ready(worker_status)
     web_ready = worker_status.get("database_available") is not False
     result = {

@@ -7,10 +7,7 @@ from datetime import date
 from time import perf_counter
 from typing import Literal
 
-from fastapi.exceptions import HTTPException
-from fastapi.param_functions import Depends
-from fastapi.routing import APIRouter
-from starlette.requests import Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, SecretStr, field_validator
 
 from app.core.report_deadline import ReportOperationTimeout

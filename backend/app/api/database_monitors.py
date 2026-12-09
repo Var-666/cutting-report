@@ -1,8 +1,5 @@
 """Global monitoring targets, independent of the selected production line."""
-from fastapi.exceptions import HTTPException
-from fastapi.param_functions import Depends, Query
-from fastapi.routing import APIRouter
-from starlette.requests import Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from app.api.auth import require_admin
 from app.api.runtime import application_state

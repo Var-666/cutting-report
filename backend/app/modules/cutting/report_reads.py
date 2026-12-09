@@ -1,6 +1,5 @@
 """HTTP adaptation for shared statistics reads; business providers own the payload."""
-from fastapi.exceptions import HTTPException
-from starlette.requests import Request
+from fastapi import HTTPException, Request
 
 from app.api.devices import device_state
 from app.database.sqlserver import SqlServerConfigurationError

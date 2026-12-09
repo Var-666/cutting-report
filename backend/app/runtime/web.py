@@ -2,7 +2,7 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi.applications import FastAPI
+from fastapi import FastAPI
 
 from app.api.workloads import build_workloads
 from app.config import Settings

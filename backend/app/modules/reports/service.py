@@ -7,9 +7,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from jinja2.environment import Environment
-from jinja2.loaders import FileSystemLoader
-from jinja2.utils import select_autoescape
+from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from app.config import Settings
 from app.database.postgres import execution_owner

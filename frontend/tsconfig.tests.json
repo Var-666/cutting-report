@@ -9,6 +9,7 @@
     "playwright.config.ts",
     "tests/*.spec.ts",
     "tests/components/**/*.ts",
-    "tests/e2e/**/*.ts"
+    "tests/e2e/**/*.ts",
+    "tests/fixtures/type-contracts.ts"
   ]
 }
