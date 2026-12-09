@@ -63,13 +63,14 @@ async function mountTheme(saved?: Record<string, unknown>) {
   }
 }
 
-for (const [color, expected] of [
-  ['#18a058', { themeColor: '#18a058', themeScheme: 'dark' }],
-  ['url(invalid)', null],
-]) test(`legacy preference ${color} is migrated only when its color is valid`, async () => {
+for (const color of ['#18a058', 'url(invalid)']) test(`retired theme key with color ${color} leaves the store at its defaults`, async () => {
   localStorage.setItem('cutting-theme', JSON.stringify({ color, dark: true }))
-  const { localStg } = await import('../src/utils/storage.ts')
-  assert.deepEqual(localStg.get('themeSettings'), expected)
+  const app = await mountTheme()
+  try {
+    assert.equal(app.store.darkMode, false)
+    assert.equal(app.store.themeColor, themeSettings.themeColor)
+    assert.equal(localStorage.getItem('cutting:themeSettings'), null)
+  } finally { app.close() }
 })
 
 test('official store restores every setting, follows the OS and injects full light/dark palettes', async () => {

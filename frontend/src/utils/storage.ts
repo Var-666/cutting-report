@@ -76,18 +76,3 @@ export function createStorage<T extends object>(type: StorageType, storagePrefix
 const storagePrefix = "cutting:";
 export const localStg = createStorage<StorageType.Local>("local", storagePrefix);
 export const sessionStg = createStorage<StorageType.Session>("session", storagePrefix);
-
-// Preserve the theme selected before the official store was installed.
-if (typeof window !== 'undefined' && !localStg.get('themeSettings')) {
-  try {
-    const legacy: unknown = JSON.parse(window.localStorage.getItem('cutting-theme') || 'null');
-    if (legacy && typeof legacy === 'object' && 'color' in legacy
-        && typeof legacy.color === 'string' && /^#[0-9a-f]{6}$/i.test(legacy.color)) {
-      localStg.set('themeSettings', { themeColor: legacy.color, themeScheme: 'dark' in legacy && legacy.dark === true ? 'dark' : 'light' });
-    }
-  } catch (error) {
-    if (!(error instanceof SyntaxError) && !isStorageRestricted(error)) {
-      throw new Error('迁移主题设置失败', { cause: error });
-    }
-  }
-}
