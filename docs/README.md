@@ -32,6 +32,7 @@
 | [麒麟原生部署](deployment/KYLIN原生部署说明.md) | 非Docker安装和启动 |
 | [后台进程与恢复](deployment/WEB_WORKER进程隔离升级说明.md) | 四角色、Consumer、健康与回退 |
 | [PostgreSQL迁移与备份](deployment/PostgreSQL状态库迁移.md) | 账号、Schema、导入校验及恢复 |
+| [P3 业务配置迁移维护](deployment/P3业务配置迁移维护.md) | 配置封存、隔离迁移和 Schema 016/017 回退边界 |
 | [容量验证](deployment/PostgreSQL并发与队列容量验证.md) | 隔离测试证据与现场容量边界 |
 | [维护脚本](../scripts/README.md) | 打包、诊断与升级脚本选择 |
 

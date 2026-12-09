@@ -13,19 +13,34 @@ from app.database.postgres_migrations import apply_migrations, prepare_consumers
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('schema', 'status', 'prepare-consumers'))
-    parser.add_argument('--include-business-configuration', action='store_true',
-                        help='仅用于隔离验证或 P4/P5 已批准的停机维护，明确应用 017')
-    parser.add_argument('--confirm-stopped', action='store_true')
+    argv = list(sys.argv[1:] if argv is None else argv)
+    parser = argparse.ArgumentParser(description=__doc__,
+        epilog='配置维护帮助：config-capture、config-precheck、config-init、config-migrate、config-rollback --help')
+    config_action = bool(argv and argv[0].startswith('config-'))
+    if config_action:
+        sys.path.insert(0, str(ROOT / 'scripts'))
+        from configuration_maintenance import add_commands, run
+
+        add_commands(parser.add_subparsers(dest='action', required=True))
+    else:
+        parser.add_argument('action', choices=('schema', 'status', 'prepare-consumers'))
+        parser.add_argument('--include-business-configuration', action='store_true',
+                            help='仅用于隔离验证或 P4/P5 已批准的停机维护，明确应用 017')
+        parser.add_argument('--confirm-stopped', action='store_true')
     args = parser.parse_args(argv)
-    if args.include_business_configuration or args.confirm_stopped:
+    if not config_action and (args.include_business_configuration or args.confirm_stopped):
         if args.action != 'schema' or not (args.include_business_configuration and args.confirm_stopped):
             parser.error('仅 schema 同时显式指定 --include-business-configuration 和 --confirm-stopped 时应用 017')
     try:
+        if args.action == 'config-capture':
+            print(json.dumps(run(args), ensure_ascii=False))
+            return 0
         settings = load_process_settings(postgres_only=True)
         if args.action != 'status' and settings.postgres_user != 'cutting_migrator':
             raise MigrationError('维护必须显式使用cutting_migrator，不能使用正式运行账号')
+        if config_action:
+            print(json.dumps(run(args, settings), ensure_ascii=False))
+            return 0
         with PostgresDatabase(settings) as database:
             if args.action == 'prepare-consumers':
                 print(json.dumps({'consumer_cutover': prepare_consumers(database)}, ensure_ascii=False))

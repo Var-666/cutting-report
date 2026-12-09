@@ -60,6 +60,8 @@ API 和 Service 只按 `ApplicationRuntime`、`DatabaseServices` 和 `DeviceRunt
 
 配置字段在 `Settings` 声明环境键和默认值。热加载白名单在 `runtime.database.DATABASE_SETTINGS` 和 `modules.automation.runtime.HOT_SETTINGS`，新字段只有获得明确授权才纳入白名单与管理契约。具体可热加载的值以[配置参考](../deployment/配置参考.md#来源优先级与生效诊断)为准。
 
+P3 维护侧新增 PostgreSQL 业务配置模型、单记录仓储和迁移工具。现有启动仍以文件配置为准；只有后来 P4 才接管正常读写和热更新。维护操作与 017 安装条件见 [P3 业务配置迁移维护](../deployment/P3业务配置迁移维护.md)。
+
 ## 产线、设备与权限
 
 - `ProductionLineCatalog`从`PRODUCTION_LINES_JSON`校验稳定ID、类型、物理设备范围和`source_key`；外部连接只从`DATABASE_SOURCES_JSON`进入`DatabaseSourceRegistry`。

@@ -16,5 +16,7 @@ services:
     volumes:
       - ./backend:/app/backend:ro,z
       - ./scripts/manage_postgres.py:/app/scripts/manage_postgres.py:ro,z
+      - ./scripts/configuration_maintenance.py:/app/scripts/configuration_maintenance.py:ro,z
+      - ./scripts/legacy_configuration_capture.py:/app/scripts/legacy_configuration_capture.py:ro,z
       - ./scripts/migrate_production_lines.py:/app/scripts/migrate_production_lines.py:ro,z
       - ./scripts/postgres:/app/scripts/postgres:ro,z
