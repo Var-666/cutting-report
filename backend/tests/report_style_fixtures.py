@@ -1,6 +1,7 @@
 """Isolated report content for screen, PDF and email rendering checks."""
 from datetime import date, datetime
 from decimal import Decimal
+from html.parser import HTMLParser
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -21,6 +22,32 @@ from tests.line_fixtures import cutting_settings, welding_settings
 STYLE_KINDS = ['leadership', 'workshop', 'equipment', 'custom', 'alarm',
                'welding-daily', 'welding-jobs', 'welding-parts', 'welding-equipment']
 BUSINESS_MARKER = '完整业务内容校验标记'
+
+
+def report_body_text(html: str) -> str:
+    class ReportText(HTMLParser):
+        in_body = False
+        in_script_or_style = False
+
+        def handle_starttag(self, tag, attrs):
+            if tag == 'body':
+                self.in_body = True
+            elif tag in {'script', 'style'}:
+                self.in_script_or_style = True
+
+        def handle_endtag(self, tag):
+            if tag == 'body':
+                self.in_body = False
+            elif tag in {'script', 'style'}:
+                self.in_script_or_style = False
+
+        def handle_data(self, data):
+            if self.in_body and not self.in_script_or_style:
+                words.extend(data.split())
+
+    words: list[str] = []
+    ReportText().feed(html)
+    return ' '.join(words)
 
 
 def style_report_html(kind: str, directory: Path, *, energy_connected: bool | None = None) -> Path:

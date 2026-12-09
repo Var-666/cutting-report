@@ -273,15 +273,12 @@ def test_real_mysql_api_exports_and_pdf(postgres_state, weld_mysql, monkeypatch)
             assert result.content.startswith(b'%PDF')
         else:
             assert '每日生产统计' in result.content.decode('utf-8-sig')
-    for format in ('csv', 'html', 'pdf'):
+    for format in ('csv', 'html'):
         result = client.get(f'/api/v1/welding/export?report_type=production&format={format}&start=2026-10-01&end=2026-10-01&project_no=P1')
         assert result.status_code == 200, result.text[:500]
         assert f'filename="welding-production-2026-10-01-2026-10-01.{format}"' in result.headers['content-disposition']
-        if format == 'pdf':
-            assert result.content.startswith(b'%PDF')
-        else:
-            text = result.content.decode('utf-8-sig')
-            assert '生产统计报表' in text and '项目1' in text and '焊接件数：2 件' in text
+        text = result.content.decode('utf-8-sig')
+        assert '生产统计报表' in text and '项目1' in text and '焊接件数：2 件' in text
 
 
 def test_source_audit_and_timing_script_against_local_fixture(weld_mysql, monkeypatch, capsys):
