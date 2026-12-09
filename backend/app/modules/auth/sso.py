@@ -18,7 +18,7 @@ from app.database.sso import SsoRequestRepository
 from app.database.unit_of_work import UnitOfWork
 from app.database.users import UserRepository
 from app.models.sso import account_bindings, http_url
-from app.services.worker_auth_service import WorkerAuthService, WorkerAuthenticationUnavailableError
+from app.modules.auth.worker import WorkerAuthService, WorkerAuthenticationUnavailableError
 
 
 class SsoError(Exception):

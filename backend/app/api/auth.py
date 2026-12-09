@@ -19,8 +19,8 @@ from app.core.request_cancellation import (
     cancellation_owner, current_request_id, sql_request_cancellations,
 )
 from app.database.identity_security import AuthenticationError
-from app.services.worker_auth_service import WorkerAuthenticationUnavailableError
-from app.services.sso_service import SsoError
+from app.modules.auth.worker import WorkerAuthenticationUnavailableError
+from app.modules.auth.sso import SsoError
 from app.models.contracts import ApiEnvelope
 from app.models.sso import AuthStatus
 

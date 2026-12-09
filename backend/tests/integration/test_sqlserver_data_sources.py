@@ -10,7 +10,7 @@ from app.core.sql_capacity import SqlCapacity
 from app.database.source_registry import DatabaseSourceRegistry, source_configs_json
 from app.database.sqlserver import SqlServerClient, SqlServerConfigurationError
 from app.models.database_sources import DatabaseSourceConfig
-from app.services.worker_auth_service import WorkerAuthService
+from app.modules.auth.worker import WorkerAuthService
 from tests.line_fixtures import configuration
 
 

@@ -33,7 +33,7 @@ if TYPE_CHECKING:
     from app.runtime.application import ApplicationRuntime
     from app.modules.cutting.dispatch import CuttingDispatchService
     from app.services.file_download_service import FileDownloadService
-    from app.services.worker_auth_service import WorkerAuthService
+    from app.modules.auth.worker import WorkerAuthService
     from app.modules.reports.provider import ProductionReportProvider
 
 

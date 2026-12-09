@@ -28,10 +28,10 @@ from app.database.retention import RetentionRepository
 from app.database.users import UserRepository
 from app.database.sessions import SessionRepository
 from app.database.sso import SsoRequestRepository
-from app.services.sso_service import SsoService
+from app.modules.auth.sso import SsoService
 from app.database.postgres import PostgresDatabase
 from app.services.retention_service import RetentionService
-from app.services.worker_auth_service import WorkerAuthService
+from app.modules.auth.worker import WorkerAuthService
 from app.modules.automation.schedules import AutomationService
 from app.modules.automation.runtime import AutomationRuntime
 from app.services.configuration_diagnostics import ConfigurationDiagnostics
