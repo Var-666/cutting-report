@@ -25,9 +25,7 @@ Python 3.12、uv 0.13.6 及 `backend/uv.lock` 保持不变；本地实际 Python
 
 上述正常场景 PoolTimeout、循环错误、错误租约过期、错误恢复和重复领取均为 0；正常采样未见行锁等待。任务结束连接全部归还、等待队列为 0，无本实例持续超过 1 秒的 idle in transaction，进程退出后其 PG backend PID 全部消失。三实例任务并行达到 45，SQL/单源/单产线峰值均为 1，模型和 PDF 峰值各 1，符合该场景全局 SQL 2、单源/产线 1、模型 2（后台保留原额度）、PDF 1 的共享限制。
 
-初次把 45 个外部 SQL 阶段同时释放时，触发 P3 既有等待队列上限 32，任务按原规则 deferred；没有 PoolTimeout。正常场景改为按 30ms 错峰到达，仍先同时占满所有执行槽，不扩大资源队列。本数据证明受控负载下的连接与租约行为，不代表生产吞吐或能承受任意突发。
-
-默认池上限 4 未出现容量不足的证据，故不改为 8/12/20，不加独立心跳池。现场仍按 Web、Scheduler、Automation、全部 Consumer 合计预算：默认最大 `4 × (N + 3)`，三个 Consumer 为 24，另预留探针、维护连接。不能按线程总数决定池大小。
+表中三实例观测属于 2026-11-04 历史测试。现行部署固定为一个 Consumer，默认每进程最多 4 个 PostgreSQL 连接。Web、Scheduler、Consumer 和 Automation 合计 16，另预留探针和维护连接。
 
 ## 锁竞争与故障注入
 
@@ -51,7 +49,7 @@ Python 3.12、uv 0.13.6 及 `backend/uv.lock` 保持不变；本地实际 Python
 
 页面历史日期、不同任务/工件分页筛选会增加按需任务；源库持续慢或 Consumer 停滞也可能使周期任务累积到 pending/deferred。未完成任务不会因保留期限自动删除，本轮未发现确定的拒绝后永久漏执行缺陷，但没有现场目录、队列年龄与拒绝率数据，无法排除生产容量瓶颈。
 
-本次保持 64/256 及准入逻辑不变，不新增容量环境变量。仅在活动快照长期接近 64 且拒绝造成刷新延迟，或 pending 持续达到 256、deferred 长时间不能准入并超过业务时限时考虑调整。先检查 Consumer 数量与槽容量、任务耗时和年龄、SQL Server/MySQL 延迟、SQL/LLM/PDF 配额、PG 连接/锁等待、去重/重试及消费者故障；解决消费停滞后，再依据实测确定阈值，确有必要时才配置化。
+本次保持 64/256 及准入逻辑不变，不新增容量环境变量。仅在活动快照长期接近 64 且拒绝造成刷新延迟，或 pending 持续达到 256、deferred 长时间不能准入并超过业务时限时考虑调整。先检查 Consumer 就绪状态与槽容量、任务耗时和年龄、SQL Server/MySQL 延迟、SQL/LLM/PDF 配额、PG 连接/锁等待、去重/重试及消费者故障；解决消费停滞后，再依据实测确定阈值，确有必要时才配置化。
 
 ## 复现与验收边界
 
@@ -59,8 +57,9 @@ Python 3.12、uv 0.13.6 及 `backend/uv.lock` 保持不变；本地实际 Python
 
 ```bash
 TEST_POSTGRES_PORT=55437 .venv/bin/python -m pytest -q -s \
-  backend/tests/test_postgres_consumer_stability.py \
-  backend/tests/test_queue_capacity_boundaries.py
+  backend/tests/integration/test_postgres_consumer_workloads.py \
+  backend/tests/integration/test_postgres_consumer_recovery.py \
+  backend/tests/integration/test_queue_capacity_boundaries.py
 ```
 
 不得把上述端口或固定测试密码用于生产。仅在明确隔离环境开启 `TEST_POSTGRES_PORT`；夹具会创建并清理随机测试库。

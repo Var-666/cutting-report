@@ -2,7 +2,7 @@
 
 ## 连接与仓储
 
-`database/postgres.py`的`PostgresDatabase/PostgresRepository`是正式状态库入口，统一连接、显式事务、执行租约上下文和提交围栏。Web、Scheduler、每个Consumer及Automation各复用一个有界进程池；仓储不自行建池或安装Schema，不接收SQLite文件路径。
+`database/postgres.py`的`PostgresDatabase/PostgresRepository`是正式状态库入口，统一连接、显式事务、执行租约上下文和提交围栏。Web、Scheduler、Consumer 及 Automation各复用一个有界进程池；仓储不自行建池或安装Schema，不接收SQLite文件路径。
 
 各业务Repository保存参数化PostgreSQL SQL，不通过SQLite SQL文本替换。用户大小写比较保留原ASCII NOCASE语义，历史TEXT/JSON/时间及整数布尔按持久化契约处理；需要一致分页的多查询使用相应只读快照事务。
 
@@ -16,7 +16,7 @@
 
 唯一索引、条件更新、行锁及限定业务身份的事务级advisory lock保证并发约束：确认/日报按物理机床，派发按文档/版本/机床，告警按来源，快照按来源/日期。不得引入全局数据库写锁。
 
-任务通过`FOR UPDATE SKIP LOCKED`领取。Consumer默认1个，可同机多实例；使用`worker:实例ID`租约和每次获取的新owner token。心跳/租约使用PG时钟，执行上下文沿原线程和有界执行器传播。
+任务通过`FOR UPDATE SKIP LOCKED`领取。单 Consumer 使用 `worker:consumer` 租约，每次接管获得新 owner token。心跳/租约使用PG时钟，执行上下文沿原线程和有界执行器传播。
 
 受保护短事务进入时锁定有效租约行，提交前用真实数据库时钟再次校验；失效引发`ExecutionLeaseLost`并回滚。后台完成同时核对owner、claim_token和attempts，恢复只处理失效owner，不重置有效实例。
 

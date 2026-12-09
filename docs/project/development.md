@@ -43,8 +43,8 @@ PYTHONPATH=backend ./.venv/bin/python -m app.scheduler
 ```
 
 ```bash
-# 后台任务；每个 Consumer 使用独立实例 ID
-CONSUMER_INSTANCE_ID=dev-1 PYTHONPATH=backend ./.venv/bin/python -m app.worker
+# 后台任务
+PYTHONPATH=backend ./.venv/bin/python -m app.worker
 ```
 
 ```bash
