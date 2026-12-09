@@ -1,13 +1,20 @@
 from datetime import datetime
-from types import SimpleNamespace
 
+from app.models.domain import WorkshopRecord
 from app.modules.cutting.workshop import _workshop_trend
 
 
-def _row(stamp: str, *, project: str, confirmed: bool):
-    return SimpleNamespace(
-        production_time=datetime.fromisoformat(stamp),
+def _row(stamp: str, *, project: str, confirmed: bool) -> WorkshopRecord:
+    return WorkshopRecord(
+        task_id=stamp,
         project_code=project,
+        ship_no=None,
+        segment_name=None,
+        program_no=None,
+        cut_length=None,
+        groove_length=None,
+        work_time=None,
+        production_time=datetime.fromisoformat(stamp),
         confirmed_by="工人" if confirmed else None,
     )
 
