@@ -112,7 +112,7 @@ class DatabaseMonitorRepository(PostgresRepository):
 
     def incidents(self, page: int, page_size: int) -> dict:
         with self.connect(repeatable_read=True) as connection:
-            total = connection.execute('SELECT COUNT(*) AS n FROM database_monitor_incidents').fetchone()['n']
+            total = next(connection.execute('SELECT COUNT(*) AS n FROM database_monitor_incidents'))['n']
             rows = connection.execute('SELECT * FROM database_monitor_incidents ORDER BY started_at DESC,incident_id LIMIT %s OFFSET %s',
                                       (page_size, (page - 1) * page_size)).fetchall()
             return dict(items=rows, total=total, page=page, page_size=page_size)

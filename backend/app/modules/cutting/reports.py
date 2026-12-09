@@ -3,7 +3,7 @@ from __future__ import annotations
 from calendar import monthrange
 from datetime import date, datetime
 from time import time
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
 from pydantic import TypeAdapter
@@ -16,12 +16,15 @@ from app.modules.cutting.range_reports import validate_report_range
 from app.modules.reports.snapshots import ReportData, ReportSnapshotService
 from app.modules.reports.cache_policy import report_refresh_seconds
 
+if TYPE_CHECKING:
+    from app.modules.cutting.pipeline import ReportPipeline
+
 
 class CuttingReportProvider:
     """Keep the existing month table, bootstrap, refresh and public result unchanged."""
     report_types = ('leadership',)
 
-    def __init__(self, leadership: LeadershipReportService, *, pipeline=None, snapshots=None, coordination=None,
+    def __init__(self, leadership: LeadershipReportService, *, pipeline: ReportPipeline | None = None, snapshots=None, coordination=None,
                  source_identity: str | None = None) -> None:
         self.leadership = leadership
         self.settings = leadership.settings
@@ -29,22 +32,26 @@ class CuttingReportProvider:
         self._source = source_identity
         self.snapshot_service = ReportSnapshotService(self.settings, snapshots, coordination) if snapshots else None
         if self.snapshot_service:
+            assert pipeline is not None
             self.report_types = ('leadership', 'leadership-range', 'equipment', 'workshop:source',
                 'energy:day', 'energy:tasks', 'energy:range', 'energy:month', 'energy:monthly-range')
-            self.pipeline.energy_period_service.on_snapshot_saved = self.invalidate_energy
+            pipeline.energy_period_service.on_snapshot_saved = self.invalidate_energy
             self.leadership.on_snapshot_saved = self.invalidate_leadership
 
     def invalidate_energy(self, start: date, end: date) -> None:
+        assert self.snapshot_service is not None
         self.snapshot_service.invalidate(self.source_identity(),
             ('equipment', 'energy:day', 'energy:tasks', 'energy:range', 'energy:month', 'energy:monthly-range'),
             start=start, end=end)
 
     def invalidate_leadership(self) -> None:
+        assert self.snapshot_service is not None
         self.snapshot_service.invalidate(self.source_identity(), ('leadership', 'leadership-range'))
 
     def source_identity(self) -> str:
         if self._source is None:
             return self.leadership.source_identity()
+        assert self.pipeline is not None
         return fingerprint((self.leadership.source_identity(), self._source,
                             self.pipeline.energy_period_service.history_source_key, 1))
 
@@ -62,12 +69,15 @@ class CuttingReportProvider:
             end = query.get('end', start)
             start = date.fromisoformat(start) if isinstance(start, str) else start
             end = date.fromisoformat(end) if isinstance(end, str) else end
+            if start is None or end is None:
+                raise ValueError('必须指定统计起止日期')
             validate_report_range(start, end)
             query.update(start=start.isoformat(), end=end.isoformat())
             query.pop('report_date', None)
         return query
 
     def _snapshot_key(self, report_type: str, query: dict) -> ReportKey:
+        assert self.pipeline is not None
         bm_reports = ('leadership-range', 'workshop:source', 'equipment', 'energy:tasks', 'energy:range')
         schema_version = 2 if report_type in bm_reports and self.pipeline.query_service.ship_names is not None else 1
         return ReportKey(self.settings.device_id, report_type, query['start'], query['end'],
@@ -80,6 +90,7 @@ class CuttingReportProvider:
             if result.snapshot.stale or result.snapshot.data_as_of is None or requested_at is None or result.snapshot.data_as_of.timestamp() < requested_at:
                 result = self.leadership.fetch(start, force=True)
             return to_primitive(result)
+        assert self.pipeline is not None
         ranges = self.pipeline.range_service
         energy = self.pipeline.energy_period_service
         if report_type == 'leadership-range':
@@ -138,7 +149,7 @@ class CuttingReportProvider:
                 requested_at=requested_at, background=requested_at is not None, background_only=True,
                 expire_at_midnight=report_type.startswith('energy:'))
             if report_type == 'leadership':
-                data.payload = TypeAdapter(LeadershipReportResult).validate_python(data.payload)
+                return ReportData(TypeAdapter(LeadershipReportResult).validate_python(data.payload), data.meta)
             return data
         month = query['report_month']
         if isinstance(month, str):

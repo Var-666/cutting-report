@@ -185,8 +185,11 @@ class ConfigurationDiagnostics:
         try:
             for name, item in ENV_FIELDS.items():
                 key = item.metadata["env"]
+                factory = item.default_factory
                 try:
-                    parsed[name] = item.default_factory()
+                    if not callable(factory):
+                        raise TypeError(f'{key} 缺少配置解析函数')
+                    parsed[name] = factory()
                 except (ValueError, TypeError, AttributeError, OverflowError):
                     invalid.add(key)
                     parsed[name] = getattr(self.settings, name)
@@ -229,7 +232,9 @@ class ConfigurationDiagnostics:
         comparison_key = worker.get("owner", "web-local-comparison")
         web = self.observed(comparison_key)
         other = worker.get("configuration")
-        worker_available = worker.get("state") in {"running", "stalled"} and isinstance(other, dict) and isinstance(other.get("items"), dict)
+        if worker.get("state") not in {"running", "stalled"} or not isinstance(other, dict) or not isinstance(other.get("items"), dict):
+            other = None
+        worker_available = other is not None
         additional = {}
         for instance in instances:
             remote = instance.get('configuration')
@@ -244,24 +249,24 @@ class ConfigurationDiagnostics:
                 additional[role] = (status, remote if available else None, self.observed(status.get('owner','unavailable')))
         targets, invalid, errors = self.target()
         rows = []
-        for key in sorted(set(web["items"]) | set(targets) | set(other.get("items", {}) if worker_available else {})):
+        for key in sorted(set(web["items"]) | set(targets) | set(other.get("items", {}) if other is not None else {})):
             target_value, target_source = targets.get(key, (None, "default"))
             desired = fingerprint(target_value, comparison_key)
             database_hot = self.database_runtime is not None and key in DATABASE_DIAGNOSTIC_KEYS
             hot = key in HOT_SETTINGS or database_hot
             processes = {}
-            for role, snapshot in [("web", web), ("worker", other if worker_available else None)]:
+            for role, snapshot in [("web", web), ("worker", other)]:
                 item = snapshot.get("items", {}).get(key) if snapshot else None
                 matches = item is not None and key in targets and item["digest"] == desired
                 capacity_pending = bool(key == 'DATABASE_SOURCES_JSON' and snapshot and snapshot.get('sql_capacity_pending'))
-                abnormal = key in invalid or bool(errors) or not item or bool(snapshot.get("database_error" if database_hot else "error") and hot)
+                abnormal = key in invalid or bool(errors) or not item or bool(snapshot and snapshot.get("database_error" if database_hot else "error") and hot)
                 status = "error" if abnormal else "unconfigured" if matches and item["value"] == "未配置" else "effective" if matches else "pending" if not hot else "error"
                 if capacity_pending and not abnormal:
                     status = 'pending'
                 processes[role] = {"value": item["value"] if item else "未知", "source": source_label(item["source"]) if item else "未知",
                                    "matches_saved": matches, "status": status}
             left = web["items"].get(key)
-            right = other.get("items", {}).get(key) if worker_available else None
+            right = other.get("items", {}).get(key) if other is not None else None
             mismatch = bool(worker_available and (not left or not right or left["digest"] != right["digest"]))
             for role, (status, remote, local) in additional.items():
                 item = remote.get('items', {}).get(key) if remote else None
@@ -299,7 +304,7 @@ class ConfigurationDiagnostics:
                 "precedence": "data/settings.env > 进程环境变量 > .env > 程序默认值；产线与连接只取统一配置",
                 "processes": {**versions, 'consumers': consumer_versions, "web": {key: web[key] for key in ("loaded_at", "hot_loaded_at", "hot_revision", "version")},
                               "worker": {"state": worker_state, "available": worker_available,
-                                         **({key: other.get(key) for key in ("loaded_at", "hot_loaded_at", "hot_revision", "version")} if worker_available else {})}},
+                                         **({key: other.get(key) for key in ("loaded_at", "hot_loaded_at", "hot_revision", "version")} if other is not None else {})}},
                 "consistent": worker_available and not consumer_error and all(remote is not None for _,remote,_ in additional.values()) and not any(row["process_mismatch"] for row in rows),
                 "notes": ["版本号标识各进程加载批次；一致性按实际配置逐项比较，包含凭据变更，不以版本号或脱敏文本判定。","只读快照不触发热更新、数据库连接或后台任务。", "Worker 状态来自独立心跳，缺失或过期时显示异常，不能视为已生效。",
                           "已生效表示与该进程环境下的保存目标一致；宿主机 .env 尚未注入的新值需先重新创建容器。",

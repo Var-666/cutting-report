@@ -4,9 +4,8 @@ import json
 from datetime import datetime
 from typing import Any
 
-from psycopg import Connection
 
-from app.database.postgres import PostgresDatabase, PostgresRepository, lock_key
+from app.database.postgres import PostgresDatabase, PostgresRepository, lock_key, StateConnection
 from app.modules.alarms.leases import AlarmLeaseLostError, require_alarm_lease
 
 
@@ -15,7 +14,7 @@ class AlarmReportRepository(PostgresRepository):
         self,
         database: PostgresDatabase,
         *,
-        connection: Connection | None = None,
+        connection: StateConnection | None = None,
         machine_no: str | None = None,
         source_name: str,
     ) -> None:
@@ -188,7 +187,7 @@ class AlarmReportRepository(PostgresRepository):
             row = connection.execute(
                 "SELECT * FROM alarm_reports WHERE report_id = %s AND (%s::text IS NULL OR sqlite_nocase(machine_no) = sqlite_nocase(%s))", (report_id, self.machine_no, self.machine_no)
             ).fetchone()
-        return self._decode_report(row)
+        return self._decode_report(row) if row is not None else None
 
     def list_reports(
         self, limit: int = 50, *, monitor_start_at: str | None = None
@@ -246,14 +245,14 @@ class AlarmReportRepository(PostgresRepository):
             where = ("WHERE (" + where.strip()[6:] + ") AND sqlite_nocase(r.machine_no) = sqlite_nocase(%s)") if where else "WHERE sqlite_nocase(r.machine_no) = sqlite_nocase(%s)"
             values = (*values, self.machine_no)
         with self.connect() as connection:
-            summary = connection.execute(
+            summary = next(connection.execute(
                 f"""
                 SELECT COUNT(DISTINCT r.report_id) AS total,
                        COUNT(DISTINCT CASE WHEN r.status = 'completed' THEN r.report_id END) AS completed_count
                 FROM alarm_reports r {join} {where}
                 """,
                 values,
-            ).fetchone()
+            ))
             total = int(summary["total"] or 0)
             page_count = max(1, (total + page_size - 1) // page_size)
             current_page = min(page, page_count)
@@ -275,9 +274,7 @@ class AlarmReportRepository(PostgresRepository):
         }
 
     @staticmethod
-    def _decode_report(row: dict[str, Any] | None) -> dict[str, Any] | None:
-        if row is None:
-            return None
+    def _decode_report(row: dict[str, Any]) -> dict[str, Any]:
         item = dict(row)
         item["incident_ids"] = json.loads(item.pop("incident_ids_json"))
         item["analysis"] = (

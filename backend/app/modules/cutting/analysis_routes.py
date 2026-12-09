@@ -6,7 +6,10 @@ from dataclasses import replace
 from datetime import date, timedelta
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.exceptions import HTTPException
+from fastapi.param_functions import Depends
+from fastapi.routing import APIRouter
+from starlette.requests import Request
 from pydantic import BaseModel, Field
 
 from app.core.sql_capacity import SqlCapacityError
@@ -261,100 +264,7 @@ def _analyze_report(payload: AnalysisRequest, request: Request) -> dict:
                     publish_latest=_is_default_view(payload),
                 )
         else:
-            period_start = payload.period_start or payload.report_date
-            period_end = payload.period_end or payload.report_date
-            range_mode = payload.period_start is not None and payload.period_end is not None
-            if range_mode:
-                range_data = device_state(request).range_report_service.equipment(
-                    period_start, period_end
-                )
-                task_report = range_data["task_report"]
-                equipment_data = device_state(request).query_service.fetch_equipment_data(
-                    ReportFilter(
-                        report_date=period_start,
-                        period_start=period_start,
-                        period_end=period_end,
-                    )
-                )
-                records = restore_task_energy_records(
-                    equipment_data.records,
-                    task_report,
-                )
-                comparison_start, comparison_end = previous_equal_range(
-                    period_start, period_end
-                )
-                previous_data = device_state(request).query_service.fetch_equipment_data(
-                    ReportFilter(
-                        report_date=comparison_start,
-                        period_start=comparison_start,
-                        period_end=comparison_end,
-                    ),
-                )
-                year_ago_start = _year_ago(period_start)
-                year_ago_end = _year_ago(period_end)
-                year_ago_data = device_state(request).query_service.fetch_equipment_data(
-                    ReportFilter(
-                        report_date=year_ago_start,
-                        period_start=year_ago_start,
-                        period_end=year_ago_end,
-                    ),
-                )
-                comparison_label = _period_label(comparison_start, comparison_end)
-                year_ago_label = _period_label(year_ago_start, year_ago_end)
-            else:
-                equipment_data = device_state(request).query_service.fetch_equipment_data(
-                    ReportFilter(report_date=payload.report_date)
-                )
-                task_report = device_state(request).energy_period_service.get_task_day(
-                    payload.report_date,
-                    equipment_data.records,
-                )
-                records = restore_task_energy_records(
-                    equipment_data.records,
-                    task_report,
-                )
-                comparison_day = payload.report_date - timedelta(days=1)
-                previous_data = device_state(request).query_service.fetch_equipment_data(
-                    ReportFilter(report_date=comparison_day)
-                )
-                year_ago_day = _year_ago(payload.report_date)
-                year_ago_data = device_state(request).query_service.fetch_equipment_data(
-                    ReportFilter(report_date=year_ago_day)
-                )
-                comparison_label = comparison_day.isoformat()
-                year_ago_label = year_ago_day.isoformat()
-
-            previous_records = previous_data.records
-            year_ago_records = year_ago_data.records
-            previous_records = device_state(request).energy_period_service.filter_task_records(
-                previous_records
-            )
-            year_ago_records = device_state(request).energy_period_service.filter_task_records(
-                year_ago_records
-            )
-            summary_start, summary_end = _summary_period(payload, period_end)
-            energy_summary = device_state(request).energy_period_service.get_monthly_range(
-                summary_start, summary_end
-            )
-            analysis = service.analyze_equipment(
-                _period_label(period_start, period_end),
-                records,
-                energy_data_mode=(
-                    task_report["summary"].get("energy_data_mode") or "unavailable"
-                ),
-                energy_units=task_report["units"],
-                energy_notice=task_report.get("energy_notice") or "",
-                energy_summary_rows=energy_summary["rows"],
-                comparison_records=previous_records,
-                comparison_date=comparison_label,
-                year_ago_records=year_ago_records,
-                year_ago_date=year_ago_label,
-                source_data_version=equipment_analysis_source_version(task_report),
-                cache_filters={'summary_period_start': summary_start.isoformat(), 'summary_period_end': summary_end.isoformat()},
-                expected_data_version=payload.data_version,
-                force=payload.force,
-                publish_latest=_is_default_view(payload),
-            )
+            analysis = _analyze_equipment(payload, request)
     except (HTTPException, SqlRequestCancelled, SqlCapacityError, ReportOperationTimeout):
         raise
     except AnalysisDataVersionMismatch as exc:
@@ -374,3 +284,102 @@ def _analyze_report(payload: AnalysisRequest, request: Request) -> dict:
         "data": to_primitive(analysis),
         "request_id": request.state.request_id,
     }
+
+
+def _analyze_equipment(payload: AnalysisRequest, request: Request):
+    runtime = device_state(request)
+    service = runtime.report_analysis_service
+    period_start = payload.period_start or payload.report_date
+    period_end = payload.period_end or payload.report_date
+    range_mode = payload.period_start is not None and payload.period_end is not None
+    if range_mode:
+        range_data = runtime.range_report_service.equipment(
+            period_start, period_end
+        )
+        task_report = range_data["task_report"]
+        equipment_data = runtime.query_service.fetch_equipment_data(
+            ReportFilter(
+                report_date=period_start,
+                period_start=period_start,
+                period_end=period_end,
+            )
+        )
+        records = restore_task_energy_records(
+            equipment_data.records,
+            task_report,
+        )
+        comparison_start, comparison_end = previous_equal_range(
+            period_start, period_end
+        )
+        previous_data = runtime.query_service.fetch_equipment_data(
+            ReportFilter(
+                report_date=comparison_start,
+                period_start=comparison_start,
+                period_end=comparison_end,
+            ),
+        )
+        year_ago_start = _year_ago(period_start)
+        year_ago_end = _year_ago(period_end)
+        year_ago_data = runtime.query_service.fetch_equipment_data(
+            ReportFilter(
+                report_date=year_ago_start,
+                period_start=year_ago_start,
+                period_end=year_ago_end,
+            ),
+        )
+        comparison_label = _period_label(comparison_start, comparison_end)
+        year_ago_label = _period_label(year_ago_start, year_ago_end)
+    else:
+        equipment_data = runtime.query_service.fetch_equipment_data(
+            ReportFilter(report_date=payload.report_date)
+        )
+        task_report = runtime.energy_period_service.get_task_day(
+            payload.report_date,
+            equipment_data.records,
+        )
+        records = restore_task_energy_records(
+            equipment_data.records,
+            task_report,
+        )
+        comparison_day = payload.report_date - timedelta(days=1)
+        previous_data = runtime.query_service.fetch_equipment_data(
+            ReportFilter(report_date=comparison_day)
+        )
+        year_ago_day = _year_ago(payload.report_date)
+        year_ago_data = runtime.query_service.fetch_equipment_data(
+            ReportFilter(report_date=year_ago_day)
+        )
+        comparison_label = comparison_day.isoformat()
+        year_ago_label = year_ago_day.isoformat()
+
+    previous_records = previous_data.records
+    year_ago_records = year_ago_data.records
+    previous_records = runtime.energy_period_service.filter_task_records(
+        previous_records
+    )
+    year_ago_records = runtime.energy_period_service.filter_task_records(
+        year_ago_records
+    )
+    summary_start, summary_end = _summary_period(payload, period_end)
+    energy_summary = runtime.energy_period_service.get_monthly_range(
+        summary_start, summary_end
+    )
+    return service.analyze_equipment(
+        _period_label(period_start, period_end),
+        records,
+        energy_data_mode=(
+            task_report["summary"].get("energy_data_mode") or "unavailable"
+        ),
+        energy_units=task_report["units"],
+        energy_notice=task_report.get("energy_notice") or "",
+        energy_summary_rows=energy_summary["rows"],
+        comparison_records=previous_records,
+        comparison_date=comparison_label,
+        year_ago_records=year_ago_records,
+        year_ago_date=year_ago_label,
+        source_data_version=equipment_analysis_source_version(task_report),
+        cache_filters={'summary_period_start': summary_start.isoformat(), 'summary_period_end': summary_end.isoformat()},
+        expected_data_version=payload.data_version,
+        force=payload.force,
+        publish_latest=_is_default_view(payload),
+    )

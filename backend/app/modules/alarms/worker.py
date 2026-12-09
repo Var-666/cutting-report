@@ -33,14 +33,16 @@ class AlarmWorker:
         )
 
     def start(self) -> None:
-        if self.enabled:
-            self.thread.start()
+        thread = self.thread
+        if self.enabled and thread is not None:
+            thread.start()
 
     def stop(self) -> None:
-        if not self.thread.is_alive():
+        thread = self.thread
+        if thread is None or not thread.is_alive():
             return
         self.stop_event.set()
-        self.thread.join(timeout=5)
+        thread.join(timeout=5)
 
     @background_llm_work()
     def _run_loop(self) -> None:

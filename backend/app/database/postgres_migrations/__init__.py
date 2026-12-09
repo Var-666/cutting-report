@@ -2,8 +2,9 @@
 from hashlib import sha256
 import json
 from pathlib import Path
+from typing import LiteralString
 
-from psycopg import Connection
+from app.database.postgres import StateConnection
 
 DIRECTORY = Path(__file__).parent
 VERSIONS = ('001_initial', '002_runtime', '003_consumer_scaling', '004_legacy_workshop_audits', '005_dispatch_file_location', '006_dispatch_completion', '007_sso_requests', '008_database_monitors', '009_analysis_delivery', '010_operations', '011_operations_projection', '012_database_monitor_evidence', '013_operations_data_quality', '014_pdm_catalog_snapshots', '015_dispatch_uploaded_file_name', '016_automation_report_window')
@@ -44,9 +45,9 @@ def prepare_consumers(database) -> dict:
         return counts
 
 
-def catalog(connection: Connection) -> dict:
+def catalog(connection: StateConnection) -> dict:
     """Structural fingerprint, independent of rows, grants and sequence counters."""
-    queries = {
+    queries: dict[str, LiteralString] = {
         'columns': '''SELECT c.table_name,c.column_name,c.data_type,c.is_nullable,c.column_default,c.is_identity,c.identity_generation,c.collation_name
             FROM information_schema.columns c WHERE c.table_schema='app_state' ORDER BY c.table_name,c.ordinal_position''',
         'constraints': '''SELECT r.relname AS table_name,c.conname,c.contype,pg_get_constraintdef(c.oid) AS definition,c.convalidated
@@ -64,7 +65,7 @@ def catalog(connection: Connection) -> dict:
     return {key: connection.execute(query).fetchall() for key, query in queries.items()}
 
 
-def validate_schema(connection: Connection) -> list[dict]:
+def validate_schema(connection: StateConnection) -> list[dict]:
     if connection.info.server_version // 10000 != 18:
         raise MigrationError('当前 PostgreSQL 基线仅支持已验证的18主版本')
     if connection.execute("SELECT 1 FROM pg_tables WHERE schemaname NOT IN ('app_state','information_schema') AND schemaname NOT LIKE 'pg_%' LIMIT 1").fetchone():

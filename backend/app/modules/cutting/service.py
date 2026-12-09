@@ -8,6 +8,7 @@ from functools import partial
 import logging
 from threading import Lock
 from time import monotonic
+from typing import SupportsInt
 from zoneinfo import ZoneInfo
 
 from app.config import Settings
@@ -16,7 +17,7 @@ from app.modules.cutting.repository import CuttingQueryRepository
 from app.services.ship_name_service import ShipNameService
 from app.modules.reports.cache_revision import CacheRevision
 from app.modules.reports.query_cache import QueryCache as _QueryCache
-from app.modules.reports.closing_comparison import CUTOFF, Totals, Window, business_day_window, closing_bucket
+from app.modules.reports.closing_comparison import CUTOFF, Window, business_day_window, closing_bucket
 from app.database.sqlserver import SqlServerClient
 from app.models.domain import (
     EquipmentRecord,
@@ -209,7 +210,7 @@ class QueryService:
     ) -> dict[str, Decimal]:
         """Return configured-machine cutting seconds grouped by production day."""
         return {
-            report_date: values["work_time_seconds"]
+            report_date: Decimal(values["work_time_seconds"])
             for report_date, values in self.fetch_equipment_month_metrics(report_month).items()
         }
 
@@ -279,7 +280,7 @@ class QueryService:
             report_date: object,
             equipment_id: object,
             work_time: object,
-            task_count: object = 1,
+            task_count: SupportsInt | str | None = 1,
         ) -> None:
             if not equipment_id or str(equipment_id).strip().casefold() not in allowed:
                 return
@@ -368,7 +369,7 @@ class QueryService:
             for row in rows
         ]
         latest_update = max(
-            (row.get("source_updated_at") for row in rows if row.get("source_updated_at")),
+            (stamp for row in rows if (stamp := row.get("source_updated_at"))),
             default=None,
         )
         self._observe_query_quality('equipment', filters, rows, records, latest_update)
@@ -421,7 +422,7 @@ class QueryService:
 
     def fetch_cutting_closing_totals(
         self, start: datetime, end: datetime, *, project_code: str | None = None, ship_no: str | None = None,
-    ) -> dict[datetime, Totals]:
+    ) -> dict[datetime, dict[str, Decimal | int]]:
         sqlserver = self.settings.effective_data_source_mode == "sqlserver"
         if sqlserver and not (project_code or ship_no):
             return {
@@ -438,7 +439,7 @@ class QueryService:
             project_code=project_code, ship_no=ship_no,
         )
         bundle = self.fetch_summary_data(filters, force=True)
-        buckets: dict[datetime, Totals] = {}
+        buckets: dict[datetime, dict[str, Decimal | int]] = {}
         for row in bundle.summary_records:
             if project_code and row.project_code != project_code:
                 continue
@@ -563,7 +564,7 @@ class QueryService:
             for row in rows
         ]
         latest_update = max(
-            (row.get("source_updated_at") for row in rows if row.get("source_updated_at")),
+            (stamp for row in rows if (stamp := row.get("source_updated_at"))),
             default=None,
         )
         self._observe_query_quality('workshop', filters, rows, records, latest_update)
@@ -602,6 +603,7 @@ class QueryService:
                 cut_length = Decimal("42") + Decimal(index) * Decimal("3.650")
                 groove_length = Decimal("3.5") + Decimal(index % 7) * Decimal("1.650")
                 work_time = Decimal(95 + index * 13)
+                production_time = base_time + timedelta(minutes=index * 21)
                 summary = SummaryBaseRecord(
                     task_id=task_id,
                     project_code=project_name,
@@ -611,7 +613,7 @@ class QueryService:
                     cut_length=cut_length,
                     groove_length=groove_length,
                     work_time=work_time,
-                    production_time=base_time + timedelta(minutes=index * 21),
+                    production_time=production_time,
                     production_date=stamp,
                     source_updated_at=base_time + timedelta(hours=10),
                 )
@@ -645,7 +647,7 @@ class QueryService:
                         + Decimal(index) * Decimal("0.61"),
                         production_time=summary.production_time,
                         production_date=summary.production_date,
-                        production_end_time=summary.production_time + timedelta(seconds=float(work_time)),
+                        production_end_time=production_time + timedelta(seconds=float(work_time)),
                         remark="演示数据",
                     )
                 )

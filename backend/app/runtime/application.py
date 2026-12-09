@@ -13,6 +13,7 @@ from app.device_config import ProductionLineCatalog
 from app.runtime.production_lines import ProductionLineRuntime
 from app.modules.cutting.runtime import build_cutting_line
 from app.modules.reports.repository import MetadataRepository
+from app.modules.reports.provider import ProductionReportProvider
 from app.database.llm_usage import LlmUsageRepository
 from app.modules.cutting.leadership_snapshots import LeadershipSnapshotRepository
 from app.modules.reports.snapshot_repository import ReportSnapshotRepository
@@ -69,6 +70,8 @@ def build_ship_names(settings: Settings, sources: DatabaseSourceRegistry) -> Shi
     if not config.enabled or settings.effective_data_source_mode != 'sqlserver':
         return None
     client = sources.client('bm')
+    if not isinstance(client, SqlServerClient):
+        raise ValueError('bm 船名数据库必须使用 SQL Server')
     return ShipNameService(BmProjectRepository(client), cache_seconds=settings.report_data_cache_seconds)
 
 
@@ -155,42 +158,45 @@ def _build_runtime(settings: Settings, database: PostgresDatabase, *, role: Lite
         ship_names = build_ship_names(configuration, sources)
         for line in catalog.lines:
             old = previous.lines.get(line.id) if previous else None
-            unchanged = old and old.config == line and sources.fingerprint(line.source_key) == previous.database_sources.fingerprint(line.source_key)
             builder, global_fields, dependencies = builders[line.type]
-            unchanged = unchanged and all(getattr(previous.settings, key) == getattr(configuration, key) for key in global_fields)
-            unchanged = unchanged and ([x for x in sources.configs() if x.id in dependencies] == [x for x in previous.database_sources.configs() if x.id in dependencies])
-            result[line.id] = old if unchanged else builder(configuration, line, sources, ship_names, old)
+            if (previous is not None and old is not None and old.config == line
+                and sources.fingerprint(line.source_key) == previous.database_sources.fingerprint(line.source_key)
+                and all(getattr(previous.settings, key) == getattr(configuration, key) for key in global_fields)
+                and [x for x in sources.configs() if x.id in dependencies]
+                    == [x for x in previous.database_sources.configs() if x.id in dependencies]):
+                result[line.id] = old
+            else:
+                result[line.id] = builder(configuration, line, sources, ship_names, old)
         return result
 
     lines = build_lines(settings, catalog, database_sources)
 
-    def sql_client(sources: DatabaseSourceRegistry, key: str, enabled: bool) -> SqlServerClient | None:
-        if not enabled:
-            return None
+    def sql_client(sources: DatabaseSourceRegistry, key: str) -> SqlServerClient:
         client = sources.client(key)
         if not isinstance(client, SqlServerClient):
             raise ValueError("HR、文件及魔盒配置必须绑定 SQL Server 数据源")
         return client
 
-    def shared_reports(configuration: Settings, sources: DatabaseSourceRegistry):
+    def shared_reports(configuration: Settings, sources: DatabaseSourceRegistry) -> dict[str, ProductionReportProvider]:
         from app.modules.pdm.statistics_repository import PdmStatisticsRepository
         from app.modules.pdm.statistics import PdmStatisticsService, PDM_STATISTICS_SCOPE
         if not configuration.file_database_enabled:
             return {}
-        service = PdmStatisticsService(PdmStatisticsRepository(sql_client(sources, configuration.file_source_key, True)),
+        service = PdmStatisticsService(PdmStatisticsRepository(sql_client(sources, configuration.file_source_key)),
             settings=configuration, snapshots=report_snapshots, coordination=coordination,
             source_identity=sources.fingerprint(configuration.file_source_key))
         return {PDM_STATISTICS_SCOPE: service}
 
     automation_runtime = AutomationRuntime(settings)
     email_service = EmailService(settings, runtime=automation_runtime, pdf_service=pdf_service)
-    worker_auth = WorkerAuthService(settings, repository=HrRepository(sql_client(database_sources, settings.worker_source_key, settings.worker_database_auth_enabled)))
+    worker_auth = WorkerAuthService(settings, repository=HrRepository(
+        sql_client(database_sources, settings.worker_source_key) if settings.worker_database_auth_enabled else None))
     def file_catalog(configuration: Settings, sources: DatabaseSourceRegistry) -> PdmRepository:
         published = PostgresPdmCatalogRepository(configuration, database)
         if published.has_snapshot():
             return published
         if configuration.file_database_enabled:
-            return SqlServerPdmRepository(configuration, client=sql_client(sources, configuration.file_source_key, True))
+            return SqlServerPdmRepository(configuration, client=sql_client(sources, configuration.file_source_key))
         return MockPdmRepository()
 
     pdm = file_catalog(settings, database_sources)
@@ -203,7 +209,8 @@ def _build_runtime(settings: Settings, database: PostgresDatabase, *, role: Lite
     retention_repository = RetentionRepository(database)
     retention_service = RetentionService(settings, retention_repository)
     retention_worker = RetentionWorker(settings, retention_service, managed=True)
-    magic_config = MagicBoxConfigProvider(settings, repository=MagicBoxConfigRepository(sql_client(database_sources, settings.dispatch_source_key, settings.magic_box_enabled)))
+    magic_config = MagicBoxConfigProvider(settings, repository=MagicBoxConfigRepository(
+        sql_client(database_sources, settings.dispatch_source_key) if settings.magic_box_enabled else None))
     cutting_dispatch = CuttingDispatchService(
         settings,
         pdm,
@@ -245,10 +252,12 @@ def _build_runtime(settings: Settings, database: PostgresDatabase, *, role: Lite
             updated_downloads.pdm = updated_pdm
         updated_dispatch = previous.cutting_dispatch
         if not file_unchanged or not magic_unchanged:
-            updated_magic = MagicBoxConfigProvider(configuration, repository=MagicBoxConfigRepository(sql_client(sources, configuration.dispatch_source_key, configuration.magic_box_enabled)))
+            updated_magic = MagicBoxConfigProvider(configuration, repository=MagicBoxConfigRepository(
+                sql_client(sources, configuration.dispatch_source_key) if configuration.magic_box_enabled else None))
             updated_dispatch = CuttingDispatchService(configuration, updated_pdm, dispatches, file_source, updated_downloads, updated_magic)
         return DatabaseServices(settings=configuration, catalog=updated_catalog, lines=updated_lines,
-            worker_auth=previous.worker_auth if auth_unchanged else WorkerAuthService(configuration, repository=HrRepository(sql_client(sources, configuration.worker_source_key, configuration.worker_database_auth_enabled))),
+            worker_auth=previous.worker_auth if auth_unchanged else WorkerAuthService(configuration, repository=HrRepository(
+                sql_client(sources, configuration.worker_source_key) if configuration.worker_database_auth_enabled else None)),
             file_downloads=updated_downloads, database_sources=sources, cutting_dispatch=updated_dispatch,
             shared_reports=shared_reports(configuration, sources))
 

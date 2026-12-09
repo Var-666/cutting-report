@@ -6,7 +6,11 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, Request, Response
+from fastapi.exceptions import HTTPException
+from fastapi.param_functions import Cookie, Depends, Query
+from fastapi.responses import Response
+from fastapi.routing import APIRouter
+from starlette.requests import Request
 from pydantic import BaseModel, Field, SecretStr, field_validator
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import RedirectResponse

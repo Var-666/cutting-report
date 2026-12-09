@@ -162,6 +162,8 @@ class ReportWorker:
                     else:
                         pipelines = self.pipelines() if callable(self.pipelines) else self.pipelines
                         pipeline = self.pipeline if pipelines is None else pipelines[job["device_id"]]
+                        if pipeline is None:
+                            raise ValueError('报表生成服务未配置')
                         parameters = _job_parameters(job)
                         if parameters.get("comprehensive_devices"):
                             if parameters.get("production_layout") and self.welding_services is not None:
@@ -199,7 +201,7 @@ class ReportWorker:
                     "calculating": ("REPORT_CALCULATION_FAILED", "计算报表指标失败，请联系管理员"),
                     "analyzing": ("REPORT_ANALYSIS_FAILED", "整理智能分析失败，请联系管理员"),
                     "rendering": ("REPORT_ARCHIVE_FAILED", "生成或归档 HTML 失败，请联系管理员"),
-                }.get(stage, ("REPORT_GENERATION_FAILED", "报告生成失败，请联系管理员"))
+                }.get(stage or "", ("REPORT_GENERATION_FAILED", "报告生成失败，请联系管理员"))
                 event(logger, logging.ERROR, '报表生成失败', error_code=code, stage=stage,
                       error_type=type(exc).__name__, duration_ms=(monotonic() - started) * 1000)
                 while not self.stop_event.is_set():

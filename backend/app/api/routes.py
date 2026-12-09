@@ -1,5 +1,5 @@
 """Register the routers exported by the business modules and shared API."""
-from fastapi import FastAPI
+from fastapi.applications import FastAPI
 
 from app.api.configuration import router as configuration_router
 from app.api.database import router as database_router

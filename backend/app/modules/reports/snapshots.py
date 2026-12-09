@@ -127,11 +127,11 @@ class ReportSnapshotService:
              requested_at: float | None = None, background: bool = False, background_only: bool = False,
              expire_at_midnight: bool = False, project: Callable[[dict], dict] | None = None) -> ReportData[dict]:
         unified_policy = ttl is None
-        ttl = report_ttl(self.settings, key.period_end or None) if unified_policy else ttl
-        def effective(record):
-            if record is not None and unified_policy and record.expires_at >= record.refreshed_at:
+        ttl = report_ttl(self.settings, key.period_end or None) if ttl is None else ttl
+        def effective(record: ReportSnapshot) -> ReportSnapshot:
+            if unified_policy and record.expires_at >= record.refreshed_at:
                 record = replace(record, expires_at=record.refreshed_at + timedelta(seconds=max(1, ttl)))
-            if record is not None and expire_at_midnight:
+            if expire_at_midnight:
                 local = record.refreshed_at.astimezone(ZoneInfo(self.settings.timezone))
                 if key.period_end >= local.date().isoformat():
                     midnight = (local + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
@@ -139,7 +139,8 @@ class ReportSnapshotService:
             return record
         requested_at = time() if requested_at is None else requested_at
         record, source = self._get(key)
-        record = effective(record)
+        if record is not None:
+            record = effective(record)
         now = datetime.now(timezone.utc)
         payload = self.task_payload(key)
         refreshing, failed = self.coordination.snapshot_refresh_status(key.line_id, payload) if self.coordination else (False, False)
@@ -177,7 +178,9 @@ class ReportSnapshotService:
             sleep(0.05)
         try:
             # Re-read after the OS lock: Web and Worker share the same singleflight.
-            latest = effective(self.repository.get(key))
+            latest = self.repository.get(key)
+            if latest is not None:
+                latest = effective(latest)
             now = datetime.now(timezone.utc)
             if latest and latest.expires_at > now and (not force or background and not background_only or latest.refreshed_at.timestamp() >= requested_at):
                 return self._result(latest, 'snapshot', project=project)

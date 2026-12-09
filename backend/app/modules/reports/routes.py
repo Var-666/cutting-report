@@ -11,7 +11,10 @@ from urllib.parse import urlencode
 from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi.exceptions import HTTPException
+from fastapi.param_functions import Depends, Header, Query
+from fastapi.routing import APIRouter
+from starlette.requests import Request
 from fastapi.responses import FileResponse
 from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
@@ -120,6 +123,8 @@ def create_report(payload: ReportCreateRequest, request: Request,
                   user: Annotated[dict, Depends(require_admin)],
                   idempotency_key: Annotated[uuid.UUID | None, Header()] = None) -> dict:
     now = datetime.now(ZoneInfo(request_settings(request).timezone))
+    report_date, start, end = payload.report_date, payload.period_start, payload.period_end
+    assert report_date is not None and start is not None and end is not None
     line = line_state(request)
     line_id = line.config.id
     welding = line.welding_pipeline
@@ -130,7 +135,7 @@ def create_report(payload: ReportCreateRequest, request: Request,
         if payload.project_code or payload.ship_no or not parameters.keys() <= {'project_no', 'device_no', 'anomalies_only', 'sort_by', 'descending'}:
             raise HTTPException(status_code=422, detail='焊接报表筛选条件无效')
         try:
-            values = WeldingQuery.model_validate({**parameters, 'start': payload.period_start, 'end': payload.period_end})
+            values = WeldingQuery.model_validate({**parameters, 'start': start, 'end': end})
         except ValidationError as exc:
             raise HTTPException(status_code=422, detail='焊接报表筛选条件无效') from exc
         parameters = {**values.model_dump(mode='json', exclude={'start', 'end'}, exclude_defaults=True),
@@ -141,17 +146,18 @@ def create_report(payload: ReportCreateRequest, request: Request,
         report_id = f"rpt_{sha256(identity.encode()).hexdigest()}"
     explicit_period = bool({"period_start", "period_end"} & payload.model_fields_set)
     fields = {
-        "report_date": payload.report_date.isoformat(),
+        "report_date": report_date.isoformat(),
         "project_code": payload.project_code, "ship_no": payload.ship_no,
         "report_type": payload.report_type, "definition_id": payload.definition_id,
-        "period_start": payload.period_start.isoformat() if explicit_period else None,
-        "period_end": payload.period_end.isoformat() if explicit_period else None,
+        "period_start": start.isoformat() if explicit_period else None,
+        "period_end": end.isoformat() if explicit_period else None,
     }
     metadata = _metadata(line)
     existing = metadata.get_job(report_id) if idempotency_key is not None else None
     definition = None
     if existing is None and payload.report_type == "custom":
-        definition = application_state(request).definitions.get_definition(payload.definition_id)
+        if payload.definition_id is not None:
+            definition = application_state(request).definitions.get_definition(payload.definition_id)
         if not definition or definition["is_builtin"] or not definition["enabled"]:
             raise HTTPException(status_code=400, detail="报表定义不存在或尚未启用")
         query = application_state(request).definitions.get_query_task(definition['query_task_id'])

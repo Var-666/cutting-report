@@ -43,7 +43,7 @@ def _number(value: Decimal | int | float, digits: int = 1) -> str:
     return f"{float(value or 0):,.{digits}f}"
 
 
-def _change(current: Decimal | int | float, previous: Decimal | int | float) -> float | None:
+def _change(current: Decimal | int | float | None, previous: Decimal | int | float | None) -> float | None:
     previous_value = float(previous or 0)
     if previous_value == 0:
         return None
@@ -80,7 +80,7 @@ def _round_context_numbers(value):
 
 def normalize_analysis_context(context: dict) -> tuple[dict, str]:
     """Return the exact model input and its stable, business-data-only version."""
-    normalized = _round_context_numbers(to_primitive(context))
+    normalized = {key: _round_context_numbers(to_primitive(value)) for key, value in context.items()}
     canonical = json.dumps(
         normalized,
         ensure_ascii=False,

@@ -4,7 +4,10 @@ import hmac
 from psycopg import IntegrityError
 from typing import Annotated, NoReturn
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi.exceptions import HTTPException
+from fastapi.param_functions import Depends, Header
+from fastapi.routing import APIRouter
+from starlette.requests import Request
 from pydantic import BaseModel, Field
 
 from app.api.workloads import query_requests

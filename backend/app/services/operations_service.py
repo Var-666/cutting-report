@@ -5,6 +5,7 @@ import logging
 from queue import Empty
 from threading import Event, Lock, Thread
 from time import monotonic, time
+from typing import Any
 
 from psycopg import Error as PostgresError
 
@@ -80,7 +81,7 @@ class OperationsService:
             self._http_failures.popitem(last=False)
         return count >= HTTP_FAILURE_THRESHOLD
 
-    def status(self):
+    def status(self) -> dict[str, Any]:
         now = datetime.now(UTC)
         worker = self.reader.status()
         available = worker.get('database_available')
@@ -137,7 +138,7 @@ class OperationsService:
         # Concurrent dashboard requests share the result of one bounded file scan.
         if monotonic() >= self._next_totals and self._totals_lock.acquire(blocking=False):
             try:
-                self._totals = self.logs.query(LogFilters(), totals=True)
+                self._totals = self.logs.query(LogFilters.model_validate({}), totals=True)
                 self._next_totals = monotonic() + 30
             finally:
                 self._totals_lock.release()

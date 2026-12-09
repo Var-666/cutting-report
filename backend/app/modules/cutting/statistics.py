@@ -127,8 +127,8 @@ def build_top_cut_length_tasks(
 ) -> list[dict[str, Any]]:
     """Rank actual tasks from the complete filtered set, excluding missing lengths."""
     valid = (
-        record for record in records
-        if record.cut_length is not None and record.cut_length > 0
+        (length, record) for record in records
+        if (length := record.cut_length) is not None and length > 0
     )
     return [
         {
@@ -137,8 +137,8 @@ def build_top_cut_length_tasks(
             "segment_name": record.segment_name,
             "cut_length_m": record.cut_length,
         }
-        for record in sorted(
-            valid, key=lambda record: (-record.cut_length, str(record.task_id))
+        for _, record in sorted(
+            valid, key=lambda item: (-item[0], str(item[1].task_id))
         )[:5]
     ]
 

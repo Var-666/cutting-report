@@ -5,7 +5,11 @@ from dataclasses import replace
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import status
+from fastapi.exceptions import HTTPException
+from fastapi.param_functions import Depends, Query
+from fastapi.routing import APIRouter
+from starlette.requests import Request
 from pydantic import BaseModel, Field
 
 from app.core.report_deadline import ReportOperationTimeout
@@ -88,6 +92,7 @@ def get_leadership_report(
     data = statistics_page(request, 'leadership-range' if selected_start else 'leadership', query, refresh=refresh)
     if data is not None:
         if selected_start:
+            assert selected_end is not None
             data.update(period_start=selected_start.isoformat(), period_end=selected_end.isoformat(),
                         aggregation='day' if (selected_end - selected_start).days < 90 else 'month')
         data['snapshot'].update(stale=data['meta']['report_data']['stale'], refreshing=data['meta']['report_data']['refreshing'])

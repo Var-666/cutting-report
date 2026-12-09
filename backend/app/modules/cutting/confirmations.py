@@ -1,7 +1,7 @@
 from __future__ import annotations
-from psycopg import Connection
+from app.database.postgres import StateConnection
 
-from typing import Any
+from typing import Any, LiteralString
 
 
 from uuid import uuid4
@@ -33,7 +33,7 @@ class ConfirmationRepository(WorkshopScopeRepository):
         '''
         parameters = (worker_id, scope, start_date, end_date)
         with self.connect(repeatable_read=True) as connection:
-            total = int(connection.execute(query + 'SELECT COUNT(*) AS count FROM selected', parameters).fetchone()['count'])
+            total = int(next(connection.execute(query + 'SELECT COUNT(*) AS count FROM selected', parameters))['count'])
             rows = connection.execute(query + '''SELECT * FROM selected
                 ORDER BY production_date DESC, confirmed_at DESC, task_id DESC LIMIT %s OFFSET %s''',
                 (*parameters, page_size, (page - 1) * page_size)).fetchall()
@@ -191,7 +191,7 @@ class ConfirmationRepository(WorkshopScopeRepository):
         return [saved_by_id[task_id] for task_id in unique_ids]
 
     def _insert_confirmation_audit(
-        self, connection: Connection,
+        self, connection: StateConnection,
         *,
         task_id: str,
         report_id: str | None,
@@ -280,6 +280,7 @@ class ConfirmationRepository(WorkshopScopeRepository):
                 "SELECT * FROM workshop_confirmation_audits WHERE audit_id = %s",
                 (audit_id,),
             ).fetchone()
+        assert row is not None
         return self._audit_dict(row)
 
     def correct_confirmation(
@@ -351,6 +352,7 @@ class ConfirmationRepository(WorkshopScopeRepository):
                 "SELECT * FROM workshop_confirmation_audits WHERE audit_id = %s",
                 (audit_id,),
             ).fetchone()
+        assert row is not None
         return self._audit_dict(row)
 
     def list_confirmation_audits(
@@ -361,7 +363,7 @@ class ConfirmationRepository(WorkshopScopeRepository):
         limit: int = 50,
     ) -> list[dict[str, Any]]:
         self.require_scope()
-        clauses: list[str] = []
+        clauses: list[LiteralString] = []
         params: list[Any] = []
         if self.scope_machine_no is not None:
             clauses.append("sqlite_nocase(scope_machine_no) = sqlite_nocase(%s)")

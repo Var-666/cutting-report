@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-from psycopg import Connection
 from pathlib import PurePosixPath
-from typing import Any
+from typing import Any, LiteralString
 
-from app.database.postgres import PostgresDatabase, PostgresRepository
+from app.database.postgres import PostgresDatabase, PostgresRepository, StateConnection
 from app.modules.dispatch.repository import UNRESOLVED_DISPATCH_SQL
 
 
@@ -34,18 +33,18 @@ class RetentionRepository(PostgresRepository):
         self,
         database: PostgresDatabase,
         *,
-        connection: Connection | None = None,
+        connection: StateConnection | None = None,
     ) -> None:
         super().__init__(database, connection=connection)
 
 
     @staticmethod
-    def _placeholders(values: list[str]) -> str:
+    def _placeholders(values: list[str]) -> LiteralString:
         return ", ".join("%s" for _ in values)
 
     @staticmethod
     def _queue_file(
-        connection: Connection,
+        connection: StateConnection,
         relative_path: str | None,
         *,
         category: str,
@@ -192,13 +191,13 @@ class RetentionRepository(PostgresRepository):
                 if workshop_report_ids:
                     placeholders = self._placeholders(workshop_report_ids)
                     counts["workshop_items"] = int(
-                        connection.execute(
+                        next(connection.execute(
                             f"""
                             SELECT COUNT(*) AS count FROM workshop_report_items
                             WHERE report_id IN ({placeholders})
                             """,
                             workshop_report_ids,
-                        ).fetchone()['count']
+                        ))['count']
                     )
                     counts["workshop_reports"] = connection.execute(
                         f"""

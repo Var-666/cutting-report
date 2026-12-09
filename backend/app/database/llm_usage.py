@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-from psycopg import Connection
 from datetime import date, datetime, timedelta, timezone
+from typing import LiteralString
 
 from zoneinfo import ZoneInfo
 
-from app.database.postgres import PostgresDatabase, PostgresRepository
+from app.database.postgres import PostgresDatabase, PostgresRepository, StateConnection
 
 
 class LlmUsageRepository(PostgresRepository):
@@ -13,7 +13,7 @@ class LlmUsageRepository(PostgresRepository):
         self,
         database: PostgresDatabase,
         *,
-        connection: Connection | None = None,
+        connection: StateConnection | None = None,
     ) -> None:
         super().__init__(database, connection=connection)
 
@@ -60,7 +60,7 @@ class LlmUsageRepository(PostgresRepository):
         return dict(row) if row else {"call_count": 0, "metered_count": 0, "total_tokens": 0}
 
     @staticmethod
-    def _aggregate_columns() -> str:
+    def _aggregate_columns() -> LiteralString:
         # SUM preserves unknown usage; an empty bucket alone has known zero usage.
         tokens = ", ".join(
             f"CASE WHEN COUNT(*) = 0 THEN 0 ELSE SUM({name})::bigint END AS {name}"
@@ -77,7 +77,7 @@ class LlmUsageRepository(PostgresRepository):
         scene: str = "", page: int = 1, page_size: int = 20,
         timezone_name: str = "Asia/Shanghai",
     ) -> dict:
-        where = "usage_date >= %s AND usage_date <= %s"
+        where: LiteralString = "usage_date >= %s AND usage_date <= %s"
         parameters: list = [start_date.isoformat(), end_date.isoformat()]
         if scene:
             where += " AND scene = %s"
@@ -85,9 +85,9 @@ class LlmUsageRepository(PostgresRepository):
         aggregate = self._aggregate_columns()
         bucket = "usage_date" if granularity == "day" else "substr(usage_date, 1, 7)"
         with self.connect(repeatable_read=True) as connection:
-            summary = dict(connection.execute(
+            summary = next(connection.execute(
                 f"SELECT {aggregate} FROM llm_usage_calls WHERE {where}", parameters,
-            ).fetchone())
+            ))
             grouped = {
                 row["period"]: dict(row) for row in connection.execute(
                     f"SELECT {bucket} AS period, {aggregate} FROM llm_usage_calls "
@@ -105,14 +105,14 @@ class LlmUsageRepository(PostgresRepository):
                 "ORDER BY occurred_at DESC, id DESC LIMIT %s OFFSET %s",
                 (*parameters, page_size, (page - 1) * page_size),
             ).fetchall()]
-            lifetime = dict(connection.execute("SELECT call_count, metered_count, total_tokens FROM llm_usage_totals WHERE id = 1").fetchone())
-            detailed = connection.execute(
+            lifetime = next(connection.execute("SELECT call_count, metered_count, total_tokens FROM llm_usage_totals WHERE id = 1"))
+            detailed = next(connection.execute(
                 "SELECT COUNT(*) AS call_count, COUNT(total_tokens) AS metered_count, COALESCE(SUM(total_tokens), 0)::bigint AS total_tokens FROM llm_usage_calls"
-            ).fetchone()
+            ))
             legacy = {name: lifetime[name] - detailed[name]
                       for name in ("call_count", "metered_count", "total_tokens")}
-            started_at = connection.execute("SELECT started_at FROM llm_usage_tracking WHERE id = 1").fetchone()['started_at']
-        empty = dict.fromkeys(summary, 0)
+            started_at = next(connection.execute("SELECT started_at FROM llm_usage_tracking WHERE id = 1"))['started_at']
+        empty: dict[str, int | None] = dict.fromkeys(summary, 0)
         empty["average_duration_ms"] = None
         series = []
         current = start_date if granularity == "day" else start_date.replace(day=1)

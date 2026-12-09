@@ -4,7 +4,10 @@ from pathlib import Path
 from urllib.parse import urlencode
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.exceptions import HTTPException
+from fastapi.param_functions import Depends, Query
+from fastapi.routing import APIRouter
+from starlette.requests import Request
 from fastapi.responses import FileResponse
 
 from app.api.runtime import application_state, request_settings
@@ -36,6 +39,8 @@ def _device_url(request: Request, url: str) -> str:
 @router.get("/status", response_model=ApiEnvelope[AlarmStatus], response_model_exclude_unset=True)
 def alarm_status(request: Request) -> dict:
     repository = device_state(request).alarm_repository
+    worker = device_state(request).alarm_worker
+    thread = worker.thread
     return {
         "success": True,
         "data": {
@@ -46,10 +51,10 @@ def alarm_status(request: Request) -> dict:
             "interval_seconds": device_settings(request).alarm_monitor_interval_seconds,
             "reopen_debounce_minutes": device_settings(request).alarm_reopen_debounce_minutes,
             "worker_running": (
-                device_state(request).alarm_worker.enabled
+                worker.enabled
                 and application_state(request).worker_status_reader.status().get("state") in {"running", "stalled"}
-                if device_state(request).alarm_worker.thread is None
-                else device_state(request).alarm_worker.thread.is_alive()
+                if thread is None
+                else thread.is_alive()
             ),
         },
         "request_id": request.state.request_id,

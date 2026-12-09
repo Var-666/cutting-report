@@ -1,7 +1,10 @@
 from __future__ import annotations
 from datetime import date
 from typing import Annotated, Literal
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.exceptions import HTTPException
+from fastapi.param_functions import Depends, Query
+from fastapi.routing import APIRouter
+from starlette.requests import Request
 from app.api.workloads import query_requests
 from app.api.devices import device_state
 from app.api.auth import require_admin, require_user, require_worker

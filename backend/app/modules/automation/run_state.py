@@ -1,10 +1,10 @@
 """Operations shared by the schedule and delivery repositories on their active connection."""
 import json
 
-from psycopg import Connection
+from app.database.postgres import StateConnection
 
 
-def read_run(connection: Connection, run_id: str, *, for_update: bool = False) -> dict | None:
+def read_run(connection: StateConnection, run_id: str, *, for_update: bool = False) -> dict | None:
     row = connection.execute(
         "SELECT * FROM scheduled_report_runs WHERE run_id = %s" + (" FOR UPDATE" if for_update else ""), (run_id,)
     ).fetchone()
@@ -16,7 +16,7 @@ def read_run(connection: Connection, run_id: str, *, for_update: bool = False) -
     return item
 
 
-def update_run(connection: Connection, run_id: str, status: str, *, now: str, error: str | None = None) -> None:
+def update_run(connection: StateConnection, run_id: str, status: str, *, now: str, error: str | None = None) -> None:
     row = connection.execute(
         """
         UPDATE scheduled_report_runs

@@ -1,6 +1,8 @@
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi.exceptions import HTTPException
+from fastapi.routing import APIRouter
+from starlette.requests import Request
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from app.api.runtime import application_state, request_settings, runtime_state

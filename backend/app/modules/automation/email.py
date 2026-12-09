@@ -119,7 +119,9 @@ class EmailService:
                             f'{escaped_intro}</div>')
                     html = before + body + body_attrs + closer + note + content if closer else note + html
                 message.add_alternative(html, subtype="html")
-                html_part = message.get_payload()[-1]
+                html_part = message.get_payload(-1)
+                if not isinstance(html_part, EmailMessage):
+                    raise ValueError("邮件 HTML 正文缺失")
                 for cid, content in report.images.items():
                     html_part.add_related(content, maintype="image", subtype="png", cid=f"<{cid}>", disposition="inline")
             except Exception as exc:
@@ -164,7 +166,7 @@ class EmailService:
                         submitted = True
                         return data(*args, **kwargs)
 
-                    client.data = submit_data
+                    setattr(client, "data", submit_data)
                 else:
                     submitted = True
                 try:

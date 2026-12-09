@@ -209,7 +209,7 @@ class ReportPipeline:
             raise
         except Exception as exc:
             code = 'REPORT_TIMEOUT' if isinstance(exc, ReportOperationTimeout) else 'REPORT_STAGE_FAILED'
-            exc.report_stage = stage
+            setattr(exc, 'report_stage', stage)
             event(logger, logging.ERROR, '报表阶段执行失败', error_code=code, stage=stage,
                   report_id=job['report_id'], line_id=self.settings.device_id, error_type=type(exc).__name__)
             raise

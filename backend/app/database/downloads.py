@@ -72,7 +72,7 @@ class DownloadRepository(PostgresRepository):
         order = ", ".join(f"{sort_expression(field)} {direction} NULLS {'FIRST' if direction == 'ASC' else 'LAST'}" for field, direction in prepared)
         order = f"{order}, download_id DESC" if order else "created_at DESC, download_id DESC"
         with self.connect() as connection:
-            total = connection.execute(f"SELECT COUNT(*) AS count FROM cutting_downloads WHERE {where}", parameters).fetchone()['count']
+            total = next(connection.execute(f"SELECT COUNT(*) AS count FROM cutting_downloads WHERE {where}", parameters))['count']
             rows = connection.execute(f"""
                 SELECT payload FROM cutting_downloads WHERE {where} ORDER BY {order} LIMIT %s OFFSET %s
             """, (*parameters, page_size, (page - 1) * page_size)).fetchall()

@@ -2,7 +2,8 @@
 from dataclasses import dataclass
 from datetime import date
 import math
-from typing import Literal
+from operator import gt
+from typing import Literal, LiteralString
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -53,11 +54,11 @@ class ConditionError(ValueError):
 
 @dataclass(frozen=True)
 class FieldSpec:
-    key: str
+    key: LiteralString
     label: str
     type: str
-    expression: str
-    source_key: str = ""
+    expression: LiteralString
+    source_key: LiteralString = ""
     options: tuple[tuple[str, str], ...] = ()
     hint: str = ""
 
@@ -125,7 +126,7 @@ def prepare(group: ConditionGroup, fields):
             if not isinstance(rule.value, list) or not 1 <= len(rule.value) <= 50:
                 raise ConditionError(f"{field.label}：请提供1—50个条件值")
             values = [_value(value, field) for value in rule.value]
-            if rule.operator == "between" and (len(values) != 2 or values[0] > values[1]):
+            if rule.operator == "between" and (len(values) != 2 or gt(values[0], values[1])):
                 raise ConditionError(f"{field.label}：区间需要起止两个值，且起始值不能大于结束值")
         else:
             values = [_value(rule.value, field)]

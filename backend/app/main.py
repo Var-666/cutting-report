@@ -8,7 +8,9 @@ import uuid
 from time import monotonic
 from functools import cache, partial
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi.applications import FastAPI
+from fastapi.exceptions import HTTPException
+from starlette.requests import Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.middleware.cors import CORSMiddleware
@@ -30,7 +32,8 @@ from app.core.request_cancellation import (
     SqlRequestCancelled, bind_request_id, cancellation_session_scope,
     reset_request_id, sql_request_cancellations,
 )
-from anyio import CapacityLimiter, to_thread
+# AnyIO exposes CapacityLimiter through its lazy package exports.
+from anyio import CapacityLimiter, to_thread  # pyright: ignore[reportPrivateImportUsage]
 
 _health_threads = CapacityLimiter(2)
 
@@ -183,7 +186,7 @@ async def unexpected_error_handler(request: Request, exc: Exception):
     )
 
 
-async def health(request: Request) -> dict:
+async def health(request: Request) -> dict | JSONResponse:
     settings = await to_thread.run_sync(request_settings, request, limiter=_health_threads)
     mode = settings.effective_data_source_mode
     reader = application_state(request).worker_status_reader
@@ -251,10 +254,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         docs_url="/api/docs" if settings.app_env != "production" else None,
         redoc_url=None,
     )
-    app.add_exception_handler(RequestValidationError, safe_connection_validation)
-    app.add_exception_handler(SqlCapacityError, sql_capacity_error_handler)
-    app.add_exception_handler(SqlRequestCancelled, sql_request_cancelled_handler)
-    app.add_exception_handler(ReportOperationTimeout, operation_timeout_handler)
+    app.exception_handler(RequestValidationError)(safe_connection_validation)
+    app.exception_handler(SqlCapacityError)(sql_capacity_error_handler)
+    app.exception_handler(SqlRequestCancelled)(sql_request_cancelled_handler)
+    app.exception_handler(ReportOperationTimeout)(operation_timeout_handler)
     app.add_exception_handler(Exception, unexpected_error_handler)
     if settings.cors_origins:
         app.add_middleware(
@@ -268,7 +271,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     register_routes(app)
 
-    app.add_api_route("/api/v1/health", health)
+    app.add_api_route("/api/v1/health", health, response_model=dict)
     assets_dir = settings.frontend_dist_dir / "assets"
     if assets_dir.is_dir():
         app.mount("/assets", FrontendAssets(directory=assets_dir), name="frontend-assets")

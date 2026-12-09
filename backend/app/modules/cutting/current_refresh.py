@@ -6,6 +6,7 @@ from collections import deque
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from time import monotonic, time
+from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo
 from pydantic import TypeAdapter
 
@@ -21,6 +22,10 @@ from app.modules.reports.analysis.service import (
 )
 from app.workers.parallel_analysis import ParallelAnalysisTasks
 from app.workers.bounded_executor import ExecutionQueueFull
+
+if TYPE_CHECKING:
+    from app.database.coordination import CoordinationRepository
+    from app.modules.cutting.reports import CuttingReportProvider
 
 
 # Persisted operations incident fingerprints include the logger name.
@@ -46,8 +51,8 @@ class CurrentReportRefreshWorker:
     range_service: RangeReportService
     energy_service: EnergyPeriodService
     analysis_service: ReportAnalysisService
-    task_queue: object | None = None
-    report_provider: object | None = None
+    task_queue: CoordinationRepository | None = None
+    report_provider: CuttingReportProvider | None = None
 
     def __post_init__(self) -> None:
         self.stop_event = threading.Event()
@@ -67,19 +72,21 @@ class CurrentReportRefreshWorker:
         return self.settings.effective_data_source_mode == "sqlserver"
 
     def start(self) -> None:
-        if self.enabled:
+        if self.enabled and self.thread is not None and self.analysis_thread is not None:
             self.analysis_thread.start()
             self.thread.start()
 
     def stop(self) -> None:
         deadline = monotonic() + 5
         self.stop_event.set()
+        if self._analysis_tasks is None:
+            return
         self._analysis_tasks.stop(timeout=0)
         self._analysis_wake.set()
         with self._analysis_lock:
             self._analysis_pending.clear()
         for thread in (self.thread, self.analysis_thread):
-            if thread.is_alive():
+            if thread is not None and thread.is_alive():
                 thread.join(timeout=max(0, deadline - monotonic()))
         self._analysis_tasks.stop(timeout=max(0, deadline - monotonic()))
 
@@ -205,6 +212,7 @@ class CurrentReportRefreshWorker:
 
     @background_llm_work()
     def _analysis_loop(self) -> None:
+        assert self._analysis_tasks is not None
         handlers = {"workshop": self._analyze_workshop, "equipment": self._analyze_equipment}
         while not self.stop_event.is_set():
             self._analysis_wake.wait(1)

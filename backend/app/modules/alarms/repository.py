@@ -3,15 +3,14 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-from psycopg import Connection
 import unicodedata
 from datetime import datetime, timedelta
 
-from typing import Any, Iterable
+from typing import Any, Iterable, LiteralString
 from uuid import uuid4
 
 from app.core.operations_logging import event
-from app.database.postgres import PostgresDatabase, PostgresRepository, lock_key
+from app.database.postgres import PostgresDatabase, PostgresRepository, lock_key, StateConnection
 from app.modules.alarms.leases import require_alarm_lease
 from app.modules.alarms.report_repository import AlarmReportRepository
 
@@ -65,7 +64,7 @@ class AlarmRepository(PostgresRepository):
         self,
         database: PostgresDatabase,
         *,
-        connection: Connection | None = None,
+        connection: StateConnection | None = None,
         machine_no: str | None = None,
         source_name: str,
     ) -> None:
@@ -469,13 +468,13 @@ class AlarmRepository(PostgresRepository):
                     )
 
             for incident_id in affected_incidents:
-                open_count = connection.execute(
+                open_count = next(connection.execute(
                     """
                     SELECT COUNT(*) AS count FROM alarm_source_events
                     WHERE incident_id = %s AND is_open = 1
                     """,
                     (incident_id,),
-                ).fetchone()['count']
+                ))['count']
                 if open_count:
                     connection.execute(
                         """
@@ -504,10 +503,10 @@ class AlarmRepository(PostgresRepository):
                 """,
                 (cursor, now_text, open_recheck_after_id, history_recheck_after_id, source_name),
             )
-            committed_cursor = int(connection.execute(
+            committed_cursor = int(next(connection.execute(
                 "SELECT last_alarm_id FROM alarm_sync_state WHERE source_name = %s",
                 (source_name,),
-            ).fetchone()['last_alarm_id'])
+            ))['last_alarm_id'])
 
         if has_invalid_start_time:
             event(logger, logging.WARNING, '告警开始时间格式无效，无法判断是否过期',
@@ -525,7 +524,7 @@ class AlarmRepository(PostgresRepository):
         *,
         monitor_start_at: str | None = None,
     ) -> list[dict[str, Any]]:
-        conditions: list[str] = []
+        conditions: list[LiteralString] = []
         values: list[Any] = []
         if self.machine_no is not None:
             conditions.append("sqlite_nocase(machine_no) = sqlite_nocase(%s)")
@@ -570,12 +569,12 @@ class AlarmRepository(PostgresRepository):
         page: int,
         page_size: int,
     ) -> dict[str, Any]:
-        base_condition = "first_start_time >= %s"
+        base_condition: LiteralString = "first_start_time >= %s"
         base_values: list[Any] = [monitor_start_at]
         if self.machine_no is not None:
             base_condition += " AND sqlite_nocase(machine_no) = sqlite_nocase(%s)"
             base_values.append(self.machine_no)
-        filtered_conditions = [base_condition]
+        filtered_conditions: list[LiteralString] = [base_condition]
         filtered_values: list[Any] = list(base_values)
         if status:
             filtered_conditions.append("status = %s")
@@ -586,7 +585,7 @@ class AlarmRepository(PostgresRepository):
         filtered_where = " AND ".join(filtered_conditions)
 
         with self.connect() as connection:
-            summary = connection.execute(
+            summary = next(connection.execute(
                 f"""
                 SELECT
                     COUNT(*) AS all_total,
@@ -597,12 +596,12 @@ class AlarmRepository(PostgresRepository):
                 FROM alarm_incidents WHERE {base_condition}
                 """,
                 tuple(base_values),
-            ).fetchone()
+            ))
             total = int(
-                connection.execute(
+                next(connection.execute(
                     f"SELECT COUNT(*) AS count FROM alarm_incidents WHERE {filtered_where}",
                     tuple(filtered_values),
-                ).fetchone()['count']
+                ))['count']
             )
             page_count = max(1, (total + page_size - 1) // page_size)
             current_page = min(page, page_count)

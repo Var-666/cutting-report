@@ -1,13 +1,13 @@
 from datetime import datetime
 
-from psycopg import Connection
+from app.database.postgres import StateConnection
 
 
 class AlarmLeaseLostError(RuntimeError):
     pass
 
 
-def require_alarm_lease(connection: Connection, owner: str, now: datetime, source_name: str) -> None:
+def require_alarm_lease(connection: StateConnection, owner: str, now: datetime, source_name: str) -> None:
     row = connection.execute(
         "SELECT 1 FROM alarm_sync_state WHERE source_name = %s AND lease_owner = %s AND lease_until > %s FOR UPDATE",
         (source_name, owner, now.isoformat(timespec="seconds")),

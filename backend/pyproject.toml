@@ -39,13 +39,15 @@ required-version = "==0.13.6"
 include = ["app/**/*.py", "app/**/*.pyi"]
 
 [tool.ruff.lint]
-select = ["E722", "BLE001", "S110", "S112", "SIM"]
+select = ["E722", "BLE001", "S110", "S112", "SIM", "TID251"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"app.database.workshop".msg = "Use app.modules.cutting.workshop_repository."
 
 [tool.pyright]
 include = ["app"]
 pythonVersion = "3.12"
-# Keep this gate focused on the checks below without adopting the default rule set.
-typeCheckingMode = "off"
+typeCheckingMode = "basic"
 reportUnnecessaryIsInstance = "error"
 reportUnnecessaryComparison = "error"
 reportUnnecessaryContains = "error"

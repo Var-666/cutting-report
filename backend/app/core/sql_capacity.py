@@ -101,7 +101,7 @@ class SqlCapacity:
 
     def source_limit(self, source_key: str | None) -> int:
         with self._lock:
-            return self._limits.get(source_key, min(self.defaults['sqlserver'], self.global_limit))
+            return self._limits.get(source_key or '', min(self.defaults['sqlserver'], self.global_limit))
 
     def knows_source(self, source_key: str) -> bool:
         with self._lock:
@@ -151,7 +151,7 @@ class SqlCapacity:
         finally:
             for slot in reversed(held):
                 slot.release()
-            if pool_held:
+            if pool is not None and pool_held:
                 pool.release()
 
     @contextmanager

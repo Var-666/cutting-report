@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import re
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.exceptions import HTTPException
+from fastapi.param_functions import Depends
+from fastapi.routing import APIRouter
+from starlette.requests import Request
 
 from app.api.auth import SESSION_COOKIE, require_user
 from app.core.request_cancellation import (

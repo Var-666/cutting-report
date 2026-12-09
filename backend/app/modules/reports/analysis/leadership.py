@@ -20,14 +20,15 @@ from app.modules.reports.analysis.common import (
 def build_context(report: LeadershipReportResult, monthly_records: list, task_records: list | None = None) -> dict:
     summary_rows = monthly_records
     current = report.current_month_total
-    range_mode = report.period_start is not None and report.period_end is not None
+    period_start, period_end = report.period_start, report.period_end
+    range_mode = period_start is not None and period_end is not None
     previous_month = (report.report_month.replace(day=1) - timedelta(days=1)).replace(day=1)
     previous = None
     comparison_start = comparison_end = None
-    if range_mode:
+    if period_start is not None and period_end is not None:
         if (report.comparison_total is not None and report.comparison_start and report.comparison_end
-            and report.comparison_end == report.period_start - timedelta(days=1)
-            and report.comparison_end - report.comparison_start == report.period_end - report.period_start):
+            and report.comparison_end == period_start - timedelta(days=1)
+            and report.comparison_end - report.comparison_start == period_end - period_start):
             previous = report.comparison_total
             comparison_start, comparison_end = report.comparison_start, report.comparison_end
     else:
@@ -38,8 +39,8 @@ def build_context(report: LeadershipReportResult, monthly_records: list, task_re
     year_ago = report.year_ago_total if (not range_mode and report.year_ago_total
         and report.year_ago_total.period_start == report.report_month.replace(year=report.report_month.year - 1)) else None
     period_label = (
-        f"{report.period_start.isoformat()} 至 {report.period_end.isoformat()}"
-        if range_mode
+        f"{period_start.isoformat()} 至 {period_end.isoformat()}"
+        if period_start is not None and period_end is not None
         else report.report_month.isoformat()[:7]
     )
     period_name = "区间" if range_mode else "当月"
@@ -180,7 +181,7 @@ def build_context(report: LeadershipReportResult, monthly_records: list, task_re
             ),
         ],
         "comparisons": {
-            "comparison_date": f"{comparison_start.isoformat()} 至 {comparison_end.isoformat()}" if comparison_start else None,
+            "comparison_date": f"{comparison_start.isoformat()} 至 {comparison_end.isoformat()}" if comparison_start and comparison_end else None,
             "groove_change_percent": _change(current.groove_length_m, previous.groove_length_m) if previous else None,
             "work_time_change_percent": _change(current.work_time_seconds, previous.work_time_seconds) if previous else None,
             "task_mom_percent": round(month_change, 1) if month_change is not None else None,

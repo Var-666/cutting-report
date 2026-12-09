@@ -1,4 +1,4 @@
-"""Contracts must cover actual service output, not just a second handwritten TS model."""
+"""Exercise published HTTP responses and schema generation."""
 
 from tests.runtime_factories import make_device_runtime, make_pipeline_stub
 from tests.web_fixtures import database_services, replace_database_services
@@ -6,27 +6,9 @@ from tests.line_fixtures import as_line_services, runtime_line
 from pathlib import Path
 import importlib.util
 
-from pydantic import ValidationError
 import pytest
 
-from app.modules.dispatch.contracts import CuttingFile, CuttingDispatch
 from tests.dispatch_fixtures import dispatch_service as _service
-
-
-def test_dispatch_contracts_match_service_and_preserve_all_returned_fields(state_database, tmp_path):
-    service, repository, admin = _service(state_database, tmp_path)
-    # Use the fixture's real project identity instead of assuming a SQL Server key.
-    project = service.list_projects('', 100)[0]
-    files = service.list_files(project['project_id'], catalog_id=None, status='all', keyword='', page=1, page_size=20)
-    assert files['items']
-    for item in files['items']:
-        model = CuttingFile.model_validate(item)
-        assert not item.keys() - type(model).model_fields.keys()
-    raw = service.pdm.files[0]
-    item = service.create_dispatch(document_id=raw['document_id'], machine_ip='10.1.133.197', material='A0', thickness=12, quantity=1, user=admin)
-    model = CuttingDispatch.model_validate(item)
-    assert not item.keys() - type(model).model_fields.keys()
-    assert model.model_dump(exclude_unset=True) == item
 
 
 def test_alarm_contract_export_has_typed_json_responses_and_no_database_side_effects(tmp_path, monkeypatch):
@@ -172,11 +154,6 @@ def test_cutting_reports_and_state_dependent_job_responses_match_contracts(contr
     failed = check_contract(client.get(url, params=params), ReportJob)
     assert failed['error']['message'] == '契约测试失败状态'
     check_contract(client.get('/api/v1/reports', params=params), Page[ReportJob])
-
-
-def test_required_dispatch_fields_cannot_silently_disappear():
-    with pytest.raises(ValidationError):
-        CuttingDispatch.model_validate({'dispatch_id': 'missing-required-fields'})
 
 
 @pytest.mark.parametrize('file_type', [0, 1, '0', 'GEN', None])

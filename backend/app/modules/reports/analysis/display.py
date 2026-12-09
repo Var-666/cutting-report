@@ -50,9 +50,9 @@ def analysis_cover(project_root: Path) -> str:
 
 def _sparkline(rows: list[dict], field: str) -> list[tuple[float, float]]:
     samples = [row.get(field) for row in rows[-12:]]
-    if len(samples) < 2 or any(value is None for value in samples):
+    if len(samples) < 2 or None in samples:
         return []
-    values = [float(value) for value in samples]
+    values = [float(value) for value in samples if value is not None]
     low, high = min(values), max(values)
     return [(round(2 + index * 62 / (len(values) - 1), 2),
              round(21 - (value - low) * 18 / (high - low), 2) if high != low else 12)

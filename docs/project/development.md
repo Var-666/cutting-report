@@ -17,7 +17,7 @@
 
 ```bash
 cp .env.example .env
-UV_PROJECT_ENVIRONMENT="$PWD/.venv" uv sync --project backend --locked --no-build
+UV_PROJECT_ENVIRONMENT="$PWD/.venv" uv sync --project backend --locked --no-build --extra sqlserver
 npm install --global pnpm@10.34.9
 cd frontend
 pnpm install --frozen-lockfile
@@ -60,7 +60,7 @@ pnpm run dev
 
 访问 [http://127.0.0.1:5173](http://127.0.0.1:5173)，Vite 将 `/api` 和 `/reports` 请求代理到本机 8000 端口。
 
-连接真实 SQL Server 时需额外安装 SQL Server 可选依赖及 Microsoft ODBC Driver 18，见 [SQL Server 配置](../deployment/配置参考.md#切换-sql-server)。macOS 驱动安装参阅 [Microsoft 官方说明](https://learn.microsoft.com/en-us/sql/connect/odbc/linux-mac/install-microsoft-odbc-driver-sql-server-macos)，可通过 `./.venv/bin/python -c "import pyodbc; print(pyodbc.drivers())"` 检查加载结果。后续 uv 同步需保留 `--extra sqlserver`。
+开发环境通过 `--extra sqlserver` 安装 Pyright 检查所需的 `pyodbc`，后续 uv 同步时保留该参数。连接真实 SQL Server 还需安装 Microsoft ODBC Driver 18，见 [SQL Server 配置](../deployment/配置参考.md#切换-sql-server)。macOS 驱动安装参阅 [Microsoft 官方说明](https://learn.microsoft.com/en-us/sql/connect/odbc/linux-mac/install-microsoft-odbc-driver-sql-server-macos)，可通过 `./.venv/bin/python -c "import pyodbc; print(pyodbc.drivers())"` 检查加载结果。
 
 生成 PDF 需要 Playwright Chromium 和中文字体，安装步骤见 [PDF 运行环境](../deployment/配置参考.md#pdf-运行环境)。
 
@@ -121,7 +121,7 @@ pnpm run build
 
 修改接口模型后按 [API 契约说明](../design/API契约与迁移约定.md#生成类型) 更新生成类型并验证受影响的响应及调用。
 
-后端通过 API contracts CI 运行 Pyright。焊接 Service 和 Repository 已启用文件级 `basic` 检查，覆盖参数、返回值和可空类型，沿用现有 CI 命令。
+API contracts CI 对整个 `backend/app` 运行 Pyright，统一使用 `basic` 检查参数、返回值和可空类型。
 
 ### 测试分层
 

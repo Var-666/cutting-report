@@ -12,7 +12,7 @@ from app.modules.reports.snapshot_repository import ReportKey, fingerprint
 from app.modules.reports.snapshots import ReportData, ReportSnapshotService
 from app.modules.reports.cache_policy import report_refresh_seconds
 from app.models.pdm_statistics import (
-    PDM_TYPES, PdmBranchOptions, PdmCounts, PdmOptionsQuery, PdmOption, PdmOptionDictionary,
+    PDM_TYPES, PdmBranchOptions, PdmCounts, PdmKind, PdmOptionsQuery, PdmOption, PdmOptionDictionary,
     PdmReportSummaries, PdmOverviewReport, PdmStatisticsQuery, PdmStatisticsReport, PdmSummaryRow, PdmSummaryTable,
 )
 
@@ -43,7 +43,7 @@ def groups(pairs: list[dict[str, Any]], field: str) -> list[dict[str, Any]]:
     return sorted(unique.values(), key=lambda row: (row['ship_no'], row['project_name'], row['project_id'] or ''))
 
 
-def make_table(kind: str, records: list[dict[str, Any]], pairs: list[dict[str, Any]],
+def make_table(kind: PdmKind, records: list[dict[str, Any]], pairs: list[dict[str, Any]],
                *, key: str, scope: str, group: str | None = None) -> PdmSummaryTable:
     subdivisions = ([{'profession_name': name} for name in REPORT_PROFESSIONS]
                     if group == 'profession' else groups(pairs, group) if group else [])
@@ -62,7 +62,7 @@ def make_table(kind: str, records: list[dict[str, Any]], pairs: list[dict[str, A
         else:
             rows.append(PdmSummaryRow(category=table_label, **counts(category_rows)))
     return PdmSummaryTable(key=key, kind=kind, title='设备资料计划完成汇总表' if kind == 'equipment' else '详设图纸计划完成汇总表',
-        scope_label=scope, group_label={'project': '项目', 'profession': '专业'}.get(group),
+        scope_label=scope, group_label={'project': '项目', 'profession': '专业'}.get(group or ''),
         rows=rows, totals=PdmCounts(**counts(records)))
 
 
@@ -97,7 +97,7 @@ class PdmStatisticsService:
             if isinstance(value, list):
                 return sorted(set(value))
             return value
-        return normalize(validated)
+        return {key: normalize(item) for key, item in validated.items()}
 
     def _snapshot_key(self, report_type: str, values: dict) -> ReportKey:
         scope: dict[str, Any] = {'payload': values}
@@ -165,7 +165,7 @@ class PdmStatisticsService:
         fields: dict[str, list[PdmOption]] = defaultdict(list)
         for row in self.repository.options(query.kind, query.filters):
             fields[row['field']].append(PdmOption(value=row['value'], label=row['label'] or '未填写'))
-        return PdmBranchOptions(**fields)
+        return PdmBranchOptions.model_validate(fields)
 
     @staticmethod
     def _dictionary_options(dictionary: PdmOptionDictionary, query: PdmOptionsQuery) -> PdmBranchOptions:
@@ -183,10 +183,10 @@ class PdmStatisticsService:
                 value = row[field]
                 label = row['profession_label'] if field == 'professions' else value
                 choices[field].add((label or '未填写', value))
-        return PdmBranchOptions(projects=dictionary.projects, **{
+        return PdmBranchOptions.model_validate({'projects': dictionary.projects, **{
             field: [PdmOption(value=value, label=label) for label, value in sorted(values)]
             for field, values in choices.items()
-        })
+        }})
 
     def overview(self, *, force: bool = False) -> PdmOverviewReport:
         if self.snapshot_service:

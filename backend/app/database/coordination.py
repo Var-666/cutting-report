@@ -130,7 +130,7 @@ class CoordinationRepository(PostgresRepository):
                     last_error='SUPERSEDED' || CASE WHEN last_error IS NULL THEN '' ELSE ':' || last_error END
                     WHERE kind=%s AND device_id=%s AND payload::jsonb=%s::jsonb
                       AND status IN ('pending','deferred')""", (now, kind, device_id, json.dumps(payload)))
-            count = connection.execute("SELECT COUNT(*) AS count FROM background_tasks WHERE status='pending'").fetchone()['count']
+            count = next(connection.execute("SELECT COUNT(*) AS count FROM background_tasks WHERE status='pending'"))['count']
             status = "pending" if count < capacity else "deferred"
             added = connection.execute("""
                 INSERT INTO background_tasks
@@ -148,9 +148,9 @@ class CoordinationRepository(PostgresRepository):
             if connection.execute("SELECT 1 FROM background_tasks WHERE status='deferred' AND next_attempt<=%s LIMIT 1",
                                   (time(),)).fetchone() is None:
                 return
-            if connection.execute("SELECT COUNT(*) AS count FROM background_tasks WHERE status='pending'").fetchone()['count'] >= capacity:
+            if next(connection.execute("SELECT COUNT(*) AS count FROM background_tasks WHERE status='pending'"))['count'] >= capacity:
                 return
-            count = connection.execute("SELECT COUNT(*) AS count FROM background_tasks WHERE status='pending'").fetchone()['count']
+            count = next(connection.execute("SELECT COUNT(*) AS count FROM background_tasks WHERE status='pending'"))['count']
             connection.execute("""UPDATE background_tasks SET status='pending', updated_at=%s
                 WHERE task_id IN (SELECT task_id FROM background_tasks WHERE status='deferred'
                     AND next_attempt<=%s ORDER BY created_at LIMIT %s)""", (time(), time(), max(0, capacity - count)))
@@ -253,6 +253,7 @@ class CoordinationRepository(PostgresRepository):
         with self.connect() as connection:
             connection.execute("INSERT INTO background_schedules(schedule_key, next_due, interval) VALUES (%s, %s, %s) ON CONFLICT(schedule_key) DO NOTHING", (key, now, interval))
             row = connection.execute("SELECT next_due, interval FROM background_schedules WHERE schedule_key=%s FOR UPDATE", (key,)).fetchone()
+            assert row is not None
             stamp = self._schedule_due(row, interval)
             if stamp > now:
                 if row['interval'] != interval:
@@ -327,10 +328,10 @@ class CoordinationRepository(PostgresRepository):
                     AND last_error IS NOT NULL''', (now, now, key)).rowcount == 1
             if existing and (existing['status'] not in ('completed', 'blocked') or interval is not None and existing['updated_at'] + interval > now):
                 return False
-            active = connection.execute("SELECT COUNT(*) AS count FROM background_tasks WHERE kind='report_snapshot_refresh' AND status IN ('pending','running','deferred')").fetchone()['count']
+            active = next(connection.execute("SELECT COUNT(*) AS count FROM background_tasks WHERE kind='report_snapshot_refresh' AND status IN ('pending','running','deferred')"))['count']
             if active >= 64:
                 return False
-            count = connection.execute("SELECT COUNT(*) AS count FROM background_tasks WHERE status='pending'").fetchone()['count']
+            count = next(connection.execute("SELECT COUNT(*) AS count FROM background_tasks WHERE status='pending'"))['count']
             status = 'pending' if count < 256 else 'deferred'
             if existing:
                 connection.execute('''UPDATE background_tasks SET status=%s, owner=NULL, claim_token=NULL, attempts=0, payload=%s,

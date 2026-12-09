@@ -6,6 +6,7 @@ from collections import deque
 from datetime import datetime
 import logging
 import signal
+from typing import Any
 from threading import Event, Lock
 from time import monotonic, time
 from zoneinfo import ZoneInfo
@@ -23,6 +24,7 @@ from app.runtime.application import ApplicationRuntime, build_runtime
 from app.runtime.database import database_context
 from app.runtime.production_lines import LineBackgroundLifecycle, TaskSourceUnavailable
 from app.modules.reports.analysis.llm import background_llm_work, generation_priority
+from app.services.operations_service import OperationsCollector
 from app.services.worker_status import role_health
 from app.modules.reports.provider import report_provider
 from app.workers.bounded_executor import BoundedExecutor
@@ -43,7 +45,7 @@ class WorkerProcess:
         self.repository = self.runtime.coordination
         self.owner = None
         self._closed = False
-        self.operations_collector = None
+        self.operations_collector: OperationsCollector | None = None
         self.stop_event = Event()
         self.analysis = BoundedExecutor(configuration.consumer_analysis_concurrency, 0, "background-analysis")
         self.operations = BoundedExecutor(configuration.consumer_operation_concurrency, 0, "background-operation")
@@ -57,7 +59,10 @@ class WorkerProcess:
         self._initialized_lines: dict[str, LineBackgroundLifecycle] = {}
 
     def scope(self):
-        return execution_scope(self.runtime.database, self.lease_name, self.owner)
+        owner = self.owner
+        if owner is None:
+            raise ExecutionLeaseLost("Worker 未持有执行租约")
+        return execution_scope(self.runtime.database, self.lease_name, owner)
 
     def start(self) -> None:
         try:
@@ -92,7 +97,10 @@ class WorkerProcess:
         return line.welding_pipeline
 
     def _heartbeat(self) -> None:
-        status = self.report_worker.status() if self.report_worker else {"report_alive": False}
+        owner = self.owner
+        if owner is None:
+            raise ExecutionLeaseLost("Worker 未持有执行租约")
+        status: dict[str, Any] = self.report_worker.status() if self.report_worker else {"report_alive": False}
         with self._lock:
             running = list(self._running.values())
         stalled = [f"{task['kind']}:{task['device_id']}" for task, started in running
@@ -108,21 +116,24 @@ class WorkerProcess:
         status["device_ids"] = list(context.lines)
         status["sql_resources"] = context.database_sources.capacity.status(context.database_sources.configs())
         try:
-            status["configuration"] = self.runtime.configuration_diagnostics.observed(self.owner)
+            status["configuration"] = self.runtime.configuration_diagnostics.observed(owner)
         except (OSError, ValueError, RuntimeError):
             status["configuration"] = {"error": "配置快照暂不可用"}
-        if not self.repository.renew(self.lease_name, self.owner, ttl=self.LEASE_SECONDS, status=status):
+        if not self.repository.renew(self.lease_name, owner, ttl=self.LEASE_SECONDS, status=status):
             raise ExecutionLeaseLost("Worker 租约失效，停止提交新任务")
         self._next_heartbeat = monotonic() + 5
 
     def tick(self) -> None:
+        owner = self.owner
+        if owner is None:
+            raise ExecutionLeaseLost("Worker 未持有执行租约")
         if monotonic() >= self._next_heartbeat:
             self._heartbeat()
         with self.scope():
             completed = self._flush_completions()
             self._initialize_lines()
             if monotonic() >= self._next_recovery:
-                self.repository.recover_tasks(self.owner)
+                self.repository.recover_tasks(owner)
                 self.runtime.metadata.recover_interrupted_jobs()
                 for line in database_context(self.runtime).lines.values():
                     if line.config.enabled and line.background_lifecycle is not None:
@@ -133,7 +144,7 @@ class WorkerProcess:
                 self._next_admission = monotonic() + self.DEFERRED_SCAN_SECONDS
             for is_analysis, executor in ((False, self.operations), (True, self.analysis)):
                 while executor.available() and not self.stop_event.is_set():
-                    task = self.repository.claim_task(self.owner, analysis=is_analysis)
+                    task = self.repository.claim_task(owner, analysis=is_analysis)
                     if task is None:
                         break
                     self._next_admission = 0.0  # Claiming releases pending-queue capacity.
@@ -196,7 +207,10 @@ class WorkerProcess:
             if item is None:
                 return completed
             task, error = item
-            self.repository.finish_task(task, self.owner, error)
+            owner = self.owner
+            if owner is None:
+                raise ExecutionLeaseLost("Worker 未持有执行租约")
+            self.repository.finish_task(task, owner, error)
             with self._lock:
                 self._completed.popleft()
                 self._running.pop(task["task_id"], None)
@@ -312,10 +326,11 @@ def main() -> int:
         return role_health(settings, CONSUMER_LEASE)
     with configured_logging(settings.logs_dir, 'worker', CONSUMER_INSTANCE, settings.operations_log_retention_days) as logs:
         process = WorkerProcess(settings)
-        process.operations_collector = process.runtime.operations.collect(logs)
+        collector = process.runtime.operations.collect(logs)
+        process.operations_collector = collector
         for signum in (signal.SIGTERM, signal.SIGINT):
             signal.signal(signum, lambda *_: process.stop_event.set())
-        with process.operations_collector:
+        with collector:
             process.run()
     return 0
 

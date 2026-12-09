@@ -3,7 +3,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from math import ceil
 from sys import modules
-from typing import Any, Iterator
+from typing import Any, Generator, Iterator
 
 import logging
 
@@ -92,11 +92,10 @@ class SqlServerClient:
             raise SqlServerConfigurationError(
                 "未安装 pyodbc，请用 uv 为应用环境同步 sqlserver 可选依赖"
             ) from exc
-        options = {'readonly': True}
         self.connection_config()
         with self.capacity.slot(self.settings, probe=self._probe):
             try:
-                connection = pyodbc.connect(self._connection_string(), **options)
+                connection = pyodbc.connect(self._connection_string(), readonly=True)
             except pyodbc.Error:
                 event(logger, logging.ERROR, 'SQL Server 连接失败', error_code='SQLSERVER_CONNECT_FAILED',
                       source_id=self.source, incident=not self._probe, exc_info=True)
@@ -135,7 +134,7 @@ class SqlServerClient:
                 dict(zip(columns, row, strict=True)) for row in cursor.fetchall()
             ]
 
-    def iter_rows(self, sql: str, parameters: tuple[Any, ...]) -> Iterator[dict[str, Any]]:
+    def iter_rows(self, sql: str, parameters: tuple[Any, ...]) -> Generator[dict[str, Any], None, None]:
         """Stream one result set with bounded batch memory; caller must close early exits."""
         with self.connect() as connection, cancellable_cursor(connection) as cursor:
             cursor.execute(sql, parameters)
