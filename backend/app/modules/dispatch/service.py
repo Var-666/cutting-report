@@ -541,7 +541,7 @@ class CuttingDispatchService:
                 _record, path = self.downloads.local_file(item["download_id"])
                 return item, path
             except DownloadError:
-                pass
+                logger.debug("local dispatch file unavailable; preparing a new copy")
         item = self._transition(
             item["dispatch_id"], expected={item["status"]},
             expected_stage=item.get("stage"), expected_attempt_count=item["attempt_count"],

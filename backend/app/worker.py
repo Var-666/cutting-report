@@ -296,7 +296,7 @@ class WorkerProcess:
                         self._flush_completions()
                     self.repository.release(self.lease_name, self.owner)
                 except ExecutionLeaseLost:
-                    pass
+                    logger.debug("Consumer shutdown skipped a write after ownership changed")
         finally:
             if self.operations_collector:
                 self.operations_collector.stop()

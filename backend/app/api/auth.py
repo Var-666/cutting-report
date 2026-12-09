@@ -284,15 +284,14 @@ def bootstrap(payload: BootstrapRequest, request: Request, response: Response) -
 @authentication_requests.route(router.post("/login"))
 def login(payload: LoginRequest, request: Request, response: Response) -> dict:
     settings = request_settings(request)
-    user = None
     try:
         local_user = _users(request).authenticate(
             payload.username, payload.password
         )
-        if not settings.worker_database_auth_enabled or local_user["role"] == "admin":
-            user = local_user
     except AuthenticationError:
-        pass
+        user = None
+    else:
+        user = local_user if not settings.worker_database_auth_enabled or local_user["role"] == "admin" else None
 
     if user is None and settings.worker_database_auth_enabled:
         try:
