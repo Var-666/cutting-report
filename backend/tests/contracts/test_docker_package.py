@@ -56,6 +56,9 @@ def package_root(tmp_path):
         path.write_bytes(f"{name} license".encode())
     (tmp_path / ".env").write_bytes(b"APP_ENV=development\n")
     (tmp_path / "frontend/dist/data.db").write_bytes(b"runtime data")
+    old_catalog = tmp_path / "backend/app/configuration/devices.json"
+    old_catalog.parent.mkdir(parents=True)
+    old_catalog.write_bytes(b"site legacy catalog")
     return tmp_path
 
 
@@ -72,6 +75,7 @@ def test_source_package_keeps_soybean_build_configuration_and_license(package_ro
         for name in ("naive-ui", "pinia"):
             assert archive.read(f"source-release/licenses/{name}/LICENSE") == f"{name} license".encode()
         assert not {".env", "frontend/dist/data.db", "frontend/package-lock.json"}.intersection(files)
+        assert "backend/app/configuration/devices.json" not in files
         assert not any(name.startswith("backend/requirements") for name in files)
 
 

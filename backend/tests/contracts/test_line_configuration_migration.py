@@ -13,11 +13,28 @@ PATH = Path(__file__).resolve().parents[3] / 'scripts/migrate_production_lines.p
 spec = importlib.util.spec_from_file_location('line_migration', PATH)
 migration = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(migration)
-LEGACY = Path(__file__).resolve().parents[2] / 'app/configuration/devices.json'
 
 
 def legacy():
-    return json.loads(LEGACY.read_text())
+    return {
+        'schema_version': 1,
+        'default_device_id': 'Cutter01',
+        'production_lines': [
+            {'id': 'Cutter01', 'name': 'Cutting line A'},
+            {'id': 'Cutter02', 'name': 'Cutting line B'},
+        ],
+        'devices': [
+            {'id': 'Cutter01', 'name': 'Cutting line A', 'production_line_id': 'Cutter01',
+             'data_source': 'production', 'machine_no': 'Cutter01', 'alarm': {'start_at': '2026-09-29 00:00:00'},
+             'energy': {'equipment_ids': ['Cutter01'],
+                        'gas_parameter_id': '00000000-0000-0000-0000-000000000001',
+                        'electricity_parameter_ids': ['00000000-0000-0000-0000-000000000002',
+                                                      '00000000-0000-0000-0000-000000000003']}},
+            {'id': 'Cutter02', 'name': 'Cutting line B', 'production_line_id': 'Cutter02',
+             'data_source': 'production', 'machine_no': 'Cutter02', 'alarm': {'start_at': '2026-10-12 00:00:00'},
+             'energy': None},
+        ],
+    }
 
 
 def test_configuration_conversion_refuses_retired_sqlite_without_reading_it(tmp_path, monkeypatch):
@@ -53,12 +70,14 @@ def test_migration_keeps_ids_business_bindings_credentials_and_existing_sources(
     assert migration.migrate_values({**env, **result}, legacy()) == {}
 
 
-def test_repeatable_file_upgrade_backs_up_before_atomic_write_and_preserves_literal_password(tmp_path, monkeypatch):
+@pytest.mark.parametrize('custom_path', [False, True])
+def test_repeatable_file_upgrade_backs_up_before_atomic_write_and_preserves_literal_password(tmp_path, monkeypatch, custom_path):
     # Do not inherit the developer machine's configuration in a migration test.
-    monkeypatch.setattr(migration.os, 'environ', {})
-    directory = tmp_path / 'backend/app/configuration'
-    directory.mkdir(parents=True)
-    (directory / 'devices.json').write_text(LEGACY.read_text())
+    source = tmp_path / ('previous/devices.json' if custom_path else 'backend/app/configuration/devices.json')
+    monkeypatch.setattr(migration.os, 'environ', {'DEVICE_CONFIG_PATH': str(source)} if custom_path else {})
+    source.parent.mkdir(parents=True)
+    source_content = json.dumps(legacy()).encode()
+    source.write_bytes(source_content)
     env = tmp_path / '.env'
     env.write_text("APP_DATA_SOURCE_MODE=sqlserver\nSQLSERVER_HOST=cut.test\nSQLSERVER_DATABASE=production\nSQLSERVER_USERNAME=reader\nSQLSERVER_PASSWORD='literal-private'\n")
     assert migration.migrate(tmp_path)
@@ -67,8 +86,9 @@ def test_repeatable_file_upgrade_backs_up_before_atomic_write_and_preserves_lite
     assert target.stat().st_mode & 0o777 == 0o600
     backup, = list((tmp_path / 'data').glob('p1-config-backup-*'))
     assert (backup / '.env').read_bytes() == env.read_bytes()
-    assert (backup / 'devices.json').read_bytes() == LEGACY.read_bytes()
+    assert (backup / 'devices.json').read_bytes() == source_content
     assert all(file.stat().st_mode & 0o777 == 0o600 for file in backup.iterdir() if not file.name.endswith(".lock"))
+    source.unlink()
     assert not migration.migrate(tmp_path)
     assert before == target.read_bytes()
     assert len(list((tmp_path / 'data').glob('p1-config-backup-*'))) == 1

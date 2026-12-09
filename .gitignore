@@ -1,5 +1,6 @@
 .env
 .env.deploy
+/backend/app/configuration/devices.json
 .venv/
 __pycache__/
 *.py[cod]
