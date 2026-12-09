@@ -1,6 +1,7 @@
 from io import BytesIO
 import os
 from pathlib import Path
+import shutil
 import signal
 import subprocess
 import sys
@@ -145,3 +146,29 @@ assert before == dict(os.environ)
     env = {**os.environ, 'PYTHONPATH': str(BACKEND), 'APP_VERSION': 'process-only-sentinel'}
     env.pop('PYTHON_DOTENV_DISABLED', None)
     subprocess.run([sys.executable, '-c', script], cwd=tmp_path, env=env, check=True, timeout=15)
+
+
+@pytest.mark.parametrize('postgres_only', [False, True])
+def test_startup_preserves_libpq_defaults_from_deployment_files(tmp_path, postgres_only):
+    shutil.copytree(BACKEND / 'app', tmp_path / 'backend/app', ignore=shutil.ignore_patterns('__pycache__'))
+    (tmp_path / '.env').write_text(
+        'PGAPPNAME=from-base\nPGCLIENTENCODING=UTF8\nUNRELATED_TEST_KEY=not-for-process\n'
+    )
+    (tmp_path / 'data').mkdir()
+    (tmp_path / 'data/settings.env').write_text('PGAPPNAME=from-runtime\nPGREQUIREPEER=fixture-owner\n')
+    env = dict(PATH=os.defpath, HOME=str(tmp_path), PYTHON_DOTENV_DISABLED='false',
+               PYTHONPATH=str(tmp_path / 'backend'), PGAPPNAME='from-process')
+    code = """
+import os
+import sys
+from psycopg.pq import Conninfo
+from app.configuration_loader import load_process_settings
+
+load_process_settings(postgres_only=sys.argv[1] == 'True')
+defaults = {entry.keyword: entry.val for entry in Conninfo.get_defaults()}
+assert defaults[b'application_name'] == b'from-runtime', defaults[b'application_name']
+assert defaults[b'client_encoding'] == b'UTF8', defaults[b'client_encoding']
+assert defaults[b'requirepeer'] == b'fixture-owner', defaults[b'requirepeer']
+assert 'UNRELATED_TEST_KEY' not in os.environ
+"""
+    subprocess.run([sys.executable, '-c', code, str(postgres_only)], cwd=tmp_path, env=env, check=True, timeout=15)
