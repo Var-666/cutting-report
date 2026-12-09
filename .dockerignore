@@ -26,3 +26,4 @@ htmlcov
 packages
 .codex_tmp
 **/*.zip
+backend/app/configuration/devices.json

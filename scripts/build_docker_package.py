@@ -60,7 +60,8 @@ EXCLUDED_SUFFIXES = {".pyc", ".pyo", ".xlsx", ".db", ".sqlite", ".sqlite3", ".lo
 
 def is_allowed(path: Path) -> bool:
     return (
-        not EXCLUDED_PARTS.intersection(path.parts)
+        path != Path("backend/app/configuration/devices.json")
+        and not EXCLUDED_PARTS.intersection(path.parts)
         and path.suffix.lower() not in EXCLUDED_SUFFIXES
         and (not path.name.startswith(".env") or path.name == ".env.example")
     )
