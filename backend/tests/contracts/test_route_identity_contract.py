@@ -5,7 +5,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from app.api.auth import LoginRequest, login
 from app.database.identity_security import AuthenticationError
-from app.main import app
+from tests.web_fixtures import app
 from tests.web_fixtures import request_for, embedded_app, database_services, replace_database_services
 
 

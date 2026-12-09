@@ -18,7 +18,7 @@ HTTP_PORT = 8000
 def role_commands(host: str) -> dict[str, tuple[str, ...]]:
     python = sys.executable
     return {
-        'web': (python, '-m', 'uvicorn', 'app.main:app', '--app-dir', 'backend',
+        'web': (python, '-m', 'uvicorn', 'app.main:app', '--factory', '--app-dir', 'backend',
                 '--host', host, '--port', str(HTTP_PORT), '--workers', '1'),
         'scheduler': (python, '-m', 'app.scheduler'),
         'worker': (python, '-m', 'app.worker'),
@@ -86,11 +86,12 @@ def main() -> int:
     if parser.parse_args().health:
         return health()
 
-    from app.config import PROCESS_ENVIRONMENT, warn_deprecated_environment
+    from app.configuration_loader import warn_deprecated_environment
 
-    warn_deprecated_environment()
+    environment = dict(os.environ)
+    warn_deprecated_environment(environment)
     host = '0.0.0.0' if Path('/.dockerenv').is_file() else '127.0.0.1'
-    return supervise(role_commands(host), PROCESS_ENVIRONMENT)
+    return supervise(role_commands(host), environment)
 
 
 if __name__ == '__main__':

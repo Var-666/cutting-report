@@ -12,7 +12,8 @@ from fastapi.testclient import TestClient
 
 from app.api.auth import require_user
 from app.api.configuration import router
-from app.config import Settings, _environment
+from app.config import Settings
+from app.configuration_loader import load_settings
 from app.database.source_registry import DatabaseSourceRegistry
 from tests.line_fixtures import configuration
 from app.configuration_sources import load_environment
@@ -27,17 +28,8 @@ def configured(tmp_path):
     def create(process=None):
         process = {'PRODUCTION_LINES_JSON': defaults.production_lines_json, 'DATABASE_SOURCES_JSON': defaults.database_sources_json,
                    'APP_DATA_SOURCE_MODE': 'demo', 'MAGIC_BOX_ENABLED': 'false', **(process or {})}
-        values, sources, _ = load_environment(tmp_path, process or {})
-        token = _environment.set(values)
-        try:
-            settings = Settings(project_root=tmp_path)
-        finally:
-            _environment.reset(token)
-        runtime = AutomationRuntime(settings)
-        runtime._sources = {item.name: sources.get(item.metadata['env'], 'default')
-                            for item in fields(Settings) if 'env' in item.metadata}
-        diagnostics = ConfigurationDiagnostics(settings, runtime, process=process or {}, sources=sources)
-        return diagnostics
+        settings = load_settings(tmp_path, process)
+        return ConfigurationDiagnostics(settings, AutomationRuntime(settings))
     return create
 
 
@@ -259,35 +251,19 @@ def test_worker_heartbeat_uses_its_own_snapshot_and_diagnostic_failure_is_isolat
     assert saved[-1]['configuration'] == {'error': '配置快照暂不可用'}
 
 
-def test_example_defaults_only_choose_demo_mode_explicitly():
+def test_example_defaults_only_choose_demo_mode_explicitly(tmp_path):
     from app.configuration_sources import read_env_file
     example = Path(__file__).resolve().parents[3] / '.env.example'
     values, errors = read_env_file(example, environment={}, interpolate=True)
     assert not errors
     assert len(values) <= 30
-    differences = set()
-    for field in fields(Settings):
-        if 'env' not in field.metadata or field.metadata['env'] not in values:
-            continue
-        token = _environment.set({})
-        try:
-            default = field.default_factory()
-        finally:
-            _environment.reset(token)
-        token = _environment.set(values)
-        try:
-            configured = field.default_factory()
-        finally:
-            _environment.reset(token)
-        if default != configured:
-            differences.add(field.metadata['env'])
+    defaults = Settings()
+    settings = load_settings(tmp_path, {key: value for key, value in values.items() if value is not None})
+    differences = {item.metadata['env'] for item in fields(Settings)
+                   if 'env' in item.metadata and getattr(defaults, item.name) != getattr(settings, item.name)}
     assert differences == {'APP_DATA_SOURCE_MODE', 'PRODUCTION_LINES_JSON', 'DATABASE_SOURCES_JSON',
                            'WORKER_SOURCE_KEY', 'FILE_SOURCE_KEY', 'DISPATCH_SOURCE_KEY'}
-    token = _environment.set({**values, 'ALARM_RETENTION_DAYS': '1'})
-    try:
-        assert Settings().alarm_retention_days == 30
-    finally:
-        _environment.reset(token)
+    assert load_settings(tmp_path, {'ALARM_RETENTION_DAYS': '1'}).alarm_retention_days == 30
 
 
 def test_invalid_hot_boolean_never_silently_disables_automation(configured):
@@ -298,13 +274,9 @@ def test_invalid_hot_boolean_never_silently_disables_automation(configured):
     assert web.runtime.inspect()['error']
 
 
-def test_empty_numeric_values_use_default_source_including_inherited_connections(configured, monkeypatch):
-    from app.modules.automation import runtime as automation_runtime
+def test_empty_numeric_values_use_default_source_including_inherited_connections(configured):
     process = {'SQLSERVER_PORT': '', 'SMTP_PORT': ''}
     web = configured(process)
-    monkeypatch.setattr(automation_runtime, 'LOADED_ENVIRONMENT', process)
-    monkeypatch.setattr(automation_runtime, 'LOADED_SOURCES', dict.fromkeys(process, 'process'))
-    web.runtime = AutomationRuntime(web.settings)
     report = web.report(worker(web))
     for key in ['SMTP_PORT']:
         row = item(report, key)

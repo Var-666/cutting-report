@@ -34,7 +34,7 @@ cd ..
 
 ```bash
 # Web API
-./.venv/bin/python -m uvicorn app.main:app --app-dir backend --reload --port 8000
+./.venv/bin/python -m uvicorn app.main:app --factory --app-dir backend --reload --port 8000
 ```
 
 ```bash

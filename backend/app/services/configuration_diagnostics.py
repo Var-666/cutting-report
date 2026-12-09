@@ -1,7 +1,7 @@
 """Compare actual immutable process snapshots with saved targets; never apply them."""
 from __future__ import annotations
 
-from dataclasses import fields, replace
+from dataclasses import replace
 from datetime import datetime, timezone
 import hashlib
 import hmac
@@ -11,10 +11,8 @@ import re
 from uuid import uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from app.config import (
-    LOADED_ENVIRONMENT, LOADED_SOURCES,
-    PROCESS_ENVIRONMENT, Settings, _environment,
-)
+from app.config import Settings
+from app.configuration_loader import ENV_FIELDS, configuration_value
 from app.configuration_sources import load_environment, resolve_external_settings
 from app.device_config import load_line_catalog
 from app.modules.automation.runtime import AutomationRuntime, HOT_SETTINGS, validate_automation_settings
@@ -24,7 +22,6 @@ from pydantic import ValidationError
 
 CATEGORIES = ["基础运行配置", "数据库连接配置", "设备及产线配置", "AI 模型配置",
               "报表与后台任务配置", "自动化及 SMTP 配置", "告警与数据保留配置", "文件服务配置", "PostgreSQL 应用状态库"]
-ENV_FIELDS = {item.name: item for item in fields(Settings) if "env" in item.metadata}
 HOT_FIELDS = {item[0] for item in HOT_SETTINGS.values()}
 SOURCE_LABELS = {"default": "程序默认值", "process": "进程环境变量", ".env": ".env",
                  "data/settings.env": "data/settings.env（管理页面保存）", "runtime": "运行时更新",
@@ -133,18 +130,17 @@ def validate_values(settings: Settings, values: dict) -> set[str]:
 
 
 class ConfigurationDiagnostics:
-    def __init__(self, settings: Settings, runtime: AutomationRuntime, *, process=None, sources=None,
+    def __init__(self, settings: Settings, runtime: AutomationRuntime, *,
                  database_runtime: DatabaseRuntime | None = None):
         self.settings = settings
         self.database_runtime = database_runtime
         self.runtime = runtime
-        self.process = dict(PROCESS_ENVIRONMENT if process is None else process)
-        self.sources = dict(LOADED_SOURCES if sources is None else sources)
-        self.startup_values = dict(LOADED_ENVIRONMENT if process is None else process)
+        self.process = settings.origin.process
+        self.sources = dict(settings.origin.sources)
         for name, item in ENV_FIELDS.items():
             value = getattr(settings, name)
             key = item.metadata["env"]
-            if isinstance(value, (int, float)) and not isinstance(value, bool) and self.startup_values.get(key) == "":
+            if isinstance(value, (int, float)) and not isinstance(value, bool) and key in settings.origin.empty_keys:
                 self.sources[key] = "default"
         self.loaded_at = datetime.now(timezone.utc).isoformat()
         self.version = uuid4().hex[:12]
@@ -181,29 +177,22 @@ class ConfigurationDiagnostics:
         values, sources = resolve_external_settings(values, sources)
         parsed = {}
         invalid = set()
-        token = _environment.set(values)
-        try:
-            for name, item in ENV_FIELDS.items():
-                key = item.metadata["env"]
-                factory = item.default_factory
-                try:
-                    if not callable(factory):
-                        raise TypeError(f'{key} 缺少配置解析函数')
-                    parsed[name] = factory()
-                except (ValueError, TypeError, AttributeError, OverflowError):
-                    invalid.add(key)
-                    parsed[name] = getattr(self.settings, name)
+        for name, item in ENV_FIELDS.items():
+            key = item.metadata["env"]
             try:
-                target = replace(self.settings, **parsed)
-            except ValueError as exc:
-                # Settings validation messages name keys; never return exception text.
-                invalid.update(item.metadata["env"] for item in ENV_FIELDS.values() if item.metadata["env"] in str(exc))
-                if not invalid:
-                    errors.append("目标配置未通过运行参数校验")
-                target = self.settings
-            invalid.update(validate_values(target, values))
-        finally:
-            _environment.reset(token)
+                parsed[name] = configuration_value(item, values)
+            except (ValueError, TypeError, AttributeError, OverflowError):
+                invalid.add(key)
+                parsed[name] = getattr(self.settings, name)
+        try:
+            target = replace(self.settings, **parsed)
+        except ValueError as exc:
+            # Settings validation messages name keys; never return exception text.
+            invalid.update(item.metadata["env"] for item in ENV_FIELDS.values() if item.metadata["env"] in str(exc))
+            if not invalid:
+                errors.append("目标配置未通过运行参数校验")
+            target = self.settings
+        invalid.update(validate_values(target, values))
         targets = {}
         for name, item in ENV_FIELDS.items():
             key = item.metadata["env"]

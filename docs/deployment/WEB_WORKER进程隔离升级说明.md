@@ -4,7 +4,7 @@
 
 | 角色 | 入口 | 职责 |
 | --- | --- | --- |
-| Web | `app.main:app`，Uvicorn workers=1 | HTTP、鉴权、查询、任务提交及下载和派发恢复 |
+| Web | `app.main:app --factory`，Uvicorn workers=1 | HTTP、鉴权、查询、任务提交及下载和派发恢复 |
 | Scheduler | `python -m app.scheduler` | 生产周期任务入队，使用 `scheduler` 租约 |
 | Consumer | `python -m app.worker` | 执行后台任务和报表，使用固定的 `worker:consumer` 租约 |
 | Automation | `python -m app.automation_worker` | 自动化计划、补偿和 SMTP，使用 `automation` 租约 |

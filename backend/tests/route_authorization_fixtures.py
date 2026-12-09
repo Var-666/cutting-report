@@ -1,6 +1,6 @@
 from fastapi.routing import APIRoute
 from app.config import Settings
-from app.main import app
+from tests.web_fixtures import app
 
 
 settings = Settings()

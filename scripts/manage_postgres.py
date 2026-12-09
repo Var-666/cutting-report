@@ -7,17 +7,17 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'backend'))
 
-from app.config import Settings
+from app.configuration_loader import load_process_settings
 from app.database.postgres import PostgresDatabase
 from app.database.postgres_migrations import apply_migrations, prepare_consumers, validate_schema, MigrationError
 
 
 def main(argv=None):
-    settings = Settings()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=('schema', 'status', 'prepare-consumers'))
     args = parser.parse_args(argv)
     try:
+        settings = load_process_settings(postgres_only=True)
         if args.action != 'status' and settings.postgres_user != 'cutting_migrator':
             raise MigrationError('维护必须显式使用cutting_migrator，不能使用正式运行账号')
         with PostgresDatabase(settings) as database:

@@ -54,7 +54,7 @@ def test_api_resolves_explicit_instances_and_public_metadata_has_no_credentials(
 
 @pytest.mark.parametrize('headers', [{}, {'X-Production-Line': 'welding'}, {'X-Production-Line': 'Cutter01'}])
 def test_client_scope_never_grants_authenticated_access(postgres_state, headers, tmp_path, monkeypatch):
-    from app.main import app
+    from tests.web_fixtures import app
     runtime = build_runtime(state_settings(configuration(tmp_path, welding=True),postgres_state), role='web')
     monkeypatch.setattr(app.state, 'runtime', runtime, raising=False)
     path = '/api/v1/welding/health' if headers.get('X-Production-Line') != 'Cutter01' else '/api/v1/alarms/status?device_id=Cutter01'

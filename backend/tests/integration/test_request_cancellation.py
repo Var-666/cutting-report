@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from app.api.auth import require_admin, require_user
 from tests.line_fixtures import cutting_settings, source_client, as_line_services
-from app.main import app
+from tests.web_fixtures import app
 from app.core.request_cancellation import (
     SqlRequestCancellationRegistry,
     SqlRequestCancelled,
