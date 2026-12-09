@@ -1,31 +1,29 @@
-"""Run the application roles together under Docker's init process."""
+"""Run the four application roles together under one supervisor."""
 from __future__ import annotations
 
 import argparse
 from contextlib import suppress
 import json
 import os
+from pathlib import Path
 import signal
-import socket
 import subprocess
 import sys
 import time
 from urllib.request import urlopen
 
+HTTP_PORT = 8000
 
-def role_commands(consumer_replicas: int, hostname: str) -> dict[str, tuple[str, ...]]:
+
+def role_commands(host: str) -> dict[str, tuple[str, ...]]:
     python = sys.executable
-    roles = {
+    return {
         'web': (python, '-m', 'uvicorn', 'app.main:app', '--app-dir', 'backend',
-                '--host', '0.0.0.0', '--port', '8000', '--workers', '1'),
+                '--host', host, '--port', str(HTTP_PORT), '--workers', '1'),
         'scheduler': (python, '-m', 'app.scheduler'),
+        'worker': (python, '-m', 'app.worker'),
         'automation': (python, '-m', 'app.automation_worker'),
     }
-    for index in range(1, consumer_replicas + 1):
-        suffix = f'-consumer-{index}'
-        identity = hostname[:64 - len(suffix)] + suffix
-        roles[identity] = (python, '-m', 'app.worker', '--instance-id', identity)
-    return roles
 
 
 def supervise(roles: dict[str, tuple[str, ...]], environment: dict[str, str]) -> int:
@@ -69,7 +67,7 @@ def supervise(roles: dict[str, tuple[str, ...]], environment: dict[str, str]) ->
 
 def health() -> int:
     try:
-        with urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3) as response:
+        with urlopen(f'http://127.0.0.1:{HTTP_PORT}/api/v1/health', timeout=3) as response:
             payload = json.load(response)
     except (OSError, ValueError):
         print('Web 或 PostgreSQL 尚未就绪', file=sys.stderr)
@@ -88,9 +86,11 @@ def main() -> int:
     if parser.parse_args().health:
         return health()
 
-    from app.config import PROCESS_ENVIRONMENT, Settings
+    from app.config import PROCESS_ENVIRONMENT, warn_deprecated_environment
 
-    return supervise(role_commands(Settings().consumer_replicas, socket.gethostname()), PROCESS_ENVIRONMENT)
+    warn_deprecated_environment()
+    host = '0.0.0.0' if Path('/.dockerenv').is_file() else '127.0.0.1'
+    return supervise(role_commands(host), PROCESS_ENVIRONMENT)
 
 
 if __name__ == '__main__':

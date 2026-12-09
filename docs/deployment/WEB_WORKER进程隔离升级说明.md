@@ -1,110 +1,74 @@
-# Web、Scheduler、Consumer、Automation 部署、扩缩容与回退
+# 应用进程部署、健康与回退
 
-仅支持同一主机的本地文件卷。Docker 部署包含应用和 PostgreSQL 两个常驻容器，应用在同一容器里运行独立角色进程，默认 1 个 Consumer。
+仅支持同一主机的本地文件卷。Docker 使用一个应用容器和一个独立的 PostgreSQL 容器。应用容器内运行四个独立进程，每种角色一个。麒麟原生部署由一个系统服务管理同一组进程。
 
-## 角色与实例
-
-| 角色 | 入口 | 数量 / 职责 |
+| 角色 | 入口 | 职责 |
 | --- | --- | --- |
-| Web | app.main:app，Uvicorn workers=1 | 单Web，HTTP、鉴权、查询及任务提交；原下载/派发恢复保留 |
-| Scheduler | python -m app.scheduler | 单Scheduler，生产周期任务入队；scheduler租约 |
-| Consumer | python -m app.worker | 1～N个Consumer，后台与报表消费；worker:实例ID租约 |
-| Automation | python -m app.automation_worker | 单Automation，计划/补偿与SMTP；automation租约 |
-| postgres | PostgreSQL 18.6 | 唯一状态库、任务队列、所有权、租约与心跳 |
+| Web | `app.main:app`，Uvicorn workers=1 | HTTP、鉴权、查询、任务提交及下载和派发恢复 |
+| Scheduler | `python -m app.scheduler` | 生产周期任务入队，使用 `scheduler` 租约 |
+| Consumer | `python -m app.worker` | 执行后台任务和报表，使用固定的 `worker:consumer` 租约 |
+| Automation | `python -m app.automation_worker` | 自动化计划、补偿和 SMTP，使用 `automation` 租约 |
+| PostgreSQL | PostgreSQL 18.6 | 状态库、任务队列、所有权、租约与心跳 |
 
-复用同一个应用镜像，后台角色不开端口。Scheduler不执行SQL报表/AI/PDF/SMTP；Consumer不调度周期任务、不启动邮件线程。自动化计划创建并关联原report_jobs，Consumer完成回调与Automation补偿通过原outbox唯一约束衔接，邮件发送未知时仍保持unknown且不自动重发。
-
-Docker 的 `app.docker_runtime` 按容器主机名和序号生成 Consumer ID，例如 `<hostname>-consumer-1`，并作为进程参数传入。重启同一容器保持 ID，重建容器时生成新 ID。原生部署为每个 Consumer 显式配置不同的 `CONSUMER_INSTANCE_ID`。实例 ID 与每次获得租约的 owner token 独立，同 ID 的第二个进程会被租约拒绝。
+后台角色不开端口。自动化计划创建并关联原 `report_jobs`，Consumer 完成回调与 Automation 补偿经原 outbox 唯一约束衔接。邮件发送结果未知时保留 unknown 状态，等待核查。
 
 ## 升级门槛与顺序
 
-**以下仅用于旧PG全局Worker协议切换。已完成切换的PG现场走[普通更新](OFFLINE_DOCKER部署说明.md#已有postgresql更新)，不重复prepare-consumers。当前版本不支持SQLite升级/导入，禁止混跑两种租约协议。**
+从按容器或实例命名租约的版本升级时，先停止全部旧应用进程并停用旧系统服务的自动重启。等待租约释放或 30 秒到期，再按[已有 PostgreSQL 更新](OFFLINE_DOCKER部署说明.md#已有postgresql更新)启动新版。新版发现仍有效的旧 Consumer 租约时会拒绝启动。升级前备份同一时点的 PostgreSQL、配置和报表文件，沿用原命名卷。
 
-1. 停止全部旧Consumer并禁用其自动重启；维护升级时同时停止其余应用角色，保留项目名、原卷和同一时点PG/配置/报表文件备份，不执行down -v。
-2. 等待旧租约释放或30秒到期，确认旧进程已停止执行。用cutting_migrator运行下面的schema命令，追加003_consumer_scaling，001_initial/002_runtime校验和保持不变。003发现有效的旧/新Consumer租约时拒绝升级。
-3. 显式运行prepare-consumers。该操作只允许cutting_migrator，拒绝任何有效Consumer租约，在事务内恢复中断后台/报表/能耗状态、保留业务ID和重试计数，并移除旧worker租约。旧无来源指纹的产线任务标为blocked/SOURCE_UNVERIFIED，不能猜测当前来源执行。此操作是停机维护，不由正常启动调用。
-4. 启动同版本Web/Scheduler/Automation和1个Consumer，验证历史记录、探针及配置，再扩至2/3个。新增实例启动只恢复失效owner，不重置其他正常实例。
+仅从旧 `worker` 全局租约协议切换时，停机后由 `cutting_migrator` 执行以下维护操作。已应用 003 迁移且已完成协议切换的部署直接走普通更新。
 
 ```bash
-# Compose维护服务使用cutting_migrator；不把维护凭据注入正式角色
 docker compose run --rm migrate python scripts/manage_postgres.py schema
-# 仅旧PG全局Worker协议切换时执行，普通更新不重复准备
 docker compose run --rm migrate python scripts/manage_postgres.py prepare-consumers
 docker compose up -d --build --remove-orphans --wait --wait-timeout 180 app
 ```
 
-若存在旧worker租约记录，新Consumer拒绝启动并提示prepare-consumers。正常应用只用无DDL权限cutting_app，不自动迁移、不双写、不回退。准备步骤会有意调整执行态，操作前保留同批PG及文件备份。
+003 保持已发布的 001/002 迁移校验和不变，发现有效的旧 Consumer 租约时拒绝升级。`prepare-consumers` 在事务内恢复中断的后台、报表和能耗状态，保留业务 ID 和重试计数，缺来源指纹的产线任务标为 `blocked/SOURCE_UNVERIFIED`，随后移除旧全局租约。恢复操作由维护账号显式执行。普通启动只用无 DDL 权限的 `cutting_app`。
 
-## Compose与离线扩缩容
+## Docker 与麒麟原生启动
 
-在 `.env` 修改 `CONSUMER_REPLICAS` 后重建应用容器。该参数决定应用容器内的 Consumer 进程数和 Web 的最小健康实例期望，默认 1，原生部署继续用它声明期望容量。扩容时以容器整体 CPU、内存、PG 连接及外部系统容量为准。
+使用 Compose 重建应用并等待四个角色就绪。
 
 ```bash
-# 将 .env 中的 CONSUMER_REPLICAS 写成需要的进程数，应用会短暂中断。
 docker compose up -d --no-deps --force-recreate --wait --wait-timeout 180 app
 docker compose ps
 docker compose logs --tail 100 app
 ```
 
-离线使用同一镜像和两份 Compose 配置。启动脚本先验证依赖镜像与 PG Schema，再重建应用容器并等待整个应用就绪。当前程序从只读的 `backend`、`frontend/dist` 和 `vendor` 挂载加载，数据库及共享文件卷沿用原部署。
+离线部署使用 `./scripts/linux/start_offline_docker.sh`。脚本会验证配套镜像和 PostgreSQL Schema，再启动应用。程序从只读的 `backend`、`frontend/dist`、`vendor` 挂载加载。
 
-```bash
-./scripts/linux/start_offline_docker.sh
-```
+麒麟原生部署使用 `./scripts/linux/start_kylin.sh` 启动整个应用。脚本委托给与容器相同的 `app.docker_runtime`。使用一个 systemd 服务并配置失败重启，升级时先停用旧的单角色服务。
 
-## 原生麒麟服务
+## 所有权、恢复与停机
 
-分别注册单Web、单Scheduler、单Automation及Consumer@实例ID系统服务，工作目录、data/reports/logs保持一致。配置只读生产数据源，状态库使用cutting_app。
+三个后台角色均沿用30秒租约/5秒心跳，Consumer 使用固定的 `worker:consumer` 租约进入 `execution_scope`。事务进入和提交用PG数据库时钟及租约共享锁校验；过期owner不能续约或提交。后台任务原子SKIP LOCKED领取，完成同时核对running、owner、claim_token及attempts代际；同产线同类普通任务部分唯一索引保留，不同产线可并行。领取量受本进程可用执行槽限制，没有预取大批任务。
 
-```bash
-./scripts/linux/start_kylin.sh web
-./scripts/linux/start_kylin.sh scheduler
-./scripts/linux/start_kylin.sh automation
-CONSUMER_INSTANCE_ID=consumer-1 ./scripts/linux/start_kylin.sh worker
-CONSUMER_INSTANCE_ID=consumer-2 ./scripts/linux/start_kylin.sh worker
-CONSUMER_INSTANCE_ID=consumer-3 ./scripts/linux/start_kylin.sh worker
-```
+Consumer启动及每5秒恢复只选择没有有效owner租约的运行任务。先锁候选行，对owner租约取不等待共享锁；续约/接管未提交的owner跳过，其余失效owner继续恢复，再以新语句快照复核并条件更新；并发领取、续约和恢复保留有效 owner 的任务。报表状态与文件元数据验证execution_owner；失败状态写入短暂失败时只重试该写入，不重跑报表或提前发失败回调，能耗保留claim_token与owner，初始化依赖既有唯一约束幂等。来源切换不改历史任务ID；告警/能耗等新任务都带来源指纹，缺失/不匹配被blocked，当前有效来源由正常调度/刷新提交新轮次；blocked不占活动容量，已确认来源的同键计划可重新入队，缺指纹旧键继续隔离。快照复用任务ID时，每次领取生成新token，旧轮次完成不能覆盖新轮次。
 
-每个Consumer服务独立设置Environment=CONSUMER_INSTANCE_ID=consumer-1等。不要把实例ID保存在共享data/settings.env，否则它会覆盖进程环境并让多个实例竞争同一身份。原生探针使用与该服务相同的环境，例如CONSUMER_INSTANCE_ID=consumer-2 PYTHONPATH=backend .venv/bin/python -m app.worker --health。
+SIGTERM后停止领取，报表执行收到取消检查，现有5秒有界等待尽量完成操作；仅在全部执行线程停止并提交完成记录后释放租约。仍有在途线程时不提前释放，进程退出/TTL与事务围栏负责接管，不能把未完成任务标成功。进程被强杀后，重启的 Consumer 在原租约失效后接管；生产禁止手工篡改租约以抢跑。
 
-## 所有权、恢复与缩容
-
-三个后台角色均沿用30秒租约/5秒心跳，Consumer按实际worker:实例ID进入execution_scope。事务进入和提交用PG数据库时钟及租约共享锁校验；过期owner不能续约或提交。后台任务原子SKIP LOCKED领取，完成同时核对running、owner、claim_token及attempts代际；同产线同类普通任务部分唯一索引保留，不同产线可并行。领取量受本实例真实执行容量限制，没有预取大批任务。
-
-Consumer启动及每5秒恢复只选择没有有效owner租约的运行任务。先锁候选行，对owner租约取不等待共享锁；续约/接管未提交的owner跳过，其余失效owner继续恢复，再以新语句快照复核并条件更新；并发领取/续约/恢复不会把正常实例任务重置。报表状态与文件元数据验证execution_owner；失败状态写入短暂失败时只重试该写入，不重跑报表或提前发失败回调，能耗保留claim_token与owner，初始化依赖既有唯一约束幂等。来源切换不改历史任务ID；告警/能耗等新任务都带来源指纹，缺失/不匹配被blocked，当前有效来源由正常调度/刷新提交新轮次；blocked不占活动容量，已确认来源的同键计划可重新入队，缺指纹旧键继续隔离。快照复用任务ID时，每次领取生成新token，旧轮次完成不能覆盖新轮次。
-
-SIGTERM后停止领取，报表执行收到取消检查，现有5秒有界等待尽量完成操作；仅在全部执行线程停止并提交完成记录后释放租约。仍有在途线程时不提前释放，进程退出/TTL与事务围栏负责接管，不能把未完成任务标成功。被强杀的实例必须等真实TTL失效，其余实例随后精确恢复；生产禁止手工篡改租约以抢跑。
-
-报表使用唯一report_id和owner隔离的内部HTML文件名及原子替换；旧实例不能覆盖新owner文件或发布其元数据。数据库回滚不撤销文件、SMTP或外部副作用。正常写入/替换失败会清理本owner临时文件；进程被强杀遗留的未引用文件/临时文件不视为已完成报告；停机维护时结合PG reports引用核对处理，不能按文件名猜测完成状态。
+报表使用唯一report_id和owner隔离的内部HTML文件名及原子替换；旧 owner 无法覆盖新 owner 的文件或发布元数据。数据库回滚不撤销文件、SMTP或外部副作用。正常写入/替换失败会清理本owner临时文件；进程被强杀遗留的未引用文件/临时文件不视为已完成报告；停机维护时结合PG reports引用核对处理，不能按文件名猜测完成状态。
 
 ## 健康、诊断与记录保留
 
 ```bash
 docker compose exec app python -m app.docker_runtime --health
 docker compose exec app python -m app.scheduler --health
+docker compose exec app python -m app.worker --health
 docker compose exec app python -m app.automation_worker --health
 ```
 
-Docker 聚合探针检查 Web、PG 及 `background_ready`。单 Consumer 探针用 `docker compose exec app python -m app.worker --health --instance-id <实际实例ID>`，实例 ID 可从 Web 健康响应的 `workers.consumer_instances` 查看。正常、退化和不可用按期望容量和有效租约判断。历史失联或停止实例不扣减健康容量，PG 故障返回 503。
+原生环境用 `./scripts/linux/start_kylin.sh --health` 检查整个应用。聚合探针检查 Web、PostgreSQL 和 `background_ready`。Consumer 探针使用稳定租约，缺失、过期或停滞时返回失败。公开健康响应保留 `workers.consumer_instances`，其中最多一条记录，并移除配置比较指纹。
 
-任一角色进程意外退出时，管理进程向其余角色发送 SIGTERM，最多等待 25 秒，然后结束应用容器，由 Docker 重启策略恢复。正常停止也先发送 SIGTERM，PostgreSQL 可继续运行。
-
-公开健康递归移除配置比较指纹；配置诊断保留旧worker字段并按实例展示consumers快照、版本与差异，实例ID不是共享配置一致性项。资源API保留worker字段，在roles中增加worker:实例ID的本进程SQL观测，不能声称全局实时计数。
-
-同实例重启复用process_leases并更新owner；Docker重建留下的历史失联记录保留，但不累积配置诊断卡片或降低健康容量。配置诊断展示当前运行/停滞实例，容量不足及当前异常仍提示。原retention只清理超过30天且无后台/报表/能耗运行任务引用的失效Consumer租约，不删除有效或仍用于恢复的owner。
+任一角色意外退出时，管理进程向其余角色发送 SIGTERM，最多等待 25 秒。Docker 或 systemd 按重启策略恢复整个应用。PostgreSQL 可继续运行。配置诊断展示当前 Consumer 的快照、版本和差异。旧实例历史保留供故障恢复，超过 30 天且没有运行任务引用的租约由保留任务清理。
 
 ## 容量与连接预算
 
-CONSUMER_OPERATION_CONCURRENCY默认4、CONSUMER_ANALYSIS_CONCURRENCY默认10，各允许1–32，都是每实例本地容量；每实例另有1报表线程。增加副本不改变共享SQL全局12、每源/产线配额，LLM默认全局10、未提升优先级的后台上限5、前台优先，PDF仍是共享Chromium执行锁。不得为每个实例使用不同协调目录或不同共享容量配置。
+Consumer 保留 4 个普通任务槽、10 个分析槽和 1 个报表线程。程序统一维护这些槽位。SQL、模型和 PDF 保留各自的共享限额。四个应用进程各自复用默认上限为 4 的 PostgreSQL 连接池，合计上限为 16，另给探针及维护操作预留连接。生产 SQL、模型、SMTP 和 PDF 等外部等待位于状态库事务外。
 
-每角色独立复用有界PG池，默认0–4。N个Consumer时应用池总上限4×(N+3)：1/2/3实例分别16/20/24；另给短健康探针及维护连接留余量。慢生产SQL、模型、SMTP/PDF不持有PG事务或行锁。外部MySQL池也按实例独立，现场需同时评估空闲池连接和源库连接预算。没有新增PgBouncer、队列、容量框架或跨主机锁。
+验证与容量观测见[并发与队列容量验证](PostgreSQL并发与队列容量验证.md)。快照活动上限 64 与后台队列 pending 阈值 256 沿用现有值。
 
-池上限4/8/12、满执行槽与三个真实Consumer、长事务锁竞争、池耗尽和自然TTL崩溃恢复的实测见[并发与队列容量验证](PostgreSQL并发与队列容量验证.md)。快照活动上限64与后台pending阈值256保持不变；调整前先检查持续拒绝/积压、任务年龄、消费能力和外部资源等待，不能随产线数盲目扩容。
+## 回退
 
-## 验证与回退
-
-隔离验证范围、连接与队列观测见[容量验证](PostgreSQL并发与队列容量验证.md)。测试证明领取、租约、恢复和配额边界，不承诺生产线性加速或现场迁移成功。
-
-如果只切换了容器布局，先停止新应用。确认旧程序、镜像和 Compose 与当前 PG Schema 兼容后，可从保留的旧部署目录重新启动旧服务，继续使用同一批卷。
-
-回退必须先停止所有新Consumer及其余角色，确认退出并保留同批PG/配置/文件备份，处理未完成任务和未知副作用，再恢复匹配P6的PG备份及源码/镜像。003新增Schema版本使旧二进制拒绝启动；不能只换镜像或删除版本行来宣称已回退。需要保留升级后业务数据时须单独制定回迁流程，不擅自覆盖。更早SQLite版本也不能只换连接字符串恢复。
+先停止新应用，再确认旧程序、镜像和 Compose 与当前 PostgreSQL Schema 兼容。保留同一时点的数据库、配置与文件备份，核对未完成任务和未知外部结果。回退到 003 以前的版本需要匹配的数据库备份。保留升级后业务数据时需要单独制定回迁流程。

@@ -2,13 +2,12 @@ from __future__ import annotations
 
 import os
 import ipaddress
-import re
-import socket
+import logging
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from app.configuration_sources import load_environment
+from app.configuration_sources import DEFAULT_ENERGY_API_URL, EXTERNAL_SWITCHES, PAGE_OWNED_SWITCHES, load_environment, resolve_external_settings
 
 from app.device_config import ProductionLineInstance
 from app.models.sso import account_bindings, http_url
@@ -18,9 +17,41 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 RUNTIME_SETTINGS_ENV_PATH = PROJECT_ROOT / "data" / "settings.env"
 PROCESS_ENVIRONMENT = dict(os.environ)
 # Keep the deployed precedence, including settings.env overriding process variables.
-LOADED_ENVIRONMENT, LOADED_SOURCES, LOAD_ERRORS = load_environment(PROJECT_ROOT, PROCESS_ENVIRONMENT)
+_STARTUP_VALUES, _STARTUP_SOURCES, LOAD_ERRORS = load_environment(PROJECT_ROOT, PROCESS_ENVIRONMENT)
+LOADED_ENVIRONMENT, LOADED_SOURCES = resolve_external_settings(_STARTUP_VALUES, _STARTUP_SOURCES)
 os.environ.update(LOADED_ENVIRONMENT)
 _environment = ContextVar("configuration_environment", default=LOADED_ENVIRONMENT)
+
+
+DEPRECATED_ENV_KEYS = frozenset({
+    'ALARM_MONITOR_BATCH_SIZE', 'ALARM_MONITOR_INTERVAL_SECONDS', 'ALARM_REOPEN_DEBOUNCE_MINUTES',
+    'ALARM_RETENTION_DAYS', 'ANALYSIS_RETENTION_DAYS', 'APP_DEMO_MODE', 'APP_HOST', 'APP_PORT', 'AUDIT_RETENTION_DAYS',
+    'CHART_TOP_N', 'CONSUMER_ANALYSIS_CONCURRENCY', 'CONSUMER_INSTANCE_ID',
+    'CONSUMER_OPERATION_CONCURRENCY', 'CONSUMER_REPLICAS', 'DISPATCH_RETENTION_DAYS',
+    'ENERGY_ALLOW_INTERPOLATION', 'ENERGY_API_TIMEOUT_SECONDS', 'ENERGY_ELECTRICITY_FACTOR',
+    'ENERGY_ELECTRICITY_UNIT', 'ENERGY_GAS_FACTOR', 'ENERGY_GAS_UNIT', 'ENERGY_NEW_MAX_GAP_SECONDS',
+    'ENERGY_REPORT_MAX_GAP_SECONDS', 'ENERGY_SAMPLING_CHANGE_AT', 'FILE_DOWNLOAD_MAX_BYTES',
+    'FILE_DOWNLOAD_RETENTION_DAYS', 'FILE_DOWNLOAD_TIMEOUT_SECONDS', 'HTTP_ANALYSIS_MAX_CONCURRENT',
+    'HTTP_AUTH_MAX_CONCURRENT', 'HTTP_MAX_WAITERS', 'HTTP_PDF_MAX_CONCURRENT',
+    'HTTP_QUERY_MAX_CONCURRENT', 'HTTP_SNAPSHOT_MAX_CONCURRENT', 'LLM_MAX_CONCURRENT',
+    'LLM_MAX_INPUT_CHARS', 'LLM_MAX_OUTPUT_CHARS', 'LLM_QUEUE_TIMEOUT_SECONDS', 'LLM_TIMEOUT_SECONDS',
+    'MAGIC_BOX_CONFIG_CACHE_SECONDS', 'MAGIC_BOX_OPERATION_TIMEOUT_SECONDS',
+    'MAGIC_BOX_TIMEOUT_SECONDS', 'MYSQL_DEFAULT_MAX_CONCURRENT', 'OPERATIONS_INCIDENT_RETENTION_DAYS',
+    'OPERATIONS_LOG_RETENTION_DAYS', 'PDF_RENDER_TIMEOUT_SECONDS', 'POSTGRES_CONNECT_TIMEOUT_SECONDS',
+    'POSTGRES_POOL_MAX_SIZE', 'POSTGRES_POOL_MIN_SIZE', 'REPORT_MAX_DETAIL_ROWS',
+    'REPORT_OPERATION_TIMEOUT_SECONDS', 'REPORT_RETENTION_DAYS', 'REPORT_WORKER_POLL_SECONDS',
+    'REPORT_WORKER_STALL_TIMEOUT_SECONDS', 'RETENTION_CLEANUP_BATCH_SIZE',
+    'RETENTION_CLEANUP_INTERVAL_HOURS', 'SQLSERVER_DEFAULT_MAX_CONCURRENT', 'SQL_GLOBAL_MAX_CONCURRENT',
+    'SQL_GLOBAL_MAX_WAITERS', 'SQL_LINE_MAX_CONCURRENT', 'SQL_QUEUE_TIMEOUT_SECONDS',
+})
+
+
+def warn_deprecated_environment() -> None:
+    keys = DEPRECATED_ENV_KEYS.intersection(_STARTUP_VALUES)
+    keys |= {key for key in EXTERNAL_SWITCHES.intersection(_STARTUP_VALUES)
+             if key not in PAGE_OWNED_SWITCHES or _STARTUP_SOURCES.get(key) != 'data/settings.env'}
+    if keys:
+        logging.getLogger(__name__).warning('以下环境变量已废弃并忽略：%s', ', '.join(sorted(keys)))
 
 
 def configuration_field(key, factory, *, hidden=False):
@@ -54,11 +85,8 @@ class Settings:
     energy_connected: bool = False
     project_root: Path = PROJECT_ROOT
     app_env: str = configuration_field("APP_ENV", lambda: _environment.get().get("APP_ENV", "development"))
-    app_host: str = configuration_field("APP_HOST", lambda: _environment.get().get("APP_HOST", "127.0.0.1"))
-    app_port: int = configuration_field("APP_PORT", lambda: _as_int("APP_PORT", 8000))
     timezone: str = configuration_field("APP_TIMEZONE", lambda: _environment.get().get("APP_TIMEZONE", "Asia/Shanghai"))
     app_version: str = configuration_field("APP_VERSION", lambda: _environment.get().get("APP_VERSION", "0.1.0"))
-    demo_mode: bool = configuration_field("APP_DEMO_MODE", lambda: _as_bool("APP_DEMO_MODE", True))
     data_source_mode: str = configuration_field("APP_DATA_SOURCE_MODE", lambda: _environment.get().get("APP_DATA_SOURCE_MODE", "").strip().lower())
     cors_origins: tuple[str, ...] = configuration_field("APP_CORS_ORIGINS", lambda: tuple(
         item.strip()
@@ -81,22 +109,22 @@ class Settings:
     postgres_database: str = configuration_field('POSTGRES_DATABASE', lambda: _environment.get().get('POSTGRES_DATABASE', 'cutting_report'))
     postgres_user: str = configuration_field('POSTGRES_USER', lambda: _environment.get().get('POSTGRES_USER', 'cutting_app'))
     postgres_password: str = configuration_field('POSTGRES_PASSWORD', lambda: _environment.get().get('POSTGRES_PASSWORD', ''), hidden=True)
-    postgres_pool_min_size: int = configuration_field('POSTGRES_POOL_MIN_SIZE', lambda: _as_int('POSTGRES_POOL_MIN_SIZE', 0))
-    postgres_pool_max_size: int = configuration_field('POSTGRES_POOL_MAX_SIZE', lambda: _as_int('POSTGRES_POOL_MAX_SIZE', 4))
-    postgres_connect_timeout_seconds: int = configuration_field('POSTGRES_CONNECT_TIMEOUT_SECONDS', lambda: _as_int('POSTGRES_CONNECT_TIMEOUT_SECONDS', 5))
+    postgres_pool_min_size: int = 0
+    postgres_pool_max_size: int = 4
+    postgres_connect_timeout_seconds: int = 5
 
-    sql_global_max_concurrent: int = configuration_field('SQL_GLOBAL_MAX_CONCURRENT', lambda: _as_int('SQL_GLOBAL_MAX_CONCURRENT', 12))
-    sql_global_max_waiters: int = configuration_field('SQL_GLOBAL_MAX_WAITERS', lambda: _as_int('SQL_GLOBAL_MAX_WAITERS', 32))
-    sql_queue_timeout_seconds: float = configuration_field('SQL_QUEUE_TIMEOUT_SECONDS', lambda: _as_float('SQL_QUEUE_TIMEOUT_SECONDS', 5))
-    sqlserver_default_max_concurrent: int = configuration_field('SQLSERVER_DEFAULT_MAX_CONCURRENT', lambda: _as_int('SQLSERVER_DEFAULT_MAX_CONCURRENT', 6))
-    mysql_default_max_concurrent: int = configuration_field('MYSQL_DEFAULT_MAX_CONCURRENT', lambda: _as_int('MYSQL_DEFAULT_MAX_CONCURRENT', 4))
-    sql_line_max_concurrent: int = configuration_field('SQL_LINE_MAX_CONCURRENT', lambda: _as_int('SQL_LINE_MAX_CONCURRENT', 2))
-    http_query_max_concurrent: int = configuration_field('HTTP_QUERY_MAX_CONCURRENT', lambda: _as_int('HTTP_QUERY_MAX_CONCURRENT', 12))
-    http_snapshot_max_concurrent: int = configuration_field('HTTP_SNAPSHOT_MAX_CONCURRENT', lambda: _as_int('HTTP_SNAPSHOT_MAX_CONCURRENT', 4))
-    http_analysis_max_concurrent: int = configuration_field('HTTP_ANALYSIS_MAX_CONCURRENT', lambda: _as_int('HTTP_ANALYSIS_MAX_CONCURRENT', 10))
-    http_pdf_max_concurrent: int = configuration_field('HTTP_PDF_MAX_CONCURRENT', lambda: _as_int('HTTP_PDF_MAX_CONCURRENT', 2))
-    http_auth_max_concurrent: int = configuration_field('HTTP_AUTH_MAX_CONCURRENT', lambda: _as_int('HTTP_AUTH_MAX_CONCURRENT', 8))
-    http_max_waiters: int = configuration_field('HTTP_MAX_WAITERS', lambda: _as_int('HTTP_MAX_WAITERS', 32))
+    sql_global_max_concurrent: int = 12
+    sql_global_max_waiters: int = 32
+    sql_queue_timeout_seconds: float = 5.0
+    sqlserver_default_max_concurrent: int = 6
+    mysql_default_max_concurrent: int = 4
+    sql_line_max_concurrent: int = 2
+    http_query_max_concurrent: int = 12
+    http_snapshot_max_concurrent: int = 4
+    http_analysis_max_concurrent: int = 10
+    http_pdf_max_concurrent: int = 2
+    http_auth_max_concurrent: int = 8
+    http_max_waiters: int = 32
 
     leadership_report_cache_seconds: int = configuration_field("LEADERSHIP_REPORT_CACHE_SECONDS", lambda: _as_int(
         "LEADERSHIP_REPORT_CACHE_SECONDS", 600
@@ -116,31 +144,29 @@ class Settings:
 
     # 能管平台只读接入。仪表绑定、计量边界和单位必须由现场确认。
     energy_api_enabled: bool = configuration_field("ENERGY_API_ENABLED", lambda: _as_bool("ENERGY_API_ENABLED", False))
-    energy_api_base_url: str = configuration_field("ENERGY_API_BASE_URL", lambda: _environment.get().get("ENERGY_API_BASE_URL", "http://10.147.0.38:10091"))
+    energy_api_base_url: str = configuration_field("ENERGY_API_BASE_URL", lambda: _environment.get().get("ENERGY_API_BASE_URL", DEFAULT_ENERGY_API_URL))
     energy_api_username: str = configuration_field("ENERGY_API_USERNAME", lambda: _environment.get().get("ENERGY_API_USERNAME", "").strip())
     energy_api_password: str = configuration_field("ENERGY_API_PASSWORD", lambda: _environment.get().get("ENERGY_API_PASSWORD", ""), hidden=True)
-    energy_api_timeout: float = configuration_field("ENERGY_API_TIMEOUT_SECONDS", lambda: _as_float("ENERGY_API_TIMEOUT_SECONDS", 10))
+    energy_api_timeout: float = 10.0
     energy_equipment_ids: tuple[str, ...] = ()
     energy_gas_parameter_id: str = ""
     energy_electricity_parameter_ids: tuple[str, ...] = ()
-    energy_gas_unit: str = configuration_field("ENERGY_GAS_UNIT", lambda: _environment.get().get("ENERGY_GAS_UNIT", "Nm³").strip())
-    energy_electricity_unit: str = configuration_field("ENERGY_ELECTRICITY_UNIT", lambda: _environment.get().get("ENERGY_ELECTRICITY_UNIT", "kWh").strip())
+    energy_gas_unit: str = 'Nm³'
+    energy_electricity_unit: str = 'kWh'
     # 平台 Mv 已乘读数因子；以下仅用于经确认的单位转换，禁止再次乘 CT/PT。
-    energy_gas_factor: str = configuration_field("ENERGY_GAS_FACTOR", lambda: _environment.get().get("ENERGY_GAS_FACTOR", "1"))
-    energy_electricity_factor: str = configuration_field("ENERGY_ELECTRICITY_FACTOR", lambda: _environment.get().get("ENERGY_ELECTRICITY_FACTOR", "1"))
+    energy_gas_factor: str = '1'
+    energy_electricity_factor: str = '1'
     energy_max_gap_seconds: int = configuration_field("ENERGY_MAX_GAP_SECONDS", lambda: _as_int("ENERGY_MAX_GAP_SECONDS", 300))
-    energy_allow_interpolation: bool = configuration_field("ENERGY_ALLOW_INTERPOLATION", lambda: _as_bool("ENERGY_ALLOW_INTERPOLATION", True))
+    energy_allow_interpolation: bool = True
     # 留空不启用新规则；时间按 APP_TIMEZONE 解释，也可显式附带时区。
-    energy_sampling_change_at: str = configuration_field("ENERGY_SAMPLING_CHANGE_AT", lambda: _environment.get().get(
-        "ENERGY_SAMPLING_CHANGE_AT", "2026-09-04T00:00:00+08:00"
-    ).strip())
-    energy_new_max_gap_seconds: int = configuration_field("ENERGY_NEW_MAX_GAP_SECONDS", lambda: _as_int("ENERGY_NEW_MAX_GAP_SECONDS", 180))
+    energy_sampling_change_at: str = '2026-09-04T00:00:00+08:00'
+    energy_new_max_gap_seconds: int = 180
 
     # 统一设备能耗报表：当前仪表组只归属一台物理设备。多个值仅用于
     # 同一设备在 TASK.MACHINE_NO 中的历史别名，不能混入另一台设备。
     energy_report_equipment_ids: tuple[str, ...] = ()
     energy_report_electricity_parameter_ids: tuple[str, ...] = ()
-    energy_report_max_gap_seconds: int = configuration_field("ENERGY_REPORT_MAX_GAP_SECONDS", lambda: _as_int("ENERGY_REPORT_MAX_GAP_SECONDS", 1800))
+    energy_report_max_gap_seconds: int = 1800
 
     worker_database_auth_enabled: bool = configuration_field("WORKER_DATABASE_AUTH_ENABLED", lambda: _as_bool(
         "WORKER_DATABASE_AUTH_ENABLED", False
@@ -162,11 +188,11 @@ class Settings:
     file_http_base_url: str = configuration_field("FILE_HTTP_BASE_URL", lambda: _environment.get().get("FILE_HTTP_BASE_URL", "http://10.147.0.17:8800").strip())
     file_http_authorization: str = configuration_field("FILE_HTTP_AUTHORIZATION", lambda: _environment.get().get("FILE_HTTP_AUTHORIZATION", ""), hidden=True)
     file_http_cookie: str = configuration_field("FILE_HTTP_COOKIE", lambda: _environment.get().get("FILE_HTTP_COOKIE", ""), hidden=True)
-    file_download_timeout: float = configuration_field("FILE_DOWNLOAD_TIMEOUT_SECONDS", lambda: _as_float("FILE_DOWNLOAD_TIMEOUT_SECONDS", 60))
-    file_download_max_bytes: int = configuration_field("FILE_DOWNLOAD_MAX_BYTES", lambda: _as_int("FILE_DOWNLOAD_MAX_BYTES", 52428800))
+    file_download_timeout: float = 60.0
+    file_download_max_bytes: int = 52_428_800
     # Successful downloads are kept on disk for this many days. Set to 0 to
     # disable automatic physical-file cleanup while retaining all audit rows.
-    file_download_retention_days: int = configuration_field("FILE_DOWNLOAD_RETENTION_DAYS", lambda: _as_int("FILE_DOWNLOAD_RETENTION_DAYS", 7))
+    file_download_retention_days: int = 7
     file_server_host: str = configuration_field("FILE_SERVER_HOST", lambda: _environment.get().get("FILE_SERVER_HOST", "10.147.0.33").strip())
     file_server_physical_root: str = configuration_field("FILE_SERVER_PHYSICAL_ROOT", lambda: _environment.get().get(
         "FILE_SERVER_PHYSICAL_ROOT", r"D:\File"
@@ -176,60 +202,48 @@ class Settings:
     magic_box_callback_allowed_ips: tuple[str, ...] = configuration_field("MAGIC_BOX_CALLBACK_ALLOWED_IPS", lambda: tuple(
         value.strip() for value in _environment.get().get("MAGIC_BOX_CALLBACK_ALLOWED_IPS", "").split(",") if value.strip()
     ))
-    magic_box_timeout: float = configuration_field("MAGIC_BOX_TIMEOUT_SECONDS", lambda: _as_float("MAGIC_BOX_TIMEOUT_SECONDS", 60))
-    magic_box_operation_timeout: float = configuration_field("MAGIC_BOX_OPERATION_TIMEOUT_SECONDS", lambda: _as_float("MAGIC_BOX_OPERATION_TIMEOUT_SECONDS", 180))
-    magic_box_config_cache_seconds: int = configuration_field("MAGIC_BOX_CONFIG_CACHE_SECONDS", lambda: _as_int(
-        "MAGIC_BOX_CONFIG_CACHE_SECONDS", 60
-    ))
+    magic_box_timeout: float = 60.0
+    magic_box_operation_timeout: float = 180.0
+    magic_box_config_cache_seconds: int = 60
 
     llm_enabled: bool = configuration_field("LLM_ENABLED", lambda: _as_bool("LLM_ENABLED", False))
     llm_api_key: str = configuration_field("LLM_API_KEY", lambda: _environment.get().get("LLM_API_KEY", ""))
     llm_base_url: str = configuration_field("LLM_BASE_URL", lambda: _environment.get().get("LLM_BASE_URL", ""))
     llm_model: str = configuration_field("LLM_MODEL", lambda: _environment.get().get("LLM_MODEL", ""))
-    llm_timeout: float = configuration_field("LLM_TIMEOUT_SECONDS", lambda: _as_float("LLM_TIMEOUT_SECONDS", 180))
-    llm_max_input_chars: int = configuration_field("LLM_MAX_INPUT_CHARS", lambda: _as_int("LLM_MAX_INPUT_CHARS", 500_000))
-    llm_max_output_chars: int = configuration_field("LLM_MAX_OUTPUT_CHARS", lambda: _as_int("LLM_MAX_OUTPUT_CHARS", 50_000))
-    llm_max_concurrent: int = configuration_field("LLM_MAX_CONCURRENT", lambda: _as_int("LLM_MAX_CONCURRENT", 10))
-    llm_queue_timeout_seconds: float = configuration_field("LLM_QUEUE_TIMEOUT_SECONDS", lambda: _as_float("LLM_QUEUE_TIMEOUT_SECONDS", 120))
+    llm_timeout: float = 180.0
+    llm_max_input_chars: int = 500_000
+    llm_max_output_chars: int = 50_000
+    llm_max_concurrent: int = 10
+    llm_queue_timeout_seconds: float = 120.0
 
     # 告警源沿用生产数据库，设备范围由目录提供。
     alarm_monitor_enabled: bool = configuration_field("ALARM_MONITOR_ENABLED", lambda: _as_bool("ALARM_MONITOR_ENABLED", False))
-    alarm_monitor_interval_seconds: int = configuration_field("ALARM_MONITOR_INTERVAL_SECONDS", lambda: _as_int(
-        "ALARM_MONITOR_INTERVAL_SECONDS", 300
-    ))
+    alarm_monitor_interval_seconds: int = 300
     alarm_monitor_machine_nos: tuple[str, ...] = ()
     alarm_monitor_start_at: str = ""
-    alarm_reopen_debounce_minutes: int = configuration_field("ALARM_REOPEN_DEBOUNCE_MINUTES", lambda: _as_int(
-        "ALARM_REOPEN_DEBOUNCE_MINUTES", 10
-    ))
-    alarm_monitor_batch_size: int = configuration_field("ALARM_MONITOR_BATCH_SIZE", lambda: _as_int("ALARM_MONITOR_BATCH_SIZE", 500))
+    alarm_reopen_debounce_minutes: int = 10
+    alarm_monitor_batch_size: int = 500
 
     # Unified operational-data retention. A value of 0 disables cleanup for
     # that category without disabling the remaining policies.
-    operations_log_retention_days: int = configuration_field("OPERATIONS_LOG_RETENTION_DAYS", lambda: max(1, min(90, _as_int("OPERATIONS_LOG_RETENTION_DAYS", 14))))
-    operations_incident_retention_days: int = configuration_field("OPERATIONS_INCIDENT_RETENTION_DAYS", lambda: max(1, _as_int("OPERATIONS_INCIDENT_RETENTION_DAYS", 180)))
-    report_retention_days: int = configuration_field("REPORT_RETENTION_DAYS", lambda: _as_int("REPORT_RETENTION_DAYS", 365))
-    analysis_retention_days: int = configuration_field("ANALYSIS_RETENTION_DAYS", lambda: _as_int("ANALYSIS_RETENTION_DAYS", 90))
-    alarm_retention_days: int = configuration_field("ALARM_RETENTION_DAYS", lambda: _as_int("ALARM_RETENTION_DAYS", 30))
-    dispatch_retention_days: int = configuration_field("DISPATCH_RETENTION_DAYS", lambda: _as_int("DISPATCH_RETENTION_DAYS", 365))
-    audit_retention_days: int = configuration_field("AUDIT_RETENTION_DAYS", lambda: _as_int("AUDIT_RETENTION_DAYS", 730))
-    retention_cleanup_interval_hours: int = configuration_field("RETENTION_CLEANUP_INTERVAL_HOURS", lambda: _as_int(
-        "RETENTION_CLEANUP_INTERVAL_HOURS", 24
-    ))
-    retention_cleanup_batch_size: int = configuration_field("RETENTION_CLEANUP_BATCH_SIZE", lambda: _as_int(
-        "RETENTION_CLEANUP_BATCH_SIZE", 500
-    ))
+    operations_log_retention_days: int = 14
+    operations_incident_retention_days: int = 180
+    report_retention_days: int = 365
+    analysis_retention_days: int = 90
+    alarm_retention_days: int = 30
+    dispatch_retention_days: int = 365
+    audit_retention_days: int = 730
+    retention_cleanup_interval_hours: int = 24
+    retention_cleanup_batch_size: int = 500
 
-    report_max_detail_rows: int = configuration_field("REPORT_MAX_DETAIL_ROWS", lambda: _as_int("REPORT_MAX_DETAIL_ROWS", 1000))
-    chart_top_n: int = configuration_field("CHART_TOP_N", lambda: _as_int("CHART_TOP_N", 20))
-    worker_poll_seconds: float = configuration_field("REPORT_WORKER_POLL_SECONDS", lambda: _as_float("REPORT_WORKER_POLL_SECONDS", 0.5))
-    consumer_replicas: int = configuration_field('CONSUMER_REPLICAS', lambda: _as_int('CONSUMER_REPLICAS', 1))
-    consumer_instance_id: str = configuration_field('CONSUMER_INSTANCE_ID', lambda: _environment.get().get('CONSUMER_INSTANCE_ID', ''))
-    consumer_operation_concurrency: int = configuration_field('CONSUMER_OPERATION_CONCURRENCY', lambda: _as_int('CONSUMER_OPERATION_CONCURRENCY', 4))
-    consumer_analysis_concurrency: int = configuration_field('CONSUMER_ANALYSIS_CONCURRENCY', lambda: _as_int('CONSUMER_ANALYSIS_CONCURRENCY', 10))
-    worker_stall_timeout_seconds: float = configuration_field("REPORT_WORKER_STALL_TIMEOUT_SECONDS", lambda: _as_float("REPORT_WORKER_STALL_TIMEOUT_SECONDS", 900))
-    report_operation_timeout_seconds: float = configuration_field("REPORT_OPERATION_TIMEOUT_SECONDS", lambda: _as_float("REPORT_OPERATION_TIMEOUT_SECONDS", 900))
-    pdf_render_timeout_seconds: float = configuration_field("PDF_RENDER_TIMEOUT_SECONDS", lambda: _as_float("PDF_RENDER_TIMEOUT_SECONDS", 120))
+    report_max_detail_rows: int = 1000
+    chart_top_n: int = 20
+    worker_poll_seconds: float = 0.5
+    consumer_operation_concurrency: int = 4
+    consumer_analysis_concurrency: int = 10
+    worker_stall_timeout_seconds: float = 900.0
+    report_operation_timeout_seconds: float = 900.0
+    pdf_render_timeout_seconds: float = 120.0
     automation_enabled: bool = configuration_field("AUTOMATION_ENABLED", lambda: _as_bool("AUTOMATION_ENABLED", True))
     automation_scan_seconds: float = configuration_field("AUTOMATION_SCAN_SECONDS", lambda: _as_float("AUTOMATION_SCAN_SECONDS", 15))
     email_retry_base_seconds: int = configuration_field("EMAIL_RETRY_BASE_SECONDS", lambda: _as_int("EMAIL_RETRY_BASE_SECONDS", 60))
@@ -269,10 +283,6 @@ class Settings:
                 ipaddress.ip_address(value)
             except ValueError:
                 raise ValueError('MAGIC_BOX_CALLBACK_ALLOWED_IPS 必须为具体IP地址，多个地址以逗号分隔') from None
-        if self.consumer_replicas < 1:
-            raise ValueError('CONSUMER_REPLICAS 必须至少为1')
-        if self.consumer_instance_id and not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,63}', self.consumer_instance_id):
-            raise ValueError('CONSUMER_INSTANCE_ID 必须是1–64位字母、数字、点、下划线或连字符')
         for name in ('consumer_operation_concurrency', 'consumer_analysis_concurrency'):
             if not 1 <= getattr(self, name) <= 32:
                 raise ValueError(f'{name.upper()} 必须在1到32之间')
@@ -313,11 +323,8 @@ class Settings:
             raise ValueError("MAGIC_BOX_OPERATION_TIMEOUT_SECONDS 必须在 5 到 1800 秒之间")
         if self.data_source_mode not in {"", "demo", "sqlserver"}:
             raise ValueError("APP_DATA_SOURCE_MODE 必须是 demo 或 sqlserver；Excel 数据源已移除，请使用 SQL Server")
-        if (
-            self.app_env.strip().lower() in {"production", "prod"}
-            and self.demo_mode and not self.data_source_mode
-        ):
-            raise ValueError("生产环境禁止隐式演示数据；使用演示数据必须显式设置 APP_DATA_SOURCE_MODE=demo")
+        if self.app_env.strip().lower() in {'production', 'prod'} and not self.data_source_mode:
+            raise ValueError('生产环境必须显式设置 APP_DATA_SOURCE_MODE 为 sqlserver 或 demo')
 
     @property
     def data_dir(self) -> Path:
@@ -349,8 +356,7 @@ class Settings:
 
     @property
     def effective_data_source_mode(self) -> str:
-        mode = self.data_source_mode or ("demo" if self.demo_mode else "sqlserver")
-        return mode
+        return self.data_source_mode or 'demo'
 
     def ensure_runtime_dirs(self) -> None:
         for path in (self.data_dir, self.reports_dir, self.logs_dir):
@@ -373,11 +379,3 @@ def settings_for_line(base: Settings, line: ProductionLineInstance, source_finge
         alarm_monitor_start_at=line.alarm.start_at if line.alarm else "",
         weld_enabled=line.enabled, weld_db_timezone=line.timezone,
     )
-
-
-def consumer_identity(configuration: Settings) -> str:
-    if configuration.consumer_instance_id:
-        return configuration.consumer_instance_id
-    if Path('/.dockerenv').is_file():
-        return socket.gethostname()
-    raise ValueError('原生 Consumer 必须显式设置 CONSUMER_INSTANCE_ID；同机各实例使用不同值')

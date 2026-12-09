@@ -1,5 +1,6 @@
 from datetime import UTC, datetime, timedelta
 
+from app.database.coordination import CONSUMER_INSTANCE, CONSUMER_LEASE
 from app.models.operations import IncidentFilters
 from app.runtime.application import build_runtime
 
@@ -33,7 +34,7 @@ def test_consumer_shortfall_and_lease_recovery_use_distinct_instance_evidence(po
         worker, = [row for row in service.status()['roles'] if row['role'] == 'worker']
         assert worker['state'] == 'abnormal' and worker['detail'] == 'capacity_shortfall'
         repo.record([dict(timestamp=now, error_code='EXECUTION_LEASE_LOST', component='leases', role='worker',
-                          instance_id='consumer-a', resource_id='consumer-a', level='ERROR', message='执行租约失效')])
+                          instance_id=CONSUMER_INSTANCE, resource_id=CONSUMER_INSTANCE, level='ERROR', message='执行租约失效')])
         sample()
         assert not incidents('CONSUMER_CAPACITY')
         sample()
@@ -41,19 +42,13 @@ def test_consumer_shortfall_and_lease_recovery_use_distinct_instance_evidence(po
         lease, = incidents('EXECUTION_LEASE_LOST')
         assert capacity['status'] == lease['status'] == 'open'
 
-        owner = runtime.coordination.acquire('worker:consumer-b', ttl=30)
-        assert runtime.coordination.renew('worker:consumer-b', owner, ttl=30, status={'report_alive': True})
+        owner = runtime.coordination.acquire(CONSUMER_LEASE, ttl=30)
+        assert runtime.coordination.renew(CONSUMER_LEASE, owner, ttl=30, status={'report_alive': True})
         sample()
         assert repo.get(capacity['incident_id'])['status'] == 'open'
+        assert repo.get(lease['incident_id'])['status'] == 'open'
         sample()
         assert repo.get(capacity['incident_id'])['status'] == 'recovered'
-        assert repo.get(lease['incident_id'])['status'] == 'open'
-
-        owner = runtime.coordination.acquire('worker:consumer-a', ttl=30)
-        assert runtime.coordination.renew('worker:consumer-a', owner, ttl=30, status={'report_alive': True})
-        sample()
-        assert repo.get(lease['incident_id'])['status'] == 'open'
-        sample()
         assert repo.get(lease['incident_id'])['status'] == 'recovered'
     finally:
         runtime.database_runtime.close()
@@ -87,40 +82,30 @@ def test_consumer_health_sampling_ignores_historical_leases(postgres_state, monk
         return {row['instance_id']: row for row in rows if row['role'] == 'worker'}
 
     try:
-        for instance in ('historical', 'existing-incident', 'recent', 'stopped', 'healthy'):
-            lease = f'worker:{instance}'
-            owner = runtime.coordination.acquire(lease, ttl=30)
-            assert runtime.coordination.renew(lease, owner, ttl=30, status={'report_alive': True})
-            if instance == 'stopped':
-                runtime.coordination.release(lease, owner)
+        old = runtime.coordination.acquire('worker:historical', ttl=30)
+        runtime.coordination.release('worker:historical', old)
+        owner = runtime.coordination.acquire(CONSUMER_LEASE, ttl=30)
+        assert runtime.coordination.renew(CONSUMER_LEASE, owner, ttl=30, status={'report_alive': True})
         with database.connect() as connection:
-            connection.execute("""UPDATE process_leases SET expires_at=EXTRACT(EPOCH FROM clock_timestamp())-1
-                WHERE name IN ('worker:historical','worker:existing-incident','worker:recent')""")
-            connection.execute("""UPDATE process_leases SET heartbeat_at=heartbeat_at-3600,expires_at=expires_at-3600
-                WHERE name IN ('worker:historical','worker:existing-incident')""")
-        repo.record([dict(timestamp=clock, error_code='PROCESS_UNHEALTHY', component='health', role='worker',
-                          instance_id='existing-incident', resource_id='existing-incident', level='ERROR', message='失联')])
+            connection.execute("UPDATE process_leases SET expires_at=EXTRACT(EPOCH FROM clock_timestamp())-1 WHERE name=%s", (CONSUMER_LEASE,))
 
         sample()
         sample()
         incidents = health_incidents()
-        assert set(incidents) == {'existing-incident', 'recent'}
-        assert incidents['existing-incident']['occurrences'] == 1
-        assert incidents['existing-incident']['status'] == incidents['recent']['status'] == 'open'
-        assert not repo.list(IncidentFilters(error_code='CONSUMER_CAPACITY', end=clock))['total']
+        assert set(incidents) == {CONSUMER_INSTANCE}
+        assert incidents[CONSUMER_INSTANCE]['status'] == 'open'
 
         with database.connect() as connection:
-            connection.execute("""UPDATE process_leases SET heartbeat_at=heartbeat_at-3600,expires_at=expires_at-3600
-                WHERE name='worker:recent'""")
+            connection.execute("UPDATE process_leases SET heartbeat_at=heartbeat_at-3600 WHERE name=%s", (CONSUMER_LEASE,))
         sample()
-        assert health_incidents()['recent']['occurrences'] == 1
+        assert health_incidents()[CONSUMER_INSTANCE]['occurrences'] == 1
 
-        owner = runtime.coordination.acquire('worker:recent', ttl=30)
-        assert runtime.coordination.renew('worker:recent', owner, ttl=30, status={'report_alive': True})
+        owner = runtime.coordination.acquire(CONSUMER_LEASE, ttl=30)
+        assert runtime.coordination.renew(CONSUMER_LEASE, owner, ttl=30, status={'report_alive': True})
         sample()
-        assert health_incidents()['recent']['status'] == 'open'
+        assert health_incidents()[CONSUMER_INSTANCE]['status'] == 'open'
         sample()
-        assert health_incidents()['recent']['status'] == 'recovered'
+        assert health_incidents()[CONSUMER_INSTANCE]['status'] == 'recovered'
     finally:
         runtime.database_runtime.close()
         runtime.database.close()
@@ -144,12 +129,12 @@ def test_configuration_events_require_consecutive_reports_from_the_same_role(pos
     collector = web.operations.collect(None)
     collector._heartbeat()
     leases = web.coordination
-    worker = leases.acquire('worker:consumer-a', ttl=30)
+    worker = leases.acquire(CONSUMER_LEASE, ttl=30)
     automation = leases.acquire('automation', ttl=30)
     pending_snapshot = {'items': {}, 'sql_capacity_pending': True}
 
     def heartbeat(error_snapshot):
-        assert leases.renew('worker:consumer-a', worker, ttl=30,
+        assert leases.renew(CONSUMER_LEASE, worker, ttl=30,
                             status={'report_alive': True, 'configuration': error_snapshot})
         assert leases.renew('automation', automation, ttl=30, status={
             'automation_alive': True, 'email_alive': True, 'configuration': pending_snapshot,
@@ -169,11 +154,11 @@ def test_configuration_events_require_consecutive_reports_from_the_same_role(pos
         assert not incidents()
         sample(scheduler.operations, failed)
         incident, = incidents()
-        assert (incident['role'], incident['instance_id'], incident['status']) == ('worker', 'consumer-a', 'open')
+        assert (incident['role'], incident['instance_id'], incident['status']) == ('worker', CONSUMER_INSTANCE, 'open')
         states = web.operations.status()['roles']
         assert next(row for row in states if row['role'] == 'web')['configuration_state'] == 'healthy'
         assert next(row for row in states if row['role'] == 'automation')['configuration_state'] == 'healthy'
-        assert next(row for row in states if row['instance_id'] == 'consumer-a')['configuration_state'] == 'abnormal'
+        assert next(row for row in states if row['instance_id'] == CONSUMER_INSTANCE)['configuration_state'] == 'abnormal'
         assert 'private-fingerprint' not in str(states) and 'private-configuration' not in str(incident)
 
         sample(scheduler.operations, {'items': {}})

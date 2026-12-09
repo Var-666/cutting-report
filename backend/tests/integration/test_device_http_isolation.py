@@ -90,7 +90,7 @@ def test_device_runtime_has_independent_caches_and_disables_only_cutter02_energy
     definitions = DefinitionRepository(db, 'Asia/Shanghai')
     definitions.initialize()
     snapshots = LeadershipSnapshotRepository(db)
-    base = cutting_settings(project_root=tmp_path, data_source_mode='sqlserver', demo_mode=False,
+    base = cutting_settings(project_root=tmp_path, data_source_mode='sqlserver',
                     energy_api_enabled=True, alarm_monitor_enabled=True)
     one, two = [build_device_runtime(line_settings(base, key), db, definitions, snapshots, SimpleNamespace(), client=source_client(base))
                 for key in ('Cutter01', 'Cutter02')]

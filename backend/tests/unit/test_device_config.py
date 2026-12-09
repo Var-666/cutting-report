@@ -12,8 +12,7 @@ from tests.line_fixtures import configuration
 
 @pytest.mark.parametrize('key,field,default,override', [
     ('REPORT_BACKGROUND_REFRESH_SECONDS', 'report_background_refresh_seconds', 300, 450),
-    ('LLM_MAX_CONCURRENT', 'llm_max_concurrent', 10, 4),
-    ('LLM_TIMEOUT_SECONDS', 'llm_timeout', 180, 90),
+    ('ENERGY_MAX_GAP_SECONDS', 'energy_max_gap_seconds', 300, 420),
 ])
 def test_global_defaults_and_explicit_environment_override(key, field, default, override):
     token = _environment.set({})
@@ -21,6 +20,16 @@ def test_global_defaults_and_explicit_environment_override(key, field, default, 
         assert getattr(Settings(), field) == default
         _environment.set({key: str(override)})
         assert getattr(Settings(), field) == override
+    finally:
+        _environment.reset(token)
+
+
+def test_model_capacity_and_timeout_use_fixed_defaults():
+    token = _environment.set({'LLM_MAX_CONCURRENT': '4', 'LLM_TIMEOUT_SECONDS': '90'})
+    try:
+        settings = Settings()
+        assert settings.llm_max_concurrent == 10
+        assert settings.llm_timeout == 180
     finally:
         _environment.reset(token)
 

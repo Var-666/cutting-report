@@ -9,8 +9,8 @@ from app.modules.cutting.leadership import LeadershipReportService
 
 def test_demo_report_has_daily_total_and_twelve_months(tmp_path) -> None:
     service = LeadershipReportService(
-        cutting_settings(project_root=tmp_path, demo_mode=True, data_source_mode="demo")
-    , client=source_client(cutting_settings(project_root=tmp_path, demo_mode=True, data_source_mode="demo")))
+        cutting_settings(project_root=tmp_path, data_source_mode="demo")
+    , client=source_client(cutting_settings(project_root=tmp_path, data_source_mode="demo")))
 
     result = service.fetch(date(2025, 8, 18))
 
@@ -52,7 +52,7 @@ def test_completion_date_policy_does_not_reuse_operation_date_snapshot_identity(
 
 
 def test_project_mapping_upgrade_rebuilds_snapshots_with_the_old_mapping(tmp_path, monkeypatch, state_database):
-    settings = cutting_settings(project_root=tmp_path, demo_mode=False, data_source_mode="sqlserver")
+    settings = cutting_settings(project_root=tmp_path, data_source_mode="sqlserver")
     snapshots = LeadershipSnapshotRepository(state_database)
     legacy = LeadershipReportService(settings, snapshots, client=source_client(settings))
     legacy.SNAPSHOT_VERSION = 2
@@ -71,8 +71,8 @@ def test_sqlserver_rows_are_normalized_without_portion_deduplication(
     tmp_path, monkeypatch
 ) -> None:
     service = LeadershipReportService(
-        cutting_settings(project_root=tmp_path, demo_mode=False, data_source_mode="sqlserver")
-    , client=source_client(cutting_settings(project_root=tmp_path, demo_mode=False, data_source_mode="sqlserver")))
+        cutting_settings(project_root=tmp_path, data_source_mode="sqlserver")
+    , client=source_client(cutting_settings(project_root=tmp_path, data_source_mode="sqlserver")))
     captured = []
 
     def fake_fetch_result_sets(sql, parameters):
@@ -126,13 +126,11 @@ def test_sqlserver_report_is_cached_by_month_and_can_be_refreshed(
     service = LeadershipReportService(
         cutting_settings(
             project_root=tmp_path,
-            demo_mode=False,
             data_source_mode="sqlserver",
             leadership_report_cache_seconds=300,
         )
     , client=source_client(cutting_settings(
             project_root=tmp_path,
-            demo_mode=False,
             data_source_mode="sqlserver",
             leadership_report_cache_seconds=300,
         )))
@@ -178,7 +176,6 @@ def test_sqlserver_snapshots_survive_service_restart_and_fill_history(
 ) -> None:
     settings = cutting_settings(
         project_root=tmp_path,
-        demo_mode=False,
         data_source_mode="sqlserver",
     )
     database = state_database

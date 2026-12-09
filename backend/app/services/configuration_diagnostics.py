@@ -15,7 +15,7 @@ from app.config import (
     LOADED_ENVIRONMENT, LOADED_SOURCES,
     PROCESS_ENVIRONMENT, Settings, _environment,
 )
-from app.configuration_sources import load_environment
+from app.configuration_sources import load_environment, resolve_external_settings
 from app.device_config import load_line_catalog
 from app.modules.automation.runtime import AutomationRuntime, HOT_SETTINGS, validate_automation_settings
 from app.runtime.database import DatabaseRuntime, DATABASE_FIELDS, DATABASE_DIAGNOSTIC_KEYS, validate_sources
@@ -24,7 +24,7 @@ from pydantic import ValidationError
 
 CATEGORIES = ["基础运行配置", "数据库连接配置", "设备及产线配置", "AI 模型配置",
               "报表与后台任务配置", "自动化及 SMTP 配置", "告警与数据保留配置", "文件服务配置", "PostgreSQL 应用状态库"]
-ENV_FIELDS = {item.name: item for item in fields(Settings) if "env" in item.metadata and item.name != 'consumer_instance_id'}
+ENV_FIELDS = {item.name: item for item in fields(Settings) if "env" in item.metadata}
 HOT_FIELDS = {item[0] for item in HOT_SETTINGS.values()}
 SOURCE_LABELS = {"default": "程序默认值", "process": "进程环境变量", ".env": ".env",
                  "data/settings.env": "data/settings.env（管理页面保存）", "runtime": "运行时更新",
@@ -73,7 +73,7 @@ def safe_value(value, key=""):
 
 def connection_values(settings: Settings, sources: dict) -> dict:
     result = {}
-    mode_key = "APP_DATA_SOURCE_MODE" if settings.data_source_mode else "APP_DEMO_MODE"
+    mode_key = 'APP_DATA_SOURCE_MODE'
     result["APP_EFFECTIVE_DATA_SOURCE_MODE"] = (settings.effective_data_source_mode, sources.get(mode_key, "default"), mode_key)
     return result
 
@@ -177,6 +177,7 @@ class ConfigurationDiagnostics:
 
     def target(self) -> tuple[dict, set[str], list[str]]:
         values, sources, errors = load_environment(self.settings.project_root, self.process)
+        values, sources = resolve_external_settings(values, sources)
         parsed = {}
         invalid = set()
         token = _environment.set(values)
@@ -286,7 +287,7 @@ class ConfigurationDiagnostics:
                          "保存后新请求和后台操作自动加载；在途操作保留旧配置，无需重启容器" if database_hot else
                          "保存后由各进程下一轮自动化/邮件操作加载；在途操作保留旧快照" if hot else
                          ("数据库声明参数，实际连接及继承来源见 connections.*；" if "SQLSERVER_" in key else "")
-                         + "重启 Web、Scheduler、Consumer 和 Automation；Docker 环境变量变更需重新创建四个应用容器"})
+                         + "重启 Web、Scheduler、Consumer 和 Automation；Docker 环境变量变更需重新创建应用容器"})
         versions = {role:{'state':status.get('state','missing'),'available':remote is not None,
                          **({key:remote.get(key) for key in ('loaded_at','hot_loaded_at','hot_revision','version')} if remote else {})}
                     for role,(status,remote,local) in additional.items()}

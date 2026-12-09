@@ -98,11 +98,11 @@ def test_invalid_data_source_mode_fails_instead_of_returning_demo(mode):
         replace(settings, data_source_mode=mode)
 
 
-def test_production_demo_requires_explicit_mode():
-    with pytest.raises(ValueError, match="禁止隐式演示数据"):
-        replace(settings, app_env="production", data_source_mode="", demo_mode=True)
-    assert replace(settings, app_env="production", data_source_mode="demo", demo_mode=True).effective_data_source_mode == "demo"
-    assert replace(settings, app_env="production", data_source_mode="", demo_mode=False).effective_data_source_mode == "sqlserver"
+def test_production_requires_explicit_mode():
+    with pytest.raises(ValueError, match='必须显式设置 APP_DATA_SOURCE_MODE'):
+        replace(settings, app_env='production', data_source_mode='')
+    assert replace(settings, app_env='production', data_source_mode='demo').effective_data_source_mode == 'demo'
+    assert replace(settings, app_env='production', data_source_mode='sqlserver').effective_data_source_mode == 'sqlserver'
 
 
 def test_database_configuration_cannot_save_removed_excel_mode():

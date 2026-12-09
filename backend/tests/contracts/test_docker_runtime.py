@@ -11,18 +11,53 @@ import pytest
 from app import docker_runtime
 
 
-def test_docker_roles_keep_explicit_consumer_identities():
-    commands = docker_runtime.role_commands(2, 'container123')
-    assert list(commands) == ['web', 'scheduler', 'automation', 'container123-consumer-1', 'container123-consumer-2']
-    assert commands['container123-consumer-1'][-3:] == ('app.worker', '--instance-id', 'container123-consumer-1')
-    assert commands['container123-consumer-2'][-3:] == ('app.worker', '--instance-id', 'container123-consumer-2')
-    assert all(len(name) <= 64 for name in docker_runtime.role_commands(2, 'a' * 63))
+def test_native_launcher_delegates_startup_and_health_to_the_shared_entrypoint(tmp_path):
+    root = Path(__file__).resolve().parents[3]
+    relative = Path('scripts/linux/start_kylin.sh')
+    launcher = tmp_path / relative
+    launcher.parent.mkdir(parents=True)
+    launcher.write_bytes((root / relative).read_bytes())
+    python = tmp_path / '.venv/bin/python'
+    python.parent.mkdir(parents=True)
+    python.write_text('#!/bin/sh\nprintf "%s\\n" "$PWD" "$PYTHONPATH" "$@"\n')
+    python.chmod(0o700)
+    (tmp_path / '.env').touch()
+
+    for args in ([], ['--health']):
+        command = subprocess.check_output(['bash', str(launcher), *args], cwd=tmp_path.parent, text=True)
+        assert command.splitlines() == [str(tmp_path.resolve()), str(tmp_path.resolve() / 'backend'), '-m', 'app.docker_runtime', *args]
+
+
+def test_supervisor_starts_exactly_one_consumer_and_uses_the_fixed_web_port():
+    commands = docker_runtime.role_commands('127.0.0.1')
+    assert set(commands) == {'web', 'scheduler', 'worker', 'automation'}
+    assert commands['worker'] == (sys.executable, '-m', 'app.worker')
+    assert commands['web'][-6:] == ('--host', '127.0.0.1', '--port', '8000', '--workers', '1')
+
+
+def test_retired_environment_keys_are_ignored_and_only_names_are_logged():
+    result = subprocess.run([sys.executable, '-c',
+        'from app.config import Settings, warn_deprecated_environment; '
+        'warn_deprecated_environment(); '
+        'print(Settings().http_query_max_concurrent, Settings().effective_data_source_mode)'],
+        cwd=Path(docker_runtime.__file__).resolve().parents[1],
+        env={**os.environ, 'PYTHON_DOTENV_DISABLED': 'true', 'APP_DATA_SOURCE_MODE': 'sqlserver',
+             'APP_DEMO_MODE': 'retired-value', 'HTTP_QUERY_MAX_CONCURRENT': 'retired-value'},
+        check=True, capture_output=True, text=True)
+    assert result.stdout.strip() == '12 sqlserver'
+    assert 'APP_DEMO_MODE' in result.stderr and 'HTTP_QUERY_MAX_CONCURRENT' in result.stderr
+    assert 'retired-value' not in result.stderr
 
 
 @pytest.mark.parametrize('background_ready, expected', [(True, 0), (False, 1)])
 def test_docker_health_requires_the_background_roles(monkeypatch, background_ready, expected):
     response = BytesIO(f'{{"success":true,"data":{{"background_ready":{str(background_ready).lower()}}}}}'.encode())
-    monkeypatch.setattr(docker_runtime, 'urlopen', lambda *_args, **_kwargs: response)
+    def request(url, *, timeout):
+        assert url == 'http://127.0.0.1:8000/api/v1/health'
+        assert timeout == 3
+        return response
+
+    monkeypatch.setattr(docker_runtime, 'urlopen', request)
     assert docker_runtime.health() == expected
 
 

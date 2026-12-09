@@ -1,6 +1,6 @@
 # Docker 部署与更新
 
-使用项目根目录的 `compose.yaml` 启动两个常驻服务，应用 `app` 和状态库 `postgres`。应用容器运行独立的 Web、Scheduler、Consumer 和 Automation 进程，默认有 1 个 Consumer，沿用原有 data/reports/logs 命名卷。需要 Docker Engine 与 Compose v2。首次源码构建需要联网，构建会安装固定版本的 pnpm。
+使用项目根目录的 `compose.yaml` 启动两个常驻服务，应用 `app` 和状态库 `postgres`。应用容器运行独立的 Web、Scheduler、Consumer 和 Automation 进程，每种角色各 1 个进程，沿用原有 data/reports/logs 命名卷。需要 Docker Engine 与 Compose v2。首次源码构建需要联网，构建会安装固定版本的 pnpm。
 
 ## 首次部署
 
@@ -73,4 +73,4 @@ docker compose exec app python -m app.docker_runtime --health
 
 当前版本不再支持SQLite升级/导入；旧部署须先用历史版本工具完成迁移，不能按全新安装覆盖原数据。状态库现在是必需服务，保留 postgres_data 卷且不发布5432端口；运行账号为 cutting_app，独立 migrate 服务使用 cutting_migrator。不要执行 down -v 或把旧 P4 演练数据误当作最终数据。
 
-Consumer 默认 1 个进程。通过 `CONSUMER_REPLICAS` 调整数量并重建应用容器。实例探针、原生部署、容量预算和旧协议迁移见[后台部署说明](docs/deployment/WEB_WORKER进程隔离升级说明.md)。
+消费进程探针、原生部署、容量预算和旧协议迁移见[后台部署说明](docs/deployment/WEB_WORKER进程隔离升级说明.md)。

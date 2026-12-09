@@ -6,7 +6,7 @@ from dataclasses import replace
 from threading import Barrier
 from time import monotonic, sleep
 import pytest
-from app.database.coordination import CoordinationRepository
+from app.database.coordination import CONSUMER_LEASE, CoordinationRepository
 from app.modules.energy.repository import EnergyReportRepository
 from app.modules.reports.repository import MetadataRepository
 from app.database.postgres import ExecutionLeaseLost
@@ -21,34 +21,56 @@ from tests.consumer_scaling_fixtures import expire
 from tests.consumer_scaling_fixtures import scope
 
 
-def test_real_consumers_start_with_unique_leases_and_same_instance_is_exclusive(postgres_state):
+def test_real_consumer_excludes_a_second_process_and_releases_its_fixed_lease(postgres_state):
     database, cfg, _ = postgres_state
-    processes = [WorkerProcess(replace(cfg, consumer_instance_id=f'consumer-{i}', worker_poll_seconds=.05)) for i in range(3)]
+    process = WorkerProcess(replace(cfg, worker_poll_seconds=.05))
+    replacement = WorkerProcess(cfg)
     try:
-        for process in processes:
-            process.start()
-        for process in processes:
-            deadline = monotonic() + 2
-            while not process.report_worker.status()['queue'].get('available'):
-                assert monotonic() < deadline
-                sleep(.01)
-            process._heartbeat()
-        assert len({process.owner for process in processes}) == 3
-        assert all(process.repository.worker_status(process.lease_name)['report_alive'] for process in processes)
-        duplicate = WorkerProcess(replace(cfg, consumer_instance_id='consumer-1'))
-        with pytest.raises(RuntimeError, match='实例租约'):
-            duplicate.start()
+        process.start()
+        deadline = monotonic() + 2
+        while not process.report_worker.status()['queue'].get('available'):
+            assert monotonic() < deadline
+            sleep(.01)
+        process._heartbeat()
         status = WorkerStatusReader(database).status()
-        assert status['consumer_running_count'] == 3
-        assert len(public_status(status)['consumer_instances']) == 3
+        assert status['consumer_running_count'] == status['consumer_expected_count'] == 1
+        assert [item['lease_name'] for item in status['consumer_instances']] == [CONSUMER_LEASE]
         assert 'configuration' not in repr(public_status(status))
-        # Scaling down closes just this instance; healthy peers remain available.
-        processes[2].stop()
-        assert all(process.repository.worker_status(process.lease_name)['state'] == 'running' for process in processes[:2])
-        assert WorkerStatusReader(database).status()['consumer_running_count'] == 2
+        with pytest.raises(RuntimeError, match='有效 Consumer 租约'):
+            WorkerProcess(cfg).start()
+        owner = process.owner
+        process.stop()
+        replacement.start()
+        assert replacement.owner != owner
+        assert replacement.repository.worker_status(CONSUMER_LEASE)['owner'] == replacement.owner
     finally:
-        for process in processes:
-            process.stop()
+        process.stop()
+        replacement.stop()
+
+
+def test_single_consumer_waits_for_live_legacy_lease_then_recovers_its_task(postgres_state):
+    database, cfg, _ = postgres_state
+    queue = CoordinationRepository(database)
+    previous = queue.acquire('worker:previous-container', ttl=30)
+    queue.enqueue('current_refresh', 'Cutter01', {'source_fingerprint': 'source'})
+    old_task = queue.claim_task(previous, analysis=False)
+    with pytest.raises(RuntimeError, match='停止旧 Consumer'):
+        WorkerProcess(cfg).start()
+    assert queue.task_counts() == {'running': 1}
+
+    queue.release('worker:previous-container', previous)
+    worker = WorkerProcess(cfg)
+    try:
+        worker.start()
+        queue.admit_deferred()
+        task = queue.claim_task(worker.owner, analysis=False)
+        assert task['task_id'] == old_task['task_id']
+        assert task['claim_token'] != old_task['claim_token']
+        with pytest.raises(ExecutionLeaseLost):
+            queue.finish_task(old_task, previous)
+        assert queue.finish_task(task, worker.owner)
+    finally:
+        worker.stop()
 
 
 def test_atomic_claim_and_same_line_conflicts_do_not_serialize_other_lines(postgres_state):
@@ -187,44 +209,36 @@ def test_unverified_source_task_never_uses_current_connection(postgres_state, mo
         process.stop()
 
 
-def test_diagnostics_identify_each_consumer_and_do_not_treat_identity_as_shared_config(postgres_state):
+def test_diagnostics_follow_the_fixed_consumer_heartbeat(postgres_state):
     from app.models.configuration_contracts import ConfigurationDiagnostics
     from app.runtime.application import build_runtime
     database, cfg, _ = postgres_state
     queue = CoordinationRepository(database)
     runtime = build_runtime(cfg, role='web')
-    other = build_runtime(replace(cfg, consumer_instance_id='different-local-id'), role='worker')
     try:
-        for name in ('scheduler', 'automation', 'worker:first', 'worker:second'):
+        for name in ('scheduler', 'automation', CONSUMER_LEASE):
             owner = queue.acquire(name, ttl=60)
-            diagnostics = other.configuration_diagnostics if name == 'worker:second' else runtime.configuration_diagnostics
-            queue.renew(name, owner, ttl=60, status={'report_alive':True, 'scheduler_alive':True,
-                'automation_alive':True, 'email_alive':True, 'queue':{'available':True},
-                'configuration':diagnostics.observed(owner)})
-        status = WorkerStatusReader(database, expected_consumers=2).status()
+            queue.renew(name, owner, ttl=60, status={'report_alive': True, 'scheduler_alive': True,
+                'automation_alive': True, 'email_alive': True, 'queue': {'available': True},
+                'configuration': runtime.configuration_diagnostics.observed(owner)})
+        status = WorkerStatusReader(database).status()
         assert background_ready(status)
         report = runtime.configuration_diagnostics.report(status)
         ConfigurationDiagnostics.model_validate(report)
         assert report['consistent']
-        assert set(report['processes']['consumers']) == {'first', 'second'}
-        assert set(report['items'][0]['processes']['consumers']) == {'first', 'second'}
-        assert not any(item['key'] == 'CONSUMER_INSTANCE_ID' for item in report['items'])
-        with database.connect() as connection:
-            connection.execute("UPDATE process_leases SET expires_at=EXTRACT(EPOCH FROM clock_timestamp())-1 WHERE name='worker:second'")
-        lost = WorkerStatusReader(database, expected_consumers=2).status()
-        assert lost['consumer_running_count'] == 1 and lost['consumer_lost_count'] == 1
-        assert lost['roles']['worker']['state'] == 'degraded' and not background_ready(lost)
-        diagnostics = runtime.configuration_diagnostics.report(lost)
-        assert set(diagnostics['processes']['consumers']) == {'first'}
-        assert diagnostics['processes']['worker']['state'] == 'degraded'
-        assert diagnostics['errors'] == ['Consumer运行数量不足：期望2个，当前正常1个，请检查进程与心跳。']
+        assert set(report['processes']['consumers']) == {'consumer'}
+        assert set(report['items'][0]['processes']['consumers']) == {'consumer'}
+        queue.release(CONSUMER_LEASE, owner)
+        stopped = WorkerStatusReader(database).status()
+        assert stopped['consumer_running_count'] == 0 and not background_ready(stopped)
+        diagnostics = runtime.configuration_diagnostics.report(stopped)
+        assert diagnostics['processes']['consumers'] == {}
+        assert diagnostics['processes']['worker']['state'] == 'unavailable'
+        assert diagnostics['errors'] == ['Consumer运行数量不足：期望1个，当前正常0个，请检查进程与心跳。']
         assert not diagnostics['consistent']
-        recovered = runtime.configuration_diagnostics.report(WorkerStatusReader(database, expected_consumers=1).status())
-        assert not recovered['errors'] and recovered['consistent']
     finally:
-        for item in (runtime, other):
-            item.database_runtime.close()
-            item.database.close()
+        runtime.database_runtime.close()
+        runtime.database.close()
 
 
 def test_p6_schema_upgrade_keeps_published_migrations_and_rejects_live_consumers(postgres_state):

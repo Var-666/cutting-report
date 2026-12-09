@@ -56,7 +56,6 @@ def test_demo_pipeline_generates_offline_report(state_database,
     )
     test_settings = cutting_settings(
         project_root=tmp_path,
-        demo_mode=True,
         data_source_mode="demo",
         llm_enabled=True,
         app_version="test",
@@ -170,7 +169,6 @@ def test_pipeline_waits_without_publishing_when_no_analysis_cache_exists(state_d
     )
     test_settings = cutting_settings(
         project_root=tmp_path,
-        demo_mode=True,
         data_source_mode="demo",
         llm_enabled=False,
         app_version="test",
@@ -213,7 +211,6 @@ def test_range_export_keeps_the_recent_twelve_month_summary(state_database,
     )
     test_settings = cutting_settings(
         project_root=tmp_path,
-        demo_mode=True,
         data_source_mode="demo",
         llm_enabled=True,
         app_version="test",

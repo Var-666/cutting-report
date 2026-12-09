@@ -19,7 +19,7 @@ def compose_config(*, offline=False, tools=False):
     return json.loads(subprocess.check_output(
         [*command, 'config', '--no-env-resolution', '--format', 'json'],
         cwd=ROOT,
-        env={**os.environ, 'COMPOSE_PROFILES': '', 'CONSUMER_REPLICAS': '3'},
+        env={**os.environ, 'COMPOSE_PROFILES': ''},
     ))['services']
 
 
@@ -42,8 +42,7 @@ def test_application_roles_use_the_supervisor_and_tools_are_opt_in(deployment_mo
     assert app['command'] == ['python', '-m', 'app.docker_runtime']
     assert app['init'] is True
     assert app['healthcheck']['test'] == ['CMD', 'python', '-m', 'app.docker_runtime', '--health']
-    assert app['environment']['CONSUMER_REPLICAS'] == offline['app']['environment']['CONSUMER_REPLICAS'] == '3'
-    assert all('CONSUMER_INSTANCE_ID' not in offline[service]['environment'] for service in ('app', 'migrate'))
+    assert offline['app']['command'] == app['command']
     assert offline['migrate']['profiles'] == ['tools']
 
 

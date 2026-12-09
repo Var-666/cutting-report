@@ -20,7 +20,7 @@ from app.modules.cutting.service import QueryService
 
 @pytest.fixture
 def service(tmp_path):
-    return QueryService(cutting_settings(project_root=tmp_path, data_source_mode="demo", demo_mode=True), client=source_client(cutting_settings(project_root=tmp_path, data_source_mode="demo", demo_mode=True)))
+    return QueryService(cutting_settings(project_root=tmp_path, data_source_mode="demo"), client=source_client(cutting_settings(project_root=tmp_path, data_source_mode="demo")))
 
 
 def test_workshop_warmup_and_report_generation_share_query_without_confirming(state_database, service, tmp_path, monkeypatch):

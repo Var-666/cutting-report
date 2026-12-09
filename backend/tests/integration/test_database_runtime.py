@@ -151,7 +151,7 @@ def test_direct_and_injected_dependencies_share_one_request_snapshot(environment
     assert len(reads) == 2
 
 
-def test_cold_http_capacity_matches_diagnostics_after_save(postgres_state, tmp_path, monkeypatch):
+def test_retired_http_capacity_key_cannot_change_published_workloads(postgres_state, tmp_path, monkeypatch):
     from fastapi.routing import APIRoute
 
     from app.main import create_app
@@ -171,11 +171,9 @@ def test_cold_http_capacity_matches_diagnostics_after_save(postgres_state, tmp_p
         monkeypatch.setitem(diagnostics.process, 'HTTP_QUERY_MAX_CONCURRENT', '3')
         write_runtime_env(cfg.runtime_settings_env_path, {'HTTP_QUERY_MAX_CONCURRENT': '4'})
         read = client.get('/probe').json()['capacity']
-        row = next(item for item in diagnostics.report({'state': 'missing'})['items']
-                   if item['key'] == 'HTTP_QUERY_MAX_CONCURRENT')
-    assert row['processes']['web']['value'] == read == pool.limit == 3
-    assert row['saved_value'] == 4 and row['restart_required']
-    assert '覆盖进程环境变量' in row['saved_source']
+        rows = diagnostics.report({'state': 'missing'})['items']
+    assert read == pool.limit == 3
+    assert 'HTTP_QUERY_MAX_CONCURRENT' not in {row['key'] for row in rows}
 
 
 @pytest.mark.parametrize('root_path', ['', '/cutting'])

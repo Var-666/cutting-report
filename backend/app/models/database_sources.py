@@ -1,7 +1,7 @@
 """Connection contracts for additional external sources; no business SQL lives here."""
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, TypeAdapter, field_validator, model_validator
 
 
 class DatabaseSourceFields(BaseModel):
@@ -58,6 +58,9 @@ class DatabaseSourceConfig(DatabaseSourceFields):
                 'password': self.password.get_secret_value(),
                 'encrypt': 'yes' if self.encrypt else 'no',
                 'trust_server_certificate': 'yes' if self.trust_server_certificate else 'no'}
+
+
+SOURCE_CONFIGS = TypeAdapter(list[DatabaseSourceConfig])
 
 
 class DatabaseSourceView(DatabaseSourceFields):

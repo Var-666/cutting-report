@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-- PostgreSQL唯一状态库、统一产线/来源、独立Scheduler/Consumer/Automation及同机多Consumer已实现；默认1个Consumer。现行边界见[架构](architecture.md)。
+- PostgreSQL唯一状态库、统一产线/来源、单应用容器内运行 Web、Scheduler、Consumer 和 Automation 各一个进程。现行边界见[架构](architecture.md)。
 - 用户已反馈现场完成PG切换并部署过更新版本，真实魔盒完成通知已入库。工作区新增修改不代表已经提交、打包或部署；实际运行版本需以现场核对为准。
 
 ## 最近完成

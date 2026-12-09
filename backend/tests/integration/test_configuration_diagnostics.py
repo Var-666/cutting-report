@@ -84,9 +84,9 @@ def test_diagnostics_does_not_reload_hot_settings_or_write_files(configured, tmp
 
 def test_worker_versions_are_independent_and_missing_stale_is_not_effective(configured):
     web, background = configured(), configured()
-    background.settings = replace(background.settings, llm_max_concurrent=3)
+    background.settings = replace(background.settings, auth_session_hours=3)
     result = web.report(worker(background))
-    row = item(result, 'LLM_MAX_CONCURRENT')
+    row = item(result, 'AUTH_SESSION_HOURS')
     assert row['status'] == 'error' and row['process_mismatch']
     assert row['processes']['web']['status'] == 'effective'
     assert row['processes']['worker']['status'] == 'pending'
@@ -94,7 +94,7 @@ def test_worker_versions_are_independent_and_missing_stale_is_not_effective(conf
     for state in ['missing', 'lost', 'stopped', 'unavailable']:
         report = web.report({**worker(background), 'state': state})
         assert not report['processes']['worker']['available']
-        assert item(report, 'LLM_MAX_CONCURRENT')['processes']['worker']['value'] == '未知'
+        assert item(report, 'AUTH_SESSION_HOURS')['processes']['worker']['value'] == '未知'
 
 
 def test_recreated_consumer_history_does_not_add_cards_or_configuration_errors(configured):
@@ -137,9 +137,9 @@ def test_stalled_consumer_remains_visible_and_abnormal(configured):
 
 
 
-@pytest.mark.parametrize(('key', 'value'), [('LLM_MAX_CONCURRENT', '11'), ('APP_PORT', 'bad-secret'),
+@pytest.mark.parametrize(('key', 'value'), [('APP_TIMEZONE', 'bad-zone'), ('POSTGRES_PORT', 'bad-secret'),
     ('SMTP_PORT', 'nan'), ('SMTP_ENABLED', 'invalid-secret'), ('SMTP_PORT', '70000'),
-    ('SMTP_TIMEOUT_SECONDS', 'nan'), ('ENERGY_API_TIMEOUT_SECONDS', 'inf'), ('APP_DATA_SOURCE_MODE', 'excel')])
+    ('SMTP_TIMEOUT_SECONDS', 'nan'), ('ENERGY_MAX_GAP_SECONDS', 'inf'), ('APP_DATA_SOURCE_MODE', 'excel')])
 def test_invalid_parameters_are_reported_without_raw_input(configured, key, value):
     web = configured()
     write_runtime_env(web.settings.runtime_settings_env_path, {key: value})
@@ -249,7 +249,7 @@ def test_worker_heartbeat_uses_its_own_snapshot_and_diagnostic_failure_is_isolat
     runtime = make_application_runtime(coordination=SimpleNamespace(
         task_counts=lambda: {}, renew=lambda *args, **kwargs: saved.append(kwargs['status']) or True),
         database_runtime=FixedDatabaseRuntime(context), configuration_diagnostics=background)
-    process = WorkerProcess(replace(background.settings, consumer_instance_id='diagnostic-test'), runtime=runtime)
+    process = WorkerProcess(background.settings, runtime=runtime)
     process.owner = 'test-worker'
     process._heartbeat()
     assert saved[-1]['configuration']['version'] == background.observed(process.owner)['version']
@@ -264,6 +264,7 @@ def test_example_defaults_only_choose_demo_mode_explicitly():
     example = Path(__file__).resolve().parents[3] / '.env.example'
     values, errors = read_env_file(example, environment={}, interpolate=True)
     assert not errors
+    assert len(values) <= 30
     differences = set()
     for field in fields(Settings):
         if 'env' not in field.metadata or field.metadata['env'] not in values:
@@ -282,7 +283,11 @@ def test_example_defaults_only_choose_demo_mode_explicitly():
             differences.add(field.metadata['env'])
     assert differences == {'APP_DATA_SOURCE_MODE', 'PRODUCTION_LINES_JSON', 'DATABASE_SOURCES_JSON',
                            'WORKER_SOURCE_KEY', 'FILE_SOURCE_KEY', 'DISPATCH_SOURCE_KEY'}
-    assert values['ALARM_RETENTION_DAYS'] == '30'
+    token = _environment.set({**values, 'ALARM_RETENTION_DAYS': '1'})
+    try:
+        assert Settings().alarm_retention_days == 30
+    finally:
+        _environment.reset(token)
 
 
 def test_invalid_hot_boolean_never_silently_disables_automation(configured):

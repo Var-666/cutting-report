@@ -130,7 +130,7 @@ class MagicBoxConfigProvider:
 
     def get(self, *, force: bool = False) -> MagicBoxConfig:
         if not self.settings.magic_box_enabled:
-            raise MagicBoxConfigurationError("尚未启用魔盒接口，请设置MAGIC_BOX_ENABLED=true")
+            raise MagicBoxConfigurationError('请先配置并启用派发数据源')
         with self._lock:
             now = self.clock()
             ttl = max(0, int(self.settings.magic_box_config_cache_seconds))

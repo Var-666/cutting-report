@@ -17,7 +17,7 @@ END = START + timedelta(minutes=2)
 
 
 def configured(**changes):
-    cfg = cutting_settings(data_source_mode="sqlserver", demo_mode=False,
+    cfg = cutting_settings(data_source_mode="sqlserver",
         energy_api_enabled=True, energy_api_base_url="http://energy.test:10091",
         energy_api_username="test@example.test", energy_api_password="test &+# password",
         energy_equipment_ids=("Cutter01",), energy_gas_parameter_id=GAS,

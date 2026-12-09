@@ -73,24 +73,24 @@ API 和 Service 只按 `ApplicationRuntime`、`DatabaseServices` 和 `DeviceRunt
 | --- | --- |
 | Web | 单实例，同源静态资源、API、鉴权和任务提交；保留下载/派发恢复 |
 | Scheduler | 单实例，生产周期任务与每日对账入队，不执行业务任务 |
-| Consumer | 默认1个，可同机扩至N个；领取后台/报表任务及恢复报表、能耗状态 |
+| Consumer | 单进程，领取后台和报表任务，恢复报表与能耗状态 |
 | Automation | 单实例，计划扫描、补偿、SMTP消费及发送未知状态恢复 |
 
 四角色共享同一PG及本机文件卷，各复用一个有界PG池，不支持跨主机或网络共享卷。Web不启动后台消费者，不用多个Uvicorn workers替代Worker。
 
-Docker 用 `app.docker_runtime` 在一个应用容器内管理四种独立进程，PostgreSQL 使用独立容器。任一子进程意外退出时，管理进程向其余角色发送停机信号，再由 Docker 按重启策略恢复应用容器。原生环境由各系统服务独立管理。
+Docker 用 `app.docker_runtime` 在一个应用容器内管理四种独立进程，PostgreSQL 使用独立容器。任一子进程意外退出时，管理进程向其余角色发送停机信号，再由 Docker 按重启策略恢复应用容器。麒麟原生脚本调用同一入口，由单个系统服务管理。
 
 Scheduler保留有界monotonic到期提示，PG中的计划/队列决定真实期限与去重；`BackgroundSchedule` 是领域提交周期及每日计划的入口。耗时准备仅在到期时执行，持久化失败不推进提示。来源、计划和停用变更按新快照处理，失效的内存提醒随后移除。Consumer 每秒领取、每 5 秒心跳。延迟任务保留 `next_attempt`，通常每 5 秒及容量释放时重新检查准入。
 
-后台使用30秒租约、5秒心跳和真实角色提交围栏。Consumer使用`worker:实例ID`租约，实例ID与每次获得的owner token分开。原生必须显式配置唯一`CONSUMER_INSTANCE_ID`，Docker 由容器主机名和实例序号生成。任务通过`SKIP LOCKED`原子领取，完成校验owner、claim_token和attempts，报表及能耗保留各自所有权检查。
+后台使用30秒租约、5秒心跳和真实角色提交围栏。Consumer 使用固定的 `worker:consumer` 租约，每次接管获得新 owner token。任务通过`SKIP LOCKED`原子领取，完成校验owner、claim_token和attempts，报表及能耗保留各自所有权检查。
 
-恢复只处理失效owner，不重置其他正常实例；来源缺失/不匹配的旧任务标为blocked，不猜测当前绑定。SMTP和派发结果未知时不盲目重试；数据库回滚不代表外部副作用撤销。能耗任务的待提交结果由 Consumer 写入，热重建保留同 owner 的在途认领。提交围栏和恢复校验使用实际角色的 `execution_scope`。快照期限以持久化完成时间为准。Automation 独立负责计划和 SMTP，ReportWorker 不启动自动化或邮件线程。
+恢复只处理失效 owner 的执行态。来源缺失/不匹配的旧任务标为blocked，不猜测当前绑定。SMTP和派发结果未知时不盲目重试；数据库回滚不代表外部副作用撤销。能耗任务的待提交结果由 Consumer 写入，热重建保留同 owner 的在途认领。提交围栏和恢复校验使用实际角色的 `execution_scope`。快照期限以持久化完成时间为准。Automation 独立负责计划和 SMTP，ReportWorker 不启动自动化或邮件线程。
 
 正式PG队列的三类周期分析入队时，仅合并同设备、同来源、同报表日期尚未执行的重复任务，原记录保留为completed/SUPERSEDED；在途轮次继续独立执行。分析失败保留原错误并短暂退避再试一次，达到两次队列执行后标为blocked，下一周期仍正常提交新任务。等待超过当前刷新间隔（至少30秒）的周期分析及Scheduler周期刷新在消费时跳过，避免恢复后补跑过期分析；历史月对账和手动刷新不套用周期刷新过期规则。既有429短重试、前台按需分析和最近成功结果保留规则不变。
 
-Web健康检查区分Web/PG可用性与`background_ready`；后台状态读取持久心跳，Consumer按`CONSUMER_REPLICAS`最小期望容量汇总。历史lost/stopped实例不降低健康容量，当前停滞及数量不足仍报告异常。配置诊断仅展示当前运行/停滞Consumer；超过30天且无恢复引用的失效记录由原清理任务删除。
+Web健康检查区分Web/PG可用性与`background_ready`；后台状态读取持久心跳，单 Consumer 就绪后才满足后台健康条件。配置诊断仅展示当前运行或停滞的 Consumer。超过30天且无恢复引用的失效记录由原清理任务删除。
 
-启动、扩缩容、探针及回退见[后台部署说明](../deployment/WEB_WORKER进程隔离升级说明.md)。
+启动、探针、升级及回退见[后台部署说明](../deployment/WEB_WORKER进程隔离升级说明.md)。
 
 ## 连接、事务与资源
 
@@ -164,7 +164,7 @@ Vue 3使用Soybean Admin、Naive UI、Pinia和UnoCSS。主题经现有store与`t
 
 `012_database_monitor_evidence` 在原 TCP 监控事件中保存故障周期的累计失败次数和最近失败时间，历史记录按现有证据回填。连续失败和连续成功依旧用于确认故障与恢复。运维中心收齐原监控周期的失败证据后，才应用该周期的恢复时间。
 
-状态库在线但就绪 Consumer 数量不足时，运维中心分别显示容量缺口和各实例状态。容量事件由集群恢复所需实例数解除，单实例租约失效事件则等待同一实例连续两次就绪。
+状态库在线且 Consumer 未就绪时，运维中心显示消费缺口和租约状态。Consumer 连续两次就绪后恢复对应的事件。
 
 运维中心从各角色的有效心跳读取配置加载状态。连续两次明确失败能生成对应角色或实例的异常，连续两次加载成功才能恢复，中间缺失快照会重置计数。加载状态与角色就绪分别显示，配置值比较和待重启项继续由配置诊断页面提供。
 

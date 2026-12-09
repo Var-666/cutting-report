@@ -2,10 +2,9 @@
 
 
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import replace
 from time import sleep
 import pytest
-from app.database.coordination import CoordinationRepository
+from app.database.coordination import CONSUMER_LEASE, CoordinationRepository
 from app.modules.energy.repository import EnergyReportRepository
 from app.modules.reports.repository import MetadataRepository
 from app.services.worker_status import WorkerStatusReader, background_ready
@@ -19,35 +18,31 @@ from tests.consumer_scaling_fixtures import scope
 
 
 @pytest.mark.parametrize('changes', [
-    {'consumer_instance_id':'../unsafe'}, {'consumer_instance_id':'a'*65},
     {'consumer_operation_concurrency':0}, {'consumer_operation_concurrency':33},
     {'consumer_analysis_concurrency':0}, {'consumer_analysis_concurrency':33},
 ])
-def test_consumer_identity_and_local_capacity_are_validated(changes):
+def test_consumer_local_capacity_is_validated(changes):
     from app.config import Settings
     with pytest.raises(ValueError):
         Settings(**changes)
 
 
-def test_concurrent_energy_initialization_is_idempotent_and_alarm_energy_tasks_have_sources(postgres_state, tmp_path):
+def test_repeated_energy_initialization_is_idempotent_and_alarm_energy_tasks_have_sources(postgres_state, tmp_path):
     from app.scheduler import SchedulerProcess
     from tests.line_fixtures import configuration
     from tests.postgres_fixtures import state_settings
     cfg = state_settings(configuration(tmp_path, real=True, energy_api_enabled=True, alarm_monitor_enabled=True), postgres_state)
-    workers = [WorkerProcess(replace(cfg, consumer_instance_id=f'initialize-{i}')) for i in range(2)]
+    worker = WorkerProcess(cfg)
     scheduler = SchedulerProcess(cfg)
     try:
-        for worker in workers:
-            worker.owner = worker.repository.acquire(worker.lease_name, ttl=30)
-        def initialize(worker):
-            with worker.scope():
-                worker._initialize_lines()
-        with ThreadPoolExecutor(2) as pool:
-            list(pool.map(initialize, workers))
+        worker.owner = worker.repository.acquire(CONSUMER_LEASE, ttl=30)
+        with worker.scope():
+            worker._initialize_lines()
         with postgres_state[0].connect() as connection:
             before = connection.execute('SELECT source_key,report_month FROM energy_history_queue ORDER BY source_key,report_month').fetchall()
         assert before and len({(row['source_key'], row['report_month']) for row in before}) == len(before)
-        initialize(workers[0])
+        with worker.scope():
+            worker._initialize_lines()
         with postgres_state[0].connect() as connection:
             after = connection.execute('SELECT source_key,report_month FROM energy_history_queue ORDER BY source_key,report_month').fetchall()
         assert before == after
@@ -61,8 +56,7 @@ def test_concurrent_energy_initialization_is_idempotent_and_alarm_energy_tasks_h
         lines = scheduler.runtime.database_runtime.snapshot().lines
         assert all(json.loads(task['payload'])['source_fingerprint'] == lines[task['device_id']].settings.source_fingerprint for task in tasks)
     finally:
-        for worker in workers:
-            worker.stop()
+        worker.stop()
         scheduler.stop()
 
 
@@ -133,23 +127,22 @@ def test_uncommitted_renewal_cannot_be_mistaken_for_an_abandoned_owner(postgres_
     assert status(old_key) == old_status
 
 
-def test_stopped_consumer_does_not_keep_the_live_cluster_stalled(postgres_state):
+def test_consumer_probe_reports_stalled_and_ready_on_the_fixed_lease(postgres_state):
     from app.services.worker_status import role_health
     database, cfg, _ = postgres_state
     queue = CoordinationRepository(database)
-    owners = {}
-    for name in ('scheduler', 'automation', 'worker:healthy', 'worker:stalled'):
-        owners[name] = queue.acquire(name, ttl=30)
-        queue.renew(name, owners[name], ttl=30, status={'scheduler_alive':True, 'automation_alive':True,
-            'email_alive':True, 'report_alive':True, 'queue':{'available':True},
-            'stalled_workers':['report'] if name == 'worker:stalled' else []})
+    for name in ('scheduler', 'automation', CONSUMER_LEASE):
+        owner = queue.acquire(name, ttl=30)
+        queue.renew(name, owner, ttl=30, status={'scheduler_alive': True, 'automation_alive': True,
+            'email_alive': True, 'report_alive': True, 'queue': {'available': True},
+            'stalled_workers': ['report'] if name == CONSUMER_LEASE else []})
     assert not background_ready(WorkerStatusReader(database).status())
-    assert role_health(cfg, 'worker:healthy') == 0
-    assert role_health(cfg, 'worker:stalled') == 1
-    queue.release('worker:stalled', owners['worker:stalled'])
+    assert role_health(cfg, CONSUMER_LEASE) == 1
+    assert queue.renew(CONSUMER_LEASE, owner, ttl=30, status={'report_alive': True})
     status = WorkerStatusReader(database).status()
     assert background_ready(status) and status['consumer_running_count'] == 1
     assert status['stalled_workers'] == []
+    assert role_health(cfg, CONSUMER_LEASE) == 0
 
 
 @pytest.mark.parametrize('kind', ['background', 'report', 'energy'])
@@ -227,10 +220,10 @@ def test_blocked_source_snapshots_do_not_fill_active_capacity_and_current_plan_c
     assert row['status'] == 'pending' and json.loads(row['payload']) == current_plan
 
 
-def test_busy_scale_down_keeps_lease_until_expiry_and_fences_the_late_thread(postgres_state, monkeypatch):
+def test_busy_shutdown_keeps_lease_until_expiry_and_fences_the_late_thread(postgres_state, monkeypatch):
     from threading import Event
     database, cfg, _ = postgres_state
-    worker = WorkerProcess(replace(cfg, consumer_instance_id='draining'))
+    worker = WorkerProcess(cfg)
     queue = CoordinationRepository(database)
     worker.owner = queue.acquire(worker.lease_name, ttl=30)
     entered, release = Event(), Event()
@@ -251,10 +244,11 @@ def test_busy_scale_down_keeps_lease_until_expiry_and_fences_the_late_thread(pos
         with database.connect() as connection:
             lease = connection.execute('SELECT owner,expires_at FROM process_leases WHERE name=%s', (worker.lease_name,)).fetchone()
             assert lease['owner'] == worker.owner and lease['expires_at'] > 0, 'unfinished execution cannot release its lease'
-        survivor = queue.acquire('worker:survivor', ttl=30)
-        queue.recover_tasks(survivor)
+        assert queue.acquire(CONSUMER_LEASE, ttl=30) is None
         assert queue.task_counts() == {'running':1}
         expire(database, (worker.lease_name, worker.owner))
+        survivor = queue.acquire(CONSUMER_LEASE, ttl=30)
+        assert survivor and survivor != worker.owner
         queue.recover_tasks(survivor)
         queue.admit_deferred()
         current = queue.claim_task(survivor, analysis=False)
@@ -271,44 +265,17 @@ def test_busy_scale_down_keeps_lease_until_expiry_and_fences_the_late_thread(pos
         worker.stop()
 
 
-def test_replaced_consumer_history_does_not_reduce_current_capacity(postgres_state):
+def test_existing_consumer_history_is_not_counted_as_a_live_instance(postgres_state):
     database, _, _ = postgres_state
     queue = CoordinationRepository(database)
-    for name in ('scheduler', 'automation', 'worker:old', 'worker:current-1', 'worker:current-2'):
+    old = queue.acquire('worker:old', ttl=60)
+    queue.release('worker:old', old)
+    for name in ('scheduler', 'automation', CONSUMER_LEASE):
         owner = queue.acquire(name, ttl=60)
         queue.renew(name, owner, ttl=60, status={'report_alive': True, 'scheduler_alive': True,
             'automation_alive': True, 'email_alive': True, 'queue': {'available': True}})
-    with database.connect() as connection:
-        connection.execute("UPDATE process_leases SET expires_at=EXTRACT(EPOCH FROM clock_timestamp())-1 WHERE name='worker:old'")
     status = WorkerStatusReader(database).status()
-    assert status['consumer_running_count'] == 2 and status['consumer_lost_count'] == 1
-    assert background_ready(status), 'a replaced historical instance must not keep healthy Consumers degraded'
-
-    assert status['consumer_expected_count'] == 1 and status['consumer_capacity_shortfall'] == 0
-    assert {item['instance_id']: item['state'] for item in status['consumer_instances']} == {
-        'old': 'lost', 'current-1': 'running', 'current-2': 'running',
-    }
-    from app.runtime.application import build_runtime
-    runtime = build_runtime(replace(postgres_state[1], consumer_replicas=3), role='web')
-    try:
-        limited = runtime.worker_status_reader.status()
-        assert not background_ready(limited) and limited['roles']['worker']['state'] == 'degraded'
-        assert limited['consumer_expected_count'] == 3 and limited['consumer_capacity_shortfall'] == 1
-        assert limited['scheduler_alive'] and limited['automation_alive'] and limited['email_alive']
-        owner = queue.acquire('worker:current-3', ttl=60)
-        queue.renew('worker:current-3', owner, ttl=60, status={'report_alive': True, 'queue': {'available': True}})
-        assert background_ready(WorkerStatusReader(database, expected_consumers=3).status())
-        with database.connect() as connection:
-            connection.execute("UPDATE process_leases SET expires_at=EXTRACT(EPOCH FROM clock_timestamp())-1 WHERE name LIKE 'worker:current-%'")
-        empty = WorkerStatusReader(database).status()
-        assert not background_ready(empty) and empty['roles']['worker']['state'] == 'unavailable'
-        assert empty['consumer_running_count'] == 0 and empty['consumer_lost_count'] == 4
-    finally:
-        runtime.database_runtime.close()
-        runtime.database.close()
-
-
-def test_consumer_expected_capacity_must_be_positive(tmp_path):
-    from tests.line_fixtures import configuration
-    with pytest.raises(ValueError, match='CONSUMER_REPLICAS'):
-        configuration(tmp_path, consumer_replicas=0)
+    assert status['consumer_running_count'] == status['consumer_expected_count'] == 1
+    assert status['consumer_lost_count'] == status['consumer_capacity_shortfall'] == 0
+    assert background_ready(status)
+    assert [item['lease_name'] for item in status['consumer_instances']] == [CONSUMER_LEASE]

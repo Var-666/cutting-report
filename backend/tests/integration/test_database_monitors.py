@@ -187,18 +187,18 @@ def test_scheduler_consumer_dedup_and_stale_owner_fence(postgres_state, tmp_path
         with queue.connect() as connection:
             assert connection.execute("SELECT COUNT(*) AS n FROM background_tasks WHERE kind='database_monitor'").fetchone()['n'] == 1
             connection.execute("DELETE FROM background_tasks WHERE kind<>'database_monitor'")
-        owner = queue.acquire('worker:test-consumer', ttl=30)
+        owner = queue.acquire('worker:consumer', ttl=30)
         other = queue.acquire('worker:other', ttl=30)
         task = queue.claim_task(owner, analysis=False)
         assert task['kind'] == 'database_monitor' and queue.claim_task(other, analysis=False) is None
         monkeypatch.setattr(consumer.runtime.database_monitor, 'probe', lambda *_: None)
-        with execution_scope(consumer.runtime.database, 'worker:test-consumer', owner):
+        with execution_scope(consumer.runtime.database, 'worker:consumer', owner):
             consumer._handle(task)
         assert consumer.runtime.database_monitor.list()[0]['state'] == 'healthy'
         old = consumer.runtime.database_monitor.repository.list()[0]
         with queue.connect() as connection:
             connection.execute('UPDATE process_leases SET expires_at=0 WHERE owner=%s', (owner,))
-        with execution_scope(consumer.runtime.database, 'worker:test-consumer', owner), pytest.raises(ExecutionLeaseLost):
+        with execution_scope(consumer.runtime.database, 'worker:consumer', owner), pytest.raises(ExecutionLeaseLost):
             consumer.runtime.database_monitor.repository.record(old, '连接超时', time())
         # An obsolete queued round must never run a delayed burst of probes.
         monkeypatch.setattr(consumer.runtime.database_monitor, 'probe', lambda *_: pytest.fail('expired round'))

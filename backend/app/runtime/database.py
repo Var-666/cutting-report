@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Callable
 
 from app.config import LOADED_SOURCES, Settings
+from app.configuration_sources import configured_sql_sources
 from app.device_config import ProductionLineCatalog, ProductionLineInstance, load_line_catalog
 from app.runtime.production_lines import ProductionLineRuntime
 from app.services.runtime_settings_store import (
@@ -49,12 +50,18 @@ class DatabaseServices:
     shared_reports: dict[str, ProductionReportProvider] = field(default_factory=dict)
 
 
-DATABASE_FIELDS = {'data_source_mode', 'worker_database_auth_enabled', 'file_database_enabled',
+DATABASE_FIELDS = {'data_source_mode', 'worker_database_auth_enabled', 'file_database_enabled', 'magic_box_enabled',
                    'database_sources_json', 'production_lines_json', 'worker_source_key', 'file_source_key', 'dispatch_source_key',
                    'report_background_refresh_seconds', 'llm_model'}
 DATABASE_FIELDS.update(REPORT_CACHE_FIELDS.values())
-DATABASE_SETTINGS = {item.metadata['env']: item.name for item in fields(Settings) if item.name in DATABASE_FIELDS}
-DATABASE_DIAGNOSTIC_KEYS = set(DATABASE_SETTINGS) | {'APP_EFFECTIVE_DATA_SOURCE_MODE'}
+DATABASE_SETTINGS = {item.metadata['env']: item.name for item in fields(Settings)
+                     if item.name in DATABASE_FIELDS and item.name != 'magic_box_enabled'}
+DATABASE_DIAGNOSTIC_KEYS = set(DATABASE_SETTINGS) | {'APP_EFFECTIVE_DATA_SOURCE_MODE', 'MAGIC_BOX_ENABLED'}
+DATABASE_SWITCHES = {
+    'WORKER_DATABASE_AUTH_ENABLED': ('worker_database_auth_enabled', 'worker_source_key'),
+    'FILE_DATABASE_ENABLED': ('file_database_enabled', 'file_source_key'),
+    'MAGIC_BOX_ENABLED': ('magic_box_enabled', 'dispatch_source_key'),
+}
 
 
 def parse_database_settings(base: Settings, values: dict[str, object], *, current_model: str | None = None) -> Settings:
@@ -76,6 +83,11 @@ def parse_database_settings(base: Settings, values: dict[str, object], *, curren
         if isinstance(value, str) and any(char in value for char in ('\r', '\n', '\x00')):
             raise ValueError('数据库配置不能包含控制字符')
         changes[name] = value
+    if changes.keys() & {'database_sources_json', 'worker_source_key', 'file_source_key', 'dispatch_source_key'}:
+        connected = configured_sql_sources(changes.get('database_sources_json', base.database_sources_json))
+        for flag, source in DATABASE_SWITCHES.values():
+            if flag not in changes:
+                changes[flag] = changes.get(source, getattr(base, source)) in connected
     updated = replace(base, **changes)
     if 'LLM_MODEL' in values:
         model = LlmConfigurationRequest(
@@ -370,6 +382,9 @@ class DatabaseRuntime:
                 self._revision += 1
             self._sources = {key: 'data/settings.env' if key in values else source
                              for key, source in self._base_sources.items()}
+            for key, (flag, _) in DATABASE_SWITCHES.items():
+                if key == 'MAGIC_BOX_ENABLED' or key not in values:
+                    self._sources[key] = 'derived' if getattr(context.settings, flag) else 'default'
             if 'LLM_MODEL' in values and str(values['LLM_MODEL']).strip() != context.settings.llm_model:
                 self._sources['LLM_MODEL'] = model_source
             self._loaded_at = datetime.now(timezone.utc).isoformat()

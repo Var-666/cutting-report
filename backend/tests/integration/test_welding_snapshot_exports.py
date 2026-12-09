@@ -81,7 +81,7 @@ def test_default_snapshot_queues_analysis_separately_and_uses_visible_version(co
     selected = WeldingQuery(start=today, end=today)
     service.refresh_summary('page:jobs', selected.model_dump(mode='json'))
     assert launched == []
-    owner = queue.acquire('worker:test-consumer', ttl=30)
+    owner = queue.acquire('worker:consumer', ttl=30)
     task = queue.claim_task(owner, analysis=True)
     assert task['kind'] == 'analysis_welding'
     service.refresh_analysis(date.fromisoformat(task['payload']['date']))

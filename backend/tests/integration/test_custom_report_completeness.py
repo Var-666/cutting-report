@@ -28,7 +28,7 @@ TEMPLATE = {"config": {"primary_color": "blue", "accent_color": "orange"}}
 @pytest.mark.parametrize("period_type", ["day", "month"])
 @pytest.mark.parametrize("explicit_range", [False, True])
 def test_custom_report_query_and_display_use_the_same_period(tmp_path, period_type, explicit_range):
-    settings = cutting_settings(project_root=tmp_path, data_source_mode="sqlserver", demo_mode=False)
+    settings = cutting_settings(project_root=tmp_path, data_source_mode="sqlserver")
     service = CustomReportService(settings, client=source_client(settings))
     query = {**QUERY, "enabled": True, "query_task_id": "q", "name": "产量", "version": 1,
              "sql_text": "SELECT TASK_ID AS amount FROM dbo.task WHERE MACHINE_NO = :machine_no "
@@ -96,7 +96,7 @@ def test_custom_range_validation_precedes_source_query(tmp_path, start, end, mes
     (date(2024, 2, 28), date(2024, 3, 1)),
 ])
 def test_custom_range_handles_month_boundaries_and_requires_query_bounds(tmp_path, start, end):
-    settings = cutting_settings(project_root=tmp_path, data_source_mode="sqlserver", demo_mode=False)
+    settings = cutting_settings(project_root=tmp_path, data_source_mode="sqlserver")
     service = CustomReportService(settings, client=source_client(settings))
     seen = []
     service.client.iter_rows = lambda sql, values: (seen.append(values) or (row for row in ()))
@@ -145,8 +145,8 @@ def test_full_metric_scan_observes_report_deadline(tmp_path):
 
 
 def test_preview_closes_source_at_display_limit(tmp_path, monkeypatch):
-    service = CustomReportService(cutting_settings(project_root=tmp_path, demo_mode=False,
-                                           data_source_mode="sqlserver", report_max_detail_rows=2), client=source_client(cutting_settings(project_root=tmp_path, demo_mode=False,
+    service = CustomReportService(cutting_settings(project_root=tmp_path,
+                                           data_source_mode="sqlserver", report_max_detail_rows=2), client=source_client(cutting_settings(project_root=tmp_path,
                                            data_source_mode="sqlserver", report_max_detail_rows=2)))
     consumed = []
     closed = []

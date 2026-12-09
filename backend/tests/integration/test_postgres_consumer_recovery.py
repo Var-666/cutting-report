@@ -4,20 +4,21 @@
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 import multiprocessing as mp
+import shutil
 from threading import Event
 from time import monotonic, sleep
 import pytest
 from psycopg_pool import PoolTimeout
-from app.database.coordination import CoordinationRepository
+from app.database.coordination import CONSUMER_LEASE, CoordinationRepository
 from app.database.postgres import PostgresDatabase, ExecutionLeaseLost, execution_scope
+from app.modules.reports.repository import MetadataRepository
+from tests.consumer_scaling_fixtures import create_report
 from tests.line_fixtures import configuration
 from tests.postgres_fixtures import state_settings
-from tests.integration.test_consumer_scaling_load import _stop
 
 
-from tests.postgres_consumer_fixtures import _drain
 from tests.postgres_consumer_fixtures import _save_metrics
-from tests.postgres_consumer_fixtures import _stress_consumer
+from tests.postgres_consumer_fixtures import _stress_consumer, stop_consumer
 
 
 @pytest.mark.parametrize('expires', [False, True])
@@ -120,67 +121,68 @@ def test_pool_exhaustion_times_out_then_returns_all_connections_and_fences_owner
             'timeout_seconds':durations,'row_lock_waits':before,'pool_stats_after_recovery':stats,'invalid_commits':0})
 
 
-def test_three_live_consumers_survive_one_kill_and_natural_lease_expiry(postgres_state, tmp_path):
+def test_single_consumer_recovers_a_crashed_task_and_report_after_natural_lease_expiry(postgres_state, tmp_path):
     database, _, _ = postgres_state
     cfg = replace(state_settings(configuration(tmp_path, consumer_operation_concurrency=1,
         consumer_analysis_concurrency=1), postgres_state), postgres_pool_max_size=4, postgres_connect_timeout_seconds=5)
+    cfg.echarts_vendor_path.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile('vendor/echarts.min.js', cfg.echarts_vendor_path)
     context = mp.get_context('spawn')
     ready, events, results = context.Queue(), context.Queue(), context.Queue()
     go, release = context.Event(), tmp_path / 'release-external'
     go.set()
     queue = CoordinationRepository(database)
-    workers, observed = [], []
-    def start(index):
+    metadata = MetadataRepository(database)
+    workers = []
+
+    def start():
         stopped = context.Event()
-        process = context.Process(target=_stress_consumer, args=(replace(cfg, consumer_instance_id=f'crash-{index}'), stopped, ready, go, release, events, results))
+        process = context.Process(target=_stress_consumer, args=(cfg, stopped, ready, go, release, events, results))
         process.start()
-        identity, owner = ready.get(timeout=15)
-        workers.append((process, stopped, owner))
-        assert identity == f'crash-{index}'
-        return owner
+        workers.append((process, stopped))
+        _, owner = ready.get(timeout=15)
+        return process, owner
+
     try:
-        first = start(0)
-        queue.enqueue('stress_operation', 'Cutter01', {}, key='crash-dead')
-        original = events.get(timeout=8)
-        assert original[:2] == ('task','start') and original[4] == 'crash-0'
-        second = start(1)
-        queue.enqueue('stress_operation', 'Cutter02', {}, key='crash-live')
-        live = events.get(timeout=8)
-        assert live[:2] == ('task','start') and live[4] == 'crash-1'
-        start(2)
-        assert all(item['state']=='running' for item in queue.consumer_statuses())
-        workers[0][0].kill();workers[0][0].join(5)
-        started=monotonic()
-        deadline=started+38
-        recovered=None
-        samples=0
-        while recovered is None:
-            observed += _drain(events)
-            recovered=next((e for e in observed if e[:2]==('task','start') and e[3]==original[3]),None)
-            with database.connect() as conn:
-                survivor=conn.execute("SELECT status,owner,attempts FROM background_tasks WHERE dedup_key='crash-live'").fetchone()
-                assert survivor=={'status':'running','owner':second,'attempts':1}
-                for i in (1,2):
-                    assert queue.worker_status(f'worker:crash-{i}')['state']=='running'
-            samples+=1
-            assert monotonic()<deadline and all(p.is_alive() for p,_,_ in workers[1:])
+        failed, owner = start()
+        queue.enqueue('stress_operation', 'Cutter01', {}, key='crash-task')
+        create_report(metadata, 'crash-report', report_type='equipment')
+        originals = [events.get(timeout=8), events.get(timeout=8)]
+        assert all(event[:2] == ('task', 'start') for event in originals)
+        assert metadata.get_job('crash-report')['execution_owner'] == owner
+        failed.kill()
+        failed.join(5)
+        assert failed.exitcode is not None
+        assert queue.acquire(CONSUMER_LEASE, ttl=30) is None
+        started = monotonic()
+        deadline = started + 38
+        while queue.worker_status(CONSUMER_LEASE)['state'] != 'lost':
+            assert monotonic() < deadline
             sleep(.1)
-        assert recovered[4]=='crash-2'
-        with pytest.raises(ExecutionLeaseLost),execution_scope(database,'worker:crash-0',first):
-            database.healthy()
+        _, replacement = start()
+        assert replacement != owner
+        recovered = [events.get(timeout=8), events.get(timeout=8)]
+        assert all(event[:2] == ('task', 'start') for event in recovered)
+        assert {event[3] for event in recovered} == {event[3] for event in originals}
+        assert metadata.get_job('crash-report')['execution_owner'] == replacement
+        with pytest.raises(ExecutionLeaseLost), execution_scope(database, CONSUMER_LEASE, owner):
+            metadata.update_status('crash-report', 'failed', 'expired process')
         release.touch()
-        deadline=monotonic()+10
-        while queue.task_counts().get('completed',0)!=2:
-            assert monotonic()<deadline
+        deadline = monotonic() + 10
+        while queue.task_counts() != {'completed': 1} or metadata.get_job('crash-report')['status'] != 'completed':
+            assert monotonic() < deadline
             sleep(.05)
+        report = metadata.get_job('crash-report')
+        assert replacement in report['relative_path'] and owner not in report['relative_path']
+        assert (cfg.reports_dir / report['relative_path']).is_file()
         with database.connect() as conn:
-            rows=conn.execute('SELECT dedup_key,status,attempts FROM background_tasks ORDER BY dedup_key').fetchall()
-        assert rows==[{'dedup_key':'crash-dead','status':'completed','attempts':2},
-                      {'dedup_key':'crash-live','status':'completed','attempts':1}]
-        _save_metrics('/tmp/stability-consumer-metrics.json',{'scenario':'three_process_natural_crash_recovery',
-            'recovery_seconds':monotonic()-started,'survivor_checks':samples,'false_recoveries':0,'invalid_commits':0,
-            'final_tasks':rows})
+            task = conn.execute("SELECT status, attempts FROM background_tasks WHERE dedup_key='crash-task'").fetchone()
+        assert task == {'status': 'completed', 'attempts': 2}
+        _save_metrics('/tmp/stability-consumer-metrics.json', {'scenario': 'single_process_natural_crash_recovery',
+            'recovery_seconds': monotonic() - started, 'invalid_commits': 0, 'final_task': task})
     finally:
         release.touch()
-        _stop(workers)
-        for channel in (ready,events,results):channel.close()
+        for process, stopped in workers:
+            stop_consumer(process, stopped)
+        for channel in (ready, events, results):
+            channel.close()

@@ -48,7 +48,7 @@ def test_legacy_mail_waits_for_new_success_and_resumes_same_delivery_once(workfl
     assert repository.summary()['delivery_pending'] == 1
     assert repository.deliveries.list_deliveries(page=1, page_size=20)[0][0]['delivery_id'] == old_delivery['delivery_id']
 
-    cfg = replace(service.settings, llm_enabled=True, data_source_mode='demo', demo_mode=True)
+    cfg = replace(service.settings, llm_enabled=True, data_source_mode='demo')
     cfg.echarts_vendor_path.parent.mkdir(exist_ok=True)
     cfg.echarts_vendor_path.write_text('window.echarts={};')
     pipeline = ReportPipeline(cfg, metadata, query_service=QueryService(cfg, client=source_client(cfg)))

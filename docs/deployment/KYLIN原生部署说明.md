@@ -1,6 +1,6 @@
 # 麒麟 V10 原生部署说明
 
-进程隔离版本需独立启动 Web、Scheduler、Consumer 和 Automation；首次升级、配置传播和回滚以 [Web/Worker 升级说明](WEB_WORKER进程隔离升级说明.md) 为准。原生启动脚本使用 `scheduler`、`worker`、`automation` 参数启动各后台角色，分别注册为系统服务。
+用一个原生系统服务运行 `./scripts/linux/start_kylin.sh`。脚本调用 `app.docker_runtime`，分别管理 Web、Scheduler、Consumer 和 Automation 各一个进程。systemd 服务设置 `Restart=on-failure` 和 `RestartSec=5s`。已有单角色服务的现场先停止并停用旧服务，等待租约释放后再启动。升级与回滚见[应用进程部署](WEB_WORKER进程隔离升级说明.md)。
 
 本方式不使用 Docker。Docker Hub 无法拉取 `hello-world` 不影响原生部署，但服务器仍需能够安装 Python 依赖和 Playwright Chromium。
 
@@ -10,11 +10,11 @@
 - Python 3.11 或 3.12，以及 uv 0.13.6；
 - `unixODBC`、`unixODBC-devel` 和 Microsoft ODBC Driver 18 for SQL Server；
 - 到生产库、工人库、能管平台和文件接口的内网连通性；
-- 对测试终端开放 `.env` 中 `APP_PORT` 指定的 TCP 端口。
+- 应用监听回环地址的 8000 端口，由本机反向代理提供外部访问。
 
 项目包已经包含构建后的前端文件，服务器不需要安装 Node.js。
 
-四个应用角色使用同一个部署账号，确保该账号能在项目 `logs/` 下创建 `operations/`，目录权限 0700、日志段权限 0600。Consumer 分别配置稳定且唯一的 `CONSUMER_INSTANCE_ID`。运维中心读取共享目录，原生服务的标准输出也可由 systemd 查看。升级前应用编号迁移，保留与巡检方式见[配置参考](配置参考.md#系统运维日志与保留)。
+四个应用角色使用同一个部署账号，确保该账号能在项目 `logs/` 下创建 `operations/`，目录权限 0700、日志段权限 0600。Consumer 使用固定租约。运维中心读取共享日志目录，systemd 可查看整个应用的标准输出。升级前应用编号迁移，保留与巡检方式见[配置参考](配置参考.md#系统运维日志与保留)。
 
 ## 安装
 
@@ -42,11 +42,11 @@ PYTHON_BIN=python3.11 ./scripts/linux/install_kylin.sh
 ./scripts/linux/start_kylin.sh
 ```
 
-根据当前部署配置，访问：
+执行 `./scripts/linux/start_kylin.sh --health` 检查全部角色。按实际绑定地址和端口访问以下入口。
 
 ```text
-http://服务器IP:8000
-http://服务器IP:8000/api/v1/health
+http://127.0.0.1:8000
+http://127.0.0.1:8000/api/v1/health
 ```
 
 若应用能启动但 PDF 导出失败，通常是 Chromium 所需的系统动态库尚未安装。先保留错误输出，再根据缺少的 `.so` 安装对应的麒麟软件包。

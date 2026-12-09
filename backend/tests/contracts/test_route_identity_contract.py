@@ -201,7 +201,6 @@ def test_demo_flag_never_bypasses_sqlserver_designer_token(monkeypatch) -> None:
     sqlserver_settings = replace(
         settings,
         data_source_mode="sqlserver",
-        demo_mode=True,
         sql_workbench_admin_token="",
     )
     request = request_for(embedded_app(sqlserver_settings))
@@ -216,7 +215,6 @@ def test_demo_designer_uses_admin_session_without_a_second_token(monkeypatch) ->
     demo_settings = replace(
         settings,
         data_source_mode="demo",
-        demo_mode=True,
         sql_workbench_admin_token="",
     )
     request = request_for(embedded_app(demo_settings))

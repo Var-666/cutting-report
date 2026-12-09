@@ -15,6 +15,8 @@ from app.database.postgres_migrations import MIGRATION_LOCK
 logger = logging.getLogger(__name__)
 
 PERIODIC_ANALYSIS_KINDS = frozenset({'analysis_leadership', 'analysis_workshop', 'analysis_equipment', 'analysis_welding'})
+CONSUMER_INSTANCE = 'consumer'
+CONSUMER_LEASE = f'worker:{CONSUMER_INSTANCE}'
 
 
 def periodic_analysis_task(kind: str, payload: dict) -> bool:
@@ -40,6 +42,13 @@ class CoordinationRepository(PostgresRepository):
             if connection.execute("SELECT 1 FROM process_leases WHERE name='worker'").fetchone():
                 raise RuntimeError('存在旧全局 Worker 租约，请停旧 Consumer 并执行 prepare-consumers 维护操作')
 
+    def has_live_consumer_lease(self, *, excluding: str = '') -> bool:
+        with self.connect() as connection:
+            return connection.execute("""
+                SELECT 1 FROM process_leases WHERE (name='worker' OR name LIKE 'worker:%%') AND name<>%s
+                  AND expires_at>EXTRACT(EPOCH FROM clock_timestamp()) LIMIT 1
+            """, (excluding,)).fetchone() is not None
+
     @contextmanager
     def _owned_connection(self, owner):
         name = execution_lease_name()
@@ -60,7 +69,10 @@ class CoordinationRepository(PostgresRepository):
         with self.connect() as connection:
             if name.startswith('worker:'):
                 connection.execute('SELECT pg_advisory_xact_lock_shared(%s)', (MIGRATION_LOCK,))
-                CoordinationRepository(self.database, connection=connection).require_consumer_cutover()
+                repository = CoordinationRepository(self.database, connection=connection)
+                repository.require_consumer_cutover()
+                if name == CONSUMER_LEASE and repository.has_live_consumer_lease(excluding=name):
+                    raise RuntimeError('请先停止旧 Consumer 并等待其租约失效')
             updated = connection.execute("""
                 INSERT INTO process_leases(name, owner, expires_at, heartbeat_at)
                 VALUES (%s, %s, EXTRACT(EPOCH FROM clock_timestamp())+%s, EXTRACT(EPOCH FROM clock_timestamp()))
@@ -92,12 +104,6 @@ class CoordinationRepository(PostgresRepository):
         with self.connect() as connection:
             row = connection.execute("SELECT *, EXTRACT(EPOCH FROM clock_timestamp())::double precision AS observed_at FROM process_leases WHERE name=%s", (role,)).fetchone()
         return self._lease_status(row)
-
-    def consumer_statuses(self) -> list[dict]:
-        with self.connect() as connection:
-            rows = connection.execute("""SELECT *,EXTRACT(EPOCH FROM clock_timestamp())::double precision AS observed_at
-                FROM process_leases WHERE name LIKE 'worker:%' ORDER BY name""").fetchall()
-        return [{**self._lease_status(row), 'instance_id': row['name'][7:], 'lease_name': row['name']} for row in rows]
 
     @staticmethod
     def _lease_status(row) -> dict:
