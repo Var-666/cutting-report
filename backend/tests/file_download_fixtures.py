@@ -2,7 +2,7 @@ from dataclasses import replace
 from io import BytesIO
 from app.config import Settings
 from app.database.downloads import DownloadRepository
-from app.database.pdm import MockPdmRepository
+from app.modules.pdm.repository import MockPdmRepository
 from app.services.file_download_service import FileDownloadService
 from app.services.file_source import HttpFileSource
 

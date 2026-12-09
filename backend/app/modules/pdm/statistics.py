@@ -7,7 +7,7 @@ from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
 from app.config import Settings
-from app.database.pdm_statistics import PdmStatisticsRepository
+from app.modules.pdm.statistics_repository import PdmStatisticsRepository
 from app.modules.reports.snapshot_repository import ReportKey, fingerprint
 from app.modules.reports.snapshots import ReportData, ReportSnapshotService
 from app.modules.reports.cache_policy import report_refresh_seconds

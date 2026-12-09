@@ -10,7 +10,7 @@ from app.modules.cutting.routes import router as cutting_router
 from app.api.downloads import router as downloads_router
 from app.config import Settings
 from app.database.downloads import DownloadRepository
-from app.database.pdm import MockPdmRepository
+from app.modules.pdm.repository import MockPdmRepository
 from app.models.conditions import ConditionGroup
 from app.modules.cutting.dispatch import CuttingDispatchService
 from app.services.file_download_service import FileDownloadService

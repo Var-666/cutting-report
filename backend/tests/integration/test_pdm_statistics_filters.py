@@ -3,11 +3,11 @@ import pytest
 import sqlglot
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
-from app.api import pdm_statistics as api
+from app.modules.pdm import routes as api
 from app.api.auth import require_admin, require_user
-from app.database.pdm_statistics import PdmStatisticsRepository
+from app.modules.pdm.statistics_repository import PdmStatisticsRepository
 from app.models.pdm_statistics import PdmOptionDictionary, PdmOption, PdmOptionsQuery, PdmStatisticsQuery
-from app.services.pdm_statistics import PdmStatisticsService
+from app.modules.pdm.statistics import PdmStatisticsService
 
 
 from tests.pdm_statistics_fixtures import query

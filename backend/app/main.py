@@ -46,7 +46,7 @@ from app.api.workloads import build_workloads
 from app.modules.welding.routes import router as welding_router
 from app.api.production_lines import router as production_lines_router
 from app.modules.profile_cutting.routes import router as profile_cutting_router
-from app.api.pdm_statistics import router as pdm_statistics_router
+from app.modules.pdm.routes import router as pdm_statistics_router
 from app.runtime.application import build_runtime
 from app.core.operations_logging import configured_logging, event, operation_context
 from app.core.sql_capacity import SqlCapacityError, sql_identity

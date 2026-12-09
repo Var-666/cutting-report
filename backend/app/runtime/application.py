@@ -22,7 +22,7 @@ from app.modules.cutting.dispatch_repository import DispatchRepository
 from app.database.downloads import DownloadRepository
 from app.database.database_monitors import DatabaseMonitorRepository
 from app.services.database_monitor_service import DatabaseMonitorService
-from app.database.pdm import MockPdmRepository, PdmRepository, SqlServerPdmRepository
+from app.modules.pdm.repository import MockPdmRepository, PdmRepository, SqlServerPdmRepository
 from app.database.pdm_catalog import PostgresPdmCatalogRepository
 from app.database.retention import RetentionRepository
 from app.database.users import UserRepository
@@ -173,8 +173,8 @@ def _build_runtime(settings: Settings, database: PostgresDatabase, *, role: Lite
         return client
 
     def shared_reports(configuration: Settings, sources: DatabaseSourceRegistry):
-        from app.database.pdm_statistics import PdmStatisticsRepository
-        from app.services.pdm_statistics import PdmStatisticsService, PDM_STATISTICS_SCOPE
+        from app.modules.pdm.statistics_repository import PdmStatisticsRepository
+        from app.modules.pdm.statistics import PdmStatisticsService, PDM_STATISTICS_SCOPE
         if not configuration.file_database_enabled:
             return {}
         service = PdmStatisticsService(PdmStatisticsRepository(sql_client(sources, configuration.file_source_key, True)),

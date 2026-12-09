@@ -8,7 +8,7 @@ import pytest
 from app.database.coordination import CoordinationRepository
 from app.modules.reports.snapshot_repository import ReportSnapshotRepository
 from app.models.pdm_statistics import PdmOptionsQuery, PdmStatisticsQuery
-from app.services.pdm_statistics import PdmStatisticsService, PDM_STATISTICS_SCOPE
+from app.modules.pdm.statistics import PdmStatisticsService, PDM_STATISTICS_SCOPE
 from app.modules.reports.provider import report_provider, report_providers
 from app.modules.reports.snapshots import SnapshotRefreshBusy, SnapshotRefreshFailed
 from tests.line_fixtures import configuration

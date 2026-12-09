@@ -214,7 +214,7 @@ def test_http_reports_busy_sql_with_instance_identity_and_exposes_only_process_s
 def test_shared_hr_pdm_and_dispatch_queries_never_borrow_a_selected_line_identity():
     from app.core.sql_capacity import current_sql_identity
     from app.database.hr import HrRepository
-    from app.database.pdm import SqlServerPdmRepository
+    from app.modules.pdm.repository import SqlServerPdmRepository
     from app.database.magic_box import MagicBoxConfigRepository
     from tests.line_fixtures import cutting_settings
     seen = []

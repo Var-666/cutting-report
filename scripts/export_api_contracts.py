@@ -19,7 +19,7 @@ from app.modules.profile_cutting import routes as profile_cutting
 from app.api.auth import status_router
 from app.api.operations import router as operations_router
 from app.api.database_monitors import router as database_monitors_router
-from app.api.pdm_statistics import router as pdm_statistics_router
+from app.modules.pdm.routes import router as pdm_statistics_router
 from app.modules.cutting.pdm_routes import router as pdm_integration_router
 
 
