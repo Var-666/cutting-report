@@ -218,15 +218,24 @@ def _build_runtime(settings: Settings, database: PostgresDatabase, *, role: Lite
                                   sources: DatabaseSourceRegistry) -> DatabaseServices:
         previous = database_runtime.current_context
         updated_lines = build_lines(configuration, updated_catalog, sources, previous)
-        def unchanged_binding(key_field: str, flag_field: str) -> bool:
-            before, after = getattr(previous.settings, key_field), getattr(configuration, key_field)
-            if before != after or getattr(previous.settings, flag_field) != getattr(configuration, flag_field):
+        def unchanged_binding(before: tuple[str, bool], after: tuple[str, bool]) -> bool:
+            if before != after:
                 return False
-            return not after or previous.database_sources.get(before) == sources.get(after)
+            key, _ = after
+            return not key or previous.database_sources.get(key) == sources.get(key)
 
-        auth_unchanged = unchanged_binding('worker_source_key', 'worker_database_auth_enabled')
-        file_unchanged = unchanged_binding('file_source_key', 'file_database_enabled')
-        magic_unchanged = unchanged_binding('dispatch_source_key', 'magic_box_enabled')
+        auth_unchanged = unchanged_binding(
+            (previous.settings.worker_source_key, previous.settings.worker_database_auth_enabled),
+            (configuration.worker_source_key, configuration.worker_database_auth_enabled),
+        )
+        file_unchanged = unchanged_binding(
+            (previous.settings.file_source_key, previous.settings.file_database_enabled),
+            (configuration.file_source_key, configuration.file_database_enabled),
+        )
+        magic_unchanged = unchanged_binding(
+            (previous.settings.dispatch_source_key, previous.settings.magic_box_enabled),
+            (configuration.dispatch_source_key, configuration.magic_box_enabled),
+        )
         updated_downloads = previous.file_downloads
         updated_pdm = updated_downloads.pdm
         if not file_unchanged:
