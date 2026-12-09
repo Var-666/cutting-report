@@ -11,8 +11,6 @@ x-app-common: &app-common
     - .env
   environment:
     APP_ENV: production
-    APP_HOST: 0.0.0.0
-    APP_PORT: 8000
     PYTHONPATH: /app/backend
     TZ: ${APP_TIMEZONE:-Asia/Shanghai}
     POSTGRES_USER: cutting_app

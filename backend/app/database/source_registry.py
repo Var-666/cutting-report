@@ -7,14 +7,11 @@ from threading import RLock
 from types import MappingProxyType
 from typing import Mapping, Sequence
 
-from pydantic import TypeAdapter
-
-from app.models.database_sources import DatabaseSourceConfig, DatabaseSourceView
+from app.models.database_sources import SOURCE_CONFIGS, DatabaseSourceConfig, DatabaseSourceView
 from app.database.sqlserver import SqlServerClient
 from app.database.mysql import MySqlClient
 from app.core.sql_capacity import SqlCapacity
 
-SOURCE_CONFIGS = TypeAdapter(list[DatabaseSourceConfig])
 RESERVED_SOURCES = {'production', 'worker', 'file', 'welding', 'sqlite'}
 
 

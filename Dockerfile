@@ -39,8 +39,6 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH=/opt/venv/bin:$PATH \
     APP_ENV=production \
-    APP_HOST=0.0.0.0 \
-    APP_PORT=8000 \
     PYTHONPATH=/app/backend \
     PLAYWRIGHT_BROWSERS_PATH=/opt/playwright
 

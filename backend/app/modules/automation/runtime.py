@@ -65,12 +65,17 @@ class AutomationRuntime:
                             if convert is bool and value.strip().lower() not in {"1", "true", "yes", "on", "0", "false", "no", "off"}:
                                 raise ValueError("布尔配置值无效")
                             changes[field] = value.strip().lower() in {"1", "true", "yes", "on"} if convert is bool else convert(value)
+                    if 'smtp_enabled' not in changes and changes.keys() & {'smtp_host', 'smtp_from_email'}:
+                        changes['smtp_enabled'] = bool(changes.get('smtp_host', self._settings.smtp_host).strip()
+                                                       and changes.get('smtp_from_email', self._settings.smtp_from_email).strip())
                     updated = replace(self._settings, **changes)
                     validate_automation_settings(updated)
                     if updated != self._settings:
                         self._settings = updated
                         self._revision += 1
                     self._sources.update(dict.fromkeys(changes, "data/settings.env"))
+                    if 'smtp_enabled' in changes and 'SMTP_ENABLED' not in values:
+                        self._sources['smtp_enabled'] = 'derived' if updated.smtp_enabled else 'default'
                     self._loaded_at = datetime.now(timezone.utc).isoformat()
                     self._error = None
                 except (OSError, ValueError, TypeError, AttributeError):

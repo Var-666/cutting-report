@@ -28,23 +28,37 @@ def test_native_launcher_delegates_startup_and_health_to_the_shared_entrypoint(t
         assert command.splitlines() == [str(tmp_path.resolve()), str(tmp_path.resolve() / 'backend'), '-m', 'app.docker_runtime', *args]
 
 
-def test_supervisor_starts_exactly_one_consumer_and_uses_the_configured_web_binding():
-    commands = docker_runtime.role_commands('127.0.0.1', 8020)
+def test_supervisor_starts_exactly_one_consumer_and_uses_the_fixed_web_port():
+    commands = docker_runtime.role_commands('127.0.0.1')
     assert set(commands) == {'web', 'scheduler', 'worker', 'automation'}
     assert commands['worker'] == (sys.executable, '-m', 'app.worker')
-    assert commands['web'][-6:] == ('--host', '127.0.0.1', '--port', '8020', '--workers', '1')
+    assert commands['web'][-6:] == ('--host', '127.0.0.1', '--port', '8000', '--workers', '1')
+
+
+def test_retired_environment_keys_are_ignored_and_only_names_are_logged():
+    result = subprocess.run([sys.executable, '-c',
+        'from app.config import Settings, warn_deprecated_environment; '
+        'warn_deprecated_environment(); '
+        'print(Settings().http_query_max_concurrent, Settings().effective_data_source_mode)'],
+        cwd=Path(docker_runtime.__file__).resolve().parents[1],
+        env={**os.environ, 'PYTHON_DOTENV_DISABLED': 'true', 'APP_DATA_SOURCE_MODE': 'sqlserver',
+             'APP_DEMO_MODE': 'retired-value', 'HTTP_QUERY_MAX_CONCURRENT': 'retired-value'},
+        check=True, capture_output=True, text=True)
+    assert result.stdout.strip() == '12 sqlserver'
+    assert 'APP_DEMO_MODE' in result.stderr and 'HTTP_QUERY_MAX_CONCURRENT' in result.stderr
+    assert 'retired-value' not in result.stderr
 
 
 @pytest.mark.parametrize('background_ready, expected', [(True, 0), (False, 1)])
 def test_docker_health_requires_the_background_roles(monkeypatch, background_ready, expected):
     response = BytesIO(f'{{"success":true,"data":{{"background_ready":{str(background_ready).lower()}}}}}'.encode())
     def request(url, *, timeout):
-        assert url == 'http://127.0.0.1:8020/api/v1/health'
+        assert url == 'http://127.0.0.1:8000/api/v1/health'
         assert timeout == 3
         return response
 
     monkeypatch.setattr(docker_runtime, 'urlopen', request)
-    assert docker_runtime.health('0.0.0.0', 8020) == expected
+    assert docker_runtime.health() == expected
 
 
 CHILD = '''

@@ -10,7 +10,7 @@
 - Python 3.11 或 3.12，以及 uv 0.13.6；
 - `unixODBC`、`unixODBC-devel` 和 Microsoft ODBC Driver 18 for SQL Server；
 - 到生产库、工人库、能管平台和文件接口的内网连通性；
-- 对测试终端开放 `.env` 中 `APP_PORT` 指定的 TCP 端口。
+- 应用监听回环地址的 8000 端口，由本机反向代理提供外部访问。
 
 项目包已经包含构建后的前端文件，服务器不需要安装 Node.js。
 
@@ -45,8 +45,8 @@ PYTHON_BIN=python3.11 ./scripts/linux/install_kylin.sh
 执行 `./scripts/linux/start_kylin.sh --health` 检查全部角色。按实际绑定地址和端口访问以下入口。
 
 ```text
-http://服务器IP:8000
-http://服务器IP:8000/api/v1/health
+http://127.0.0.1:8000
+http://127.0.0.1:8000/api/v1/health
 ```
 
 若应用能启动但 PDF 导出失败，通常是 Chromium 所需的系统动态库尚未安装。先保留错误输出，再根据缺少的 `.so` 安装对应的麒麟软件包。

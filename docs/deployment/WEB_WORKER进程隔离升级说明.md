@@ -65,7 +65,7 @@ docker compose exec app python -m app.automation_worker --health
 
 ## 容量与连接预算
 
-Consumer 保留 4 个普通任务槽、10 个分析槽和 1 个报表线程。普通和分析槽分别由 `CONSUMER_OPERATION_CONCURRENCY` 和 `CONSUMER_ANALYSIS_CONCURRENCY` 配置，范围 1–32。SQL、模型和 PDF 保留各自的共享限额。四个应用进程各自复用默认上限为 4 的 PostgreSQL 连接池，合计上限为 16，另给探针及维护操作预留连接。生产 SQL、模型、SMTP 和 PDF 等外部等待位于状态库事务外。
+Consumer 保留 4 个普通任务槽、10 个分析槽和 1 个报表线程。程序统一维护这些槽位。SQL、模型和 PDF 保留各自的共享限额。四个应用进程各自复用默认上限为 4 的 PostgreSQL 连接池，合计上限为 16，另给探针及维护操作预留连接。生产 SQL、模型、SMTP 和 PDF 等外部等待位于状态库事务外。
 
 验证与容量观测见[并发与队列容量验证](PostgreSQL并发与队列容量验证.md)。快照活动上限 64 与后台队列 pending 阈值 256 沿用现有值。
 

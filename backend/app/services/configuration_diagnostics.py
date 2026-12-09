@@ -15,7 +15,7 @@ from app.config import (
     LOADED_ENVIRONMENT, LOADED_SOURCES,
     PROCESS_ENVIRONMENT, Settings, _environment,
 )
-from app.configuration_sources import load_environment
+from app.configuration_sources import load_environment, resolve_external_settings
 from app.device_config import load_line_catalog
 from app.modules.automation.runtime import AutomationRuntime, HOT_SETTINGS, validate_automation_settings
 from app.runtime.database import DatabaseRuntime, DATABASE_FIELDS, DATABASE_DIAGNOSTIC_KEYS, validate_sources
@@ -73,7 +73,7 @@ def safe_value(value, key=""):
 
 def connection_values(settings: Settings, sources: dict) -> dict:
     result = {}
-    mode_key = "APP_DATA_SOURCE_MODE" if settings.data_source_mode else "APP_DEMO_MODE"
+    mode_key = 'APP_DATA_SOURCE_MODE'
     result["APP_EFFECTIVE_DATA_SOURCE_MODE"] = (settings.effective_data_source_mode, sources.get(mode_key, "default"), mode_key)
     return result
 
@@ -177,6 +177,7 @@ class ConfigurationDiagnostics:
 
     def target(self) -> tuple[dict, set[str], list[str]]:
         values, sources, errors = load_environment(self.settings.project_root, self.process)
+        values, sources = resolve_external_settings(values, sources)
         parsed = {}
         invalid = set()
         token = _environment.set(values)

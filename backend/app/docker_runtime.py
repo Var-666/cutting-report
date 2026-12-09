@@ -5,18 +5,21 @@ import argparse
 from contextlib import suppress
 import json
 import os
+from pathlib import Path
 import signal
 import subprocess
 import sys
 import time
 from urllib.request import urlopen
 
+HTTP_PORT = 8000
 
-def role_commands(host: str, port: int) -> dict[str, tuple[str, ...]]:
+
+def role_commands(host: str) -> dict[str, tuple[str, ...]]:
     python = sys.executable
     return {
         'web': (python, '-m', 'uvicorn', 'app.main:app', '--app-dir', 'backend',
-                '--host', host, '--port', str(port), '--workers', '1'),
+                '--host', host, '--port', str(HTTP_PORT), '--workers', '1'),
         'scheduler': (python, '-m', 'app.scheduler'),
         'worker': (python, '-m', 'app.worker'),
         'automation': (python, '-m', 'app.automation_worker'),
@@ -62,12 +65,9 @@ def supervise(roles: dict[str, tuple[str, ...]], environment: dict[str, str]) ->
             signal.signal(signum, handler)
 
 
-def health(host: str, port: int) -> int:
-    address = {'0.0.0.0': '127.0.0.1', '::': '::1'}.get(host, host)
-    if ':' in address:
-        address = f'[{address}]'
+def health() -> int:
     try:
-        with urlopen(f'http://{address}:{port}/api/v1/health', timeout=3) as response:
+        with urlopen(f'http://127.0.0.1:{HTTP_PORT}/api/v1/health', timeout=3) as response:
             payload = json.load(response)
     except (OSError, ValueError):
         print('Web 或 PostgreSQL 尚未就绪', file=sys.stderr)
@@ -81,15 +81,16 @@ def health(host: str, port: int) -> int:
 
 
 def main() -> int:
-    from app.config import PROCESS_ENVIRONMENT, Settings
-
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--health', action='store_true')
-    args = parser.parse_args()
-    settings = Settings()
-    if args.health:
-        return health(settings.app_host, settings.app_port)
-    return supervise(role_commands(settings.app_host, settings.app_port), PROCESS_ENVIRONMENT)
+    if parser.parse_args().health:
+        return health()
+
+    from app.config import PROCESS_ENVIRONMENT, warn_deprecated_environment
+
+    warn_deprecated_environment()
+    host = '0.0.0.0' if Path('/.dockerenv').is_file() else '127.0.0.1'
+    return supervise(role_commands(host), PROCESS_ENVIRONMENT)
 
 
 if __name__ == '__main__':
