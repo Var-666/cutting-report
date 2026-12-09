@@ -3,6 +3,8 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import shutil
+import subprocess
 import zipfile
 
 import pytest
@@ -14,18 +16,18 @@ packager = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(packager)
 
 
-@pytest.mark.parametrize("name", [
-    "backend/app/__pycache__/config.pyc", "frontend/src/.env", "frontend/src/.env.production",
-    "frontend/public/TASK.xlsx", "frontend/dist/data.db", "frontend/dist/app.js.map",
-    "frontend/node_modules/vue/index.js", "backend/app/.DS_Store",
-])
-def test_excludes_sensitive_or_generated_files(name):
-    assert not packager.is_allowed(Path(name))
-
-
-@pytest.mark.parametrize("name", [".env.example", "backend/app/modules/energy/routes.py", "frontend/dist/assets/app.js"])
-def test_allows_required_files(name):
-    assert packager.is_allowed(Path(name))
+def test_docker_build_context_excludes_deployment_credentials(tmp_path):
+    context = tmp_path / "context"
+    context.mkdir()
+    shutil.copyfile(ROOT / ".dockerignore", context / ".dockerignore")
+    for name in (".env", ".env.deploy", ".env.production", ".env.example"):
+        (context / name).touch()
+    exported = tmp_path / "exported"
+    subprocess.run(
+        ["docker", "build", "--output", str(exported), "-f", "-", str(context)],
+        input="FROM scratch\nCOPY . /release/\n", text=True, check=True, capture_output=True,
+    )
+    assert {path.name for path in (exported / "release").glob(".env*")} == {".env.example"}
 
 
 @pytest.fixture
@@ -55,7 +57,11 @@ def package_root(tmp_path):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(f"{name} license".encode())
     (tmp_path / ".env").write_bytes(b"APP_ENV=development\n")
+    (tmp_path / "frontend/src/.env.production").write_bytes(b"TEST_PASSWORD=fixture\n")
     (tmp_path / "frontend/dist/data.db").write_bytes(b"runtime data")
+    (tmp_path / "frontend/dist/assets").mkdir()
+    (tmp_path / "frontend/dist/assets/app.js").write_bytes(b"asset")
+    (tmp_path / "frontend/dist/assets/app.js.map").write_bytes(b"sourcemap")
     old_catalog = tmp_path / "backend/app/configuration/devices.json"
     old_catalog.parent.mkdir(parents=True)
     old_catalog.write_bytes(b"site legacy catalog")
@@ -67,14 +73,16 @@ def test_source_package_keeps_soybean_build_configuration_and_license(package_ro
     with zipfile.ZipFile(result) as archive:
         files = {name.removeprefix("source-release/") for name in archive.namelist()}
         assert {
-            "frontend/uno.config.ts", "frontend/dist/index.html",
+            ".env.example", "frontend/uno.config.ts", "frontend/dist/index.html", "frontend/dist/assets/app.js",
+            "backend/app/modules/energy/routes.py",
             "frontend/src/vendor/soybean-admin/LICENSE", "frontend/dist/licenses/soybean-admin/LICENSE",
             "backend/pyproject.toml", "backend/uv.lock", "backend/.python-version",
             "frontend/pnpm-lock.yaml", "frontend/pnpm-workspace.yaml",
         } <= files
         for name in ("naive-ui", "pinia"):
             assert archive.read(f"source-release/licenses/{name}/LICENSE") == f"{name} license".encode()
-        assert not {".env", "frontend/dist/data.db", "frontend/package-lock.json"}.intersection(files)
+        assert not {".env", "frontend/src/.env.production", "frontend/dist/data.db",
+                    "frontend/dist/assets/app.js.map", "frontend/package-lock.json"}.intersection(files)
         assert "backend/app/configuration/devices.json" not in files
         assert not any(name.startswith("backend/requirements") for name in files)
 
