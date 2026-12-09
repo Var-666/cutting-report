@@ -9,13 +9,19 @@ sys.path.insert(0, str(ROOT / 'backend'))
 
 from app.configuration_loader import load_process_settings
 from app.database.postgres import PostgresDatabase
-from app.database.postgres_migrations import apply_migrations, prepare_consumers, validate_schema, MigrationError
+from app.database.postgres_migrations import apply_migrations, prepare_consumers, validate_runtime_schema, MigrationError
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=('schema', 'status', 'prepare-consumers'))
+    parser.add_argument('--include-business-configuration', action='store_true',
+                        help='仅用于隔离验证或 P4/P5 已批准的停机维护，明确应用 017')
+    parser.add_argument('--confirm-stopped', action='store_true')
     args = parser.parse_args(argv)
+    if args.include_business_configuration or args.confirm_stopped:
+        if args.action != 'schema' or not (args.include_business_configuration and args.confirm_stopped):
+            parser.error('仅 schema 同时显式指定 --include-business-configuration 和 --confirm-stopped 时应用 017')
     try:
         settings = load_process_settings(postgres_only=True)
         if args.action != 'status' and settings.postgres_user != 'cutting_migrator':
@@ -25,13 +31,14 @@ def main(argv=None):
                 print(json.dumps({'consumer_cutover': prepare_consumers(database)}, ensure_ascii=False))
             else:
                 if args.action == 'schema':
-                    result = apply_migrations(database)
+                    result = apply_migrations(database, include_business_configuration=args.include_business_configuration,
+                                              require_stopped=args.include_business_configuration)
                     with database.connect() as connection:
                         grants = (ROOT / 'scripts/postgres/grant_runtime.sql').read_text()
                         connection.execute(grants.replace('BEGIN;', '').replace('COMMIT;', ''), prepare=False)
                 else:
                     with database.connect() as connection:
-                        result = validate_schema(connection)
+                        result = validate_runtime_schema(connection)
                 print(json.dumps({'postgres_versions': result}, ensure_ascii=False, indent=2))
         return 0
     except MigrationError as exc:
