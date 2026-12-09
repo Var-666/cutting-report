@@ -26,6 +26,7 @@
 | 文档 | 内容 |
 | --- | --- |
 | [配置参考](deployment/配置参考.md) | 配置来源、热加载、数据源与运行参数 |
+| [配置系统 PostgreSQL 化迁移设计](design/配置系统PostgreSQL化迁移设计.md) | P1 源码审查、配置字段清单、现有部署迁移与回滚方案 |
 | [Docker部署](../README-DOCKER.md) | 联网构建和Docker基础操作 |
 | [离线Docker部署与更新](deployment/OFFLINE_DOCKER部署说明.md) | 新安装、已有PG更新、镜像与故障核对 |
 | [麒麟原生部署](deployment/KYLIN原生部署说明.md) | 非Docker安装和启动 |
