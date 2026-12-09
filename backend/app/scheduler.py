@@ -16,8 +16,6 @@ from app.core.operations_logging import configured_logging, event
 from app.runtime.application import build_runtime
 from app.runtime.database import database_context
 from app.modules.reports.provider import report_providers
-from app.modules.welding.service import WeldingService
-from app.modules.welding.shift_readings import schedule_shift_readings
 from app.services.worker_status import role_health
 
 logger = logging.getLogger(__name__)
@@ -86,8 +84,6 @@ class SchedulerProcess:
             for line in context.lines.values():
                 if line.config.enabled and line.background is not None:
                     line.background.schedule_background(self, now)
-                if line.config.enabled and isinstance(line.service, WeldingService):
-                    schedule_shift_readings(self, line.service, now)
             for line_id, provider in report_providers(context):
                 for payload, interval in provider.refresh_plan():
                     self._schedule_snapshot(line_id, payload, interval)

@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from dataclasses import replace
 from datetime import datetime
+import json
 import multiprocessing as mp
 from pathlib import Path
 from threading import Event
@@ -17,9 +18,11 @@ from app.automation_worker import AutomationProcess
 from app.database.coordination import CoordinationRepository
 from app.database.postgres import execution_scope, ExecutionLeaseLost
 from app.runtime.application import build_runtime
+from app.runtime.production_lines import TaskSourceUnavailable
 from app.services.worker_status import WorkerStatusReader, background_ready, public_status
 from tests.postgres_fixtures import state_settings
 from tests.line_fixtures import configuration
+from tests.scheduler_fixtures import clock as clock
 
 CLASSES={'scheduler':SchedulerProcess,'worker':WorkerProcess,'automation':AutomationProcess}
 
@@ -151,6 +154,29 @@ def test_scheduler_only_enqueues_consumer_only_executes_and_old_source_never_ref
         with pytest.raises(RuntimeError, match='来源'):
             consumer._handle(dict(kind='report_snapshot_refresh',device_id='welding',payload={'source_fingerprint':'old-source'}))
     finally:scheduler.stop();consumer.stop()
+
+
+def test_welding_shift_task_is_registered_and_checks_its_counter_source(postgres_state, tmp_path, clock):
+    clock[0] = datetime(2026, 11, 3, 7, tzinfo=ZoneInfo('Asia/Shanghai')).timestamp()
+    cfg = state_settings(configuration(tmp_path, welding=True), postgres_state)
+    scheduler, consumer = SchedulerProcess(cfg), WorkerProcess(cfg)
+    try:
+        scheduler.start()
+        scheduler.tick()
+        with scheduler.repository.connect() as connection:
+            task = connection.execute(
+                "SELECT * FROM background_tasks WHERE kind='welding_shift_counter'",
+            ).fetchone()
+        assert task is not None and task['device_id'] == 'welding'
+        payload = json.loads(task['payload'])
+        assert payload['at'] == '2026-11-03T07:00:00+08:00'
+        assert payload['closing'] is False
+        changed = {**task, 'payload': {**payload, 'scope': 'retired-counter-source'}}
+        with pytest.raises(TaskSourceUnavailable, match='焊接换班读数来源已变化'):
+            consumer._handle(changed)
+    finally:
+        scheduler.stop()
+        consumer.stop()
 
 
 def test_consumer_callback_and_automation_reconciliation_share_one_outbox(postgres_state,tmp_path,monkeypatch):

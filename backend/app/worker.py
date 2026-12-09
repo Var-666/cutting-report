@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import argparse
 from collections import deque
-from datetime import date, datetime
+from datetime import datetime
 import logging
 import signal
 from threading import Event, Lock
@@ -21,19 +21,15 @@ from psycopg import Error as PostgresError
 from app.core.operations_logging import configured_logging, event, operation_context
 from app.runtime.application import ApplicationRuntime, build_runtime
 from app.runtime.database import database_context
+from app.runtime.production_lines import LineBackgroundLifecycle, TaskSourceUnavailable
 from app.modules.reports.analysis.llm import background_llm_work, generation_priority
 from app.services.worker_status import role_health
 from app.modules.reports.provider import report_provider
-from app.modules.welding.shift_readings import capture_shift_reading
 from app.workers.bounded_executor import BoundedExecutor
 from app.workers.report_worker import ReportWorker
 
 
 logger = logging.getLogger(__name__)
-
-
-class TaskSourceUnavailable(RuntimeError):
-    pass
 
 
 class WorkerProcess:
@@ -58,7 +54,7 @@ class WorkerProcess:
         self._next_heartbeat = 0.0
         self._next_admission = 0.0
         self._next_recovery = 0.0
-        self._initialized_lines = {}
+        self._initialized_lines: dict[str, LineBackgroundLifecycle] = {}
 
     def scope(self):
         return execution_scope(self.runtime.database, self.lease_name, self.owner)
@@ -129,8 +125,8 @@ class WorkerProcess:
                 self.repository.recover_tasks(self.owner)
                 self.runtime.metadata.recover_interrupted_jobs()
                 for line in database_context(self.runtime).lines.values():
-                    if line.config.enabled and line.background is not None:
-                        line.background.recover_background()
+                    if line.config.enabled and line.background_lifecycle is not None:
+                        line.background_lifecycle.recover_background()
                 self._next_recovery = monotonic() + 5
             if completed or monotonic() >= self._next_admission:
                 self.repository.admit_deferred()
@@ -210,11 +206,12 @@ class WorkerProcess:
         context = database_context(self.runtime)
         active = {}
         for line_id, line in context.lines.items():
-            if line.config.enabled and line.background is not None:
-                if self._initialized_lines.get(line_id) is not line.background:
-                    line.background.start_background()
-                line.background.flush_background_results()
-                active[line_id] = line.background
+            lifecycle = line.background_lifecycle
+            if line.config.enabled and lifecycle is not None:
+                if self._initialized_lines.get(line_id) is not lifecycle:
+                    lifecycle.start_background()
+                lifecycle.flush_background_results()
+                active[line_id] = lifecycle
         self._initialized_lines = active
 
     def _handle(self, task: dict) -> None:
@@ -259,14 +256,6 @@ class WorkerProcess:
             if periodic and time() - task['created_at'] >= max(30, line.settings.report_background_refresh_seconds):
                 logger.info('expired periodic task skipped: task=%s kind=%s device=%s',
                             task['task_id'], kind, task['device_id'])
-                return
-            if kind == 'analysis_welding' and isinstance(line.service, WeldingService):
-                line.service.refresh_analysis(date.fromisoformat(payload['date']))
-                return
-            if kind == 'welding_shift_counter' and isinstance(line.service, WeldingService):
-                if payload['scope'] != line.service.source_identity():
-                    raise TaskSourceUnavailable('焊接换班读数来源已变化')
-                capture_shift_reading(line.service, datetime.fromisoformat(payload['at']), closing=payload['closing'])
                 return
             if line.background is None:
                 raise ValueError("产线不支持此后台任务")

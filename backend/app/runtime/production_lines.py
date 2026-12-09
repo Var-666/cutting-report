@@ -37,12 +37,19 @@ class ProductionLineService(Protocol):
     def report_provider(self) -> ProductionReportProvider[Any] | None: ...
 
 
+class TaskSourceUnavailable(RuntimeError):
+    """A queued task cannot be used with the current source."""
+
+
 class LineBackgroundTasks(Protocol):
+    def schedule_background(self, scheduler: BackgroundSchedule, now: datetime) -> None: ...
+    def handle_background(self, kind: str, payload: dict) -> None: ...
+
+
+class LineBackgroundLifecycle(Protocol):
     def start_background(self) -> None: ...
     def recover_background(self) -> None: ...
     def flush_background_results(self) -> None: ...
-    def schedule_background(self, scheduler: BackgroundSchedule, now: datetime) -> None: ...
-    def handle_background(self, kind: str, payload: dict) -> None: ...
 
 
 class BackgroundSchedule(Protocol):
@@ -59,6 +66,7 @@ class ProductionLineRuntime:
     background: LineBackgroundTasks | None = None
     pipeline: ReportPipeline | None = None
     welding_pipeline: WeldingReportPipeline | None = None
+    background_lifecycle: LineBackgroundLifecycle | None = None
 
     @property
     def settings(self) -> Settings:

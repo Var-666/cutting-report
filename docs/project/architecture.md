@@ -63,7 +63,7 @@ API 和 Service 只按 `ApplicationRuntime`、`DatabaseServices` 和 `DeviceRunt
 ## 产线、设备与权限
 
 - `ProductionLineCatalog`从`PRODUCTION_LINES_JSON`校验稳定ID、类型、物理设备范围和`source_key`；外部连接只从`DATABASE_SOURCES_JSON`进入`DatabaseSourceRegistry`。
-- `settings_for_line` 派生实例配置。同类型新实例通过配置接入并验证绑定与隔离。新类型在 `runtime/production_lines.py` 的 `ProductionLineRuntime` 接入可选能力，在 `runtime/application.py` 登记构建函数并实现领域 Repository 和 Service。配置了 Provider 的产线通过 `refresh_plan` 和 `report_snapshot_refresh` 接入通用 Worker。切割月报沿用专属 bootstrap 与 AI 调度。
+- `settings_for_line` 派生实例配置。同类型新实例通过配置接入并验证绑定与隔离。新类型在 `runtime/application.py` 登记构建函数。各领域的 `runtime.py` 在 `ProductionLineRuntime` 注册任务调度、执行和可选的恢复流程。切割保留月报初始化及分析调度，焊接注册换班采集和分析。报告 Provider 通过 `refresh_plan` 和 `report_snapshot_refresh` 共用快照队列。
 - 数据源连接使用 `models/database_sources.py` 的配置模型与现有 SQL Server/MySQL 客户端。共享用途在 `runtime.database.source_bindings` 显式登记。装配时将当前来源客户端交给 Repository，再注入 Service。
 - 切割API必须显式提供唯一有效的`device_id`，焊接API明确提供`X-Production-Line`。产线头只限制能力，不能代替管理员/工人授权；前后端权限一致。
 - 任务确认以`(scope_machine_no, task_id)`隔离；日报按设备和日期保存，队列、导出、缓存、告警和分析继续保留设备/来源身份。不得凭当前默认设备猜历史归属。
