@@ -4,9 +4,14 @@ from __future__ import annotations
 import hashlib
 import json
 import statistics
+from collections.abc import Sequence
 from decimal import Decimal
+from typing import TypeVar
 
-from app.models.domain import EquipmentRecord, WorkshopRecord, to_primitive
+from app.models.domain import EquipmentRecord, SummaryBaseRecord, WorkshopRecord, to_primitive
+
+
+TaskRecord = TypeVar("TaskRecord", bound=EquipmentRecord | SummaryBaseRecord | WorkshopRecord)
 
 
 PLAIN_LANGUAGE_TERMS = (
@@ -127,7 +132,7 @@ def _work_time_outliers(
     return [
         {
             "task_id": row.task_id,
-            "program_no": getattr(row, "program_no", None),
+            "program_no": row.program_no if isinstance(row, WorkshopRecord) else None,
             "project_name": row.project_code or row.ship_no or "未标注工程",
             "work_time": float(row.work_time or 0),
             "threshold": round(threshold, 1),
@@ -137,11 +142,11 @@ def _work_time_outliers(
     ]
 
 
-def task_quality_issues(records: list) -> list[tuple[object, list[str]]]:
+def task_quality_issues(records: Sequence[TaskRecord]) -> list[tuple[TaskRecord, list[str]]]:
     issues = []
     for row in records:
         cut, work = row.cut_length, row.work_time
-        groove = getattr(row, 'groove_length', None)
+        groove = None if isinstance(row, EquipmentRecord) else row.groove_length
         reasons = []
         if any(value is not None and value < 0 for value in (cut, groove, work)):
             reasons.append('长度或用时为负数')
