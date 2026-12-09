@@ -4,11 +4,11 @@ from threading import Barrier
 
 import pytest
 
-from app.modules.cutting.dispatch import (
+from app.modules.dispatch.service import (
     DuplicateDispatchError,
     standard_instruction_parameters,
 )
-from app.modules.cutting.dispatch_repository import DispatchRepository
+from app.modules.dispatch.repository import DispatchRepository
 from app.services.file_download_service import DownloadError
 from app.services.file_source import MockFileSource
 from tests.dispatch_fixtures import RecordingMagicClient

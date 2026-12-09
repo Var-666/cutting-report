@@ -14,7 +14,7 @@ from tests.retention_fixtures import settings
 
 def test_dispatch_summary_survives_history_retention_and_still_appears_in_file_list(state_database, tmp_path):
     from app.modules.pdm.repository import MockPdmRepository
-    from app.modules.cutting.dispatch import CuttingDispatchService
+    from app.modules.dispatch.service import CuttingDispatchService
     from app.services.file_source import DisabledFileSource
 
     *_, dispatches, _downloads, retention, admin = _repositories(state_database, tmp_path)

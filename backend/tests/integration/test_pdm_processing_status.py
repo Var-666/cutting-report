@@ -3,9 +3,9 @@ from types import SimpleNamespace
 from fastapi.testclient import TestClient
 import httpx
 
-from app.modules.cutting.dispatch import CuttingDispatchService
+from app.modules.dispatch.service import CuttingDispatchService
 from app.modules.cutting.pdm_routes import router
-from app.services.magic_box_service import MagicBoxClient, MagicBoxConfig
+from app.modules.dispatch.magic_box import MagicBoxClient, MagicBoxConfig
 from tests.dispatch_fixtures import dispatch_service
 from tests.web_fixtures import embedded_app, replace_database_services
 

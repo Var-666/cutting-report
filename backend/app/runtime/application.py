@@ -18,7 +18,7 @@ from app.modules.cutting.leadership_snapshots import LeadershipSnapshotRepositor
 from app.modules.reports.snapshot_repository import ReportSnapshotRepository
 from app.modules.automation.repository import AutomationRepository
 from app.database.definitions import DefinitionRepository
-from app.modules.cutting.dispatch_repository import DispatchRepository
+from app.modules.dispatch.repository import DispatchRepository
 from app.database.downloads import DownloadRepository
 from app.database.database_monitors import DatabaseMonitorRepository
 from app.services.database_monitor_service import DatabaseMonitorService
@@ -35,11 +35,11 @@ from app.modules.auth.worker import WorkerAuthService
 from app.modules.automation.schedules import AutomationService
 from app.modules.automation.runtime import AutomationRuntime
 from app.services.configuration_diagnostics import ConfigurationDiagnostics
-from app.modules.cutting.dispatch import CuttingDispatchService
+from app.modules.dispatch.service import CuttingDispatchService
 from app.modules.automation.email import EmailService
 from app.services.file_source import build_file_source
 from app.services.file_download_service import FileDownloadService
-from app.services.magic_box_service import MagicBoxConfigProvider
+from app.modules.dispatch.magic_box import MagicBoxConfigProvider
 from app.modules.reports.pdf import PdfService
 from app.workers.retention_worker import RetentionWorker
 from app.workers.download_cleanup_worker import DownloadCleanupWorker
@@ -51,7 +51,7 @@ from app.services.operations_service import OperationsService
 from app.runtime.database import DatabaseRuntime, DatabaseServices, configured_line_catalog, source_bindings, validate_sources
 from app.database.sqlserver import SqlServerClient
 from app.database.hr import HrRepository
-from app.database.magic_box import MagicBoxConfigRepository
+from app.modules.dispatch.magic_box_repository import MagicBoxConfigRepository
 from app.modules.welding.runtime import build_welding_line
 from app.modules.profile_cutting.runtime import build_profile_cutting_line
 from app.database.source_registry import DatabaseSourceRegistry, SourceNotFound

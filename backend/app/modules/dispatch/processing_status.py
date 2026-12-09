@@ -6,9 +6,9 @@ from typing import Callable
 from app.core.report_deadline import ReportOperationTimeout, operation_deadline
 from app.core.sql_capacity import SqlCapacityError
 from app.modules.cutting.contracts import PdmProcessingError, PdmProcessingStatus, PdmProcessingStatusItem
-from app.modules.cutting.dispatch_repository import DispatchRepository
+from app.modules.dispatch.repository import DispatchRepository
 from app.services.file_download_service import download_filename
-from app.services.magic_box_service import (
+from app.modules.dispatch.magic_box import (
     MagicBoxClient, MagicBoxConfig, MagicBoxConfigProvider, MagicBoxConfigurationError,
     MagicBoxError, MagicBoxHistoryIncomplete, MagicBoxTimeout,
 )

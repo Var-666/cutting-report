@@ -2,14 +2,14 @@
 from pathlib import Path
 
 from tests.line_fixtures import cutting_settings
-from app.modules.cutting.dispatch_repository import DispatchRepository
+from app.modules.dispatch.repository import DispatchRepository
 from app.database.downloads import DownloadRepository
 from app.modules.pdm.repository import MockPdmRepository
 from app.database.users import UserRepository
-from app.modules.cutting.dispatch import CuttingDispatchService
+from app.modules.dispatch.service import CuttingDispatchService
 from app.services.file_download_service import FileDownloadService
 from app.services.file_source import DisabledFileSource, MockFileSource
-from app.services.magic_box_service import MagicBoxConfig, MagicBoxError
+from app.modules.dispatch.magic_box import MagicBoxConfig, MagicBoxError
 
 
 def dispatch_service(state_database, tmp_path: Path, file_source=None):

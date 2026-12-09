@@ -2,7 +2,7 @@
 import pytest
 from pydantic import ValidationError
 
-from app.modules.cutting.dispatch import (
+from app.modules.dispatch.service import (
     magic_box_upload_name,
     standard_instruction_parameters,
     standard_instruction_segment,

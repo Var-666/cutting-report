@@ -4,7 +4,7 @@ import pytest
 
 from app.modules.pdm.repository import MockPdmRepository
 from app.database.pdm_catalog import PostgresPdmCatalogRepository
-from app.modules.cutting.dispatch_repository import DispatchRepository
+from app.modules.dispatch.repository import DispatchRepository
 from app.services.file_source import LocalFileSource
 from tests.dispatch_fixtures import dispatch_service as _service
 

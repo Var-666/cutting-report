@@ -215,7 +215,7 @@ def test_shared_hr_pdm_and_dispatch_queries_never_borrow_a_selected_line_identit
     from app.core.sql_capacity import current_sql_identity
     from app.database.hr import HrRepository
     from app.modules.pdm.repository import SqlServerPdmRepository
-    from app.database.magic_box import MagicBoxConfigRepository
+    from app.modules.dispatch.magic_box_repository import MagicBoxConfigRepository
     from tests.line_fixtures import cutting_settings
     seen = []
     client = SimpleNamespace(fetch_all=lambda *args: seen.append(current_sql_identity.get().line_id) or [])

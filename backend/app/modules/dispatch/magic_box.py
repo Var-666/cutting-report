@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from app.database.magic_box import CONFIG_KEYS, MagicBoxConfigRepository
+from app.modules.dispatch.magic_box_repository import CONFIG_KEYS, MagicBoxConfigRepository
 from app.database.sqlserver import SqlServerConfigurationError, sqlserver_driver_errors
 from app.core.report_deadline import (
     ReportOperationTimeout,

@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from app.modules.cutting.dispatch import (
+from app.modules.dispatch.service import (
     DispatchNotFoundError,
 )
 from app.modules.cutting.routes import (

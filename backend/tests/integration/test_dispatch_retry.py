@@ -4,8 +4,8 @@ from threading import Barrier, Event
 
 import pytest
 
-from app.modules.cutting.dispatch import DispatchConflictError, DuplicateDispatchError
-from app.services.magic_box_service import MagicBoxError
+from app.modules.dispatch.service import DispatchConflictError, DuplicateDispatchError
+from app.modules.dispatch.magic_box import MagicBoxError
 from tests.dispatch_fixtures import RecordingMagicClient
 from tests.dispatch_fixtures import push_service as _push_service
 

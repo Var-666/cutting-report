@@ -12,7 +12,7 @@ from app.config import Settings
 from app.database.downloads import DownloadRepository
 from app.modules.pdm.repository import MockPdmRepository
 from app.models.conditions import ConditionGroup
-from app.modules.cutting.dispatch import CuttingDispatchService
+from app.modules.dispatch.service import CuttingDispatchService
 from app.services.file_download_service import FileDownloadService
 from app.services.file_source import DisabledFileSource
 

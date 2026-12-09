@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from app.modules.cutting.dispatch import standard_instruction_parameters
+from app.modules.dispatch.service import standard_instruction_parameters
 from app.modules.cutting.routes import (
     DispatchBatchCreateRequest,
 )

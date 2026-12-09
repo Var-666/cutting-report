@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from app.config import Settings
-from app.services.magic_box_service import (
+from app.modules.dispatch.magic_box import (
     MagicBoxClient,
     MagicBoxConfig,
     MagicBoxConfigProvider,
@@ -183,7 +183,7 @@ def test_request_timeout_is_capped_by_shared_operation_deadline(monkeypatch):
         def request(self, method, path, **kwargs):
             return httpx.Response(200, json={"status": 0, "data": []})
 
-    monkeypatch.setattr("app.services.magic_box_service.httpx.Client", FakeClient)
+    monkeypatch.setattr("app.modules.dispatch.magic_box.httpx.Client", FakeClient)
     client = MagicBoxClient(
         MagicBoxConfig("http://magic.internal", "token", "secret"), timeout=60
     )

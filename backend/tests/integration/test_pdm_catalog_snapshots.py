@@ -6,7 +6,7 @@ import httpx
 
 from app.api.auth import require_admin
 from app.main import create_app
-from app.services.magic_box_service import MagicBoxClient
+from app.modules.dispatch.magic_box import MagicBoxClient
 from tests.dispatch_fixtures import FixedMagicConfig
 from tests.line_fixtures import configuration
 from tests.postgres_fixtures import state_settings
