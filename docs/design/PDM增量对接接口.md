@@ -74,7 +74,6 @@ PATCH /api/v1/integrations/pdm/files
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `request_id` | string | 是 | PDM 批次唯一编号 |
-| `revision` | integer | 是 | 首次用初始清单序号加一，之后用上次成功回执的序号加一 |
 | `files` | object[] | 是 | 每批 1～100 项，同一文档只能出现一次 |
 | `files[].operation` | string | 是 | `create` 新增文件，`update` 更新版本 |
 | `files[].project_id` | string | 是 | 已同步的 PDM 项目 ID |
@@ -88,18 +87,17 @@ PATCH /api/v1/integrations/pdm/files
 
 - `create` 仅用于尚未同步的文档。传原文件名和目录路径，省略 `old_version_id`。目录层级用 `/` 分隔，缺失的目录会创建。
 - `update` 仅用于已有文档，`old_version_id` 必须与当前生效的版本 ID 一致，并通过当前版本的派发状态校验。请求省略原文件名和目录路径，更新时沿用原值。
-- 一批可混合新增和更新。文件变更和序号一并提交，任一项冲突则整批回滚。超时用原 `request_id`、原 `revision` 和原报文重试；已生效的请求返回原业务回执。修改报文时使用新的批次编号。
+- 一批可混合新增和更新，任一项冲突则整批回滚。超时用原 `request_id` 和原报文重试。已生效的请求返回原业务回执。修改报文时使用新的批次编号。
 
 ### 2.2 响应说明
 
-HTTP `200` 表示整批成功。回执返回 PDM 的批次编号、本次生效的序号、新增数和更新数。
+HTTP `200` 表示整批成功。回执返回 PDM 的批次编号、新增数和更新数。
 
 ```json
 {
   "success": true,
   "data": {
     "request_id": "pdm-update-002",
-    "revision": 2,
     "created_count": 1,
     "updated_count": 1
   }
@@ -108,14 +106,13 @@ HTTP `200` 表示整批成功。回执返回 PDM 的批次编号、本次生效�
 
 ### 2.3 调用示例
 
-假设当前生效序号为 `1`。以下示例新增一个版本为 `V` 的文件，并将另一个文件从 `V` 更新到 `V1`。版本 ID 和 FO 路径用 PDM 的实际值替换。
+以下示例新增一个版本为 `V` 的文件，并将另一个文件从 `V` 更新到 `V1`。版本 ID 和 FO 路径用 PDM 的实际值替换。
 
 ```bash
 curl -X PATCH 'http://api.example.com/api/v1/integrations/pdm/files' \
   -H 'Content-Type: application/json' \
   --data '{
     "request_id": "pdm-update-002",
-    "revision": 2,
     "files": [
       {
         "operation": "create",
