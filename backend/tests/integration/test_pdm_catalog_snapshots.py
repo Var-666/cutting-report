@@ -10,6 +10,7 @@ from app.modules.dispatch.magic_box import MagicBoxClient
 from tests.dispatch_fixtures import FixedMagicConfig
 from tests.line_fixtures import configuration
 from tests.postgres_fixtures import state_settings
+from tests.verified_role_fixtures import verified_deployment
 
 
 CATALOG_API = '/api/v1/integrations/pdm/catalog-snapshots'
@@ -38,7 +39,7 @@ def catalog_app(tmp_path, postgres_state):
     (versions / 'file_B.gen').write_bytes(b'GEN B')
     settings = state_settings(configuration(tmp_path,
         file_source_mode='local', file_source_local_root=str(source)), postgres_state)
-    return create_app(settings)
+    return create_app(verified_deployment(settings))
 
 
 def test_pdm_snapshot_serves_normal_catalog_download_and_dispatch_paths(postgres_state, tmp_path):

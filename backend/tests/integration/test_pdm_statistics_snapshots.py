@@ -232,8 +232,8 @@ def test_cold_source_waits_for_retry_and_stops_on_terminal_failure(configured, m
 def test_runtime_owned_pdm_uses_consumer_scope_and_rejects_old_sources(tmp_path, postgres_state):
     from app.database.source_registry import DatabaseSourceRegistry, source_configs_json
     from app.models.database_sources import DatabaseSourceConfig
-    from app.runtime.application import build_runtime
-    from app.runtime.database import database_context
+    from tests.verified_role_fixtures import build_domain_runtime
+    from tests.verified_role_fixtures import current_services
     from app.worker import WorkerProcess, TaskSourceUnavailable
     cfg = configuration(tmp_path)
     sources = DatabaseSourceRegistry.from_json(cfg.database_sources_json).configs()
@@ -241,12 +241,12 @@ def test_runtime_owned_pdm_uses_consumer_scope_and_rejects_old_sources(tmp_path,
         host='pdm.test', port=1433, database='pdm', username='reader', password='test-only'))
     cfg = state_settings(replace(cfg, file_database_enabled=True, file_source_key='pdm',
         database_sources_json=source_configs_json(sources)), postgres_state)
-    runtime = build_runtime(cfg, role='worker')
+    runtime = build_domain_runtime(cfg, role='worker')
     process = WorkerProcess(cfg, runtime)
     queue = runtime.coordination
     process.owner = queue.acquire(process.lease_name, ttl=30)
     try:
-        context = database_context(runtime)
+        context = current_services(runtime)
         service = report_provider(context, PDM_STATISTICS_SCOPE)
         service.repository = Source()
         with pytest.raises(SnapshotRefreshBusy):
@@ -254,14 +254,17 @@ def test_runtime_owned_pdm_uses_consumer_scope_and_rejects_old_sources(tmp_path,
         task = queue.claim_task(process.owner, analysis=False)
         assert task['device_id'] == PDM_STATISTICS_SCOPE
         with process.scope():
-            process._handle(task)
+            with process.runtime.configuration_runtime.operation():
+                process._handle(task)
             queue.finish_task(task, process.owner)
         assert service.overview().equipment.total == 4
         assert service.repository.calls == {'overview': 2}
         with pytest.raises(TaskSourceUnavailable):
-            process._handle({**task, 'payload': {**task['payload'], 'source_fingerprint': 'retired'}})
-        runtime.database_runtime.publish(replace(context, shared_reports={}), {})
-        process._handle(task)
+            with process.runtime.configuration_runtime.operation():
+                process._handle({**task, 'payload': {**task['payload'], 'source_fingerprint': 'retired'}})
+        runtime.configuration_writer.repository.update({'file_database_enabled': False}, updated_by='fixture')
+        with process.runtime.configuration_runtime.operation():
+            process._handle(task)
         assert service.repository.calls == {'overview': 2}
     finally:
         process.stop()

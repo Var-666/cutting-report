@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from pydantic import ValidationError
-from starlette.concurrency import run_in_threadpool
+from app.runtime.web import run_request_sync as run_in_threadpool
 
 from app.api.runtime import application_state, request_settings
 from app.api.workloads import pdf_requests

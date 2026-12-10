@@ -86,9 +86,9 @@ test('configuration diagnostics filter abnormal rows and format process timestam
   expect(page.keys()).toEqual([])
   expect(page.wrapper.text()).toContain('没有符合条件的异常配置项')
   await page.filterName('sqlserver_host')
-  await page.button('待重启 1').trigger('click')
+  await page.button('待生效 1').trigger('click')
   expect(page.keys()).toEqual(['SQLSERVER_HOST'])
-  expect(page.button('待重启 1').attributes('aria-pressed')).toBe('true')
+  expect(page.button('待生效 1').attributes('aria-pressed')).toBe('true')
   expect(page.button('配置异常 1').attributes('aria-pressed')).toBe('false')
   expect(page.requests).toHaveLength(1)
 })
@@ -99,14 +99,14 @@ test('each Consumer displays its own version and the unavailable instance keeps 
     scheduler: { available: true, version: 'scheduler-one' },
     automation: { available: true, version: 'automation-one' },
     consumers: {
-      'consumer-1': { state: 'running', available: true, version: 'first-instance' },
+      'consumer-1': { state: 'running', available: true, version: 'first-instance', observed_revision: 3, processed_revision: 2 },
       'consumer-2': { state: 'lost', available: false, version: 'second-instance' },
     },
   }))
   await flushPromises()
   const view = page.wrapper.text()
-  expect(view).toContain('Consumer consumer-1 · running配置版本：first-instance')
-  expect(view).toContain('Consumer consumer-2 · lost配置版本：second-instance')
+  expect(view).toContain('Consumer consumer-1 · running已观察 3 / 已处理 2 · 实例版本 first-instance')
+  expect(view).toContain('Consumer consumer-2 · lost已观察 未知 / 已处理 未知 · 实例版本 second-instance')
   expect(view).toContain('此实例配置快照不可用')
   for (const version of ['web-one', 'scheduler-one', 'automation-one']) expect(view).toContain(version)
 })

@@ -18,10 +18,10 @@ from app.database.source_registry import DatabaseSourceRegistry, SourceConflict
 from app.device_config import ProductionLineCatalog, load_line_catalog
 from app.models.database_sources import DatabaseSourceRequest
 from app.modules.welding.models import WeldingQuery
-from app.runtime.application import build_runtime
-from app.runtime.database import database_context
+from tests.verified_role_fixtures import build_domain_runtime
+from tests.verified_role_fixtures import current_services
 from app.runtime.production_lines import supports_path, registered_lines
-from app.services.runtime_settings_store import RuntimeSettingsSaveError, read_runtime_env, write_runtime_env
+from app.services.runtime_settings_store import write_runtime_env
 from app.worker import WorkerProcess
 from app.scheduler import SchedulerProcess
 from tests.line_fixtures import configuration
@@ -37,8 +37,8 @@ def test_new_instances_share_resources_without_sharing_scopes_or_snapshots(postg
     from app.database.source_registry import source_configs_json
     catalog = catalog.model_copy(update={'lines': (*catalog.lines, cutter, weld)})
     cfg = replace(cfg, production_lines_json=catalog.model_dump_json(), database_sources_json=source_configs_json(configs))
-    runtime = build_runtime(state_settings(cfg,postgres_state), role='web')
-    context = database_context(runtime)
+    runtime = build_domain_runtime(state_settings(cfg,postgres_state), role='web')
+    context = current_services(runtime)
     try:
         assert set(context.lines) == {'Cutter01', 'Cutter02', 'Cutter03', 'welding', 'welding-2'}
         one, three = (context.lines[key].cutting() for key in ('Cutter01', 'Cutter03'))
@@ -55,17 +55,17 @@ def test_new_instances_share_resources_without_sharing_scopes_or_snapshots(postg
         assert not hasattr(context, 'devices') and not hasattr(context, 'welding')
         assert not hasattr(runtime, 'devices') and not hasattr(runtime, 'welding')
     finally:
-        runtime.database_runtime.close()
+        runtime.close()
 
 
 def test_source_change_rebuilds_only_bound_lines_and_worker_loads_it_at_new_operation(postgres_state, tmp_path):
     cfg = configuration(tmp_path, real=True, welding=True)
-    web, worker = (build_runtime(state_settings(cfg,postgres_state), role=role) for role in ('web', 'worker'))
-    old = database_context(web)
-    old_worker = database_context(worker)
+    web, worker = (build_domain_runtime(state_settings(cfg,postgres_state), role=role) for role in ('web', 'worker'))
+    old = current_services(web)
+    old_worker = current_services(worker)
     payload = DatabaseSourceRequest.model_validate({**old.database_sources.get('cutting-production').model_dump(), 'host': 'new.test'})
-    web.database_runtime.save_source(payload)
-    fresh = database_context(web)
+    web.configuration_writer.save_source(payload, updated_by='fixture-admin')
+    fresh = current_services(web)
     try:
         assert fresh.lines['Cutter01'] is not old.lines['Cutter01']
         assert fresh.lines['Cutter02'] is not old.lines['Cutter02']
@@ -74,39 +74,41 @@ def test_source_change_rebuilds_only_bound_lines_and_worker_loads_it_at_new_oper
         assert fresh.lines['Cutter01'].cutting().query_service.repository.client.connection_config()['host'] == 'new.test'
         assert fresh.lines['Cutter01'].report_provider.source_identity() != old.lines['Cutter01'].report_provider.source_identity()
         assert worker.database_runtime.current_context is old_worker
-        assert database_context(worker).lines['Cutter01'].settings.source_fingerprint == fresh.lines['Cutter01'].settings.source_fingerprint
+        assert current_services(worker).lines['Cutter01'].settings.source_fingerprint == fresh.lines['Cutter01'].settings.source_fingerprint
         process = WorkerProcess(cfg, web)
         called = []
         fresh.lines['Cutter01'].background.handle_background = lambda *args: called.append(args)
         task = {'kind': 'current_refresh', 'device_id': 'Cutter01',
                 'dedup_key': 'current_refresh:Cutter01:round', 'created_at': time()}
         with pytest.raises(RuntimeError, match='来源'):
-            process._handle({**task, 'payload': {'source_fingerprint': old.lines['Cutter01'].settings.source_fingerprint}})
+            with process.runtime.configuration_runtime.operation():
+                process._handle({**task, 'payload': {'source_fingerprint': old.lines['Cutter01'].settings.source_fingerprint}})
         assert not called
         fingerprint = fresh.lines['Cutter01'].settings.source_fingerprint
-        process._handle({**task, 'payload': {'source_fingerprint': fingerprint}})
+        with process.runtime.configuration_runtime.operation():
+            process._handle({**task, 'payload': {'source_fingerprint': fingerprint}})
         assert called == [('current_refresh', {'source_fingerprint': fingerprint, 'requested_at': task['created_at']})]
     finally:
-        web.database_runtime.close()
-        worker.database_runtime.close()
+        web.close()
+        worker.close()
 
 
 def test_invalid_bindings_and_failed_save_preserve_file_and_snapshot(postgres_state, tmp_path, monkeypatch):
     cfg = configuration(tmp_path, real=True)
-    runtime = build_runtime(state_settings(cfg,postgres_state), role='web')
-    current = database_context(runtime)
+    runtime = build_domain_runtime(state_settings(cfg,postgres_state), role='web')
+    current = current_services(runtime)
     write_runtime_env(cfg.runtime_settings_env_path, {'CUSTOM': 'keep'})
     before = cfg.runtime_settings_env_path.read_bytes()
-    for action in (lambda: runtime.database_runtime.delete_source('cutting-production'),
-                   lambda: runtime.database_runtime.set_source_enabled('cutting-production', False)):
+    for action in (lambda: runtime.configuration_writer.delete_source('cutting-production', updated_by='fixture-admin'),
+                   lambda: runtime.configuration_writer.set_source_enabled('cutting-production', False, updated_by='fixture-admin')):
         with pytest.raises(ValueError):
             action()
         assert runtime.database_runtime.current_context is current
         assert cfg.runtime_settings_env_path.read_bytes() == before
-    monkeypatch.setattr('app.runtime.database.write_runtime_env', lambda *_: (_ for _ in ()).throw(OSError()))
+    monkeypatch.setattr(runtime.configuration_writer.repository, 'mutate', lambda *args, **kwargs: (_ for _ in ()).throw(OSError()))
     payload = DatabaseSourceRequest.model_validate({**current.database_sources.get('cutting-production').model_dump(), 'host': 'new.test'})
-    with pytest.raises(RuntimeSettingsSaveError):
-        runtime.database_runtime.save_source(payload)
+    with pytest.raises(OSError):
+        runtime.configuration_writer.save_source(payload, updated_by='fixture-admin')
     assert runtime.database_runtime.current_context is current
     assert cfg.runtime_settings_env_path.read_bytes() == before
 
@@ -130,8 +132,8 @@ def test_shared_mysql_scope_is_required_and_bound_in_sql(postgres_state, tmp_pat
     assert 'j.device_no IN (%s)' in sql and 0 in values
     catalog = load_line_catalog(cfg.production_lines_json)
     catalog = catalog.model_copy(update={'lines': (*catalog.lines[:-1], first, second)})
-    runtime = build_runtime(state_settings(replace(cfg, production_lines_json=catalog.model_dump_json()),postgres_state), role='web')
-    context = database_context(runtime)
+    runtime = build_domain_runtime(state_settings(replace(cfg, production_lines_json=catalog.model_dump_json()),postgres_state), role='web')
+    context = current_services(runtime)
     a, b = (context.lines[key].service for key in ('welding', 'welding-2'))
     assert a.repository.client is b.repository.client
     assert a.repository.device_nos == (0,) and b.repository.device_nos == (2,)
@@ -141,48 +143,49 @@ def test_shared_mysql_scope_is_required_and_bound_in_sql(postgres_state, tmp_pat
 
 def test_catalog_reload_preserves_stable_ids_and_exposes_disabled_instance(postgres_state, tmp_path):
     cfg = configuration(tmp_path, welding=True)
-    runtime = build_runtime(state_settings(cfg,postgres_state), role='web')
-    original = database_context(runtime)
+    runtime = build_domain_runtime(state_settings(cfg,postgres_state), role='web')
+    original = current_services(runtime)
     changed = original.catalog.model_copy(update={'lines': tuple(line.model_copy(update={'enabled': False}) if line.id == 'welding' else line for line in original.catalog.lines)})
-    runtime.database_runtime.save_lines(changed)
-    fresh = database_context(runtime)
+    runtime.configuration_writer.save_lines(changed, updated_by='fixture-admin', expected_revision=runtime.configuration_writer.repository.read().revision)
+    fresh = current_services(runtime)
     assert not next(line for line in registered_lines(fresh) if line['id'] == 'welding')['enabled']
     assert not fresh.lines['welding'].config.enabled
     assert fresh.lines['Cutter01'] is original.lines['Cutter01']
     with pytest.raises(ValueError):
-        runtime.database_runtime.save_lines(changed.model_copy(update={'lines': changed.lines[:-1]}))
+        runtime.configuration_writer.save_lines(changed.model_copy(update={'lines': changed.lines[:-1]}), updated_by='fixture-admin', expected_revision=runtime.configuration_writer.repository.read().revision)
 
 
 def test_missing_new_config_fails_instead_of_loading_legacy_directory(postgres_state, tmp_path):
-    with pytest.raises(ValueError, match='migrate_production_lines'):
-        build_runtime(state_settings(Settings(project_root=tmp_path, production_lines_json=''),postgres_state), role='web')
+    with pytest.raises(ValueError, match='产线'):
+        build_domain_runtime(state_settings(Settings(project_root=tmp_path, production_lines_json=''),postgres_state), role='web')
 
 
 def test_new_cutting_and_welding_instances_hotload_in_both_processes(postgres_state, tmp_path):
     from app.database.source_registry import source_configs_json
     cfg = configuration(tmp_path, real=True, welding=True)
-    web, worker = (build_runtime(state_settings(cfg,postgres_state), role=role) for role in ('web', 'worker'))
-    original = database_context(web)
+    web, worker = (build_domain_runtime(state_settings(cfg,postgres_state), role=role) for role in ('web', 'worker'))
+    original = current_services(web)
     registry = original.database_sources
     for old_key, new_key in (('cutting-production', 'sql-3'), ('welding-production', 'mysql-2')):
         source = registry.get(old_key)
         payload = DatabaseSourceRequest.model_validate({**source.model_dump(), 'id': new_key, 'host': new_key + '.test'})
-        web.database_runtime.save_source(payload, create=True)
-    catalog = database_context(web).catalog
+        web.configuration_writer.save_source(payload, create=True, updated_by='fixture-admin')
+    catalog = current_services(web).catalog
     cutter = catalog.get('Cutter02').model_copy(update={'id': 'Cutter03', 'device_id': 'physical-3', 'machine_no': 'Cutter03', 'source_key': 'sql-3'})
     weld = catalog.get('welding').model_copy(update={'id': 'weld-2', 'source_key': 'mysql-2'})
-    web.database_runtime.save_lines(catalog.model_copy(update={'lines': (*catalog.lines, cutter, weld)}))
+    web.configuration_writer.save_lines(catalog.model_copy(update={'lines': (*catalog.lines, cutter, weld)}), updated_by='fixture-admin', expected_revision=web.configuration_writer.repository.read().revision)
     for runtime in (web, worker):
-        context = database_context(runtime)
+        context = current_services(runtime)
         assert {'Cutter03', 'weld-2'} <= context.lines.keys()
         assert context.lines['Cutter03'].cutting().query_service.repository.client.connection_config()['host'] == 'sql-3.test'
         assert context.lines['weld-2'].service.repository.client.config.host == 'mysql-2.test'
         process = SchedulerProcess(context.settings, runtime)
-        process._schedule()
+        with process.runtime.configuration_runtime.operation():
+            process._schedule()
         with runtime.coordination.connect() as connection:
             queued = {row['device_id'] for row in connection.execute('SELECT device_id FROM background_tasks')}
         assert {'Cutter03', 'weld-2'} <= queued
-    assert database_context(web).lines['Cutter01'] is original.lines['Cutter01']
+    assert current_services(web).lines['Cutter01'] is original.lines['Cutter01']
 
 
 def test_disabled_line_keeps_historical_report_access_and_rejects_new_work(postgres_state, tmp_path):
@@ -190,12 +193,12 @@ def test_disabled_line_keeps_historical_report_access_and_rejects_new_work(postg
     from app.api.auth import require_admin
     from app.modules.reports.routes import router
     cfg = configuration(tmp_path)
-    runtime = build_runtime(state_settings(cfg,postgres_state), role='web')
-    original = database_context(runtime)
+    runtime = build_domain_runtime(state_settings(cfg,postgres_state), role='web')
+    original = current_services(runtime)
     original.lines['Cutter01'].cutting().metadata.create_job(report_id='historical', report_type='equipment',
         report_date='2026-11-01', project_code=None, ship_no=None, request_id='old', created_at='2026-11-01T08:00:00+08:00')
     catalog = original.catalog.model_copy(update={'lines': tuple(line.model_copy(update={'enabled': False}) if line.id == 'Cutter01' else line for line in original.catalog.lines)})
-    runtime.database_runtime.save_lines(catalog)
+    runtime.configuration_writer.save_lines(catalog, updated_by='fixture-admin', expected_revision=runtime.configuration_writer.repository.read().revision)
     app = embedded_app()
     app.state.runtime = runtime
     app.include_router(router)
@@ -213,8 +216,8 @@ def test_disabled_line_keeps_historical_report_access_and_rejects_new_work(postg
 
 
 def test_analysis_latest_and_version_remain_bound_to_operation_source_after_switch(postgres_state, tmp_path):
-    runtime = build_runtime(state_settings(configuration(tmp_path),postgres_state), role='web')
-    before = database_context(runtime)
+    runtime = build_domain_runtime(state_settings(configuration(tmp_path),postgres_state), role='web')
+    before = current_services(runtime)
     old = before.lines['Cutter01'].cutting().metadata
     query = dict(report_type='workshop', report_date='2026-11-01', model_name='test-model', prompt_version='test-prompt')
     def publish(repository, key, value):
@@ -224,8 +227,8 @@ def test_analysis_latest_and_version_remain_bound_to_operation_source_after_swit
                                                 updated_at='2026-11-01T08:00:00+08:00')
     publish(old, 'old-source', 'old-version')
     payload = DatabaseSourceRequest.model_validate({**before.database_sources.get('cutting-production').model_dump(), 'host': 'new.test'})
-    runtime.database_runtime.save_source(payload)
-    fresh = database_context(runtime).lines['Cutter01'].cutting().metadata
+    runtime.configuration_writer.save_source(payload, updated_by='fixture-admin')
+    fresh = current_services(runtime).lines['Cutter01'].cutting().metadata
     assert fresh.device_id == old.device_id == 'Cutter01'
     assert fresh.get_latest_analysis(**query) is None
     assert fresh.get_analysis_source_version(report_type='workshop', report_date='2026-11-01') is None
@@ -243,8 +246,8 @@ def test_fresh_example_bootstraps_explicit_demo_without_legacy_config(postgres_s
     values, errors = read_env_file(example, environment={}, interpolate=True)
     assert not errors
     cfg = load_settings(tmp_path, values)
-    runtime = build_runtime(state_settings(cfg,postgres_state), role='web')
-    context = database_context(runtime)
+    runtime = build_domain_runtime(state_settings(cfg,postgres_state), role='web')
+    context = current_services(runtime)
     assert context.settings.effective_data_source_mode == 'demo'
     assert set(context.lines) == {'Cutter01', 'Cutter02', 'welding'}
     assert context.lines['Cutter01'].cutting().query_service.repository.client is None
@@ -262,12 +265,12 @@ def test_completion_date_upgrade_isolates_old_analysis_in_the_bound_source(state
         status='success', mode='model', result={'overview': '保留已有分析'}, generated_at='2026-11-01T08:00:00+08:00', publish_latest=True)
     legacy.save_analysis_source_version(report_type='workshop', report_date='2026-11-01', data_version='old-version', updated_at='2026-11-01T08:00:00+08:00')
     for _ in range(2):
-        runtime = build_runtime(state_settings(cfg,postgres_state), role='web')
-        selected = database_context(runtime).lines['Cutter01'].cutting().metadata
+        runtime = build_domain_runtime(state_settings(cfg,postgres_state), role='web')
+        selected = current_services(runtime).lines['Cutter01'].cutting().metadata
         assert selected.get_latest_analysis(**query) is None
         assert selected.get_analysis_source_version(report_type='workshop', report_date='2026-11-01') is None
         assert legacy.get_latest_analysis(**query)['overview'] == '保留已有分析'
-        runtime.database_runtime.close()
+        runtime.close()
 
 
 

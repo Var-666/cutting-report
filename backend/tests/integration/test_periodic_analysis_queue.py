@@ -1,3 +1,4 @@
+from tests.postgres_consumer_fixtures import fixture_process
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from time import time
@@ -14,9 +15,9 @@ def periodic_worker(postgres_state, monkeypatch):
     clock = [time()]
     monkeypatch.setattr('app.database.coordination.time', lambda: clock[0])
     monkeypatch.setattr('app.worker.time', lambda: clock[0])
-    process = WorkerProcess(replace(postgres_state[1], report_background_refresh_seconds=300))
+    process = fixture_process(WorkerProcess, replace(postgres_state[1], report_background_refresh_seconds=300))
     process.owner = process.repository.acquire(process.lease_name, ttl=60)
-    line = database_context(process.runtime).lines['Cutter01']
+    line = process.runtime.database_runtime.current_context.lines['Cutter01']
     calls = []
     monkeypatch.setattr(line.background, 'handle_background', lambda kind, payload: calls.append((kind, payload)))
     payload = {'date': '2026-11-12', 'source_fingerprint': line.settings.source_fingerprint}

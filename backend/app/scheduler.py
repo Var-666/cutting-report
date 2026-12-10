@@ -10,8 +10,8 @@ from threading import Event
 from time import monotonic, time
 from zoneinfo import ZoneInfo
 
-from app.config import Settings
-from app.configuration_loader import load_process_settings
+from app.runtime.configuration_operations import process_deployment
+from app.deployment_configuration import DeploymentConfiguration
 from app.database.postgres import execution_scope, ExecutionLeaseLost
 from app.core.operations_logging import configured_logging, event
 from app.runtime.application import build_runtime
@@ -32,9 +32,9 @@ class _Schedule:
 class SchedulerProcess:
     LEASE_SECONDS = 30
 
-    def __init__(self, configuration: Settings, runtime=None):
-        self.settings = configuration
+    def __init__(self, configuration: DeploymentConfiguration, runtime=None):
         self.runtime = runtime or build_runtime(configuration, role='scheduler')
+        self.settings = self.runtime.configuration_runtime.inspect()[0].services.settings
         self.repository = self.runtime.coordination
         self.owner = None
         self.stop_event = Event()
@@ -76,7 +76,7 @@ class SchedulerProcess:
     def tick(self):
         if monotonic() >= self._next_heartbeat:
             self._heartbeat()
-        with self.scope():
+        with self.scope(), self.runtime.configuration_runtime.operation():
             self._schedule()
 
     def _schedule(self) -> None:
@@ -162,20 +162,20 @@ class SchedulerProcess:
         try:
             if self.owner: self.repository.release('scheduler', self.owner)
         finally:
-            self.runtime.database_runtime.close()
             if self.operations_collector:
                 self.operations_collector.stop()
-            self.runtime.database.close()
+            self.runtime.close()
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--health', action='store_true')
     args = parser.parse_args()
-    settings = load_process_settings()
-    if args.health: return role_health(settings, 'scheduler')
+    deployment = process_deployment()
+    if args.health: return role_health(deployment, 'scheduler')
+    process = SchedulerProcess(deployment)
+    settings = process.settings
     with configured_logging(settings.logs_dir, 'scheduler', 'scheduler', settings.operations_log_retention_days) as logs:
-        process = SchedulerProcess(settings)
         collector = process.runtime.operations.collect(logs)
         process.operations_collector = collector
         for signum in (signal.SIGTERM, signal.SIGINT):

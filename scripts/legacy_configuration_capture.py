@@ -5,6 +5,7 @@ import functools
 import hashlib
 import io
 import json
+import math
 import os
 import re
 import stat
@@ -18,10 +19,18 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from pydantic import ValidationError
 
 from app.config import Settings
 from app.configuration_loader import ENV_FIELDS, load_settings
 from app.configuration_sources import load_environment
+from app.database.source_registry import DatabaseSourceRegistry
+from app.device_config import load_line_catalog
+from app.modules.automation.runtime import HOT_SETTINGS, validate_automation_settings
+from app.modules.reports.cache_policy import valid_reconcile_hour
+from app.runtime.database import validate_sources
 from dotenv.parser import parse_stream
 from dotenv.variables import Variable, parse_variables
 
@@ -30,7 +39,6 @@ if TYPE_CHECKING:
 from app.services.configuration_diagnostics import (
     safe_value,
     source_label,
-    validate_values,
 )
 
 PROC = Path('/proc')
@@ -45,6 +53,56 @@ P2 = {
     'configuration_loader': {'1ae8ca4a5768d057f2ac1a2d6677d1d587b3e0c388b0194a1b4a78a3a4edcf30',
                              '3feee81326894576aff026450cf10e8f339d94f29b2c8fa9657e1fec130e3ac4'},
 }
+
+
+def validate_values(settings: Settings, values: dict) -> set[str]:
+    """Validate legacy evidence without reading files, opening clients or exposing original values."""
+    invalid = set()
+    try:
+        catalog = load_line_catalog(settings.production_lines_json)
+    except ValueError:
+        invalid.add('PRODUCTION_LINES_JSON')
+        catalog = None
+    try:
+        registry = DatabaseSourceRegistry.from_json(settings.database_sources_json)
+        if catalog is not None:
+            validate_sources(settings, catalog, registry)
+    except ValueError:
+        invalid.add('DATABASE_SOURCES_JSON')
+    for name, item in ENV_FIELDS.items():
+        key = item.metadata["env"]
+        value = getattr(settings, name)
+        raw = values.get(key)
+        if isinstance(value, bool) and raw is not None and raw.strip().lower() not in {"1", "true", "yes", "on", "0", "false", "no", "off"}:
+            invalid.add(key)
+        if (isinstance(value, (int, float)) and not isinstance(value, bool)
+                and (not math.isfinite(value) or value < 0 or (key.endswith("_PORT") and not 1 <= value <= 65535))):
+            invalid.add(key)
+    try:
+        validate_automation_settings(settings)
+    except ValidationError as exc:
+        for error in exc.errors(include_input=False, include_url=False):
+            name = error["loc"][0] if error["loc"] else None
+            invalid.update(key for key, (field, _) in HOT_SETTINGS.items()
+                           if name is None or field == name or name == "smtp_timeout_seconds" and field == "smtp_timeout")
+    if settings.smtp_use_tls and settings.smtp_use_ssl:
+        invalid.update({"SMTP_USE_TLS", "SMTP_USE_SSL"})
+    required = []
+    if settings.smtp_enabled:
+        required.extend([("SMTP_HOST", settings.smtp_host), ("SMTP_FROM_EMAIL", settings.smtp_from_email if "@" in settings.smtp_from_email else "")])
+    if settings.llm_enabled:
+        required.extend((("LLM_API_KEY", settings.llm_api_key), ("LLM_BASE_URL", settings.llm_base_url),
+                         ("LLM_MODEL", settings.llm_model)))
+    invalid.update(key for key, value in required if not value)
+    try:
+        ZoneInfo(settings.timezone)
+    except (ValueError, ZoneInfoNotFoundError):
+        invalid.add("APP_TIMEZONE")
+    if not valid_reconcile_hour(settings.leadership_report_reconcile_hour):
+        invalid.add("LEADERSHIP_REPORT_RECONCILE_HOUR")
+    if settings.file_source_mode not in {"disabled", "local", "http", "mock"}:
+        invalid.add("FILE_SOURCE_MODE")
+    return invalid
 
 
 class LegacyCaptureError(ValueError):

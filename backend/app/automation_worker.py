@@ -8,8 +8,8 @@ import threading
 from time import monotonic
 from zoneinfo import ZoneInfo
 
-from app.config import Settings
-from app.configuration_loader import load_process_settings
+from app.runtime.configuration_operations import process_deployment
+from app.deployment_configuration import DeploymentConfiguration
 from app.database.postgres import execution_scope, ExecutionLeaseLost
 from app.core.operations_logging import configured_logging, event
 from app.runtime.application import build_runtime
@@ -23,8 +23,8 @@ class AutomationProcess:
     LEASE_SECONDS = 30
 
     def __init__(self, configuration, runtime=None):
-        self.settings = configuration
         self.runtime = runtime or build_runtime(configuration, role='automation')
+        self.settings = self.runtime.configuration_runtime.inspect()[0].services.settings
         self.repository = self.runtime.coordination
         self.automation_service = self.runtime.automation_service
         self.automation_runtime = self.runtime.automation_runtime
@@ -81,7 +81,7 @@ class AutomationProcess:
         if owner is None:
             raise ExecutionLeaseLost('Automation 未持有执行租约')
         status = self.status()
-        context = self.runtime.database_runtime.snapshot()
+        context = self.runtime.database_runtime.current_context
         status['sql_resources'] = context.database_sources.capacity.status(context.database_sources.configs())
         try:
             status['configuration'] = self.runtime.configuration_diagnostics.observed(owner)
@@ -112,10 +112,9 @@ class AutomationProcess:
         try:
             if self.owner and not any(t.is_alive() for t in self.threads): self.repository.release('automation',self.owner)
         finally:
-            self.runtime.database_runtime.close()
             if self.operations_collector:
                 self.operations_collector.stop()
-            self.runtime.database.close()
+            self.runtime.close(after=tuple(self.threads))
 
     def _automation_loop(self) -> None:
         timezone = ZoneInfo(self.settings.timezone)
@@ -124,27 +123,28 @@ class AutomationProcess:
         while not self.stop_event.is_set():
             try:
                 self._checkpoint("automation", "configuration")
-                runtime_settings, revision = self.automation_runtime.snapshot()
-                if revision != seen_revision:
-                    next_scan = 0.0
-                    seen_revision = revision
-                now = datetime.now(timezone)
-                if monotonic() >= next_scan:
-                    try:
-                        self._checkpoint("automation", "recovering")
-                        self.automation_service.reconcile_runs(now)
-                    except ExecutionLeaseLost:
-                        raise
-                    except Exception:
-                        logger.exception("automation recovery scan failed")
-                    try:
-                        self._checkpoint("automation", "scheduling")
-                        self.automation_service.process_due_schedules(now)
-                    except ExecutionLeaseLost:
-                        raise
-                    except Exception:
-                        logger.exception("automation schedule scan failed")
-                    next_scan = monotonic() + runtime_settings.automation_scan_seconds
+                with self.runtime.configuration_runtime.operation():
+                    runtime_settings, revision = self.automation_runtime.snapshot()
+                    if revision != seen_revision:
+                        next_scan = 0.0
+                        seen_revision = revision
+                    now = datetime.now(timezone)
+                    if monotonic() >= next_scan:
+                        try:
+                            self._checkpoint("automation", "recovering")
+                            self.automation_service.reconcile_runs(now)
+                        except ExecutionLeaseLost:
+                            raise
+                        except Exception:
+                            logger.exception("automation recovery scan failed")
+                        try:
+                            self._checkpoint("automation", "scheduling")
+                            self.automation_service.process_due_schedules(now)
+                        except ExecutionLeaseLost:
+                            raise
+                        except Exception:
+                            logger.exception("automation schedule scan failed")
+                        next_scan = monotonic() + runtime_settings.automation_scan_seconds
             except ExecutionLeaseLost:
                 raise
             except Exception:
@@ -164,8 +164,9 @@ class AutomationProcess:
                     self.runtime.automation.deliveries.recover_interrupted_deliveries()
                     reconcile = False
                 self._checkpoint("email", "delivery")
-                if self.automation_service.delivery.process_next_email(datetime.now(timezone)):
-                    continue
+                with self.runtime.configuration_runtime.operation():
+                    if self.automation_service.delivery.process_next_email(datetime.now(timezone)):
+                        continue
             except ExecutionLeaseLost:
                 raise
             except Exception:
@@ -180,10 +181,11 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--health',action='store_true')
     args = parser.parse_args()
-    settings = load_process_settings()
-    if args.health: return role_health(settings,'automation')
+    deployment = process_deployment()
+    if args.health: return role_health(deployment,'automation')
+    process = AutomationProcess(deployment)
+    settings = process.settings
     with configured_logging(settings.logs_dir, 'automation', 'automation', settings.operations_log_retention_days) as logs:
-        process = AutomationProcess(settings)
         collector = process.runtime.operations.collect(logs)
         process.operations_collector = collector
         for signum in (signal.SIGTERM, signal.SIGINT):

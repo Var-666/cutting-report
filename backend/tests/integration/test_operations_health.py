@@ -2,14 +2,14 @@ from datetime import UTC, datetime, timedelta
 
 from app.database.coordination import CONSUMER_INSTANCE, CONSUMER_LEASE
 from app.models.operations import IncidentFilters
-from app.runtime.application import build_runtime
+from tests.verified_role_fixtures import build_domain_runtime
 
 
 def test_consumer_shortfall_and_lease_recovery_use_distinct_instance_evidence(postgres_state, monkeypatch):
     from app.services import operations_service, worker_status
 
     _, cfg, _ = postgres_state
-    runtime = build_runtime(cfg, role='web')
+    runtime = build_domain_runtime(cfg, role='web')
     now = datetime.now(UTC)
     clock = [now]
 
@@ -51,15 +51,14 @@ def test_consumer_shortfall_and_lease_recovery_use_distinct_instance_evidence(po
         assert repo.get(capacity['incident_id'])['status'] == 'recovered'
         assert repo.get(lease['incident_id'])['status'] == 'recovered'
     finally:
-        runtime.database_runtime.close()
-        runtime.database.close()
+        runtime.close()
 
 
 def test_consumer_health_sampling_ignores_historical_leases(postgres_state, monkeypatch):
     from app.services import operations_service, worker_status
 
     database, cfg, _ = postgres_state
-    runtime = build_runtime(cfg, role='web')
+    runtime = build_domain_runtime(cfg, role='web')
     clock = datetime.now(UTC)
 
     class TestClock(datetime):
@@ -107,16 +106,15 @@ def test_consumer_health_sampling_ignores_historical_leases(postgres_state, monk
         sample()
         assert health_incidents()[CONSUMER_INSTANCE]['status'] == 'recovered'
     finally:
-        runtime.database_runtime.close()
-        runtime.database.close()
+        runtime.close()
 
 
 def test_configuration_events_require_consecutive_reports_from_the_same_role(postgres_state, monkeypatch):
     from app.services import operations_service, worker_status
 
     _, cfg, _ = postgres_state
-    web = build_runtime(cfg, role='web')
-    scheduler = build_runtime(cfg, role='scheduler')
+    web = build_domain_runtime(cfg, role='web')
+    scheduler = build_domain_runtime(cfg, role='scheduler')
     clock = [datetime.now(UTC)]
 
     class TestClock(datetime):
@@ -169,5 +167,4 @@ def test_configuration_events_require_consecutive_reports_from_the_same_role(pos
         assert incidents()[0]['status'] == 'recovered'
     finally:
         for runtime in (web, scheduler):
-            runtime.database_runtime.close()
-            runtime.database.close()
+            runtime.close()

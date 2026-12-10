@@ -10,7 +10,7 @@ from app.database.database_monitors import DatabaseMonitorRepository
 from app.database.operations import OperationsRepository
 from app.models.database_monitor import DatabaseMonitorInput
 from app.models.operations import IncidentFilters, LogFilters
-from app.runtime.application import build_runtime
+from tests.verified_role_fixtures import build_domain_runtime
 from app.modules.dispatch.magic_box import MagicBoxError
 from app.services.operations_log_query import OperationsLogQuery
 from app.services.operations_service import BUSINESS_ERROR_CODES
@@ -63,7 +63,7 @@ def test_discovery_reuses_monitor_evidence_and_no_production_probes(postgres_sta
     import socket
 
     database, cfg, _ = postgres_state
-    runtime = build_runtime(cfg, role='web')
+    runtime = build_domain_runtime(cfg, role='web')
     monitor = DatabaseMonitorRepository(database)
     try:
         identifier = monitor.save(DatabaseMonitorInput(name='Fixture', ip='192.0.2.4', port=1433))
@@ -112,15 +112,14 @@ def test_discovery_reuses_monitor_evidence_and_no_production_probes(postgres_sta
         assert opened['resource_id'] != row['resource_id'] and opened['occurrences'] == 3
         assert service.overview()['runtime']['postgres'] == 'healthy'
     finally:
-        runtime.database_runtime.close()
-        runtime.database.close()
+        runtime.close()
 
 
 def test_dispatch_incident_recovers_only_when_the_original_dispatch_is_sent(postgres_state, tmp_path, monkeypatch):
     database, cfg, _ = postgres_state
     client = RecordingMagicClient(fail_assign=True)
     dispatch, _, admin = push_service(database, tmp_path, client)
-    runtime = build_runtime(cfg, role='web')
+    runtime = build_domain_runtime(cfg, role='web')
     operations = runtime.operations
     try:
         original, other = [dispatch.create_dispatch(document_id=file['document_id'], machine_ip='10.1.133.197',
@@ -155,8 +154,7 @@ def test_dispatch_incident_recovers_only_when_the_original_dispatch_is_sent(post
         rows = operations.logs.query(LogFilters(resource_id=original))['items']
         assert {row['error_code'] for row in rows} == {'DISPATCH_ASSIGN', 'DISPATCH_SENT'}
     finally:
-        runtime.database_runtime.close()
-        runtime.database.close()
+        runtime.close()
 
 
 def test_business_discovery_drains_each_source_without_duplicate_events(postgres_state):
@@ -191,7 +189,7 @@ def test_business_discovery_drains_each_source_without_duplicate_events(postgres
                 %s,%s,%s,'msg-current-' || n
             FROM generate_series(1,51) AS n
         """, (old.isoformat(), old.isoformat(), old.isoformat()))
-    runtime = build_runtime(cfg, role='web')
+    runtime = build_domain_runtime(cfg, role='web')
     try:
         operations = runtime.operations
         sources = {
@@ -234,5 +232,4 @@ def test_business_discovery_drains_each_source_without_duplicate_events(postgres
         failed = operations.repository.list(IncidentFilters(error_code='EMAIL_DELIVERY_FAILED', status='open'))['items']
         assert {item['resource_id'] for item in failed} == {'delivery-burst-2', 'delivery-burst-3'}
     finally:
-        runtime.database_runtime.close()
-        runtime.database.close()
+        runtime.close()

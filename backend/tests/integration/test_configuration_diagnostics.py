@@ -1,5 +1,5 @@
-from tests.runtime_factories import make_application_runtime, make_database_services
-from tests.web_fixtures import FixedDatabaseRuntime, request_for
+from tests.runtime_factories import make_application_runtime
+from tests.web_fixtures import request_for
 from tests.web_fixtures import embedded_app
 import json
 import os
@@ -14,23 +14,32 @@ from app.api.auth import require_user
 from app.api.configuration import router
 from app.config import Settings
 from app.configuration_loader import load_settings
-from app.database.source_registry import DatabaseSourceRegistry
 from tests.line_fixtures import configuration
 from app.configuration_sources import load_environment
-from app.modules.automation.runtime import AutomationRuntime
-from app.services.configuration_diagnostics import ConfigurationDiagnostics
 from app.services.runtime_settings_store import write_runtime_env
 
 
 @pytest.fixture
-def configured(tmp_path):
-    defaults = configuration(tmp_path)
+def configured(tmp_path, postgres_state):
+    from tests.admin_configuration_fixtures import role_runtime
+    from tests.postgres_fixtures import state_settings
+    runtimes = []
     def create(process=None):
-        process = {'PRODUCTION_LINES_JSON': defaults.production_lines_json, 'DATABASE_SOURCES_JSON': defaults.database_sources_json,
-                   'APP_DATA_SOURCE_MODE': 'demo', 'MAGIC_BOX_ENABLED': 'false', **(process or {})}
-        settings = load_settings(tmp_path, process)
-        return ConfigurationDiagnostics(settings, AutomationRuntime(settings))
-    return create
+        cfg = configuration(tmp_path)
+        if process:
+            from app.configuration_loader import ENV_FIELDS
+            lookup = {f.metadata['env']: name for name, f in ENV_FIELDS.items()}
+            cfg = replace(cfg, **{lookup[k]:v for k,v in process.items()})
+        runtime = role_runtime(state_settings(cfg, postgres_state))
+        runtimes.append(runtime)
+        return runtime.configuration_diagnostics
+    yield create
+    for role in runtimes:
+        role.close()
+
+
+def settings(web):
+    return web.runtime.inspect()[0].services.settings
 
 
 def worker(diagnostics, owner='test-worker'):
@@ -59,29 +68,31 @@ def test_priority_interpolation_null_empty_and_no_environment_mutation(tmp_path,
 
 def test_diagnostics_does_not_reload_hot_settings_or_write_files(configured, tmp_path, monkeypatch):
     web, background = configured(), configured()
-    path = web.settings.runtime_settings_env_path
-    write_runtime_env(path, {'SMTP_HOST': 'new-smtp', 'SMTP_PASSWORD': 'new-password'})
+    path = settings(web).runtime_settings_env_path
+    write_runtime_env(path, {'SMTP_HOST':'legacy', 'SMTP_PASSWORD':'legacy-secret'})
+    before = path.read_bytes()
+    web.repository.update({'smtp_password':'new-password'}, updated_by='admin')
     previous = web.runtime.inspect()
-    before = {path: path.read_bytes() for path in tmp_path.rglob('*') if path.is_file()}
-    monkeypatch.setattr(web.runtime, 'snapshot', lambda: pytest.fail('diagnostics must not reload'))
-    assert item(web.report(worker(background)), 'SMTP_PASSWORD')['status'] == 'error'
-    assert web.runtime.inspect() == previous
-    assert before == {path: path.read_bytes() for path in tmp_path.rglob('*') if path.is_file()}
-    background.runtime.snapshot()
-    web.runtime.apply(source='data/settings.env', smtp_host='new-smtp', smtp_password='new-password')
+    with monkeypatch.context() as patch:
+        patch.setattr(web.runtime, 'poll', lambda: pytest.fail('diagnostics must not reload'))
+        row = item(web.report(worker(background)), 'SMTP_PASSWORD')
+        assert row['processes']['web']['status'] == 'pending'
+        assert web.runtime.inspect() == previous and path.read_bytes() == before
+    background.runtime.poll()
+    web.runtime.poll()
     result = item(web.report(worker(background)), 'SMTP_PASSWORD')
-    assert result['status'] == 'effective'
-    assert result['processes']['worker']['source'].startswith('data/settings.env')
+    assert result['processes']['worker']['status'] == 'effective'
+    assert result['processes']['worker']['source'].startswith('PostgreSQL')
 
 
 def test_worker_versions_are_independent_and_missing_stale_is_not_effective(configured):
     web, background = configured(), configured()
-    background.settings = replace(background.settings, auth_session_hours=3)
+    web.repository.update({'auth_session_hours':3}, updated_by='admin')
+    background.runtime.poll()
     result = web.report(worker(background))
     row = item(result, 'AUTH_SESSION_HOURS')
-    assert row['status'] == 'error' and row['process_mismatch']
-    assert row['processes']['web']['status'] == 'effective'
-    assert row['processes']['worker']['status'] == 'pending'
+    assert row['processes']['web']['status'] == row['processes']['worker']['status'] == 'pending'
+    assert row['restart_required'] and not row['processes']['worker']['matches_saved']
     assert result['processes']['web']['version'] != result['processes']['worker']['version']
     for state in ['missing', 'lost', 'stopped', 'unavailable']:
         report = web.report({**worker(background), 'state': state})
@@ -99,8 +110,8 @@ def test_recreated_consumer_history_does_not_add_cards_or_configuration_errors(c
     assert set(report['processes']['consumers']) == {'current'}
     assert report['processes']['consumers']['current']['available']
     assert all(set(row['processes']['consumers']) == {'current'} for row in report['items'])
-    assert not report['errors'] and report['consistent']
-    assert not any(row['status'] == 'error' for row in report['items'])
+    assert not report['errors'] and not report['consistent']  # missing scheduler/automation must stay unknown
+    assert all(row['processes']['scheduler']['status'] == 'error' for row in report['items'])
     assert len(status['consumer_instances']) == 3
 
 
@@ -113,7 +124,7 @@ def test_only_historical_consumers_still_report_missing_capacity(configured, sta
     assert report['processes']['consumers'] == {}
     assert not report['processes']['worker']['available']
     assert report['processes']['worker']['state'] == 'unavailable'
-    assert report['errors'] == ['Consumer运行数量不足：期望1个，当前正常0个，请检查进程与心跳。']
+    assert report['errors'] and 'Consumer' in report['errors'][0]
     assert not report['consistent']
 
 
@@ -122,8 +133,8 @@ def test_stalled_consumer_remains_visible_and_abnormal(configured):
     stalled = {**worker(web), 'state':'stalled', 'instance_id':'stalled'}
     report = web.report({**worker(web), 'state':'degraded', 'consumer_instances':[stalled]})
     assert report['processes']['consumers']['stalled']['state'] == 'stalled'
-    assert report['processes']['worker']['state'] == 'degraded'
-    assert report['errors'] == ['Consumer运行异常，请检查当前实例与心跳。']
+    assert not report['processes']['worker']['available']
+    assert report['errors'] and 'Consumer' in report['errors'][0]
     assert not report['consistent']
 
 
@@ -134,42 +145,45 @@ def test_stalled_consumer_remains_visible_and_abnormal(configured):
     ('SMTP_TIMEOUT_SECONDS', 'nan'), ('ENERGY_MAX_GAP_SECONDS', 'inf'), ('APP_DATA_SOURCE_MODE', 'excel')])
 def test_invalid_parameters_are_reported_without_raw_input(configured, key, value):
     web = configured()
-    write_runtime_env(web.settings.runtime_settings_env_path, {key: value})
-    report = web.report(worker(web))
-    assert item(report, key)['status'] == 'error'
-    assert not item(report, key)['valid']
-    assert 'bad-secret' not in json.dumps(report) and 'invalid-secret' not in json.dumps(report)
+    # Retired settings.env is not a source of deploy or business values.
+    before = web.report(worker(web))
+    write_runtime_env(settings(web).runtime_settings_env_path, {key:value})
+    assert web.report(worker(web)) == before
+    assert 'bad-secret' not in json.dumps(before) and 'invalid-secret' not in json.dumps(before)
 
 
-def test_malformed_file_and_legacy_conflict_never_log_values(configured, caplog, tmp_path):
+def test_malformed_file_and_legacy_conflict_never_log_values(configured, caplog):
     web = configured()
-    write_runtime_env(web.settings.runtime_settings_env_path, {'PRODUCTION_LINES_JSON': 'secret-conflict'})
-    assert not item(web.report(worker(web)), 'PRODUCTION_LINES_JSON')['valid']
-    web.settings.runtime_settings_env_path.write_text('SMTP_PASSWORD="secret-unclosed\n')
+    path = settings(web).runtime_settings_env_path
+    write_runtime_env(path, {'PRODUCTION_LINES_JSON':'secret-conflict'})
+    assert item(web.report(worker(web)), 'PRODUCTION_LINES_JSON')['valid']
+    path.write_text('SMTP_PASSWORD="secret-unclosed\n')
+    web.runtime.poll()
     report = web.report(worker(web))
-    web.runtime.snapshot()
-    assert report['errors'] and web.runtime.inspect()['error']
+    assert not web.runtime.inspect()[1].error
     assert 'secret-unclosed' not in json.dumps(report) + caplog.text
     assert 'secret-conflict' not in json.dumps(report) + caplog.text
 
 
 def test_invalid_hot_configuration_keeps_last_usable_runtime(configured):
     web = configured()
-    write_runtime_env(web.settings.runtime_settings_env_path, {'SMTP_PORT': '70000'})
-    previous = web.runtime.inspect()['settings']
-    assert web.runtime.snapshot()[0] == previous
-    assert web.runtime.inspect()['error']
-    write_runtime_env(web.settings.runtime_settings_env_path, {'SMTP_PORT': '465'})
-    assert web.runtime.snapshot()[0].smtp_port == 465
-    assert web.runtime.inspect()['error'] is None
+    previous = web.runtime.inspect()[0]
+    with pytest.raises(ValueError):
+        web.repository.update({'smtp_port':70000}, updated_by='admin')
+    web.runtime.poll()
+    assert web.runtime.inspect()[0] is previous
+    web.repository.update({'smtp_port':465}, updated_by='admin')
+    web.runtime.poll()
+    assert settings(web).smtp_port == 465 and not web.runtime.inspect()[1].error
 
 
 def test_sensitive_values_urls_and_digests_never_leave_api(configured):
     secrets = {'DATABASE_SOURCES_JSON': configuration(Path('/tmp/diagnostic-test')).database_sources_json,
-               'LLM_API_KEY': 'secret-key', 'LLM_BASE_URL': 'https://secret-user:secret-pass@server/?token=secret-query',
+               'LLM_API_KEY': 'secret-key', 'LLM_BASE_URL': 'https://secret-server.invalid/v1',
                'FILE_HTTP_COOKIE': 'secret-cookie', 'FILE_HTTP_AUTHORIZATION': 'secret-auth',
                'SMTP_PASSWORD': 'secret-smtp'}
     web = configured(secrets)
+    assert 'digest' not in json.dumps(web.observed('heartbeat-owner'))
     app = embedded_app()
     app.include_router(router)
     app.dependency_overrides[require_user] = lambda: {'role': 'admin'}
@@ -223,25 +237,26 @@ def test_health_never_exposes_internal_configuration_fingerprints(configured):
     import anyio
     from app.main import health
     web = configured()
-    app = embedded_app(web.settings)
+    app = embedded_app(settings(web))
     app.state.runtime.worker_status_reader = SimpleNamespace(status=lambda: worker(web))
     request = request_for(app, request_id='health')
-    response = anyio.run(health, request)
+    request.state.configuration_lease = web.runtime.reserve()
+    try:
+        response = anyio.run(health, request)
+    finally:
+        request.state.configuration_lease.release()
     assert 'configuration' not in response['data']['workers']
     assert 'digest' not in json.dumps(response)
 
 
 def test_worker_heartbeat_uses_its_own_snapshot_and_diagnostic_failure_is_isolated(configured):
-    from app.core.sql_capacity import SqlCapacity
     from app.worker import WorkerProcess
     web, background = configured(), configured()
     saved = []
-    context = make_database_services(settings=background.settings, lines={},
-        database_sources=DatabaseSourceRegistry(capacity=SqlCapacity(background.settings)))
     runtime = make_application_runtime(coordination=SimpleNamespace(
         task_counts=lambda: {}, renew=lambda *args, **kwargs: saved.append(kwargs['status']) or True),
-        database_runtime=FixedDatabaseRuntime(context), configuration_diagnostics=background)
-    process = WorkerProcess(background.settings, runtime=runtime)
+        configuration_runtime=background.runtime, configuration_diagnostics=background)
+    process = WorkerProcess(background.repository.deployment, runtime=runtime)
     process.owner = 'test-worker'
     process._heartbeat()
     assert saved[-1]['configuration']['version'] == background.observed(process.owner)['version']
@@ -268,29 +283,51 @@ def test_example_defaults_only_choose_demo_mode_explicitly(tmp_path):
 
 def test_invalid_hot_boolean_never_silently_disables_automation(configured):
     web = configured()
-    write_runtime_env(web.settings.runtime_settings_env_path, {'AUTOMATION_ENABLED': 'wrong'})
-    current, revision = web.runtime.snapshot()
-    assert current.automation_enabled is True and revision == 0
-    assert web.runtime.inspect()['error']
+    before = web.runtime.inspect()[0]
+    with pytest.raises(ValueError):
+        web.repository.update({'automation_enabled':'wrong'}, updated_by='admin')
+    web.runtime.poll()
+    assert web.runtime.inspect()[0] is before
 
 
 def test_empty_numeric_values_use_default_source_including_inherited_connections(configured):
-    process = {'SQLSERVER_PORT': '', 'SMTP_PORT': ''}
-    web = configured(process)
-    report = web.report(worker(web))
-    for key in ['SMTP_PORT']:
-        row = item(report, key)
-        assert row['processes']['web']['source'] == '程序默认值'
-        assert row['saved_source'] == '程序默认值'
+    web = configured()
+    write_runtime_env(settings(web).runtime_settings_env_path, {'SMTP_PORT':''})
+    row = item(web.report(worker(web)), 'SMTP_PORT')
+    assert row['saved_source'].startswith('PostgreSQL')
+    assert row['processes']['web']['value'] == settings(web).smtp_port
 
 
 def test_unified_catalog_and_sources_are_compared_without_returning_raw_configuration(configured):
+    from app.services.business_configuration_writer import BusinessConfigurationWriter
     web = configured()
     row = item(web.report(worker(web)), 'PRODUCTION_LINES_JSON')
-    assert row['status'] == 'effective' and row['saved_value'] == '已配置'
-    value = json.loads(web.settings.production_lines_json)
-    value['lines'][1]['name'] = '改名产线'
-    write_runtime_env(web.settings.runtime_settings_env_path, {'PRODUCTION_LINES_JSON': json.dumps(value)})
+    assert row['processes']['web']['status'] == 'effective' and row['saved_value'] == '已配置'
+    record = web.repository.read()
+    catalog = record.configuration.production_lines
+    second = catalog.lines[1].model_copy(update={'name':'改名产线'})
+    candidate = catalog.model_copy(update={'lines':(catalog.lines[0], second, *catalog.lines[2:])})
+    BusinessConfigurationWriter(web.repository).save_lines(candidate, expected_revision=record.revision, updated_by='admin')
     row = item(web.report(worker(web)), 'PRODUCTION_LINES_JSON')
-    assert row['status'] == 'pending' and row['restart_required']
-    assert '改名产线' not in json.dumps(row)
+    assert row['processes']['web']['status'] == 'pending' and not row['restart_required']
+    assert '改名产线' not in json.dumps(row, ensure_ascii=False)
+
+
+def test_operations_target_validity_checks_verified_row_without_publishing(configured, monkeypatch):
+    from psycopg import OperationalError
+    from app.database.business_configuration import ConfigurationNotVerified
+    web = configured()
+    previous = web.runtime.inspect()
+    monkeypatch.setattr(web.runtime, 'poll', lambda: pytest.fail('validation must not publish'))
+    for failure in (ConfigurationNotVerified('pending'), ValueError('private-invalid-value'),
+                    OperationalError('unavailable')):
+        with monkeypatch.context() as patch:
+            def unavailable():
+                raise failure
+            patch.setattr(web.repository, 'read_verified_settings', unavailable)
+            if isinstance(failure, OperationalError):
+                with pytest.raises(OperationalError):
+                    web.target_valid()
+            else:
+                assert not web.target_valid()
+    assert web.target_valid() and web.runtime.inspect() == previous

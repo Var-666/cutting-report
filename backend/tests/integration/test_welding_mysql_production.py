@@ -9,7 +9,7 @@ from tests.postgres_fixtures import state_settings
 from datetime import date, datetime
 import pytest
 from dataclasses import replace
-from app.runtime.application import build_runtime
+from tests.verified_role_fixtures import build_domain_runtime
 from app.database.mysql import MySqlUnavailable
 from app.modules.welding.contracts import WeldingJobRow, WeldingJobsReport, WeldingMonthlyReport, WeldingWorkpieceJobs, WeldingWorkpiecesReport
 from app.modules.welding.export import WeldingExport
@@ -231,7 +231,7 @@ def test_workpiece_api_reads_pinned_postgres_pages_after_mysql_refresh_fails(
     app = embedded_app(cfg)
     app.include_router(router)
     app.dependency_overrides[require_admin] = lambda: {'role': 'admin'}
-    runtime = build_runtime(cfg, role='web')
+    runtime = build_domain_runtime(cfg, role='web')
     app.state.runtime = runtime
     service = runtime.database_runtime.current_context.lines['welding'].service
     queue = service.snapshot_service.coordination

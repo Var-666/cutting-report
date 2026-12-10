@@ -1,5 +1,6 @@
 """Observable Web and worker isolation and recovery guarantees."""
 import multiprocessing as mp
+from tests.verified_role_fixtures import verified_deployment
 from queue import Empty
 from time import monotonic, sleep
 
@@ -16,10 +17,13 @@ def test_web_restarts_do_not_reset_worker_and_crashed_worker_report_recovers(tmp
     context = mp.get_context("spawn")
     (tmp_path / "vendor").mkdir()
     (tmp_path / "vendor/echarts.min.js").write_text("window.echarts={};")
-    runtime = build_runtime(configuration(tmp_path, postgres_state), role="worker")
+    from dataclasses import replace
+    cfg = replace(configuration(tmp_path, postgres_state), llm_enabled=True, llm_base_url='https://fixture.invalid/v1',
+                  llm_api_key='fixture-only', llm_model='offline-model')
+    runtime = build_runtime(verified_deployment(cfg), role="worker")
     runtime.users.bootstrap_admin(username="process-admin", display_name="进程测试", password="test-password",
                                     now="2026-10-24T10:00:00+08:00")
-    runtime.database_runtime.snapshot().lines["Cutter01"].service.metadata.create_job(report_id="restart-test", report_type="equipment", report_date="2026-08-18",
+    runtime.database_runtime.current_context.lines["Cutter01"].service.metadata.create_job(report_id="restart-test", report_type="equipment", report_date="2026-08-18",
         project_code=None, ship_no=None, request_id="test", created_at="2026-10-24T10:00:00+08:00")
     stop, entered, release = context.Event(), context.Event(), context.Event()
     worker = context.Process(target=_worker, args=(configuration(tmp_path, postgres_state), stop, entered, release))
@@ -107,16 +111,21 @@ def test_pdf_capacity_is_shared_and_crash_releases_os_locks(tmp_path):
         join(replacement)
 
 
-def test_settings_writers_and_hot_runtime_are_cross_process_safe(tmp_path):
+def test_settings_writers_and_hot_runtime_are_cross_process_safe(tmp_path, postgres_state):
     from app.services.runtime_settings_store import read_runtime_env, write_runtime_env
     context = mp.get_context("spawn")
     path = configuration(tmp_path).runtime_settings_env_path
-    write_runtime_env(path, {"SMTP_HOST": "old-host"})
+    from dataclasses import replace
+    from tests.verified_role_fixtures import build_domain_runtime
+    cfg = replace(configuration(tmp_path, postgres_state), smtp_host='old-host', automation_enabled=False)
+    web = build_domain_runtime(cfg, role='web')
+    write_runtime_env(path, {"SMTP_HOST": "legacy-host"})
     output, changed = context.Queue(), context.Event()
-    observer = context.Process(target=_configuration_observer, args=(str(tmp_path), output, changed))
+    observer = context.Process(target=_configuration_observer, args=(cfg, output, changed))
     observer.start()
     assert output.get(timeout=10)[0] == "old-host"
-    write_runtime_env(path, {"SMTP_HOST": "new-host", "AUTOMATION_ENABLED": True, "SQLSERVER_HOST": "new-db"})
+    web.configuration_writer.repository.update({'smtp_host': 'new-host', 'automation_enabled': True}, updated_by='fixture')
+    web.close()
     changed.set()
     assert output.get(timeout=10) == ("new-host", True, True, True)
     join(observer)
@@ -128,7 +137,7 @@ def test_settings_writers_and_hot_runtime_are_cross_process_safe(tmp_path):
     for writer in writers:
         join(writer)
     assert read_runtime_env(path)["TEST_COUNTER"] == "3"
-    assert read_runtime_env(path)["SMTP_HOST"] == "new-host"
+    assert read_runtime_env(path)["SMTP_HOST"] == "legacy-host"
 
 
 def test_postgres_rolls_back_process_killed_inside_write_transaction(tmp_path, postgres_state):
@@ -154,7 +163,7 @@ def test_worker_refresh_invalidates_only_its_device_local_caches(tmp_path, postg
     from app.models.domain import ReportFilter
     from app.modules.cutting.leadership import LeadershipReportService
     configured = configuration(tmp_path, postgres_state)
-    runtime = build_runtime(configured, role="worker")
+    runtime = build_runtime(verified_deployment(configured), role="worker")
     from tests.line_fixtures import line_settings
     first, second = QueryService(line_settings(configured)), QueryService(line_settings(configured, "Cutter02"))
     calls = []
@@ -163,8 +172,8 @@ def test_worker_refresh_invalidates_only_its_device_local_caches(tmp_path, postg
     filters = ReportFilter(report_date=date(2026, 10, 24))
     one, two = first.fetch_equipment_data(filters), second.fetch_equipment_data(filters)
     assert first.fetch_equipment_data(filters).records is one.records
-    leader = LeadershipReportService(line_settings(configured), runtime.database_runtime.snapshot().lines["Cutter01"].service.leadership_report_service.snapshots)
-    base = runtime.database_runtime.snapshot().lines["Cutter01"].service.leadership_report_service.fetch(date(2026, 10, 1))
+    leader = LeadershipReportService(line_settings(configured), runtime.database_runtime.current_context.lines["Cutter01"].service.leadership_report_service.snapshots)
+    base = runtime.database_runtime.current_context.lines["Cutter01"].service.leadership_report_service.fetch(date(2026, 10, 1))
     monkeypatch.setattr(leader, "_compose_snapshot_report", lambda *_, **__: replace(base))
     # The isolated demo result has a fresh snapshot, so the second call uses local cache.
     report = leader._fetch_snapshot_report(date(2026, 10, 1))

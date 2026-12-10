@@ -62,9 +62,16 @@ class BoundedExecutor:
             self._stopped = True
             futures = tuple(self._futures)
         _, pending = wait(futures, timeout=timeout)
-        if not pending:
+        def stop_threads() -> None:
             for _ in self.threads:
                 self._queue.put(None)
+        if pending:
+            def drain() -> None:
+                wait(pending)
+                stop_threads()
+            Thread(target=drain, name=f'{self._name}-drain', daemon=True).start()
+        else:
+            stop_threads()
         return not pending
 
     def available(self) -> bool:

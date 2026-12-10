@@ -1,4 +1,3 @@
-from dataclasses import replace
 import json
 import logging
 from threading import Lock
@@ -36,7 +35,7 @@ def background_ready(status: dict) -> bool:
 
 def role_health(settings, role):
     try:
-        with PostgresDatabase(replace(settings,postgres_pool_min_size=0,postgres_pool_max_size=1,postgres_connect_timeout_seconds=1)) as database:
+        with PostgresDatabase(settings) as database:
             status = CoordinationRepository(database).worker_status(role)
         print(json.dumps({k:v for k,v in status.items() if k!='configuration'},ensure_ascii=False))
         return 0 if role_ready(role,status) else 1

@@ -1,6 +1,7 @@
 """P7 ownership and recovery contracts against real, isolated PostgreSQL."""
 
 
+from tests.postgres_consumer_fixtures import fixture_process, schedule_round
 from concurrent.futures import ThreadPoolExecutor
 from time import sleep
 import pytest
@@ -31,29 +32,29 @@ def test_repeated_energy_initialization_is_idempotent_and_alarm_energy_tasks_hav
     from app.scheduler import SchedulerProcess
     from tests.line_fixtures import configuration
     from tests.postgres_fixtures import state_settings
-    cfg = state_settings(configuration(tmp_path, real=True, energy_api_enabled=True, alarm_monitor_enabled=True), postgres_state)
-    worker = WorkerProcess(cfg)
-    scheduler = SchedulerProcess(cfg)
+    cfg = state_settings(configuration(tmp_path, real=True, energy_api_username="fixture", energy_api_password="offline-test", alarm_monitor_enabled=True), postgres_state)
+    worker = fixture_process(WorkerProcess, cfg)
+    scheduler = fixture_process(SchedulerProcess, cfg)
     try:
         worker.owner = worker.repository.acquire(CONSUMER_LEASE, ttl=30)
-        with worker.scope():
+        with worker.scope(), worker.runtime.configuration_runtime.operation():
             worker._initialize_lines()
         with postgres_state[0].connect() as connection:
             before = connection.execute('SELECT source_key,report_month FROM energy_history_queue ORDER BY source_key,report_month').fetchall()
         assert before and len({(row['source_key'], row['report_month']) for row in before}) == len(before)
-        with worker.scope():
+        with worker.scope(), worker.runtime.configuration_runtime.operation():
             worker._initialize_lines()
         with postgres_state[0].connect() as connection:
             after = connection.execute('SELECT source_key,report_month FROM energy_history_queue ORDER BY source_key,report_month').fetchall()
         assert before == after
         scheduler.owner = scheduler.repository.acquire('scheduler', ttl=30)
         with scheduler.scope():
-            scheduler._schedule()
+            schedule_round(scheduler)
         import json
         with postgres_state[0].connect() as connection:
             tasks = connection.execute("SELECT kind,device_id,payload FROM background_tasks WHERE kind IN ('alarm','energy_sync')").fetchall()
         assert {task['kind'] for task in tasks} == {'alarm', 'energy_sync'}
-        lines = scheduler.runtime.database_runtime.snapshot().lines
+        lines = scheduler.runtime.database_runtime.current_context.lines
         assert all(json.loads(task['payload'])['source_fingerprint'] == lines[task['device_id']].settings.source_fingerprint for task in tasks)
     finally:
         worker.stop()
@@ -223,7 +224,7 @@ def test_blocked_source_snapshots_do_not_fill_active_capacity_and_current_plan_c
 def test_busy_shutdown_keeps_lease_until_expiry_and_fences_the_late_thread(postgres_state, monkeypatch):
     from threading import Event
     database, cfg, _ = postgres_state
-    worker = WorkerProcess(cfg)
+    worker = fixture_process(WorkerProcess, cfg)
     queue = CoordinationRepository(database)
     worker.owner = queue.acquire(worker.lease_name, ttl=30)
     entered, release = Event(), Event()

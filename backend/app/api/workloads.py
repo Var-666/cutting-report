@@ -134,6 +134,8 @@ class RequestWorkload:
         queued_at = monotonic()
         keys = self._keys()
         await self._acquire(request, keys)
+        parent = getattr(request.state, 'configuration_lease', None) if request is not None else None
+        lease = parent.runtime.reserve(parent) if parent else None
         pending = True
         finished = Event()
         dispatch_lock = Lock()
@@ -154,6 +156,8 @@ class RequestWorkload:
                 return operation(*args, **kwargs)
             finally:
                 # Native asyncio cancellation can abandon the await, not the thread.
+                if lease is not None:
+                    lease.release()
                 self._release(keys)
                 finished.set()
                 if self.max_waiters:
@@ -195,6 +199,8 @@ class RequestWorkload:
             with dispatch_lock:
                 if pending:
                     pending = False
+                    if lease is not None:
+                        lease.release()
                     self._release(keys)
 
     def wrap(self, endpoint: Callable[..., Any]) -> Callable[..., Any]:

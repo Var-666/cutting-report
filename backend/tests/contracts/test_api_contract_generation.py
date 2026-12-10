@@ -52,10 +52,10 @@ def contract_http(tmp_path, postgres_state):
     from app.modules.energy import routes as energy
     from app.api.auth import require_admin
     from tests.line_fixtures import configuration as line_configuration
-    from app.runtime.application import build_runtime
+    from tests.verified_role_fixtures import build_domain_runtime
 
     from tests.postgres_fixtures import state_settings
-    runtime = build_runtime(state_settings(line_configuration(tmp_path), postgres_state), role='web')
+    runtime = build_domain_runtime(state_settings(line_configuration(tmp_path), postgres_state), role='web')
     admin = runtime.users.bootstrap_admin(username='contract-admin', display_name='管理员',
         password='test-password', now='2026-11-02T10:00:00+08:00')
     app = embedded_app(runtime.database_runtime.current_context.settings)
@@ -132,12 +132,12 @@ def test_cutting_reports_and_state_dependent_job_responses_match_contracts(contr
     ]:
         response = client.get(f'/api/v1/{path}', params={**params, **query})
         assert response.status_code == 503 and response.headers['X-Report-Error'] == 'snapshot_refresh_busy'
-        from app.runtime.database import database_context
+        from tests.verified_role_fixtures import current_services
         from app.modules.reports.provider import report_provider
         runtime = client.app.state.runtime
         owner = runtime.coordination.acquire('worker:contract', ttl=30)
         task = runtime.coordination.claim_task(owner, analysis=False)
-        provider = report_provider(database_context(runtime), task['device_id'])
+        provider = report_provider(current_services(runtime), task['device_id'])
         provider.refresh_summary(task['payload']['report_type'], task['payload']['query'], requested_at=task['created_at'])
         runtime.coordination.finish_task(task, owner)
         runtime.coordination.release('worker:contract', owner)
@@ -149,7 +149,7 @@ def test_cutting_reports_and_state_dependent_job_responses_match_contracts(contr
     url = f"/api/v1/reports/{accepted['report_id']}/status"
     pending = check_contract(client.get(url, params=params), ReportJob)
     assert 'download_url' not in pending and pending['error'] is None
-    metadata = client.app.state.runtime.database_runtime.snapshot().lines['Cutter01'].service.metadata
+    metadata = client.app.state.runtime.database_runtime.current_context.lines['Cutter01'].service.metadata
     metadata.update_status(accepted['report_id'], status='failed', stage_message='契约测试失败状态')
     failed = check_contract(client.get(url, params=params), ReportJob)
     assert failed['error']['message'] == '契约测试失败状态'

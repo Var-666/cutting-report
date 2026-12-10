@@ -4,7 +4,7 @@ from threading import Event, Lock
 from zoneinfo import ZoneInfo
 
 from app.config import Settings
-from app.modules.automation.runtime import AutomationRuntime
+from tests.automation_process_helpers import ChangingAutomationSettings
 from app.modules.automation.schedules import AutomationService
 from app.modules.automation.delivery import DeliveryService
 from app.modules.automation.email import EmailService, EmailDeliveryFailure
@@ -26,7 +26,7 @@ def test_email_service_uses_latest_smtp_configuration_per_delivery(monkeypatch) 
         smtp_use_tls=True,
         smtp_use_ssl=False,
     )
-    runtime = AutomationRuntime(initial)
+    runtime = ChangingAutomationSettings(initial)
     service = EmailService(initial, runtime=runtime)
     calls = []
 
@@ -92,7 +92,7 @@ def test_automation_enable_and_retry_delay_use_live_configuration(tmp_path) -> N
     initial = replace(
         settings, project_root=tmp_path, automation_enabled=False, email_retry_base_seconds=60
     )
-    runtime = AutomationRuntime(initial)
+    runtime = ChangingAutomationSettings(initial)
 
     class Repository:
         scans = 0
@@ -134,7 +134,7 @@ def test_automation_enable_and_retry_delay_use_live_configuration(tmp_path) -> N
 
 def test_report_worker_rescans_after_live_interval_change() -> None:
     initial = replace(settings, automation_scan_seconds=3600, worker_poll_seconds=0.01)
-    runtime = AutomationRuntime(initial)
+    runtime = ChangingAutomationSettings(initial)
     first_scan = Event()
     second_scan = Event()
     scan_lock = Lock()

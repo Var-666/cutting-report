@@ -1,6 +1,8 @@
 """P7 ownership and recovery contracts against real, isolated PostgreSQL."""
 
 
+from tests.postgres_consumer_fixtures import fixture_process
+from tests.verified_role_fixtures import verified_deployment
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from threading import Barrier
@@ -23,8 +25,8 @@ from tests.consumer_scaling_fixtures import scope
 
 def test_real_consumer_excludes_a_second_process_and_releases_its_fixed_lease(postgres_state):
     database, cfg, _ = postgres_state
-    process = WorkerProcess(replace(cfg, worker_poll_seconds=.05))
-    replacement = WorkerProcess(cfg)
+    process = fixture_process(WorkerProcess, replace(cfg, worker_poll_seconds=.05))
+    replacement = fixture_process(WorkerProcess, cfg)
     try:
         process.start()
         deadline = monotonic() + 2
@@ -37,7 +39,7 @@ def test_real_consumer_excludes_a_second_process_and_releases_its_fixed_lease(po
         assert [item['lease_name'] for item in status['consumer_instances']] == [CONSUMER_LEASE]
         assert 'configuration' not in repr(public_status(status))
         with pytest.raises(RuntimeError, match='有效 Consumer 租约'):
-            WorkerProcess(cfg).start()
+            fixture_process(WorkerProcess, cfg).start()
         owner = process.owner
         process.stop()
         replacement.start()
@@ -55,11 +57,11 @@ def test_single_consumer_waits_for_live_legacy_lease_then_recovers_its_task(post
     queue.enqueue('current_refresh', 'Cutter01', {'source_fingerprint': 'source'})
     old_task = queue.claim_task(previous, analysis=False)
     with pytest.raises(RuntimeError, match='停止旧 Consumer'):
-        WorkerProcess(cfg).start()
+        fixture_process(WorkerProcess, cfg).start()
     assert queue.task_counts() == {'running': 1}
 
     queue.release('worker:previous-container', previous)
-    worker = WorkerProcess(cfg)
+    worker = fixture_process(WorkerProcess, cfg)
     try:
         worker.start()
         queue.admit_deferred()
@@ -179,7 +181,7 @@ def test_cutover_is_explicit_rejects_live_old_consumer_and_quarantines_unknown_s
     owner = queue.acquire('worker', ttl=30)
     queue.enqueue('alarm', 'Cutter01', {}, key='legacy-alarm')
     with pytest.raises(RuntimeError, match='prepare-consumers'):
-        WorkerProcess(cfg).start()
+        fixture_process(WorkerProcess, cfg).start()
     with PostgresDatabase(migrator) as maintenance:
         with pytest.raises(MigrationError):
             prepare_consumers(maintenance)
@@ -194,9 +196,9 @@ def test_cutover_is_explicit_rejects_live_old_consumer_and_quarantines_unknown_s
 
 def test_unverified_source_task_never_uses_current_connection(postgres_state, monkeypatch):
     database, cfg, _ = postgres_state
-    process = WorkerProcess(cfg)
+    process = fixture_process(WorkerProcess, cfg)
     process.owner = process.repository.acquire(process.lease_name, ttl=30)
-    line = process.runtime.database_runtime.snapshot().lines['Cutter01']
+    line = process.runtime.database_runtime.current_context.lines['Cutter01']
     monkeypatch.setattr(line.background, 'handle_background', lambda *args: pytest.fail('unverified source executed'))
     try:
         process.repository.enqueue('alarm', 'Cutter01', {}, key='unknown-source')
@@ -214,7 +216,7 @@ def test_diagnostics_follow_the_fixed_consumer_heartbeat(postgres_state):
     from app.runtime.application import build_runtime
     database, cfg, _ = postgres_state
     queue = CoordinationRepository(database)
-    runtime = build_runtime(cfg, role='web')
+    runtime = build_runtime(verified_deployment(cfg), role='web')
     try:
         for name in ('scheduler', 'automation', CONSUMER_LEASE):
             owner = queue.acquire(name, ttl=60)
@@ -225,7 +227,13 @@ def test_diagnostics_follow_the_fixed_consumer_heartbeat(postgres_state):
         assert background_ready(status)
         report = runtime.configuration_diagnostics.report(status)
         ConfigurationDiagnostics.model_validate(report)
-        assert report['consistent']
+        entries = {item['key']: item for item in report['items']}
+        for role in ('web', 'worker', 'scheduler', 'automation'):
+            assert report['processes'][role]['processed_revision'] == report['saved_revision']
+            assert report['processes'][role]['observed_revision'] == report['saved_revision']
+            assert entries['PRODUCTION_LINES_JSON']['processes'][role]['matches_saved']
+        assert entries['POSTGRES_PASSWORD']['processes']['worker']['status'] == 'unknown'
+        assert not report['consistent']  # Masked deployment credentials have no cross-process equality proof.
         assert set(report['processes']['consumers']) == {'consumer'}
         assert set(report['items'][0]['processes']['consumers']) == {'consumer'}
         queue.release(CONSUMER_LEASE, owner)
@@ -237,8 +245,7 @@ def test_diagnostics_follow_the_fixed_consumer_heartbeat(postgres_state):
         assert diagnostics['errors'] == ['Consumer运行数量不足：期望1个，当前正常0个，请检查进程与心跳。']
         assert not diagnostics['consistent']
     finally:
-        runtime.database_runtime.close()
-        runtime.database.close()
+        runtime.close()
 
 
 def test_p6_schema_upgrade_keeps_published_migrations_and_rejects_live_consumers(postgres_state):
