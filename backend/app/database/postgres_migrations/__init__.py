@@ -121,6 +121,22 @@ def apply_migrations(database, *, include_business_configuration: bool = True,
         present = connection.execute("SELECT tablename FROM pg_tables WHERE schemaname='app_state'").fetchall()
         if present and not any(row['tablename'] == '_postgres_schema_migrations' for row in present):
             raise MigrationError('目标 Schema 包含来源不明的表，拒绝初始化')
+        if include_business_configuration and require_stopped:
+            # Only a new empty database or one of the two recognized complete states can
+            # enter this explicit 017 transition. Never fill in missing old migrations.
+            if present:
+                validate_runtime_schema(connection)
+            else:
+                occupied = connection.execute("""
+                    SELECT 1 FROM pg_namespace n
+                    WHERE n.nspname NOT IN ('information_schema') AND n.nspname !~ '^pg_'
+                      AND (EXISTS (SELECT 1 FROM pg_class c WHERE c.relnamespace=n.oid)
+                        OR EXISTS (SELECT 1 FROM pg_proc p WHERE p.pronamespace=n.oid)
+                        OR EXISTS (SELECT 1 FROM pg_type t WHERE t.typnamespace=n.oid))
+                    LIMIT 1
+                """).fetchone()
+                if occupied:
+                    raise MigrationError('目标不是空数据库，拒绝全新安装')
         connection.execute('''CREATE TABLE IF NOT EXISTS _postgres_schema_migrations (
             version text PRIMARY KEY, checksum text NOT NULL, applied_at text NOT NULL)''')
         applied = {r['version']: r['checksum'] for r in connection.execute('SELECT version,checksum FROM _postgres_schema_migrations')}

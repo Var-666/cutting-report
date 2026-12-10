@@ -1,7 +1,7 @@
 """Build a clean Linux/Docker source ZIP from the current working tree.
 
 Includes uncommitted feature files deliberately, but never runtime data or the
-working-tree .env. When .env.deploy exists, it is added to the ZIP as .env.
+private deployment environment files. Supply site credentials independently.
 Run after tests: python scripts/build_docker_package.py --name RELEASE_NAME
 """
 from __future__ import annotations
@@ -18,7 +18,6 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DEPLOYMENT_ENV_FILE = ".env.deploy"
 FILES = (
     "Dockerfile", "compose.yaml", "compose.offline.yaml", ".dockerignore", ".env.example", "README.md",
     "README-DOCKER.md", "AGENTS.md", "docs/README.md",
@@ -28,7 +27,7 @@ FILES = (
     "frontend/package.json", "frontend/pnpm-lock.yaml", "frontend/pnpm-workspace.yaml", "frontend/index.html",
     "frontend/vite.config.ts", "frontend/uno.config.ts",
     "frontend/tsconfig.json", "frontend/tsconfig.node.json",
-    "docs/deployment/KYLIN原生部署说明.md",
+    "docs/deployment/KYLIN原生部署说明.md", "docs/deployment/deployment.example",
     "docs/deployment/OFFLINE_DOCKER部署说明.md",
     "docs/deployment/WEB_WORKER进程隔离升级说明.md",
     "docs/deployment/配置参考.md", "docs/project/功能与接口参考.md",
@@ -49,14 +48,14 @@ FILES = (
     "scripts/build_docker_package.py", "scripts/prepare_alarm_monitor.py",
     "scripts/export_api_contracts.py", "scripts/migrate_production_lines.py",
     "scripts/linux/install_kylin.sh", "scripts/linux/docker_entrypoint.sh",
-    "scripts/linux/start_kylin.sh", "scripts/linux/start_offline_docker.sh",
+    "scripts/linux/start_docker.sh", "scripts/linux/start_kylin.sh", "scripts/linux/start_offline_docker.sh",
     "scripts/linux/update_offline_docker.sh",
 )
 TREES = (
     "backend/app", "frontend/src", "frontend/public", "frontend/scripts",
     "frontend/dist", "vendor",
 )
-EXCLUDED_PARTS = {"__pycache__", ".pytest_cache", "node_modules", ".git", ".DS_Store"}
+EXCLUDED_PARTS = {"__pycache__", ".pytest_cache", "node_modules", ".git", ".DS_Store", "tmp"}
 EXCLUDED_SUFFIXES = {".pyc", ".pyo", ".xlsx", ".db", ".sqlite", ".sqlite3", ".log", ".zip", ".map"}
 
 
@@ -65,7 +64,7 @@ def is_allowed(path: Path) -> bool:
         path != Path("backend/app/configuration/devices.json")
         and not EXCLUDED_PARTS.intersection(path.parts)
         and path.suffix.lower() not in EXCLUDED_SUFFIXES
-        and (not path.name.startswith(".env") or path.name == ".env.example")
+        and (path == Path(".env.example") or not any(part.startswith(".env") or part.endswith(".env") for part in path.parts))
     )
 
 
@@ -111,31 +110,16 @@ def collect_files(root: Path) -> dict[str, bytes]:
     return payload
 
 
-def add_deployment_env(root: Path, payload: dict[str, bytes]) -> bool:
-    """Map the local, Git-ignored deployment configuration to ZIP-root .env."""
-    source = root / DEPLOYMENT_ENV_FILE
-    if not source.exists():
-        return False
-    if source.is_symlink() or not source.is_file():
-        raise ValueError(f"{DEPLOYMENT_ENV_FILE} must be a regular file")
-    content = source.read_bytes()
-    if not content.strip():
-        raise ValueError(f"{DEPLOYMENT_ENV_FILE} cannot be empty")
-    payload[".env"] = content
-    return True
-
-
 def build_package(root: Path, name: str) -> Path:
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name):
         raise ValueError("Release name must contain only letters, numbers, dots, hyphens or underscores")
     payload = collect_files(root)
-    deployment_env_included = add_deployment_env(root, payload)
     manifest = {
         "release": name,
         "created_at": datetime.now(timezone.utc).isoformat(),
         "kind": "docker-source-package",
         "offline_image_included": False,
-        "deployment_env_included": deployment_env_included,
+        "deployment_env_included": False,
         "files": {name: hashlib.sha256(content).hexdigest() for name, content in sorted(payload.items())},
     }
     payload["PACKAGE-MANIFEST.json"] = (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode()
@@ -150,9 +134,7 @@ def build_package(root: Path, name: str) -> Path:
             info.create_system = 3
             # The image runs as an unprivileged user. Files mounted from a Linux
             # host must therefore be world-readable after root extracts the ZIP.
-            # Keep the deployment environment private and make shell scripts
-            # directly executable.
-            mode = 0o600 if relative == ".env" else 0o755 if relative.endswith(".sh") else 0o644
+            mode = 0o755 if relative.endswith(".sh") else 0o644
             info.external_attr = mode << 16
             archive.writestr(
                 info,
@@ -178,7 +160,6 @@ def main() -> None:
         subprocess.run(["pnpm", "run", "build"], cwd=ROOT / "frontend", check=True)
     result = build_package(ROOT, args.name)
     print(f"Created: {result}")
-    print(f"Deployment .env included: {'yes' if (ROOT / DEPLOYMENT_ENV_FILE).is_file() else 'no'}")
     print(f"Size: {result.stat().st_size:,} bytes")
     print(f"SHA256: {hashlib.sha256(result.read_bytes()).hexdigest()}")
 

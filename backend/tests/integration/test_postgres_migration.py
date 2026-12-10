@@ -231,3 +231,26 @@ def test_schema_owner_without_database_create_can_migrate(postgres):
         with database.connect() as admin:
             admin.execute('DROP SCHEMA IF EXISTS app_state CASCADE')
             admin.execute(sql.SQL('DROP ROLE IF EXISTS {}').format(sql.Identifier(role)))
+
+
+def test_explicit_017_refuses_incomplete_history_before_installing_anything(postgres):
+    db, _, _ = postgres
+    apply_migrations(db, include_business_configuration=False)
+    with db.connect() as conn:
+        conn.execute("DELETE FROM _postgres_schema_migrations WHERE version='015_dispatch_uploaded_file_name'")
+    with pytest.raises(MigrationError):
+        apply_migrations(db, include_business_configuration=True, require_stopped=True)
+    with db.connect() as conn:
+        assert conn.execute("SELECT to_regclass('app_state.business_configuration') AS t").fetchone()['t'] is None
+        assert not conn.execute("SELECT 1 FROM _postgres_schema_migrations WHERE version='015_dispatch_uploaded_file_name'").fetchone()
+
+
+def test_empty_target_with_unrelated_view_is_not_a_fresh_install(postgres):
+    db, _, _ = postgres
+    with db.connect() as conn:
+        conn.execute('CREATE VIEW public.unrelated_existing_object AS SELECT 1 AS n')
+    with pytest.raises(MigrationError):
+        apply_migrations(db, include_business_configuration=True, require_stopped=True)
+    with db.connect() as conn:
+        assert conn.execute("SELECT to_regclass('app_state._postgres_schema_migrations') AS t").fetchone()['t'] is None
+        assert conn.execute('SELECT n FROM public.unrelated_existing_object').fetchone()['n'] == 1

@@ -54,24 +54,48 @@ def test_removed_sqlite_commands_are_rejected(args):
     assert result.returncode == 2
 
 
-def test_maintenance_uses_runtime_database_override_even_if_business_config_is_invalid(postgres_state, tmp_path):
+def test_maintenance_only_changes_deployment_database(postgres_state, baseline_state, tmp_path):
     import shutil
 
-    _, _, migrator = postgres_state
+    database, _, migrator = postgres_state
+    stale_database, _, stale = baseline_state
+    for db in (database, stale_database):
+        with db.connect() as connection:
+            connection.execute("""INSERT INTO process_leases(name, owner, expires_at, heartbeat_at)
+                                  VALUES ('worker', 'stopped', 0, 0)""")
+
+    def old_lease_exists(db):
+        with db.connect() as connection:
+            return connection.execute("SELECT 1 FROM process_leases WHERE name='worker'").fetchone() is not None
+
     shutil.copytree(ROOT / 'backend/app', tmp_path / 'backend/app', ignore=shutil.ignore_patterns('__pycache__'))
     (tmp_path / 'scripts').mkdir()
     script = shutil.copyfile(SCRIPT, tmp_path / 'scripts/manage_postgres.py')
     (tmp_path / '.env').write_text('APP_ENV=production\nAPP_DATA_SOURCE_MODE=invalid\nPOSTGRES_PORT=not-a-port\n')
-    (tmp_path / 'data').mkdir()
+    (tmp_path / 'data').mkdir(exist_ok=True)
     (tmp_path / 'data/settings.env').write_text(
-        f'POSTGRES_HOST={migrator.postgres_host}\nPOSTGRES_PORT={migrator.postgres_port}\n'
-        f'POSTGRES_DATABASE={migrator.postgres_database}\nPOSTGRES_USER={migrator.postgres_user}\n'
-        f'POSTGRES_PASSWORD={migrator.postgres_password}\nSSO_ACCOUNT_BINDINGS_JSON=invalid\n'
+        f'POSTGRES_HOST={stale.postgres_host}\nPOSTGRES_PORT={stale.postgres_port}\n'
+        f'POSTGRES_DATABASE={stale.postgres_database}\nPOSTGRES_USER={stale.postgres_user}\n'
+        f'POSTGRES_PASSWORD={stale.postgres_password}\nSSO_ACCOUNT_BINDINGS_JSON=invalid\n'
     )
-    env = {**os.environ, 'POSTGRES_HOST': 'unused.invalid', 'POSTGRES_DATABASE': 'unused',
-           'POSTGRES_USER': 'cutting_app', 'POSTGRES_PASSWORD': 'unused', 'PYTHON_DOTENV_DISABLED': 'false'}
-    result = subprocess.run([sys.executable, script, 'prepare-consumers'], env=env, cwd=tmp_path,
-                            capture_output=True, text=True, timeout=20)
+    env = {**os.environ, 'POSTGRES_HOST': migrator.postgres_host, 'POSTGRES_PORT': str(migrator.postgres_port),
+           'POSTGRES_DATABASE': migrator.postgres_database, 'POSTGRES_USER': migrator.postgres_user,
+           'POSTGRES_PASSWORD': migrator.postgres_password, 'PYTHON_DOTENV_DISABLED': 'false'}
+
+    def prepare(process):
+        return subprocess.run([sys.executable, script, 'prepare-consumers'], env=process, cwd=tmp_path,
+                              capture_output=True, text=True, timeout=20)
+
+    invalid = 'invalid-port-canary'
+    denied = prepare({**env, 'POSTGRES_PORT': invalid})
+    assert denied.returncode == 1
+    assert not denied.stdout
+    assert old_lease_exists(database) and old_lease_exists(stale_database)
+
+    result = prepare(env)
     assert result.returncode == 0, result.stderr
-    assert set(json.loads(result.stdout)) == {'consumer_cutover'}
-    assert migrator.postgres_password not in result.stdout + result.stderr
+    assert json.loads(result.stdout) == {'consumer_cutover': dict(background=0, reports=0, energy=0, unverified_source=0)}
+    assert not old_lease_exists(database)
+    assert old_lease_exists(stale_database)
+    for value in (migrator.postgres_password, migrator.postgres_database, stale.postgres_database, invalid):
+        assert value not in denied.stdout + denied.stderr + result.stdout + result.stderr

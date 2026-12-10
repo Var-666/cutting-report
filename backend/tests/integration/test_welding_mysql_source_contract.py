@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from dataclasses import replace
 from tests.database_test_config import database_test_port
-from tests.verified_role_fixtures import build_domain_runtime
+from tests.verified_role_fixtures import build_domain_runtime, verified_deployment
 from app.database.mysql import MySqlClient
 from app.database.mysql import MySqlUnavailable
 from app.modules.welding.export import WeldingExport
@@ -281,18 +281,22 @@ def test_real_mysql_api_exports_and_pdf(postgres_state, weld_mysql, monkeypatch)
         assert '生产统计报表' in text and '项目1' in text and '焊接件数：2 件' in text
 
 
-def test_source_audit_and_timing_script_against_local_fixture(weld_mysql):
+def test_source_audit_and_timing_script_against_local_fixture(postgres_state, weld_mysql):
     import json
     from pathlib import Path
     import subprocess
     import sys
 
     script = Path(__file__).resolve().parents[3] / 'scripts' / 'check_welding.py'
-    settings = weld_mysql.settings
+    settings = state_settings(weld_mysql.settings, postgres_state)
+    deployment = verified_deployment(settings)
     env = {
         'PYTHON_DOTENV_DISABLED': 'true',
-        'PRODUCTION_LINES_JSON': settings.production_lines_json,
-        'DATABASE_SOURCES_JSON': settings.database_sources_json,
+        'POSTGRES_HOST': deployment.postgres_host, 'POSTGRES_PORT': str(deployment.postgres_port),
+        'POSTGRES_DATABASE': deployment.postgres_database, 'POSTGRES_USER': deployment.postgres_user,
+        'POSTGRES_PASSWORD': deployment.postgres_password,
+        # Obsolete business inputs cannot supply the welding line or the MySQL credentials.
+        'PRODUCTION_LINES_JSON': '[]', 'DATABASE_SOURCES_JSON': '[]',
     }
     result = subprocess.run(
         [sys.executable, str(script), '--line-id', settings.device_id,

@@ -1,12 +1,11 @@
 """Synthetic P2 evidence: never read this checkout's .env or another process environment."""
 import json
-from pathlib import Path
-import shutil
 
 import pytest
 
 from scripts import legacy_configuration_capture as capture
 from tests.line_fixtures import configuration
+from tests.legacy_capture_fixtures import install_p2_sources
 
 
 def report():
@@ -53,9 +52,7 @@ def bundle(tmp_path, monkeypatch):
     cfg = configuration(root)
     app = root/'backend/app'
     app.mkdir(parents=True)
-    sources = Path(__file__).resolve().parents[2]/'app'
-    for name in capture.P2:
-        shutil.copyfile(sources/f'{name}.py', app/f'{name}.py')
+    install_p2_sources(app, capture.P2)
     files = {'.env': 'LLM_MODEL=base\n', 'data/settings.env': 'LLM_MODEL=saved\nLLM_ENABLED=false\n'}
     for name, content in files.items():
         (root / name).write_text(content)

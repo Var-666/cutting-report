@@ -53,17 +53,18 @@ UV_PROJECT_ENVIRONMENT="${VENV_DIR}" UV_LINK_MODE=copy \
 echo "安装 PDF 导出所需的 Chromium……"
 "${VENV_DIR}/bin/python" -m playwright install chromium
 
-if [[ ! -f .env ]]; then
-  cp .env.example .env
-  chmod 600 .env
-  echo "已从 .env.example 创建 .env，请先完成配置。"
+if [[ -L .env ]]; then
+  echo "[ERROR] 不接受符号链接 .env。" >&2; exit 1
+elif [[ ! -e .env ]]; then
+  (umask 077; "${PYTHON_BIN}" -c 'from pathlib import Path; f=Path(".env").open("xb"); f.write(Path("docs/deployment/deployment.example").read_bytes()); f.close()')
+  echo "已创建仅含部署参数的 .env，请设置实际 PostgreSQL 地址和凭据。"
 else
   chmod 600 .env
-  echo "已保留部署包中的 .env。"
+  echo "已保留现场 .env。"
 fi
 
 mkdir -p data reports logs
 
 echo
-echo "安装完成。启动命令："
+echo "依赖安装完成。请先按部署说明准备并核验 017 及业务配置，再启动："
 echo "  ./scripts/linux/start_kylin.sh"

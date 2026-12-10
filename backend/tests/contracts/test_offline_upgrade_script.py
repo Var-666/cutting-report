@@ -79,7 +79,7 @@ elif a[0]=='compose':
         print('PGDMP-test-archive')
     elif 'up' in a and '--force-recreate' in a and os.environ.get('UPGRADE_TEST_FAIL_HEALTH'):sys.exit(23)
     elif 'run' in a:
-        action=next((x for x in ('schema','check','migrate','verify','prepare-consumers') if x in a[a.index('python')+1:]),'upgrade')
+        action=next((x for x in ('readiness','schema','migrate','prepare-consumers') if x in a[a.index('python')+1:]),'upgrade')
         if os.environ.get('UPGRADE_TEST_FAIL_ACTION')==action:sys.exit(19)
         print(json.dumps({'result': 'ready' if action=='check' else 'verified','tables':{'fixture':{}}}))
 elif a[0]=='run':
@@ -138,12 +138,12 @@ def test_pg_update_checks_current_schema_before_starting_roles(upgrade):
     run, _ = upgrade
     result, calls = run()
     assert result.returncode == 0, result.stdout + result.stderr
-    assert actions(calls) == ['schema', 'status']
-    schema = next(i for i, call in enumerate(calls) if 'schema' in call)
-    status = next(i for i, call in enumerate(calls) if 'status' in call)
+    assert actions(calls) == ['readiness', 'readiness']
+    before_stop, before_start = [i for i, call in enumerate(calls) if 'readiness' in call]
+    assert all('app' in calls[i] and 'migrate' not in calls[i] for i in (before_stop, before_start))
     start = next(i for i, call in enumerate(calls) if '--force-recreate' in call)
     postgres = next(i for i, call in enumerate(calls) if 'up' in call and call[-1] == 'postgres')
-    assert schema < postgres < status < start
+    assert before_stop < postgres < before_start < start
     assert '--no-recreate' in calls[postgres]
     app_start = calls[start][calls[start].index('up') + 1:]
     assert app_start[-1] == 'app'
@@ -153,18 +153,18 @@ def test_pg_update_checks_current_schema_before_starting_roles(upgrade):
 
 
 @pytest.mark.parametrize('combined', [False, True])
-def test_pg_update_backs_up_then_appends_schema_without_reimporting(upgrade, combined):
+def test_verified_pg_update_checks_before_stop_and_rechecks_after_backups_without_migrations(upgrade, combined):
     run, backups = upgrade
     result, calls = run(**({'UPGRADE_TEST_OLD_COMBINED': '1'} if combined else {}))
     assert result.returncode == 0, result.stdout + result.stderr
-    assert actions(calls) == ['schema', 'status']
+    assert actions(calls) == ['readiness', 'readiness']
     preflight = next(i for i, call in enumerate(calls) if '--entrypoint' in call)
     stop = next(i for i,c in enumerate(calls) if 'stop' in c)
     dump = next(i for i,c in enumerate(calls) if any('pg_dump' in x for x in c))
     archive = next(i for i,c in enumerate(calls) if any('tar -czf' in x for x in c))
-    schema = next(i for i,c in enumerate(calls) if 'schema' in c)
+    before_stop, before_start = [i for i, call in enumerate(calls) if 'readiness' in call]
     start = next(i for i, call in enumerate(calls) if '--force-recreate' in call)
-    assert preflight < stop < dump < archive < schema < start
+    assert preflight < before_stop < stop < dump < archive < before_start < start
     assert calls[stop][calls[stop].index('stop') + 1:] == (
         ['app'] if combined else ['app', 'scheduler', 'worker', 'automation']
     )
@@ -198,11 +198,12 @@ def test_pg_update_rejects_mismatched_application_image_before_stopping(upgrade)
 
 
 @pytest.mark.parametrize('failure', ['UPGRADE_TEST_FAIL_PG_BACKUP', 'UPGRADE_TEST_FAIL_ACTION'])
-def test_pg_update_failed_backup_or_schema_does_not_start(upgrade, failure):
+def test_pg_update_failed_backup_or_readiness_does_not_start(upgrade, failure):
     run, _ = upgrade
-    result, calls = run(**{failure:'schema' if failure.endswith('ACTION') else '1'})
+    result, calls = run(**{failure:'readiness' if failure.endswith('ACTION') else '1'})
     assert result.returncode != 0
     assert not any('--force-recreate' in call for call in calls)
+    assert any('stop' in call for call in calls) == (failure == 'UPGRADE_TEST_FAIL_PG_BACKUP')
     assert not any('down' in c or 'prune' in c for c in calls)
 
 
@@ -214,3 +215,28 @@ def test_pg_update_failed_health_stops_new_roles_and_keeps_backup(upgrade):
     stops = [c[c.index('stop') + 1:] for c in calls if 'stop' in c]
     assert stops == [['app', 'scheduler', 'worker', 'automation'], ['app']]
     assert list(backups.glob('cutting-before-update-*/postgres.dump'))
+
+@pytest.mark.parametrize('failing_action', ['', 'build', 'readiness'])
+def test_online_update_builds_and_checks_candidate_before_recreation(tmp_path, failing_action):
+    root = Path(__file__).resolve().parents[3]
+    executable = tmp_path / 'docker'
+    calls = tmp_path / 'calls'
+    executable.write_text(
+        '#!/bin/sh\nprintf "%s\n" "$*" >> "$LOG"\n'
+        'case " $* " in *" $FAIL "*) exit 1;; esac\n'
+    )
+    executable.chmod(0o700)
+    result = subprocess.run(['bash', str(root / 'scripts/linux/start_docker.sh')], check=False,
+                            env={**os.environ, 'PATH': f'{tmp_path}:{os.environ["PATH"]}', 'LOG': str(calls),
+                                 'FAIL': failing_action or 'none'})
+    lines = calls.read_text().splitlines()
+    assert (result.returncode != 0) == bool(failing_action)
+    assert lines[0] == 'compose build app'
+    if failing_action == 'build':
+        assert len(lines) == 1
+    else:
+        assert lines[1].endswith('app python scripts/manage_postgres.py readiness')
+        assert '--pull never' in lines[1]
+        assert len(lines) == (2 if failing_action else 3)
+        if not failing_action:
+            assert ' --no-build --pull never ' in lines[2] and lines[2].endswith(' app')

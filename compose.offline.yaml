@@ -9,6 +9,11 @@ services:
       - ./backend:/app/backend:ro,z
       - ./frontend/dist:/app/frontend/dist:ro,z
       - ./scripts/manage_postgres.py:/app/scripts/manage_postgres.py:ro,z
+      - ./scripts/configuration_maintenance.py:/app/scripts/configuration_maintenance.py:ro,z
+      - ./scripts/legacy_configuration_capture.py:/app/scripts/legacy_configuration_capture.py:ro,z
+      - ./scripts/check_energy.py:/app/scripts/check_energy.py:ro,z
+      - ./scripts/check_welding.py:/app/scripts/check_welding.py:ro,z
+      - ./scripts/prepare_alarm_monitor.py:/app/scripts/prepare_alarm_monitor.py:ro,z
       - ./scripts/reconcile_cutting_completion_dates.py:/app/scripts/reconcile_cutting_completion_dates.py:ro,z
       - ./vendor:/app/vendor:ro,z
   migrate:

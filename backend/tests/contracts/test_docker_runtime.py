@@ -36,6 +36,25 @@ def test_supervisor_starts_exactly_one_consumer_and_uses_the_fixed_web_port():
     assert commands['web'][-6:] == ('--host', '127.0.0.1', '--port', '8000', '--workers', '1')
 
 
+def test_supervisor_does_not_read_legacy_or_deployment_files_before_launching_roles(tmp_path):
+    # Exercise the real command up to its first external process launch, without connecting any live role.
+    probe = """import os, runpy, sys
+def audit(event, args):
+    if event == 'open' and isinstance(args[0], str) and os.path.basename(args[0]) in {'.env', 'settings.env'}:
+        raise AssertionError('supervisor opened a deployment/configuration file')
+    if event == 'subprocess.Popen':
+        assert tuple(args[1][1:4]) == ('-m', 'uvicorn', 'app.main:app')
+        print('role-launch')
+        raise SystemExit(0)
+sys.addaudithook(audit)
+runpy.run_module('app.docker_runtime', run_name='__main__')
+"""
+    result = subprocess.run([sys.executable, '-c', probe], cwd=tmp_path, check=True, text=True, capture_output=True,
+                            env={**os.environ, 'PYTHONPATH': str(Path(docker_runtime.__file__).resolve().parents[1]),
+                                 'PYTHON_DOTENV_DISABLED': 'false'})
+    assert result.stdout.strip() == 'role-launch'
+
+
 def test_retired_environment_keys_are_ignored_and_only_names_are_logged():
     result = subprocess.run([sys.executable, '-c',
         'import os; from app.configuration_loader import load_process_settings, warn_deprecated_environment; '

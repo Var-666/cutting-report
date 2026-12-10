@@ -13,27 +13,9 @@
 
 ## 快速启动
 
-推荐使用 Docker Engine 与 Compose v2。以下步骤用于**全新安装**，首次构建需要联网；已有部署请按 [Docker 更新说明](README-DOCKER.md#更新已有部署) 操作。
+推荐使用 Docker Engine 与 Compose v2。先查 [Docker 部署三条路径](README-DOCKER.md#首先选择现场状态)：新装显式准备 017 和完整业务清单；已有 016 保留旧实例证据后停机迁移；已核验 017 的普通更新只做只读检查，不改结构。程序包不含现场凭据。
 
-1. 在项目根目录复制配置模板；已有 `.env` 时保留原文件。
-
-   ```bash
-   cp .env.example .env
-   ```
-
-2. 编辑 `.env`，为 `POSTGRES_PASSWORD`、`POSTGRES_MIGRATOR_PASSWORD`、`POSTGRES_BOOTSTRAP_PASSWORD` 设置三个不同的非空密码。模板默认使用演示数据，接入生产库时参阅 [配置参考](docs/deployment/配置参考.md)。
-
-3. 构建镜像、初始化状态库并启动服务。
-
-   ```bash
-   docker compose build app
-   docker compose up -d --wait postgres
-   docker compose run --rm --no-deps migrate python scripts/manage_postgres.py schema
-   docker compose up -d --wait --wait-timeout 180 app
-   docker compose ps
-   ```
-
-访问 **[http://127.0.0.1:8088](http://127.0.0.1:8088)**，首次打开时创建本地管理员。
+默认访问地址为 **[http://127.0.0.1:8088](http://127.0.0.1:8088)**，请按实际 HTTPS 代理与 Cookie 配置访问，首次打开时创建本地管理员。
 
 应用由 Web、Scheduler、Consumer 和 Automation 四个独立进程组成，应用容器内每种角色一个。PostgreSQL 是必需的应用状态库，演示模式也需要它。内网离线安装参阅 [离线部署说明](docs/deployment/OFFLINE_DOCKER部署说明.md)。
 
