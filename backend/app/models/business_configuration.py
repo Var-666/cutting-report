@@ -22,6 +22,8 @@ from pydantic import (
 
 from app.config import Settings
 from app.configuration_sources import resolve_external_settings
+from app.deployment_configuration import DeploymentConfiguration
+from app.configuration_loader import ENV_FIELDS
 from app.database.sessions import session_expiry
 from app.database.source_registry import DatabaseSourceRegistry, source_configs_json
 from app.device_config import ProductionLineCatalog, load_line_catalog
@@ -136,7 +138,13 @@ class BusinessConfiguration(BaseModel):
         return cls.from_storage(values, deployment=settings)
 
     @classmethod
-    def from_storage(cls, value: object, *, deployment: Settings | None = None) -> BusinessConfiguration:
+    def from_storage(cls, value: object, *, deployment: Settings | DeploymentConfiguration | None = None) -> BusinessConfiguration:
+        config, _ = cls.validated_settings(value, deployment=deployment or Settings())
+        return config
+
+    @classmethod
+    def validated_settings(cls, value: object, *, deployment: Settings | DeploymentConfiguration
+                           ) -> tuple[BusinessConfiguration, Settings]:
         try:
             config = cls.model_validate(value)
         except ValidationError as exc:
@@ -144,14 +152,14 @@ class BusinessConfiguration(BaseModel):
                      if error['loc'] and error['loc'][0] in cls.model_fields}
             suffix = f'：{", ".join(sorted(names))}' if names else ''
             raise BusinessConfigurationError(f'业务配置字段无效{suffix}') from None
-        config._validate_effective(deployment or Settings())
-        return config
+        settings = config.to_settings(deployment)
+        config._validate_effective(settings)
+        return config, settings
 
-    def _validate_effective(self, deployment: Settings) -> None:
+    def _validate_effective(self, settings: Settings) -> None:
         from app.modules.automation.runtime import validate_automation_settings
         from app.runtime.database import configured_line_catalog, validate_sources
 
-        settings = self.to_settings(deployment)
         try:
             validate_automation_settings(settings)
             validate_sources(settings, configured_line_catalog(settings), DatabaseSourceRegistry(self.database_sources))
@@ -176,7 +184,7 @@ class BusinessConfiguration(BaseModel):
             'database_sources': json.loads(source_configs_json(list(self.database_sources))),
         }
 
-    def to_settings(self, deployment: Settings) -> Settings:
+    def to_settings(self, deployment: Settings | DeploymentConfiguration) -> Settings:
         for key in REPORT_CACHE_FIELDS.values():
             try:
                 validate_report_cache_seconds(getattr(self, key))
@@ -219,12 +227,18 @@ class BusinessConfiguration(BaseModel):
         }.items():
             values[field] = effective[env_key] == 'true'
         try:
+            if isinstance(deployment, DeploymentConfiguration):
+                sources = {ENV_FIELDS[key].metadata['env']: 'postgresql' for key in values}
+                for key in ('ENERGY_API_ENABLED', 'SSO_ENABLED', 'MAGIC_BOX_ENABLED', *SWITCH_KEYS.values()):
+                    if key not in origins:
+                        sources[key] = 'derived'
+                return deployment.assemble(values, sources)
             return replace(deployment, **values)
         except ValueError as exc:
             # Settings raises fixed validation messages, with field names but no input values.
             raise BusinessConfigurationError(str(exc)) from None
 
-    def with_changes(self, changes: Mapping[str, object], *, deployment: Settings | None = None) -> BusinessConfiguration:
+    def with_changes(self, changes: Mapping[str, object], *, deployment: Settings | DeploymentConfiguration | None = None) -> BusinessConfiguration:
         """Apply an administrator patch to the locked/latest record."""
         original = self.to_storage()
         updated = {**original, **changes}

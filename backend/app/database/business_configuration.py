@@ -8,6 +8,7 @@ from psycopg.rows import DictRow
 from psycopg.types.json import Jsonb
 
 from app.config import Settings
+from app.deployment_configuration import DeploymentConfiguration
 from app.database.postgres import PostgresDatabase, PostgresRepository, StateConnection
 from app.models.business_configuration import BusinessConfiguration
 
@@ -39,25 +40,30 @@ class ConfigurationRecord:
     updated_by: str
 
 
-def _decode(row: DictRow | None, *, allow_unverified: bool, deployment: Settings) -> ConfigurationRecord:
+def _require_record(row: DictRow | None, *, allow_unverified: bool) -> DictRow:
     if row is None:
         raise ConfigurationNotInitialized('业务配置尚未初始化')
     if not allow_unverified and row['verified_at'] is None:
         raise ConfigurationNotVerified('业务配置尚未通过核验')
+    return row
+
+
+def _decode(row: DictRow | None, *, allow_unverified: bool, deployment: Settings | DeploymentConfiguration) -> ConfigurationRecord:
+    row = _require_record(row, allow_unverified=allow_unverified)
     return ConfigurationRecord(
         BusinessConfiguration.from_storage(row['configuration'], deployment=deployment), row['revision'], row['initialized_by'],
         row['verified_at'], row['initialized_at'], row['updated_at'], row['updated_by'],
     )
 
 
-def _locked(connection: StateConnection, *, allow_unverified: bool, deployment: Settings) -> ConfigurationRecord:
+def _locked(connection: StateConnection, *, allow_unverified: bool, deployment: Settings | DeploymentConfiguration) -> ConfigurationRecord:
     row = connection.execute('SELECT * FROM business_configuration WHERE singleton=1 FOR UPDATE').fetchone()
     return _decode(row, allow_unverified=allow_unverified, deployment=deployment)
 
 
 class BusinessConfigurationRepository(PostgresRepository):
     def __init__(self, database: PostgresDatabase, *, connection: StateConnection | None = None,
-                 deployment: Settings | None = None) -> None:
+                 deployment: Settings | DeploymentConfiguration | None = None) -> None:
         super().__init__(database, connection=connection)
         self._deployment = deployment if deployment is not None else database.settings
 
@@ -65,6 +71,16 @@ class BusinessConfigurationRepository(PostgresRepository):
         with self.connect() as connection:
             row = connection.execute('SELECT * FROM business_configuration WHERE singleton=1').fetchone()
             return _decode(row, allow_unverified=allow_unverified, deployment=self._deployment)
+
+    def read_verified_settings(self) -> tuple[Settings, int]:
+        """Decode the verified payload and its revision from the very same row."""
+        with self.connect() as connection:
+            row = connection.execute(
+                'SELECT configuration, revision, verified_at FROM app_state.business_configuration WHERE singleton=1'
+            ).fetchone()
+            row = _require_record(row, allow_unverified=False)
+            _, settings = BusinessConfiguration.validated_settings(row['configuration'], deployment=self._deployment)
+            return settings, row['revision']
 
     def initialize(self, configuration: BusinessConfiguration, *,
                    initialized_by: Literal['install', 'legacy_import'], updated_by: str) -> ConfigurationRecord:
