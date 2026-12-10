@@ -10,19 +10,17 @@ POST /api/v1/integrations/pdm/processing-status
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `files` | object[] | 是 | 每批 1～100 项 |
-| `files[].document_id` | string | 是 | PDM 文档 ID |
-| `files[].old_version_id` | string | 是 | 要查询的旧版 ID |
+| `file_names` | string[] | 是 | 每批 1～100 个旧版的完整派发文件名。每项最多 255 字符，带扩展名，不能带目录或首尾空格 |
 
-产报按文档和版本查找派发记录，用实际上传名查询魔盒。同一版本派发多次时，按 `3 > 2 > 1 > 0` 归并。查询失败可能影响结果时返回 `null`，已确认加工完成时返回 `3`。
+使用实际派发名查询，缺少分段号或历史文件名带 `VV` 时按原样传入。匹配忽略大小写，同名派发多次时按 `3 > 2 > 1 > 0` 归并。查询失败可能影响结果时返回 `null`，已确认加工完成时返回 `3`。
 
 ### 1.2 响应说明
 
-HTTP `200`。响应按请求顺序逐项返回 `document_id`、`old_version_id` 和 `status`。`status` 为 `null` 时附带 `error`。
+HTTP `200`。响应按请求顺序逐项返回 `file_name` 和 `status`。`status` 为 `null` 时附带 `error`。
 
 | `status` | 含义 | PDM 处理方式 |
 | --- | --- | --- |
-| `0` | 未查到该版本的派发记录 | 可以换版 |
+| `0` | 未查到该文件名的派发记录 | 核对派发名后可以换版 |
 | `1` | 已派发，有效查询范围内未找到开切记录 | 确认撤销后重新查询 |
 | `2` | 正在加工 | 保留旧版 |
 | `3` | 加工已结束 | 保留旧版 |
@@ -32,8 +30,8 @@ HTTP `200`。响应按请求顺序逐项返回 `document_id`、`old_version_id` 
 {
   "success": true,
   "data": [
-    {"document_id": "D001", "old_version_id": "VER-001", "status": 0},
-    {"document_id": "D003", "old_version_id": "VER-004", "status": null, "error": "HISTORY_INCOMPLETE"}
+    {"file_name": "CMGT0063_410S_V1_Z410S080A001.gen", "status": 0},
+    {"file_name": "CMGT0063_VV_GTHB010X7NI903.txt", "status": null, "error": "HISTORY_INCOMPLETE"}
   ],
   "request_id": "req-pdm-status-001"
 }
@@ -54,9 +52,9 @@ HTTP `200`。响应按请求顺序逐项返回 `document_id`、`old_version_id` 
 curl 'http://report-server:8088/api/v1/integrations/pdm/processing-status' \
   -H 'Content-Type: application/json' \
   --data '{
-    "files": [
-      {"document_id": "D001", "old_version_id": "VER-001"},
-      {"document_id": "D003", "old_version_id": "VER-004"}
+    "file_names": [
+      "CMGT0063_410S_V1_Z410S080A001.gen",
+      "CMGT0063_VV_GTHB010X7NI903.txt"
     ]
   }'
 ```
@@ -87,7 +85,7 @@ PATCH /api/v1/integrations/pdm/files
 | `files[].file_path` | string | 是 | 新版本的 FO 文件相对路径 |
 
 - `create` 按路径复用已有目录，逐级创建缺失目录。目录名里的 `/` 和 `%` 分别写成 `%2F` 和 `%25`。
-- `update` 提交前先查旧版加工状态。产报核对当前版本及旧版派发状态后更新版本，沿用原文件名和目录。
+- `update` 提交前先按旧版的实际派发名查加工状态。产报核对当前版本及旧版派发状态后更新版本，沿用原文件名和目录。
 - 一批可混合新增和更新，任一项冲突则整批回滚。超时用原 `request_id`、原 `revision` 和原报文重试；已生效的请求返回原业务回执。
 
 ### 2.2 响应说明
