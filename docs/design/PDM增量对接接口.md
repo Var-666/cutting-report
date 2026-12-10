@@ -37,16 +37,7 @@ HTTP `200`。响应按请求顺序逐项返回 `file_name` 和 `status`。`statu
 }
 ```
 
-### 1.3 错误码说明
-
-| 错误码 | 处理方式 |
-| --- | --- |
-| HTTP `422` | 根据 `detail` 修正请求参数 |
-| `HISTORY_INCOMPLETE` | 核对实际上传名和魔盒历史 |
-| `DISPATCH_UNCONFIRMED`、`AMBIGUOUS_MATCH` | 核对派发结果或加工记录归属 |
-| `MAGIC_BOX_TIMEOUT`、`MAGIC_BOX_UNAVAILABLE` | 魔盒恢复后重新查询 |
-
-### 1.4 调用示例
+### 1.3 调用示例
 
 ```bash
 curl 'http://report-server:8088/api/v1/integrations/pdm/processing-status' \
@@ -105,22 +96,7 @@ HTTP `200` 表示整批成功。回执返回 PDM 的批次编号、本次生效�
 }
 ```
 
-### 2.3 错误码说明
-
-HTTP `422` 表示请求校验失败。HTTP `409` 表示提交冲突，具体原因见 `detail`，例如 `{"detail":"FILE_VERSION_CONFLICT:D001"}`。
-
-| `detail` | 含义 |
-| --- | --- |
-| `FULL_SNAPSHOT_REQUIRED` | 清单尚未初始化 |
-| `STALE_REVISION`、`REVISION_GAP` | 序号过期或跳号 |
-| `SNAPSHOT_ID_CONFLICT` | 批次编号已用于其他内容 |
-| `FILE_ALREADY_IN_CATALOG:<document_id>` | 要新增的文档已存在 |
-| `AMBIGUOUS_CATALOG_PATH:<document_id>` | 同一父目录下存在同名目录 |
-| `FILE_NOT_IN_CATALOG:<document_id>` | 要更新的文档不在指定项目下 |
-| `FILE_VERSION_CONFLICT:<document_id>` | 传入的旧版 ID 与当前清单不符 |
-| `OLD_DISPATCH_ACTIVE:<document_id>`、`OLD_VERSION_STARTED:<document_id>`、`OLD_DISPATCH_UNCONFIRMED:<document_id>` | 旧版还在派发、已开切或结果待确认 |
-
-### 2.4 调用示例
+### 2.3 调用示例
 
 ```bash
 curl -X PATCH 'http://report-server:8088/api/v1/integrations/pdm/files' \
