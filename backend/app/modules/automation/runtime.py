@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import datetime, timezone
 
-from app.config import LOADED_ENVIRONMENT, LOADED_SOURCES, Settings
+from app.config import Settings
 from app.modules.automation.configuration import AutomationConfigurationRequest
 from app.services.runtime_settings_store import runtime_settings_lock
 from app.services.runtime_settings_store import read_runtime_env, write_runtime_env, RuntimeSettingsSaveError
@@ -38,7 +38,7 @@ class AutomationRuntime:
         self._revision = 0
         self._file_version = None
         self._sources = {
-            field: "default" if convert in {int, float} and LOADED_ENVIRONMENT.get(key) == "" else LOADED_SOURCES.get(key, "default")
+            field: "default" if convert in {int, float} and key in settings.origin.empty_keys else settings.origin.sources.get(key, "default")
             for key, (field, convert) in HOT_SETTINGS.items()
         }
         self._loaded_at = datetime.now(timezone.utc).isoformat()

@@ -1,5 +1,6 @@
 -- Run as cutting_migrator after schema initialization, before P5 runtime cutover.
 BEGIN;
+GRANT USAGE ON SCHEMA app_state TO cutting_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON
   app_state.admin_role_audits,
   app_state.alarm_incidents,
@@ -55,4 +56,12 @@ GRANT SELECT ON app_state._postgres_schema_migrations,
 GRANT USAGE, SELECT ON SEQUENCE app_state.llm_usage_calls_id_seq,
     app_state.report_analyses_insertion_order_seq,
     app_state.report_snapshots_insertion_order_seq TO cutting_app;
+DO $$
+BEGIN
+    IF to_regclass('app_state.business_configuration') IS NOT NULL THEN
+        GRANT SELECT, UPDATE (configuration, revision, updated_at, updated_by)
+            ON app_state.business_configuration TO cutting_app;
+    END IF;
+END
+$$;
 COMMIT;

@@ -237,16 +237,12 @@ def test_analysis_latest_and_version_remain_bound_to_operation_source_after_swit
 
 
 def test_fresh_example_bootstraps_explicit_demo_without_legacy_config(postgres_state, tmp_path):
-    from app.config import _environment
+    from app.configuration_loader import load_settings
     from app.configuration_sources import read_env_file
     example = Path(__file__).resolve().parents[3] / '.env.example'
     values, errors = read_env_file(example, environment={}, interpolate=True)
     assert not errors
-    token = _environment.set(values)
-    try:
-        cfg = Settings(project_root=tmp_path)
-    finally:
-        _environment.reset(token)
+    cfg = load_settings(tmp_path, values)
     runtime = build_runtime(state_settings(cfg,postgres_state), role='web')
     context = database_context(runtime)
     assert context.settings.effective_data_source_mode == 'demo'

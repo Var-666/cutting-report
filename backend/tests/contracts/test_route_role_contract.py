@@ -2,7 +2,7 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from app.api.auth import require_admin, require_user, require_worker
-from app.main import app
+from tests.web_fixtures import app
 from tests.web_fixtures import replace_database_services
 
 

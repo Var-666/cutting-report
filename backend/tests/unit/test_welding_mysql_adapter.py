@@ -188,13 +188,9 @@ def test_source_audit_keeps_core_results_when_optional_tables_are_not_authorized
 
 
 def test_connection_pool_default_matches_execution_capacity_and_remains_readonly(monkeypatch):
-    from contextvars import ContextVar
-
     import mysql.connector.pooling
 
-    from app import config
     from app.api.workloads import build_workloads
-    monkeypatch.setattr(config, '_environment', ContextVar('test-welding-config', default={}))
     captured = {}
     class Connection:
         def start_transaction(self, **values):

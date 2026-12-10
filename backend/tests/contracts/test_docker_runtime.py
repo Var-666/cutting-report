@@ -1,6 +1,7 @@
 from io import BytesIO
 import os
 from pathlib import Path
+import shutil
 import signal
 import subprocess
 import sys
@@ -37,9 +38,9 @@ def test_supervisor_starts_exactly_one_consumer_and_uses_the_fixed_web_port():
 
 def test_retired_environment_keys_are_ignored_and_only_names_are_logged():
     result = subprocess.run([sys.executable, '-c',
-        'from app.config import Settings, warn_deprecated_environment; '
-        'warn_deprecated_environment(); '
-        'print(Settings().http_query_max_concurrent, Settings().effective_data_source_mode)'],
+        'import os; from app.configuration_loader import load_process_settings, warn_deprecated_environment; '
+        'warn_deprecated_environment(dict(os.environ)); cfg = load_process_settings(); '
+        'print(cfg.http_query_max_concurrent, cfg.effective_data_source_mode)'],
         cwd=Path(docker_runtime.__file__).resolve().parents[1],
         env={**os.environ, 'PYTHON_DOTENV_DISABLED': 'true', 'APP_DATA_SOURCE_MODE': 'sqlserver',
              'APP_DEMO_MODE': 'retired-value', 'HTTP_QUERY_MAX_CONCURRENT': 'retired-value'},
@@ -108,3 +109,66 @@ def test_docker_supervisor_drains_children_on_stop_or_role_exit(tmp_path, crash)
         assert 'worker exited unexpectedly (7)' in stderr
     else:
         assert (tmp_path / 'worker.stopped').exists()
+
+
+BACKEND = Path(__file__).resolve().parents[2]
+
+
+def test_import_and_default_settings_do_not_read_deployment_or_connect(tmp_path):
+    script = """
+import importlib
+import os
+from pathlib import Path
+import sys
+import psycopg
+import psycopg_pool
+
+def forbidden(*args, **kwargs):
+    raise AssertionError("configuration import opened PostgreSQL")
+
+psycopg.Connection.connect = forbidden
+psycopg_pool.ConnectionPool.open = forbidden
+before = dict(os.environ)
+def observe(event, args):
+    if event == 'open' and isinstance(args[0], (str, bytes)):
+        assert Path(os.fsdecode(args[0])).name not in {'.env', 'settings.env'}
+    assert event not in {'os.putenv', 'os.unsetenv', 'socket.connect'}, event
+
+sys.addaudithook(observe)
+for name in ('app.config', 'app.configuration_loader', 'app.main', 'app.scheduler',
+             'app.worker', 'app.automation_worker', 'app.database.sqlserver_legacy'):
+    module = importlib.import_module(name)
+    assert importlib.import_module(name) is module
+from app.config import Settings
+assert Settings().app_version == '0.1.0'
+assert before == dict(os.environ)
+"""
+    env = {**os.environ, 'PYTHONPATH': str(BACKEND), 'APP_VERSION': 'process-only-sentinel'}
+    env.pop('PYTHON_DOTENV_DISABLED', None)
+    subprocess.run([sys.executable, '-c', script], cwd=tmp_path, env=env, check=True, timeout=15)
+
+
+@pytest.mark.parametrize('postgres_only', [False, True])
+def test_startup_preserves_libpq_defaults_from_deployment_files(tmp_path, postgres_only):
+    shutil.copytree(BACKEND / 'app', tmp_path / 'backend/app', ignore=shutil.ignore_patterns('__pycache__'))
+    (tmp_path / '.env').write_text(
+        'PGAPPNAME=from-base\nPGCLIENTENCODING=UTF8\nUNRELATED_TEST_KEY=not-for-process\n'
+    )
+    (tmp_path / 'data').mkdir()
+    (tmp_path / 'data/settings.env').write_text('PGAPPNAME=from-runtime\nPGREQUIREPEER=fixture-owner\n')
+    env = dict(PATH=os.defpath, HOME=str(tmp_path), PYTHON_DOTENV_DISABLED='false',
+               PYTHONPATH=str(tmp_path / 'backend'), PGAPPNAME='from-process')
+    code = """
+import os
+import sys
+from psycopg.pq import Conninfo
+from app.configuration_loader import load_process_settings
+
+load_process_settings(postgres_only=sys.argv[1] == 'True')
+defaults = {entry.keyword: entry.val for entry in Conninfo.get_defaults()}
+assert defaults[b'application_name'] == b'from-runtime', defaults[b'application_name']
+assert defaults[b'client_encoding'] == b'UTF8', defaults[b'client_encoding']
+assert defaults[b'requirepeer'] == b'fixture-owner', defaults[b'requirepeer']
+assert 'UNRELATED_TEST_KEY' not in os.environ
+"""
+    subprocess.run([sys.executable, '-c', code, str(postgres_only)], cwd=tmp_path, env=env, check=True, timeout=15)

@@ -9,6 +9,7 @@ import pytest
 
 from app.api.workloads import build_workloads
 from app.config import Settings
+from app.main import create_app
 from app.core.sql_capacity import SqlCapacity
 from app.database.source_registry import DatabaseSourceRegistry
 from app.device_config import ProductionLineCatalog, load_line_catalog
@@ -16,6 +17,9 @@ from app.runtime.database import DatabaseServices
 from app.modules.cutting.runtime import DeviceRuntime
 from tests.line_fixtures import configuration, runtime_line
 from tests.runtime_factories import install_runtime, make_application_runtime, make_database_services
+
+
+app = create_app(Settings())
 
 
 @dataclass(frozen=True)
@@ -79,6 +83,5 @@ def cutting_request(device: DeviceRuntime, *, request_id="test") -> Request:
 
 @pytest.fixture
 def shared_web(tmp_path, monkeypatch):
-    from app.main import app
     configure_web(app, configuration(tmp_path), monkeypatch=monkeypatch)
     return app

@@ -51,14 +51,16 @@ API 和 Service 只按 `ApplicationRuntime`、`DatabaseServices` 和 `DeviceRunt
 - `runtime.application.build_runtime(settings, role=...)` 装配各角色共享资源，通过各领域的构建函数装配产线。所有产线实例统一登记在`DatabaseServices.lines`。
 - Web只挂载`app.state.runtime`。API通过`application_state`获取共享资源，`runtime_state`固定单请求的数据库服务快照，`device_state`校验唯一有效的`device_id`；Worker在新操作边界固定快照。在途操作继续使用原服务引用。
 - `DatabaseRuntime`和`AutomationRuntime`管理不可变配置快照。保存复用进程锁、锁内读改写、空密码保留、候选校验及原子文件发布；失败保留旧快照，不关闭仍被在途请求引用的连接池。
-- 请求期配置只通过 `request_settings` 获取；进程入口构造 `Settings` 并显式注入；禁止模块级 `Settings` 单例。
+- 请求期配置通过 `request_settings` 获取。Web 工厂和三个后台入口调用 `configuration_loader.load_process_settings()`，向 Runtime 注入当前进程的 `Settings` 及启动来源。直接构造 `Settings()` 使用代码默认值且无 I/O。
 - 独立热加载的自动化与 SMTP 配置通过 `request_automation_settings` 固定到当前请求。
-- 配置解析由`configuration_sources`统一维护，优先级为`data/settings.env > 进程环境 > .env > 默认值`；业务使用传入Settings，不另读环境。
+- `configuration_sources` 负责文件解析与来源合并，优先级为 `data/settings.env > 初始进程环境 > .env > 默认值`。启动只向第三方库提供其所需的代理、证书、驱动和浏览器运行环境。诊断利用启动来源重算目标值。PostgreSQL 维护按同一优先级加载状态库连接字段，OpenAPI 直接构建路由契约。
 - 产线目录、连接、自动化/SMTP及模型 ID 按现有白名单热加载。SQL容量、PG连接和其他冷参数按[配置参考](../deployment/配置参考.md)重启生效。只读诊断使用`inspect()`，不触发配置发布；比较四角色实际快照，不把目标值冒充已生效值。
 
 数据库配置的请求转换及脱敏位于 `services/database_configuration.py`，自动化配置契约位于 `modules/automation/configuration.py`。保存分别调用 `DatabaseRuntime.save_configuration` 和 `AutomationRuntime.save_configuration`。空密码优先保留锁内读到的最新文件值，文件无有效值时保留当前快照。路由负责调用 Runtime，锁、配置合并和发布由 Runtime 负责。
 
 配置字段在 `Settings` 声明环境键和默认值。热加载白名单在 `runtime.database.DATABASE_SETTINGS` 和 `modules.automation.runtime.HOT_SETTINGS`，新字段只有获得明确授权才纳入白名单与管理契约。具体可热加载的值以[配置参考](../deployment/配置参考.md#来源优先级与生效诊断)为准。
+
+P3 维护侧新增 PostgreSQL 业务配置模型、单记录仓储和迁移工具。现有启动仍以文件配置为准；只有后来 P4 才接管正常读写和热更新。维护操作与 017 安装条件见 [P3 业务配置迁移维护](../deployment/P3业务配置迁移维护.md)。
 
 ## 产线、设备与权限
 

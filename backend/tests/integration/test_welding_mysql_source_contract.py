@@ -281,18 +281,26 @@ def test_real_mysql_api_exports_and_pdf(postgres_state, weld_mysql, monkeypatch)
         assert '生产统计报表' in text and '项目1' in text and '焊接件数：2 件' in text
 
 
-def test_source_audit_and_timing_script_against_local_fixture(weld_mysql, monkeypatch, capsys):
+def test_source_audit_and_timing_script_against_local_fixture(weld_mysql):
     import json
     from pathlib import Path
-    import runpy
+    import subprocess
     import sys
-    script = runpy.run_path(str(Path(__file__).resolve().parents[3] / 'scripts' / 'check_welding.py'))
-    main = script['main']
-    monkeypatch.setitem(main.__globals__, 'Settings', lambda: weld_mysql.settings)
-    monkeypatch.setattr(sys, 'argv', ['check_welding.py', '--line-id', weld_mysql.settings.device_id,
-                                     '--end', '2026-10-01', '--runs', '1'])
-    assert main() == 0
-    output = capsys.readouterr().out
+
+    script = Path(__file__).resolve().parents[3] / 'scripts' / 'check_welding.py'
+    settings = weld_mysql.settings
+    env = {
+        'PYTHON_DOTENV_DISABLED': 'true',
+        'PRODUCTION_LINES_JSON': settings.production_lines_json,
+        'DATABASE_SOURCES_JSON': settings.database_sources_json,
+    }
+    result = subprocess.run(
+        [sys.executable, str(script), '--line-id', settings.device_id,
+         '--end', '2026-10-01', '--runs', '1'],
+        env=env, capture_output=True, text=True, timeout=45,
+    )
+    assert result.returncode == 0, result.stderr
+    output = result.stdout
     audit = json.loads(output)
     assert len(audit['timing']) == 12
     assert audit['duplicate_part_serial_groups'] == 1

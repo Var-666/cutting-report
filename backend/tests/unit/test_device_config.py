@@ -5,8 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from app.config import Settings, _environment, settings_for_line
+from app.config import Settings, settings_for_line
 from app.device_config import load_line_catalog
+from app.configuration_loader import load_settings
 from tests.line_fixtures import configuration
 
 
@@ -14,24 +15,15 @@ from tests.line_fixtures import configuration
     ('REPORT_BACKGROUND_REFRESH_SECONDS', 'report_background_refresh_seconds', 300, 450),
     ('ENERGY_MAX_GAP_SECONDS', 'energy_max_gap_seconds', 300, 420),
 ])
-def test_global_defaults_and_explicit_environment_override(key, field, default, override):
-    token = _environment.set({})
-    try:
-        assert getattr(Settings(), field) == default
-        _environment.set({key: str(override)})
-        assert getattr(Settings(), field) == override
-    finally:
-        _environment.reset(token)
+def test_global_defaults_and_explicit_environment_override(tmp_path, key, field, default, override):
+    assert getattr(Settings(), field) == default
+    assert getattr(load_settings(tmp_path, {key: str(override)}), field) == override
 
 
-def test_model_capacity_and_timeout_use_fixed_defaults():
-    token = _environment.set({'LLM_MAX_CONCURRENT': '4', 'LLM_TIMEOUT_SECONDS': '90'})
-    try:
-        settings = Settings()
-        assert settings.llm_max_concurrent == 10
-        assert settings.llm_timeout == 180
-    finally:
-        _environment.reset(token)
+def test_model_capacity_and_timeout_use_fixed_defaults(tmp_path):
+    settings = load_settings(tmp_path, {'LLM_MAX_CONCURRENT': '4', 'LLM_TIMEOUT_SECONDS': '90'})
+    assert settings.llm_max_concurrent == 10
+    assert settings.llm_timeout == 180
 
 
 def test_catalog_preserves_confirmed_meters_machine_and_alarm_start(tmp_path):

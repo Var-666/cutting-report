@@ -15,7 +15,7 @@ from app.config import Settings
 from app.database import users as workshop
 from app.database.sessions import SessionRepository
 from app.database.users import UserRepository
-from app.main import app
+from tests.web_fixtures import app
 from app.modules.auth.worker import WorkerAuthService
 from tests.auth_fixtures import FakeSqlServerClient, enabled_settings as _enabled_settings, valid_row as _valid_row
 
@@ -226,3 +226,32 @@ def test_bootstrap_and_local_account_hashing_use_authentication_capacity_and_kee
         assert response.status_code == 201
         assert hashes == ['admin-password', 'worker-password']
         assert client.get('/api/v1/auth/status').json()['data']['authenticated'] is True
+
+
+def test_zero_hour_login_issues_immediately_expired_cookie_and_session(state_database):
+    from http.cookies import SimpleCookie
+
+    from fastapi.testclient import TestClient
+
+    cfg = replace(settings, worker_database_auth_enabled=False, auth_cookie_secure=False, auth_session_hours=0)
+    isolated = embedded_app(cfg)
+    isolated.include_router(auth.router)
+    isolated.state.runtime.users = UserRepository(state_database)
+    isolated.state.runtime.sessions = SessionRepository(state_database)
+    isolated.state.runtime.users.create_user(username='zero-ttl', display_name='测试', password='local-test-only',
+                                            role='admin', now='2026-01-01T00:00:00+08:00')
+
+    @isolated.middleware('http')
+    async def request_id(request, call_next):
+        request.state.request_id = 'zero-ttl-test'
+        return await call_next(request)
+
+    with TestClient(isolated) as client:
+        result = client.post('/api/v1/auth/login', json={'username': 'zero-ttl', 'password': 'local-test-only'})
+        assert result.status_code == 200
+        cookie = SimpleCookie(result.headers['set-cookie'])[auth.SESSION_COOKIE]
+        assert cookie['max-age'] == '0'
+        expires_at = result.json()['data']['expires_at']
+        observed = datetime.now(ZoneInfo(cfg.timezone))
+        assert datetime.fromisoformat(expires_at) <= observed
+        assert isolated.state.runtime.sessions.user_for_session(cookie.value, now=observed.isoformat()) is None

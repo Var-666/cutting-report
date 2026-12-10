@@ -52,3 +52,26 @@ def test_runtime_account_cannot_modify_schema_or_prepare_consumers(postgres_stat
 def test_removed_sqlite_commands_are_rejected(args):
     result = subprocess.run([sys.executable, str(SCRIPT), *args], cwd=ROOT, capture_output=True, text=True)
     assert result.returncode == 2
+
+
+def test_maintenance_uses_runtime_database_override_even_if_business_config_is_invalid(postgres_state, tmp_path):
+    import shutil
+
+    _, _, migrator = postgres_state
+    shutil.copytree(ROOT / 'backend/app', tmp_path / 'backend/app', ignore=shutil.ignore_patterns('__pycache__'))
+    (tmp_path / 'scripts').mkdir()
+    script = shutil.copyfile(SCRIPT, tmp_path / 'scripts/manage_postgres.py')
+    (tmp_path / '.env').write_text('APP_ENV=production\nAPP_DATA_SOURCE_MODE=invalid\nPOSTGRES_PORT=not-a-port\n')
+    (tmp_path / 'data').mkdir()
+    (tmp_path / 'data/settings.env').write_text(
+        f'POSTGRES_HOST={migrator.postgres_host}\nPOSTGRES_PORT={migrator.postgres_port}\n'
+        f'POSTGRES_DATABASE={migrator.postgres_database}\nPOSTGRES_USER={migrator.postgres_user}\n'
+        f'POSTGRES_PASSWORD={migrator.postgres_password}\nSSO_ACCOUNT_BINDINGS_JSON=invalid\n'
+    )
+    env = {**os.environ, 'POSTGRES_HOST': 'unused.invalid', 'POSTGRES_DATABASE': 'unused',
+           'POSTGRES_USER': 'cutting_app', 'POSTGRES_PASSWORD': 'unused', 'PYTHON_DOTENV_DISABLED': 'false'}
+    result = subprocess.run([sys.executable, script, 'prepare-consumers'], env=env, cwd=tmp_path,
+                            capture_output=True, text=True, timeout=20)
+    assert result.returncode == 0, result.stderr
+    assert set(json.loads(result.stdout)) == {'consumer_cutover'}
+    assert migrator.postgres_password not in result.stdout + result.stderr

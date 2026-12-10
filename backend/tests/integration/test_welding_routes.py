@@ -40,7 +40,7 @@ def test_worker_cannot_read_welding_or_line_catalog(api):
 
 
 def test_http_context_blocks_cutting_operations_and_validation_never_echoes_password(postgres_state, tmp_path, monkeypatch):
-    from app.main import app
+    from tests.web_fixtures import app
     from app.runtime.application import build_runtime
     from tests.line_fixtures import configuration
     monkeypatch.setattr(app.state, 'runtime', build_runtime(state_settings(configuration(tmp_path, welding=True),postgres_state), role='web'), raising=False)

@@ -9,6 +9,7 @@ from time import monotonic
 from zoneinfo import ZoneInfo
 
 from app.config import Settings
+from app.configuration_loader import load_process_settings
 from app.database.postgres import execution_scope, ExecutionLeaseLost
 from app.core.operations_logging import configured_logging, event
 from app.runtime.application import build_runtime
@@ -179,7 +180,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--health',action='store_true')
     args = parser.parse_args()
-    settings = Settings()
+    settings = load_process_settings()
     if args.health: return role_health(settings,'automation')
     with configured_logging(settings.logs_dir, 'automation', 'automation', settings.operations_log_retention_days) as logs:
         process = AutomationProcess(settings)

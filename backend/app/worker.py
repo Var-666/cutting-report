@@ -12,6 +12,7 @@ from time import monotonic, time
 from zoneinfo import ZoneInfo
 
 from app.config import Settings
+from app.configuration_loader import load_process_settings
 from app.core.sql_capacity import sql_identity
 from app.database.coordination import CONSUMER_INSTANCE, CONSUMER_LEASE, periodic_analysis_task
 from app.modules.welding.service import WeldingService
@@ -321,7 +322,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--health", action="store_true")
     args = parser.parse_args()
-    settings = Settings()
+    settings = load_process_settings()
     if args.health:
         return role_health(settings, CONSUMER_LEASE)
     with configured_logging(settings.logs_dir, 'worker', CONSUMER_INSTANCE, settings.operations_log_retention_days) as logs:

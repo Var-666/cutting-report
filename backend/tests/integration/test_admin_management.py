@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 
-from app.main import app
+from tests.web_fixtures import app
 
 
 pytestmark = pytest.mark.usefixtures("shared_web")

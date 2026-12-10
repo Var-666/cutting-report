@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Callable
 from pydantic import SecretStr
 
-from app.config import LOADED_SOURCES, Settings
+from app.config import Settings
 from app.configuration_sources import configured_sql_sources
 from app.device_config import ProductionLineCatalog, ProductionLineInstance, load_line_catalog
 from app.runtime.production_lines import ProductionLineRuntime
@@ -22,7 +22,7 @@ from app.modules.automation.runtime import AutomationRuntime
 from app.models.database_sources import DatabaseSourceConfig, DatabaseSourceRequest
 from app.models.configuration_contracts import LlmConfigurationRequest
 from app.models.configuration_contracts import ReportCacheConfiguration
-from app.modules.reports.cache_policy import REPORT_CACHE_FIELDS
+from app.modules.reports.cache_policy import REPORT_CACHE_FIELDS, validate_report_cache_seconds
 from app.modules.reports.cache_revision import CacheRevision
 from app.database.source_registry import (
     SOURCE_CONFIGS, DatabaseSourceRegistry, SourceConflict, SourceNotFound, source_configs_json,
@@ -77,10 +77,7 @@ def parse_database_settings(base: Settings, values: dict[str, object], *, curren
             value = value.lower() in {'1', 'true', 'yes', 'on'}
         elif name in REPORT_CACHE_FIELDS.values():
             value = int(value)
-            if value < 0:
-                raise ValueError('统计缓存及刷新参数不能为负数')
-            if value > 2147483647:
-                raise ValueError('统计缓存及刷新参数超出范围')
+            validate_report_cache_seconds(value)
         if isinstance(value, str) and any(char in value for char in ('\r', '\n', '\x00')):
             raise ValueError('数据库配置不能包含控制字符')
         changes[name] = value
@@ -162,7 +159,7 @@ class DatabaseRuntime:
         self._file_version = None
         self._revision = 0
         self._loaded_at = datetime.now(timezone.utc).isoformat()
-        self._base_sources = {key: LOADED_SOURCES.get(key, 'default') for key in DATABASE_SETTINGS}
+        self._base_sources = {key: settings.origin.sources.get(key, 'default') for key in DATABASE_SETTINGS}
         self._sources = dict(self._base_sources)
         self._error = None
 
