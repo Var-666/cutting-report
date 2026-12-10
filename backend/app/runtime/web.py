@@ -6,12 +6,12 @@ from uuid import uuid4
 from inspect import iscoroutinefunction, isgeneratorfunction, isasyncgenfunction
 from contextlib import asynccontextmanager
 
-from anyio import to_thread
+from anyio import Event, create_task_group, move_on_after, to_thread
 from fastapi import FastAPI, Request
 from fastapi.routing import APIRoute, iter_route_contexts
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from app.runtime.configuration_runtime import bound_lease
+from app.runtime.configuration_runtime import ConfigurationRuntime, bound_lease
 from app.api.workloads import build_workloads
 from app.core.operations_logging import configured_logging, event, operation_context
 from app.core.process_lock import FileLock
@@ -92,6 +92,18 @@ class ConfigurationOperationMiddleware:
             lease.release()
 
 
+IDLE_CONFIGURATION_INTERVAL_SECONDS = 5.0
+
+
+async def _observe_idle_configuration(observer: ConfigurationRuntime, stop: Event) -> None:
+    while not stop.is_set():
+        with move_on_after(IDLE_CONFIGURATION_INTERVAL_SECONDS):
+            await stop.wait()
+        if not stop.is_set():
+            # Same revision gate and caller-owned pool as requests; do not abandon an active checkout.
+            await to_thread.run_sync(observer.poll, abandon_on_cancel=False)
+
+
 @asynccontextmanager
 async def web_lifespan(app: FastAPI, *, settings: DeploymentConfiguration) -> AsyncIterator[None]:
     from app.runtime.application import build_runtime
@@ -109,7 +121,13 @@ async def web_lifespan(app: FastAPI, *, settings: DeploymentConfiguration) -> As
                 app.state.runtime = runtime
                 app.state.workloads = build_workloads(cfg, publication.services.database_sources.capacity)
                 with runtime.operations.collect(logs):
-                    yield
+                    stop = Event()
+                    async with create_task_group() as tasks:
+                        tasks.start_soon(_observe_idle_configuration, runtime.configuration_runtime, stop)
+                        try:
+                            yield
+                        finally:
+                            stop.set()
         finally:
             runtime.close(on_closed=lock.release)
     finally:
