@@ -30,7 +30,7 @@
 | [Docker部署](../README-DOCKER.md) | 联网构建和Docker基础操作 |
 | [离线Docker部署与更新](deployment/OFFLINE_DOCKER部署说明.md) | 新安装、已有PG更新、镜像与故障核对 |
 | [麒麟原生部署](deployment/KYLIN原生部署说明.md) | 非Docker安装和启动 |
-| [后台进程与恢复](deployment/WEB_WORKER进程隔离升级说明.md) | 四角色、Consumer、健康与回退 |
+| [后台进程与恢复](deployment/WEB_WORKER进程隔离升级说明.md) | Web 与 Worker、后台逻辑职责、健康与回退 |
 | [PostgreSQL迁移与备份](deployment/PostgreSQL状态库迁移.md) | 账号、Schema、导入校验及恢复 |
 | [P3 业务配置迁移维护](deployment/P3业务配置迁移维护.md) | 配置封存、隔离迁移和 Schema 016/017 回退边界 |
 | [容量验证](deployment/PostgreSQL并发与队列容量验证.md) | 隔离测试证据与现场容量边界 |

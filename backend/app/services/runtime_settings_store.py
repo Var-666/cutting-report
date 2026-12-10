@@ -15,10 +15,6 @@ from app.core.process_lock import settings_file_lock
 runtime_settings_lock = RLock()
 
 
-class RuntimeSettingsSaveError(RuntimeError):
-    """A candidate was not saved; the caller must not publish it."""
-
-
 def read_runtime_env(path: Path) -> dict:
     with runtime_settings_lock, settings_file_lock(path):
         values, errors = read_env_file(path, environment={}, interpolate=False)

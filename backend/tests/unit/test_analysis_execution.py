@@ -60,10 +60,10 @@ def test_exhausted_shared_queue_budget_never_starts_another_model(tmp_path, cloc
     with analysis_operation(settings, "leadership", "2026-10"):
         with analysis_stage("same_version_wait"):
             clock.now += 120
-        capacity = llm_service._LlmCapacity()
+        # The expired budget must fail before contacting the state database.
         with pytest.raises(llm_service.AnalysisCapacityError):
-            capacity.acquire(settings, background=False)
-        assert capacity._active == capacity._foreground_waiting == 0
+            with llm_service.llm_capacity(settings, database=object()):
+                pytest.fail("expired work must not take a model slot")
 
 
 def test_nested_analysis_preserves_shorter_export_deadline(tmp_path, clock):

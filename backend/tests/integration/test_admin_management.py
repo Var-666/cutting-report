@@ -1,5 +1,4 @@
 from tests.web_fixtures import replace_database_services
-from threading import BoundedSemaphore
 from types import SimpleNamespace
 
 import pytest
@@ -132,7 +131,7 @@ def test_wrong_current_password_cannot_grant_admin(monkeypatch) -> None:
 @pytest.mark.parametrize(('password', 'expected_status'), [('hr-password', 201), ('wrong-password', 401)])
 def test_hr_admin_password_is_verified_against_hr_before_grant(monkeypatch, stored_group_no, password, expected_status) -> None:
     # Dependency HR revalidation must release its slot before endpoint reauthentication.
-    monkeypatch.setattr(app.state.workloads['authentication'], "_slots", BoundedSemaphore(1))
+    monkeypatch.setattr(app.state.workloads['authentication'], 'limit', 1)
     current = {
         **_local_admin(),
         "user_id": "usr_current_hr_admin",

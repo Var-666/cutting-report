@@ -64,7 +64,8 @@ class WorkerStatusReader:
         with self._lock:
             if monotonic() >= self._next_read:
                 try:
-                    sample = self.repository.worker_status(CONSUMER_LEASE)
+                    samples = self.repository.worker_statuses(('scheduler', CONSUMER_LEASE, 'automation'))
+                    sample = samples[CONSUMER_LEASE]
                     state = sample['state']
                     if state != 'missing':
                         sample = {**sample, 'instance_id': CONSUMER_INSTANCE, 'lease_name': CONSUMER_LEASE}
@@ -73,7 +74,7 @@ class WorkerStatusReader:
                     worker = {**sample, 'state': 'running' if ready else 'unavailable',
                               'report_alive': ready, 'active_tasks': sample.get('active_tasks', 0) if live else 0,
                               'stalled_workers': [f'{CONSUMER_INSTANCE}:{name}' for name in sample.get('stalled_workers', [])] if live else []}
-                    roles = {role:self.repository.worker_status(role) for role in ('scheduler','automation')}
+                    roles = {role:samples[role] for role in ('scheduler','automation')}
                     roles['worker'] = worker
                     self._cached = {**worker, 'roles':roles, 'database_available':True,
                         'consumer_instances': [sample] if state != 'missing' else [],

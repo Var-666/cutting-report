@@ -7,9 +7,10 @@ import pytest
 import httpx
 
 from app.config import Settings
+from app.database.coordination import CoordinationRepository
 from app.modules.reports.analysis.llm import (
     AnalysisCapacityError, AnalysisInputTooLarge, AnalysisOutputValidationError, LlmRequestTimeout, LlmService,
-    _LlmCapacity, background_llm_work, llm_capacity, post_llm_json,
+    background_llm_work, llm_capacity, post_llm_json,
 )
 from app.modules.alarms.analysis import AlarmAnalysisService
 from app.modules.reports.analysis.workshop import build_context
@@ -87,9 +88,7 @@ def test_capacity_cancellation_does_not_consume_slot(state_database, tmp_path):
         pass
 
 
-def test_two_devices_background_calls_leave_two_slots_for_foreground(state_database, tmp_path, monkeypatch):
-    capacity = _LlmCapacity()
-    monkeypatch.setattr('app.modules.reports.analysis.llm._LLM_CAPACITY', capacity)
+def test_two_devices_background_calls_leave_two_slots_for_foreground(state_database, tmp_path):
     settings = config(tmp_path, llm_max_concurrent=4, llm_queue_timeout_seconds=2)
     background_entered = [Event(), Event(), Event()]
     foreground_entered = [Event(), Event()]
@@ -119,12 +118,10 @@ def test_two_devices_background_calls_leave_two_slots_for_foreground(state_datab
         for future in futures:
             future.result(timeout=2)
     assert background_entered[2].is_set()
-    assert capacity._active == capacity._background_active == capacity._foreground_waiting == 0
+    assert not CoordinationRepository(state_database).model_foreground_waiting()
 
 
-def test_foreground_waiter_precedes_background_even_with_one_configured_slot(state_database, tmp_path, monkeypatch):
-    capacity = _LlmCapacity()
-    monkeypatch.setattr('app.modules.reports.analysis.llm._LLM_CAPACITY', capacity)
+def test_foreground_waiter_precedes_background_even_with_one_configured_slot(state_database, tmp_path):
     settings = config(tmp_path, llm_max_concurrent=1, llm_queue_timeout_seconds=2)
     order = []
 
@@ -140,16 +137,17 @@ def test_foreground_waiter_precedes_background_even_with_one_configured_slot(sta
         with llm_capacity(settings, database=state_database):
             bg = executor.submit(background)
             fg = executor.submit(foreground)
-            with capacity._condition:
-                assert capacity._condition.wait_for(lambda: capacity._foreground_waiting == 1, timeout=1)
+            repo = CoordinationRepository(state_database)
+            deadline = time.monotonic() + 1
+            while not repo.model_foreground_waiting():
+                assert time.monotonic() < deadline
+                time.sleep(.01)
         fg.result(timeout=2)
         bg.result(timeout=2)
     assert order == ['foreground', 'background']
 
 
-def test_cancelled_foreground_does_not_leave_background_permanently_blocked(state_database, tmp_path, monkeypatch):
-    capacity = _LlmCapacity()
-    monkeypatch.setattr('app.modules.reports.analysis.llm._LLM_CAPACITY', capacity)
+def test_cancelled_foreground_does_not_leave_background_permanently_blocked(state_database, tmp_path):
     settings = config(tmp_path, llm_max_concurrent=1, llm_queue_timeout_seconds=2)
     with llm_capacity(settings, database=state_database):
         execution = sql_request_cancellations.activate('foreground')
@@ -163,9 +161,9 @@ def test_cancelled_foreground_does_not_leave_background_permanently_blocked(stat
             reset_request_id(token)
             sql_request_cancellations.finish(execution)
     with background_llm_work(), llm_capacity(settings, database=state_database):
-        assert capacity._background_active == 1
+        assert not CoordinationRepository(state_database).model_foreground_waiting()
     with llm_capacity(settings, database=state_database):
-        assert capacity._background_active == 0
+        assert not CoordinationRepository(state_database).model_foreground_waiting()
 
 
 @pytest.mark.parametrize('kwargs', [

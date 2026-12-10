@@ -133,9 +133,10 @@ def test_sqlserver_holds_one_permit_until_the_connection_or_stream_closes(tmp_pa
     assert usage(resource)['executing'] == usage(resource)['waiting'] == 0
 
 
-def test_mysql_admits_before_pool_checkout_and_returns_each_independent_transaction(tmp_path, monkeypatch):
+@pytest.mark.parametrize('source_limit', [2, 3])
+def test_mysql_admits_before_pool_checkout_and_returns_each_independent_transaction(tmp_path, monkeypatch, source_limit):
     resource = capacity(tmp_path)
-    config = source('mysql', 'mysql', pool_size=2, sql_max_concurrent=3)
+    config = source('mysql', 'mysql', pool_size=2, sql_max_concurrent=source_limit)
     resource.register_sources([config])
     client = MySqlClient(config, capacity=resource)
     active = [0, 0]

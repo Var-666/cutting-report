@@ -21,31 +21,35 @@ class ModelSlot:
         self.locks = []
         self.directory = settings.data_dir / ".coordination"
         self.expires = time() + budget
+        self.registered = False
 
     def register(self):
         if not self.background:
             self.repository.register_model_waiter(self.waiter, self.expires)
+            self.registered = True
 
-    def acquire(self):
+    def acquire(self) -> bool:
         from app.modules.reports.analysis.llm import AnalysisCapacityError
         while True:
-            promoted = self.promoted() if callable(self.promoted) else self.promoted
             ensure_time_remaining()
             if sql_request_cancellations.is_cancelled(current_request_id.get()):
                 raise SqlRequestCancelled("智能分析请求已取消")
             if monotonic() >= self.deadline:
                 raise AnalysisCapacityError("智能分析排队超时，请稍后重试。")
-            foreground_waiting = self.repository.model_foreground_waiting()
-            if not self.background or not foreground_waiting:
+            if not self.background or not self.repository.model_foreground_waiting():
+                promoted = self.background and (self.promoted() if callable(self.promoted) else self.promoted)
                 background_lock = None
                 if self.background and not promoted:
                     background_lock = self._take("background", max(1, self.settings.llm_max_concurrent // 2))
-                if not self.background or promoted or background_lock:
-                    lock = self._take("model", self.settings.llm_max_concurrent)
-                    if lock:
-                        self.locks = [item for item in (lock, background_lock) if item]
-                        self.unregister()
-                        return
+                try:
+                    if not self.background or promoted or background_lock:
+                        lock = self._take("model", self.settings.llm_max_concurrent)
+                        if lock:
+                            self.locks = [item for item in (lock, background_lock) if item]
+                            background_lock = None
+                            self.unregister()
+                            return bool(promoted)
+                finally:
                     if background_lock:
                         background_lock.release()
             sleep(min(0.05, max(0, self.deadline - monotonic())))
@@ -58,8 +62,9 @@ class ModelSlot:
         return None
 
     def unregister(self):
-        if not self.background:
+        if self.registered:
             self.repository.unregister_model_waiter(self.waiter)
+            self.registered = False
 
     def close(self):
         for lock in self.locks:

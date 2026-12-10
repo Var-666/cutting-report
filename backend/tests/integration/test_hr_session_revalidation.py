@@ -1,7 +1,10 @@
 from tests.web_fixtures import embedded_app, replace_database_services
 from datetime import datetime
+from threading import Event
 from zoneinfo import ZoneInfo
 
+import anyio
+import httpx
 import pytest
 from fastapi import Depends
 from fastapi.testclient import TestClient
@@ -137,19 +140,32 @@ def test_cached_hr_decisions_bypass_full_authentication_capacity(hr_sessions, ca
     client, sessions, source, service, _, first, second, _ = hr_sessions
     service._cache_session_check("9123", cached, 60 if cached is not None else 15)
     pool = client.app.state.workloads['authentication']
-    for _ in range(8):
-        assert pool._slots.acquire(blocking=False)
-    try:
-        response = client.get("/protected")
-        assert response.status_code == expected
-        assert source.calls == []
-        if cached is None:
-            assert "Retry-After" not in response.headers
-            assert "X-Session-Expired" not in response.headers
-        if cached is False:
-            stamp = datetime.now(ZoneInfo("Asia/Shanghai")).isoformat()
-            assert sessions.user_for_session(first, now=stamp) is None
-            assert sessions.user_for_session(second, now=stamp) is None
-    finally:
-        for _ in range(8):
-            pool._slots.release()
+    release = Event()
+
+    async def occupy():
+        await pool.run_sync(release.wait, 5)
+
+    async def request_while_busy():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=client.app),
+                                     base_url="http://testserver", cookies=client.cookies) as subject:
+            async with anyio.create_task_group() as tasks:
+                try:
+                    for _ in range(pool.limit):
+                        tasks.start_soon(occupy)
+                    with anyio.fail_after(2):
+                        while pool.status()['executing'] < pool.limit:
+                            await anyio.sleep(.01)
+                    return await subject.get("/protected")
+                finally:
+                    release.set()
+
+    response = anyio.run(request_while_busy)
+    assert response.status_code == expected
+    assert source.calls == []
+    if cached is None:
+        assert "Retry-After" not in response.headers
+        assert "X-Session-Expired" not in response.headers
+    if cached is False:
+        stamp = datetime.now(ZoneInfo("Asia/Shanghai")).isoformat()
+        assert sessions.user_for_session(first, now=stamp) is None
+        assert sessions.user_for_session(second, now=stamp) is None

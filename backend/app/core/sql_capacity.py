@@ -172,6 +172,10 @@ class SqlCapacity:
                 self._limits.setdefault(source, self._source_limit(config))
             limit = self._limits.get(source, min(self.defaults[config.engine], self.global_limit))
         identity = current_sql_identity.get()
+        # When the shared source permits fit inside one driver pool, even a
+        # single process taking every permit cannot exhaust that pool.
+        if pool is not None and limit <= config.pool_size:
+            pool = None
         resources = [('global', 'sql', self.global_limit), ('source', source, limit)]
         if identity.line_id:
             resources.append(('line', identity.line_id, self.line_limit))
