@@ -32,8 +32,7 @@ HTTP `200`。响应按请求顺序逐项返回 `file_name` 和 `status`。`statu
   "data": [
     {"file_name": "CMGT0063_410S_V1_Z410S080A001.gen", "status": 0},
     {"file_name": "CMGT0063_VV_GTHB010X7NI903.txt", "status": null, "error": "HISTORY_INCOMPLETE"}
-  ],
-  "request_id": "req-pdm-status-001"
+  ]
 }
 ```
 
@@ -81,7 +80,7 @@ PATCH /api/v1/integrations/pdm/files
 
 ### 2.2 响应说明
 
-HTTP `200` 表示整批成功。回执返回 PDM 的批次编号、本次生效的序号、新增数和更新数。外层 `request_id` 是产报请求追踪号。
+HTTP `200` 表示整批成功。回执返回 PDM 的批次编号、本次生效的序号、新增数和更新数。
 
 ```json
 {
@@ -91,8 +90,7 @@ HTTP `200` 表示整批成功。回执返回 PDM 的批次编号、本次生效�
     "revision": 2,
     "created_count": 1,
     "updated_count": 1
-  },
-  "request_id": "req-pdm-update-002"
+  }
 }
 ```
 
