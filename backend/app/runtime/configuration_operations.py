@@ -47,3 +47,6 @@ class PublishedDatabase:
         if not lease:
             raise RuntimeError('业务服务读取缺少操作租约')
         return lease.publication.services
+
+    def activate_pdm_catalog(self) -> None:
+        self.runtime.activate_pdm_catalog()

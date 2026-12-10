@@ -25,8 +25,8 @@ class SourceConflict(ValueError):
 
 class _SharedClient:
     """A lazy client shared only by isolated snapshot registries with the same fingerprint."""
-    def __init__(self, client: SqlServerClient | MySqlClient | None = None) -> None:
-        self.client = client
+    def __init__(self) -> None:
+        self.client: SqlServerClient | MySqlClient | None = None
         self.owners = 1
         self.lock = RLock()
 
@@ -51,9 +51,8 @@ class DatabaseSourceRegistry:
             capacity.register_sources(configs)
         # Declared consumers can be deployed before their optional source is registered.
         self._bindings = MappingProxyType({key: refs for key, refs in (bindings or {}).items() if key in sources})
-        self._clients: dict[str, SqlServerClient | MySqlClient] = {}
-        self._shared: dict[str, _SharedClient] | None = None
-        self._closed_snapshot = False
+        self._slots: dict[str, _SharedClient] = {}
+        self._closed = False
         self._lock = RLock()
 
     @property
@@ -63,34 +62,28 @@ class DatabaseSourceRegistry:
         return self._capacity
 
     @classmethod
-    def from_json(cls, value: str, *, previous: DatabaseSourceRegistry | None = None,
+    def from_json(cls, value: str, *,
                   bindings: Mapping[str, tuple[str, ...]] | None = None, capacity: SqlCapacity | None = None) -> DatabaseSourceRegistry:
-        registry = cls(SOURCE_CONFIGS.validate_json(value), bindings=bindings, capacity=previous._capacity if previous else capacity,
-                       register=previous is None)
-        if previous is not None:
-            with previous._lock:
-                registry._clients = {key: client for key, client in previous._clients.items()
-                    if key in registry._sources and registry.fingerprint(key) == previous.fingerprint(key)}
-        return registry
+        return cls(SOURCE_CONFIGS.validate_json(value), bindings=bindings, capacity=capacity)
+
+    def _slot(self, source_id: str) -> _SharedClient:
+        if source_id not in self._slots:
+            self._slots[source_id] = _SharedClient()
+        return self._slots[source_id]
 
     def fork_snapshot(self, value: str, bindings: Mapping[str, tuple[str, ...]]) -> DatabaseSourceRegistry:
         """Share lazy slots, even when neither graph has opened that source yet."""
         child = DatabaseSourceRegistry(SOURCE_CONFIGS.validate_json(value), bindings=bindings,
                                        capacity=self._capacity, register=False)
         with self._lock:
-            if self._closed_snapshot:
+            if self._closed:
                 raise RuntimeError('数据源快照已关闭')
-            if self._shared is None:
-                self._shared = {key: _SharedClient(self._clients.get(key)) for key in self._sources}
-            child._shared = {}
             for key in child._sources:
-                if key in self._shared and self.fingerprint(key) == child.fingerprint(key):
-                    slot = self._shared[key]
+                if key in self._sources and self.fingerprint(key) == child.fingerprint(key):
+                    slot = self._slot(key)
                     with slot.lock:
                         slot.owners += 1
-                    child._shared[key] = slot
-                else:
-                    child._shared[key] = _SharedClient()
+                    child._slots[key] = slot
         return child
 
     def get(self, source_id: str) -> DatabaseSourceConfig:
@@ -102,17 +95,13 @@ class DatabaseSourceRegistry:
     def client(self, source_id: str) -> SqlServerClient | MySqlClient:
         config = self.get(source_id)
         with self._lock:
-            if self._closed_snapshot:
+            if self._closed:
                 raise RuntimeError('数据源快照已关闭')
-            if self._shared is not None:
-                slot = self._shared[source_id]
-                with slot.lock:
-                    if slot.client is None:
-                        slot.client = self._new_client(config)
-                    return slot.client
-            if source_id not in self._clients:
-                self._clients[source_id] = self._new_client(config)
-            return self._clients[source_id]
+            slot = self._slot(source_id)
+            with slot.lock:
+                if slot.client is None:
+                    slot.client = self._new_client(config)
+                return slot.client
 
     def _new_client(self, config: DatabaseSourceConfig) -> SqlServerClient | MySqlClient:
         return SqlServerClient(config, capacity=self.capacity) if config.engine == 'sqlserver' else MySqlClient(config, capacity=self.capacity)
@@ -158,18 +147,15 @@ class DatabaseSourceRegistry:
 
     def close(self) -> None:
         with self._lock:
-            if self._shared is not None:
-                if not self._closed_snapshot:
-                    self._closed_snapshot = True
-                    for slot in self._shared.values():
-                        slot.release()
+            if self._closed:
                 return
-            for client in self._clients.values():
-                if isinstance(client, MySqlClient):
-                    client.close()
+            self._closed = True
+            for slot in self._slots.values():
+                slot.release()
+            self._slots.clear()
 
 
 def source_configs_json(configs: list[DatabaseSourceConfig]) -> str:
-    # SecretStr serialization is redacted by default; plaintext exists only in the protected env file.
+    # SecretStr redacts by default. Only use this serializer on the protected configuration path.
     return json.dumps([{**config.model_dump(mode='json', exclude={'password'}),
         'password': config.password.get_secret_value()} for config in configs], ensure_ascii=False)

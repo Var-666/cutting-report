@@ -75,7 +75,7 @@ def test_source_change_rebuilds_only_bound_lines_and_worker_loads_it_at_new_oper
         assert fresh.lines['Cutter01'].report_provider.source_identity() != old.lines['Cutter01'].report_provider.source_identity()
         assert worker.database_runtime.current_context is old_worker
         assert current_services(worker).lines['Cutter01'].settings.source_fingerprint == fresh.lines['Cutter01'].settings.source_fingerprint
-        process = WorkerProcess(cfg, web)
+        process = WorkerProcess(web)
         called = []
         fresh.lines['Cutter01'].background.handle_background = lambda *args: called.append(args)
         task = {'kind': 'current_refresh', 'device_id': 'Cutter01',
@@ -179,7 +179,7 @@ def test_new_cutting_and_welding_instances_hotload_in_both_processes(postgres_st
         assert {'Cutter03', 'weld-2'} <= context.lines.keys()
         assert context.lines['Cutter03'].cutting().query_service.repository.client.connection_config()['host'] == 'sql-3.test'
         assert context.lines['weld-2'].service.repository.client.config.host == 'mysql-2.test'
-        process = SchedulerProcess(context.settings, runtime)
+        process = SchedulerProcess(runtime)
         with process.runtime.configuration_runtime.operation():
             process._schedule()
         with runtime.coordination.connect() as connection:

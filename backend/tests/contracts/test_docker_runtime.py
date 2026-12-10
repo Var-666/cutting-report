@@ -55,17 +55,16 @@ runpy.run_module('app.docker_runtime', run_name='__main__')
     assert result.stdout.strip() == 'role-launch'
 
 
-def test_retired_environment_keys_are_ignored_and_only_names_are_logged():
+def test_formal_startup_ignores_old_application_environment_keys():
     result = subprocess.run([sys.executable, '-c',
-        'import os; from app.configuration_loader import load_process_settings, warn_deprecated_environment; '
-        'warn_deprecated_environment(dict(os.environ)); cfg = load_process_settings(); '
-        'print(cfg.http_query_max_concurrent, cfg.effective_data_source_mode)'],
+        'from app.runtime.configuration_operations import process_deployment; '
+        'cfg = process_deployment().assemble({}, {}); '
+        'print(cfg.http_query_max_concurrent, cfg.data_source_mode or "unset")'],
         cwd=Path(docker_runtime.__file__).resolve().parents[1],
-        env={**os.environ, 'PYTHON_DOTENV_DISABLED': 'true', 'APP_DATA_SOURCE_MODE': 'sqlserver',
+        env={**os.environ, 'PYTHON_DOTENV_DISABLED': 'true', 'APP_ENV': 'development', 'APP_DATA_SOURCE_MODE': 'sqlserver',
              'APP_DEMO_MODE': 'retired-value', 'HTTP_QUERY_MAX_CONCURRENT': 'retired-value'},
         check=True, capture_output=True, text=True)
-    assert result.stdout.strip() == '12 sqlserver'
-    assert 'APP_DEMO_MODE' in result.stderr and 'HTTP_QUERY_MAX_CONCURRENT' in result.stderr
+    assert result.stdout.strip() == '12 unset'
     assert 'retired-value' not in result.stderr
 
 
@@ -167,8 +166,7 @@ assert before == dict(os.environ)
     subprocess.run([sys.executable, '-c', script], cwd=tmp_path, env=env, check=True, timeout=15)
 
 
-@pytest.mark.parametrize('postgres_only', [False, True])
-def test_startup_preserves_libpq_defaults_from_deployment_files(tmp_path, postgres_only):
+def test_startup_preserves_libpq_defaults_from_deployment_files(tmp_path):
     shutil.copytree(BACKEND / 'app', tmp_path / 'backend/app', ignore=shutil.ignore_patterns('__pycache__'))
     (tmp_path / '.env').write_text(
         'PGAPPNAME=from-base\nPGCLIENTENCODING=UTF8\nUNRELATED_TEST_KEY=not-for-process\n'
@@ -179,15 +177,14 @@ def test_startup_preserves_libpq_defaults_from_deployment_files(tmp_path, postgr
                PYTHONPATH=str(tmp_path / 'backend'), PGAPPNAME='from-process')
     code = """
 import os
-import sys
 from psycopg.pq import Conninfo
-from app.configuration_loader import load_process_settings
+from app.runtime.configuration_operations import process_deployment
 
-load_process_settings(postgres_only=sys.argv[1] == 'True')
+process_deployment()
 defaults = {entry.keyword: entry.val for entry in Conninfo.get_defaults()}
-assert defaults[b'application_name'] == b'from-runtime', defaults[b'application_name']
+assert defaults[b'application_name'] == b'from-process', defaults[b'application_name']
 assert defaults[b'client_encoding'] == b'UTF8', defaults[b'client_encoding']
-assert defaults[b'requirepeer'] == b'fixture-owner', defaults[b'requirepeer']
+assert defaults[b'requirepeer'] != b'fixture-owner'
 assert 'UNRELATED_TEST_KEY' not in os.environ
 """
-    subprocess.run([sys.executable, '-c', code, str(postgres_only)], cwd=tmp_path, env=env, check=True, timeout=15)
+    subprocess.run([sys.executable, '-c', code], cwd=tmp_path, env=env, check=True, timeout=15)

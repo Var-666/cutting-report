@@ -131,7 +131,7 @@ def test_welding_report_creation_and_worker_archive_are_isolated_by_line(configu
         response = client.post(url, json=body)
         assert response.status_code == 202, response.text
         queued = response.json()['data']
-        worker = WorkerProcess(cfg, runtime)
+        worker = WorkerProcess(runtime)
         worker.owner = runtime.coordination.acquire(worker.lease_name, ttl=30)
         try:
             with worker.scope(), worker.runtime.configuration_runtime.operation():

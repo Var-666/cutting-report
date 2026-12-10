@@ -1,4 +1,4 @@
-"""Explicit P4-A read boundary; not installed as a runtime startup or hot-reload path."""
+"""Verify application role privileges and read the initial PostgreSQL publication."""
 from dataclasses import dataclass, field
 import logging
 import re
@@ -18,7 +18,7 @@ class VerifiedConfigurationSnapshot:
     revision: int
 
 
-def _check_configuration_privileges(connection: StateConnection) -> None:
+def validate_configuration_privileges(connection: StateConnection) -> None:
     table = 'app_state.business_configuration'
     privileges = connection.execute("""
         SELECT session_user=current_user AND NOT rolreplication AND NOT rolbypassrls
@@ -49,7 +49,7 @@ def read_verified_snapshot(database: PostgresDatabase, deployment: DeploymentCon
             stage = "schema"
             validate_schema(connection)
             stage = "privileges"
-            _check_configuration_privileges(connection)
+            validate_configuration_privileges(connection)
             repo = BusinessConfigurationRepository(database, connection=connection, deployment=deployment)
             stage = "record"
             settings, revision = repo.read_verified_settings()

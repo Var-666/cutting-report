@@ -2,7 +2,6 @@ from tests.runtime_factories import make_application_runtime
 from tests.web_fixtures import request_for
 from tests.web_fixtures import embedded_app
 import json
-import os
 from dataclasses import fields, replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -15,7 +14,6 @@ from app.api.configuration import router
 from app.config import Settings
 from app.configuration_loader import load_settings
 from tests.line_fixtures import configuration
-from app.configuration_sources import load_environment
 from app.services.runtime_settings_store import write_runtime_env
 
 
@@ -43,27 +41,11 @@ def settings(web):
 
 
 def worker(diagnostics, owner='test-worker'):
-    return {'state': 'running', 'owner': owner, 'configuration': diagnostics.observed(owner)}
+    return {'state': 'running', 'owner': owner, 'configuration': diagnostics.observed()}
 
 
 def item(report, key):
     return next(row for row in report['items'] if row['key'] == key)
-
-
-def test_priority_interpolation_null_empty_and_no_environment_mutation(tmp_path, monkeypatch):
-    (tmp_path / 'data').mkdir()
-    (tmp_path / '.env').write_text('VALUE=base\nBASE=base\nDERIVED=${BASE}\nONLY_BASE=yes\nNULL\n')
-    (tmp_path / 'data/settings.env').write_text("VALUE='saved'\nLITERAL='${BASE}'\nEMPTY=''\nNULL\n")
-    before = dict(os.environ)
-    values, sources, errors = load_environment(tmp_path, {'VALUE': 'process', 'BASE': 'process'})
-    assert not errors
-    assert values['VALUE'] == 'saved' and sources['VALUE'] == 'data/settings.env'
-    assert values['BASE'] == values['DERIVED'] == 'process'
-    assert sources['BASE'] == 'process' and sources['DERIVED'] == '.env'
-    assert values['LITERAL'] == '${BASE}' and values['EMPTY'] == '' and 'NULL' not in values
-    assert os.environ == before
-
-
 
 
 def test_diagnostics_does_not_reload_hot_settings_or_write_files(configured, tmp_path, monkeypatch):
@@ -140,31 +122,6 @@ def test_stalled_consumer_remains_visible_and_abnormal(configured):
 
 
 
-@pytest.mark.parametrize(('key', 'value'), [('APP_TIMEZONE', 'bad-zone'), ('POSTGRES_PORT', 'bad-secret'),
-    ('SMTP_PORT', 'nan'), ('SMTP_ENABLED', 'invalid-secret'), ('SMTP_PORT', '70000'),
-    ('SMTP_TIMEOUT_SECONDS', 'nan'), ('ENERGY_MAX_GAP_SECONDS', 'inf'), ('APP_DATA_SOURCE_MODE', 'excel')])
-def test_invalid_parameters_are_reported_without_raw_input(configured, key, value):
-    web = configured()
-    # Retired settings.env is not a source of deploy or business values.
-    before = web.report(worker(web))
-    write_runtime_env(settings(web).runtime_settings_env_path, {key:value})
-    assert web.report(worker(web)) == before
-    assert 'bad-secret' not in json.dumps(before) and 'invalid-secret' not in json.dumps(before)
-
-
-def test_malformed_file_and_legacy_conflict_never_log_values(configured, caplog):
-    web = configured()
-    path = settings(web).runtime_settings_env_path
-    write_runtime_env(path, {'PRODUCTION_LINES_JSON':'secret-conflict'})
-    assert item(web.report(worker(web)), 'PRODUCTION_LINES_JSON')['valid']
-    path.write_text('SMTP_PASSWORD="secret-unclosed\n')
-    web.runtime.poll()
-    report = web.report(worker(web))
-    assert not web.runtime.inspect()[1].error
-    assert 'secret-unclosed' not in json.dumps(report) + caplog.text
-    assert 'secret-conflict' not in json.dumps(report) + caplog.text
-
-
 def test_invalid_hot_configuration_keeps_last_usable_runtime(configured):
     web = configured()
     previous = web.runtime.inspect()[0]
@@ -183,7 +140,7 @@ def test_sensitive_values_urls_and_digests_never_leave_api(configured):
                'FILE_HTTP_COOKIE': 'secret-cookie', 'FILE_HTTP_AUTHORIZATION': 'secret-auth',
                'SMTP_PASSWORD': 'secret-smtp'}
     web = configured(secrets)
-    assert 'digest' not in json.dumps(web.observed('heartbeat-owner'))
+    assert 'digest' not in json.dumps(web.observed())
     app = embedded_app()
     app.include_router(router)
     app.dependency_overrides[require_user] = lambda: {'role': 'admin'}
@@ -225,14 +182,6 @@ def test_diagnostic_failure_is_sanitized(configured):
 
 
 
-def test_loader_preserves_dotenv_disable_switch(tmp_path):
-    (tmp_path / 'data').mkdir()
-    (tmp_path / '.env').write_text('VALUE=base\n')
-    (tmp_path / 'data/settings.env').write_text('VALUE=saved\n')
-    values, sources, errors = load_environment(tmp_path, {'PYTHON_DOTENV_DISABLED': 'true', 'VALUE': 'process'})
-    assert values['VALUE'] == 'process' and sources['VALUE'] == 'process' and not errors
-
-
 def test_health_never_exposes_internal_configuration_fingerprints(configured):
     import anyio
     from app.main import health
@@ -256,12 +205,12 @@ def test_worker_heartbeat_uses_its_own_snapshot_and_diagnostic_failure_is_isolat
     runtime = make_application_runtime(coordination=SimpleNamespace(
         task_counts=lambda: {}, renew=lambda *args, **kwargs: saved.append(kwargs['status']) or True),
         configuration_runtime=background.runtime, configuration_diagnostics=background)
-    process = WorkerProcess(background.repository.deployment, runtime=runtime)
+    process = WorkerProcess(runtime)
     process.owner = 'test-worker'
     process._heartbeat()
-    assert saved[-1]['configuration']['version'] == background.observed(process.owner)['version']
-    assert saved[-1]['configuration']['version'] != web.observed(process.owner)['version']
-    background.observed = lambda _: (_ for _ in ()).throw(ValueError('secret-diagnostic-error'))
+    assert saved[-1]['configuration']['version'] == background.observed()['version']
+    assert saved[-1]['configuration']['version'] != web.observed()['version']
+    background.observed = lambda: (_ for _ in ()).throw(ValueError('secret-diagnostic-error'))
     process._heartbeat()
     assert saved[-1]['configuration'] == {'error': '配置快照暂不可用'}
 
@@ -288,14 +237,6 @@ def test_invalid_hot_boolean_never_silently_disables_automation(configured):
         web.repository.update({'automation_enabled':'wrong'}, updated_by='admin')
     web.runtime.poll()
     assert web.runtime.inspect()[0] is before
-
-
-def test_empty_numeric_values_use_default_source_including_inherited_connections(configured):
-    web = configured()
-    write_runtime_env(settings(web).runtime_settings_env_path, {'SMTP_PORT':''})
-    row = item(web.report(worker(web)), 'SMTP_PORT')
-    assert row['saved_source'].startswith('PostgreSQL')
-    assert row['processes']['web']['value'] == settings(web).smtp_port
 
 
 def test_unified_catalog_and_sources_are_compared_without_returning_raw_configuration(configured):

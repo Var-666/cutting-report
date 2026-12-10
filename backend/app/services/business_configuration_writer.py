@@ -1,5 +1,4 @@
 """Isolated PostgreSQL management writes. No file access, resource creation or publication."""
-from collections.abc import Mapping
 
 from app.database.business_configuration import BusinessConfigurationRepository, ConfigurationRecord
 from app.database.source_registry import DatabaseSourceRegistry, SourceConflict
@@ -64,11 +63,6 @@ class BusinessConfigurationWriter:
             del entries[source_id]
             return {'database_sources': list(entries.values())}
         return self.repository.mutate(change, updated_by=updated_by)
-
-    def set_bindings(self, *, changes: Mapping[str, str], updated_by: str) -> ConfigurationRecord:
-        if set(changes) - {'worker_source_key', 'file_source_key', 'dispatch_source_key'}:
-            raise ValueError('不支持的共享数据源绑定')
-        return self.repository.update(changes, updated_by=updated_by)
 
     def save_lines(self, catalog: ProductionLineCatalog, *, expected_revision: int, updated_by: str) -> ConfigurationRecord:
         if type(expected_revision) is not int or expected_revision < 1:

@@ -91,15 +91,17 @@ def test_database_unavailable_is_explicit_and_recovery_keeps_state(postgres_stat
     from fastapi.testclient import TestClient
     from psycopg_pool import PoolTimeout
     import app.main as web
+    from app.runtime.application import build_runtime
     from app.worker import WorkerProcess
     database, cfg, _ = postgres_state
     deployment = verified_deployment(cfg)
     app = web.create_app(deployment)
     user = new_user(UserRepository(database))
-    worker = WorkerProcess(deployment)
+    runtime = build_runtime(deployment, role='worker')
+    worker = WorkerProcess(runtime)
     admin_options = postgres_admin_options()
-    worker.start()
     try:
+        worker.start()
         with TestClient(app) as client, psycopg.connect(**admin_options,autocommit=True) as admin:
             admin.execute(sql.SQL('ALTER DATABASE {} CONNECTION LIMIT 0').format(sql.Identifier(cfg.postgres_database)))
             try:
@@ -129,7 +131,10 @@ def test_database_unavailable_is_explicit_and_recovery_keeps_state(postgres_stat
             app.state.runtime.worker_status_reader._next_read = 0
             assert client.get('/api/v1/health').status_code == 200
     finally:
-        worker.stop()
+        try:
+            worker.stop()
+        finally:
+            runtime.close()
 
 
 def test_expired_snapshot_cleanup_does_not_wait_on_another_line_publication(postgres_state):

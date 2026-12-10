@@ -12,7 +12,6 @@ from time import monotonic, time
 from zoneinfo import ZoneInfo
 
 from app.runtime.configuration_operations import process_deployment
-from app.deployment_configuration import DeploymentConfiguration
 from app.core.sql_capacity import sql_identity
 from app.database.coordination import CONSUMER_INSTANCE, CONSUMER_LEASE, periodic_analysis_task
 from app.modules.welding.service import WeldingService
@@ -21,7 +20,7 @@ from app.database.postgres import ExecutionLeaseLost, execution_scope
 from psycopg import Error as PostgresError
 
 from app.core.operations_logging import event, operation_context
-from app.runtime.application import ApplicationRuntime, build_runtime
+from app.runtime.application import ApplicationRuntime
 from app.runtime.database import database_context
 from app.runtime.production_lines import LineBackgroundLifecycle, TaskSourceUnavailable
 from app.modules.reports.analysis.llm import background_llm_work, generation_priority
@@ -39,9 +38,8 @@ class WorkerProcess:
     DEFERRED_SCAN_SECONDS = 5
     lease_name = CONSUMER_LEASE
 
-    def __init__(self, configuration: DeploymentConfiguration, runtime: ApplicationRuntime | None = None) -> None:
-        self._owns_runtime = runtime is None
-        self.runtime = runtime or build_runtime(configuration, role="worker")
+    def __init__(self, runtime: ApplicationRuntime) -> None:
+        self.runtime = runtime
         self.settings = self.runtime.configuration_runtime.inspect()[0].services.settings
         self.repository = self.runtime.coordination
         self.owner = None
@@ -125,10 +123,7 @@ class WorkerProcess:
         status['analysis_capacity'] = self.settings.consumer_analysis_concurrency
         status["device_ids"] = list(context.lines)
         status["sql_resources"] = context.database_sources.capacity.status(context.database_sources.configs())
-        try:
-            status["configuration"] = self.runtime.configuration_diagnostics.observed(owner)
-        except (OSError, ValueError, RuntimeError):
-            status["configuration"] = {"error": "配置快照暂不可用"}
+        status["configuration"] = self.runtime.configuration_diagnostics.heartbeat()
         if not self.repository.renew(self.lease_name, owner, ttl=self.LEASE_SECONDS, status=status):
             raise ExecutionLeaseLost("Worker 租约失效，停止提交新任务")
         self._next_heartbeat = monotonic() + 5
@@ -313,28 +308,19 @@ class WorkerProcess:
             return
         self._closed = True
         self.request_stop()
-        deadline = monotonic() + 5
         if self.report_worker:
-            self.report_worker.stop(5 if self._owns_runtime else None)
-        operations_stopped = self.operations.stop(max(0, deadline - monotonic()) if self._owns_runtime else None)
-        analysis_stopped = self.analysis.stop(max(0, deadline - monotonic()) if self._owns_runtime else None)
-        if not self._owns_runtime:
-            for thread in (*self.operations.threads, *self.analysis.threads):
-                thread.join()
-        try:
-            report_stopped = not self.report_worker or not any(thread.is_alive() for thread in self.report_worker._threads())
-            if self.owner and operations_stopped and analysis_stopped and report_stopped:
-                try:
-                    with self.scope():
-                        self._flush_completions()
-                    self.repository.release(self.lease_name, self.owner)
-                except ExecutionLeaseLost:
-                    logger.debug("Consumer shutdown skipped a write after ownership changed")
-        finally:
-            if self._owns_runtime:
-                threads = (*self.operations.threads, *self.analysis.threads,
-                           *(self.report_worker._threads() if self.report_worker else ()))
-                self.runtime.close(after=threads)
+            self.report_worker.stop(timeout=None)
+        for executor in (self.operations, self.analysis):
+            executor.stop(timeout=None)
+        for thread in (*self.operations.threads, *self.analysis.threads):
+            thread.join()
+        if self.owner:
+            try:
+                with self.scope():
+                    self._flush_completions()
+                self.repository.release(self.lease_name, self.owner)
+            except ExecutionLeaseLost:
+                logger.debug("Consumer shutdown skipped a write after ownership changed")
 
 
 def main() -> int:

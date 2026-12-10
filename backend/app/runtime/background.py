@@ -23,9 +23,9 @@ class BackgroundWorker:
     def __init__(self, deployment: DeploymentConfiguration, stop: Event) -> None:
         self.runtime = build_runtime(deployment, role='worker')
         self.stop = stop
-        self.scheduler = SchedulerProcess(deployment, self.runtime)
-        self.consumer = WorkerProcess(deployment, self.runtime)
-        self.automation = AutomationProcess(deployment, self.runtime)
+        self.scheduler = SchedulerProcess(self.runtime)
+        self.consumer = WorkerProcess(self.runtime)
+        self.automation = AutomationProcess(self.runtime)
         self.components: tuple[tuple[str, Component], ...] = (
             ('scheduler', self.scheduler), (CONSUMER_LEASE, self.consumer), ('automation', self.automation),
         )

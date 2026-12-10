@@ -17,7 +17,7 @@
 
 默认访问地址为 **[http://127.0.0.1:8088](http://127.0.0.1:8088)**，请按实际 HTTPS 代理与 Cookie 配置访问，首次打开时创建本地管理员。
 
-应用由 Web、Scheduler、Consumer 和 Automation 四个独立进程组成，应用容器内每种角色一个。PostgreSQL 是必需的应用状态库，演示模式也需要它。内网离线安装参阅 [离线部署说明](docs/deployment/OFFLINE_DOCKER部署说明.md)。
+应用由 Web 和 Worker 两个进程组成。Scheduler、Consumer 和 Automation 在 Worker 进程内运行。PostgreSQL 是必需的应用状态库，演示模式也需要它。内网离线安装参阅 [离线部署说明](docs/deployment/OFFLINE_DOCKER部署说明.md)。
 
 ## 技术栈
 

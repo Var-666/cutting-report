@@ -168,7 +168,7 @@ def test_role_diagnostics_include_all_snapshots_and_public_health_never_leaks_fi
         for role in CLASSES:
             owner=queue.acquire('worker:consumer' if role=='worker' else role,ttl=30)
             queue.renew('worker:consumer' if role=='worker' else role,owner,ttl=30,status={'report_alive':True,'scheduler_alive':True,'automation_alive':True,'email_alive':True,
-                'configuration':runtime.configuration_diagnostics.observed(owner)})
+                'configuration':runtime.configuration_diagnostics.observed()})
         status=WorkerStatusReader(database).status()
         assert background_ready(status)
         report=runtime.configuration_diagnostics.report(status)

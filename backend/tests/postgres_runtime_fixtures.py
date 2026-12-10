@@ -23,9 +23,11 @@ def _run_worker_process(cfg, ready, stop, results):
     def forbidden(*args, **kwargs):
         raise AssertionError('formal Worker must never open SQLite')
     sqlite3.connect = forbidden
+    from app.runtime.application import build_runtime
     from app.worker import WorkerProcess
     worker_settings_with_fake_model(cfg)
-    worker = WorkerProcess(deployment_for_fixture(cfg))
+    runtime = build_runtime(deployment_for_fixture(cfg), role='worker')
+    worker = WorkerProcess(runtime)
     try:
         worker.start()
         assert 'app.database.sqlite_history' not in sys.modules
@@ -36,4 +38,7 @@ def _run_worker_process(cfg, ready, stop, results):
     except BaseException as exc:
         results.put(type(exc).__name__ + ': ' + str(exc))
     finally:
-        worker.stop()
+        try:
+            worker.stop()
+        finally:
+            runtime.close()

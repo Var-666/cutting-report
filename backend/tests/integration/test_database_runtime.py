@@ -10,7 +10,6 @@ from fastapi.testclient import TestClient
 from app.api import database
 from app.api.runtime import CurrentSettings, application_state, request_settings, runtime_state
 from app.models.configuration_contracts import ReportCacheConfiguration
-from app.models.database_sources import DatabaseSourceRequest
 from app.runtime.application import ApplicationRuntime, build_runtime
 from app.runtime.database import DatabaseServices
 from app.services.runtime_settings_store import read_runtime_env, write_runtime_env
@@ -96,31 +95,6 @@ def test_report_cache_write_failure_keeps_file_and_published_services(environmen
     assert error.value.status_code == 503
     assert runtime.database_runtime.current_context is original
     assert not cfg.runtime_settings_env_path.exists()
-
-
-def test_report_cache_policy_reaches_all_background_roles_at_new_operation_boundary(environment, postgres_state):
-    from app.models.configuration_contracts import ReportCacheConfiguration
-    cfg, web = environment
-    roles = [build_runtime(verified_deployment(state_settings(cfg, postgres_state)), role=role)
-             for role in ('scheduler', 'worker', 'automation')]
-    original = [database_context(runtime) for runtime in roles]
-    try:
-        database.save_report_cache_configuration(ReportCacheConfiguration(
-            current_seconds=97, history_seconds=777, query_seconds=0, refresh_seconds=41), request(web), ADMIN)
-        for runtime, before in zip(roles, original):
-            assert runtime.database_runtime.current_context is before
-            advance(runtime)
-            updated = database_context(runtime)
-            assert before.settings.leadership_report_cache_seconds == 600
-            assert updated.settings.leadership_report_cache_seconds == 97
-            assert updated.settings.leadership_report_history_cache_seconds == 777
-            assert updated.settings.report_data_cache_seconds == 0
-            assert updated.settings.report_background_refresh_seconds == 41
-            observed = runtime.configuration_diagnostics.observed('test-owner')
-            assert observed
-    finally:
-        for runtime in roles:
-            runtime.close()
 
 
 def test_runtime_graph_uses_fixed_repositories_and_immutable_snapshot(environment):
@@ -234,21 +208,11 @@ def test_worker_sees_same_published_values_but_diagnostics_does_not_reload(postg
     advance(worker)
     assert database_context(worker).settings.effective_data_source_mode == 'sqlserver'
     monkeypatch.setattr(web.database_runtime, 'snapshot', lambda: pytest.fail('diagnostics cannot reload'))
-    observed = worker.configuration_diagnostics.observed('worker-owner')
+    observed = worker.configuration_diagnostics.observed()
     report = web.configuration_diagnostics.report({'state': 'running', 'owner': 'worker-owner', 'configuration': observed})
     assert worker.configuration_runtime.status.hot_revision == 2
     assert 'private' not in str(report)
     worker.close()
-
-
-@pytest.mark.parametrize('values', [{'PRODUCTION_LINES_JSON': 'bad'}, {'DATABASE_SOURCES_JSON': 'bad'},
-                                    {'LLM_MODEL': 'x' * 257}, {'REPORT_DATA_CACHE_SECONDS': '-1'}])
-def test_invalid_legacy_file_never_changes_verified_publication(environment, values):
-    cfg, state = environment
-    old = database_context(state)
-    write_runtime_env(cfg.runtime_settings_env_path, values)
-    advance(state)
-    assert database_context(state) is old and state.configuration_runtime.error is None
 
 
 def test_failed_candidate_keeps_running_graph_after_successful_commit(environment, monkeypatch):
@@ -267,22 +231,6 @@ def test_failed_candidate_keeps_running_graph_after_successful_commit(environmen
     advance(state)
     assert state.configuration_runtime.status.hot_revision == 2
     assert not cfg.runtime_settings_env_path.exists()
-
-
-def test_replaced_mysql_client_lives_until_last_operation_reference_is_released(postgres_state, tmp_path):
-    cfg = configuration(tmp_path, welding=True)
-    runtime = build_runtime(verified_deployment(state_settings(cfg,postgres_state)), role='web')
-    try:
-        with runtime.configuration_runtime.acquire() as held:
-            old = held.services
-            client = old.lines['welding'].service.repository.client
-            body = DatabaseSourceRequest.model_validate({**old.database_sources.get('welding-production').model_dump(), 'host': 'new.test'})
-            runtime.configuration_writer.save_source(body, updated_by='fixture-admin')
-            advance(runtime)
-            assert not client._closed
-        assert client._closed
-    finally:
-        runtime.close()
 
 
 def test_shared_connection_edits_merge_once_and_conflicts_do_not_publish(postgres_state, tmp_path):

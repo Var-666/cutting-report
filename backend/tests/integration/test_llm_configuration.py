@@ -1,6 +1,8 @@
 from tests.admin_configuration_fixtures import mount_lease, observe, role_runtime
 from tests.web_fixtures import embedded_app
 from datetime import date
+from itertools import count
+from threading import Event
 
 import httpx
 import pytest
@@ -11,10 +13,12 @@ from app.api.auth import require_user
 from app.api.configuration import llm_configuration_service, router
 from app.main import safe_connection_validation
 from app.models.configuration_contracts import LlmCatalogRequest, LlmConfigurationRequest
+from app.runtime.background import BackgroundWorker
 from app.services import llm_configuration
 from app.services.llm_configuration import LlmConfigurationService, ModelCatalogError
 from tests.line_fixtures import configuration
 from tests.postgres_fixtures import state_settings
+from tests.verified_role_fixtures import verified_deployment
 
 
 @pytest.fixture
@@ -122,11 +126,13 @@ def test_model_configuration_http_requires_admin_and_redacts_validation(service)
     assert service.writer.repository.read().configuration.llm_model == "selected"
 
 
-def test_model_change_updates_each_process_and_keeps_old_operations_and_caches(postgres_state, service):
+def test_model_change_updates_web_and_worker_and_keeps_old_operations_and_caches(postgres_state, service, monkeypatch):
     from app.modules.reports.analysis.service import PROMPT_VERSION
 
     settings = state_settings(service.settings, postgres_state)
-    runtimes = [role_runtime(settings, role=role) for role in ("web", "worker", "scheduler", "automation")]
+    worker = BackgroundWorker(verified_deployment(settings), Event()).runtime
+    monkeypatch.setattr(worker.configuration_runtime, '_clock', count(0, 10).__next__)
+    runtimes = (role_runtime(settings), worker)
     try:
         previous = [observe(runtime) for runtime in runtimes]
         retained_leases = [runtime.configuration_runtime.reserve() for runtime in runtimes]
@@ -168,7 +174,7 @@ def test_model_change_updates_each_process_and_keeps_old_operations_and_caches(p
             assert client.get("/api/v1/configuration/llm").json()["data"]["active_model"] == "new-model"
         assert not result["restart_required"] and result["active_model"] == "old-model"
         assert runtimes[1].database_runtime.current_context is previous[1]
-        observed = runtimes[1].configuration_diagnostics.observed("test-consumer")
+        observed = runtimes[1].configuration_diagnostics.observed()
         assert runtimes[1].database_runtime.current_context is previous[1], "diagnostics must not publish configuration"
         pending = runtimes[0].configuration_diagnostics.report({
             "state": "running", "owner": "test-consumer", "configuration": observed,
@@ -200,7 +206,7 @@ def test_model_change_updates_each_process_and_keeps_old_operations_and_caches(p
         assert reused['generated_at'] == '2026-11-11T10:00:00+08:00'
         effective = runtimes[0].configuration_diagnostics.report({
             "state": "running", "owner": "test-consumer",
-            "configuration": runtimes[1].configuration_diagnostics.observed("test-consumer"),
+            "configuration": runtimes[1].configuration_diagnostics.observed(),
         })
         assert next(row for row in effective["items"] if row["key"] == "LLM_MODEL")["processes"]["worker"]["matches_saved"]
         current = LlmConfigurationService(fresh.settings, runtimes[0].configuration_writer)
