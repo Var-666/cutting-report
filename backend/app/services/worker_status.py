@@ -23,7 +23,7 @@ def public_status(status):
 
 
 def role_ready(role, status):
-    if status.get('state') != 'running' or status.get('stalled_workers'): return False
+    if status.get('state') != 'running' or status.get('stalled_workers') or status.get('draining'): return False
     if role == 'scheduler': return bool(status.get('scheduler_alive'))
     if role == 'automation': return bool(status.get('automation_alive') and status.get('email_alive'))
     return bool(status.get('report_alive') and status.get('queue', {}).get('available') is not False)
@@ -39,6 +39,16 @@ def role_health(settings, role):
             status = CoordinationRepository(database).worker_status(role)
         print(json.dumps({k:v for k,v in status.items() if k!='configuration'},ensure_ascii=False))
         return 0 if role_ready(role,status) else 1
+    except (PostgresError, OSError):
+        return 1
+
+
+def worker_health(settings):
+    try:
+        with PostgresDatabase(settings) as database:
+            status = WorkerStatusReader(database).status()
+        print(json.dumps(public_status(status), ensure_ascii=False))
+        return 0 if background_ready(status) else 1
     except (PostgresError, OSError):
         return 1
 

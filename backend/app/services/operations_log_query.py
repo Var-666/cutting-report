@@ -7,6 +7,7 @@ import stat
 from typing import Any, Literal, overload, TypedDict
 
 from app.core.operations_logging import MAX_FILE_BYTES, MAX_INSTANCES, log_instance_suffix, log_paths, log_root
+from app.database.coordination import CONSUMER_INSTANCE
 from app.models.operations import LogFilters, LogRecord, LogSelection
 
 MAX_SCAN_BYTES = 64 * 1024 * 1024
@@ -68,9 +69,12 @@ class OperationsLogQuery:
         entries = []
         try:
             for path in log_paths(self.root):
-                if role and not path.name.startswith(role + '-'):
-                    continue
-                if suffix and not path.name.partition('.jsonl')[0].endswith('-' + suffix):
+                base = path.name.partition('.jsonl')[0]
+                shared = (base == 'worker-' + log_instance_suffix(CONSUMER_INSTANCE)
+                          and role in (None, 'scheduler', 'automation')
+                          and filters.instance_id in (None, 'scheduler', 'automation'))
+                if not shared and ((role and not base.startswith(role + '-'))
+                                   or (suffix and not base.endswith('-' + suffix))):
                     continue
                 try:
                     entries.append((path.stat(follow_symlinks=False).st_mtime, path))

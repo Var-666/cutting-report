@@ -57,7 +57,7 @@ class BoundedExecutor:
                 self._slots.release()
                 self._queue.task_done()
 
-    def stop(self, timeout: float = 5) -> bool:
+    def stop(self, timeout: float | None = 5) -> bool:
         with self._lock:
             self._stopped = True
             futures = tuple(self._futures)

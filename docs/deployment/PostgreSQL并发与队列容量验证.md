@@ -1,6 +1,6 @@
 # PostgreSQL 并发与队列容量验证
 
-2026-11-04，P1～P7 稳定性收尾。保留现有连接池、租约、提交围栏和队列实现；本轮只修复 API contracts CI，并增加必要的定向验证。部署方式与总连接预算见[四角色部署说明](WEB_WORKER进程隔离升级说明.md)。
+2026-11-04，P1～P7 稳定性收尾。保留现有连接池、租约、提交围栏和队列实现；本轮只修复 API contracts CI，并增加必要的定向验证。部署方式与总连接预算见[应用进程部署说明](WEB_WORKER进程隔离升级说明.md)。
 
 ## API contracts CI
 
@@ -25,7 +25,7 @@ Python 3.12、uv 0.13.6 及 `backend/uv.lock` 保持不变；本地实际 Python
 
 上述正常场景 PoolTimeout、循环错误、错误租约过期、错误恢复和重复领取均为 0；正常采样未见行锁等待。任务结束连接全部归还、等待队列为 0，无本实例持续超过 1 秒的 idle in transaction，进程退出后其 PG backend PID 全部消失。三实例任务并行达到 45，SQL/单源/单产线峰值均为 1，模型和 PDF 峰值各 1，符合该场景全局 SQL 2、单源/产线 1、模型 2（后台保留原额度）、PDF 1 的共享限制。
 
-表中三实例观测属于 2026-11-04 历史测试。现行部署固定为一个 Consumer，默认每进程最多 4 个 PostgreSQL 连接。Web、Scheduler、Consumer 和 Automation 合计 16，另预留探针和维护连接。
+表中三实例观测属于 2026-11-04 历史测试。当前部署的 Web 和 Worker 各有一个上限默认 4 的 PostgreSQL 池，总上限为 8，另预留探针和维护连接。Worker 内的 Scheduler、Consumer 和 Automation 共用 Worker 的池。
 
 ## 锁竞争与故障注入
 

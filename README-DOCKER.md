@@ -83,7 +83,7 @@ docker save -o cutting-report-image-amd64.tar cutting-report:local
 
 ## 健康检查与运行依赖
 
-`app` 的容器健康探针要求 Web、PostgreSQL 和后台角色全部就绪。HTTP 健康接口仍用 `background_ready` 单独表示后台状态。任一角色进程意外退出时，应用退出，由 Docker 重启整个应用容器：
+`app` 的容器健康探针要求 Web、PostgreSQL 和后台角色全部就绪。HTTP 健康接口仍用 `background_ready` 单独表示后台状态。Web 或 Worker 意外退出时，应用退出，由 Docker 重启整个应用容器：
 
 ```bash
 docker compose ps

@@ -4,11 +4,11 @@
 
 ## 连接与账号
 
-状态库与生产SQL Server/MySQL分开，不登记在`DATABASE_SOURCES_JSON`。运行四角色只用`cutting_app`，维护工具显式使用`cutting_migrator`；初始化管理员只用于首次建库。三个密码不同，运行账号无DDL/SUPERUSER/CREATEDB/CREATEROLE权限。
+状态库与生产SQL Server/MySQL分开，不登记在`DATABASE_SOURCES_JSON`。Web 和 Worker 使用`cutting_app`，维护工具显式使用`cutting_migrator`；初始化管理员只用于首次建库。三个密码不同，运行账号无DDL/SUPERUSER/CREATEDB/CREATEROLE权限。
 
-配置使用`POSTGRES_HOST/PORT/DATABASE/USER/PASSWORD`及已有池参数。部署进程环境优先于根 `.env`，普通角色不读取 `data/settings.env`，PG配置为冷配置，修改后重建四角色。已有PG卷不会因修改`.env`而自动更改数据库账号密码。
+配置使用`POSTGRES_HOST/PORT/DATABASE/USER/PASSWORD`及已有池参数。部署进程环境优先于根 `.env`，普通角色不读取 `data/settings.env`，PG配置为冷配置，修改后重建 Web 和 Worker。已有PG卷不会因修改`.env`而自动更改数据库账号密码。
 
-默认Compose项目`cutting-report`保留`postgres_data`及data/reports/logs卷；PostgreSQL 18挂载到`/var/lib/postgresql`且不公开5432端口。每角色独立有界池，同机共享文件卷；容量与探针见[后台进程说明](WEB_WORKER进程隔离升级说明.md)。
+默认Compose项目`cutting-report`保留`postgres_data`及data/reports/logs卷；PostgreSQL 18挂载到`/var/lib/postgresql`且不公开5432端口。Web 与 Worker 各有一个有界池，同机共享文件卷；容量与探针见[后台进程说明](WEB_WORKER进程隔离升级说明.md)。
 
 ## 初始化与追加Schema
 
@@ -29,7 +29,7 @@ docker compose -f compose.yaml -f compose.offline.yaml run --rm --no-deps -T mig
 
 ## 备份与回退
 
-需要一致恢复点时，先停本项目四个应用角色，保存同批配置、完整data/reports/logs文件卷及旧程序/镜像，不操作其他项目：
+需要一致恢复点时，先停止本项目全部应用进程，保存同批配置、完整data/reports/logs文件卷及旧程序/镜像，不操作其他项目：
 
 ```bash
 docker compose stop app

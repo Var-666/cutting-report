@@ -1,4 +1,4 @@
-"""Run the four application roles together under one supervisor."""
+"""Supervise the Web and background Worker processes."""
 from __future__ import annotations
 
 import argparse
@@ -20,9 +20,7 @@ def role_commands(host: str) -> dict[str, tuple[str, ...]]:
     return {
         'web': (python, '-m', 'uvicorn', 'app.main:app', '--factory', '--app-dir', 'backend',
                 '--host', host, '--port', str(HTTP_PORT), '--workers', '1'),
-        'scheduler': (python, '-m', 'app.scheduler'),
         'worker': (python, '-m', 'app.worker'),
-        'automation': (python, '-m', 'app.automation_worker'),
     }
 
 

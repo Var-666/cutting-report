@@ -31,7 +31,7 @@ def test_native_launcher_delegates_startup_and_health_to_the_shared_entrypoint(t
 
 def test_supervisor_starts_exactly_one_consumer_and_uses_the_fixed_web_port():
     commands = docker_runtime.role_commands('127.0.0.1')
-    assert set(commands) == {'web', 'scheduler', 'worker', 'automation'}
+    assert set(commands) == {'web', 'worker'}
     assert commands['worker'] == (sys.executable, '-m', 'app.worker')
     assert commands['web'][-6:] == ('--host', '127.0.0.1', '--port', '8000', '--workers', '1')
 

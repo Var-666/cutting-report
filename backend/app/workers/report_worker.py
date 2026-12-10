@@ -76,12 +76,12 @@ class ReportWorker:
         with self.execution_context():
             handler()
 
-    def stop(self) -> None:
+    def stop(self, timeout: float | None = 5) -> None:
         self.stop_event.set()
-        deadline = monotonic() + 5
+        deadline = monotonic() + timeout if timeout is not None else None
         for thread in self._threads():
             if thread.ident is not None:
-                thread.join(timeout=max(0, deadline - monotonic()))
+                thread.join(timeout=max(0, deadline - monotonic()) if deadline is not None else None)
         remaining = [thread.name for thread in self._threads() if thread.is_alive()]
         if remaining:
             logger.warning("background workers still running after shutdown timeout: %s", remaining)

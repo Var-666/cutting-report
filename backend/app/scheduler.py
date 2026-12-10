@@ -1,11 +1,10 @@
-"""Single production-period Scheduler; never consumes business tasks."""
+"""Production-period scheduling component and its diagnostic probe."""
 from __future__ import annotations
 import argparse
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 import logging
-import signal
 from threading import Event
 from time import monotonic, time
 from zoneinfo import ZoneInfo
@@ -13,11 +12,10 @@ from zoneinfo import ZoneInfo
 from app.runtime.configuration_operations import process_deployment
 from app.deployment_configuration import DeploymentConfiguration
 from app.database.postgres import execution_scope, ExecutionLeaseLost
-from app.core.operations_logging import configured_logging, event
-from app.runtime.application import build_runtime
+from app.core.operations_logging import event
+from app.runtime.application import ApplicationRuntime, build_runtime
 from app.runtime.database import database_context
 from app.modules.reports.provider import report_providers
-from app.services.operations_service import OperationsCollector
 from app.services.worker_status import role_health
 
 logger = logging.getLogger(__name__)
@@ -32,14 +30,14 @@ class _Schedule:
 class SchedulerProcess:
     LEASE_SECONDS = 30
 
-    def __init__(self, configuration: DeploymentConfiguration, runtime=None):
+    def __init__(self, configuration: DeploymentConfiguration, runtime: ApplicationRuntime | None = None):
+        self._owns_runtime = runtime is None
         self.runtime = runtime or build_runtime(configuration, role='scheduler')
         self.settings = self.runtime.configuration_runtime.inspect()[0].services.settings
         self.repository = self.runtime.coordination
         self.owner = None
         self.stop_event = Event()
         self._closed = False
-        self.operations_collector: OperationsCollector | None = None
         self._next_heartbeat = 0.0
         self._next_due = {}
         self._reconciled = {}
@@ -53,18 +51,21 @@ class SchedulerProcess:
             raise ExecutionLeaseLost('Scheduler 未持有执行租约')
         return execution_scope(self.runtime.database, 'scheduler', owner)
 
-    def start(self):
+    def acquire(self) -> None:
         self.owner = self.repository.acquire('scheduler', ttl=self.LEASE_SECONDS)
         if self.owner is None:
-            self.stop()
             raise RuntimeError('已有有效 Scheduler 租约')
+
+    def start(self):
+        if self.owner is None:
+            self.acquire()
         self._heartbeat()
 
     def _heartbeat(self):
         owner = self.owner
         if owner is None:
             raise ExecutionLeaseLost('Scheduler 未持有执行租约')
-        status = {'scheduler_alive': True, 'stalled_workers': []}
+        status = {'scheduler_alive': True, 'stalled_workers': [], 'draining': self.stop_event.is_set()}
         try:
             status['configuration'] = self.runtime.configuration_diagnostics.observed(owner)
         except (OSError, ValueError, RuntimeError):
@@ -162,27 +163,15 @@ class SchedulerProcess:
         try:
             if self.owner: self.repository.release('scheduler', self.owner)
         finally:
-            if self.operations_collector:
-                self.operations_collector.stop()
-            self.runtime.close()
+            if self._owns_runtime:
+                self.runtime.close()
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument('--health', action='store_true')
-    args = parser.parse_args()
-    deployment = process_deployment()
-    if args.health: return role_health(deployment, 'scheduler')
-    process = SchedulerProcess(deployment)
-    settings = process.settings
-    with configured_logging(settings.logs_dir, 'scheduler', 'scheduler', settings.operations_log_retention_days) as logs:
-        collector = process.runtime.operations.collect(logs)
-        process.operations_collector = collector
-        for signum in (signal.SIGTERM, signal.SIGINT):
-            signal.signal(signum, lambda *_: process.stop_event.set())
-        with collector:
-            process.run()
-    return 0
+def main() -> int:
+    parser = argparse.ArgumentParser(description='检查 Scheduler 逻辑职责的租约及工作状态')
+    parser.add_argument('--health', action='store_true', required=True)
+    parser.parse_args()
+    return role_health(process_deployment(), 'scheduler')
 
 
 if __name__ == '__main__':
