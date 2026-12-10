@@ -16,6 +16,7 @@ from app.configuration_loader import ENV_FIELDS, configuration_value
 from app.configuration_sources import load_environment, resolve_external_settings
 from app.device_config import load_line_catalog
 from app.modules.automation.runtime import AutomationRuntime, HOT_SETTINGS, validate_automation_settings
+from app.modules.reports.cache_policy import valid_reconcile_hour
 from app.runtime.database import DatabaseRuntime, DATABASE_FIELDS, DATABASE_DIAGNOSTIC_KEYS, validate_sources
 from pydantic import ValidationError
 
@@ -122,7 +123,7 @@ def validate_values(settings: Settings, values: dict) -> set[str]:
         ZoneInfo(settings.timezone)
     except (ValueError, ZoneInfoNotFoundError):
         invalid.add("APP_TIMEZONE")
-    if not 0 <= settings.leadership_report_reconcile_hour <= 23:
+    if not valid_reconcile_hour(settings.leadership_report_reconcile_hour):
         invalid.add("LEADERSHIP_REPORT_RECONCILE_HOUR")
     if settings.file_source_mode not in {"disabled", "local", "http", "mock"}:
         invalid.add("FILE_SOURCE_MODE")

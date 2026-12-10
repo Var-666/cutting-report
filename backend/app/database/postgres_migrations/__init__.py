@@ -7,7 +7,9 @@ from typing import LiteralString
 from app.database.postgres import StateConnection
 
 DIRECTORY = Path(__file__).parent
-VERSIONS = ('001_initial', '002_runtime', '003_consumer_scaling', '004_legacy_workshop_audits', '005_dispatch_file_location', '006_dispatch_completion', '007_sso_requests', '008_database_monitors', '009_analysis_delivery', '010_operations', '011_operations_projection', '012_database_monitor_evidence', '013_operations_data_quality', '014_pdm_catalog_snapshots', '015_dispatch_uploaded_file_name', '016_automation_report_window')
+P2_VERSIONS = ('001_initial', '002_runtime', '003_consumer_scaling', '004_legacy_workshop_audits', '005_dispatch_file_location', '006_dispatch_completion', '007_sso_requests', '008_database_monitors', '009_analysis_delivery', '010_operations', '011_operations_projection', '012_database_monitor_evidence', '013_operations_data_quality', '014_pdm_catalog_snapshots', '015_dispatch_uploaded_file_name', '016_automation_report_window')
+P3_MIGRATION = '017_business_configuration'
+VERSIONS = (*P2_VERSIONS, P3_MIGRATION)
 # Serializes schema installation and stopped-Consumer maintenance; released by transaction/OS exit.
 MIGRATION_LOCK = 740314001
 
@@ -22,7 +24,7 @@ def prepare_consumers(database) -> dict:
         if connection.execute('SELECT current_user AS name').fetchone()['name'] != 'cutting_migrator':
             raise MigrationError('Consumer切换必须显式使用cutting_migrator')
         connection.execute('SELECT pg_advisory_xact_lock(%s)', (MIGRATION_LOCK,))
-        validate_schema(connection)
+        validate_runtime_schema(connection)
         leases = connection.execute("""SELECT name,expires_at,
             EXTRACT(EPOCH FROM clock_timestamp())::double precision AS observed_at
             FROM process_leases WHERE name='worker' OR name LIKE 'worker:%' FOR UPDATE""").fetchall()
@@ -66,21 +68,49 @@ def catalog(connection: StateConnection) -> dict:
 
 
 def validate_schema(connection: StateConnection) -> list[dict]:
+    return _validate(connection, VERSIONS, 'schema.json')
+
+
+def validate_predecessor_schema(connection: StateConnection) -> list[dict]:
+    return _validate(connection, P2_VERSIONS, 'schema_016.json')
+
+
+def validate_runtime_schema(connection: StateConnection) -> list[dict]:
+    # Transitional P3 runtime still reads files. Accept only an exact P2 or P3 catalog.
+    if connection.execute("SELECT 1 FROM _postgres_schema_migrations WHERE version=%s",
+                          (P3_MIGRATION,)).fetchone():
+        return validate_schema(connection)
+    return validate_predecessor_schema(connection)
+
+
+def _validate(connection: StateConnection, versions: tuple[str, ...], manifest: str) -> list[dict]:
     if connection.info.server_version // 10000 != 18:
         raise MigrationError('当前 PostgreSQL 基线仅支持已验证的18主版本')
     if connection.execute("SELECT 1 FROM pg_tables WHERE schemaname NOT IN ('app_state','information_schema') AND schemaname NOT LIKE 'pg_%' LIMIT 1").fetchone():
         raise MigrationError('目标数据库包含 app_state 之外的未知业务表，请使用独立空目标库')
     records = connection.execute('SELECT version, checksum FROM _postgres_schema_migrations ORDER BY version').fetchall()
-    expected = [{'version': name, 'checksum': sha256((DIRECTORY / f'{name}.sql').read_bytes()).hexdigest()} for name in VERSIONS]
+    expected = [{'version': name, 'checksum': sha256((DIRECTORY / f'{name}.sql').read_bytes()).hexdigest()} for name in versions]
     if records != expected:
         raise MigrationError('PostgreSQL Schema 版本或已发布脚本校验和不匹配')
     digest = sha256(json.dumps(catalog(connection),sort_keys=True).encode()).hexdigest()
-    if digest != json.loads((DIRECTORY / 'schema.json').read_text())['sha256']:
+    if digest != json.loads((DIRECTORY / manifest).read_text())['sha256']:
         raise MigrationError('PostgreSQL Schema 结构漂移，拒绝迁移数据')
     return records
 
 
-def apply_migrations(database) -> list[dict]:
+def assert_application_stopped(connection: StateConnection) -> None:
+    leases = connection.execute('SELECT to_regclass(%s) AS name', ('app_state.process_leases',)).fetchone()
+    active = leases and leases['name'] and connection.execute(
+        'SELECT 1 FROM process_leases WHERE expires_at > EXTRACT(EPOCH FROM clock_timestamp()) LIMIT 1'
+    ).fetchone()
+    sessions = connection.execute("""SELECT 1 FROM pg_stat_activity
+        WHERE datname=current_database() AND usename='cutting_app' AND pid<>pg_backend_pid() LIMIT 1""").fetchone()
+    if active or sessions:
+        raise MigrationError('检测到运行角色的有效租约或数据库会话，请停止全部应用并等待退出')
+
+
+def apply_migrations(database, *, include_business_configuration: bool = True,
+                     require_stopped: bool = False) -> list[dict]:
     with database.connect() as connection:
         connection.execute('SELECT pg_advisory_xact_lock(%s)', (MIGRATION_LOCK,))
         if connection.execute("SELECT 1 FROM pg_tables WHERE schemaname NOT IN ('app_state','information_schema') AND schemaname NOT LIKE 'pg_%' LIMIT 1").fetchone():
@@ -96,7 +126,13 @@ def apply_migrations(database) -> list[dict]:
         applied = {r['version']: r['checksum'] for r in connection.execute('SELECT version,checksum FROM _postgres_schema_migrations')}
         if set(applied) - set(VERSIONS):
             raise MigrationError('目标 PostgreSQL Schema 高于当前工具版本')
-        for version in VERSIONS:
+        if require_stopped and VERSIONS[-1] not in applied:
+            assert_application_stopped(connection)
+        # Unchanged deployment commands must not install the transitional P3 table.
+        if not include_business_configuration and VERSIONS[-1] in applied:
+            return validate_schema(connection)
+        versions = VERSIONS if include_business_configuration else VERSIONS[:-1]
+        for version in versions:
             script = (DIRECTORY / f'{version}.sql').read_bytes()
             checksum = sha256(script).hexdigest()
             if version in applied:
@@ -105,4 +141,4 @@ def apply_migrations(database) -> list[dict]:
                 continue
             connection.execute(script.decode(), prepare=False)
             connection.execute('INSERT INTO _postgres_schema_migrations VALUES (%s,%s,CURRENT_TIMESTAMP::text)', (version, checksum))
-        return validate_schema(connection)
+        return validate_schema(connection) if include_business_configuration else validate_predecessor_schema(connection)
