@@ -8,10 +8,9 @@ from time import monotonic
 from zoneinfo import ZoneInfo
 
 from app.runtime.configuration_operations import process_deployment
-from app.deployment_configuration import DeploymentConfiguration
 from app.database.postgres import execution_scope, ExecutionLeaseLost
 from app.core.operations_logging import event, operation_context
-from app.runtime.application import ApplicationRuntime, build_runtime
+from app.runtime.application import ApplicationRuntime
 from app.services.worker_status import role_health
 
 logger = logging.getLogger(__name__)
@@ -20,9 +19,8 @@ logger = logging.getLogger(__name__)
 class AutomationProcess:
     LEASE_SECONDS = 30
 
-    def __init__(self, configuration, runtime: ApplicationRuntime | None = None):
-        self._owns_runtime = runtime is None
-        self.runtime = runtime or build_runtime(configuration, role='automation')
+    def __init__(self, runtime: ApplicationRuntime):
+        self.runtime = runtime
         self.settings = self.runtime.configuration_runtime.inspect()[0].services.settings
         self.repository = self.runtime.coordination
         self.automation_service = self.runtime.automation_service
@@ -83,10 +81,7 @@ class AutomationProcess:
         if owner is None:
             raise ExecutionLeaseLost('Automation 未持有执行租约')
         status = {**self.status(), 'draining': self.stop_event.is_set()}
-        try:
-            status['configuration'] = self.runtime.configuration_diagnostics.observed(owner)
-        except (OSError, ValueError, RuntimeError):
-            status['configuration'] = {'error': '配置快照暂不可用'}
+        status['configuration'] = self.runtime.configuration_diagnostics.heartbeat()
         if not self.repository.renew('automation',owner,ttl=self.LEASE_SECONDS,status=status):
             raise ExecutionLeaseLost('Automation 租约失效')
 
@@ -106,15 +101,11 @@ class AutomationProcess:
         if self._closed: return
         self._closed = True
         self.stop_event.set()
-        deadline = monotonic() + 5
         for thread in self.threads:
             if thread.ident is not None:
-                thread.join(max(0, deadline - monotonic()) if self._owns_runtime else None)
-        try:
-            if self.owner and not any(t.is_alive() for t in self.threads): self.repository.release('automation',self.owner)
-        finally:
-            if self._owns_runtime:
-                self.runtime.close(after=tuple(self.threads))
+                thread.join()
+        if self.owner:
+            self.repository.release('automation', self.owner)
 
     def _automation_loop(self) -> None:
         timezone = ZoneInfo(self.settings.timezone)

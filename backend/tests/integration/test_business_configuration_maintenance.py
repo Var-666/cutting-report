@@ -140,18 +140,19 @@ def test_history_refuses_fresh_init_and_precheck_is_read_only(maintenance_pair):
         assert conn.execute('SELECT id FROM llm_usage_totals').fetchall() == [{'id': 1}]
 
 
-def test_permission_failure_leaves_pending_and_retry_verifies_actual_runtime_role(maintenance_pair):
+@pytest.mark.parametrize('privilege', ['DELETE', 'TRIGGER'])
+def test_permission_failure_leaves_pending_and_retry_verifies_actual_runtime_role(maintenance_pair, privilege):
     db, cfg, _ = maintenance_pair
     candidate = BusinessConfiguration.from_settings(cfg)
     pending = _prepare(db, candidate, source='legacy_import')
     with db.connect() as conn:
-        conn.execute('GRANT DELETE ON business_configuration TO cutting_app')
+        conn.execute(f'GRANT {privilege} ON business_configuration TO cutting_app')
     with pytest.raises(MigrationError, match='权限'):
         _finish(db, cfg, pending)
     with pytest.raises(ConfigurationNotVerified):
         BusinessConfigurationRepository(db).read()
     with db.connect() as conn:
-        conn.execute('REVOKE DELETE ON business_configuration FROM cutting_app')
+        conn.execute(f'REVOKE {privilege} ON business_configuration FROM cutting_app')
     assert _finish(db, cfg, _prepare(db, candidate, source='legacy_import'))['state'] == 'verified'
     assert _prepare(db, candidate, source='legacy_import').verified_at
 

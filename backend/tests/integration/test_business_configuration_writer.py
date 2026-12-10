@@ -91,7 +91,7 @@ def test_bound_writer_rolls_back_and_stale_catalog_cannot_overwrite_newer_change
     applied = admin.save_lines(alternate, expected_revision=changed.revision, updated_by='lines')
     assert applied.revision == changed.revision + 1 and applied.configuration.production_lines.default_line_id == 'Cutter02'
     assert admin.save_lines(alternate, expected_revision=applied.revision, updated_by='same') == applied
-    bind = admin.set_bindings(changes={'file_source_key': 'cutting-production'}, updated_by='bindings')
+    bind = repo.update({'file_source_key': 'cutting-production'}, updated_by='bindings')
     assert bind.configuration.file_source_key == 'cutting-production'
     # An omitted credential in a later model-only command preserves the currently stored secret.
     llm = LlmConfigurationRequest(enabled=True, base_url=state.initial.settings.llm_base_url, model='model-two')

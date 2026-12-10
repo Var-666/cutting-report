@@ -109,7 +109,7 @@ def test_queue_observation_counts_only_nonterminal_jobs(state_database, tmp_path
     }
 
 
-def test_health_uses_cached_queue_observation_and_db_failure_is_visible(monkeypatch):
+def test_health_uses_cached_queue_observation_and_db_failure_is_visible():
     class Metadata(IdleMetadata):
         calls = 0
 
@@ -125,6 +125,15 @@ def test_health_uses_cached_queue_observation_and_db_failure_is_visible(monkeypa
     assert metadata.calls == 1, "health reads must not issue blocking database calls"
     worker._observe_queue()
     assert metadata.calls == 1, "database failure observations need a bounded scan interval"
+
+
+def test_programming_errors_in_queue_observation_are_not_treated_as_database_outages():
+    def observe():
+        raise TypeError("unexpected queue observation shape")
+
+    worker = ReportWorker(settings, SimpleNamespace(queue_observation=observe))
+    with pytest.raises(TypeError, match="unexpected queue observation shape"):
+        worker._observe_queue()
 
 
 @pytest.mark.parametrize("value", [0, -1, float("nan"), float("inf"), 86401])

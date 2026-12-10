@@ -1,8 +1,10 @@
 import json
+import os
 
 import pytest
 
 from app.configuration_loader import load_settings
+from app.configuration_sources import load_environment
 from app.device_config import load_line_catalog
 from app.models.database_sources import SOURCE_CONFIGS
 from app.models.sso import account_bindings
@@ -78,3 +80,17 @@ def test_disable_switch_and_missing_files_reuse_original_loader_rules(tmp_path):
     assert load_settings(tmp_path, {}).app_version == 'base'
     assert load_settings(tmp_path, {'APP_VERSION': 'process', 'PYTHON_DOTENV_DISABLED': 'true'}).app_version == 'process'
     assert load_settings(tmp_path, {'PYTHON_DOTENV_DISABLED': 'false'}).app_version == 'runtime'
+
+
+def test_priority_interpolation_null_empty_and_no_environment_mutation(tmp_path):
+    (tmp_path / 'data').mkdir()
+    (tmp_path / '.env').write_text('VALUE=base\nBASE=base\nDERIVED=${BASE}\nONLY_BASE=yes\nNULL\n')
+    (tmp_path / 'data/settings.env').write_text("VALUE='saved'\nLITERAL='${BASE}'\nEMPTY=''\nNULL\n")
+    before = dict(os.environ)
+    values, sources, errors = load_environment(tmp_path, {'VALUE': 'process', 'BASE': 'process'})
+    assert not errors
+    assert values['VALUE'] == 'saved' and sources['VALUE'] == 'data/settings.env'
+    assert values['BASE'] == values['DERIVED'] == 'process'
+    assert sources['BASE'] == 'process' and sources['DERIVED'] == '.env'
+    assert values['LITERAL'] == '${BASE}' and values['EMPTY'] == '' and 'NULL' not in values
+    assert os.environ == before

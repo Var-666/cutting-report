@@ -27,7 +27,7 @@ def test_snapshot_task_logs_identify_the_report_and_device(tmp_path, postgres_st
     cutter = context.lines['Cutter01']
     provider = cutter.cutting().report_provider
     assembled = replace(runtime, database_runtime=FixedDatabaseRuntime(replace(context, lines={'cut-a': cutter})))
-    worker = WorkerProcess(cfg, runtime=assembled)
+    worker = WorkerProcess(assembled)
     task = dict(kind='report_snapshot_refresh', device_id='cut-a', task_id='snapshot-a',
                 created_at=datetime.now(UTC).timestamp(), payload={
                     'report_type': 'energy:tasks', 'query': {'report_date': '2026-11-20'},

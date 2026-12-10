@@ -77,8 +77,8 @@ def test_worker_uses_registry_dedup_capacity_and_current_database_context(config
     runtime = build_domain_runtime(cfg, role='worker')
     current = current_services(runtime)
     current.lines['welding'].service.repository = Source()
-    scheduler = welding_only_scheduler(cfg, runtime, current)
-    process = WorkerProcess(cfg, runtime)
+    scheduler = welding_only_scheduler(runtime, current)
+    process = WorkerProcess(runtime)
     try:
         with scheduler.runtime.configuration_runtime.operation():
             scheduler._schedule()
@@ -191,11 +191,11 @@ def test_upgrade_drains_old_aggregate_tasks_before_building_the_new_homepage(con
     for start in (date(2026, 10, 1), date(2026, 10, 22), date(2026, 10, 28)):
         selected = WeldingQuery(start=start, end=date(2026, 10, 28))
         queue.request_snapshot_refresh('welding', service.snapshot_service.task_payload(service._snapshot_key(selected)))
-    process = WorkerProcess(cfg, runtime)
+    process = WorkerProcess(runtime)
     process.owner = queue.acquire('worker:consumer', ttl=30)
     try:
         with process.runtime.configuration_runtime.operation():
-            welding_only_scheduler(cfg, runtime, current)._schedule()
+            welding_only_scheduler(runtime, current)._schedule()
         with caplog.at_level('INFO'), process.scope():
             for _ in range(3):
                 task = queue.claim_task(process.owner, analysis=False)

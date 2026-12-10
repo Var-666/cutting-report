@@ -63,19 +63,11 @@ def safe_value(value, key=""):
     return "已配置" if value else "未配置"
 
 
-def connection_values(settings: Settings, sources: dict) -> dict:
-    result = {}
-    mode_key = 'APP_DATA_SOURCE_MODE'
-    result["APP_EFFECTIVE_DATA_SOURCE_MODE"] = (settings.effective_data_source_mode, sources.get(mode_key, "default"), mode_key)
-    return result
-
-
 def _fields(settings: Settings):
     for name, field in ENV_FIELDS.items():
         key = field.metadata['env']
         yield key, name, getattr(settings, name), settings.origin.sources.get(key, 'default')
-    for key, (value, _, _) in connection_values(settings, dict(settings.origin.sources)).items():
-        yield key, 'data_source_mode', value, 'derived'
+    yield 'APP_EFFECTIVE_DATA_SOURCE_MODE', 'data_source_mode', settings.effective_data_source_mode, 'derived'
 
 
 class ConfigurationDiagnostics:
@@ -96,9 +88,8 @@ class ConfigurationDiagnostics:
     def load_state(self) -> str:
         return 'abnormal' if self.runtime.inspect()[1].error else 'healthy'
 
-    def observed(self, _owner: str) -> dict:
+    def observed(self) -> dict:
         publication, status = self.runtime.inspect()
-        # Settings references are immutable; never poll, acquire clients, or emit a credential digest.
         items = {key: dict(value=safe_value(value, key), source=publication.effective_sources.get(key, source),
                            restart_required=name in status.restart_required_fields)
                  for key, name, value, source in _fields(publication.services.settings)}
@@ -108,9 +99,15 @@ class ConfigurationDiagnostics:
                     error='configuration_unavailable' if status.error else None,
                     version=f'{self.instance}:{publication.revision}')
 
+    def heartbeat(self) -> dict:
+        try:
+            return self.observed()
+        except (OSError, ValueError, RuntimeError):
+            return {'error': '配置快照暂不可用'}
+
     def report(self, worker: dict) -> dict:
         saved, revision = self.repository.read_verified_settings()
-        web = self.observed('')
+        web = self.observed()
         instances = [item for item in worker.get('consumer_instances', ())
                      if item.get('state') in {'running', 'stalled'}]
         representative = next((item for item in instances if item.get('state') == 'running'),

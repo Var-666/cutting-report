@@ -4,7 +4,6 @@ from dataclasses import dataclass
 from typing import Literal
 from collections.abc import Callable
 from time import monotonic
-from threading import Thread
 
 
 from app.config import Settings
@@ -88,23 +87,14 @@ class ApplicationRuntime:
     database_monitor: DatabaseMonitorService
     operations: OperationsService
 
-    def close(self, *, after: tuple[Thread, ...] = (), on_closed: Callable[[], None] | None = None) -> None:
-        active = tuple(thread for thread in after if thread.is_alive())
-        if active:
-            # A timed-out role keeps its execution fence. It might still need to persist an SMTP result.
-            def finish() -> None:
-                for thread in active:
-                    thread.join()
-                self.close(on_closed=on_closed)
-            Thread(target=finish, name='role-resource-drain', daemon=True).start()
-        else:
-            def drained() -> None:
-                try:
-                    self.database.close()
-                finally:
-                    if on_closed is not None:
-                        on_closed()
-            self.configuration_runtime.close(on_drained=drained)
+    def close(self, *, on_closed: Callable[[], None] | None = None) -> None:
+        def drained() -> None:
+            try:
+                self.database.close()
+            finally:
+                if on_closed is not None:
+                    on_closed()
+        self.configuration_runtime.close(on_drained=drained)
 
 
 def build_runtime(deployment: DeploymentConfiguration | Settings, *, role: Literal["web", "scheduler", "worker", "automation"],

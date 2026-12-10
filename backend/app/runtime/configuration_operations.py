@@ -4,7 +4,6 @@ from pathlib import Path
 from typing import Protocol
 
 from app.config import Settings
-from app.database.postgres import PostgresDatabase
 from app.deployment_configuration import DeploymentConfiguration, read_deployment
 from app.runtime.configuration_runtime import ConfigurationRuntime
 from app.runtime.database import DatabaseServices
@@ -49,5 +48,5 @@ class PublishedDatabase:
             raise RuntimeError('业务服务读取缺少操作租约')
         return lease.publication.services
 
-    def activate_pdm_catalog(self, database: PostgresDatabase) -> None:
+    def activate_pdm_catalog(self) -> None:
         self.runtime.activate_pdm_catalog()

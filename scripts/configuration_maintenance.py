@@ -20,7 +20,7 @@ from app.database.business_configuration import (
     ConfigurationRecord,
     ConfigurationRevisionConflict,
 )
-from app.database.postgres import PostgresDatabase, StateConnection
+from app.database.postgres import PostgresDatabase, StateConnection, validate_application_role
 from app.database.postgres_migrations import (
     MIGRATION_LOCK,
     VERSIONS,
@@ -39,6 +39,7 @@ from app.models.business_configuration import (
     BusinessConfigurationError,
 )
 from app.models.sso import account_bindings
+from app.runtime.configuration import validate_configuration_privileges
 from app.runtime.database import configured_line_catalog, source_bindings
 from app.services.runtime_settings_store import write_runtime_env
 from psycopg import sql
@@ -50,7 +51,6 @@ if TYPE_CHECKING:
 APP_ROLE = 'cutting_app'
 MIGRATOR_ROLE = 'cutting_migrator'
 TOOL_METADATA = frozenset({'_postgres_schema_migrations', 'business_configuration'})
-ALLOWED_CONFIG_UPDATES = frozenset({'configuration', 'revision', 'updated_at', 'updated_by'})
 SETTING_NAMES = frozenset(STRUCTURED_SETTINGS.get(key, key) for key in BusinessConfiguration.model_fields)
 BUSINESS_KEYS = frozenset(ENV_FIELDS[name].metadata['env'] for name in SETTING_NAMES)
 
@@ -134,20 +134,6 @@ def _same_target(deployment: Settings | DeploymentConfiguration, old: Settings) 
         raise MigrationError('旧应用未提供可核验的普通运行角色连接')
 
 
-def _runtime_permissions(connection: StateConnection) -> None:
-    row = connection.execute("""SELECT has_table_privilege('app_state.business_configuration', 'SELECT') AS readable,
-        has_table_privilege('app_state.business_configuration', 'INSERT') AS insertable,
-        has_table_privilege('app_state.business_configuration', 'DELETE') AS deletable,
-        has_table_privilege('app_state.business_configuration', 'TRUNCATE') AS truncatable,
-        has_schema_privilege('app_state', 'CREATE') AS can_create""").fetchone()
-    columns = connection.execute("""SELECT column_name,
-        has_column_privilege('app_state.business_configuration', column_name, 'UPDATE') AS writable
-        FROM information_schema.columns WHERE table_schema='app_state' AND table_name='business_configuration'""").fetchall()
-    if (not row or not row['readable'] or any(row[key] for key in ('insertable', 'deletable', 'truncatable', 'can_create'))
-            or {entry['column_name'] for entry in columns if entry['writable']} != ALLOWED_CONFIG_UPDATES):
-        raise MigrationError('普通运行角色的业务配置权限越界或不完整')
-
-
 def _equivalent(actual: BusinessConfiguration, requested: BusinessConfiguration) -> bool:
     # Both values are typed, with original secrets; never compare redacted payloads.
     return actual == requested and actual.to_storage() == requested.to_storage()
@@ -206,9 +192,12 @@ def _finish(database: PostgresDatabase, runtime: Settings | DeploymentConfigurat
         return {'state': 'already_verified', 'revision': record.revision, 'changed': False}
     # A failed connection, grant, or read leaves the committed row unverified for a controlled retry.
     with PostgresDatabase(runtime) as app_db, app_db.connect() as conn:
-        _require_role(conn, APP_ROLE)
+        try:
+            validate_application_role(conn)
+        except RuntimeError as exc:
+            raise MigrationError(str(exc)) from exc
         validate_schema(conn)
-        _runtime_permissions(conn)
+        validate_configuration_privileges(conn)
         visible = BusinessConfigurationRepository(app_db, connection=conn).read(allow_unverified=True)
         if visible.revision != record.revision or not _equivalent(visible.configuration, record.configuration):
             raise MigrationError('运行角色读回结果与待核验记录不一致')

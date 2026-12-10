@@ -57,12 +57,14 @@ def _web_probe(root, output):
 
 
 def _worker(root, stop, entered=None, release=None):
+    from app.runtime.application import build_runtime
     from app.worker import WorkerProcess
     from tests.analysis_fakes import worker_settings_with_fake_model
 
     cfg = configuration(root)
     worker_settings_with_fake_model(cfg)
-    process = WorkerProcess(deployment_for_fixture(cfg))
+    runtime = build_runtime(deployment_for_fixture(cfg), role='worker')
+    process = WorkerProcess(runtime)
     process.stop_event = stop
     if entered is not None:
         for device in (line.service for line in process.runtime.database_runtime.current_context.lines.values() if line.pipeline is not None):
@@ -75,7 +77,10 @@ def _worker(root, stop, entered=None, release=None):
                 pipeline_run(job, cancellation_check=cancellation_check)
 
             device.pipeline.run = blocked
-    process.run()
+    try:
+        process.run()
+    finally:
+        runtime.close()
 
 
 def _hold_model(root, output, release):
