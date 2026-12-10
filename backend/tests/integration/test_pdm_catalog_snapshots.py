@@ -298,6 +298,54 @@ def test_increment_reuses_hidden_root_and_rejects_ambiguous_directory(postgres_s
         assert repository.get_file('D004')['catalog_id'] == repository.get_file('D005')['catalog_id']
 
 
+def test_incremented_file_can_be_browsed_dispatched_and_queried(postgres_state, tmp_path):
+    app = catalog_app(tmp_path, postgres_state)
+    publish_snapshot(postgres_state, snapshot())
+    actual_name = 'CMIP-F001_V_D003.gen'
+
+    def magic_box(request):
+        match request.url.path:
+            case '/api/time':
+                data = '2026-11-24 10:00:00'
+            case '/api/task/upload':
+                assert actual_name.encode() in request.content and b'GEN A' in request.content
+                data = 'uploaded-task'
+            case '/api/task/assign':
+                data = None
+            case '/api/monitor/machine/history':
+                data = []
+            case _:
+                pytest.fail(f'Unexpected Magic Box request: {request.url}')
+        return httpx.Response(200, json={'status': 0, 'data': data})
+
+    with TestClient(app) as client:
+        runtime = app.state.runtime
+        admin = runtime.users.create_user(username='admin', display_name='Admin', password='test-admin-password',
+                                          role='admin', now='2026-11-24T09:00:00+08:00')
+        app.dependency_overrides[require_admin] = lambda: admin
+        service = runtime.database_runtime.current_context.cutting_dispatch
+        service.magic_config = FixedMagicConfig()
+        service.magic_client_factory = lambda config: MagicBoxClient(config, transport=httpx.MockTransport(magic_box))
+
+        change = client.patch(INCREMENT_API, json={'request_id': 'dispatch-new-file', 'files': [new_file()]})
+        assert change.status_code == 200, change.text
+        tree = client.get(f'{CUTTING_API}/catalogs', params={'project_id': 'P001'}).json()['data']['tree']
+        directory, = tree[0]['children'][0]['children']
+        assert directory['title'] == '新增'
+        files = client.get(f'{CUTTING_API}/files', params={'project_id': 'P001', 'catalog_id': directory['catalog_id']})
+        file, = files.json()['data']['items']
+        assert file['document_id'] == 'D003' and file['path_available'] and file['operator'] is None
+        batch = client.post(f'{CUTTING_API}/dispatches/batch', json={'machine_ip': '10.1.133.197', 'items': [
+            {key: file[key] for key in ('document_id', 'version_id', 'file_path')},
+        ]})
+        assert batch.status_code == 201 and batch.json()['data']['created_count'] == 1, batch.text
+        draft = batch.json()['data']['items'][0]['dispatch']
+        dispatched = client.post(f"{CUTTING_API}/dispatches/{draft['dispatch_id']}/execute", json={})
+        assert dispatched.status_code == 200 and dispatched.json()['data']['uploaded_file_name'] == actual_name
+        status = client.post(PROCESSING_API, json={'file_names': [actual_name]})
+        assert status.json()['data'] == [{'file_name': actual_name, 'status': 1}]
+
+
 def test_increment_uses_pdm_status_query_and_checks_current_dispatch(postgres_state, tmp_path):
     app = catalog_app(tmp_path, postgres_state)
     update = incremental_update()

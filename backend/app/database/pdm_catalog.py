@@ -64,7 +64,9 @@ FILE_FROM = '''FROM pdm_catalog_files f
 FILE_COLUMNS = '''f.payload || jsonb_build_object(
     'project_name', p.project_name, 'ship_no', p.ship_no,
     'catalog_title', c.title, 'catalog_parent_id', c.parent_id,
-    'catalog_type', c.payload->'catalog_type', 'classification_type', c.payload->'classification_type'
+    'catalog_type', c.payload->'catalog_type', 'classification_type', c.payload->'classification_type',
+    'pbs_info', f.payload->'pbs_info', 'operator', f.payload->'operator',
+    'operator_job_no', f.payload->'operator_job_no', 'operate_time', f.payload->'operate_time'
 ) AS item'''
 
 

@@ -184,7 +184,7 @@ class CuttingDispatchService:
             "pdm": {
                 "mode": self.pdm.mode,
                 "enabled": real_catalog,
-                "label": {"sqlserver": "PDM SQL Server", "postgres": "PDM 推送清单"}.get(self.pdm.mode, "模拟PDM数据"),
+                "label": {"sqlserver": "PDM SQL Server", "postgres": "PDM 同步清单"}.get(self.pdm.mode, "模拟PDM数据"),
             },
             "file_source": source_status,
             "file_server": {
