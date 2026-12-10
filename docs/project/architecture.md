@@ -55,7 +55,7 @@ API 和 Service 只按 `ApplicationRuntime`、`DatabaseServices` 和 `DeviceRunt
 - 每进程每五秒至多检查一次版本，只在版本升高时校验目标；一个操作固定使用同一代数据库服务和自动化/SMTP 设置。Web 租约覆盖请求和真正执行的同步工作；Scheduler 按调度轮次，Consumer 按后台任务或整份报告，Automation 按扫描或整次邮件投递固定。切换后仍在执行的旧操作继续使用旧资源。关闭时由进程所有者等实际工作退场再关闭其池。
 - 诊断只读且脱敏：分别对照保存目标、角色已处理版本、实际热发布版本和待重启字段。LLM 更换接口、密钥或启用状态时不能把新模型发给旧供应端；已固定的 SQL 并发额度不随连接变更。报表策略采用新操作的新服务与 TTL；业务数据刷新的既有跨进程缓存失效机制保留。
 - P3 维护命令的默认 schema 边界仍是 016。017 的显式维护操作见[迁移维护](../deployment/P3业务配置迁移维护.md)。P4-C 是代码切换，不等于批准现场升级；实际新装、升级、回滚和生产推广仍须单独通过 P5 门禁。
-- 四个独立运维工具仍从旧部署配置选择数据源，不属于已切换的角色入口：`scripts/check_energy.py`、`scripts/check_welding.py`、`scripts/prepare_alarm_monitor.py`、`scripts/reconcile_cutting_completion_dates.py`。后两项的 `--apply` 会写入数据。P5 核实目标库、产线和操作结果前，不要在已迁移的现场使用这四项工具。
+- 四个独立运维工具使用普通运行账号读取精确 017 下已核验的业务配置，不再从旧文件选择数据源：`scripts/check_energy.py`、`scripts/check_welding.py`、`scripts/prepare_alarm_monitor.py`、`scripts/reconcile_cutting_completion_dates.py`。前两项是只读诊断；后两项默认预览，仅由操作员核对目标库、产线及预览结果并在停机窗口显式传入 `--apply` 才写入。工具切换不代表现场已经完成验收。
 
 P4-A 引入并由 P4-C 复用的两个独立入口：
 

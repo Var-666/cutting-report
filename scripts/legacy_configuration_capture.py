@@ -29,7 +29,6 @@ from app.configuration_sources import load_environment
 from app.database.source_registry import DatabaseSourceRegistry
 from app.device_config import load_line_catalog
 from app.modules.automation.runtime import HOT_SETTINGS, validate_automation_settings
-from app.modules.reports.cache_policy import valid_reconcile_hour
 from app.runtime.database import validate_sources
 from dotenv.parser import parse_stream
 from dotenv.variables import Variable, parse_variables
@@ -57,6 +56,8 @@ P2 = {
 
 def validate_values(settings: Settings, values: dict) -> set[str]:
     """Validate legacy evidence without reading files, opening clients or exposing original values."""
+    from app.modules.reports.cache_policy import valid_reconcile_hour
+
     invalid = set()
     try:
         catalog = load_line_catalog(settings.production_lines_json)

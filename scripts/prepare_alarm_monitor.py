@@ -13,37 +13,41 @@ import sys
 PROJECT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT / "backend"))
 
-from app.config import Settings, settings_for_line
-from app.configuration_loader import load_process_settings
+from app.config import settings_for_line
+from app.runtime.command_configuration import verified_command
+from app.deployment_configuration import DeploymentConfiguration
 from app.device_config import load_line_catalog
 from app.database.source_registry import DatabaseSourceRegistry
 from app.modules.alarms.source import SqlServerAlarmSource
 from app.modules.alarms.repository import AlarmRepository
-from app.database.postgres import PostgresDatabase
 from app.database.coordination import CoordinationRepository
 from app.database.postgres_migrations import MIGRATION_LOCK
 from app.core.process_lock import FileLock
 from app.core.sql_capacity import SqlCapacity, sql_identity
 
 
-def main(*, settings: Settings | None = None) -> int:
-    settings = load_process_settings() if settings is None else settings
+def main(argv=None, *, deployment: DeploymentConfiguration | None = None) -> int:
     parser = argparse.ArgumentParser(description="检查或重置指定设备告警统计起点")
-    parser.add_argument("--device-id", required=True, choices=[item.id for item in load_line_catalog(settings.production_lines_json).lines if item.type == "cutting"])
+    parser.add_argument("--device-id", required=True)
     parser.add_argument("--apply", action="store_true", help="确认服务已停止后，重置游标并重新补录起始日数据")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
-    catalog = load_line_catalog(settings.production_lines_json)
-    sources = DatabaseSourceRegistry.from_json(settings.database_sources_json, capacity=SqlCapacity(settings))
-    line = catalog.get(args.device_id)
-    cfg = settings_for_line(settings, line, sources.fingerprint(line.source_key))
-    cfg = replace(cfg, alarm_source_name=f'{line.id}:{sources.connection_identity(line.source_key)}')
+    with verified_command(deployment) as (database, snapshot):
+        settings = snapshot.settings
+        catalog = load_line_catalog(settings.production_lines_json)
+        sources = DatabaseSourceRegistry.from_json(settings.database_sources_json, capacity=SqlCapacity(settings))
+        line = next((item for item in catalog.lines if item.id == args.device_id and item.type == 'cutting'), None)
+        if line is None:
+            parser.error('请选择已登记的切割设备')
+        cfg = settings_for_line(settings, line, sources.fingerprint(line.source_key))
+        cfg = replace(cfg, alarm_source_name=f'{line.id}:{sources.connection_identity(line.source_key)}')
 
-    source = SqlServerAlarmSource(cfg, client=sources.client(cfg.production_data_source))
-    with sql_identity(line.id):
-        latest = source.latest_id()
-    with PostgresDatabase(cfg) as database:
-        database.check_runtime()
+        source = SqlServerAlarmSource(cfg, client=sources.client(cfg.production_data_source))
+        try:
+            with sql_identity(line.id):
+                latest = source.latest_id()
+        finally:
+            sources.close()
         repository = AlarmRepository(database, machine_no=cfg.report_machine_no, source_name=cfg.alarm_source_name)
         current = repository.get_sync_state()
         print(f"设备 {cfg.device_id}；统计起点 {cfg.alarm_monitor_start_at}；当前游标 {current['last_alarm_id']}；数据库最新编号 {latest}")

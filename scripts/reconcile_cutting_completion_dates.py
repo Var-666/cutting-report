@@ -11,11 +11,10 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'backend'))
 
-from app.config import Settings
-from app.configuration_loader import load_process_settings
+from app.runtime.command_configuration import verified_command
+from app.deployment_configuration import DeploymentConfiguration
 from app.core.sql_capacity import SqlCapacity
 from app.modules.cutting.repository import CuttingQueryRepository
-from app.database.postgres import PostgresDatabase
 from app.database.source_registry import DatabaseSourceRegistry
 from app.modules.cutting.workshop_repository import WorkshopReportRepository
 from app.modules.cutting.workshop_errors import DailyReportRecordMismatchError, DailyReportSourceMismatchError
@@ -23,23 +22,22 @@ from app.device_config import load_line_catalog
 from app.modules.reports.cache_revision import CacheRevision
 
 
-def main(argv=None, *, settings: Settings | None = None):
-    settings = load_process_settings() if settings is None else settings
+def main(argv=None, *, deployment: DeploymentConfiguration | None = None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--line', required=True, help='已登记的切割产线ID，如 Cutter01')
     parser.add_argument('--apply', action='store_true', help='提交校正；默认仅预览')
     args = parser.parse_args(argv)
     sources = None
     try:
-        line = next((line for line in load_line_catalog(settings.production_lines_json).lines if line.id == args.line), None)
-        if line is None or line.type != 'cutting':
-            raise ValueError('必须指定已登记的切割产线')
-        sources = DatabaseSourceRegistry.from_json(settings.database_sources_json, capacity=SqlCapacity(settings))
-        if sources.get(line.source_key).engine != 'sqlserver':
-            raise ValueError('切割产线必须绑定 SQL Server')
-        source = CuttingQueryRepository(sources.client(line.source_key), line.machine_no)
-        with PostgresDatabase(settings) as database:
-            database.check_runtime()
+        with verified_command(deployment) as (database, snapshot):
+            settings = snapshot.settings
+            line = next((line for line in load_line_catalog(settings.production_lines_json).lines if line.id == args.line), None)
+            if line is None or line.type != 'cutting':
+                raise ValueError('必须指定已登记的切割产线')
+            sources = DatabaseSourceRegistry.from_json(settings.database_sources_json, capacity=SqlCapacity(settings))
+            if sources.get(line.source_key).engine != 'sqlserver':
+                raise ValueError('切割产线必须绑定 SQL Server')
+            source = CuttingQueryRepository(sources.client(line.source_key), line.machine_no)
             reports = WorkshopReportRepository(database, scope_machine_no=line.machine_no)
             ids = reports.completion_date_task_ids()
             dates = source.task_completion_dates(ids)

@@ -86,10 +86,7 @@ def main() -> int:
     if parser.parse_args().health:
         return health()
 
-    from app.configuration_loader import warn_deprecated_environment
-
     environment = dict(os.environ)
-    warn_deprecated_environment(environment)
     host = '0.0.0.0' if Path('/.dockerenv').is_file() else '127.0.0.1'
     return supervise(role_commands(host), environment)
 

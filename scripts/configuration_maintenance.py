@@ -30,6 +30,7 @@ from app.database.postgres_migrations import (
     validate_schema,
 )
 from app.database.source_registry import DatabaseSourceRegistry
+from app.deployment_configuration import DeploymentConfiguration
 from app.device_config import load_line_catalog
 from app.models.business_configuration import (
     STRUCTURED_SETTINGS,
@@ -108,10 +109,11 @@ def _require_empty(connection: StateConnection) -> None:
             raise MigrationError('发现已有应用状态，不能使用全新部署初始化命令')
 
 
-def _require_no_legacy_configuration(deployment: Settings) -> None:
-    if BUSINESS_KEYS.intersection(deployment.origin.process):
+def _require_no_legacy_configuration(deployment: Settings | DeploymentConfiguration) -> None:
+    if BUSINESS_KEYS.intersection(os.environ) or (isinstance(deployment, Settings)
+            and BUSINESS_KEYS.intersection(deployment.origin.process)):
         raise MigrationError('启动环境已有旧业务配置，请使用旧配置迁移')
-    for path in (deployment.project_root / '.env', deployment.runtime_settings_env_path):
+    for path in (deployment.project_root / '.env', deployment.project_root / 'data/settings.env'):
         values, errors = read_env_file(path, environment={}, interpolate=False)
         if errors or any(value is not None for name, value in values.items() if name in BUSINESS_KEYS):
             raise MigrationError('发现旧业务配置或无法核验旧配置文件，不能视为全新部署')
@@ -124,7 +126,7 @@ def _existing(repository: BusinessConfigurationRepository) -> ConfigurationRecor
         return None
 
 
-def _same_target(deployment: Settings, old: Settings) -> None:
+def _same_target(deployment: Settings | DeploymentConfiguration, old: Settings) -> None:
     if ((deployment.postgres_host, deployment.postgres_port, deployment.postgres_database)
             != (old.postgres_host, old.postgres_port, old.postgres_database)):
         raise MigrationError('维护连接与旧应用的数据库地址、端口或库名不一致')
@@ -180,7 +182,7 @@ def _require_legacy_equivalence(old: Settings, configuration: BusinessConfigurat
 
 
 def _prepare(database: PostgresDatabase, config: BusinessConfiguration, *,
-             source: Literal['install', 'legacy_import'], deployment: Settings | None = None) -> ConfigurationRecord:
+             source: Literal['install', 'legacy_import'], deployment: Settings | DeploymentConfiguration | None = None) -> ConfigurationRecord:
     with database.connect() as conn:
         _lock(conn)
         validate_schema(conn)
@@ -198,7 +200,7 @@ def _prepare(database: PostgresDatabase, config: BusinessConfiguration, *,
         return repo.initialize(config, initialized_by=source, updated_by=MIGRATOR_ROLE)
 
 
-def _finish(database: PostgresDatabase, runtime: Settings, record: ConfigurationRecord, *,
+def _finish(database: PostgresDatabase, runtime: Settings | DeploymentConfiguration, record: ConfigurationRecord, *,
             legacy: Settings | None = None) -> dict:
     if record.verified_at:
         return {'state': 'already_verified', 'revision': record.revision, 'changed': False}
@@ -261,7 +263,7 @@ def _write_private_text(path: Path, value: str, *, parent: int | None = None) ->
 
 
 def _recover_pending(database: PostgresDatabase, config: BusinessConfiguration, archive: Path, *,
-                     source: Literal['install', 'legacy_import'], deployment: Settings) -> ConfigurationRecord:
+                     source: Literal['install', 'legacy_import'], deployment: Settings | DeploymentConfiguration) -> ConfigurationRecord:
     def pending(conn: StateConnection, *, lock: bool) -> dict:
         row = conn.execute("""SELECT to_jsonb(b) AS snapshot FROM business_configuration b WHERE singleton=1"""
                            + (' FOR UPDATE' if lock else '')).fetchone()
@@ -359,7 +361,7 @@ def _rollback(database: PostgresDatabase, captured: LegacyCapture, args: argpars
     return {'state': 'rolled_back' if args.rollback_schema else 'exported', 'revision': record.revision}
 
 
-def run(args: argparse.Namespace, settings: Settings | None = None) -> dict:
+def run(args: argparse.Namespace, settings: Settings | DeploymentConfiguration | None = None) -> dict:
     from legacy_configuration_capture import LegacyCaptureError, capture, read_capture
 
     try:

@@ -12,7 +12,8 @@ from time import perf_counter
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'backend'))
 
 from app.core.sql_capacity import SqlCapacity, sql_identity
-from app.configuration_loader import load_process_settings
+from app.runtime.command_configuration import verified_command
+from app.deployment_configuration import DeploymentConfiguration
 from app.device_config import load_line_catalog
 from app.database.mysql import MySqlClient
 from app.database.source_registry import DatabaseSourceRegistry
@@ -51,13 +52,14 @@ def inspect_source(client: MySqlClient) -> dict:
     return to_primitive(result)
 
 
-def main() -> int:
+def main(argv=None, *, deployment: DeploymentConfiguration | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--line-id', required=True)
     parser.add_argument('--end', type=date.fromisoformat, required=True, help='typical production date YYYY-MM-DD')
     parser.add_argument('--runs', type=int, choices=range(1, 11), default=3)
-    args = parser.parse_args()
-    cfg = load_process_settings()
+    args = parser.parse_args(argv)
+    with verified_command(deployment) as (_, snapshot):
+        cfg = snapshot.settings
     line = load_line_catalog(cfg.production_lines_json).get(args.line_id)
     if line.type != 'welding' or not line.enabled:
         parser.error('请选择已启用的焊接产线')
@@ -92,6 +94,8 @@ def main() -> int:
         except MySqlUnavailable as exc:
             print(str(exc), file=sys.stderr)
             return 2
+        finally:
+            sources.close()
 
 
 if __name__ == '__main__':
