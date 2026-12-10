@@ -1,43 +1,29 @@
+# pyright: strict
+
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi.exceptions import HTTPException
+from fastapi.routing import APIRouter
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from starlette.requests import Request
 
 from app.api.runtime import application_state, request_settings, runtime_state
 from app.api.workloads import query_requests
-from app.database.pdm_catalog import CatalogSnapshotConflict, CatalogSnapshotOmission, PostgresPdmCatalogRepository
+from app.database.pdm_catalog import CatalogSnapshotConflict, PostgresPdmCatalogRepository
 from app.models.contracts import ApiEnvelope
 from app.modules.dispatch.contracts import PdmProcessingStatusItem
-from app.modules.cutting.pdm_catalog import PdmCatalogValidationError, publish_catalog_snapshot, update_catalog_files
-from app.modules.cutting.pdm_catalog_contracts import (
-    PdmCatalogFilesReceipt, PdmCatalogFilesRequest, PdmCatalogSnapshotReceipt, PdmCatalogSnapshotRequest,
-)
+from app.modules.cutting.pdm_catalog import PdmCatalogValidationError, update_catalog_files
+from app.modules.cutting.pdm_catalog_contracts import PdmCatalogFilesReceipt, PdmCatalogFilesRequest
 
 
 router = APIRouter(prefix='/api/v1/integrations/pdm', tags=['pdm-integration'])
 
 
-@query_requests.route(router.post(
-    '/catalog-snapshots', response_model=ApiEnvelope[PdmCatalogSnapshotReceipt],
-))
-def catalog_snapshots(payload: PdmCatalogSnapshotRequest, request: Request) -> dict:
-    state = application_state(request)
-    repository = PostgresPdmCatalogRepository(request_settings(request), state.database)
-    try:
-        receipt = publish_catalog_snapshot(repository, payload)
-    except CatalogSnapshotConflict as error:
-        raise HTTPException(status_code=409, detail=str(error)) from error
-    except (PdmCatalogValidationError, CatalogSnapshotOmission) as error:
-        raise HTTPException(status_code=422, detail=str(error)) from error
-    state.database_runtime.activate_pdm_catalog(state.database)
-    return {'success': True, 'data': receipt, 'request_id': request.state.request_id}
-
-
 @query_requests.route(router.patch(
     '/files', response_model=ApiEnvelope[PdmCatalogFilesReceipt],
-    responses={409: {'description': 'Revision, file version or dispatch conflict'}},
+    responses={409: {'description': 'Catalog, file version or dispatch conflict'}},
 ))
-def catalog_files(payload: PdmCatalogFilesRequest, request: Request) -> dict:
+def catalog_files(payload: PdmCatalogFilesRequest, request: Request) -> ApiEnvelope[PdmCatalogFilesReceipt]:
     repository = PostgresPdmCatalogRepository(request_settings(request), application_state(request).database)
     try:
         receipt = update_catalog_files(repository, payload)
@@ -45,7 +31,7 @@ def catalog_files(payload: PdmCatalogFilesRequest, request: Request) -> dict:
         raise HTTPException(status_code=409, detail=str(error)) from error
     except PdmCatalogValidationError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
-    return {'success': True, 'data': receipt, 'request_id': request.state.request_id}
+    return ApiEnvelope[PdmCatalogFilesReceipt](success=True, data=receipt, request_id=request.state.request_id)
 
 
 class ProcessingStatusRequest(BaseModel):
@@ -67,6 +53,6 @@ class ProcessingStatusRequest(BaseModel):
     '/processing-status', response_model=ApiEnvelope[list[PdmProcessingStatusItem]],
     response_model_exclude_unset=True,
 ))
-def processing_status(payload: ProcessingStatusRequest, request: Request) -> dict:
+def processing_status(payload: ProcessingStatusRequest, request: Request) -> ApiEnvelope[list[PdmProcessingStatusItem]]:
     results = runtime_state(request).cutting_dispatch.processing_status(payload.file_names)
-    return {'success': True, 'data': results, 'request_id': request.state.request_id}
+    return ApiEnvelope[list[PdmProcessingStatusItem]](success=True, data=results, request_id=request.state.request_id)

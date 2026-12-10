@@ -1,5 +1,8 @@
-from dataclasses import replace
+# pyright: strict
+
+from dataclasses import dataclass, replace
 from typing import Any, LiteralString, Sequence
+from uuid import uuid4
 
 from psycopg.types.json import Jsonb
 
@@ -21,17 +24,36 @@ class CatalogSnapshotOmission(ValueError):
 CATALOG_PUBLICATION_LOCK = 'pdm-catalog-publication'
 
 
-def _publication_revision(connection: StateConnection, request_id: str, revision: int, payload_hash: str) -> int | None:
+@dataclass(frozen=True, slots=True)
+class CatalogFileCreation:
+    project_id: str
+    document_id: str
+    document_no: str
+    catalog_path: list[str]
+    version: dict[str, object]
+
+
+@dataclass(frozen=True, slots=True)
+class CatalogFileReplacement:
+    project_id: str
+    document_id: str
+    old_version_id: str
+    version: dict[str, object]
+
+
+def _publication_revision(
+    connection: StateConnection, request_id: str, payload_hash: str, revision: int | None = None,
+) -> int | None:
     receipt = connection.execute(
         'SELECT revision, payload_hash FROM pdm_catalog_snapshots WHERE snapshot_id=%s', (request_id,),
     ).fetchone()
     if receipt is not None:
-        if receipt['revision'] != revision or receipt['payload_hash'] != payload_hash:
+        if receipt['payload_hash'] != payload_hash or (revision is not None and receipt['revision'] != revision):
             raise CatalogSnapshotConflict('SNAPSHOT_ID_CONFLICT')
         return None
     latest = connection.execute('SELECT COALESCE(max(revision), 0) AS revision FROM pdm_catalog_snapshots').fetchone()
     assert latest is not None
-    if revision <= latest['revision']:
+    if revision is not None and revision <= latest['revision']:
         raise CatalogSnapshotConflict('STALE_REVISION')
     return latest['revision']
 
@@ -78,6 +100,71 @@ def _search_field(field: FieldSpec) -> FieldSpec:
     return replace(field, expression=column)
 
 
+def _insert_directories(connection: StateConnection, directories: list[dict[str, object]]) -> None:
+    connection.execute('''INSERT INTO pdm_catalog_directories (project_id, catalog_id, parent_id, title, sort_sn, payload)
+        SELECT item->>'project_id', item->>'catalog_id', item->>'parent_id', item->>'title',
+               (item->>'sort_sn')::double precision, item
+        FROM jsonb_array_elements(%s) AS item''', (Jsonb(directories),))
+
+
+def _insert_files(connection: StateConnection, files: list[dict[str, object]]) -> None:
+    connection.execute('''INSERT INTO pdm_catalog_files (document_id, project_id, catalog_id, document_no, version_id, payload)
+        SELECT item->>'document_id', item->>'project_id', item->>'catalog_id', item->>'document_no', item->>'version_id', item
+        FROM jsonb_array_elements(%s) AS item''', (Jsonb(files),))
+
+
+DirectoryIndex = dict[tuple[str | None, str], list[str]]
+
+
+def _project_directories(connection: StateConnection, project_id: str) -> tuple[str | None, DirectoryIndex]:
+    project = connection.execute('SELECT project_name FROM pdm_catalog_projects WHERE project_id=%s', (project_id,)).fetchone()
+    if project is None:
+        raise CatalogSnapshotConflict(f'PROJECT_NOT_IN_CATALOG:{project_id}')
+    rows = connection.execute('SELECT catalog_id, parent_id, title FROM pdm_catalog_directories WHERE project_id=%s',
+                              (project_id,)).fetchall()
+    index: DirectoryIndex = {}
+    roots: list[tuple[str, str]] = []
+    for row in rows:
+        catalog_id: str = row['catalog_id']
+        parent_id: str | None = row['parent_id']
+        title: str = row['title'].strip()
+        index.setdefault((parent_id, title), []).append(catalog_id)
+        if parent_id is None:
+            roots.append((catalog_id, title))
+    # The file browser hides a single project-named root when it has children.
+    if len(roots) == 1 and roots[0][1] == project['project_name'].strip():
+        root_id = roots[0][0]
+        if any(parent_id == root_id for parent_id, _ in index):
+            return root_id, index
+    return None, index
+
+
+def _create_files(connection: StateConnection, creations: list[CatalogFileCreation]) -> None:
+    projects: dict[str, tuple[str | None, DirectoryIndex]] = {}
+    directories: list[dict[str, object]] = []
+    files: list[dict[str, object]] = []
+    for item in creations:
+        if item.project_id not in projects:
+            projects[item.project_id] = _project_directories(connection, item.project_id)
+        catalog_id, index = projects[item.project_id]
+        for title in item.catalog_path:
+            key = (catalog_id, title)
+            siblings = index.get(key, [])
+            if len(siblings) > 1:
+                raise CatalogSnapshotConflict(f'AMBIGUOUS_CATALOG_PATH:{item.document_id}')
+            if not siblings:
+                new_id = uuid4().hex
+                directories.append({'project_id': item.project_id, 'catalog_id': new_id,
+                                    'parent_id': catalog_id, 'title': title})
+                index[key] = siblings = [new_id]
+            catalog_id = siblings[0]
+        files.append({**item.version, 'project_id': item.project_id, 'catalog_id': catalog_id,
+                      'document_id': item.document_id, 'document_no': item.document_no})
+    if directories:
+        _insert_directories(connection, directories)
+    _insert_files(connection, files)
+
+
 class PostgresPdmCatalogRepository(PostgresRepository):
     mode = 'postgres'
 
@@ -89,16 +176,18 @@ class PostgresPdmCatalogRepository(PostgresRepository):
         with self.connect() as connection:
             return connection.execute('SELECT 1 FROM pdm_catalog_snapshots LIMIT 1').fetchone() is not None
 
-    def publish(self, snapshot_id: str, revision: int, payload_hash: str, projects: list[dict[str, Any]],
-                directories: list[dict[str, Any]], files: list[dict[str, Any]]) -> None:
+    def publish(self, snapshot_id: str, revision: int, payload_hash: str, projects: list[dict[str, object]],
+                directories: list[dict[str, object]], files: list[dict[str, object]], *, initial_only: bool = False) -> None:
         project_ids = {row['project_id'] for row in projects}
         directory_ids = {(row['project_id'], row['catalog_id']) for row in directories}
         document_ids = {row['document_id'] for row in files}
         with self.connect() as connection:
             lock_key(connection, CATALOG_PUBLICATION_LOCK)
-            current_revision = _publication_revision(connection, snapshot_id, revision, payload_hash)
+            current_revision = _publication_revision(connection, snapshot_id, payload_hash, revision)
             if current_revision is None:
                 return
+            if current_revision and initial_only:
+                raise CatalogSnapshotConflict('CATALOG_ALREADY_INITIALIZED')
             if current_revision:
                 if any(row['project_id'] not in project_ids for row in connection.execute(
                     'SELECT project_id FROM pdm_catalog_projects'
@@ -119,61 +208,66 @@ class PostgresPdmCatalogRepository(PostgresRepository):
             connection.execute('''INSERT INTO pdm_catalog_projects (project_id, project_name, ship_no, payload)
                 SELECT item->>'project_id', item->>'project_name', item->>'ship_no', item
                 FROM jsonb_array_elements(%s) AS item''', (Jsonb(projects),))
-            connection.execute('''INSERT INTO pdm_catalog_directories (project_id, catalog_id, parent_id, title, sort_sn, payload)
-                SELECT item->>'project_id', item->>'catalog_id', item->>'parent_id', item->>'title',
-                       (item->>'sort_sn')::double precision, item
-                FROM jsonb_array_elements(%s) AS item''', (Jsonb(directories),))
-            connection.execute('''INSERT INTO pdm_catalog_files (document_id, project_id, catalog_id, document_no, version_id, payload)
-                SELECT item->>'document_id', item->>'project_id', item->>'catalog_id', item->>'document_no', item->>'version_id', item
-                FROM jsonb_array_elements(%s) AS item''', (Jsonb(files),))
+            _insert_directories(connection, directories)
+            _insert_files(connection, files)
             connection.execute('INSERT INTO pdm_catalog_snapshots VALUES (%s,%s,%s)', (snapshot_id, revision, payload_hash))
 
-    def update_files(self, request_id: str, revision: int, payload_hash: str, files: list[dict[str, Any]]) -> None:
+    def apply_file_changes(self, request_id: str, payload_hash: str, creations: list[CatalogFileCreation],
+                           replacements: list[CatalogFileReplacement]) -> None:
         with self.connect() as connection:
             lock_key(connection, CATALOG_PUBLICATION_LOCK)
-            current_revision = _publication_revision(connection, request_id, revision, payload_hash)
+            current_revision = _publication_revision(connection, request_id, payload_hash)
             if current_revision is None:
                 return
             if not current_revision:
                 raise CatalogSnapshotConflict('FULL_SNAPSHOT_REQUIRED')
-            if revision != current_revision + 1:
-                raise CatalogSnapshotConflict('REVISION_GAP')
-            document_ids = [item['document_id'] for item in files]
+            document_ids = [item.document_id for item in (*creations, *replacements)]
             current = {row['document_id']: row for row in connection.execute('''
                 SELECT document_id, project_id, version_id FROM pdm_catalog_files WHERE document_id=ANY(%s)
             ''', (document_ids,))}
-            for item in files:
-                document_id = item['document_id']
-                row = current.get(document_id)
-                if row is None or row['project_id'] != item['project_id']:
-                    raise CatalogSnapshotConflict(f'FILE_NOT_IN_CATALOG:{document_id}')
-                if row['version_id'] != item['expected_version_id']:
-                    raise CatalogSnapshotConflict(f'FILE_VERSION_CONFLICT:{document_id}')
+            for creation in creations:
+                if creation.document_id in current:
+                    raise CatalogSnapshotConflict(f'FILE_ALREADY_IN_CATALOG:{creation.document_id}')
+            for replacement in replacements:
+                row = current.get(replacement.document_id)
+                if row is None or row['project_id'] != replacement.project_id:
+                    raise CatalogSnapshotConflict(f'FILE_NOT_IN_CATALOG:{replacement.document_id}')
+                if row['version_id'] != replacement.old_version_id:
+                    raise CatalogSnapshotConflict(f'FILE_VERSION_CONFLICT:{replacement.document_id}')
 
-            for row in connection.execute('''
-                SELECT d.document_id, d.status, d.stage, d.sent_at, d.processing_finished_at
-                FROM cutting_dispatches d
-                JOIN pdm_catalog_files f ON f.document_id=d.document_id AND f.version_id=d.version_id
-                WHERE d.document_id=ANY(%s) AND d.is_simulation=0
-                ORDER BY d.dispatch_id
-                FOR SHARE OF d
-            ''', (document_ids,)):
-                document_id = row['document_id']
-                if row['processing_finished_at']:
-                    raise CatalogSnapshotConflict(f'OLD_VERSION_STARTED:{document_id}')
-                if row['status'] in {'sent', 'pushing'} or (row['sent_at'] and row['status'] != 'cancelled'):
-                    raise CatalogSnapshotConflict(f'OLD_DISPATCH_ACTIVE:{document_id}')
-                if row['stage'] in {'upload_unknown', 'assign_unknown', 'cancel_unknown'} or (
-                    row['status'] == 'push_failed' and row['stage'] is None
-                ):
-                    raise CatalogSnapshotConflict(f'OLD_DISPATCH_UNCONFIRMED:{document_id}')
+            if replacements:
+                self._replace_files(connection, replacements)
+            if creations:
+                _create_files(connection, creations)
+            connection.execute('INSERT INTO pdm_catalog_snapshots VALUES (%s,%s,%s)',
+                               (request_id, current_revision + 1, payload_hash))
 
-            connection.execute('''UPDATE pdm_catalog_files AS f
-                SET version_id = item->>'version_id',
-                    payload = f.payload || (item - 'project_id' - 'document_id' - 'expected_version_id')
-                FROM jsonb_array_elements(%s) AS item
-                WHERE f.document_id=item->>'document_id' ''', (Jsonb(files),))
-            connection.execute('INSERT INTO pdm_catalog_snapshots VALUES (%s,%s,%s)', (request_id, revision, payload_hash))
+    @staticmethod
+    def _replace_files(connection: StateConnection, replacements: list[CatalogFileReplacement]) -> None:
+        replaced_ids = [item.document_id for item in replacements]
+        for row in connection.execute('''
+            SELECT d.document_id, d.status, d.stage, d.sent_at, d.processing_finished_at
+            FROM cutting_dispatches d
+            JOIN pdm_catalog_files f ON f.document_id=d.document_id AND f.version_id=d.version_id
+            WHERE d.document_id=ANY(%s) AND d.is_simulation=0
+            ORDER BY d.dispatch_id
+            FOR SHARE OF d
+        ''', (replaced_ids,)):
+            document_id = row['document_id']
+            if row['processing_finished_at']:
+                raise CatalogSnapshotConflict(f'OLD_VERSION_STARTED:{document_id}')
+            if row['status'] in {'sent', 'pushing'} or (row['sent_at'] and row['status'] != 'cancelled'):
+                raise CatalogSnapshotConflict(f'OLD_DISPATCH_ACTIVE:{document_id}')
+            if row['stage'] in {'upload_unknown', 'assign_unknown', 'cancel_unknown'} or (
+                row['status'] == 'push_failed' and row['stage'] is None
+            ):
+                raise CatalogSnapshotConflict(f'OLD_DISPATCH_UNCONFIRMED:{document_id}')
+
+        versions = [{**item.version, 'document_id': item.document_id} for item in replacements]
+        connection.execute('''UPDATE pdm_catalog_files AS f
+            SET version_id = item->>'version_id', payload = f.payload || (item - 'document_id')
+            FROM jsonb_array_elements(%s) AS item
+            WHERE f.document_id=item->>'document_id' ''', (Jsonb(versions),))
 
     def list_projects(self, keyword: str = '', limit: int = 100) -> list[dict[str, Any]]:
         with self.connect() as connection:

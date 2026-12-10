@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from functools import partial
 from typing import Literal
 import logging
+from pydantic import ValidationError
 
 from app.core.operations_logging import event
 
@@ -24,7 +25,8 @@ from app.database.downloads import DownloadRepository
 from app.database.database_monitors import DatabaseMonitorRepository
 from app.services.database_monitor_service import DatabaseMonitorService
 from app.modules.pdm.repository import MockPdmRepository, PdmRepository, SqlServerPdmRepository
-from app.database.pdm_catalog import PostgresPdmCatalogRepository
+from app.database.pdm_catalog import CatalogSnapshotConflict, PostgresPdmCatalogRepository
+from app.modules.cutting.pdm_catalog import PdmCatalogValidationError, import_initial_catalog
 from app.database.retention import RetentionRepository
 from app.database.users import UserRepository
 from app.database.sessions import SessionRepository
@@ -50,7 +52,7 @@ from app.core.sql_capacity import SqlCapacity
 from app.services.worker_status import WorkerStatusReader
 from app.services.operations_service import OperationsService
 from app.runtime.database import DatabaseRuntime, DatabaseServices, configured_line_catalog, source_bindings, validate_sources
-from app.database.sqlserver import SqlServerClient
+from app.database.sqlserver import LegacySqlServerQueryError, SqlServerClient, SqlServerConfigurationError, sqlserver_driver_errors
 from app.database.hr import HrRepository
 from app.modules.dispatch.magic_box_repository import MagicBoxConfigRepository
 from app.modules.welding.runtime import build_welding_line
@@ -102,7 +104,8 @@ class ApplicationRuntime:
     operations: OperationsService
 
 
-def build_runtime(settings: Settings, *, role: Literal["web", "scheduler", "worker", "automation"]) -> ApplicationRuntime:
+def build_runtime(settings: Settings, *, role: Literal["web", "scheduler", "worker", "automation"],
+                  initialize_pdm_catalog: bool = False) -> ApplicationRuntime:
     settings.ensure_runtime_dirs()
     database = PostgresDatabase(settings)
     try:
@@ -113,13 +116,15 @@ def build_runtime(settings: Settings, *, role: Literal["web", "scheduler", "work
             event(logging.getLogger('app.postgres'), logging.CRITICAL, 'PostgreSQL 状态库初始化或结构校验失败',
                   error_code='POSTGRES_STARTUP_FAILED', exc_info=True)
             raise
-        return _build_runtime(settings, database, role=role)
+        return _build_runtime(settings, database, role=role, initialize_pdm_catalog=initialize_pdm_catalog)
     except BaseException:
         database.close()
         raise
 
 
-def _build_runtime(settings: Settings, database: PostgresDatabase, *, role: Literal["web", "scheduler", "worker", "automation"]) -> ApplicationRuntime:
+def _build_runtime(settings: Settings, database: PostgresDatabase, *,
+                   role: Literal["web", "scheduler", "worker", "automation"],
+                   initialize_pdm_catalog: bool) -> ApplicationRuntime:
     catalog = configured_line_catalog(settings)
     database_sources = DatabaseSourceRegistry.from_json(settings.database_sources_json, bindings=source_bindings(settings, catalog), capacity=SqlCapacity(settings))
     validate_sources(settings, catalog, database_sources)
@@ -189,15 +194,28 @@ def _build_runtime(settings: Settings, database: PostgresDatabase, *, role: Lite
     email_service = EmailService(settings, runtime=automation_runtime, pdf_service=pdf_service)
     worker_auth = WorkerAuthService(settings, repository=HrRepository(
         sql_client(database_sources, settings.worker_source_key) if settings.worker_database_auth_enabled else None))
-    def file_catalog(configuration: Settings, sources: DatabaseSourceRegistry) -> PdmRepository:
+    def file_catalog(configuration: Settings, sources: DatabaseSourceRegistry, *, initialize: bool = False) -> PdmRepository:
         published = PostgresPdmCatalogRepository(configuration, database)
         if published.has_snapshot():
             return published
-        if configuration.file_database_enabled:
-            return SqlServerPdmRepository(configuration, client=sql_client(sources, configuration.file_source_key))
-        return MockPdmRepository()
+        if not configuration.file_database_enabled:
+            return MockPdmRepository()
+        source = SqlServerPdmRepository(configuration, client=sql_client(sources, configuration.file_source_key))
+        if initialize:
+            try:
+                import_initial_catalog(published, source)
+            except (CatalogSnapshotConflict, PdmCatalogValidationError, ValidationError, SqlServerConfigurationError,
+                    LegacySqlServerQueryError, *sqlserver_driver_errors()) as error:
+                if published.has_snapshot():
+                    return published
+                event(logging.getLogger('app.pdm_catalog'), logging.ERROR,
+                      'PDM 清单首次导入失败，继续使用 PDM SQL Server',
+                      error_code='PDM_CATALOG_IMPORT_FAILED', error_type=type(error).__name__)
+            else:
+                return published
+        return source
 
-    pdm = file_catalog(settings, database_sources)
+    pdm = file_catalog(settings, database_sources, initialize=role == 'web' and initialize_pdm_catalog)
     file_source = build_file_source(settings)
     downloads = DownloadRepository(database)
     file_downloads = FileDownloadService(settings, downloads, pdm, file_source)

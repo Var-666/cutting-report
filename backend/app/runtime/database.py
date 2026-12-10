@@ -1,7 +1,6 @@
 """Publish database service snapshots without changing operations already in flight."""
 from __future__ import annotations
 
-from copy import copy
 from dataclasses import dataclass, field, fields, replace
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Callable
@@ -27,7 +26,6 @@ from app.modules.reports.cache_revision import CacheRevision
 from app.database.source_registry import (
     SOURCE_CONFIGS, DatabaseSourceRegistry, SourceConflict, SourceNotFound, source_configs_json,
 )
-from app.database.pdm_catalog import PostgresPdmCatalogRepository
 
 if TYPE_CHECKING:
     from app.database.postgres import PostgresDatabase
@@ -168,19 +166,6 @@ class DatabaseRuntime:
         """Read the published services without triggering a nested configuration reload."""
         with runtime_settings_lock:
             return self._context
-
-    def activate_pdm_catalog(self, database: PostgresDatabase) -> None:
-        with runtime_settings_lock:
-            current = self._context
-            if current.file_downloads.pdm.mode == 'postgres':
-                return
-            catalog = PostgresPdmCatalogRepository(current.settings, database)
-            downloads = copy(current.file_downloads)
-            downloads.pdm = catalog
-            dispatch = copy(current.cutting_dispatch)
-            dispatch.pdm = catalog
-            dispatch.downloads = downloads
-            self._context = replace(current, file_downloads=downloads, cutting_dispatch=dispatch)
 
     def _version(self) -> tuple[int, int, int] | None:
         try:

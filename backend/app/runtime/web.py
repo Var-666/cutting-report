@@ -11,7 +11,7 @@ from app.core.process_lock import FileLock
 
 
 @asynccontextmanager
-async def web_lifespan(app: FastAPI, *, settings: Settings) -> AsyncIterator[None]:
+async def web_lifespan(app: FastAPI, *, settings: Settings, initialize_pdm_catalog: bool = False) -> AsyncIterator[None]:
     from app.runtime.application import build_runtime
 
     # Dispatch recovery is safe only after the previous Web process has exited.
@@ -20,7 +20,7 @@ async def web_lifespan(app: FastAPI, *, settings: Settings) -> AsyncIterator[Non
         raise RuntimeError("已有 Web 进程运行；请保持单 Web，后台角色独立启动")
     try:
         with configured_logging(settings.logs_dir, 'web', 'web', settings.operations_log_retention_days) as logs:
-            runtime = build_runtime(settings, role="web")
+            runtime = build_runtime(settings, role="web", initialize_pdm_catalog=initialize_pdm_catalog)
             try:
                 app.state.runtime = runtime
                 capacity = runtime.database_runtime.current_context.database_sources.capacity

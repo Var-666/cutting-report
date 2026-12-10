@@ -203,6 +203,32 @@ class SqlServerPdmRepository:
                     self._count_cache.pop(next(iter(self._count_cache)))
             return total
 
+    def initial_catalog_rows(self) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+        projects = self._fetch_all('''
+            SELECT ID AS project_id, ProjectInfoName AS project_name, ShipNo AS ship_no, State AS state
+            FROM dbo.BasicConfig_ProjectInfo ORDER BY ID
+        ''', ())
+        directories = self._fetch_all('''
+            SELECT c.ProjectInfoID AS project_id, c.ID AS catalog_id, parent.ID AS parent_id,
+                   c.Title AS title, c.Type AS catalog_type, c.ClassificationType AS classification_type,
+                   c.SortSN AS sort_sn
+            FROM dbo.PDM_NCDocumentCatalog AS c
+            JOIN dbo.BasicConfig_ProjectInfo AS p ON p.ID = c.ProjectInfoID
+            LEFT JOIN dbo.PDM_NCDocumentCatalog AS parent
+              ON parent.ID = c.ParentID AND parent.ProjectInfoID = c.ProjectInfoID
+            ORDER BY c.ProjectInfoID, c.ID
+        ''', ())
+        files = self._fetch_all(f'''
+            SELECT {self.FILE_COLUMNS}
+            {self.FILE_FROM}
+            WHERE p.ID IS NOT NULL AND c.ProjectInfoID = a.ProjectInfoID
+              AND a.VersionID IS NOT NULL
+              AND NULLIF(LTRIM(RTRIM(a.DocumentNo)), '') IS NOT NULL
+              AND NULLIF(LTRIM(RTRIM(physical.FilePath)), '') IS NOT NULL
+            ORDER BY a.ProjectInfoID, a.ID
+        ''', ())
+        return projects, directories, files
+
     def list_projects(self, keyword: str = "", limit: int = 100) -> list[dict[str, Any]]:
         cleaned = keyword.strip()
         pattern = f"%{cleaned}%"

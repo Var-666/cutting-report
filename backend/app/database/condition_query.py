@@ -1,13 +1,14 @@
 """Validated SQL compilation and equivalent Mock filtering/ordering."""
 import math
 from operator import ge, gt, le, lt
-from typing import Any, LiteralString
+from typing import Any, LiteralString, Sequence
 
+from app.config import Settings
 from app.database.condition_fields import sort_fields_for
-from app.models.conditions import ConditionError, ConditionGroup, FieldSpec, prepare
+from app.models.conditions import ConditionError, ConditionGroup, FieldSpec, SortRule, prepare
 
 
-def prepare_sort(sort, dataset, settings=None) -> list[tuple[FieldSpec, LiteralString]]:
+def prepare_sort(sort: Sequence[SortRule], dataset: str, settings: Settings | None = None) -> list[tuple[FieldSpec, LiteralString]]:
     allowed = {field.key: field for field in sort_fields_for(dataset, settings)}
     if len(sort) > 5:
         raise ConditionError("最多支持5级排序")
@@ -40,7 +41,7 @@ def _like(value):
     return value.replace("!", "!!").replace("%", "!%").replace("_", "!_").replace("[", "![")
 
 
-def compile_conditions(group: ConditionGroup, fields, *, postgres: bool = False) -> tuple[LiteralString, list[Any]]:
+def compile_conditions(group: ConditionGroup, fields: Sequence[FieldSpec], *, postgres: bool = False) -> tuple[LiteralString, list[Any]]:
     placeholder = "%s" if postgres else "?"
     clauses, parameters = [], []
     for field, operator, values in prepare(group, fields):

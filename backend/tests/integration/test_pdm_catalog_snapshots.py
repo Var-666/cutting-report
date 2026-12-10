@@ -3,9 +3,15 @@ from copy import deepcopy
 
 from fastapi.testclient import TestClient
 import httpx
+import pytest
+from pydantic import ValidationError
 
 from app.api.auth import require_admin
+from app.database.pdm_catalog import CatalogSnapshotConflict, CatalogSnapshotOmission, PostgresPdmCatalogRepository
+from app.database.sqlserver import SqlServerClient, SqlServerConfigurationError
 from app.main import create_app
+from app.modules.cutting.pdm_catalog import PdmCatalogValidationError, publish_catalog_snapshot
+from app.modules.cutting.pdm_catalog_contracts import PdmCatalogSnapshotRequest
 from app.modules.dispatch.magic_box import MagicBoxClient
 from tests.dispatch_fixtures import FixedMagicConfig
 from tests.line_fixtures import configuration
@@ -30,39 +36,91 @@ def snapshot():
     ]}
 
 
-def catalog_app(tmp_path, postgres_state):
+def catalog_app(tmp_path, postgres_state, *, auto_import=False):
     source = tmp_path / 'fo'
     versions = source / 'P001' / 'GEN'
     versions.mkdir(parents=True)
     (versions / 'file_A.gen').write_bytes(b'GEN A')
     (versions / 'file_B.gen').write_bytes(b'GEN B')
-    settings = state_settings(configuration(tmp_path,
-        file_source_mode='local', file_source_local_root=str(source)), postgres_state)
-    return create_app(settings)
+    settings = state_settings(configuration(tmp_path, real=auto_import, file_database_enabled=auto_import,
+        file_source_key='cutting-production', file_source_mode='local',
+        file_source_local_root=str(source)), postgres_state)
+    return create_app(settings, initialize_pdm_catalog=auto_import)
+
+
+def publish_snapshot(state, payload):
+    database, settings, _ = state
+    return publish_catalog_snapshot(PostgresPdmCatalogRepository(settings, database),
+                                    PdmCatalogSnapshotRequest.model_validate(payload))
+
+
+def test_web_deployment_imports_sqlserver_catalog_once(postgres_state, tmp_path, monkeypatch):
+    app = catalog_app(tmp_path, postgres_state, auto_import=True)
+    calls = []
+    admin = {'username': 'admin', 'role': 'admin'}
+    app.dependency_overrides[require_admin] = lambda: admin
+
+    def fetch_all(client, sql, parameters):
+        assert client.source == 'cutting-production'
+        assert not parameters
+        calls.append(sql)
+        if len(calls) == 1:
+            assert 'dbo.BasicConfig_ProjectInfo' in sql
+            return [{'project_id': 'P001', 'project_name': 'Alpha', 'ship_no': 'CMGT0063'}]
+        if len(calls) == 2:
+            assert 'dbo.PDM_NCDocumentCatalog' in sql
+            return [{'project_id': 'P001', 'catalog_id': 'C1', 'parent_id': None, 'title': 'Hull'}]
+        assert len(calls) == 3 and 'dbo.PDM_DesignDocumentInfo' in sql
+        return [{'project_id': 'P001', 'catalog_id': 'C1', 'document_id': 'D001', 'version_id': 'DB-version',
+                 'version': 'V', 'document_no': 'file_A.gen', 'file_path': 'P001/GEN/file_A.gen'}]
+
+    monkeypatch.setattr(SqlServerClient, 'fetch_all', fetch_all)
+    for _ in range(2):
+        with TestClient(app) as client:
+            assert client.get(f'{CUTTING_API}/status').json()['data']['pdm']['mode'] == 'postgres'
+            files = client.get(f'{CUTTING_API}/files', params={'project_id': 'P001', 'catalog_id': 'C1'})
+            assert files.status_code == 200, files.text
+            assert files.json()['data']['items'][0]['version_id'] == 'DB-version'
+    assert len(calls) == 3
+
+
+def test_failed_deployment_import_keeps_direct_sqlserver_source(postgres_state, tmp_path, monkeypatch):
+    app = catalog_app(tmp_path, postgres_state, auto_import=True)
+    app.dependency_overrides[require_admin] = lambda: {'username': 'admin', 'role': 'admin'}
+
+    def unavailable(*_):
+        raise SqlServerConfigurationError('source unavailable')
+
+    monkeypatch.setattr(SqlServerClient, 'fetch_all', unavailable)
+    with TestClient(app) as client:
+        assert client.get(f'{CUTTING_API}/status').json()['data']['pdm']['mode'] == 'sqlserver'
+        response = client.patch(INCREMENT_API, json=incremental_update())
+        assert response.status_code == 409 and response.json()['detail'] == 'FULL_SNAPSHOT_REQUIRED'
 
 
 def test_pdm_snapshot_serves_normal_catalog_download_and_dispatch_paths(postgres_state, tmp_path):
     app = catalog_app(tmp_path, postgres_state)
     body = snapshot()
+    assert CATALOG_API not in app.openapi()['paths']
     with TestClient(app) as client:
         runtime = app.state.runtime
-        initial = runtime.database_runtime.current_context
         admin = runtime.users.create_user(username='admin', display_name='Admin', password='test-admin-password',
                                           role='admin', now='2026-11-24T09:00:00+08:00')
         app.dependency_overrides[require_admin] = lambda: admin
-
         assert client.get(f'{CUTTING_API}/status').json()['data']['pdm']['mode'] == 'mock'
-        invalid = deepcopy(body)
-        invalid['projects'][0]['files'][0]['catalog_id'] = 'missing'
-        assert client.post(CATALOG_API, json=invalid).status_code == 422
-        assert runtime.database_runtime.current_context is initial
-        accepted = client.post(CATALOG_API, json=body)
-        assert accepted.status_code == 200, accepted.text
-        assert accepted.json()['data'] == {'snapshot_id': 'pdm-18', 'revision': 18}
+        assert client.post(CATALOG_API, json=body).status_code in {404, 405}
+
+    invalid = deepcopy(body)
+    invalid['projects'][0]['files'][0]['catalog_id'] = 'missing'
+    with pytest.raises(PdmCatalogValidationError, match='catalog not found in project'):
+        publish_snapshot(postgres_state, invalid)
+    assert publish_snapshot(postgres_state, body).revision == 18
+
+    with TestClient(app) as client:
+        runtime = app.state.runtime
         context = runtime.database_runtime.current_context
         service = context.cutting_dispatch
         service.magic_config = FixedMagicConfig()
-        assert initial.cutting_dispatch.pdm.mode == 'mock'
         assert context.file_downloads.pdm is service.pdm
         assert client.get(f'{CUTTING_API}/status').json()['data']['pdm']['mode'] == 'postgres'
         assert {row['project_id'] for row in client.get(f'{CUTTING_API}/projects').json()['data']['items']} == {'P001', 'P002'}
@@ -90,8 +148,8 @@ def test_pdm_snapshot_serves_normal_catalog_download_and_dispatch_paths(postgres
         updated = deepcopy(body)
         updated.update(snapshot_id='pdm-19', revision=19)
         updated['projects'][0]['files'][0].update(version_id='V2', file_path='P001/GEN/file_B.gen')
-        assert client.post(CATALOG_API, json=updated).status_code == 200
-        assert client.post(CATALOG_API, json=body).json()['data']['revision'] == 18
+        assert publish_snapshot(postgres_state, updated).revision == 19
+        assert publish_snapshot(postgres_state, body).revision == 18
         assert service.pdm.get_file('D001')['version_id'] == 'V2'
         assert client.post(f'{CUTTING_API}/dispatches/{old["dispatch_id"]}/execute').status_code == 409
         assert runtime.dispatches.get(old['dispatch_id'])['version_id'] == 'V1'
@@ -101,89 +159,143 @@ def test_pdm_snapshot_serves_normal_catalog_download_and_dispatch_paths(postgres
         assert client.get(f'{CUTTING_API}/files', params={'project_id': 'P001'}).json()['data']['items'][0]['version_id'] == 'V2'
 
 
-def test_snapshot_conflicts_and_invalid_snapshots_keep_current_catalog(postgres_state, tmp_path):
-    app = catalog_app(tmp_path, postgres_state)
+def test_snapshot_conflicts_and_invalid_snapshots_keep_current_catalog(postgres_state):
     original = snapshot()
-    with TestClient(app) as client:
-        assert client.post(CATALOG_API, json=original).status_code == 200
-        changed = deepcopy(original)
-        changed['projects'][0]['project_name'] = 'Conflict'
-        assert client.post(CATALOG_API, json=changed).json()['detail'] == 'SNAPSHOT_ID_CONFLICT'
-        changed.update(snapshot_id='pdm-stale', revision=17)
-        assert client.post(CATALOG_API, json=changed).json()['detail'] == 'STALE_REVISION'
-        changed.update(snapshot_id='pdm-19', revision=19)
-        changed['projects'].pop()
-        assert client.post(CATALOG_API, json=changed).status_code == 422
-        changed['projects'].append(original['projects'][1])
-        changed['projects'][0]['catalogs'][1]['parent_id'] = 'C2'
-        response = client.post(CATALOG_API, json=changed)
-        assert response.status_code == 422 and response.json()['detail'] == 'projects[0].catalogs: parent cycle'
-        changed['projects'][0]['catalogs'][1]['parent_id'] = None
-        changed['projects'][0]['files'][0]['file_path'] = '../malformed.gen'
-        invalid = client.post(CATALOG_API, json=changed)
-        assert invalid.status_code == 422 and invalid.json()['detail'][0]['loc'][-1] == 'file_path'
+    publish_snapshot(postgres_state, original)
+    changed = deepcopy(original)
+    changed['projects'][0]['project_name'] = 'Conflict'
+    with pytest.raises(CatalogSnapshotConflict, match='SNAPSHOT_ID_CONFLICT'):
+        publish_snapshot(postgres_state, changed)
+    changed.update(snapshot_id='pdm-stale', revision=17)
+    with pytest.raises(CatalogSnapshotConflict, match='STALE_REVISION'):
+        publish_snapshot(postgres_state, changed)
+    changed.update(snapshot_id='pdm-19', revision=19)
+    changed['projects'].pop()
+    with pytest.raises(CatalogSnapshotOmission, match='existing project omitted'):
+        publish_snapshot(postgres_state, changed)
+    changed['projects'].append(original['projects'][1])
+    changed['projects'][0]['catalogs'][1]['parent_id'] = 'C2'
+    with pytest.raises(PdmCatalogValidationError, match='parent cycle'):
+        publish_snapshot(postgres_state, changed)
+    changed['projects'][0]['catalogs'][1]['parent_id'] = None
+    changed['projects'][0]['files'][0]['file_path'] = '../malformed.gen'
+    with pytest.raises(ValidationError, match='file_path'):
+        publish_snapshot(postgres_state, changed)
 
-        repository = app.state.runtime.database_runtime.current_context.cutting_dispatch.pdm
-        assert repository.list_projects('Alpha')[0]['project_name'] == 'Alpha'
-        changed['projects'][0]['files'][0]['file_path'] = 'P001/GEN/file_A.gen'
-        another = deepcopy(changed)
-        another.update(snapshot_id='pdm-20', revision=20)
-        another['projects'][0]['project_name'] = 'Newest'
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            results = list(pool.map(lambda payload: client.post(CATALOG_API, json=payload), [changed, another]))
-        assert results[1].status_code == 200
-        assert results[0].status_code in {200, 409}
-        assert client.post(CATALOG_API, json=another).json()['data']['revision'] == 20
-        assert repository.list_projects('Newest')[0]['project_id'] == 'P001'
+    database, settings, _ = postgres_state
+    repository = PostgresPdmCatalogRepository(settings, database)
+    assert repository.list_projects('Alpha')[0]['project_name'] == 'Alpha'
+    changed['projects'][0]['files'][0]['file_path'] = 'P001/GEN/file_A.gen'
+    another = deepcopy(changed)
+    another.update(snapshot_id='pdm-20', revision=20)
+    another['projects'][0]['project_name'] = 'Newest'
+
+    def publish_if_current(payload):
+        try:
+            return publish_snapshot(postgres_state, payload).revision
+        except CatalogSnapshotConflict as error:
+            assert str(error) == 'STALE_REVISION'
+            return None
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(publish_if_current, [changed, another]))
+    assert results[0] in {19, None} and results[1] == 20
+    assert publish_snapshot(postgres_state, another).revision == 20
+    assert repository.list_projects('Newest')[0]['project_id'] == 'P001'
 
 
 def incremental_update():
-    return {'request_id': 'pdm-update-19', 'revision': 19, 'files': [
-        {'project_id': 'P001', 'document_id': 'D001', 'expected_version_id': 'V1',
-         'version_id': 'V2', 'file_path': 'P001/GEN/file_B.gen', 'physical_file_id': 'F2'},
+    return {'request_id': 'pdm-update-19', 'files': [
+        {'operation': 'update', 'project_id': 'P001', 'document_id': 'D001', 'old_version_id': 'V1',
+         'new_version_id': 'V2', 'version': 'V1', 'file_path': 'P001/GEN/file_B.gen'},
     ]}
 
 
-def test_increment_updates_only_requested_files_and_shares_snapshot_revision(postgres_state, tmp_path):
+def new_file(document_id='D003', project_id='P001', path='Hull/GEN/新增'):
+    return {'operation': 'create', 'project_id': project_id, 'document_id': document_id,
+            'document_no': f'{document_id}.gen', 'catalog_path': path, 'new_version_id': 'generated-id',
+            'version': 'V', 'file_path': 'P001/GEN/file_A.gen'}
+
+
+def test_increment_applies_mixed_operations_atomically_without_client_revision(postgres_state, tmp_path):
     app = catalog_app(tmp_path, postgres_state)
     body = snapshot()
     existing_file = body['projects'][0]['files'][0]
     body['projects'][0]['files'].append({**existing_file, 'document_id': 'D002', 'document_no': 'other.gen'})
     update = incremental_update()
+    update['files'].extend([new_file(), new_file('D004')])
+    with TestClient(app) as client:
+        assert client.patch(INCREMENT_API, json=update).json()['detail'] == 'FULL_SNAPSHOT_REQUIRED'
+
+    publish_snapshot(postgres_state, body)
     with TestClient(app) as client:
         def patch(payload):
             return client.patch(INCREMENT_API, json=payload)
 
-        assert patch(update).json()['detail'] == 'FULL_SNAPSHOT_REQUIRED'
-        assert client.post(CATALOG_API, json=body).status_code == 200
-        assert patch({**update, 'revision': 20}).json()['detail'] == 'REVISION_GAP'
+        assert patch({**update, 'revision': 19}).status_code == 422
         invalid = deepcopy(update)
-        invalid['files'].append({**invalid['files'][0], 'document_id': 'D002', 'expected_version_id': 'wrong'})
+        invalid['files'][0]['old_version_id'] = 'wrong'
         conflict = patch(invalid)
-        assert conflict.status_code == 409 and conflict.json()['detail'] == 'FILE_VERSION_CONFLICT:D002'
+        assert conflict.status_code == 409 and conflict.json()['detail'] == 'FILE_VERSION_CONFLICT:D001'
         repository = app.state.runtime.database_runtime.current_context.cutting_dispatch.pdm
         assert repository.get_file('D001')['version_id'] == repository.get_file('D002')['version_id'] == 'V1'
+        assert repository.get_file('D003') is None
+        assert not any(directory['title'] == '新增' for directory in repository.list_catalogs('P001'))
 
         response = patch(update)
         assert response.status_code == 200, response.text
-        receipt = {'request_id': 'pdm-update-19', 'revision': 19, 'updated_count': 1}
+        receipt = {'request_id': 'pdm-update-19', 'created_count': 2, 'updated_count': 1}
         assert response.json()['data'] == receipt
         updated_file = repository.get_file('D001')
-        assert (updated_file['version_id'], updated_file['file_path'], updated_file['physical_file_id']) == (
-            'V2', 'P001/GEN/file_B.gen', 'F2',
+        assert (updated_file['version_id'], updated_file['version'], updated_file['file_path']) == (
+            'V2', 'V1', 'P001/GEN/file_B.gen',
         )
-        assert updated_file['physical_version_no'] is None
+        assert updated_file['physical_file_id'] is None and updated_file['physical_version_no'] is None
         assert updated_file['operate_time'] == existing_file['operate_time']
         assert repository.get_file('D002')['version_id'] == 'V1'
+        created, another = (repository.get_file(document_id) for document_id in ('D003', 'D004'))
+        assert created['catalog_id'] == another['catalog_id']
+        assert (created['catalog_title'], created['catalog_parent_id'], created['version']) == ('新增', 'C2', 'V')
         assert patch(update).json()['data'] == receipt
         assert patch(invalid).json()['detail'] == 'SNAPSHOT_ID_CONFLICT'
-        body.update(snapshot_id='pdm-19', revision=19)
-        assert client.post(CATALOG_API, json=body).json()['detail'] == 'STALE_REVISION'
-        body.update(snapshot_id='pdm-20', revision=20)
-        body['projects'][0]['files'][0].update(version_id='V3', file_path='P001/GEN/file_C.gen')
-        assert client.post(CATALOG_API, json=body).status_code == 200
-        assert patch(update).json()['data'] == receipt
-        assert repository.get_file('D001')['version_id'] == 'V3'
+
+        duplicate = patch({'request_id': 'duplicate', 'files': [new_file()]})
+        assert duplicate.status_code == 409
+        assert duplicate.json()['detail'] == 'FILE_ALREADY_IN_CATALOG:D003'
+        missing = patch({'request_id': 'missing', 'files': [
+            {**update['files'][0], 'document_id': 'D009'},
+        ]})
+        assert missing.status_code == 409 and missing.json()['detail'] == 'FILE_NOT_IN_CATALOG:D009'
+
+
+def test_increment_reuses_hidden_root_and_rejects_ambiguous_directory(postgres_state, tmp_path):
+    app = catalog_app(tmp_path, postgres_state)
+    body = snapshot()
+    roots = body['projects'][0]['catalogs']
+    roots[1]['title'] = 'Alpha'
+    roots.append({'catalog_id': 'C3', 'parent_id': 'C1', 'title': 'GEN'})
+    publish_snapshot(postgres_state, body)
+    with TestClient(app) as client:
+        response = client.patch(INCREMENT_API, json={
+            'request_id': 'ambiguous',
+            'files': [new_file('D005', path='新增/明细'), new_file(path='GEN/ambiguous')],
+        })
+        assert response.status_code == 409 and response.json()['detail'] == 'AMBIGUOUS_CATALOG_PATH:D003'
+        repository = app.state.runtime.database_runtime.current_context.cutting_dispatch.pdm
+        assert not any(directory['title'] == '新增' for directory in repository.list_catalogs('P001'))
+        response = client.patch(INCREMENT_API, json={'request_id': 'visible', 'files': [new_file(path='新增')]})
+        assert response.status_code == 200, response.text
+        assert repository.get_file('D003')['catalog_parent_id'] == 'C1'
+
+        def add_to_shared_path(document_id):
+            return client.patch(INCREMENT_API, json={
+                'request_id': f'concurrent-{document_id}', 'files': [new_file(document_id, path='并发/明细')],
+            })
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            responses = list(pool.map(add_to_shared_path, ('D004', 'D005')))
+        assert [response.status_code for response in responses] == [200, 200]
+        assert repository.get_file('D004')['catalog_id'] == repository.get_file('D005')['catalog_id']
 
 
 def test_increment_uses_pdm_status_query_and_checks_current_dispatch(postgres_state, tmp_path):
@@ -199,8 +311,8 @@ def test_increment_uses_pdm_status_query_and_checks_current_dispatch(postgres_st
         calls.append(request.url.params['ip'])
         return httpx.Response(200, json={'status': 0, 'data': []})
 
+    publish_snapshot(postgres_state, snapshot())
     with TestClient(app) as client:
-        assert client.post(CATALOG_API, json=snapshot()).status_code == 200
         runtime = app.state.runtime
         service = runtime.database_runtime.current_context.cutting_dispatch
         service._now = lambda: '2026-11-24T10:00:00+08:00'

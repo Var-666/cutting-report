@@ -244,11 +244,11 @@ def frontend_spa(frontend_path: str, request: Request):
     raise HTTPException(status_code=404, detail="Vue 前端尚未构建")
 
 
-def create_app(settings: Settings) -> FastAPI:
+def create_app(settings: Settings, *, initialize_pdm_catalog: bool = False) -> FastAPI:
     app = FastAPI(
         title="切割生产智能产报系统 API",
         version=settings.app_version,
-        lifespan=partial(web_lifespan, settings=settings),
+        lifespan=partial(web_lifespan, settings=settings, initialize_pdm_catalog=initialize_pdm_catalog),
         docs_url="/api/docs" if settings.app_env != "production" else None,
         redoc_url=None,
     )
@@ -281,4 +281,4 @@ def create_app(settings: Settings) -> FastAPI:
 
 def app() -> FastAPI:
     """Uvicorn factory for the Web process."""
-    return create_app(load_process_settings())
+    return create_app(load_process_settings(), initialize_pdm_catalog=True)

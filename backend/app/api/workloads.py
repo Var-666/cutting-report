@@ -236,7 +236,8 @@ class WorkloadRoute:
         with operation_deadline(settings.report_operation_timeout_seconds):
             return await pool.run_sync(operation, *args, _request=_request, **kwargs)
 
-    def route(self, register: Callable[..., Any], *, local_when=None) -> Callable[..., Any]:
+    def route(self, register: Callable[..., Any], *,
+              local_when: Callable[[Request], bool] | None = None) -> Callable[..., Any]:
         def decorate(endpoint: Callable[..., Any]) -> Callable[..., Any]:
             @wraps(endpoint)
             async def run(*args: Any, **kwargs: Any) -> Any:
