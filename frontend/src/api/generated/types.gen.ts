@@ -5978,6 +5978,22 @@ export type PdmCatalogFileCreate = {
      */
     version?: string | null;
     /**
+     * Pbs Info
+     */
+    pbs_info?: string | null;
+    /**
+     * Operator
+     */
+    operator?: string | null;
+    /**
+     * Operator Job No
+     */
+    operator_job_no?: string | null;
+    /**
+     * Operate Time
+     */
+    operate_time?: string | null;
+    /**
      * Operation
      */
     operation: 'create';
@@ -6015,6 +6031,22 @@ export type PdmCatalogFileUpdate = {
      * Version
      */
     version?: string | null;
+    /**
+     * Pbs Info
+     */
+    pbs_info?: string | null;
+    /**
+     * Operator
+     */
+    operator?: string | null;
+    /**
+     * Operator Job No
+     */
+    operator_job_no?: string | null;
+    /**
+     * Operate Time
+     */
+    operate_time?: string | null;
     /**
      * Operation
      */

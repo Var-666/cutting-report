@@ -80,6 +80,10 @@ class _CatalogFileChange(_CatalogPayload):
     new_version_id: CatalogId
     file_path: CatalogFilePath
     version: str | None = None
+    pbs_info: str | None = None
+    operator: str | None = None
+    operator_job_no: str | None = None
+    operate_time: str | None = None
 
 
 class PdmCatalogFileCreate(_CatalogFileChange):

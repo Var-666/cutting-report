@@ -84,9 +84,14 @@ PATCH /api/v1/integrations/pdm/files
 | `files[].new_version_id` | string | 是 | 本次新增或换版后的版本 ID |
 | `files[].version` | string / null | 否 | 新版本在 PDM 中的展示值，例如 `V` 或 `V1` |
 | `files[].file_path` | string | 是 | PDM 中与 `new_version_id` 对应的实际 FO 相对路径 |
+| `files[].pbs_info` | string / null | 否 | 中间产品 |
+| `files[].operator` | string / null | 否 | 操作人 |
+| `files[].operator_job_no` | string / null | 否 | 操作人工号，使用字符串保留前导零 |
+| `files[].operate_time` | string / null | 否 | 操作时间，例如 `2026-11-12T16:09:22` |
 
 - `create` 仅用于尚未同步的文档。传原文件名和目录路径，省略 `old_version_id`。目录层级用 `/` 分隔，缺失的目录会创建。
 - `update` 仅用于已有文档，`old_version_id` 必须与当前生效的版本 ID 一致，并通过当前版本的派发状态校验。请求省略原文件名和目录路径，更新时沿用原值。
+- 更新时，省略上述四个可选字段则保留对应的已有值，传 `null` 则清空对应值。
 - 一批可混合新增和更新，任一项冲突则整批回滚。
 
 ### 2.2 响应说明
@@ -122,7 +127,11 @@ curl -X PATCH 'http://api.example.com/api/v1/integrations/pdm/files' \
         "catalog_path": "船体/410S/板材/Gen指令",
         "new_version_id": "<新增文件的实际版本ID>",
         "version": "V",
-        "file_path": "<新增文件的FO相对路径>"
+        "file_path": "<新增文件的FO相对路径>",
+        "pbs_info": "410S",
+        "operator": "李平",
+        "operator_job_no": "00125",
+        "operate_time": "2026-11-12T16:09:22"
       },
       {
         "operation": "update",

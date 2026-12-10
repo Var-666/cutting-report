@@ -30,7 +30,7 @@ class CatalogFileCreation:
     document_id: str
     document_no: str
     catalog_path: list[str]
-    version: dict[str, object]
+    payload: dict[str, object]
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,7 +38,7 @@ class CatalogFileReplacement:
     project_id: str
     document_id: str
     old_version_id: str
-    version: dict[str, object]
+    payload: dict[str, object]
 
 
 def _publication_revision(
@@ -160,7 +160,7 @@ def _create_files(connection: StateConnection, creations: list[CatalogFileCreati
                                     'parent_id': catalog_id, 'title': title})
                 index[key] = siblings = [new_id]
             catalog_id = siblings[0]
-        files.append({**item.version, 'project_id': item.project_id, 'catalog_id': catalog_id,
+        files.append({**item.payload, 'project_id': item.project_id, 'catalog_id': catalog_id,
                       'document_id': item.document_id, 'document_no': item.document_no})
     if directories:
         _insert_directories(connection, directories)
@@ -265,11 +265,11 @@ class PostgresPdmCatalogRepository(PostgresRepository):
             ):
                 raise CatalogSnapshotConflict(f'OLD_DISPATCH_UNCONFIRMED:{document_id}')
 
-        versions = [{**item.version, 'document_id': item.document_id} for item in replacements]
+        payloads = [{**item.payload, 'document_id': item.document_id} for item in replacements]
         connection.execute('''UPDATE pdm_catalog_files AS f
             SET version_id = item->>'version_id', payload = f.payload || (item - 'document_id')
             FROM jsonb_array_elements(%s) AS item
-            WHERE f.document_id=item->>'document_id' ''', (Jsonb(versions),))
+            WHERE f.document_id=item->>'document_id' ''', (Jsonb(payloads),))
 
     def list_projects(self, keyword: str = '', limit: int = 100) -> list[dict[str, Any]]:
         with self.connect() as connection:

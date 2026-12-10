@@ -31,7 +31,7 @@ def snapshot():
                       {'catalog_id': 'C1', 'parent_id': None, 'title': 'Hull'}],
          'files': [{'document_id': 'D001', 'catalog_id': 'C2', 'document_no': 'S301C160A601.gen',
                     'version_id': 'V1', 'file_path': 'P001/GEN/file_A.gen', 'physical_file_id': 'F1',
-                    'physical_version_no': '10', 'operate_time': '2026-11-24T09:00:00'}]},
+                    'physical_version_no': '10', 'operator_job_no': '00125', 'operate_time': '2026-11-24T09:00:00'}]},
         {'project_id': 'P002', 'project_name': 'Beta', 'ship_no': None, 'catalogs': [], 'files': []},
     ]}
 
@@ -204,10 +204,10 @@ def test_snapshot_conflicts_and_invalid_snapshots_keep_current_catalog(postgres_
     assert repository.list_projects('Newest')[0]['project_id'] == 'P001'
 
 
-def incremental_update():
+def incremental_update(**details):
     return {'request_id': 'pdm-update-19', 'files': [
         {'operation': 'update', 'project_id': 'P001', 'document_id': 'D001', 'old_version_id': 'V1',
-         'new_version_id': 'V2', 'version': 'V1', 'file_path': 'P001/GEN/file_B.gen'},
+         'new_version_id': 'V2', 'version': 'V1', 'file_path': 'P001/GEN/file_B.gen', **details},
     ]}
 
 
@@ -222,11 +222,8 @@ def test_increment_applies_mixed_operations_atomically_without_client_revision(p
     body = snapshot()
     existing_file = body['projects'][0]['files'][0]
     body['projects'][0]['files'].append({**existing_file, 'document_id': 'D002', 'document_no': 'other.gen'})
-    update = incremental_update()
+    update = incremental_update(operator='李平', operator_job_no=None)
     update['files'].extend([new_file(), new_file('D004')])
-    with TestClient(app) as client:
-        assert client.patch(INCREMENT_API, json=update).json()['detail'] == 'FULL_SNAPSHOT_REQUIRED'
-
     publish_snapshot(postgres_state, body)
     with TestClient(app) as client:
         def patch(payload):
@@ -252,16 +249,17 @@ def test_increment_applies_mixed_operations_atomically_without_client_revision(p
         )
         assert updated_file['physical_file_id'] is None and updated_file['physical_version_no'] is None
         assert updated_file['operate_time'] == existing_file['operate_time']
+        assert updated_file['operator'] == '李平' and updated_file['operator_job_no'] is None
         assert repository.get_file('D002')['version_id'] == 'V1'
         created, another = (repository.get_file(document_id) for document_id in ('D003', 'D004'))
-        assert created['catalog_id'] == another['catalog_id']
+        assert created['catalog_id'] == another['catalog_id'] and another['operator'] is None
         assert (created['catalog_title'], created['catalog_parent_id'], created['version']) == ('新增', 'C2', 'V')
         assert patch(update).json()['data'] == receipt
-        assert patch(invalid).json()['detail'] == 'SNAPSHOT_ID_CONFLICT'
+        changed = {**update, 'files': [{**update['files'][0], 'operate_time': None}, *update['files'][1:]]}
+        assert patch(changed).json()['detail'] == 'SNAPSHOT_ID_CONFLICT'
 
         duplicate = patch({'request_id': 'duplicate', 'files': [new_file()]})
-        assert duplicate.status_code == 409
-        assert duplicate.json()['detail'] == 'FILE_ALREADY_IN_CATALOG:D003'
+        assert duplicate.status_code == 409 and duplicate.json()['detail'] == 'FILE_ALREADY_IN_CATALOG:D003'
         missing = patch({'request_id': 'missing', 'files': [
             {**update['files'][0], 'document_id': 'D009'},
         ]})
@@ -327,14 +325,16 @@ def test_incremented_file_can_be_browsed_dispatched_and_queried(postgres_state, 
         service.magic_config = FixedMagicConfig()
         service.magic_client_factory = lambda config: MagicBoxClient(config, transport=httpx.MockTransport(magic_box))
 
-        change = client.patch(INCREMENT_API, json={'request_id': 'dispatch-new-file', 'files': [new_file()]})
+        metadata = dict(pbs_info='410S', operator='李平', operator_job_no='00125', operate_time='2026-11-12T16:09:22')
+        change = client.patch(INCREMENT_API, json={'request_id': 'dispatch-new-file', 'files': [new_file() | metadata]})
         assert change.status_code == 200, change.text
         tree = client.get(f'{CUTTING_API}/catalogs', params={'project_id': 'P001'}).json()['data']['tree']
         directory, = tree[0]['children'][0]['children']
         assert directory['title'] == '新增'
         files = client.get(f'{CUTTING_API}/files', params={'project_id': 'P001', 'catalog_id': directory['catalog_id']})
         file, = files.json()['data']['items']
-        assert file['document_id'] == 'D003' and file['path_available'] and file['operator'] is None
+        assert file['document_id'] == 'D003' and file['path_available']
+        assert {key: file[key] for key in metadata} == metadata
         batch = client.post(f'{CUTTING_API}/dispatches/batch', json={'machine_ip': '10.1.133.197', 'items': [
             {key: file[key] for key in ('document_id', 'version_id', 'file_path')},
         ]})

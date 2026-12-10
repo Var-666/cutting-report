@@ -22,8 +22,11 @@ class PdmCatalogValidationError(ValueError):
     pass
 
 
-def _payload_hash(payload: BaseModel) -> str:
-    serialized = json.dumps(payload.model_dump(mode='json'), sort_keys=True, ensure_ascii=False, separators=(',', ':'))
+_DOCUMENT_DETAILS = {'pbs_info', 'operator', 'operator_job_no', 'operate_time'}
+
+
+def _payload_hash(payload: dict[str, object]) -> str:
+    serialized = json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(',', ':'))
     return sha256(serialized.encode()).hexdigest()
 
 
@@ -70,7 +73,8 @@ def publish_catalog_snapshot(
                 raise PdmCatalogValidationError(f'{prefix}.files[{i}].catalog_id: catalog not found in project')
             files.append({'project_id': project.project_id, **file.model_dump(mode='json')})
 
-    repository.publish(snapshot.snapshot_id, snapshot.revision, _payload_hash(snapshot), projects, directories, files,
+    repository.publish(snapshot.snapshot_id, snapshot.revision, _payload_hash(snapshot.model_dump(mode='json')),
+                       projects, directories, files,
                        initial_only=initial_only)
     return PdmCatalogSnapshotReceipt(snapshot_id=snapshot.snapshot_id, revision=snapshot.revision)
 
@@ -134,14 +138,22 @@ def update_catalog_files(
             raise PdmCatalogValidationError(f'files[{index}].document_id: duplicate document ID')
         document_ids.add(item.document_id)
         # Clear metadata belonging to the former physical version when replacing it.
-        version = PdmCatalogFileVersion(version_id=item.new_version_id, version=item.version,
-                                       file_path=item.file_path).model_dump(mode='json')
+        payload = PdmCatalogFileVersion(version_id=item.new_version_id, version=item.version,
+                                        file_path=item.file_path).model_dump(mode='json')
+        payload.update(item.model_dump(
+            mode='json', include=_DOCUMENT_DETAILS, exclude_unset=True,
+        ))
         if isinstance(item, PdmCatalogFileCreate):
             creations.append(CatalogFileCreation(item.project_id, item.document_id, item.document_no,
-                                                 item.catalog_path.split('/'), version))
+                                                 item.catalog_path.split('/'), payload))
         else:
-            replacements.append(CatalogFileReplacement(item.project_id, item.document_id, item.old_version_id, version))
+            replacements.append(CatalogFileReplacement(item.project_id, item.document_id, item.old_version_id, payload))
 
-    repository.apply_file_changes(update.request_id, _payload_hash(update), creations, replacements)
+    fingerprint = _payload_hash({
+        'request_id': update.request_id,
+        'files': [item.model_dump(mode='json', exclude=_DOCUMENT_DETAILS - item.model_fields_set)
+                  for item in update.files],
+    })
+    repository.apply_file_changes(update.request_id, fingerprint, creations, replacements)
     return PdmCatalogFilesReceipt(request_id=update.request_id, created_count=len(creations),
                                   updated_count=len(replacements))
