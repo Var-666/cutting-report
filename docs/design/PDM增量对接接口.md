@@ -30,7 +30,7 @@ POST /api/v1/integrations/pdm/processing-status
 
 ### 1.2 响应说明
 
-HTTP `200`。响应按请求顺序逐项返回 `file_name` 和 `status`。`status` 为 `null` 时附带 `error`。
+HTTP `200`。响应按请求顺序逐项返回 `file_name` 和 `status`。`status` 为 `null` 时附带 `error`。请求失败时返回 `detail` 说明原因。
 
 | `status` | 含义 |
 | --- | --- |
@@ -87,11 +87,11 @@ PATCH /api/v1/integrations/pdm/files
 
 - `create` 仅用于尚未同步的文档。传原文件名和目录路径，省略 `old_version_id`。目录层级用 `/` 分隔，缺失的目录会创建。
 - `update` 仅用于已有文档，`old_version_id` 必须与当前生效的版本 ID 一致，并通过当前版本的派发状态校验。请求省略原文件名和目录路径，更新时沿用原值。
-- 一批可混合新增和更新，任一项冲突则整批回滚。超时用原 `request_id` 和原报文重试。已生效的请求返回原业务回执。修改报文时使用新的批次编号。
+- 一批可混合新增和更新，任一项冲突则整批回滚。
 
 ### 2.2 响应说明
 
-HTTP `200` 表示整批成功。回执返回 PDM 的批次编号、新增数和更新数。
+HTTP `200` 表示整批成功。回执返回 PDM 的批次编号、新增数和更新数。提交失败时返回 `detail` 说明原因。
 
 ```json
 {
