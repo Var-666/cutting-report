@@ -11,6 +11,7 @@ from app.database.coordination import CONSUMER_INSTANCE
 from app.core.sql_capacity import sql_identity
 from app.modules.reports.analysis.llm import llm_capacity
 from app.modules.reports.pdf import PdfService
+from app.runtime.application import build_runtime
 from app.worker import WorkerProcess
 
 
@@ -21,14 +22,12 @@ def verified_consumer_deployment(cfg):
 
 
 def fixture_process(kind, cfg, *, clock=None):
-    from app.runtime.application import build_runtime
+    from time import monotonic
     from app.scheduler import SchedulerProcess
     from app.automation_worker import AutomationProcess
     deployment = verified_deployment(cfg)
-    if clock is None:
-        return kind(deployment)
     role = {WorkerProcess:'worker', SchedulerProcess:'scheduler', AutomationProcess:'automation'}[kind]
-    return kind(deployment, runtime=build_runtime(deployment, role=role, clock=clock))
+    return kind(build_runtime(deployment, role=role, clock=clock or monotonic))
 
 
 def schedule_round(process):
@@ -67,7 +66,9 @@ def _stress_consumer(cfg, stopped, ready, go, release, events, results):
                            sql_line_max_concurrent=cfg.sql_line_max_concurrent,
                            llm_max_concurrent=cfg.llm_max_concurrent)
     from dataclasses import fields
-    worker = WorkerProcess(StressDeployment(**{f.name:getattr(deployment, f.name) for f in fields(deployment)}))
+    deployment = StressDeployment(**{f.name:getattr(deployment, f.name) for f in fields(deployment)})
+    runtime = build_runtime(deployment, role='worker')
+    worker = WorkerProcess(runtime)
     assert worker.settings.llm_enabled and worker.settings.llm_model == 'fixture-model'
     # Keep the report execution slot shared with the bounded operation and analysis workload.
     phase_pdf = PdfService(max_waiters=14, coordination_path=worker.runtime.pdf_service.coordination_path)
@@ -161,8 +162,11 @@ def _stress_consumer(cfg, stopped, ready, go, release, events, results):
         metrics['checked_out_at_end'] = len(in_use)
         metrics['pool_stats'] = pool.get_stats()
     finally:
-        worker.stop()
-        results.put(metrics)
+        try:
+            worker.stop()
+        finally:
+            runtime.close()
+            results.put(metrics)
 
 
 def _drain(channel):

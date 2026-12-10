@@ -102,7 +102,7 @@ def test_atomic_save_failure_bad_file_and_diagnostics_keep_published_snapshot(ru
     assert manager.current_context is current
     write_runtime_env(current.settings.runtime_settings_env_path, {'DATABASE_SOURCES_JSON': '{bad-private-json'})
     assert observe(runtime) is current
-    observed = runtime.configuration_diagnostics.observed('test-key')
+    observed = runtime.configuration_diagnostics.observed()
     assert 'private' not in json.dumps(observed) and 'digest' not in json.dumps(observed)
     assert observed['items']['DATABASE_SOURCES_JSON']['value'] == '已配置'
     assert manager.current_context is current

@@ -29,7 +29,7 @@ def catalog_snapshots(payload: PdmCatalogSnapshotRequest, request: Request) -> d
         raise HTTPException(status_code=409, detail=str(error)) from error
     except (PdmCatalogValidationError, CatalogSnapshotOmission) as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
-    state.database_runtime.activate_pdm_catalog(state.database)
+    state.database_runtime.activate_pdm_catalog()
     return {'success': True, 'data': receipt, 'request_id': request.state.request_id}
 
 

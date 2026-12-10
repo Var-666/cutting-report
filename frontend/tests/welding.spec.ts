@@ -102,11 +102,6 @@ test('equivalent query defaults and field order share one HTTP request while fil
   assert.equal(calls.length, 2)
 })
 
-test('a successful JSON response cannot be downloaded as a PDF', async t => {
-  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('{}', { headers: { 'Content-Type': 'application/json' } }))
-  await assert.rejects(downloadWelding('/api/v1/welding/export', 'test.pdf'), { message: '服务器返回的文件格式不正确，请重试' })
-})
-
 const period = { start: '2026-10-26', end: '2026-10-26' }
 const busyResponse = (retryAfter = '1') => Response.json({ detail: '焊接数据查询请求繁忙，请稍后重试。' }, { status: 503, headers: { 'Retry-After': retryAfter } })
 const settle = () => new Promise(resolve => setImmediate(resolve))

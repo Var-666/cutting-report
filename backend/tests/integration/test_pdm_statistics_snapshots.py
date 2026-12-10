@@ -242,7 +242,7 @@ def test_runtime_owned_pdm_uses_consumer_scope_and_rejects_old_sources(tmp_path,
     cfg = state_settings(replace(cfg, file_database_enabled=True, file_source_key='pdm',
         database_sources_json=source_configs_json(sources)), postgres_state)
     runtime = build_domain_runtime(cfg, role='worker')
-    process = WorkerProcess(cfg, runtime)
+    process = WorkerProcess(runtime)
     queue = runtime.coordination
     process.owner = queue.acquire(process.lease_name, ttl=30)
     try:

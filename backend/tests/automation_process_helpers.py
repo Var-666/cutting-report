@@ -33,7 +33,7 @@ def automation_process(settings, service, runtime=None):
         automation=SimpleNamespace(deliveries=SimpleNamespace(recover_interrupted_deliveries=lambda:None)),
         coordination=SimpleNamespace(acquire=lambda *a,**kw:'test-owner',renew=lambda *a,**kw:True,release=lambda *a:None),
         database=SimpleNamespace(close=lambda:None),database_runtime=SimpleNamespace(close=lambda:None))
-    process = AutomationProcess(settings,state)
+    process = AutomationProcess(state)
     process.scope = nullcontext
     process._heartbeat = lambda:None
     return process

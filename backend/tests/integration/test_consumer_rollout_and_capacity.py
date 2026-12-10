@@ -221,49 +221,48 @@ def test_blocked_source_snapshots_do_not_fill_active_capacity_and_current_plan_c
     assert row['status'] == 'pending' and json.loads(row['payload']) == current_plan
 
 
-def test_busy_shutdown_keeps_lease_until_expiry_and_fences_the_late_thread(postgres_state, monkeypatch):
+def test_busy_shutdown_waits_and_expired_lease_fences_the_late_thread(postgres_state):
     from threading import Event
+    from app.database.postgres import ExecutionLeaseLost
     database, cfg, _ = postgres_state
     worker = fixture_process(WorkerProcess, cfg)
     queue = CoordinationRepository(database)
     worker.owner = queue.acquire(worker.lease_name, ttl=30)
     entered, release = Event(), Event()
-    def late_write(task):
+    def late_write():
         entered.set()
         assert release.wait(15)
         with database.connect() as connection:
             connection.execute("INSERT INTO llm_waiters VALUES('stale-draining-thread',0)")
-    monkeypatch.setattr(worker, '_handle', late_write)
     queue.enqueue('current_refresh', 'Cutter01', {'source_fingerprint':'source'}, key='draining-task')
     task = queue.claim_task(worker.owner, analysis=False)
-    future = None
-    try:
-        with worker.scope():
-            future = worker.operations.submit(worker._execute, task)
-        assert entered.wait(2)
-        worker.stop()
-        with database.connect() as connection:
-            lease = connection.execute('SELECT owner,expires_at FROM process_leases WHERE name=%s', (worker.lease_name,)).fetchone()
-            assert lease['owner'] == worker.owner and lease['expires_at'] > 0, 'unfinished execution cannot release its lease'
-        assert queue.acquire(CONSUMER_LEASE, ttl=30) is None
-        assert queue.task_counts() == {'running':1}
-        expire(database, (worker.lease_name, worker.owner))
-        survivor = queue.acquire(CONSUMER_LEASE, ttl=30)
-        assert survivor and survivor != worker.owner
-        queue.recover_tasks(survivor)
-        queue.admit_deferred()
-        current = queue.claim_task(survivor, analysis=False)
-        assert current['task_id'] == task['task_id'] and current['claim_token'] != task['claim_token']
-        release.set()
-        future.result(timeout=3)
-        with database.connect() as connection:
-            assert connection.execute("SELECT 1 FROM llm_waiters WHERE waiter_id='stale-draining-thread'").fetchone() is None
-        assert queue.finish_task(current, survivor)
-    finally:
-        release.set()
-        if future is not None:
-            future.result(timeout=3)
-        worker.stop()
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        try:
+            with worker.scope():
+                future = worker.operations.submit(late_write)
+            assert entered.wait(2)
+            stopped = executor.submit(worker.stop)
+            assert worker.stop_event.wait(2) and not stopped.done()
+            assert queue.acquire(CONSUMER_LEASE, ttl=30) is None
+            assert queue.task_counts() == {'running':1}
+            expire(database, (worker.lease_name, worker.owner))
+            survivor = queue.acquire(CONSUMER_LEASE, ttl=30)
+            assert survivor and survivor != worker.owner
+            queue.recover_tasks(survivor)
+            queue.admit_deferred()
+            current = queue.claim_task(survivor, analysis=False)
+            assert current['task_id'] == task['task_id'] and current['claim_token'] != task['claim_token']
+            release.set()
+            with pytest.raises(ExecutionLeaseLost):
+                future.result(timeout=3)
+            stopped.result(timeout=3)
+            with database.connect() as connection:
+                assert connection.execute("SELECT 1 FROM llm_waiters WHERE waiter_id='stale-draining-thread'").fetchone() is None
+            assert queue.worker_status(CONSUMER_LEASE)['owner'] == survivor
+            assert queue.finish_task(current, survivor)
+        finally:
+            release.set()
+    worker.runtime.close()
 
 
 def test_existing_consumer_history_is_not_counted_as_a_live_instance(postgres_state):

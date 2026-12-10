@@ -112,8 +112,8 @@ def expire(service, snapshots, selected, report_type='daily'):
     return old
 
 
-def welding_only_scheduler(cfg, runtime, context):
+def welding_only_scheduler(runtime, context):
     from tests.web_fixtures import FixedDatabaseRuntime
 
     lines = {'welding': context.lines['welding']}
-    return SchedulerProcess(cfg, replace(runtime, database_runtime=FixedDatabaseRuntime(replace(context, lines=lines))))
+    return SchedulerProcess(replace(runtime, database_runtime=FixedDatabaseRuntime(replace(context, lines=lines))))

@@ -222,7 +222,7 @@ def test_diagnostics_follow_the_fixed_consumer_heartbeat(postgres_state):
             owner = queue.acquire(name, ttl=60)
             queue.renew(name, owner, ttl=60, status={'report_alive': True, 'scheduler_alive': True,
                 'automation_alive': True, 'email_alive': True, 'queue': {'available': True},
-                'configuration': runtime.configuration_diagnostics.observed(owner)})
+                'configuration': runtime.configuration_diagnostics.observed()})
         status = WorkerStatusReader(database).status()
         assert background_ready(status)
         report = runtime.configuration_diagnostics.report(status)

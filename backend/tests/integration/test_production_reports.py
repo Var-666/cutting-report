@@ -136,9 +136,9 @@ def test_worker_dispatches_instance_provider_without_a_global_welding_field(post
     provider.refresh_plan = lambda: [(payload, 30)]
     provider.refresh_summary = lambda kind, query, **kwargs: refreshed.append((kind, query, kwargs))
     assert report_provider(context, 'welding') is provider
-    process = WorkerProcess(cfg, runtime)
+    process = WorkerProcess(runtime)
     try:
-        scheduler = SchedulerProcess(cfg, runtime)
+        scheduler = SchedulerProcess(runtime)
         with scheduler.runtime.configuration_runtime.operation():
             scheduler._schedule()
         with scheduler.runtime.configuration_runtime.operation():

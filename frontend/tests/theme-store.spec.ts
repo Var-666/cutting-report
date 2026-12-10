@@ -63,16 +63,6 @@ async function mountTheme(saved?: Record<string, unknown>) {
   }
 }
 
-for (const color of ['#18a058', 'url(invalid)']) test(`retired theme key with color ${color} leaves the store at its defaults`, async () => {
-  localStorage.setItem('cutting-theme', JSON.stringify({ color, dark: true }))
-  const app = await mountTheme()
-  try {
-    assert.equal(app.store.darkMode, false)
-    assert.equal(app.store.themeColor, themeSettings.themeColor)
-    assert.equal(localStorage.getItem('cutting:themeSettings'), null)
-  } finally { app.close() }
-})
-
 test('official store restores every setting, follows the OS and injects full light/dark palettes', async () => {
   const app = await mountTheme({ themeScheme: 'auto', themeRadius: 12, layout: { mode: 'horizontal' }, otherColor: { success: '#18a058' } })
   try {

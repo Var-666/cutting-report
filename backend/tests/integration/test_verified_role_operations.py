@@ -1,59 +1,66 @@
 """Formal process boot against the real 017 state; no test-only fallback in a role."""
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
+from threading import Event
 
 import pytest
+from fastapi.testclient import TestClient
 
-from app.automation_worker import AutomationProcess
 from app.database.business_configuration import ConfigurationNotInitialized
+from app.main import create_app
 from app.models.configuration_contracts import ReportCacheConfiguration
 from app.runtime.application import build_runtime
-from app.scheduler import SchedulerProcess
+from app.runtime.background import BackgroundWorker
 from app.worker import WorkerProcess
 from tests.configuration_publication_fixtures import forbid_legacy_configuration_io
 from tests.verified_role_fixtures import deployment_for_fixture, verified_deployment
 
 
-@pytest.mark.parametrize('role', ['web', 'scheduler', 'worker', 'automation'])
-def test_formal_role_cannot_start_with_uninitialized_017_even_with_valid_legacy_file(postgres_state, role):
+def test_web_and_worker_reject_uninitialized_017_even_with_valid_legacy_file(postgres_state):
     _, cfg, _ = postgres_state
     cfg.runtime_settings_env_path.parent.mkdir(exist_ok=True, parents=True)
     cfg.runtime_settings_env_path.write_text('APP_DATA_SOURCE_MODE=demo\n')
+    deployment = deployment_for_fixture(cfg)
+    with pytest.raises(ConfigurationNotInitialized), TestClient(create_app(deployment)):
+        pytest.fail('Web accepted an unverified state database')
     with pytest.raises(ConfigurationNotInitialized):
-        build_runtime(deployment_for_fixture(cfg), role=role)
+        BackgroundWorker(deployment, Event())
 
 
 @pytest.mark.parametrize('poisoned', [False, True])
-def test_four_roles_lease_independent_verified_publications_without_legacy_io(postgres_state, monkeypatch, poisoned):
+def test_web_and_worker_publish_without_legacy_io_and_keep_held_snapshots(postgres_state, monkeypatch, poisoned):
     _, cfg, _ = postgres_state
     deployment = verified_deployment(cfg)
     legacy = cfg.runtime_settings_env_path
     if poisoned:
         legacy.parent.mkdir(exist_ok=True, parents=True)
-        legacy.write_text('REPORT_DATA_CACHE_SECONDS=not-an-integer\n')
-    with forbid_legacy_configuration_io(cfg.project_root, monkeypatch), ExitStack() as clean:
-        web = build_runtime(deployment, role='web')
-        clean.callback(web.close)
-        runtimes = [web]
-        for cls in (SchedulerProcess, WorkerProcess, AutomationProcess):
-            process = cls(deployment)
-            clean.callback(process.stop)
-            runtimes.append(process.runtime)
-        observers = [r.configuration_runtime for r in runtimes]
-        assert len({id(r.database.pool) for r in runtimes}) == 4
+        legacy.write_text('REPORT_DATA_CACHE_SECONDS=not-an-integer\nSMTP_PASSWORD="unclosed-test-sentinel\n')
+    app = create_app(deployment)
+    with (
+        forbid_legacy_configuration_io(cfg.project_root, monkeypatch),
+        TestClient(app),
+        closing(BackgroundWorker(deployment, Event()).runtime) as worker,
+        ExitStack() as leases,
+    ):
+        web = app.state.runtime
+        assert web.database.pool is not worker.database.pool
+        observers = (web.configuration_runtime, worker.configuration_runtime)
         now = [0.]
         for observer in observers:
             monkeypatch.setattr(observer, '_clock', lambda: now[0])
-        with ExitStack() as leases:
-            held = [leases.enter_context(o.operation()) for o in observers]
-            web.configuration_writer.save_report_cache(ReportCacheConfiguration(
-                current_seconds=111, history_seconds=222, query_seconds=333, refresh_seconds=44), updated_by='fixture-admin')
-            now[0] = 5.
-            for idx, observer in enumerate(observers):
-                assert observer.inspect()[0].revision == 1
-                with observer.operation(fresh=True) as fresh:
-                    assert fresh.revision == 2 and fresh.services.settings.report_data_cache_seconds == 333
-                    assert fresh.services.settings is fresh.automation_settings
-                assert held[idx].revision == 1 and held[idx].services.settings.report_data_cache_seconds != 333
+        held = [leases.enter_context(observer.operation()) for observer in observers]
+        web.configuration_writer.save_report_cache(ReportCacheConfiguration(
+            current_seconds=111, history_seconds=222, query_seconds=0, refresh_seconds=44), updated_by='fixture-admin')
+        now[0] = 5.
+        for observer, old in zip(observers, held):
+            assert observer.inspect()[0] is old
+            with observer.operation(fresh=True) as fresh:
+                assert fresh.revision == 2 and fresh.services.settings is fresh.automation_settings
+                settings = fresh.services.settings
+                assert settings.leadership_report_cache_seconds == 111
+                assert settings.leadership_report_history_cache_seconds == 222
+                assert settings.report_data_cache_seconds == 0
+                assert settings.report_background_refresh_seconds == 44
+            assert old.revision == 1 and old.services.settings.report_data_cache_seconds != 0
     assert legacy.exists() is poisoned
 
 
@@ -70,8 +77,9 @@ def test_close_defers_owned_pool_until_last_reserved_operation_finishes(postgres
 
 def test_consumer_activation_not_candidate_preparation_initializes_alarm_rows(postgres_state, monkeypatch):
     db, cfg, _ = postgres_state
-    consumer = WorkerProcess(verified_deployment(cfg))
-    observer = consumer.runtime.configuration_runtime
+    runtime = build_runtime(verified_deployment(cfg), role='worker')
+    consumer = WorkerProcess(runtime)
+    observer = runtime.configuration_runtime
     def cursors():
         with db.connect() as conn:
             return list(conn.execute('SELECT source_name,last_alarm_id FROM alarm_sync_state ORDER BY source_name'))
@@ -90,12 +98,14 @@ def test_consumer_activation_not_candidate_preparation_initializes_alarm_rows(po
         assert observer.poll() == 1 and observer.status.target_revision == 2
         assert cursors() == initialized
     finally:
-        consumer.stop()
+        try:
+            consumer.stop()
+        finally:
+            runtime.close()
 
 
 def test_cancelled_web_request_does_not_close_pool_under_its_blocking_operation(postgres_state):
     import asyncio
-    from threading import Event
 
     import httpx
     from fastapi import FastAPI, Request

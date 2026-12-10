@@ -151,9 +151,9 @@ for (const kind of ['cutting', 'welding']) {
   }
 }
 
-test('legacy welding downloads still reject unexpected file formats', async () => {
+test('welding exports reject successful JSON responses without downloading a file', async () => {
   const env = downloadEnvironment()
   vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ success: true }))
-  for (const format of ['csv', 'html', 'pdf']) await assert.rejects(downloadWelding('/api/v1/welding/export', `report.${format}`, legacyController().signal), { message: '服务器返回的文件格式不正确，请重试' })
+  for (const format of ['csv', 'html', 'pdf']) await assert.rejects(downloadWelding('/api/v1/welding/export', `report.${format}`), { message: '服务器返回的文件格式不正确，请重试' })
   assert.equal(env.blobs.length, 0)
 })
