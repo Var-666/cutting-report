@@ -8,8 +8,8 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from app.modules.cutting.report_reads import statistics_page
-from app.runtime.application import build_runtime
-from app.runtime.database import database_context
+from tests.verified_role_fixtures import build_domain_runtime
+from tests.verified_role_fixtures import current_services
 from app.modules.reports.snapshots import SnapshotRefreshBusy
 from tests.line_fixtures import configuration
 from tests.postgres_fixtures import state_settings
@@ -17,10 +17,9 @@ from tests.postgres_fixtures import state_settings
 
 @pytest.fixture
 def configured(tmp_path, postgres_state):
-    runtime = build_runtime(state_settings(configuration(tmp_path), postgres_state), role='web')
-    yield runtime, database_context(runtime).lines['Cutter01'].report_provider
-    runtime.database_runtime.close()
-    runtime.database.close()
+    runtime = build_domain_runtime(state_settings(configuration(tmp_path), postgres_state), role='web')
+    yield runtime, current_services(runtime).lines['Cutter01'].report_provider
+    runtime.close()
 
 
 @pytest.mark.parametrize('kind', ['leadership', 'leadership-range', 'equipment', 'workshop:source',
@@ -131,7 +130,7 @@ def test_legacy_periodic_jobs_reuse_the_same_snapshots_as_default_prewarming(con
     for kind, query in [('leadership', {'report_month': today}), ('workshop:source', {'report_date': today}),
                         ('energy:tasks', {'report_date': today})]:
         provider.refresh_summary(kind, query, requested_at=submitted)
-    current = database_context(runtime).lines['Cutter01'].cutting()
+    current = current_services(runtime).lines['Cutter01'].cutting()
     current.leadership_refresh_worker._refresh(today.replace(day=1), False, requested_at=submitted)
     current.current_report_refresh_worker._refresh_workshop(today, requested_at=submitted)
     current.current_report_refresh_worker._refresh_equipment(today, requested_at=submitted)

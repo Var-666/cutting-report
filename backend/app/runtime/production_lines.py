@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, Protocol, cast
 from datetime import datetime
 from app.config import Settings
 
-from app.device_config import ProductionLineInstance
+from app.device_config import ProductionLineCatalog, ProductionLineInstance
 
 if TYPE_CHECKING:
     from app.runtime.database import DatabaseServices
@@ -83,8 +83,12 @@ class ProductionLineRuntime:
 
 
 def registered_lines(context: DatabaseServices) -> list[dict]:
+    return catalog_items(context.catalog)
+
+
+def catalog_items(catalog: ProductionLineCatalog) -> list[dict]:
     items = []
-    for line in context.catalog.lines:
+    for line in catalog.lines:
         definition = LINE_TYPES[line.type]
         items.append({"id": line.id, "name": line.name, "type": line.type, "enabled": line.enabled,
             "source_key": line.source_key, "device_id": line.device_id,

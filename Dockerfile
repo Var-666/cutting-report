@@ -74,7 +74,7 @@ RUN playwright install --with-deps chromium \
     && chmod -R a+rX "$PLAYWRIGHT_BROWSERS_PATH" \
     && rm -rf /var/lib/apt/lists/*
 COPY --chown=app:app backend ./backend
-COPY --chown=app:app scripts/check_welding.py ./scripts/check_welding.py
+COPY --chown=app:app scripts/check_welding.py scripts/check_energy.py scripts/prepare_alarm_monitor.py ./scripts/
 COPY --chown=app:app scripts/manage_postgres.py scripts/configuration_maintenance.py scripts/legacy_configuration_capture.py ./scripts/
 COPY --chown=app:app scripts/reconcile_cutting_completion_dates.py ./scripts/reconcile_cutting_completion_dates.py
 COPY --chown=app:app scripts/migrate_production_lines.py ./scripts/migrate_production_lines.py

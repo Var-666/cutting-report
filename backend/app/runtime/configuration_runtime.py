@@ -1,15 +1,21 @@
 """Opt-in, process-local publication. This module does not install a role or a poll timer."""
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
+from contextvars import ContextVar
+from copy import copy
+from datetime import datetime, timezone
 from dataclasses import dataclass, field, replace
 from threading import Lock
 from time import monotonic
+from types import MappingProxyType
 
 from psycopg import Error as PostgresError
 
 from app.config import Settings
+from app.configuration_loader import ENV_FIELDS
 from app.core.sql_capacity import SqlCapacity
 from app.database.business_configuration import BusinessConfigurationRepository
+from app.database.pdm_catalog import PostgresPdmCatalogRepository
 from app.database.postgres import PostgresDatabase
 from app.database.source_registry import DatabaseSourceRegistry
 from app.deployment_configuration import DeploymentConfiguration
@@ -26,6 +32,7 @@ class ConfigurationPublication:
     services: DatabaseServices = field(repr=False)
     automation_settings: Settings = field(repr=False)
     revision: int
+    effective_sources: Mapping[str, str] = field(default_factory=dict, repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,6 +41,8 @@ class ConfigurationStatus:
     hot_revision: int
     restart_required_fields: frozenset[str]
     error: str | None = None
+    loaded_at: str = ""
+    hot_loaded_at: str = ""
 
 
 @dataclass(slots=True)
@@ -41,6 +50,25 @@ class _Generation:
     value: ConfigurationPublication
     users: int = 0
     retired: bool = False
+
+
+@dataclass(slots=True)
+class OperationLease:
+    runtime: "ConfigurationRuntime"
+    generation: _Generation = field(repr=False)
+    publication: ConfigurationPublication = field(repr=False)
+
+    released: bool = False
+
+    def release(self) -> None:
+        self.runtime.release_lease(self)
+
+
+_bound: ContextVar[OperationLease | None] = ContextVar('configuration_operation', default=None)
+
+
+def bound_lease() -> OperationLease | None:
+    return _bound.get()
 
 
 Build = Callable[[DatabaseServices, Settings, ProductionLineCatalog, DatabaseSourceRegistry], DatabaseServices]
@@ -91,13 +119,76 @@ class ConfigurationRuntime:
             raise ValueError('初始服务图与已核验配置不一致')
         self._database = database
         self._deployment = deployment
-        self._current = _Generation(ConfigurationPublication(services, initial.settings, initial.revision))
+        self._current = _Generation(ConfigurationPublication(services, initial.settings, initial.revision, initial.settings.origin.sources))
         self._build = build
         self._clock = clock
         self._next_check = float('-inf')
         self._busy = self._closed = False
+        self._polling = True
         self._lock = Lock()
-        self._status = ConfigurationStatus(initial.revision, initial.revision, frozenset())
+        stamp = datetime.now(timezone.utc).isoformat()
+        self._status = ConfigurationStatus(initial.revision, initial.revision, frozenset(), loaded_at=stamp, hot_loaded_at=stamp)
+        self._users = 0
+        self._on_drained: Callable[[], None] | None = None
+
+    def inspect(self) -> tuple[ConfigurationPublication, ConfigurationStatus]:
+        with self._lock:
+            return self._current.value, self._status
+
+    def bound(self) -> OperationLease | None:
+        lease = _bound.get()
+        return lease if lease and lease.runtime is self else None
+
+    def release_lease(self, lease: OperationLease) -> None:
+        with self._lock:
+            if lease.released:
+                return
+            lease.released = True
+        self._release(lease.generation)
+
+    def reserve(self, parent: OperationLease | None = None) -> OperationLease:
+        with self._lock:
+            if self._closed and parent is None:
+                raise RuntimeError('配置观察器已关闭')
+            if parent is not None and (parent.runtime is not self or parent.released):
+                raise RuntimeError('配置租约无效')
+            generation = parent.generation if parent else self._current
+            generation.users += 1
+            self._users += 1
+            return OperationLease(self, generation, parent.publication if parent else generation.value)
+
+    @contextmanager
+    def bind(self, lease: OperationLease) -> Iterator[ConfigurationPublication]:
+        token = _bound.set(lease)
+        try:
+            yield lease.publication
+        finally:
+            _bound.reset(token)
+
+    @contextmanager
+    def operation(self, *, fresh: bool = False) -> Iterator[ConfigurationPublication]:
+        parent = None if fresh else self.bound()
+        if parent is None:
+            self.poll()
+        lease = self.reserve(parent)
+        try:
+            with self.bind(lease):
+                yield lease.publication
+        finally:
+            lease.release()
+
+    def activate_pdm_catalog(self) -> None:
+        with self._lock:
+            graph = self._current.value.services
+            if graph.file_downloads.pdm.mode == 'postgres':
+                return
+            pdm = PostgresPdmCatalogRepository(graph.settings, self._database)
+            files = copy(graph.file_downloads)
+            files.pdm = pdm
+            dispatch = copy(graph.cutting_dispatch)
+            dispatch.pdm, dispatch.downloads = pdm, files
+            self._current.value = replace(self._current.value, services=replace(graph, file_downloads=files, cutting_dispatch=dispatch))
+
 
     @property
     def status(self) -> ConfigurationStatus:
@@ -128,33 +219,38 @@ class ConfigurationRuntime:
     def _release(self, generation: _Generation) -> None:
         with self._lock:
             generation.users -= 1
-            close = generation.retired and generation.users == 0
-        if close:
-            generation.value.services.database_sources.close()
+            last = generation.retired and generation.users == 0
+        try:
+            if last:
+                generation.value.services.database_sources.close()
+        finally:
+            with self._lock:
+                self._users -= 1
+                drained = self._on_drained if self._closed and self._users == 0 else None
+                if drained:
+                    self._on_drained = None
+            if drained:
+                drained()
 
     @contextmanager
     def acquire(self) -> Iterator[ConfigurationPublication]:
-        with self._lock:
-            if self._closed:
-                raise RuntimeError('配置观察器已关闭')
-            generation = self._current
-            generation.users += 1
-            publication = generation.value
+        lease = self.reserve()
         try:
-            yield publication
+            yield lease.publication
         finally:
-            self._release(generation)
+            lease.release()
 
-    def close(self) -> None:
+    def close(self, on_drained: Callable[[], None] | None = None) -> None:
         with self._lock:
             if self._closed:
                 return
             self._closed = True
+            self._on_drained = on_drained
             generation = self._current
             generation.retired = True
-            close = generation.users == 0
-        if close:
-            generation.value.services.database_sources.close()
+            generation.users += 1
+            self._users += 1
+        self._release(generation)
 
     def _changed(self, previous: int, latest_verified: int) -> VerifiedConfigurationSnapshot | None:
         with self._database.connect(repeatable_read=True) as connection:
@@ -169,30 +265,45 @@ class ConfigurationRuntime:
                 raise ValueError('配置版本不一致')
             return VerifiedConfigurationSnapshot(settings, revision)
 
+    def stop_polling(self) -> None:
+        with self._lock:
+            self._polling = False
+
     def poll(self) -> int:
         with self._lock:
             old = self._current
             now = self._clock()
-            if self._closed or self._busy or now < self._next_check:
+            if self._closed or not self._polling or self._busy or now < self._next_check:
                 return old.value.revision
             self._busy = True
             self._next_check = now + 5
+            self._users += 1
             old.users += 1
             latest_verified = self._status.target_revision
         candidate = None
         try:
             target = self._changed(old.value.revision, latest_verified)
+            with self._lock:
+                if not self._polling or self._closed:
+                    return old.value.revision
             if target is not None:
                 previous = old.value.services
                 pending = _restart_fields(previous.settings, target.settings, previous.database_sources.capacity)
                 with self._lock:
                     self._status = replace(self._status, target_revision=target.revision, restart_required_fields=pending)
                 settings = _effective(previous.settings, target.settings)
+                sources = dict(old.value.effective_sources)
+                for name, spec in ENV_FIELDS.items():
+                    key = spec.metadata['env']
+                    if getattr(settings, name) == getattr(target.settings, name) and key in target.settings.origin.sources:
+                        sources[key] = target.settings.origin.sources[key]
+                origin = replace(settings.origin, sources=MappingProxyType(sources))
+                settings = replace(settings, origin=origin)
                 if settings == previous.settings:
                     # A new immutable publication shares the same generation's leases and resources.
                     with self._lock:
-                        if not self._closed:
-                            old.value = replace(old.value, revision=target.revision)
+                        if self._polling and not self._closed:
+                            old.value = replace(old.value, revision=target.revision, effective_sources=origin.sources)
                 else:
                     catalog = configured_line_catalog(settings)
                     candidate = previous.database_sources.fork_snapshot(settings.database_sources_json, source_bindings(settings, catalog))
@@ -200,12 +311,14 @@ class ConfigurationRuntime:
                     services = self._build(previous, settings, catalog, candidate)
                     if services.database_sources is not candidate or services.settings != settings:
                         raise ValueError('候选服务图配置不一致')
-                    generation = _Generation(ConfigurationPublication(services, settings, target.revision))
+                    generation = _Generation(ConfigurationPublication(services, settings, target.revision, origin.sources))
                     with self._lock:
-                        if not self._closed:
+                        if old.value.services is not previous:
+                            raise RuntimeError('服务图已变化，下次重新装配')
+                        if self._polling and not self._closed:
                             candidate.capacity.register_sources(candidate.configs())
                             self._current = generation
-                            self._status = replace(self._status, hot_revision=target.revision)
+                            self._status = replace(self._status, hot_revision=target.revision, hot_loaded_at=datetime.now(timezone.utc).isoformat())
                             old.retired = True
                             candidate = None
             with self._lock:

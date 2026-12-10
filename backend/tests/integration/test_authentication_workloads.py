@@ -161,11 +161,16 @@ def test_more_than_eight_session_reads_run_in_threads_without_authentication_adm
     app.state.runtime.sessions = SimpleNamespace(user_for_session=lookup)
 
     async def exercise():
+        auth = app.state.workloads['authentication']
+        auth_release = Event()
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
             responses = []
 
             async def request():
                 responses.append(await client.get('/api/v1/devices'))
+
+            async def occupy_authentication():
+                await auth.run_sync(auth_release.wait, 5)
 
             async with anyio.create_task_group() as tasks:
                 try:
@@ -175,14 +180,14 @@ def test_more_than_eight_session_reads_run_in_threads_without_authentication_adm
                         while not entered.is_set():
                             await anyio.sleep(0.01)
                     assert anyio.to_thread.current_default_thread_limiter().borrowed_tokens == 12
-                    for _ in range(8):
-                        assert app.state.workloads['authentication']._slots.acquire(blocking=False)
-                    try:
-                        assert (await client.get('/api/v1/health')).status_code == 200
-                    finally:
-                        for _ in range(8):
-                            app.state.workloads['authentication']._slots.release()
+                    for _ in range(auth.limit):
+                        tasks.start_soon(occupy_authentication)
+                    with anyio.fail_after(2):
+                        while auth.status()['executing'] < auth.limit:
+                            await anyio.sleep(0.01)
+                    assert (await client.get('/api/v1/health')).status_code == 200
                 finally:
+                    auth_release.set()
                     release.set()
             assert len(responses) == 12 and all(response.status_code == 200 for response in responses)
 

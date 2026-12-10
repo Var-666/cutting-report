@@ -1,9 +1,11 @@
 """Build typed runtime shapes with explicit test dependencies."""
-from dataclasses import fields, replace
+from dataclasses import dataclass, fields, replace
+from contextlib import nullcontext
 from typing import NoReturn
 
 from fastapi import FastAPI
 
+from app.runtime.configuration_runtime import ConfigurationPublication
 from app.runtime.application import ApplicationRuntime
 from app.runtime.database import DatabaseServices
 from app.modules.cutting.runtime import DeviceRuntime
@@ -33,8 +35,46 @@ _DATABASE = DatabaseServices(**_missing_fields(DatabaseServices))
 _DEVICE = DeviceRuntime(**_missing_fields(DeviceRuntime))
 
 
+@dataclass
+class FixedLease:
+    runtime: 'FixedPublications'
+    publication: ConfigurationPublication
+
+    def release(self):
+        pass  # Explicit unit-test graphs have no pool to retire.
+
+
+class FixedPublications:
+    """Only for manually assembled unit graphs, never a database-backed startup."""
+    def __init__(self, runtime):
+        self.runtime = runtime
+
+    def poll(self):
+        return 1
+
+    def reserve(self, parent=None):
+        if parent is not None:
+            return FixedLease(self, parent.publication)
+        services = self.runtime.database_runtime.snapshot()
+        automation = self.runtime.automation_runtime
+        settings = services.settings if isinstance(automation, _MissingDependency) else automation.snapshot()[0]
+        return FixedLease(self, ConfigurationPublication(services, settings, 1))
+
+    def bind(self, lease):
+        return nullcontext(lease.publication)
+
+    def operation(self, *, fresh=False):
+        return self.bind(self.reserve())
+
+    def inspect(self):
+        return self.reserve().publication, None
+
+
 def make_application_runtime(**overrides) -> ApplicationRuntime:
-    return replace(_APPLICATION, **overrides)
+    result = replace(_APPLICATION, **overrides)
+    if 'configuration_runtime' not in overrides:
+        result.configuration_runtime = FixedPublications(result)
+    return result
 
 
 def make_database_services(**overrides) -> DatabaseServices:

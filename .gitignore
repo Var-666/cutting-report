@@ -43,6 +43,7 @@ tmp/
 !/docs/project/multi-line-report-data.md
 !/docs/project/welding-integration.md
 /docs/deployment/*
+!/docs/deployment/deployment.example
 !/docs/deployment/配置参考.md
 !/docs/deployment/PostgreSQL状态库迁移.md
 !/docs/deployment/P3业务配置迁移维护.md

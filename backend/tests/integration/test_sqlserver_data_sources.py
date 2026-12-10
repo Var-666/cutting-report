@@ -18,7 +18,7 @@ settings = Settings()
 
 
 def test_worker_and_file_use_explicitly_bound_registry_clients(postgres_state, tmp_path):
-    from app.runtime.application import build_runtime
+    from tests.verified_role_fixtures import build_domain_runtime
     cfg = configuration(tmp_path)
     sources = DatabaseSourceRegistry.from_json(cfg.database_sources_json).configs()
     for key in ('hr', 'pdm'):
@@ -26,7 +26,7 @@ def test_worker_and_file_use_explicitly_bound_registry_clients(postgres_state, t
             database=key, username='reader', password=key + '-private'))
     cfg = replace(cfg, worker_database_auth_enabled=True, file_database_enabled=True, worker_source_key='hr',
                   file_source_key='pdm', database_sources_json=source_configs_json(sources))
-    context = build_runtime(state_settings(cfg,postgres_state), role='web').database_runtime.snapshot()
+    context = build_domain_runtime(state_settings(cfg,postgres_state), role='web').database_runtime.current_context
     assert context.worker_auth.repository.client is context.database_sources.client('hr')
     assert context.file_downloads.pdm.client is context.database_sources.client('pdm')
     assert context.worker_auth.repository.client.connection_config()['database'] == 'hr'

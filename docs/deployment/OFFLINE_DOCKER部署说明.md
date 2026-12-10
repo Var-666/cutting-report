@@ -1,20 +1,21 @@
 # 麒麟离线Docker部署与更新
 
-适用于同机 x86_64/amd64 Docker 环境。应用容器运行 Web、Scheduler、Consumer 和 Automation 进程，默认 1 个 Consumer。PostgreSQL 独立运行。其他架构须准备匹配镜像。未迁移的 SQLite 部署须先用保留的历史版本完成迁移。
+适用于同机 x86_64/amd64 Docker 环境。应用容器运行 Web 和 Worker 两个应用进程。Worker 内运行 Scheduler、Consumer 和 Automation，各一个实例。PostgreSQL 独立运行。其他架构须准备匹配镜像。未迁移的 SQLite 部署须先用保留的历史版本完成迁移。
 
 ## 先选择操作
 
 | 现场状态 | 操作入口 |
 | --- | --- |
 | 全新安装，无历史状态数据 | 本文“全新安装” |
-| 已完成PostgreSQL与实例Consumer切换 | 本文“已有PostgreSQL更新” |
+| 旧版精确 016 | [先捕获再停机迁移](../../README-DOCKER.md#迁移已有-016)；不可运行普通更新 |
+| 精确 017、配置已核验，且已完成实例Consumer切换 | 本文“已有PostgreSQL更新” |
 | 旧PG全局Worker协议 | [后台进程升级](WEB_WORKER进程隔离升级说明.md#升级门槛与顺序)，停机后显式准备Consumer |
 
 ## 程序包与镜像
 
 离线程序包须包含`backend`、`frontend/dist`、`vendor`、Compose、脚本和`PACKAGE-MANIFEST.json`。`compose.offline.yaml`只读挂载当前程序文件，镜像提供Python、ODBC、Chromium、中文字体及依赖。应用镜像使用`cutting-report:local`，PG标签以随包Compose为准；镜像禁止联网拉取。
 
-更新前核对包的SHA-256；有配套校验文件时在上传目录执行`sha256sum -c <校验文件>`。`.env`及程序包可能含私有凭据，按内部部署资料保管。
+更新前核对包的SHA-256；有配套校验文件时在上传目录执行`sha256sum -c <校验文件>`。现场部署文件和维护清单另行受控传递，不从发行包提取凭据。
 
 `backend/pyproject.toml`、`uv.lock`、`.python-version`必须与应用镜像指纹一致。锁输入、镜像基础依赖或架构变化时，先导入配套镜像；不跳过预检、不根据旧日期说明强行复用。单纯业务修改且指纹一致可复用现有镜像。
 
@@ -26,15 +27,7 @@
 docker load -i /实际路径/配套镜像.tar.gz
 ```
 
-按[配置参考](配置参考.md)填写`.env`，PG三个账号密码必须不同，保留原Compose项目名及卷配置；不把PG登记为生产源。依次执行：
-
-```bash
-docker compose -f compose.yaml -f compose.offline.yaml up -d --no-build --pull never --wait postgres
-docker compose -f compose.yaml -f compose.offline.yaml run --rm --no-deps -T migrate   python scripts/manage_postgres.py schema
-bash scripts/linux/start_offline_docker.sh
-```
-
-仅适用于真正的新安装；已有数据不得按空库重装。默认HTTP端口8088，绑定地址、防火墙和首次管理员初始化见[Docker说明](../../README-DOCKER.md)。
+按[全新安装](../../README-DOCKER.md#全新安装)使用离线 Compose 的替代命令，启动 PG 后执行显式 017 和 config-init，再以普通应用账号验证并运行 `bash scripts/linux/start_offline_docker.sh`。只适用于全新空库，不得用于旧库或待核验数据。不联网拉取或构建。
 
 ## 已有PostgreSQL更新
 
@@ -46,9 +39,9 @@ bash scripts/linux/update_offline_docker.sh /实际旧部署目录 /data
 
 第二参数是已存在的备份根目录，默认`/data`。脚本虽有旧目录默认值，日常更新应显式提供真实旧目录，避免备份错误版本配置。脚本已内置在程序包中，无需每次额外上传。
 
-脚本在停服前检查项目、真实文件卷/PG卷、应用镜像指纹、包内清单和新旧PG凭据。应用镜像缺失或与新版程序包的依赖指纹不匹配时，升级在预检查阶段退出，旧应用继续运行。预检查通过后，脚本按旧 Compose 配置停止旧应用服务，备份 PG、配置及文件，追加缺少的迁移。启动时复用已有 PostgreSQL 容器并等待其健康，PostgreSQL 镜像升级单独安排。新 Compose 启动合并后的 `app` 并清理同项目的旧角色容器，等待四类进程全部就绪。
+脚本在停服前检查项目、真实文件卷/PG卷、应用镜像指纹、包内清单和新旧PG凭据。应用镜像缺失或与新版程序包的依赖指纹不匹配时，升级在预检查阶段退出，旧应用继续运行。预检查通过后，脚本先以候选程序和普通应用角色验证精确 017、权限和配置。失败保留旧服务；通过后才停旧应用并备份 PG、配置及文件，不追加迁移。启动时复用已有 PostgreSQL 容器并等待其健康，PostgreSQL 镜像升级单独安排。新 Compose 启动合并后的 `app` 并清理同项目的旧角色容器，等待 Web 和 Worker 的三个逻辑职责就绪。
 
-新旧PG连接及密码须保留现场值。已有PG卷不会因修改`.env`自动修改数据库角色密码；`data/settings.env`仍优先于包内配置，不用旧`.env`整份覆盖新配置。镜像指纹不匹配时先导入新配套镜像，再运行更新。
+新旧PG连接及密码须保留现场值。已有PG卷不会因修改`.env`自动修改数据库角色密码；正式业务配置现由 PostgreSQL 提供。镜像指纹不匹配时先导入新配套镜像，再运行更新。
 
 普通更新不能只替换backend、只重建Web或运行旧的start脚本代替备份和迁移。前端、各角色及部署清单使用同一份发布程序。
 
@@ -62,7 +55,7 @@ bash scripts/linux/update_offline_docker.sh /实际旧部署目录 /data
 docker compose -f compose.yaml -f compose.offline.yaml stop app
 docker compose -f compose.yaml -f compose.offline.yaml run --rm --no-deps -T app python scripts/reconcile_cutting_completion_dates.py --line Cutter01
 docker compose -f compose.yaml -f compose.offline.yaml run --rm --no-deps -T app python scripts/reconcile_cutting_completion_dates.py --line Cutter01 --apply
-docker compose -f compose.yaml -f compose.offline.yaml up -d --no-deps --no-build --pull never --wait app
+bash scripts/linux/start_offline_docker.sh
 ```
 
 第一条校正命令只预览；核对 `changed_tasks/merged_snapshots/unresolved_tasks` 后再提交。工具按当前产线绑定的SQL Server只读获取任务结束日期，仅调整本设备的PostgreSQL日报归属；每条产线一次事务，目标日期不存在时建立日报，重复任务快照合并，原确认人、确认时间、任务身份和审计保留。重复执行不会重复迁移；源模式或重复快照的生产字段不一致时停止并提示任务ID，整条产线事务回滚，保留原生产字段、确认和审计；不凭确认归属选择旧工时覆盖新值。`unresolved_tasks>0` 时退出码为2：源任务不存在、未完成或没有有效结束时间，工具保留其原记录，须现场核对，不推测日期或删除确认。原生部署停服后使用相同Python脚本和配置。
@@ -76,7 +69,7 @@ docker compose exec app python -m app.docker_runtime --health
 curl --fail http://127.0.0.1:8088/api/v1/health
 ```
 
-四个应用角色共用 `cutting_logs:/app/logs`。运维中心读取卷内的 `operations/`，Docker 仍按原有 `json-file` 配置保存各容器标准输出。升级前应用编号迁移。按角色和实例排查、设置保留期及巡检方式见[配置参考](配置参考.md#系统运维日志与保留)。
+Web 和 Worker 共用 `cutting_logs:/app/logs`。运维中心读取卷内的 `operations/`，Docker 仍按原有 `json-file` 配置保存各容器标准输出。升级前应用编号迁移。按角色和实例排查、设置保留期及巡检方式见[配置参考](配置参考.md#系统运维日志与保留)。
 
 容器健康只证明应用/状态库与相应角色可用，生产SQL、HR、PDM、能管、魔盒、模型和邮件须按现场业务核验；不能把开关开启或`SELECT 1`成功等同于联调完成。
 

@@ -3,7 +3,7 @@ from functools import partial, wraps
 from inspect import signature
 from collections import deque
 import logging
-from threading import BoundedSemaphore, Event, Lock
+from threading import Event, Lock
 from time import monotonic
 from typing import Any, Callable
 
@@ -27,7 +27,6 @@ class RequestWorkload:
                  sql_capacity: SqlCapacity | None = None) -> None:
         if limit < 1 or max_waiters < 0 or queue_timeout_seconds <= 0:
             raise ValueError('Invalid workload capacity or queue timeout')
-        self._slots = BoundedSemaphore(limit)
         self._threads = CapacityLimiter(limit)
         self._queue = deque()
         self._queue_lock = Lock()
@@ -64,9 +63,7 @@ class RequestWorkload:
         return tuple(keys)
 
     def _take(self, keys):
-        if any(self._active_keys.get(key, 0) >= limit for key, limit in keys):
-            return False
-        if not self._slots.acquire(blocking=False):
+        if self._executing >= self.limit or any(self._active_keys.get(key, 0) >= limit for key, limit in keys):
             return False
         for key, _ in keys:
             self._active_keys[key] = self._active_keys.get(key, 0) + 1
@@ -79,7 +76,6 @@ class RequestWorkload:
                 self._active_keys[key] -= 1
                 if not self._active_keys[key]: del self._active_keys[key]
             self._executing -= 1
-            self._slots.release()
 
     def status(self):
         with self._queue_lock:
@@ -115,7 +111,7 @@ class RequestWorkload:
                         if not any(item[1] == ticket[1] for item in earlier) and self._take(keys):
                             self._queue.remove(ticket)
                             return
-                    # FIFO polling lets the worker release its native semaphore safely
+                    # FIFO polling lets the worker release its reservation safely
                     # even when the HTTP task or its event loop has already gone away.
                     await sleep(0.025)
         except TimeoutError:
@@ -134,6 +130,8 @@ class RequestWorkload:
         queued_at = monotonic()
         keys = self._keys()
         await self._acquire(request, keys)
+        parent = getattr(request.state, 'configuration_lease', None) if request is not None else None
+        lease = parent.runtime.reserve(parent) if parent else None
         pending = True
         finished = Event()
         dispatch_lock = Lock()
@@ -154,6 +152,8 @@ class RequestWorkload:
                 return operation(*args, **kwargs)
             finally:
                 # Native asyncio cancellation can abandon the await, not the thread.
+                if lease is not None:
+                    lease.release()
                 self._release(keys)
                 finished.set()
                 if self.max_waiters:
@@ -195,15 +195,9 @@ class RequestWorkload:
             with dispatch_lock:
                 if pending:
                     pending = False
+                    if lease is not None:
+                        lease.release()
                     self._release(keys)
-
-    def wrap(self, endpoint: Callable[..., Any]) -> Callable[..., Any]:
-        @wraps(endpoint)
-        async def run(*args: Any, **kwargs: Any) -> Any:
-            return await self.run_sync(endpoint, *args, **kwargs)
-        setattr(run, "__signature__", signature(endpoint, eval_str=True))
-        return run
-
 
 def build_workloads(settings: Settings, sql_capacity: SqlCapacity) -> dict[str, RequestWorkload]:
     workload = partial(RequestWorkload, max_waiters=settings.http_max_waiters,

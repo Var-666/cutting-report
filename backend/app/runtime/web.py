@@ -1,36 +1,162 @@
 """Resources owned by the Web process."""
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
+from functools import partial, wraps
+import logging
+from uuid import uuid4
+from inspect import iscoroutinefunction, isgeneratorfunction, isasyncgenfunction
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from anyio import Event, create_task_group, move_on_after, to_thread
+from fastapi import FastAPI, Request
+from fastapi.routing import APIRoute, iter_route_contexts
+from pydantic import ValidationError
+from starlette.types import ASGIApp, Receive, Scope, Send
 
+from app.runtime.configuration_runtime import ConfigurationRuntime, bound_lease
 from app.api.workloads import build_workloads
-from app.config import Settings
-from app.core.operations_logging import configured_logging
+from app.core.operations_logging import configured_logging, event, operation_context
 from app.core.process_lock import FileLock
+from app.database.pdm_catalog import CatalogSnapshotConflict, PostgresPdmCatalogRepository
+from app.database.postgres import PostgresDatabase
+from app.database.sqlserver import LegacySqlServerQueryError, SqlServerConfigurationError, sqlserver_driver_errors
+from app.deployment_configuration import DeploymentConfiguration
+from app.modules.cutting.pdm_catalog import PdmCatalogValidationError, import_initial_catalog
+from app.modules.pdm.repository import SqlServerPdmRepository
+
+
+def _retained(function: Callable) -> Callable:
+    @wraps(function)
+    def run(*args, **kwargs):
+        parent = bound_lease()
+        if parent is None:
+            return function(*args, **kwargs)
+        lease = parent.runtime.reserve(parent)
+        try:
+            with parent.runtime.bind(lease):
+                return function(*args, **kwargs)
+        finally:
+            lease.release()
+    return run
+
+
+async def run_request_sync(function: Callable, *args, limiter=None, **kwargs):
+    return await to_thread.run_sync(partial(_retained(function), *args, **kwargs), limiter=limiter)
+
+
+def protect_sync_endpoints(app: FastAPI) -> None:
+    # Wrap only endpoints. Dependency identity is also the key used for authorized overrides.
+    def protect(dependency):
+        call = dependency.call
+        if (call and not getattr(call, '_configuration_retained', False)
+                and not any(check(call) for check in (iscoroutinefunction, isgeneratorfunction, isasyncgenfunction))):
+            wrapper = _retained(call)
+            setattr(wrapper, '_configuration_retained', True)
+            dependency.call = wrapper
+    for context in iter_route_contexts(app.routes):
+        if isinstance(context.original_route, APIRoute):
+            protect(context.dependant)
+
+
+
+def ensure_request_id(request: Request) -> str:
+    # Import at the HTTP boundary; the cancellation router also imports auth's thread helper.
+    from app.api.requests import REQUEST_ID_PATTERN
+    existing = getattr(request.state, 'request_id', None)
+    if isinstance(existing, str) and REQUEST_ID_PATTERN.fullmatch(existing):
+        return existing
+    supplied = request.headers.get('X-Request-ID', '')
+    request_id = supplied if REQUEST_ID_PATTERN.fullmatch(supplied) else f'req_{uuid4().hex[:12]}'
+    request.state.request_id = request_id
+    return request_id
+
+
+class ConfigurationOperationMiddleware:
+    def __init__(self, app: ASGIApp):
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope['type'] != 'http':
+            await self.app(scope, receive, send)
+            return
+        request_id = ensure_request_id(Request(scope))
+        try:
+            observer = scope['app'].state.runtime.configuration_runtime
+            if scope['path'].removeprefix(scope.get('root_path', '')) not in ('/api/v1/configuration/diagnostics', '/api/v1/health'):
+                await to_thread.run_sync(observer.poll)
+            lease = observer.reserve()
+        except Exception:
+            # No route or trusted line/source has been resolved. Do not invent one from headers.
+            with operation_context(request_id=request_id):
+                event(logging.getLogger('app.main'), logging.ERROR, 'HTTP 配置租约未能建立',
+                      error_code='INTERNAL_ERROR', incident=True, exc_info=True)
+            raise
+        try:
+            scope.setdefault('state', {})['configuration_lease'] = lease
+            with observer.bind(lease):
+                await self.app(scope, receive, send)
+        finally:
+            lease.release()
+
+
+IDLE_CONFIGURATION_INTERVAL_SECONDS = 5.0
+
+
+async def _observe_idle_configuration(observer: ConfigurationRuntime, stop: Event) -> None:
+    while not stop.is_set():
+        with move_on_after(IDLE_CONFIGURATION_INTERVAL_SECONDS):
+            await stop.wait()
+        if not stop.is_set():
+            # Same revision gate and caller-owned pool as requests; do not abandon an active checkout.
+            await to_thread.run_sync(observer.poll, abandon_on_cancel=False)
+
+
+def _import_initial_pdm_catalog(observer: ConfigurationRuntime, database: PostgresDatabase) -> None:
+    services = observer.inspect()[0].services
+    source = services.file_downloads.pdm
+    if not isinstance(source, SqlServerPdmRepository):
+        return
+    published = PostgresPdmCatalogRepository(services.settings, database)
+    try:
+        import_initial_catalog(published, source)
+    except (CatalogSnapshotConflict, PdmCatalogValidationError, ValidationError, SqlServerConfigurationError,
+            LegacySqlServerQueryError, *sqlserver_driver_errors()) as error:
+        if not published.has_snapshot():
+            event(logging.getLogger('app.pdm_catalog'), logging.ERROR,
+                  'PDM 清单首次导入失败，继续使用 PDM SQL Server',
+                  error_code='PDM_CATALOG_IMPORT_FAILED', error_type=type(error).__name__)
+            return
+    observer.activate_pdm_catalog()
 
 
 @asynccontextmanager
-async def web_lifespan(app: FastAPI, *, settings: Settings, initialize_pdm_catalog: bool = False) -> AsyncIterator[None]:
+async def web_lifespan(app: FastAPI, *, settings: DeploymentConfiguration,
+                       initialize_pdm_catalog: bool = False) -> AsyncIterator[None]:
     from app.runtime.application import build_runtime
 
-    # Dispatch recovery is safe only after the previous Web process has exited.
-    lock = FileLock(settings.data_dir / ".web-process.lock")
+    lock = FileLock(settings.project_root / 'data' / '.web-process.lock')
     if not lock.acquire(blocking=False):
         raise RuntimeError("已有 Web 进程运行；请保持单 Web，后台角色独立启动")
+    runtime = None
     try:
-        with configured_logging(settings.logs_dir, 'web', 'web', settings.operations_log_retention_days) as logs:
-            runtime = build_runtime(settings, role="web", initialize_pdm_catalog=initialize_pdm_catalog)
-            try:
+        runtime = build_runtime(settings, role='web')
+        try:
+            publication, _ = runtime.configuration_runtime.inspect()
+            cfg = publication.services.settings
+            with configured_logging(cfg.logs_dir, 'web', 'web', cfg.operations_log_retention_days) as logs:
                 app.state.runtime = runtime
-                capacity = runtime.database_runtime.current_context.database_sources.capacity
-                app.state.workloads = build_workloads(settings, capacity)
+                app.state.workloads = build_workloads(cfg, publication.services.database_sources.capacity)
                 with runtime.operations.collect(logs):
-                    yield
-            finally:
-                try:
-                    runtime.database_runtime.close()
-                finally:
-                    runtime.database.close()
+                    if initialize_pdm_catalog:
+                        await to_thread.run_sync(_import_initial_pdm_catalog, runtime.configuration_runtime, runtime.database)
+                    stop = Event()
+                    async with create_task_group() as tasks:
+                        tasks.start_soon(_observe_idle_configuration, runtime.configuration_runtime, stop)
+                        try:
+                            yield
+                        finally:
+                            stop.set()
+        finally:
+            runtime.close(on_closed=lock.release)
     finally:
-        lock.release()
+        if runtime is None:
+            lock.release()

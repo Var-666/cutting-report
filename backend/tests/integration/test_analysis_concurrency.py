@@ -20,7 +20,6 @@ from app.modules.reports.analysis.execution import (
     AnalysisUnavailableError,
 )
 from app.modules.reports.analysis.llm import (
-    _LLM_CAPACITY,
     LlmRequestTimeout,
     background_llm_work,
     llm_capacity,
@@ -57,7 +56,6 @@ def test_page_promotes_queued_background_analysis_without_duplicate_model(state_
     settings = replace(settings, llm_max_concurrent=4, llm_queue_timeout_seconds=2)
     service.settings = settings
     report = LeadershipReportService(settings, client=source_client(settings)).fetch(date(2026, 8, 1))
-    capacity = _LLM_CAPACITY
     started, admitted, finish = Event(), Event(), Event()
     calls = 0
     caplog.set_level("INFO", logger="app.services.analysis_execution")
@@ -90,7 +88,6 @@ def test_page_promotes_queued_background_analysis_without_duplicate_model(state_
                 finish.set()
             assert producer.result(timeout=2).cached is False
             assert page.result(timeout=2).cached is True
-    assert capacity._active == capacity._background_active == capacity._foreground_waiting == 0
     assert service.generation._generation_locks == {}
     messages = [record.getMessage() for record in caplog.records]
     assert any("background=True" in message and "promoted=True" in message for message in messages)
@@ -148,7 +145,6 @@ def test_cancelled_page_retracts_priority_without_cancelling_shared_background_w
     settings = replace(settings, llm_max_concurrent=4)
     service.settings = settings
     report = LeadershipReportService(settings, client=source_client(settings)).fetch(date(2026, 8, 1))
-    capacity = _LLM_CAPACITY
     started, admitted = Event(), Event()
 
     def model(report_type, context):
@@ -182,13 +178,16 @@ def test_cancelled_page_retracts_priority_without_cancelling_shared_background_w
                 producer = executor.submit(background)
                 assert started.wait(1)
                 page = executor.submit(page_request)
-                with capacity._condition:
-                    assert capacity._condition.wait_for(lambda: capacity._foreground_waiting == 1, timeout=1)
+                deadline = time.monotonic() + 1
+                while True:
+                    with service.generation._generation_guard:
+                        if any(state['priority'].is_set() for state in service.generation._generation_locks.values()):
+                            break
+                    assert time.monotonic() < deadline
+                    time.sleep(.01)
                 sql_request_cancellations.cancel(execution)
                 with pytest.raises(SqlRequestCancelled):
                     page.result(timeout=2)
-                with capacity._condition:
-                    assert capacity._condition.wait_for(lambda: capacity._foreground_waiting == 0, timeout=1)
                 fg_slots.close()
                 assert not admitted.wait(0.15), "departed page must not leave background work using page priority"
                 assert not producer.done()
@@ -196,7 +195,6 @@ def test_cancelled_page_retracts_priority_without_cancelling_shared_background_w
     finally:
         sql_request_cancellations.finish(execution)
     assert admitted.is_set()
-    assert capacity._active == capacity._background_active == capacity._foreground_waiting == 0
     assert service.generation._generation_locks == {}
 
 

@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from dataclasses import replace
 from tests.database_test_config import database_test_port
-from app.runtime.application import build_runtime
+from tests.verified_role_fixtures import build_domain_runtime, verified_deployment
 from app.database.mysql import MySqlClient
 from app.database.mysql import MySqlUnavailable
 from app.modules.welding.export import WeldingExport
@@ -243,13 +243,13 @@ def test_real_mysql_api_exports_and_pdf(postgres_state, weld_mysql, monkeypatch)
     from app.modules.reports.analysis.llm import LlmService
     from tests.analysis_fakes import model_analysis
 
-    cfg = state_settings(replace(weld_mysql.settings, llm_enabled=True), postgres_state)
+    cfg = state_settings(replace(weld_mysql.settings, llm_enabled=True, llm_model='fixture-model', llm_api_key='fixture-key', llm_base_url='http://model.test/v1'), postgres_state)
     monkeypatch.setattr(LlmService, 'analyze_context', lambda _self, kind, context: model_analysis(kind, context))
     app = embedded_app(cfg)
     app.include_router(router)
     app.include_router(database_router)
     app.dependency_overrides[require_admin] = lambda: {'role': 'admin'}
-    runtime = build_runtime(cfg, role="web")
+    runtime = build_domain_runtime(cfg, role="web")
     app.state.runtime = runtime
     service = runtime.database_runtime.current_context.lines['welding'].service
     for kind in ('daily', 'parts', 'jobs'):
@@ -281,18 +281,22 @@ def test_real_mysql_api_exports_and_pdf(postgres_state, weld_mysql, monkeypatch)
         assert '生产统计报表' in text and '项目1' in text and '焊接件数：2 件' in text
 
 
-def test_source_audit_and_timing_script_against_local_fixture(weld_mysql):
+def test_source_audit_and_timing_script_against_local_fixture(postgres_state, weld_mysql):
     import json
     from pathlib import Path
     import subprocess
     import sys
 
     script = Path(__file__).resolve().parents[3] / 'scripts' / 'check_welding.py'
-    settings = weld_mysql.settings
+    settings = state_settings(weld_mysql.settings, postgres_state)
+    deployment = verified_deployment(settings)
     env = {
         'PYTHON_DOTENV_DISABLED': 'true',
-        'PRODUCTION_LINES_JSON': settings.production_lines_json,
-        'DATABASE_SOURCES_JSON': settings.database_sources_json,
+        'POSTGRES_HOST': deployment.postgres_host, 'POSTGRES_PORT': str(deployment.postgres_port),
+        'POSTGRES_DATABASE': deployment.postgres_database, 'POSTGRES_USER': deployment.postgres_user,
+        'POSTGRES_PASSWORD': deployment.postgres_password,
+        # Obsolete business inputs cannot supply the welding line or the MySQL credentials.
+        'PRODUCTION_LINES_JSON': '[]', 'DATABASE_SOURCES_JSON': '[]',
     }
     result = subprocess.run(
         [sys.executable, str(script), '--line-id', settings.device_id,

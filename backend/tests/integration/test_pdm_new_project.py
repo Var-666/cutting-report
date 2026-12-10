@@ -8,6 +8,7 @@ from app.modules.cutting.pdm_catalog import publish_catalog_snapshot
 from app.modules.cutting.pdm_catalog_contracts import PdmCatalogSnapshotRequest
 from tests.line_fixtures import configuration
 from tests.postgres_fixtures import state_settings
+from tests.verified_role_fixtures import verified_deployment
 
 
 INCREMENT_API = '/api/v1/integrations/pdm/files'
@@ -27,7 +28,7 @@ def project_client(postgres_state, tmp_path):
                 ],
             }],
         }))
-    app = create_app(settings)
+    app = create_app(verified_deployment(settings))
     app.dependency_overrides[require_admin] = lambda: {'username': 'admin', 'role': 'admin'}
     with TestClient(app) as client:
         yield client

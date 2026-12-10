@@ -12,8 +12,8 @@ from app.modules.welding.models import WeldingQuery
 from app.modules.welding.service import (
     WeldingService,
 )
-from app.runtime.application import build_runtime
-from app.runtime.database import database_context
+from tests.verified_role_fixtures import build_domain_runtime
+from tests.verified_role_fixtures import current_services
 from app.worker import WorkerProcess
 from tests.welding_snapshot_fixtures import (
     Source,
@@ -74,14 +74,16 @@ def test_refresh_plan_warms_each_default_page_with_homepage_first(configured, mo
 
 def test_worker_uses_registry_dedup_capacity_and_current_database_context(configured):
     cfg, _, _, _, _ = configured
-    runtime = build_runtime(cfg, role='worker')
-    current = database_context(runtime)
+    runtime = build_domain_runtime(cfg, role='worker')
+    current = current_services(runtime)
     current.lines['welding'].service.repository = Source()
     scheduler = welding_only_scheduler(cfg, runtime, current)
     process = WorkerProcess(cfg, runtime)
     try:
-        scheduler._schedule()
-        scheduler._schedule()
+        with scheduler.runtime.configuration_runtime.operation():
+            scheduler._schedule()
+        with scheduler.runtime.configuration_runtime.operation():
+            scheduler._schedule()
         queue = runtime.coordination
         with queue.connect() as connection:
             tasks = connection.execute("SELECT * FROM background_tasks WHERE kind='report_snapshot_refresh'").fetchall()
@@ -92,7 +94,8 @@ def test_worker_uses_registry_dedup_capacity_and_current_database_context(config
             task = queue.claim_task(owner, analysis=False)
             assert task['kind'] == 'report_snapshot_refresh'
             with execution_scope(runtime.database, 'worker:consumer', owner):
-                process._handle(task)
+                with process.runtime.configuration_runtime.operation():
+                    process._handle(task)
                 queue.finish_task(task, owner)
         assert current.lines['welding'].service.repository.calls['summary'] == len(tasks), 'homepage also computes today, while monthly reads grouped totals'
         assert report_provider(current, 'Cutter01').source_identity()
@@ -100,10 +103,15 @@ def test_worker_uses_registry_dedup_capacity_and_current_database_context(config
         old = tasks[0]
         import json
         task = {**dict(old), 'payload': json.loads(old['payload'])}
-        updated = WeldingService(replace(cfg, source_fingerprint='new-source'), Source(), snapshots=runtime.report_snapshots, coordination=queue)
-        runtime.database_runtime.publish(replace(current, lines={**current.lines, 'welding': replace(current.lines['welding'], service=updated)}), {})
+        from app.models.database_sources import DatabaseSourceRequest
+        entry = current.database_sources.get('welding-production')
+        runtime.configuration_writer.save_source(DatabaseSourceRequest.model_validate(
+            {**entry.model_dump(), 'host': 'new-source.test'}), updated_by='fixture')
+        updated = current_services(runtime).lines['welding'].service
+        updated.repository = Source()
         with pytest.raises(RuntimeError, match='来源'):
-            process._handle(task)
+            with process.runtime.configuration_runtime.operation():
+                process._handle(task)
         assert updated.repository.calls == Counter()
         with pytest.raises(ValueError, match='未登记'):
             report_provider(current, 'missing')
@@ -115,13 +123,13 @@ def test_hot_configuration_never_reuses_previous_source_snapshots(configured):
     from app.api import database
     from tests.integration.test_database_runtime import request
     cfg, _, _, _, _ = configured
-    runtime = build_runtime(cfg, role='web')
-    old = database_context(runtime).lines['welding'].service
+    runtime = build_domain_runtime(cfg, role='web')
+    old = current_services(runtime).lines['welding'].service
     old.repository = Source()
     expected = old.report('daily', query())
     body = database.WeldingConnectionRequest(enabled=True, host='new-source', database='new-db', username='reader', password='changed-test-only')
-    database.save_welding_configuration(body, request(runtime, 'welding'))
-    new = database_context(runtime).lines['welding'].service
+    database.save_welding_configuration(body, request(runtime, 'welding'), {'user_id': 'fixture'})
+    new = current_services(runtime).lines['welding'].service
     assert old.source_identity() != new.source_identity()
     new.repository = Source()
     assert new.report('daily', query())['meta']['report_data']['source'] == 'database'
@@ -174,8 +182,8 @@ def test_legacy_refresh_tasks_are_skipped_before_opening_mysql(configured, kind,
 
 def test_upgrade_drains_old_aggregate_tasks_before_building_the_new_homepage(configured, caplog):
     cfg, _, _, _, _ = configured
-    runtime = build_runtime(cfg, role='worker')
-    current = database_context(runtime)
+    runtime = build_domain_runtime(cfg, role='worker')
+    current = current_services(runtime)
     source = Source()
     current.lines['welding'].service.repository = source
     service = current.lines['welding'].service
@@ -186,7 +194,8 @@ def test_upgrade_drains_old_aggregate_tasks_before_building_the_new_homepage(con
     process = WorkerProcess(cfg, runtime)
     process.owner = queue.acquire('worker:consumer', ttl=30)
     try:
-        welding_only_scheduler(cfg, runtime, current)._schedule()
+        with process.runtime.configuration_runtime.operation():
+            welding_only_scheduler(cfg, runtime, current)._schedule()
         with caplog.at_level('INFO'), process.scope():
             for _ in range(3):
                 task = queue.claim_task(process.owner, analysis=False)

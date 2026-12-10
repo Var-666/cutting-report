@@ -27,9 +27,10 @@ from app.database.users import UserRepository
 from app.main import create_app
 from app.models.database_sources import DatabaseSourceConfig
 from app.modules.reports.repository import MetadataRepository
-from app.runtime.application import build_runtime
+from app.worker import WorkerProcess
 from tests.database_test_config import database_test_port
 from tests.postgres_fixtures import provisioned_postgres_state
+from tests.verified_role_fixtures import verified_deployment
 from tests.welding_mysql_fixtures import create_welding_tables
 
 MACHINE = '192.0.2.10'
@@ -191,6 +192,7 @@ def main():
             configs = [welding_source if item.id == welding_source.id else item for item in configs]
             cfg = replace(cfg, magic_box_enabled=True, dispatch_source_key=source.id,
                           database_sources_json=source_configs_json([*configs, source]))
+            deployment = verified_deployment(cfg)
             seed_browser_state(database, cfg)
 
             def sqlserver_fetch(client, sql, parameters):
@@ -201,13 +203,14 @@ def main():
                 return [{'CONFIG_NAME': key, 'CONFIG_VALUE': values[key]} for key in parameters if key in values]
 
             with patch.object(SqlServerClient, 'fetch_all', sqlserver_fetch):
-                worker = build_runtime(cfg, role='worker')
+                worker = WorkerProcess(deployment)
                 try:
-                    seed_report_state(worker)
+                    worker.start()
+                    with worker.scope(), worker.runtime.configuration_runtime.operation():
+                        seed_report_state(worker.runtime)
                 finally:
-                    worker.database_runtime.close()
-                    worker.database.close()
-                uvicorn.run(create_app(cfg), host='127.0.0.1', port=int(sys.argv[1]))
+                    worker.stop()
+                uvicorn.run(create_app(deployment), host='127.0.0.1', port=int(sys.argv[1]))
 
 
 if __name__ == '__main__':

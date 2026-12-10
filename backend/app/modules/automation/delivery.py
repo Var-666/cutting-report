@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from app.runtime.configuration_operations import AutomationSnapshots
+
 import logging
 from datetime import datetime, timedelta
 from hashlib import sha256
@@ -9,7 +14,6 @@ from app.config import Settings
 from app.core.operations_logging import event
 from app.modules.automation.delivery_repository import DeliveryRepository
 from app.modules.automation.email import EmailService, EmailConfigurationError, EmailDeliveryFailure, EmailRecipientsRefused
-from app.modules.automation.runtime import AutomationRuntime
 from app.modules.reports.service import archived_report_path
 
 
@@ -18,7 +22,7 @@ logger = logging.getLogger('app.services.automation_service')
 
 
 class DeliveryService:
-    def __init__(self, settings: Settings, repository: DeliveryRepository, email: EmailService, runtime: AutomationRuntime) -> None:
+    def __init__(self, settings: Settings, repository: DeliveryRepository, email: EmailService, runtime: AutomationSnapshots) -> None:
         self.settings = settings
         self.repository = repository
         self.email_service = email

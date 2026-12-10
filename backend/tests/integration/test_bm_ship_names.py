@@ -25,7 +25,7 @@ from app.database.users import UserRepository
 from app.modules.cutting.workshop_repository import WorkshopReportRepository
 from app.models.database_sources import DatabaseSourceRequest
 from app.models.domain import ReportFilter, WorkshopRecord
-from app.runtime.application import build_runtime
+from tests.verified_role_fixtures import build_domain_runtime, current_services
 from app.modules.cutting.service import QueryService
 from app.services.ship_name_service import ShipNameService
 from app.modules.cutting.workshop import WorkshopService
@@ -221,16 +221,16 @@ def test_runtime_range_report_keeps_tasks_and_device_confirmations_when_bm_is_do
                      program_no='N1', cut_length=1.2, groove_length=0.1, work_time=60,
                      production_time=datetime(2026, 11, 1, 8))]
     monkeypatch.setattr(SqlServerClient, 'fetch_all', fetch)
-    runtime = build_runtime(state_settings(cfg,postgres_state), role='web')
+    runtime = build_domain_runtime(state_settings(cfg,postgres_state), role='web')
     try:
         now = '2026-11-01T08:00:00+08:00'
         admin = runtime.users.bootstrap_admin(username='admin', display_name='管理员', password='test-password', now=now)
-        first = runtime.database_runtime.snapshot().lines['Cutter01'].service
+        first = current_services(runtime).lines['Cutter01'].service
         report = first.workshop.create_daily_report(report_date='2026-11-01', source_mode='sqlserver',
                                                     records=[record()], user=admin, now=now)
         first.confirmations.confirm_task(task_id='1', report_id=report['report_id'], user=admin, now=now)
         for device_id, confirmed in [('Cutter01', True), ('Cutter02', False)]:
-            device = runtime.database_runtime.snapshot().lines[device_id].service
+            device = current_services(runtime).lines[device_id].service
             service = WorkshopService(device.workshop, device.confirmations, device.settings,
                                       query_service=device.query_service, range_report_service=device.range_report_service)
             result = service.list_range_tasks(date(2026, 11, 1), date(2026, 11, 1), None, 'all', 1, 20)
@@ -240,39 +240,39 @@ def test_runtime_range_report_keeps_tasks_and_device_confirmations_when_bm_is_do
             assert bool(row['confirmed_by']) is confirmed
             assert row['cut_length'] == 1.2 and row['work_time'] == 60
     finally:
-        runtime.database_runtime.close()
+        runtime.close()
 
 
 def test_bm_runtime_registration_hot_reload_protection_and_old_request(postgres_state, tmp_path,monkeypatch):
     cfg=configuration(tmp_path, real=True)
-    runtime=build_runtime(state_settings(cfg,postgres_state),role='web')
-    initial=runtime.database_runtime.snapshot()
+    runtime=build_domain_runtime(state_settings(cfg,postgres_state),role='web')
+    initial=current_services(runtime)
     assert initial.lines['Cutter01'].service.query_service.ship_names is None
     payload=DatabaseSourceRequest(id='bm',name='船名库',engine='sqlserver',host='test-bm',port=1433,
         database='bm',username='reader',password='private')
-    runtime.database_runtime.save_source(payload,create=True)
-    first=runtime.database_runtime.snapshot()
+    runtime.configuration_writer.save_source(payload,create=True, updated_by='fixture-admin')
+    first=current_services(runtime)
     query=first.lines['Cutter01'].service.query_service
     mapper=query.ship_names
     assert mapper is not None and first.lines['Cutter01'] is not initial.lines['Cutter01']
     assert mapper is first.lines['Cutter02'].service.query_service.ship_names
     assert mapper.repository.client is first.database_sources.client('bm')
     assert first.database_sources.view('bm').references == ['切割报表船名关联']
-    with pytest.raises(SourceConflict): runtime.database_runtime.delete_source('bm')
-    runtime.database_runtime.save_source(payload.model_copy(update={'host':'other-bm'}))
-    second=runtime.database_runtime.snapshot()
+    with pytest.raises(SourceConflict): runtime.configuration_writer.delete_source('bm', updated_by='fixture-admin')
+    runtime.configuration_writer.save_source(payload.model_copy(update={'host':'other-bm'}), updated_by='fixture-admin')
+    second=current_services(runtime)
     assert mapper.repository.client.connection_config()['host']=='test-bm'
     assert second.lines['Cutter01'].service.query_service.ship_names.repository.client.connection_config()['host']=='other-bm'
-    runtime.database_runtime.set_source_enabled('bm',False)
-    assert runtime.database_runtime.snapshot().lines['Cutter01'].service.query_service.ship_names is None
+    runtime.configuration_writer.set_source_enabled('bm',False, updated_by='fixture-admin')
+    assert current_services(runtime).lines['Cutter01'].service.query_service.ship_names is None
     assert query.ship_names is mapper
     with pytest.raises(ValueError):
-        runtime.database_runtime.save_source(payload.model_copy(update={'engine':'mysql'}))
-    assert runtime.database_runtime.snapshot().database_sources.get('bm').engine == 'sqlserver'
-    worker = build_runtime(state_settings(cfg,postgres_state), role='worker')
-    assert not worker.database_runtime.snapshot().database_sources.get('bm').enabled
-    worker.database_runtime.close()
-    runtime.database_runtime.close()
+        runtime.configuration_writer.save_source(payload.model_copy(update={'engine':'mysql'}), updated_by='fixture-admin')
+    assert current_services(runtime).database_sources.get('bm').engine == 'sqlserver'
+    worker = build_domain_runtime(state_settings(cfg,postgres_state), role='worker')
+    assert not current_services(worker).database_sources.get('bm').enabled
+    worker.close()
+    runtime.close()
 
 
 def test_snapshot_page_and_html_export_share_bm_names_and_filtered_totals(state_database, tmp_path, monkeypatch):

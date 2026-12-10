@@ -1,4 +1,3 @@
-from dataclasses import replace
 import json
 import logging
 from threading import Lock
@@ -24,7 +23,7 @@ def public_status(status):
 
 
 def role_ready(role, status):
-    if status.get('state') != 'running' or status.get('stalled_workers'): return False
+    if status.get('state') != 'running' or status.get('stalled_workers') or status.get('draining'): return False
     if role == 'scheduler': return bool(status.get('scheduler_alive'))
     if role == 'automation': return bool(status.get('automation_alive') and status.get('email_alive'))
     return bool(status.get('report_alive') and status.get('queue', {}).get('available') is not False)
@@ -36,10 +35,20 @@ def background_ready(status: dict) -> bool:
 
 def role_health(settings, role):
     try:
-        with PostgresDatabase(replace(settings,postgres_pool_min_size=0,postgres_pool_max_size=1,postgres_connect_timeout_seconds=1)) as database:
+        with PostgresDatabase(settings) as database:
             status = CoordinationRepository(database).worker_status(role)
         print(json.dumps({k:v for k,v in status.items() if k!='configuration'},ensure_ascii=False))
         return 0 if role_ready(role,status) else 1
+    except (PostgresError, OSError):
+        return 1
+
+
+def worker_health(settings):
+    try:
+        with PostgresDatabase(settings) as database:
+            status = WorkerStatusReader(database).status()
+        print(json.dumps(public_status(status), ensure_ascii=False))
+        return 0 if background_ready(status) else 1
     except (PostgresError, OSError):
         return 1
 
@@ -55,7 +64,8 @@ class WorkerStatusReader:
         with self._lock:
             if monotonic() >= self._next_read:
                 try:
-                    sample = self.repository.worker_status(CONSUMER_LEASE)
+                    samples = self.repository.worker_statuses(('scheduler', CONSUMER_LEASE, 'automation'))
+                    sample = samples[CONSUMER_LEASE]
                     state = sample['state']
                     if state != 'missing':
                         sample = {**sample, 'instance_id': CONSUMER_INSTANCE, 'lease_name': CONSUMER_LEASE}
@@ -64,7 +74,7 @@ class WorkerStatusReader:
                     worker = {**sample, 'state': 'running' if ready else 'unavailable',
                               'report_alive': ready, 'active_tasks': sample.get('active_tasks', 0) if live else 0,
                               'stalled_workers': [f'{CONSUMER_INSTANCE}:{name}' for name in sample.get('stalled_workers', [])] if live else []}
-                    roles = {role:self.repository.worker_status(role) for role in ('scheduler','automation')}
+                    roles = {role:samples[role] for role in ('scheduler','automation')}
                     roles['worker'] = worker
                     self._cached = {**worker, 'roles':roles, 'database_available':True,
                         'consumer_instances': [sample] if state != 'missing' else [],

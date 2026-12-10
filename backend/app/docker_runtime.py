@@ -1,4 +1,4 @@
-"""Run the four application roles together under one supervisor."""
+"""Supervise the Web and background Worker processes."""
 from __future__ import annotations
 
 import argparse
@@ -20,9 +20,7 @@ def role_commands(host: str) -> dict[str, tuple[str, ...]]:
     return {
         'web': (python, '-m', 'uvicorn', 'app.main:app', '--factory', '--app-dir', 'backend',
                 '--host', host, '--port', str(HTTP_PORT), '--workers', '1'),
-        'scheduler': (python, '-m', 'app.scheduler'),
         'worker': (python, '-m', 'app.worker'),
-        'automation': (python, '-m', 'app.automation_worker'),
     }
 
 
@@ -86,10 +84,7 @@ def main() -> int:
     if parser.parse_args().health:
         return health()
 
-    from app.configuration_loader import warn_deprecated_environment
-
     environment = dict(os.environ)
-    warn_deprecated_environment(environment)
     host = '0.0.0.0' if Path('/.dockerenv').is_file() else '127.0.0.1'
     return supervise(role_commands(host), environment)
 

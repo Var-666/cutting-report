@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import importlib.util
 import logging
-from dataclasses import replace
 from datetime import date
 from time import perf_counter
 from typing import Literal
@@ -16,9 +15,9 @@ from app.api.workloads import query_requests, request_workloads
 from app.api.devices import device_state
 from app.api.runtime import application_state, request_settings, runtime_state
 from app.api.auth import require_admin
-from app.services.runtime_settings_store import RuntimeSettingsSaveError
+from app.api.configuration_management import available_configuration, probe_source, receipt, saved_registry, saved_settings, writer
 from app.services.database_configuration import (
-    DatabaseConfigurationRequest, SavedConnectionRequest, WeldingConnectionRequest,
+    DatabaseConfigurationRequest, WeldingConnectionRequest,
     database_configuration_data,
 )
 from app.config import Settings
@@ -46,25 +45,20 @@ router = APIRouter(
 
 @router.get('/report-cache', response_model=ApiEnvelope[ReportCacheConfiguration])
 def get_report_cache_configuration(request: Request):
-    cfg = request_settings(request)
+    cfg = saved_settings(request)
     data = {field: getattr(cfg, name) for field, name in REPORT_CACHE_FIELDS.items()}
     data['refresh_seconds'] = max(30, data['refresh_seconds'])
     return {'success': True, 'data': data, 'request_id': request.state.request_id}
 
 
 @router.put('/report-cache', response_model=ApiEnvelope[ConfigurationSaved])
-def save_report_cache_configuration(payload: ReportCacheConfiguration, request: Request):
+def save_report_cache_configuration(payload: ReportCacheConfiguration, request: Request, admin: dict = Depends(require_admin)):
     try:
-        application_state(request).database_runtime.save_report_cache(payload)
-    except RuntimeSettingsSaveError:
-        raise HTTPException(status_code=500, detail='统计缓存配置保存失败，当前运行配置未改变') from None
+        with available_configuration():
+            writer(request).save_report_cache(payload, updated_by=admin['user_id'])
     except ValueError:
-        raise HTTPException(status_code=422, detail='统计缓存配置无效，当前运行配置未改变') from None
-    except (OSError, RuntimeError):
-        raise HTTPException(status_code=503, detail='统计缓存配置暂无法加载，当前运行配置未改变') from None
-    return {'success': True, 'data': {'saved': True, 'restart_required': False,
-        'path': 'data/settings.env', 'message': '统计缓存配置已保存并热加载，各业务的新操作使用统一规则。'},
-        'request_id': request.state.request_id}
+        raise HTTPException(422, '统计缓存配置无效') from None
+    return {'success': True, 'data': receipt(), 'request_id': request.state.request_id}
 
 
 @router.get('/resources', response_model=ApiEnvelope[ResourceReport])
@@ -150,7 +144,7 @@ def _database_source_status(configuration: Settings) -> list[dict]:
 @router.get("/configuration", response_model=None, responses={200: {"model": ApiEnvelope[DatabaseConfiguration]}})
 def get_database_configuration(request: Request) -> dict:
     try:
-        data = database_configuration_data(request_settings(request), request.headers.get("X-Production-Line"))
+        data = database_configuration_data(saved_settings(request), request.headers.get("X-Production-Line"))
     except ValueError:
         raise HTTPException(status_code=422, detail="产线上下文或数据库配置无效") from None
     return {
@@ -162,36 +156,24 @@ def get_database_configuration(request: Request) -> dict:
 
 @router.put("/configuration", response_model=None, responses={200: {"model": ApiEnvelope[ConfigurationSaved]}})
 def save_database_configuration(
-    payload: DatabaseConfigurationRequest, request: Request
+    payload: DatabaseConfigurationRequest, request: Request, admin: dict = Depends(require_admin)
 ) -> dict:
-    return _save_configuration(payload, request)
+    return _save_configuration(payload, request, admin)
 
 
 @router.put('/welding/configuration', response_model=None, responses={200: {'model': ApiEnvelope[ConfigurationSaved]}})
-def save_welding_configuration(payload: WeldingConnectionRequest, request: Request) -> dict:
-    return _save_configuration(payload, request)
+def save_welding_configuration(payload: WeldingConnectionRequest, request: Request, admin: dict = Depends(require_admin)) -> dict:
+    return _save_configuration(payload, request, admin)
 
 
-def _save_configuration(payload, request: Request) -> dict:
+def _save_configuration(payload, request: Request, admin: dict) -> dict:
     try:
-        application_state(request).database_runtime.save_configuration(payload, line_id=request.headers.get("X-Production-Line"))
-    except RuntimeSettingsSaveError:
-        logger.error("failed to save runtime database configuration")
-        raise HTTPException(status_code=500, detail="配置保存失败，请检查 data 目录的写入权限。") from None
+        with available_configuration():
+            writer(request).save_configuration(payload, line_id=request.headers.get("X-Production-Line"),
+                                               updated_by=admin['user_id'])
     except ValueError:
-        raise HTTPException(status_code=422, detail="数据库配置无效，请核对启用的数据源、连接参数及密码。") from None
-    except (OSError, RuntimeError):
-        raise HTTPException(status_code=503, detail="数据库配置暂无法加载，当前运行配置未改变。") from None
-    return {
-        "success": True,
-        "data": {
-            "saved": True,
-            "restart_required": False,
-            "path": "data/settings.env",
-            "message": "配置已保存并热加载，Web 新请求立即生效，Worker 下一次操作自动加载；在途操作继续使用原配置。",
-        },
-        "request_id": request.state.request_id,
-    }
+        raise HTTPException(422, '数据库配置无效，请核对启用的数据源、连接参数及密码。') from None
+    return {'success': True, 'data': receipt(), 'request_id': request.state.request_id}
 
 
 @query_requests.route(router.post('/welding/test-connection', response_model=None, responses={200: {'model': ApiEnvelope[ConnectionTestResult]}}))
@@ -201,13 +183,17 @@ def test_welding_connection(payload: WeldingConnectionRequest, request: Request)
     try:
         if line_id is None:
             raise ValueError("产线未登记")
-        line = context.catalog.get(line_id)
+        settings = saved_settings(request)
+        from app.runtime.database import configured_line_catalog
+        from app.database.source_registry import DatabaseSourceRegistry
+        line = configured_line_catalog(settings).get(line_id)
+        registry = DatabaseSourceRegistry.from_json(settings.database_sources_json)
         if line.type != "welding":
             raise ValueError("请选择焊接产线")
-        old = context.database_sources.get(line.source_key)
+        old = registry.get(line.source_key)
         candidate = DatabaseSourceRequest.model_validate({**old.model_dump(exclude={"password"}),
             **payload.model_dump(exclude={"enabled", "timezone"}), "enabled": True})
-        config = application_state(request).database_runtime.source_for_test(candidate)
+        config = probe_source(registry, candidate)
         result = test_source_connection(config, capacity=context.database_sources.capacity)
     except ValueError:
         raise HTTPException(status_code=422, detail="焊接连接参数或产线上下文无效") from None
@@ -318,8 +304,6 @@ def _source_result(request: Request, action) -> dict:
         raise HTTPException(status_code=404, detail='数据源不存在') from None
     except SourceConflict as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
-    except RuntimeSettingsSaveError:
-        raise HTTPException(status_code=500, detail='数据源保存失败，请检查 data 目录写入权限') from None
     except SourceConnectionError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from None
     except (SqlRequestCancelled, SqlCapacityError, ReportOperationTimeout):
@@ -333,47 +317,48 @@ def _source_result(request: Request, action) -> dict:
 
 @router.get('/sources', response_model=ApiEnvelope[Items[DatabaseSourceView]])
 def list_database_sources(request: Request):
-    return _source_result(request, lambda: {'items': runtime_state(request).database_sources.list()})
+    return _source_result(request, lambda: {'items': saved_registry(request).list()})
 
 
 @router.get('/sources/{source_id}', response_model=ApiEnvelope[DatabaseSourceView])
 def get_database_source(source_id: str, request: Request):
-    return _source_result(request, lambda: runtime_state(request).database_sources.view(source_id))
+    return _source_result(request, lambda: saved_registry(request).view(source_id))
 
 
 @router.post('/sources', response_model=ApiEnvelope[DatabaseSourceView], status_code=201)
-def create_database_source(payload: DatabaseSourceRequest, request: Request):
+def create_database_source(payload: DatabaseSourceRequest, request: Request, admin: dict = Depends(require_admin)):
     def save():
-        runtime = application_state(request).database_runtime
-        runtime.save_source(payload, create=True)
-        return runtime.current_context.database_sources.view(payload.id)
+        with available_configuration():
+            record = writer(request).save_source(payload, create=True, updated_by=admin['user_id'])
+        return saved_registry(request, record).view(payload.id)
     return _source_result(request, save)
 
 
 @router.put('/sources/{source_id}', response_model=ApiEnvelope[DatabaseSourceView])
-def update_database_source(source_id: str, payload: DatabaseSourceRequest, request: Request):
+def update_database_source(source_id: str, payload: DatabaseSourceRequest, request: Request, admin: dict = Depends(require_admin)):
     def save():
         if source_id != payload.id:
             raise ValueError('数据源 ID 不允许修改')
-        runtime = application_state(request).database_runtime
-        runtime.save_source(payload)
-        return runtime.current_context.database_sources.view(source_id)
+        with available_configuration():
+            record = writer(request).save_source(payload, updated_by=admin['user_id'])
+        return saved_registry(request, record).view(source_id)
     return _source_result(request, save)
 
 
 @router.patch('/sources/{source_id}/enabled', response_model=ApiEnvelope[DatabaseSourceView])
-def enable_database_source(source_id: str, payload: SourceEnabledRequest, request: Request):
+def enable_database_source(source_id: str, payload: SourceEnabledRequest, request: Request, admin: dict = Depends(require_admin)):
     def save():
-        runtime = application_state(request).database_runtime
-        runtime.set_source_enabled(source_id, payload.enabled)
-        return runtime.current_context.database_sources.view(source_id)
+        with available_configuration():
+            record = writer(request).set_source_enabled(source_id, payload.enabled, updated_by=admin['user_id'])
+        return saved_registry(request, record).view(source_id)
     return _source_result(request, save)
 
 
 @router.delete('/sources/{source_id}', response_model=ApiEnvelope[SourceDeleted])
-def delete_database_source(source_id: str, request: Request):
+def delete_database_source(source_id: str, request: Request, admin: dict = Depends(require_admin)):
     def remove():
-        application_state(request).database_runtime.delete_source(source_id)
+        with available_configuration():
+            writer(request).delete_source(source_id, updated_by=admin['user_id'])
         return {'deleted': True}
     return _source_result(request, remove)
 
@@ -381,5 +366,5 @@ def delete_database_source(source_id: str, request: Request):
 @query_requests.route(router.post('/sources/test-connection', response_model=ApiEnvelope[ConnectionTestResult]))
 def test_database_source(payload: DatabaseSourceRequest, request: Request):
     return _source_result(request, lambda: test_source_connection(
-        application_state(request).database_runtime.source_for_test(payload),
+        probe_source(saved_registry(request), payload),
         capacity=runtime_state(request).database_sources.capacity))

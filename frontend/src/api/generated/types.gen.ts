@@ -934,6 +934,21 @@ export type ApiEnvelopeDispatchTrend = {
 };
 
 /**
+ * ApiEnvelope[EditableLineCatalog]
+ */
+export type ApiEnvelopeEditableLineCatalog = {
+    /**
+     * Success
+     */
+    success: true;
+    data: EditableLineCatalog;
+    /**
+     * Request Id
+     */
+    request_id: string;
+};
+
+/**
  * ApiEnvelope[EnergyDayReport]
  */
 export type ApiEnvelopeEnergyDayReport = {
@@ -2516,6 +2531,10 @@ export type ConditionSearch = {
  */
 export type ConfigurationDiagnostics = {
     /**
+     * Saved Revision
+     */
+    saved_revision?: number | null;
+    /**
      * Categories
      */
     categories: Array<string>;
@@ -2546,6 +2565,18 @@ export type ConfigurationDiagnostics = {
  * ConfigurationProcessVersion
  */
 export type ConfigurationProcessVersion = {
+    /**
+     * Observed Revision
+     */
+    observed_revision?: number | null;
+    /**
+     * Processed Revision
+     */
+    processed_revision?: number | null;
+    /**
+     * Error
+     */
+    error?: string | null;
     /**
      * Loaded At
      */
@@ -3927,7 +3958,7 @@ export type DiagnosticItem = {
     /**
      * Status
      */
-    status: 'effective' | 'pending' | 'error' | 'unconfigured';
+    status: 'effective' | 'pending' | 'error' | 'unconfigured' | 'unknown';
     /**
      * Valid
      */
@@ -3962,7 +3993,7 @@ export type DiagnosticProcess = {
     /**
      * Status
      */
-    status: 'effective' | 'pending' | 'error' | 'unconfigured';
+    status: 'effective' | 'pending' | 'error' | 'unconfigured' | 'unknown';
 };
 
 /**
@@ -4192,6 +4223,25 @@ export type DominantAlarm = {
      * Count
      */
     count: number;
+};
+
+/**
+ * EditableLineCatalog
+ */
+export type EditableLineCatalog = {
+    /**
+     * Default Device Id
+     */
+    default_device_id: string;
+    /**
+     * Items
+     */
+    items: Array<PublicProductionLine>;
+    /**
+     * Revision
+     */
+    revision: number;
+    catalog: ProductionLineCatalog;
 };
 
 /**
@@ -9445,6 +9495,18 @@ export type WorkStatus = {
  */
 export type WorkerConfigurationVersion = {
     /**
+     * Observed Revision
+     */
+    observed_revision?: number | null;
+    /**
+     * Processed Revision
+     */
+    processed_revision?: number | null;
+    /**
+     * Error
+     */
+    error?: string | null;
+    /**
      * State
      */
     state: string;
@@ -10993,7 +11055,7 @@ export type ProductionLinesApiV1ProductionLinesGetResponses = {
     /**
      * Successful Response
      */
-    200: ApiEnvelopePublicLineCatalog;
+    200: ApiEnvelopeEditableLineCatalog;
 };
 
 export type ProductionLinesApiV1ProductionLinesGetResponse = ProductionLinesApiV1ProductionLinesGetResponses[keyof ProductionLinesApiV1ProductionLinesGetResponses];
@@ -11001,11 +11063,20 @@ export type ProductionLinesApiV1ProductionLinesGetResponse = ProductionLinesApiV
 export type SaveProductionLinesApiV1ProductionLinesPutData = {
     body: ProductionLineCatalog;
     path?: never;
-    query?: never;
+    query: {
+        /**
+         * Expected Revision
+         */
+        expected_revision: number;
+    };
     url: '/api/v1/production-lines';
 };
 
 export type SaveProductionLinesApiV1ProductionLinesPutErrors = {
+    /**
+     * 目录版本已变化，请重新加载
+     */
+    409: unknown;
     /**
      * Validation Error
      */
@@ -11018,7 +11089,7 @@ export type SaveProductionLinesApiV1ProductionLinesPutResponses = {
     /**
      * Successful Response
      */
-    200: ApiEnvelopePublicLineCatalog;
+    200: ApiEnvelopeEditableLineCatalog;
 };
 
 export type SaveProductionLinesApiV1ProductionLinesPutResponse = SaveProductionLinesApiV1ProductionLinesPutResponses[keyof SaveProductionLinesApiV1ProductionLinesPutResponses];

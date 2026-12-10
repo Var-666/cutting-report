@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from app.api.runtime import application_state, request_automation_settings, request_settings, runtime_state
 from app.api.auth import require_admin
 from app.modules.automation.configuration import AutomationConfigurationRequest, automation_configuration_data
-from app.services.runtime_settings_store import RuntimeSettingsSaveError
+from app.api.configuration_management import available_configuration, receipt, saved_settings, writer
 from app.models.contracts import ApiEnvelope, Items, Page
 from app.modules.automation.contracts import (AutomationConfiguration, AutomationStatus, AutomationSchedule, ScheduledRun, EmailDelivery, EmailResolution, Deleted, Queued, Resolved)
 from app.models.configuration_contracts import ConfigurationSaved
@@ -137,27 +137,19 @@ def _envelope(request: Request, data: object) -> dict:
 
 @router.get("/configuration", response_model=None, responses={200: {"model": ApiEnvelope[AutomationConfiguration]}})
 def get_automation_configuration(request: Request) -> dict:
-    return _envelope(request, automation_configuration_data(request_automation_settings(request)))
+    return _envelope(request, automation_configuration_data(saved_settings(request)))
 
 
 @router.put("/configuration", response_model=None, responses={200: {"model": ApiEnvelope[ConfigurationSaved]}})
 def save_automation_configuration(
-    payload: AutomationConfigurationRequest, request: Request
+    payload: AutomationConfigurationRequest, request: Request, admin: dict = Depends(require_admin)
 ) -> dict:
     try:
-        application_state(request).automation_runtime.save_configuration(payload)
-    except (RuntimeSettingsSaveError, ValueError, OSError):
-        logger.error("failed to save report automation configuration")
-        raise HTTPException(status_code=500, detail="配置保存失败，请检查 data 目录的写入权限。") from None
-    return _envelope(
-        request,
-        {
-            "saved": True,
-            "restart_required": False,
-            "path": "data/settings.env",
-            "message": "报表自动化配置已保存并生效。",
-        },
-    )
+        with available_configuration():
+            writer(request).save_automation(payload, updated_by=admin['user_id'])
+    except ValueError:
+        raise HTTPException(422, '自动化配置无效，请核对邮件配置') from None
+    return _envelope(request, receipt())
 
 
 @router.get("/status", response_model=None, responses={200: {"model": ApiEnvelope[AutomationStatus]}})

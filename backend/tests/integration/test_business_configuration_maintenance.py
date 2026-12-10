@@ -32,6 +32,7 @@ from app.models.business_configuration import (
     BusinessConfigurationError,
 )
 from tests.line_fixtures import configuration
+from tests.legacy_capture_fixtures import install_p2_sources
 from tests.postgres_fixtures import temporary_postgres_database
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -53,8 +54,8 @@ def maintenance_pair(tmp_path):
             yield db, cfg, maintenance
 
 
-def _command(maintenance, *args, project_root=ROOT):
-    env = dict(os.environ, PYTHON_DOTENV_DISABLED='true', POSTGRES_HOST=maintenance.postgres_host,
+def _command(maintenance, *args, project_root=ROOT, dotenv_disabled=True):
+    env = dict(os.environ, PYTHON_DOTENV_DISABLED=str(dotenv_disabled).lower(), POSTGRES_HOST=maintenance.postgres_host,
                POSTGRES_PORT=str(maintenance.postgres_port), POSTGRES_DATABASE=maintenance.postgres_database,
                POSTGRES_USER=maintenance.postgres_user, POSTGRES_PASSWORD=maintenance.postgres_password)
     return subprocess.run([sys.executable, str(project_root / 'scripts/manage_postgres.py'), *map(str, args)],
@@ -93,6 +94,32 @@ def test_cli_init_requires_explicit_demo_private_files_and_stays_idempotent(main
     assert retry.returncode == 0, retry.stderr
     assert json.loads(retry.stdout) == {'state': 'already_verified', 'revision': 2, 'changed': False}
     assert BusinessConfigurationRepository(db).read().configuration.report_data_cache_seconds == 0
+
+
+def test_fresh_production_init_uses_manifest_mode_and_not_a_business_environment(maintenance_pair, tmp_path, monkeypatch):
+    db, cfg, maintenance = maintenance_pair
+    install = tmp_path / 'fresh-production'
+    shutil.copytree(ROOT / 'backend/app', install / 'backend/app', ignore=shutil.ignore_patterns('__pycache__'))
+    (install / 'scripts').mkdir()
+    for script in ('manage_postgres.py', 'configuration_maintenance.py', 'legacy_configuration_capture.py'):
+        shutil.copyfile(ROOT / 'scripts' / script, install / 'scripts' / script)
+    manifest = BusinessConfiguration.from_settings(configuration(tmp_path, real=True))
+    path, secret = tmp_path / 'manifest.json', tmp_path / 'app-password'
+    path.write_text(json.dumps(manifest.to_storage()))
+    secret.write_text(cfg.postgres_password)
+    for private in (path, secret):
+        private.chmod(0o600)
+    monkeypatch.setenv('APP_ENV', 'production')
+    monkeypatch.delenv('APP_DATA_SOURCE_MODE', raising=False)
+    init = _command(maintenance, 'config-init', '--configuration', path, '--app-password-file', secret,
+                    project_root=install)
+    assert init.returncode == 0, init.stderr
+    assert json.loads(init.stdout) == {'state': 'verified', 'revision': 1}
+    assert BusinessConfigurationRepository(db).read().configuration == manifest
+    ready = _command(cfg, 'readiness', project_root=install)
+    assert ready.returncode == 0, ready.stderr
+    assert json.loads(ready.stdout) == {'schema': '017_business_configuration', 'revision': 1}
+    assert cfg.postgres_password not in init.stdout + init.stderr + ready.stdout + ready.stderr
 
 
 def test_history_refuses_fresh_init_and_precheck_is_read_only(maintenance_pair):
@@ -149,8 +176,7 @@ def test_export_then_rollback_preserve_newest_values_and_unrelated_history(
     (old_root / 'data').mkdir(parents=True)
     backend = old_root / 'backend/app'
     backend.mkdir(parents=True)
-    for name in capture.P2:
-        shutil.copyfile(ROOT / 'backend/app' / f'{name}.py', backend / f'{name}.py')
+    install_p2_sources(backend, capture.P2)
     process = {'APP_DATA_SOURCE_MODE': 'demo', 'PRODUCTION_LINES_JSON': cfg.production_lines_json,
                'DATABASE_SOURCES_JSON': cfg.database_sources_json, 'POSTGRES_HOST': cfg.postgres_host,
                'POSTGRES_PORT': str(cfg.postgres_port), 'POSTGRES_DATABASE': cfg.postgres_database,
@@ -337,3 +363,32 @@ def test_stored_task_gap_does_not_disable_real_period_report(maintenance_pair, t
         assert all(report.configuration_error() is None for report in reports)
         assert reports[0].source_key == reports[1].source_key
         assert restored.energy_max_gap_seconds == gap
+
+
+def test_readiness_requires_app_grants_and_verified_row_and_ignores_legacy_database_target(maintenance_pair, tmp_path):
+    db, cfg, maintenance = maintenance_pair
+    install = tmp_path / 'new-binary'
+    shutil.copytree(ROOT / 'backend/app', install / 'backend/app', ignore=shutil.ignore_patterns('__pycache__'))
+    (install / 'scripts').mkdir()
+    shutil.copyfile(ROOT / 'scripts/manage_postgres.py', install / 'scripts/manage_postgres.py')
+    (install / 'data').mkdir()
+    (install / 'data/settings.env').write_text("POSTGRES_DATABASE=wrong_private_fixture\nLLM_API_KEY=legacy_secret_fixture\n")
+    candidate = BusinessConfiguration.from_settings(cfg)
+
+    def ready():
+        result = _command(cfg, 'readiness', project_root=install, dotenv_disabled=False)
+        assert all(value not in result.stderr + result.stdout for value in (
+            cfg.postgres_password, 'wrong_private_fixture', 'legacy_secret_fixture'))
+        return result
+
+    assert ready().returncode == 1
+    pending = _prepare(db, candidate, source='install')
+    assert ready().returncode == 1
+    _finish(db, cfg, pending)
+    assert json.loads(ready().stdout) == {'schema':'017_business_configuration', 'revision':1}
+    assert _command(maintenance, 'readiness', project_root=install).returncode == 1
+    with db.connect() as conn:
+        conn.execute('GRANT DELETE ON app_state.business_configuration TO cutting_app')
+    assert ready().returncode == 1
+    with db.connect() as conn:
+        assert conn.execute('SELECT revision FROM app_state.business_configuration').fetchone()['revision'] == 1

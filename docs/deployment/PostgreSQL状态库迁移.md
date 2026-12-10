@@ -4,27 +4,15 @@
 
 ## 连接与账号
 
-状态库与生产SQL Server/MySQL分开，不登记在`DATABASE_SOURCES_JSON`。运行四角色只用`cutting_app`，维护工具显式使用`cutting_migrator`；初始化管理员只用于首次建库。三个密码不同，运行账号无DDL/SUPERUSER/CREATEDB/CREATEROLE权限。
+状态库与生产SQL Server/MySQL分开，不登记在`DATABASE_SOURCES_JSON`。Web 和 Worker 使用`cutting_app`，维护工具显式使用`cutting_migrator`；初始化管理员只用于首次建库。三个密码不同，运行账号无DDL/SUPERUSER/CREATEDB/CREATEROLE权限。
 
-配置使用`POSTGRES_HOST/PORT/DATABASE/USER/PASSWORD`及已有池参数。`data/settings.env`优先于进程环境和`.env`，PG配置为冷配置，修改后重建四角色。已有PG卷不会因修改`.env`而自动更改数据库账号密码。
+配置使用`POSTGRES_HOST/PORT/DATABASE/USER/PASSWORD`及已有池参数。部署进程环境优先于根 `.env`，普通角色不读取 `data/settings.env`，PG配置为冷配置，修改后重建 Web 和 Worker。已有PG卷不会因修改`.env`而自动更改数据库账号密码。
 
-默认Compose项目`cutting-report`保留`postgres_data`及data/reports/logs卷；PostgreSQL 18挂载到`/var/lib/postgresql`且不公开5432端口。每角色独立有界池，同机共享文件卷；容量与探针见[后台进程说明](WEB_WORKER进程隔离升级说明.md)。
+默认Compose项目`cutting-report`保留`postgres_data`及data/reports/logs卷；PostgreSQL 18挂载到`/var/lib/postgresql`且不公开5432端口。Web 与 Worker 各有一个有界池，同机共享文件卷；容量与探针见[后台进程说明](WEB_WORKER进程隔离升级说明.md)。
 
 ## 初始化与追加Schema
 
-正式维护入口为`scripts/manage_postgres.py`，只提供`schema/status/prepare-consumers`。`schema`安装缺少的编号迁移并授予原运行权限；`status`校验已发布版本、校验和与实际结构。普通应用启动只校验，不自动安装Schema。
-
-在完整程序目录操作，先准备匹配镜像与配置；全新安装可执行下列步骤，已有部署按[普通更新](OFFLINE_DOCKER部署说明.md#已有postgresql更新)停机备份后处理：
-
-```bash
-docker compose -f compose.yaml -f compose.offline.yaml up -d --no-build --pull never postgres
-docker compose -f compose.yaml -f compose.offline.yaml run --rm --no-deps -T migrate \
-  python scripts/manage_postgres.py schema
-docker compose -f compose.yaml -f compose.offline.yaml run --rm --no-deps -T migrate \
-  python scripts/manage_postgres.py status
-```
-
-已有`001_initial`至`006_dispatch_completion`脚本保持不变；当前追加`007_sso_requests`并更新总结构指纹，保存SSO一次性登录请求。只能追加新迁移，不删除版本行、修改已发布脚本或让请求临时建表。PG中原有历史导入元数据表及退役审计继续保留，不影响正常业务，也不代表仍运行SQLite。
+正式入口为 `scripts/manage_postgres.py`。默认 `schema` 保留历史 016 边界，不用于启动当前程序。`status` 验结构；普通 `cutting_app` 的 `readiness` 只读验证精确 017、账号权限及已核验配置，不替管理员安装、迁移或修复。新库建表和初始化、旧 016 迁移、普通 017 更新的命令不能混用，详见[三条部署路径](../../README-DOCKER.md#首先选择现场状态)。既有迁移版本和校验和不可改写。
 
 原生维护使用相同脚本；仅在维护终端配置`cutting_migrator`及对应密码，不把密码放命令参数或共享脚本。维护错误不打印驱动凭据，不将失败标记为成功。
 
@@ -41,7 +29,7 @@ docker compose -f compose.yaml -f compose.offline.yaml run --rm --no-deps -T mig
 
 ## 备份与回退
 
-需要一致恢复点时，先停本项目四个应用角色，保存同批配置、完整data/reports/logs文件卷及旧程序/镜像，不操作其他项目：
+需要一致恢复点时，先停止本项目全部应用进程，保存同批配置、完整data/reports/logs文件卷及旧程序/镜像，不操作其他项目：
 
 ```bash
 docker compose stop app

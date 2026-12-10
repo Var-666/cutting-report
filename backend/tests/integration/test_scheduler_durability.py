@@ -1,3 +1,5 @@
+from tests.postgres_consumer_fixtures import fixture_process, schedule_round
+from tests.verified_role_fixtures import verified_deployment
 from tests.web_fixtures import embedded_app, request_for
 from collections import Counter
 from dataclasses import replace
@@ -25,38 +27,38 @@ def test_periodic_rounds_are_durable_device_scoped_and_do_not_duplicate_reconcil
     monkeypatch.setattr('app.scheduler.time', lambda: now[0])
     monkeypatch.setattr('app.scheduler.monotonic', lambda: now[0])
     from tests.line_fixtures import configuration as line_configuration
-    configured = replace(state_settings(line_configuration(tmp_path, real=True),postgres_state), llm_enabled=True,
+    configured = replace(state_settings(line_configuration(tmp_path, real=True),postgres_state), llm_enabled=True, llm_api_key="fixture", llm_model="test-model", llm_base_url="https://offline.invalid/v1",
                          leadership_report_reconcile_hour=0)
-    process = SchedulerProcess(configured)
-    process._schedule()
+    process = fixture_process(SchedulerProcess, configured)
+    schedule_round(process)
     with process.repository.connect() as connection:
         rows = [dict(row) for row in connection.execute("SELECT kind,device_id,payload FROM background_tasks")]
-    for device_id, line in process.runtime.database_runtime.snapshot().lines.items():
+    for device_id, line in process.runtime.database_runtime.current_context.lines.items():
         if not line.config.enabled or line.background is None:
             continue
         assert Counter(row["kind"] for row in rows if row["device_id"] == device_id) == {
             "current_refresh": 1, "leadership_refresh": 3,
             "report_snapshot_refresh": 6 if line.settings.energy_connected else 3,
         }
-        current = process.runtime.database_runtime.snapshot().lines[device_id].service.current_report_refresh_worker
+        current = process.runtime.database_runtime.current_context.lines[device_id].service.current_report_refresh_worker
         from datetime import date
         current._schedule_analysis("workshop", (date(2026, 10, 24),))
         current._schedule_analysis("workshop", (date(2026, 10, 24),))
     assert process.repository.task_counts() == {"pending": len(rows) + 2, "completed": 2}
-    replacement = SchedulerProcess(configured)
-    replacement._schedule()
+    replacement = fixture_process(SchedulerProcess, configured)
+    schedule_round(replacement)
     assert replacement.repository.task_counts() == process.repository.task_counts()
     assert replacement.repository.task_counts()["pending"] == len(rows) + 2
     now[0] += 301
-    replacement._schedule()
+    schedule_round(replacement)
     with process.repository.connect() as connection:
         rounds = connection.execute("SELECT device_id, COUNT(*) AS count FROM background_tasks WHERE kind='current_refresh' GROUP BY device_id").fetchall()
-    assert {row["device_id"]:row["count"] for row in rounds} == {key: 2 for key, line in process.runtime.database_runtime.snapshot().lines.items() if line.config.enabled and line.background is not None}
+    assert {row["device_id"]:row["count"] for row in rounds} == {key: 2 for key, line in process.runtime.database_runtime.current_context.lines.items() if line.config.enabled and line.background is not None}
     assert not hasattr(process, "operations") and not hasattr(process, "analysis")
 
 
 def test_task_failure_retries_after_backoff_and_stale_owner_cannot_finish(postgres_state, tmp_path, monkeypatch):
-    process = WorkerProcess(state_settings(configuration(tmp_path),postgres_state))
+    process = fixture_process(WorkerProcess, state_settings(configuration(tmp_path),postgres_state))
     repository = process.repository
     process.owner = repository.acquire("worker:consumer", ttl=30)
     repository.enqueue("analysis_workshop", "Cutter02", {"date": "2026-10-24"})
@@ -94,7 +96,7 @@ def test_task_failure_retries_after_backoff_and_stale_owner_cannot_finish(postgr
 @pytest.mark.parametrize('payload', [{}, {'report_type': 'dashboard', 'query': None}])
 def test_malformed_snapshot_task_is_recorded_as_failed_without_breaking_completion(postgres_state, tmp_path, payload, caplog):
     from tests.line_fixtures import configuration as line_configuration
-    process = WorkerProcess(state_settings(line_configuration(tmp_path, welding=True),postgres_state))
+    process = fixture_process(WorkerProcess, state_settings(line_configuration(tmp_path, welding=True),postgres_state))
     queue = process.repository
     process.owner = queue.acquire('worker:consumer', ttl=30)
     queue.enqueue('report_snapshot_refresh', 'welding', payload)
@@ -113,20 +115,18 @@ def test_malformed_snapshot_task_is_recorded_as_failed_without_breaking_completi
 
 def test_runtime_startup_preserves_existing_business_state(tmp_path, postgres_state):
     configured = configuration(tmp_path, postgres_state)
-    legacy = build_runtime(configured, role='web')
+    legacy = build_runtime(verified_deployment(configured), role='web')
     legacy.metadata.create_job(report_id='legacy',report_type='equipment',report_date='2026-11-04',
         project_code=None,ship_no=None,request_id='legacy',created_at='2026-11-04T08:00:00+08:00',device_id='Cutter01')
     legacy.metadata.update_status('legacy','analyzing','saved state')
     before = legacy.metadata.get_job('legacy')
-    legacy.database_runtime.close()
-    legacy.database.close()
-    upgraded = build_runtime(configured, role='worker')
+    legacy.close()
+    upgraded = build_runtime(verified_deployment(configured), role='worker')
     try:
         assert upgraded.metadata.get_job('legacy') == before
         assert not list(configured.data_dir.rglob('*.db'))
     finally:
-        upgraded.database_runtime.close()
-        upgraded.database.close()
+        upgraded.close()
 
 
 @pytest.mark.parametrize(("database_available", "worker_state", "expected_status"), [
@@ -151,20 +151,21 @@ def test_web_health_distinguishes_worker_failure_from_database_failure(database_
 
 def test_idle_schedule_stays_in_memory_and_due_rounds_keep_the_same_cadence(postgres_state, tmp_path, monkeypatch, clock):
     from tests.line_fixtures import configuration
-    process = SchedulerProcess(state_settings(configuration(tmp_path, real=True, welding=True, alarm_monitor_enabled=True,
+    process = fixture_process(SchedulerProcess, state_settings(configuration(tmp_path, real=True, welding=True, alarm_monitor_enabled=True,
                                           leadership_report_reconcile_hour=0),postgres_state))
     calls = {}
     for name in ('schedule', 'next_due', 'enqueue', 'request_snapshot_refresh', 'snapshot_refresh_due'):
         calls[name] = Mock(wraps=getattr(process.repository, name))
         monkeypatch.setattr(process.repository, name, calls[name])
     bootstraps = []
-    for line in process.runtime.database_runtime.snapshot().lines.values():
+    for line in process.runtime.database_runtime.current_context.lines.values():
         if line.config.type == 'cutting':
             probe = Mock(return_value=True)
             monkeypatch.setattr(line.cutting().leadership_report_service, 'needs_bootstrap', probe)
             bootstraps.append(probe)
-    snapshots_per_round = len(snapshot_plan_keys(process))
-    process._schedule()
+    with process.runtime.configuration_runtime.operation():
+        snapshots_per_round = len(snapshot_plan_keys(process))
+    schedule_round(process)
     assert calls['schedule'].call_count == 9
     assert calls['enqueue'].call_count == 4
     assert calls['request_snapshot_refresh'].call_count == snapshots_per_round
@@ -176,14 +177,14 @@ def test_idle_schedule_stays_in_memory_and_due_rounds_keep_the_same_cadence(post
         statements.clear()
         clock[0] += 1
         clock[1] += 1
-        process._schedule()
+        schedule_round(process)
         if second % 60:
             assert not statements  # Only the one-minute monitor is due before report refresh.
     assert calls['schedule'].call_count == before['schedule'] + 4
     assert all(calls[key].call_count == before[key] for key in ('enqueue', 'request_snapshot_refresh', 'snapshot_refresh_due'))
     clock[0] += 1
     clock[1] += 1
-    process._schedule()
+    schedule_round(process)
     assert calls['schedule'].call_count == 20
     assert calls['request_snapshot_refresh'].call_count == 2 * snapshots_per_round
     assert calls['enqueue'].call_count == 4
@@ -194,12 +195,12 @@ def test_idle_schedule_stays_in_memory_and_due_rounds_keep_the_same_cadence(post
 def test_restart_recovers_persisted_deadline_and_pending_reconciliation(postgres_state, tmp_path, clock, restart_after):
     from tests.line_fixtures import configuration
     cfg = state_settings(configuration(tmp_path, real=True, leadership_report_reconcile_hour=0),postgres_state)
-    first = SchedulerProcess(cfg)
-    first._schedule()
+    first = fixture_process(SchedulerProcess, cfg)
+    schedule_round(first)
     clock[0] += restart_after
     clock[1] += restart_after
-    replacement = SchedulerProcess(cfg)
-    replacement._schedule()
+    replacement = fixture_process(SchedulerProcess, cfg)
+    schedule_round(replacement)
     with replacement.repository.connect() as connection:
         assert connection.execute("SELECT COUNT(*) FROM background_tasks WHERE kind='current_refresh'").fetchone()['count'] == (2 if restart_after < 300 else 4)
         assert connection.execute("SELECT COUNT(*) FROM background_tasks WHERE dedup_key LIKE 'reconcile:%'").fetchone()['count'] == 4
@@ -207,11 +208,11 @@ def test_restart_recovers_persisted_deadline_and_pending_reconciliation(postgres
     if restart_after < 300:
         clock[0] += 300 - restart_after
         clock[1] += 300 - restart_after
-        replacement._schedule()
+        schedule_round(replacement)
         with replacement.repository.connect() as connection:
             assert connection.execute("SELECT COUNT(*) FROM background_tasks WHERE kind='current_refresh'").fetchone()['count'] == 4
     counts = replacement.repository.task_counts()
-    SchedulerProcess(cfg)._schedule()
+    schedule_round(fixture_process(SchedulerProcess, cfg))
     assert replacement.repository.task_counts() == counts
 
 
@@ -219,7 +220,7 @@ def test_restart_recovers_persisted_deadline_and_pending_reconciliation(postgres
 def test_enqueue_failure_rolls_back_due_and_leaves_a_retry(postgres_state, tmp_path, monkeypatch, clock, failure):
     from tests.line_fixtures import configuration
     from app.database.coordination import CoordinationRepository
-    process = SchedulerProcess(state_settings(configuration(tmp_path, real=True),postgres_state))
+    process = fixture_process(SchedulerProcess, state_settings(configuration(tmp_path, real=True),postgres_state))
     original = CoordinationRepository.enqueue
     def fail(*args, **kwargs):
         if failure == 'exception':
@@ -227,18 +228,18 @@ def test_enqueue_failure_rolls_back_due_and_leaves_a_retry(postgres_state, tmp_p
         return False
     monkeypatch.setattr(CoordinationRepository, 'enqueue', fail)
     with pytest.raises((sqlite3.OperationalError, RuntimeError)):
-        process._schedule()
+        schedule_round(process)
     with process.repository.connect() as connection:
         assert connection.execute('SELECT COUNT(*) FROM background_schedules').fetchone()['count'] == 0
         assert connection.execute('SELECT COUNT(*) FROM background_tasks').fetchone()['count'] == 0
     monkeypatch.setattr(CoordinationRepository, 'enqueue', original)
-    process._schedule()
+    schedule_round(process)
     assert process.repository.task_counts()['pending'] >= 4
 
 
 def test_daily_reconciliation_tracks_each_month_retries_and_resets_on_the_next_day(postgres_state, tmp_path, monkeypatch, clock):
     from tests.line_fixtures import configuration
-    process = SchedulerProcess(state_settings(configuration(tmp_path, real=True, leadership_report_reconcile_hour=13),postgres_state))
+    process = fixture_process(SchedulerProcess, state_settings(configuration(tmp_path, real=True, leadership_report_reconcile_hour=13),postgres_state))
     original = process.repository.enqueue
     attempts = Counter()
     def enqueue(kind, line, payload, *, key):
@@ -247,21 +248,21 @@ def test_daily_reconciliation_tracks_each_month_retries_and_resets_on_the_next_d
             return False
         return original(kind, line, payload, key=key)
     monkeypatch.setattr(process.repository, 'enqueue', enqueue)
-    process._schedule()
+    schedule_round(process)
     assert not attempts
     clock[0] += 3600
     clock[1] += 3600
-    process._schedule()
+    schedule_round(process)
     assert sum(attempts.values()) == 4
-    process._schedule()
+    schedule_round(process)
     assert sum(attempts.values()) == 5
     for _ in range(10):
-        process._schedule()
+        schedule_round(process)
     assert sum(attempts.values()) == 5
     assert len(process._reconciled) == 4
     clock[0] += 86400
     clock[1] += 86400
-    process._schedule()
+    schedule_round(process)
     assert sum(attempts.values()) == 9
     assert len(process._reconciled) == 4
     assert all('2026-11-04' in key for key in process._reconciled)
@@ -272,37 +273,38 @@ def test_interval_hotload_recalculates_from_the_last_persisted_round_and_survive
     from app.runtime.database import database_context
     from app.services.runtime_settings_store import write_runtime_env
     cfg = state_settings(configuration(tmp_path, real=True, welding=True),postgres_state)
-    process = SchedulerProcess(cfg)
-    process._schedule()
+    process = fixture_process(SchedulerProcess, cfg, clock=lambda: clock[1])
+    schedule_round(process)
     with process.repository.connect() as connection:
         connection.execute("UPDATE background_tasks SET status='completed'")
     start = clock[0]
     clock[0] += 20
     clock[1] += 20
-    write_runtime_env(cfg.runtime_settings_env_path, {'REPORT_BACKGROUND_REFRESH_SECONDS': 60})
-    process._schedule()
-    context = database_context(process.runtime)
+    process.runtime.configuration_writer.repository.update({'report_background_refresh_seconds': 60}, updated_by='test-user')
+    schedule_round(process)
+    context = process.runtime.database_runtime.current_context
     assert context.settings.report_background_refresh_seconds == 60
     assert all(line.settings.report_background_refresh_seconds == 60 for line in context.lines.values())
     clock[0] += 40
     clock[1] += 40
-    process._schedule()
+    schedule_round(process)
     with process.repository.connect() as connection:
         assert tuple(connection.execute("SELECT next_due, interval FROM background_schedules WHERE schedule_key='current_refresh:Cutter01'").fetchone().values()) == (start + 120, 60)
         assert connection.execute("SELECT COUNT(*) FROM background_tasks WHERE kind='current_refresh'").fetchone()['count'] == 4
-    write_runtime_env(cfg.runtime_settings_env_path, {'REPORT_BACKGROUND_REFRESH_SECONDS': 600})
-    process._schedule()
-    replacement = SchedulerProcess(cfg)
-    replacement._schedule()
+    process.runtime.configuration_writer.repository.update({'report_background_refresh_seconds': 600}, updated_by='test-user')
+    schedule_round(process)
+    replacement = fixture_process(SchedulerProcess, cfg, clock=lambda: clock[1])
+    schedule_round(replacement)
     assert replacement._next_due['current_refresh:Cutter01'].deadline == 660
     clock[0] += 600
     clock[1] += 600
-    replacement._schedule()
+    schedule_round(replacement)
     with process.repository.connect() as connection:
         assert connection.execute("SELECT COUNT(*) FROM background_tasks WHERE kind='current_refresh'").fetchone()['count'] == 6
-    before = database_context(replacement.runtime)
+    before = replacement.runtime.database_runtime.current_context
     for invalid in ('-1', 'not-an-integer'):
-        write_runtime_env(cfg.runtime_settings_env_path, {'REPORT_BACKGROUND_REFRESH_SECONDS': invalid})
-        replacement._schedule()
-        assert database_context(replacement.runtime) is before
-        assert replacement.runtime.database_runtime.inspect()['error']
+        with pytest.raises(ValueError):
+            replacement.runtime.configuration_writer.repository.update({'report_background_refresh_seconds': invalid}, updated_by='test-user')
+        schedule_round(replacement)
+        assert replacement.runtime.database_runtime.current_context is before
+        assert not replacement.runtime.configuration_runtime.inspect()[1].error

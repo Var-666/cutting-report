@@ -2,7 +2,7 @@ from tests.web_fixtures import replace_database_services
 from tests.runtime_factories import make_device_runtime, make_pipeline_stub
 import asyncio
 from contextvars import ContextVar
-from threading import BoundedSemaphore, Event
+from threading import Event
 from types import SimpleNamespace
 
 import anyio
@@ -27,7 +27,7 @@ def test_busy_analysis_pdf_and_queries_leave_default_threads_and_fast_routes_fre
     release = Event()
     entered = {name: Event() for name in ("analysis", "pdf", "query")}
     for pool in (app.state.workloads[name] for name in ('analysis', 'pdf', 'query')):
-        monkeypatch.setattr(pool, "_slots", BoundedSemaphore(1))
+        monkeypatch.setattr(pool, 'limit', 1)
         monkeypatch.setattr(pool, 'max_waiters', 0)
 
     def block(name, result):
@@ -105,9 +105,9 @@ def test_isolation_preserves_context_and_exceptions_and_releases_slots(error, ma
         token = context.set("request-context")
         try:
             with pytest.raises(type(error)) as caught:
-                await workload.wrap(fail)()
+                await workload.run_sync(fail)
             assert caught.value is error
-            assert await workload.wrap(lambda: "recovered")() == "recovered"
+            assert await workload.run_sync(lambda: "recovered") == "recovered"
             assert anyio.to_thread.current_default_thread_limiter().borrowed_tokens == 0
         finally:
             context.reset(token)
@@ -117,7 +117,7 @@ def test_isolation_preserves_context_and_exceptions_and_releases_slots(error, ma
 
 def test_slow_hr_dependency_does_not_borrow_default_thread_tokens(monkeypatch):
     entered, release = Event(), Event()
-    monkeypatch.setattr(app.state.workloads['authentication'], "_slots", BoundedSemaphore(1))
+    monkeypatch.setattr(app.state.workloads['authentication'], 'limit', 1)
     monkeypatch.setattr(app.state.workloads['authentication'], 'max_waiters', 0)
     user = {"user_id": "hr-user", "role": "admin", "auth_source": "hr_database", "external_id": "123"}
 
@@ -168,7 +168,7 @@ def test_cancelling_request_keeps_capacity_until_sync_work_finishes():
     async def request():
         with anyio.CancelScope() as scope:
             scopes.append(scope)
-            await workload.wrap(blocking)()
+            await workload.run_sync(blocking)
 
     async def exercise():
         async with anyio.create_task_group() as tasks:
@@ -180,11 +180,11 @@ def test_cancelling_request_keeps_capacity_until_sync_work_finishes():
                 scopes[0].cancel()
                 await anyio.sleep(0)
                 with pytest.raises(HTTPException) as caught:
-                    await workload.wrap(lambda: None)()
+                    await workload.run_sync(lambda: None)
                 assert caught.value.status_code == 503
             finally:
                 release.set()
-        assert await workload.wrap(lambda: "recovered")() == "recovered"
+        assert await workload.run_sync(lambda: "recovered") == "recovered"
 
     anyio.run(exercise)
 
@@ -217,9 +217,8 @@ def test_native_asyncio_cancellation_keeps_capacity_until_worker_finishes(max_wa
         finally:
             release.set()
         with anyio.fail_after(2):
-            while not workload._slots.acquire(blocking=False):
+            while workload.status()["executing"]:
                 await anyio.sleep(0.01)
-        workload._slots.release()
         assert await workload.run_sync(lambda: "recovered") == "recovered"
         assert finished.is_set()
 
@@ -242,8 +241,7 @@ def test_cancelled_dispatch_releases_capacity_and_never_runs_later(max_waiters):
             request.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await request
-            assert workload._slots.acquire(blocking=False)
-            workload._slots.release()
+            assert workload.status()["executing"] == 0
         finally:
             workload._threads.release()
         assert await workload.run_sync(lambda: "recovered") == "recovered"

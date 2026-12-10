@@ -1,20 +1,15 @@
-from tests.web_fixtures import embedded_app, request_for
-from tests.postgres_fixtures import state_settings
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import date
 from threading import Event
 
 import pytest
-from fastapi import HTTPException
 from pydantic import ValidationError
 
 from app.modules.automation import routes as automation
 from app.api import database
 from app.config import Settings
-from app.modules.automation.runtime import AutomationRuntime
-from app.services.runtime_settings_store import read_runtime_env, write_runtime_env, runtime_settings_lock
-from app.database.source_registry import DatabaseSourceRegistry, source_configs_json
+from tests.verified_role_fixtures import build_domain_runtime, current_services
 from tests.line_fixtures import configuration, line_settings, source_client
 from app.database.sqlserver import SqlServerConfigurationError
 from app.models.domain import ReportFilter
@@ -24,60 +19,42 @@ from app.modules.cutting.service import QueryService
 settings = Settings()
 
 
-def test_database_and_automation_save_share_read_modify_publish_lock(tmp_path, monkeypatch):
-    configured = replace(settings, project_root=tmp_path)
-    runtime = AutomationRuntime(configured)
-    assert runtime.update_lock is runtime_settings_lock
-    app = embedded_app(configured)
-    app.state.runtime.automation_runtime = runtime
-    request = request_for(app)
-    entered, release, database_done = Event(), Event(), Event()
-    from app.services import runtime_settings_store as store
-    original_replace = store.os.replace
-    calls = 0
-
-    def slow_replace(source, target):
-        nonlocal calls
-        calls += 1
-        if calls == 1:
-            entered.set()
-            assert release.wait(2)
-        return original_replace(source, target)
-
-    monkeypatch.setattr(store.os, "replace", slow_replace)
-
-    def save_database():
-        write_runtime_env(configured.runtime_settings_env_path, {"SQLSERVER_HOST": "production-db"})
-        database_done.set()
-
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        first = pool.submit(automation.save_automation_configuration,
-                            automation.AutomationConfigurationRequest(smtp_host="new-smtp"), request)
-        assert entered.wait(1)
-        second = pool.submit(save_database)
-        try:
-            assert not database_done.wait(0.05), "another writer must not read an old settings version"
-        finally:
-            release.set()
-        first.result(timeout=2)
-        second.result(timeout=2)
-    saved = read_runtime_env(configured.runtime_settings_env_path)
-    assert saved["SQLSERVER_HOST"] == "production-db"
-    assert saved["SMTP_HOST"] == runtime.snapshot()[0].smtp_host == "new-smtp"
-    assert configured.runtime_settings_env_path.stat().st_mode & 0o777 == 0o600
-
-
-def test_blank_database_password_preserves_latest_saved_value_before_restart(postgres_state, tmp_path, monkeypatch):
-    from app.runtime.application import build_runtime
+def test_database_and_automation_save_share_one_transactional_record(postgres_state):
     from app.models.database_sources import DatabaseSourceRequest
-    configured = configuration(tmp_path)
-    state = build_runtime(state_settings(configured,postgres_state), role='web')
-    current = state.database_runtime.snapshot().database_sources
-    latest = current.get('cutting-production').model_copy(update={'password': __import__('pydantic').SecretStr('new-saved-password')})
-    write_runtime_env(configured.runtime_settings_env_path, {'DATABASE_SOURCES_JSON': source_configs_json([latest, current.get('welding-production')])})
-    payload = DatabaseSourceRequest.model_validate({**latest.model_dump(exclude={'password'}), 'password': ''})
-    state.database_runtime.save_source(payload)
-    assert state.database_runtime.snapshot().database_sources.get('cutting-production').password.get_secret_value() == 'new-saved-password'
+    runtime = build_domain_runtime(postgres_state[1], role='web')
+    source = current_services(runtime).database_sources.get('cutting-production')
+    payload = DatabaseSourceRequest.model_validate({**source.model_dump(), 'host': 'new-db.test'})
+    ready = Event()
+    def save_source():
+        assert ready.wait(5)
+        runtime.configuration_writer.save_source(payload, updated_by='source-editor')
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            future = pool.submit(save_source)
+            ready.set()
+            runtime.configuration_writer.save_automation(
+                automation.AutomationConfigurationRequest(smtp_host='new-smtp'), updated_by='mail-editor')
+            future.result(timeout=5)
+        with runtime.configuration_runtime.operation() as published:
+            assert published.revision == 3
+            assert published.automation_settings.smtp_host == 'new-smtp'
+            assert published.services.database_sources.get('cutting-production').host == 'new-db.test'
+    finally:
+        runtime.close()
+
+
+def test_blank_database_password_preserves_latest_saved_value_before_restart(postgres_state):
+    from app.models.database_sources import DatabaseSourceRequest
+    runtime = build_domain_runtime(postgres_state[1], role='web')
+    try:
+        current = current_services(runtime).database_sources.get('cutting-production')
+        payload = DatabaseSourceRequest.model_validate({**current.model_dump(), 'password': 'new-saved-password'})
+        runtime.configuration_writer.save_source(payload, updated_by='first')
+        blank = DatabaseSourceRequest.model_validate({**current.model_dump(), 'password': ''})
+        runtime.configuration_writer.save_source(blank, updated_by='second')
+        assert current_services(runtime).database_sources.get(current.id).password.get_secret_value() == 'new-saved-password'
+    finally:
+        runtime.close()
 
 
 def test_failed_atomic_write_preserves_file_and_removes_temporary_secret(tmp_path, monkeypatch):

@@ -26,7 +26,7 @@ cd ..
 
 编辑 `.env`，将 `POSTGRES_HOST/PORT/DATABASE/USER/PASSWORD` 配置为本机可访问的状态库。模板中的 `POSTGRES_HOST=postgres` 是 Compose 服务名，直接在宿主机运行 Python 时应改为实际地址。应用使用 `cutting_app`，结构维护使用 `cutting_migrator`；普通启动不会安装 Schema。
 
-管理员保存的 `data/settings.env` 优先于进程环境与 `.env`。已有运行数据时先核对 [配置来源与生效规则](../deployment/配置参考.md#来源优先级与生效诊断)，避免改到被覆盖的配置。
+业务配置读取 PostgreSQL 中已核验的记录。部署参数由进程环境和根 `.env` 提供。已有运行数据时参见 [配置来源与生效规则](../deployment/配置参考.md#来源优先级与生效诊断)。
 
 ## 本地启动
 
@@ -38,18 +38,8 @@ cd ..
 ```
 
 ```bash
-# 周期调度
-PYTHONPATH=backend ./.venv/bin/python -m app.scheduler
-```
-
-```bash
-# 后台任务
+# 后台 Worker，包含周期调度、任务消费、自动化及邮件
 PYTHONPATH=backend ./.venv/bin/python -m app.worker
-```
-
-```bash
-# 自动化计划与邮件
-PYTHONPATH=backend ./.venv/bin/python -m app.automation_worker
 ```
 
 ```bash

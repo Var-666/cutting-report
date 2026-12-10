@@ -1,6 +1,8 @@
 """Offline SQL boundary/load checks: real lock files, blocking driver substitutes."""
 
 
+from tests.postgres_consumer_fixtures import fixture_process
+from tests.verified_role_fixtures import verified_deployment
 from tests.web_fixtures import embedded_app, replace_database_services, request_for
 from tests.runtime_factories import make_device_runtime, make_pipeline_stub
 from tests.postgres_fixtures import state_settings
@@ -127,9 +129,9 @@ def test_source_quota_save_is_cold_and_preserves_clients_and_existing_data_ident
     from app.models.database_sources import DatabaseSourceRequest
     from app.runtime.application import build_runtime
     from app.runtime.database import database_context
-    from app.services.runtime_settings_store import RuntimeSettingsSaveError
-    runtime = build_runtime(state_settings(configuration(tmp_path, real=True),postgres_state), role='web')
-    before = database_context(runtime)
+    from psycopg import OperationalError
+    runtime = build_runtime(verified_deployment(state_settings(configuration(tmp_path, real=True),postgres_state)), role='web')
+    before = runtime.database_runtime.current_context
     key = 'cutting-production'
     config = before.database_sources.get(key)
     # The exact P1/P2 serialization, before the quota field existed.
@@ -137,21 +139,23 @@ def test_source_quota_save_is_cold_and_preserves_clients_and_existing_data_ident
                              'password': config.password.get_secret_value()}], ensure_ascii=False)
     expected = sha256(legacy_json.encode()).hexdigest()
     assert before.database_sources.fingerprint(key) == expected
-    runtime.database_runtime.save_source(DatabaseSourceRequest.model_validate({**config.model_dump(), 'sql_max_concurrent': 1}))
-    fresh = database_context(runtime)
+    before_client = before.database_sources.client(key)
+    runtime.configuration_writer.save_source(DatabaseSourceRequest.model_validate({**config.model_dump(), 'sql_max_concurrent': 1}), updated_by='test-user')
+    runtime.configuration_runtime.poll()
+    fresh = runtime.database_runtime.current_context
     assert fresh.database_sources.fingerprint(key) == expected
-    assert fresh.database_sources.client(key) is before.database_sources.client(key)
+    assert fresh.database_sources.client(key) is before_client
     assert fresh.lines['Cutter01'] is before.lines['Cutter01']
     stat = next(item for item in fresh.database_sources.capacity.status(fresh.database_sources.configs())['items'] if item['resource'] == key)
     assert stat['execution_capacity'] == 6 and stat['configured_capacity'] == 1 and stat['restart_required']
     report = runtime.configuration_diagnostics.report({'state': 'missing'})
     row = next(item for item in report['items'] if item['key'] == 'DATABASE_SOURCES_JSON')
     assert row['restart_required'] and row['processes']['web']['status'] == 'pending'
-    restarted = build_runtime(state_settings(fresh.settings,postgres_state), role='web')
-    assert database_context(restarted).database_sources.capacity.source_limit(key) == 1
-    monkeypatch.setattr('app.runtime.database.write_runtime_env', lambda *a, **kw: (_ for _ in ()).throw(OSError('test')))
+    restarted = build_runtime(verified_deployment(state_settings(fresh.settings,postgres_state)), role='web')
+    assert restarted.database_runtime.current_context.database_sources.capacity.source_limit(key) == 1
+    monkeypatch.setattr(runtime.configuration_writer.repository, 'mutate', lambda *a, **kw: (_ for _ in ()).throw(OperationalError('test')))
     new = DatabaseSourceRequest.model_validate({**config.model_dump(), 'id': 'not-published', 'sql_max_concurrent': 1})
-    with pytest.raises(RuntimeSettingsSaveError): runtime.database_runtime.save_source(new, create=True)
+    with pytest.raises(OperationalError): runtime.configuration_writer.save_source(new, create=True, updated_by='test-user')
     assert fresh.database_sources.capacity.source_limit('not-published') == 6
 
 
@@ -168,9 +172,9 @@ def test_http_reports_busy_sql_with_instance_identity_and_exposes_only_process_s
     configs = DatabaseSourceRegistry.from_json(cfg.database_sources_json).configs()
     configs[0] = configs[0].model_copy(update={'sql_max_concurrent': 1})
     cfg = state_settings(replace(cfg, database_sources_json=source_configs_json(configs)), postgres_state)
-    runtime = build_runtime(cfg, role='web')
-    context = database_context(runtime)
-    app = create_app(cfg)
+    runtime = build_runtime(verified_deployment(cfg), role='web')
+    context = runtime.database_runtime.current_context
+    app = create_app(verified_deployment(cfg))
     configure_web(app, cfg)
     if failure == 'operation_timeout':
         @app.middleware('http')
@@ -238,10 +242,10 @@ def test_worker_and_automation_share_web_quota_and_retry_without_losing_task(pos
     configs = DatabaseSourceRegistry.from_json(cfg.database_sources_json).configs()
     configs[0] = configs[0].model_copy(update={'sql_max_concurrent': 1})
     cfg = replace(cfg, database_sources_json=source_configs_json(configs))
-    web = build_runtime(state_settings(cfg,postgres_state), role='web')
-    worker = WorkerProcess(state_settings(cfg,postgres_state))
+    web = build_runtime(verified_deployment(state_settings(cfg,postgres_state)), role='web')
+    worker = fixture_process(WorkerProcess, state_settings(cfg,postgres_state))
     worker.owner = worker.repository.acquire('worker:consumer', ttl=30)
-    context = database_context(worker.runtime)
+    context = worker.runtime.database_runtime.current_context
     resource = context.database_sources.capacity
     line = context.lines['Cutter01']
     client = context.database_sources.client('cutting-production')
@@ -264,7 +268,7 @@ def test_worker_and_automation_share_web_quota_and_retry_without_losing_task(pos
     worker.repository.enqueue('current_refresh', 'Cutter01', {'source_fingerprint': line.settings.source_fingerprint})
     task = worker.repository.claim_task(worker.owner, analysis=False)
     try:
-        web_context = database_context(web)
+        web_context = web.database_runtime.current_context
         with web_context.database_sources.capacity.slot(web_context.database_sources.get('cutting-production')):
             with worker.scope():
                 worker._execute(task)
@@ -289,7 +293,7 @@ def test_worker_and_automation_share_web_quota_and_retry_without_losing_task(pos
         assert len(saved) == 1 and usage(resource)['executing'] == usage(resource)['waiting'] == 0
     finally:
         worker.stop()
-        web.database_runtime.close()
+        web.close()
 
 
 def test_unsaved_probe_ids_share_fixed_slots_without_polluting_source_registration(tmp_path):

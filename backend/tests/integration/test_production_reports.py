@@ -5,7 +5,7 @@ from dataclasses import replace
 from unittest.mock import Mock
 import pytest
 
-from app.runtime.application import build_runtime
+from tests.verified_role_fixtures import build_domain_runtime
 from app.modules.cutting.leadership import LeadershipReportService
 from app.modules.cutting.reports import CuttingReportProvider
 from app.modules.reports.provider import report_provider, report_providers
@@ -126,8 +126,8 @@ def test_task_energy_snapshots_save_overlap_warnings_and_preserve_last_result_on
 
 def test_worker_dispatches_instance_provider_without_a_global_welding_field(postgres_state, tmp_path):
     cfg = configuration(tmp_path, welding=True)
-    runtime = build_runtime(state_settings(cfg,postgres_state), role='worker')
-    context = runtime.database_runtime.snapshot()
+    runtime = build_domain_runtime(state_settings(cfg,postgres_state), role='worker')
+    context = runtime.database_runtime.current_context
     key = ReportKey('welding', 'dashboard', '2026-10-01', '2026-10-02', {}, 'source-v1')
     payload = ReportSnapshotService.task_payload(key)
     refreshed = []
@@ -139,19 +139,23 @@ def test_worker_dispatches_instance_provider_without_a_global_welding_field(post
     process = WorkerProcess(cfg, runtime)
     try:
         scheduler = SchedulerProcess(cfg, runtime)
-        scheduler._schedule()
-        scheduler._schedule()
+        with scheduler.runtime.configuration_runtime.operation():
+            scheduler._schedule()
+        with scheduler.runtime.configuration_runtime.operation():
+            scheduler._schedule()
         with runtime.coordination.connect() as connection:
             tasks = connection.execute(
                 "SELECT * FROM background_tasks WHERE kind='report_snapshot_refresh' AND device_id='welding'"
             ).fetchall()
         assert len(tasks) == 1
         task = {'kind': 'report_snapshot_refresh', 'device_id': 'welding', 'payload': payload, 'created_at': tasks[0]['created_at']}
-        process._handle(task)
+        with process.runtime.configuration_runtime.operation():
+            process._handle(task)
         assert refreshed == [('dashboard', payload['query'], {'requested_at': task['created_at']})]
         provider.source_identity = lambda: 'source-v2'
         with pytest.raises(RuntimeError, match='来源'):
-            process._handle(task)
+            with process.runtime.configuration_runtime.operation():
+                process._handle(task)
         assert len(refreshed) == 1
     finally:
         process.stop()

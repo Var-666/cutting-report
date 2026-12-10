@@ -1,4 +1,5 @@
 """Process entry points shared by deployment and recovery tests."""
+from tests.verified_role_fixtures import deployment_for_fixture
 from pathlib import Path
 import threading
 
@@ -22,7 +23,7 @@ def configuration(root, postgres_state=None):
 def _web_probe(root, output):
     import app.main as main
     cfg = configuration(root)
-    app = main.create_app(cfg)
+    app = main.create_app(deployment_for_fixture(cfg))
 
     async def probe():
         before = {thread.ident for thread in threading.enumerate()}
@@ -39,7 +40,7 @@ def _web_probe(root, output):
             operational_threads = {"operations-log", "operations-collector"}
             assert all(name and (name.startswith("pool-") or name in operational_threads) for name in constructed), constructed
             extra = [thread.name for thread in threading.enumerate() if thread.ident not in before]
-            current = app.state.runtime.database_runtime.snapshot()
+            current = app.state.runtime.database_runtime.current_context
             assert app.state.workloads['query'].sql_capacity is current.database_sources.capacity
             assert all(line.cutting().workers == () for line in current.lines.values() if line.config.type == 'cutting')
             job = app.state.runtime.metadata.get_job("restart-test")
@@ -59,10 +60,12 @@ def _worker(root, stop, entered=None, release=None):
     from app.worker import WorkerProcess
     from tests.analysis_fakes import worker_settings_with_fake_model
 
-    process = WorkerProcess(worker_settings_with_fake_model(configuration(root)))
+    cfg = configuration(root)
+    worker_settings_with_fake_model(cfg)
+    process = WorkerProcess(deployment_for_fixture(cfg))
     process.stop_event = stop
     if entered is not None:
-        for device in (line.service for line in process.runtime.database_runtime.snapshot().lines.values() if line.pipeline is not None):
+        for device in (line.service for line in process.runtime.database_runtime.current_context.lines.values() if line.pipeline is not None):
             original = device.pipeline.run
 
             def blocked(job, *, cancellation_check=None, pipeline_run=original, metadata=device.metadata):
@@ -96,15 +99,21 @@ def _hold_pdf(root, output, release):
         output.put("busy")
 
 
-def _configuration_observer(root, output, changed):
-    from app.modules.automation.runtime import AutomationRuntime
-    runtime = AutomationRuntime(configuration(root))
-    old, revision = runtime.snapshot()
-    output.put((old.smtp_host, revision))
-    assert changed.wait(10)
-    current, new_revision = runtime.snapshot()
-    output.put((current.smtp_host, current.automation_enabled, new_revision > revision,
-                current.database_sources_json == old.database_sources_json))
+def _configuration_observer(cfg, output, changed):
+    from app.runtime.application import build_runtime
+    from itertools import count
+    runtime = build_runtime(deployment_for_fixture(cfg), role='automation', clock=count(0, 6).__next__)
+    try:
+        with runtime.configuration_runtime.operation() as first:
+            old = first.automation_settings
+            output.put((old.smtp_host, first.revision))
+            assert changed.wait(10)
+            with runtime.configuration_runtime.operation(fresh=True) as second:
+                current = second.automation_settings
+                output.put((current.smtp_host, current.automation_enabled, second.revision > first.revision,
+                            current.database_sources_json == old.database_sources_json))
+    finally:
+        runtime.close()
 
 
 def _config_increment(path, start):

@@ -111,10 +111,8 @@ def completion(state_database, tmp_path):
     app = embedded_app()
     from app.database.sessions import SessionRepository
     app.state.runtime.sessions = SessionRepository(repository.database)
-    @app.middleware('http')
-    async def runtime(request, call_next):
-        request.state.database_context = context
-        return await call_next(request)
+    from tests.web_fixtures import FixedDatabaseRuntime
+    app.state.runtime.database_runtime = FixedDatabaseRuntime(context)
     app.include_router(callback_router)
     app.include_router(router)
     payload = {'taskIdentifier':draft['task_identifier'], 'FinishBy':'20kW切割机(10.1.133.197)',

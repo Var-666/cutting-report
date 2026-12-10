@@ -16,7 +16,7 @@ from app.modules.dispatch.magic_box import MagicBoxClient
 from tests.dispatch_fixtures import FixedMagicConfig
 from tests.line_fixtures import configuration
 from tests.postgres_fixtures import state_settings
-
+from tests.verified_role_fixtures import verified_deployment
 
 CATALOG_API = '/api/v1/integrations/pdm/catalog-snapshots'
 INCREMENT_API = '/api/v1/integrations/pdm/files'
@@ -45,7 +45,7 @@ def catalog_app(tmp_path, postgres_state, *, auto_import=False):
     settings = state_settings(configuration(tmp_path, real=auto_import, file_database_enabled=auto_import,
         file_source_key='cutting-production', file_source_mode='local',
         file_source_local_root=str(source)), postgres_state)
-    return create_app(settings, initialize_pdm_catalog=auto_import)
+    return create_app(verified_deployment(settings), initialize_pdm_catalog=auto_import)
 
 
 def publish_snapshot(state, payload):

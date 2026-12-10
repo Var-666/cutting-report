@@ -18,7 +18,7 @@ from tests.postgres_fixtures import state_settings
 
 
 from tests.postgres_consumer_fixtures import _save_metrics
-from tests.postgres_consumer_fixtures import _stress_consumer, stop_consumer
+from tests.postgres_consumer_fixtures import _stress_consumer, stop_consumer, verified_consumer_deployment
 
 
 @pytest.mark.parametrize('expires', [False, True])
@@ -125,6 +125,7 @@ def test_single_consumer_recovers_a_crashed_task_and_report_after_natural_lease_
     database, _, _ = postgres_state
     cfg = replace(state_settings(configuration(tmp_path, consumer_operation_concurrency=1,
         consumer_analysis_concurrency=1), postgres_state), postgres_pool_max_size=4, postgres_connect_timeout_seconds=5)
+    verified_consumer_deployment(cfg)
     cfg.echarts_vendor_path.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile('vendor/echarts.min.js', cfg.echarts_vendor_path)
     context = mp.get_context('spawn')

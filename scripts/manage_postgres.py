@@ -7,9 +7,10 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'backend'))
 
-from app.configuration_loader import load_process_settings
+from app.runtime.command_configuration import verified_command
+from app.runtime.configuration_operations import process_deployment
 from app.database.postgres import PostgresDatabase
-from app.database.postgres_migrations import apply_migrations, prepare_consumers, validate_runtime_schema, MigrationError
+from app.database.postgres_migrations import VERSIONS, apply_migrations, prepare_consumers, validate_runtime_schema, MigrationError
 
 
 def main(argv=None):
@@ -23,7 +24,7 @@ def main(argv=None):
 
         add_commands(parser.add_subparsers(dest='action', required=True))
     else:
-        parser.add_argument('action', choices=('schema', 'status', 'prepare-consumers'))
+        parser.add_argument('action', choices=('schema', 'status', 'readiness', 'prepare-consumers'))
         parser.add_argument('--include-business-configuration', action='store_true',
                             help='仅用于隔离验证或 P4/P5 已批准的停机维护，明确应用 017')
         parser.add_argument('--confirm-stopped', action='store_true')
@@ -35,13 +36,17 @@ def main(argv=None):
         if args.action == 'config-capture':
             print(json.dumps(run(args), ensure_ascii=False))
             return 0
-        settings = load_process_settings(postgres_only=True)
-        if args.action != 'status' and settings.postgres_user != 'cutting_migrator':
+        deployment = process_deployment()
+        if args.action == 'readiness':
+            with verified_command(deployment) as (_, snapshot):
+                print(json.dumps({'schema': VERSIONS[-1], 'revision': snapshot.revision}))
+            return 0
+        if args.action != 'status' and deployment.postgres_user != 'cutting_migrator':
             raise MigrationError('维护必须显式使用cutting_migrator，不能使用正式运行账号')
         if config_action:
-            print(json.dumps(run(args, settings), ensure_ascii=False))
+            print(json.dumps(run(args, deployment), ensure_ascii=False))
             return 0
-        with PostgresDatabase(settings) as database:
+        with PostgresDatabase(deployment) as database:
             if args.action == 'prepare-consumers':
                 print(json.dumps({'consumer_cutover': prepare_consumers(database)}, ensure_ascii=False))
             else:

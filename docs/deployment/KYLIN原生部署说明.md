@@ -1,6 +1,6 @@
 # 麒麟 V10 原生部署说明
 
-用一个原生系统服务运行 `./scripts/linux/start_kylin.sh`。脚本调用 `app.docker_runtime`，分别管理 Web、Scheduler、Consumer 和 Automation 各一个进程。systemd 服务设置 `Restart=on-failure` 和 `RestartSec=5s`。已有单角色服务的现场先停止并停用旧服务，等待租约释放后再启动。升级与回滚见[应用进程部署](WEB_WORKER进程隔离升级说明.md)。
+用一个原生系统服务运行 `./scripts/linux/start_kylin.sh`。脚本调用 `app.docker_runtime`，管理 Web 和 Worker 两个应用进程。Worker 内运行 Scheduler、Consumer 和 Automation。systemd 服务设置 `Restart=on-failure` 和 `RestartSec=5s`。已有单角色服务的现场先停止并停用旧服务，等待租约释放后再启动。升级与回滚见[应用进程部署](WEB_WORKER进程隔离升级说明.md)。
 
 本方式不使用 Docker。Docker Hub 无法拉取 `hello-world` 不影响原生部署，但服务器仍需能够安装 Python 依赖和 Playwright Chromium。
 
@@ -14,7 +14,7 @@
 
 项目包已经包含构建后的前端文件，服务器不需要安装 Node.js。
 
-四个应用角色使用同一个部署账号，确保该账号能在项目 `logs/` 下创建 `operations/`，目录权限 0700、日志段权限 0600。Consumer 使用固定租约。运维中心读取共享日志目录，systemd 可查看整个应用的标准输出。升级前应用编号迁移，保留与巡检方式见[配置参考](配置参考.md#系统运维日志与保留)。
+Web 和 Worker 使用同一个部署账号，确保该账号能在项目 `logs/` 下创建 `operations/`，目录权限 0700、日志段权限 0600。Consumer 使用固定租约。运维中心读取共享日志目录，systemd 可查看整个应用的标准输出。升级前应用编号迁移，保留与巡检方式见[配置参考](配置参考.md#系统运维日志与保留)。
 
 ## 安装
 
@@ -34,11 +34,14 @@ PYTHON_BIN=python3.11 ./scripts/linux/install_kylin.sh
 
 脚本要求 uv 已安装；离线携带二进制时可设置 `UV_BIN=/path/to/uv`。安装使用 `uv sync --locked --no-dev --extra sqlserver --no-build --no-python-downloads`，不会下载或替换现场 Python；已有兼容 `.venv` 沿用其解释器，不接受共享环境符号链接。安装会同步移除该专用环境中的额外包。完全离线部署优先使用配套 Docker 镜像，原生模式需另行准备 uv 缓存及 Chromium。
 
-安装脚本会保留包内已有的 `.env`。部署包包含正式配置时应按敏感文件保管，并将项目目录限制为管理员可读。
+安装脚本保留已有现场部署文件，否则从无业务值的部署模板创建 0600 的 `.env`。程序包不含现场凭据；必须独立设置实际 PG 主机与账号。
 
 ## 启动和验证
 
+先按[三条现场路径](../../README-DOCKER.md#首先选择现场状态)区分操作。原生环境以项目 `.venv/bin/python scripts/manage_postgres.py` 执行同名命令，不使用 Compose；仅在维护进程注入 `cutting_migrator` 及对应密码。新装的两个 0600 输入直接用宿主绝对路径，不做容器挂载。更新前在候选程序目录用相同目标与普通 `cutting_app` 执行 readiness，失败不要停止旧服务；不要在运行服务使用的目录原地升级依赖。新版本启动前再核验。保留旧程序、文件与 PG 同批备份。本文没有证明真实麒麟主机的驱动、字体或外部服务已验收。
+
 ```bash
+.venv/bin/python scripts/manage_postgres.py readiness
 ./scripts/linux/start_kylin.sh
 ```
 

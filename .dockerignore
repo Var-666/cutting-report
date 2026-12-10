@@ -2,6 +2,9 @@
 .gitignore
 .env
 .env.*
+**/.env*
+**/*.env
+**/tmp
 !.env.example
 **/.venv
 **/__pycache__

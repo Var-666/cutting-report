@@ -5,6 +5,7 @@ server. Each test owns a fresh database, never an application's live database.
 """
 
 
+from tests.verified_role_fixtures import verified_deployment
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import datetime, timezone, timedelta
@@ -34,7 +35,9 @@ def test_web_and_worker_process_share_state_without_sqlite(postgres_state, monke
     database, cfg, _ = postgres_state
     (cfg.project_root/'vendor').mkdir()
     shutil.copyfile('vendor/echarts.min.js', cfg.echarts_vendor_path)
-    app = web.create_app(cfg)
+    deployment = verified_deployment(replace(cfg, llm_enabled=True, llm_base_url='https://fixture.invalid/v1',
+                                             llm_api_key='fixture-only', llm_model='offline-model'))
+    app = web.create_app(deployment)
     def forbidden(*args, **kwargs):
         raise AssertionError('formal Web must never open SQLite')
     monkeypatch.setattr(sqlite3, 'connect', forbidden)
@@ -90,9 +93,10 @@ def test_database_unavailable_is_explicit_and_recovery_keeps_state(postgres_stat
     import app.main as web
     from app.worker import WorkerProcess
     database, cfg, _ = postgres_state
-    app = web.create_app(cfg)
+    deployment = verified_deployment(cfg)
+    app = web.create_app(deployment)
     user = new_user(UserRepository(database))
-    worker = WorkerProcess(cfg)
+    worker = WorkerProcess(deployment)
     admin_options = postgres_admin_options()
     worker.start()
     try:

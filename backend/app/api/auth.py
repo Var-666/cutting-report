@@ -8,7 +8,7 @@ from urllib.parse import urlencode
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field, SecretStr, field_validator
-from starlette.concurrency import run_in_threadpool
+from app.runtime.web import run_request_sync as run_in_threadpool
 from starlette.responses import RedirectResponse
 
 from app.core.operations_logging import event

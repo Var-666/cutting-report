@@ -1,5 +1,8 @@
 import json
 from pathlib import Path
+from dataclasses import replace
+from app.deployment_configuration import DeploymentConfiguration
+from tests.verified_role_fixtures import deployment_for_fixture, verified_deployment
 from queue import Empty
 from threading import Lock
 from time import monotonic, sleep, time
@@ -9,6 +12,33 @@ from app.core.sql_capacity import sql_identity
 from app.modules.reports.analysis.llm import llm_capacity
 from app.modules.reports.pdf import PdfService
 from app.worker import WorkerProcess
+
+
+def verified_consumer_deployment(cfg):
+    """Seed the final, offline fake-provider fixture in the parent, before spawning."""
+    return verified_deployment(replace(cfg, llm_enabled=True, llm_base_url='https://offline.invalid/v1', llm_model='fixture-model',
+                                       llm_api_key='fake-fixture-key'))
+
+
+def fixture_process(kind, cfg, *, clock=None):
+    from app.runtime.application import build_runtime
+    from app.scheduler import SchedulerProcess
+    from app.automation_worker import AutomationProcess
+    deployment = verified_deployment(cfg)
+    if clock is None:
+        return kind(deployment)
+    role = {WorkerProcess:'worker', SchedulerProcess:'scheduler', AutomationProcess:'automation'}[kind]
+    return kind(deployment, runtime=build_runtime(deployment, role=role, clock=clock))
+
+
+def schedule_round(process):
+    with process.runtime.configuration_runtime.operation():
+        process._schedule()
+
+
+def handle_task(process, task):
+    with process.runtime.configuration_runtime.operation():
+        return process._handle(task)
 
 
 def _save_metrics(path, item):
@@ -21,7 +51,24 @@ def _save_metrics(path, item):
 def _stress_consumer(cfg, stopped, ready, go, release, events, results):
     from tests.analysis_fakes import worker_settings_with_fake_model
 
-    worker = WorkerProcess(worker_settings_with_fake_model(cfg))
+    worker_settings_with_fake_model(cfg)  # Installs only the child-local offline transport.
+    deployment = deployment_for_fixture(cfg)
+    # These bounds are intentionally varied by the stress test, not deployment settings.
+    class StressDeployment(DeploymentConfiguration):
+        postgres_pool_max_size = cfg.postgres_pool_max_size
+        postgres_connect_timeout_seconds = cfg.postgres_connect_timeout_seconds
+
+        def assemble(self, business, business_sources):
+            # Keep the real verified business projection and pool. Only this test binary
+            # uses tighter code-owned resource policies to drive reproducible contention.
+            settings = super().assemble(business, business_sources)
+            return replace(settings, sql_global_max_concurrent=cfg.sql_global_max_concurrent,
+                           sqlserver_default_max_concurrent=cfg.sqlserver_default_max_concurrent,
+                           sql_line_max_concurrent=cfg.sql_line_max_concurrent,
+                           llm_max_concurrent=cfg.llm_max_concurrent)
+    from dataclasses import fields
+    worker = WorkerProcess(StressDeployment(**{f.name:getattr(deployment, f.name) for f in fields(deployment)}))
+    assert worker.settings.llm_enabled and worker.settings.llm_model == 'fixture-model'
     # Keep the report execution slot shared with the bounded operation and analysis workload.
     phase_pdf = PdfService(max_waiters=14, coordination_path=worker.runtime.pdf_service.coordination_path)
     pool = worker.runtime.database.pool
@@ -70,7 +117,7 @@ def _stress_consumer(cfg, stopped, ready, go, release, events, results):
             events.put(('sql', 'start', time(), task_id, CONSUMER_INSTANCE, line, source.id))
             sleep(.025)
             events.put(('sql', 'end', time(), task_id, CONSUMER_INSTANCE, line, source.id))
-        with llm_capacity(cfg, worker.runtime.database):
+        with llm_capacity(worker.settings, worker.runtime.database):
             events.put(('model', 'start', time(), task_id, CONSUMER_INSTANCE, line))
             sleep(.015)
             events.put(('model', 'end', time(), task_id, CONSUMER_INSTANCE, line))
@@ -86,7 +133,7 @@ def _stress_consumer(cfg, stopped, ready, go, release, events, results):
             conn.execute('UPDATE background_tasks SET last_error=NULL WHERE task_id=%s', (task['task_id'],))
         events.put(('task', 'end', time(), task['task_id'], CONSUMER_INSTANCE, task['device_id']))
     worker._handle = handle
-    for line in worker.runtime.database_runtime.snapshot().lines.values():
+    for line in worker.runtime.database_runtime.current_context.lines.values():
         if line.pipeline is not None:
             original = line.pipeline.run
             def run(job, cancellation_check=None, original=original):

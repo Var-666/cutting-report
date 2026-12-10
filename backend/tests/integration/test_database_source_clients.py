@@ -1,25 +1,31 @@
 """P13 uses fake drivers and isolated files; never connect to a site database."""
 
 
-import gc
-import weakref
 import pytest
 from app.core.sql_capacity import SqlCapacity
 from app.database.mysql import MySqlClient, MySqlUnavailable
 from app.database.sqlserver import SqlServerClient
-from app.database.source_registry import source_configs_json
-from app.runtime.application import build_runtime
+from app.database.source_registry import DatabaseSourceRegistry
+from tests.verified_role_fixtures import build_domain_runtime
 from app.services.database_configuration import test_source_connection as probe, SourceConnectionError
-from app.services.runtime_settings_store import read_runtime_env, write_runtime_env
+from app.api.configuration_management import probe_source
+from tests.verified_role_fixtures import current_services
 
 
 from tests.database_source_fixtures import config
 from tests.database_source_fixtures import http as http
 from tests.database_source_fixtures import pools as pools
-from tests.database_source_fixtures import runtime as runtime
+from tests.database_source_fixtures import runtime as shared_runtime
 from tests.database_source_fixtures import settings
 from tests.database_source_fixtures import source
 from tests.database_source_fixtures import update
+
+
+@pytest.fixture
+def runtime(shared_runtime, monkeypatch):
+    from itertools import count
+    monkeypatch.setattr(shared_runtime.configuration_runtime, '_clock', count(0, 6).__next__)
+    return shared_runtime
 
 
 def test_mysql_close_defers_drain_until_all_inflight_sessions_return(pools):
@@ -39,29 +45,23 @@ def test_mysql_close_defers_drain_until_all_inflight_sessions_return(pools):
 
 
 def test_repeated_runtime_updates_release_old_pools_and_keep_retained_requests(runtime, pools):
-    manager = runtime.database_runtime
+    admin = runtime.configuration_writer
     payload = source('inspection', 'mysql')
-    manager.save_source(payload, create=True)
-    old_context = manager.snapshot()
-    old_client = old_context.database_sources.client('inspection')
-    with old_client.snapshot():
-        pass
-    for index in range(4):
-        manager.save_source(update(payload, host=f'new-{index}'))
-        client = manager.snapshot().database_sources.client('inspection')
-        with client.snapshot():
+    admin.save_source(payload, create=True, updated_by='fixture')
+    with runtime.configuration_runtime.operation() as held:
+        old_client = held.services.database_sources.client('inspection')
+        with old_client.snapshot():
             pass
-        del client
-        gc.collect()
-    assert pools[0].drained == 0  # retained request can still begin using its selected client
-    with old_client.snapshot():
-        pass
-    reference = weakref.ref(old_client)
-    del old_context, old_client
-    gc.collect()
-    assert reference() is None and pools[0].drained == 1
-    assert [pool.drained for pool in pools[1:]] == [1, 1, 1, 0]
-    manager.close()
+        for index in range(4):
+            admin.save_source(update(payload, host=f'new-{index}'), updated_by='fixture')
+            with runtime.configuration_runtime.operation(fresh=True) as updated:
+                with updated.services.database_sources.client('inspection').snapshot():
+                    pass
+        assert pools[0].drained == 0
+        with old_client.snapshot():
+            pass
+    assert [pool.drained for pool in pools] == [1, 1, 1, 1, 0]
+    runtime.close()
     assert all(pool.drained == 1 for pool in pools)
 
 
@@ -69,17 +69,19 @@ def test_repeated_runtime_updates_release_old_pools_and_keep_retained_requests(r
 def test_probe_is_readonly_redacted_unsaved_and_releases_resources(runtime, monkeypatch, pools, engine):
     manager = runtime.database_runtime
     payload = source(engine=engine)
-    manager.save_source(payload, create=True)
-    before = manager._base.runtime_settings_env_path.read_bytes()
+    admin = runtime.configuration_writer
+    admin.save_source(payload, create=True, updated_by='fixture')
+    before = admin.repository.read()
     seen = []
     def query(self, sql, values):
         seen.append((self.connection_config(), sql, values))
         return [{'connected': 1}]
     monkeypatch.setattr(SqlServerClient, 'fetch_all', query)
-    candidate = manager.source_for_test(update(payload, password='', enabled=False))
+    registry = DatabaseSourceRegistry.from_json(admin.repository.read_verified_settings()[0].database_sources_json)
+    candidate = probe_source(registry, update(payload, password='', enabled=False))
     result = probe(candidate, capacity=manager.current_context.database_sources.capacity)
     assert result['connected'] and not result['saved']
-    assert manager._base.runtime_settings_env_path.read_bytes() == before
+    assert admin.repository.read() == before
     if engine == 'sqlserver':
         assert seen[0][1:] == ('SELECT 1 AS connected', ())
     else:
@@ -120,33 +122,34 @@ def test_admin_crud_contracts_secret_redaction_and_no_arbitrary_sql(http, monkey
         assert response.status_code in (401, 403)
 
 
-def test_saved_profile_cutting_database_activates_the_report_on_save_and_startup(http):
+def test_saved_profile_cutting_database_activates_the_report_on_save_and_startup(http, monkeypatch):
     app, client = http
     manager = app.state.runtime.database_runtime
+    from itertools import count
+    monkeypatch.setattr(app.state.runtime.configuration_runtime, '_clock', count(0, 6).__next__)
     initial = manager.current_context
     payload = update(source('profile-cutting-production'), database='sc_ODS_xingcai', name='型材切割生产库')
     result = client.post('/api/v1/database/sources', json=payload.model_dump(mode='json') | {'password': 'private'})
     assert result.status_code == 201, result.text
     assert result.json()['data']['references'] == ['产线:profile-cutting']
-    current = manager.current_context
+    current = current_services(app.state.runtime)
     line = current.catalog.get('profile-cutting')
     assert line.enabled and line.device_nos == ()
     assert current.lines[line.id].report_provider is not None
     assert current.catalog.default_line_id == initial.catalog.default_line_id
     assert all(current.lines[key] is value for key, value in initial.lines.items())
-    assert 'PRODUCTION_LINES_JSON' not in read_runtime_env(current.settings.runtime_settings_env_path)
+    assert not current.settings.runtime_settings_env_path.exists()
 
-    worker = build_runtime(current.settings, role='worker')
+    worker = build_domain_runtime(current.settings, role='worker')
     try:
-        assert worker.database_runtime.current_context.catalog.get(line.id) == line
+        assert current_services(worker).catalog.get(line.id) == line
         url = '/api/v1/database/sources/profile-cutting-production/enabled'
         assert client.patch(url, json={'enabled': False}).status_code == 200
-        assert not worker.database_runtime.snapshot().catalog.get(line.id).enabled
+        assert not current_services(worker).catalog.get(line.id).enabled
         assert client.patch(url, json={'enabled': True}).status_code == 200
-        assert worker.database_runtime.snapshot().catalog.get(line.id) == line
+        assert current_services(worker).catalog.get(line.id) == line
     finally:
-        worker.database_runtime.close()
-        worker.database.close()
+        worker.close()
 
 
 def test_sqlserver_independent_config_keeps_parameters_deadline_and_cleanup(monkeypatch):
@@ -190,17 +193,16 @@ def test_api_contracts_and_worker_role_cannot_manage_sources(http):
 
 
 def test_blank_password_preserves_latest_file_then_current_snapshot_and_literal_secrets(runtime):
-    manager = runtime.database_runtime
+    admin = runtime.configuration_writer
     secret = "private'\\${UNCHANGED};}"
-    manager.save_source(update(source(), password=secret), create=True)
-    assert manager.snapshot().database_sources.get('quality').password.get_secret_value() == secret
-    # Another completed save is authoritative even when this process has an older snapshot.
-    latest = config(update(source(), password='latest-private'))
-    write_runtime_env(manager._base.runtime_settings_env_path, {'DATABASE_SOURCES_JSON': source_configs_json([x for x in manager.current_context.database_sources.configs() if x.id != 'quality'] + [latest])})
-    manager.save_source(update(source(), password=''))
-    assert manager.snapshot().database_sources.get('quality').password.get_secret_value() == 'latest-private'
-    # An empty saved password on a disabled profile must not erase the published password.
-    empty = config(update(source(), password='', enabled=False))
-    write_runtime_env(manager._base.runtime_settings_env_path, {'DATABASE_SOURCES_JSON': source_configs_json([x for x in manager.current_context.database_sources.configs() if x.id != 'quality'] + [empty])})
-    manager.save_source(update(source(), password=''))
-    assert manager.snapshot().database_sources.get('quality').password.get_secret_value() == 'latest-private'
+    admin.save_source(update(source(), password=secret), create=True, updated_by='first')
+    with runtime.configuration_runtime.operation() as held:
+        assert held.services.database_sources.get('quality').password.get_secret_value() == secret
+        admin.save_source(update(source(), password='latest-private'), updated_by='second')
+        admin.save_source(update(source(), password=''), updated_by='first')
+        admin.set_source_enabled('quality', False, updated_by='first')
+        admin.save_source(update(source(), password='', enabled=False), updated_by='first')
+        with runtime.configuration_runtime.operation(fresh=True) as fresh:
+            entry = fresh.services.database_sources.get('quality')
+            assert not entry.enabled and entry.password.get_secret_value() == 'latest-private'
+        assert held.services.database_sources.get('quality').password.get_secret_value() == secret

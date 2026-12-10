@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from app.api.auth import require_user
 from app.core.operations_logging import configured_logging, event
 from app.models.operations import IncidentFilters, LogFilters
-from app.runtime.application import build_runtime
+from tests.verified_role_fixtures import build_domain_runtime
 from app.services.operations_log_query import OperationsLogQuery
 from tests.web_fixtures import embedded_app
 
@@ -22,7 +22,7 @@ def test_snapshot_task_logs_identify_the_report_and_device(tmp_path, postgres_st
     from tests.web_fixtures import FixedDatabaseRuntime
 
     _, cfg, _ = postgres_state
-    runtime = build_runtime(cfg, role='worker')
+    runtime = build_domain_runtime(cfg, role='worker')
     context = runtime.database_runtime.current_context
     cutter = context.lines['Cutter01']
     provider = cutter.cutting().report_provider
@@ -37,8 +37,7 @@ def test_snapshot_task_logs_identify_the_report_and_device(tmp_path, postgres_st
         with configured_logging(tmp_path, 'worker', 'consumer-a'):
             worker._execute(task)
     finally:
-        runtime.database_runtime.close()
-        runtime.database.close()
+        runtime.close()
     rows = OperationsLogQuery(tmp_path, 14).query(LogFilters(task_id='snapshot-a'))['items']
     assert {row['message'] for row in rows} == {'后台任务开始', '后台任务完成'}
     assert {(row['line_id'], row['stage']) for row in rows} == {('cut-a', 'energy:tasks')}
@@ -123,7 +122,7 @@ def test_workshop_conflicts_stay_expected_and_server_failures_are_correlated(tmp
     from tests.web_fixtures import FixedDatabaseRuntime
 
     _, cfg, migrator = postgres_state
-    runtime = build_runtime(cfg, role='web')
+    runtime = build_domain_runtime(cfg, role='web')
     context = runtime.database_runtime.current_context
     original_line = context.lines['Cutter01']
     line = replace(original_line, config=original_line.config.model_copy(update={'id': 'cut-a', 'source_key': 'source-a'}))
@@ -136,9 +135,14 @@ def test_workshop_conflicts_stay_expected_and_server_failures_are_correlated(tmp
         records=[WorkshopRecord('operation-fixture', 'A001', 'A001', None, None, None, None, None)],
         user=admin, now=now,
     )
-    web = embedded_app(cfg)
+    from starlette.middleware import Middleware
+    from starlette.middleware.base import BaseHTTPMiddleware
+    web = embedded_app(cfg, middleware=[Middleware(BaseHTTPMiddleware, dispatch=main.request_id_middleware)])
+    from tests.runtime_factories import FixedPublications
     web.state.runtime = replace(runtime, database_runtime=FixedDatabaseRuntime(replace(context, lines={'cut-a': line})))
-    web.middleware('http')(main.request_id_middleware)
+    web.state.runtime.configuration_runtime = FixedPublications(web.state.runtime)
+    from types import SimpleNamespace
+    web.state.runtime.automation_runtime = SimpleNamespace(snapshot=lambda: (context.settings, 1))
     web.add_exception_handler(Exception, main.unexpected_error_handler)
     web.include_router(workshop.router)
     web.dependency_overrides[require_user] = lambda: {'role': 'worker', 'user_id': 'worker', 'display_name': 'Worker'}
@@ -175,8 +179,7 @@ def test_workshop_conflicts_stay_expected_and_server_failures_are_correlated(tmp
                 failures.append(incident)
             assert logs.incidents.empty()
     finally:
-        runtime.database_runtime.close()
-        runtime.database.close()
+        runtime.close()
 
     assert (failures[0]['resource_id'], failures[0]['line_id'], failures[0]['source_id']) == ('confirm_task', 'cut-a', 'source-a')
     assert failures[0]['stage'] == 'workshop'
@@ -222,7 +225,7 @@ def test_event_persistence_failure_leaves_local_logs_without_recursive_events(tm
     from app.services.operations_service import OperationsCollector
 
     database, cfg, migrator = postgres_state
-    runtime = build_runtime(cfg, role='worker')
+    runtime = build_domain_runtime(cfg, role='worker')
     logger = logging.getLogger('app.test_operations')
     try:
         reject_incident_writes(migrator, 'TEST_OUTAGE')
@@ -233,8 +236,7 @@ def test_event_persistence_failure_leaves_local_logs_without_recursive_events(tm
             assert 1 <= incident_write_attempts(database) <= 2
             assert logs.incidents.empty()
     finally:
-        runtime.database_runtime.close()
-        runtime.database.close()
+        runtime.close()
     rows = OperationsLogQuery(tmp_path, 14).query(LogFilters())['items']
     assert {row.get('error_code') for row in rows} >= {'TEST_OUTAGE', 'OPERATIONS_WRITE_FAILED'}
     assert 'private-postgres-dsn' not in json.dumps(rows)
@@ -244,7 +246,7 @@ def test_event_retry_does_not_prevent_health_sampling(tmp_path, postgres_state, 
     from app.services import operations_service
 
     database, cfg, migrator = postgres_state
-    runtime = build_runtime(cfg, role='web')
+    runtime = build_domain_runtime(cfg, role='web')
     collector_type = operations_service.OperationsCollector
     samples = []
     clock = [30.0]
@@ -284,7 +286,6 @@ def test_event_retry_does_not_prevent_health_sampling(tmp_path, postgres_state, 
         assert samples == [30.0, 60.0, 90.0, 120.0]
         assert runtime.coordination.worker_status('web')['state'] == 'stopped'
     finally:
-        runtime.database_runtime.close()
-        runtime.database.close()
+        runtime.close()
     rows = OperationsLogQuery(tmp_path, 14).query(LogFilters())['items']
     assert sum(row.get('error_code') == 'OPERATIONS_BATCH_DROPPED' for row in rows) == 1

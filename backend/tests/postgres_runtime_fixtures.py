@@ -1,3 +1,4 @@
+from tests.verified_role_fixtures import deployment_for_fixture
 from app.database.postgres import PostgresDatabase
 from app.database.coordination import CoordinationRepository
 
@@ -23,7 +24,8 @@ def _run_worker_process(cfg, ready, stop, results):
         raise AssertionError('formal Worker must never open SQLite')
     sqlite3.connect = forbidden
     from app.worker import WorkerProcess
-    worker = WorkerProcess(worker_settings_with_fake_model(cfg))
+    worker_settings_with_fake_model(cfg)
+    worker = WorkerProcess(deployment_for_fixture(cfg))
     try:
         worker.start()
         assert 'app.database.sqlite_history' not in sys.modules

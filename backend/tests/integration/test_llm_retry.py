@@ -15,7 +15,8 @@ from app.database.llm_usage import LlmUsageRepository
 from app.modules.reports.analysis import execution as analysis_execution, llm as llm_service
 from app.modules.alarms.analysis import AlarmAnalysisService
 from app.modules.reports.analysis.execution import analysis_operation
-from app.modules.reports.analysis.llm import AnalysisOutputValidationError, LlmService, _LlmCapacity
+from app.core.process_lock import FileLock
+from app.modules.reports.analysis.llm import AnalysisOutputValidationError, LlmService
 from app.modules.reports.analysis.workshop import build_context
 from app.core.request_cancellation import (
     SqlRequestCancelled, bind_request_id, reset_request_id, sql_request_cancellations,
@@ -60,22 +61,22 @@ def analyze(state_database, settings, scenario='report'):
 def test_throttled_calls_recover_with_honest_usage_and_no_capacity_held_during_backoff(state_database,
     settings, clock, monkeypatch, caplog, scenario,
 ):
-    capacity = _LlmCapacity()
-    monkeypatch.setattr(llm_service, '_LLM_CAPACITY', capacity)
+    permit = FileLock(settings.data_dir / '.coordination' / 'model-0.lock')
     caplog.set_level(logging.INFO)
     requests, responses, sent_at = [], [], []
     sleeps = []
     original_sleep = llm_service.sleep
 
     def sleep(seconds):
-        assert capacity._active == 0, 'throttle backoff must leave capacity for other rounds'
+        assert permit.acquire(blocking=False), 'throttle backoff must leave capacity for other rounds'
+        permit.release()
         sleeps.append(seconds)
         original_sleep(seconds)
 
     monkeypatch.setattr(llm_service, 'sleep', sleep)
 
     def respond(request):
-        assert capacity._active == 1
+        assert not permit.acquire(blocking=False)
         requests.append(json.loads(request.content))
         sent_at.append(clock.now)
         if len(requests) < 3:
@@ -92,7 +93,8 @@ def test_throttled_calls_recover_with_honest_usage_and_no_capacity_held_during_b
     assert requests[0] == requests[1] == requests[2]
     assert all(response.is_closed for response in responses)
     assert sum(sleeps) == pytest.approx(5)
-    assert capacity._active == capacity._background_active == capacity._foreground_waiting == 0
+    assert permit.acquire(blocking=False)
+    permit.release()
     assert LlmUsageRepository(state_database).summary() == {
         'call_count': 3, 'metered_count': 1, 'total_tokens': 9,
     }

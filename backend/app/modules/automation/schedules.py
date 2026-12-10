@@ -19,11 +19,11 @@ from app.database.unit_of_work import UnitOfWork
 from app.models.domain import ReportFilter
 from app.modules.automation.delivery import DeliveryService
 from app.modules.automation.email import EmailService
-from app.modules.automation.runtime import AutomationRuntime
+from app.modules.automation.runtime import StaticAutomationSettings
 from app.modules.welding.shift_readings import BOUNDARY_GRACE, is_shift_window
 
 if TYPE_CHECKING:
-    from app.runtime.database import DatabaseRuntime
+    from app.runtime.configuration_operations import AutomationSnapshots, DatabaseSnapshots
     from app.modules.cutting.runtime import DeviceRuntime
     from app.runtime.production_lines import ProductionLineRuntime
 
@@ -98,17 +98,17 @@ class AutomationService:
         repository: AutomationRepository,
         metadata: MetadataRepository,
         email_service: EmailService,
-        runtime: AutomationRuntime | None = None,
+        runtime: AutomationSnapshots | None = None,
         *,
         line_services: dict[str, ProductionLineRuntime] | None = None,
-        database_runtime: DatabaseRuntime | None = None,
+        database_runtime: DatabaseSnapshots | None = None,
     ) -> None:
         if repository.database is not metadata.database:
             raise ValueError("自动化仓储与元数据仓储必须使用同一个 PostgreSQL 连接池")
         self.settings = settings
         self.repository = repository
         self.metadata = metadata
-        self.runtime = runtime or AutomationRuntime(settings)
+        self.runtime = runtime or StaticAutomationSettings(settings)
         self.delivery = DeliveryService(settings, repository.deliveries, email_service, self.runtime)
         self.database = metadata.database
         self.line_services = line_services if line_services is not None else {}

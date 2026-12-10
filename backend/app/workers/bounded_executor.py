@@ -1,7 +1,7 @@
 from concurrent.futures import Future, wait
 from contextvars import copy_context
 from queue import Queue
-from threading import BoundedSemaphore, Lock, Thread
+from threading import Lock, Thread
 
 
 class ExecutionQueueFull(RuntimeError):
@@ -11,8 +11,8 @@ class ExecutionQueueFull(RuntimeError):
 class BoundedExecutor:
     """Fixed daemon consumers with bounded admission, including queued work."""
     def __init__(self, workers: int, queue_capacity: int, name: str) -> None:
-        self._slots = BoundedSemaphore(workers + queue_capacity)
-        self._queue = Queue(maxsize=workers + queue_capacity)
+        self._capacity = workers + queue_capacity
+        self._queue = Queue(maxsize=self._capacity)
         self._lock = Lock()
         self._stopped = False
         self._workers = workers
@@ -22,17 +22,13 @@ class BoundedExecutor:
 
     def submit(self, function, *args) -> Future:
         with self._lock:
-            if self._stopped or not self._slots.acquire(blocking=False):
+            if self._stopped or len(self._futures) >= self._capacity:
                 raise ExecutionQueueFull(f"{self._name}执行容量已满")
-            try:
-                while len(self.threads) < self._workers:
-                    index = len(self.threads)
-                    thread = Thread(target=self._consume, name=f"{self._name}-{index}", daemon=True)
-                    thread.start()
-                    self.threads.append(thread)
-            except BaseException:
-                self._slots.release()
-                raise
+            while len(self.threads) < self._workers:
+                index = len(self.threads)
+                thread = Thread(target=self._consume, name=f"{self._name}-{index}", daemon=True)
+                thread.start()
+                self.threads.append(thread)
             future = Future()
             self._futures.add(future)
             self._queue.put_nowait((future, copy_context(), function, args))
@@ -54,21 +50,25 @@ class BoundedExecutor:
             finally:
                 with self._lock:
                     self._futures.discard(future)
-                self._slots.release()
                 self._queue.task_done()
 
-    def stop(self, timeout: float = 5) -> bool:
+    def stop(self, timeout: float | None = 5) -> bool:
         with self._lock:
             self._stopped = True
             futures = tuple(self._futures)
         _, pending = wait(futures, timeout=timeout)
-        if not pending:
+        def stop_threads() -> None:
             for _ in self.threads:
                 self._queue.put(None)
+        if pending:
+            def drain() -> None:
+                wait(pending)
+                stop_threads()
+            Thread(target=drain, name=f'{self._name}-drain', daemon=True).start()
+        else:
+            stop_threads()
         return not pending
 
     def available(self) -> bool:
-        acquired = self._slots.acquire(blocking=False)
-        if acquired:
-            self._slots.release()
-        return acquired and not self._stopped
+        with self._lock:
+            return not self._stopped and len(self._futures) < self._capacity

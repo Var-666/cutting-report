@@ -101,9 +101,16 @@ class CoordinationRepository(PostgresRepository):
             connection.execute("UPDATE process_leases SET expires_at=0 WHERE name=%s AND owner=%s", (name, owner))
 
     def worker_status(self, role: str) -> dict:
+        return self.worker_statuses((role,))[role]
+
+    def worker_statuses(self, roles: tuple[str, ...]) -> dict[str, dict]:
         with self.connect() as connection:
-            row = connection.execute("SELECT *, EXTRACT(EPOCH FROM clock_timestamp())::double precision AS observed_at FROM process_leases WHERE name=%s", (role,)).fetchone()
-        return self._lease_status(row)
+            rows = connection.execute("""
+                SELECT *, EXTRACT(EPOCH FROM statement_timestamp())::double precision AS observed_at
+                FROM process_leases WHERE name=ANY(%s)
+            """, (list(roles),)).fetchall()
+        by_role = {row['name']: row for row in rows}
+        return {role: self._lease_status(by_role.get(role)) for role in roles}
 
     @staticmethod
     def _lease_status(row) -> dict:

@@ -157,7 +157,7 @@ class DatabasePreview(BaseModel):
     truncated: bool
 
 
-DiagnosticStatus = Literal['effective', 'pending', 'error', 'unconfigured']
+DiagnosticStatus = Literal['effective', 'pending', 'error', 'unconfigured', "unknown"]
 
 
 class DiagnosticProcess(BaseModel):
@@ -189,6 +189,9 @@ class DiagnosticItem(BaseModel):
 
 
 class ConfigurationProcessVersion(BaseModel):
+    observed_revision: int | None = None
+    processed_revision: int | None = None
+    error: str | None = None
     loaded_at: str
     hot_loaded_at: str
     hot_revision: int
@@ -196,6 +199,9 @@ class ConfigurationProcessVersion(BaseModel):
 
 
 class WorkerConfigurationVersion(BaseModel):
+    observed_revision: int | None = None
+    processed_revision: int | None = None
+    error: str | None = None
     state: str
     available: bool
     loaded_at: str | None = None
@@ -213,6 +219,7 @@ class ConfigurationProcesses(BaseModel):
 
 
 class ConfigurationDiagnostics(BaseModel):
+    saved_revision: int | None = None
     categories: list[str]
     items: list[DiagnosticItem]
     errors: list[str]

@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-from starlette.concurrency import run_in_threadpool
+from app.runtime.web import run_request_sync as run_in_threadpool
 from starlette.routing import Route
 
 import logging
-import uuid
 from time import monotonic
 from functools import partial
 
@@ -17,12 +16,11 @@ from app.services.frontend_static import FrontendAssets
 from app.runtime.production_lines import supports_path
 
 from app.api.auth import SESSION_COOKIE
-from app.api.requests import REQUEST_ID_PATTERN
-from app.config import Settings
-from app.configuration_loader import load_process_settings
+from app.runtime.configuration_operations import process_deployment
+from app.deployment_configuration import DeploymentConfiguration
 from app.api.runtime import application_state, request_settings, runtime_state
 from app.api.routes import register_routes
-from app.runtime.web import web_lifespan
+from app.runtime.web import ConfigurationOperationMiddleware, ensure_request_id, protect_sync_endpoints, web_lifespan
 from app.core.operations_logging import event, operation_context
 from app.core.sql_capacity import SqlCapacityError, sql_identity
 from app.core.report_deadline import ReportOperationTimeout
@@ -62,6 +60,9 @@ async def safe_connection_validation(request: Request, exc: RequestValidationErr
         return JSONResponse(status_code=422, content={'success': False, 'error': {'code': 'VALIDATION_ERROR', 'message': '运维请求参数无效'}})
     if request.url.path.startswith('/api/v1/configuration/llm'):
         return JSONResponse(status_code=422, content={'success': False, 'error': {'code': 'VALIDATION_ERROR', 'message': '模型配置无效，请检查接口地址、模型 ID 和密钥'}})
+    if request.url.path.startswith(('/api/v1/configuration/', '/api/v1/production-lines', '/api/v1/automation/configuration',
+                                    '/api/v1/database/test-connection', '/api/v1/database/report-cache')):
+        return JSONResponse(status_code=422, content={'success': False, 'error': {'code': 'VALIDATION_ERROR', 'message': '配置输入无效，请检查提交字段'}})
     if request.url.path.startswith('/api/v1/database-monitors'):
         return JSONResponse(status_code=422, content={'success': False, 'error': {'code': 'VALIDATION_ERROR', 'message': '请填写名称、有效的服务器 IP 地址和 1～65535 的整数端口'}})
     if request.url.path.startswith(('/api/v1/welding', '/api/v1/profile-cutting', '/api/v1/database/welding/', '/api/v1/database/sources')) or request.url.path == '/api/v1/database/configuration':
@@ -79,13 +80,7 @@ async def request_id_middleware(request: Request, call_next):
         length = request.headers.get('content-length', '')
         if request.headers.get('transfer-encoding') or not length.isascii() or not length.isdigit() or len(length) > 3 or int(length) > 512:
             return JSONResponse(status_code=413, content={'detail': '前端错误摘要超过大小限制'})
-    supplied_request_id = request.headers.get("X-Request-ID", "")
-    request_id = (
-        supplied_request_id
-        if REQUEST_ID_PATTERN.fullmatch(supplied_request_id)
-        else f"req_{uuid.uuid4().hex[:12]}"
-    )
-    request.state.request_id = request_id
+    request_id = ensure_request_id(request)
     request.state.operation_timeout_logged = False
     execution_id = sql_request_cancellations.activate(
         request_id, cancellation_session_scope(request.cookies.get(SESSION_COOKIE)),
@@ -189,7 +184,7 @@ async def health(request: Request) -> dict | JSONResponse:
     settings = await anyio.to_thread.run_sync(request_settings, request, limiter=_health_threads)
     mode = settings.effective_data_source_mode
     reader = application_state(request).worker_status_reader
-    worker_status = await anyio.to_thread.run_sync(reader.status, limiter=_health_threads)
+    worker_status = await run_in_threadpool(reader.status, limiter=_health_threads)
     ready = background_ready(worker_status)
     web_ready = worker_status.get("database_available") is not False
     result = {
@@ -244,7 +239,7 @@ def frontend_spa(frontend_path: str, request: Request):
     raise HTTPException(status_code=404, detail="Vue 前端尚未构建")
 
 
-def create_app(settings: Settings, *, initialize_pdm_catalog: bool = False) -> FastAPI:
+def create_app(settings: DeploymentConfiguration, *, initialize_pdm_catalog: bool = False) -> FastAPI:
     app = FastAPI(
         title="切割生产智能产报系统 API",
         version=settings.app_version,
@@ -257,6 +252,10 @@ def create_app(settings: Settings, *, initialize_pdm_catalog: bool = False) -> F
     app.exception_handler(SqlRequestCancelled)(sql_request_cancelled_handler)
     app.exception_handler(ReportOperationTimeout)(operation_timeout_handler)
     app.add_exception_handler(Exception, unexpected_error_handler)
+    app.middleware("http")(request_id_middleware)
+
+    app.add_middleware(ConfigurationOperationMiddleware)
+    # Starlette applies the last registered middleware first; only genuine preflights short-circuit.
     if settings.cors_origins:
         app.add_middleware(
             CORSMiddleware,
@@ -265,20 +264,19 @@ def create_app(settings: Settings, *, initialize_pdm_catalog: bool = False) -> F
             allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
             allow_headers=["Content-Type", "X-Request-ID", "X-Production-Line"],
         )
-    app.middleware("http")(request_id_middleware)
-
     register_routes(app)
 
     app.add_api_route("/api/v1/health", health, response_model=dict)
-    assets_dir = settings.frontend_dist_dir / "assets"
+    assets_dir = settings.project_root / "frontend" / "dist" / "assets"
     if assets_dir.is_dir():
         app.mount("/assets", FrontendAssets(directory=assets_dir), name="frontend-assets")
     app.add_api_route("/favicon.svg", frontend_favicon, include_in_schema=False)
     app.add_api_route("/", frontend_index, include_in_schema=False)
     app.add_api_route("/{frontend_path:path}", frontend_spa, include_in_schema=False)
+    protect_sync_endpoints(app)
     return app
 
 
 def app() -> FastAPI:
     """Uvicorn factory for the Web process."""
-    return create_app(load_process_settings(), initialize_pdm_catalog=True)
+    return create_app(process_deployment(), initialize_pdm_catalog=True)

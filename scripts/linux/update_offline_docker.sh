@@ -78,6 +78,10 @@ changed = [key for key in keys if not new.get(key) or old.get(key) != new[key]]
 assert not changed, '请保留现场PG配置：' + ','.join(changed)
 PY
 
+# Refuse an unprepared or incompatible target while the old app is still serving.
+stage='使用新版本普通账号只读核验 017 和业务配置'
+"${compose[@]}" run --rm --no-deps -T app python scripts/manage_postgres.py readiness
+
 backup_dir="$(mktemp -d "$BACKUP_ROOT/cutting-before-update-XXXXXXXX")"
 echo "备份：$backup_dir"
 cp -p "$OLD_DIR/.env" "$backup_dir/env.before"
@@ -94,8 +98,6 @@ docker run --rm --user 0:0 --network none \
   'tar -czf /backup/app-files.tgz -C /app data reports logs; tar -tzf /backup/app-files.tgz >/dev/null'
 [[ -s "$backup_dir/app-files.tgz" ]] || fail '文件备份为空。'
 
-stage='追加数据库迁移'
-"${compose[@]}" run --rm --no-deps -T migrate python scripts/manage_postgres.py schema
 stage='启动及健康检查'
 started=true
 "$SCRIPT_DIR/start_offline_docker.sh"

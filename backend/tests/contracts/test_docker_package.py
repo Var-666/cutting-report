@@ -22,11 +22,16 @@ def test_docker_build_context_excludes_deployment_credentials(tmp_path):
     shutil.copyfile(ROOT / ".dockerignore", context / ".dockerignore")
     for name in (".env", ".env.deploy", ".env.production", ".env.example"):
         (context / name).touch()
+    nested = context / "backend"
+    nested.mkdir()
+    for name in (".env.demo", ".env", "private.env"):
+        (nested / name).touch()
     exported = tmp_path / "exported"
     subprocess.run(
         ["docker", "build", "--output", str(exported), "-f", "-", str(context)],
         input="FROM scratch\nCOPY . /release/\n", text=True, check=True, capture_output=True,
     )
+    assert not any((exported / "release/backend").glob("*"))
     assert {path.name for path in (exported / "release").glob(".env*")} == {".env.example"}
 
 
@@ -106,26 +111,19 @@ def test_archive_has_manifest_and_does_not_replace_existing_release(package_root
     assert result.read_bytes() == original
 
 
-def test_archive_maps_local_deployment_env_to_root_env(package_root):
-    deployment_env = b"APP_ENV=production\nDOCKER_PORT=8088\n"
-    (package_root / ".env.deploy").write_bytes(deployment_env)
-
-    previous_umask = os.umask(0o022)
-    try:
-        result = packager.build_package(package_root, "test-with-env")
-    finally:
-        os.umask(previous_umask)
-
+def test_archive_excludes_private_environment_even_if_present(package_root):
+    canary = b'fixture-private-configuration-canary'
+    for name in ('.env', '.env.deploy', 'backend/app/site.env', 'frontend/dist/.env.production'):
+        (package_root / name).write_bytes(canary)
+    result = packager.build_package(package_root, 'test-with-env')
     assert result.stat().st_mode & 0o777 == 0o600
     with zipfile.ZipFile(result) as archive:
-        names = archive.namelist()
-        assert "test-with-env/.env" in names
-        assert "test-with-env/.env.deploy" not in names
-        assert archive.read("test-with-env/.env") == deployment_env
-        assert archive.getinfo("test-with-env/.env").external_attr >> 16 == 0o600
-        manifest = json.loads(archive.read("test-with-env/PACKAGE-MANIFEST.json"))
-        assert manifest["deployment_env_included"] is True
-        assert manifest["files"][".env"] == hashlib.sha256(deployment_env).hexdigest()
+        assert 'test-with-env/.env.example' in archive.namelist()
+        for path in archive.namelist():
+            assert canary not in archive.read(path)
+        manifest = json.loads(archive.read('test-with-env/PACKAGE-MANIFEST.json'))
+        assert manifest['deployment_env_included'] is False
+        assert all(key not in manifest['files'] for key in ('.env', '.env.deploy', 'backend/app/site.env', 'frontend/dist/.env.production'))
 
 
 @pytest.mark.parametrize("name", ["../bad", "a/b", "", "a\\b"])

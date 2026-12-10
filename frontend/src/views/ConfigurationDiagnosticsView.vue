@@ -16,17 +16,18 @@ const loading = ref(false)
 const error = ref('')
 const category = ref('')
 const search = ref('')
-const selectedStatus = ref<'error' | 'pending'>('error')
+const selectedStatus = ref<'error' | 'pending' | 'unknown'>('error')
 const page = ref(1)
 const pageSize = 10
 const roles = ['web', 'worker', 'scheduler', 'automation'] as const
 const labels = { web: 'Web', worker: 'Consumer', scheduler: 'Scheduler', automation: 'Automation' }
 const consumerVersions = computed(() => Object.entries(report.value?.processes.consumers || {}))
 const processRoles = computed(() => roles.filter(role => role !== 'worker' || !consumerVersions.value.length))
-const statuses = { effective: '已生效', pending: '待重启', error: '配置异常', unconfigured: '未配置' }
-const tones: Record<DiagnosticStatus, TagProps['type']> = { effective: 'success', pending: 'warning', error: 'error', unconfigured: 'default' }
+const statuses = { effective: '已生效', pending: '待生效', unknown: '无法核实', error: '配置异常', unconfigured: '未配置' }
+const tones: Record<DiagnosticStatus, TagProps['type']> = { effective: 'success', pending: 'warning', unknown: 'default', error: 'error', unconfigured: 'default' }
 const errorCount = computed(() => report.value?.items.filter(item => item.status === 'error').length ?? 0)
 const pendingCount = computed(() => report.value?.items.filter(item => item.status === 'pending').length ?? 0)
+const unknownCount = computed(() => report.value?.items.filter(item => item.status === 'unknown').length ?? 0)
 const rows = computed(() => (report.value?.items || []).filter(item =>
   item.status === selectedStatus.value
   && (!category.value || item.category === category.value)
@@ -86,9 +87,10 @@ const diagnosticsTableColumns = [
       <NAlert v-for="message in report.errors" :key="message" type="error" role="alert">{{ message }}</NAlert>
       <template v-for="role in roles.filter(item => item !== 'web')" :key="role"><NAlert v-if="!report.processes[role]?.available" type="warning" role="status">{{ labels[role] }} 快照不可用（{{ report.processes[role]?.state || 'missing' }}），请检查对应进程与心跳。</NAlert></template>
       <NCard :bordered="false" title="进程加载状态">
+        <p>已保存修订：{{ report.saved_revision ?? '未知' }}</p>
         <div class="processes">
-          <div v-for="role in processRoles" :key="role"><strong>{{ labels[role] }}</strong><p>配置版本：{{ report.processes[role]?.version || '未知' }}</p><p>启动加载：{{ processTime(report.processes[role]?.loaded_at) }}</p><p>热更新：{{ processTime(report.processes[role]?.hot_loaded_at) }} · 修订 {{ report.processes[role]?.hot_revision ?? '未知' }}</p></div>
-          <div v-for="[id, snapshot] in consumerVersions" :key="id"><strong>Consumer {{ id }} · {{ snapshot.state }}</strong><p>配置版本：{{ snapshot.version || '未知' }}</p><p>启动加载：{{ processTime(snapshot.loaded_at) }}</p><p>热更新：{{ processTime(snapshot.hot_loaded_at) }} · 修订 {{ snapshot.hot_revision ?? '未知' }}</p><p v-if="!snapshot.available && snapshot.state !== 'stopped'" role="status">此实例配置快照不可用，请检查心跳。</p></div>
+          <div v-for="role in processRoles" :key="role"><strong>{{ labels[role] }}</strong><p>已观察 {{ report.processes[role]?.observed_revision ?? '未知' }} / 已处理 {{ report.processes[role]?.processed_revision ?? '未知' }} · 实例版本 {{ report.processes[role]?.version || '未知' }}</p><p>启动加载：{{ processTime(report.processes[role]?.loaded_at) }}</p><p>热更新：{{ processTime(report.processes[role]?.hot_loaded_at) }} · 修订 {{ report.processes[role]?.hot_revision ?? '未知' }}</p></div>
+          <div v-for="[id, snapshot] in consumerVersions" :key="id"><strong>Consumer {{ id }} · {{ snapshot.state }}</strong><p>已观察 {{ snapshot.observed_revision ?? '未知' }} / 已处理 {{ snapshot.processed_revision ?? '未知' }} · 实例版本 {{ snapshot.version || '未知' }}</p><p>启动加载：{{ processTime(snapshot.loaded_at) }}</p><p>热更新：{{ processTime(snapshot.hot_loaded_at) }} · 修订 {{ snapshot.hot_revision ?? '未知' }}</p><p v-if="!snapshot.available && snapshot.state !== 'stopped'" role="status">此实例配置快照不可用，请检查心跳。</p></div>
         </div>
       </NCard>
       <NCard :bordered="false" title="异常配置项">
@@ -96,7 +98,9 @@ const diagnosticsTableColumns = [
           <NButton size="small" :type="selectedStatus === 'error' ? 'primary' : 'default'" :secondary="selectedStatus === 'error'"
             :aria-pressed="selectedStatus === 'error'" @click="selectedStatus = 'error'">配置异常 {{ errorCount }}</NButton>
           <NButton size="small" :type="selectedStatus === 'pending' ? 'primary' : 'default'" :secondary="selectedStatus === 'pending'"
-            :aria-pressed="selectedStatus === 'pending'" @click="selectedStatus = 'pending'">待重启 {{ pendingCount }}</NButton>
+            :aria-pressed="selectedStatus === 'pending'" @click="selectedStatus = 'pending'">待生效 {{ pendingCount }}</NButton>
+          <NButton v-if="unknownCount" size="small" :type="selectedStatus === 'unknown' ? 'primary' : 'default'"
+            :aria-pressed="selectedStatus === 'unknown'" @click="selectedStatus = 'unknown'">无法核实 {{ unknownCount }}</NButton>
         </div>
         <div class="diagnostics-filters">
           <label><span>配置分类</span><AppSelect v-model="category" aria-label="配置分类"><option value="">全部分类</option><option v-for="item in report.categories" :key="item" :value="item">{{ item }}</option></AppSelect></label>
@@ -113,11 +117,11 @@ const diagnosticsTableColumns = [
               <div v-else class="diagnostic-cell"><NTag size="small" :type="tones[(row.processes[role]?.status || 'error')]">{{ statuses[(row.processes[role]?.status || 'error')] }}</NTag><span class="diagnostic-value" :title="display(row.processes[role]?.value)">{{ display(row.processes[role]?.value) }}</span><small class="diagnostic-source" :title="row.processes[role]?.source">来源：{{ row.processes[role]?.source }}</small></div>
             </template>
             <template #c5="{ row }"><div class="diagnostic-cell"><span class="diagnostic-value" :title="display(row.saved_value)">{{ display(row.saved_value) }}</span><small class="diagnostic-source" :title="row.saved_source">来源：{{ row.saved_source }}</small></div></template>
-            <template #c6="{ row }"><div class="diagnostic-cell"><NTag size="small" :type="tones[row.status]">{{ statuses[row.status] }}</NTag><small v-if="row.process_mismatch">后台进程与 Web 配置不一致</small><small v-if="!row.valid">目标配置无效，请核对对应配置项及文件</small><small :title="row.rule">{{ row.rule }}</small></div></template>
+            <template #c6="{ row }"><div class="diagnostic-cell"><NTag size="small" :type="tones[row.status]">{{ statuses[row.status] }}</NTag><small v-if="row.process_mismatch">后台进程与 Web 配置不一致</small><small v-if="!row.valid">目标配置无效，请核对对应配置项</small><small :title="row.rule">{{ row.rule }}</small></div></template>
             <template #empty>
               <span role="status">{{ selectedStatus === 'error'
                 ? (category || search ? '没有符合条件的异常配置项。' : '暂无异常配置项。')
-                : (category || search ? '没有符合条件的待重启配置项。' : '暂无待重启配置项。') }}</span>
+                : selectedStatus === 'unknown' ? '没有符合条件的待核实项。' : (category || search ? '没有符合条件的待生效配置项。' : '暂无待生效配置项。') }}</span>
             </template>
           </AppReportTable>
         </div>
