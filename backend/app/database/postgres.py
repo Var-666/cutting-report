@@ -11,6 +11,7 @@ from psycopg.rows import DictRow, dict_row
 from psycopg_pool import ConnectionPool
 
 from app.config import Settings
+from app.deployment_configuration import DeploymentConfiguration
 
 StateConnection = Connection[DictRow]
 
@@ -78,8 +79,16 @@ def lock_key(connection: StateConnection, key: str) -> None:
     connection.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))', (key,))
 
 
+def validate_application_role(connection: StateConnection) -> None:
+    role = connection.execute('''SELECT current_user AS name, rolsuper, rolcreatedb, rolcreaterole,
+        has_schema_privilege(current_user, 'app_state', 'CREATE') AS can_create
+        FROM pg_roles WHERE rolname=current_user''').fetchone()
+    if role is None or role['name'] != 'cutting_app' or any(role[k] for k in ('rolsuper', 'rolcreatedb', 'rolcreaterole', 'can_create')):
+        raise RuntimeError('Web/Worker必须使用无DDL权限的cutting_app状态库账号')
+
+
 class PostgresDatabase:
-    def __init__(self, settings: Settings):
+    def __init__(self, settings: Settings | DeploymentConfiguration):
         self.settings = settings
         self.identity = (settings.postgres_host, settings.postgres_port, settings.postgres_database)
         self.timeout = settings.postgres_connect_timeout_seconds
@@ -114,11 +123,7 @@ class PostgresDatabase:
         """Runtime verifies the prepared schema and role; it never performs DDL."""
         from app.database.postgres_migrations import validate_runtime_schema
         with self.connect() as connection:
-            role = connection.execute('''SELECT current_user AS name, rolsuper, rolcreatedb, rolcreaterole,
-                has_schema_privilege(current_user, 'app_state', 'CREATE') AS can_create
-                FROM pg_roles WHERE rolname=current_user''').fetchone()
-            if role is None or role['name'] != 'cutting_app' or any(role[k] for k in ('rolsuper', 'rolcreatedb', 'rolcreaterole', 'can_create')):
-                raise RuntimeError('Web/Worker必须使用无DDL权限的cutting_app状态库账号')
+            validate_application_role(connection)
             validate_runtime_schema(connection)
 
     def healthy(self) -> bool:

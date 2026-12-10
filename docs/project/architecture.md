@@ -62,6 +62,12 @@ API 和 Service 只按 `ApplicationRuntime`、`DatabaseServices` 和 `DeviceRunt
 
 P3 维护侧新增 PostgreSQL 业务配置模型、单记录仓储和迁移工具。现有启动仍以文件配置为准；只有后来 P4 才接管正常读写和热更新。维护操作与 017 安装条件见 [P3 业务配置迁移维护](../deployment/P3业务配置迁移维护.md)。
 
+P4-A 新增两个独立的 Python 入口，**不改变现有进程的启动、配置保存或热加载**：
+
+- `read_deployment(root, process)` 仅读项目根 `.env` 与显式传入的进程环境，进程优先；不打开 `data/settings.env`。部署输入包括环境、时区、版本、CORS、Cookie 安全属性和五项 PostgreSQL 连接参数。根文件支持按顺序插值，但部署与第三方依赖项不能借插值引用旧业务键。代理、证书、数据库驱动和浏览器等外部环境另存为只读映射，不改写当前进程。
+- `read_verified_snapshot(database, deployment)` 借用调用方已经打开的连接池，以同一可重复读事务校验普通角色、完整的 017 基线与配置表权限，只读取已经核验的单条配置，返回同一行的有效设置和版本。缺行、待核验、结构漂移、权限异常或内容无效都报错，不回退文件或演示模式。生产模式和数据源验证针对完整装配后的配置执行；快照不公开明文配置表示，也不保存完整进程环境。
+- 当前四个角色仍走旧入口（精确 016 或 017）。只有新读取入口要求精确 017；它不创建表、不初始化记录、不负责打开或关闭池。
+
 ## 产线、设备与权限
 
 - `ProductionLineCatalog`从`PRODUCTION_LINES_JSON`校验稳定ID、类型、物理设备范围和`source_key`；外部连接只从`DATABASE_SOURCES_JSON`进入`DatabaseSourceRegistry`。
