@@ -89,6 +89,9 @@ def safe_record(record, role, instance):
     if (quality := getattr(record, 'operations_quality', None)) is not None:
         captured['data_quality'] = {key: str(value) for key in QUALITY_FIELDS
                                     if (value := quality.get(key)) is not None and QUALITY_VALUE.fullmatch(str(value))}
+    logical_role = fields.get('role')
+    if role == 'worker' and logical_role in ('scheduler', 'automation'):
+        role = instance = logical_role
     source = safe_id(record.name) or 'logging'
     component = source.removeprefix('app.')
     message = getattr(record, 'operations_message', None)

@@ -23,6 +23,7 @@ import psycopg
 BASE = Path('/tmp/cutting-p5')
 OLD, NEW, PRIVATE = (BASE / key for key in ('old', 'new', 'private'))
 RESTORED_OLD = BASE / 'restored-old'
+P5 = BASE / 'p5'
 VOLUMES = ('data', 'reports', 'logs')
 PYTHON = sys.executable
 DB = {'fresh': 'p5_fresh', 'upgrade': 'p5_upgrade', 'rollback': 'p5_upgrade', 'restored': 'p5_restore',
@@ -87,10 +88,19 @@ def running(root, db, *, launch=False):
             if launch else ['-m', 'app.docker_runtime'])
     err = tempfile.TemporaryFile(dir=PRIVATE)
     proc = subprocess.Popen([PYTHON, *args], cwd=root, env=env, stdout=subprocess.DEVNULL, stderr=err)
+    completed = False
     try:
         client = build_opener(HTTPCookieProcessor(http.cookiejar.CookieJar()))
         wait(lambda: api(client, 'health')['data']['background_ready'], 'four roles', proc)
+        children = Path(f'/proc/{proc.pid}/task/{proc.pid}/children').read_text().split()
+        commands = [(Path('/proc') / pid / 'cmdline').read_bytes().split(b'\0') for pid in children]
+        modules = {part for cmd in commands for part in cmd if part in
+                   (b'uvicorn', b'app.worker', b'app.scheduler', b'app.automation_worker')}
+        expected = {b'uvicorn', b'app.worker'} if root == NEW else {
+            b'uvicorn', b'app.worker', b'app.scheduler', b'app.automation_worker'}
+        need(modules == expected and len(commands) == len(expected), 'unexpected business process topology')
         yield client, proc.pid
+        completed = True
     except RehearsalError:
         if proc.poll() is not None:
             err.seek(0)
@@ -119,6 +129,8 @@ def running(root, db, *, launch=False):
         proc.terminate()
         try:
             proc.wait(timeout=45)
+            if completed:
+                need(proc.returncode == 0, 'supervisor did not drain')
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.wait()
@@ -315,6 +327,57 @@ def cutover():
     check_saved_weld(db)
 
 
+def expect_stopped(db):
+    row = db_check(db, '''
+        SELECT NOT EXISTS (SELECT 1 FROM pg_stat_activity
+            WHERE datname=current_database() AND usename='cutting_app' AND pid<>pg_backend_pid())
+           AND NOT EXISTS (SELECT 1 FROM app_state.process_leases
+            WHERE expires_at>EXTRACT(EPOCH FROM clock_timestamp()))
+    ''', user='cutting_migrator')
+    need(row == (True,), 'previous application sessions or leases are still live')
+
+
+def p6_roundtrip():
+    db = DB['fresh']
+    for directory in VOLUMES:
+        (P5 / directory).symlink_to(NEW / directory, target_is_directory=True)
+    marker = P5 / 'reports/p6-shared-fixture'
+    completed_tasks = """SELECT task_id, status, attempts FROM app_state.background_tasks
+                         WHERE kind='database_monitor' AND status='completed' ORDER BY created_at"""
+    expect_stopped(db)
+    with running(P5, db) as (client, _):
+        login(client)
+        write_business(client, 'before')
+        cache(client, 203)
+        private(marker, 'before')
+        historical = wait(lambda: db_check(db, completed_tasks), 'P5 completed task')
+    expect_stopped(db)
+    need(cli(P5, environment(P5, db, 'cutting_app'), 'readiness') ==
+         {'schema': '017_business_configuration', 'revision': 2}, 'P5/P6 exact 017 readiness mismatch')
+    with running(NEW, db) as (client, _):
+        login(client)
+        check_records(client, before_only=True)
+        need(db_check(db, completed_tasks) == historical, 'completed task history mismatch')
+        need(read_cache(client) == 203, 'migration lost saved config')
+        write_business(client, 'after')
+        cache(client, 307)
+        def observed():
+            roles = api(client, 'configuration/diagnostics')['data']['processes']
+            return all(roles[role].get('processed_revision') == 3 for role in ('worker', 'scheduler', 'automation'))
+        wait(observed, 'worker config revision')
+        need(marker.read_text() == 'before', 'cutover business file mismatch')
+        private(NEW / 'data/p6-latest', 'after')
+    expect_stopped(db)
+    ready(db, 3)
+    with running(P5, db) as (client, _):
+        login(client)
+        check_records(client)
+        need(db_check(db, completed_tasks) == historical, 'completed task history mismatch')
+        need(read_cache(client) == 307, 'rolled-back saved config mismatch')
+        need((P5 / 'data/p6-latest').read_text() == 'after', 'cutover business file mismatch')
+    expect_stopped(db)
+
+
 if __name__ == '__main__':
     os.umask(0o077)
     phase, = sys.argv[1:]
@@ -323,6 +386,8 @@ if __name__ == '__main__':
         secrets = json.loads((PRIVATE / 'credentials').read_text())
         if phase == 'cutover':
             cutover()
+        elif phase == 'p6-roundtrip':
+            p6_roundtrip()
         else:
             exercise(phase)
     except Exception as exc:

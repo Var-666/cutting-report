@@ -307,7 +307,7 @@ class OperationsCollector:
                     if self.service.role == 'web' and now >= next_heartbeat:
                         next_heartbeat = now + 5
                         self._attempt('heartbeat', self._heartbeat)
-                    if self.service.role in ('scheduler', 'web') and now >= next_discovery:
+                    if self.service.role in ('scheduler', 'worker', 'web') and now >= next_discovery:
                         next_discovery = now + 30
                         self._attempt('discovery', self.service.discover)
                 if pending:

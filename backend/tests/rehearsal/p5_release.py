@@ -19,6 +19,7 @@ import time
 from uuid import uuid4
 
 REF = '1260646f885984deecee092247a67fae8482b580'
+P5_REF = 'cbc8e0363666fe327bbce9eb155fd83bf78e1324'
 BASE = '/tmp/cutting-p5'
 LOCK = ('backend/pyproject.toml', 'backend/uv.lock', 'backend/.python-version')
 FIXED = {*LOCK, '.env.example', 'scripts/manage_postgres.py', 'scripts/configuration_maintenance.py',
@@ -27,6 +28,10 @@ FIXED = {*LOCK, '.env.example', 'scripts/manage_postgres.py', 'scripts/configura
 # Only these known strings may leave the isolated process on failure.
 SAFE = {'unexpected later business records', 'unexpected archive entry type', 'invalid restore target',
         'restored volume content or metadata mismatch', 'private fixture not restored', 'pre-upgrade saved config mismatch','supervisor exited: four roles', 'readiness timeout: four roles', 'readiness timeout: legacy diagnostics',
+        'unexpected business process topology', 'previous application sessions or leases are still live',
+        'cutover business file mismatch', 'P5/P6 exact 017 readiness mismatch',
+        'readiness timeout: worker config revision', 'supervisor exited: worker config revision',
+        'readiness timeout: P5 completed task', 'completed task history mismatch',
         'supervisor did not drain', 'compatible history mismatch', 'isolated MySQL binding mismatch',
         'saved MySQL credential rejected', 'ordinary readiness did not verify expected schema and revision',
         'restored saved config mismatch', 'unexpected root file in export', 'old schema is not exact 016',
@@ -119,6 +124,8 @@ def rehearse(args):
     new = sealed(snapshot, args.manifest)
     old = checked(['git', '-C', str(args.repository), 'archive', REF, '--', 'backend/app', *LOCK, '.env.example',
                    'scripts/manage_postgres.py', 'scripts/postgres'], 'immutable baseline missing')
+    previous = checked(['git', '-C', str(args.repository), 'archive', P5_REF, '--', 'backend/app', *LOCK,
+                        'scripts/manage_postgres.py'], 'immutable P5 baseline missing')
     lab = Lab()
     docker = lab.docker
     endpoint = docker('context', 'inspect', 'desktop-linux', '--format', '{{.Endpoints.docker.Host}}').decode().strip()
@@ -148,7 +155,7 @@ def rehearse(args):
         for name in ('p5_fresh', 'p5_upgrade', 'p5_restore', 'p5_restore_before'):
             docker('exec', pg, 'createdb', '-U', 'postgres', '-O', 'cutting_migrator',
                    *(('-T', 'postgres') if name in ('p5_fresh', 'p5_upgrade') else ()), name, stage='bootstrap: create ' + name)
-        for name, content in (('old', old), ('new', new), ('restored-old', old)):
+        for name, content in (('old', old), ('new', new), ('restored-old', old), ('p5', previous)):
             root = BASE + '/' + name
             docker('exec', app, 'mkdir', '-m', '700', '-p', root, stage=name + ': create staging directory')
             docker('exec', '-i', app, 'tar', '-xzf' if name == 'new' else '-xf', '-', '-C', root, input=content, stage=name + ': extract reviewed archive')
@@ -189,6 +196,7 @@ def rehearse(args):
         phase('restored')
         print('after: independently restored database verified', flush=True)
         phase('rollback')
+        phase('p6-roundtrip')
     finally:
         lab.close()
 

@@ -1,5 +1,6 @@
 """Synthetic P2 evidence: never read this checkout's .env or another process environment."""
 import json
+import runpy
 
 import pytest
 
@@ -113,11 +114,11 @@ def test_capture_binds_startup_and_diagnostics_to_supervised_deployment(tmp_path
     import time
     from datetime import datetime, timezone
 
-    from app.docker_runtime import role_commands
     from app.services.configuration_diagnostics import safe_value, source_label
 
     bundle_path, doc, proc, root = bundle(tmp_path, monkeypatch)
     supervisor, _ = doc['group']['supervisor']
+    role_commands = runpy.run_path(str(root / 'backend/app/docker_runtime.py'))['role_commands']
     commands = {**role_commands('127.0.0.1'), 'supervisor': ('python', '-m', 'app.docker_runtime')}
     btime = int(time.time()) - 1000
     (proc/'stat').write_text(f'btime {btime}\n')

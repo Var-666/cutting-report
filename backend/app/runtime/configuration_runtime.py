@@ -124,6 +124,7 @@ class ConfigurationRuntime:
         self._clock = clock
         self._next_check = float('-inf')
         self._busy = self._closed = False
+        self._polling = True
         self._lock = Lock()
         stamp = datetime.now(timezone.utc).isoformat()
         self._status = ConfigurationStatus(initial.revision, initial.revision, frozenset(), loaded_at=stamp, hot_loaded_at=stamp)
@@ -264,11 +265,15 @@ class ConfigurationRuntime:
                 raise ValueError('配置版本不一致')
             return VerifiedConfigurationSnapshot(settings, revision)
 
+    def stop_polling(self) -> None:
+        with self._lock:
+            self._polling = False
+
     def poll(self) -> int:
         with self._lock:
             old = self._current
             now = self._clock()
-            if self._closed or self._busy or now < self._next_check:
+            if self._closed or not self._polling or self._busy or now < self._next_check:
                 return old.value.revision
             self._busy = True
             self._next_check = now + 5
@@ -278,6 +283,9 @@ class ConfigurationRuntime:
         candidate = None
         try:
             target = self._changed(old.value.revision, latest_verified)
+            with self._lock:
+                if not self._polling or self._closed:
+                    return old.value.revision
             if target is not None:
                 previous = old.value.services
                 pending = _restart_fields(previous.settings, target.settings, previous.database_sources.capacity)
@@ -294,7 +302,7 @@ class ConfigurationRuntime:
                 if settings == previous.settings:
                     # A new immutable publication shares the same generation's leases and resources.
                     with self._lock:
-                        if not self._closed:
+                        if self._polling and not self._closed:
                             old.value = replace(old.value, revision=target.revision, effective_sources=origin.sources)
                 else:
                     catalog = configured_line_catalog(settings)
@@ -307,7 +315,7 @@ class ConfigurationRuntime:
                     with self._lock:
                         if old.value.services is not previous:
                             raise RuntimeError('服务图已变化，下次重新装配')
-                        if not self._closed:
+                        if self._polling and not self._closed:
                             candidate.capacity.register_sources(candidate.configs())
                             self._current = generation
                             self._status = replace(self._status, hot_revision=target.revision, hot_loaded_at=datetime.now(timezone.utc).isoformat())

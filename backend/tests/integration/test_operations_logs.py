@@ -18,9 +18,30 @@ from app.core.operations_logging import (
     operation_context,
     prune_logs,
 )
+from app.database.coordination import CONSUMER_INSTANCE
 from app.models.operations import LogFilters
 from app.services.operations_log_query import OperationsLogQuery
 from tests.web_fixtures import embedded_app
+
+
+def test_worker_log_keeps_logical_role_and_instance_filters(tmp_path):
+    logger = logging.getLogger('app.test_operations')
+    with configured_logging(tmp_path, 'scheduler', 'scheduler'):
+        event(logger, logging.INFO, '兼容旧调度日志', error_code='ROLE_FIXTURE')
+    with configured_logging(tmp_path, 'worker', CONSUMER_INSTANCE):
+        for role in ('scheduler', 'automation', 'worker'):
+            with operation_context(role=role):
+                event(logger, logging.INFO, '后台职责处理完成', error_code='ROLE_FIXTURE')
+
+    query = OperationsLogQuery(tmp_path, 14)
+    expected = (('scheduler', 'scheduler', 2), ('automation', 'automation', 1),
+                ('worker', CONSUMER_INSTANCE, 1))
+    for role, instance, count in expected:
+        for filters in (LogFilters(role=role, instance_id=instance, error_code='ROLE_FIXTURE'),
+                        LogFilters(instance_id=instance, error_code='ROLE_FIXTURE')):
+            rows = query.query(filters)['items']
+            assert len(rows) == count
+            assert {(row['role'], row['instance_id']) for row in rows} == {(role, instance)}
 
 
 def test_structured_logs_merge_paginate_rotate_and_expire(tmp_path, monkeypatch):
