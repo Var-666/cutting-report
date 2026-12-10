@@ -7,9 +7,11 @@ from fastapi.routing import APIRouter
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 from starlette.requests import Request
 
-from app.api.runtime import application_state, request_settings, runtime_state
+from app.api.runtime import application_state, runtime_state
 from app.api.workloads import query_requests
 from app.database.pdm_catalog import CatalogSnapshotConflict, PostgresPdmCatalogRepository
+from app.database.source_registry import SourceNotFound
+from app.database.sqlserver import LegacySqlServerQueryError, SqlServerConfigurationError, sqlserver_driver_errors
 from app.models.contracts import ApiEnvelope
 from app.modules.dispatch.contracts import PdmProcessingStatusItem
 from app.modules.cutting.pdm_catalog import PdmCatalogValidationError, update_catalog_files
@@ -21,16 +23,22 @@ router = APIRouter(prefix='/api/v1/integrations/pdm', tags=['pdm-integration'])
 
 @query_requests.route(router.patch(
     '/files', response_model=ApiEnvelope[PdmCatalogFilesReceipt],
-    responses={409: {'description': 'Catalog, file version or dispatch conflict'}},
+    responses={
+        409: {'description': 'Catalog, file version or dispatch conflict'},
+        503: {'description': 'PDM project source unavailable'},
+    },
 ))
 def catalog_files(payload: PdmCatalogFilesRequest, request: Request) -> ApiEnvelope[PdmCatalogFilesReceipt]:
-    repository = PostgresPdmCatalogRepository(request_settings(request), application_state(request).database)
+    context = runtime_state(request)
+    repository = PostgresPdmCatalogRepository(context.settings, application_state(request).database)
     try:
-        receipt = update_catalog_files(repository, payload)
+        receipt = update_catalog_files(repository, payload, context.database_sources)
     except CatalogSnapshotConflict as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
     except PdmCatalogValidationError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
+    except (SourceNotFound, SqlServerConfigurationError, LegacySqlServerQueryError, *sqlserver_driver_errors()) as error:
+        raise HTTPException(status_code=503, detail='无法读取 PDM 项目信息') from error
     return ApiEnvelope[PdmCatalogFilesReceipt](success=True, data=receipt, request_id=request.state.request_id)
 
 

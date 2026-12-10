@@ -50,6 +50,8 @@ def sqlserver_file_suffix(column: str) -> str:
 class SqlServerPdmRepository:
     mode = "sqlserver"
     DIRECTORY_CACHE_SECONDS = 300
+    PROJECT_SELECT = '''SELECT ID AS project_id, ProjectInfoName AS project_name, ShipNo AS ship_no, State AS state
+        FROM dbo.BasicConfig_ProjectInfo'''
     DOCUMENT_FORMAT = sqlserver_file_suffix("a.DocumentNo")
     FILE_FORMAT = f"COALESCE({DOCUMENT_FORMAT}, {sqlserver_file_suffix('physical.FilePath')})"
 
@@ -204,10 +206,7 @@ class SqlServerPdmRepository:
             return total
 
     def initial_catalog_rows(self) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
-        projects = self._fetch_all('''
-            SELECT ID AS project_id, ProjectInfoName AS project_name, ShipNo AS ship_no, State AS state
-            FROM dbo.BasicConfig_ProjectInfo ORDER BY ID
-        ''', ())
+        projects = self._fetch_all(f'{self.PROJECT_SELECT} ORDER BY ID', ())
         directories = self._fetch_all('''
             SELECT c.ProjectInfoID AS project_id, c.ID AS catalog_id, parent.ID AS parent_id,
                    c.Title AS title, c.Type AS catalog_type, c.ClassificationType AS classification_type,
@@ -228,6 +227,11 @@ class SqlServerPdmRepository:
             ORDER BY a.ProjectInfoID, a.ID
         ''', ())
         return projects, directories, files
+
+    def projects_by_id(self, project_ids: list[str]) -> list[dict[str, Any]]:
+        markers = ', '.join('?' for _ in project_ids)
+        return self._fetch_all(f'{self.PROJECT_SELECT} WHERE CONVERT(nvarchar(128), ID) IN ({markers})',
+                               tuple(project_ids))
 
     def list_projects(self, keyword: str = "", limit: int = 100) -> list[dict[str, Any]]:
         cleaned = keyword.strip()

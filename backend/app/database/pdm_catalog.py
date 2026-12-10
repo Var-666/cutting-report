@@ -102,6 +102,11 @@ def _search_field(field: FieldSpec) -> FieldSpec:
     return replace(field, expression=column)
 
 
+INSERT_PROJECTS = '''INSERT INTO pdm_catalog_projects (project_id, project_name, ship_no, payload)
+    SELECT item->>'project_id', item->>'project_name', item->>'ship_no', item
+    FROM jsonb_array_elements(%s) AS item'''
+
+
 def _insert_directories(connection: StateConnection, directories: list[dict[str, object]]) -> None:
     connection.execute('''INSERT INTO pdm_catalog_directories (project_id, catalog_id, parent_id, title, sort_sn, payload)
         SELECT item->>'project_id', item->>'catalog_id', item->>'parent_id', item->>'title',
@@ -207,15 +212,25 @@ class PostgresPdmCatalogRepository(PostgresRepository):
             connection.execute('DELETE FROM pdm_catalog_files')
             connection.execute('DELETE FROM pdm_catalog_directories')
             connection.execute('DELETE FROM pdm_catalog_projects')
-            connection.execute('''INSERT INTO pdm_catalog_projects (project_id, project_name, ship_no, payload)
-                SELECT item->>'project_id', item->>'project_name', item->>'ship_no', item
-                FROM jsonb_array_elements(%s) AS item''', (Jsonb(projects),))
+            connection.execute(INSERT_PROJECTS, (Jsonb(projects),))
             _insert_directories(connection, directories)
             _insert_files(connection, files)
             connection.execute('INSERT INTO pdm_catalog_snapshots VALUES (%s,%s,%s)', (snapshot_id, revision, payload_hash))
 
+    def projects_to_import(self, project_ids: list[str]) -> list[str]:
+        if not project_ids:
+            return []
+        with self.connect() as connection:
+            rows = connection.execute('''
+                SELECT requested.project_id
+                FROM unnest(%s::text[]) AS requested(project_id)
+                WHERE EXISTS (SELECT 1 FROM pdm_catalog_snapshots)
+                  AND NOT EXISTS (SELECT 1 FROM pdm_catalog_projects p WHERE p.project_id=requested.project_id)
+            ''', (project_ids,)).fetchall()
+            return [row['project_id'] for row in rows]
+
     def apply_file_changes(self, request_id: str, payload_hash: str, creations: list[CatalogFileCreation],
-                           replacements: list[CatalogFileReplacement]) -> None:
+                           replacements: list[CatalogFileReplacement], projects: list[dict[str, object]]) -> None:
         with self.connect() as connection:
             lock_key(connection, CATALOG_PUBLICATION_LOCK)
             current_revision = _publication_revision(connection, request_id, payload_hash)
@@ -239,6 +254,8 @@ class PostgresPdmCatalogRepository(PostgresRepository):
 
             if replacements:
                 self._replace_files(connection, replacements)
+            if projects:
+                connection.execute(INSERT_PROJECTS + ' ON CONFLICT (project_id) DO NOTHING', (Jsonb(projects),))
             if creations:
                 _create_files(connection, creations)
             connection.execute('INSERT INTO pdm_catalog_snapshots VALUES (%s,%s,%s)',

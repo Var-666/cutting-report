@@ -10808,6 +10808,10 @@ export type CatalogFilesApiV1IntegrationsPdmFilesPatchErrors = {
      * Validation Error
      */
     422: HttpValidationError;
+    /**
+     * PDM project source unavailable
+     */
+    503: unknown;
 };
 
 export type CatalogFilesApiV1IntegrationsPdmFilesPatchError = CatalogFilesApiV1IntegrationsPdmFilesPatchErrors[keyof CatalogFilesApiV1IntegrationsPdmFilesPatchErrors];

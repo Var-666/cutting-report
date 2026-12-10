@@ -76,7 +76,7 @@ PATCH /api/v1/integrations/pdm/files
 | `request_id` | string | 是 | PDM 批次唯一编号 |
 | `files` | object[] | 是 | 每批 1～100 项，同一文档只能出现一次 |
 | `files[].operation` | string | 是 | `create` 新增文件，`update` 更新版本 |
-| `files[].project_id` | string | 是 | 已同步的 PDM 项目 ID |
+| `files[].project_id` | string | 是 | PDM 项目 ID，新项目也可直接传入 |
 | `files[].document_id` | string | 是 | PDM 文档 ID |
 | `files[].document_no` | string | 新增必填 | 原文件名，含扩展名 |
 | `files[].catalog_path` | string | 新增必填 | 从项目下可见的第一级目录开始，例如 `船体/410S/板材/Gen指令` |
@@ -89,7 +89,7 @@ PATCH /api/v1/integrations/pdm/files
 | `files[].operator_job_no` | string / null | 否 | 操作人工号，使用字符串保留前导零 |
 | `files[].operate_time` | string / null | 否 | 操作时间，例如 `2026-11-12T16:09:22` |
 
-- `create` 仅用于尚未同步的文档。传原文件名和目录路径，省略 `old_version_id`。目录层级用 `/` 分隔，缺失的目录会创建。
+- `create` 仅用于尚未同步的文档。传原文件名和目录路径，省略 `old_version_id`。新项目按项目 ID 读取 PDM 项目资料。目录层级用 `/` 分隔，缺失的目录会创建。
 - `update` 仅用于已有文档，`old_version_id` 必须与当前生效的版本 ID 一致，并通过当前版本的派发状态校验。请求省略原文件名和目录路径，更新时沿用原值。
 - 更新时，省略上述四个可选字段则保留对应的已有值，传 `null` 则清空对应值。
 - 一批可混合新增和更新，任一项冲突则整批回滚。
