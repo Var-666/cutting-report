@@ -87,6 +87,7 @@ def test_process_switches_do_not_become_explicit_and_database_patch_retains_pass
 
 @pytest.mark.parametrize('field, value', [
     ('smtp_port', 'bad-secret'), ('smtp_port', 0), ('worker_source_key', 'missing'),
+    ('auth_session_hours', -1), ('auth_session_hours', 10**20), ('energy_max_gap_seconds', -1),
     ('report_data_cache_seconds', -1), ('leadership_report_cache_seconds', -1),
     ('report_background_refresh_seconds', 2147483648), ('leadership_report_reconcile_hour', 24),
     ('llm_enabled', 0), ('llm_enabled', True), ('file_source_mode', 'unrecognized'),
@@ -127,3 +128,30 @@ def test_legacy_equivalence_compares_typed_sources_not_json_whitespace(tmp_path)
     changed = candidate.with_changes({'database_sources': data})
     with pytest.raises(MigrationError, match='database_sources'):
         _require_legacy_equivalence(legacy, changed)
+
+
+def test_session_zero_and_inactive_energy_keep_legacy_values(tmp_path):
+    config = BusinessConfiguration.from_settings(configuration(tmp_path, real=True))
+    changed = config.with_changes({'auth_session_hours': 0, 'energy_max_gap_seconds': 3601})
+    assert changed.auth_session_hours == 0
+    assert changed.energy_max_gap_seconds == 3601
+
+
+@pytest.mark.parametrize('value', [0, 1, 3600, 3601])
+def test_report_line_mapping_does_not_activate_task_gap_limit(tmp_path, value):
+    from tests.line_fixtures import line_settings
+
+    original = configuration(tmp_path, real=True, energy_api_enabled=True, energy_max_gap_seconds=value,
+                             energy_api_base_url='https://meter.example', energy_api_username='fixture',
+                             energy_api_password='fixture-only')
+    restored = BusinessConfiguration.from_settings(original).to_settings(original)
+    for settings in (original, restored):
+        line = line_settings(settings, 'Cutter01')
+        assert line.energy_connected and line.energy_api_enabled
+        assert line.energy_report_equipment_ids and line.energy_report_electricity_parameter_ids
+        assert line.energy_equipment_ids == ()
+        assert line.energy_max_gap_seconds == value
+        assert line.energy_report_max_gap_seconds == original.energy_report_max_gap_seconds
+        unbound = line_settings(settings, 'Cutter02')
+        assert not unbound.energy_connected and not unbound.energy_api_enabled
+        assert unbound.energy_max_gap_seconds == value

@@ -5,14 +5,14 @@ import argparse
 import json
 import os
 import re
-from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from stat import S_IMODE, S_ISDIR, S_ISREG
-from typing import Literal
+from tempfile import TemporaryDirectory
+from typing import TYPE_CHECKING, Literal
 
 from app.config import DEPRECATED_ENV_KEYS, Settings
-from app.configuration_loader import ENV_FIELDS, load_settings
+from app.configuration_loader import ENV_FIELDS
 from app.configuration_sources import read_env_file
 from app.database.business_configuration import (
     BusinessConfigurationRepository,
@@ -42,6 +42,9 @@ from app.runtime.database import configured_line_catalog, source_bindings
 from app.services.runtime_settings_store import write_runtime_env
 from psycopg import sql
 from psycopg.types.json import Jsonb
+
+if TYPE_CHECKING:
+    from scripts.legacy_configuration_capture import LegacyCapture
 
 APP_ROLE = 'cutting_app'
 MIGRATOR_ROLE = 'cutting_migrator'
@@ -301,11 +304,8 @@ def _recover_pending(database: PostgresDatabase, config: BusinessConfiguration, 
         return record
 
 
-def _export(record: ConfigurationRecord, old: Settings, root: Path) -> None:
-    initial_environment = {**old.origin.process}
-    if initial_environment.get('PYTHON_DOTENV_DISABLED', '').casefold() in {'1', 'true', 't', 'yes', 'y'}:
-        raise MigrationError('旧实例禁用配置文件读取，不能安全导出为旧运行文件')
-    effective = record.configuration.to_settings(old)
+def _export(record: ConfigurationRecord, captured: LegacyCapture, root: Path) -> None:
+    effective = record.configuration.to_settings(captured.settings)
     nullable = {field for field in SWITCH_KEYS if getattr(record.configuration, field) is None}
     pure_derived = {'energy_api_enabled', 'sso_enabled', 'magic_box_enabled'}
     values = {
@@ -316,21 +316,25 @@ def _export(record: ConfigurationRecord, old: Settings, root: Path) -> None:
         for field, item in ENV_FIELDS.items() if field not in nullable | pure_derived
         for value in (getattr(effective, field),)
     }
+    # Stage privately. Neither a failed replay nor a successful export publishes the old root .env.
+    with TemporaryDirectory() as directory:
+        path = Path(directory) / 'data/settings.env'
+        write_runtime_env(path, values)
+        runtime_text = path.read_text(encoding='utf-8')
+        if not _equivalent(captured.replay_export(runtime_text), record.configuration):
+            raise MigrationError('旧配置导出重新解析后不等价，禁止回退 Schema')
     root.mkdir(mode=0o700, exist_ok=False)
-    path = root / 'data/settings.env'
-    write_runtime_env(path, values)
-    parsed = load_settings(root, initial_environment)
-    if not _equivalent(BusinessConfiguration.from_settings(parsed), record.configuration):
-        raise MigrationError('旧配置导出重新解析后不等价，禁止回退 Schema')
+    (root / 'data').mkdir(mode=0o700)
+    _write_private_text(root / 'data/settings.env', runtime_text)
     _write_private_text(root / 'export.json', json.dumps({'revision': record.revision, 'format': 'p2-settings-v1'}) + '\n')
 
 
-def _rollback(database: PostgresDatabase, old: Settings, args: argparse.Namespace,
-              stop_check: Callable[[], None]) -> dict:
+def _rollback(database: PostgresDatabase, captured: LegacyCapture, args: argparse.Namespace) -> dict:
+    old = captured.settings
     if args.rollback_schema:
         if not args.confirm_stopped:
             raise MigrationError('回退 Schema 必须显式确认所有应用均已停机')
-        stop_check()
+        captured.assert_stopped()
     with database.connect() as conn:
         conn.execute('SET TRANSACTION READ ONLY')
         _require_role(conn, MIGRATOR_ROLE)
@@ -338,9 +342,9 @@ def _rollback(database: PostgresDatabase, old: Settings, args: argparse.Namespac
         if args.rollback_schema:
             assert_application_stopped(conn)
         record = BusinessConfigurationRepository(database, connection=conn, deployment=old).read()
-    _export(record, old, args.output)
+    _export(record, captured, args.output)
     if args.rollback_schema:
-        stop_check()
+        captured.assert_stopped()
         with database.connect() as conn:
             _lock(conn)
             validate_schema(conn)
@@ -386,11 +390,11 @@ def run(args: argparse.Namespace, settings: Settings | None = None) -> dict:
                 return _precheck(database, captured.configuration, dict(captured.sources))
             if args.action == 'config-rollback':
                 if not args.rollback_schema:
-                    return _rollback(database, captured.settings, args, captured.assert_stopped)
+                    return _rollback(database, captured, args)
                 if not args.confirm_stopped:
                     raise MigrationError('回退 Schema 必须显式确认所有应用均已停机')
                 with captured.stopped_guard():
-                    return _rollback(database, captured.settings, args, captured.assert_stopped)
+                    return _rollback(database, captured, args)
             with captured.stopped_guard():
                 _require_legacy_equivalence(captured.settings, captured.configuration)
                 _precheck(database, captured.configuration, dict(captured.sources))

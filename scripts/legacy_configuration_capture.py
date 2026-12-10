@@ -230,6 +230,16 @@ class LegacyCapture:
     sources: Mapping[str, str]
     _doc: dict = field(repr=False)
 
+    @boundary
+    def replay_export(self, runtime_text: str) -> BusinessConfiguration:
+        """Replay exported bytes with both original startup inputs, never the live deployment."""
+        files = {**self._doc['files'], 'data/settings.env': runtime_text}
+        settings, configuration = model({**self._doc, 'files': files})
+        # Every export writes POSTGRES_HOST, even when its value equals the deployment default.
+        require(settings.origin.sources.get('POSTGRES_HOST') == 'data/settings.env',
+                '旧实例不会读取导出的运行文件，禁止回退 Schema')
+        return configuration
+
     @contextmanager
     def stopped_guard(self) -> Iterator[None]:
         """Hold the same flock as the old settings writer throughout the maintenance transaction."""

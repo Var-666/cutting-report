@@ -10,6 +10,13 @@ from datetime import datetime, timedelta
 from uuid import uuid4
 from app.database.users import UserRepository
 
+def session_expiry(now: datetime, hours: int) -> datetime:
+    try:
+        return now + timedelta(hours=hours)
+    except OverflowError:
+        raise ValueError('AUTH_SESSION_HOURS 超出可表示的到期时间范围') from None
+
+
 class SessionRepository(PostgresRepository):
     @staticmethod
     def _session_hash(token: str) -> str:
@@ -19,7 +26,7 @@ class SessionRepository(PostgresRepository):
         self, user_id: str, *, now: datetime, hours: int
     ) -> tuple[str, str]:
         token = secrets.token_urlsafe(32)
-        expires_at = now + timedelta(hours=hours)
+        expires_at = session_expiry(now, hours)
         with self.connect() as connection:
             connection.execute(
                 "DELETE FROM auth_sessions WHERE expires_at <= %s", (now.isoformat(),)

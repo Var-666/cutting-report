@@ -4,7 +4,9 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from dataclasses import replace
+from datetime import datetime
 from typing import Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import (
     BaseModel,
@@ -20,6 +22,7 @@ from pydantic import (
 
 from app.config import Settings
 from app.configuration_sources import resolve_external_settings
+from app.database.sessions import session_expiry
 from app.database.source_registry import DatabaseSourceRegistry, source_configs_json
 from app.device_config import ProductionLineCatalog, load_line_catalog
 from app.models.database_sources import SOURCE_CONFIGS, DatabaseSourceConfig
@@ -74,7 +77,7 @@ class BusinessConfiguration(BaseModel):
     energy_api_base_url: StrictStr = Field(repr=False)
     energy_api_username: StrictStr = Field(repr=False)
     energy_api_password: SecretStr
-    energy_max_gap_seconds: StrictInt
+    energy_max_gap_seconds: StrictInt = Field(ge=0)
     worker_database_auth_enabled: StrictBool | None
     worker_database_session_check_seconds: StrictFloat
     worker_database_available_value: StrictStr
@@ -108,7 +111,7 @@ class BusinessConfiguration(BaseModel):
     smtp_use_tls: StrictBool
     smtp_use_ssl: StrictBool
     smtp_timeout: StrictFloat
-    auth_session_hours: StrictInt
+    auth_session_hours: StrictInt = Field(ge=0)
     sso_issuer: StrictStr = Field(repr=False)
     sso_client_id: StrictStr
     sso_client_secret: SecretStr
@@ -154,6 +157,14 @@ class BusinessConfiguration(BaseModel):
             validate_sources(settings, configured_line_catalog(settings), DatabaseSourceRegistry(self.database_sources))
         except ValueError:
             raise BusinessConfigurationError('业务配置的来源绑定、产线或启用条件无效') from None
+        try:
+            now = datetime.now(ZoneInfo(settings.timezone))
+        except (ValueError, ZoneInfoNotFoundError):
+            raise BusinessConfigurationError('APP_TIMEZONE 无效，无法计算会话到期时间') from None
+        try:
+            session_expiry(now, settings.auth_session_hours)
+        except ValueError as exc:
+            raise BusinessConfigurationError(str(exc)) from None
         if settings.llm_enabled and not all((settings.llm_base_url, settings.llm_api_key, settings.llm_model)):
             raise BusinessConfigurationError('启用 LLM 时需要地址、密钥和模型')
 

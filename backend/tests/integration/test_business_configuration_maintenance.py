@@ -3,7 +3,6 @@ import os
 import shutil
 import subprocess
 import sys
-from argparse import Namespace
 from dataclasses import replace
 from pathlib import Path
 
@@ -14,7 +13,6 @@ from scripts.configuration_maintenance import (
     _prepare,
     _recover_pending,
     _require_no_legacy_configuration,
-    _rollback,
 )
 
 from app.config import Settings
@@ -131,9 +129,46 @@ def test_permission_failure_leaves_pending_and_retry_verifies_actual_runtime_rol
     assert _prepare(db, candidate, source='legacy_import').verified_at
 
 
-def test_export_then_rollback_preserve_newest_values_and_unrelated_history(maintenance_pair, tmp_path):
-    db, cfg, _ = maintenance_pair
-    candidate = BusinessConfiguration.from_settings(cfg)
+@pytest.mark.parametrize(('root_disables', 'process_override'), [(False, None), (True, None), (True, 'false')])
+def test_export_then_rollback_preserve_newest_values_and_unrelated_history(
+    maintenance_pair, tmp_path, monkeypatch, capsys, root_disables, process_override,
+):
+    from scripts.manage_postgres import main
+
+    # Exercise the actual command dispatcher; only the external Linux procfs is simulated.
+    monkeypatch.syspath_prepend(str(ROOT / 'scripts'))
+    import legacy_configuration_capture as capture
+
+    db, cfg, maintenance = maintenance_pair
+    proc = tmp_path / 'proc'
+    boot = proc / 'sys/kernel/random/boot_id'
+    boot.parent.mkdir(parents=True)
+    boot.write_text('test-boot')
+    monkeypatch.setattr(capture, 'PROC', proc)
+    old_root = tmp_path / 'old-deployment'
+    (old_root / 'data').mkdir(parents=True)
+    backend = old_root / 'backend/app'
+    backend.mkdir(parents=True)
+    for name in capture.P2:
+        shutil.copyfile(ROOT / 'backend/app' / f'{name}.py', backend / f'{name}.py')
+    process = {'APP_DATA_SOURCE_MODE': 'demo', 'PRODUCTION_LINES_JSON': cfg.production_lines_json,
+               'DATABASE_SOURCES_JSON': cfg.database_sources_json, 'POSTGRES_HOST': cfg.postgres_host,
+               'POSTGRES_PORT': str(cfg.postgres_port), 'POSTGRES_DATABASE': cfg.postgres_database,
+               'POSTGRES_USER': cfg.postgres_user, 'POSTGRES_PASSWORD': cfg.postgres_password}
+    if process_override is not None:
+        process['PYTHON_DOTENV_DISABLED'] = process_override
+    private_marker = 'root-only-fixture-not-for-distribution'
+    original = f'PRIVATE_FIXTURE_NOTE={private_marker}\n'
+    if root_disables:
+        original += 'PYTHON_DOTENV_DISABLED=yes\n'
+    (old_root / '.env').write_text(original)
+    path = tmp_path / 'capture.json'
+    capture.private_output(path, {'version': 1, 'boot': 'test-boot', 'environment': process,
+        'files': {'.env': original, 'data/settings.env': None}, 'root': str(old_root),
+        'root_id': [old_root.stat().st_dev, old_root.stat().st_ino],
+        'group': {r: [n, 999] for n, r in enumerate(sorted(capture.ROLES | {'supervisor'}), 300)},
+        'docker': None, 'code': capture.code_identity(old_root / 'backend')})
+    candidate = capture.read_capture(path).configuration
     with db.connect() as conn:
         conn.execute('INSERT INTO llm_usage_totals(id) VALUES (1)')
     assert _finish(db, cfg, _prepare(db, candidate, source='legacy_import'))['state'] == 'verified'
@@ -141,22 +176,47 @@ def test_export_then_rollback_preserve_newest_values_and_unrelated_history(maint
         changed = BusinessConfigurationRepository(app_db).update({
             'report_data_cache_seconds': 0, 'file_http_cookie': "fixture-'$-cookie",
         }, updated_by='fixture-admin')
-    result = _rollback(db, cfg, Namespace(output=tmp_path / 'export', rollback_schema=False,
-                                          confirm_stopped=False), lambda: None)
-    assert result == {'state': 'exported', 'revision': changed.revision}
-    target = tmp_path / 'rollback'
-    result = _rollback(db, cfg, Namespace(output=target, rollback_schema=True,
-                                          confirm_stopped=True), lambda: None)
-    assert result == {'state': 'rolled_back', 'revision': changed.revision}
-    assert (target / 'data/settings.env').stat().st_mode & 0o777 == 0o600
-    legacy = load_settings(target, {})
-    assert legacy.file_http_cookie == "fixture-'$-cookie"
-    assert legacy.report_data_cache_seconds == 0
-    assert legacy.postgres_database == cfg.postgres_database
-    with db.connect() as conn:
-        assert len(validate_predecessor_schema(conn)) == 16
-        assert conn.execute('SELECT id FROM llm_usage_totals').fetchall() == [{'id': 1}]
-        assert conn.execute("SELECT to_regclass('app_state.business_configuration') AS remaining").fetchone()['remaining'] is None
+    for key, value in {**process, 'PYTHON_DOTENV_DISABLED': 'true', 'POSTGRES_USER': maintenance.postgres_user,
+                       'POSTGRES_PASSWORD': maintenance.postgres_password}.items():
+        monkeypatch.setenv(key, value)
+
+    rejected = root_disables and process_override is None
+    for destructive in (False, True):
+        target = tmp_path / ('rollback' if destructive else 'export')
+        args = ['config-rollback', '--legacy-capture', str(path), '--output', str(target)]
+        if destructive:
+            args += ['--rollback-schema', '--confirm-stopped']
+        result = main(args)
+        stdout, stderr = capsys.readouterr()
+        assert private_marker not in stdout + stderr and cfg.postgres_password not in stdout + stderr
+        assert (old_root / '.env').read_text() == original and not (old_root / 'data/settings.env').exists()
+        if rejected:
+            assert result == 1 and '不会读取导出的运行文件' in stderr
+            assert not target.exists()
+        else:
+            assert result == 0, stderr
+            assert json.loads(stdout) == {'state': 'rolled_back' if destructive else 'exported',
+                                          'revision': changed.revision}
+            assert not (target / '.env').exists()
+            runtime_file = target / 'data/settings.env'
+            assert runtime_file.stat().st_mode & 0o777 == 0o600
+            assert all(private_marker not in f.read_text() for f in target.rglob('*') if f.is_file())
+            # Reinstall only into a synthetic copy of the old deployment.
+            replay = tmp_path / ('restore-' + target.name)
+            (replay / 'data').mkdir(parents=True)
+            (replay / '.env').write_text(original)
+            shutil.copyfile(runtime_file, replay / 'data/settings.env')
+            legacy = load_settings(replay, process)
+            assert legacy.file_http_cookie == "fixture-'$-cookie" and legacy.report_data_cache_seconds == 0
+            assert legacy.postgres_database == cfg.postgres_database
+        with db.connect() as conn:
+            assert conn.execute('SELECT id FROM llm_usage_totals').fetchall() == [{'id': 1}]
+            if destructive and not rejected:
+                assert len(validate_predecessor_schema(conn)) == 16
+                assert conn.execute("SELECT to_regclass('app_state.business_configuration') AS remaining").fetchone()['remaining'] is None
+            else:
+                assert BusinessConfigurationRepository(db, connection=conn).read() == changed
+                assert conn.execute('SELECT count(*) AS n FROM _postgres_schema_migrations').fetchone()['n'] == 17
     with PostgresDatabase(cfg) as app_db:
         app_db.check_runtime()
 
@@ -203,7 +263,8 @@ def test_production_repository_rejects_invalid_changes_without_changing_revision
         repo = BusinessConfigurationRepository(runtime)
         before = repo.read()
         for patch in ({'data_source_mode': ''}, {'report_data_cache_seconds': -1},
-                      {'leadership_report_reconcile_hour': 24}):
+                      {'leadership_report_reconcile_hour': 24}, {'auth_session_hours': -1},
+                      {'auth_session_hours': 10**20}, {'energy_max_gap_seconds': -1}):
             with pytest.raises(BusinessConfigurationError):
                 repo.update(patch, updated_by='fixture')
             assert repo.read() == before
@@ -257,3 +318,22 @@ def test_explicit_recovery_archives_raw_pending_row_and_protects_verified_and_hi
         _recover_pending(db, corrected, tmp_path / 'must-not-exist', source='legacy_import', deployment=cfg)
     with db.connect() as conn:
         assert conn.execute('SELECT id FROM llm_usage_totals').fetchall() == [{'id': 1}]
+
+
+@pytest.mark.parametrize('gap', [0, 3601])
+def test_stored_task_gap_does_not_disable_real_period_report(maintenance_pair, tmp_path, gap):
+    from app.modules.energy.periods import EnergyPeriodService
+    from app.modules.energy.repository import EnergyReportRepository
+    from tests.line_fixtures import configuration, line_settings
+
+    db, cfg, _ = maintenance_pair
+    old = configuration(tmp_path, real=True, energy_api_enabled=True, energy_api_base_url='https://meter.example',
+                        energy_api_username='fixture', energy_api_password='fixture-only', energy_max_gap_seconds=gap)
+    candidate = BusinessConfiguration.from_settings(old)
+    _finish(db, cfg, _prepare(db, candidate, source='legacy_import', deployment=old))
+    with PostgresDatabase(cfg) as runtime:
+        restored = BusinessConfigurationRepository(runtime, deployment=old).read().configuration.to_settings(old)
+        reports = [EnergyPeriodService(line_settings(base), EnergyReportRepository(runtime)) for base in (old, restored)]
+        assert all(report.configuration_error() is None for report in reports)
+        assert reports[0].source_key == reports[1].source_key
+        assert restored.energy_max_gap_seconds == gap
