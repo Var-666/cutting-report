@@ -25,7 +25,8 @@ FIXED = {*LOCK, '.env.example', 'scripts/manage_postgres.py', 'scripts/configura
          'scripts/legacy_configuration_capture.py', 'scripts/postgres/grant_runtime.sql',
          'scripts/postgres/10-roles.sql', 'backend/tests/rehearsal/p5_inside.py'}
 # Only these known strings may leave the isolated process on failure.
-SAFE = {'supervisor exited: four roles', 'readiness timeout: four roles', 'readiness timeout: legacy diagnostics',
+SAFE = {'unexpected later business records', 'unexpected archive entry type', 'invalid restore target',
+        'restored volume content or metadata mismatch', 'private fixture not restored', 'pre-upgrade saved config mismatch','supervisor exited: four roles', 'readiness timeout: four roles', 'readiness timeout: legacy diagnostics',
         'supervisor did not drain', 'compatible history mismatch', 'isolated MySQL binding mismatch',
         'saved MySQL credential rejected', 'ordinary readiness did not verify expected schema and revision',
         'restored saved config mismatch', 'unexpected root file in export', 'old schema is not exact 016',
@@ -144,10 +145,10 @@ def rehearse(args):
             docker('exec', '-i', pg, 'psql', '-X', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres', '-d', db, input=data, stage="bootstrap: provision isolated roles")
         with tarfile.open(fileobj=io.BytesIO(new), mode='r:gz') as tar:
             sql('postgres', tar.extractfile('scripts/postgres/10-roles.sql').read())
-        for name in ('p5_fresh', 'p5_upgrade', 'p5_restore'):
+        for name in ('p5_fresh', 'p5_upgrade', 'p5_restore', 'p5_restore_before'):
             docker('exec', pg, 'createdb', '-U', 'postgres', '-O', 'cutting_migrator',
-                   *(('-T', 'postgres') if name != 'p5_restore' else ()), name, stage='bootstrap: create ' + name)
-        for name, content in (('old', old), ('new', new)):
+                   *(('-T', 'postgres') if name in ('p5_fresh', 'p5_upgrade') else ()), name, stage='bootstrap: create ' + name)
+        for name, content in (('old', old), ('new', new), ('restored-old', old)):
             root = BASE + '/' + name
             docker('exec', app, 'mkdir', '-m', '700', '-p', root, stage=name + ': create staging directory')
             docker('exec', '-i', app, 'tar', '-xzf' if name == 'new' else '-xf', '-', '-C', root, input=content, stage=name + ': extract reviewed archive')
@@ -172,9 +173,17 @@ def rehearse(args):
             return dest
         phase('fresh')
         phase('upgrade')
-        dump('before')
-        print('before: dump archive catalog readable (not restored)', flush=True)
+        before = dump('before')
+        archive = BASE + '/private/app-files.tgz'
+        docker('exec', '--user', '0:0', app, 'sh', '-ec',
+               'umask 077; tar -czf "$1" -C "$2" data reports logs', 'tar', archive, BASE + '/old',
+               stage='before: archive app files')
         phase('cutover')
+        docker('exec', pg, 'pg_restore', '--exit-on-error', '--single-transaction', '-U', 'postgres',
+               '-d', 'p5_restore_before', before, stage='before: restore independent database')
+        docker('exec', '--user', '0:0', app, 'tar', '--numeric-owner', '-xzpf', archive, '-C', BASE + '/restored-old',
+               stage='before: restore independent app files')
+        phase('restored-before')
         after = dump('after')
         docker('exec', pg, 'pg_restore', '--exit-on-error', '--single-transaction', '-U', 'postgres', '-d', 'p5_restore', after, stage='after: restore independent database')
         phase('restored')

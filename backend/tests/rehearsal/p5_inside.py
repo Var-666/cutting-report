@@ -1,6 +1,7 @@
 """Run only inside the dedicated, isolated P5 container prepared by p5_release.py."""
 from __future__ import annotations
 
+import hashlib
 import http.cookiejar
 import json
 import os
@@ -9,6 +10,7 @@ import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -20,8 +22,11 @@ import psycopg
 
 BASE = Path('/tmp/cutting-p5')
 OLD, NEW, PRIVATE = (BASE / key for key in ('old', 'new', 'private'))
+RESTORED_OLD = BASE / 'restored-old'
+VOLUMES = ('data', 'reports', 'logs')
 PYTHON = sys.executable
-DB = {'fresh': 'p5_fresh', 'upgrade': 'p5_upgrade', 'rollback': 'p5_upgrade', 'restored': 'p5_restore'}
+DB = {'fresh': 'p5_fresh', 'upgrade': 'p5_upgrade', 'rollback': 'p5_upgrade', 'restored': 'p5_restore',
+      'restored-before': 'p5_restore_before'}
 
 
 class RehearsalError(Exception):
@@ -134,10 +139,12 @@ def write_business(client, mark):
     api(client, 'automation/schedules/' + saved['schedule_id'], {'enabled': False}, 'PATCH')
 
 
-def check_records(client):
+def check_records(client, *, before_only=False):
     users = {v['username'] for v in api(client, 'auth/users')['data']['items']}
     schedules = {v['name']: v['enabled'] for v in api(client, 'automation/schedules')['data']['items']}
-    for mark in ('p5-before', 'p5-after'):
+    if before_only:
+        need('p5-after' not in users and 'p5-after' not in schedules, 'unexpected later business records')
+    for mark in (('p5-before',) if before_only else ('p5-before', 'p5-after')):
         need(mark in users and schedules.get(mark) is False, 'compatible history mismatch')
 
 
@@ -172,23 +179,23 @@ def check_saved_weld(db):
     check_weld(entries)
 
 
-def prepare(db, fresh):
-    app = environment(OLD, db, 'cutting_app')
-    if not (OLD / '.env').exists():
+def prepare(db, fresh, root=OLD):
+    app = environment(root, db, 'cutting_app')
+    if not (root / '.env').exists():
         # Ship only public v2 template objects, never a developer's .env or private material.
         from dotenv import dotenv_values
-        sample = dotenv_values(OLD / '.env.example', interpolate=False)
+        sample = dotenv_values(root / '.env.example', interpolate=False)
         entries = json.loads(sample['DATABASE_SOURCES_JSON'])
         for entry in entries:
             if entry['engine'] == 'mysql':
                 entry.update(host='p5-mysql', port=3306, database='p5_weld', username='p5_reader',
                              password=secrets['weld'], enabled=False)
-        private(OLD / '.env', "APP_DATA_SOURCE_MODE=demo\nPRODUCTION_LINES_JSON='" + sample['PRODUCTION_LINES_JSON']
+        private(root / '.env', "APP_DATA_SOURCE_MODE=demo\nPRODUCTION_LINES_JSON='" + sample['PRODUCTION_LINES_JSON']
                 + "'\nDATABASE_SOURCES_JSON='" + json.dumps(entries) + "'\n")
     if fresh:
         from app.configuration_loader import load_settings
         from app.models.business_configuration import BusinessConfiguration
-        target = BusinessConfiguration.from_settings(load_settings(OLD, app))
+        target = BusinessConfiguration.from_settings(load_settings(root, app))
         private(PRIVATE / 'manifest', json.dumps(target.to_storage()))
         private(PRIVATE / 'app-password', secrets['cutting_app'])
 
@@ -197,6 +204,35 @@ def ready(db, revision):
     result = cli(NEW, environment(NEW, db, 'cutting_app'), 'readiness')
     need(result == {'schema': '017_business_configuration', 'revision': revision},
          'ordinary readiness did not verify expected schema and revision')
+
+
+def file_snapshot(root):
+    result = {}
+    for name in VOLUMES:
+        directory = root / name
+        for path in (directory, *directory.rglob('*')):
+            info = path.lstat()
+            need(stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode), 'unexpected archive entry type')
+            digest = hashlib.sha256(path.read_bytes()).digest() if path.is_file() else None
+            result[path.relative_to(root)] = (info.st_mode, info.st_uid, info.st_gid, digest)
+    return result
+
+
+def restored_before(db):
+    need(os.geteuid() != 0 and not (RESTORED_OLD / '.env').exists(), 'invalid restore target')
+    need(file_snapshot(RESTORED_OLD) == file_snapshot(OLD), 'restored volume content or metadata mismatch')
+    for name in VOLUMES:
+        entry = RESTORED_OLD / name / 'p5-private-fixture'
+        need(entry.stat().st_uid == os.geteuid() and stat.S_IMODE(entry.stat().st_mode) == 0o600
+             and entry.read_text() == name + ':before', 'private fixture not restored')
+    # The deployment environment is provisioned independently; it is not part of app-files.tgz.
+    prepare(db, False, RESTORED_OLD)
+    rows = cli(RESTORED_OLD, environment(RESTORED_OLD, db, 'cutting_app'), 'status')['postgres_versions']
+    need(len(rows) == 16 and rows[-1]['version'] == '016_automation_report_window', 'old schema is not exact 016')
+    with running(RESTORED_OLD, db) as (client, _):
+        login(client)
+        check_records(client, before_only=True)
+        need(read_cache(client) == 203, 'pre-upgrade saved config mismatch')
 
 
 def exercise(phase):
@@ -227,6 +263,11 @@ def exercise(phase):
             cli(NEW, maint, 'config-capture', '--supervisor-pid', str(pid), '--startup-evidence', PRIVATE / 'startup',
                 '--diagnostics', PRIVATE / 'diagnostics', '--output', archive)
             cli(NEW, maint, 'config-precheck', '--legacy-capture', archive)
+        for name in VOLUMES:
+            private(OLD / name / 'p5-private-fixture', name + ':before')
+        return
+    if phase == 'restored-before':
+        restored_before(db)
         return
     if phase == 'restored':
         ready(db, 3)
