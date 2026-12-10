@@ -11,7 +11,7 @@ import signal
 import subprocess
 import threading
 from tempfile import TemporaryDirectory
-from contextlib import contextmanager, suppress
+from contextlib import ExitStack, contextmanager, suppress
 from hashlib import file_digest
 from time import monotonic
 
@@ -101,8 +101,8 @@ class PdfService:
             raise ValueError("PDF 排队期限必须在 0 到 300 秒之间")
         if operation_timeout_seconds is not None and not 1 <= operation_timeout_seconds <= 1800:
             raise ValueError("PDF 渲染期限必须在 1 到 1800 秒之间")
-        self._lock = threading.Lock()
-        self._slots = threading.BoundedSemaphore(max_waiters + 1)
+        self._lock = threading.Lock() if coordination_path is None else None
+        self._slots = threading.BoundedSemaphore(max_waiters + 1) if coordination_path is None else None
         self._admission_count = max_waiters + 1
         self.queue_timeout_seconds = queue_timeout_seconds
         self.operation_timeout_seconds = operation_timeout_seconds
@@ -116,49 +116,35 @@ class PdfService:
     @contextmanager
     def _render_slot(self):
         self._check_cancelled()
-        if not self._slots.acquire(blocking=False):
-            raise PdfRenderError("PDF 生成队列已满，请稍后重试。")
-        process_admission = None
-        if self.coordination_path:
-            try:
+        with ExitStack() as permits:
+            if self.coordination_path is not None:
                 for index in range(self._admission_count):
                     candidate = FileLock(self.coordination_path.with_name(f"pdf-admission-{index}.lock"))
                     if candidate.acquire(blocking=False):
-                        process_admission = candidate
+                        permits.callback(candidate.release)
                         break
-                if process_admission is None:
+                else:
                     raise PdfRenderError("PDF 生成队列已满，请稍后重试。")
-            except BaseException:
-                self._slots.release()
-                raise
-        acquired = False
-        process_lock = FileLock(self.coordination_path) if self.coordination_path else None
-        deadline = monotonic() + self.queue_timeout_seconds
-        try:
+                render_lock = FileLock(self.coordination_path)
+            else:
+                assert self._slots is not None and self._lock is not None
+                if not self._slots.acquire(blocking=False):
+                    raise PdfRenderError("PDF 生成队列已满，请稍后重试。")
+                permits.callback(self._slots.release)
+                render_lock = self._lock
+
+            deadline = monotonic() + self.queue_timeout_seconds
             while True:
                 self._check_cancelled()
                 remaining = deadline - monotonic()
                 if remaining <= 0:
                     raise PdfRenderError("PDF 生成排队超时，请稍后重试。")
-                if self._lock.acquire(timeout=min(0.1, remaining)):
-                    acquired = True
+                if render_lock.acquire(blocking=False):
+                    permits.callback(render_lock.release)
                     self._check_cancelled()
-                    if process_lock is not None:
-                        while not process_lock.acquire(blocking=False):
-                            self._check_cancelled()
-                            if monotonic() >= deadline:
-                                raise PdfRenderError("PDF 生成排队超时，请稍后重试。")
-                            threading.Event().wait(0.1)
                     yield
                     return
-        finally:
-            if process_lock:
-                process_lock.release()
-            if process_admission:
-                process_admission.release()
-            if acquired:
-                self._lock.release()
-            self._slots.release()
+                threading.Event().wait(min(0.05, remaining))
 
     def render(self, html_path: Path) -> Path:
         self._check_cancelled()

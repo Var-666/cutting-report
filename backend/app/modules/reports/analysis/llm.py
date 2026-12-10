@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import logging
 import re
-import threading
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime, timezone
@@ -81,65 +80,6 @@ def background_llm_work():
         _BACKGROUND_LLM.reset(token)
 
 
-class _LlmCapacity:
-    def __init__(self) -> None:
-        self._condition = threading.Condition()
-        self._active = 0
-        self._background_active = 0
-        self._foreground_waiting = 0
-
-    def acquire(self, settings: Settings, *, background: bool) -> bool:
-        deadline = monotonic() + analysis_queue_remaining(settings)
-        priority = _GENERATION_PRIORITY.get()
-        registered_foreground = False
-        try:
-            while True:
-                ensure_time_remaining()
-                request_id = current_request_id.get()
-                if sql_request_cancellations.is_cancelled(request_id):
-                    raise SqlRequestCancelled("智能分析请求已取消")
-                remaining = deadline - monotonic()
-                if remaining <= 0:
-                    raise AnalysisCapacityError("智能分析排队超时，请稍后重试。")
-                report_remaining = remaining_seconds()
-                if report_remaining is not None:
-                    remaining = min(remaining, max(0.001, report_remaining))
-                with self._condition:
-                    effective_background = background and not (priority and priority.is_set())
-                    if registered_foreground != (not effective_background):
-                        self._foreground_waiting += -1 if registered_foreground else 1
-                        registered_foreground = not effective_background
-                        self._condition.notify_all()
-                    # With a single configured slot, priority still applies but
-                    # an already running request cannot be preempted.
-                    background_available = (
-                        self._background_active < max(1, settings.llm_max_concurrent // 2)
-                        and self._foreground_waiting == 0
-                    )
-                    if self._active < settings.llm_max_concurrent and (not effective_background or background_available):
-                        self._active += 1
-                        if effective_background:
-                            self._background_active += 1
-                        analysis_observation(promoted=background and not effective_background)
-                        return effective_background
-                    self._condition.wait(timeout=min(0.1, remaining))
-        finally:
-            if registered_foreground:
-                with self._condition:
-                    self._foreground_waiting -= 1
-                    self._condition.notify_all()
-
-    def release(self, *, background: bool) -> None:
-        with self._condition:
-            self._active -= 1
-            if background:
-                self._background_active -= 1
-            self._condition.notify_all()
-
-
-_LLM_CAPACITY = _LlmCapacity()
-
-
 @contextmanager
 def llm_capacity(settings: Settings, database: PostgresDatabase):
     background = _BACKGROUND_LLM.get()
@@ -147,16 +87,9 @@ def llm_capacity(settings: Settings, database: PostgresDatabase):
     with model_slot(settings, database, background=background, promoted=lambda: bool(priority and priority.is_set()),
                     budget=analysis_queue_remaining(settings)) as slot:
         with analysis_stage("capacity_wait"):
-            admitted_background = _LLM_CAPACITY.acquire(settings, background=background)
-            try:
-                slot.acquire()
-            except BaseException:
-                _LLM_CAPACITY.release(background=admitted_background)
-                raise
-        try:
-            yield
-        finally:
-            _LLM_CAPACITY.release(background=admitted_background)
+            promoted = slot.acquire()
+            analysis_observation(promoted=promoted)
+        yield
 
 
 def post_llm_json(

@@ -5,26 +5,24 @@ from zoneinfo import ZoneInfo
 from app.modules.cutting.current_refresh import CurrentReportRefreshWorker
 from app.modules.cutting.leadership_refresh import LeadershipRefreshWorker
 from app.modules.alarms.worker import AlarmWorker
-from app.modules.reports.analysis.llm import _LlmCapacity, llm_capacity
+from app.core.process_lock import FileLock
+from app.modules.reports.analysis.llm import llm_capacity
 
 
 from tests.current_report_refresh_fixtures import TODAY
 
 
 def test_automatic_report_and_alarm_consumers_use_background_capacity_then_restore_foreground(state_database, tmp_path, monkeypatch):
-    class Capacity(_LlmCapacity):
-        def acquire(self, settings, *, background):
-            calls.append(background)
-            return super().acquire(settings, background=background)
-
     calls = []
-    monkeypatch.setattr('app.modules.reports.analysis.llm._LLM_CAPACITY', Capacity())
     settings = SimpleNamespace(data_dir=tmp_path, llm_enabled=True, llm_max_concurrent=4, llm_queue_timeout_seconds=1,
                                timezone='Asia/Shanghai', alarm_monitor_interval_seconds=300)
 
     def analyze(*args, **kwargs):
         with llm_capacity(settings, database=state_database):
-            pass
+            probe = FileLock(tmp_path / '.coordination' / 'background-0.lock')
+            available = probe.acquire(blocking=False)
+            probe.release()
+            calls.append(not available)
 
     current = CurrentReportRefreshWorker(settings, SimpleNamespace(latest_production_date=lambda *a, **k: TODAY),
                                          None, None, None)

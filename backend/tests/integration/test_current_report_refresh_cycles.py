@@ -5,6 +5,7 @@ from threading import Event, Lock
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 import httpx
+from app.core.process_lock import FileLock
 from app.config import Settings
 from app.database.llm_usage import LlmUsageRepository
 from app.modules.reports.repository import MetadataRepository
@@ -14,16 +15,14 @@ from app.modules.reports.analysis.service import ReportAnalysisService
 from app.modules.cutting.current_refresh import CurrentReportRefreshWorker
 from app.modules.cutting.leadership_refresh import LeadershipRefreshWorker
 from app.workers.parallel_analysis import ParallelAnalysisTasks
-from app.modules.reports.analysis.llm import _LlmCapacity, llm_capacity
+from app.modules.reports.analysis.llm import llm_capacity
 
 
 from tests.current_report_refresh_fixtures import TODAY
 
 
 @pytest.mark.parametrize("limit", [4, 10])
-def test_periodic_analysis_can_use_shared_capacity_beyond_background_quota_and_releases_it(state_database, tmp_path, monkeypatch, limit):
-    capacity = _LlmCapacity()
-    monkeypatch.setattr("app.modules.reports.analysis.llm._LLM_CAPACITY", capacity)
+def test_periodic_analysis_can_use_shared_capacity_beyond_background_quota_and_releases_it(state_database, tmp_path, limit):
     settings = SimpleNamespace(data_dir=tmp_path, llm_max_concurrent=limit, llm_queue_timeout_seconds=2)
     entered, release = Event(), Event()
     lock = Lock()
@@ -40,11 +39,14 @@ def test_periodic_analysis_can_use_shared_capacity_beyond_background_quota_and_r
         for _ in range(limit):
             runner.start(analyze)
         assert entered.wait(1), "fixed-cadence analysis must be able to use the whole shared model pool"
-        assert capacity._active == limit
+        for index in range(limit):
+            assert not FileLock(tmp_path / ".coordination" / f"model-{index}.lock").acquire(blocking=False)
     finally:
         release.set()
         runner.stop()
-    assert capacity._active == capacity._background_active == 0
+    for index in range(limit):
+        with FileLock(tmp_path / ".coordination" / f"model-{index}.lock"):
+            pass
     runner.start(analyze)
     assert len(calls) == limit, "shutdown must reject new scheduled model requests"
 
