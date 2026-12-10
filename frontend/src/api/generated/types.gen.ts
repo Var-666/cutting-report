@@ -2829,6 +2829,10 @@ export type CuttingCatalog = {
      */
     title: string;
     /**
+     * Is Project Root
+     */
+    is_project_root?: boolean | null;
+    /**
      * Catalog Type
      */
     catalog_type?: string | number | null;
@@ -6001,6 +6005,10 @@ export type PdmCatalogFileCreate = {
      * Document No
      */
     document_no: string;
+    /**
+     * Ship No
+     */
+    ship_no: string | null;
     /**
      * Catalog Path
      */
@@ -10808,10 +10816,6 @@ export type CatalogFilesApiV1IntegrationsPdmFilesPatchErrors = {
      * Validation Error
      */
     422: HttpValidationError;
-    /**
-     * PDM project source unavailable
-     */
-    503: unknown;
 };
 
 export type CatalogFilesApiV1IntegrationsPdmFilesPatchError = CatalogFilesApiV1IntegrationsPdmFilesPatchErrors[keyof CatalogFilesApiV1IntegrationsPdmFilesPatchErrors];

@@ -127,21 +127,24 @@ def _project_directories(connection: StateConnection, project_id: str) -> tuple[
     project = connection.execute('SELECT project_name FROM pdm_catalog_projects WHERE project_id=%s', (project_id,)).fetchone()
     if project is None:
         raise CatalogSnapshotConflict(f'PROJECT_NOT_IN_CATALOG:{project_id}')
-    rows = connection.execute('SELECT catalog_id, parent_id, title FROM pdm_catalog_directories WHERE project_id=%s',
-                              (project_id,)).fetchall()
+    rows = connection.execute("""
+        SELECT catalog_id, parent_id, title, payload->'is_project_root' AS is_project_root
+        FROM pdm_catalog_directories WHERE project_id=%s
+    """, (project_id,)).fetchall()
     index: DirectoryIndex = {}
-    roots: list[tuple[str, str]] = []
+    roots: list[tuple[str, str, bool | None]] = []
     for row in rows:
         catalog_id: str = row['catalog_id']
         parent_id: str | None = row['parent_id']
         title: str = row['title'].strip()
         index.setdefault((parent_id, title), []).append(catalog_id)
         if parent_id is None:
-            roots.append((catalog_id, title))
+            roots.append((catalog_id, title, row['is_project_root']))
     # The file browser hides a single project-named root when it has children.
-    if len(roots) == 1 and roots[0][1] == project['project_name'].strip():
-        root_id = roots[0][0]
-        if any(parent_id == root_id for parent_id, _ in index):
+    if len(roots) == 1:
+        root_id, title, is_project_root = roots[0]
+        if (is_project_root is not False and title == project['project_name'].strip()
+                and any(parent_id == root_id for parent_id, _ in index)):
             return root_id, index
     return None, index
 
@@ -162,7 +165,7 @@ def _create_files(connection: StateConnection, creations: list[CatalogFileCreati
             if not siblings:
                 new_id = uuid4().hex
                 directories.append({'project_id': item.project_id, 'catalog_id': new_id,
-                                    'parent_id': catalog_id, 'title': title})
+                                    'parent_id': catalog_id, 'title': title, 'is_project_root': False})
                 index[key] = siblings = [new_id]
             catalog_id = siblings[0]
         files.append({**item.payload, 'project_id': item.project_id, 'catalog_id': catalog_id,
@@ -216,18 +219,6 @@ class PostgresPdmCatalogRepository(PostgresRepository):
             _insert_directories(connection, directories)
             _insert_files(connection, files)
             connection.execute('INSERT INTO pdm_catalog_snapshots VALUES (%s,%s,%s)', (snapshot_id, revision, payload_hash))
-
-    def projects_to_import(self, project_ids: list[str]) -> list[str]:
-        if not project_ids:
-            return []
-        with self.connect() as connection:
-            rows = connection.execute('''
-                SELECT requested.project_id
-                FROM unnest(%s::text[]) AS requested(project_id)
-                WHERE EXISTS (SELECT 1 FROM pdm_catalog_snapshots)
-                  AND NOT EXISTS (SELECT 1 FROM pdm_catalog_projects p WHERE p.project_id=requested.project_id)
-            ''', (project_ids,)).fetchall()
-            return [row['project_id'] for row in rows]
 
     def apply_file_changes(self, request_id: str, payload_hash: str, creations: list[CatalogFileCreation],
                            replacements: list[CatalogFileReplacement], projects: list[dict[str, object]]) -> None:

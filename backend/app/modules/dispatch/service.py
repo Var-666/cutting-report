@@ -335,9 +335,12 @@ class CuttingDispatchService:
                 raise CuttingDispatchError("系统已保存文件与PDM当前路径不一致，请重新保存")
         project = next((item for item in self.pdm.list_projects("", 100) if str(item["project_id"]) == str(file_item["project_id"])), None)
         project_name = raw_file.get("project_name") or (project.get("project_name") if project else None)
-        path_titles = [node["title"] for node in build_catalog_path(self.pdm, raw_file)]
+        catalog_path = build_catalog_path(self.pdm, raw_file, include_project_root=True)
         project_title = project_name or raw_file.get("ship_no")
-        if project_title and (not path_titles or path_titles[0] != project_title):
+        path_titles = [node["title"] for node in catalog_path]
+        if project_title and (
+            not catalog_path or catalog_path[0]["title"] != project_title or catalog_path[0].get("is_project_root") is False
+        ):
             path_titles.insert(0, project_title)
         dispatch, created = self.dispatches.create_unless_active(
             {

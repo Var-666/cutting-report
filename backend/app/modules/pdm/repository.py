@@ -228,11 +228,6 @@ class SqlServerPdmRepository:
         ''', ())
         return projects, directories, files
 
-    def projects_by_id(self, project_ids: list[str]) -> list[dict[str, Any]]:
-        markers = ', '.join('?' for _ in project_ids)
-        return self._fetch_all(f'{self.PROJECT_SELECT} WHERE CONVERT(nvarchar(128), ID) IN ({markers})',
-                               tuple(project_ids))
-
     def list_projects(self, keyword: str = "", limit: int = 100) -> list[dict[str, Any]]:
         cleaned = keyword.strip()
         pattern = f"%{cleaned}%"

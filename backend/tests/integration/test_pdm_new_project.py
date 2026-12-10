@@ -3,7 +3,6 @@ import pytest
 
 from app.api.auth import require_admin
 from app.database.pdm_catalog import PostgresPdmCatalogRepository
-from app.database.sqlserver import SqlServerClient, SqlServerConfigurationError
 from app.main import create_app
 from app.modules.cutting.pdm_catalog import publish_catalog_snapshot
 from app.modules.cutting.pdm_catalog_contracts import PdmCatalogSnapshotRequest
@@ -18,9 +17,7 @@ CUTTING_API = '/api/v1/cutting'
 @pytest.fixture
 def project_client(postgres_state, tmp_path):
     database, _, _ = postgres_state
-    settings = state_settings(configuration(
-        tmp_path, real=True, file_database_enabled=True, file_source_key='cutting-production',
-    ), postgres_state)
+    settings = state_settings(configuration(tmp_path), postgres_state)
     publish_catalog_snapshot(PostgresPdmCatalogRepository(settings, database),
         PdmCatalogSnapshotRequest.model_validate({
             'snapshot_id': 'initial', 'revision': 1, 'projects': [{
@@ -36,36 +33,23 @@ def project_client(postgres_state, tmp_path):
         yield client
 
 
-def file_to_create(project_id, document_id, path='船体/410S/板材/Gen指令'):
+def file_to_create(project_id, document_id, path='25000-9SS/船体/101C/板材/Gen指令', ship_no='CMYZ0189'):
     return {'operation': 'create', 'project_id': project_id, 'document_id': document_id,
-            'document_no': f'{document_id}.gen', 'catalog_path': path, 'new_version_id': 'PD001',
+            'document_no': f'{document_id}.gen', 'catalog_path': path, 'ship_no': ship_no, 'new_version_id': 'PD001',
             'file_path': f'{project_id}/{document_id}.gen', 'version': 'V'}
 
 
-def source_project(parameters):
-    assert parameters == ('P002',)
-    return [{'project_id': 'P002', 'project_name': '新船项目', 'ship_no': 'SHIP-002', 'state': '生效'}]
-
-
-def test_first_file_imports_the_project_and_its_directory_path(project_client, monkeypatch):
-    calls = []
-
-    def fetch(client, sql, parameters):
-        assert client.source == 'cutting-production'
-        assert 'dbo.BasicConfig_ProjectInfo' in sql
-        calls.append(parameters)
-        return source_project(parameters)
-
-    monkeypatch.setattr(SqlServerClient, 'fetch_all', fetch)
+def test_first_file_creates_the_project_and_its_directory_path_without_pdm_sql(project_client):
     for document_id in ('D001', 'D002'):
         result = project_client.patch(INCREMENT_API, json={
             'request_id': f'add-{document_id}', 'files': [file_to_create('P002', document_id)],
         })
         assert result.status_code == 200, result.text
-    assert calls == [('P002',)]
 
-    projects = project_client.get(f'{CUTTING_API}/projects', params={'keyword': 'SHIP-002'}).json()['data']['items']
-    assert [(row['project_id'], row['project_name']) for row in projects] == [('P002', '新船项目')]
+    projects = project_client.get(f'{CUTTING_API}/projects', params={'keyword': 'CMYZ0189'}).json()['data']['items']
+    assert [(row['project_id'], row['project_name'], row['ship_no']) for row in projects] == [
+        ('P002', '25000-9SS', 'CMYZ0189'),
+    ]
 
     tree = project_client.get(f'{CUTTING_API}/catalogs', params={'project_id': 'P002'}).json()['data']['tree']
     names = []
@@ -73,37 +57,77 @@ def test_first_file_imports_the_project_and_its_directory_path(project_client, m
         node, = tree
         names.append(node['title'])
         tree = node['children']
-    assert names == ['船体', '410S', '板材', 'Gen指令']
+    assert names == ['船体', '101C', '板材', 'Gen指令']
     files = project_client.get(f'{CUTTING_API}/files', params={
         'project_id': 'P002', 'catalog_id': node['catalog_id'],
     }).json()['data']['items']
     assert {file['document_id'] for file in files} == {'D001', 'D002'}
-    assert all(file['ship_no'] == 'SHIP-002' for file in files)
+    assert all(file['ship_no'] == 'CMYZ0189' for file in files)
 
 
-def test_conflicting_directory_rolls_back_new_project(project_client, monkeypatch):
-    monkeypatch.setattr(SqlServerClient, 'fetch_all', lambda _, sql, parameters: source_project(parameters))
+def test_conflicting_directory_rolls_back_new_project(project_client):
     result = project_client.patch(INCREMENT_API, json={'request_id': 'mixed-projects', 'files': [
-        file_to_create('P002', 'D001'), file_to_create('P001', 'D002', '重名目录'),
+        file_to_create('P002', 'D001'), file_to_create('P001', 'D002', 'Existing/重名目录'),
     ]})
     assert result.status_code == 409 and result.json()['detail'] == 'AMBIGUOUS_CATALOG_PATH:D002'
     projects = project_client.get(f'{CUTTING_API}/projects').json()['data']['items']
     assert [row['project_id'] for row in projects] == ['P001']
 
 
-@pytest.mark.parametrize(('unavailable', 'status', 'detail'), [
-    (False, 409, 'PROJECT_NOT_IN_CATALOG:P002'),
-    (True, 503, '无法读取 PDM 项目信息'),
-])
-def test_new_project_requires_readable_projects_in_pdm(project_client, monkeypatch, unavailable, status, detail):
-    def fetch(_, sql, parameters):
-        assert parameters == ('P002',)
-        if unavailable:
-            raise SqlServerConfigurationError('source unavailable')
-        return []
-
-    monkeypatch.setattr(SqlServerClient, 'fetch_all', fetch)
+def test_add_to_existing_project_retains_its_saved_name_and_ship_number(project_client):
     result = project_client.patch(INCREMENT_API, json={
-        'request_id': 'unavailable-project', 'files': [file_to_create('P002', 'D001')],
+        'request_id': 'existing', 'files': [file_to_create('P001', 'D001', '路径中的项目名/新目录')],
     })
-    assert result.status_code == status and result.json()['detail'] == detail
+    assert result.status_code == 200, result.text
+    project, = project_client.get(f'{CUTTING_API}/projects').json()['data']['items']
+    assert (project['project_name'], project['ship_no']) == ('Existing', 'SHIP-001')
+    file, = project_client.get(f'{CUTTING_API}/files', params={'project_id': 'P001'}).json()['data']['items']
+    assert file['catalog_title'] == '新目录'
+
+
+def test_directory_with_project_name_is_reused_across_batches(project_client):
+    path = '25000-9SS/25000-9SS/Gen指令'
+    for document_id in ('D001', 'D002'):
+        result = project_client.patch(INCREMENT_API, json={
+            'request_id': document_id, 'files': [file_to_create('P002', document_id, path, ship_no=None)],
+        })
+        assert result.status_code == 200, result.text
+
+    tree = project_client.get(f'{CUTTING_API}/catalogs', params={'project_id': 'P002'}).json()['data']['tree']
+    folder, = tree
+    assert (folder['title'], folder['is_project_root']) == ('25000-9SS', False)
+    leaf, = folder['children']
+    assert leaf['title'] == 'Gen指令' and not leaf['children']
+    files = project_client.get(f'{CUTTING_API}/files', params={
+        'project_id': 'P002', 'catalog_id': leaf['catalog_id'],
+    }).json()['data']['items']
+    assert {file['document_id'] for file in files} == {'D001', 'D002'}
+    assert all(file['ship_no'] is None for file in files)
+    app = project_client.app
+    runtime = app.state.runtime
+    admin = runtime.users.create_user(username='admin', display_name='Admin', password='test-admin-password',
+                                      role='admin', now='2026-11-24T09:00:00+08:00')
+    app.dependency_overrides[require_admin] = lambda: admin
+    draft = project_client.post(f'{CUTTING_API}/dispatches/batch', json={'machine_ip': '10.1.133.197', 'items': [
+        {key: files[0][key] for key in ('document_id', 'version_id', 'file_path')},
+    ]})
+    assert draft.status_code == 201, draft.text
+    assert draft.json()['data']['items'][0]['dispatch']['file_location'] == '25000-9SS / 25000-9SS / Gen指令'
+
+
+@pytest.mark.parametrize('path', ['25000-9SS', '25000-9SS//Gen指令'])
+def test_create_requires_project_and_directory_names(project_client, path):
+    result = project_client.patch(INCREMENT_API, json={
+        'request_id': 'invalid-path', 'files': [file_to_create('P002', 'D001', path)],
+    })
+    assert result.status_code == 422
+    assert result.json()['detail'][0]['loc'][-1] == 'catalog_path'
+
+
+def test_inconsistent_project_details_are_rejected_before_creating_any_files(project_client):
+    response = project_client.patch(INCREMENT_API, json={'request_id': 'inconsistent', 'files': [
+        file_to_create('P002', 'D001'), file_to_create('P002', 'D002', ship_no='OTHER'),
+    ]})
+    assert response.status_code == 422
+    projects = project_client.get(f'{CUTTING_API}/projects').json()['data']['items']
+    assert [row['project_id'] for row in projects] == ['P001']

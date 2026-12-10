@@ -213,8 +213,8 @@ def incremental_update(**details):
 
 def new_file(document_id='D003', project_id='P001', path='Hull/GEN/新增'):
     return {'operation': 'create', 'project_id': project_id, 'document_id': document_id,
-            'document_no': f'{document_id}.gen', 'catalog_path': path, 'new_version_id': 'generated-id',
-            'version': 'V', 'file_path': 'P001/GEN/file_A.gen'}
+            'document_no': f'{document_id}.gen', 'catalog_path': f'Alpha/{path}', 'new_version_id': 'generated-id',
+            'ship_no': 'CMIP-F001', 'version': 'V', 'file_path': 'P001/GEN/file_A.gen'}
 
 
 def test_increment_applies_mixed_operations_atomically_without_client_revision(postgres_state, tmp_path):

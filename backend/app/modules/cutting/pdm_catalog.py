@@ -7,11 +7,9 @@ from hashlib import sha256
 import json
 from uuid import UUID
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel
 
 from app.database.pdm_catalog import CatalogFileCreation, CatalogFileReplacement, PostgresPdmCatalogRepository
-from app.database.source_registry import DatabaseSourceRegistry
-from app.database.sqlserver import SqlServerClient, SqlServerConfigurationError
 from app.modules.cutting.pdm_catalog_contracts import (
     PdmCatalogDirectory, PdmCatalogFile, PdmCatalogFileCreate, PdmCatalogFileVersion,
     PdmCatalogFilesReceipt, PdmCatalogFilesRequest, PdmCatalogProject,
@@ -129,35 +127,11 @@ def _model_fields(row: dict[str, object], model: type[BaseModel]) -> dict[str, o
     return values
 
 
-def _read_new_projects(
-    repository: PostgresPdmCatalogRepository, sources: DatabaseSourceRegistry, project_ids: list[str],
-) -> list[dict[str, object]]:
-    missing = repository.projects_to_import(project_ids)
-    if not missing:
-        return []
-    settings = repository.settings
-    if not settings.file_database_enabled:
-        raise SqlServerConfigurationError('PDM 数据源未启用')
-    client = sources.client(settings.file_source_key)
-    if not isinstance(client, SqlServerClient):
-        raise SqlServerConfigurationError('PDM 数据源必须使用 SQL Server')
-    source = SqlServerPdmRepository(settings, client=client)
-    projects: list[dict[str, object]] = []
-    for row in source.projects_by_id(missing):
-        try:
-            project = PdmCatalogProject.model_validate({
-                **_model_fields(row, PdmCatalogProject), 'catalogs': [], 'files': [],
-            })
-        except ValidationError as error:
-            raise SqlServerConfigurationError('PDM 返还的项目资料不完整') from error
-        projects.append(project.model_dump(mode='json', exclude={'catalogs', 'files'}))
-    return projects
-
-
 def update_catalog_files(
-    repository: PostgresPdmCatalogRepository, update: PdmCatalogFilesRequest, sources: DatabaseSourceRegistry,
+    repository: PostgresPdmCatalogRepository, update: PdmCatalogFilesRequest,
 ) -> PdmCatalogFilesReceipt:
     document_ids: set[str] = set()
+    projects: dict[str, dict[str, object]] = {}
     creations: list[CatalogFileCreation] = []
     replacements: list[CatalogFileReplacement] = []
     for index, item in enumerate(update.files):
@@ -171,8 +145,14 @@ def update_catalog_files(
             mode='json', include=_DOCUMENT_DETAILS, exclude_unset=True,
         ))
         if isinstance(item, PdmCatalogFileCreate):
+            project_name, *directories = item.catalog_path.split('/')
+            project: dict[str, object] = {
+                'project_id': item.project_id, 'project_name': project_name, 'ship_no': item.ship_no,
+            }
+            if projects.setdefault(item.project_id, project) != project:
+                raise PdmCatalogValidationError(f'files[{index}]: inconsistent project name or ship number')
             creations.append(CatalogFileCreation(item.project_id, item.document_id, item.document_no,
-                                                 item.catalog_path.split('/'), payload))
+                                                 directories, payload))
         else:
             replacements.append(CatalogFileReplacement(item.project_id, item.document_id, item.old_version_id, payload))
 
@@ -181,7 +161,6 @@ def update_catalog_files(
         'files': [item.model_dump(mode='json', exclude=_DOCUMENT_DETAILS - item.model_fields_set)
                   for item in update.files],
     })
-    projects = _read_new_projects(repository, sources, sorted({item.project_id for item in creations}))
-    repository.apply_file_changes(update.request_id, fingerprint, creations, replacements, projects)
+    repository.apply_file_changes(update.request_id, fingerprint, creations, replacements, list(projects.values()))
     return PdmCatalogFilesReceipt(request_id=update.request_id, created_count=len(creations),
                                   updated_count=len(replacements))

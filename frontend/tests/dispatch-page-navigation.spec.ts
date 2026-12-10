@@ -93,6 +93,23 @@ test('a linked project is restored without duplicating its directory root; file 
   expect(page.router.currentRoute.value.query).toEqual({ project_id: 'P1', catalog_id: 'C-P1', keyword: '不存在', source: 'notice' })
 })
 
+test('a directory named after its project remains visible in the directory tree and current path', async () => {
+  const name = projects[0].project_name
+  const page = await open({
+    query: { project_id: 'P1', catalog_id: 'leaf' },
+    handlers: {
+      catalogs: () => response({ tree: [{
+        ...catalog('folder', name), is_project_root: false,
+        children: [{ ...catalog('leaf', 'Gen指令'), parent_id: 'folder' }],
+      }] }),
+    },
+  })
+  const tree = page.wrapper.get('[aria-label="PDM项目目录"]')
+  expect(tree.findAll('button').filter(button => button.text().includes(name))).toHaveLength(2)
+  expect(page.wrapper.get('.selected-directory strong').text()).toBe(`${name} / ${name} / Gen指令`)
+  expect(page.reads('files').at(-1)?.query.get('catalog_id')).toBe('leaf')
+})
+
 test('a shared file link restores a nested directory, format, keyword and result page without selecting files', async () => {
   const nested = { ...catalog('nested', '套料文件'), parent_id: 'root' }
   const page = await open({

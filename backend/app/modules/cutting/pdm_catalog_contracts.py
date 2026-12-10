@@ -89,15 +89,18 @@ class _CatalogFileChange(_CatalogPayload):
 class PdmCatalogFileCreate(_CatalogFileChange):
     operation: Literal['create']
     document_no: CatalogText
+    ship_no: CatalogText | None
     catalog_path: str
 
     @field_validator('catalog_path')
     @classmethod
     def validate_catalog_path(cls, value: str) -> str:
         parts = [part.strip() for part in value.split('/')]
+        if len(parts) < 2:
+            raise ValueError('catalog_path requires a project name followed by at least one directory')
         if any(not part or len(part) > 512 or any(ord(char) < 32 or ord(char) == 127 for char in part)
                for part in parts):
-            raise ValueError('catalog_path requires non-empty directory names of up to 512 characters')
+            raise ValueError('catalog_path requires non-empty names of up to 512 characters')
         return '/'.join(parts)
 
 
