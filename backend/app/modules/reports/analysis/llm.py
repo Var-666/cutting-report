@@ -82,10 +82,14 @@ def background_llm_work():
 
 @contextmanager
 def llm_capacity(settings: Settings, database: PostgresDatabase):
+    ensure_time_remaining()
+    budget = analysis_queue_remaining(settings)
+    if budget <= 0:
+        raise AnalysisCapacityError("智能分析排队超时，请稍后重试。")
     background = _BACKGROUND_LLM.get()
     priority = _GENERATION_PRIORITY.get()
     with model_slot(settings, database, background=background, promoted=lambda: bool(priority and priority.is_set()),
-                    budget=analysis_queue_remaining(settings)) as slot:
+                    budget=budget) as slot:
         with analysis_stage("capacity_wait"):
             promoted = slot.acquire()
             analysis_observation(promoted=promoted)

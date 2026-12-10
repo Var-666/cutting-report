@@ -56,9 +56,8 @@ def test_pdf_and_ai_release_welding_capacity_before_slow_processing(api, monkeyp
                 with anyio.fail_after(2):
                     while not entered.is_set():
                         await anyio.sleep(0.001)
-                assert pool._slots.acquire(blocking=False)
-                pool._slots.release()
-                assert not analysis_pool._slots.acquire(blocking=False)
+                assert pool.status()['executing'] == 0
+                assert analysis_pool.status()['executing'] == analysis_pool.limit
                 with anyio.fail_after(1):
                     response = await client.get(endpoint)
                 assert response.status_code == 200 and response.json()['data']['data_version'] == version
@@ -72,8 +71,7 @@ def test_pdf_and_ai_release_welding_capacity_before_slow_processing(api, monkeyp
                 assert result.headers['content-type'].startswith('text/html')
             else:
                 assert result.json()['data']['overview'] == 'ok'
-            assert analysis_pool._slots.acquire(blocking=False)
-            analysis_pool._slots.release()
+            assert analysis_pool.status()['executing'] == 0
     anyio.run(exercise)
 
 
