@@ -1,5 +1,7 @@
 # PDM 与产报系统接口文档
 
+第 1～4 节记录现有接口。[第 5 节](#5-pdm-增量对接设计待实现)是待实现的对接设计。
+
 ## 1. 接口使用步骤
 
 1. PDM 从内网调用，接口 URL 中的 `{产报服务地址}` 替换成 PDM 服务器能访问的产报地址。请求体为 UTF-8 JSON，请求头使用 `Content-Type: application/json`。
@@ -366,3 +368,145 @@ LEFT JOIN dbo.JDDR_PDM_NCDocumentVersion_Data AS v ON v.ID = f.VersionID;
 1. 首次全量推送后，选一个已知项目核对目录、文件和当前版本，再下载一份文件核对 FO 路径。
 2. 用一份可以替换的文件走完查询 V1、提交 V2、刷新清单。确认只有提交的文件更新到 V2。
 3. 用一份已经开切的文件检查查询返回 `2` 或 `3`，确认 PDM 保留旧版。
+
+## 5. PDM 增量对接设计（待实现）
+
+### 5.1 概述
+
+产报侧从已配置的 PDM SQL Server 只读导出项目、目录和文件版本，按现有全量发布流程首次入库。入库时使用同一版本的展示版本号和 FO 路径。双方以本次导入的文件版本及发布回执中的 `revision` 为增量起点。产报先完成新版接口联调，再发布首份清单。发布后派发页改读 PostgreSQL，实际文件继续从 FO 下载。
+
+PDM 日常调用两个接口。新增文件直接提交 `create`。已有文件换版时，先按文档 ID 和旧版 ID 查加工状态，确认可以换版后再提交 `update`。首次导入由产报侧执行。
+
+### 5.2 接口定义
+
+#### 5.2.1 查询旧版加工状态
+
+`POST /api/v1/integrations/pdm/processing-status`，请求体为 JSON。
+
+| 名称 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `files` | object[] | 是 | 每批 1～100 项 |
+| `files[].document_id` | string | 是 | PDM 文档 ID，对应 `PDM_DesignDocumentInfo.ID` |
+| `files[].old_version_id` | string | 是 | 要查询的旧版 ID，用数据库版本 ID |
+
+产报按 `document_id` 和 `old_version_id` 查找真实派发记录，用每条任务保存的实际上传文件名，结合目标机床及派发时间查询魔盒。无分段的任务和旧命名里的 `VV` 按当时保存的名称查询。同一版本有多次派发时分别检查，沿用状态归并优先级 `3 > 2 > 1 > 0`。已发现相关派发，但实际上传名缺失、结果待确认或加工记录无法唯一归属时，返回 `null`。能够确认有一次加工已结束时，返回 `3`。
+
+#### 5.2.2 新增文件与更新版本
+
+`PATCH /api/v1/integrations/pdm/files`，请求体为 JSON。
+
+| 名称 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `request_id` | string | 是 | PDM 生成的批次唯一编号 |
+| `revision` | integer | 是 | 当前生效序号加一 |
+| `files` | object[] | 是 | 每批 1～100 项，每个文档 ID 只能出现一次 |
+| `files[].operation` | string | 是 | `create` 新增文件，`update` 更新已有文件版本 |
+| `files[].project_id` | string | 是 | PDM 项目 ID，项目须已在产报清单中 |
+| `files[].document_id` | string | 是 | PDM 文档 ID |
+| `files[].document_no` | string | `create` | PDM 原文件名，含扩展名。换版时沿用已入库的文件名 |
+| `files[].catalog_path` | string | `create` | 从项目根开始的目录路径，例如 `船体/410S/板材/Gen指令`。换版时沿用已入库的目录 |
+| `files[].old_version_id` | string | `update` | 当前在产报生效的旧版 ID，与查询加工状态时传入的值一致 |
+| `files[].new_version_id` | string | 是 | 新增或换版后生效的版本 ID |
+| `files[].version` | string / null | 否 | 新版本的展示版本号，例如 `V2` |
+| `files[].file_path` | string | 是 | 新版本对应的 FO 相对路径 |
+
+- **新增文件。** 文档 ID 必须尚未入库。产报在指定项目下逐级定位 `catalog_path`，复用已有目录，创建缺失目录，并把文档挂到路径末级。调用方传可见的目录层级。对于首次导入时在页面隐藏的项目同名根节点，产报用该节点作为解析起点。同一个父目录下有多个同名目录时返回冲突。
+- **目录路径。** 路径层数随项目目录变化。产报先按 `/` 分层，再解码目录名中的 `%2F` 和 `%25`。例如 `船体/410S/钢板%2F薄板` 的末级目录名为 `钢板/薄板`。产报自行维护目录 ID 和父目录 ID。
+- **更新版本。** 文档必须属于请求中的项目，且当前版本必须等于 `old_version_id`。PDM 提交前按第 5.3 节的状态判断是否换版。产报写入时再次校验本地旧版派发状态，并将版本字段和 FO 路径更新为这次提交的值。
+- **整批提交。** 一批可同时包含 `create` 和 `update`。目录创建、文件写入和序号记录在同一事务中完成。任一条冲突时整批回滚。请求超时用原编号、序号和报文重试，已生效的请求返回原回执。修改报文时使用新编号。
+
+### 5.3 响应说明
+
+**加工状态查询**成功返回 HTTP `200`。响应的 `data` 按请求顺序返回，每项包含 `document_id`、`old_version_id` 和 `status`。状态无法判断时，该项还带 `error`。
+
+| 状态 | 含义 | PDM 处理方式 |
+| --- | --- | --- |
+| `0` | 查不到该文档和版本的派发记录 | 可以提交新版 |
+| `1` | 已派发，在有效查询范围内未找到开切记录 | 确认撤销后重新查询 |
+| `2` | 正在加工 | 保留旧版 |
+| `3` | 加工已结束 | 保留旧版 |
+| `null` | 本次无法确定 | 查看该项的 `error`，核实后再决定 |
+
+**文件增量更新**成功返回 HTTP `200`。两种成功响应的外层都包含 `success`、`data` 和用于追踪的 `request_id`。更新回执的 `data` 包含以下字段。
+
+| 字段 | 含义 |
+| --- | --- |
+| `request_id` | PDM 提交的批次编号 |
+| `revision` | 本次生效的清单序号 |
+| `created_count` | 新增文件数 |
+| `updated_count` | 更新文件数 |
+
+### 5.4 错误码说明
+
+| 场景 | 状态码或错误码 | 处理方式 |
+| --- | --- | --- |
+| 请求结构、操作字段或目录路径格式有误 | HTTP `422` | 按 `detail` 检查对应条目 |
+| 清单未初始化、序号过期或跳号、提交编号重复用于其他内容 | HTTP `409`，沿用 `FULL_SNAPSHOT_REQUIRED`、`STALE_REVISION`、`REVISION_GAP`、`SNAPSHOT_ID_CONFLICT` | 核对首次导入结果、上次成功序号及原报文 |
+| 新增时文档已存在 | HTTP `409`，`FILE_ALREADY_IN_CATALOG:<document_id>` | 核对当前清单和请求操作 |
+| 新增时路径的某一级存在同名目录歧义 | HTTP `409`，`AMBIGUOUS_CATALOG_PATH:<document_id>` | 核对项目下的目录关系 |
+| 更新时文档不在指定项目中，或旧版不匹配 | HTTP `409`，沿用 `FILE_NOT_IN_CATALOG:<document_id>`、`FILE_VERSION_CONFLICT:<document_id>` | 核对项目、文档及已生效版本 |
+| 旧版仍在派发、已有加工记录或派发结果待确认 | HTTP `409`，沿用 `OLD_DISPATCH_ACTIVE:<document_id>`、`OLD_VERSION_STARTED:<document_id>`、`OLD_DISPATCH_UNCONFIRMED:<document_id>` | 处理旧任务或保留旧版，再查询状态 |
+| 加工状态单项无法确认 | HTTP `200`，该项 `status: null`，沿用第 3.2 节的单项错误码 | 实际上传名缺失按 `HISTORY_INCOMPLETE` 处理，同批其他项照常返回 |
+
+### 5.5 调用示例
+
+先查询 `D001` 的 V1，实际派发名可能是 `CMGT0063_VV_GTHB010X7NI903.txt`。请求使用文档及版本 ID，产报内部读取实际上传名。
+
+```bash
+curl -X POST 'http://report-server:8088/api/v1/integrations/pdm/processing-status' \
+  -H 'Content-Type: application/json' \
+  --data '{"files":[{"document_id":"D001","old_version_id":"VER-001"}]}'
+```
+
+```json
+{
+  "success": true,
+  "data": [{"document_id": "D001", "old_version_id": "VER-001", "status": 0}],
+  "request_id": "req-pdm-status-001"
+}
+```
+
+假设首次清单序号为 `1`，且已确认 `D001` 的 V1 可以换版，本次新增 `D002` 并把 `D001` 更新到 V2。
+
+```bash
+curl -X PATCH 'http://report-server:8088/api/v1/integrations/pdm/files' \
+  -H 'Content-Type: application/json' \
+  --data '{
+    "request_id": "pdm-update-002",
+    "revision": 2,
+    "files": [
+      {
+        "operation": "create",
+        "project_id": "P001",
+        "document_id": "D002",
+        "document_no": "Z410S080A002.gen",
+        "catalog_path": "船体/410S/板材/Gen指令",
+        "new_version_id": "VER-003",
+        "version": "V1",
+        "file_path": "P001/410S/GEN/Z410S080A002_V1.gen"
+      },
+      {
+        "operation": "update",
+        "project_id": "P001",
+        "document_id": "D001",
+        "old_version_id": "VER-001",
+        "new_version_id": "VER-002",
+        "version": "V2",
+        "file_path": "P001/410S/GEN/Z410S080A001_V2.gen"
+      }
+    ]
+  }'
+```
+
+```json
+{
+  "success": true,
+  "data": {
+    "request_id": "pdm-update-002",
+    "revision": 2,
+    "created_count": 1,
+    "updated_count": 1
+  },
+  "request_id": "req-pdm-update-002"
+}
+```
