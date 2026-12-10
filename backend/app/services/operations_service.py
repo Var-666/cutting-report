@@ -190,9 +190,8 @@ class OperationsService:
         ]:
             observations.append((self._item(now, code, message, role='worker'), not pressure[key],
                                  '连续两次检查未发现超时的队列记录'))
-        _, invalid, errors = self.diagnostics.target()
         observations.append((self._item(now, 'CONFIGURATION_INVALID', '目标配置校验失败'),
-                             not (invalid or errors), '连续两次校验目标配置成功'))
+                             self.diagnostics.target_valid(), '连续两次校验目标配置成功'))
         observations.append((self._item(now, 'POSTGRES_UNAVAILABLE', 'PostgreSQL 状态库不可用', component='postgres'),
                              True, '连续两次读取状态库成功'))
         failures, recoveries = self.repository.business_status((now - timedelta(days=1)).isoformat(), BUSINESS_ERROR_CODES)

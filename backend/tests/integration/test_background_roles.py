@@ -1,4 +1,7 @@
 """P6 role boundaries and lifecycle checks against isolated PostgreSQL."""
+from tests.postgres_consumer_fixtures import fixture_process, schedule_round, handle_task
+from tests.verified_role_fixtures import verified_deployment
+from itertools import count
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 import json
@@ -24,7 +27,7 @@ CLASSES={'scheduler':SchedulerProcess,'worker':WorkerProcess,'automation':Automa
 
 @pytest.mark.parametrize('role', ['scheduler', 'automation'])
 def test_diagnostic_failure_does_not_block_role_heartbeat(postgres_state, monkeypatch, role):
-    process = CLASSES[role](postgres_state[1])
+    process = fixture_process(CLASSES[role], postgres_state[1])
     def unavailable(*args):
         raise RuntimeError('diagnostics unavailable')
     monkeypatch.setattr(process.runtime.configuration_diagnostics, 'observed', unavailable)
@@ -51,7 +54,7 @@ def test_role_fencing_rolls_back_expired_commits_and_rejects_foreign_recovery(po
         assert connection.execute('SELECT 1 FROM llm_waiters WHERE waiter_id=%s',('worker:consumer' if role=='worker' else role,)).fetchone() is None
     new=queue.acquire('worker:consumer' if role=='worker' else role,ttl=30)
     assert new and new!=owner
-    runtime=build_runtime(postgres_state[1],role=role)
+    runtime=build_runtime(verified_deployment(postgres_state[1]),role=role)
     try:
         with execution_scope(database,'worker:consumer' if role=='worker' else role,new):
             if role=='automation':
@@ -59,42 +62,42 @@ def test_role_fencing_rolls_back_expired_commits_and_rejects_foreign_recovery(po
                 with pytest.raises(ExecutionLeaseLost):runtime.metadata.recover_interrupted_jobs()
             else:
                 with pytest.raises(ExecutionLeaseLost):runtime.automation.deliveries.recover_interrupted_deliveries()
-    finally:runtime.database_runtime.close();runtime.database.close()
+    finally:runtime.close()
 
 
 def test_scheduler_only_enqueues_consumer_only_executes_and_old_source_never_refreshes(postgres_state,tmp_path,monkeypatch):
     cfg=state_settings(configuration(tmp_path,real=True,welding=True),postgres_state)
-    scheduler=SchedulerProcess(cfg);consumer=WorkerProcess(cfg)
+    scheduler=fixture_process(SchedulerProcess, cfg);consumer=fixture_process(WorkerProcess, cfg)
     try:
         # Source execution doubles must never be called by scheduler.
-        for line in scheduler.runtime.database_runtime.snapshot().lines.values():
+        for line in scheduler.runtime.database_runtime.current_context.lines.values():
             if line.background:
                 monkeypatch.setattr(line.background,'handle_background',lambda *a:pytest.fail('scheduler executed business'))
         scheduler.owner=scheduler.repository.acquire('scheduler',ttl=30)
-        with scheduler.scope():scheduler._schedule()
+        with scheduler.scope():schedule_round(scheduler)
         assert scheduler.repository.task_counts()['pending']>0
         assert not hasattr(scheduler,'operations') and not hasattr(consumer,'_schedule')
         consumer.owner=consumer.repository.acquire('worker:consumer',ttl=30)
         before=consumer.repository.task_counts()
         task=consumer.repository.claim_task(consumer.owner,analysis=False)
-        line=consumer.runtime.database_runtime.snapshot().lines[task['device_id']]
+        line=consumer.runtime.database_runtime.current_context.lines[task['device_id']]
         seen=[]
         monkeypatch.setattr(line.background,'handle_background',lambda kind,payload:seen.append(kind))
         with consumer.scope():consumer._execute(task);consumer._flush_completions()
         assert seen==[task['kind']]
         with consumer.repository.connect() as connection:
             assert connection.execute("SELECT count(*) FROM background_tasks").fetchone()['count']==sum(before.values())
-        provider=consumer.runtime.database_runtime.snapshot().lines['welding'].report_provider
+        provider=consumer.runtime.database_runtime.current_context.lines['welding'].report_provider
         monkeypatch.setattr(provider,'refresh_summary',lambda *a,**kw:pytest.fail('stale source refreshed'))
         with pytest.raises(RuntimeError, match='来源'):
-            consumer._handle(dict(kind='report_snapshot_refresh',device_id='welding',payload={'source_fingerprint':'old-source'}))
+            handle_task(consumer, dict(kind='report_snapshot_refresh',device_id='welding',payload={'source_fingerprint':'old-source'}))
     finally:scheduler.stop();consumer.stop()
 
 
 def test_welding_shift_task_is_registered_and_checks_its_counter_source(postgres_state, tmp_path, clock):
     clock[0] = datetime(2026, 11, 3, 7, tzinfo=ZoneInfo('Asia/Shanghai')).timestamp()
     cfg = state_settings(configuration(tmp_path, welding=True), postgres_state)
-    scheduler, consumer = SchedulerProcess(cfg), WorkerProcess(cfg)
+    scheduler, consumer = fixture_process(SchedulerProcess, cfg), fixture_process(WorkerProcess, cfg)
     try:
         scheduler.start()
         scheduler.tick()
@@ -108,7 +111,7 @@ def test_welding_shift_task_is_registered_and_checks_its_counter_source(postgres
         assert payload['closing'] is False
         changed = {**task, 'payload': {**payload, 'scope': 'retired-counter-source'}}
         with pytest.raises(TaskSourceUnavailable, match='焊接换班读数来源已变化'):
-            consumer._handle(changed)
+            handle_task(consumer, changed)
     finally:
         scheduler.stop()
         consumer.stop()
@@ -118,7 +121,7 @@ def test_consumer_callback_and_automation_reconciliation_share_one_outbox(postgr
     from tests.automation_fixtures import ARCHIVED_HTML, NOW, STAMP, complete_report
     from app.workers.report_worker import ReportWorker
     cfg=postgres_state[1]
-    consumer=WorkerProcess(cfg);automation=AutomationProcess(cfg)
+    consumer=fixture_process(WorkerProcess, cfg);automation=fixture_process(AutomationProcess, cfg, clock=count(0, 10).__next__)
     try:
         consumer.owner=consumer.repository.acquire('worker:consumer',ttl=30)
         automation.owner=automation.repository.acquire('automation',ttl=30)
@@ -127,8 +130,8 @@ def test_consumer_callback_and_automation_reconciliation_share_one_outbox(postgr
         plan=auto.create_schedule(dict(device_id='Cutter01',name='日报',report_type='leadership',frequency='daily',run_time='09:00',weekday=None,month_day=None,
             report_period='previous_day',recipients=['test@example.test'],subject_template='{report_name}',chart_type='bar_line',attach_report=False,
             max_attempts=2,enabled=True,next_run_at=STAMP),user=user,now=STAMP)
-        automation.automation_runtime.apply(automation_enabled=True)
-        with automation.scope():automation.automation_service.process_due_schedules(NOW)
+        automation.runtime.configuration_writer.repository.update({'automation_enabled':True}, updated_by='test-user')
+        with automation.scope(), automation.runtime.configuration_runtime.operation():automation.automation_service.process_due_schedules(NOW)
         with auto.connect() as connection:
             runs=connection.execute('SELECT run_id FROM scheduled_report_runs').fetchall()
         assert len(runs)==1
@@ -139,15 +142,15 @@ def test_consumer_callback_and_automation_reconciliation_share_one_outbox(postgr
         (cfg.reports_dir / 'r.html').write_bytes(ARCHIVED_HTML)
         # Completion callbacks and independent recovery race via PostgreSQL, never memory.
         def callback():
-            with consumer.scope():consumer.runtime.automation_service.report_completed(job['report_id'],NOW)
+            with consumer.scope(), consumer.runtime.configuration_runtime.operation():consumer.runtime.automation_service.report_completed(job['report_id'],NOW)
         def reconcile():
-            with automation.scope():automation.automation_service.reconcile_runs(NOW)
+            with automation.scope(), automation.runtime.configuration_runtime.operation():automation.automation_service.reconcile_runs(NOW)
         with ThreadPoolExecutor(max_workers=2) as pool:
             list(pool.map(lambda f:f(),[callback,reconcile]))
         sends=[]
         monkeypatch.setattr(automation.runtime.email_service,'send',lambda *a,**kw:sends.append(1) or 'message-id')
-        automation.automation_runtime.apply(smtp_enabled=True)
-        with automation.scope():
+        automation.runtime.configuration_writer.repository.update({'smtp_enabled':True, 'smtp_host':'isolated.invalid', 'smtp_from_email':'fixture@example.invalid'}, updated_by='test-user')
+        with automation.scope(), automation.runtime.configuration_runtime.operation():
             assert automation.automation_service.delivery.process_next_email(NOW)
             assert not automation.automation_service.delivery.process_next_email(NOW)
         assert sends==[1] and auto.get_run(run['run_id'])['status']=='sent'
@@ -159,7 +162,7 @@ def test_role_diagnostics_include_all_snapshots_and_public_health_never_leaks_fi
     import json
     from app.models.configuration_contracts import ConfigurationDiagnostics
     database,cfg,_=postgres_state
-    runtime=build_runtime(cfg,role='web')
+    runtime=build_runtime(verified_deployment(cfg),role='web')
     try:
         queue=CoordinationRepository(database)
         for role in CLASSES:
@@ -180,37 +183,36 @@ def test_role_diagnostics_include_all_snapshots_and_public_health_never_leaks_fi
         assert not background_ready(lost) and lost['background_state']=='degraded'
         assert lost['roles']['worker']['state']=='running'
         assert not runtime.configuration_diagnostics.report(lost)['processes']['scheduler']['available']
-    finally:runtime.database_runtime.close();runtime.database.close()
+    finally:runtime.close()
 
 
 @pytest.mark.parametrize("updates", [{"REPORT_BACKGROUND_REFRESH_SECONDS": 60}, {"LLM_MODEL": "hot-model"}])
 def test_consumer_owns_energy_recovery_and_hot_rebuild_keeps_inflight_claim(postgres_state,tmp_path,monkeypatch,updates):
     from app.runtime.database import database_context
-    cfg=state_settings(configuration(tmp_path,real=True,energy_api_enabled=True),postgres_state)
-    consumer=WorkerProcess(cfg);scheduler=SchedulerProcess(cfg)
+    cfg=state_settings(configuration(tmp_path,real=True,energy_api_username="fixture",energy_api_password="offline-test"),postgres_state)
+    consumer=fixture_process(WorkerProcess, cfg, clock=count(0,10).__next__);scheduler=fixture_process(SchedulerProcess, cfg)
     consumer.owner=consumer.repository.acquire('worker:consumer',ttl=30)
     try:
-        with consumer.scope():consumer._initialize_lines()
-        old=database_context(consumer.runtime).lines['Cutter01'].cutting().energy_history_worker
+        with consumer.scope(), consumer.runtime.configuration_runtime.operation():consumer._initialize_lines()
+        old=consumer.runtime.database_runtime.current_context.lines['Cutter01'].cutting().energy_history_worker
         with consumer.scope():
             claim=old._claim()
             assert claim
-            consumer.runtime.database_runtime.save_lines(database_context(consumer.runtime).catalog)
-            # Force a real services rebuild without changing the history source identity.
-            from app.services.runtime_settings_store import write_runtime_env
-            write_runtime_env(cfg.runtime_settings_env_path,updates)
+            consumer.runtime.configuration_writer.repository.update({key.lower(): value for key,value in updates.items()},
+                                                                    updated_by='test-user')
+        with consumer.scope(), consumer.runtime.configuration_runtime.operation():
             consumer._initialize_lines()
-        new=database_context(consumer.runtime).lines['Cutter01'].cutting().energy_history_worker
+        new=consumer.runtime.database_runtime.current_context.lines['Cutter01'].cutting().energy_history_worker
         assert new is not old and new.source_key==old.source_key
         with consumer.repository.connect() as connection:
             row=connection.execute('SELECT status,claim_token FROM energy_history_queue WHERE source_key=%s AND report_month=%s',(claim['source_key'],claim['report_month'])).fetchone()
             assert row=={'status':'running','claim_token':claim['claim_token']}
         # A deferred finish is handled by the consumer, never the scheduler copy.
         new._pending_finish=(claim,new._now(),new._now(),None)
-        with consumer.scope():consumer._initialize_lines()
+        with consumer.scope(), consumer.runtime.configuration_runtime.operation():consumer._initialize_lines()
         assert new._pending_finish is None
-        snapshot=database_context(scheduler.runtime).lines['Cutter01'].cutting().energy_history_worker
+        snapshot=scheduler.runtime.database_runtime.current_context.lines['Cutter01'].cutting().energy_history_worker
         monkeypatch.setattr(snapshot,'flush_pending_finish',lambda:pytest.fail('scheduler flushed execution result'))
         scheduler.owner=scheduler.repository.acquire('scheduler',ttl=30)
-        with scheduler.scope():scheduler._schedule()
+        with scheduler.scope():schedule_round(scheduler)
     finally:consumer.stop();scheduler.stop()

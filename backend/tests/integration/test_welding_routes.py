@@ -16,7 +16,11 @@ from tests.welding_report_fixtures import (
 )
 
 
-def test_api_validation_disabled_missing_and_capabilities(api):
+def test_api_validation_disabled_missing_and_capabilities(api, postgres_state):
+    from tests.verified_role_fixtures import build_domain_runtime
+    cfg = database_services(api.app).lines['welding'].settings
+    management = build_domain_runtime(state_settings(cfg, postgres_state), role='web')
+    api.app.state.runtime.configuration_writer = management.configuration_writer
     for suffix in ['', '&page_size=101', '&page=1&page=2', '&sort_by=DROP', '&bad=1']:
         url = '/api/v1/welding/jobs' + ('?start=2026-10-01&end=2026-10-02' + suffix if suffix else '')
         assert api.get(url).status_code == 422
@@ -24,11 +28,16 @@ def test_api_validation_disabled_missing_and_capabilities(api):
     weld = next(item for item in items if item['id'] == 'welding')
     assert weld['type'] == 'welding' and weld['enabled'] is True
     assert 'alarms' not in weld['capabilities'] and 'dispatch' not in weld['capabilities']
-    replace_database_services(api.app, catalog=database_services(api.app).catalog.model_copy(update={'lines': tuple(line.model_copy(update={'enabled': False}) if line.id == 'welding' else line for line in database_services(api.app).catalog.lines)}))
+    catalog = database_services(api.app).catalog
+    disabled_catalog = catalog.model_copy(update={'lines': tuple(
+        line.model_copy(update={'enabled': False}) if line.id == 'welding' else line for line in catalog.lines)})
+    management.configuration_writer.save_lines(disabled_catalog, expected_revision=1, updated_by='fixture')
+    replace_database_services(api.app, catalog=disabled_catalog)
     assert api.get('/api/v1/welding/health').status_code == 503
     disabled = next(item for item in api.get('/api/v1/production-lines').json()['data']['items'] if item['id'] == 'welding')
     assert disabled['enabled'] is False
     assert api.post('/api/v1/welding/dispatch').status_code == 404
+    management.close()
 
 
 def test_worker_cannot_read_welding_or_line_catalog(api):
@@ -41,9 +50,9 @@ def test_worker_cannot_read_welding_or_line_catalog(api):
 
 def test_http_context_blocks_cutting_operations_and_validation_never_echoes_password(postgres_state, tmp_path, monkeypatch):
     from tests.web_fixtures import app
-    from app.runtime.application import build_runtime
+    from tests.verified_role_fixtures import build_domain_runtime
     from tests.line_fixtures import configuration
-    monkeypatch.setattr(app.state, 'runtime', build_runtime(state_settings(configuration(tmp_path, welding=True),postgres_state), role='web'), raising=False)
+    monkeypatch.setattr(app.state, 'runtime', build_domain_runtime(state_settings(configuration(tmp_path, welding=True),postgres_state), role='web'), raising=False)
     previous = app.dependency_overrides.get(require_admin)
     app.dependency_overrides[require_admin] = lambda: {'role': 'admin'}
     try:

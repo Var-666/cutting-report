@@ -16,7 +16,7 @@ from tests.consumer_scaling_fixtures import create_report
 
 from tests.postgres_consumer_fixtures import _drain
 from tests.postgres_consumer_fixtures import _save_metrics
-from tests.postgres_consumer_fixtures import _stress_consumer, stop_consumer
+from tests.postgres_consumer_fixtures import _stress_consumer, stop_consumer, verified_consumer_deployment
 
 
 @pytest.mark.parametrize('pool_size', [4, 8, 12])
@@ -26,6 +26,7 @@ def test_single_consumer_keeps_full_local_concurrency_pool_and_heartbeat(postgre
         sql_global_max_concurrent=2, sqlserver_default_max_concurrent=1, sql_line_max_concurrent=1,
         llm_max_concurrent=2, postgres_connect_timeout_seconds=5), postgres_state)
     cfg = replace(cfg, postgres_pool_max_size=pool_size, postgres_connect_timeout_seconds=5)
+    verified_consumer_deployment(cfg)
     cfg.echarts_vendor_path.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile('vendor/echarts.min.js', cfg.echarts_vendor_path)
     context = mp.get_context('spawn')

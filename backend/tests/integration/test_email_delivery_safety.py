@@ -11,6 +11,7 @@ import pytest
 from app.config import Settings
 from app.modules.automation import delivery_repository
 from app.modules.automation.repository import AutomationRepository
+from app.modules.automation.runtime import StaticAutomationSettings
 from app.modules.automation.email import (
     EmailService, EmailDeliveryFailure, EmailDeliveryUnknown, EmailRecipientsRefused,
 )
@@ -167,9 +168,10 @@ def test_partial_refusal_retries_only_rejected_recipients_with_same_message_id(w
     repository, service, report_id = ready(workflow, ["a@example.com", "b@example.com"])
     email, configured, sent = smtp_service(monkeypatch, [{"b@example.com": (450, b"later")}, {}])
     service.delivery.email_service = email
-    service.runtime.apply(smtp_enabled=configured.smtp_enabled, smtp_host=configured.smtp_host,
-                          smtp_from_email=configured.smtp_from_email, smtp_username="",
-                          smtp_use_tls=False, smtp_use_ssl=False)
+    current, _ = service.delivery.runtime.snapshot()
+    service.delivery.runtime = StaticAutomationSettings(replace(
+        current, smtp_enabled=configured.smtp_enabled, smtp_host=configured.smtp_host,
+        smtp_from_email=configured.smtp_from_email, smtp_username='', smtp_use_tls=False, smtp_use_ssl=False))
     assert service.delivery.process_next_email(NOW)
     first = repository.deliveries.delivery_for_report(report_id)
     assert first["status"] == "retry_wait"
@@ -196,8 +198,10 @@ def test_mixed_refusal_automatically_retries_only_4xx_and_keeps_partial_failure(
         'b@example.com': (450, b'temporary'), 'c@example.com': (550, b'permanent'),
     }, {}])
     service.delivery.email_service = email
-    service.runtime.apply(smtp_enabled=True, smtp_host=configured.smtp_host, smtp_from_email=configured.smtp_from_email,
-                          smtp_username='', smtp_use_tls=False, smtp_use_ssl=False)
+    current, _ = service.delivery.runtime.snapshot()
+    service.delivery.runtime = StaticAutomationSettings(replace(
+        current, smtp_enabled=configured.smtp_enabled, smtp_host=configured.smtp_host,
+        smtp_from_email=configured.smtp_from_email, smtp_username='', smtp_use_tls=False, smtp_use_ssl=False))
     assert service.delivery.process_next_email(NOW)
     first = repository.deliveries.delivery_for_report(report_id)
     assert first['status'] == 'retry_wait' and first['recipients'] == ['b@example.com']

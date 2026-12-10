@@ -1,5 +1,7 @@
 """Explicit P4-A read boundary; not installed as a runtime startup or hot-reload path."""
 from dataclasses import dataclass, field
+import logging
+import re
 
 from psycopg import Error as PostgresError
 
@@ -39,13 +41,23 @@ def read_verified_snapshot(database: PostgresDatabase, deployment: DeploymentCon
     if (deployment.postgres_user != 'cutting_app'
             or database.identity != (deployment.postgres_host, deployment.postgres_port, deployment.postgres_database)):
         raise ValueError('部署目标与普通应用状态库不一致')
+    stage = "checkout"
     try:
         with database.connect(repeatable_read=True) as connection:
+            stage = "role"
             validate_application_role(connection)
+            stage = "schema"
             validate_schema(connection)
+            stage = "privileges"
             _check_configuration_privileges(connection)
             repo = BusinessConfigurationRepository(database, connection=connection, deployment=deployment)
+            stage = "record"
             settings, revision = repo.read_verified_settings()
-    except PostgresError:
+            stage = "transaction_exit"
+    except PostgresError as exc:
+        # Driver messages and diagnostic details may contain connection parameters. Log only codes.
+        code = exc.sqlstate or ''
+        logging.getLogger('app.postgres').warning('配置启动核验失败 stage=%s sqlstate=%s', stage,
+                                                 code if re.fullmatch(r'[0-9A-Z]{5}', code) else 'unavailable')
         raise RuntimeError('无法读取已核验的 PostgreSQL 业务配置') from None
     return VerifiedConfigurationSnapshot(settings, revision)

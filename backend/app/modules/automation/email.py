@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from app.runtime.configuration_operations import AutomationSnapshots
+
 import smtplib
 from email.message import EmailMessage
 from email.utils import formataddr, make_msgid
@@ -9,7 +14,7 @@ from pathlib import Path
 from time import monotonic
 
 from app.config import Settings
-from app.modules.automation.runtime import AutomationRuntime
+from app.modules.automation.runtime import StaticAutomationSettings
 from app.modules.reports.pdf import PdfService
 
 
@@ -34,11 +39,11 @@ class EmailRecipientsRefused(EmailDeliveryFailure):
 
 class EmailService:
     def __init__(
-        self, settings: Settings, runtime: AutomationRuntime | None = None,
+        self, settings: Settings, runtime: AutomationSnapshots | None = None,
         *, pdf_service: PdfService | None = None,
     ) -> None:
         self.settings = settings
-        self.runtime = runtime or AutomationRuntime(settings)
+        self.runtime = runtime or StaticAutomationSettings(settings)
         self.pdf_service = pdf_service or PdfService(
             operation_timeout_seconds=settings.pdf_render_timeout_seconds,
             coordination_path=settings.data_dir / ".coordination" / "pdf-render.lock",

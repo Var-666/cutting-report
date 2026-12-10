@@ -1,5 +1,6 @@
 """Availability monitoring through the public HTTP and persistent queue contracts."""
 
+from tests.postgres_consumer_fixtures import fixture_process, schedule_round, handle_task
 from tests.web_fixtures import embedded_app
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
@@ -177,13 +178,13 @@ def test_scheduler_consumer_dedup_and_stale_owner_fence(postgres_state, tmp_path
     from tests.line_fixtures import configuration
     from tests.postgres_fixtures import state_settings
     cfg = state_settings(configuration(tmp_path), postgres_state)
-    scheduler = SchedulerProcess(cfg)
-    consumer = WorkerProcess(cfg)
+    scheduler = fixture_process(SchedulerProcess, cfg)
+    consumer = fixture_process(WorkerProcess, cfg)
     queue = CoordinationRepository(postgres_state[0])
     try:
         scheduler.runtime.database_monitor.repository.save(target())
-        scheduler._schedule()
-        scheduler._schedule()
+        schedule_round(scheduler)
+        schedule_round(scheduler)
         with queue.connect() as connection:
             assert connection.execute("SELECT COUNT(*) AS n FROM background_tasks WHERE kind='database_monitor'").fetchone()['n'] == 1
             connection.execute("DELETE FROM background_tasks WHERE kind<>'database_monitor'")
@@ -193,7 +194,7 @@ def test_scheduler_consumer_dedup_and_stale_owner_fence(postgres_state, tmp_path
         assert task['kind'] == 'database_monitor' and queue.claim_task(other, analysis=False) is None
         monkeypatch.setattr(consumer.runtime.database_monitor, 'probe', lambda *_: None)
         with execution_scope(consumer.runtime.database, 'worker:consumer', owner):
-            consumer._handle(task)
+            handle_task(consumer, task)
         assert consumer.runtime.database_monitor.list()[0]['state'] == 'healthy'
         old = consumer.runtime.database_monitor.repository.list()[0]
         with queue.connect() as connection:
@@ -202,7 +203,7 @@ def test_scheduler_consumer_dedup_and_stale_owner_fence(postgres_state, tmp_path
             consumer.runtime.database_monitor.repository.record(old, '连接超时', time())
         # An obsolete queued round must never run a delayed burst of probes.
         monkeypatch.setattr(consumer.runtime.database_monitor, 'probe', lambda *_: pytest.fail('expired round'))
-        consumer._handle(task | {'created_at': time() - 61})
+        handle_task(consumer, task | {'created_at': time() - 61})
     finally:
         scheduler.stop()
         consumer.stop()

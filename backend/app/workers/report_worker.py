@@ -36,6 +36,7 @@ class ReportWorker:
         automation_service: AutomationService | None = None,
         pipelines: dict[str, ReportPipeline] | Callable[[], dict[str, ReportPipeline]] | None = None,
         execution_context=None,
+        operation_context=None,
         welding_pipeline: Callable[[str], WeldingReportPipeline] | None = None,
         welding_services: Callable[[], dict[str, WeldingService]] | None = None,
     ) -> None:
@@ -46,6 +47,7 @@ class ReportWorker:
         self.welding_pipeline = welding_pipeline
         self.welding_services = welding_services
         self.execution_context = execution_context or nullcontext
+        self.operation_context = operation_context or nullcontext
         self.automation_service = automation_service
         self.stop_event = threading.Event()
         self._status_lock = threading.Lock()
@@ -134,7 +136,8 @@ class ReportWorker:
                 )
                 if job is not None:
                     self._checkpoint("report", "generating")
-                    self._process_report(job, timezone)
+                    with self.operation_context():
+                        self._process_report(job, timezone)
                     continue
             except ExecutionLeaseLost:
                 logger.warning('report Consumer lost its execution lease or task ownership')

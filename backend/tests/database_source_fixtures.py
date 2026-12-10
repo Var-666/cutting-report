@@ -1,3 +1,4 @@
+from tests.verified_role_fixtures import verified_deployment, deployment_for_fixture
 from tests.web_fixtures import embedded_app
 from tests.postgres_fixtures import state_settings
 import pytest
@@ -26,9 +27,9 @@ def config(payload):
 @pytest.fixture
 def runtime(postgres_state, tmp_path):
     cfg = configuration(tmp_path)
-    state = build_runtime(state_settings(cfg,postgres_state), role='web')
+    state = build_runtime(verified_deployment(state_settings(cfg,postgres_state)), role='web')
     yield state
-    state.database_runtime.close()
+    state.close()
 
 
 def update(payload, **values):
@@ -37,12 +38,11 @@ def update(payload, **values):
 
 # Separate processes exercise the actual settings_file_lock, not only its thread mutex.
 def _save_process(cfg, payload, ready, go):
-    state = build_runtime(cfg, role='web')
+    state = build_runtime(deployment_for_fixture(cfg), role='web')
     ready.put(True)
     go.wait(10)
-    state.database_runtime.save_source(DatabaseSourceRequest.model_validate(payload), create=True)
-    state.database_runtime.close()
-    state.database.close()
+    state.configuration_writer.save_source(DatabaseSourceRequest.model_validate(payload), create=True, updated_by="process-fixture")
+    state.close()
 
 
 class FakeConnection:
@@ -95,7 +95,7 @@ def http(runtime):
     from fastapi.exceptions import RequestValidationError
     app = embedded_app()
     app.state.runtime = runtime
-    app.dependency_overrides[require_admin] = lambda: {'role': 'admin'}
+    app.dependency_overrides[require_admin] = lambda: {'role': 'admin', 'user_id': 'fixture-admin'}
     app.include_router(database.router)
     app.add_exception_handler(RequestValidationError, safe_connection_validation)
     @app.middleware('http')

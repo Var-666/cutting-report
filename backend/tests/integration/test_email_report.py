@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from app.config import Settings
-from app.modules.automation.runtime import AutomationRuntime
+from app.modules.automation.runtime import StaticAutomationSettings
 from app.modules.automation.delivery import DeliveryService
 from app.modules.reports.generation.email import EmailReport
 from app.modules.automation.email import EmailService, EmailDeliveryFailure
@@ -106,7 +106,7 @@ def test_retry_wait_starts_after_slow_report_preparation(tmp_path, monkeypatch):
         clock.value += 120
         raise EmailDeliveryFailure('report rendering timed out')
 
-    service = DeliveryService(cfg, repository, SimpleNamespace(send=render_timeout), AutomationRuntime(cfg))
+    service = DeliveryService(cfg, repository, SimpleNamespace(send=render_timeout), StaticAutomationSettings(cfg))
     assert service.process_next_email(NOW)
     from datetime import timedelta
     assert failures[0]['now'] == (NOW + timedelta(seconds=120)).isoformat(timespec='seconds')
@@ -191,7 +191,7 @@ def test_automation_prepares_body_independently_of_attachment_and_rejects_invali
         mark_delivery_unknown=lambda *a, **k: pytest.fail("preparation is safe to retry"),
     )
     email = SimpleNamespace(send=lambda *a, **k: sent.append((a, k)) or "<id@test>")
-    service = DeliveryService(cfg, repository, email, AutomationRuntime(cfg))
+    service = DeliveryService(cfg, repository, email, StaticAutomationSettings(cfg))
     from tests.automation_fixtures import NOW
     assert service.process_next_email(NOW)
     if relative_path == "r.html":

@@ -10,8 +10,8 @@ from app.modules.reports.snapshot_repository import ReportSnapshotRepository
 from app.modules.welding.export import WeldingExport
 from app.modules.welding.models import WeldingQuery
 from app.modules.welding.service import WeldingService
-from app.runtime.application import build_runtime
-from app.runtime.database import database_context
+from tests.verified_role_fixtures import build_domain_runtime
+from tests.verified_role_fixtures import current_services
 from app.worker import WorkerProcess
 from tests.line_fixtures import welding_settings
 from tests.welding_report_fixtures import stub_welding_model
@@ -100,9 +100,9 @@ def test_welding_report_creation_and_worker_archive_are_isolated_by_line(configu
     from tests.web_fixtures import embedded_app, replace_database_services
 
     cfg, _, _, source, _ = configured
-    cfg = replace(cfg, llm_enabled=True, llm_base_url='http://model.test/v1')
-    runtime = build_runtime(cfg, role='worker')
-    context = database_context(runtime)
+    cfg = replace(cfg, llm_enabled=True, llm_base_url='http://model.test/v1', llm_model='fixture-model', llm_api_key='fixture-key')
+    runtime = build_domain_runtime(cfg, role='worker')
+    context = current_services(runtime)
     line = context.lines['welding']
     pipeline = line.welding_pipeline
     line.service.repository = source
@@ -134,7 +134,7 @@ def test_welding_report_creation_and_worker_archive_are_isolated_by_line(configu
         worker = WorkerProcess(cfg, runtime)
         worker.owner = runtime.coordination.acquire(worker.lease_name, ttl=30)
         try:
-            with worker.scope():
+            with worker.scope(), worker.runtime.configuration_runtime.operation():
                 job = pipeline.metadata.claim_next_job(datetime.now(ZoneInfo(cfg.timezone)).isoformat())
                 worker._welding_pipeline('welding').run(job, cancellation_check=lambda: False)
             result = client.get(queued['status_url'])

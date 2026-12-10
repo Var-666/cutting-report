@@ -11,8 +11,8 @@ from threading import Event, Lock
 from time import monotonic, time
 from zoneinfo import ZoneInfo
 
-from app.config import Settings
-from app.configuration_loader import load_process_settings
+from app.runtime.configuration_operations import process_deployment
+from app.deployment_configuration import DeploymentConfiguration
 from app.core.sql_capacity import sql_identity
 from app.database.coordination import CONSUMER_INSTANCE, CONSUMER_LEASE, periodic_analysis_task
 from app.modules.welding.service import WeldingService
@@ -40,16 +40,16 @@ class WorkerProcess:
     DEFERRED_SCAN_SECONDS = 5
     lease_name = CONSUMER_LEASE
 
-    def __init__(self, configuration: Settings, runtime: ApplicationRuntime | None = None) -> None:
-        self.settings = configuration
+    def __init__(self, configuration: DeploymentConfiguration, runtime: ApplicationRuntime | None = None) -> None:
         self.runtime = runtime or build_runtime(configuration, role="worker")
+        self.settings = self.runtime.configuration_runtime.inspect()[0].services.settings
         self.repository = self.runtime.coordination
         self.owner = None
         self._closed = False
         self.operations_collector: OperationsCollector | None = None
         self.stop_event = Event()
-        self.analysis = BoundedExecutor(configuration.consumer_analysis_concurrency, 0, "background-analysis")
-        self.operations = BoundedExecutor(configuration.consumer_operation_concurrency, 0, "background-operation")
+        self.analysis = BoundedExecutor(self.settings.consumer_analysis_concurrency, 0, "background-analysis")
+        self.operations = BoundedExecutor(self.settings.consumer_operation_concurrency, 0, "background-operation")
         self._lock = Lock()
         self._running = {}
         self._completed = deque()
@@ -70,14 +70,14 @@ class WorkerProcess:
             self.owner = self.repository.acquire(self.lease_name, ttl=self.LEASE_SECONDS)
             if self.owner is None:
                 raise RuntimeError('已有有效 Consumer 租约')
-            with self.scope():
+            with self.scope(), self.runtime.configuration_runtime.operation():
                 self.repository.recover_tasks(self.owner)
                 self._initialize_lines()
                 self.report_worker = ReportWorker(
                     self.settings, self.runtime.metadata,
                     automation_service=self.runtime.automation_service,
                     pipelines=lambda: {key: value.pipeline for key, value in database_context(self.runtime).lines.items() if value.config.enabled and value.pipeline is not None},
-                    execution_context=self.scope,
+                    execution_context=self.scope, operation_context=self.runtime.configuration_runtime.operation,
                     welding_pipeline=self._welding_pipeline,
                     welding_services=lambda: {
                         key: line.service for key, line in database_context(self.runtime).lines.items()
@@ -98,6 +98,10 @@ class WorkerProcess:
         return line.welding_pipeline
 
     def _heartbeat(self) -> None:
+        with self.runtime.configuration_runtime.acquire() as publication:
+            self._heartbeat_with(publication.services)
+
+    def _heartbeat_with(self, context) -> None:
         owner = self.owner
         if owner is None:
             raise ExecutionLeaseLost("Worker 未持有执行租约")
@@ -113,7 +117,6 @@ class WorkerProcess:
         status['lease_name'] = self.lease_name
         status['operation_capacity'] = self.settings.consumer_operation_concurrency
         status['analysis_capacity'] = self.settings.consumer_analysis_concurrency
-        context = database_context(self.runtime)
         status["device_ids"] = list(context.lines)
         status["sql_resources"] = context.database_sources.capacity.status(context.database_sources.configs())
         try:
@@ -130,7 +133,7 @@ class WorkerProcess:
             raise ExecutionLeaseLost("Worker 未持有执行租约")
         if monotonic() >= self._next_heartbeat:
             self._heartbeat()
-        with self.scope():
+        with self.scope(), self.runtime.configuration_runtime.operation():
             completed = self._flush_completions()
             self._initialize_lines()
             if monotonic() >= self._next_recovery:
@@ -161,7 +164,7 @@ class WorkerProcess:
 
     @background_llm_work()
     def _execute(self, task: dict) -> None:
-        with operation_context(task_id=task['task_id'], line_id=task['device_id'],
+        with self.runtime.configuration_runtime.operation(fresh=True), operation_context(task_id=task['task_id'], line_id=task['device_id'],
                                resource_id=task['task_id'], related_kind='background'):
             error = None
             started = monotonic()
@@ -224,6 +227,8 @@ class WorkerProcess:
             lifecycle = line.background_lifecycle
             if line.config.enabled and lifecycle is not None:
                 if self._initialized_lines.get(line_id) is not lifecycle:
+                    if line.config.type == 'cutting':
+                        line.cutting().alarm_repository.initialize()
                     lifecycle.start_background()
                 lifecycle.flush_background_results()
                 active[line_id] = lifecycle
@@ -303,7 +308,6 @@ class WorkerProcess:
         operations_stopped = self.operations.stop(max(0, deadline - monotonic()))
         analysis_stopped = self.analysis.stop(max(0, deadline - monotonic()))
         try:
-            self.runtime.database_runtime.close()
             report_stopped = not self.report_worker or not any(thread.is_alive() for thread in self.report_worker._threads())
             if self.owner and operations_stopped and analysis_stopped and report_stopped:
                 try:
@@ -315,18 +319,21 @@ class WorkerProcess:
         finally:
             if self.operations_collector:
                 self.operations_collector.stop()
-            self.runtime.database.close()
+            threads = (*self.operations.threads, *self.analysis.threads,
+                       *(self.report_worker._threads() if self.report_worker else ()))
+            self.runtime.close(after=threads)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--health", action="store_true")
     args = parser.parse_args()
-    settings = load_process_settings()
+    deployment = process_deployment()
     if args.health:
-        return role_health(settings, CONSUMER_LEASE)
+        return role_health(deployment, CONSUMER_LEASE)
+    process = WorkerProcess(deployment)
+    settings = process.settings
     with configured_logging(settings.logs_dir, 'worker', CONSUMER_INSTANCE, settings.operations_log_retention_days) as logs:
-        process = WorkerProcess(settings)
         collector = process.runtime.operations.collect(logs)
         process.operations_collector = collector
         for signum in (signal.SIGTERM, signal.SIGINT):

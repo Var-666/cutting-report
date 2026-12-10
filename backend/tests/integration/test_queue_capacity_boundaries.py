@@ -1,4 +1,5 @@
 """Existing 64 active snapshots and 256 pending tasks, without changing policy."""
+from tests.postgres_consumer_fixtures import fixture_process
 from app.database.coordination import CoordinationRepository
 from app.database.postgres import execution_scope
 from app.scheduler import SchedulerProcess
@@ -10,7 +11,7 @@ def test_snapshot_limit_rejection_has_no_row_and_scheduler_retries_after_capacit
     payload = {'report_type':'page:daily','query':{'start':'2026-11-04','end':'2026-11-04'},'source_fingerprint':'test-source'}
     for i in range(64):
         assert queue.request_snapshot_refresh('welding', {**payload,'query':{'index':i}})
-    scheduler = SchedulerProcess(cfg)
+    scheduler = fixture_process(SchedulerProcess, cfg)
     owner = queue.acquire('worker:capacity-test',ttl=30)
     try:
         scheduler.start()

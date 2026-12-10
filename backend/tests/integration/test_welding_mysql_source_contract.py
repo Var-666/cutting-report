@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from dataclasses import replace
 from tests.database_test_config import database_test_port
-from app.runtime.application import build_runtime
+from tests.verified_role_fixtures import build_domain_runtime
 from app.database.mysql import MySqlClient
 from app.database.mysql import MySqlUnavailable
 from app.modules.welding.export import WeldingExport
@@ -243,13 +243,13 @@ def test_real_mysql_api_exports_and_pdf(postgres_state, weld_mysql, monkeypatch)
     from app.modules.reports.analysis.llm import LlmService
     from tests.analysis_fakes import model_analysis
 
-    cfg = state_settings(replace(weld_mysql.settings, llm_enabled=True), postgres_state)
+    cfg = state_settings(replace(weld_mysql.settings, llm_enabled=True, llm_model='fixture-model', llm_api_key='fixture-key', llm_base_url='http://model.test/v1'), postgres_state)
     monkeypatch.setattr(LlmService, 'analyze_context', lambda _self, kind, context: model_analysis(kind, context))
     app = embedded_app(cfg)
     app.include_router(router)
     app.include_router(database_router)
     app.dependency_overrides[require_admin] = lambda: {'role': 'admin'}
-    runtime = build_runtime(cfg, role="web")
+    runtime = build_domain_runtime(cfg, role="web")
     app.state.runtime = runtime
     service = runtime.database_runtime.current_context.lines['welding'].service
     for kind in ('daily', 'parts', 'jobs'):
