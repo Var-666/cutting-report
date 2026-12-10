@@ -99,6 +99,12 @@ class SqlCapacity:
             for config in configs:
                 self._limits.setdefault(config.id, self._source_limit(config))
 
+    def requires_restart(self, configs) -> bool:
+        """Inspect pinned limits; do not register new sources or create status counters."""
+        with self._lock:
+            return any(config.id in self._limits and self._limits[config.id] != self._source_limit(config)
+                       for config in configs)
+
     def source_limit(self, source_key: str | None) -> int:
         with self._lock:
             return self._limits.get(source_key or '', min(self.defaults['sqlserver'], self.global_limit))

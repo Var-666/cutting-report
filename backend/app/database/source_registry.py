@@ -23,6 +23,20 @@ class SourceConflict(ValueError):
     pass
 
 
+class _SharedClient:
+    """A lazy client shared only by isolated snapshot registries with the same fingerprint."""
+    def __init__(self, client: SqlServerClient | MySqlClient | None = None) -> None:
+        self.client = client
+        self.owners = 1
+        self.lock = RLock()
+
+    def release(self) -> None:
+        with self.lock:
+            self.owners -= 1
+            if self.owners == 0 and isinstance(self.client, MySqlClient):
+                self.client.close()
+
+
 class DatabaseSourceRegistry:
     def __init__(self, configs: Sequence[DatabaseSourceConfig] = (), *,
                  bindings: Mapping[str, tuple[str, ...]] | None = None, capacity: SqlCapacity | None = None, register: bool = True) -> None:
@@ -38,6 +52,8 @@ class DatabaseSourceRegistry:
         # Declared consumers can be deployed before their optional source is registered.
         self._bindings = MappingProxyType({key: refs for key, refs in (bindings or {}).items() if key in sources})
         self._clients: dict[str, SqlServerClient | MySqlClient] = {}
+        self._shared: dict[str, _SharedClient] | None = None
+        self._closed_snapshot = False
         self._lock = RLock()
 
     @property
@@ -57,6 +73,26 @@ class DatabaseSourceRegistry:
                     if key in registry._sources and registry.fingerprint(key) == previous.fingerprint(key)}
         return registry
 
+    def fork_snapshot(self, value: str, bindings: Mapping[str, tuple[str, ...]]) -> DatabaseSourceRegistry:
+        """Share lazy slots, even when neither graph has opened that source yet."""
+        child = DatabaseSourceRegistry(SOURCE_CONFIGS.validate_json(value), bindings=bindings,
+                                       capacity=self._capacity, register=False)
+        with self._lock:
+            if self._closed_snapshot:
+                raise RuntimeError('数据源快照已关闭')
+            if self._shared is None:
+                self._shared = {key: _SharedClient(self._clients.get(key)) for key in self._sources}
+            child._shared = {}
+            for key in child._sources:
+                if key in self._shared and self.fingerprint(key) == child.fingerprint(key):
+                    slot = self._shared[key]
+                    with slot.lock:
+                        slot.owners += 1
+                    child._shared[key] = slot
+                else:
+                    child._shared[key] = _SharedClient()
+        return child
+
     def get(self, source_id: str) -> DatabaseSourceConfig:
         try:
             return self._sources[source_id]
@@ -66,9 +102,20 @@ class DatabaseSourceRegistry:
     def client(self, source_id: str) -> SqlServerClient | MySqlClient:
         config = self.get(source_id)
         with self._lock:
+            if self._closed_snapshot:
+                raise RuntimeError('数据源快照已关闭')
+            if self._shared is not None:
+                slot = self._shared[source_id]
+                with slot.lock:
+                    if slot.client is None:
+                        slot.client = self._new_client(config)
+                    return slot.client
             if source_id not in self._clients:
-                self._clients[source_id] = SqlServerClient(config, capacity=self.capacity) if config.engine == 'sqlserver' else MySqlClient(config, capacity=self.capacity)
+                self._clients[source_id] = self._new_client(config)
             return self._clients[source_id]
+
+    def _new_client(self, config: DatabaseSourceConfig) -> SqlServerClient | MySqlClient:
+        return SqlServerClient(config, capacity=self.capacity) if config.engine == 'sqlserver' else MySqlClient(config, capacity=self.capacity)
 
     def fingerprint(self, source_id: str) -> str:
         config = self.get(source_id)
@@ -111,6 +158,12 @@ class DatabaseSourceRegistry:
 
     def close(self) -> None:
         with self._lock:
+            if self._shared is not None:
+                if not self._closed_snapshot:
+                    self._closed_snapshot = True
+                    for slot in self._shared.values():
+                        slot.release()
+                return
             for client in self._clients.values():
                 if isinstance(client, MySqlClient):
                     client.close()

@@ -161,7 +161,7 @@ def build_device_runtime(
     settings: Settings, database: PostgresDatabase, definitions: DefinitionRepository,
     snapshots: LeadershipSnapshotRepository, pdf_service: PdfService,
     *, client: SqlServerClient | None = None, task_queue: CoordinationRepository | None = None, ship_names: ShipNameService | None = None,
-    statistics_snapshots=None, statistics_source: str | None = None,
+    statistics_snapshots=None, statistics_source: str | None = None, initialize_alarm_state: bool = True,
 ) -> DeviceRuntime:
     metadata = MetadataRepository(database, device_id=settings.device_id, analysis_scope=f"{settings.device_id}:{settings.source_fingerprint}:end-time-v1")
     workshop = WorkshopReportRepository(database, scope_machine_no=settings.report_machine_no)
@@ -172,7 +172,8 @@ def build_device_runtime(
     analysis = pipeline.analysis_service
     source_name = settings.alarm_source_name or f'{settings.production_data_source}:{settings.device_id}'
     alarms = AlarmRepository(database, machine_no=settings.report_machine_no, source_name=source_name)
-    alarms.initialize()
+    if initialize_alarm_state:
+        alarms.initialize()
     monitor = AlarmMonitorService(settings, alarms, SqlServerAlarmSource(settings, client=client),
                                   AlarmAnalysisService(settings, database), AlarmReportService(settings, pdf_service))
     provider = CuttingReportProvider(leadership, pipeline=pipeline, snapshots=statistics_snapshots,
@@ -204,6 +205,7 @@ def build_cutting_line(
     pdf_service: PdfService,
     report_snapshots: ReportSnapshotRepository,
     coordination: CoordinationRepository,
+    initialize_alarm_state: bool = True,
 ) -> ProductionLineRuntime:
     cfg = settings_for_line(settings, line, sources.fingerprint(line.source_key))
     cfg = replace(cfg, alarm_source_name=f'{line.id}:{sources.connection_identity(line.source_key)}')
@@ -215,7 +217,7 @@ def build_cutting_line(
     service = build_device_runtime(cfg, database, definitions, leadership_snapshots, pdf_service,
                                    client=cast(SqlServerClient, client), task_queue=coordination,
                                    ship_names=ship_names, statistics_snapshots=report_snapshots,
-                                   statistics_source=statistics_source)
+                                   statistics_source=statistics_source, initialize_alarm_state=initialize_alarm_state)
     if previous:
         service.reuse_pending(previous.cutting())
     return ProductionLineRuntime(line, service, background=service, pipeline=service.pipeline, background_lifecycle=service)

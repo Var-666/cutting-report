@@ -1,5 +1,5 @@
 """Transactional singleton configuration; ordinary consumers cannot use pending data."""
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal
@@ -67,6 +67,10 @@ class BusinessConfigurationRepository(PostgresRepository):
         super().__init__(database, connection=connection)
         self._deployment = deployment if deployment is not None else database.settings
 
+    @property
+    def deployment(self) -> Settings | DeploymentConfiguration:
+        return self._deployment
+
     def read(self, *, allow_unverified: bool = False) -> ConfigurationRecord:
         with self.connect() as connection:
             row = connection.execute('SELECT * FROM business_configuration WHERE singleton=1').fetchone()
@@ -113,10 +117,20 @@ class BusinessConfigurationRepository(PostgresRepository):
             return _decode(row, allow_unverified=False, deployment=self._deployment)
 
     def update(self, changes: Mapping[str, object], *, updated_by: str) -> ConfigurationRecord:
+        if {'production_lines', 'database_sources', 'sso_account_bindings'}.intersection(changes):
+            raise ValueError('集合配置必须使用有作用域的管理操作')
+        return self.mutate(lambda _: changes, updated_by=updated_by)
+
+    def mutate(self, operation: Callable[[BusinessConfiguration], Mapping[str, object]], *,
+               updated_by: str, expected_revision: int | None = None) -> ConfigurationRecord:
+        """Run a pure change against the locked, verified version. No I/O in the callback."""
         if not updated_by.strip():
             raise ValueError('配置更新必须有操作者')
         with self.connect() as connection:
             record = _locked(connection, allow_unverified=False, deployment=self._deployment)
+            if expected_revision is not None and record.revision != expected_revision:
+                raise ConfigurationRevisionConflict('配置版本已变化，请重新读取后保存')
+            changes = operation(record.configuration)
             candidate = record.configuration.with_changes(changes, deployment=self._deployment).to_storage()
             if candidate == record.configuration.to_storage():
                 return record
