@@ -134,7 +134,15 @@ def test_history_refuses_fresh_init_and_precheck_is_read_only(maintenance_pair):
     assert cfg.postgres_password not in str(report)
     with pytest.raises(MigrationError, match='APP_UNRECOGNIZED_FIXTURE'):
         _precheck(db, candidate, {'APP_UNRECOGNIZED_FIXTURE': 'process'})
-    assert _precheck(db, candidate, {'APP_DEMO_MODE': 'process'})['ignored_retired_keys'] == ['APP_DEMO_MODE']
+    retired = {'APP_DEMO_MODE': 'process'} | {
+        f'{prefix}_SQLSERVER_{field}': '.env'
+        for prefix in ('FILE', 'WORKER')
+        for field in ('DATABASE', 'DRIVER', 'ENCRYPT', 'HOST', 'PASSWORD', 'PORT',
+                      'TRUST_SERVER_CERTIFICATE', 'USERNAME')
+    }
+    assert _precheck(db, candidate, retired)['ignored_retired_keys'] == sorted(retired)
+    with pytest.raises(MigrationError, match='FILE_SQLSERVER_UNRECOGNIZED_FIXTURE'):
+        _precheck(db, candidate, {'FILE_SQLSERVER_UNRECOGNIZED_FIXTURE': '.env'})
     with db.connect() as conn:
         assert conn.execute('SELECT singleton FROM business_configuration').fetchone() is None
         assert conn.execute('SELECT id FROM llm_usage_totals').fetchall() == [{'id': 1}]
