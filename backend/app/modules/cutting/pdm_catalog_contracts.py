@@ -10,6 +10,7 @@ from app.services.file_source import normalize_relative_path
 CatalogId = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128, pattern=r'^[^\x00-\x1f\x7f]+$')]
 CatalogText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=512)]
 CatalogFilePath = Annotated[str, StringConstraints(min_length=1, max_length=2048), AfterValidator(normalize_relative_path)]
+MAX_CATALOG_DEPTH = 10
 
 
 class _CatalogPayload(BaseModel):
@@ -95,9 +96,11 @@ class PdmCatalogFileCreate(_CatalogFileChange):
     @field_validator('catalog_path')
     @classmethod
     def validate_catalog_path(cls, value: str) -> str:
-        parts = [part.strip() for part in value.split('/')]
+        parts = [part.strip() for part in value.split('/', MAX_CATALOG_DEPTH + 1)]
         if len(parts) < 2:
             raise ValueError('catalog_path requires a project name followed by at least one directory')
+        if len(parts) > MAX_CATALOG_DEPTH + 1:
+            raise ValueError(f'catalog_path allows at most {MAX_CATALOG_DEPTH} directory levels after the project name')
         if any(not part or len(part) > 512 or any(ord(char) < 32 or ord(char) == 127 for char in part)
                for part in parts):
             raise ValueError('catalog_path requires non-empty names of up to 512 characters')
@@ -107,6 +110,12 @@ class PdmCatalogFileCreate(_CatalogFileChange):
 class PdmCatalogFileUpdate(_CatalogFileChange):
     operation: Literal['update']
     old_version_id: CatalogId
+
+    @model_validator(mode='after')
+    def validate_version_change(self) -> Self:
+        if self.old_version_id == self.new_version_id:
+            raise ValueError('new_version_id must differ from old_version_id')
+        return self
 
 
 PdmCatalogFileChange = Annotated[PdmCatalogFileCreate | PdmCatalogFileUpdate, Field(discriminator='operation')]

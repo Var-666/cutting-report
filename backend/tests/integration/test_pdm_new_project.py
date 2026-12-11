@@ -125,6 +125,34 @@ def test_create_requires_project_and_directory_names(project_client, path):
     assert result.json()['detail'][0]['loc'][-1] == 'catalog_path'
 
 
+def test_create_accepts_ten_directory_levels_and_rejects_eleven(project_client):
+    directories = [f'目录{i}' for i in range(1, 11)]
+    path = '/'.join(['25000-9SS', *directories])
+    for document_id, catalog_path, expected in [('D001', path, 200), ('D002', f'{path}/第十一层', 422)]:
+        result = project_client.patch(INCREMENT_API, json={
+            'request_id': document_id, 'files': [file_to_create('P002', document_id, catalog_path)],
+        })
+        assert result.status_code == expected, result.text
+    catalogs = project_client.get(f'{CUTTING_API}/catalogs', params={'project_id': 'P002'})
+    assert catalogs.status_code == 200, catalogs.text
+    assert [row['title'] for row in catalogs.json()['data']['items']] == directories
+
+
+def test_update_rejects_replacing_a_file_with_the_same_version_id(project_client):
+    result = project_client.patch(INCREMENT_API, json={
+        'request_id': 'create', 'files': [file_to_create('P002', 'D001')],
+    })
+    assert result.status_code == 200, result.text
+    result = project_client.patch(INCREMENT_API, json={'request_id': 'same-version', 'files': [{
+        'operation': 'update', 'project_id': 'P002', 'document_id': 'D001',
+        'old_version_id': 'PD001', 'new_version_id': 'PD001', 'file_path': 'P002/replacement.gen',
+    }]})
+    assert result.status_code == 422, result.text
+    assert 'new_version_id must differ from old_version_id' in result.json()['detail'][0]['msg']
+    file, = project_client.get(f'{CUTTING_API}/files', params={'project_id': 'P002'}).json()['data']['items']
+    assert (file['version_id'], file['file_path']) == ('PD001', 'P002/D001.gen')
+
+
 def test_inconsistent_project_details_are_rejected_before_creating_any_files(project_client):
     response = project_client.patch(INCREMENT_API, json={'request_id': 'inconsistent', 'files': [
         file_to_create('P002', 'D001'), file_to_create('P002', 'D002', ship_no='OTHER'),

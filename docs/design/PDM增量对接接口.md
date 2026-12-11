@@ -26,7 +26,7 @@ POST /api/v1/integrations/pdm/processing-status
 | 版本号 | `V` | 待查询文件的展示版本号，统一以大写 `V` 开头，例如 `V` 或 `V1`。展示版本号为空时使用版本 ID |
 | 原文件名 | `Z410S080A001.gen` | PDM 的原文件名 `DocumentNo`，保留扩展名 |
 
-文件已派发时传实际使用的完整文件名，尚未派发时按上述规则生成完整文件名。匹配忽略大小写，同名派发多次时按 `3 > 2 > 1 > 0` 归并。查询失败可能影响结果时返回 `null`，已确认加工完成时返回 `3`。
+文件已派发时传实际使用的完整文件名，尚未派发时按上述规则生成完整文件名。匹配忽略大小写，同名派发多次时按 `3 > 2 > 1 > 0` 归并。收到加工完成通知后返回 `3`。其他查询失败可能影响结果时返回 `null`。
 
 ### 1.2 响应说明
 
@@ -80,9 +80,9 @@ PATCH /api/v1/integrations/pdm/files
 | `files[].ship_no` | string / null | 新增必填 | PDM 项目的船号 `ShipNo`，无船号传 `null` |
 | `files[].document_id` | string | 是 | PDM 文档 ID |
 | `files[].document_no` | string | 新增必填 | 原文件名，含扩展名 |
-| `files[].catalog_path` | string | 新增必填 | 以 `/` 分隔，第一段是项目名，后面至少有一级目录。每段最多 512 字符，例如 `25000-9SS/船体/101C/板材/Gen指令` |
+| `files[].catalog_path` | string | 新增必填 | 以 `/` 分隔，第一段是项目名，后面可有 1～10 层目录。每段最多 512 字符，例如 `25000-9SS/船体/101C/板材/Gen指令` |
 | `files[].old_version_id` | string | 更新必填 | 文件当前生效的版本 ID |
-| `files[].new_version_id` | string | 是 | 本次新增或换版后的版本 ID |
+| `files[].new_version_id` | string | 是 | 本次新增或换版后的版本 ID。换版时须与 `old_version_id` 不同 |
 | `files[].version` | string / null | 否 | 新版本在 PDM 中的展示值，例如 `V` 或 `V1` |
 | `files[].file_path` | string | 是 | PDM 中与 `new_version_id` 对应的实际 FO 相对路径 |
 | `files[].pbs_info` | string / null | 否 | 中间产品 |
