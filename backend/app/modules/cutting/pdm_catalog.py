@@ -11,8 +11,8 @@ from pydantic import BaseModel
 
 from app.database.pdm_catalog import CatalogFileCreation, CatalogFileReplacement, PostgresPdmCatalogRepository
 from app.modules.cutting.pdm_catalog_contracts import (
-    PdmCatalogDirectory, PdmCatalogFile, PdmCatalogFileCreate, PdmCatalogFileVersion,
-    PdmCatalogFilesReceipt, PdmCatalogFilesRequest, PdmCatalogProject,
+    PdmCatalogDirectory, PdmCatalogFileCreate, PdmCatalogFileVersion,
+    PdmCatalogFilesReceipt, PdmCatalogFilesRequest, PdmCatalogProject, PdmImportedCatalogFile,
     PdmCatalogSnapshotReceipt, PdmCatalogSnapshotRequest,
 )
 from app.modules.pdm.repository import SqlServerPdmRepository
@@ -104,7 +104,7 @@ def import_initial_catalog(
         project = project_rows.get(str(row['project_id']))
         if project is None:
             raise PdmCatalogValidationError('PDM 源库文档的项目在导入期间发生变化')
-        project.files.append(PdmCatalogFile.model_validate(_model_fields(row, PdmCatalogFile)))
+        project.files.append(PdmImportedCatalogFile.model_validate(_model_fields(row, PdmImportedCatalogFile)))
     return publish_catalog_snapshot(repository, PdmCatalogSnapshotRequest(
         snapshot_id='pdm-initial-import', revision=1, projects=list(project_rows.values()),
     ), initial_only=True)

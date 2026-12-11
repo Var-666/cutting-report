@@ -75,6 +75,22 @@ class PdmCatalogFile(PdmCatalogFileVersion):
     custom6: str | None = None
 
 
+class PdmImportedCatalogFile(PdmCatalogFile):
+    file_path: str
+
+    @field_validator('file_path', mode='before')
+    @classmethod
+    def normalize_import_path(cls, value: object) -> object:
+        if not isinstance(value, str):
+            return value
+        if '\x00' in value:
+            return ''  # PostgreSQL JSON cannot store NUL.
+        try:
+            return normalize_relative_path(value)
+        except ValueError:
+            return value
+
+
 class _CatalogFileChange(_CatalogPayload):
     project_id: CatalogId
     document_id: CatalogId
