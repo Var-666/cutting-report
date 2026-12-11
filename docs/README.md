@@ -18,7 +18,8 @@
 | [当前进度](project/progress.md) | 当前状态、最近完成、问题与下一步 |
 | [API契约与迁移](design/API契约与迁移约定.md) | 类型生成、Schema与车间仓储边界 |
 | [生产综合报表新版式设计](design/生产综合报表新版式设计.md) | 切割与焊接的统计、班次等待时长、分析和附件 |
-| [PDM 对接接口](design/PDM对接接口.md) | 文件清单全量与增量同步、加工状态实时查询 |
+| [PDM 清单首次导入](design/PDM对接接口.md) | 部署时自动读取 PDM SQL Server 和清单切换 |
+| [PDM 增量对接接口](design/PDM增量对接接口.md) | 加工状态查询、文件新增和换版 |
 | [PostgreSQL事务设计](design/PostgreSQL仓储与事务设计.md) | 连接、事务、并发和提交围栏 |
 
 ## 配置与部署
