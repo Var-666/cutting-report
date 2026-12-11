@@ -293,12 +293,12 @@ class DispatchRepository(PostgresRepository):
     def processing_candidates(self, file_names: list[str]) -> list[dict[str, Any]]:
         with self.connect() as connection:
             return connection.execute("""
-                SELECT d.document_no, d.version, d.relative_path, d.machine_ip, d.sent_at,
+                SELECT d.document_no, d.version, d.relative_path, d.machine_ip, d.sent_at, d.processing_finished_at,
                        COALESCE(d.uploaded_file_name, dl.payload::jsonb->>'filename') AS filename
                 FROM cutting_dispatches d
                 LEFT JOIN cutting_downloads dl ON dl.download_id = d.download_id
                 WHERE d.is_simulation = 0
-                  AND (d.sent_at IS NOT NULL OR d.status IN ('sent', 'pushing')
+                  AND (d.processing_finished_at IS NOT NULL OR d.sent_at IS NOT NULL OR d.status IN ('sent', 'pushing')
                        OR d.stage IN ('upload_unknown', 'assign_unknown', 'cancel_unknown')
                        OR (d.status = 'push_failed' AND d.stage IS NULL))
                   AND (COALESCE(d.uploaded_file_name, dl.payload::jsonb->>'filename') IS NULL

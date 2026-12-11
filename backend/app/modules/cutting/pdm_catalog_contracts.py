@@ -1,12 +1,16 @@
-from typing import Annotated, Any, Self
+# pyright: strict
 
-from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, StringConstraints, field_validator, model_validator
+from typing import Annotated, Literal, Self
+
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, FiniteFloat, StringConstraints, field_validator, model_validator
 
 from app.services.file_source import normalize_relative_path
 
 
 CatalogId = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128, pattern=r'^[^\x00-\x1f\x7f]+$')]
 CatalogText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=512)]
+CatalogFilePath = Annotated[str, StringConstraints(min_length=1, max_length=2048), AfterValidator(normalize_relative_path)]
+MAX_CATALOG_DEPTH = 10
 
 
 class _CatalogPayload(BaseModel):
@@ -14,7 +18,7 @@ class _CatalogPayload(BaseModel):
 
     @field_validator('*')
     @classmethod
-    def validate_text(cls, value: Any) -> Any:
+    def validate_text(cls, value: object) -> object:
         if isinstance(value, str) and '\x00' in value:
             raise ValueError('NUL character is not supported')
         return value
@@ -29,9 +33,9 @@ class PdmCatalogDirectory(_CatalogPayload):
     sort_sn: FiniteFloat | None = None
 
 
-class _CatalogFileVersion(_CatalogPayload):
+class PdmCatalogFileVersion(_CatalogPayload):
     version_id: CatalogId
-    file_path: Annotated[str, StringConstraints(min_length=1, max_length=2048)]
+    file_path: CatalogFilePath
     version: str | None = None
     physical_file_id: CatalogId | None = None
     physical_version_id: CatalogId | None = None
@@ -45,11 +49,6 @@ class _CatalogFileVersion(_CatalogPayload):
     physical_version_code: str | None = None
     physical_file_count: int | None = Field(default=None, ge=0)
 
-    @field_validator('file_path')
-    @classmethod
-    def validate_path(cls, value: str) -> str:
-        return normalize_relative_path(value)
-
     @model_validator(mode='after')
     def validate_version(self) -> Self:
         if self.physical_version_id is not None and self.physical_version_id != self.version_id:
@@ -57,7 +56,7 @@ class _CatalogFileVersion(_CatalogPayload):
         return self
 
 
-class PdmCatalogFile(_CatalogFileVersion):
+class PdmCatalogFile(PdmCatalogFileVersion):
     document_id: CatalogId
     catalog_id: CatalogId
     document_no: CatalogText
@@ -76,21 +75,60 @@ class PdmCatalogFile(_CatalogFileVersion):
     custom6: str | None = None
 
 
-class PdmCatalogFileUpdate(_CatalogFileVersion):
+class _CatalogFileChange(_CatalogPayload):
     project_id: CatalogId
     document_id: CatalogId
-    expected_version_id: CatalogId
+    new_version_id: CatalogId
+    file_path: CatalogFilePath
+    version: str | None = None
+    pbs_info: str | None = None
+    operator: str | None = None
+    operator_job_no: str | None = None
+    operate_time: str | None = None
+
+
+class PdmCatalogFileCreate(_CatalogFileChange):
+    operation: Literal['create']
+    document_no: CatalogText
+    ship_no: CatalogText | None
+    catalog_path: str
+
+    @field_validator('catalog_path')
+    @classmethod
+    def validate_catalog_path(cls, value: str) -> str:
+        parts = [part.strip() for part in value.split('/', MAX_CATALOG_DEPTH + 1)]
+        if len(parts) < 2:
+            raise ValueError('catalog_path requires a project name followed by at least one directory')
+        if len(parts) > MAX_CATALOG_DEPTH + 1:
+            raise ValueError(f'catalog_path allows at most {MAX_CATALOG_DEPTH} directory levels after the project name')
+        if any(not part or len(part) > 512 or any(ord(char) < 32 or ord(char) == 127 for char in part)
+               for part in parts):
+            raise ValueError('catalog_path requires non-empty names of up to 512 characters')
+        return '/'.join(parts)
+
+
+class PdmCatalogFileUpdate(_CatalogFileChange):
+    operation: Literal['update']
+    old_version_id: CatalogId
+
+    @model_validator(mode='after')
+    def validate_version_change(self) -> Self:
+        if self.old_version_id == self.new_version_id:
+            raise ValueError('new_version_id must differ from old_version_id')
+        return self
+
+
+PdmCatalogFileChange = Annotated[PdmCatalogFileCreate | PdmCatalogFileUpdate, Field(discriminator='operation')]
 
 
 class PdmCatalogFilesRequest(_CatalogPayload):
     request_id: CatalogId
-    revision: int = Field(strict=True, ge=1, le=2**63 - 1)
-    files: list[PdmCatalogFileUpdate] = Field(min_length=1, max_length=100)
+    files: list[PdmCatalogFileChange] = Field(min_length=1, max_length=100)
 
 
 class PdmCatalogFilesReceipt(BaseModel):
     request_id: str
-    revision: int
+    created_count: int
     updated_count: int
 
 

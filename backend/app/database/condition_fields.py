@@ -1,10 +1,11 @@
 """Server-owned query fields and ordering expressions for PDM files."""
 from typing import LiteralString
 
+from app.config import Settings
 from app.models.conditions import ConditionError, FieldSpec
 
 
-def fields_for(dataset, settings=None):
+def fields_for(dataset: str, settings: Settings | None = None) -> tuple[FieldSpec, ...]:
     if dataset == "cutting_files":
         sent = settings.file_status_sent_value if settings else "已派发"
         failed = settings.file_status_failed_value if settings else "派发失败"
@@ -47,7 +48,7 @@ def fields_for(dataset, settings=None):
     raise ConditionError("不支持的查询对象")
 
 
-def sort_fields_for(dataset, settings=None):
+def sort_fields_for(dataset: str, settings: Settings | None = None) -> tuple[FieldSpec, ...]:
     fields = fields_for(dataset, settings)
     if dataset == "cutting_files":
         allowed = {"catalog_title", "document_no", "project_id", "pbs_info", "version",

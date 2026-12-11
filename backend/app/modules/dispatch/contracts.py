@@ -21,6 +21,7 @@ class CuttingCatalog(BaseModel):
     project_id: str | None = None
     parent_id: str | None = None
     title: str
+    is_project_root: bool | None = None
     catalog_type: str | int | None = None
     sort_sn: int | float | None = None
     level: int | None = None

@@ -1384,21 +1384,6 @@ export type ApiEnvelopePdmCatalogFilesReceipt = {
 };
 
 /**
- * ApiEnvelope[PdmCatalogSnapshotReceipt]
- */
-export type ApiEnvelopePdmCatalogSnapshotReceipt = {
-    /**
-     * Success
-     */
-    success: true;
-    data: PdmCatalogSnapshotReceipt;
-    /**
-     * Request Id
-     */
-    request_id: string;
-};
-
-/**
  * ApiEnvelope[PdmOverviewReport]
  */
 export type ApiEnvelopePdmOverviewReport = {
@@ -2874,6 +2859,10 @@ export type CuttingCatalog = {
      * Title
      */
     title: string;
+    /**
+     * Is Project Root
+     */
+    is_project_root?: boolean | null;
     /**
      * Catalog Type
      */
@@ -6019,43 +6008,21 @@ export type PdmBranchOptions = {
 };
 
 /**
- * PdmCatalogDirectory
+ * PdmCatalogFileCreate
  */
-export type PdmCatalogDirectory = {
+export type PdmCatalogFileCreate = {
     /**
-     * Catalog Id
+     * Project Id
      */
-    catalog_id: string;
+    project_id: string;
     /**
-     * Parent Id
+     * Document Id
      */
-    parent_id: string | null;
+    document_id: string;
     /**
-     * Title
+     * New Version Id
      */
-    title: string;
-    /**
-     * Catalog Type
-     */
-    catalog_type?: string | number | null;
-    /**
-     * Classification Type
-     */
-    classification_type?: string | number | null;
-    /**
-     * Sort Sn
-     */
-    sort_sn?: number | null;
-};
-
-/**
- * PdmCatalogFile
- */
-export type PdmCatalogFile = {
-    /**
-     * Version Id
-     */
-    version_id: string;
+    new_version_id: string;
     /**
      * File Path
      */
@@ -6064,74 +6031,6 @@ export type PdmCatalogFile = {
      * Version
      */
     version?: string | null;
-    /**
-     * Physical File Id
-     */
-    physical_file_id?: string | null;
-    /**
-     * Physical Version Id
-     */
-    physical_version_id?: string | null;
-    /**
-     * Physical Version No
-     */
-    physical_version_no?: string | number | null;
-    /**
-     * Physical File Type
-     */
-    physical_file_type?: string | number | null;
-    /**
-     * Physical File Name
-     */
-    physical_file_name?: string | null;
-    /**
-     * Physical File Date
-     */
-    physical_file_date?: string | null;
-    /**
-     * Physical File Operator
-     */
-    physical_file_operator?: string | null;
-    /**
-     * Physical File Operator Job No
-     */
-    physical_file_operator_job_no?: string | null;
-    /**
-     * Physical Page Size
-     */
-    physical_page_size?: string | null;
-    /**
-     * Physical Version Code
-     */
-    physical_version_code?: string | null;
-    /**
-     * Physical File Count
-     */
-    physical_file_count?: number | null;
-    /**
-     * Document Id
-     */
-    document_id: string;
-    /**
-     * Catalog Id
-     */
-    catalog_id: string;
-    /**
-     * Document No
-     */
-    document_no: string;
-    /**
-     * Document Cname
-     */
-    document_cname?: string | null;
-    /**
-     * Document Ename
-     */
-    document_ename?: string | null;
-    /**
-     * Document State
-     */
-    document_state?: string | number | null;
     /**
      * Pbs Info
      */
@@ -6149,91 +6048,27 @@ export type PdmCatalogFile = {
      */
     operate_time?: string | null;
     /**
-     * Operation Type
+     * Operation
      */
-    operation_type?: string | null;
+    operation: 'create';
     /**
-     * Downloaded By
+     * Document No
      */
-    downloaded_by?: string | null;
+    document_no: string;
     /**
-     * Downloaded By Job No
+     * Ship No
      */
-    downloaded_by_job_no?: string | null;
+    ship_no: string | null;
     /**
-     * Downloaded At
+     * Catalog Path
      */
-    downloaded_at?: string | null;
-    /**
-     * Downloaded Version
-     */
-    downloaded_version?: string | null;
-    /**
-     * Custom6
-     */
-    custom6?: string | null;
+    catalog_path: string;
 };
 
 /**
  * PdmCatalogFileUpdate
  */
 export type PdmCatalogFileUpdate = {
-    /**
-     * Version Id
-     */
-    version_id: string;
-    /**
-     * File Path
-     */
-    file_path: string;
-    /**
-     * Version
-     */
-    version?: string | null;
-    /**
-     * Physical File Id
-     */
-    physical_file_id?: string | null;
-    /**
-     * Physical Version Id
-     */
-    physical_version_id?: string | null;
-    /**
-     * Physical Version No
-     */
-    physical_version_no?: string | number | null;
-    /**
-     * Physical File Type
-     */
-    physical_file_type?: string | number | null;
-    /**
-     * Physical File Name
-     */
-    physical_file_name?: string | null;
-    /**
-     * Physical File Date
-     */
-    physical_file_date?: string | null;
-    /**
-     * Physical File Operator
-     */
-    physical_file_operator?: string | null;
-    /**
-     * Physical File Operator Job No
-     */
-    physical_file_operator_job_no?: string | null;
-    /**
-     * Physical Page Size
-     */
-    physical_page_size?: string | null;
-    /**
-     * Physical Version Code
-     */
-    physical_version_code?: string | null;
-    /**
-     * Physical File Count
-     */
-    physical_file_count?: number | null;
     /**
      * Project Id
      */
@@ -6243,9 +6078,41 @@ export type PdmCatalogFileUpdate = {
      */
     document_id: string;
     /**
-     * Expected Version Id
+     * New Version Id
      */
-    expected_version_id: string;
+    new_version_id: string;
+    /**
+     * File Path
+     */
+    file_path: string;
+    /**
+     * Version
+     */
+    version?: string | null;
+    /**
+     * Pbs Info
+     */
+    pbs_info?: string | null;
+    /**
+     * Operator
+     */
+    operator?: string | null;
+    /**
+     * Operator Job No
+     */
+    operator_job_no?: string | null;
+    /**
+     * Operate Time
+     */
+    operate_time?: string | null;
+    /**
+     * Operation
+     */
+    operation: 'update';
+    /**
+     * Old Version Id
+     */
+    old_version_id: string;
 };
 
 /**
@@ -6257,9 +6124,9 @@ export type PdmCatalogFilesReceipt = {
      */
     request_id: string;
     /**
-     * Revision
+     * Created Count
      */
-    revision: number;
+    created_count: number;
     /**
      * Updated Count
      */
@@ -6275,75 +6142,9 @@ export type PdmCatalogFilesRequest = {
      */
     request_id: string;
     /**
-     * Revision
-     */
-    revision: number;
-    /**
      * Files
      */
-    files: Array<PdmCatalogFileUpdate>;
-};
-
-/**
- * PdmCatalogProject
- */
-export type PdmCatalogProject = {
-    /**
-     * Project Id
-     */
-    project_id: string;
-    /**
-     * Project Name
-     */
-    project_name: string;
-    /**
-     * Ship No
-     */
-    ship_no: string | null;
-    /**
-     * State
-     */
-    state?: string | number | null;
-    /**
-     * Catalogs
-     */
-    catalogs: Array<PdmCatalogDirectory>;
-    /**
-     * Files
-     */
-    files: Array<PdmCatalogFile>;
-};
-
-/**
- * PdmCatalogSnapshotReceipt
- */
-export type PdmCatalogSnapshotReceipt = {
-    /**
-     * Snapshot Id
-     */
-    snapshot_id: string;
-    /**
-     * Revision
-     */
-    revision: number;
-};
-
-/**
- * PdmCatalogSnapshotRequest
- */
-export type PdmCatalogSnapshotRequest = {
-    /**
-     * Snapshot Id
-     */
-    snapshot_id: string;
-    /**
-     * Revision
-     */
-    revision: number;
-    /**
-     * Projects
-     */
-    projects: Array<PdmCatalogProject>;
+    files: Array<PdmCatalogFileCreate | PdmCatalogFileUpdate>;
 };
 
 /**
@@ -11061,31 +10862,6 @@ export type OverviewApiV1PdmStatisticsOverviewGetResponses = {
 
 export type OverviewApiV1PdmStatisticsOverviewGetResponse = OverviewApiV1PdmStatisticsOverviewGetResponses[keyof OverviewApiV1PdmStatisticsOverviewGetResponses];
 
-export type CatalogSnapshotsApiV1IntegrationsPdmCatalogSnapshotsPostData = {
-    body: PdmCatalogSnapshotRequest;
-    path?: never;
-    query?: never;
-    url: '/api/v1/integrations/pdm/catalog-snapshots';
-};
-
-export type CatalogSnapshotsApiV1IntegrationsPdmCatalogSnapshotsPostErrors = {
-    /**
-     * Validation Error
-     */
-    422: HttpValidationError;
-};
-
-export type CatalogSnapshotsApiV1IntegrationsPdmCatalogSnapshotsPostError = CatalogSnapshotsApiV1IntegrationsPdmCatalogSnapshotsPostErrors[keyof CatalogSnapshotsApiV1IntegrationsPdmCatalogSnapshotsPostErrors];
-
-export type CatalogSnapshotsApiV1IntegrationsPdmCatalogSnapshotsPostResponses = {
-    /**
-     * Successful Response
-     */
-    200: ApiEnvelopePdmCatalogSnapshotReceipt;
-};
-
-export type CatalogSnapshotsApiV1IntegrationsPdmCatalogSnapshotsPostResponse = CatalogSnapshotsApiV1IntegrationsPdmCatalogSnapshotsPostResponses[keyof CatalogSnapshotsApiV1IntegrationsPdmCatalogSnapshotsPostResponses];
-
 export type CatalogFilesApiV1IntegrationsPdmFilesPatchData = {
     body: PdmCatalogFilesRequest;
     path?: never;
@@ -11095,7 +10871,7 @@ export type CatalogFilesApiV1IntegrationsPdmFilesPatchData = {
 
 export type CatalogFilesApiV1IntegrationsPdmFilesPatchErrors = {
     /**
-     * Revision, file version or dispatch conflict
+     * Catalog, file version or dispatch conflict
      */
     409: unknown;
     /**

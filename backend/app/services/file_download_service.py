@@ -48,7 +48,7 @@ def download_filename(document_no, version, relative_path):
         raise DownloadError(str(exc)) from None
 
 
-def build_catalog_path(pdm, raw):
+def build_catalog_path(pdm, raw, *, include_project_root=False):
     project_id = str(raw.get("project_id") or "")
     catalog_id = str(raw.get("catalog_id") or "")
     fallback = [{
@@ -80,6 +80,8 @@ def build_catalog_path(pdm, raw):
             "title": str(current.get("title") or "未分类"),
             "catalog_type": current.get("catalog_type"),
         })
+        if include_project_root and "is_project_root" in current:
+            path[-1]["is_project_root"] = current["is_project_root"]
         current = by_id.get(str(current.get("parent_id") or ""))
     return list(reversed(path)) or fallback
 

@@ -3,10 +3,12 @@ from types import SimpleNamespace
 from fastapi.testclient import TestClient
 import httpx
 
+from app.main import create_app
 from app.modules.dispatch.service import CuttingDispatchService
 from app.modules.cutting.pdm_routes import router
 from app.modules.dispatch.magic_box import MagicBoxClient, MagicBoxConfig
-from tests.dispatch_fixtures import dispatch_service
+from tests.dispatch_fixtures import FixedMagicConfig, dispatch_service
+from tests.verified_role_fixtures import verified_deployment
 from tests.web_fixtures import embedded_app, replace_database_services
 
 
@@ -18,7 +20,7 @@ SENT = '2026-11-23T23:15:00+08:00'
 
 
 def dispatch_candidate(filename, machine=FIRST_MACHINE, sent_at=SENT):
-    return {'filename': filename, 'machine_ip': machine, 'sent_at': sent_at}
+    return {'filename': filename, 'machine_ip': machine, 'sent_at': sent_at, 'processing_finished_at': None}
 
 
 def record(name, start, end):
@@ -120,6 +122,44 @@ def test_pdm_status_accepts_internal_request_without_token_and_skips_magic_for_u
         response = client.post(PATH, json={'file_names': ['draft.gen']})
     assert response.status_code == 200
     assert response.json()['data'] == [{'file_name': 'draft.gen', 'status': 0}]
+
+
+def test_pdm_status_prefers_saved_completion_and_skips_magic_box(postgres_state):
+    app = create_app(verified_deployment(postgres_state[1]))
+    calls = []
+
+    def magic_box(request):
+        calls.append(request.url.path)
+        raise httpx.ReadTimeout('timed out', request=request)
+
+    with TestClient(app) as client:
+        runtime = app.state.runtime
+        service = runtime.database_runtime.current_context.cutting_dispatch
+        service.magic_config = FixedMagicConfig()
+        service.magic_client_factory = lambda cfg: MagicBoxClient(cfg, transport=httpx.MockTransport(magic_box))
+        service._now = lambda: NOW
+        admin = runtime.users.create_user(username='admin', display_name='Admin', password='test-admin-password',
+                                          role='admin', now=SENT)
+        document_id = service.pdm.files[0]['document_id']
+        queued = service.create_dispatch(document_id=document_id, machine_ip=FIRST_MACHINE, user=admin)
+        completed = service.create_dispatch(document_id=document_id, machine_ip=SECOND_MACHINE, user=admin)
+        with runtime.dispatches.connect() as connection:
+            connection.execute("""
+                UPDATE cutting_dispatches SET is_simulation=0, uploaded_file_name='actual.gen', remote_task_id=dispatch_id
+                WHERE dispatch_id=ANY(%s)
+            """, ([queued['dispatch_id'], completed['dispatch_id']],))
+            connection.execute("UPDATE cutting_dispatches SET status='sent', sent_at=%s WHERE dispatch_id=%s",
+                               (SENT, queued['dispatch_id']))
+        assert runtime.dispatches.record_completion(task_identifier=completed['task_identifier'],
+            finished_at='2026-11-24T00:01:00+08:00', finish_by=SECOND_MACHINE, received_at=NOW)
+
+        response = client.post(PATH, json={'file_names': ['ACTUAL.GEN', 'different.gen']})
+        assert response.status_code == 200, response.text
+        assert response.json()['data'] == [
+            {'file_name': 'ACTUAL.GEN', 'status': 3},
+            {'file_name': 'different.gen', 'status': 0},
+        ]
+        assert calls == []
 
 
 def test_repository_selects_actual_uploaded_name_and_keeps_legacy_dispatches(state_database, tmp_path):

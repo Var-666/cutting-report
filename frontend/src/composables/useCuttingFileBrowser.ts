@@ -323,6 +323,7 @@ export function useCuttingFileBrowser({ pageActive, systemStatus, isDispatching,
       // PDM may repeat the project itself as a catalog root. The project is
       // already the first visible node, so begin with its real child folders.
       if (roots.length === 1 && roots[0].children?.length
+          && roots[0].is_project_root !== false
           && String(roots[0].title || '').trim() === String(project.project_name || '').trim()) {
         roots = roots[0].children
       }

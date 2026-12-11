@@ -39,6 +39,9 @@ def query_processing_status(
             continue
         if name not in statuses:
             continue
+        if row['processing_finished_at']:
+            statuses[name] = 3
+            continue
         if not row['sent_at']:
             errors[name] = 'DISPATCH_UNCONFIRMED'
             continue
@@ -53,9 +56,14 @@ def query_processing_status(
         machine = by_machine[row['machine_ip']]
         machine[name] = min(machine.get(name, sent_at), sent_at)
 
-    if by_machine:
+    pending_history = {}
+    for machine_ip, names in by_machine.items():
+        pending = {name: sent_at for name, sent_at in names.items() if statuses[name] != 3}
+        if pending:
+            pending_history[machine_ip] = pending
+    if pending_history:
         with operation_deadline(timeout):
-            _query_history(by_machine, statuses, errors, magic_config, client_factory, now)
+            _query_history(pending_history, statuses, errors, magic_config, client_factory, now)
 
     results = []
     for name in file_names:
