@@ -53,6 +53,12 @@ MIGRATOR_ROLE = 'cutting_migrator'
 TOOL_METADATA = frozenset({'_postgres_schema_migrations', 'business_configuration'})
 SETTING_NAMES = frozenset(STRUCTURED_SETTINGS.get(key, key) for key in BusinessConfiguration.model_fields)
 BUSINESS_KEYS = frozenset(ENV_FIELDS[name].metadata['env'] for name in SETTING_NAMES)
+RETIRED_KEYS = DEPRECATED_ENV_KEYS | {
+    f'{prefix}_SQLSERVER_{field}'
+    for prefix in ('FILE', 'WORKER')
+    for field in ('DATABASE', 'DRIVER', 'ENCRYPT', 'HOST', 'PASSWORD', 'PORT',
+                  'TRUST_SERVER_CERTIFICATE', 'USERNAME')
+}
 
 
 def add_commands(commands: argparse._SubParsersAction) -> None:
@@ -224,7 +230,7 @@ def _precheck(database: PostgresDatabase, configuration: BusinessConfiguration, 
     keys = BUSINESS_KEYS
     other = sources.keys() - keys
     prefixes = ('APP_', 'PRODUCTION_', 'DATABASE_', 'LLM_', 'SMTP_', 'SSO_', 'WORKER_', 'FILE_', 'DISPATCH_', 'AUTOMATION_')
-    declared = {item.metadata['env'] for item in ENV_FIELDS.values()} | DEPRECATED_ENV_KEYS
+    declared = {item.metadata['env'] for item in ENV_FIELDS.values()} | RETIRED_KEYS
     unknown = sorted(key for key in other - declared if key.startswith(prefixes) and re.fullmatch('[A-Z0-9_]+', key))
     if unknown:
         raise MigrationError('旧配置存在未识别的业务键：' + '、'.join(unknown))
@@ -236,7 +242,7 @@ def _precheck(database: PostgresDatabase, configuration: BusinessConfiguration, 
         'sources_by_engine': {engine: sum(entry.engine == engine for entry in configuration.database_sources)
                               for engine in ('sqlserver', 'mysql')},
         'sources_with_credentials': sum(bool(entry.password.get_secret_value()) for entry in configuration.database_sources),
-        'ignored_retired_keys': sorted(other & DEPRECATED_ENV_KEYS),
+        'ignored_retired_keys': sorted(other & RETIRED_KEYS),
         'lines': len(configuration.production_lines.lines),
         'enabled_lines': sum(line.enabled for line in configuration.production_lines.lines),
         'sources': {key: sources.get(key, 'default') for key in sorted(keys)},
