@@ -5,6 +5,10 @@ from app.database.source_registry import DatabaseSourceRegistry, SourceConflict
 from app.device_config import ProductionLineCatalog
 from app.models.business_configuration import BusinessConfiguration
 from app.models.configuration_contracts import LlmConfigurationRequest, ReportCacheConfiguration
+from app.models.magic_box import MagicBoxUpdate, MagicBoxSettings
+from app.database.sqlserver import SqlServerClient
+from app.modules.dispatch.magic_box import import_magic_box
+from app.modules.dispatch.magic_box_repository import MagicBoxConfigRepository
 from app.models.database_sources import DatabaseSourceRequest
 from app.modules.automation.configuration import AutomationConfigurationRequest
 from app.modules.reports.cache_policy import REPORT_CACHE_FIELDS
@@ -81,6 +85,34 @@ class BusinessConfigurationWriter:
     def save_report_cache(self, payload: ReportCacheConfiguration, *, updated_by: str) -> ConfigurationRecord:
         return self.repository.update({name: getattr(payload, key) for key, name in REPORT_CACHE_FIELDS.items()},
                                       updated_by=updated_by)
+
+    def save_magic_box(self, payload: MagicBoxUpdate, *, updated_by: str) -> ConfigurationRecord:
+        def change(config: BusinessConfiguration) -> dict[str, object]:
+            old = config.magic_box
+            if (not old or old.gateway != payload.gateway) and not (payload.token and payload.secret):
+                raise ValueError('首次配置或更换网关时需同时填写 Token 和 Secret')
+            settings = MagicBoxSettings.model_validate({
+                'gateway': payload.gateway, 'machine_ips': payload.machine_ips,
+                'token': payload.token or (old.token if old else None),
+                'secret': payload.secret or (old.secret if old else None),
+            })
+            return {'magic_box': settings.to_storage(), 'dispatch_source_key': ''}
+        return self.repository.mutate(change, expected_revision=payload.revision, updated_by=updated_by)
+
+    def import_magic_box(self, sources: DatabaseSourceRegistry, source_key: str, *,
+                         revision: int, updated_by: str) -> ConfigurationRecord:
+        if not source_key or not sources.get(source_key).enabled:
+            raise ValueError('请启用旧魔盒数据源或手动填写配置')
+        client = sources.client(source_key)
+        if not isinstance(client, SqlServerClient):
+            raise ValueError('旧魔盒数据源必须为 SQL Server')
+        settings = import_magic_box(MagicBoxConfigRepository(client))
+
+        def change(config: BusinessConfiguration) -> dict[str, object]:
+            if config.magic_box or config.dispatch_source_key != source_key:
+                raise ValueError('只允许首次导入旧魔盒配置')
+            return {'magic_box': settings.to_storage(), 'dispatch_source_key': ''}
+        return self.repository.mutate(change, expected_revision=revision, updated_by=updated_by)
 
     def save_llm(self, payload: LlmConfigurationRequest, *, updated_by: str) -> ConfigurationRecord:
         def change(config: BusinessConfiguration) -> dict[str, object]:

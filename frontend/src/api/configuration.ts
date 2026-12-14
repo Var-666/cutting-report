@@ -97,3 +97,20 @@ export function deleteDatabaseSource(id: string) {
 export function testDatabaseSource(payload: import('./generated/types.gen').DatabaseSourceRequestWritable) {
   return request<ConnectionTestResult>('/api/v1/database/sources/test-connection', { method: 'POST', body: JSON.stringify(payload) })
 }
+
+const magicBoxUrl = '/api/v1/configuration/magic-box'
+type MagicBoxView = import('./generated/types.gen').MagicBoxView
+
+export function getMagicBox(signal: AbortSignal) {
+  return request<MagicBoxView>(magicBoxUrl, { signal })
+}
+
+export function saveMagicBox(payload: import('./generated/types.gen').MagicBoxUpdateWritable, signal: AbortSignal) {
+  return request<MagicBoxView>(magicBoxUrl, { method: 'PUT', body: JSON.stringify(payload), signal })
+    .then(result => { reportCache.invalidate('cutting:'); return result })
+}
+
+export function importMagicBox(revision: number, signal: AbortSignal) {
+  return request<MagicBoxView>(`${magicBoxUrl}/import?revision=${revision}`, { method: 'POST', signal })
+    .then(result => { reportCache.invalidate('cutting:'); return result })
+}

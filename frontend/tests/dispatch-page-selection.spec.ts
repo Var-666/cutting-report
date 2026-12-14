@@ -7,7 +7,9 @@ import { deferred } from './type-fixtures'
 import DispatchBatchDialog from '../src/components/dispatch/DispatchBatchDialog.vue'
 
 test('machine options show names and addresses while keeping the raw IP as the dispatch value', async () => {
-  const page = await open({ query: { project_id: 'P1' } })
+  const page = await open({ query: { project_id: 'P1' }, handlers: {
+    'dispatches/batch': () => response({ items: [{ document_id: 'Z806C080A001', status: 'duplicate' }] }),
+  } })
   await page.click('目录-C-P1')
   await page.wrapper.get<HTMLButtonElement>('button[aria-label="派发 Z806C080A001.gen"]').trigger('click')
   await flushPromises()
@@ -18,12 +20,17 @@ test('machine options show names and addresses while keeping the raw IP as the d
   expect(options).toEqual(expect.arrayContaining([
     ['10.147.1.40', expect.stringContaining('20kW 切割机')],
     ['10.147.1.38', expect.stringContaining('30kW 切割机')],
+    ['10.147.1.85', expect.stringContaining('40kW 切割机 · 10.147.1.85')],
     ['10.147.1.41', expect.stringContaining('其他机床')],
     ['10.147.1.42', expect.stringContaining('未命名机床')],
   ]))
   machine.vm.$emit('update:modelValue', '10.147.1.41')
   await flushPromises()
   expect(batch.props('machineIp')).toBe('10.147.1.41')
+  machine.vm.$emit('update:modelValue', '10.147.1.85')
+  await flushPromises()
+  await page.click('确认派发')
+  expect(JSON.parse(String(page.reads('dispatches/batch')[0].body))).toMatchObject({ machine_ip: '10.147.1.85' })
 })
 
 test('directory-wide selection shows progress and selects available files across pages', async () => {
@@ -161,4 +168,22 @@ test('manual directory search refreshes the visible page and cross-page selectio
   const items = page.wrapper.getComponent(DispatchBatchDialog).props('pushBatch')?.items ?? []
   expect(items).toHaveLength(11)
   expect(items.every(item => item.versionId === 'v2')).toBe(true)
+})
+
+test('returning to dispatch clears a removed machine instead of targeting a different one', async () => {
+  const page = await open({ query: { project_id: 'P1' }, handlers: {
+    machines: (_, attempt) => response({ items: [
+      { machine_ip: attempt === 1 ? '10.147.1.85' : '10.147.1.38', online: true },
+    ] }),
+  } })
+  await page.click('目录-C-P1')
+  await page.router.push('/other')
+  await page.router.push('/dispatch?project_id=P1&catalog_id=C-P1')
+  await flushPromises()
+  await page.wrapper.get('button[aria-label="派发 Z806C080A001.gen"]').trigger('click')
+  await flushPromises()
+  const batch = page.wrapper.getComponent(DispatchBatchDialog)
+  expect(page.reads('machines')).toHaveLength(2)
+  expect(batch.props('machineIp')).toBe('')
+  expect(batch.get<HTMLButtonElement>('button.primary').element.disabled).toBe(true)
 })

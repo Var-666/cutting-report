@@ -1,15 +1,14 @@
-from dataclasses import replace
 import hashlib
 from pathlib import Path
 
 import httpx
 import pytest
 
-from app.config import Settings
+from app.modules.dispatch.magic_box_repository import MagicBoxConfigRepository
 from app.modules.dispatch.magic_box import (
     MagicBoxClient,
     MagicBoxConfig,
-    MagicBoxConfigProvider,
+    MagicBoxConfigProvider, import_magic_box,
     MagicBoxError,
 )
 from app.core.report_deadline import operation_deadline
@@ -18,33 +17,42 @@ from app.core.request_cancellation import SqlRequestCancelled
 from app.core.sql_capacity import SqlCapacityError
 
 
-settings = Settings()
-
-
 class ConfigRows:
+    def __init__(self, cutter03_ip: str | None) -> None:
+        self.cutter03_ip = cutter03_ip
+
     def fetch_all(self, sql, parameters):
         assert "dbo.SYS_CONFIG" in sql
+        assert sql.count("?") == len(parameters)
         assert tuple(parameters) == (
             "CUTTER_GATEWAY", "CUTTER_TOKEN", "CUTTER_SECRET",
-            "CUTTER01_IP", "CUTTER02_IP",
+            "CUTTER01_IP", "CUTTER02_IP", "CUTTER03_IP",
         )
-        return [
+        rows = [
             {"CONFIG_NAME": "CUTTER_GATEWAY", "CONFIG_VALUE": "http://10.147.1.41:8080"},
             {"CONFIG_NAME": "CUTTER_TOKEN", "CONFIG_VALUE": "token-value"},
             {"CONFIG_NAME": "CUTTER_SECRET", "CONFIG_VALUE": "secret-value"},
             {"CONFIG_NAME": "CUTTER01_IP", "CONFIG_VALUE": "10.147.1.40"},
             {"CONFIG_NAME": "CUTTER02_IP", "CONFIG_VALUE": "10.147.1.38"},
         ]
+        if self.cutter03_ip is not None:
+            rows.insert(0, {"CONFIG_NAME": "CUTTER03_IP", "CONFIG_VALUE": self.cutter03_ip})
+        return rows
 
 
-def test_config_provider_reads_whitelist_and_hides_secrets():
-    cfg = replace(settings, magic_box_enabled=True)
-    provider = MagicBoxConfigProvider(cfg, client=ConfigRows(), clock=lambda: 1)
+@pytest.mark.parametrize("cutter03_ip, expected", [
+    (None, ("10.147.1.40", "10.147.1.38")),
+    ("10.147.1.85", ("10.147.1.40", "10.147.1.38", "10.147.1.85")),
+    ("10.147.1.38", ("10.147.1.40", "10.147.1.38")),
+])
+def test_config_provider_reads_whitelist_and_hides_secrets(cutter03_ip: str | None, expected: tuple[str, ...]) -> None:
+    provider = MagicBoxConfigProvider(import_magic_box(MagicBoxConfigRepository(ConfigRows(cutter03_ip))))
 
     config = provider.get()
     public = provider.public_status()
 
-    assert config.machine_ips == ("10.147.1.40", "10.147.1.38")
+    assert config.machine_ips == expected
+    assert public["machine_ips"] == list(expected)
     assert public["configured"] is True
     assert "token-value" not in repr(public)
     assert "secret-value" not in repr(public)
@@ -54,9 +62,8 @@ def test_config_provider_reads_whitelist_and_hides_secrets():
 def test_config_read_preserves_cancellation_and_resource_errors(error):
     class Unavailable:
         def fetch_all(self, *args): raise error
-    provider = MagicBoxConfigProvider(replace(settings, magic_box_enabled=True), client=Unavailable())
     with pytest.raises(type(error)) as caught:
-        provider.get()
+        import_magic_box(MagicBoxConfigRepository(Unavailable()))
     assert caught.value is error
 
 

@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../../../.."
+case "${1:-}" in
+  home|cutting|welding|devices|alarms) ;;
+  *) echo 'Usage: run home|cutting|welding|devices|alarms' >&2; exit 2 ;;
+esac
+umask 077
+mkdir -p tmp/verify-app
+out=$(mktemp -d "$PWD/tmp/verify-app/$1-XXXXXXXX")
+echo "Evidence $out"
+project="verify-$(basename "$out" | tr '[:upper:]' '[:lower:]')"
+compose=(docker compose --env-file /dev/null --project-directory "$PWD" -f scripts/test.compose.yaml -p "$project")
+port=$(node -e 'const s=require("net").createServer().listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')
+scratch=$(mktemp -d)
+cleanup() {
+  if [[ -n ${pid:-} ]]; then
+    kill -TERM "$pid" 2>/dev/null || true
+    wait "$pid" || true
+  fi
+  rm -rf "$scratch"
+  "${compose[@]}" down --volumes
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+echo "Compose $project, port $port"
+"${compose[@]}" up -d --wait --wait-timeout 120 postgres mysql
+pg=$("${compose[@]}" port postgres 5432)
+mysql=$("${compose[@]}" port mysql 3306)
+unset TEST_POSTGRES_PASSWORD
+export TEST_POSTGRES_PORT="${pg##*:}" TEST_MYSQL_PORT="${mysql##*:}"
+TMPDIR="$scratch" PYTHONPATH=backend .venv/bin/python -m tests.e2e_server "$port" "$1" >"$scratch/server.log" 2>&1 &
+pid=$!
+echo "Server PID $pid"
+for ((i=0; i<180; i++)); do
+  kill -0 "$pid" 2>/dev/null || { tail -25 "$scratch/server.log" >&2; exit 1; }
+  if lsof -nP -a -p "$pid" -iTCP:"$port" -sTCP:LISTEN >/dev/null; then
+    node .agents/skills/verify-app/scripts/drive.mjs "$1" "$port" "$out"
+    exit 0
+  fi
+  sleep 1
+done
+echo 'Server startup timed out' >&2
+exit 1

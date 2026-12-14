@@ -28,6 +28,7 @@ from app.database.sessions import session_expiry
 from app.database.source_registry import DatabaseSourceRegistry, source_configs_json
 from app.device_config import ProductionLineCatalog, load_line_catalog
 from app.models.database_sources import SOURCE_CONFIGS, DatabaseSourceConfig
+from app.models.magic_box import MagicBoxSettings
 from app.models.sso import SsoAccountBinding, account_bindings
 from app.modules.reports.cache_policy import (
     REPORT_CACHE_FIELDS,
@@ -93,6 +94,7 @@ class BusinessConfiguration(BaseModel):
     file_http_cookie: SecretStr
     file_server_host: StrictStr
     file_server_physical_root: StrictStr
+    magic_box: MagicBoxSettings | None = Field(default=None, repr=False)
     magic_box_callback_enabled: StrictBool
     magic_box_callback_allowed_ips: tuple[StrictStr, ...]
     llm_enabled: StrictBool | None
@@ -179,7 +181,8 @@ class BusinessConfiguration(BaseModel):
     def to_storage(self) -> dict[str, object]:
         """Only the protected repository/maintenance layer may use this plaintext form."""
         return {
-            **self.model_dump(mode='json', exclude={'database_sources', *SECRET_FIELDS}),
+            **self.model_dump(mode='json', exclude={'database_sources', 'magic_box', *SECRET_FIELDS}),
+            **({'magic_box': self.magic_box.to_storage()} if self.magic_box else {}),
             **{key: getattr(self, key).get_secret_value() for key in SECRET_FIELDS},
             'database_sources': json.loads(source_configs_json(list(self.database_sources))),
         }
@@ -226,9 +229,11 @@ class BusinessConfiguration(BaseModel):
             'sso_enabled': 'SSO_ENABLED', 'magic_box_enabled': 'MAGIC_BOX_ENABLED',
         }.items():
             values[field] = effective[env_key] == 'true'
+        if self.magic_box or isinstance(deployment, DeploymentConfiguration):
+            values['magic_box_enabled'] = self.magic_box is not None
         try:
             if isinstance(deployment, DeploymentConfiguration):
-                sources = {ENV_FIELDS[key].metadata['env']: 'postgresql' for key in values}
+                sources = {ENV_FIELDS[key].metadata['env']: 'postgresql' for key in values if key in ENV_FIELDS}
                 for key in ('ENERGY_API_ENABLED', 'SSO_ENABLED', 'MAGIC_BOX_ENABLED', *SWITCH_KEYS.values()):
                     if key not in origins:
                         sources[key] = 'derived'

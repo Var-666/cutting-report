@@ -35,15 +35,14 @@ class DatabaseServices:
 
 DATABASE_FIELDS = {'data_source_mode', 'worker_database_auth_enabled', 'file_database_enabled', 'magic_box_enabled',
                    'database_sources_json', 'production_lines_json', 'worker_source_key', 'file_source_key', 'dispatch_source_key',
-                   'report_background_refresh_seconds', 'llm_model'}
+                   'report_background_refresh_seconds', 'llm_model', 'magic_box'}
 DATABASE_FIELDS.update(REPORT_CACHE_FIELDS.values())
 DATABASE_SETTINGS = {item.metadata['env']: item.name for item in fields(Settings)
-                     if item.name in DATABASE_FIELDS and item.name != 'magic_box_enabled'}
+                     if item.name in DATABASE_FIELDS and item.name not in {'magic_box_enabled', 'magic_box'}}
 DATABASE_DIAGNOSTIC_KEYS = set(DATABASE_SETTINGS) | {'APP_EFFECTIVE_DATA_SOURCE_MODE', 'MAGIC_BOX_ENABLED'}
 DATABASE_SWITCHES = {
     'WORKER_DATABASE_AUTH_ENABLED': ('worker_database_auth_enabled', 'worker_source_key'),
     'FILE_DATABASE_ENABLED': ('file_database_enabled', 'file_source_key'),
-    'MAGIC_BOX_ENABLED': ('magic_box_enabled', 'dispatch_source_key'),
 }
 
 
@@ -109,7 +108,7 @@ def configured_line_catalog(settings: Settings) -> ProductionLineCatalog:
 def source_bindings(settings: Settings, catalog: ProductionLineCatalog) -> dict[str, tuple[str, ...]]:
     result = catalog.source_bindings()
     for key, reference in ((settings.worker_source_key, "工人 HR"), (settings.file_source_key, "切割文件"),
-                           (settings.dispatch_source_key, "魔盒配置"), ("bm", "切割报表船名关联")):
+                           (settings.dispatch_source_key, "旧魔盒配置导入"), ("bm", "切割报表船名关联")):
         if key:
             result[key] = (*result.get(key, ()), reference)
     return result
@@ -119,7 +118,7 @@ def validate_sources(configuration: Settings, catalog: ProductionLineCatalog, so
     sources.validate_lines(catalog, demo=configuration.effective_data_source_mode == 'demo')
     for key, enabled in ((configuration.worker_source_key, configuration.worker_database_auth_enabled),
                          (configuration.file_source_key, configuration.file_database_enabled),
-                         (configuration.dispatch_source_key, configuration.magic_box_enabled)):
+                         (configuration.dispatch_source_key, False)):
         if not key:
             if enabled:
                 raise ValueError('启用的共享业务必须指定数据源绑定')

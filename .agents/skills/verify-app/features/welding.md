@@ -1,0 +1,19 @@
+# 焊接报表
+
+## Sub-features
+
+从工件追溯到焊接作业。
+
+## How to get to it (user POV)
+
+打开 `/admin/welding/reports?start=2026-08-18&end=2026-08-18&line=welding`，通过管理员表单登录并回到该页面。
+
+## Driving it with Playwright
+
+`.agents/skills/verify-app/scripts/run welding`
+
+核对 welding/workpieces 的日期和产线。定位 BROWSER-WELD-001 行，确认项目 BROWSER-WELD，按 Enter。要求 jobs 返回 200，工件焊接作业内出现同一序列号。
+
+## Gotchas
+
+需要隔离 MySQL 工件和对应作业。列表中的同名值不能证明下钻。

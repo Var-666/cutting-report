@@ -52,7 +52,7 @@ beforeEach(async () => {
   Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() })
   session.ready = true
   session.user = { user_id: 'admin', username: 'admin', display_name: '管理员', role: 'admin', active: true }
-  vi.mocked(getProductionLines).mockResolvedValue(catalog)
+  vi.mocked(getProductionLines).mockResolvedValue({ ...catalog, revision: 1, catalog: { lines: catalog.items } })
   vi.mocked(getDeviceCatalog).mockResolvedValue({ ...catalog, items: catalog.items.filter(line => line.type === 'cutting') })
   await router.push('/admin/home')
 })
@@ -81,7 +81,7 @@ test('the home overview loads profile cutting this month and opens its report', 
     source_key: 'profile-cutting-production', capabilities: ['reports'], home_path: '/admin/profile-cutting/reports',
     enabled: true,
   }
-  vi.mocked(getProductionLines).mockResolvedValue({ default_device_id: profile.id, items: [profile] })
+  vi.mocked(getProductionLines).mockResolvedValue({ default_device_id: profile.id, items: [profile], revision: 1, catalog: { lines: [profile] } })
   await loadDevices({ force: true, includeLines: true })
   const month = reportToday().slice(0, 7)
   const calls: { line: string | null; refresh: string | null }[] = []
@@ -156,6 +156,7 @@ test('shared modules keep their navigation selection and their own secondary men
     ['/admin/home', 'admin-home', false],
     ['/admin/pdm-statistics', 'pdm-statistics', false],
     ['/admin/automation', 'automation', false],
+    ['/admin/alarms', 'alarm-center', false],
     ['/admin/settings/database', '/admin/settings', true],
     ['/admin/operations/logs', '/admin/operations', true],
   ] as const) {

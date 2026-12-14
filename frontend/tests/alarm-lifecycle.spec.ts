@@ -6,7 +6,7 @@ import { NButton, NRadioButton, NRadioGroup } from 'naive-ui'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { resetDeviceContext, setDeviceCatalog } from '../src/api/deviceContext'
 import AlarmCenterView from '../src/views/AlarmCenterView.vue'
-import { cuttingLine, deferred } from './type-fixtures'
+import { cuttingLine, deferred, weldingLine } from './type-fixtures'
 
 const status = { enabled: true, worker_running: true, machine_nos: ['Cutter01'] }
 const endpoint = '/api/v1/alarms'
@@ -119,4 +119,97 @@ test('leaving during initialization aborts the request and installs no later tim
   } finally {
     vi.useRealTimers()
   }
+})
+
+test('shared alarms merge enabled cutters, paginate globally and identify missing data', async () => {
+  const ids = ['Cutter01', 'Cutter02', 'Cutter03']
+  setDeviceCatalog({ default_device_id: 'Weld', items: [
+    ...ids.map(cuttingLine), { ...cuttingLine('Cutter04'), enabled: false }, weldingLine('Weld'),
+  ] })
+  const reads: string[][] = []
+  let offline = false
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const { pathname, searchParams } = new URL(String(input), 'http://localhost')
+    const id = searchParams.get('device_id') || ''
+    reads.push([id, new Headers(init?.headers).get('X-Production-Line') || ''])
+    if (pathname === `${endpoint}/status`) {
+      if (offline && id === 'Cutter02') return Response.json({ success: false, detail: '离线' })
+      return json({ ...status, machine_nos: [id] })
+    }
+    if (pathname === `${endpoint}/incidents/page`) {
+      const events = Array.from({ length: 4 }, (_, i) => {
+        const n = 12 - 3 * i - ids.indexOf(id)
+        return { incident_id: String(n), machine_no: id, severity: 'high', status: i ? 'closed' : 'open',
+          first_seen_at: new Date(n * 1000).toISOString(), alarm_desc: `event-${n}` }
+      })
+      const items = searchParams.get('status') === 'open' ? events.slice(0, 1) : events
+      return json({ ...incidentPage(items), open_count: 1, all_total: 4, severity_counts: { high: 4 } })
+    }
+    if (pathname === `${endpoint}/reports`) return json([])
+    if (pathname === `${endpoint}/reports/page`) return json(reportPage([{
+      machine_no: id, report_id: id, incident_ids: [], status: 'completed', view_url: `/view?device_id=${id}`,
+    }]))
+    throw new Error(pathname)
+  })
+  const wrapper = openAlarmCenter()
+  await flushPromises()
+  expect(reads).toEqual(ids.flatMap(id => Array.from({ length: 4 }, () => [id, id])))
+  expect(wrapper.findAll('.monitor-card')).toHaveLength(3)
+  const events = wrapper.get('[aria-label="切割机告警事件"]')
+  const labels = () => wrapper.get('[aria-label="切割机告警事件"]').findAll('.alarm-name').map(node => node.text())
+  expect(labels()).toEqual(Array.from({ length: 10 }, (_, i) => `event-${12 - i}`))
+  expect(wrapper.get('[aria-label="实体告警报告"]').find('a[href="/view?device_id=Cutter03"]').exists()).toBe(true)
+  await events.get('button[aria-label="下一页"]').trigger('click')
+  await flushPromises()
+  expect(labels()).toEqual(['event-2', 'event-1'])
+  await wrapper.get('.alarm-status-filter').trigger('click')
+  await flushPromises()
+  expect(labels()).toEqual(['event-12', 'event-11', 'event-10'])
+  offline = true
+  await wrapper.get('.alarm-refresh-button').trigger('click')
+  await flushPromises()
+  expect(wrapper.get('[role="alert"]').text()).toContain('30KW切割机')
+  expect(labels()).toEqual(['event-12', 'event-10'])
+})
+
+test.each(['incidents', 'reports'])('deep %s page excludes a failed cutter and recalculates both tables', async kind => {
+  setDeviceCatalog({ default_device_id: 'Cutter01', items: ['Cutter01', 'Cutter02'].map(cuttingLine) })
+  let offline = true
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+    const { pathname, searchParams } = new URL(String(input), 'http://localhost')
+    const id = searchParams.get('device_id')
+    if (pathname === `${endpoint}/status`) return json({ ...status, machine_nos: [id] })
+    if (pathname === `${endpoint}/reports`) return json([])
+    const page = Number(searchParams.get('page'))
+    const size = Number(searchParams.get('page_size'))
+    const total = id === 'Cutter01' ? 101 : 3
+    if (offline && id === 'Cutter01' && page === 2 && pathname === `${endpoint}/${kind}/page`) {
+      return Response.json({ success: false, detail: 'offline' })
+    }
+    const items = Array.from({ length: total }, (_, i) => {
+      const time = new Date((total - i) * 1000).toISOString()
+      return { machine_no: id, incident_id: String(i), first_seen_at: time, alarm_desc: `${id}-event-${i}`,
+        report_id: String(i), created_at: time, incident_ids: [], pdf_filename: `${id}-report-${i}` }
+    }).slice((page - 1) * size, page * size)
+    const pagination = { page, total, page_count: Math.ceil(total / size), page_size: size }
+    if (pathname === `${endpoint}/incidents/page`) {
+      return json({ ...incidentPage(items), ...pagination, open_count: total, all_total: total, severity_counts: { high: total } })
+    }
+    if (pathname === `${endpoint}/reports/page`) return json({ ...reportPage(items), ...pagination, completed_count: total })
+    throw new Error(pathname)
+  })
+  const wrapper = openAlarmCenter()
+  await flushPromises()
+  const table = kind === 'incidents' ? '切割机告警事件' : '实体告警报告'
+  await wrapper.get(`[aria-label="${table}"] button[aria-label="第 11 页"]`).trigger('click')
+  await flushPromises()
+  expect(wrapper.get('[role="alert"]').text()).toContain('20KW切割机')
+  expect(wrapper.findAll('.alarm-kpi strong').map(node => node.text())).toEqual(['1', '3', '3', '3'])
+  expect(wrapper.findAll('.alarm-name').map(node => node.text())).toEqual([0, 1, 2].map(i => `Cutter02-event-${i}`))
+  expect(wrapper.findAll('.report-name').map(node => node.text())).toEqual([0, 1, 2].map(i => `30KW切割机-report-${i}`))
+  offline = false
+  await wrapper.get('.alarm-refresh-button').trigger('click')
+  await flushPromises()
+  expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  expect(wrapper.findAll('.alarm-kpi strong').map(node => node.text())).toEqual(['2', '104', '104', '104'])
 })

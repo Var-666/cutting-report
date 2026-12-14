@@ -194,7 +194,7 @@ class CuttingDispatchService:
             "magic_box": {**magic_status, "implemented": True},
             "can_query": True,
             "can_download": can_download,
-            "can_push": include_magic and can_download and real_sources and bool(magic_status["configured"]),
+            "can_push": include_magic and can_download and real_sources and bool(magic_status["configured"] and magic_status["machine_ips"]),
             "safe_mode": True,
         }
 
@@ -592,7 +592,7 @@ class CuttingDispatchService:
             raise MagicBoxError("魔盒客户端未初始化", status_code=503)
         config = self.magic_config.get()
         if item["machine_ip"] not in config.machine_ips:
-            raise DispatchConflictError("目标机床不在SYS_CONFIG的CUTTER01_IP/CUTTER02_IP白名单中")
+            raise DispatchConflictError("目标机床 IP 不在魔盒派发白名单中")
 
         ship_no = None
         raw_file = None

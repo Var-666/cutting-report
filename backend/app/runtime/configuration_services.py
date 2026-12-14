@@ -17,7 +17,6 @@ from app.modules.auth.worker import WorkerAuthService
 from app.modules.cutting.leadership_snapshots import LeadershipSnapshotRepository
 from app.modules.cutting.runtime import build_cutting_line
 from app.modules.dispatch.magic_box import MagicBoxConfigProvider
-from app.modules.dispatch.magic_box_repository import MagicBoxConfigRepository
 from app.modules.dispatch.repository import DispatchRepository
 from app.modules.dispatch.service import CuttingDispatchService
 from app.modules.pdm.repository import MockPdmRepository, PdmRepository, SqlServerPdmRepository
@@ -114,11 +113,10 @@ def build_configuration_services(database: PostgresDatabase) -> Callable[
                 files.pdm = pdm
             else:
                 files = FileDownloadService(settings, downloads, pdm, file_source)
-        if previous and files is previous.file_downloads and same_binding('dispatch_source_key', 'magic_box_enabled'):
+        if previous and files is previous.file_downloads and settings.magic_box == previous.settings.magic_box:
             dispatch = previous.cutting_dispatch
         else:
-            magic = MagicBoxConfigProvider(settings, repository=MagicBoxConfigRepository(
-                sql(settings.dispatch_source_key) if settings.magic_box_enabled else None))
+            magic = MagicBoxConfigProvider(settings.magic_box)
             dispatch = CuttingDispatchService(settings, files.pdm, dispatches, file_source, files, magic)
         return DatabaseServices(settings, catalog, lines, worker, files, dispatch, sources, shared)
 

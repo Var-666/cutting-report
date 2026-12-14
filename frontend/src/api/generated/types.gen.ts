@@ -1219,6 +1219,21 @@ export type ApiEnvelopeMachineResult = {
 };
 
 /**
+ * ApiEnvelope[MagicBoxView]
+ */
+export type ApiEnvelopeMagicBoxView = {
+    /**
+     * Success
+     */
+    success: true;
+    data: MagicBoxView;
+    /**
+     * Request Id
+     */
+    request_id: string;
+};
+
+/**
  * ApiEnvelope[MyConfirmedTasks]
  */
 export type ApiEnvelopeMyConfirmedTasks = {
@@ -5644,6 +5659,58 @@ export type MagicBoxTaskFinishedRequest = {
      * Thickness
      */
     thickness?: number;
+};
+
+/**
+ * MagicBoxUpdate
+ */
+export type MagicBoxUpdate = {
+    /**
+     * Gateway
+     */
+    gateway: string;
+    /**
+     * Machine Ips
+     */
+    machine_ips: Array<string>;
+    /**
+     * Revision
+     */
+    revision: number;
+    /**
+     * Token
+     */
+    token?: null;
+    /**
+     * Secret
+     */
+    secret?: null;
+};
+
+/**
+ * MagicBoxView
+ */
+export type MagicBoxView = {
+    /**
+     * Revision
+     */
+    revision: number;
+    /**
+     * Gateway
+     */
+    gateway: string;
+    /**
+     * Machine Ips
+     */
+    machine_ips: Array<string>;
+    /**
+     * Configured
+     */
+    configured: boolean;
+    /**
+     * Can Import
+     */
+    can_import: boolean;
 };
 
 /**
@@ -10086,6 +10153,32 @@ export type LlmConfigurationRequestWritable = {
 };
 
 /**
+ * MagicBoxUpdate
+ */
+export type MagicBoxUpdateWritable = {
+    /**
+     * Gateway
+     */
+    gateway: string;
+    /**
+     * Machine Ips
+     */
+    machine_ips: Array<string>;
+    /**
+     * Revision
+     */
+    revision: number;
+    /**
+     * Token
+     */
+    token?: string | null;
+    /**
+     * Secret
+     */
+    secret?: string | null;
+};
+
+/**
  * SavedConnectionRequest
  */
 export type SavedConnectionRequestWritable = {
@@ -13133,6 +13226,86 @@ export type ConfigurationDiagnosticsApiV1ConfigurationDiagnosticsGetResponses = 
 };
 
 export type ConfigurationDiagnosticsApiV1ConfigurationDiagnosticsGetResponse = ConfigurationDiagnosticsApiV1ConfigurationDiagnosticsGetResponses[keyof ConfigurationDiagnosticsApiV1ConfigurationDiagnosticsGetResponses];
+
+export type GetMagicBoxApiV1ConfigurationMagicBoxGetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/configuration/magic-box';
+};
+
+export type GetMagicBoxApiV1ConfigurationMagicBoxGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GetMagicBoxApiV1ConfigurationMagicBoxGetError = GetMagicBoxApiV1ConfigurationMagicBoxGetErrors[keyof GetMagicBoxApiV1ConfigurationMagicBoxGetErrors];
+
+export type GetMagicBoxApiV1ConfigurationMagicBoxGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: ApiEnvelopeMagicBoxView;
+};
+
+export type GetMagicBoxApiV1ConfigurationMagicBoxGetResponse = GetMagicBoxApiV1ConfigurationMagicBoxGetResponses[keyof GetMagicBoxApiV1ConfigurationMagicBoxGetResponses];
+
+export type SaveMagicBoxApiV1ConfigurationMagicBoxPutData = {
+    body: MagicBoxUpdateWritable;
+    path?: never;
+    query?: never;
+    url: '/api/v1/configuration/magic-box';
+};
+
+export type SaveMagicBoxApiV1ConfigurationMagicBoxPutErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type SaveMagicBoxApiV1ConfigurationMagicBoxPutError = SaveMagicBoxApiV1ConfigurationMagicBoxPutErrors[keyof SaveMagicBoxApiV1ConfigurationMagicBoxPutErrors];
+
+export type SaveMagicBoxApiV1ConfigurationMagicBoxPutResponses = {
+    /**
+     * Successful Response
+     */
+    200: ApiEnvelopeMagicBoxView;
+};
+
+export type SaveMagicBoxApiV1ConfigurationMagicBoxPutResponse = SaveMagicBoxApiV1ConfigurationMagicBoxPutResponses[keyof SaveMagicBoxApiV1ConfigurationMagicBoxPutResponses];
+
+export type ImportMagicBoxApiV1ConfigurationMagicBoxImportPostData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * Revision
+         */
+        revision: number;
+    };
+    url: '/api/v1/configuration/magic-box/import';
+};
+
+export type ImportMagicBoxApiV1ConfigurationMagicBoxImportPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ImportMagicBoxApiV1ConfigurationMagicBoxImportPostError = ImportMagicBoxApiV1ConfigurationMagicBoxImportPostErrors[keyof ImportMagicBoxApiV1ConfigurationMagicBoxImportPostErrors];
+
+export type ImportMagicBoxApiV1ConfigurationMagicBoxImportPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: ApiEnvelopeMagicBoxView;
+};
+
+export type ImportMagicBoxApiV1ConfigurationMagicBoxImportPostResponse = ImportMagicBoxApiV1ConfigurationMagicBoxImportPostResponses[keyof ImportMagicBoxApiV1ConfigurationMagicBoxImportPostResponses];
 
 export type HealthApiV1WeldingHealthGetData = {
     body?: never;

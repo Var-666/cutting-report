@@ -1,0 +1,113 @@
+#!/usr/bin/env node
+import { createRequire } from 'node:module'
+import { writeFileSync } from 'node:fs'
+import { login } from '../../../../frontend/tests/e2e/session-fixture.ts'
+
+const { chromium, expect } = createRequire(process.cwd() + '/frontend/package.json')('@playwright/test')
+const [, , feature, port, out] = process.argv
+const period = 'start=2026-08-18&end=2026-08-18'
+const paths = {
+  home: '/admin/home',
+  cutting: '/admin/reports/workshop?' + period + '&line=Cutter01',
+  welding: '/admin/welding/reports?' + period + '&line=welding',
+  devices: '/admin/settings/database',
+  alarms: '/admin/alarms?line=Cutter01',
+}
+const browser = await chromium.launch()
+const errors = [], events = []
+try {
+  const page = await browser.newPage({ baseURL: 'http://127.0.0.1:' + port, viewport: {width:1440, height:900} })
+  page.setDefaultTimeout(15000)
+  const shot = name => page.screenshot({ path: out + '/' + name + '.png', fullPage: true, animations: 'disabled' })
+  const role = (type, name) => page.getByRole(type, { name, exact: true })
+  const path = r => new URL(r.url()).pathname
+  page.on('pageerror', e => errors.push('pageerror ' + e.name))
+  page.on('console', m => { if (m.type() === 'error') errors.push('console.error line ' + m.location().lineNumber) })
+  page.on('requestfailed', r => errors.push(path(r) + ' ' + r.failure()?.errorText))
+  page.on('response', r => {
+    const entry = [r.request().method(), path(r), r.status()].join(' ')
+    if (path(r).startsWith('/api/')) events.push(entry)
+    if (r.status() >= 400) errors.push(entry)
+  })
+  async function check(endpoint, action, line, params = {}) {
+    const [response] = await Promise.all([
+      page.waitForResponse(r => path(r) === '/api/v1/' + endpoint && r.request().method() === 'GET'
+        && (!line || r.request().headers()['x-production-line'] === line)
+        && Object.entries(params).every(([key, value]) => new URL(r.url()).searchParams.get(key) === value)),
+      action(),
+    ])
+    expect(response.status()).toBe(200)
+    events.push({ endpoint, line, params })
+  }
+  const enter = () => login(page, paths[feature])
+  const day = '2026-08-18'
+  if (feature === 'alarms') await check('alarms/incidents/page', enter, undefined, {status:null})
+  else if (feature === 'cutting') await check('workshop/range', enter, 'Cutter01', {start_date:day, end_date:day})
+  else if (feature === 'welding') await check('welding/workpieces', enter, 'welding', {start:day, end:day})
+  else await enter()
+
+  const status = await page.request.get('/api/v1/auth/status')
+  expect(status.status()).toBe(200)
+  expect((await status.json()).data).toMatchObject({ authenticated:true, user:{role:'admin'} })
+  console.log('Doctor OK', paths[feature])
+  events.push('doctor admin OK', paths[feature])
+  if (feature === 'alarms') {
+    const rows = role('group', '切割机告警事件').getByRole('row')
+    const open = rows.filter({hasText:'E2E-OPEN'})
+    const closed = rows.filter({hasText:'E2E-CLOSED'})
+    await expect(open).toBeVisible()
+    await expect(closed).toBeVisible()
+    const button = role('button', '当前异常（1）')
+    await button.hover()
+    await shot('before')
+    events.push('click 当前异常（1）')
+    await check('alarms/incidents/page', () => button.click(), undefined, {status:'open'})
+    await expect(button).toHaveAttribute('aria-pressed', 'true')
+    await expect(open).toBeVisible()
+    await expect(closed).toHaveCount(0)
+  } else if (feature === 'home') {
+    await expect(role('heading','生产管理门户')).toBeVisible()
+    await shot('before')
+    events.push('click 查看生产总览')
+    await role('link','查看生产总览').click()
+    await expect(role('heading','生产总览')).toBeFocused()
+    await expect(role('group','按产线类型查看')).toBeVisible()
+  } else if (feature === 'cutting') {
+    const row = page.getByRole('table').getByRole('row').filter({hasText:'OP-027'})
+    await expect(row).toBeVisible()
+    await shot('before')
+    events.push('reload workshop')
+    await check('workshop/range', () => page.reload(), 'Cutter01', {start_date:day, end_date:day})
+    await expect(row).toHaveCount(1)
+    await expect(row).toBeVisible()
+  } else if (feature === 'welding') {
+    const serial = 'BROWSER-WELD-001'
+    const row = page.getByRole('row').filter({has:role('cell',serial)})
+    await expect(row.getByRole('cell',{name:'BROWSER-WELD',exact:true})).toBeVisible()
+    await row.scrollIntoViewIfNeeded()
+    await expect(row).toBeInViewport()
+    await shot('before')
+    events.push('Enter ' + serial)
+    await check('welding/workpieces/jobs', () => row.press('Enter'), 'welding')
+    await expect(page.getByLabel('工件焊接作业',{exact:true}).getByRole('cell',{name:serial,exact:true})).toBeVisible()
+  } else {
+    const mode = page.getByText('生产数据模式',{exact:true})
+    await expect(mode).toBeVisible()
+    await role('combobox','配置对象').click()
+    const option = role('option', '小组立焊接线')
+    await expect(option).toBeVisible()
+    await shot('before')
+    events.push('select welding')
+    await check('database/configuration', () => option.click(), 'welding')
+    await expect(mode).toHaveCount(0)
+    await expect(page.getByText('启用焊接产线',{exact:true})).toBeVisible()
+    expect(events.filter(e => typeof e === 'string' && /^(POST|PUT|PATCH|DELETE) .*\/(database|production-lines)/.test(e))).toEqual([])
+  }
+  await shot('after')
+  expect(errors).toEqual([])
+  events.push('PASS')
+  console.log('PASS', feature)
+} finally {
+  writeFileSync(out + '/result.json', JSON.stringify({feature, events, errors}, null, 2))
+  await browser.close()
+}

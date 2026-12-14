@@ -1,5 +1,5 @@
 """Start the actual Web application against a fresh browser-test database."""
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import replace
 from datetime import date, datetime, timedelta
 from email import policy
@@ -12,7 +12,6 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from threading import Thread
-from unittest.mock import patch
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -22,7 +21,7 @@ import uvicorn
 from app.modules.pdm.repository import MockPdmRepository
 from app.database.pdm_catalog import PostgresPdmCatalogRepository
 from app.database.source_registry import SOURCE_CONFIGS, source_configs_json
-from app.database.sqlserver import SqlServerClient
+from app.models.magic_box import MagicBoxSettings
 from app.database.users import UserRepository
 from app.main import create_app
 from app.models.database_sources import DatabaseSourceConfig
@@ -43,13 +42,16 @@ class MagicBoxFixture(BaseHTTPRequestHandler):
     """External HTTP boundary. Refuse unexpected operations or file contents."""
     tasks: set[str] = set()
 
-    def reply(self, data, status=0):
-        body = json.dumps({'status': status, 'data': data}).encode()
+    def send_json(self, payload):
+        body = json.dumps(payload).encode()
         self.send_response(200)
         self.send_header('Content-Type', 'application/json')
         self.send_header('Content-Length', str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def reply(self, data, status=0):
+        self.send_json({'status': status, 'data': data})
 
     def do_GET(self):
         if self.path == '/api/time':
@@ -61,7 +63,11 @@ class MagicBoxFixture(BaseHTTPRequestHandler):
 
     def do_POST(self):
         content = self.rfile.read(int(self.headers['Content-Length']))
-        if self.path == '/api/task/upload' and FILE_BYTES in content:
+        if self.path == '/v1/chat/completions':
+            brief = dict(headline='车间报表测试简报', summary='请结合本期任务明细核对生产记录。',
+                         key_metric_ids=[], findings=[], actions=[])
+            self.send_json({'choices': [{'message': {'content': json.dumps(brief)}}]})
+        elif self.path == '/api/task/upload' and FILE_BYTES in content:
             mime = f"Content-Type: {self.headers['Content-Type']}\r\n\r\n".encode()
             message = BytesParser(policy=policy.default).parsebytes(mime + content)
             identifier = next(part.get_content().strip() for part in message.iter_parts()
@@ -121,12 +127,17 @@ def seed_browser_state(database, cfg):
 def welding_fixture():
     port = database_test_port('TEST_MYSQL_PORT')
     with mysql.connector.connect(host='127.0.0.1', port=port, user='root', password='weld-local-test-only') as root:
-        with root.cursor() as cursor:
+        with root.cursor() as cursor, ExitStack() as cleanup:
+            cursor.execute('CREATE DATABASE xirobot')
+            cleanup.callback(cursor.execute, 'DROP DATABASE xirobot')
+            cursor.execute('''CREATE TABLE xirobot.common_para_table_production_data_magnet_server (
+                id INT PRIMARY KEY, para_station TEXT, para_name TEXT, para_0 TEXT)''')
             cursor.execute('CREATE DATABASE browser_welding_test')
             try:
                 cursor.execute("CREATE USER 'browser_weld_reader'@'%' IDENTIFIED BY 'browser-weld-test-only'")
                 try:
                     cursor.execute("GRANT SELECT ON browser_welding_test.* TO 'browser_weld_reader'@'%'")
+                    cursor.execute("GRANT SELECT ON xirobot.common_para_table_production_data_magnet_server TO 'browser_weld_reader'@'%'")
                     cursor.execute('USE browser_welding_test')
                     create_welding_tables(cursor)
                     cursor.execute("""
@@ -156,12 +167,18 @@ def seed_report_state(worker):
     cutter = lines['Cutter01'].cutting()
     day = date(2026, 8, 18)
     now = datetime.now(ZoneInfo(cutter.settings.timezone))
-    cutter.report_provider.refresh_summary('leadership', {'report_month': now.date().replace(day=1)})
+    for line_id in ('Cutter01', 'Cutter02'):
+        lines[line_id].cutting().report_provider.refresh_summary('leadership', {'report_month': now.date().replace(day=1)})
+    for selected in (now.date(), day - timedelta(days=1), day.replace(year=day.year - 1)):
+        cutter.report_provider.refresh_summary('workshop:source', {'start': selected, 'end': selected})
     for kind in ('workshop:source', 'leadership-range', 'energy:range'):
         cutter.report_provider.refresh_summary(kind, {'start': day, 'end': day})
 
     welding = lines['welding'].report_provider
     assert welding is not None
+    for task, _ in welding.refresh_plan():
+        if task['report_type'] in ('dashboard', 'page:daily', 'page:monthly'):
+            welding.refresh_summary(task['report_type'], task['query'])
     welding.refresh_summary('page:workpieces', {'start': day, 'end': day, 'page_size': 10})
 
     started_at = (now - timedelta(minutes=2)).isoformat(timespec='seconds')
@@ -183,39 +200,32 @@ def main():
         root = Path(workdir)
         subprocess.run(['pnpm', '--dir', 'frontend', 'exec', 'vite', 'build', '--outDir',
                         str(root / 'frontend' / 'dist')], check=True)
-        source = DatabaseSourceConfig(id='dispatch-e2e', name='Browser SYS_CONFIG', engine='sqlserver',
-                                      host='dispatch.test.invalid', port=1433, database='fixture',
-                                      username='fixture', password='fixture')
         options = dict(file_source_mode='local', file_source_local_root=str(root / 'file-fixtures'),
                        auth_cookie_secure=False, sso_enabled=False)
         with provisioned_postgres_state(root, welding=True, **options) as (database, cfg, _):
             configs = SOURCE_CONFIGS.validate_json(cfg.database_sources_json)
             configs = [welding_source if item.id == welding_source.id else item for item in configs]
-            cfg = replace(cfg, magic_box_enabled=True, dispatch_source_key=source.id,
-                          database_sources_json=source_configs_json([*configs, source]))
+            box = MagicBoxSettings.model_validate(dict(gateway=gateway, token='test-token', secret='test-secret',
+                                                       machine_ips=[MACHINE]))
+            cfg = replace(cfg, magic_box=box, magic_box_enabled=True, database_sources_json=source_configs_json(configs))
+            if sys.argv[2:] == ['cutting']:
+                cfg = replace(cfg, llm_enabled=True, llm_base_url=f'{gateway}/v1',
+                              llm_model='browser-fixture', llm_api_key=uuid4().hex)
             deployment = verified_deployment(cfg)
             seed_browser_state(database, cfg)
 
-            def sqlserver_fetch(client, sql, parameters):
-                if client.source != source.id or 'dbo.SYS_CONFIG' not in sql:
-                    raise AssertionError('Unexpected external SQL Server query in browser fixture')
-                values = {'CUTTER_GATEWAY': gateway, 'CUTTER_TOKEN': 'test-token',
-                          'CUTTER_SECRET': 'test-secret', 'CUTTER01_IP': MACHINE}
-                return [{'CONFIG_NAME': key, 'CONFIG_VALUE': values[key]} for key in parameters if key in values]
-
-            with patch.object(SqlServerClient, 'fetch_all', sqlserver_fetch):
-                runtime = build_runtime(deployment, role='worker')
-                worker = WorkerProcess(runtime)
+            runtime = build_runtime(deployment, role='worker')
+            worker = WorkerProcess(runtime)
+            try:
+                worker.start()
+                with worker.scope(), worker.runtime.configuration_runtime.operation():
+                    seed_report_state(worker.runtime)
+            finally:
                 try:
-                    worker.start()
-                    with worker.scope(), worker.runtime.configuration_runtime.operation():
-                        seed_report_state(worker.runtime)
+                    worker.stop()
                 finally:
-                    try:
-                        worker.stop()
-                    finally:
-                        runtime.close()
-                uvicorn.run(create_app(deployment), host='127.0.0.1', port=int(sys.argv[1]))
+                    runtime.close()
+            uvicorn.run(create_app(deployment), host='127.0.0.1', port=int(sys.argv[1]))
 
 
 if __name__ == '__main__':

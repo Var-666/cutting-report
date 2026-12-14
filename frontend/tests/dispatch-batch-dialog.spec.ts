@@ -76,8 +76,12 @@ function mountDialog(files = [file('one'), file('two')]) {
 test('batch dialog renders recognition/results separately and edits quantities and machine selection', async () => {
   const dialog = mountDialog()
   assert.equal(dialog.state.pushBatchDirty.value, false)
-  for (const label of ['文件名', '识别材质', '识别板厚（mm）', '分段名', '参数有误', '派发状态', '任务编号', '处理说明', '20kW 切割机', '30kW 切割机']) assert.ok(dialog.text().includes(label), label)
+  for (const label of ['文件名', '识别材质', '识别板厚（mm）', '分段名', '20kW 切割机', '30kW 切割机']) assert.ok(dialog.text().includes(label), label)
   assert.ok(!dialog.text().includes('命名检查'))
+  assert.ok(!dialog.text().includes('任务编号'))
+  await dialog.fill('Z806C080A001.gen 数量', '0')
+  assert.ok(dialog.text().includes('参数有误'))
+  assert.equal(dialog.enabled('确认并顺序派发'), false)
   assert.ok(dialog.field('Z806C080A001.gen 材质'))
   assert.ok(dialog.field('Z806C080A001.gen 板厚'))
   assert.ok(dialog.field('Z806C080A001.gen 数量'))
@@ -132,6 +136,8 @@ test('removing a row updates selected files', async () => {
 test('an overlong inferred segment is left blank and remains editable', () => {
   const name = 'Z' + 'A'.repeat(81) + '080A001.gen'
   const dialog = mountDialog([file('long-segment', name)])
+  assert.equal(dialog.button('应用到全部'), undefined)
+  assert.equal(dialog.wrapper.get('.push-batch-file').attributes('title'), name)
   const segment = dialog.field(name + ' 分段名')
   assert.equal(segment.element.value, '')
   assert.equal(segment.element.disabled, false)
@@ -163,6 +169,7 @@ test('saving locks controls and executes in order, then shows independent dispat
   pending[1](); await flush()
   assert.equal(dialog.state.pushBatch.saving, false)
   assert.ok(dialog.text().includes('已推送 2'))
+  for (const label of ['派发状态', '任务编号', '处理说明']) assert.ok(dialog.text().includes(label), label)
   assert.ok(dialog.text().includes('d1') && dialog.text().includes('d2'))
   assert.equal(dialog.inputs.selectedFiles.value.size, 0)
   await dialog.click('完成')

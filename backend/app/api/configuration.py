@@ -1,6 +1,10 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from app.api.runtime import application_state, request_settings
+from app.api.runtime import application_state, request_settings, runtime_state
+from app.api.configuration_management import available_configuration, writer
+from app.database.business_configuration import ConfigurationRecord, ConfigurationRevisionConflict
+from app.models.magic_box import MagicBoxUpdate, MagicBoxView
+from app.modules.dispatch.magic_box import MagicBoxConfigurationError
 from app.api.auth import require_admin
 from app.models.contracts import ApiEnvelope
 from app.models.configuration_contracts import (
@@ -64,3 +68,47 @@ def configuration_diagnostics(request: Request) -> dict:
         # Do not expose parser exceptions, paths, raw inputs or credentials.
         raise HTTPException(status_code=503, detail="配置诊断暂不可用，请稍后重试") from None
     return {"success": True, "data": data, "request_id": request.state.request_id}
+
+
+def _magic_result(request: Request, record: ConfigurationRecord) -> dict:
+    box = record.configuration.magic_box
+    view = MagicBoxView(revision=record.revision, gateway=box.gateway if box else '',
+                        machine_ips=list(box.machine_ips) if box else [], configured=bool(box),
+                        can_import=not box and bool(record.configuration.dispatch_source_key))
+    return {'success': True, 'data': view, 'request_id': request.state.request_id}
+
+
+@router.get('/magic-box', response_model=ApiEnvelope[MagicBoxView])
+def get_magic_box(request: Request) -> dict:
+    with available_configuration():
+        return _magic_result(request, writer(request).repository.read())
+
+
+@router.put('/magic-box', response_model=ApiEnvelope[MagicBoxView])
+def save_magic_box(payload: MagicBoxUpdate, request: Request, admin: dict = Depends(require_admin)) -> dict:
+    with available_configuration():
+        try:
+            record = writer(request).save_magic_box(payload, updated_by=admin['user_id'])
+        except ConfigurationRevisionConflict:
+            raise HTTPException(409, '配置已变化，请重新读取并核对后保存') from None
+        except ValueError:
+            raise HTTPException(422, '请核对魔盒配置，首次设置或更换网关时需同时填写 Token 和 Secret') from None
+        return _magic_result(request, record)
+
+
+@router.post('/magic-box/import', response_model=ApiEnvelope[MagicBoxView])
+def import_magic_box(request: Request, revision: int, admin: dict = Depends(require_admin)) -> dict:
+    with available_configuration():
+        graph = runtime_state(request)
+        if request.state.configuration_lease.publication.revision != revision or graph.settings.magic_box:
+            raise HTTPException(409, '配置已变化或已导入，请重新读取')
+        try:
+            record = writer(request).import_magic_box(graph.database_sources, graph.settings.dispatch_source_key,
+                                                      revision=revision, updated_by=admin['user_id'])
+        except ConfigurationRevisionConflict:
+            raise HTTPException(409, '配置已变化，请重新读取并核对后导入') from None
+        except MagicBoxConfigurationError as exc:
+            raise HTTPException(503, str(exc)) from None
+        except ValueError:
+            raise HTTPException(422, '请核对旧派发数据源或手动填写魔盒配置') from None
+        return _magic_result(request, record)

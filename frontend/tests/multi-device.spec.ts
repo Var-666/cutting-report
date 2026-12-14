@@ -226,8 +226,9 @@ test('device switch captures the displayed latest day so another machine cannot 
 
 test('every device including catalog default is explicit in previews exports and polling', () => {
   assert.throws(() => deviceUrl('/api/v1/workshop/tasks'), { message: '设备目录尚未加载，请稍后重试' })
-  setDeviceCatalog(catalog)
-  for (const id of ['Cutter01', 'Cutter02']) {
+  assert.equal(formatDeviceDisplay('Cutter03'), '40KW切割机')
+  setDeviceCatalog({ ...catalog, items: [...catalog.items, { ...cuttingLine('Cutter03'), machine_no: 'Cutter03', name: '40KW切割机' }] })
+  for (const id of ['Cutter01', 'Cutter02', 'Cutter03']) {
     selectDevice(id)
     for (const path of ['/api/v1/workshop/tasks', '/api/v1/reports/r1/status', '/api/v1/reports/r1/download?format=pdf', '/api/v1/database/preview']) {
       assert.equal(new URL(deviceUrl(path), 'http://test').searchParams.get('device_id'), id)

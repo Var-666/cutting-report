@@ -12,7 +12,7 @@ import { stubTableLayout } from './table-layout-fixture.mjs'
 export const response = (data: unknown) => Response.json({ success: true, data })
 export const ready = {
   can_push: true, pdm: { label: 'PDM 正常' }, file_source: { label: '文件服务正常' },
-  magic_box: { configured: true, machine_ips: ['10.147.1.40', '10.147.1.38', '10.147.1.41'] },
+  magic_box: { configured: true, machine_ips: ['10.147.1.40', '10.147.1.38', '10.147.1.85', '10.147.1.41'] },
 }
 export const projects = [
   { project_id: 'P1', project_name: '扬州切割联调项目', ship_no: 'CMYZ0177' },
@@ -70,6 +70,7 @@ export async function open({ handlers = {}, query = {} }: {
     }
     if (path === 'machines') return response({ items: [
       { machine_ip: '10.147.1.40', online: true }, { machine_ip: '10.147.1.38', online: false },
+      { machine_ip: '10.147.1.85', server_name: 'Cutter03', online: true },
       { machine_ip: '10.147.1.41', server_name: '其他机床', online: true },
       { machine_ip: '10.147.1.42', online: true },
     ] })

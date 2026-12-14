@@ -106,8 +106,7 @@ async def request_id_middleware(request: Request, call_next):
                 sql_line, source_key = line.config.id, line.config.source_key
         elif request.url.path.startswith(('/api/v1/cutting', '/api/v1/pdm-statistics')):
             settings = await run_in_threadpool(request_settings, request)
-            source_key = (settings.dispatch_source_key if request.url.path.endswith(('/machines', '/status'))
-                          else settings.file_source_key)
+            source_key = None if request.url.path.endswith(('/machines', '/status')) else settings.file_source_key
         with sql_identity(sql_line, source_key), operation_context(request_id=request_id, line_id=sql_line, source_id=source_key):
             response = await call_next(request)
             route = _matched_route(request)

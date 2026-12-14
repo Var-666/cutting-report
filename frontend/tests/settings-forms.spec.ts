@@ -31,7 +31,7 @@ async function mountSettings(component: typeof AutomationView | typeof DatabaseV
     global: {
       plugins: [router, createPinia(), { install: setupSoybeanComponents }],
       components: { AppSelect },
-      stubs: { teleport: true, transition: false, DatabaseSourcesPanel: true, ReportCacheSettings: true },
+      stubs: { teleport: true, transition: false, DatabaseSourcesPanel: true, ReportCacheSettings: true, MagicBoxSettings: true },
     },
   })
   await flushPromises()
@@ -450,4 +450,44 @@ test('the schedule drawer keeps inputs on save failure and closes after a succes
   await flushPromises()
   expect(form().get<HTMLSelectElement>('select[name="report_type"]').element.value).toBe('comprehensive')
   expect(form().get<HTMLSelectElement>('select[name="query_start_day"]').element.value).toBe('-1')
+})
+
+test('registering Cutter03 preserves the saved catalog, shares the source and keeps separate device identities', async () => {
+  const two = { ...catalog.items[0], id: 'Cutter02', name: '30KW切割机', machine_no: 'Cutter02', source_key: 'site-source' }
+  const lines = [catalog.items[0], two, catalog.items[1]]
+  const saved = { default_line_id: 'Cutter01', schema_version: 2, lines }
+  const writes: object[] = []
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const path = String(input).split('/api/v1/')[1]
+    if (path === 'production-lines') return ok({ ...catalog, items: lines, revision: 9, catalog: saved })
+    if (path === 'database/configuration') return ok(databaseSettings)
+    if (path === 'database/status') return ok({ mode: 'demo' })
+    if (path === 'production-lines?expected_revision=9' && init?.method === 'PUT') {
+      const body = JSON.parse(String(init.body))
+      writes.push(body)
+      return ok({ ...catalog, items: body.lines, revision: 10, catalog: body })
+    }
+    throw new Error(path)
+  })
+  const { wrapper } = await mountSettings(DatabaseView)
+  const add = () => wrapper.findAll('button').find(button => button.text() === '接入 40KW切割机')
+  await add()!.trigger('click')
+  await flushPromises()
+  expect(writes).toHaveLength(0)
+  const confirm = Array.from(document.querySelectorAll('button')).find(button => button.textContent?.trim() === '确认接入')
+  expect(confirm).toBeDefined()
+  const dialog = wrapper.getComponent({ name: 'Modal' })
+  confirm!.click()
+  await flushPromises()
+  expect(dialog.props('show')).toBe(false)
+  dialog.vm.$emit('after-leave')
+  await flushPromises()
+  expect(writes).toHaveLength(1)
+  expect(writes[0]).toEqual({ ...saved, lines: [lines[0], two, {
+    id: 'Cutter03', type: 'cutting', name: '40KW切割机', enabled: true, source_key: 'site-source',
+    device_id: 'Cutter03', machine_no: 'Cutter03', production_line_id: 'Cutter03',
+    alarm: { start_at: '2026-10-12 00:00:00' }, energy: null,
+  }, lines[2]] })
+  expect(add()).toBeUndefined()
+  expect(wrapper.get('option[value="Cutter03"]').text()).toBe('40KW切割机')
 })

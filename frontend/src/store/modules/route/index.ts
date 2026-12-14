@@ -24,7 +24,7 @@ export const useRouteStore = defineStore('theme-route-adapter', () => {
     return convert(adminMenus(router.options.routes.find(item => item.path === '/admin')?.children || [], '/admin', selectedLineType(deviceSelection.items, deviceSelection.id)))
   })
   const section = computed(() => navigationSection(router.currentRoute.value.path))
-  const sharedKeys = new Set(['admin-home', 'automation', 'pdm-statistics', '/admin/settings', '/admin/operations'])
+  const sharedKeys = new Set(['admin-home', 'automation', 'alarm-center', 'pdm-statistics', '/admin/settings', '/admin/operations'])
   const sharedMenus = computed(() => menus.value.filter(menu => sharedKeys.has(menu.key)))
   const lineMenus = computed(() => menus.value.filter(menu => !sharedKeys.has(menu.key)))
   const settingsMenu = computed(() => sharedMenus.value.find(menu => menu.key === '/admin/settings'))
@@ -58,7 +58,7 @@ export const useRouteStore = defineStore('theme-route-adapter', () => {
   }
   function primaryNavigation(expandCurrent: boolean) {
     return [
-      ...sharedMenus.value.filter(menu => menu.key === 'admin-home' || menu.key === 'automation'),
+      ...sharedMenus.value.filter(menu => menu.key === 'admin-home' || menu.key === 'automation' || menu.key === 'alarm-center'),
       ...lineGroups(expandCurrent),
       ...sharedMenus.value.filter(menu => menu.key === 'pdm-statistics'),
       ...(operationsMenu.value ? [expandCurrent ? operationsMenu.value : { ...operationsMenu.value, children: undefined }] : []),

@@ -1,18 +1,19 @@
 <script setup lang="ts">
 import { NCollapse, NCollapseItem, NTag } from 'naive-ui'
 import AppReportTable from '../components/AppReportTable.vue'
-import type { AlarmIncident, AlarmIncidentSummary, AlarmReport, AlarmStatus } from '../types/alarms'
+import type { AlarmIncident, AlarmIncidentSummary, AlarmReport } from '../types/alarms'
 
 import { toError } from '../utils/errors'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { getAlarmStatus, listAlarmIncidentPage, listAlarmReportPage, listAlarmReports } from '../api/alarms.ts'
+import { alarmPageSize, readAlarmCenter } from '../api/alarmCenter'
 import heroImage from '../assets/home-laser-cutting.webp'
 import AppIcon from '../components/AppIcon.vue'
 import { alarmConfidencePercent, latestModelAlarmReport } from '../utils/alarmAnalysis.ts'
 import { formatChineseDateTime } from '../utils/dateDisplay.ts'
 import { formatDeviceDisplay } from '../utils/deviceDisplay.ts'
 
-const status = ref<AlarmStatus | null>(null)
+const monitors = ref<Awaited<ReturnType<typeof readAlarmCenter>>['monitors']>([])
+const failedMachines = computed(() => monitors.value.filter(m => !m.status).map(m => formatDeviceDisplay(m.machine.name)))
 const incidents = ref<AlarmIncident[]>([])
 const reports = ref<AlarmReport[]>([])
 const reportItems = ref<AlarmReport[]>([])
@@ -21,17 +22,14 @@ const error = ref('')
 const activeSeverity = ref('all')
 const onlyOpen = ref(false)
 const incidentPage = ref(1)
-const incidentPageSize = 10
 const reportPage = ref(1)
-const reportPageSize = 10
 const reportSummary = ref({ total: 0, completed_count: 0, page_count: 1 })
-const incidentSummary = ref<AlarmIncidentSummary>({
+const incidentSummary = ref<Omit<AlarmIncidentSummary, 'dominant_alarm'>>({
   total: 0,
   all_total: 0,
   open_count: 0,
   page_count: 1,
   severity_counts: { critical: 0, high: 0, warning: 0 },
-  dominant_alarm: null,
 })
 const currentTime = ref(new Date())
 let refreshTimer: number | null = null
@@ -45,9 +43,6 @@ const openCount = computed(() => incidentSummary.value.open_count || 0)
 const completedCount = computed(() => reportSummary.value.completed_count || 0)
 const severityLabels: Record<string, string> = { warning: '提示', high: '一般', critical: '严重' }
 const reportStatusLabels: Record<string, string> = { generating: '生成中', completed: '已生成', failed: '生成失败' }
-const monitorReady = computed(() => Boolean(status.value?.enabled && status.value.worker_running))
-const machineLabel = computed(() => formatDeviceDisplay(status.value?.machine_nos.join('、')) || '未配置设备')
-
 const severityTabs = computed(() => [
   { value: 'all', label: '全部', count: incidentSummary.value.all_total || 0 },
   { value: 'critical', label: '严重', count: incidentSummary.value.severity_counts.critical || 0 },
@@ -186,26 +181,19 @@ async function loadData({ incidentPage: targetIncidentPage = incidentPage.value,
   loading.value = true
   error.value = ''
   try {
-    const [statusData, incidentData, reportData, reportPageData] = await Promise.all([
-      getAlarmStatus({ signal: controller.signal }),
-      listAlarmIncidentPage({
-        status: onlyOpen.value ? 'open' : '',
-        severity: activeSeverity.value === 'all' ? '' : activeSeverity.value,
-        page: targetIncidentPage,
-        pageSize: incidentPageSize,
-      }, { signal: controller.signal }),
-      listAlarmReports({ limit: 50 }, { signal: controller.signal }),
-      listAlarmReportPage({ page: targetReportPage, pageSize: reportPageSize }, { signal: controller.signal }),
-    ])
+    const data = await readAlarmCenter({
+      status: onlyOpen.value ? 'open' : '',
+      severity: activeSeverity.value === 'all' ? '' : activeSeverity.value,
+    }, targetIncidentPage, targetReportPage, controller.signal)
     if (!isPageActive() || controller.signal.aborted || sequence !== requestSequence) return
-    status.value = statusData
-    incidents.value = incidentData.items
-    incidentPage.value = incidentData.page
-    incidentSummary.value = incidentData
-    reports.value = reportData
-    reportItems.value = reportPageData.items
-    reportPage.value = reportPageData.page
-    reportSummary.value = reportPageData
+    monitors.value = data.monitors
+    incidents.value = data.incidents.items
+    incidentPage.value = data.incidents.page
+    incidentSummary.value = data.incidents
+    reports.value = data.recent
+    reportItems.value = data.reports.items
+    reportPage.value = data.reports.page
+    reportSummary.value = data.reports
     currentTime.value = new Date()
   } catch (caught) {
     const exception = toError(caught)
@@ -253,6 +241,7 @@ const incidentTableColumns = [
 
 const reportTableColumns = [
   { key: 'c0', title: "报告名称", minWidth: 240, align: 'left', fixed: 'left' },
+  { key: 'c6', title: "设备名称", width: 120, align: 'left' },
   { key: 'c1', title: "关联事件", width: 180, align: 'left' },
   { key: 'c2', title: "生成时间", width: 184, align: 'left' },
   { key: 'c3', title: "文件大小", width: 104, align: 'right' },
@@ -267,26 +256,31 @@ const reportTableColumns = [
       <div class="alarm-hero__copy">
         <h1>智能告警中心</h1>
       </div>
-      <div class="monitor-card" :class="{ ready: monitorReady }">
-        <div class="monitor-card__head">
-          <span class="monitor-pulse"><AppIcon :name="monitorReady ? 'check' : 'alert'" size="17" /></span>
-          <p><small>监控状态</small><strong role="status">{{ !status ? (error ? '状态未知' : '正在读取') : status.enabled ? (status.worker_running ? '运行中' : '等待启动') : '未启用' }}</strong></p>
+      <div v-if="!monitors.length && !error" role="status">正在读取监控状态</div>
+      <div v-else-if="monitors.length" class="alarm-monitors">
+        <div v-for="{ machine, status, error: reason } in monitors" :key="machine.id" class="monitor-card" :class="{ ready: status?.enabled && status.worker_running }">
+          <div class="monitor-card__head">
+            <span class="monitor-pulse"><AppIcon :name="status?.enabled && status.worker_running ? 'check' : 'alert'" size="17" /></span>
+            <p><small>{{ formatDeviceDisplay(machine.name) }}</small><strong role="status">{{ !status ? '状态未知' : status.enabled ? (status.worker_running ? '运行中' : '等待启动') : '未启用' }}</strong></p>
+          </div>
+          <dl v-if="status">
+            <div><dt>统计起点</dt><dd>{{ formatChineseDateTime(status.monitor_start_at) }}</dd></div>
+            <div><dt>最近检测</dt><dd>{{ formatChineseDateTime(status.last_success_at) }}</dd></div>
+            <div><dt title="ALARM_INFO_ID">同步游标</dt><dd>{{ status.last_alarm_id }}</dd></div>
+          </dl>
+          <p v-else>{{ reason }}</p>
         </div>
-        <dl>
-          <div><dt>设备</dt><dd>{{ machineLabel }}</dd></div>
-          <div><dt>统计起点</dt><dd>{{ formatChineseDateTime(status?.monitor_start_at) }}</dd></div>
-          <div><dt>最近检测</dt><dd>{{ formatChineseDateTime(status?.last_success_at) }}</dd></div>
-        </dl>
       </div>
     </section>
 
-    <div v-if="error" class="global-error" role="alert"><strong>告警数据读取失败</strong><span>{{ error }}{{ status ? '；当前显示上次成功读取的数据。' : '；当前告警状态未知。' }}</span><NButton @click="loadData()">重试</NButton></div>
-    <div v-if="status && !status.enabled" class="alarm-notice"><AppIcon name="alert" size="18" />告警监控尚未启用。请先在部署配置中开启监控服务。</div>
+    <div v-if="error" class="global-error" role="alert"><strong>告警数据读取失败</strong><span>{{ error }}{{ monitors.length ? '；当前显示上次成功读取的数据。' : '；当前告警状态未知。' }}</span><NButton @click="loadData()">重试</NButton></div>
+    <div v-else-if="failedMachines.length" class="alarm-notice" role="alert">{{ failedMachines.join('、') }} 读取失败，以下统计和列表仅包含读取成功的设备。<NButton @click="loadData()">重试</NButton></div>
+    <div v-if="monitors.some(m => m.status && !m.status.enabled)" class="alarm-notice"><AppIcon name="alert" size="18" />部分设备监控未启用，请检查部署配置。</div>
 
-    <section v-if="status" class="leadership-kpis alarm-kpis" aria-label="告警监控概况">
+    <section v-if="monitors.length" class="leadership-kpis alarm-kpis" aria-label="告警监控概况">
       <article class="alarm-kpi kpi-sky">
         <span class="alarm-kpi__icon"><AppIcon name="factory" size="22" tone="muted" /></span>
-        <div><span>监控设备</span><p><strong>{{ status?.machine_nos?.length || 0 }}</strong> 台</p></div>
+        <div><span>监控设备</span><p><strong>{{ monitors.length - failedMachines.length }}</strong> 台</p></div>
       </article>
       <article class="alarm-kpi kpi-red">
         <span class="alarm-kpi__icon"><AppIcon name="alert" size="22" /></span>
@@ -294,7 +288,7 @@ const reportTableColumns = [
       </article>
       <article class="alarm-kpi kpi-indigo">
         <span class="alarm-kpi__icon"><AppIcon name="database" size="22" tone="muted" /></span>
-        <div><span title="ALARM_INFO_ID">同步游标</span><p><strong>{{ status?.last_alarm_id || 0 }}</strong></p></div>
+        <div><span>告警总数</span><p><strong>{{ incidentSummary.all_total }}</strong> 项</p></div>
       </article>
       <article class="alarm-kpi kpi-green">
         <span class="alarm-kpi__icon"><AppIcon name="file" size="22" tone="muted" /></span>
@@ -319,10 +313,10 @@ const reportTableColumns = [
         </div>
         <div v-else-if="error && !incidents.length" class="alarm-empty-state" role="status"><strong>告警事件读取失败</strong><span>当前告警状态未知，请重试读取。</span></div>
         <div v-else-if="!filteredIncidents.length" class="alarm-empty-state" role="status">
-          <span class="empty-icon"><AppIcon name="check" size="24" /></span><strong>当前筛选下暂无告警</strong><span>{{ onlyOpen ? '当前没有状态异常的告警。' : activeSeverity === 'all' ? '当前设备暂无告警记录。' : '当前级别暂无告警。' }}监控服务状态见页头。</span>
+          <span class="empty-icon"><AppIcon name="check" size="24" /></span><strong>当前筛选下暂无告警</strong><span>{{ onlyOpen ? '当前没有状态异常的告警。' : activeSeverity === 'all' ? '暂无告警记录。' : '当前级别暂无告警。' }}监控服务状态见页头。</span>
         </div>
         <div v-else class="alarm-table-wrap">
-          <AppReportTable :columns="incidentTableColumns" :items="filteredIncidents" :total="incidentSummary.total" :page="incidentPage" :page-size="incidentPageSize" :max-height="null" @page="changeIncidentPage" :row-key="item => item.incident_id" aria-label="切割机告警事件" :loading="loading">
+          <AppReportTable :columns="incidentTableColumns" :items="filteredIncidents" :total="incidentSummary.total" :page="incidentPage" :page-size="alarmPageSize" :max-height="null" @page="changeIncidentPage" :row-key="item => item.incident_id" aria-label="切割机告警事件" :loading="loading">
         <template #c0="{ row: item }"><NTag class="severity-badge" :class="item.severity" size="small" :type="item.severity === 'critical' ? 'error' : item.severity === 'high' ? 'warning' : 'info'">{{ severityLabels[item.severity] || item.severity }}</NTag></template>
         <template #c1="{ row: item }">{{ formatDeviceDisplay(item.machine_no) || '--' }}</template>
         <template #c2="{ row: item }"><strong class="alarm-name">{{ item.alarm_desc || '--' }}</strong><small>{{ item.alarm_code || item.alarm_type || '--' }}</small></template>
@@ -341,7 +335,7 @@ const reportTableColumns = [
       <aside class="alarm-insights alarm-ai-panel" aria-labelledby="alarm-insights-title">
         <header>
           <div class="alarm-section-title"><span class="section-icon"><AppIcon name="sparkles" size="18" /></span><h2 id="alarm-insights-title">AI 告警分析</h2></div>
-          <span v-if="latestAiReport">{{ formatChineseDateTime(latestAiReport.completed_at || latestAiReport.created_at) }}</span>
+          <span v-if="latestAiReport">{{ formatDeviceDisplay(latestAiReport.machine_no) }} · {{ formatChineseDateTime(latestAiReport.completed_at || latestAiReport.created_at) }}</span>
         </header>
         <div v-if="loading && !reports.length" class="alarm-ai-empty" role="status"><span class="spinner dark" aria-hidden="true"></span><strong>正在读取模型分析</strong></div>
         <div v-else-if="error && !reports.length" class="alarm-ai-empty" role="status"><strong>模型分析读取失败</strong><span>请重试读取。</span></div>
@@ -408,7 +402,8 @@ const reportTableColumns = [
         <span class="empty-icon"><AppIcon name="file" size="24" /></span><strong>暂无实体告警报告</strong><span>发现新的告警问题后，系统将在这里生成对应的 PDF 报告。</span>
       </div>
       <div v-else class="alarm-table-wrap report-table-wrap">
-        <AppReportTable :columns="reportTableColumns" :items="reportItems" :total="reportSummary.total" :page="reportPage" :page-size="reportPageSize" @page="changeReportPage" :row-key="item => item.report_id" aria-label="实体告警报告" :loading="loading">
+        <AppReportTable :columns="reportTableColumns" :items="reportItems" :total="reportSummary.total" :page="reportPage" :page-size="alarmPageSize" @page="changeReportPage" :row-key="item => item.report_id" aria-label="实体告警报告" :loading="loading">
+        <template #c6="{ row }">{{ formatDeviceDisplay(row.machine_no) }}</template>
         <template #c0="{ row: item }"><span class="report-name"><AppIcon name="file" size="16" tone="red" />{{ reportName(item) }}</span></template>
         <template #c1="{ row: item }">{{ item.incident_ids.length }} 项 · {{ formatDeviceDisplay(item.machine_no) || '--' }}</template>
         <template #c2="{ row: item }">{{ formatChineseDateTime(item.created_at) }}</template>
@@ -497,4 +492,8 @@ const reportTableColumns = [
 @container alarm-page (max-width:840px) { .alarm-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @container alarm-page (max-width:480px) { .alarm-kpis { grid-template-columns:minmax(0,1fr); } }
 @media (max-width:560px){.alarm-table-wrap{padding:12px}}
+.alarm-monitors{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:12px;flex:3 1 700px;min-width:0}
+.alarm-monitors .monitor-card{max-width:none;margin:0;box-sizing:border-box}
+.alarm-monitors .monitor-card__head p{display:flex;align-items:center;justify-content:space-between;gap:6px;flex:1}
+.alarm-monitors .monitor-card__head small{font-size:14px;color:var(--text-color-1)}
 </style>

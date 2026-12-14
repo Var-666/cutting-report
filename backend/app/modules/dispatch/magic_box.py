@@ -11,7 +11,7 @@ from pathlib import Path
 import threading
 import time
 from typing import Any, Callable
-from urllib.parse import urlsplit
+from app.models.magic_box import MagicBoxSettings
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -61,94 +61,44 @@ class MagicBoxConfig:
     machine_ips: tuple[str, ...] = ()
 
 
+def import_magic_box(repository: MagicBoxConfigRepository) -> MagicBoxSettings:
+    """Only the explicit administrator import reads the legacy SQL Server."""
+    try:
+        rows = repository.configuration_rows()
+    except (SqlCapacityError, SqlRequestCancelled, ReportOperationTimeout):
+        raise
+    except (SqlServerConfigurationError, OSError, RuntimeError, *sqlserver_driver_errors()):
+        raise MagicBoxConfigurationError("无法读取旧魔盒配置，请检查数据源和只读权限") from None
+    values: dict[str, str] = {}
+    for row in rows:
+        key = str(row.get("CONFIG_NAME") or row.get("config_name") or "").strip().upper()
+        if key not in CONFIG_KEYS:
+            continue
+        if key in values:
+            raise MagicBoxConfigurationError(f"旧魔盒配置键重复：{key}")
+        values[key] = str(row.get("CONFIG_VALUE") or row.get("config_value") or "").strip()
+    machines = dict.fromkeys(values[key] for key in CONFIG_KEYS[3:] if values.get(key))
+    try:
+        return MagicBoxSettings.model_validate({
+            'gateway': values.get('CUTTER_GATEWAY'), 'token': values.get('CUTTER_TOKEN'),
+            'secret': values.get('CUTTER_SECRET'), 'machine_ips': list(machines),
+        })
+    except ValueError:
+        raise MagicBoxConfigurationError("旧魔盒地址、凭据或机床 IP 无效，请核对后导入") from None
+
+
 class MagicBoxConfigProvider:
-    """Read only the explicit magic-box keys from production SYS_CONFIG."""
+    """Use the immutable configuration pinned to the current operation."""
 
-    def __init__(self, settings, *, client=None, clock=None, repository: MagicBoxConfigRepository | None = None) -> None:
-        self.settings = settings
-        self.repository = repository or MagicBoxConfigRepository(client)
-        self.clock = clock or time.monotonic
-        self._cached: MagicBoxConfig | None = None
-        self._cached_at = 0.0
-        self._lock = threading.RLock()
+    def __init__(self, settings: MagicBoxSettings | None) -> None:
+        self._config = MagicBoxConfig(
+            settings.gateway, settings.token.get_secret_value(), settings.secret.get_secret_value(), settings.machine_ips
+        ) if settings else None
 
-    @staticmethod
-    def _validated(rows: list[dict[str, Any]]) -> MagicBoxConfig:
-        values: dict[str, str] = {}
-        duplicates: set[str] = set()
-        for row in rows:
-            key = str(row.get("CONFIG_NAME") or row.get("config_name") or "").strip().upper()
-            if key not in CONFIG_KEYS:
-                continue
-            if key in values:
-                duplicates.add(key)
-            values[key] = str(row.get("CONFIG_VALUE") or row.get("config_value") or "").strip()
-        if duplicates:
-            raise MagicBoxConfigurationError(
-                "SYS_CONFIG存在重复的魔盒配置键：" + "、".join(sorted(duplicates))
-            )
-        missing = [key for key in CONFIG_KEYS[:3] if not values.get(key)]
-        if missing:
-            raise MagicBoxConfigurationError(
-                "SYS_CONFIG缺少魔盒配置：" + "、".join(missing)
-            )
-        gateway = values["CUTTER_GATEWAY"].rstrip("/")
-        parsed = urlsplit(gateway)
-        if (
-            parsed.scheme not in {"http", "https"}
-            or not parsed.hostname
-            or parsed.username
-            or parsed.password
-            or parsed.query
-            or parsed.fragment
-            or parsed.path not in {"", "/"}
-        ):
-            raise MagicBoxConfigurationError(
-                "CUTTER_GATEWAY应为不含路径、账号或参数的http(s)地址"
-            )
-        if any(ord(char) < 32 for key in ("CUTTER_TOKEN", "CUTTER_SECRET") for char in values[key]):
-            raise MagicBoxConfigurationError("魔盒Token或Secret包含非法控制字符")
-        machines = []
-        for key in CONFIG_KEYS[3:]:
-            value = values.get(key, "")
-            if not value:
-                continue
-            try:
-                parsed_ip = ipaddress.ip_address(value)
-            except ValueError:
-                raise MagicBoxConfigurationError(f"{key}不是有效IP地址") from None
-            if parsed_ip.version != 4:
-                raise MagicBoxConfigurationError(f"{key}目前只支持IPv4地址")
-            if value not in machines:
-                machines.append(value)
-        return MagicBoxConfig(
-            gateway=gateway,
-            token=values["CUTTER_TOKEN"],
-            secret=values["CUTTER_SECRET"],
-            machine_ips=tuple(machines),
-        )
-
-    def get(self, *, force: bool = False) -> MagicBoxConfig:
-        if not self.settings.magic_box_enabled:
-            raise MagicBoxConfigurationError('请先配置并启用派发数据源')
-        with self._lock:
-            now = self.clock()
-            ttl = max(0, int(self.settings.magic_box_config_cache_seconds))
-            if not force and self._cached and now - self._cached_at < ttl:
-                return self._cached
-            try:
-                rows = self.repository.configuration_rows()
-            except SqlServerConfigurationError as exc:
-                raise MagicBoxConfigurationError(str(exc)) from None
-            except (SqlCapacityError, SqlRequestCancelled, ReportOperationTimeout):
-                raise
-            except (OSError, RuntimeError, *sqlserver_driver_errors()):
-                raise MagicBoxConfigurationError(
-                    "读取SYS_CONFIG失败，请检查生产数据库连接和只读权限"
-                ) from None
-            self._cached = self._validated(rows)
-            self._cached_at = now
-            return self._cached
+    def get(self) -> MagicBoxConfig:
+        if self._config is None:
+            raise MagicBoxConfigurationError("请先在系统设置中配置魔盒派发")
+        return self._config
 
     def public_status(self) -> dict[str, Any]:
         try:
@@ -157,7 +107,7 @@ class MagicBoxConfigProvider:
                 "configured": True,
                 "gateway": config.gateway,
                 "machine_ips": list(config.machine_ips),
-                "message": "已从SYS_CONFIG读取魔盒连接配置；Token和Secret不会返回前端。",
+                "message": "已加载魔盒派发配置。",
             }
         except MagicBoxError as exc:
             return {

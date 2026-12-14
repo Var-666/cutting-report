@@ -9,7 +9,7 @@ import { createPinia, disposePinia } from 'pinia'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { h, onUnmounted, reactive } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import { resetDeviceContext, setDeviceCatalog } from '../src/api/deviceContext'
+import { resetDeviceContext, selectDevice, setDeviceCatalog } from '../src/api/deviceContext'
 import { reportCache } from '../src/api/reportCache'
 import HomeKpiCard from '../src/components/HomeKpiCard.vue'
 import { useAppStore } from '../src/state/app'
@@ -224,4 +224,18 @@ test.each([
     current_month_total: { task_count: 1, cut_length_m }, comparison_total: { cut_length_m: previous } }))
   const { card } = await open()
   expect(card('切割长度').find(`[aria-label="${expected}"]`).exists()).toBe(true)
+})
+
+test.each(['Cutter02', 'Cutter03'])('%s uses the same home, report links and device-scoped reads', async id => {
+  setDeviceCatalog({ default_device_id: 'Cutter01', items: ['Cutter01', 'Cutter02', 'Cutter03'].map(cuttingLine) })
+  selectDevice(id)
+  vi.spyOn(scenario, 'energy').mockReturnValue(json({ rows: [], summary: {}, energy_connected: false }))
+  const { wrapper, card } = await open()
+  expect(card('本月任务').exists()).toBe(true)
+  expect(wrapper.get('[aria-label="电耗"]').text()).toContain('暂未接入')
+  expect(wrapper.get('nav[aria-label="核心报表快速入口"]').findAll('a').map(link => link.attributes('href')))
+    .toEqual(['/admin/reports/leadership', '/admin/reports/workshop', '/admin/reports/equipment'])
+  for (const path of [productionPath, energyPath, '/api/v1/reports', '/api/v1/alarms/status']) {
+    expect(requestsFor(path).map(({ url }) => url.searchParams.get('device_id'))).toEqual([id])
+  }
 })

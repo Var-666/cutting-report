@@ -40,6 +40,20 @@
       }
     },
     {
+      "id": "Cutter03",
+      "name": "40KW切割机",
+      "type": "cutting",
+      "source_key": "cutting-production",
+      "enabled": true,
+      "device_id": "Cutter03",
+      "production_line_id": "Cutter03",
+      "machine_no": "Cutter03",
+      "energy": null,
+      "alarm": {
+        "start_at": "2026-10-12 00:00:00"
+      }
+    },
+    {
       "id": "welding",
       "name": "小组立焊接线",
       "type": "welding",

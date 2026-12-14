@@ -4,6 +4,9 @@ import { reportAsyncError } from '../api/browserObservations.ts'
 import type { ConnectionTestResult, DatabaseConfiguration, DatabaseSource, DatabaseStatus, SaveResult, SqlConnection, WeldingConnection } from '../types/configuration'
 
 import { toError } from '../utils/errors'
+import { getProductionLines, saveProductionLines } from '../api/devices'
+import { setDeviceCatalog } from '../api/deviceContext'
+import { useConfirm } from '../composables/useConfirm'
 import { selectedLineType } from '../utils/productionLines.ts'
 import { computed, onMounted, reactive, ref, useTemplateRef, watch } from 'vue'
 import { getDatabaseConfiguration, getDatabaseStatus, saveDatabaseConfiguration, testDatabaseConnection, testWeldingConnection, saveWeldingConfiguration } from '../api/configuration.ts'
@@ -14,6 +17,7 @@ import AppReportTable from '../components/AppReportTable.vue'
 import { NButton, NCheckbox, NInput, NInputNumber, NDrawer, NDrawerContent, NTag } from 'naive-ui'
 import DatabaseSourcesPanel from '../components/DatabaseSourcesPanel.vue'
 import ReportCacheSettings from '../components/ReportCacheSettings.vue'
+import MagicBoxSettings from '../components/MagicBoxSettings.vue'
 import { useUnsavedChanges } from '../composables/useUnsavedChanges.ts'
 
 const status = ref<DatabaseStatus | null>(null)
@@ -32,6 +36,44 @@ const testResult = ref<ConnectionTestResult | null>(null)
 const testError = ref('')
 const configurationLine = ref('')
 const configurationLines = computed(() => deviceSelection.items.filter(line => line.type !== 'profile_cutting'))
+const canAddCutter03 = computed(() => configurationLines.value.some(line =>
+  line.type === 'cutting' && line.id === 'Cutter02' && line.enabled) &&
+  !deviceSelection.items.some(line => line.id.toLowerCase() === 'cutter03' || line.machine_no?.toLowerCase() === 'cutter03'))
+const confirm = useConfirm()
+const registrationMessage = ref('')
+const registrationError = ref('')
+
+async function addCutter03() {
+  if (configurationSaving.value || !canAddCutter03.value) return
+  configurationSaving.value = true
+  registrationMessage.value = registrationError.value = ''
+  try {
+    const { catalog, revision } = await getProductionLines()
+    const index = catalog.lines.findIndex(line => line.id === 'Cutter02' && line.type === 'cutting' && line.enabled)
+    if (index < 0 || catalog.lines.some(line => line.id === 'Cutter03')) {
+      await loadDevices({ force: true, includeLines: true })
+      return
+    }
+    const source = catalog.lines[index]
+    if (!await confirm({
+      title: '接入 40KW切割机？',
+      content: `Cutter03 将与 ${source.name} 共用数据源 ${source.source_key}，独立统计生产数据。告警从 2026-10-12 零时开始，暂不绑定能耗仪表。`,
+      positiveText: '确认接入',
+    })) return
+    catalog.lines.splice(index + 1, 0, {
+      id: 'Cutter03', name: '40KW切割机', type: 'cutting', enabled: true, source_key: source.source_key,
+      device_id: 'Cutter03', machine_no: 'Cutter03', production_line_id: 'Cutter03', timezone: source.timezone,
+      alarm: { start_at: '2026-10-12 00:00:00' }, energy: null,
+    })
+    setDeviceCatalog(await saveProductionLines(catalog, revision))
+    registrationMessage.value = '40KW切割机已加入目录，配置生效后可从切割菜单进入。'
+  } catch (caught) {
+    registrationError.value = toError(caught).message
+  } finally {
+    configurationSaving.value = false
+  }
+}
+
 let configurationRequest = 0
 const weldingScope = computed(() => selectedLineType(deviceSelection.items, configurationLine.value) === 'welding')
 const testSource = ref('sqlserver')
@@ -312,8 +354,11 @@ async function selectConfigurationLine(id: string) {
       <AppSelect id="configuration-line" :model-value="configurationLine" :disabled="configurationSaving || testing" aria-label="配置对象" @update:model-value="selectConfigurationLine">
         <option v-for="line in configurationLines" :key="line.id" :value="line.id">{{ line.name }}</option>
       </AppSelect>
+      <NButton v-if="canAddCutter03" size="small" :disabled="configurationLoading || configurationSaving || testing || hasUnsavedChanges || editorDirty" @click="addCutter03">接入 40KW切割机</NButton>
       <span>共享连接修改会影响全部引用产线</span>
     </div>
+    <div v-if="registrationMessage" class="inline-result success" role="status">{{ registrationMessage }}</div>
+    <div v-if="registrationError" class="inline-result error" role="alert">{{ registrationError }}</div>
     <div class="panel-title"><div><h2>连接参数</h2></div><p>保存后自动热加载 · 无需重启容器</p></div>
     <div v-if="configurationLoading" class="configuration-loading">正在读取数据库配置…</div>
     <p v-else-if="!configurationLine" role="status">{{ deviceSelection.error || '暂无可配置产线' }}</p>
@@ -414,6 +459,7 @@ async function selectConfigurationLine(id: string) {
   </section>
 
   <ReportCacheSettings />
+  <MagicBoxSettings />
   <DatabaseSourcesPanel @changed="loadDevices({ force: true, includeLines: true })" />
 
   <section class="panel db-panel">

@@ -11,6 +11,7 @@ CONFIG_KEYS = (
     "CUTTER_SECRET",
     "CUTTER01_IP",
     "CUTTER02_IP",
+    "CUTTER03_IP",
 )
 
 
@@ -23,10 +24,10 @@ class MagicBoxConfigRepository:
             raise SqlServerConfigurationError('魔盒配置数据源未配置')
         with sql_identity(None):
             return self.client.fetch_all(
-                """
+                f"""
                 SELECT CONFIG_NAME, CONFIG_VALUE
                 FROM dbo.SYS_CONFIG
-                WHERE CONFIG_NAME IN (?, ?, ?, ?, ?)
+                WHERE CONFIG_NAME IN ({", ".join("?" for _ in CONFIG_KEYS)})
                 """,
                 CONFIG_KEYS,
             )

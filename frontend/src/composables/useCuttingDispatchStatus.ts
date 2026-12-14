@@ -23,19 +23,21 @@ export function useCuttingDispatchStatus({ pageActive, activation, showNotice }:
     const names: Record<string, string> = {
       '10.147.1.40': '20kW 切割机',
       '10.147.1.38': '30kW 切割机',
+      '10.147.1.85': '40kW 切割机',
     }
     return names[machineIp] || machines.value.find((machine) => machine.machine_ip === machineIp)?.server_name || '未命名机床'
   }
 
   async function loadMachines({ signal }: ReadOptions = {}) {
-    if (!systemStatus.value?.magic_box.configured) return
+    if (!systemStatus.value?.magic_box.configured) {
+      machines.value = []
+      dispatchForm.machineIp = ''
+      return
+    }
     try {
       const data = await listCuttingMachines({ signal })
       if (signal?.aborted || !pageActive.value) return
       machines.value = data.items
-      if (!dispatchForm.machineIp && machines.value.length) {
-        dispatchForm.machineIp = machines.value[0].machine_ip
-      }
     } catch (caught) {
       const error = toError(caught)
       if (signal?.aborted || !pageActive.value || error.name === 'AbortError') return
@@ -44,12 +46,13 @@ export function useCuttingDispatchStatus({ pageActive, activation, showNotice }:
         online: false,
         configured: true,
       }))
-      if (!dispatchForm.machineIp && machines.value.length) dispatchForm.machineIp = machines.value[0].machine_ip
-      showNotice(`机床在线状态读取失败：${error.message}。仍可选择 SYS_CONFIG 中配置的机床。`, 'error')
+      showNotice(`机床在线状态读取失败：${error.message}。仍可选择派发白名单中的机床。`, 'error')
     }
+    if (!dispatchForm.machineIp) dispatchForm.machineIp = machines.value[0]?.machine_ip ?? ''
+    else if (!machines.value.some(machine => machine.machine_ip === dispatchForm.machineIp)) dispatchForm.machineIp = ''
   }
 
-  async function loadRuntimeStatus({ signal, force = false }: ReadOptions = {}) {
+  async function loadRuntimeStatus({ signal, force = true }: ReadOptions = {}) {
     if (!pageActive.value || signal?.aborted) return
     statusController?.abort()
     const controller = new AbortController()

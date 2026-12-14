@@ -82,7 +82,7 @@ const router = createRouter({
           path: 'alarms',
           name: 'alarm-center',
           component: () => import('../views/AlarmCenterView.vue'),
-          meta: { title: '智能告警中心', icon: 'bell', line: 'cutting' },
+          meta: { title: '智能告警中心', icon: 'bell' },
         },
         cuttingRoutes,
         {

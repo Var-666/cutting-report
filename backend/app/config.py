@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import TypeVar
 
 from app.device_config import ProductionLineInstance
+from app.models.magic_box import MagicBoxSettings
 from app.models.sso import account_bindings, http_url
 
 
@@ -171,7 +172,7 @@ class Settings:
     magic_box_callback_allowed_ips: tuple[str, ...] = configuration_field('MAGIC_BOX_CALLBACK_ALLOWED_IPS', (), parse=_as_csv)
     magic_box_timeout: float = 60.0
     magic_box_operation_timeout: float = 180.0
-    magic_box_config_cache_seconds: int = 60
+    magic_box: MagicBoxSettings | None = field(default=None, repr=False)
 
     llm_enabled: bool = configuration_field('LLM_ENABLED', False, parse=_as_bool)
     llm_api_key: str = configuration_field('LLM_API_KEY', '')

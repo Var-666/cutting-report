@@ -13,6 +13,8 @@ EXAMPLE = Path(__file__).resolve().parents[1] / 'app/configuration/production_li
 
 def configuration(root: Path, *, real: bool = False, welding: bool = False, **overrides) -> Settings:
     value = json.loads(EXAMPLE.read_text())
+    # Keep the original two-cutter baseline for tests that add a third line themselves.
+    value['lines'] = [line for line in value['lines'] if line['id'] != 'Cutter03']
     value['default_line_id'] = 'Cutter01'
     value['lines'][-1]['enabled'] = welding
     sources = [DatabaseSourceConfig(id='cutting-production', name='切割', engine='sqlserver', enabled=real,
