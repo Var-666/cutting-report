@@ -268,12 +268,24 @@ def test_production_layout_reconciles_welding_summary_trend_details_and_analysis
     def analyze_context(**options):
         context = options["context"]
         assert context["scope"]["analysis_focus"] == "production_comprehensive"
+        assert context["scope"]["brief_style"] == "production_columns"
         visible = [fact for fact in context["facts"] if fact["id"].startswith("F1")]
         analyses[tuple(fact["label"] for fact in visible)] = visible
         version = options["source_data_version"]
         versions.add(version)
-        return AnalysisResult(status="success", overview="已核对本期事实", features="", alerts="", suggestions="",
-                              data_version=version)
+        findings = []
+        actions = []
+        if context["_references"].get("C_task_quality"):
+            findings.append({"candidate_id": "C_task_quality", "title": "待复核记录",
+                             "detail": "生产记录需复核。判断变化前应区分实际产出和记录偏差。"})
+            actions = [{"candidate_id": "C_task_quality", "title": "先核对", "detail": "对照当班作业日志核对记录。"},
+                       {"candidate_id": "C_task_quality", "title": "再复算", "detail": "确认修正后重算对应指标。"}]
+        brief = validate_brief({"headline": "核对生产数据", "summary": "产出可能被低估。先确认记录是否完整。",
+                                "key_metric_ids": [], "findings": findings, "actions": actions}, to_primitive(context))
+        if any("焊接" in fact["label"] for fact in visible):
+            assert any(ref["device_id"] == "welding" for item in brief["findings"] for ref in item["references"])
+        return AnalysisResult(status="success", overview=brief["summary"], features="", alerts="", suggestions="",
+                              brief=brief, data_version=version)
 
     analysis_service._analyze = analyze_context
 
@@ -305,6 +317,8 @@ def test_production_layout_reconciles_welding_summary_trend_details_and_analysis
     assert html.count("AI 智能分析与建议") == 3
     assert 'data-production-device="welding"' in html and "焊接作业明细" in html
     assert "W102" in html and "流水号无效" in html
+    assert html.count("<h5>主要发现</h5>") == html.count("<h5>影响评估</h5>") == html.count("<h5>处理建议</h5>") == 3
+    assert "生产记录需复核。" in html and "再复算" in html and "优先核查" not in html
     assert html.count('scope="col">序号') == 5
     assert "8.80 设备小时" in html and "焊接等待时长核对" not in html
     (tmp_path / "production-preview.html").write_text(html)

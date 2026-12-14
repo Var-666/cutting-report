@@ -10,6 +10,7 @@ from contextlib import asynccontextmanager
 from anyio import Event, create_task_group, move_on_after, to_thread
 from fastapi import FastAPI, Request
 from fastapi.routing import APIRoute, iter_route_contexts
+from psycopg import Error as PostgresError
 from pydantic import ValidationError
 from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -22,6 +23,7 @@ from app.database.sqlserver import LegacySqlServerQueryError, SqlServerConfigura
 from app.deployment_configuration import DeploymentConfiguration
 from app.modules.cutting.pdm_catalog import PdmCatalogValidationError, import_initial_catalog
 from app.modules.pdm.repository import SqlServerPdmRepository
+from app.services.worker_status import background_ready
 
 if TYPE_CHECKING:
     from app.runtime.application import ApplicationRuntime
@@ -114,21 +116,41 @@ async def _observe_idle_configuration(observer: ConfigurationRuntime, stop: Even
 
 
 def _import_initial_pdm_catalog(runtime: "ApplicationRuntime") -> None:
-    services = runtime.database_runtime.current_context
-    source = services.file_downloads.pdm
-    if not isinstance(source, SqlServerPdmRepository):
-        return
-    published = PostgresPdmCatalogRepository(services.settings, runtime.database)
-    try:
-        import_initial_catalog(published, source)
-    except (CatalogSnapshotConflict, PdmCatalogValidationError, ValidationError, SqlServerConfigurationError,
-            LegacySqlServerQueryError, *sqlserver_driver_errors()) as error:
-        if not published.has_snapshot():
-            event(logging.getLogger('app.pdm_catalog'), logging.ERROR,
-                  'PDM 清单首次导入失败，继续使用 PDM SQL Server',
-                  error_code='PDM_CATALOG_IMPORT_FAILED', error_type=type(error).__name__)
+    with runtime.configuration_runtime.acquire() as publication:
+        services = publication.services
+        source = services.file_downloads.pdm
+        if not isinstance(source, SqlServerPdmRepository):
             return
-    runtime.database_runtime.activate_pdm_catalog()
+        log = logging.getLogger('app.pdm_catalog')
+        event(log, logging.INFO, 'PDM 清单首次导入开始', error_code='PDM_CATALOG_IMPORT_STARTED')
+        published = PostgresPdmCatalogRepository(services.settings, runtime.database)
+        try:
+            try:
+                import_initial_catalog(published, source, configuration_revision=publication.revision)
+            except CatalogSnapshotConflict:
+                if not published.has_snapshot():
+                    raise
+        except (CatalogSnapshotConflict, PdmCatalogValidationError, ValidationError, PostgresError,
+                SqlServerConfigurationError, LegacySqlServerQueryError, *sqlserver_driver_errors()) as error:
+            event(log, logging.ERROR, 'PDM 清单首次导入失败，继续使用 PDM SQL Server',
+                  error_code='PDM_CATALOG_IMPORT_FAILED', error_type=type(error).__name__,
+                  exc_info=isinstance(error, PostgresError))
+            return
+        runtime.database_runtime.activate_pdm_catalog()
+        event(log, logging.INFO, 'PostgreSQL PDM 清单已启用', error_code='PDM_CATALOG_IMPORT_COMPLETED')
+
+
+async def _import_pdm_when_ready(runtime: "ApplicationRuntime", stop: Event) -> None:
+    if not isinstance(runtime.database_runtime.current_context.file_downloads.pdm, SqlServerPdmRepository):
+        return
+    while not stop.is_set():
+        status = await to_thread.run_sync(runtime.worker_status_reader.status)
+        if background_ready(status):
+            if not stop.is_set():
+                await to_thread.run_sync(_import_initial_pdm_catalog, runtime)
+            return
+        with move_on_after(1):
+            await stop.wait()
 
 
 @asynccontextmanager
@@ -149,11 +171,11 @@ async def web_lifespan(app: FastAPI, *, settings: DeploymentConfiguration,
                 app.state.runtime = runtime
                 app.state.workloads = build_workloads(cfg, publication.services.database_sources.capacity)
                 with runtime.operations.collect(logs):
-                    if initialize_pdm_catalog:
-                        await to_thread.run_sync(_import_initial_pdm_catalog, runtime)
                     stop = Event()
                     async with create_task_group() as tasks:
                         tasks.start_soon(_observe_idle_configuration, runtime.configuration_runtime, stop)
+                        if initialize_pdm_catalog:
+                            tasks.start_soon(_import_pdm_when_ready, runtime, stop)
                         try:
                             yield
                         finally:

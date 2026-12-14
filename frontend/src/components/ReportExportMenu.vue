@@ -1,18 +1,17 @@
 <script setup lang="ts">
 import type { ExportFormat } from '../types/api'
 
-import type { PropType } from 'vue'
 import type { ChangeEvent } from '../types/api'
 
 import AppIcon from './AppIcon.vue'
 
-defineProps({ disabled: Boolean, loading: Boolean, formats: { type: Array as PropType<string[]>, default: () => ['html', 'pdf'] } })
-const emit = defineEmits<{ select: [format: ExportFormat | 'csv'] }>()
+defineProps({ disabled: Boolean, loading: Boolean })
+const emit = defineEmits<{ select: [format: ExportFormat] }>()
 
 function select(event: ChangeEvent) {
   const format = event.target.value
   event.target.value = ''
-  if (format === 'html' || format === 'pdf' || format === 'csv') emit('select', format)
+  if (format === 'html' || format === 'pdf') emit('select', format)
 }
 </script>
 
@@ -21,7 +20,6 @@ function select(event: ChangeEvent) {
     <AppIcon name="download" size="15" tone="current" />
     <AppSelect class="report-export-menu__select" aria-label="导出报表" :disabled="disabled || loading" value="" @change="select">
       <option value="" disabled>{{ loading ? '正在导出…' : '导出报表' }}</option>
-      <option v-if="formats.includes('csv')" value="csv">导出 CSV 明细</option>
       <option value="html">导出 HTML</option>
       <option value="pdf">下载 PDF</option>
     </AppSelect>

@@ -30,8 +30,6 @@ def test_cutting_empty_brief_and_empty_actions_are_valid(state_database, tmp_pat
     (json.dumps(draft() | {'key_metric_ids': ['F999']}), '指标引用'),
     (json.dumps(draft() | {'findings': [{'candidate_id': 'C_fake', 'title': '发现', 'detail': '解释', 'evidence_ids': ['F001']}]}), '候选引用'),
     (json.dumps(draft() | {'actions': [{'candidate_id': 'C_fake', 'title': '核对', 'detail': '核对记录'}]}), '关联真实发现'),
-    (json.dumps(draft() | {'summary': '本期有999999项任务。'}), '数量'),
-    (json.dumps(draft() | {'summary': '2026-18-08记录完整。'}), '日期'),
     (json.dumps(draft() | {'findings': '发现'}), '校验失败'),
 ])
 def test_cutting_persistently_invalid_output_is_rejected_after_one_correction(state_database, tmp_path, monkeypatch, raw, fragment):
@@ -68,7 +66,7 @@ def test_fact_placeholders_and_omitted_evidence_are_bound_without_model_arithmet
     from app.modules.reports.analysis.brief_validation import validate_brief
     context = duration_context
     finding = dict(candidate_id='C_production', title='生产记录', detail='切割长度{{F002}}，切割时长{{F003}}。')
-    output = draft() | {'headline': '本期任务数{{F001}}', 'summary': '切割时长为{{F003}}。',
+    output = draft() | {'headline': '本期任务数{{F001}} [F001]', 'summary': '切割时长为{{F003}}（F004）。',
                         'findings': [finding], 'actions': [dict(candidate_id='C_production', title='核对记录', detail='核对切割长度{{F002}}对应的任务记录。')]}
     result = validate_brief(output, context)
     assert result['headline'] == '本期任务数1 项'
@@ -76,7 +74,7 @@ def test_fact_placeholders_and_omitted_evidence_are_bound_without_model_arithmet
     assert result['findings'][0]['detail'] == '切割长度10.0 米，切割时长01:00:00。'
     assert result['actions'][0]['detail'] == '核对切割长度10.0 米对应的任务记录。'
     assert result['findings'][0]['evidence_ids'] == ['F001', 'F002', 'F003']
-    assert '{{' not in json.dumps(result, ensure_ascii=False)
+    assert '{{' not in result['summary'] and 'F004' not in result['summary']
     assert output['findings'][0] == finding, 'binding must not rewrite the raw model output'
 
 
@@ -85,6 +83,21 @@ def test_unknown_or_malformed_fact_placeholders_are_rejected(summary):
     from app.modules.reports.analysis.brief_validation import validate_brief
     with pytest.raises(ValueError, match='事实|占位符'):
         validate_brief(draft() | {'summary': summary}, build_context('2026-08-18', []))
+
+
+@pytest.mark.parametrize(('summary', 'error'), [
+    ('产出结论有待复核。', '2～3句'),
+    ('先对照班次。再核对日志。然后重算。最后确认。', '2～3句'),
+    ('切割长度为 100 米。应核对现场记录。', '省略表格'),
+    ('待核查记录{{F001}}。应核对现场记录。', '省略表格'),
+])
+def test_production_brief_rejects_wrong_sentence_count_and_repeated_report_values(summary, error):
+    from app.modules.reports.analysis.brief_validation import validate_brief
+
+    context = build_context('2026-08-18', [])
+    context['scope']['analysis_focus'] = 'production_comprehensive'
+    with pytest.raises(ValueError, match=error):
+        validate_brief(draft() | {'summary': summary}, context)
 
 
 def test_welding_keeps_four_fields_and_original_model_input(state_database, tmp_path, monkeypatch):
@@ -99,14 +112,13 @@ def test_welding_keeps_four_fields_and_original_model_input(state_database, tmp_
         _service(state_database, tmp_path).analyze_context('welding', {'facts': []})
 
 
-def test_welding_database_names_are_rejected_and_get_one_business_wording_retry(state_database, tmp_path, monkeypatch):
+def test_welding_wording_does_not_trigger_model_correction(state_database, tmp_path, monkeypatch):
     content = {key: '焊接分析' for key in ('overview', 'features', 'alerts', 'suggestions')}
     content['suggestions'] = '核查 weld_info_table 中的 state 字段。'
     requests = _model_response(monkeypatch, json.dumps(content))
-    with pytest.raises(AnalysisOutputValidationError, match='生产业务名称'):
-        _service(state_database, tmp_path).analyze_context('welding', {'facts': [], 'tables': []})
-    assert len(requests) == 2
-    assert '生产业务名称' in requests[1]['messages'][-1]['content']
+    result = _service(state_database, tmp_path).analyze_context('welding', {'facts': [], 'tables': []})
+    assert result.suggestions == content['suggestions']
+    assert len(requests) == 1
 
 
 def test_cutting_prompts_choose_dynamic_findings_and_respect_business_boundaries():
@@ -120,7 +132,7 @@ def test_cutting_prompts_choose_dynamic_findings_and_respect_business_boundaries
     assert '不等于模拟数据' in analysis_system_prompt('equipment')
 
 
-def test_brief_rejects_cross_period_cross_line_links_and_reversed_changes():
+def test_brief_rejects_cross_period_and_cross_line_links():
     from app.models.domain import WorkshopRecord
     from app.modules.reports.analysis.brief_validation import validate_brief
     row = WorkshopRecord('real-task', 'P1', None, None, None, None, None, None)
@@ -135,7 +147,3 @@ def test_brief_rejects_cross_period_cross_line_links_and_reversed_changes():
     reference['production_date'] = '2026-08-19'
     with pytest.raises(ValueError, match='产线或周期'):
         validate_brief(output, context)
-    reference['production_date'] = '2026-08-18'
-    context['facts'].append(dict(id='F099', label='任务变化', value='下降 5.0%', source='上一可比周期'))
-    with pytest.raises(ValueError, match='变化方向'):
-        validate_brief(output | {'summary': '任务数上升5.0%。'}, context)

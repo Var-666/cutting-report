@@ -1,5 +1,11 @@
 import type { BusinessReference } from '../api/generated/types.gen'
 
+const analysisFactId = /[ \t]*(?:\{\{\s*F[0-9]{3,}\s*\}\}|[\[［【(（]\s*F[0-9]{3,}\s*[\]］】)）]|(?<![A-Za-z0-9_])F[0-9]{3,}(?![A-Za-z0-9_]))/gi
+
+export function stripAnalysisFactIds(text: string) {
+  return text.replace(analysisFactId, '').trim()
+}
+
 export function analysisReferenceLabel(reference: BusinessReference) {
   const label = reference.label.trim()
   if (reference.kind !== 'task' || (label && label !== reference.id)) return label || reference.id || '—'

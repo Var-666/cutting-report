@@ -8,6 +8,7 @@ import CuttingAnalysisBrief from './CuttingAnalysisBrief.vue'
 import MetricSparkline from './MetricSparkline.vue'
 import { compactAnalysisFactLabel, compactAnalysisFactValue } from '../utils/analysisFactDisplay.ts'
 import { formatDeviceDisplay } from '../utils/deviceDisplay.ts'
+import { stripAnalysisFactIds } from '../utils/analysisReferences.ts'
 import { weldingDailyKpis, weldingMetricSeries } from '../utils/weldingReport.ts'
 
 const props = withDefaults(defineProps<{
@@ -39,8 +40,7 @@ function formatAnalysisText(value: unknown) {
 }
 
 function plainAnalysisText(value: unknown) {
-  return formatAnalysisText(value).replace(/\[(F\d{3})\]/g, (match, id) =>
-    props.analysis?.facts.some(fact => fact.id === id) ? match : '').replace(/\s+/g, ' ').trim()
+  return stripAnalysisFactIds(formatAnalysisText(value)).replace(/\s+/g, ' ')
 }
 
 function sectionLead(value: unknown, fallback = '数据分析结论') {

@@ -2,14 +2,17 @@
 
 import { flushPromises } from '@vue/test-utils'
 import { expect, test, vi } from 'vitest'
+import ReportExportMenu from '../src/components/ReportExportMenu.vue'
 import { browserDownload, createReport, dates, downloadReportPdf, getReportStatus, listReports,
   open } from './welding-workflow-fixtures'
 
-test('welding HTML uses the report history queue and PDF downloads after the shared archive is ready', async () => {
+test('welding offers only HTML and PDF and exports both through the report archive', async () => {
   createReport.mockResolvedValue({ report_id: 'welding-job', status: 'pending' })
   listReports.mockResolvedValue({ items: [], page: 1, total: 0 })
   getReportStatus.mockResolvedValue({ report_id: 'welding-job', report_type: 'welding', status: 'completed' })
   const page = await open({ ...dates, project_no: 'P01', device_no: '0' })
+  expect(page.wrapper.getComponent(ReportExportMenu).findAll('option:not([disabled])').map(option => option.attributes('value')))
+    .toEqual(['html', 'pdf'])
   getReportStatus.mockReturnValueOnce({ report_id: 'welding-job', report_type: 'welding', status: 'completed' })
   await page.export('pdf')
   expect(getReportStatus).toHaveBeenCalledWith('welding-job', 'weld-a')

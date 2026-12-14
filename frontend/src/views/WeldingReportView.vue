@@ -48,8 +48,8 @@ const readState = shallowRef<'idle' | 'loading' | 'refreshing' | 'paging' | 'pre
 const loading = computed(() => readState.value !== 'idle')
 const error = ref('')
 const actionError = ref('')
-const { exporting, exportError, exportProgress, retryLabel, exportReport, retryExport, cancelExport } =
-  useWeldingReportExport(activeQuery, actionError)
+const { exporting, exportError, exportProgress, retryLabel, exportReport, retryExport } =
+  useWeldingReportExport(activeQuery)
 const sourceEnabled = computed(() => deviceSelection.items.find(item => item.id === deviceSelection.id)?.enabled !== false)
 let controller: AbortController | undefined
 let appliedLine = ''
@@ -204,7 +204,6 @@ function cancel() {
   generation += 1
   readState.value = 'idle'
   controller?.abort()
-  cancelExport()
 }
 
 function restoreRouteState() {
@@ -286,7 +285,7 @@ onBeforeUnmount(cancel)
         </template>
         <template #pending>{{ report ? '筛选条件已修改，仍显示上次结果' : '所选筛选条件尚未应用' }}</template>
         <template #export>
-          <ReportExportMenu :formats="['csv', 'html', 'pdf']" :disabled="!report || loading" :loading="exporting" @select="exportReport" />
+          <ReportExportMenu :disabled="!report || loading" :loading="exporting" @select="exportReport" />
         </template>
       </StandardReportQuery>
     </section>

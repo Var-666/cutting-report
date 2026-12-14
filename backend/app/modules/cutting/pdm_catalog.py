@@ -32,6 +32,7 @@ def _payload_hash(payload: dict[str, object]) -> str:
 
 def publish_catalog_snapshot(
     repository: PostgresPdmCatalogRepository, snapshot: PdmCatalogSnapshotRequest, *, initial_only: bool = False,
+    configuration_revision: int | None = None,
 ) -> PdmCatalogSnapshotReceipt:
     projects: list[dict[str, object]] = []
     directories: list[dict[str, object]] = []
@@ -75,12 +76,12 @@ def publish_catalog_snapshot(
 
     repository.publish(snapshot.snapshot_id, snapshot.revision, _payload_hash(snapshot.model_dump(mode='json')),
                        projects, directories, files,
-                       initial_only=initial_only)
+                       initial_only=initial_only, configuration_revision=configuration_revision)
     return PdmCatalogSnapshotReceipt(snapshot_id=snapshot.snapshot_id, revision=snapshot.revision)
 
 
 def import_initial_catalog(
-    repository: PostgresPdmCatalogRepository, source: SqlServerPdmRepository,
+    repository: PostgresPdmCatalogRepository, source: SqlServerPdmRepository, *, configuration_revision: int,
 ) -> PdmCatalogSnapshotReceipt:
     projects, directories, files = source.initial_catalog_rows()
     if not projects:
@@ -107,7 +108,7 @@ def import_initial_catalog(
         project.files.append(PdmImportedCatalogFile.model_validate(_model_fields(row, PdmImportedCatalogFile)))
     return publish_catalog_snapshot(repository, PdmCatalogSnapshotRequest(
         snapshot_id='pdm-initial-import', revision=1, projects=list(project_rows.values()),
-    ), initial_only=True)
+    ), initial_only=True, configuration_revision=configuration_revision)
 
 
 def _model_fields(row: dict[str, object], model: type[BaseModel]) -> dict[str, object]:

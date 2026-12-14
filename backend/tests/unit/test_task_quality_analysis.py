@@ -11,7 +11,7 @@ from app.models.domain import WorkshopRecord, EquipmentRecord, SummaryBaseRecord
 from app.modules.reports.analysis import workshop, equipment, leadership
 from app.modules.reports.analysis.brief import model_context
 from app.modules.reports.analysis.common import normalize_analysis_context
-from app.modules.reports.analysis.brief_validation import validate_brief, validate_welding_quantities
+from app.modules.reports.analysis.brief_validation import validate_brief
 from app.modules.reports.analysis.service import ReportAnalysisService
 from app.modules.cutting.statistics import StatisticsService
 from app.modules.reports.service import ReportService
@@ -59,25 +59,23 @@ def test_task_anomalies_are_required_and_preserve_complete_records(kind):
     assert next(table for table in model['tables'] if table['name'] == '长度与用时待核查任务')['row_count'] == 2
     result = validate_brief(output(), context)
     assert fact['value'] in result['findings'][0]['detail']
-    with pytest.raises(ValueError, match='必须分析'):
-        validate_brief(output() | {'findings': []}, context)
-    incomplete = output()
-    incomplete['findings'][0]['detail'] = '任务需要核查。'
-    with pytest.raises(ValueError, match='完整覆盖'):
-        validate_brief(incomplete, context)
+    partial = output() | {'findings': []}
+    assert validate_brief(partial, context)['findings'] == []
 
 
-def test_missing_anomaly_analysis_triggers_one_model_correction(monkeypatch, tmp_path):
+def test_missing_anomaly_finding_does_not_trigger_model_correction(monkeypatch, tmp_path):
     calls = []
+
     def request(*args, **kwargs):
-        calls.append(json.loads(json.dumps(kwargs['payload'])))
-        body = output() | {'findings': []} if len(calls) == 1 else output()
+        calls.append(kwargs['payload'])
+        body = output() | {'findings': []}
         return {'choices': [{'message': {'content': json.dumps(body, ensure_ascii=False)}}]}
+
     monkeypatch.setattr('app.modules.reports.analysis.llm.request_llm_json', request)
     service = LlmService(cutting_settings(project_root=tmp_path, llm_enabled=True, llm_api_key='test-key'), None)
     result = service.analyze_context('workshop', contexts('workshop'))
-    assert len(calls) == 2 and '必须分析' in calls[1]['messages'][-1]['content']
-    assert result.brief['findings'][0]['candidate_id'] == 'C_task_quality'
+    assert len(calls) == 1
+    assert result.brief['findings'] == []
 
 
 def test_zero_groove_alone_and_short_tasks_do_not_change_production_totals():
@@ -108,28 +106,13 @@ def test_leadership_analysis_reads_its_own_task_period(tmp_path, monkeypatch):
     assert any(item['id'] == 'C_task_quality' for item in captured[0]['context']['candidates'])
 
 
-def test_independent_findings_cannot_repeat_the_same_text():
+def test_similar_explanations_can_refer_to_distinct_candidates():
     context = workshop.build_context(DAY.isoformat(), [records()[-1]])
-    draft = output() | {'findings': [
+    brief = output() | {'findings': [
         dict(candidate_id='C_production', title='生产记录', detail='核对生产记录。'),
         dict(candidate_id='C_confirmation', title='生产记录', detail='核对生产记录。')]}
-    with pytest.raises(ValueError, match='关键发现重复'):
-        validate_brief(draft, context)
-
-
-@pytest.mark.parametrize(('key', 'term'), [
-    ('invalid_length_rows', '长度'), ('invalid_duration_rows', '用时'),
-    ('invalid_serial_rows', '流水号'), ('invalid_time_rows', '时间'),
-    ('invalid_part_rows', '工件'), ('unverified_state_rows', '状态'),
-])
-def test_welding_findings_must_cover_each_known_quality_issue(key, term):
-    context = {'facts': [], 'tables': [{'name': '统计口径和数据质量', 'rows': [{'quality': {key: 2}}]}]}
-    content = dict(overview='生产汇总', features='生产分布', alerts='暂无问题', suggestions='核对记录')
-    with pytest.raises(ValueError, match='遗漏'):
-        validate_welding_quantities(content, context)
-    validate_welding_quantities(content | {'alerts': f'{term}存在待核查记录，请核对源数据。'}, context)
-    context['tables'][0]['rows'][0]['quality'][key] = 0
-    validate_welding_quantities(content, context)
+    result = validate_brief(brief, context)
+    assert [finding['candidate_id'] for finding in result['findings']] == ['C_production', 'C_confirmation']
 
 
 @pytest.mark.parametrize('kind', ['leadership', 'workshop', 'equipment'])

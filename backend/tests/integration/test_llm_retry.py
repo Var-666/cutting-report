@@ -163,7 +163,7 @@ def test_invalid_output_has_one_correction_but_invalid_envelopes_are_not_retried
     assert len(requests) == (1 if malformed == 'envelope' else 2)
 
 
-@pytest.mark.parametrize('failure', ['quantity', 'evidence', 'duration', 'json', 'blank'])
+@pytest.mark.parametrize('failure', ['candidate', 'evidence', 'placeholder', 'json', 'blank'])
 def test_validation_feedback_recovers_once_with_grounded_values_and_honest_usage(state_database, settings, clock, monkeypatch, failure):
     from dataclasses import replace
     from decimal import Decimal
@@ -174,8 +174,8 @@ def test_validation_feedback_recovers_once_with_grounded_values_and_honest_usage
     content = dict(headline='生产记录', summary='核对实际生产记录。', key_metric_ids=[],
                    findings=[dict(candidate_id='C_production', title='生产记录', detail='核对记录。')], actions=[])
     broken = dict(content)
-    if failure == 'quantity': broken['summary'] = '切割长度999999米。'
-    if failure == 'duration': broken['summary'] = '切割时长999小时。'
+    if failure == 'candidate': broken['findings'] = [content['findings'][0] | {'candidate_id': 'C_unknown'}]
+    if failure == 'placeholder': broken['summary'] = '切割时长{{F999}}。'
     if failure == 'evidence': broken['findings'] = [content['findings'][0] | {'evidence_ids': ['F999']}]
     raw = 'not JSON' if failure == 'json' else ' ' if failure == 'blank' else json.dumps(broken)
     requests = []

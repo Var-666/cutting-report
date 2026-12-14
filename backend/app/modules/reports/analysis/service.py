@@ -503,10 +503,11 @@ class ReportAnalysisService:
         _reuse_key: str | None = None,
     ) -> AnalysisResult:
         scope = period_scope("workshop", report_date)
+        lines = [*cache_filters["comprehensive"], *cache_filters.get("welding", ())]
         scope.update(analysis_focus="production_comprehensive" if production_facts is not None else "task_anomalies",
-                     brief_style="diagnostic",
+                     brief_style="production_columns" if production_facts is not None else "diagnostic",
                      window_start=business_window[0].isoformat(), window_end=business_window[1].isoformat(),
-                     comprehensive_device_ids=[row["id"] for row in cache_filters["comprehensive"]])
+                     comprehensive_device_ids=[line["id"] for line in lines])
         counts = Counter(reason for issue in issues for reason in issue["reasons"])
         devices = Counter(issue["device"] for issue in issues)
         breakdown = "，".join(f"{reason} {count} 项" for reason, count in counts.items())

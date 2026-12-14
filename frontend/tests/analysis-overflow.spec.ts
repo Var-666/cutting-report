@@ -15,7 +15,7 @@ const modelResult = {
   generated_at: null, cached: false,
 } satisfies Partial<Analysis>
 
-test('model text uses readable device names and keeps valid evidence while rounding cutting values', async () => {
+test('model text hides internal references and retains cutting values and evidence', async () => {
   const analysis = {
     ...modelResult, data_version: null,
     overview: 'Cutter01电耗 1,234.567 kWh [F001]。Cutter02电耗 12.345 kWh [F899]',
@@ -29,8 +29,9 @@ test('model text uses readable device names and keeps valid evidence while round
   })
   expect(wrapper.get('h2').text()).toBe('智能分析')
   expect(wrapper.text()).toContain('AI 生成')
-  expect(wrapper.text()).toContain('20KW切割机电耗 1,234.6 kWh [F001]')
+  expect(wrapper.get('[aria-labelledby="analysis-conclusion-title"] h3').text()).toBe('20KW切割机电耗 1,234.6 kWh')
   expect(wrapper.text()).toContain('30KW切割机电耗 12.3 kWh')
+  expect(wrapper.text()).not.toContain('[F001]')
   expect(wrapper.text()).not.toContain('[F899]')
   expect(wrapper.text()).not.toContain('内部分析边界')
   expect(wrapper.find('sup').exists()).toBe(false)
@@ -41,7 +42,7 @@ test('model text uses readable device names and keeps valid evidence while round
   expect(wrapper.text()).toContain('来源：电表')
 })
 
-test('welding model text preserves thousandths and source evidence', () => {
+test('welding model text preserves thousandths and hides internal fact IDs', () => {
   const wrapper = mount(ReportAnalysis, {
     props: {
       ready: true, loading: false, showMetrics: false,
@@ -54,12 +55,15 @@ test('welding model text preserves thousandths and source evidence', () => {
           unlinked_part_count: 0, ambiguous_part_count: 0, notices: [],
         },
       },
-      analysis: { ...modelResult, overview: '区间焊接长度 12.345 m [F002]', data_version: 'weld-v1',
+      analysis: { ...modelResult, overview: '区间焊接长度 12.345 m [F002]。汇总已完成 {{F020}}。',
+        suggestions: '复核设备记录 F021。', data_version: 'weld-v1',
         facts: [{ id: 'F002', label: '焊接长度', value: '12.345', unit: 'm' }] },
     },
   })
-  expect(wrapper.text()).toContain('区间焊接长度 12.345 m [F002]')
-  expect(wrapper.get('[aria-labelledby="analysis-conclusion-title"] h3').text()).toBe('区间焊接长度 12.345 m [F002]')
+  expect(wrapper.get('[aria-labelledby="analysis-conclusion-title"] h3').text()).toBe('区间焊接长度 12.345 m')
+  expect(wrapper.text()).toContain('汇总已完成。')
+  expect(wrapper.text()).toContain('复核设备记录')
+  expect(wrapper.text()).not.toMatch(/F002|F020|F021/)
   expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   expect(wrapper.find('[aria-label="关键指标"]').exists()).toBe(false)
 })

@@ -1,10 +1,7 @@
 import json
 
-import pytest
-
 from app.models.domain import AnalysisResult
 from app.modules.reports.analysis.llm import (
-    AnalysisOutputValidationError,
     LlmService,
 )
 from app.modules.reports.analysis.service import (
@@ -59,7 +56,7 @@ def test_data_version_is_stable_for_key_order_and_changes_with_business_data() -
     assert generate_data_version(first) != generate_data_version(changed)
 
 
-def test_welding_analysis_rejects_claims_missing_in_reporting_facts(tmp_path):
+def test_welding_analysis_accepts_free_form_quantities(tmp_path):
     llm = LlmService(cutting_settings(project_root=tmp_path), None)
     context = {'facts': [{'label': 'job_count', 'value': 20}, {'label': 'working_hours', 'value': 2},
                          {'label': 'involved_part_count', 'value': 4}], 'tables': [{'rows': [
@@ -71,5 +68,5 @@ def test_welding_analysis_rejects_claims_missing_in_reporting_facts(tmp_path):
     assert llm._analysis_result('welding', context, json.dumps(valid)).status == 'success'
     for claim in ('作业数量 200 条。', '焊接长度 18 米。', '工作时长为 0 小时。',
                   '本期作业 3 条。', '2026-08-18 作业 17 条。', '焊接时间 5 小时。', '焊接件数 3 件。'):
-        with pytest.raises(AnalysisOutputValidationError, match='与报表事实不符'):
-            llm._analysis_result('welding', context, json.dumps({**valid, 'overview': claim}))
+        result = llm._analysis_result('welding', context, json.dumps({**valid, 'overview': claim}))
+        assert result.status == 'success' and result.overview == claim

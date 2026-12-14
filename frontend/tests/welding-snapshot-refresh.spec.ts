@@ -5,7 +5,7 @@ import { expect, test, vi } from 'vitest'
 import type { WeldingQuery } from '../src/types/welding'
 import ReportPeriodPicker from '../src/components/ReportPeriodPicker.vue'
 import { deferred } from './type-fixtures'
-import { data, dates, downloadWelding, getWeeklyReport, getWeldingMonths, getWeldingWorkpieces, open, pendingData } from './welding-workflow-fixtures'
+import { createReport, data, dates, getWeeklyReport, getWeldingMonths, getWeldingWorkpieces, listReports, open, pendingData } from './welding-workflow-fixtures'
 
 test('replaces a retained snapshot in a background read without submitting filter drafts', async () => {
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
@@ -72,11 +72,14 @@ test('draft filters are visible beside the applied query and failures leave the 
   await flushPromises()
   expect(page.wrapper.get('[role="alert"]').text()).toContain('来源暂不可用')
   expect(page.wrapper.text()).toContain('设备 1')
-  await page.export('csv')
-  expect(new URL(downloadWelding.mock.lastCall?.[0] ?? '', 'http://localhost').searchParams.get('device_no')).toBe('1')
   expect(getWeldingWorkpieces.mock.lastCall?.[3]).toMatchObject({ lineId: 'weld-a', refresh: false })
-  const filters = new URL(downloadWelding.mock.lastCall?.[0] ?? '', 'http://localhost').searchParams
-  expect(filters.get('report_type')).toBe('production')
+  createReport.mockResolvedValue({ report_id: 'welding-job', status: 'pending' })
+  listReports.mockResolvedValue({ items: [], page: 1, total: 0 })
+  await page.export('html')
+  expect(createReport).toHaveBeenCalledWith({
+    report_type: 'welding', report_date: dates.start, period_start: dates.start, period_end: dates.end,
+    parameters: { device_no: 1, anomalies_only: false, sort_by: 'time', descending: true },
+  }, 'weld-a')
 })
 
 test('the daily view invalidates impossible date drafts, deduplicates an active submit and still allows explicit refresh', async () => {

@@ -31,7 +31,6 @@ from app.modules.welding.repository import CLOSING_JOB_METRICS, MONTHLY_JOB_METR
 from app.modules.reports.repository import MetadataRepository
 from app.models.domain import to_primitive
 from app.modules.welding.models import ReportType, WeldingQuery, WELD_TYPES
-from app.modules.reports.analysis.brief_validation import welding_analysis_has_technical_terms
 from app.modules.reports.analysis.prompts import PROMPT_VERSION
 from app.modules.reports.analysis.generation import AnalysisGeneration
 from app.core.report_deadline import ReportOperationTimeout
@@ -182,11 +181,11 @@ class WeldingService:
                 return deepcopy(value[1]) if value and monotonic() - value[0] < 300 else None
         label = f'{query.start} 至 {query.end}'
         cached = self.analysis_metadata.get_analysis(key, report_type=f'welding_{kind}', report_date=label, data_version=version)
-        if cached and cached.get('status') == 'success' and cached.get('mode') == 'model' and not welding_analysis_has_technical_terms(cached):
+        if cached and cached.get('status') == 'success' and cached.get('mode') == 'model':
             return {**cached, 'cached': True}
         if historical:
             cached = self.analysis_metadata.get_reusable_analysis(self._analysis_scope(kind, query))
-            if cached and not welding_analysis_has_technical_terms(cached):
+            if cached:
                 return {**cached, 'cached': True,
                     'cache_note': '沿用同一焊接报表范围的历史成功分析；分析依据为原生成时的数据，请结合本次报表核对。'}
         return None

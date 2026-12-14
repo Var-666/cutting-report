@@ -92,7 +92,7 @@ async function applyPeriod() {
       </NButton>
       <div v-if="!periodOnly" class="standard-report-query__export">
         <slot name="export">
-          <ReportExportMenu :disabled="exportDisabled" :loading="exporting" @select="emit('export', $event as ExportFormat)" />
+          <ReportExportMenu :disabled="exportDisabled" :loading="exporting" @select="emit('export', $event)" />
         </slot>
       </div>
     </form>

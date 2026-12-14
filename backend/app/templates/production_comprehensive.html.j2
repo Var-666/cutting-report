@@ -42,21 +42,44 @@
     {% if device.energy is defined %}<div><b>能耗</b>{{ energy(device) }}</div>{% endif %}
   {% endif %}
 {%- endmacro %}
-{% macro analysis_panel(analysis, issues) -%}
+{% macro analysis_paragraphs(sentences, emphasis) -%}
+  {% for sentence in sentences %}
+    {% if loop.first %}<p class="sc-production-analysis-lead"><strong class="{{ emphasis }}">{{ sentence }}</strong></p>
+    {% else %}<p>{{ sentence }}</p>{% endif %}
+  {% endfor %}
+{%- endmacro %}
+{% macro analysis_panel(analysis) -%}
 {% set brief = analysis.brief if analysis else none %}
 <section class="sc-production-analysis">
   <h3>AI 智能分析与建议</h3>
   <div class="sc-card sc-production-analysis-card">
-    <h4>{{ brief.headline if brief else (analysis.overview if analysis else '智能分析暂无可用结果') }}</h4>
-    {% if issues %}
-      {% set focus = issues[0] %}
-      <p class="sc-production-priority"><b>优先核查</b> {{ focus.device }}{% if focus.program %} · {{ focus.program }}{% endif %} <strong>{{ focus.reasons|join('、') }}</strong></p>
-    {% endif %}
+    <h4>{{ (brief.headline | analysis_text) if brief else ((analysis.overview | analysis_text) if analysis else '智能分析暂无可用结果') }}</h4>
     {% if brief %}
     <div class="sc-analysis-grid">
-      <div><h5>主要发现</h5>{% for finding in brief.findings %}<p>{{ finding.detail or finding.title }}</p>{% else %}<p>—</p>{% endfor %}</div>
-      <div><h5>影响评估</h5><p>{{ brief.summary or '—' }}</p></div>
-      <div><h5>处理建议</h5>{% for action in brief.actions[:2] %}<p>{{ action.detail or action.title }}</p>{% else %}<p>—</p>{% endfor %}</div>
+      <div>
+        <h5>主要发现</h5>
+        {{ analysis_paragraphs(brief.findings|map(attribute='detail')|join('\n')|analysis_sentences
+          or ['本期暂无可报告的主要发现。', '可结合当班记录复核生产情况。'], 'sc-production-analysis-finding') }}
+      </div>
+      <div>
+        <h5>影响评估</h5>
+        {{ analysis_paragraphs(brief.summary|analysis_sentences, 'sc-production-analysis-impact') }}
+      </div>
+      <div>
+        <h5>处理建议</h5>
+        {% if brief.actions %}
+        <dl class="sc-production-analysis-actions">
+          {% for action in brief.actions %}
+          <div><dt>{{ action.title|analysis_text }}</dt><dd>
+            {% for sentence in action.detail|analysis_sentences %}<p>{{ sentence }}</p>{% endfor %}
+          </dd></div>
+          {% endfor %}
+        </dl>
+        {% else %}
+        <p class="sc-production-analysis-lead"><strong>本期暂无具体处理建议。</strong></p>
+        <p>可按常规班次流程复核生产记录。</p>
+        {% endif %}
+      </div>
     </div>
     {% endif %}
   </div>
@@ -66,14 +89,15 @@
 <section class="sc-production-table-section">
   <h3>待核查记录 <small>{{ issues|length }}{% if issues|length < count %} / {{ count }}{% endif %} 项</small></h3>
   {% if issues %}
-  <div class="sc-card sc-detail-table sc-detail-table--paged" tabindex="0" role="region" aria-label="待核查记录">
+  <div class="sc-card sc-detail-table sc-detail-table--paged sc-production-issues" tabindex="0" role="region" aria-label="待核查记录">
     <table>
+      <colgroup><col class="sc-issue-index"><col class="sc-issue-device"><col class="sc-issue-task"><col class="sc-issue-time"><col class="sc-issue-value"><col class="sc-issue-reason"><col class="sc-issue-impact"></colgroup>
       <thead><tr><th scope="col">序号</th><th scope="col">设备 / 工位</th><th scope="col">任务 / 作业</th><th scope="col">结束时间</th><th scope="col">登记用时 / 长度</th><th scope="col">待核查原因</th><th scope="col">影响口径</th></tr></thead>
       <tbody>{% for item in issues %}
       {% set length = item.weld_length if item.weld_length is defined else item.cut_length %}
       <tr><td>{{ loop.index }}</td><td title="{{ item.device }}">{{ item.device }}</td><td title="{{ item.program or '' }}">{{ item.program or '—' }}</td><td>{{ stamp(item.time) }}</td>
           <td>{{ item.work_time|duration if item.work_time is not none and item.work_time >= 0 else '—' }} / {{ decimal(length) }}{% if length is not none and length >= 0 %} 米{% endif %}</td>
-          <td title="{{ item.reasons|join('、') }}">{{ item.reasons|join('、') }}</td><td>{{ item.impact }}</td></tr>
+          <td title="{{ item.reasons|join('、') }}">{{ item.reasons|join('、') }}</td><td title="{{ item.impact }}">{{ item.impact }}</td></tr>
       {% endfor %}</tbody>
     </table>
   </div>
@@ -186,14 +210,14 @@
       </div>
     </section>
     <div class="sc-section">{{ issue_table(report.issues, report.issue_count) }}</div>
-    <div class="sc-section">{{ analysis_panel(report.analysis, report.issues) }}</div>
+    <div class="sc-section">{{ analysis_panel(report.analysis) }}</div>
   </div>
   {% for device in report.devices + report.welding %}
   {% set weld = device.jobs is defined %}
   <section id="production-device-{{ device.id }}" class="sc-section sc-attachment-only sc-production-detail" hidden>
     <div class="sc-production-detail-heading"><h2>{{ device.name }}明细</h2><a href="#production-overview" class="sc-production-back">返回概览</a></div>
     <div class="sc-card sc-metrics sc-detail-metrics">{{ metrics(device, weld) }}</div>
-    {{ analysis_panel(device.analysis, device.issues) }}
+    {{ analysis_panel(device.analysis) }}
     {{ issue_table(device.issues, device.issues|length) }}
     {{ task_table(device, weld) }}
   </section>

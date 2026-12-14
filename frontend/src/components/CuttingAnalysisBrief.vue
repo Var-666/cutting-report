@@ -9,7 +9,7 @@ import AppIcon from './AppIcon.vue'
 import AppReportTable from './AppReportTable.vue'
 import MetricSparkline from './MetricSparkline.vue'
 import { getDeviceId } from '../api/deviceContext.ts'
-import { analysisTaskLocation, analysisReferenceLabel } from '../utils/analysisReferences.ts'
+import { analysisTaskLocation, analysisReferenceLabel, stripAnalysisFactIds } from '../utils/analysisReferences.ts'
 
 const props = defineProps<{
   brief: AnalysisBrief
@@ -82,7 +82,7 @@ const metrics = computed(() => {
     return [{ id, label: fact.label, value: parts?.[1] ?? value, unit: parts?.[2], icon: definition?.icon ?? icons[id] ?? 'chart', values, note }]
   })
 })
-const summaryLines = computed(() => props.brief.summary.split(/\n+/).map(line => line.trim()).filter(Boolean))
+const summaryLines = computed(() => stripAnalysisFactIds(props.brief.summary).split(/\n+/).map(line => line.trim()).filter(Boolean))
 const periodNotice = computed(() => props.brief.data_quality.find(item => item.includes('当前统计周期尚未结束')))
 const findingStyles: Partial<Record<string, { label: string; icon: string; tone: string }>> = {
   C_comparison: { label: '生产规模变化', icon: 'trend', tone: 'info' },
@@ -117,7 +117,7 @@ const evidenceRows = computed(() => linkedFindings.value.map(({ finding }) => {
       + (finding.reference_count > 3 ? ' 等' : ''),
     count: project ? `${project.task_count} 项` : tasks ? `${tasks} 项` : '—',
     totals: project ? `切割长度 ${lengthFormat.format(project.cut_length_m)} 米 · 切割时长 ${duration(project.work_time_seconds)}` : '—',
-    detail: finding.title,
+    detail: stripAnalysisFactIds(finding.title),
   }
 }))
 const selectedProject = computed(() => selected.value?.references.length === 1
@@ -156,7 +156,7 @@ function openTask(reference: BusinessReference) {
   <div class="cutting-brief">
     <section class="brief-conclusion" aria-label="分析结论">
       <p class="brief-period">{{ brief.scope.line_name }} · {{ brief.scope.period_start }} 至 {{ brief.scope.period_end }}</p>
-      <h3>{{ brief.headline }}</h3>
+      <h3>{{ stripAnalysisFactIds(brief.headline) }}</h3>
       <ul class="brief-summary">
         <li v-for="(line, index) in summaryLines" :key="index">{{ line }}</li>
       </ul>
@@ -185,11 +185,11 @@ function openTask(reference: BusinessReference) {
           class="brief-finding" :class="tone">
           <header class="brief-card-heading">
             <AppIcon :name="appearance?.icon || 'activity'" :size="22" tone="current" />
-            <h4>{{ appearance?.label || finding.title }}</h4>
+            <h4>{{ appearance?.label || stripAnalysisFactIds(finding.title) }}</h4>
             <span v-if="decline" class="brief-status">任务数下降</span>
           </header>
-          <p v-if="appearance" class="brief-finding-title">{{ finding.title }}</p>
-          <p class="brief-card-copy">{{ finding.detail }}</p>
+          <p v-if="appearance" class="brief-finding-title">{{ stripAnalysisFactIds(finding.title) }}</p>
+          <p class="brief-card-copy">{{ stripAnalysisFactIds(finding.detail) }}</p>
         </article>
         <article v-if="periodNotice" class="brief-finding brief-tone-warning">
           <header class="brief-card-heading">
@@ -207,7 +207,7 @@ function openTask(reference: BusinessReference) {
       <div class="brief-followup">
         <article v-for="(action, index) in brief.actions" :key="`${action.candidate_id}:${index}`" class="brief-action">
           <span class="brief-action-icon"><AppIcon name="check" :size="23" tone="current" /></span>
-          <div><h4>{{ action.title }}</h4><p class="brief-card-copy">{{ action.detail }}</p></div>
+          <div><h4>{{ stripAnalysisFactIds(action.title) }}</h4><p class="brief-card-copy">{{ stripAnalysisFactIds(action.detail) }}</p></div>
         </article>
       </div>
     </section>
@@ -242,7 +242,7 @@ function openTask(reference: BusinessReference) {
         <p class="brief-card-copy">分析时记录，共 {{ selected.reference_count }} 项关联<span v-if="taskCount">，其中任务 {{ taskCount }} 项</span>。生成时间：{{ generatedAt || '--' }}。</p>
         <div v-if="selectedProject" class="brief-project-record">
           <strong>{{ selectedProject.label }}</strong>
-          <p class="brief-card-copy">{{ selected.detail }}</p>
+          <p class="brief-card-copy">{{ stripAnalysisFactIds(selected.detail) }}</p>
           <p v-if="selectedProject.totals !== '—'" class="brief-card-copy">任务数 {{ selectedProject.count }} · {{ selectedProject.totals }}</p>
         </div>
         <AppReportTable v-else :columns="referenceColumns" :items="visibleReferences" :total="selected.references.length" :page="referencePage"

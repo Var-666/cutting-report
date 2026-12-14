@@ -22,7 +22,8 @@ from app.models.domain import AnalysisResult
 from app.models.analysis_brief import BriefInput
 from app.modules.reports.analysis.prompts import BRIEF_REPORT_TYPES, analysis_system_prompt
 from app.modules.reports.analysis.brief import model_context
-from app.modules.reports.analysis.brief_validation import validate_brief, validate_welding_quantities
+from app.modules.reports.analysis.brief_validation import validate_brief
+from app.modules.reports.analysis.display import strip_analysis_fact_ids
 from app.services.llm_usage_service import record_llm_call
 from app.core.request_cancellation import SqlRequestCancelled, current_request_id, sql_request_cancellations
 from app.core.report_deadline import ReportOperationTimeout, ensure_time_remaining, operation_deadline, remaining_seconds
@@ -345,9 +346,10 @@ class LlmService:
         if len(user_content) > self.settings.llm_max_input_chars:
             raise AnalysisInputTooLarge("智能分析输入超过配置容量，请缩小报表范围后重试。")
         analysis_observation(input_chars=len(user_content))
+        production_focus = context.get("scope", {}).get("analysis_focus") == "production_comprehensive"
         prompt = analysis_system_prompt(
             report_type, anomaly_focus=context.get("scope", {}).get("analysis_focus") == "task_anomalies",
-            production_focus=context.get("scope", {}).get("analysis_focus") == "production_comprehensive",
+            production_focus=production_focus,
         )
         payload = {
             "model": self.settings.llm_model,
@@ -385,10 +387,12 @@ class LlmService:
                           stage=report_type, resource_id=report_type)
                     if attempt or not isinstance(raw_content, str):
                         raise
+                    fact_instruction = ('正文省略指标数值和事实占位符，每栏写2～3句。' if production_focus else
+                                        '切割简报的业务数字和时长使用{{F001}}形式的事实占位符，'
+                                        '不适合引用的数字请改用不带数字的准确表述。')
                     feedback = ('上次输出未通过校验。只修正以下问题，重新返回符合output_schema的完整JSON；'
-                                '不要改变权威数据，不要照抄错误数值。切割简报的业务数字和时长使用{{F001}}形式的事实占位符，'
-                                '不适合引用的数字请改用不带数字的准确表述；省略evidence_ids，由后端绑定。'
-                                f'校验原因：{str(exc)[:600]}') if brief_report else (
+                                f'不要改变权威数据，不要照抄错误数值。{fact_instruction}'
+                                f'省略evidence_ids，由后端绑定。校验原因：{str(exc)[:600]}') if brief_report else (
                                 '上次输出未通过校验，请仅基于原始数据重新返回JSON，包含四个非空字符串'
                                 f'overview、features、alerts、suggestions。校验原因：{str(exc)[:600]}')
                     if len(user_content) + len(raw_content) + len(feedback) > self.settings.llm_max_input_chars:
@@ -423,10 +427,9 @@ class LlmService:
         if not _required_content(content):
             raise AnalysisOutputValidationError("大模型分析结果缺少页面所需的四段内容")
         if report_type == 'welding':
-            try:
-                validate_welding_quantities(content, context)
-            except ValueError as exc:
-                raise AnalysisOutputValidationError(str(exc)) from exc
+            content = {key: strip_analysis_fact_ids(content[key]) for key in REQUIRED_FIELDS}
+            if not _required_content(content):
+                raise AnalysisOutputValidationError("大模型分析结果缺少页面所需的四段内容")
         return AnalysisResult(
             status="success",
             overview=content["overview"],

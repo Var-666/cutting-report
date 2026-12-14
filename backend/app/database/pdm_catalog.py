@@ -115,9 +115,12 @@ def _insert_directories(connection: StateConnection, directories: list[dict[str,
 
 
 def _insert_files(connection: StateConnection, files: list[dict[str, object]]) -> None:
-    connection.execute('''INSERT INTO pdm_catalog_files (document_id, project_id, catalog_id, document_no, version_id, payload)
-        SELECT item->>'document_id', item->>'project_id', item->>'catalog_id', item->>'document_no', item->>'version_id', item
-        FROM jsonb_array_elements(%s) AS item''', (Jsonb(files),))
+    # A full catalog can exceed PostgreSQL's limit for a single JSONB array.
+    with connection.cursor() as cursor, cursor.copy('''COPY pdm_catalog_files
+        (document_id, project_id, catalog_id, document_no, version_id, payload) FROM STDIN''') as rows:
+        for file in files:
+            rows.write_row((file['document_id'], file['project_id'], file['catalog_id'],
+                            file['document_no'], file['version_id'], Jsonb(file)))
 
 
 DirectoryIndex = dict[tuple[str | None, str], list[str]]
@@ -187,7 +190,8 @@ class PostgresPdmCatalogRepository(PostgresRepository):
             return connection.execute('SELECT 1 FROM pdm_catalog_snapshots LIMIT 1').fetchone() is not None
 
     def publish(self, snapshot_id: str, revision: int, payload_hash: str, projects: list[dict[str, object]],
-                directories: list[dict[str, object]], files: list[dict[str, object]], *, initial_only: bool = False) -> None:
+                directories: list[dict[str, object]], files: list[dict[str, object]], *,
+                initial_only: bool = False, configuration_revision: int | None = None) -> None:
         project_ids = {row['project_id'] for row in projects}
         directory_ids = {(row['project_id'], row['catalog_id']) for row in directories}
         document_ids = {row['document_id'] for row in files}
@@ -218,6 +222,11 @@ class PostgresPdmCatalogRepository(PostgresRepository):
             connection.execute(INSERT_PROJECTS, (Jsonb(projects),))
             _insert_directories(connection, directories)
             _insert_files(connection, files)
+            if configuration_revision is not None:
+                configuration = connection.execute('''SELECT revision FROM business_configuration
+                    WHERE singleton=1 AND verified_at IS NOT NULL FOR SHARE''').fetchone()
+                if configuration is None or configuration['revision'] != configuration_revision:
+                    raise CatalogSnapshotConflict('IMPORT_CONFIGURATION_CHANGED')
             connection.execute('INSERT INTO pdm_catalog_snapshots VALUES (%s,%s,%s)', (snapshot_id, revision, payload_hash))
 
     def apply_file_changes(self, request_id: str, payload_hash: str, creations: list[CatalogFileCreation],

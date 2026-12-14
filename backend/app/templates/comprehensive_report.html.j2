@@ -151,11 +151,11 @@
         <span>AI</span>
       </div>
       <div class="sc-analysis-content">
-        <h3>{{ brief.headline }}</h3>
+        <h3>{{ brief.headline | analysis_text }}</h3>
         <div class="sc-analysis-grid">
           <div><h4>{{ report_icon('chart-bar') }} 主要发现</h4>
             {% for item in brief.findings[:1] %}
-            <p class="sc-analysis-finding">{{ item.title or item.detail }}</p>
+            <p class="sc-analysis-finding">{{ (item.title or item.detail) | analysis_text }}</p>
             {% else %}
             <p>{% if report.issue_count %}待核查任务的实际加工记录需复核。
               {% elif report.summary.task_count %}本期无待核查任务。
@@ -163,18 +163,18 @@
             {% endfor %}
           </div>
           <div><h4>{{ report_icon('stack-2') }} 影响评估</h4>
-            {% set impact = brief.summary|default('', true)|trim %}
-            <p>{{ impact if impact and impact != brief.headline and impact|length <= 64 else ('相关任务的产出或用时记录需核实。' if report.issue_count else '—') }}</p>
+            {% set impact = brief.summary|default('', true)|analysis_text %}
+            <p>{{ impact if impact and impact != (brief.headline | analysis_text) and impact|length <= 64 else ('相关任务的产出或用时记录需核实。' if report.issue_count else '—') }}</p>
           </div>
           <div><h4>{{ report_icon('bulb') }} 处理建议</h4>
             {% for item in brief.actions[:2] %}
-            <p>{{ item.detail if item.detail|length <= 60 else (item.title or item.detail) }}</p>
+            <p>{{ (item.detail if item.detail|length <= 60 else (item.title or item.detail)) | analysis_text }}</p>
             {% else %}<p>—</p>{% endfor %}
           </div>
         </div>
       </div>
     </div>
-    {% else %}<div class="sc-card sc-empty">{{ analysis.overview if analysis else '暂无分析结果。' }}</div>{% endif %}
+    {% else %}<div class="sc-card sc-empty">{{ (analysis.overview | analysis_text) if analysis else '暂无分析结果。' }}</div>{% endif %}
   </section>
   {% include 'comprehensive_report_details.html.j2' %}
   <footer><span>切割生产智能产报系统　|　生产综合报表</span>

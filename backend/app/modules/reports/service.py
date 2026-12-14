@@ -11,7 +11,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from app.config import Settings
 from app.database.postgres import execution_owner
-from app.modules.reports.analysis.display import analysis_cover, analysis_metrics, analysis_reference_label
+from app.modules.reports.analysis.display import analysis_cover, analysis_metrics, analysis_reference_label, analysis_sentences, strip_analysis_fact_ids
 
 
 class ReportRenderError(RuntimeError):
@@ -96,6 +96,8 @@ class ReportService:
         self.environment.filters["chinese_date"] = format_chinese_date
         self.environment.filters["chinese_datetime"] = format_chinese_datetime
         self.environment.filters['analysis_reference_label'] = analysis_reference_label
+        self.environment.filters['analysis_text'] = strip_analysis_fact_ids
+        self.environment.filters['analysis_sentences'] = analysis_sentences
 
     def render(
         self,

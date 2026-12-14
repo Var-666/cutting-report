@@ -31,6 +31,22 @@ test('cutting brief renders dynamic prose and the actual period without fixed KP
   assert.ok(!html.includes('C_confirmation') && !html.includes('F004'))
 })
 
+test('cached cutting brief hides fact IDs from titles, findings and suggestions', async () => {
+  const html = await renderComponent('components/ReportAnalysis', {
+    ready: true, loading: false,
+    analysis: { ...analysis, brief: {
+      ...brief, headline: '切割生产［F001］', summary: '本期有 3 项任务F002。',
+      findings: [{ ...brief.findings[0], title: '确认归属【F003】', detail: '核对现场记录 [F004]。' }],
+      actions: [{ candidate_id: 'C_confirmation', title: '复核（F005）', detail: '确认人员记录{{F006}}。' }],
+    } },
+  })
+  const text = result(html).querySelector('.cutting-brief')?.textContent || ''
+  for (const copy of ['切割生产', '本期有 3 项任务。', '确认归属', '核对现场记录。', '确认人员记录。']) {
+    assert.ok(text.includes(copy))
+  }
+  assert.doesNotMatch(text, /F00[1-6]/)
+})
+
 test('task references stay out of the initial brief while retaining business labels and exact navigation', async () => {
   const task = { ...reference, id: '30984', label: '30984', project_code: 'CMYZ0170', program_no: '806C-01.gen' }
   assert.equal(analysisReferenceLabel(task), '程序 806C-01.gen · 工程 CMYZ0170')

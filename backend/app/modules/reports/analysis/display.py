@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import re
 from functools import lru_cache
 from pathlib import Path
 
@@ -22,6 +23,22 @@ WELDING_FIELDS = (
     ('involved_part_count', '参与焊接工件数', '件', 'grid'),
     ('working_hours', '累计作业用时', 'h', 'clock'),
 )
+
+_ANALYSIS_FACT_ID = re.compile(
+    r'[ \t]*(?:\{\{\s*F[0-9]{3,}\s*\}\}|[\[［【(（]\s*F[0-9]{3,}\s*[\]］】)）]'
+    r'|(?<![A-Za-z0-9_])F[0-9]{3,}(?![A-Za-z0-9_]))',
+    re.IGNORECASE,
+)
+
+
+def strip_analysis_fact_ids(value: str) -> str:
+    return _ANALYSIS_FACT_ID.sub('', str(value or '')).strip()
+
+
+def analysis_sentences(value: str) -> list[str]:
+    text = strip_analysis_fact_ids(value)
+    return [part.strip() for part in re.split(r'(?<=[。！？!?])(?![。！？!?])|(?<=\.)\s+|\n+', text)
+            if part.strip()]
 
 
 def analysis_reference_label(reference: dict) -> str:

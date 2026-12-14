@@ -8,7 +8,6 @@ from pydantic import ValidationError
 
 from app.api.auth import require_admin
 from app.database.pdm_catalog import CatalogSnapshotConflict, CatalogSnapshotOmission, PostgresPdmCatalogRepository
-from app.database.sqlserver import SqlServerClient, SqlServerConfigurationError
 from app.main import create_app
 from app.modules.cutting.pdm_catalog import PdmCatalogValidationError, publish_catalog_snapshot
 from app.modules.cutting.pdm_catalog_contracts import PdmCatalogSnapshotRequest
@@ -52,54 +51,6 @@ def publish_snapshot(state, payload):
     database, settings, _ = state
     return publish_catalog_snapshot(PostgresPdmCatalogRepository(settings, database),
                                     PdmCatalogSnapshotRequest.model_validate(payload))
-
-
-def test_web_deployment_imports_sqlserver_catalog_once(postgres_state, tmp_path, monkeypatch):
-    app = catalog_app(tmp_path, postgres_state, auto_import=True)
-    calls = []
-    admin = {'username': 'admin', 'role': 'admin'}
-    app.dependency_overrides[require_admin] = lambda: admin
-
-    def fetch_all(client, sql, parameters):
-        assert client.source == 'cutting-production'
-        assert not parameters
-        calls.append(sql)
-        if len(calls) == 1:
-            assert 'dbo.BasicConfig_ProjectInfo' in sql
-            return [{'project_id': 'P001', 'project_name': 'Alpha', 'ship_no': 'CMGT0063'}]
-        if len(calls) == 2:
-            assert 'dbo.PDM_NCDocumentCatalog' in sql
-            return [{'project_id': 'P001', 'catalog_id': 'C1', 'parent_id': None, 'title': 'Hull'}]
-        assert len(calls) == 3 and 'dbo.PDM_DesignDocumentInfo' in sql
-        return [{'project_id': 'P001', 'catalog_id': 'C1', 'document_id': 'D001', 'version_id': 'DB-version',
-                 'version': 'V', 'document_no': 'file_A.gen', 'file_path': r'P001\GEN\file_A.gen'},
-                {'project_id': 'P001', 'catalog_id': 'C1', 'document_id': 'D002', 'version_id': 'DB-version',
-                 'version': 'V', 'document_no': 'file_B..xlsx', 'file_path': 'P001/GEN./file_B..xlsx'}]
-
-    monkeypatch.setattr(SqlServerClient, 'fetch_all', fetch_all)
-    for _ in range(2):
-        with TestClient(app) as client:
-            assert client.get(f'{CUTTING_API}/status').json()['data']['pdm']['mode'] == 'postgres'
-            files = client.get(f'{CUTTING_API}/files', params={'project_id': 'P001', 'catalog_id': 'C1'})
-            assert files.status_code == 200, files.text
-            good, bad = files.json()['data']['items']
-            assert (good['version_id'], good['file_path'], good['path_available']) == ('DB-version', 'P001/GEN/file_A.gen', True)
-            assert (bad['document_id'], bad['file_path'], bad['path_available']) == ('D002', 'P001/GEN./file_B..xlsx', False)
-    assert len(calls) == 3
-
-
-def test_failed_deployment_import_keeps_direct_sqlserver_source(postgres_state, tmp_path, monkeypatch):
-    app = catalog_app(tmp_path, postgres_state, auto_import=True)
-    app.dependency_overrides[require_admin] = lambda: {'username': 'admin', 'role': 'admin'}
-
-    def unavailable(*_):
-        raise SqlServerConfigurationError('source unavailable')
-
-    monkeypatch.setattr(SqlServerClient, 'fetch_all', unavailable)
-    with TestClient(app) as client:
-        assert client.get(f'{CUTTING_API}/status').json()['data']['pdm']['mode'] == 'sqlserver'
-        response = client.patch(INCREMENT_API, json=incremental_update())
-        assert response.status_code == 409 and response.json()['detail'] == 'FULL_SNAPSHOT_REQUIRED'
 
 
 def test_pdm_snapshot_serves_normal_catalog_download_and_dispatch_paths(postgres_state, tmp_path):

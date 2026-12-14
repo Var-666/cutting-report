@@ -35,7 +35,6 @@ export const createReport = vi.fn<(body: ReportCreateRequest, deviceId: string) 
 export const getReportStatus = vi.fn<(reportId: string, deviceId: string) => Partial<ReportJob>>()
 export const listReports = vi.fn<(page: string | null) => unknown>()
 export const downloadReportPdf = vi.fn<(reportId: string, deviceId: string) => void>()
-export const downloadWelding = vi.fn<(url: string, lineId: string) => void>()
 export const browserDownload = vi.fn()
 
 function readQuery(params: URLSearchParams, numericDevice = true): WeldingQuery {
@@ -88,10 +87,6 @@ function installTransport() {
     if (path === 'welding/analysis' && options?.method === 'POST') {
       const payload = requestBody<AnalysisRequest>(options.body)
       return jsonResponse(await analyzeWelding(payload.report_type, payload.query, payload.data_version, signal, lineId, payload.force))
-    }
-    if (path === 'welding/export') {
-      downloadWelding(url.href, lineId)
-      return new Response('project,meters', { headers: { 'Content-Type': 'text/csv' } })
     }
     if (path === 'reports' && options?.method === 'POST') return jsonResponse(await createReport(requestBody<ReportCreateRequest>(options.body), lineId))
     if (path === 'reports') return jsonResponse(await listReports(params.get('page')))
@@ -181,8 +176,9 @@ export async function open(query: LocationQueryRaw = dates, enabled = true) {
       control.vm.$emit('update:modelValue', value)
       await flushPromises()
     },
-    async export(format: ExportFormat | 'csv') {
-      wrapper.getComponent(ReportExportMenu).vm.$emit('select', format)
+    async export(format: ExportFormat) {
+      const select = wrapper.getComponent(ReportExportMenu).getComponent({ name: 'AppSelect' })
+      select.vm.$emit('change', { target: { value: format }, value: format })
       await flushPromises()
     },
   }
