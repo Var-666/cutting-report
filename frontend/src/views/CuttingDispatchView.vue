@@ -238,7 +238,7 @@ const fileTableColumns = [
   <div class="dispatch-workspace download-workspace">
     <aside class="panel directory-panel">
       <div class="panel-title">
-        <div><span class="dispatch-section-icon"><AppIcon name="briefcase" size="17" /></span><h2>项目目录</h2></div>
+        <div><h2>项目目录</h2></div>
         <p>{{ projectOptions.length }} 个支持项目</p>
       </div>
       <div class="project-search">
@@ -270,7 +270,7 @@ const fileTableColumns = [
 
     <section class="panel dispatch-files-panel">
       <div class="panel-title">
-        <div><span class="dispatch-section-icon"><AppIcon name="file" size="17" /></span><h2>目录文件</h2></div>
+        <div><h2>目录文件</h2></div>
         <p v-if="!selectedCatalog">请选择目录</p>
       </div>
       <div class="selected-directory"><span>当前位置</span><strong>{{ selectedPath }}</strong></div>
@@ -317,7 +317,7 @@ const fileTableColumns = [
   </div>
 
   <section class="panel dispatch-history-panel" :aria-busy="historyLoading">
-    <div class="panel-title"><div><span class="dispatch-section-icon green"><AppIcon name="check" size="17" /></span><h2>派发记录</h2></div></div>
+    <div class="panel-title"><div><h2>派发记录</h2></div></div>
     <DispatchHistoryTrend :trend="trend" :filters="trendFilters" :loading="trendLoading" :error="trendError" :selected-day="selectedHistoryDay" :selected-date-type="historyDateType" :machine-ips="historyMachineIps" :machine-name="machineName" :disabled="!!operatingId || pushBatch.saving" @apply="applyHistoryFilters" @select-day="selectHistoryDay" @clear="clearHistoryFilters" @retry="loadTrend()" />
     <p class="dispatch-history-scope">当前明细：{{ historySelectionLabel }}<template v-if="trendFilters.machine_ip"> · {{ machineName(trendFilters.machine_ip) }}（{{ trendFilters.machine_ip }}）</template></p>
     <div v-if="historyError" class="global-error" role="alert"><span>派发记录读取失败：{{ historyError }}</span><NButton attr-type="button" :disabled="historyLoading" @click="loadHistory()">重试</NButton></div>
@@ -420,14 +420,10 @@ const fileTableColumns = [
 /* 与生产指挥中心统一的文件派发视觉层 */
 .dispatch-workspace.download-workspace { grid-template-columns:280px minmax(0,1fr); gap:var(--space-3); margin-top:var(--space-3); align-items:stretch; }
 .dispatch-workspace>.panel { margin-bottom:0; }
-.dispatch-workspace>.panel,.dispatch-history-panel { overflow:hidden; border:var(--border-width) solid var(--theme-border-color); border-radius:var(--panel-radius); box-shadow:var(--theme-shadow); animation:surface-in .44s cubic-bezier(.2,.75,.25,1) both; }
-.dispatch-files-panel { animation-delay:.05s!important; }
-.panel-title { min-height:var(--panel-heading-height); padding:0 var(--space-4); border-bottom:var(--border-width) solid var(--theme-border-color); background:rgb(var(--container-bg-color)); }
+.panel-title { min-height:var(--panel-heading-height); padding:0 var(--space-4); border-bottom:var(--panel-border); background:rgb(var(--container-bg-color)); }
 .panel-title>div { gap:var(--gap-action); }
 .panel-title h2 { color:var(--text-color-1); }
 .panel-title>p { color:var(--text-color-3); font-size:var(--font-auxiliary); }
-.dispatch-section-icon { width:27px; height:27px; display:grid; place-items:center; padding:0; color:rgb(var(--info-color)); border:0; border-radius:var(--card-radius); background:rgb(var(--info-color) / .1); font-size:inherit; }
-.dispatch-section-icon.green { color:rgb(var(--success-color)); background:rgb(var(--success-color) / .1); }
 .project-search,.file-name-search { border-bottom-color:var(--theme-border-color); background:rgb(var(--container-bg-color)); }
 .project-search { padding:var(--space-4); gap:var(--space-2); }
 .directory-panel { position:relative; display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto minmax(0,1fr); min-height:0; }
@@ -469,9 +465,6 @@ const fileTableColumns = [
   .mobile-selection-bar button { min-height:44px; padding:0 var(--space-3); white-space:nowrap; }
   .mobile-selection-bar button.primary { min-width:0; display:flex; align-items:center; justify-content:center; gap:var(--gap-compact); }
   .mobile-selection-bar button:disabled { cursor:not-allowed; }
-}
-@media (prefers-reduced-motion:reduce) {
-  .dispatch-workspace>.panel,.dispatch-history-panel { animation:none; }
 }
 .dispatch-history-scope { margin:0; padding:var(--space-3) var(--space-4); border-bottom:var(--border-width) solid var(--theme-border-color); color:var(--text-color-2); font-size:var(--font-auxiliary); }
 @media (max-width:560px) {

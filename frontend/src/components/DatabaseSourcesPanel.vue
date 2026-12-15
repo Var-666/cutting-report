@@ -162,7 +162,7 @@ onMounted(load)
       <template #c1="{ row }"><strong>{{ row.name }}</strong><small class="source-secondary">{{ row.id }}</small></template>
       <template #c2="{ row }">{{ row.engine === 'mysql' ? 'MySQL' : 'SQL Server' }}</template>
       <template #c3="{ row }">{{ row.host }}:{{ row.port }}<small class="source-secondary">{{ row.database }}</small></template>
-      <template #c4="{ row }"><NTag :type="row.enabled ? 'success' : 'default'" size="small">{{ row.enabled ? '已启用' : '已停用' }}</NTag><small class="source-secondary">{{ row.configured ? '参数已配置' : '缺少密码' }}</small></template>
+      <template #c4="{ row }"><NTag :bordered="false" size="small">{{ row.enabled ? '已启用' : '已停用' }}</NTag><small class="source-secondary">{{ row.configured ? '参数已配置' : '缺少密码' }}</small></template>
       <template #c5="{ row }"><div class="source-actions">
         <NButton size="small" :disabled="busy" @click="testConnection(row)">测试连接</NButton>
         <NButton size="small" :disabled="busy" @click="open(row)">编辑</NButton>

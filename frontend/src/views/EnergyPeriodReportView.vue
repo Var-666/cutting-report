@@ -257,26 +257,15 @@ const summaryTableColumns = [
 <style scoped>
 .device-kpi {
   --kpi-color:rgb(var(--info-color)); --kpi-soft:rgb(var(--info-color) / .1);
-  transition:transform .18s ease,box-shadow .18s ease;
-  animation:surface-in .42s cubic-bezier(.2,.75,.25,1) both;
 }
-.device-kpi:hover { transform:var(--kpi-hover-transform); box-shadow:var(--theme-shadow); }
-.device-kpi:nth-child(2) { animation-delay:.04s; }
-.device-kpi:nth-child(3) { animation-delay:.08s; }
-.device-kpi:nth-child(4) { animation-delay:.12s; }
-.device-kpi:nth-child(5) { animation-delay:.16s; }
 .device-kpi.kpi-red { --kpi-color:var(--text-color-3); }
 .device-kpi.kpi-violet { --kpi-color:rgb(var(--primary-color)); --kpi-soft:rgb(var(--primary-color) / .1); }
-.device-kpi:hover .report-kpi-card__icon { transform:scale(1.08) rotate(-3deg); }
 .device-kpi em { color:var(--muted); overflow-wrap:anywhere; }
 .device-kpi .report-kpi-card__trend { opacity:.72; align-self:end; }
 :deep(.report-trend-panel__chart),:deep(.report-trend-panel__table) { border-color:var(--theme-border-color); border-radius:6px; }
 :deep(.report-trend-panel__chart) { height:var(--report-trend-height); overflow:hidden; }
 @media (max-width:900px) {
   :deep(.report-trend-panel) { --report-trend-height:270px!important; }
-}
-@media (prefers-reduced-motion:reduce) {
-  .device-kpi { animation:none; transition:none; }
 }
 :deep(.report-trend-panel__table) {
   height:var(--report-trend-height)!important;

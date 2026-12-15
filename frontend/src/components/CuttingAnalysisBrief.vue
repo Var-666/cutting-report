@@ -18,6 +18,10 @@ const props = defineProps<{
   leadershipReport?: LeadershipReport | null
 }>()
 const router = useRouter()
+const briefPeriod = computed(() => {
+  const { period_start, period_end } = props.brief.scope
+  return period_start === period_end ? period_start : `${period_start} 至 ${period_end}`
+})
 const selected = shallowRef<BriefFinding | null>(null)
 const referencePage = shallowRef(1)
 const visibleReferences = computed(() => selected.value?.references.slice((referencePage.value - 1) * 10, referencePage.value * 10) || [])
@@ -155,7 +159,7 @@ function openTask(reference: BusinessReference) {
 <template>
   <div class="cutting-brief">
     <section class="brief-conclusion" aria-label="分析结论">
-      <p class="brief-period">{{ brief.scope.line_name }} · {{ brief.scope.period_start }} 至 {{ brief.scope.period_end }}</p>
+      <p class="brief-period">{{ brief.scope.line_name }} · {{ briefPeriod }}</p>
       <h3>{{ stripAnalysisFactIds(brief.headline) }}</h3>
       <ul class="brief-summary">
         <li v-for="(line, index) in summaryLines" :key="index">{{ line }}</li>
@@ -227,7 +231,7 @@ function openTask(reference: BusinessReference) {
         </AppReportTable>
       </NCollapseItem>
       <NCollapseItem :title="evidenceRows.length ? '模型输入与数据说明' : '分析依据'" name="evidence">
-        <p class="brief-card-copy">统计周期：{{ brief.scope.period_start }} 至 {{ brief.scope.period_end }}</p>
+        <p class="brief-card-copy">统计周期：{{ briefPeriod }}</p>
         <p v-if="brief.scope.comparison_start" class="brief-card-copy">比较周期：{{ brief.scope.comparison_start }} 至 {{ brief.scope.comparison_end }}</p>
         <ul class="brief-quality"><li v-for="item in brief.data_quality" :key="item">{{ item }}</li></ul>
         <dl class="brief-facts">
@@ -263,32 +267,23 @@ function openTask(reference: BusinessReference) {
   color:var(--text-color-1); font-size:var(--font-body); overflow-wrap:anywhere;
 }
 .brief-conclusion,.brief-metric,.brief-finding,.brief-action,.brief-evidence {
-  min-width:0; border:var(--border-width) solid var(--theme-border-color); border-radius:var(--report-panel-radius);
+  min-width:0; border-radius:var(--report-panel-radius);
 }
 .brief-metric,.brief-finding,.brief-action,.brief-evidence { background:var(--analysis-surface); }
-.brief-conclusion {
-  position:relative; isolation:isolate; overflow:hidden; padding:var(--space-4);
-  border-color:color-mix(in srgb, var(--brief-accent) 22%, var(--analysis-surface));
-  background:linear-gradient(105deg, var(--analysis-hero-start), var(--analysis-hero-end));
-}
-.brief-conclusion::before {
-  content:''; position:absolute; z-index:-1; inset:0 0 0 auto; width:34%;
-  background:linear-gradient(95deg, var(--analysis-hero-end) 0%, transparent 46%),
-    url('../assets/home-laser-cutting.webp') 78% 57% / auto 165% no-repeat;
-}
+.brief-conclusion { padding:var(--space-4); background:var(--analysis-summary-bg); }
 .brief-period { margin:0 0 7px; color:var(--text-color-2); font-size:var(--font-auxiliary); }
 .brief-conclusion h3,.brief-section-title { position:relative; margin:0; padding-left:var(--space-3); font-weight:700; }
-.brief-conclusion h3 { max-width:68%; font-size:21px; line-height:1.35; }
+.brief-conclusion h3 { font-size:var(--font-title); line-height:1.35; }
 .brief-conclusion h3::before,.brief-section-title::before {
   content:''; position:absolute; inset-block:.15em; left:0; width:var(--analysis-heading-accent); border-radius:3px; background:var(--brief-accent);
 }
-.brief-summary { max-width:68%; margin:var(--space-2) 0 0; padding-left:var(--space-6); line-height:1.65; }
+.brief-summary { margin:var(--space-2) 0 0; padding-left:var(--space-6); line-height:1.65; }
 .brief-summary li::marker { color:var(--brief-accent); }
 .brief-metrics { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%,170px),1fr)); gap:var(--space-3); margin:0; }
-.brief-metric { display:grid; grid-template-columns:var(--brief-icon-size) minmax(0,1fr); column-gap:var(--space-3); align-content:start; padding:var(--inset-compact) var(--space-3); box-shadow:var(--analysis-shadow); }
+.brief-metric { display:grid; grid-template-columns:var(--brief-icon-size) minmax(0,1fr); column-gap:var(--space-3); align-content:start; padding:var(--inset-compact) var(--space-3); }
 .brief-metric-icon,.brief-action-icon {
   display:grid; place-items:center; width:var(--brief-icon-size); height:var(--brief-icon-size);
-  color:var(--brief-accent); background:color-mix(in srgb, var(--brief-accent) 11%, var(--analysis-surface));
+  color:var(--brief-accent);
 }
 .brief-metric-icon { grid-row:1/3; border-radius:var(--analysis-icon-radius); }
 .brief-metric dt { font-size:var(--font-auxiliary); font-weight:600; }
@@ -324,7 +319,7 @@ function openTask(reference: BusinessReference) {
 .brief-action-icon { flex:none; border-radius:50%; }
 .brief-action > div { min-width:0; flex:1; }
 .brief-action .brief-card-copy { margin-top:var(--space-1); }
-.brief-evidence { padding:var(--gap-content) var(--space-3); box-shadow:var(--analysis-shadow); }
+.brief-evidence { padding:var(--gap-content) var(--space-3); }
 .brief-evidence-title { display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-1) var(--gap-action); font-size:var(--font-emphasis); font-weight:700; }
 .brief-evidence-title > span { font-size:var(--font-auxiliary); font-weight:400; }
 .brief-quality { padding-left:var(--space-5); line-height:1.65; }
@@ -336,13 +331,9 @@ function openTask(reference: BusinessReference) {
 @container analysis-panel (max-width:850px) {
   .brief-metrics,.brief-findings:has(> :nth-child(3)) { grid-template-columns:repeat(2, minmax(0,1fr)); }
   .brief-followup { grid-template-columns:1fr; }
-  .brief-conclusion::before { opacity:.26; width:44%; }
-  .brief-conclusion h3,.brief-summary { max-width:100%; }
 }
 @container analysis-panel (max-width:540px) {
   .brief-conclusion { padding:var(--space-3); }
-  .brief-conclusion::before { opacity:.2; width:48%; }
-  .brief-conclusion h3,.brief-summary { max-width:100%; }
   .brief-conclusion h3 { font-size:var(--font-section-title); }
   .brief-findings,.brief-findings:has(> :nth-child(3)) { grid-template-columns:1fr; }
   .brief-metric { --brief-icon-size:26px; padding:var(--space-2); gap:var(--space-1) var(--gap-action); }

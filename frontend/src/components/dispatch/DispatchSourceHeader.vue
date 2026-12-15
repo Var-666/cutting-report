@@ -18,7 +18,7 @@ defineProps<{ status: CuttingStatus | null; hasError: boolean }>()
 <style scoped>
 .dispatch-title { display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-2); }
 .dispatch-title>span { font-size:var(--font-auxiliary); color:var(--text-color-3); }
-.dispatch-source-status { display:flex; flex-wrap:wrap; gap:var(--space-2); margin:var(--space-3) 0 0; }
-.dispatch-source-status span { display:inline-flex; align-items:center; gap:var(--gap-compact); padding:var(--space-1) var(--space-2); color:var(--text-color-2); border:var(--border-width) solid var(--theme-border-color); border-radius:var(--radius-pill); background:rgb(var(--container-bg-color)); font-size:var(--font-auxiliary); }
+.dispatch-source-status { display:flex; flex-wrap:wrap; gap:var(--space-4); margin:var(--space-3) 0 0; }
+.dispatch-source-status span { display:inline-flex; align-items:center; gap:var(--gap-compact); color:var(--text-color-2); font-size:var(--font-auxiliary); }
 .dispatch-source-status .ready::before { background:rgb(var(--success-color)); }
 </style>

@@ -248,12 +248,12 @@ onBeforeUnmount(() => {
         <HomeKpiCard class="border-0 border-b border-solid border-[var(--theme-divider-color)] xl:border-r xl:border-b-0" title="切割长度" color="rgb(var(--success-color))" :value="overview ? total.cut_length_m : null" :precision="1" unit="米" :status="overview ? lengthComparison.text : ''" :direction="lengthComparison.direction" :series="metricSeries.length" :loading="(overviewLoading || overviewPreparing) && !overview" />
         <HomeKpiCard class="border-0 border-b border-solid border-[var(--theme-divider-color)] sm:border-b-0 sm:border-r" title="设备工时" color="rgb(var(--info-color))" :value="workHours" :unit="workUnit" :status="overview ? timeComparison.text : ''" :direction="timeComparison.direction" :series="metricSeries.hours" :loading="(overviewLoading || overviewPreparing) && !overview" />
         <div class="min-w-0 flex-col-stretch justify-center gap-field p-panel" aria-label="生产天数与能耗">
-          <div class="flex-y-center justify-between gap-field border border-solid border-[var(--theme-divider-color)] rd-[var(--overview-tile-radius)] px-inset py-field">
-            <div class="flex-col-stretch gap-tight"><NText depth="3" class="text-[length:var(--font-kpi-label)]">生产天数</NText><NSkeleton v-if="(overviewLoading || overviewPreparing) && !overview" height="24px" width="48px" /><NText v-else class="text-18px font-medium">{{ overview ? activeDays : '暂无数据' }} <NText v-if="overview" depth="3" class="text-[length:var(--font-auxiliary)]">天</NText></NText></div>
+          <div class="flex-y-center justify-between gap-field border-0 border-solid border-b border-[var(--theme-divider-color)] px-inset py-field">
+            <div class="flex-col-stretch gap-tight"><NText depth="3" class="text-[length:var(--font-kpi-label)]">生产天数</NText><NSkeleton v-if="(overviewLoading || overviewPreparing) && !overview" height="24px" width="48px" /><NText v-else class="text-[length:var(--font-lead)] font-medium">{{ overview ? activeDays : '暂无数据' }} <NText v-if="overview" depth="3" class="text-[length:var(--font-auxiliary)]">天</NText></NText></div>
           </div>
           <div class="grid grid-cols-2 gap-field">
-            <div v-for="item in [{ label: '电耗', icon: 'zap', value: electricity, unit: energy?.units?.electricity || 'kWh' }, { label: '气耗', icon: 'wind', value: gas, unit: energy?.units?.gas || 'Nm³' }]" :key="item.label" class="min-w-0 border border-dashed border-[var(--theme-divider-color)] rd-[var(--overview-tile-radius)] px-inset py-field" :aria-label="item.label">
-              <div class="mb-tight flex-y-center gap-tight"><NText depth="3" class="text-[length:var(--font-kpi-label)]">{{ item.label }}</NText><AppIcon :name="item.icon" :size="14" tone="muted" /></div>
+            <div v-for="item in [{ label: '电耗', value: electricity, unit: energy?.units?.electricity || 'kWh' }, { label: '气耗', value: gas, unit: energy?.units?.gas || 'Nm³' }]" :key="item.label" class="min-w-0 px-inset py-field" :aria-label="item.label">
+              <div class="mb-tight flex-y-center gap-tight"><NText depth="3" class="text-[length:var(--font-kpi-label)]">{{ item.label }}</NText></div>
               <NSkeleton v-if="energyLoading && !energy" height="22px" width="80%" aria-label="正在获取能耗数据" role="status" />
               <NStatistic v-else tabular-nums :value="!energyConnected ? '暂未接入' : item.value == null ? moduleErrors.energy && !energy ? '读取失败' : '暂无数据' : item.value.toLocaleString('zh-CN', { minimumFractionDigits: 1, maximumFractionDigits: 1 })" :theme-overrides="{ valueFontSize: '14px' }" class="break-words"><template #suffix><NText v-if="energyConnected && item.value != null" depth="3" class="text-[length:var(--font-auxiliary)]">{{ item.unit }}</NText></template></NStatistic>
             </div>
@@ -293,7 +293,7 @@ onBeforeUnmount(() => {
           <NEmpty v-else-if="!incidents.length" key="empty" class="h-full min-h-[var(--overview-empty-height)] flex-center" :description="moduleErrors.alarms && !alarmStatus ? '告警读取失败' : alarmStatus?.enabled ? '当前暂无告警' : '告警监控未启用'" />
           <div v-else key="alarms" class="flex-col-stretch gap-field">
             <RouterLink v-for="item in incidents.slice(0, 3)" :key="item.incident_id" to="/admin/alarms" class="h-[var(--overview-row-height)] min-w-0 flex-col-stretch gap-tight rd-[var(--card-radius)] p-tight no-underline transition-all-300 hover:bg-primary/10">
-              <div class="flex-y-center justify-between gap-field"><NText class="min-w-0 flex-1 truncate">{{ item.alarm_desc || item.alarm_code || '设备告警' }}</NText><NTag size="small" :bordered="false" :type="item.status === 'open' ? 'error' : 'success'">{{ item.status === 'open' ? '未解除' : '已解除' }}</NTag></div>
+              <div class="flex-y-center justify-between gap-field"><NText class="min-w-0 flex-1 truncate">{{ item.alarm_desc || item.alarm_code || '设备告警' }}</NText><NTag size="small" :bordered="false" :type="item.status === 'open' ? 'error' : 'default'">{{ item.status === 'open' ? '未解除' : '已解除' }}</NTag></div>
               <NText depth="3" class="truncate text-[length:var(--font-auxiliary)] leading-[var(--overview-note-height)]">{{ severityText[item.severity] || '告警' }} · {{ formatDeviceDisplay(item.machine_no) || '切割设备' }} · {{ item.alarm_class || '运行监控' }}</NText>
               <NText depth="3" class="truncate text-[length:var(--font-auxiliary)] leading-[var(--overview-note-height)]">{{ formatChineseDateTime(item.last_seen_at) }}</NText>
             </RouterLink>
@@ -308,7 +308,7 @@ onBeforeUnmount(() => {
           <div v-else key="reports" class="flex-col-stretch gap-field">
             <div v-for="item in recentReports" :key="item.report_id" class="h-[var(--overview-row-height)] min-w-0 flex-y-center justify-between gap-inset">
               <div class="min-w-0 flex-1 flex-col-stretch gap-tight"><NText class="line-clamp-2 break-words leading-20px">{{ item.report_title || reportTypeText[item.report_type] || '生产报表' }}</NText><NText depth="3" class="truncate text-[length:var(--font-auxiliary)] leading-[var(--overview-note-height)]">{{ reportPeriod(item) }} · {{ item.task_count ?? '--' }} 项 · {{ formatChineseDateTime(item.generated_at || item.created_at) }}</NText></div>
-              <NTag size="small" :bordered="false" :type="item.status === 'completed' ? 'success' : item.status === 'failed' ? 'error' : 'info'">{{ statusText[item.status] || item.status }}</NTag>
+              <NTag size="small" :bordered="false" :type="item.status === 'completed' ? 'default' : item.status === 'failed' ? 'error' : 'info'">{{ statusText[item.status] || item.status }}</NTag>
               <NButton v-if="item.view_url" tag="a" :href="item.view_url" target="_blank" rel="noopener" text type="primary">打开</NButton><NText v-else depth="3">—</NText>
             </div>
           </div>
@@ -329,7 +329,6 @@ onBeforeUnmount(() => {
 <style scoped>
 .overview-page {
   --overview-days-size: 26px;
-  --overview-tile-radius: 12px;
   --overview-list-height: 300px;
   --overview-row-height: 72px;
   --overview-loading-height: 180px;

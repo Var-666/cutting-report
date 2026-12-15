@@ -379,7 +379,7 @@ async function selectConfigurationLine(id: string) {
           <template #c3="{ row }">{{ row.profile.host ? `${row.profile.host}:${row.profile.port}` : '--' }}</template>
           <template #c4="{ row }">{{ row.profile.database || '--' }}</template>
           <template #c5="{ row }">{{ row.profile.username || '--' }}</template>
-          <template #c6="{ row }"><NTag size="small" :type="row.profile.password_configured ? 'success' : 'default'">{{ row.profile.password_configured ? '已配置' : '未配置' }}</NTag></template>
+          <template #c6="{ row }"><NTag size="small" :bordered="false">{{ row.profile.password_configured ? '已配置' : '未配置' }}</NTag></template>
           <template #c7="{ row }"><NButton attr-type="button" size="small" :disabled="configurationSaving" @click="editConnection(row.key)">编辑</NButton></template>
         </AppReportTable>
       </div>
@@ -424,7 +424,7 @@ async function selectConfigurationLine(id: string) {
     <div class="panel-title"><div><h2>业务数据源</h2></div></div>
     <div class="database-source-list">
       <article v-for="source in dataSources" :key="source.source">
-        <div><strong>{{ source.label }}</strong><span :class="source.enabled && source.configured ? 'ready' : 'muted'">{{ !source.enabled ? '未启用' : source.configured ? '已配置' : '配置不完整' }}</span></div>
+        <div><strong>{{ source.label }}</strong><span :class="{ incomplete: source.enabled && !source.configured }">{{ !source.enabled ? '未启用' : source.configured ? '已配置' : '配置不完整' }}</span></div>
         <dl><div><dt>服务器</dt><dd>{{ source.host ? `${source.host}:${source.port}` : '--' }}</dd></div><div><dt>数据库</dt><dd>{{ source.database || '--' }}</dd></div></dl>
       </article>
     </div>
@@ -515,14 +515,13 @@ async function selectConfigurationLine(id: string) {
 .connection-test-source label { display:block; max-width:320px; }
 .connection-test-source label > span { display:block; margin-bottom:var(--form-label-gap); color:var(--text-color-2); font-size:var(--font-auxiliary); font-weight:700; }
 .connection-test-note { margin:0 var(--space-6) var(--space-4); color:var(--text-color-3); font-size:var(--font-auxiliary); line-height:1.6; }
-.database-source-list article { min-width:0; padding:var(--space-4); border:var(--border-width) solid var(--theme-border-color); background:rgb(var(--info-color) / .1); }
+.database-source-list article { min-width:0; padding:var(--space-4); border-radius:var(--card-radius); background:var(--theme-table-header-color); }
 .database-source-list article > div { display:flex; align-items:center; justify-content:space-between; gap:var(--gap-content); }
 .database-source-list strong { color:var(--navy); font-size:var(--font-body); }
-.database-source-list article > div > span { padding:3px 7px; border-radius:var(--radius-pill); font-size:var(--font-auxiliary); white-space:nowrap; }
-.database-source-list .ready { color:rgb(var(--success-color)); background:rgb(var(--success-color) / .1); }
-.database-source-list .muted { color:var(--text-color-2); background:rgb(var(--warning-color) / .1); }
+.database-source-list article > div > span { color:var(--text-color-2); font-size:var(--font-auxiliary); white-space:nowrap; }
+.database-source-list .incomplete { color:rgb(var(--warning-color)); font-weight:600; }
 .database-source-list dl { margin:var(--inset-compact) 0 var(--gap-content); }
-.database-source-list dl div { display:grid; grid-template-columns:58px minmax(0,1fr); gap:var(--space-2); padding:5px 0; border-top:var(--border-width) solid var(--theme-border-color); font-size:var(--font-auxiliary); }
+.database-source-list dl div { display:grid; grid-template-columns:58px minmax(0,1fr); gap:var(--space-2); padding:var(--space-1) 0; font-size:var(--font-auxiliary); }
 .database-source-list dt { color:var(--muted); }.database-source-list dd { overflow:hidden; margin:0; color:var(--text-color-2); text-overflow:ellipsis; white-space:nowrap; }
 .database-source-list small { color:var(--text-color-3); line-height:1.5; }.database-source-list .source-warning { color:rgb(var(--warning-color)); }
 @media (max-width:900px) { .database-source-list { grid-template-columns:1fr; }.configuration-switches,.configuration-actions { align-items:stretch; flex-direction:column; } }
