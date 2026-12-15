@@ -97,13 +97,13 @@ function handleKeydown(event: KeyboardEvent) {
     <NInputGroup>
       <NInput v-model:value="keyword" clearable :placeholder="$t('common.keywordSearch')" @keydown="handleKeydown">
         <template #prefix>
-          <icon-uil-search class="text-15px text-#c2c2c2" />
+          <icon-uil-search class="text-15px text-[var(--text-color-3)]" />
         </template>
       </NInput>
       <NButton v-if="isMobile" type="primary" ghost @click="handleClose">{{ $t('common.cancel') }}</NButton>
     </NInputGroup>
 
-    <div class="mt-20px">
+    <div class="mt-[var(--space-5)]">
       <NEmpty v-if="resultOptions.length === 0" :description="$t('common.noData')" />
       <SearchResult v-else v-model:path="activePath" :options="resultOptions" @enter="navigate" />
     </div>

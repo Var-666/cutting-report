@@ -8,6 +8,8 @@ import { reportAsyncError } from '../api/browserObservations.ts'
 import { reportToday } from '../api/reportDates.ts'
 import { REPORT_ANALYSIS_SOURCE_CHECK_INTERVAL, REPORT_POLL_INTERVAL, REPORT_POLL_LIMIT } from '../api/reportRequests'
 import { getWeldingReport } from '../api/welding.ts'
+import ProductionReportLayout from '../components/ProductionReportLayout.vue'
+import HomeKpiCard from '../components/HomeKpiCard.vue'
 import AppIcon from '../components/AppIcon.vue'
 import AppSelect from '../components/AppSelect.vue'
 import ReportExportMenu from '../components/ReportExportMenu.vue'
@@ -31,9 +33,9 @@ import { weldingProductionQuery, weldingRouteQuery } from '../utils/weldingRoute
 import { weldingDisplay } from '../utils/weldingReport'
 
 const kpis = [
+  { key: 'involved_part_count', title: '焊接件数', unit: '件', icon: 'grid', color: 'info' },
   { key: 'weld_length_m', title: '焊接长度', unit: 'm', icon: 'ruler', color: 'primary' },
   { key: 'working_hours', title: '焊接时间', unit: 'h', icon: 'clock', color: 'warning' },
-  { key: 'involved_part_count', title: '焊接件数', unit: '件', icon: 'grid', color: 'success' },
 ] as const
 
 const route = useRoute()
@@ -253,9 +255,8 @@ onBeforeUnmount(cancel)
 </script>
 
 <template>
-  <div class="production-report">
-    <section class="report-hero report-hero--query report-hero--extended-query">
-      <div class="report-hero-copy"><h1>焊接生产报表</h1></div>
+  <ProductionReportLayout extended-query>
+    <template #header>
       <StandardReportQuery
         v-if="sourceEnabled"
         v-model:start-date="draft.start"
@@ -283,49 +284,46 @@ onBeforeUnmount(cancel)
             <NInput v-model:value.trim="draft.project_no" :maxlength="255" placeholder="全部项目" :input-props="{ 'aria-label': '项目号' }" />
           </label>
         </template>
-        <template #pending>{{ report ? '筛选条件已修改，仍显示上次结果' : '所选筛选条件尚未应用' }}</template>
+        <template #pending>{{ report ? `筛选条件已修改，仍显示上次结果（${appliedLabel}）` : '所选筛选条件尚未应用' }}</template>
         <template #export>
           <ReportExportMenu :disabled="!report || loading" :loading="exporting" @select="exportReport" />
         </template>
       </StandardReportQuery>
-    </section>
-    <ReportFeedback v-if="!sourceEnabled" title="焊接数据库尚未启用" message="请先保存数据库连接参数并启用小组立焊接线。" action-label="配置数据库" @action="router.push('/admin/settings/database')" />
-    <ReportFeedback v-else-if="error" type="error" title="焊接数据读取失败" :message="error" action-label="重试" @action="retryReport" />
-    <ReportPanelState v-else-if="loading && !report" type="loading" class="card-wrapper" :title="readState === 'preparing' ? '后台正在准备焊接报表' : '正在读取焊接数据'" />
-    <ReportDataStatus v-if="sourceEnabled && !error" status-only :meta="report?.meta" />
-    <ReportFeedback v-if="exportError" type="error" title="导出未完成" :message="exportError" :action-label="retryLabel" dismissible @action="retryExport" @dismiss="exportError = ''" />
-    <ReportFeedback v-else-if="exportProgress" title="导出报表" :message="exportProgress" />
-    <ReportFeedback v-if="actionError" type="error" title="操作未完成" :message="actionError" dismissible @dismiss="actionError = ''" />
-    <template v-if="report && activeQuery">
-      <section class="report-kpi-grid welding-report-kpis" :aria-label="`焊接生产指标，${appliedLabel}`">
-        <article v-for="card in kpis" :key="card.title" class="report-kpi-card"
-          :style="{ '--kpi-color': `rgb(var(--${card.color}-color))`, '--kpi-soft': `rgb(var(--${card.color}-color) / .1)` }">
-          <span class="report-kpi-card__icon"><AppIcon :name="card.icon" size="22" tone="current" /></span>
-          <span class="report-kpi-card__label welding-kpi-title">{{ card.title }}</span>
-          <p class="welding-kpi-value">
-            <strong>{{ weldingDisplay(report.summary[card.key], card.key, 1) }}</strong>
-            <small>{{ card.unit }}</small>
-          </p>
-        </article>
+    </template>
+    <template #feedback>
+      <ReportFeedback v-if="!sourceEnabled" title="焊接数据库尚未启用" message="请先保存数据库连接参数并启用小组立焊接线。" action-label="配置数据库" @action="router.push('/admin/settings/database')" />
+      <ReportFeedback v-else-if="error" type="error" title="焊接数据读取失败" :message="error" action-label="重试" @action="retryReport" />
+      <ReportPanelState v-else-if="loading && !report" type="loading" class="card-wrapper" :title="readState === 'preparing' ? '后台正在准备焊接报表' : '正在读取焊接数据'" />
+      <ReportDataStatus v-if="sourceEnabled && !error" status-only :meta="report?.meta" />
+      <ReportFeedback v-if="exportError" type="error" title="导出未完成" :message="exportError" :action-label="retryLabel" dismissible @action="retryExport" @dismiss="exportError = ''" />
+      <ReportFeedback v-else-if="exportProgress" title="导出报表" :message="exportProgress" />
+      <ReportFeedback v-if="actionError" type="error" title="操作未完成" :message="actionError" dismissible @dismiss="actionError = ''" />
+    </template>
+    <template #metrics>
+      <section v-if="report && activeQuery" class="report-kpi-grid welding-report-kpis" :aria-label="`焊接生产指标，${appliedLabel}`">
+        <HomeKpiCard v-for="card in kpis" :key="card.key" variant="report" trend-label=""
+          :title="card.title" :icon="card.icon" :color="`rgb(var(--${card.color}-color))`"
+          :value="weldingDisplay(report.summary[card.key], card.key, card.key === 'involved_part_count' ? 0 : 1)" :unit="card.unit" />
         <WeldingDailyWaitCard v-if="auxiliary" :line-id="appliedLine" :day="activeQuery.end" :devices="report.meta.devices"
           :refresh="auxiliary.refresh" :active="pageActive" />
       </section>
     </template>
-    <WeldingProductionCharts v-if="auxiliary" v-bind="auxiliary" :active="pageActive" :report="report" :today="today" />
-    <WeldingWorkpieceResults v-if="report && activeQuery" class="welding-report-panel"
-      :report="report" :applied-label="appliedLabel" :updating="Boolean(updating)" :preparing="readState === 'preparing'"
-      @page="changePage" @open="openWorkpiece" />
-    <WeldingMonthlyTable v-if="auxiliary" class="welding-report-panel" v-bind="auxiliary" :active="pageActive" />
-    <WeldingAnalysisPanel v-if="report" :key="analysisScope" :report="report" :line-id="appliedLine" :busy="loading" :active="pageActive" @refresh-report="checkCurrentReport" />
-    <WeldingWorkpieceJobsDrawer v-if="selectedWorkpiece && selectedWorkpiece.lineId === deviceSelection.id"
-      :key="selectedWorkpiece.serial" v-bind="selectedWorkpiece" :report-busy="loading"
-      @close="selectedWorkpiece = undefined" @refresh-report="refreshWorkpieceReport" />
-  </div>
+    <template #trends>
+      <WeldingProductionCharts v-if="auxiliary" v-bind="auxiliary" :active="pageActive" :report="report" :applied-label="appliedLabel" :today="today" />
+    </template>
+    <template #details>
+      <WeldingWorkpieceResults v-if="report && activeQuery"
+        :report="report" :applied-label="appliedLabel" :updating="Boolean(updating)" :preparing="readState === 'preparing'"
+        @page="changePage" @open="openWorkpiece" />
+    </template>
+    <template #monthly>
+      <WeldingMonthlyTable v-if="auxiliary" v-bind="auxiliary" :active="pageActive" />
+    </template>
+    <template #analysis>
+      <WeldingAnalysisPanel v-if="report" :key="analysisScope" :report="report" :line-id="appliedLine" :busy="loading" :active="pageActive" @refresh-report="checkCurrentReport" />
+    </template>
+  </ProductionReportLayout>
+  <WeldingWorkpieceJobsDrawer v-if="selectedWorkpiece && selectedWorkpiece.lineId === deviceSelection.id"
+    :key="selectedWorkpiece.serial" v-bind="selectedWorkpiece" :report-busy="loading"
+    @close="selectedWorkpiece = undefined" @refresh-report="refreshWorkpieceReport" />
 </template>
-
-<style scoped>
-.welding-report-kpis { grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr)); }
-.welding-kpi-value { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 var(--space-1); }
-.welding-report-panel { min-width:0; border:1px solid var(--theme-border-color); border-radius:var(--report-panel-radius); box-shadow:var(--theme-shadow); }
-.welding-report-panel :deep(.report-trend-panel__table) { border-radius:var(--card-radius); }
-</style>

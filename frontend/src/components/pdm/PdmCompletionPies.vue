@@ -56,7 +56,7 @@ const metrics = computed(() => ([
       position: (_point, _data, _element, _sector, { viewSize }) => ({
         right: 0, bottom: viewSize[1] + 28,
       }),
-      extraCssText: 'max-width:min(240px,calc(100vw - 24px));white-space:normal;overflow-wrap:anywhere;',
+      extraCssText: 'max-width:min(240px,var(--overlay-width-compact));white-space:normal;overflow-wrap:anywhere;',
       valueFormatter: value => `${value} 份（${formatPdmRate(100 * Number(value) / sliceTotal)}）`,
     },
     series: [{
@@ -101,5 +101,5 @@ const metrics = computed(() => ([
 .pdm-completion-pies__metric strong{margin-inline-start:var(--space-1);color:var(--text-color-1);font-variant-numeric:tabular-nums;font-weight:700}
 .pdm-completion-pies__legend{grid-column:1/-1;display:flex;flex-wrap:wrap;justify-content:center;gap:var(--space-1) var(--space-2);margin:0;padding:0;list-style:none}
 .pdm-completion-pies__legend li{display:inline-flex;align-items:center;gap:var(--space-1);padding:var(--space-1);color:var(--text-color-1);font-size:var(--font-auxiliary)}
-.pdm-completion-pies__legend span{width:9px;height:9px;border-radius:50%}
+.pdm-completion-pies__legend span{width:var(--legend-dot-large);height:var(--legend-dot-large);border-radius:50%}
 </style>

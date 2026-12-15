@@ -31,7 +31,3 @@ const app = useAppStore()
     </SoybeanAdminLayout>
   </div>
 </template>
-
-<style scoped>
-.worker-shell .worker-main { max-width:none; }
-</style>

@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>20KW 切割机 · 生产报表样板</title>
+<style>
+*{box-sizing:border-box}html{--ink:#152740;--muted:#586c83;--soft:#f3f6fa;--paper:#fff;--line:#e0e7ef;--blue:#215fda;--bar:#4783f2;--aqua:#008879;--tint:#eaf2ff;--warn:#ae540a;--rail:214px;scroll-padding-top:76px}
+html.dark{color-scheme:dark;--ink:#e2ebfa;--muted:#a5b6cb;--soft:#101a29;--paper:#182639;--line:#2f4156;--blue:#83b4ff;--bar:#548ff9;--aqua:#38d9c3;--tint:#213e64;--warn:#ffbb71}
+body{margin:0;background:var(--soft);font:14px/1.5 "Helvetica Neue",Arial,"PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink);font-variant-numeric:tabular-nums}
+button,a,input,select{color:inherit;font:inherit}button,a,select{cursor:pointer}button,a{display:inline-flex;align-items:center;justify-content:center;gap:8px;background:none;border:0;text-decoration:none;padding:0;white-space:nowrap}button:hover,a:hover{color:var(--blue)}:focus-visible{outline:3px solid #f9a62d;outline-offset:2px}svg{display:block}i{font-style:normal;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}i svg{width:18px;height:18px}h1,h2,h3,p{margin:0}h1{font-size:27px;line-height:1.28;letter-spacing:-.6px}h2{font-size:17px}h3{font-size:14px}small,.minor{font-size:13px;color:var(--muted);font-weight:400}.flex{display:flex;align-items:center;gap:12px}.spread{justify-content:space-between}.push{margin-left:auto}
+aside{background:#10243e;color:#c2d1e3;position:fixed;inset:0 auto 0 0;width:var(--rail);display:flex;flex-direction:column;overflow:auto;z-index:5}
+.brand{display:flex;gap:10px;align-items:center;font-size:18px;color:white;min-height:72px;padding:0 20px;font-weight:650;letter-spacing:.5px}.brand svg{width:34px}
+nav{padding:8px 14px}nav p{color:#90aac9;margin:16px 12px 10px;font-size:12px}
+nav a{justify-content:flex-start;display:flex;gap:13px;padding:0 14px;height:44px;border-radius:7px;margin-bottom:4px;font-weight:500}nav a:hover{color:white;background:#ffffff0e}nav a.hot{background:#245ed2;color:white}nav a i svg{width:19px;height:19px}
+.unit{margin:4px 14px 8px;border:1px solid #ffffff26;border-radius:8px;background:#ffffff08;padding:12px;justify-content:flex-start;color:#fff;text-align:left;font-weight:600;gap:10px}.unit small{color:#a8bfda;display:block;font-size:12px;margin-bottom:3px}.unit:hover{color:#fff;border-color:#88b6ff}.unit>i:first-child{color:#82bcff}
+.machine{margin:auto 0 0;color:#7ba5d6;background:linear-gradient(180deg,transparent,#173455);padding-top:20px}.machine svg{width:100%;height:auto}.foot{border-top:1px solid #ffffff18;padding:18px 22px;color:#bfd0e6;font-size:13px;display:flex;gap:10px;align-items:center}
+body.fold{--rail:68px}.fold aside span,.fold nav p,.fold .machine svg,.fold .unit i:last-child{display:none}.fold nav a,.fold .unit,.fold .brand,.fold .foot{justify-content:center;padding-inline:0}
+main{margin-left:var(--rail)}header{position:sticky;top:0;z-index:4;height:56px;background:var(--paper);border-bottom:1px solid var(--line);padding:0 28px}header .divider{height:18px;border-left:1px solid var(--line);margin:0 3px}header i{color:var(--muted)}header button{width:32px;height:32px;border-radius:6px}header button:hover{background:var(--soft)}
+.sample{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}.sample:before{content:'';width:7px;height:7px;background:#d38b19;border-radius:50%}.avatar{display:grid;place-items:center;background:var(--tint);color:var(--blue);width:30px;height:30px;border-radius:50%}
+.wrap{padding:0 28px 40px;max-width:1960px;margin:auto}.title{min-height:96px;gap:12px}.title p{margin-top:5px}.tools{gap:10px}.btn,.pick,select,input{border-radius:7px;border:1px solid var(--line);background:var(--paper);height:40px;padding:0 14px;font-weight:500}.btn:hover,.pick:hover{border-color:var(--blue)}.primary,.primary:hover{color:white;background:#245fd6;border-color:#245fd6}.primary:hover{background:#164ab7}.pick{gap:10px}.pick i{color:var(--muted)}.pick b{font-weight:500;border-right:1px solid var(--line);padding-right:10px}
+section{background:var(--paper);border:1px solid var(--line);border-radius:10px;margin:0 0 16px;overflow:hidden}#summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:18px 0}.kpi{padding:0 22px;position:relative}.kpi+.kpi{border-left:1px solid var(--line)}.kpi .flex{gap:8px;font-size:14px;font-weight:500}.kpi i{color:var(--blue)}.kpi strong{font-size:clamp(26px,2vw,34px);letter-spacing:-.7px;line-height:1.25}.number{margin:7px 0 5px}.number small{margin-left:7px}.spark{position:absolute;width:29%;right:7%;bottom:0;height:36px}.change{font-size:12px;color:var(--muted)}.change b{margin-right:6px;font-weight:600;color:var(--aqua)}.change b.down{color:var(--warn)}
+.heading{min-height:58px;padding:0 22px}.heading small{padding-left:12px;border-left:1px solid var(--line)}.switch{display:flex;gap:2px;background:var(--soft);padding:3px;border-radius:7px}.switch button{padding:5px 12px;font-size:13px;color:var(--muted);border-radius:5px}.switch button[aria-pressed=true]{background:var(--paper);color:var(--blue);box-shadow:0 1px 4px #132b4f20;font-weight:600}.legend{justify-content:center;gap:20px;font-size:13px}.legend span{display:flex;align-items:center;gap:7px}.legend span:first-child:before{content:'';background:var(--bar);width:12px;height:10px;border-radius:2px}
+.plot{position:relative;margin:0 20px 12px;height:clamp(206px,25vh,320px)}.plot>svg{width:100%;height:100%;overflow:visible}.plot text{font-size:12px;fill:var(--muted)}.tip{pointer-events:none;position:absolute;padding:10px 14px;font-size:13px;line-height:1.8;color:white;background:#10243ef5;border-radius:7px;box-shadow:0 5px 15px #101d3420;top:25px;z-index:2}.zone{fill:transparent}.zone:hover,.zone:focus{fill:var(--bar);fill-opacity:.09;outline:none}.link{color:var(--blue);font-size:13px}.link:hover{text-decoration:underline}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:right;padding:0 24px;white-space:nowrap;height:42px;border-top:1px solid var(--line)}th{background:color-mix(in srgb,var(--soft) 72%,var(--paper));font-weight:500;color:var(--muted);height:38px}th:first-child,td:first-child{text-align:left}td:nth-child(3) .value{display:inline-block;min-width:65px}td:first-child span{color:var(--muted);margin-left:16px}tbody tr:hover{background:var(--tint)}tfoot{font-weight:600;background:var(--soft)}.scroller{max-height:300px;overflow:auto}thead{position:sticky;top:0;z-index:1}tfoot{position:sticky;bottom:0}.bar{width:84px;display:inline-block;height:5px;background:var(--soft);border-radius:4px;vertical-align:middle;margin-right:16px}.bar em{display:block;height:100%;background:var(--bar);border-radius:4px}
+#insight{padding:20px 22px}#insight p{line-height:2;margin:10px 0 0}.grid{display:grid;grid-template-columns:1fr 1fr;gap:30px;padding-top:16px}.grid p{color:var(--muted)}.grid b{color:var(--ink)}
+dialog{border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:12px;padding:24px;min-width:420px;max-width:90vw;box-shadow:0 20px 80px #0d213a30}dialog::backdrop{background:#081a354d}dialog h2{margin-bottom:16px}dialog p{margin:14px 0}dialog input{display:block;margin:6px 0 14px}dialog .btn{margin-top:14px}#presets{margin-bottom:14px}#err{color:var(--warn)}[hidden]{display:none!important}
+@media(max-width:1480px){html{--rail:200px}.wrap{padding-inline:20px}header{padding-inline:20px}.kpi{padding-inline:18px}.title{min-height:88px}.heading{min-height:52px}.spark{width:26%}#summary{padding-block:15px}.tools{gap:8px}}
+@media(max-height:820px){.title{min-height:82px}.plot{height:190px}.heading{min-height:48px}#summary{padding-block:13px}section{margin-bottom:12px}}
+@media(max-width:1230px){.title{flex-wrap:wrap;padding-block:14px}.spark,.bar{display:none}.heading small{display:none}th,td{padding-inline:14px}.kpi{padding-inline:12px}}
+@media print{aside,header,.tools,.link,dialog,.switch{display:none!important}main{margin:0}.scroller{max-height:none;overflow:visible}tr,section:not(#detail,#months){break-inside:avoid}*{print-color-adjust:exact}}
+</style>
+<body>
+<aside>
+<div class="brand"><svg viewBox="0 0 36 36"><path d="M2 31 15 5h8L10 31z" fill="#62d5ee"/><path d="M14 31 27 5h7L21 31z" fill="#538cfa"/><path d="m29 20 1.4 5.5L36 27l-5.6 1.5L29 34l-1.5-5.5L22 27l5.5-1.5z" fill="white"/></svg><span>生产管理系统</span></div>
+<button class="unit" id="device" aria-label="切换激光切割机"><i data-i="laser"></i><span><small>激光切割</small><b id="machineName">20KW 切割机</b></span><i class="push" data-i="down"></i></button>
+<nav><p>生产报表</p>
+<a href="#top" aria-label="生产概览" class="hot"><i data-i="grid"></i><span>生产概览</span></a>
+<a href="#trend" aria-label="生产趋势"><i data-i="trend"></i><span>生产趋势</span></a>
+<a href="#detail" aria-label="每日生产明细"><i data-i="list"></i><span>每日生产明细</span></a>
+<a href="#months" aria-label="月度统计"><i data-i="calendar"></i><span>月度统计</span></a>
+<a href="#insight" aria-label="智能分析"><i data-i="spark"></i><span>智能分析</span></a></nav>
+<div class="machine"><svg viewBox="0 0 214 160" fill="none" stroke="currentColor" stroke-width=".85" stroke-linejoin="round" aria-hidden="true">
+<defs><pattern id="mesh" width="32" height="16" patternUnits="userSpaceOnUse"><path d="M0 0 32 16M0 16 32 0" opacity=".16"/></pattern><pattern id="slat" width="10" height="5" patternUnits="userSpaceOnUse"><path d="m0 5 10-5" opacity=".75"/></pattern></defs>
+<path fill="url(#mesh)" stroke="none" d="M0 32h214v128H0z"/><path fill="#162e4c" d="m12 77 119-59 73 36v26l-119 60-73-37z"/><path d="m12 77 73 37 119-60M85 114v26m-73-45 73 37 119-60M19 80v19m58 11v18m16-18v18m99-68v17"/><path fill="url(#slat)" d="m26 77 105-52 59 29-105 53z"/><path d="M38 84 143 31M48 89l105-53M58 94l105-53m-95 58 105-53M78 104l105-53" opacity=".7"/><path fill="#204873" d="M61 55V28l10-5 77 38v26l-10 5V74L71 41v9z"/><path d="m61 28 77 38 10-5m-10 5v8"/><path fill="#1c385a" d="M87 36v21l12 6 12-6V36l-12-6z"/><path d="m87 36 12 6 12-6M99 42v21m-5-2 5 8 5-9"/><path stroke="#5bffff" stroke-width="1.6" d="M99 69v9m0-5v12m-8-6h16m-13-4 10 8m0-8-10 8"/><path d="M9 114l73 37m8 0 119-60M21 112v13m-8-8h16m166-26v12" opacity=".6"/></svg></div>
+<div class="foot"><i data-i="database"></i><span>离线样板 · 演示数据</span></div>
+</aside>
+<main id="top"><header class="flex"><button id="fold" aria-label="展开或收起导航"><i data-i="menu"></i></button><div class="divider"></div><span class="minor">激光切割</span><i data-i="right"></i><b>生产报表</b><div class="push"></div><span class="sample">演示数据</span><div class="divider"></div><button id="theme" aria-label="切换深浅主题"><i data-i="moon"></i></button><button id="full" aria-label="全屏显示"><i data-i="full"></i></button><div class="divider"></div><span class="avatar"><i data-i="user"></i></span>管理员</header>
+<div class="wrap">
+<div class="title flex spread"><div><h1 id="heading">20KW 切割机生产报表</h1><p class="minor" id="period"></p></div>
+<div class="tools flex"><button id="range" class="pick"><i data-i="calendar"></i><span id="dates"></span><i data-i="down"></i></button><button class="btn" id="reset" title="恢复最近 14 天"><i data-i="reset"></i>重置</button><button class="btn primary" id="export"><i data-i="download"></i>导出报表<i data-i="down"></i></button></div></div>
+<section id="summary" aria-label="核心指标"></section>
+<section id="trend"><div class="heading flex spread"><div class="flex"><h2>生产趋势</h2><small id="grain"></small></div><div class="legend flex" id="legend"></div><div class="switch" id="modes"><button aria-pressed="true">长度与时长</button><button aria-pressed="false">任务与坡口</button></div></div><div class="plot" id="plot"></div></section>
+<section id="detail"><div class="heading flex"><h2>每日生产明细</h2><small id="days"></small><button class="link push" aria-label="切换日期排序" id="sort">日期降序</button><button class="link" id="csv">下载明细</button></div><div id="daily" class="scroller"></div></section>
+<section id="months"><div class="heading flex"><h2>近 12 个月生产统计</h2><small>2026 年 1 月至 12 月 · 截至 12 月 14 日</small><div class="legend flex push" id="monthlyLegend"></div></div><div class="plot" id="monthly"></div><div id="mt" class="scroller"></div></section>
+<section id="insight"><div class="flex"><i data-i="spark"></i><h2>智能分析</h2><small>样例解读</small></div><div id="analysis"></div></section>
+</div></main>
+<dialog id="dialog"><div id="content"></div></dialog>
+<script>
+const $=id=>document.getElementById(id), paths={
+grid:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+trend:'M3 3v18h18M7 15l5-6 4 3 5-7',
+calendar:'M4 5h16v16H4zM4 10h16M8 3v4m8-4v4M8 14h1m3 0h1m3 0h1m-9 3h1m3 0h1',
+laser:'M6 3h12v6l-4 4h-4L6 9zM6 8h12M12 13v5M2 21h20M5 14l3 2m8 0 3-2',
+spark:'M10 4Q9 13 2 13q7 1 8 9 1-8 8-9-7-1-8-9M19 2v6m-3-3h6',list:'M3 4h18v16H3zM3 9h18M3 14h18M9 9v11',menu:'M3 5h18M3 12h10m-10 7h18m-1-10-3 3 3 3',moon:'M20 15a9 9 0 0 1-11-11 9 9 0 1 0 11 11Z',right:'m9 6 6 6-6 6',down:'m6 9 6 6 6-6',download:'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',reset:'M4 5v6h6M4 11a8 8 0 1 1 1 6',full:'M3 9V3h6m6 0h6v6m0 6v6h-6M9 21H3v-6',user:'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21a8 7 0 0 1 16 0',database:'M4 6a8 3 0 1 0 16 0 8 3 0 1 0-16 0v12a8 3 0 1 0 16 0V6M4 12a8 3 0 1 0 16 0',tasks:'M9 5H5v16h14V5h-4M9 3h6v4H9zm0 11 2 2 4-5',ruler:'M2 16 16 2l6 6L8 22zM13 5l3 3M9 9l3 3m-7 1 3 3',bevel:'M2 6h6l4 8 4-8h6v12H2z',clock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l4 2'}
+function icon(k){return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+paths[k]+'"/></svg>'}
+document.querySelectorAll('i[data-i]').forEach(i=>i.innerHTML=icon(i.dataset.i))
+const end='2026-12-14',iso=n=>new Date(n*86400000).toISOString().slice(0,10),toDay=s=>Date.parse(s)/86400000,now=toDay(end)
+let start=now-13,finish=now,kw=20,mode=0,desc=true,rows=[],months=[]
+const titles=['完成任务','切割长度','坡口长度','切割时长'],units=['项','米','米',''],pad=n=>String(n).padStart(2,'0'),num=n=>n.toLocaleString('zh-CN',{maximumFractionDigits:1}),fmt=(v,i)=>i===3?[Math.floor(v/3600),Math.floor(v/60)%60,v%60].map(pad).join(':'):num(v/(i?10:1))
+function data(n){
+ let a=Math.abs(Math.sin(n*19.31+kw)),b=Math.abs(Math.cos(n*6.92+kw)),c=Math.abs(Math.sin(n*51.87+kw))
+ let count=Math.round(6+9*a+6*b+(kw-20)*.3+(n>=now-13?1:0))
+ let len=Math.round(count*(610+410*c)*(n>=now-13?1.04:1))
+ if(kw===20&&n===toDay('2026-08-18'))return [iso(n),14,13034,1183,3878]
+ return [iso(n),count,len,Math.round(len*(.05+.08*b)*(n>=now-13?.88:1)),Math.round(len*.21+2600*a+510*b)]
+}
+function range(s,t){return Array.from({length:t-s+1},(_,i)=>data(s+i))}
+function total(list){return titles.map((_,i)=>list.reduce((v,r)=>v+r[i+1],0))}
+function delta(v,p){const d=(v-p)/p*100;if(Math.abs(d)<.05)return '<b style="color:var(--muted)">持平</b>';return '<b class="'+(d<0?'down':'')+'">'+(d<0?'↓ ':d>0?'↑ ':'')+Math.abs(d).toFixed(1)+'%</b>'}
+function spark(i){
+ if(rows.length<2)return ''
+ let values=rows.map(r=>r[i+1]),lo=Math.min(...values),hi=Math.max(...values)
+ let line=values.map((v,j)=>(j*90/(values.length-1)).toFixed(1)+','+(30-(v-lo)/(hi-lo||1)*24).toFixed(1)).join(' ')
+ return '<svg class="spark" aria-hidden="true" viewBox="0 0 90 38" preserveAspectRatio="none" style="color:var(--bar)"><defs><linearGradient id="s'+i+'" x2="0" y2="100%"><stop stop-color="currentColor" stop-opacity=".22"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs><polygon points="0,38 '+line+' 90,38" fill="url(#s'+i+')"/><polyline points="'+line+'" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linejoin="round"/></svg>'
+}
+function table(list,monthly=false){
+ let max=Math.max(...list.map(r=>r[2]))
+ function cells(vals){return vals.map((v,i)=>'<td>'+(i===1&&v<=max&&list.length>1?'<span class="bar"><em style="width:'+v/max*100+'%"></em></span>':'')+'<span class="value">'+fmt(v,i)+'</span></td>').join('')}
+ return '<table><thead><tr><th>'+(monthly?'生产月份':'生产日期')+'</th><th>完成任务（项）</th><th>切割长度（米）</th><th>坡口长度（米）</th><th>切割时长（时:分:秒）</th></tr></thead><tbody>'+list.map(r=>'<tr><td>'+r[0]+(monthly?'':'<span>周'+'日一二三四五六'[new Date(r[0]).getUTCDay()]+'</span>')+'</td>'+cells(r.slice(1))+'</tr>').join('')+'</tbody><tfoot><tr><td>汇总</td>'+cells(total(list))+'</tr></tfoot></table>'
+}
+function chart(id,list,m){
+ let el=$(id),w=el.clientWidth,h=el.clientHeight,l=59,r=w-48,top=29,base=h-27,n=list.length,step=(r-l)/n
+ const A=m?0:1,B=m?2:3,ax=m?'完成任务（项）':'切割长度（米）',bx=m?'坡口长度（米）':'切割时长（小时）'
+ const a=list.map(row=>row[A+1]/(m?1:10)),b=list.map(row=>row[B+1]/(m?10:3600))
+ function ceil(v){let k=10**Math.floor(Math.log10(v/4));return Math.ceil(v/(4*k))*k*4}
+ let ma=ceil(Math.max(...a)),mb=ceil(Math.max(...b))
+ const x=i=>l+(i+.5)*step, y=t=>base-t*(base-top),width=Math.min(52,step*.49),text=(xx,yy,t,align='middle')=>'<text x="'+xx+'" y="'+yy+'" text-anchor="'+align+'">'+t+'</text>'
+ let s='<svg>'+text(0,14,ax,'start')+text(w,14,bx,'end')
+ for(let j=0;j<=4;j++){
+  let yy=y(j/4)
+  s+='<path d="M'+l+' '+yy+'H'+r+'" stroke="var(--line)" stroke-dasharray="'+(j?'4 4':'none')+'"/>'+text(l-12,yy+4,num(ma*j/4),'end')+text(r+10,yy+4,+((mb*j/4).toFixed(2)),'start')
+ }
+ let pts=[],zones=''
+ list.forEach((row,i)=>{
+  let xx=x(i),yy=y(a[i]/ma)
+  if(i%Math.ceil(n/Math.floor((r-l)/54))===0)s+=text(xx,h-5,row[0].length===7?Number(row[0].slice(5))+'月':row[0].slice(5).replace('-','/'))
+  s+='<rect fill="var(--bar)" x="'+(xx-width/2)+'" y="'+yy+'" width="'+width+'" height="'+(base-yy)+'" rx="3"/>'
+  pts.push([xx,y(b[i]/mb)])
+  zones+='<rect class="zone" tabindex="0" data-index="'+i+'" aria-label="'+row[0]+' '+titles[A]+fmt(row[A+1],A)+units[A]+' '+titles[B]+fmt(row[B+1],B)+units[B]+'" x="'+(xx-step/2)+'" y="'+top+'" width="'+step+'" height="'+(base-top)+'"/>'
+ })
+ s+='<polyline fill="none" stroke="var(--aqua)" stroke-width="2.4" stroke-linejoin="round" points="'+pts.join(' ')+'"/>'+pts.map(p=>'<circle cx="'+p[0]+'" cy="'+p[1]+'" r="3.6" fill="var(--paper)" stroke="var(--aqua)" stroke-width="2"/>').join('')
+ el.innerHTML=s+zones+'</svg><div class="tip" hidden></div>'
+ let tip=el.lastElementChild
+ el.querySelectorAll('.zone').forEach((z,i)=>{
+  z.onmouseenter=z.onfocus=()=>{tip.hidden=false;tip.innerHTML='<b>'+list[i][0]+'</b>'+titles.map((t,j)=>'<br>'+t+'　'+fmt(list[i][j+1],j)+' '+units[j]).join('');tip.style.left=(x(i)>w*.65?x(i)-tip.offsetWidth-12:x(i)+12)+'px'}
+  z.onmouseleave=z.onblur=()=>tip.hidden=true
+ })
+}
+function draw(){
+ $('legend').innerHTML='<span>'+titles[mode?0:1]+'</span><span><svg width="20" height="12"><path d="M0 6h20" stroke="var(--aqua)" stroke-width="2"/><circle cx="10" cy="6" r="3.5" fill="var(--paper)" stroke="var(--aqua)" stroke-width="2"/></svg>'+titles[mode?2:3]+'</span>'
+ if(mode===0)$('monthlyLegend').innerHTML=$('legend').innerHTML;chart('plot',rows,mode);chart('monthly',months,0)
+}
+function daily(){ $('daily').innerHTML=table(desc?[...rows].reverse():rows);$('daily').scrollTop=0;$('sort').innerText=desc?'日期 ↓':'日期 ↑';$('sort').title=desc?'改为升序':'改为降序'}
+function render(){
+ rows=range(start,finish)
+ let t=total(rows),p=total(range(start-rows.length,start-1))
+ let date=iso(start)+(start===finish?'':'  至  '+iso(finish))
+ $('grain').innerText='按日统计';$('days').innerText='共 '+rows.length+' 天'
+ $('dates').innerText=date
+ $('machineName').innerText=kw+'KW 切割机'
+ document.title=$('heading').innerText=kw+'KW 切割机生产报表'
+ $('period').innerText='统计区间　'+date+'　·　共 '+rows.length+' 天'
+ $('summary').innerHTML=titles.map((title,i)=>'<div class="kpi"><div class="flex"><i>'+icon(['tasks','ruler','bevel','clock'][i])+'</i>'+title+'</div><div class="number"><strong>'+fmt(t[i],i)+'</strong><small>'+units[i]+'</small></div><div class="change" title="'+iso(start-rows.length)+' 至 '+iso(start-1)+'">'+delta(t[i],p[i])+'较前 '+rows.length+' 天</div>'+spark(i)+'</div>').join('')
+ daily()
+ months=Array.from({length:12},(_,j)=>{let k='2026-'+pad(j+1);return [k,...total(range(toDay(k+'-01'),j===11?now:toDay('2026-'+pad(j+2)+'-01')-1))]})
+ $('mt').innerHTML=table([...months].reverse(),true)
+ let best=rows.reduce((a,b)=>a[2]>b[2]?a:b)
+ $('analysis').innerHTML='<div class="grid"><div><h3>产出表现</h3><p>日均完成 <b>'+num(t[0]/rows.length)+' 项</b>任务，日均切割 <b>'+num(t[1]/10/rows.length)+' 米</b>。切割长度最高的是 '+best[0]+'，当天完成 '+best[1]+' 项任务。</p></div><div><h3>工艺结构</h3><p>本期坡口长度占切割长度的 <b>'+(t[2]/t[1]*100).toFixed(1)+'%</b>，前一等长区间为 '+(p[2]/p[1]*100).toFixed(1)+'%。可切换到“任务与坡口”查看每日分布。</p></div></div>'
+ draw()
+}
+const dialog=$('dialog')
+function modal(title,body){$('content').innerHTML='<h2 id="dialogtitle">'+title+'</h2>'+body+'<button id="close" class="link" style="margin-top:18px">取消</button>';dialog.setAttribute('aria-labelledby','dialogtitle');$('close').onclick=()=>dialog.close();dialog.showModal()}
+$('range').onclick=()=>{
+ modal('选择统计区间','<div class="flex" id="presets">'+[1,7,14,30].map(n=>'<button class="btn" data-n="'+n+'">'+(n===1?'单日':'近 '+n+' 天')+'</button>').join('')+'</div><div class="flex"><label>开始日期<input type="date" id="from" min="2026-01-01" max="'+end+'" value="'+iso(start)+'"></label><label>结束日期<input type="date" id="to" min="2026-01-01" max="'+end+'" value="'+iso(finish)+'"></label></div><small>演示区间为 2026 年 1 月 1 日至 12 月 14 日，最多选 31 天。</small><div id="err" role="alert"></div><button class="btn primary" id="apply" style="float:right">应用</button>')
+ document.querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>{$('to').value=end;$('from').value=iso(now-Number(b.dataset.n)+1)})
+ $('apply').onclick=()=>{let a=toDay($('from').value),b=toDay($('to').value);if(!(a>=toDay('2026-01-01')&&a<=b&&b<=now&&b-a<31))return $('err').innerText='请按时间顺序选择演示范围内的 1 至 31 天。';start=a;finish=b;dialog.close();render()}
+}
+$('device').onclick=()=>{modal('切换演示设备','<div class="flex">'+[20,30].map(n=>'<button class="btn '+(kw===n?'primary':'')+'" data-kw="'+n+'">'+n+'KW 切割机</button>').join('')+'</div>');document.querySelectorAll('[data-kw]').forEach(b=>b.onclick=()=>{kw=+b.dataset.kw;dialog.close();render()})}
+$('sort').onclick=()=>{desc=!desc;daily()}
+$('reset').onclick=()=>{start=now-13;finish=now;desc=true;$('modes').firstElementChild.click();render()}
+$('csv').onclick=()=>{let csv=['生产日期,完成任务（项）,切割长度（米）,坡口长度（米）,切割时长',...(desc?[...rows].reverse():rows).map(r=>[r[0],r[1],r[2]/10,r[3]/10,fmt(r[4],3)].join(','))].join('\r\n'),a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff',csv],{type:'text/csv;charset=utf-8'}));a.download=kw+'KW-演示明细-'+iso(start)+'-'+iso(finish)+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+$('export').onclick=()=>{modal('导出演示报表','<p>'+$('heading').innerText+'<br>'+$('period').innerText+'</p><div class="flex"><button class="btn" id="print">打印 / 保存 PDF</button><button class="btn primary" id="save">下载明细 CSV</button></div>');$('print').onclick=()=>{dialog.close();window.print()};$('save').onclick=()=>{dialog.close();$('csv').click()}}
+$('fold').onclick=()=>document.body.classList.toggle('fold')
+$('theme').onclick=()=>document.documentElement.classList.toggle('dark')
+$('full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()
+Array.from($('modes').children).forEach((b,i)=>b.onclick=()=>{mode=i;for(let item of $('modes').children)item.setAttribute('aria-pressed',String(item===b));draw()})
+const links=[...document.querySelectorAll('nav a')]
+function mark(a){links.forEach(t=>{t.classList.toggle('hot',a===t);if(a===t)t.setAttribute('aria-current','location');else t.removeAttribute('aria-current')})}
+function current(){if(innerHeight+scrollY>=document.documentElement.scrollHeight-1&&scrollY>0){mark(links.at(-1));return}mark(links.filter(a=>document.querySelector(a.hash).getBoundingClientRect().top<100).at(-1)||links[0])}
+window.onscroll=current
+links.forEach(a=>a.onclick=()=>requestAnimationFrame(()=>requestAnimationFrame(()=>mark(a))))
+render();current();new ResizeObserver(draw).observe($('plot'))
+</script></body></html>

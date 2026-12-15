@@ -26,4 +26,4 @@ onBeforeUnmount(() => { observer?.disconnect(); observer = undefined; dispose() 
 </script>
 
 <template><div ref="element" class="welding-chart" role="img" :aria-label="label"></div></template>
-<style scoped>.welding-chart{width:100%;height:100%;min-height:240px;min-width:0}</style>
+<style scoped>.welding-chart{width:100%;height:100%;min-height:var(--chart-height);min-width:0}</style>

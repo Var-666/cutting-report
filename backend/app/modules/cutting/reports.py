@@ -80,6 +80,9 @@ class CuttingReportProvider:
         assert self.pipeline is not None
         bm_reports = ('leadership-range', 'workshop:source', 'equipment', 'energy:tasks', 'energy:range')
         schema_version = 2 if report_type in bm_reports and self.pipeline.query_service.ship_names is not None else 1
+        if report_type == 'leadership-range':
+            # Older snapshots omit the comparison used in the analysis version.
+            schema_version += 2
         return ReportKey(self.settings.device_id, report_type, query['start'], query['end'],
             {'payload': query}, self.source_identity(), schema_version)
 
@@ -94,7 +97,7 @@ class CuttingReportProvider:
         ranges = self.pipeline.range_service
         energy = self.pipeline.energy_period_service
         if report_type == 'leadership-range':
-            return to_primitive(ranges.leadership(start, end, force=True))
+            return to_primitive(ranges.leadership_with_comparison(start, end, force=True))
         if report_type == 'workshop:source':
             bundle = ranges.workshop_bundle(start, end, force=True)
             return TypeAdapter(QueryBundle).dump_python(bundle, mode='json')

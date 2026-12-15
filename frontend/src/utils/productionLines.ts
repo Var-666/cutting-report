@@ -30,6 +30,6 @@ export function lineHome(items: ProductionLine[], id: string) {
   return line?.home_path || lineTypes[selectedLineType(items, id)]?.home || '/admin/home'
 }
 
-export function routeLineType({ name, meta }: { name: RouteLocationNormalized['name'] | null; meta: RouteLocationNormalized['meta'] }) {
-  return name === 'cutting-dispatch' ? undefined : meta.line
+export function routeLineType({ meta }: { name: RouteLocationNormalized['name'] | null; meta: RouteLocationNormalized['meta'] }) {
+  return meta.line
 }

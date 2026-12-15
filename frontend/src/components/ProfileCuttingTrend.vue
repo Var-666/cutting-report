@@ -36,7 +36,7 @@ watch([() => props.appliedPeriod, pageCount], ([period, lastPage], [previousPeri
 
 <template>
   <ReportTrendPanel :title="title" :subtitle="hourly ? '按小时 · 北京时间' : '按天 · 北京时间'"
-    :chart-label="`${title}，${metric.name}`" :height="245" :show-chart="!dataVisible" :show-table="dataVisible" :loading="busy"
+    :chart-label="`${title}，${metric.name}`" :show-chart="!dataVisible" :show-table="dataVisible" :loading="busy"
     :has-data="hasData" :empty="!hasData" empty-title="暂无可绘制的数据"
     empty-message="可切换指标或选择其他统计区间。" retry-label="">
     <template #actions>
@@ -64,5 +64,4 @@ watch([() => props.appliedPeriod, pageCount], ([period, lastPage], [previousPeri
 <style scoped>
 .report-trend-panel{margin:0;min-width:0}
 .profile-trend-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-:deep(.report-trend-panel__chart){border:0;background:transparent}
 </style>

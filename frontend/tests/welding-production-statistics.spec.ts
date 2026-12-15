@@ -28,7 +28,7 @@ test('daily waiting KPI sums both devices regardless of report filters and hides
     return payload
   })
   const page = await open({ ...dates, project_no: 'P01' })
-  const card = page.wrapper.get('.welding-report-kpis article[aria-label="每日等待时长"]')
+  const card = page.wrapper.get('.welding-report-kpis [aria-label="每日等待时长"]')
   expect(getWeldingDailyWait).toHaveBeenCalledWith('weld-a', dates.end, expect.any(AbortSignal))
   expect(card.text()).toContain('9.50')
   expect(card.text()).toContain('2026年09月02日 · 2 台合计')
@@ -103,16 +103,16 @@ test('production cards and charts use interval statistics and stay tied to appli
     summary: { involved_part_count: 2, weld_length_m: 48, working_hours: 1.25, flat_length_m: 20, vertical_length_m: 24, unknown_length_m: 4 },
   }))
   const page = await open()
-  const cards = () => page.wrapper.findAll('.welding-report-kpis article').map(card => [
-    card.get('.welding-kpi-title').text(), card.get('strong').text(), card.find('.welding-kpi-value small').exists() ? card.get('.welding-kpi-value small').text() : '',
+  const cards = () => page.wrapper.findAll('.welding-report-kpis .home-kpi').map(card => [
+    card.get('.home-kpi__title').text(), card.get('.n-statistic-value, .metric-value').text().replaceAll(' ', ''),
   ])
-  const appliedCards = [['焊接长度', '48.0', 'm'], ['焊接时间', '1.3', 'h'], ['焊接件数', '2.0', '件'], ['每日等待时长', '待核实', '']]
+  const appliedCards = [['焊接件数', '2件'], ['焊接长度', '48.0m'], ['焊接时间', '1.3h'], ['每日等待时长', '待核实']]
   expect(cards()).toEqual(appliedCards)
   expect(page.button('查看趋势图')).toBeUndefined()
   expect(page.button('收起趋势图')).toBeUndefined()
   const [trend, process] = page.wrapper.findAllComponents(WeldingChart)
   expect(page.wrapper.findAll('h2').map(title => title.text())).toEqual([
-    '每日焊接趋势', '项目焊接产出', '焊接工艺长度占比', '焊接工件明细', '月度焊接汇总', '智能分析',
+    '每日焊接趋势', '项目焊接产出', '焊接工艺长度占比', '焊接工件明细', '近 12 个月生产统计', '智能分析',
   ])
   expect(chartOption(trend).series.map(series => [series.name, series.data])).toEqual([
     ['焊接长度', [0, 0, 0, 0, 0, 0, 18]],
@@ -149,7 +149,7 @@ test('production cards and charts use interval statistics and stay tied to appli
   expect(chartOption(trend).series[0].data.at(-1)).toBe(2)
   expect(cards()).toEqual(appliedCards)
   await page.submit()
-  expect(cards().map(([, value]) => value)).toEqual(['0.0', '0.0', '0.0', '待核实'])
+  expect(cards().map(([, value]) => value)).toEqual(['0件', '0.0m', '0.0h', '待核实'])
   expect(page.wrapper.text()).toContain('当前条件下暂无焊接工件')
   expect(page.wrapper.findAllComponents(WeldingChart)).toHaveLength(1)
   expect(chartOption(page.wrapper.getComponent(WeldingChart)).series[0].data).toEqual(Array(7).fill(0))
@@ -193,13 +193,13 @@ test('the daily chart stays on the latest seven days with yesterday restored in 
   ])
   expect(getWeeklyReport.mock.calls[0][1]).toMatchObject({ start: '2026-10-20', end: '2026-10-26', project_no: 'P01', device_no: '0' })
   const panel = page.wrapper.get('.production-trend')
-  expect(panel.text()).toContain('最近 7 天')
+  expect(panel.text()).toContain('最近 7 天 · 2026-10-20 至 2026-10-26')
   expect(page.wrapper.get('.welding-report-kpis').text()).toContain('4.0')
   const option = chartOption(panel.getComponent(WeldingChart))
   expect(option.xAxis.data).toEqual(['2026-10-20', '2026-10-21', '2026-10-22', '2026-10-23', '2026-10-24', '2026-10-25', '2026-10-26'])
   expect(option.xAxis.axisLabel.showMaxLabel).toBe(true)
   expect(option.series[0].data).toEqual([0, 14, 0, 0, 0, 0, 4])
-  expect(panel.text()).toContain('区间焊接件数 2')
+  expect(panel.text()).toContain('近七天焊接件数 2')
   await page.wrapper.get('button[aria-label="第 2 页"]').trigger('click')
   await flushPromises()
   expect(getWeeklyReport).toHaveBeenCalledOnce()
@@ -223,7 +223,7 @@ test('monthly chart and table share the same totals below the details and stay i
   getWeldingWorkpieces.mockImplementation(async (_kind, query) => data(query, `作业第 ${query.page} 页`))
   const page = await open({ start: '2026-09-30', end: '2026-10-02' })
   const panel = page.wrapper.get('.report-trend-panel--summary-rows')
-  expect(page.wrapper.findAll('h2').map(title => title.text()).slice(-3)).toEqual(['焊接工件明细', '月度焊接汇总', '智能分析'])
+  expect(page.wrapper.findAll('h2').map(title => title.text()).slice(-3)).toEqual(['焊接工件明细', '近 12 个月生产统计', '智能分析'])
   const monthlyTrend = panel.getComponent(WeldingChart)
   const option = monthlyTrend.props('option') as MonthlyChartOption
   expect(option.grid).toHaveLength(2)

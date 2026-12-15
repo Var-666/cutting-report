@@ -44,6 +44,7 @@ def test_alarm_contract_export_has_typed_json_responses_and_no_database_side_eff
 def contract_http(tmp_path, postgres_state):
     from tests.web_fixtures import embedded_app
     from fastapi.testclient import TestClient
+    from app.modules.alarms import routes as alarms
     from app.modules.automation import routes as automation
     from app.api import configuration, database
     from app.modules.reports import routes as reports
@@ -61,7 +62,7 @@ def contract_http(tmp_path, postgres_state):
     app = embedded_app(runtime.database_runtime.current_context.settings)
     app.state.runtime = runtime
     app.dependency_overrides[require_admin] = lambda: admin
-    for router in (database.router, automation.router, configuration.router, leadership.router, equipment.router, energy.router, reports.router, analysis.router):
+    for router in (database.router, alarms.router, automation.router, configuration.router, leadership.router, equipment.router, energy.router, reports.router, analysis.router):
         app.include_router(router)
 
     @app.middleware('http')
@@ -80,6 +81,62 @@ def check_contract(response, model):
     contract = ApiEnvelope[model].model_validate(raw)
     assert contract.model_dump(mode='json', exclude_unset=True) == raw
     return raw['data']
+
+
+def test_alarm_report_switch_persists_and_refreshes_cutters_at_operation_boundaries(contract_http):
+    from app.models.configuration_contracts import AlarmReportConfiguration
+    from tests.admin_configuration_fixtures import observe
+
+    client = contract_http
+    runtime = client.app.state.runtime
+    path = '/api/v1/configuration/alarm-reports'
+    assert check_contract(client.get(path), AlarmReportConfiguration) == {'enabled': True}
+    assert client.put(path, json={'enabled': 'false'}).status_code == 422
+    with runtime.configuration_runtime.acquire() as held:
+        for enabled in (False, True):
+            saved = client.put(path, json={'enabled': enabled})
+            assert check_contract(saved, AlarmReportConfiguration) == {'enabled': enabled}
+            assert check_contract(client.get(path), AlarmReportConfiguration) == {'enabled': enabled}
+            current = observe(runtime)
+            for key in ('Cutter01', 'Cutter02'):
+                monitor = current.lines[key].cutting().alarm_monitor_service
+                assert monitor.settings.alarm_report_enabled is enabled
+                assert held.services.lines[key].cutting().alarm_monitor_service.settings.alarm_report_enabled is True
+
+
+def test_delete_completed_alarm_report_is_device_scoped_and_keeps_incidents(contract_http):
+    from datetime import datetime
+    from tests.alarm_fixtures import TZ, alarm
+
+    client = contract_http
+    runtime = client.app.state.runtime
+    device = runtime.database_runtime.current_context.lines['Cutter01'].cutting()
+    repo = device.alarm_repository
+    now = datetime(2026, 10, 7, 9, tzinfo=TZ)
+    repo.initialize()
+    repo.ingest([{**alarm(1, start_time='2026-10-07 08:00:00'), 'machine_no': 'Cutter01'}],
+                now=now, cursor=1, debounce_minutes=10)
+    incident = repo.reports.list_unreported_incidents()[0]
+    repo.reports.reserve_report(proposed_report_id='r1', emission_key='key', machine_no='Cutter01',
+                                incident_ids=[incident['incident_id']], now=now.isoformat())
+    path = '/api/v1/alarms/reports/r1'
+    params = {'device_id': 'Cutter01'}
+    assert client.delete(path, params=params).status_code == 404
+    folder = device.settings.reports_dir / 'alarms'
+    folder.mkdir(parents=True, exist_ok=True)
+    for name in ('r1.pdf', 'r1.html', 'other.pdf'):
+        (folder / name).write_bytes(b'test')
+    repo.reports.complete_report('r1', analysis={}, html_relative_path='alarms/r1.html',
+                                 pdf_relative_path='alarms/r1.pdf', pdf_filename='r1.pdf', file_size=4,
+                                 sha256='test', model_status='model', completed_at=now.isoformat())
+    assert client.delete(path, params={'device_id': 'Cutter02'}).status_code == 404
+    assert client.get(path + '/pdf', params=params).content == b'test'
+    assert check_contract(client.delete(path, params=params), bool) is True
+    assert client.get(path + '/view', params=params).status_code == 404
+    assert {file.name for file in folder.iterdir()} == {'other.pdf'}
+    assert not repo.reports.list_reports() and not repo.reports.list_unreported_incidents()
+    assert repo.list_incidents(None)[0]['status'] == 'open'
+    assert not runtime.retention_service.has_pending_file_deletions()
 
 
 def test_configuration_and_automation_documented_responses_match_http_payloads(contract_http):

@@ -35,6 +35,7 @@ const testing = ref(false)
 const testResult = ref<ConnectionTestResult | null>(null)
 const testError = ref('')
 const configurationLine = ref('')
+const testSection = ref<HTMLElement | null>(null)
 const configurationLines = computed(() => deviceSelection.items.filter(line => line.type !== 'profile_cutting'))
 const canAddCutter03 = computed(() => configurationLines.value.some(line =>
   line.type === 'cutting' && line.id === 'Cutter02' && line.enabled) &&
@@ -346,7 +347,7 @@ async function selectConfigurationLine(id: string) {
 <template>
   <div class="management-page database-page">
   <ManagementPageHero title="数据库配置">
-    <template #actions><NTag size="small" :bordered="false" type="info">{{ connectionStatus }}</NTag></template>
+    <template #actions><NButton text type="primary" @click="testSection?.focus()">定位连接测试</NButton><NTag size="small" :bordered="false" type="info">{{ connectionStatus }}</NTag></template>
   </ManagementPageHero>
 
   <section class="panel saved-database-config">
@@ -391,7 +392,7 @@ async function selectConfigurationLine(id: string) {
     <div v-if="configurationError && !editor" class="inline-result error" role="alert"><strong>配置操作失败</strong><span>{{ configurationError }}，请检查连接参数后重试。</span></div>
   </section>
 
-  <NDrawer :show="Boolean(editor)" width="min(720px, 100vw)" :aria-label="editorTitle" :mask-closable="false" :close-on-esc="!configurationSaving" @update:show="shown => { if (!shown) closeEditor() }">
+  <NDrawer :show="Boolean(editor)" width="var(--database-drawer-width)" :aria-label="editorTitle" :mask-closable="false" :close-on-esc="!configurationSaving" @update:show="shown => { if (!shown) closeEditor() }">
     <NDrawerContent :title="editorTitle" :closable="!configurationSaving">
     <form v-if="editor" id="database-connection-form" @submit.prevent="saveEditor" @input.capture="editorDirty = true" @change.capture="editorDirty = true">
       <fieldset v-if="editor.key !== 'welding'" class="connection-editor-fields">
@@ -462,8 +463,8 @@ async function selectConfigurationLine(id: string) {
   <MagicBoxSettings />
   <DatabaseSourcesPanel @changed="loadDevices({ force: true, includeLines: true })" />
 
-  <section class="panel db-panel">
-    <div class="panel-title"><div><h2>连接测试</h2></div><p>只读连接测试 · 凭据仅用于本次测试</p></div>
+  <section ref="testSection" tabindex="-1" class="panel db-panel">
+    <div class="panel-title"><div><h2>连接测试</h2><small>{{ configurationLines.find(line => line.id === configurationLine)?.name }}</small></div><p>只读连接测试 · 凭据仅用于本次测试</p></div>
     <div class="connection-test-source"><label><span>数据库类型</span><AppSelect v-model="testSource" :disabled="testing" name="test_source"><option value="sqlserver">SQL Server</option><option value="welding">小组立焊接线 · MySQL</option></AppSelect></label></div>
     <form class="connection-form" @submit.prevent="runConnectionTest">
       <label><span>服务器地址</span><NInput v-model:value="activeTestConnection.host" :disabled="testing" name="test_host" required placeholder="例如：192.168.1.20…" autocomplete="off" spellcheck="false" :input-props="{ 'name': 'test_host', 'required': true, 'autocomplete': 'off', 'spellcheck': false }" /></label>
@@ -490,38 +491,38 @@ async function selectConfigurationLine(id: string) {
 </template>
 
 <style scoped>
-.configuration-target { display:flex; align-items:center; flex-wrap:wrap; gap:12px; padding:16px 24px; }
+.configuration-target { display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-3); padding:var(--space-4) var(--space-6); }
 .configuration-target>.app-select { width:220px; max-width:100%; }
 .configuration-target>span { color:var(--text-color-3); font-size:var(--font-auxiliary); }
 .database-page > .db-status-grid,
 .database-page > .global-error { margin-bottom:0; }
-.configuration-loading { padding:34px 24px; color:var(--muted); }
-.configuration-switches { display:flex; flex-wrap:wrap; align-items:flex-end; gap:22px; padding:20px 24px; border-bottom:1px solid var(--line); }
-.configuration-switches > label:first-child { min-width:190px; }.configuration-switches label > span,.connection-editor-fields label > span { display:block; margin-bottom:6px; color:var(--text-color-2); font-size:var(--font-auxiliary); font-weight:700; }
-.configuration-switches .check-label,.saved-connection-options .check-label { display:flex; align-items:center; gap:7px; }.configuration-switches .check-label span,.saved-connection-options .check-label span { margin:0; }
-.saved-connection-table { padding:16px 24px; }
-.connection-editor-fields { min-width:0; display:grid; grid-template-columns:minmax(0,1fr) 100px; gap:16px; margin:0; padding:0; border:0; }
+.configuration-loading { padding:34px var(--space-6); color:var(--muted); }
+.configuration-switches { display:flex; flex-wrap:wrap; align-items:flex-end; gap:var(--panel-stack-gap); padding:var(--space-5) var(--space-6); border-bottom:var(--border-width) solid var(--line); }
+.configuration-switches > label:first-child { min-width:190px; }.configuration-switches label > span,.connection-editor-fields label > span { display:block; margin-bottom:var(--form-label-gap); color:var(--text-color-2); font-size:var(--font-auxiliary); font-weight:700; }
+.configuration-switches .check-label,.saved-connection-options .check-label { display:flex; align-items:center; gap:var(--gap-action); }.configuration-switches .check-label span,.saved-connection-options .check-label span { margin:0; }
+.saved-connection-table { padding:var(--space-4) var(--space-6); }
+.connection-editor-fields { min-width:0; display:grid; grid-template-columns:minmax(0,1fr) 100px; gap:var(--space-4); margin:0; padding:0; border:0; }
 .connection-editor-fields > label { min-width:0; }
 .connection-editor-fields > label:nth-of-type(n+3),.saved-connection-options { grid-column:1/-1; }
-.saved-connection-options { display:flex; flex-wrap:wrap; gap:12px; padding-top:4px; }
-.connection-editor-actions { display:flex; justify-content:flex-end; gap:8px; margin-top:24px; }
+.saved-connection-options { display:flex; flex-wrap:wrap; gap:var(--space-3); padding-top:var(--space-1); }
+.connection-editor-actions { display:flex; justify-content:flex-end; gap:var(--space-2); margin-top:var(--space-6); }
 .connection-editor-error { color:rgb(var(--error-color)); font-size:var(--font-auxiliary); }
-@media(max-width:560px) { .saved-connection-table { padding:16px; }.connection-editor-fields { grid-template-columns:minmax(0,1fr); } }
-.configuration-actions { display:flex; align-items:center; justify-content:space-between; gap:20px; padding:0 24px 24px; }.configuration-actions > span { color:var(--muted); font-size:var(--font-auxiliary); }
-.database-source-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; padding:20px 24px 24px; }
+@media(max-width:560px) { .saved-connection-table { padding:var(--space-4); }.connection-editor-fields { grid-template-columns:minmax(0,1fr); } }
+.configuration-actions { display:flex; align-items:center; justify-content:space-between; gap:var(--space-5); padding:0 var(--space-6) var(--space-6); }.configuration-actions > span { color:var(--muted); font-size:var(--font-auxiliary); }
+.database-source-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--inset-compact); padding:var(--space-5) var(--space-6) var(--space-6); }
 .database-source-list--welding { grid-template-columns:1fr; }
-.connection-test-source { padding:20px 24px 0; }
+.connection-test-source { padding:var(--space-5) var(--space-6) 0; }
 .connection-test-source label { display:block; max-width:320px; }
-.connection-test-source label > span { display:block; margin-bottom:6px; color:var(--text-color-2); font-size:var(--font-auxiliary); font-weight:700; }
-.connection-test-note { margin:0 24px 16px; color:var(--text-color-3); font-size:var(--font-auxiliary); line-height:1.6; }
-.database-source-list article { min-width:0; padding:16px; border:1px solid var(--theme-border-color); background:rgb(var(--info-color) / .1); }
-.database-source-list article > div { display:flex; align-items:center; justify-content:space-between; gap:10px; }
-.database-source-list strong { color:var(--navy); font-size:13px; }
-.database-source-list article > div > span { padding:3px 7px; border-radius:999px; font-size:var(--font-auxiliary); white-space:nowrap; }
+.connection-test-source label > span { display:block; margin-bottom:var(--form-label-gap); color:var(--text-color-2); font-size:var(--font-auxiliary); font-weight:700; }
+.connection-test-note { margin:0 var(--space-6) var(--space-4); color:var(--text-color-3); font-size:var(--font-auxiliary); line-height:1.6; }
+.database-source-list article { min-width:0; padding:var(--space-4); border:var(--border-width) solid var(--theme-border-color); background:rgb(var(--info-color) / .1); }
+.database-source-list article > div { display:flex; align-items:center; justify-content:space-between; gap:var(--gap-content); }
+.database-source-list strong { color:var(--navy); font-size:var(--font-body); }
+.database-source-list article > div > span { padding:3px 7px; border-radius:var(--radius-pill); font-size:var(--font-auxiliary); white-space:nowrap; }
 .database-source-list .ready { color:rgb(var(--success-color)); background:rgb(var(--success-color) / .1); }
 .database-source-list .muted { color:var(--text-color-2); background:rgb(var(--warning-color) / .1); }
-.database-source-list dl { margin:14px 0 10px; }
-.database-source-list dl div { display:grid; grid-template-columns:58px minmax(0,1fr); gap:8px; padding:5px 0; border-top:1px solid var(--theme-border-color); font-size:var(--font-auxiliary); }
+.database-source-list dl { margin:var(--inset-compact) 0 var(--gap-content); }
+.database-source-list dl div { display:grid; grid-template-columns:58px minmax(0,1fr); gap:var(--space-2); padding:5px 0; border-top:var(--border-width) solid var(--theme-border-color); font-size:var(--font-auxiliary); }
 .database-source-list dt { color:var(--muted); }.database-source-list dd { overflow:hidden; margin:0; color:var(--text-color-2); text-overflow:ellipsis; white-space:nowrap; }
 .database-source-list small { color:var(--text-color-3); line-height:1.5; }.database-source-list .source-warning { color:rgb(var(--warning-color)); }
 @media (max-width:900px) { .database-source-list { grid-template-columns:1fr; }.configuration-switches,.configuration-actions { align-items:stretch; flex-direction:column; } }

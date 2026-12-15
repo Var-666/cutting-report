@@ -1,0 +1,809 @@
+﻿域,类别,原值,属性,文件,行,选择器或类,来源,层级,保留依据,原样保留项上轮行号
+分析附件,间距,20px,margin-top,backend/app/templates/analysis_cards.css.j2,28,.analysis-layout,CSS,业务,分析附件独立模板，保留版心、信息层级及业务色,28
+分析附件,颜色,#d0d7e3,border,backend/app/templates/analysis_cards.css.j2,29,.analysis-layout,CSS,业务,分析附件独立输出，保留局部边线、投影或插图对比度,29
+分析附件,颜色,#e1e6ef,border-bottom,backend/app/templates/analysis_cards.css.j2,33,.analysis-layout .analysis-head,CSS,业务,分析附件独立输出，保留局部边线、投影或插图对比度,33
+分析附件,尺寸,999px,border-radius,backend/app/templates/analysis_cards.css.j2,38,.analysis-layout .analysis-mode,CSS,业务,分析附件独立模板，保留版心、信息层级及业务色,38
+分析附件,颜色,#bfe5ce,border,backend/app/templates/analysis_cards.css.j2,41,.analysis-layout .analysis-mode.model,CSS,业务,分析附件独立输出，保留局部边线、投影或插图对比度,41
+分析附件,颜色,#eaf7ef,background,backend/app/templates/analysis_cards.css.j2,41,.analysis-layout .analysis-mode.model,CSS,业务,分析附件独立输出，保留渐变、强调色及系列区分,41
+分析附件,颜色,#176540,color,backend/app/templates/analysis_cards.css.j2,41,.analysis-layout .analysis-mode.model,CSS,业务,分析附件独立输出，保留渐变、强调色及系列区分,41
+分析附件,颜色,#9bd3b1,border-left,backend/app/templates/analysis_cards.css.j2,42,.analysis-mode small,CSS,业务,分析附件独立输出，保留局部边线、投影或插图对比度,42
+分析附件,尺寸,1px,box-shadow,backend/app/templates/analysis_cards.css.j2,46,".analysis-layout .analysis-fact,.analysis-layout .analysis-records",CSS,业务,分析附件独立模板，保留版心、信息层级及业务色,46
+分析附件,尺寸,4px,box-shadow,backend/app/templates/analysis_cards.css.j2,46,".analysis-layout .analysis-fact,.analysis-layout .analysis-records",CSS,业务,分析附件独立模板，保留版心、信息层级及业务色,46
+分析附件,颜色,"rgba(60,70,120,.12)",box-shadow,backend/app/templates/analysis_cards.css.j2,46,".analysis-layout .analysis-fact,.analysis-layout .analysis-records",CSS,业务,分析附件独立输出，保留局部边线、投影或插图对比度,46
+分析附件,颜色,#c9d6ff,border-color,backend/app/templates/analysis_cards.css.j2,48,.analysis-layout .analysis-banner,CSS,业务,分析附件独立输出，保留局部边线、投影或插图对比度,48
+分析附件,间距,9px,padding-left,backend/app/templates/analysis_cards.css.j2,55,".analysis-banner h3,.analysis-subheading",CSS,业务,分析附件独立模板，保留版心、信息层级及业务色,55
+分析附件,尺寸,4px,border-left,backend/app/templates/analysis_cards.css.j2,55,".analysis-banner h3,.analysis-subheading",CSS,业务,分析附件独立模板，保留版心、信息层级及业务色,55
+分析附件,字号,20px,font-size,backend/app/templates/analysis_cards.css.j2,56,.analysis-banner h3,CSS,业务,分析附件独立模板，保留版心、信息层级及业务色,56
+分析附件,间距,23px,padding-left,backend/app/templates/analysis_cards.css.j2,58,.analysis-summary,CSS,业务,分析附件独立模板，保留版心、信息层级及业务色,58
+分析附件,尺寸,160px,grid-template-columns,backend/app/templates/analysis_cards.css.j2,61,.analysis-layout .analysis-facts,CSS,业务,分析附件独立模板，保留版心、信息层级及业务色,61
+分析附件,字号,23px,font-size,backend/app/templates/analysis_cards.css.j2,64,.analysis-layout .analysis-fact strong,CSS,业务,分析附件独立模板，保留版心、信息层级及业务色,64
+分析附件,尺寸,8px,border-radius,backend/app/templates/analysis_cards.css.j2,67,.analysis-metric-icon,CSS,业务,分析附件独立模板，保留版心、信息层级及业务色,67
+分析附件,尺寸,20px,border-radius,backend/app/templates/analysis_cards.css.j2,71,.analysis-metric-foot .analysis-note,CSS,业务,分析附件独立模板，保留版心、信息层级及业务色,71
+分析附件,颜色,#f1f3f8,background,backend/app/templates/analysis_cards.css.j2,71,.analysis-metric-foot .analysis-note,CSS,业务,分析附件独立输出，保留渐变、强调色及系列区分,71
+分析附件,颜色,#b42318,color,backend/app/templates/analysis_cards.css.j2,73,.analysis-metric-foot .down,CSS,业务,分析附件独立输出，保留渐变、强调色及系列区分,73
+分析附件,尺寸,64px,width,backend/app/templates/analysis_cards.css.j2,74,.analysis-sparkline,CSS,业务,分析附件独立模板，保留版心、信息层级及业务色,74
+分析附件,尺寸,23px,height,backend/app/templates/analysis_cards.css.j2,74,.analysis-sparkline,CSS,业务,分析附件独立模板，保留版心、信息层级及业务色,74
+分析附件,尺寸,4px,border-radius,backend/app/templates/analysis_cards.css.j2,95,.analysis-card-status,CSS,业务,分析附件独立模板，保留版心、信息层级及业务色,95
+分析附件,颜色,#231800,color,backend/app/templates/analysis_cards.css.j2,98,.analysis-card.period .analysis-card-status,CSS,业务,分析附件独立输出，保留渐变、强调色及系列区分,98
+分析附件,颜色,#f0f4ff,background,backend/app/templates/analysis_cards.css.j2,101,.analysis-layout .analysis-card .analysis-links,CSS,业务,分析附件独立输出，保留渐变、强调色及系列区分,101
+分析附件,尺寸,760px,min-width,backend/app/templates/analysis_cards.css.j2,106,.analysis-records table,CSS,业务,分析附件独立模板，保留版心、信息层级及业务色,106
+分析附件,颜色,#f2f4f8,background,backend/app/templates/analysis_cards.css.j2,108,.analysis-records th,CSS,业务,分析附件独立输出，保留渐变、强调色及系列区分,108
+分析附件,尺寸,5px,border-radius,backend/app/templates/analysis_cards.css.j2,109,.analysis-record-label,CSS,业务,分析附件独立模板，保留版心、信息层级及业务色,109
+分析附件,字号,16pt,font-size,backend/app/templates/analysis_cards.css.j2,131,.analysis-layout .analysis-fact strong,CSS,业务,打印纸张、分页或印刷字级,131
+分析附件,间距,9px,padding,backend/app/templates/analysis_cards.css.j2,132,.analysis-layout .analysis-records,CSS,业务,分析附件独立模板，保留版心、信息层级及业务色,132
+综合,字号,16px,font,backend/app/templates/comprehensive_report.css.j2,46,body,CSS,业务,综合独立模板，保留版心、信息层级及业务色,46
+综合,尺寸,1200px,max-width,backend/app/templates/comprehensive_report.css.j2,47,main,CSS,业务,综合独立模板，保留版心、信息层级及业务色,47
+综合,尺寸,190px,background,backend/app/templates/comprehensive_report.css.j2,47,main,CSS,业务,综合独立模板，保留版心、信息层级及业务色,47
+综合,颜色,#F5F7FA,background,backend/app/templates/comprehensive_report.css.j2,47,main,CSS,业务,综合独立输出，保留渐变、强调色及系列区分,47
+综合,颜色,#F3F5F9,background,backend/app/templates/comprehensive_report.css.j2,47,main,CSS,业务,综合独立输出，保留渐变、强调色及系列区分,47
+综合,间距,26px,padding,backend/app/templates/comprehensive_report.css.j2,49,.sc-header,CSS,业务,综合独立模板，保留版心、信息层级及业务色,49
+综合,间距,28px,padding,backend/app/templates/comprehensive_report.css.j2,49,.sc-header,CSS,业务,综合独立模板，保留版心、信息层级及业务色,49
+综合,颜色,#F2F4F8,background,backend/app/templates/comprehensive_report.css.j2,49,.sc-header,CSS,业务,综合独立输出，保留渐变、强调色及系列区分,49
+综合,颜色,#000,mask-image,backend/app/templates/comprehensive_report.css.j2,51,.sc-cover,CSS,业务,综合独立输出，保留局部边线、投影或插图对比度,51
+综合,字号,18px,font-size,backend/app/templates/comprehensive_report.css.j2,52,.industrial-brand,CSS,业务,综合独立模板，保留版心、信息层级及业务色,52
+综合,尺寸,24px,height,backend/app/templates/comprehensive_report.css.j2,53,.industrial-logo,CSS,业务,综合独立模板，保留版心、信息层级及业务色,53
+综合,尺寸,6px,width,backend/app/templates/comprehensive_report.css.j2,54,.industrial-logo i,CSS,业务,综合独立模板，保留版心、信息层级及业务色,54
+综合,尺寸,2px,border-radius,backend/app/templates/comprehensive_report.css.j2,54,.industrial-logo i,CSS,业务,综合独立模板，保留版心、信息层级及业务色,54
+综合,颜色,#2687FE,background,backend/app/templates/comprehensive_report.css.j2,54,.industrial-logo i,CSS,业务,综合独立输出，保留渐变、强调色及系列区分,54
+综合,尺寸,11px,height,backend/app/templates/comprehensive_report.css.j2,54,.industrial-logo i,CSS,业务,综合独立模板，保留版心、信息层级及业务色,54
+综合,尺寸,18px,height,backend/app/templates/comprehensive_report.css.j2,55,.industrial-logo i:nth-child(2),CSS,业务,综合独立模板，保留版心、信息层级及业务色,55
+综合,间距,1px,padding,backend/app/templates/comprehensive_report.css.j2,57,.industrial-brand-tag,CSS,业务,综合独立模板，保留版心、信息层级及业务色,57
+综合,字号,42px,font-size,backend/app/templates/comprehensive_report.css.j2,58,h1,CSS,业务,综合独立模板，保留版心、信息层级及业务色,58
+综合,间距,24px,margin,backend/app/templates/comprehensive_report.css.j2,58,h1,CSS,业务,综合独立模板，保留版心、信息层级及业务色,58
+综合,尺寸,10px,border-radius,backend/app/templates/comprehensive_report.css.j2,68,.sc-card,CSS,业务,综合独立模板，保留版心、信息层级及业务色,68
+综合,颜色,#e0e5ef,border,backend/app/templates/comprehensive_report.css.j2,68,.sc-card,CSS,业务,综合独立输出，保留局部边线、投影或插图对比度,68
+综合,尺寸,2px,box-shadow,backend/app/templates/comprehensive_report.css.j2,68,.sc-card,CSS,业务,综合独立模板，保留版心、信息层级及业务色,68
+综合,尺寸,6px,box-shadow,backend/app/templates/comprehensive_report.css.j2,68,.sc-card,CSS,业务,综合独立模板，保留版心、信息层级及业务色,68
+综合,颜色,#2c456b0a,box-shadow,backend/app/templates/comprehensive_report.css.j2,68,.sc-card,CSS,业务,综合独立输出，保留局部边线、投影或插图对比度,68
+综合,尺寸,126px,min-height,backend/app/templates/comprehensive_report.css.j2,71,.sc-kpi,CSS,业务,综合独立模板，保留版心、信息层级及业务色,71
+综合,间距,19px,padding,backend/app/templates/comprehensive_report.css.j2,71,.sc-kpi,CSS,业务,综合独立模板，保留版心、信息层级及业务色,71
+综合,颜色,#696D7E,color,backend/app/templates/comprehensive_report.css.j2,73,.sc-kpi .analysis-metric-icon,CSS,业务,综合独立输出，保留渐变、强调色及系列区分,73
+综合,尺寸,.25px,transform,backend/app/templates/comprehensive_report.css.j2,75,.sc-kpi .analysis-metric-icon svg,CSS,业务,综合独立模板，保留版心、信息层级及业务色,75
+综合,尺寸,.75px,transform,backend/app/templates/comprehensive_report.css.j2,76,.sc-kpi-cut .analysis-metric-icon svg,CSS,业务,综合独立模板，保留版心、信息层级及业务色,76
+综合,尺寸,-.33px,transform,backend/app/templates/comprehensive_report.css.j2,77,.sc-kpi-duration .analysis-metric-icon svg,CSS,业务,综合独立模板，保留版心、信息层级及业务色,77
+综合,字号,3.4vw,font-size,backend/app/templates/comprehensive_report.css.j2,78,.sc-kpi p,CSS,业务,综合独立模板，保留版心、信息层级及业务色,78
+综合,字号,36px,font-size,backend/app/templates/comprehensive_report.css.j2,78,.sc-kpi p,CSS,业务,综合独立模板，保留版心、信息层级及业务色,78
+综合,间距,-.023em,letter-spacing,backend/app/templates/comprehensive_report.css.j2,78,.sc-kpi p,CSS,业务,综合独立模板，保留版心、信息层级及业务色,78
+综合,字号,.58em,font-size,backend/app/templates/comprehensive_report.css.j2,79,".sc-kpi small, .sc-production small, .sc-periods small",CSS,业务,综合独立模板，保留版心、信息层级及业务色,79
+综合,字号,26px,font-size,backend/app/templates/comprehensive_report.css.j2,90,.sc-device h3,CSS,业务,综合独立模板，保留版心、信息层级及业务色,90
+综合,间距,13px,gap,backend/app/templates/comprehensive_report.css.j2,92,.sc-production,CSS,业务,综合独立模板，保留版心、信息层级及业务色,92
+综合,间距,17px,margin-bottom,backend/app/templates/comprehensive_report.css.j2,92,.sc-production,CSS,业务,综合独立模板，保留版心、信息层级及业务色,92
+综合,字号,28px,font-size,backend/app/templates/comprehensive_report.css.j2,93,.sc-production > div:first-child strong,CSS,业务,综合独立模板，保留版心、信息层级及业务色,93
+综合,字号,4.2cqw,font-size,backend/app/templates/comprehensive_report.css.j2,93,.sc-production > div:first-child strong,CSS,业务,综合独立模板，保留版心、信息层级及业务色,93
+综合,字号,43px,font-size,backend/app/templates/comprehensive_report.css.j2,93,.sc-production > div:first-child strong,CSS,业务,综合独立模板，保留版心、信息层级及业务色,93
+综合,间距,-.025em,letter-spacing,backend/app/templates/comprehensive_report.css.j2,93,.sc-production > div:first-child strong,CSS,业务,综合独立模板，保留版心、信息层级及业务色,93
+综合,间距,1px,padding,backend/app/templates/comprehensive_report.css.j2,94,.sc-comparison,CSS,业务,综合独立模板，保留版心、信息层级及业务色,94
+综合,间距,1px,padding,backend/app/templates/comprehensive_report.css.j2,94,.sc-comparison,CSS,业务,综合独立模板，保留版心、信息层级及业务色,94
+综合,字号,.98em,font-size,backend/app/templates/comprehensive_report.css.j2,98,.sc-delta,CSS,业务,综合独立模板，保留版心、信息层级及业务色,98
+综合,颜色,#FEDEDE,background,backend/app/templates/comprehensive_report.css.j2,102,.sc-comparison .sc-favorable,CSS,业务,综合独立输出，保留渐变、强调色及系列区分,102
+综合,颜色,#EDFAEA,background,backend/app/templates/comprehensive_report.css.j2,103,.sc-comparison .sc-unfavorable,CSS,业务,综合独立输出，保留渐变、强调色及系列区分,103
+综合,颜色,#F0F2F7,background,backend/app/templates/comprehensive_report.css.j2,104,".sc-metrics, .sc-periods",CSS,业务,综合独立输出，保留渐变、强调色及系列区分,104
+综合,字号,18px,font-size,backend/app/templates/comprehensive_report.css.j2,111,.sc-metrics strong,CSS,业务,综合独立模板，保留版心、信息层级及业务色,111
+综合,字号,11px,font-size,backend/app/templates/comprehensive_report.css.j2,112,.sc-metrics span small,CSS,业务,综合独立模板，保留版心、信息层级及业务色,112
+综合,间距,9px,gap,backend/app/templates/comprehensive_report.css.j2,116,.sc-comparison,CSS,业务,综合独立模板，保留版心、信息层级及业务色,116
+综合,字号,16px,font-size,backend/app/templates/comprehensive_report.css.j2,119,.sc-metrics strong,CSS,业务,综合独立模板，保留版心、信息层级及业务色,119
+综合,间距,17px,padding,backend/app/templates/comprehensive_report.css.j2,121,.sc-chart,CSS,业务,综合独立模板，保留版心、信息层级及业务色,121
+综合,间距,15px,padding,backend/app/templates/comprehensive_report.css.j2,121,.sc-chart,CSS,业务,综合独立模板，保留版心、信息层级及业务色,121
+综合,字号,19px,font-size,backend/app/templates/comprehensive_report.css.j2,125,.sc-chart h3,CSS,业务,综合独立模板，保留版心、信息层级及业务色,125
+综合,尺寸,230px,height,backend/app/templates/comprehensive_report.css.j2,126,.chart,CSS,业务,综合独立模板，保留版心、信息层级及业务色,126
+综合,尺寸,685px,min-width,backend/app/templates/comprehensive_report.css.j2,128,.sc-table table,CSS,业务,综合独立模板，保留版心、信息层级及业务色,128
+综合,间距,9px,padding,backend/app/templates/comprehensive_report.css.j2,136,.sc-pending,CSS,业务,综合独立模板，保留版心、信息层级及业务色,136
+综合,间距,17px,padding,backend/app/templates/comprehensive_report.css.j2,137,.sc-empty,CSS,业务,综合独立模板，保留版心、信息层级及业务色,137
+综合,尺寸,155px,grid-template-columns,backend/app/templates/comprehensive_report.css.j2,138,.sc-analysis,CSS,业务,综合独立模板，保留版心、信息层级及业务色,138
+综合,间距,22px,padding,backend/app/templates/comprehensive_report.css.j2,138,.sc-analysis,CSS,业务,综合独立模板，保留版心、信息层级及业务色,138
+综合,间距,24px,padding-left,backend/app/templates/comprehensive_report.css.j2,139,.sc-analysis-content,CSS,业务,综合独立模板，保留版心、信息层级及业务色,139
+综合,间距,13px,padding-left,backend/app/templates/comprehensive_report.css.j2,142,.sc-analysis-grid > div:not(:first-child),CSS,业务,综合独立模板，保留版心、信息层级及业务色,142
+综合,字号,15px,font-size,backend/app/templates/comprehensive_report.css.j2,144,.sc-analysis-grid p,CSS,业务,综合独立模板，保留版心、信息层级及业务色,144
+综合,间距,5px,margin-top,backend/app/templates/comprehensive_report.css.j2,146,.sc-analysis-grid p + p,CSS,业务,综合独立模板，保留版心、信息层级及业务色,146
+综合,尺寸,146px,width,backend/app/templates/comprehensive_report.css.j2,147,.sc-ai,CSS,业务,综合独立模板，保留版心、信息层级及业务色,147
+综合,尺寸,7px,filter,backend/app/templates/comprehensive_report.css.j2,148,.sc-ai svg,CSS,业务,综合独立模板，保留版心、信息层级及业务色,148
+综合,尺寸,8px,filter,backend/app/templates/comprehensive_report.css.j2,148,.sc-ai svg,CSS,业务,综合独立模板，保留版心、信息层级及业务色,148
+综合,颜色,#89B5F448,filter,backend/app/templates/comprehensive_report.css.j2,148,.sc-ai svg,CSS,业务,综合独立输出，保留局部边线、投影或插图对比度,148
+综合,字号,33px,font-size,backend/app/templates/comprehensive_report.css.j2,149,.sc-ai > span,CSS,业务,综合独立模板，保留版心、信息层级及业务色,149
+综合,间距,22px,padding-block,backend/app/templates/comprehensive_report.css.j2,157,.sc-header,CSS,业务,综合独立模板，保留版心、信息层级及业务色,157
+综合,颜色,#000,mask-image,backend/app/templates/comprehensive_report.css.j2,158,.sc-cover,CSS,业务,综合独立输出，保留局部边线、投影或插图对比度,158
+综合,字号,32px,font-size,backend/app/templates/comprehensive_report.css.j2,159,.sc-header h1,CSS,业务,综合独立模板，保留版心、信息层级及业务色,159
+综合,字号,21px,font-size,backend/app/templates/comprehensive_report.css.j2,160,.sc-section h2,CSS,业务,综合独立模板，保留版心、信息层级及业务色,160
+综合,尺寸,105px,min-height,backend/app/templates/comprehensive_report.css.j2,162,.sc-kpi,CSS,业务,综合独立模板，保留版心、信息层级及业务色,162
+综合,字号,21px,font-size,backend/app/templates/comprehensive_report.css.j2,164,.sc-kpi p,CSS,业务,综合独立模板，保留版心、信息层级及业务色,164
+综合,间距,-8px,margin-top,backend/app/templates/comprehensive_report.css.j2,184,.sc-detail-nav,CSS,业务,综合独立模板，保留版心、信息层级及业务色,184
+综合,尺寸,120px,width,backend/app/templates/comprehensive_report.css.j2,187,.sc-detail-nav a,CSS,业务,综合独立模板，保留版心、信息层级及业务色,187
+综合,尺寸,40px,min-height,backend/app/templates/comprehensive_report.css.j2,187,.sc-detail-nav a,CSS,业务,综合独立模板，保留版心、信息层级及业务色,187
+综合,颜色,#EAF1FF,background,backend/app/templates/comprehensive_report.css.j2,193,".sc-detail-nav a:hover, .sc-detail-nav a:focus-visible",CSS,业务,综合独立输出，保留渐变、强调色及系列区分,193
+综合,间距,64px,scroll-margin-top,backend/app/templates/comprehensive_report.css.j2,195,.sc-detail-view,CSS,业务,综合独立模板，保留版心、信息层级及业务色,195
+综合,颜色,#F0F4FC,background,backend/app/templates/comprehensive_report.css.j2,199,.sc-device-analysis,CSS,业务,综合独立输出，保留渐变、强调色及系列区分,199
+综合,颜色,#1F2225,color,backend/app/templates/comprehensive_report.css.j2,215,":is(.sc-table, .sc-detail-table) table",CSS,业务,综合独立输出，保留渐变、强调色及系列区分,215
+综合,尺寸,40px,height,backend/app/templates/comprehensive_report.css.j2,220,":is(.sc-table, .sc-detail-table) th",CSS,业务,综合独立模板，保留版心、信息层级及业务色,220
+综合,尺寸,44px,height,backend/app/templates/comprehensive_report.css.j2,221,":is(.sc-table, .sc-detail-table) td",CSS,业务,综合独立模板，保留版心、信息层级及业务色,221
+综合,尺寸,484px,max-height,backend/app/templates/comprehensive_report.css.j2,225,.sc-detail-table,CSS,业务,综合独立模板，保留版心、信息层级及业务色,225
+综合,尺寸,62vh,max-height,backend/app/templates/comprehensive_report.css.j2,225,.sc-detail-table,CSS,业务,综合独立模板，保留版心、信息层级及业务色,225
+综合,尺寸,8px,border-radius,backend/app/templates/comprehensive_report.css.j2,225,.sc-detail-table,CSS,业务,综合独立模板，保留版心、信息层级及业务色,225
+综合,尺寸,360px,max-width,backend/app/templates/comprehensive_report.css.j2,227,".sc-detail-table :is(th, td)",CSS,业务,综合独立模板，保留版心、信息层级及业务色,227
+综合,尺寸,68vw,max-width,backend/app/templates/comprehensive_report.css.j2,227,".sc-detail-table :is(th, td)",CSS,业务,综合独立模板，保留版心、信息层级及业务色,227
+综合,尺寸,1px,box-shadow,backend/app/templates/comprehensive_report.css.j2,229,".sc-detail-table :is(th, td):first-child",CSS,业务,综合独立模板，保留版心、信息层级及业务色,229
+综合,尺寸,220px,max-width,backend/app/templates/comprehensive_report.css.j2,231,.sc-detail-table td:first-child,CSS,业务,综合独立模板，保留版心、信息层级及业务色,231
+综合,尺寸,42vw,max-width,backend/app/templates/comprehensive_report.css.j2,231,.sc-detail-table td:first-child,CSS,业务,综合独立模板，保留版心、信息层级及业务色,231
+综合,尺寸,36px,min-height,backend/app/templates/comprehensive_report.css.j2,236,.sc-task-pagination button,CSS,业务,综合独立模板，保留版心、信息层级及业务色,236
+综合,颜色,#727985,color,backend/app/templates/comprehensive_report.css.j2,237,.sc-task-pagination button:disabled,CSS,业务,综合独立输出，保留渐变、强调色及系列区分,237
+工业报表,颜色,#eaf0fa,background,backend/app/templates/industrial_report.css.j2,33,body.industrial-report,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,33
+工业报表,尺寸,64px,min-height,backend/app/templates/industrial_report.css.j2,36,.industrial-brand,CSS,业务,工业报表独立模板，保留版心、信息层级及业务色,36
+工业报表,间距,28px,padding,backend/app/templates/industrial_report.css.j2,36,.industrial-brand,CSS,业务,工业报表独立模板，保留版心、信息层级及业务色,36
+工业报表,颜色,#022957,background,backend/app/templates/industrial_report.css.j2,36,.industrial-brand,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,36
+工业报表,颜色,#093f78,background,backend/app/templates/industrial_report.css.j2,36,.industrial-brand,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,36
+工业报表,颜色,#032e60,background,backend/app/templates/industrial_report.css.j2,36,.industrial-brand,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,36
+工业报表,字号,18px,font-size,backend/app/templates/industrial_report.css.j2,37,.industrial-brand strong,CSS,业务,工业报表独立模板，保留版心、信息层级及业务色,37
+工业报表,间距,.5px,letter-spacing,backend/app/templates/industrial_report.css.j2,37,.industrial-brand strong,CSS,业务,工业报表独立模板，保留版心、信息层级及业务色,37
+工业报表,间距,4px,gap,backend/app/templates/industrial_report.css.j2,38,.industrial-logo,CSS,业务,工业报表独立模板，保留版心、信息层级及业务色,38
+工业报表,尺寸,32px,height,backend/app/templates/industrial_report.css.j2,38,.industrial-logo,CSS,业务,工业报表独立模板，保留版心、信息层级及业务色,38
+工业报表,尺寸,6px,width,backend/app/templates/industrial_report.css.j2,38,.industrial-logo i,CSS,业务,工业报表独立模板，保留版心、信息层级及业务色,38
+工业报表,尺寸,12px,height,backend/app/templates/industrial_report.css.j2,38,.industrial-logo i,CSS,业务,工业报表独立模板，保留版心、信息层级及业务色,38
+工业报表,颜色,#10ccdf,background,backend/app/templates/industrial_report.css.j2,38,.industrial-logo i,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,38
+工业报表,尺寸,20px,height,backend/app/templates/industrial_report.css.j2,38,.industrial-logo i:nth-child(2),CSS,业务,工业报表独立模板，保留版心、信息层级及业务色,38
+工业报表,颜色,#c6f7ff,color,backend/app/templates/industrial_report.css.j2,39,.industrial-brand-tag,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,39
+工业报表,字号,12px,font-size,backend/app/templates/industrial_report.css.j2,39,.industrial-brand-tag,CSS,业务,工业报表独立模板，保留版心、信息层级及业务色,39
+工业报表,尺寸,42mm,height,backend/app/templates/industrial_report.css.j2,41,.chart,CSS,业务,打印纸张、分页或印刷字级,41
+工业报表,颜色,#eef5ff,background,backend/app/templates/industrial_report.css.j2,44,.chart-title,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,44
+工业报表,间距,1.3mm,padding,backend/app/templates/industrial_report.css.j2,49,.lp-attention-badge,CSS,业务,打印纸张、分页或印刷字级,49
+工业报表,尺寸,25mm,min-height,backend/app/templates/industrial_report.css.j2,51,.empty,CSS,业务,打印纸张、分页或印刷字级,51
+工业报表,间距,6mm,padding,backend/app/templates/industrial_report.css.j2,51,.empty,CSS,业务,打印纸张、分页或印刷字级,51
+工业报表,颜色,#f2f6ff,background,backend/app/templates/industrial_report.css.j2,51,.empty,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,51
+工业报表,间距,.6mm,padding,backend/app/templates/industrial_report.css.j2,58,".leadership-print th,.leadership-print td",CSS,业务,打印纸张、分页或印刷字级,58
+工业报表,颜色,#e2eafa,border-bottom,backend/app/templates/industrial_report.css.j2,58,".leadership-print th,.leadership-print td",CSS,业务,工业报表独立输出，保留局部边线、投影或插图对比度,58
+工业报表,颜色,#155da9,background,backend/app/templates/industrial_report.css.j2,59,.leadership-print thead th,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,59
+工业报表,颜色,#073d7d,background,backend/app/templates/industrial_report.css.j2,59,.leadership-print thead th,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,59
+工业报表,颜色,#72a6ed,border-top,backend/app/templates/industrial_report.css.j2,62,.leadership-print tfoot th,CSS,业务,工业报表独立输出，保留局部边线、投影或插图对比度,62
+工业报表,颜色,#d9eaff,background,backend/app/templates/industrial_report.css.j2,62,.leadership-print tfoot th,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,62
+工业报表,颜色,#0043bb,color,backend/app/templates/industrial_report.css.j2,62,.leadership-print tfoot th,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,62
+工业报表,字号,9.5pt,font-size,backend/app/templates/industrial_report.css.j2,62,.leadership-print tfoot th,CSS,业务,打印纸张、分页或印刷字级,62
+工业报表,间距,8px,gap,backend/app/templates/industrial_report.css.j2,66,.industrial-brand,CSS,业务,工业报表独立模板，保留版心、信息层级及业务色,66
+工业报表,字号,15px,font-size,backend/app/templates/industrial_report.css.j2,66,.industrial-brand strong,CSS,业务,工业报表独立模板，保留版心、信息层级及业务色,66
+工业报表,尺寸,16mm,min-height,backend/app/templates/industrial_report.css.j2,72,.industrial-report .industrial-brand,CSS,业务,打印纸张、分页或印刷字级,72
+工业报表,间距,6mm,padding,backend/app/templates/industrial_report.css.j2,72,.industrial-report .industrial-brand,CSS,业务,打印纸张、分页或印刷字级,72
+工业报表,尺寸,196mm,width,backend/app/templates/leadership_print.css.j2,6,.leadership-print,CSS,业务,打印纸张、分页或印刷字级,6
+工业报表,间距,8mm,margin-top,backend/app/templates/leadership_print.css.j2,8,.lp-sheet + .lp-sheet,CSS,业务,打印纸张、分页或印刷字级,8
+工业报表,尺寸,22mm,min-height,backend/app/templates/leadership_print.css.j2,12,.lp-hero,CSS,业务,打印纸张、分页或印刷字级,12
+工业报表,尺寸,1mm,left,backend/app/templates/leadership_print.css.j2,13,.lp-hero::before,CSS,业务,打印纸张、分页或印刷字级,13
+工业报表,尺寸,3mm,top,backend/app/templates/leadership_print.css.j2,13,.lp-hero::before,CSS,业务,打印纸张、分页或印刷字级,13
+工业报表,尺寸,2mm,width,backend/app/templates/leadership_print.css.j2,13,.lp-hero::before,CSS,业务,打印纸张、分页或印刷字级,13
+工业报表,尺寸,14mm,height,backend/app/templates/leadership_print.css.j2,13,.lp-hero::before,CSS,业务,打印纸张、分页或印刷字级,13
+工业报表,尺寸,.5mm,border-radius,backend/app/templates/leadership_print.css.j2,13,.lp-hero::before,CSS,业务,打印纸张、分页或印刷字级,13
+工业报表,字号,27pt,font-size,backend/app/templates/leadership_print.css.j2,14,".lp-hero :is(h1,h2)",CSS,业务,打印纸张、分页或印刷字级,14
+工业报表,间距,.4px,letter-spacing,backend/app/templates/leadership_print.css.j2,14,".lp-hero :is(h1,h2)",CSS,业务,工业报表独立模板，保留版心、信息层级及业务色,14
+工业报表,尺寸,25mm,min-height,backend/app/templates/leadership_print.css.j2,15,.lp-hero--photo,CSS,业务,打印纸张、分页或印刷字级,15
+工业报表,颜色,"rgba(255,255,255,.9)",background,backend/app/templates/leadership_print.css.j2,16,.lp-hero--photo::after,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,16
+工业报表,字号,23pt,font-size,backend/app/templates/leadership_print.css.j2,17,.lp-hero--photo h2,CSS,业务,打印纸张、分页或印刷字级,17
+工业报表,颜色,#eff5ff,background,backend/app/templates/leadership_print.css.j2,18,.lp-context,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,18
+工业报表,尺寸,2px,border-left,backend/app/templates/leadership_print.css.j2,22,.lp-demo,CSS,业务,工业报表独立模板，保留版心、信息层级及业务色,22
+工业报表,颜色,#e89c22,border-left,backend/app/templates/leadership_print.css.j2,22,.lp-demo,CSS,业务,工业报表独立输出，保留局部边线、投影或插图对比度,22
+工业报表,颜色,#fff7e7,background,backend/app/templates/leadership_print.css.j2,22,.lp-demo,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,22
+工业报表,颜色,#805100,color,backend/app/templates/leadership_print.css.j2,22,.lp-demo,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,22
+工业报表,间距,1.7mm,padding,backend/app/templates/leadership_print.css.j2,23,.leadership-print .lp-heading,CSS,业务,打印纸张、分页或印刷字级,23
+工业报表,颜色,#93afd8,border-bottom,backend/app/templates/leadership_print.css.j2,23,.leadership-print .lp-heading,CSS,业务,工业报表独立输出，保留局部边线、投影或插图对比度,23
+工业报表,字号,14pt,font-size,backend/app/templates/leadership_print.css.j2,23,.leadership-print .lp-heading,CSS,业务,打印纸张、分页或印刷字级,23
+工业报表,尺寸,5mm,width,backend/app/templates/leadership_print.css.j2,24,.leadership-print .lp-heading::before,CSS,业务,打印纸张、分页或印刷字级,24
+工业报表,尺寸,3mm,height,backend/app/templates/leadership_print.css.j2,24,.leadership-print .lp-heading::before,CSS,业务,打印纸张、分页或印刷字级,24
+工业报表,间距,.6mm,padding,backend/app/templates/leadership_print.css.j2,28,.lp-overview .lp-demo,CSS,业务,打印纸张、分页或印刷字级,28
+工业报表,颜色,#dbe7fa,border,backend/app/templates/leadership_print.css.j2,29,.lp-executive,CSS,业务,工业报表独立输出，保留局部边线、投影或插图对比度,29
+工业报表,颜色,#e9f3ff,background,backend/app/templates/leadership_print.css.j2,29,.lp-executive,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,29
+工业报表,颜色,#f7faff,background,backend/app/templates/leadership_print.css.j2,29,.lp-executive,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,29
+工业报表,颜色,#eaf1ff,background,backend/app/templates/leadership_print.css.j2,29,.lp-executive,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,29
+工业报表,颜色,#d2e6ff,background,backend/app/templates/leadership_print.css.j2,30,.lp-executive-icon,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,30
+工业报表,颜色,#eef8ff,background,backend/app/templates/leadership_print.css.j2,30,.lp-executive-icon,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,30
+工业报表,字号,16pt,font-size,backend/app/templates/leadership_print.css.j2,32,.lp-executive h3,CSS,业务,打印纸张、分页或印刷字级,32
+工业报表,颜色,#f2f7ff,background,backend/app/templates/leadership_print.css.j2,34,.lp-kpi,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,34
+工业报表,尺寸,1mm,height,backend/app/templates/leadership_print.css.j2,35,.lp-kpi::after,CSS,业务,打印纸张、分页或印刷字级,35
+工业报表,字号,23pt,font-size,backend/app/templates/leadership_print.css.j2,38,.lp-kpi strong,CSS,业务,打印纸张、分页或印刷字级,38
+工业报表,字号,17pt,font-size,backend/app/templates/leadership_print.css.j2,38,.lp-kpi--duration strong,CSS,业务,打印纸张、分页或印刷字级,38
+工业报表,尺寸,48mm,min-height,backend/app/templates/leadership_print.css.j2,41,.lp-empty,CSS,业务,打印纸张、分页或印刷字级,41
+工业报表,颜色,#7188ae,color,backend/app/templates/leadership_print.css.j2,41,.lp-empty,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,41
+工业报表,颜色,#62799f,color,backend/app/templates/leadership_print.css.j2,41,.lp-empty strong,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,41
+工业报表,尺寸,2px,outline,backend/app/templates/leadership_print.css.j2,49,.lp-closing-comparison:focus-visible,CSS,业务,工业报表独立模板，保留版心、信息层级及业务色,49
+工业报表,尺寸,2px,outline-offset,backend/app/templates/leadership_print.css.j2,49,.lp-closing-comparison:focus-visible,CSS,业务,工业报表独立模板，保留版心、信息层级及业务色,49
+工业报表,间距,.9mm,padding,backend/app/templates/leadership_print.css.j2,50,".leadership-print .lp-closing-comparison :is(th,td)",CSS,业务,打印纸张、分页或印刷字级,50
+工业报表,颜色,#b91c1c,color,backend/app/templates/leadership_print.css.j2,54,.lp-closing-change--favorable,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,54
+工业报表,颜色,#fee2e2,background,backend/app/templates/leadership_print.css.j2,54,.lp-closing-change--favorable,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,54
+工业报表,颜色,#15803d,color,backend/app/templates/leadership_print.css.j2,55,.lp-closing-change--unfavorable,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,55
+工业报表,颜色,#dcfce7,background,backend/app/templates/leadership_print.css.j2,55,.lp-closing-change--unfavorable,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,55
+工业报表,尺寸,65mm,height,backend/app/templates/leadership_print.css.j2,56,.leadership-print .lp-monthly-panel .chart,CSS,业务,打印纸张、分页或印刷字级,56
+工业报表,颜色,#edf8ff,background,backend/app/templates/leadership_print.css.j2,57,.lp-month-insights,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,57
+工业报表,颜色,#f1f3ff,background,backend/app/templates/leadership_print.css.j2,57,.lp-month-insights,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,57
+工业报表,颜色,#00a6ab,color,backend/app/templates/leadership_print.css.j2,58,.lp-month-insights .analysis-metric-icon,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,58
+工业报表,颜色,#8856e9,color,backend/app/templates/leadership_print.css.j2,58,.lp-month-insights>div:nth-child(2) .analysis-metric-icon,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,58
+工业报表,颜色,#52709b,color,backend/app/templates/leadership_print.css.j2,59,.lp-month-insights span,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,59
+工业报表,间距,.5mm,margin-top,backend/app/templates/leadership_print.css.j2,59,.lp-month-insights strong,CSS,业务,打印纸张、分页或印刷字级,59
+工业报表,颜色,#617da4,color,backend/app/templates/leadership_print.css.j2,60,.lp-analysis-status,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,60
+工业报表,颜色,#053060,background,backend/app/templates/leadership_print.css.j2,61,.lp-conclusion,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,61
+工业报表,颜色,#164a91,background,backend/app/templates/leadership_print.css.j2,61,.lp-conclusion,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,61
+工业报表,间距,-4mm,margin,backend/app/templates/leadership_print.css.j2,62,.lp-conclusion>span,CSS,业务,打印纸张、分页或印刷字级,62
+工业报表,间距,-5mm,margin,backend/app/templates/leadership_print.css.j2,62,.lp-conclusion>span,CSS,业务,打印纸张、分页或印刷字级,62
+工业报表,颜色,#0078ba,background,backend/app/templates/leadership_print.css.j2,62,.lp-conclusion>span,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,62
+工业报表,颜色,#00babc,background,backend/app/templates/leadership_print.css.j2,62,.lp-conclusion>span,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,62
+工业报表,字号,20pt,font-size,backend/app/templates/leadership_print.css.j2,63,.lp-conclusion h3,CSS,业务,打印纸张、分页或印刷字级,63
+工业报表,颜色,#b8d9ff,color,backend/app/templates/leadership_print.css.j2,63,.lp-conclusion small,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,63
+工业报表,颜色,#f4f7ff,background,backend/app/templates/leadership_print.css.j2,65,.lp-analysis-group,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,65
+工业报表,字号,13pt,font-size,backend/app/templates/leadership_print.css.j2,66,.lp-analysis-group>h2,CSS,业务,打印纸张、分页或印刷字级,66
+工业报表,颜色,#e5eeff,background,backend/app/templates/leadership_print.css.j2,66,.lp-analysis-group>h2,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,66
+工业报表,尺寸,8mm,width,backend/app/templates/leadership_print.css.j2,67,.lp-analysis-group>h2::before,CSS,业务,打印纸张、分页或印刷字级,67
+工业报表,尺寸,7mm,height,backend/app/templates/leadership_print.css.j2,67,.lp-analysis-group>h2::before,CSS,业务,打印纸张、分页或印刷字级,67
+工业报表,颜色,#087aff,background,backend/app/templates/leadership_print.css.j2,67,.lp-analysis-group>h2::before,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,67
+工业报表,颜色,#0030c9,background,backend/app/templates/leadership_print.css.j2,67,.lp-analysis-group>h2::before,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,67
+工业报表,字号,15pt,font-size,backend/app/templates/leadership_print.css.j2,67,.lp-analysis-group>h2::before,CSS,业务,打印纸张、分页或印刷字级,67
+工业报表,字号,11pt,font-size,backend/app/templates/leadership_print.css.j2,68,.lp-finding h3,CSS,业务,打印纸张、分页或印刷字级,68
+工业报表,颜色,#00aaa5,color,backend/app/templates/leadership_print.css.j2,68,.lp-finding h3 .analysis-metric-icon,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,68
+工业报表,颜色,#6580a8,color,backend/app/templates/leadership_print.css.j2,68,.lp-finding .lp-references,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,68
+工业报表,颜色,#e3eeff,background,backend/app/templates/leadership_print.css.j2,69,.lp-evidence-primary>div,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,69
+工业报表,颜色,#dcf5f5,background,backend/app/templates/leadership_print.css.j2,69,.lp-evidence-primary>div:nth-child(2),CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,69
+工业报表,颜色,#fff0da,background,backend/app/templates/leadership_print.css.j2,69,.lp-evidence-primary>div:nth-child(3),CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,69
+工业报表,颜色,#eee8ff,background,backend/app/templates/leadership_print.css.j2,69,.lp-evidence-primary>div:nth-child(4),CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,69
+工业报表,尺寸,36mm,grid-template-columns,backend/app/templates/leadership_print.css.j2,70,.lp-evidence-secondary,CSS,业务,打印纸张、分页或印刷字级,70
+工业报表,间距,1.3mm,padding,backend/app/templates/leadership_print.css.j2,70,.lp-evidence-secondary,CSS,业务,打印纸张、分页或印刷字级,70
+工业报表,颜色,#dce7f5,border-bottom,backend/app/templates/leadership_print.css.j2,70,.lp-evidence-secondary,CSS,业务,工业报表独立输出，保留局部边线、投影或插图对比度,70
+工业报表,颜色,#527199,color,backend/app/templates/leadership_print.css.j2,70,.lp-evidence span,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,70
+工业报表,颜色,#617ca0,color,backend/app/templates/leadership_print.css.j2,70,.lp-evidence>p,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,70
+工业报表,颜色,#f7fffe,background,backend/app/templates/leadership_print.css.j2,72,.lp-actions,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,72
+工业报表,颜色,#edfafa,background,backend/app/templates/leadership_print.css.j2,72,.lp-actions,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,72
+工业报表,颜色,#9ccfcd,border-color,backend/app/templates/leadership_print.css.j2,72,.lp-actions,CSS,业务,工业报表独立输出，保留局部边线、投影或插图对比度,72
+工业报表,颜色,#d4f4f0,background,backend/app/templates/leadership_print.css.j2,73,.lp-actions>h2,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,73
+工业报表,颜色,#115e59,color,backend/app/templates/leadership_print.css.j2,73,.lp-actions>h2,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,73
+工业报表,颜色,#0f766e,background,backend/app/templates/leadership_print.css.j2,74,.lp-actions>h2::before,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,74
+工业报表,颜色,#6c83a5,color,backend/app/templates/leadership_print.css.j2,75,.lp-end,CSS,业务,工业报表独立输出，保留渐变、强调色及系列区分,75
+工业报表,尺寸,820px,width,backend/app/templates/leadership_print.css.j2,78,.leadership-print,CSS,业务,工业报表独立模板，保留版心、信息层级及业务色,78
+工业报表,尺寸,24px,width,backend/app/templates/leadership_print.css.j2,78,.leadership-print,CSS,业务,工业报表独立模板，保留版心、信息层级及业务色,78
+工业报表,尺寸,8px,box-shadow,backend/app/templates/leadership_print.css.j2,78,.leadership-print,CSS,业务,工业报表独立模板，保留版心、信息层级及业务色,78
+工业报表,尺寸,32px,box-shadow,backend/app/templates/leadership_print.css.j2,78,.leadership-print,CSS,业务,工业报表独立模板，保留版心、信息层级及业务色,78
+工业报表,颜色,#103a6820,box-shadow,backend/app/templates/leadership_print.css.j2,78,.leadership-print,CSS,业务,工业报表独立输出，保留局部边线、投影或插图对比度,78
+工业报表,间距,-20px,margin,backend/app/templates/leadership_print.css.j2,79,.leadership-print>.industrial-brand,CSS,业务,工业报表独立模板，保留版心、信息层级及业务色,79
+工业报表,间距,24px,margin,backend/app/templates/leadership_print.css.j2,80,.lp-sheet,CSS,业务,工业报表独立模板，保留版心、信息层级及业务色,80
+工业报表,尺寸,680px,min-width,backend/app/templates/leadership_print.css.j2,81,.leadership-print .lp-table,CSS,业务,工业报表独立模板，保留版心、信息层级及业务色,81
+工业报表,尺寸,16px,width,backend/app/templates/leadership_print.css.j2,84,.leadership-print,CSS,业务,工业报表独立模板，保留版心、信息层级及业务色,84
+工业报表,间距,8px,margin,backend/app/templates/leadership_print.css.j2,84,.leadership-print,CSS,业务,工业报表独立模板，保留版心、信息层级及业务色,84
+工业报表,间距,-12px,margin,backend/app/templates/leadership_print.css.j2,84,.leadership-print>.industrial-brand,CSS,业务,工业报表独立模板，保留版心、信息层级及业务色,84
+工业报表,字号,25px,font-size,backend/app/templates/leadership_print.css.j2,86,.lp-hero h1,CSS,业务,工业报表独立模板，保留版心、信息层级及业务色,86
+工业报表,字号,24px,font-size,backend/app/templates/leadership_print.css.j2,86,.lp-hero--photo h2,CSS,业务,工业报表独立模板，保留版心、信息层级及业务色,86
+工业报表,字号,19px,font-size,backend/app/templates/leadership_print.css.j2,87,.lp-executive h3,CSS,业务,工业报表独立模板，保留版心、信息层级及业务色,87
+工业报表,字号,12px,font-size,backend/app/templates/leadership_print.css.j2,87,.lp-executive p,CSS,业务,工业报表独立模板，保留版心、信息层级及业务色,87
+工业报表,字号,18px,font-size,backend/app/templates/leadership_print.css.j2,89,.leadership-print .lp-heading,CSS,业务,工业报表独立模板，保留版心、信息层级及业务色,89
+工业报表,字号,22px,font-size,backend/app/templates/leadership_print.css.j2,89,.lp-conclusion h3,CSS,业务,工业报表独立模板，保留版心、信息层级及业务色,89
+工业报表,间距,2px,gap,backend/app/templates/leadership_print.css.j2,90,.lp-evidence-secondary,CSS,业务,工业报表独立模板，保留版心、信息层级及业务色,90
+工业报表,尺寸,210mm,width,backend/app/templates/leadership_print.css.j2,93,.leadership-print,CSS,业务,打印纸张、分页或印刷字级,93
+工业报表,间距,-7mm,margin,backend/app/templates/leadership_print.css.j2,93,.leadership-print>.industrial-brand,CSS,业务,打印纸张、分页或印刷字级,93
+综合,间距,15px,gap,backend/app/templates/production_comprehensive.css.j2,8,.sc-production-review dl,CSS,业务,综合独立模板，保留版心、信息层级及业务色,8
+综合,尺寸,155px,flex,backend/app/templates/production_comprehensive.css.j2,9,.sc-production-review dl > div,CSS,业务,综合独立模板，保留版心、信息层级及业务色,9
+综合,尺寸,560px,min-width,backend/app/templates/production_comprehensive.css.j2,15,.sc-production-table-section table,CSS,业务,综合独立模板，保留版心、信息层级及业务色,15
+综合,颜色,#f2f5fa,background,backend/app/templates/production_comprehensive.css.j2,16,".production-comprehensive .sc-detail-table th, .production-comprehensive .sc-detail-table td:first-child",CSS,业务,综合独立输出，保留渐变、强调色及系列区分,16
+综合,尺寸,42px,min-width,backend/app/templates/production_comprehensive.css.j2,17,".production-comprehensive .sc-detail-table :is(th, td):first-child",CSS,业务,综合独立模板，保留版心、信息层级及业务色,17
+综合,尺寸,12px,border-radius,backend/app/templates/production_comprehensive.css.j2,18,.production-comprehensive .sc-detail-table,CSS,业务,综合独立模板，保留版心、信息层级及业务色,18
+综合,尺寸,1120px,min-width,backend/app/templates/production_comprehensive.css.j2,19,.sc-production-issues table,CSS,业务,综合独立模板，保留版心、信息层级及业务色,19
+综合,间距,22px,padding,backend/app/templates/production_comprehensive.css.j2,30,.sc-production-analysis-card,CSS,业务,综合独立模板，保留版心、信息层级及业务色,30
+综合,间距,24px,padding,backend/app/templates/production_comprehensive.css.j2,30,.sc-production-analysis-card,CSS,业务,综合独立模板，保留版心、信息层级及业务色,30
+综合,间距,11px,padding-left,backend/app/templates/production_comprehensive.css.j2,31,.sc-production-analysis-card > h4,CSS,业务,综合独立模板，保留版心、信息层级及业务色,31
+综合,间距,9px,margin,backend/app/templates/production_comprehensive.css.j2,34,.sc-production-analysis-card h5,CSS,业务,综合独立模板，保留版心、信息层级及业务色,34
+综合,颜色,#fff3df,background,backend/app/templates/production_comprehensive.css.j2,37,.sc-production-analysis-impact,CSS,业务,综合独立输出，保留渐变、强调色及系列区分,37
+综合,颜色,#75471c,color,backend/app/templates/production_comprehensive.css.j2,37,.sc-production-analysis-impact,CSS,业务,综合独立输出，保留渐变、强调色及系列区分,37
+综合,颜色,#0a4cb3,color,backend/app/templates/production_comprehensive.css.j2,41,.sc-production-analysis-actions dt,CSS,业务,综合独立输出，保留渐变、强调色及系列区分,41
+综合,尺寸,5em,max-width,backend/app/templates/production_comprehensive.css.j2,41,.sc-production-analysis-actions dt,CSS,业务,综合独立模板，保留版心、信息层级及业务色,41
+打印附件,尺寸,1.5pt,border-bottom,backend/app/templates/report_print.css.j2,21,.report-cover,CSS,业务,打印纸张、分页或印刷字级,21
+打印附件,尺寸,6mm,width,backend/app/templates/report_print.css.j2,23,.brand-mark,CSS,业务,打印纸张、分页或印刷字级,23
+打印附件,尺寸,6mm,height,backend/app/templates/report_print.css.j2,23,.brand-mark,CSS,业务,打印纸张、分页或印刷字级,23
+打印附件,间距,1.2mm,padding,backend/app/templates/report_print.css.j2,23,.brand-mark,CSS,业务,打印纸张、分页或印刷字级,23
+打印附件,间距,.6mm,gap,backend/app/templates/report_print.css.j2,23,.brand-mark,CSS,业务,打印纸张、分页或印刷字级,23
+打印附件,尺寸,.7mm,width,backend/app/templates/report_print.css.j2,24,.brand-mark i,CSS,业务,打印纸张、分页或印刷字级,24
+打印附件,尺寸,2mm,height,backend/app/templates/report_print.css.j2,24,.brand-mark i:nth-child(1),CSS,业务,打印纸张、分页或印刷字级,24
+打印附件,尺寸,3.6mm,height,backend/app/templates/report_print.css.j2,24,.brand-mark i:nth-child(2),CSS,业务,打印纸张、分页或印刷字级,24
+打印附件,尺寸,2.8mm,height,backend/app/templates/report_print.css.j2,24,.brand-mark i:nth-child(3),CSS,业务,打印纸张、分页或印刷字级,24
+打印附件,间距,.04em,letter-spacing,backend/app/templates/report_print.css.j2,25,.cover-brand strong,CSS,业务,打印纸张、分页或印刷字级,25
+打印附件,尺寸,85mm,grid-template-columns,backend/app/templates/report_print.css.j2,27,.cover-main,CSS,业务,打印纸张、分页或印刷字级,27
+打印附件,间距,8mm,gap,backend/app/templates/report_print.css.j2,27,.cover-main,CSS,业务,打印纸张、分页或印刷字级,27
+打印附件,字号,22pt,font-size,backend/app/templates/report_print.css.j2,28,.cover-title h1,CSS,业务,打印纸张、分页或印刷字级,28
+打印附件,尺寸,17mm,grid-template-columns,backend/app/templates/report_print.css.j2,32,.cover-folio div,CSS,业务,打印纸张、分页或印刷字级,32
+打印附件,间距,.7mm,padding,backend/app/templates/report_print.css.j2,32,.cover-folio div,CSS,业务,打印纸张、分页或印刷字级,32
+打印附件,尺寸,3mm,width,backend/app/templates/report_print.css.j2,36,h2::after,CSS,业务,打印纸张、分页或印刷字级,36
+打印附件,尺寸,3mm,height,backend/app/templates/report_print.css.j2,36,h2::after,CSS,业务,打印纸张、分页或印刷字级,36
+打印附件,尺寸,2mm,border-radius,backend/app/templates/report_print.css.j2,42,.metric,CSS,业务,打印纸张、分页或印刷字级,42
+打印附件,尺寸,2px,height,backend/app/templates/report_print.css.j2,43,.metric::before,CSS,业务,打印纸张、分页或印刷字级,43
+打印附件,字号,19pt,font-size,backend/app/templates/report_print.css.j2,44,.metric strong,CSS,业务,打印纸张、分页或印刷字级,44
+打印附件,尺寸,12mm,min-height,backend/app/templates/report_print.css.j2,48,.empty,CSS,业务,打印纸张、分页或印刷字级,48
+打印附件,尺寸,46mm,height,backend/app/templates/report_print.css.j2,50,".chart,.chart-stack .chart",CSS,业务,打印纸张、分页或印刷字级,50
+打印附件,颜色,#edf4f7,background,backend/app/templates/report_print.css.j2,57,tfoot th,CSS,业务,打印纸张、分页或印刷字级,57
+打印附件,间距,5mm,margin,backend/app/templates/report_print.css.j2,71,.analysis-layout,CSS,业务,打印纸张、分页或印刷字级,71
+打印附件,尺寸,1mm,border-radius,backend/app/templates/report_print.css.j2,74,.analysis-layout .analysis-mode,CSS,业务,打印纸张、分页或印刷字级,74
+打印附件,尺寸,3px,border-left,backend/app/templates/report_print.css.j2,75,.analysis-layout .analysis-banner,CSS,业务,打印纸张、分页或印刷字级,75
+打印附件,字号,13pt,font-size,backend/app/templates/report_print.css.j2,77,.analysis-banner h3,CSS,业务,打印纸张、分页或印刷字级,77
+打印附件,尺寸,1.5mm,border-radius,backend/app/templates/report_print.css.j2,81,".analysis-layout .analysis-fact,.analysis-layout .analysis-card",CSS,业务,打印纸张、分页或印刷字级,81
+打印附件,字号,15pt,font-size,backend/app/templates/report_print.css.j2,83,.analysis-layout .analysis-fact strong,CSS,业务,打印纸张、分页或印刷字级,83
+在线,尺寸,640px,min-width,frontend/src/assets/content-tables.css,7,table.content-table,CSS,业务,表格测量、列宽、滚动或细分隔线,7
+在线,尺寸,47px,height,frontend/src/assets/content-tables.css,12,"table.content-table th,
+table.content-table td",CSS,业务,表格测量、列宽、滚动或细分隔线,12
+在线,间距,.4px,letter-spacing,frontend/src/assets/content-tables.css,28,table.content-table thead th,CSS,业务,字距或可读性偏移,28
+在线,尺寸,96px,min-height,frontend/src/assets/production-report.css,5,.report-hero.report-hero--query,CSS,业务,局部几何、视口约束、图标或交互热区,5
+在线,尺寸,124px,min-height,frontend/src/assets/production-report.css,29,".production-report .report-kpi-grid > :is(.report-kpi-card, .home-kpi--report)",CSS,业务,局部几何、视口约束、图标或交互热区,29
+在线,尺寸,24px,height,frontend/src/assets/production-report.css,54,.report-kpi-card__trend,CSS,业务,局部几何、视口约束、图标或交互热区,54
+在线,尺寸,140px,grid-template-columns,frontend/src/assets/production-report.css,63,.report-kpi-grid,CSS,业务,列组合和换行阈值由当前内容及可用宽度决定,63
+在线,字号,22px,font-size,frontend/src/assets/production-report.css,102,.production-main .metric-value--duration,CSS,业务,特殊字级、图标或断点缩放，调整会影响换行,102
+在线,尺寸,1px,width,frontend/src/assets/soybean.css,6,.sr-only,CSS,业务,局部几何、视口约束、图标或交互热区,6
+在线,尺寸,1px,height,frontend/src/assets/soybean.css,6,.sr-only,CSS,业务,局部几何、视口约束、图标或交互热区,6
+在线,间距,-1px,margin,frontend/src/assets/soybean.css,6,.sr-only,CSS,业务,负外边距补偿相邻盒模型,6
+在线,尺寸,100dvh,height,frontend/src/assets/soybean.css,7,.soybean-shell,CSS,业务,视口或容器上限，维持弹层、长文本和内部滚动边界,7
+在线,尺寸,-3px,outline-offset,frontend/src/assets/soybean.css,9,.soybean-layout main,CSS,业务,边线、焦点或形状半径,9
+在线,尺寸,150px,max-width,frontend/src/assets/soybean.css,17,.soybean-account,CSS,业务,视口或容器上限，维持弹层、长文本和内部滚动边界,17
+在线,尺寸,56px,height,frontend/src/assets/soybean.css,21,.soybean-brand,CSS,业务,局部几何、视口约束、图标或交互热区,21
+在线,尺寸,32px,width,frontend/src/assets/soybean.css,22,.soybean-brand .brand-logo,CSS,业务,局部几何、视口约束、图标或交互热区,22
+在线,尺寸,32px,height,frontend/src/assets/soybean.css,22,.soybean-brand .brand-logo,CSS,业务,局部几何、视口约束、图标或交互热区,22
+在线,间距,1px,margin-top,frontend/src/assets/soybean.css,25,#admin-navigation .n-menu .menu-scope-divider,CSS,业务,保留同排按钮、筛选或菜单的宽度预算及换行点,25
+在线,尺寸,1px,top,frontend/src/assets/soybean.css,26,#admin-navigation .n-menu .menu-scope-divider::before,CSS,业务,定位、动效或拖动区域的局部位移,26
+在线,尺寸,1px,width,frontend/src/assets/soybean.css,34,.app-control-native,CSS,业务,局部几何、视口约束、图标或交互热区,34
+在线,尺寸,1px,height,frontend/src/assets/soybean.css,34,.app-control-native,CSS,业务,局部几何、视口约束、图标或交互热区,34
+在线,尺寸,110px,max-width,frontend/src/assets/soybean.css,41,.soybean-header .soybean-account,CSS,业务,视口或容器上限，维持弹层、长文本和内部滚动边界,41
+在线,尺寸,2px,border-radius,frontend/src/assets/style.css,130,".dispatch-folder,
+.dispatch-folder::before",CSS,业务,边线、焦点或形状半径,115
+在线,间距,1px,margin-left,frontend/src/assets/style.css,133,.dispatch-folder,CSS,业务,局部外边距，受相邻区块和文本基线约束,118
+在线,尺寸,1px,left,frontend/src/assets/style.css,135,.dispatch-folder::before,CSS,业务,定位、动效或拖动区域的局部位移,120
+在线,尺寸,-5px,top,frontend/src/assets/style.css,135,.dispatch-folder::before,CSS,业务,定位、动效或拖动区域的局部位移,120
+在线,尺寸,4px,height,frontend/src/assets/style.css,135,.dispatch-folder::before,CSS,业务,局部几何、视口约束、图标或交互热区,120
+在线,尺寸,320px,min-width,frontend/src/assets/style.css,138,"html, body",CSS,业务,局部几何、视口约束、图标或交互热区,123
+在线,尺寸,100vh,min-height,frontend/src/assets/style.css,139,"body, .auth-loading, .login-page, .login-scene",CSS,业务,视口或容器上限，维持弹层、长文本和内部滚动边界,
+在线,间距,7px,margin,frontend/src/assets/style.css,158,.page-hero h2,CSS,业务,页头文字基线与相邻内容的专属留白,144
+在线,字号,32px,font-size,frontend/src/assets/style.css,158,.page-hero h2,CSS,业务,特殊字级、图标或断点缩放，调整会影响换行,144
+在线,间距,.5px,letter-spacing,frontend/src/assets/style.css,158,.page-hero h2,CSS,业务,字距或可读性偏移,144
+在线,尺寸,720px,max-width,frontend/src/assets/style.css,159,.page-hero p,CSS,业务,视口或容器上限，维持弹层、长文本和内部滚动边界,145
+在线,尺寸,1px,transform,frontend/src/assets/style.css,175,"button:not(:disabled):active,.button:active",CSS,业务,定位、动效或拖动区域的局部位移,161
+在线,尺寸,2px,border,frontend/src/assets/style.css,189,.spinner,CSS,业务,边线、焦点或形状半径,166
+在线,间距,25px,padding,frontend/src/assets/style.css,192,.job-card,CSS,业务,局部内边距，保留原内容宽度与换行点,169
+在线,间距,27px,padding,frontend/src/assets/style.css,192,.job-card,CSS,业务,局部内边距，保留原内容宽度与换行点,169
+在线,尺寸,4px,border-left,frontend/src/assets/style.css,192,.job-card,CSS,业务,边线、焦点或形状半径,169
+在线,间距,9px,padding,frontend/src/assets/style.css,195,".status-pill, .mini-status",CSS,业务,局部内边距，保留原内容宽度与换行点,172
+在线,间距,23px,padding,frontend/src/assets/style.css,205,footer,CSS,业务,局部内边距，保留原内容宽度与换行点,182
+在线,尺寸,128px,min-height,frontend/src/assets/style.css,207,.db-status-card,CSS,业务,局部几何、视口约束、图标或交互热区,184
+在线,间距,5px,margin,frontend/src/assets/style.css,208,.db-status-card strong,CSS,业务,局部外边距，受相邻区块和文本基线约束,185
+在线,尺寸,126px,min-height,frontend/src/assets/style.css,217,.leadership-kpis article,CSS,业务,局部几何、视口约束、图标或交互热区,194
+在线,间距,21px,padding,frontend/src/assets/style.css,217,.leadership-kpis article,CSS,业务,局部内边距，保留原内容宽度与换行点,194
+在线,间距,22px,padding,frontend/src/assets/style.css,217,.leadership-kpis article,CSS,业务,局部内边距，保留原内容宽度与换行点,194
+在线,尺寸,3px,border-top,frontend/src/assets/style.css,217,.leadership-kpis article,CSS,业务,边线、焦点或形状半径,194
+在线,间距,13px,margin-top,frontend/src/assets/style.css,218,.leadership-kpis strong,CSS,业务,局部外边距，受相邻区块和文本基线约束,195
+在线,字号,25px,font-size,frontend/src/assets/style.css,218,.leadership-kpis strong,CSS,业务,特殊字级、图标或断点缩放，调整会影响换行,195
+在线,间距,7px,margin-left,frontend/src/assets/style.css,218,.leadership-kpis small,CSS,业务,局部外边距，受相邻区块和文本基线约束,195
+在线,尺寸,520px,max-width,frontend/src/assets/style.css,222,.auth-failed span,CSS,业务,视口或容器上限，维持弹层、长文本和内部滚动边界,199
+在线,尺寸,460px,grid-template-columns,frontend/src/assets/style.css,223,.login-page,CSS,业务,列组合和换行阈值由当前内容及可用宽度决定,200
+在线,尺寸,390px,grid-template-columns,frontend/src/assets/style.css,223,.login-page,CSS,业务,列组合和换行阈值由当前内容及可用宽度决定,200
+在线,间距,42px,padding,frontend/src/assets/style.css,223,.login-scene,CSS,业务,局部内边距，保留原内容宽度与换行点,200
+在线,间距,52px,padding,frontend/src/assets/style.css,223,.login-scene,CSS,业务,局部内边距，保留原内容宽度与换行点,200
+在线,字号,17px,font-size,frontend/src/assets/style.css,223,.login-scene__brand strong,CSS,业务,特殊字级、图标或断点缩放，调整会影响换行,200
+在线,间距,.6px,letter-spacing,frontend/src/assets/style.css,223,.login-scene__brand strong,CSS,业务,字距或可读性偏移,200
+在线,尺寸,54px,width,frontend/src/assets/style.css,223,.brand-logo--login,CSS,业务,局部几何、视口约束、图标或交互热区,200
+在线,尺寸,54px,height,frontend/src/assets/style.css,223,.brand-logo--login,CSS,业务,局部几何、视口约束、图标或交互热区,200
+在线,尺寸,720px,max-width,frontend/src/assets/style.css,223,.login-scene__illustration,CSS,业务,视口或容器上限，维持弹层、长文本和内部滚动边界,200
+在线,尺寸,70vh,height,frontend/src/assets/style.css,223,.login-scene__illustration,CSS,业务,局部几何、视口约束、图标或交互热区,200
+在线,尺寸,720px,height,frontend/src/assets/style.css,223,.login-scene__illustration,CSS,业务,局部几何、视口约束、图标或交互热区,200
+在线,尺寸,430px,width,frontend/src/assets/style.css,223,.login-card,CSS,业务,局部几何、视口约束、图标或交互热区,200
+在线,尺寸,64px,width,frontend/src/assets/style.css,223,.login-card,CSS,业务,局部几何、视口约束、图标或交互热区,200
+在线,间距,38px,padding,frontend/src/assets/style.css,223,.login-card,CSS,业务,局部内边距，保留原内容宽度与换行点,200
+在线,间距,42px,padding,frontend/src/assets/style.css,223,.login-card,CSS,业务,局部内边距，保留原内容宽度与换行点,200
+在线,间距,42px,padding,frontend/src/assets/style.css,223,.login-card,CSS,业务,局部内边距，保留原内容宽度与换行点,200
+在线,间距,30px,padding,frontend/src/assets/style.css,224,.login-scene,CSS,业务,局部内边距，保留原内容宽度与换行点,201
+在线,尺寸,260px,max-height,frontend/src/assets/style.css,224,.login-scene__illustration,CSS,业务,视口或容器上限，维持弹层、长文本和内部滚动边界,201
+在线,间距,42px,margin,frontend/src/assets/style.css,224,.login-card,CSS,业务,局部外边距，受相邻区块和文本基线约束,201
+在线,尺寸,96px,top,frontend/src/assets/style.css,225,.confirmation-feedback,CSS,业务,定位、动效或拖动区域的局部位移,202
+在线,尺寸,390px,width,frontend/src/assets/style.css,225,.confirmation-feedback,CSS,业务,局部几何、视口约束、图标或交互热区,202
+在线,尺寸,76px,min-height,frontend/src/assets/style.css,225,.confirmation-feedback,CSS,业务,局部几何、视口约束、图标或交互热区,202
+在线,间距,13px,padding,frontend/src/assets/style.css,225,.confirmation-feedback,CSS,业务,局部内边距，保留原内容宽度与换行点,202
+在线,间距,13px,padding,frontend/src/assets/style.css,225,.confirmation-feedback,CSS,业务,局部内边距，保留原内容宽度与换行点,202
+在线,尺寸,5px,border-left,frontend/src/assets/style.css,225,.confirmation-feedback,CSS,业务,边线、焦点或形状半径,202
+在线,尺寸,24px,width,frontend/src/assets/style.css,225,.confirmation-feedback-icon,CSS,业务,局部几何、视口约束、图标或交互热区,202
+在线,尺寸,24px,height,frontend/src/assets/style.css,225,.confirmation-feedback-icon,CSS,业务,局部几何、视口约束、图标或交互热区,202
+在线,字号,21px,font-size,frontend/src/assets/style.css,225,.confirmation-feedback > button,CSS,业务,特殊字级、图标或断点缩放，调整会影响换行,202
+在线,尺寸,-10px,transform,frontend/src/assets/style.css,225,".action-toast-enter-from,.action-toast-leave-to",CSS,业务,定位、动效或拖动区域的局部位移,202
+在线,间距,23px,padding,frontend/src/assets/style.css,232,.workshop-filters,CSS,业务,保留同排按钮、筛选或菜单的宽度预算及换行点,209
+在线,间距,13px,padding,frontend/src/assets/style.css,232,.workshop-summary,CSS,业务,局部内边距，保留原内容宽度与换行点,209
+在线,尺寸,52px,min-height,frontend/src/assets/style.css,234,.workshop-batch-actions,CSS,业务,局部几何、视口约束、图标或交互热区,211
+在线,间距,9px,padding,frontend/src/assets/style.css,234,.workshop-batch-actions,CSS,业务,保留同排按钮、筛选或菜单的宽度预算及换行点,211
+在线,间距,5px,padding,frontend/src/assets/style.css,234,.confirm-cell button,CSS,业务,保留同排按钮、筛选或菜单的宽度预算及换行点,211
+在线,间距,7px,padding,frontend/src/assets/style.css,234,.confirm-cell button,CSS,业务,保留同排按钮、筛选或菜单的宽度预算及换行点,211
+在线,尺寸,42px,width,frontend/src/assets/style.css,234,.workshop-select-cell,CSS,业务,局部几何、视口约束、图标或交互热区,211
+在线,尺寸,600px,width,frontend/src/assets/style.css,238,.confirmation-dialog,CSS,业务,局部几何、视口约束、图标或交互热区,215
+在线,尺寸,760px,max-height,frontend/src/assets/style.css,238,.confirmation-dialog,CSS,业务,视口或容器上限，维持弹层、长文本和内部滚动边界,215
+在线,尺寸,100vh,max-height,frontend/src/assets/style.css,238,.confirmation-dialog,CSS,业务,视口或容器上限，维持弹层、长文本和内部滚动边界,215
+在线,尺寸,72px,min-height,frontend/src/assets/style.css,239,.confirmation-dialog > header,CSS,业务,局部几何、视口约束、图标或交互热区,216
+在线,间距,3px,margin-bottom,frontend/src/assets/style.css,240,.confirmation-dialog > header small,CSS,业务,弹窗或抽屉标题、内容和底栏对齐,217
+在线,间距,2px,letter-spacing,frontend/src/assets/style.css,240,.confirmation-dialog > header small,CSS,业务,字距或可读性偏移,217
+在线,字号,19px,font-size,frontend/src/assets/style.css,240,.confirmation-dialog > header h2,CSS,业务,特殊字级、图标或断点缩放，调整会影响换行,217
+在线,字号,22px,font-size,frontend/src/assets/style.css,240,.confirmation-dialog > header button,CSS,业务,特殊字级、图标或断点缩放，调整会影响换行,217
+在线,尺寸,120px,min-height,frontend/src/assets/style.css,242,.confirmation-dialog-loading,CSS,业务,局部几何、视口约束、图标或交互热区,219
+在线,尺寸,3px,border-radius,frontend/src/assets/style.css,243,.confirmation-dialog-field textarea,CSS,业务,边线、焦点或形状半径,220
+在线,间距,5px,margin-top,frontend/src/assets/style.css,243,.confirmation-dialog-field > small,CSS,业务,弹窗或抽屉标题、内容和底栏对齐,220
+在线,尺寸,820px,width,frontend/src/assets/style.css,246,.batch-confirmation-dialog,CSS,业务,局部几何、视口约束、图标或交互热区,223
+在线,尺寸,410px,max-height,frontend/src/assets/style.css,246,.batch-confirmation-list,CSS,业务,视口或容器上限，维持弹层、长文本和内部滚动边界,223
+在线,尺寸,220px,max-width,frontend/src/assets/style.css,246,".batch-confirmation-list th,.batch-confirmation-list td",CSS,业务,视口或容器上限，维持弹层、长文本和内部滚动边界,223
+在线,间距,11px,padding,frontend/src/assets/style.css,246,".batch-confirmation-list th,.batch-confirmation-list td",CSS,业务,维持单行列宽或固定列内边距,223
+在线,字号,10px,font-size,frontend/src/assets/style.css,246,.batch-confirmation-list td,CSS,业务,特殊字级、图标或断点缩放，调整会影响换行,223
+在线,字号,9px,font-size,frontend/src/assets/style.css,246,.batch-confirmation-list th,CSS,业务,特殊字级、图标或断点缩放，调整会影响换行,223
+在线,尺寸,48px,width,frontend/src/assets/style.css,246,".batch-confirmation-list th:first-child,.batch-confirmation-list td:first-child",CSS,业务,局部几何、视口约束、图标或交互热区,223
+在线,尺寸,90px,grid-template-columns,frontend/src/assets/style.css,247,.confirmation-audit-list article,CSS,业务,列组合和换行阈值由当前内容及可用宽度决定,224
+在线,间距,22px,padding,frontend/src/assets/style.css,288,.login-card,CSS,业务,局部内边距，保留原内容宽度与换行点,265
+在线,尺寸,88px,top,frontend/src/assets/style.css,293,.confirmation-feedback,CSS,业务,定位、动效或拖动区域的局部位移,270
+在线,尺寸,108px,min-height,frontend/src/assets/style.css,298,.management-page .db-status-card,CSS,业务,局部几何、视口约束、图标或交互热区,275
+在线,间距,88px,scroll-margin-top,frontend/src/assets/style.css,302,"h1,h2,h3",CSS,业务,锚点滚动后与固定区域保持距离,279
+在线,尺寸,10px,top,frontend/src/assets/style.css,303,.skip-link,CSS,业务,定位、动效或拖动区域的局部位移,280
+在线,尺寸,10px,left,frontend/src/assets/style.css,303,.skip-link,CSS,业务,定位、动效或拖动区域的局部位移,280
+在线,间距,9px,padding,frontend/src/assets/style.css,303,.skip-link,CSS,业务,局部内边距，保留原内容宽度与换行点,280
+在线,间距,13px,padding,frontend/src/assets/style.css,303,.skip-link,CSS,业务,局部内边距，保留原内容宽度与换行点,280
+在线,尺寸,330px,max-width,frontend/src/components/AppReportTable.vue,161,".app-report-table--auto-fit :deep(td:not(.app-report-table-column--resized) .app-report-table-cell--text),
+.app-report-table--auto-fit :deep(td:not(.app-report-table-column--resized) .n-ellipsis)",CSS,业务,视口或容器上限，维持弹层、长文本和内部滚动边界,161
+在线,尺寸,48px,min-height,frontend/src/components/AppReportTable.vue,163,.app-report-pagination,CSS,业务,表格测量、列宽、滚动或细分隔线,163
+在线,尺寸,6px,width,frontend/src/components/AppReportTable.vue,165,:deep(.app-report-resize-keyboard),CSS,业务,表格测量、列宽、滚动或细分隔线,165
+在线,尺寸,34px,min-height,frontend/src/components/CatalogTreeNode.vue,44,.catalog-node-row,CSS,业务,局部几何、视口约束、图标或交互热区,44
+在线,间距,5px,padding,frontend/src/components/CatalogTreeNode.vue,44,.catalog-node-row,CSS,业务,局部内边距，保留原内容宽度与换行点,44
+在线,尺寸,24px,width,frontend/src/components/CatalogTreeNode.vue,47,".catalog-toggle,.catalog-toggle-spacer",CSS,业务,局部几何、视口约束、图标或交互热区,47
+在线,尺寸,28px,height,frontend/src/components/CatalogTreeNode.vue,47,".catalog-toggle,.catalog-toggle-spacer",CSS,业务,局部几何、视口约束、图标或交互热区,47
+在线,字号,20px,font-size,frontend/src/components/CatalogTreeNode.vue,49,.catalog-toggle span,CSS,业务,特殊字级、图标或断点缩放，调整会影响换行,49
+在线,尺寸,17px,width,frontend/src/components/CatalogTreeNode.vue,51,.catalog-folder,CSS,业务,局部几何、视口约束、图标或交互热区,51
+在线,尺寸,12px,height,frontend/src/components/CatalogTreeNode.vue,51,.catalog-folder,CSS,业务,局部几何、视口约束、图标或交互热区,51
+在线,尺寸,8px,width,frontend/src/components/CatalogTreeNode.vue,52,.catalog-folder::before,CSS,业务,局部几何、视口约束、图标或交互热区,52
+在线,间距,7px,margin,frontend/src/components/CuttingAnalysisBrief.vue,279,.brief-period,CSS,业务,局部外边距，受相邻区块和文本基线约束,279
+在线,字号,21px,font-size,frontend/src/components/CuttingAnalysisBrief.vue,281,.brief-conclusion h3,CSS,业务,特殊字级、图标或断点缩放，调整会影响换行,281
+在线,尺寸,.15em,inset-block,frontend/src/components/CuttingAnalysisBrief.vue,283,".brief-conclusion h3::before,.brief-section-title::before",CSS,业务,定位、动效或拖动区域的局部位移,
+在线,尺寸,3px,border-radius,frontend/src/components/CuttingAnalysisBrief.vue,283,".brief-conclusion h3::before,.brief-section-title::before",CSS,业务,边线、焦点或形状半径,283
+在线,尺寸,170px,grid-template-columns,frontend/src/components/CuttingAnalysisBrief.vue,287,.brief-metrics,CSS,业务,列组合和换行阈值由当前内容及可用宽度决定,287
+在线,间距,5px,margin-left,frontend/src/components/CuttingAnalysisBrief.vue,296,.brief-metric dd small,CSS,业务,局部外边距，受相邻区块和文本基线约束,296
+在线,间距,3px,padding,frontend/src/components/CuttingAnalysisBrief.vue,298,.brief-metric-note,CSS,业务,局部内边距，保留原内容宽度与换行点,298
+在线,间距,7px,padding,frontend/src/components/CuttingAnalysisBrief.vue,315,.brief-status,CSS,业务,局部内边距，保留原内容宽度与换行点,315
+在线,尺寸,5px,border-radius,frontend/src/components/CuttingAnalysisBrief.vue,315,.brief-status,CSS,业务,边线、焦点或形状半径,315
+在线,间距,3px,margin,frontend/src/components/CuttingAnalysisBrief.vue,334,.brief-facts dd,CSS,业务,局部外边距，受相邻区块和文本基线约束,334
+在线,尺寸,19px,width,frontend/src/components/CuttingAnalysisBrief.vue,350,.brief-metric-icon .app-icon,CSS,业务,局部几何、视口约束、图标或交互热区,350
+在线,尺寸,19px,height,frontend/src/components/CuttingAnalysisBrief.vue,350,.brief-metric-icon .app-icon,CSS,业务,局部几何、视口约束、图标或交互热区,350
+在线,尺寸,190px,width,frontend/src/components/DeviceSwitcher.vue,28,.device-switcher,CSS,业务,局部几何、视口约束、图标或交互热区,28
+在线,尺寸,176px,width,frontend/src/components/DeviceSwitcher.vue,34,.device-switcher,CSS,业务,局部几何、视口约束、图标或交互热区,34
+在线,尺寸,280px,max-width,frontend/src/components/DownloadPdfButton.vue,42,.pdf-error,CSS,业务,视口或容器上限，维持弹层、长文本和内部滚动边界,42
+在线,尺寸,3px,text-underline-offset,frontend/src/components/EnergyReading.vue,46,.energy-reading,CSS,业务,字距或可读性偏移,46
+在线,尺寸,300px,max-inline-size,frontend/src/components/EnergyReading.vue,50,.energy-reading__evidence,CSS,业务,视口或容器上限，维持弹层、长文本和内部滚动边界,50
+在线,尺寸,168px,min-height,frontend/src/components/HomeKpiCard.vue,53,.home-kpi--report,CSS,业务,局部几何、视口约束、图标或交互热区,53
+在线,尺寸,260px,grid-template-columns,frontend/src/components/ModelConfiguration.vue,129,.model-configuration-form,CSS,业务,列组合和换行阈值由当前内容及可用宽度决定,129
+在线,尺寸,68px,min-height,frontend/src/components/ProductionOverviewCard.vue,79,.overview-line,CSS,业务,局部几何、视口约束、图标或交互热区,79
+在线,尺寸,9px,background,frontend/src/components/ProductionOverviewCard.vue,101,.overview-metrics :deep(.overview-output)::before,CSS,业务,局部几何、视口约束、图标或交互热区,101
+在线,尺寸,9px,background,frontend/src/components/ProductionOverviewCard.vue,101,.overview-metrics :deep(.overview-output)::before,CSS,业务,局部几何、视口约束、图标或交互热区,101
+在线,尺寸,10px,background,frontend/src/components/ProductionOverviewCard.vue,101,.overview-metrics :deep(.overview-output)::before,CSS,业务,局部几何、视口约束、图标或交互热区,101
+在线,尺寸,76px,min-height,frontend/src/components/ReportAnalysis.vue,179,.analysis-panel-head,CSS,业务,局部几何、视口约束、图标或交互热区,180
+在线,尺寸,150px,grid-template-columns,frontend/src/components/ReportForm.vue,111,.report-form,CSS,业务,列组合和换行阈值由当前内容及可用宽度决定,111
+在线,尺寸,430px,max-width,frontend/src/components/ReportPanelState.vue,29,.report-panel-state>div,CSS,业务,视口或容器上限，维持弹层、长文本和内部滚动边界,29
+在线,间距,11px,gap,frontend/src/components/ReportPeriodPicker.vue,274,.report-period-picker__dates,CSS,业务,日期面板列间距与弹层边线对齐,274
+在线,尺寸,20px,min-height,frontend/src/components/ReportPeriodPicker.vue,277,".report-period-picker__hint,.report-period-picker__error",CSS,业务,局部几何、视口约束、图标或交互热区,277
+在线,间距,3px,margin,frontend/src/components/ReportPeriodPicker.vue,277,".report-period-picker__hint,.report-period-picker__error",CSS,业务,日期面板列间距与弹层边线对齐,277
+在线,尺寸,82px,min-width,frontend/src/components/ReportPeriodPicker.vue,281,.report-period-picker__panel > footer button,CSS,业务,局部几何、视口约束、图标或交互热区,281
+在线,尺寸,420px,max-height,frontend/src/components/ReportTrendPanel.vue,100,.report-trend-panel__table,CSS,业务,视口或容器上限，维持弹层、长文本和内部滚动边界,100
+在线,尺寸,850px,max-width,frontend/src/components/StandardReportQuery.vue,108,.standard-report-query-shell,CSS,业务,视口或容器上限，维持弹层、长文本和内部滚动边界,108
+在线,尺寸,964px,max-width,frontend/src/components/StandardReportQuery.vue,110,.standard-report-query-shell:has(> .standard-report-query--filters),CSS,业务,视口或容器上限，维持弹层、长文本和内部滚动边界,110
+在线,尺寸,110px,grid-template-columns,frontend/src/components/StandardReportQuery.vue,112,.standard-report-query,CSS,业务,列组合和换行阈值由当前内容及可用宽度决定,112
+在线,间距,5px,margin,frontend/src/components/StandardReportQuery.vue,115,.standard-report-query__pending,CSS,业务,局部外边距，受相邻区块和文本基线约束,115
+在线,尺寸,224px,grid-template-columns,frontend/src/components/StandardReportQuery.vue,154,.standard-report-query--filters,CSS,业务,列组合和换行阈值由当前内容及可用宽度决定,155
+在线,尺寸,92px,grid-template-columns,frontend/src/components/WeldingProductionCharts.vue,165,.project-bars li,CSS,业务,图表、图例或图表容器尺寸,165
+在线,尺寸,8px,height,frontend/src/components/WeldingProductionCharts.vue,169,.bar-track,CSS,业务,图表、图例或图表容器尺寸,169
+在线,尺寸,170px,min-height,frontend/src/components/WeldingProductionCharts.vue,171,.process-breakdown,CSS,业务,图表、图例或图表容器尺寸,171
+在线,尺寸,96px,width,frontend/src/components/WeldingProductionCharts.vue,174,.process-total,CSS,业务,图表、图例或图表容器尺寸,174
+在线,尺寸,20px,min-height,frontend/src/components/WeldingProductionCharts.vue,178,.process-list li,CSS,业务,图表、图例或图表容器尺寸,178
+在线,尺寸,47px,min-height,frontend/src/components/WorkshopStructureCharts.vue,210,.workshop-structure__head,CSS,业务,图表、图例或图表容器尺寸,210
+在线,间距,11px,padding,frontend/src/components/WorkshopStructureCharts.vue,211,.workshop-structure__grid,CSS,业务,图表、图例或图表容器尺寸,211
+在线,尺寸,42px,min-height,frontend/src/components/WorkshopStructureCharts.vue,211,.workshop-structure article header,CSS,业务,图表、图例或图表容器尺寸,211
+在线,尺寸,125px,grid-template-columns,frontend/src/components/WorkshopStructureCharts.vue,212,.duration-visual,CSS,业务,图表、图例或图表容器尺寸,212
+在线,尺寸,174px,height,frontend/src/components/WorkshopStructureCharts.vue,212,.duration-donut,CSS,业务,图表、图例或图表容器尺寸,212
+在线,间距,5px,margin-top,frontend/src/components/WorkshopStructureCharts.vue,212,.duration-donut span,CSS,业务,图表、图例或图表容器尺寸,212
+在线,间距,9px,gap,frontend/src/components/WorkshopStructureCharts.vue,212,.duration-visual ul,CSS,业务,图表、图例或图表容器尺寸,212
+在线,尺寸,20px,grid-template-columns,frontend/src/components/WorkshopStructureCharts.vue,212,.duration-visual li,CSS,业务,图表、图例或图表容器尺寸,212
+在线,尺寸,35px,grid-template-columns,frontend/src/components/WorkshopStructureCharts.vue,212,.duration-visual li,CSS,业务,图表、图例或图表容器尺寸,212
+在线,尺寸,26px,height,frontend/src/components/WorkshopStructureCharts.vue,212,.status-progress,CSS,业务,图表、图例或图表容器尺寸,212
+在线,尺寸,47px,grid-template-columns,frontend/src/components/WorkshopStructureCharts.vue,212,.status-visual li,CSS,业务,图表、图例或图表容器尺寸,212
+在线,尺寸,150px,min-height,frontend/src/components/WorkshopStructureCharts.vue,212,.workshop-structure__state,CSS,业务,图表、图例或图表容器尺寸,212
+在线,尺寸,650px,max-width,frontend/src/components/WorkshopStructureCharts.vue,213,.top-chart,CSS,业务,图表、图例或图表容器尺寸,213
+在线,尺寸,160px,height,frontend/src/components/WorkshopStructureCharts.vue,215,.duration-donut,CSS,业务,图表、图例或图表容器尺寸,215
+在线,尺寸,360px,flex,frontend/src/components/automation/AutomationScheduleCards.vue,76,.schedule-card,CSS,业务,列组合和换行阈值由当前内容及可用宽度决定,76
+在线,尺寸,440px,max-width,frontend/src/components/automation/AutomationScheduleCards.vue,76,.schedule-card,CSS,业务,视口或容器上限，维持弹层、长文本和内部滚动边界,76
+在线,字号,18px,font-size,frontend/src/components/automation/AutomationScheduleCards.vue,82,.card-remove span,CSS,业务,特殊字级、图标或断点缩放，调整会影响换行,82
+在线,间距,9px,padding,frontend/src/components/automation/tableCells.css,4,.delivery-actions button,CSS,业务,保留同排按钮、筛选或菜单的宽度预算及换行点,4
+在线,尺寸,1180px,width,frontend/src/components/dispatch/DispatchBatchDialog.vue,104,.push-batch-dialog,CSS,业务,局部几何、视口约束、图标或交互热区,104
+在线,尺寸,100vh,max-height,frontend/src/components/dispatch/DispatchBatchDialog.vue,104,.push-batch-dialog,CSS,业务,视口或容器上限，维持弹层、长文本和内部滚动边界,104
+在线,尺寸,360px,flex,frontend/src/components/dispatch/DispatchBatchDialog.vue,114,.push-batch-common label:first-child,CSS,业务,列组合和换行阈值由当前内容及可用宽度决定,114
+在线,尺寸,560px,max-width,frontend/src/components/dispatch/DispatchBatchDialog.vue,114,.push-batch-common label:first-child,CSS,业务,视口或容器上限，维持弹层、长文本和内部滚动边界,114
+在线,尺寸,140px,width,frontend/src/components/dispatch/DispatchBatchDialog.vue,117,.push-batch-common .n-input-number,CSS,业务,局部几何、视口约束、图标或交互热区,117
+在线,间距,11px,padding,frontend/src/components/dispatch/DispatchBatchDialog.vue,121,.push-batch-progress,CSS,业务,局部内边距，保留原内容宽度与换行点,121
+在线,间距,13px,padding,frontend/src/components/dispatch/DispatchBatchDialog.vue,121,.push-batch-progress,CSS,业务,局部内边距，保留原内容宽度与换行点,121
+在线,尺寸,132px,width,frontend/src/components/dispatch/DispatchBatchDialog.vue,127,.push-batch-table :deep(.n-input-number),CSS,业务,表格测量、列宽、滚动或细分隔线,127
+在线,尺寸,120px,width,frontend/src/components/dispatch/DispatchBatchDialog.vue,128,.push-batch-table :deep(.app-report-table-cell > .n-input),CSS,业务,表格测量、列宽、滚动或细分隔线,128
+在线,间距,7px,padding,frontend/src/components/dispatch/DispatchBatchDialog.vue,132,.push-batch-result > span,CSS,业务,局部内边距，保留原内容宽度与换行点,132
+在线,间距,3px,margin,frontend/src/components/dispatch/DispatchBatchDialog.vue,139,.push-batch-actions button,CSS,业务,保留同排按钮、筛选或菜单的宽度预算及换行点,139
+在线,间距,15px,padding,frontend/src/components/dispatch/DispatchBatchDialog.vue,142,.push-batch-footer,CSS,业务,局部内边距，保留原内容宽度与换行点,142
+在线,间距,7px,padding-inline,frontend/src/components/dispatch/DispatchBatchDialog.vue,149,".push-batch-table :deep(.n-data-table-td),.push-batch-table :deep(.n-data-table-th)",CSS,业务,维持单行列宽或固定列内边距,149
+在线,尺寸,116px,width,frontend/src/components/dispatch/DispatchBatchDialog.vue,150,.push-batch-table :deep(.n-input-number),CSS,业务,表格测量、列宽、滚动或细分隔线,150
+在线,尺寸,100px,width,frontend/src/components/dispatch/DispatchBatchDialog.vue,151,.push-batch-table :deep(.app-report-table-cell > .n-input),CSS,业务,表格测量、列宽、滚动或细分隔线,151
+在线,尺寸,100vh,max-height,frontend/src/components/dispatch/DispatchBatchDialog.vue,154,.push-batch-dialog,CSS,业务,视口或容器上限，维持弹层、长文本和内部滚动边界,154
+在线,尺寸,100vh,min-height,frontend/src/components/dispatch/DispatchBatchDialog.vue,154,.push-batch-dialog,CSS,业务,视口或容器上限，维持弹层、长文本和内部滚动边界,154
+在线,间距,15px,padding-inline,frontend/src/components/dispatch/DispatchBatchDialog.vue,155,".push-batch-header,.push-batch-content,.push-batch-footer",CSS,业务,局部内边距，保留原内容宽度与换行点,
+在线,尺寸,240px,width,frontend/src/components/dispatch/DispatchHistoryTrend.vue,140,.dispatch-trend__filters .app-select,CSS,业务,局部几何、视口约束、图标或交互热区,140
+在线,尺寸,260px,width,frontend/src/components/dispatch/DispatchHistoryTrend.vue,145,.dispatch-trend__day .app-select,CSS,业务,局部几何、视口约束、图标或交互热区,145
+在线,尺寸,96px,grid-template-columns,frontend/src/components/operations/OperationsDrawer.vue,228,.details,CSS,业务,列组合和换行阈值由当前内容及可用宽度决定,228
+在线,尺寸,330px,grid-template-columns,frontend/src/components/pdm/PdmCompletionCards.vue,41,.pdm-completion-cards,CSS,业务,列组合和换行阈值由当前内容及可用宽度决定,41
+在线,尺寸,180px,min-height,frontend/src/components/pdm/PdmCompletionCards.vue,42,.pdm-completion-cards :deep(.home-kpi--report),CSS,业务,局部几何、视口约束、图标或交互热区,42
+在线,尺寸,380px,height,frontend/src/components/pdm/PdmCompletionChart.vue,40,.pdm-completion-chart__scroll :deep(.welding-chart),CSS,业务,图表、图例或图表容器尺寸,40
+在线,尺寸,300px,min-height,frontend/src/components/pdm/PdmCompletionChart.vue,41,.pdm-completion-chart__empty,CSS,业务,图表、图例或图表容器尺寸,41
+在线,尺寸,148px,height,frontend/src/components/pdm/PdmCompletionPies.vue,99,.pdm-completion-pies__plot,CSS,业务,局部几何、视口约束、图标或交互热区,99
+在线,尺寸,74dvh,max-height,frontend/src/components/pdm/PdmSummaryTable.vue,86,.pdm-summary-wrap--projects,CSS,业务,视口或容器上限，维持弹层、长文本和内部滚动边界,86
+在线,尺寸,760px,max-height,frontend/src/components/pdm/PdmSummaryTable.vue,86,.pdm-summary-wrap--projects,CSS,业务,视口或容器上限，维持弹层、长文本和内部滚动边界,86
+在线,间距,40px,scroll-padding-bottom,frontend/src/components/pdm/PdmSummaryTable.vue,86,.pdm-summary-wrap--projects,CSS,业务,锚点滚动后与固定区域保持距离,86
+在线,尺寸,560px,min-width,frontend/src/components/pdm/PdmSummaryTable.vue,97,.pdm-summary,CSS,业务,表格测量、列宽、滚动或细分隔线,97
+在线,尺寸,36px,height,frontend/src/components/pdm/PdmSummaryTable.vue,98,".pdm-summary th,.pdm-summary td",CSS,业务,表格测量、列宽、滚动或细分隔线,98
+在线,尺寸,40px,width,frontend/src/components/pdm/PdmSummaryTable.vue,101,.pdm-summary__selection,CSS,业务,表格测量、列宽、滚动或细分隔线,101
+在线,尺寸,110px,height,frontend/src/components/pdm/PdmSummaryTable.vue,110,.pdm-summary td.pdm-summary__empty,CSS,业务,表格测量、列宽、滚动或细分隔线,110
+在线,尺寸,620px,max-height,frontend/src/components/workshop/MyConfirmedTasksPanel.vue,59,.my-confirmed-tasks__list,CSS,业务,视口或容器上限，维持弹层、长文本和内部滚动边界,59
+在线,尺寸,27px,left,frontend/src/layouts/modules/global-menu/modules/vertical-mix-menu.vue,135,":is(.device-rail,.device-menu) :deep(.n-submenu-children)::before",CSS,业务,定位、动效或拖动区域的局部位移,135
+在线,尺寸,-2px,box-shadow,frontend/src/layouts/modules/global-search/components/search-footer.vue,27,.operate-shadow,CSS,业务,局部几何、视口约束、图标或交互热区,27
+在线,颜色,#cdcde6,box-shadow,frontend/src/layouts/modules/global-search/components/search-footer.vue,27,.operate-shadow,CSS,业务,反色菜单混色基底或搜索键帽阴影,27
+在线,尺寸,1px,box-shadow,frontend/src/layouts/modules/global-search/components/search-footer.vue,27,.operate-shadow,CSS,业务,局部几何、视口约束、图标或交互热区,27
+在线,尺寸,1px,box-shadow,frontend/src/layouts/modules/global-search/components/search-footer.vue,27,.operate-shadow,CSS,业务,局部几何、视口约束、图标或交互热区,27
+在线,颜色,#fff,box-shadow,frontend/src/layouts/modules/global-search/components/search-footer.vue,27,.operate-shadow,CSS,业务,反色菜单混色基底或搜索键帽阴影,27
+在线,尺寸,1px,box-shadow,frontend/src/layouts/modules/global-search/components/search-footer.vue,27,.operate-shadow,CSS,业务,局部几何、视口约束、图标或交互热区,27
+在线,尺寸,2px,box-shadow,frontend/src/layouts/modules/global-search/components/search-footer.vue,27,.operate-shadow,CSS,业务,局部几何、视口约束、图标或交互热区,27
+在线,尺寸,1px,box-shadow,frontend/src/layouts/modules/global-search/components/search-footer.vue,27,.operate-shadow,CSS,业务,局部几何、视口约束、图标或交互热区,27
+在线,颜色,#1e235a66,box-shadow,frontend/src/layouts/modules/global-search/components/search-footer.vue,27,.operate-shadow,CSS,业务,反色菜单混色基底或搜索键帽阴影,27
+在线,尺寸,18px,width,frontend/src/layouts/modules/theme-drawer/modules/layout/modules/layout-mode.vue,70,.layout-sider,CSS,业务,局部几何、视口约束、图标或交互热区,70
+在线,尺寸,8px,width,frontend/src/layouts/modules/theme-drawer/modules/layout/modules/layout-mode.vue,74,.layout-sider--rail,CSS,业务,局部几何、视口约束、图标或交互热区,74
+在线,尺寸,16px,width,frontend/src/layouts/modules/theme-drawer/modules/layout/modules/layout-mode.vue,75,.layout-sider--menu,CSS,业务,局部几何、视口约束、图标或交互热区,75
+在线,尺寸,220px,grid-template-columns,frontend/src/views/AdminAccountsView.vue,187,.hr-search,CSS,业务,列组合和换行阈值由当前内容及可用宽度决定,187
+在线,尺寸,480px,grid-template-columns,frontend/src/views/AdminAccountsView.vue,187,.hr-search,CSS,业务,列组合和换行阈值由当前内容及可用宽度决定,187
+在线,间距,3px,gap,frontend/src/views/AdminAccountsView.vue,187,.search-results article div,CSS,业务,行列组合的固定间距，邻近刻度会改变布局,187
+在线,间距,5px,margin,frontend/src/views/AdminAccountsView.vue,187,.permission-dialog h2,CSS,业务,弹窗或抽屉标题、内容和底栏对齐,187
+在线,尺寸,320px,flex,frontend/src/views/AlarmCenterView.vue,515,.alarm-hero__copy,CSS,业务,列组合和换行阈值由当前内容及可用宽度决定,515
+在线,尺寸,260px,flex,frontend/src/views/AlarmCenterView.vue,515,.monitor-card,CSS,业务,列组合和换行阈值由当前内容及可用宽度决定,515
+在线,尺寸,320px,max-width,frontend/src/views/AlarmCenterView.vue,515,.monitor-card,CSS,业务,视口或容器上限，维持弹层、长文本和内部滚动边界,515
+在线,间距,9px,padding-bottom,frontend/src/views/AlarmCenterView.vue,515,.monitor-card__head,CSS,业务,局部内边距，保留原内容宽度与换行点,515
+在线,字号,17px,font-size,frontend/src/views/AlarmCenterView.vue,515,.monitor-card__head strong,CSS,业务,特殊字级、图标或断点缩放，调整会影响换行,515
+在线,尺寸,32px,width,frontend/src/views/AlarmCenterView.vue,515,.monitor-pulse,CSS,业务,局部几何、视口约束、图标或交互热区,515
+在线,尺寸,32px,height,frontend/src/views/AlarmCenterView.vue,515,.monitor-pulse,CSS,业务,局部几何、视口约束、图标或交互热区,515
+在线,尺寸,55px,grid-template-columns,frontend/src/views/AlarmCenterView.vue,515,.monitor-card dl div,CSS,业务,列组合和换行阈值由当前内容及可用宽度决定,515
+在线,尺寸,96px,min-height,frontend/src/views/AlarmCenterView.vue,515,.alarm-kpi,CSS,业务,局部几何、视口约束、图标或交互热区,515
+在线,字号,25px,font-size,frontend/src/views/AlarmCenterView.vue,515,.alarm-kpi p strong,CSS,业务,特殊字级、图标或断点缩放，调整会影响换行,515
+在线,尺寸,52px,min-height,frontend/src/views/AlarmCenterView.vue,515,".alarm-section-head,.alarm-insights>header",CSS,业务,局部几何、视口约束、图标或交互热区,515
+在线,间距,7px,padding,frontend/src/views/AlarmCenterView.vue,515,".alarm-section-head,.alarm-insights>header",CSS,业务,局部内边距，保留原内容宽度与换行点,515
+在线,尺寸,28px,width,frontend/src/views/AlarmCenterView.vue,515,.section-icon,CSS,业务,局部几何、视口约束、图标或交互热区,515
+在线,尺寸,28px,height,frontend/src/views/AlarmCenterView.vue,515,.section-icon,CSS,业务,局部几何、视口约束、图标或交互热区,515
+在线,尺寸,116px,min-height,frontend/src/views/AlarmCenterView.vue,515,".alarm-empty-state,.alarm-ai-empty",CSS,业务,局部几何、视口约束、图标或交互热区,515
+在线,尺寸,45px,height,frontend/src/views/AlarmCenterView.vue,516,".alarm-table-wrap th,.alarm-table-wrap td",CSS,业务,表格测量、列宽、滚动或细分隔线,516
+在线,间距,.2px,letter-spacing,frontend/src/views/AlarmCenterView.vue,516,.alarm-table-wrap th,CSS,业务,字距或可读性偏移,516
+在线,尺寸,39px,height,frontend/src/views/AlarmCenterView.vue,516,".report-table-wrap th,.report-table-wrap td",CSS,业务,表格测量、列宽、滚动或细分隔线,516
+在线,尺寸,9px,border-radius,frontend/src/views/AlarmCenterView.vue,516,.global-error,CSS,业务,边线、焦点或形状半径,516
+在线,尺寸,960px,min-width,frontend/src/views/AlarmCenterView.vue,518,.alarm-table-wrap table,CSS,业务,表格测量、列宽、滚动或细分隔线,518
+在线,间距,22px,padding,frontend/src/views/AlarmCenterView.vue,520,.alarm-hero,CSS,业务,页头文字基线与相邻内容的专属留白,520
+在线,尺寸,14px,right,frontend/src/views/AlarmCenterView.vue,520,.alarm-refresh-button,CSS,业务,定位、动效或拖动区域的局部位移,520
+在线,尺寸,104px,min-height,frontend/src/views/AlarmCenterView.vue,520,.alarm-empty-state,CSS,业务,局部几何、视口约束、图标或交互热区,520
+在线,间距,22px,padding,frontend/src/views/AlarmCenterView.vue,520,.alarm-empty-state,CSS,业务,局部内边距，保留原内容宽度与换行点,520
+在线,间距,9px,margin,frontend/src/views/AlarmCenterView.vue,528,.alarm-ai-summary>p,CSS,业务,局部外边距，受相邻区块和文本基线约束,528
+在线,间距,9px,margin-top,frontend/src/views/AlarmCenterView.vue,528,.alarm-ai-summary>a,CSS,业务,局部外边距，受相邻区块和文本基线约束,528
+在线,尺寸,23px,min-height,frontend/src/views/AlarmCenterView.vue,528,.alarm-ai-risk,CSS,业务,局部几何、视口约束、图标或交互热区,528
+在线,间距,7px,margin,frontend/src/views/AlarmCenterView.vue,528,.alarm-ai-finding>p,CSS,业务,局部外边距，受相邻区块和文本基线约束,528
+在线,间距,7px,padding-top,frontend/src/views/AlarmCenterView.vue,528,.alarm-ai-finding>.alarm-ai-causes,CSS,业务,局部内边距，保留原内容宽度与换行点,528
+在线,间距,3px,gap,frontend/src/views/AlarmCenterView.vue,528,.alarm-ai-evidence article,CSS,业务,行列组合的固定间距，邻近刻度会改变布局,528
+在线,间距,9px,padding,frontend/src/views/AlarmCenterView.vue,528,.alarm-ai-evidence article,CSS,业务,局部内边距，保留原内容宽度与换行点,528
+在线,间距,17px,padding-left,frontend/src/views/AlarmCenterView.vue,528,.alarm-ai-limitations ul,CSS,业务,局部内边距，保留原内容宽度与换行点,528
+在线,尺寸,270px,max-width,frontend/src/views/AlarmCenterView.vue,528,.alarm-ai-empty>span:last-child,CSS,业务,视口或容器上限，维持弹层、长文本和内部滚动边界,528
+在线,尺寸,220px,grid-template-columns,frontend/src/views/AlarmCenterView.vue,579,.alarm-monitors,CSS,业务,列组合和换行阈值由当前内容及可用宽度决定,579
+在线,尺寸,700px,flex,frontend/src/views/AlarmCenterView.vue,579,.alarm-monitors,CSS,业务,列组合和换行阈值由当前内容及可用宽度决定,579
+在线,尺寸,44px,width,frontend/src/views/AutomationView.vue,356,.automation-heading-icon,CSS,业务,局部几何、视口约束、图标或交互热区,356
+在线,尺寸,44px,height,frontend/src/views/AutomationView.vue,356,.automation-heading-icon,CSS,业务,局部几何、视口约束、图标或交互热区,356
+在线,尺寸,104px,min-height,frontend/src/views/AutomationView.vue,363,.automation-overview :deep(.automation-metric),CSS,业务,局部几何、视口约束、图标或交互热区,363
+在线,尺寸,260px,width,frontend/src/views/AutomationView.vue,373,.automation-search :deep(.n-input),CSS,业务,局部几何、视口约束、图标或交互热区,373
+在线,尺寸,180px,flex,frontend/src/views/AutomationView.vue,413,.drawer-actions > span,CSS,业务,列组合和换行阈值由当前内容及可用宽度决定,413
+在线,尺寸,160px,max-height,frontend/src/views/AutomationView.vue,419,.recipient-tags,CSS,业务,视口或容器上限，维持弹层、长文本和内部滚动边界,419
+在线,尺寸,200px,flex,frontend/src/views/AutomationView.vue,424,.recipient-entry :deep(.n-input),CSS,业务,列组合和换行阈值由当前内容及可用宽度决定,424
+在线,尺寸,300px,grid-template-columns,frontend/src/views/CuttingDispatchView.vue,352,.dispatch-workspace,CSS,业务,列组合和换行阈值由当前内容及可用宽度决定,352
+在线,尺寸,600px,min-height,frontend/src/views/CuttingDispatchView.vue,354,.download-workspace .dispatch-files-panel,CSS,业务,局部几何、视口约束、图标或交互热区,354
+在线,尺寸,260px,min-height,frontend/src/views/CuttingDispatchView.vue,355,.download-workspace .dispatch-table-wrap,CSS,业务,表格测量、列宽、滚动或细分隔线,355
+在线,间距,5px,margin-left,frontend/src/views/CuttingDispatchView.vue,359,.project-search label small,CSS,业务,局部外边距，受相邻区块和文本基线约束,359
+在线,尺寸,58px,min-width,frontend/src/views/CuttingDispatchView.vue,365,".project-search button,.file-name-search button",CSS,业务,局部几何、视口约束、图标或交互热区,365
+在线,间距,11px,padding,frontend/src/views/CuttingDispatchView.vue,365,".project-search button,.file-name-search button",CSS,业务,保留同排按钮、筛选或菜单的宽度预算及换行点,365
+在线,间距,9px,padding,frontend/src/views/CuttingDispatchView.vue,367,.directory-scroll,CSS,业务,局部内边距，保留原内容宽度与换行点,367
+在线,间距,15px,padding,frontend/src/views/CuttingDispatchView.vue,367,.directory-scroll,CSS,业务,局部内边距，保留原内容宽度与换行点,367
+在线,尺寸,40px,min-height,frontend/src/views/CuttingDispatchView.vue,370,.project-node-row,CSS,业务,局部几何、视口约束、图标或交互热区,370
+在线,间距,3px,padding,frontend/src/views/CuttingDispatchView.vue,370,.project-node-row,CSS,业务,局部内边距，保留原内容宽度与换行点,370
+在线,间距,3px,padding,frontend/src/views/CuttingDispatchView.vue,370,.project-node-row,CSS,业务,局部内边距，保留原内容宽度与换行点,370
+在线,尺寸,25px,width,frontend/src/views/CuttingDispatchView.vue,371,.project-toggle,CSS,业务,局部几何、视口约束、图标或交互热区,371
+在线,字号,21px,font-size,frontend/src/views/CuttingDispatchView.vue,372,.project-toggle span,CSS,业务,特殊字级、图标或断点缩放，调整会影响换行,372
+在线,尺寸,19px,width,frontend/src/views/CuttingDispatchView.vue,374,.project-folder,CSS,业务,局部几何、视口约束、图标或交互热区,374
+在线,尺寸,13px,height,frontend/src/views/CuttingDispatchView.vue,374,.project-folder,CSS,业务,局部几何、视口约束、图标或交互热区,374
+在线,尺寸,9px,width,frontend/src/views/CuttingDispatchView.vue,375,.project-folder::before,CSS,业务,局部几何、视口约束、图标或交互热区,375
+在线,间距,1px,letter-spacing,frontend/src/views/CuttingDispatchView.vue,381,.selected-directory span,CSS,业务,字距或可读性偏移,381
+在线,尺寸,430px,width,frontend/src/views/CuttingDispatchView.vue,384,.file-name-search > div,CSS,业务,局部几何、视口约束、图标或交互热区,384
+在线,尺寸,75px,min-height,frontend/src/views/CuttingDispatchView.vue,393,.dispatch-table-wrap,CSS,业务,表格测量、列宽、滚动或细分隔线,393
+在线,间距,48px,padding-top,frontend/src/views/CuttingDispatchView.vue,395,.dispatch-loading,CSS,业务,局部内边距，保留原内容宽度与换行点,395
+在线,间距,11px,margin,frontend/src/views/CuttingDispatchView.vue,396,.dispatch-download-hint,CSS,业务,局部外边距，受相邻区块和文本基线约束,396
+在线,间距,13px,margin,frontend/src/views/CuttingDispatchView.vue,396,.dispatch-download-hint,CSS,业务,局部外边距，受相邻区块和文本基线约束,396
+在线,尺寸,270px,max-width,frontend/src/views/CuttingDispatchView.vue,403,.file-name-cell small,CSS,业务,视口或容器上限，维持弹层、长文本和内部滚动边界,403
+在线,尺寸,160px,min-height,frontend/src/views/CuttingDispatchView.vue,406,.dispatch-empty-history,CSS,业务,局部几何、视口约束、图标或交互热区,406
+在线,间距,30px,padding,frontend/src/views/CuttingDispatchView.vue,406,.dispatch-empty-history,CSS,业务,局部内边距，保留原内容宽度与换行点,406
+在线,字号,18px,font-size,frontend/src/views/CuttingDispatchView.vue,407,.dispatch-empty-history i,CSS,业务,特殊字级、图标或断点缩放，调整会影响换行,407
+在线,间距,5px,margin-top,frontend/src/views/CuttingDispatchView.vue,409,.dispatch-empty-history span,CSS,业务,局部外边距，受相邻区块和文本基线约束,409
+在线,尺寸,280px,grid-template-columns,frontend/src/views/CuttingDispatchView.vue,421,.dispatch-workspace.download-workspace,CSS,业务,列组合和换行阈值由当前内容及可用宽度决定,421
+在线,尺寸,27px,width,frontend/src/views/CuttingDispatchView.vue,429,.dispatch-section-icon,CSS,业务,局部几何、视口约束、图标或交互热区,429
+在线,尺寸,27px,height,frontend/src/views/CuttingDispatchView.vue,429,.dispatch-section-icon,CSS,业务,局部几何、视口约束、图标或交互热区,429
+在线,尺寸,39px,min-height,frontend/src/views/CuttingDispatchView.vue,439,.selected-directory,CSS,业务,局部几何、视口约束、图标或交互热区,439
+在线,尺寸,355px,width,frontend/src/views/CuttingDispatchView.vue,443,.file-name-search>div,CSS,业务,局部几何、视口约束、图标或交互热区,443
+在线,尺寸,490px,width,frontend/src/views/CuttingDispatchView.vue,444,.file-name-search > .with-file-format,CSS,业务,局部几何、视口约束、图标或交互热区,444
+在线,尺寸,122px,flex,frontend/src/views/CuttingDispatchView.vue,445,.file-format-filter,CSS,业务,列组合和换行阈值由当前内容及可用宽度决定,445
+在线,尺寸,44px,min-height,frontend/src/views/CuttingDispatchView.vue,447,.download-batch-toolbar,CSS,业务,局部几何、视口约束、图标或交互热区,447
+在线,尺寸,29px,min-height,frontend/src/views/CuttingDispatchView.vue,452,.file-download-cell button,CSS,业务,局部几何、视口约束、图标或交互热区,452
+在线,尺寸,220px,min-height,frontend/src/views/CuttingDispatchView.vue,459,.directory-scroll,CSS,业务,局部几何、视口约束、图标或交互热区,459
+在线,尺寸,410px,max-height,frontend/src/views/CuttingDispatchView.vue,459,.directory-scroll,CSS,业务,视口或容器上限，维持弹层、长文本和内部滚动边界,459
+在线,尺寸,72px,height,frontend/src/views/CuttingDispatchView.vue,464,.mobile-selection-bar-spacer,CSS,业务,局部几何、视口约束、图标或交互热区,464
+在线,尺寸,54px,min-width,frontend/src/views/CuttingDispatchView.vue,466,.mobile-selection-bar>span,CSS,业务,局部几何、视口约束、图标或交互热区,466
+在线,间距,3px,gap,frontend/src/views/CuttingDispatchView.vue,466,.mobile-selection-bar>span,CSS,业务,视口安全区及移动工具栏补偿,466
+在线,尺寸,44px,min-height,frontend/src/views/CuttingDispatchView.vue,469,.mobile-selection-bar button,CSS,业务,局部几何、视口约束、图标或交互热区,469
+在线,尺寸,220px,width,frontend/src/views/DatabaseView.vue,495,.configuration-target>.app-select,CSS,业务,局部几何、视口约束、图标或交互热区,495
+在线,间距,34px,padding,frontend/src/views/DatabaseView.vue,499,.configuration-loading,CSS,业务,局部内边距，保留原内容宽度与换行点,499
+在线,尺寸,190px,min-width,frontend/src/views/DatabaseView.vue,501,.configuration-switches > label:first-child,CSS,业务,局部几何、视口约束、图标或交互热区,501
+在线,尺寸,100px,grid-template-columns,frontend/src/views/DatabaseView.vue,504,.connection-editor-fields,CSS,业务,列组合和换行阈值由当前内容及可用宽度决定,504
+在线,尺寸,320px,max-width,frontend/src/views/DatabaseView.vue,515,.connection-test-source label,CSS,业务,视口或容器上限，维持弹层、长文本和内部滚动边界,515
+在线,间距,3px,padding,frontend/src/views/DatabaseView.vue,521,.database-source-list article > div > span,CSS,业务,局部内边距，保留原内容宽度与换行点,521
+在线,间距,7px,padding,frontend/src/views/DatabaseView.vue,521,.database-source-list article > div > span,CSS,业务,局部内边距，保留原内容宽度与换行点,521
+在线,尺寸,58px,grid-template-columns,frontend/src/views/DatabaseView.vue,525,.database-source-list dl div,CSS,业务,列组合和换行阈值由当前内容及可用宽度决定,525
+在线,间距,5px,padding,frontend/src/views/DatabaseView.vue,525,.database-source-list dl div,CSS,业务,局部内边距，保留原内容宽度与换行点,525
+在线,尺寸,6px,border-radius,frontend/src/views/EnergyPeriodReportView.vue,273,":deep(.report-trend-panel__chart),:deep(.report-trend-panel__table)",CSS,业务,图表、图例或图表容器尺寸,273
+在线,尺寸,280px,height,frontend/src/views/ModelUsageView.vue,241,.usage-chart,CSS,业务,图表、图例或图表容器尺寸,241
+在线,字号,22px,font-size,frontend/src/views/ModelUsageView.vue,243,.usage-kpis :deep(.n-statistic-value__content),CSS,业务,特殊字级、图标或断点缩放，调整会影响换行,243
+在线,尺寸,176px,grid-template-columns,frontend/src/views/OperationsOverviewView.vue,202,.cards,CSS,业务,列组合和换行阈值由当前内容及可用宽度决定,202
+在线,尺寸,114px,min-height,frontend/src/views/OperationsOverviewView.vue,204,.summary-card,CSS,业务,局部几何、视口约束、图标或交互热区,204
+在线,尺寸,240px,max-width,frontend/src/views/OperationsRecordsView.vue,318,.filter-tag,CSS,业务,视口或容器上限，维持弹层、长文本和内部滚动边界,318
+在线,尺寸,70vw,max-width,frontend/src/views/OperationsRecordsView.vue,318,.filter-tag,CSS,业务,视口或容器上限，维持弹层、长文本和内部滚动边界,318
+在线,尺寸,240px,grid-template-columns,frontend/src/views/SystemHomeView.vue,105,.portal-top,CSS,业务,列组合和换行阈值由当前内容及可用宽度决定,105
+在线,尺寸,248px,min-height,frontend/src/views/SystemHomeView.vue,107,.portal-hero,CSS,业务,局部几何、视口约束、图标或交互热区,107
+在线,颜色,#fff,color,frontend/src/views/SystemHomeView.vue,110,.portal-hero,CSS,业务,深色照片上的前景、边框与品牌强调,110
+在线,尺寸,480px,max-width,frontend/src/views/SystemHomeView.vue,115,.portal-hero-copy,CSS,业务,视口或容器上限，维持弹层、长文本和内部滚动边界,115
+在线,尺寸,28px,width,frontend/src/views/SystemHomeView.vue,116,.portal-hero-copy::before,CSS,业务,局部几何、视口约束、图标或交互热区,116
+在线,尺寸,3px,height,frontend/src/views/SystemHomeView.vue,116,.portal-hero-copy::before,CSS,业务,局部几何、视口约束、图标或交互热区,116
+在线,尺寸,2px,border-radius,frontend/src/views/SystemHomeView.vue,116,.portal-hero-copy::before,CSS,业务,边线、焦点或形状半径,116
+在线,颜色,#ffad63,background,frontend/src/views/SystemHomeView.vue,116,.portal-hero-copy::before,CSS,业务,深色照片上的前景、边框与品牌强调,116
+在线,字号,44px,font-size,frontend/src/views/SystemHomeView.vue,117,.portal-hero h1,CSS,业务,特殊字级、图标或断点缩放，调整会影响换行,117
+在线,颜色,rgb(255 255 255 / .28),border,frontend/src/views/SystemHomeView.vue,124,.portal-jump,CSS,业务,深色照片上的前景、边框与品牌强调,124
+在线,颜色,rgb(255 255 255 / .7),border-color,frontend/src/views/SystemHomeView.vue,127,.portal-jump:hover,CSS,业务,深色照片上的前景、边框与品牌强调,127
+在线,尺寸,3px,outline-offset,frontend/src/views/SystemHomeView.vue,128,.portal-jump:focus-visible,CSS,业务,边线、焦点或形状半径,128
+在线,字号,24px,font-size,frontend/src/views/SystemHomeView.vue,149,.overview-heading h2,CSS,业务,特殊字级、图标或断点缩放，调整会影响换行,149
+在线,尺寸,48px,min-width,frontend/src/views/SystemHomeView.vue,154,.overview-filter :deep(.n-button),CSS,业务,局部几何、视口约束、图标或交互热区,154
+在线,尺寸,312px,flex,frontend/src/views/SystemHomeView.vue,160,.overview-group,CSS,业务,列组合和换行阈值由当前内容及可用宽度决定,160
+在线,尺寸,440px,max-inline-size,frontend/src/views/SystemHomeView.vue,161,.overview-group,CSS,业务,视口或容器上限，维持弹层、长文本和内部滚动边界,161
+在线,尺寸,208px,min-height,frontend/src/views/SystemHomeView.vue,175,.portal-hero,CSS,业务,局部几何、视口约束、图标或交互热区,175
+在线,尺寸,16px,width,frontend/src/views/SystemHomeView.vue,191,.shortcut-icon .app-icon,CSS,业务,局部几何、视口约束、图标或交互热区,192
+在线,尺寸,16px,height,frontend/src/views/SystemHomeView.vue,191,.shortcut-icon .app-icon,CSS,业务,局部几何、视口约束、图标或交互热区,192
+在线,尺寸,340px,grid-template-columns,frontend/src/views/WorkerTasksView.vue,18,.worker-tasks-layout,CSS,业务,列组合和换行阈值由当前内容及可用宽度决定,18
+在线,尺寸,12rem,flex,frontend/src/views/WorkshopView.vue,386,.workshop-filters.manager>label,CSS,业务,列组合和换行阈值由当前内容及可用宽度决定,386
+在线,尺寸,9rem,flex-basis,frontend/src/views/WorkshopView.vue,386,.workshop-filters.manager>label:nth-child(2),CSS,业务,列组合和换行阈值由当前内容及可用宽度决定,386
+在线,间距,5px,margin-bottom,frontend/src/views/WorkshopView.vue,386,.workshop-filters label span,CSS,业务,保留同排按钮、筛选或菜单的宽度预算及换行点,386
+在线,间距,15px,padding,frontend/src/views/WorkshopView.vue,386,.workshop-filters>button,CSS,业务,保留同排按钮、筛选或菜单的宽度预算及换行点,386
+在线,尺寸,22px,min-height,frontend/src/views/WorkshopView.vue,386,.pending-confirmation,CSS,业务,局部几何、视口约束、图标或交互热区,386
+在线,间距,9px,padding,frontend/src/views/WorkshopView.vue,386,.pending-confirmation,CSS,业务,局部内边距，保留原内容宽度与换行点,386
+在线,间距,9px,margin,frontend/src/views/WorkshopView.vue,386,.workshop-batch-actions,CSS,业务,保留同排按钮、筛选或菜单的宽度预算及换行点,386
+后端生成,间距,40px,padding,backend/app/main.py,223,内联,内联,业务,邮件内联兼容、独立 HTML 或静态图表，脱离应用运行,223
+后端生成,尺寸,1080px,max-width,backend/app/modules/automation/email.py,122,内联,内联,业务,邮件内联兼容、独立 HTML 或静态图表，脱离应用运行,122
+后端生成,间距,16px,padding,backend/app/modules/automation/email.py,122,内联,内联,业务,邮件内联兼容、独立 HTML 或静态图表，脱离应用运行,122
+后端生成,字号,15px,font,backend/app/modules/automation/email.py,123,内联,内联,业务,邮件内联兼容、独立 HTML 或静态图表，脱离应用运行,123
+后端生成,颜色,#49677a,ink,backend/app/modules/reports/charts.py,46,,代码,业务,独立静态图表的背景、坐标网格或不同单位的指标配色，保持序列可辨,44
+后端生成,颜色,#9eb4c0,axis,backend/app/modules/reports/charts.py,47,,代码,业务,独立静态图表的背景、坐标网格或不同单位的指标配色，保持序列可辨,45
+后端生成,颜色,#e6edf1,grid,backend/app/modules/reports/charts.py,48,,代码,业务,独立静态图表的背景、坐标网格或不同单位的指标配色，保持序列可辨,46
+后端生成,颜色,"rgba(18,59,87,.94)",backgroundColor,backend/app/modules/reports/charts.py,58,,代码,业务,独立静态图表的背景、坐标网格或不同单位的指标配色，保持序列可辨,55
+后端生成,颜色,#d79b00,color,backend/app/modules/reports/charts.py,183,,代码,业务,独立静态图表的背景、坐标网格或不同单位的指标配色，保持序列可辨,180
+后端生成,颜色,#db8c32,color,backend/app/modules/reports/charts.py,237,,代码,业务,独立静态图表的背景、坐标网格或不同单位的指标配色，保持序列可辨,234
+后端生成,颜色,#167e85,color,backend/app/modules/reports/charts.py,245,,代码,业务,独立静态图表的背景、坐标网格或不同单位的指标配色，保持序列可辨,242
+后端生成,颜色,#0963FD,字面量,backend/app/modules/reports/generation/comprehensive.py,27,,代码,业务,邮件内联兼容、独立 HTML 或静态图表，脱离应用运行,27
+后端生成,颜色,#0B940D,字面量,backend/app/modules/reports/generation/comprehensive.py,27,,代码,业务,邮件内联兼容、独立 HTML 或静态图表，脱离应用运行,27
+后端生成,颜色,#8D61FA,字面量,backend/app/modules/reports/generation/comprehensive.py,27,,代码,业务,邮件内联兼容、独立 HTML 或静态图表，脱离应用运行,27
+后端生成,颜色,#BF6008,字面量,backend/app/modules/reports/generation/comprehensive.py,27,,代码,业务,邮件内联兼容、独立 HTML 或静态图表，脱离应用运行,27
+后端生成,颜色,#008390,字面量,backend/app/modules/reports/generation/comprehensive.py,27,,代码,业务,邮件内联兼容、独立 HTML 或静态图表，脱离应用运行,27
+后端生成,颜色,#BA397C,字面量,backend/app/modules/reports/generation/comprehensive.py,27,,代码,业务,邮件内联兼容、独立 HTML 或静态图表，脱离应用运行,27
+后端生成,颜色,#BBD5FC,color,backend/app/modules/reports/generation/comprehensive.py,199,,代码,业务,邮件内联兼容、独立 HTML 或静态图表，脱离应用运行,199
+后端生成,颜色,"rgba(187,213,252,0.05)",color,backend/app/modules/reports/generation/comprehensive.py,199,,代码,业务,邮件内联兼容、独立 HTML 或静态图表，脱离应用运行,199
+后端生成,尺寸,1120px,max-width,backend/app/modules/reports/generation/email.py,47,内联,内联,业务,邮件内联兼容、独立 HTML 或静态图表，脱离应用运行,47
+后端生成,颜色,#ffffff,background,backend/app/modules/reports/generation/email.py,54,内联,内联,业务,邮件内联兼容、独立 HTML 或静态图表，脱离应用运行,54
+后端生成,尺寸,1120px,max-width,backend/app/modules/reports/generation/email.py,56,内联,内联,业务,邮件内联兼容、独立 HTML 或静态图表，脱离应用运行,56
+综合,颜色,#E1EAFC,stop-color,backend/app/templates/comprehensive_report.html.j2,129,,代码,业务,封面 SVG 渐变及插画填色，与正文无配色联动,129
+综合,颜色,#9FBEFA,stop-color,backend/app/templates/comprehensive_report.html.j2,129,,代码,业务,封面 SVG 渐变及插画填色，与正文无配色联动,129
+综合,颜色,#C7D8FA,stop-color,backend/app/templates/comprehensive_report.html.j2,132,,代码,业务,封面 SVG 渐变及插画填色，与正文无配色联动,132
+综合,颜色,#F3F7FF,stop-color,backend/app/templates/comprehensive_report.html.j2,132,,代码,业务,封面 SVG 渐变及插画填色，与正文无配色联动,132
+综合,颜色,#E5EDFE,fill,backend/app/templates/comprehensive_report.html.j2,137,,代码,业务,封面 SVG 渐变及插画填色，与正文无配色联动,137
+综合,颜色,#E2ECFE,fill,backend/app/templates/comprehensive_report.html.j2,139,,代码,业务,封面 SVG 渐变及插画填色，与正文无配色联动,139
+综合,颜色,#2362bf,字面量,backend/app/templates/production_comprehensive.js.j2,41,,代码,业务,综合独立输出，保留渐变、强调色及系列区分,41
+综合,颜色,#4c7c96,字面量,backend/app/templates/production_comprehensive.js.j2,41,,代码,业务,综合独立输出，保留渐变、强调色及系列区分,41
+综合,颜色,#6c62a0,字面量,backend/app/templates/production_comprehensive.js.j2,41,,代码,业务,综合独立输出，保留渐变、强调色及系列区分,41
+综合,颜色,#846c49,字面量,backend/app/templates/production_comprehensive.js.j2,41,,代码,业务,综合独立输出，保留渐变、强调色及系列区分,41
+工业报表,颜色,#0869c5,字面量,backend/app/templates/report.html.j2,166,,代码,业务,工业报表独立输出，保留渐变、强调色及系列区分,166
+工业报表,颜色,#00aaa5,字面量,backend/app/templates/report.html.j2,166,,代码,业务,工业报表独立输出，保留渐变、强调色及系列区分,166
+工业报表,颜色,#8a6aea,00aaa5,backend/app/templates/report.html.j2,166,,代码,业务,工业报表独立输出，保留局部边线、投影或插图对比度,166
+工业报表,颜色,#005bff,字面量,backend/app/templates/report.html.j2,166,,代码,业务,工业报表独立输出，保留渐变、强调色及系列区分,166
+工业报表,颜色,#f39b00,005bff,backend/app/templates/report.html.j2,166,,代码,业务,工业报表独立输出，保留局部边线、投影或插图对比度,166
+打印附件,间距,10mm,margin,backend/app/templates/report_print.css.j2,17,,CSS,业务,打印纸张、分页或印刷字级,17
+打印附件,间距,12mm,margin,backend/app/templates/report_print.css.j2,17,,CSS,业务,打印纸张、分页或印刷字级,17
+打印附件,间距,14mm,margin,backend/app/templates/report_print.css.j2,17,,CSS,业务,打印纸张、分页或印刷字级,17
+工业报表,颜色,#386fc7,color,backend/app/templates/welding_report.html.j2,49,,代码,业务,工业报表独立输出，保留渐变、强调色及系列区分,49
+在线,颜色,#0b4268,fill,frontend/public/favicon.svg,2,,代码,业务,品牌图形,2
+在线,颜色,#67d2d9,fill,frontend/public/favicon.svg,3,,代码,业务,品牌图形,3
+在线,尺寸,767px,max-width,frontend/src/App.vue,41,,代码,业务,视口或容器上限，维持弹层、长文本和内部滚动边界,41
+在线,尺寸,640px,maxWidth,frontend/src/components/AppReportTable.vue,95,,代码,业务,视口或容器上限，维持弹层、长文本和内部滚动边界,95
+在线,尺寸,1100px,width,frontend/src/components/CuttingAnalysisBrief.vue,240,内联,内联,业务,局部几何、视口约束、图标或交互热区,240
+在线,尺寸,176px,min-h,frontend/src/components/HomeKpiCard.vue,30,min-h-176px,Uno,业务,局部几何、视口约束、图标或交互热区,30
+在线,尺寸,36px,height,frontend/src/components/HomeKpiCard.vue,36,,代码,业务,局部几何、视口约束、图标或交互热区,36
+在线,尺寸,760px,width,frontend/src/components/ReportFilterDialog.vue,11,内联,内联,业务,局部几何、视口约束、图标或交互热区,11
+在线,尺寸,470px,width,frontend/src/components/ReportPeriodPicker.vue,203,,代码,业务,局部几何、视口约束、图标或交互热区,203
+在线,尺寸,100vw,width,frontend/src/components/ReportPeriodPicker.vue,203,,代码,业务,视口或容器上限，维持弹层、长文本和内部滚动边界,203
+在线,尺寸,100vh,maxHeight,frontend/src/components/ReportPeriodPicker.vue,203,,代码,业务,视口或容器上限，维持弹层、长文本和内部滚动边界,203
+在线,尺寸,4px,字面量,frontend/src/components/ReportTrendPanel.vue,33,,代码,业务,局部几何、视口约束、图标或交互热区,33
+在线,尺寸,1120px,width,frontend/src/components/WeldingWorkpieceJobsDrawer.vue,58,,代码,业务,局部几何、视口约束、图标或交互热区,58
+在线,尺寸,100vw,width,frontend/src/components/WeldingWorkpieceJobsDrawer.vue,58,,代码,业务,视口或容器上限，维持弹层、长文本和内部滚动边界,58
+在线,尺寸,520px,width,frontend/src/components/automation/AutomationRecipientTags.vue,26,内联,内联,业务,局部几何、视口约束、图标或交互热区,26
+在线,尺寸,50vh,max-height,frontend/src/components/automation/AutomationRecipientTags.vue,26,内联,内联,业务,视口或容器上限，维持弹层、长文本和内部滚动边界,26
+在线,颜色,#1f1f1f,字面量,frontend/src/components/common/dark-mode-container.vue,12,,代码,业务,反色菜单混色基底或搜索键帽阴影,12
+在线,尺寸,1em,width,frontend/src/components/custom/svg-icon.vue,46,,代码,业务,局部几何、视口约束、图标或交互热区,46
+在线,尺寸,1em,height,frontend/src/components/custom/svg-icon.vue,46,,代码,业务,局部几何、视口约束、图标或交互热区,46
+在线,尺寸,560px,width,frontend/src/components/operations/OperationsDrawer.vue,121,,代码,业务,局部几何、视口约束、图标或交互热区,121
+在线,尺寸,100vw,width,frontend/src/components/operations/OperationsDrawer.vue,121,,代码,业务,视口或容器上限，维持弹层、长文本和内部滚动边界,121
+在线,尺寸,1680px,字面量,frontend/src/components/pdm/PdmChartTable.vue,90,,代码,业务,图表、图例或图表容器尺寸,90
+在线,尺寸,940px,字面量,frontend/src/components/pdm/PdmChartTable.vue,90,,代码,业务,图表、图例或图表容器尺寸,90
+在线,尺寸,30px,height,frontend/src/components/pdm/PdmCompletionCards.vue,32,,代码,业务,局部几何、视口约束、图标或交互热区,32
+在线,颜色,#2da9fa,字面量,frontend/src/components/pdm/PdmCompletionPies.vue,12,,代码,业务,分类色、未分配中性色或图表阴影,12
+在线,颜色,#f267aa,字面量,frontend/src/components/pdm/PdmCompletionPies.vue,12,,代码,业务,分类色、未分配中性色或图表阴影,12
+在线,颜色,#17c6cc,字面量,frontend/src/components/pdm/PdmCompletionPies.vue,13,,代码,业务,分类色、未分配中性色或图表阴影,13
+在线,颜色,#ae7aff,字面量,frontend/src/components/pdm/PdmCompletionPies.vue,13,,代码,业务,分类色、未分配中性色或图表阴影,13
+在线,颜色,#527cf6,字面量,frontend/src/components/pdm/PdmCompletionPies.vue,13,,代码,业务,分类色、未分配中性色或图表阴影,13
+在线,颜色,#90da54,字面量,frontend/src/components/pdm/PdmCompletionPies.vue,13,,代码,业务,分类色、未分配中性色或图表阴影,13
+在线,颜色,#ff9157,字面量,frontend/src/components/pdm/PdmCompletionPies.vue,13,,代码,业务,分类色、未分配中性色或图表阴影,13
+在线,颜色,#d391f7,字面量,frontend/src/components/pdm/PdmCompletionPies.vue,13,,代码,业务,分类色、未分配中性色或图表阴影,13
+在线,颜色,#cbd5e1,字面量,frontend/src/components/pdm/PdmCompletionPies.vue,41,,代码,业务,分类色、未分配中性色或图表阴影,41
+在线,尺寸,240px,max-width,frontend/src/components/pdm/PdmCompletionPies.vue,59,,代码,业务,视口或容器上限，维持弹层、长文本和内部滚动边界,59
+在线,尺寸,880px,width,frontend/src/components/pdm/PdmReportPanel.vue,96,内联,内联,业务,局部几何、视口约束、图标或交互热区,96
+在线,尺寸,100vw,width,frontend/src/components/pdm/PdmReportPanel.vue,96,内联,内联,业务,视口或容器上限，维持弹层、长文本和内部滚动边界,96
+在线,尺寸,240px,max-w,frontend/src/layouts/modules/ThemeTabs.vue,105,max-w-240px,Uno,业务,视口或容器上限，维持弹层、长文本和内部滚动边界,105
+在线,颜色,#ffffff,字面量,frontend/src/layouts/modules/global-menu/components/first-level-menu.vue,45,,代码,业务,反色菜单混色基底或搜索键帽阴影,45
+在线,颜色,#000000,字面量,frontend/src/layouts/modules/global-menu/components/first-level-menu.vue,46,,代码,业务,反色菜单混色基底或搜索键帽阴影,46
+在线,颜色,"rgb(0,0,0,0.08)",hover,frontend/src/layouts/modules/global-menu/components/first-level-menu.vue,64,,代码,业务,反色菜单混色基底或搜索键帽阴影,64
+在线,尺寸,20px,h,frontend/src/layouts/modules/global-menu/components/first-level-menu.vue,74,h-20px,Uno,业务,局部几何、视口约束、图标或交互热区,74
+在线,尺寸,44px,h,frontend/src/layouts/modules/global-search/components/search-footer.vue,8,h-44px,Uno,业务,局部几何、视口约束、图标或交互热区,8
+在线,尺寸,630px,w,frontend/src/layouts/modules/global-search/components/search-modal.vue,95,w-630px,Uno,业务,局部几何、视口约束、图标或交互热区,95
+在线,尺寸,50px,top,frontend/src/layouts/modules/global-search/components/search-modal.vue,95,top-50px,Uno,业务,定位、动效或拖动区域的局部位移,95
+在线,字号,15px,text,frontend/src/layouts/modules/global-search/components/search-modal.vue,100,text-15px,Uno,业务,特殊字级、图标或断点缩放，调整会影响换行,100
+在线,尺寸,56px,h,frontend/src/layouts/modules/global-search/components/search-result.vue,31,h-56px,Uno,业务,局部几何、视口约束、图标或交互热区,31
+在线,间距,5px,ml,frontend/src/layouts/modules/global-search/components/search-result.vue,37,ml-5px,Uno,业务,行列组合的固定间距，邻近刻度会改变布局,37
+在线,间距,3px,mr,frontend/src/layouts/modules/global-search/components/search-result.vue,40,mr-3px,Uno,业务,行列组合的固定间距，邻近刻度会改变布局,40
+在线,尺寸,64px,h,frontend/src/layouts/modules/theme-drawer/components/layout-mode-card.vue,86,h-64px,Uno,业务,局部几何、视口约束、图标或交互热区,86
+在线,尺寸,96px,w,frontend/src/layouts/modules/theme-drawer/components/layout-mode-card.vue,86,w-96px,Uno,业务,局部几何、视口约束、图标或交互热区,86
+在线,尺寸,90vw,字面量,frontend/src/layouts/modules/theme-drawer/index.vue,23,,代码,业务,局部几何、视口约束、图标或交互热区,23
+在线,尺寸,400px,min-h,frontend/src/layouts/modules/theme-drawer/index.vue,40,min-h-400px,Uno,业务,局部几何、视口约束、图标或交互热区,40
+在线,颜色,#3b82f6,字面量,frontend/src/layouts/modules/theme-drawer/modules/appearance/modules/theme-color.vue,17,,代码,业务,主题选择器的预设色样,17
+在线,颜色,#6366f1,字面量,frontend/src/layouts/modules/theme-drawer/modules/appearance/modules/theme-color.vue,18,,代码,业务,主题选择器的预设色样,18
+在线,颜色,#8b5cf6,字面量,frontend/src/layouts/modules/theme-drawer/modules/appearance/modules/theme-color.vue,19,,代码,业务,主题选择器的预设色样,19
+在线,颜色,#a855f7,字面量,frontend/src/layouts/modules/theme-drawer/modules/appearance/modules/theme-color.vue,20,,代码,业务,主题选择器的预设色样,20
+在线,颜色,#0ea5e9,字面量,frontend/src/layouts/modules/theme-drawer/modules/appearance/modules/theme-color.vue,21,,代码,业务,主题选择器的预设色样,21
+在线,颜色,#06b6d4,字面量,frontend/src/layouts/modules/theme-drawer/modules/appearance/modules/theme-color.vue,22,,代码,业务,主题选择器的预设色样,22
+在线,颜色,#f43f5e,字面量,frontend/src/layouts/modules/theme-drawer/modules/appearance/modules/theme-color.vue,23,,代码,业务,主题选择器的预设色样,23
+在线,颜色,#ef4444,字面量,frontend/src/layouts/modules/theme-drawer/modules/appearance/modules/theme-color.vue,24,,代码,业务,主题选择器的预设色样,24
+在线,颜色,#ec4899,字面量,frontend/src/layouts/modules/theme-drawer/modules/appearance/modules/theme-color.vue,25,,代码,业务,主题选择器的预设色样,25
+在线,颜色,#d946ef,字面量,frontend/src/layouts/modules/theme-drawer/modules/appearance/modules/theme-color.vue,26,,代码,业务,主题选择器的预设色样,26
+在线,颜色,#f97316,字面量,frontend/src/layouts/modules/theme-drawer/modules/appearance/modules/theme-color.vue,27,,代码,业务,主题选择器的预设色样,27
+在线,颜色,#f59e0b,字面量,frontend/src/layouts/modules/theme-drawer/modules/appearance/modules/theme-color.vue,28,,代码,业务,主题选择器的预设色样,28
+在线,颜色,#eab308,字面量,frontend/src/layouts/modules/theme-drawer/modules/appearance/modules/theme-color.vue,29,,代码,业务,主题选择器的预设色样,29
+在线,颜色,#84cc16,字面量,frontend/src/layouts/modules/theme-drawer/modules/appearance/modules/theme-color.vue,30,,代码,业务,主题选择器的预设色样,30
+在线,颜色,#22c55e,字面量,frontend/src/layouts/modules/theme-drawer/modules/appearance/modules/theme-color.vue,31,,代码,业务,主题选择器的预设色样,31
+在线,颜色,#10b981,字面量,frontend/src/layouts/modules/theme-drawer/modules/appearance/modules/theme-color.vue,32,,代码,业务,主题选择器的预设色样,32
+在线,尺寸,90px,w,frontend/src/layouts/modules/theme-drawer/modules/appearance/modules/theme-color.vue,71,w-90px,Uno,业务,主题选择器色块几何,71
+在线,尺寸,214px,w,frontend/src/layouts/modules/theme-drawer/modules/appearance/modules/theme-schema.vue,43,w-214px,Uno,业务,局部几何、视口约束、图标或交互热区,43
+在线,尺寸,23px,h,frontend/src/layouts/modules/theme-drawer/modules/appearance/modules/theme-schema.vue,48,h-23px,Uno,业务,局部几何、视口约束、图标或交互热区,48
+在线,尺寸,22px,h,frontend/src/layouts/modules/theme-drawer/modules/appearance/modules/theme-schema.vue,69,h-22px,Uno,业务,局部几何、视口约束、图标或交互热区,69
+在线,尺寸,20px,translate-x,frontend/src/layouts/modules/theme-drawer/modules/appearance/modules/theme-schema.vue,74,translate-x-20px,Uno,业务,局部几何、视口约束、图标或交互热区,74
+在线,尺寸,210px,w,frontend/src/layouts/modules/theme-drawer/modules/general/modules/watermark-settings.vue,40,w-210px,Uno,业务,局部几何、视口约束、图标或交互热区,40
+在线,尺寸,16px,h,frontend/src/layouts/modules/theme-drawer/modules/layout/modules/layout-mode.vue,66,h-16px,Uno,业务,局部几何、视口约束、图标或交互热区,66
+在线,尺寸,12px,border-radius,frontend/src/utils/pdmReport.ts,93,,代码,业务,边线、焦点或形状半径,93
+在线,尺寸,8px,box-shadow,frontend/src/utils/pdmReport.ts,93,,代码,业务,局部几何、视口约束、图标或交互热区,93
+在线,尺寸,28px,box-shadow,frontend/src/utils/pdmReport.ts,93,,代码,业务,局部几何、视口约束、图标或交互热区,93
+在线,颜色,"rgba(15,23,42,.12)",box-shadow,frontend/src/utils/pdmReport.ts,93,,代码,业务,分类色、未分配中性色或图表阴影,93
+在线,尺寸,500px,min-h,frontend/src/views/AdminHomeView.vue,235,min-h-500px,Uno,业务,局部几何、视口约束、图标或交互热区,235
+在线,字号,18px,text,frontend/src/views/AdminHomeView.vue,252,text-18px,Uno,业务,特殊字级、图标或断点缩放，调整会影响换行,252
+在线,尺寸,24px,height,frontend/src/views/AdminHomeView.vue,252,,代码,业务,局部几何、视口约束、图标或交互热区,252
+在线,尺寸,48px,width,frontend/src/views/AdminHomeView.vue,252,,代码,业务,局部几何、视口约束、图标或交互热区,252
+在线,尺寸,22px,height,frontend/src/views/AdminHomeView.vue,257,,代码,业务,局部几何、视口约束、图标或交互热区,257
+在线,字号,14px,valueFontSize,frontend/src/views/AdminHomeView.vue,258,,代码,业务,特殊字级、图标或断点缩放，调整会影响换行,258
+在线,尺寸,150px,h,frontend/src/views/AdminHomeView.vue,280,h-150px,Uno,业务,局部几何、视口约束、图标或交互热区,280
+在线,尺寸,180px,w,frontend/src/views/AdminHomeView.vue,280,w-180px,Uno,业务,局部几何、视口约束、图标或交互热区,280
+在线,尺寸,20px,leading,frontend/src/views/AdminHomeView.vue,310,leading-20px,Uno,业务,局部几何、视口约束、图标或交互热区,310
+在线,尺寸,36px,h,frontend/src/views/AdminHomeView.vue,321,h-36px,Uno,业务,局部几何、视口约束、图标或交互热区,321
+在线,尺寸,36px,w,frontend/src/views/AdminHomeView.vue,321,w-36px,Uno,业务,局部几何、视口约束、图标或交互热区,321
+在线,尺寸,400px,width,frontend/src/views/WorkshopView.vue,316,内联,内联,业务,局部几何、视口约束、图标或交互热区,316

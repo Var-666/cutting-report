@@ -63,6 +63,17 @@ afterEach(() => {
   localStorage.clear()
 })
 
+test('dispatch resolves a cutting line after visiting welding, including direct links', async () => {
+  await router.push('/admin/welding/reports?line=weld-a')
+  expect(getDeviceId()).toBe('weld-a')
+  await router.push('/admin/cutting-dispatch?line=cut-b')
+  expect(getDeviceId()).toBe('cut-b')
+  await router.push('/admin/welding/reports?line=weld-a')
+  await router.push('/admin/cutting-dispatch')
+  expect(router.currentRoute.value.query.line).toBe('cut-a')
+  expect(getDeviceId()).toBe('cut-a')
+})
+
 function mountSelection() {
   let selection: ReturnType<typeof useDeviceSelection> | undefined
   mount(defineComponent({

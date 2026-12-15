@@ -61,7 +61,7 @@ def build_configuration_services(database: PostgresDatabase) -> Callable[
             if previous and old and line == old.config:
                 fields = tuple(REPORT_CACHE_FIELDS.values()) + ('llm_model',)
                 if line.type == 'cutting':
-                    fields += ('data_source_mode',)
+                    fields += ('data_source_mode', 'alarm_report_enabled')
                 same_bm = (line.type != 'cutting' or
                            [c for c in sources.configs() if c.id == 'bm'] ==
                            [c for c in previous.database_sources.configs() if c.id == 'bm'])

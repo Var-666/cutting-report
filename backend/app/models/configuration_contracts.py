@@ -2,7 +2,11 @@
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, JsonValue, Field, SecretStr, field_validator
+from pydantic import BaseModel, JsonValue, Field, SecretStr, StrictBool, field_validator
+
+
+class AlarmReportConfiguration(BaseModel, extra='forbid'):
+    enabled: StrictBool
 
 
 class LlmCatalogRequest(BaseModel):

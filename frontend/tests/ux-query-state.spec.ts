@@ -43,6 +43,7 @@ beforeEach(() => {
     requests.push({ url, signal: options?.signal })
     const override = overrides.get(url.pathname)
     if (override) return override(url.searchParams)
+    if (url.pathname === '/api/v1/configuration/alarm-reports') return json({ enabled: true })
     if (url.pathname === alarmStatus) return json(status)
     if (url.pathname === alarmIncidents) return json({ items: [], page: 1, severity_counts: {} })
     if (url.pathname === alarmReports) return json({ items: [], page: 1 })

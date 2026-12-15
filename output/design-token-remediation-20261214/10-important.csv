@@ -1,0 +1,258 @@
+﻿文件,原行,选择器,属性,原值,条件,分类,依据,处置,现行,现值
+backend/app/templates/comprehensive_report.css.j2,210,.sc-attachment-only,display,none,media print,打印及导出,控制独立报告在打印或窄屏下的可见性和分页，不受应用主题控制,保留,242,none
+backend/app/templates/production_comprehensive.css.j2,1,.production-comprehensive [hidden],display,none,,打印及导出,控制独立报告在打印或窄屏下的可见性和分页，不受应用主题控制,保留,1,none
+backend/app/templates/production_comprehensive.css.j2,49,.production-comprehensive #production-overview[hidden],display,block,media print,打印及导出,控制独立报告在打印或窄屏下的可见性和分页，不受应用主题控制,保留,49,block
+backend/app/templates/report_print.css.j2,46,.leadership-table col:nth-child(1),width,5%,media print,打印及导出,控制独立报告在打印或窄屏下的可见性和分页，不受应用主题控制,保留,61,5%
+backend/app/templates/report_print.css.j2,47,.leadership-table col:nth-child(2),width,21%,media print,打印及导出,控制独立报告在打印或窄屏下的可见性和分页，不受应用主题控制,保留,62,21%
+backend/app/templates/report_print.css.j2,48,.leadership-table col:nth-child(3),width,10%,media print,打印及导出,控制独立报告在打印或窄屏下的可见性和分页，不受应用主题控制,保留,63,10%
+backend/app/templates/report_print.css.j2,49,".leadership-table col:nth-child(4),.leadership-table col:nth-child(5)",width,22%,media print,打印及导出,控制独立报告在打印或窄屏下的可见性和分页，不受应用主题控制,保留,64,22%
+backend/app/templates/report_print.css.j2,50,.leadership-table col:nth-child(6),width,20%,media print,打印及导出,控制独立报告在打印或窄屏下的可见性和分页，不受应用主题控制,保留,65,20%
+frontend/src/assets/content-tables.css,3,table.content-table,width,100%,,表格测量,防止业务列宽覆盖 contentTable.ts 的表格测量、留白或单行高度,保留,3,100%
+frontend/src/assets/content-tables.css,4,table.content-table,max-width,none,,表格测量,防止业务列宽覆盖 contentTable.ts 的表格测量、留白或单行高度,保留,4,none
+frontend/src/assets/content-tables.css,5,table.content-table,border-collapse,collapse,,表格测量,防止业务列宽覆盖 contentTable.ts 的表格测量、留白或单行高度,保留,5,collapse
+frontend/src/assets/content-tables.css,7,table.content-table,min-width,"max(100%,var(--content-table-min-width,640px))",,表格测量,防止业务列宽覆盖 contentTable.ts 的表格测量、留白或单行高度,保留,7,"max(100%,var(--content-table-min-width,640px))"
+frontend/src/assets/content-tables.css,8,table.content-table,table-layout,fixed,,表格测量,防止业务列宽覆盖 contentTable.ts 的表格测量、留白或单行高度,保留,8,fixed
+frontend/src/assets/content-tables.css,12,"table.content-table th,
+table.content-table td",height,47px,,表格测量,防止业务列宽覆盖 contentTable.ts 的表格测量、留白或单行高度,保留,12,47px
+frontend/src/assets/content-tables.css,13,"table.content-table th,
+table.content-table td",min-width,0,,表格测量,防止业务列宽覆盖 contentTable.ts 的表格测量、留白或单行高度,保留,13,0
+frontend/src/assets/content-tables.css,14,"table.content-table th,
+table.content-table td",max-width,none,,表格测量,防止业务列宽覆盖 contentTable.ts 的表格测量、留白或单行高度,保留,14,none
+frontend/src/assets/content-tables.css,15,"table.content-table th,
+table.content-table td",padding-block,8px,,表格测量,防止业务列宽覆盖 contentTable.ts 的表格测量、留白或单行高度,保留,15,var(--space-2)
+frontend/src/assets/content-tables.css,16,"table.content-table th,
+table.content-table td",padding-inline,"calc(12px + var(--content-extra-pad, 0px))",,表格测量,防止业务列宽覆盖 contentTable.ts 的表格测量、留白或单行高度,保留,16,"calc(var(--space-3) + var(--content-extra-pad, 0px))"
+frontend/src/assets/content-tables.css,17,"table.content-table th,
+table.content-table td",border-bottom,1px solid var(--theme-border-color),,表格测量,固定表头、汇总行不透出下方滚动数据，保持行分隔,保留,17,var(--border-width) solid var(--theme-border-color)
+frontend/src/assets/content-tables.css,18,"table.content-table th,
+table.content-table td",text-align,left,,表格测量,保留字段对齐，含数值、空值和汇总行,保留,18,left
+frontend/src/assets/content-tables.css,19,"table.content-table th,
+table.content-table td",vertical-align,middle,,表格测量,保留字段对齐，含数值、空值和汇总行,保留,19,middle
+frontend/src/assets/content-tables.css,20,"table.content-table th,
+table.content-table td",font-size,"var(--content-table-font-size,var(--font-body))",,表格测量,表头与数据、嵌套文字的计算字体必须与测宽一致,保留,20,"var(--content-table-font-size,var(--font-body))"
+frontend/src/assets/content-tables.css,21,"table.content-table th,
+table.content-table td",white-space,nowrap,,表格测量,表内长文本省略、操作列和状态组合保持单行,保留,21,nowrap
+frontend/src/assets/content-tables.css,24,table.content-table thead th,color,var(--report-table-head-ink),,表格测量,固定表头、汇总行不透出下方滚动数据，保持行分隔,保留,24,var(--report-table-head-ink)
+frontend/src/assets/content-tables.css,25,table.content-table thead th,background,"linear-gradient(var(--report-table-head-bg),var(--report-table-head-bg)),rgb(var(--container-bg-color))",,表格测量,固定表头、汇总行不透出下方滚动数据，保持行分隔,保留,25,"linear-gradient(var(--report-table-head-bg),var(--report-table-head-bg)),rgb(var(--container-bg-color))"
+frontend/src/assets/content-tables.css,26,table.content-table thead th,font-size,"var(--content-table-header-font-size,var(--font-table-head))",,表格测量,表头与数据、嵌套文字的计算字体必须与测宽一致,保留,26,"var(--content-table-header-font-size,var(--font-table-head))"
+frontend/src/assets/content-tables.css,27,table.content-table thead th,font-weight,600,,表格测量,表头与数据、嵌套文字的计算字体必须与测宽一致,保留,27,600
+frontend/src/assets/content-tables.css,28,table.content-table thead th,letter-spacing,.4px,,表格测量,表头与数据、嵌套文字的计算字体必须与测宽一致,保留,28,.4px
+frontend/src/assets/content-tables.css,29,table.content-table thead th,vertical-align,middle,,表格测量,保留字段对齐，含数值、空值和汇总行,保留,29,middle
+frontend/src/assets/content-tables.css,30,table.content-table thead th,white-space,nowrap,,表格测量,表内长文本省略、操作列和状态组合保持单行,保留,30,nowrap
+frontend/src/assets/content-tables.css,34,"table.content-table :is(th,td)[data-content-align=""right""]",text-align,right,,表格测量,保留字段对齐，含数值、空值和汇总行,保留,34,right
+frontend/src/assets/content-tables.css,39,"table.content-table :is(th,td)[data-content-align=""center""],
+table.content-table :is(.table-empty,.energy-empty,.usage-empty,.diagnostics-empty,.empty-cell)",text-align,center,,表格测量,保留字段对齐，含数值、空值和汇总行,保留,39,center
+frontend/src/assets/content-tables.css,42,"table.content-table td :is(strong,small,code,button,input,span)",font-size,inherit,,表格测量,表头与数据、嵌套文字的计算字体必须与测宽一致,保留,42,inherit
+frontend/src/assets/content-tables.css,61,"table.content-table tfoot th,
+table.content-table tfoot td",color,var(--text-color-1),,表格测量,固定表头、汇总行不透出下方滚动数据，保持行分隔,保留,58,var(--text-color-1)
+frontend/src/assets/content-tables.css,62,"table.content-table tfoot th,
+table.content-table tfoot td",background,"linear-gradient(rgb(var(--primary-color) / .08),rgb(var(--primary-color) / .08)),rgb(var(--container-bg-color))",,表格测量,固定表头、汇总行不透出下方滚动数据，保持行分隔,保留,59,"linear-gradient(rgb(var(--primary-color) / .08),rgb(var(--primary-color) / .08)),rgb(var(--container-bg-color))"
+frontend/src/assets/content-tables.css,70,"table.content-table td :is(strong, small, code, .confirmed-mark)",display,inline-block,,表格测量,表内长文本省略、操作列和状态组合保持单行,保留,67,inline-block
+frontend/src/assets/content-tables.css,71,"table.content-table td :is(strong, small, code, .confirmed-mark)",max-width,100%,,表格测量,防止业务列宽覆盖 contentTable.ts 的表格测量、留白或单行高度,保留,68,100%
+frontend/src/assets/content-tables.css,72,"table.content-table td :is(strong, small, code, .confirmed-mark)",margin-block,0,,表格测量,表内长文本省略、操作列和状态组合保持单行,保留,69,0
+frontend/src/assets/content-tables.css,73,"table.content-table td :is(strong, small, code, .confirmed-mark)",vertical-align,middle,,表格测量,保留字段对齐，含数值、空值和汇总行,保留,70,middle
+frontend/src/assets/content-tables.css,74,"table.content-table td :is(strong, small, code, .confirmed-mark)",overflow,hidden,,表格测量,表内长文本省略、操作列和状态组合保持单行,保留,71,hidden
+frontend/src/assets/content-tables.css,75,"table.content-table td :is(strong, small, code, .confirmed-mark)",text-align,inherit,,表格测量,保留字段对齐，含数值、空值和汇总行,保留,72,inherit
+frontend/src/assets/content-tables.css,76,"table.content-table td :is(strong, small, code, .confirmed-mark)",white-space,nowrap,,表格测量,表内长文本省略、操作列和状态组合保持单行,保留,73,nowrap
+frontend/src/assets/content-tables.css,77,"table.content-table td :is(strong, small, code, .confirmed-mark)",overflow-wrap,normal,,表格测量,表内长文本省略、操作列和状态组合保持单行,保留,74,normal
+frontend/src/assets/content-tables.css,78,"table.content-table td :is(strong, small, code, .confirmed-mark)",text-overflow,ellipsis,,表格测量,表内长文本省略、操作列和状态组合保持单行,保留,75,ellipsis
+frontend/src/assets/content-tables.css,81,"table.content-table td > :is(div,p,span)",display,inline-flex,,表格测量,表内长文本省略、操作列和状态组合保持单行,保留,78,inline-flex
+frontend/src/assets/content-tables.css,82,"table.content-table td > :is(div,p,span)",flex-flow,row nowrap,,表格测量,表内长文本省略、操作列和状态组合保持单行,保留,79,row nowrap
+frontend/src/assets/content-tables.css,83,"table.content-table td > :is(div,p,span)",align-items,center,,表格测量,保留字段对齐，含数值、空值和汇总行,保留,80,center
+frontend/src/assets/content-tables.css,85,"table.content-table td > :is(div,p,span)",margin-block,0,,表格测量,表内长文本省略、操作列和状态组合保持单行,保留,82,0
+frontend/src/assets/content-tables.css,88,"table.content-table td :is(button,a)",white-space,nowrap,,表格测量,表内长文本省略、操作列和状态组合保持单行,保留,85,nowrap
+frontend/src/assets/content-tables.css,89,table.content-table td small:not(:first-child),margin-left,8px,,表格测量,表内长文本省略、操作列和状态组合保持单行,保留,86,var(--space-2)
+frontend/src/assets/content-tables.css,91,"table.content-table td :is(.push-batch-file > span,.error-cell > span)",display,inline-block,,表格测量,表内长文本省略、操作列和状态组合保持单行,保留,88,inline-block
+frontend/src/assets/content-tables.css,92,"table.content-table td :is(.push-batch-file > span,.error-cell > span)",white-space,nowrap,,表格测量,表内长文本省略、操作列和状态组合保持单行,保留,89,nowrap
+frontend/src/assets/content-tables.css,93,"table.content-table td :is(.push-batch-file > span,.error-cell > span)",overflow-wrap,normal,,表格测量,表内长文本省略、操作列和状态组合保持单行,保留,90,normal
+frontend/src/assets/content-tables.css,96,"table.content-table td > :is(.row-actions,.report-actions)",justify-content,center,,表格测量,表内长文本省略、操作列和状态组合保持单行,保留,93,center
+frontend/src/assets/content-tables.css,99,table.content-table td > .confirmation-person,width,max-content,,表格测量,防止业务列宽覆盖 contentTable.ts 的表格测量、留白或单行高度,保留,96,max-content
+frontend/src/assets/content-tables.css,100,table.content-table td > .confirmation-person,max-width,100%,,表格测量,防止业务列宽覆盖 contentTable.ts 的表格测量、留白或单行高度,保留,97,100%
+frontend/src/assets/content-tables.css,101,table.content-table td > .confirmation-person,grid-template-columns,auto auto,,表格测量,表内长文本省略、操作列和状态组合保持单行,保留,98,auto auto
+frontend/src/assets/content-tables.css,102,table.content-table td > .confirmation-person,justify-content,center,,表格测量,表内长文本省略、操作列和状态组合保持单行,保留,99,center
+frontend/src/assets/content-tables.css,103,table.content-table td > .confirmation-person,justify-items,center,,表格测量,表内长文本省略、操作列和状态组合保持单行,保留,100,center
+frontend/src/assets/content-tables.css,104,table.content-table td > .confirmation-person,margin-inline,auto,,表格测量,表内长文本省略、操作列和状态组合保持单行,保留,101,auto
+frontend/src/assets/content-tables.css,108,"table.content-table .actions-cell a,
+table.content-table .report-actions a",margin-inline,8px,,表格测量,表内长文本省略、操作列和状态组合保持单行,保留,105,var(--space-2)
+frontend/src/assets/soybean.css,34,.app-control-native,position,absolute,,全局兼容,隐藏原生代理控件，防止控件默认尺寸参与布局或拦截点击,保留,34,absolute
+frontend/src/assets/soybean.css,34,.app-control-native,width,1px,,全局兼容,隐藏原生代理控件，防止控件默认尺寸参与布局或拦截点击,保留,34,1px
+frontend/src/assets/soybean.css,34,.app-control-native,height,1px,,全局兼容,隐藏原生代理控件，防止控件默认尺寸参与布局或拦截点击,保留,34,1px
+frontend/src/assets/soybean.css,34,.app-control-native,padding,0,,全局兼容,隐藏原生代理控件，防止控件默认尺寸参与布局或拦截点击,保留,34,0
+frontend/src/assets/soybean.css,34,.app-control-native,margin,0,,全局兼容,隐藏原生代理控件，防止控件默认尺寸参与布局或拦截点击,保留,34,0
+frontend/src/assets/soybean.css,34,.app-control-native,border,0,,全局兼容,隐藏原生代理控件，防止控件默认尺寸参与布局或拦截点击,保留,34,0
+frontend/src/assets/soybean.css,34,.app-control-native,opacity,0,,全局兼容,隐藏原生代理控件，防止控件默认尺寸参与布局或拦截点击,保留,34,0
+frontend/src/assets/soybean.css,34,.app-control-native,pointer-events,none,,全局兼容,隐藏原生代理控件，防止控件默认尺寸参与布局或拦截点击,保留,34,none
+frontend/src/assets/soybean.css,47,".soybean-shell *, .soybean-shell *::before, .soybean-shell *::after",transition,none,media (prefers-reduced-motion:reduce),响应式,用户减少动态效果设置须覆盖局部过渡和动画,保留,47,none
+frontend/src/assets/soybean.css,47,".soybean-shell *, .soybean-shell *::before, .soybean-shell *::after",animation,none,media (prefers-reduced-motion:reduce),响应式,用户减少动态效果设置须覆盖局部过渡和动画,保留,47,none
+frontend/src/assets/style.css,131,.app-pagination,min-height,48px,,全局兼容,旧分页和历史表格选择器无调用，活跃分页为 app-report-pagination,已移除,,
+frontend/src/assets/style.css,131,.app-pagination,display,flex,,全局兼容,旧分页和历史表格选择器无调用，活跃分页为 app-report-pagination,已移除,,
+frontend/src/assets/style.css,131,.app-pagination,align-items,center,,全局兼容,旧分页和历史表格选择器无调用，活跃分页为 app-report-pagination,已移除,,
+frontend/src/assets/style.css,131,.app-pagination,justify-content,space-between,,全局兼容,旧分页和历史表格选择器无调用，活跃分页为 app-report-pagination,已移除,,
+frontend/src/assets/style.css,131,.app-pagination,gap,12px,,全局兼容,旧分页和历史表格选择器无调用，活跃分页为 app-report-pagination,已移除,,
+frontend/src/assets/style.css,131,.app-pagination,padding,8px 15px,,全局兼容,旧分页和历史表格选择器无调用，活跃分页为 app-report-pagination,已移除,,
+frontend/src/assets/style.css,131,.app-pagination,border-top,1px solid var(--theme-border-color),,全局兼容,旧分页和历史表格选择器无调用，活跃分页为 app-report-pagination,已移除,,
+frontend/src/assets/style.css,131,.app-pagination,background,rgb(var(--container-bg-color)),,全局兼容,旧分页和历史表格选择器无调用，活跃分页为 app-report-pagination,已移除,,
+frontend/src/assets/style.css,131,.app-pagination,color,var(--text-color-3),,全局兼容,旧分页和历史表格选择器无调用，活跃分页为 app-report-pagination,已移除,,
+frontend/src/assets/style.css,131,.app-pagination,font-size,var(--font-auxiliary),,全局兼容,旧分页和历史表格选择器无调用，活跃分页为 app-report-pagination,已移除,,
+frontend/src/assets/style.css,132,".app-pagination__summary,.history-page-summary",margin,0,,全局兼容,旧分页和历史表格选择器无调用，活跃分页为 app-report-pagination,已移除,,
+frontend/src/assets/style.css,132,".app-pagination__summary,.history-page-summary",color,var(--text-color-3),,全局兼容,旧分页和历史表格选择器无调用，活跃分页为 app-report-pagination,已移除,,
+frontend/src/assets/style.css,132,".app-pagination__summary,.history-page-summary",font-size,var(--font-auxiliary),,全局兼容,旧分页和历史表格选择器无调用，活跃分页为 app-report-pagination,已移除,,
+frontend/src/assets/style.css,134,.app-pagination__actions,display,flex,,全局兼容,旧分页和历史表格选择器无调用，活跃分页为 app-report-pagination,已移除,,
+frontend/src/assets/style.css,134,.app-pagination__actions,align-items,center,,全局兼容,旧分页和历史表格选择器无调用，活跃分页为 app-report-pagination,已移除,,
+frontend/src/assets/style.css,134,.app-pagination__actions,gap,7px,,全局兼容,旧分页和历史表格选择器无调用，活跃分页为 app-report-pagination,已移除,,
+frontend/src/assets/style.css,134,.app-pagination__actions,margin-left,auto,,全局兼容,旧分页和历史表格选择器无调用，活跃分页为 app-report-pagination,已移除,,
+frontend/src/assets/style.css,134,".app-pagination__actions button,.history-page-buttons button",min-width,34px,,全局兼容,旧分页和历史表格选择器无调用，活跃分页为 app-report-pagination,已移除,,
+frontend/src/assets/style.css,134,".app-pagination__actions button,.history-page-buttons button",min-height,32px,,全局兼容,旧分页和历史表格选择器无调用，活跃分页为 app-report-pagination,已移除,,
+frontend/src/assets/style.css,134,".app-pagination__actions button,.history-page-buttons button",padding,0 11px,,全局兼容,旧分页和历史表格选择器无调用，活跃分页为 app-report-pagination,已移除,,
+frontend/src/assets/style.css,134,".app-pagination__actions button,.history-page-buttons button",color,rgb(var(--info-color)),,全局兼容,旧分页和历史表格选择器无调用，活跃分页为 app-report-pagination,已移除,,
+frontend/src/assets/style.css,134,".app-pagination__actions button,.history-page-buttons button",border,1px solid var(--theme-border-color),,全局兼容,旧分页和历史表格选择器无调用，活跃分页为 app-report-pagination,已移除,,
+frontend/src/assets/style.css,134,".app-pagination__actions button,.history-page-buttons button",border-radius,6px,,全局兼容,旧分页和历史表格选择器无调用，活跃分页为 app-report-pagination,已移除,,
+frontend/src/assets/style.css,134,".app-pagination__actions button,.history-page-buttons button",background,rgb(var(--container-bg-color)),,全局兼容,旧分页和历史表格选择器无调用，活跃分页为 app-report-pagination,已移除,,
+frontend/src/assets/style.css,134,".app-pagination__actions button,.history-page-buttons button",font-size,var(--font-auxiliary),,全局兼容,旧分页和历史表格选择器无调用，活跃分页为 app-report-pagination,已移除,,
+frontend/src/assets/style.css,134,".app-pagination__actions button:disabled,.history-page-buttons button:disabled",color,var(--theme-text-disabled),,全局兼容,旧分页和历史表格选择器无调用，活跃分页为 app-report-pagination,已移除,,
+frontend/src/assets/style.css,134,".app-pagination__actions button:disabled,.history-page-buttons button:disabled",border-color,var(--theme-border-color),,全局兼容,旧分页和历史表格选择器无调用，活跃分页为 app-report-pagination,已移除,,
+frontend/src/assets/style.css,134,".app-pagination__actions button:disabled,.history-page-buttons button:disabled",background,var(--theme-hover-color),,全局兼容,旧分页和历史表格选择器无调用，活跃分页为 app-report-pagination,已移除,,
+frontend/src/assets/style.css,134,".app-pagination__actions button:disabled,.history-page-buttons button:disabled",opacity,1,,全局兼容,旧分页和历史表格选择器无调用，活跃分页为 app-report-pagination,已移除,,
+frontend/src/assets/style.css,134,".app-pagination__actions button.active,.history-page-buttons button.active",color,var(--theme-on-primary-color),,全局兼容,旧分页和历史表格选择器无调用，活跃分页为 app-report-pagination,已移除,,
+frontend/src/assets/style.css,134,".app-pagination__actions button.active,.history-page-buttons button.active",border-color,var(--blue),,全局兼容,旧分页和历史表格选择器无调用，活跃分页为 app-report-pagination,已移除,,
+frontend/src/assets/style.css,134,".app-pagination__actions button.active,.history-page-buttons button.active",background,var(--blue),,全局兼容,旧分页和历史表格选择器无调用，活跃分页为 app-report-pagination,已移除,,
+frontend/src/assets/style.css,137,.table-empty,padding,36px,,全局兼容,空状态由表格组件或插槽输出，旧独立类无调用,已移除,,
+frontend/src/assets/style.css,137,.table-empty,text-align,center,,全局兼容,空状态由表格组件或插槽输出，旧独立类无调用,已移除,,
+frontend/src/assets/style.css,171,.confirm-cell,white-space,normal,,全局兼容,确认或复选列的内容对齐独立于普通数据列,保留,234,normal
+frontend/src/assets/style.css,172,.workshop-select-cell,text-align,center,,全局兼容,确认或复选列的内容对齐独立于普通数据列,保留,234,center
+frontend/src/assets/style.css,175,.correction-button,width,auto,,全局兼容,车间更正操作在单行确认列中使用紧凑尺寸和警示色,保留,236,auto
+frontend/src/assets/style.css,175,.correction-button,min-height,24px,,全局兼容,车间更正操作在单行确认列中使用紧凑尺寸和警示色,保留,236,var(--inline-action-size)
+frontend/src/assets/style.css,175,.correction-button,padding,0,,全局兼容,车间更正操作在单行确认列中使用紧凑尺寸和警示色,保留,236,0
+frontend/src/assets/style.css,175,.correction-button,color,rgb(var(--warning-color)),,全局兼容,车间更正操作在单行确认列中使用紧凑尺寸和警示色,保留,236,rgb(var(--warning-color))
+frontend/src/assets/style.css,175,.correction-button,border,0,,全局兼容,车间更正操作在单行确认列中使用紧凑尺寸和警示色,保留,236,0
+frontend/src/assets/style.css,175,.correction-button,background,transparent,,全局兼容,车间更正操作在单行确认列中使用紧凑尺寸和警示色,保留,236,transparent
+frontend/src/assets/style.css,175,.correction-button,white-space,nowrap,,全局兼容,车间更正操作在单行确认列中使用紧凑尺寸和警示色,保留,236,nowrap
+frontend/src/assets/style.css,175,.correction-button,font-size,var(--font-auxiliary),,全局兼容,车间更正操作在单行确认列中使用紧凑尺寸和警示色,保留,236,var(--font-auxiliary)
+frontend/src/assets/style.css,201,".command-kpis article,
+.dashboard-card,
+.leadership-kpi,
+.device-kpi,
+.workshop-kpi,
+.alarm-kpi,
+.directory-panel,
+.dispatch-files-panel,
+.dispatch-confirm-panel,
+.dispatch-history-panel",border-color,var(--theme-border-color),,全局兼容,相邻工作区动画简写包含延时，保留文件面板错峰,保留,258,var(--theme-border-color)
+frontend/src/assets/style.css,202,".command-kpis article,
+.dashboard-card,
+.leadership-kpi,
+.device-kpi,
+.workshop-kpi,
+.alarm-kpi,
+.directory-panel,
+.dispatch-files-panel,
+.dispatch-confirm-panel,
+.dispatch-history-panel",background,rgb(var(--container-bg-color)),,全局兼容,相邻工作区动画简写包含延时，保留文件面板错峰,保留,259,rgb(var(--container-bg-color))
+frontend/src/assets/style.css,203,".command-kpis article,
+.dashboard-card,
+.leadership-kpi,
+.device-kpi,
+.workshop-kpi,
+.alarm-kpi,
+.directory-panel,
+.dispatch-files-panel,
+.dispatch-confirm-panel,
+.dispatch-history-panel",box-shadow,var(--theme-shadow),,全局兼容,相邻工作区动画简写包含延时，保留文件面板错峰,保留,260,var(--theme-shadow)
+frontend/src/assets/style.css,206,.monitor-card,border-color,var(--theme-border-color),,优先级竞争,同一组卡片背景、边框、阴影合并到共享选择器,合并,,
+frontend/src/assets/style.css,207,.monitor-card,background,rgb(var(--container-bg-color)),,优先级竞争,同一组卡片背景、边框、阴影合并到共享选择器,合并,,
+frontend/src/assets/style.css,208,.monitor-card,box-shadow,var(--theme-shadow),,优先级竞争,同一组卡片背景、边框、阴影合并到共享选择器,合并,,
+frontend/src/assets/style.css,212,".dashboard-card > header,
+.report-trend-panel__heading",border-bottom-color,var(--theme-border-color),,全局兼容,legacy 跨页卡片和标题背景覆盖局部面板装饰，保持主题表面一致,保留,263,var(--theme-border-color)
+frontend/src/assets/style.css,213,".dashboard-card > header,
+.report-trend-panel__heading",background,var(--panel-heading-bg),,全局兼容,legacy 跨页卡片和标题背景覆盖局部面板装饰，保持主题表面一致,保留,264,var(--panel-heading-bg)
+frontend/src/assets/style.css,218,"table.content-table tbody tr:hover,
+.workshop-table tbody tr:hover,
+.worker-time-table tbody tr:hover",background,rgb(var(--info-color) / .1),,全局兼容,统一原生内容表悬停底色，避免局部行背景遮盖状态,保留,267,rgb(var(--info-color) / .1)
+frontend/src/assets/style.css,225,".command-hero h1,
+.alarm-hero h1,
+.dispatch-hero h1,
+.device-title-row h2,
+.workshop-hero__copy h2",font-size,var(--font-page-title),,全局兼容,legacy 跨页文字层级，保留标题、指标与断点字号优先级,保留,270,var(--font-page-title)
+frontend/src/assets/style.css,234,".command-intro,
+.alarm-hero__copy > p:last-child,
+.dispatch-hero__copy > p,
+.leadership-hero__copy > p:not(.report-source-note),
+.device-hero__copy > p,
+.workshop-hero__copy > p,
+.alarm-section-title h2,
+.panel-title h2,
+.report-trend-panel__heading h2",font-size,var(--font-section-title),,全局兼容,与 Naive 注入或跨组件控件尺寸竞争，限定在当前查询或操作区域,保留,273,var(--font-section-title)
+frontend/src/assets/style.css,235,.alarm-kpi > div > span,font-size,var(--font-kpi-label),,全局兼容,legacy 跨页文字层级，保留标题、指标与断点字号优先级,保留,274,var(--font-kpi-label)
+frontend/src/assets/style.css,239,".alarm-kpi > div > span small,
+.alarm-section-title h2 small,
+.report-trend-panel__heading small,
+.report-trend-panel__heading p",font-size,var(--font-auxiliary),,全局兼容,与 Naive 注入或跨组件控件尺寸竞争，限定在当前查询或操作区域,保留,277,var(--font-auxiliary)
+frontend/src/assets/style.css,240,.alarm-kpi p strong,font-size,var(--font-kpi-value),,全局兼容,legacy 跨页文字层级，保留标题、指标与断点字号优先级,保留,278,var(--font-kpi-value)
+frontend/src/assets/style.css,241,.alarm-kpi--wide p strong,font-size,18px,,全局兼容,当前四张告警卡无宽卡变体和 em 子元素,已移除,,
+frontend/src/assets/style.css,242,.alarm-kpi em,font-size,var(--font-auxiliary),,全局兼容,当前四张告警卡无宽卡变体和 em 子元素,已移除,,
+frontend/src/assets/style.css,258,".command-hero h1,.alarm-hero h1,.dispatch-hero h1,.device-title-row h2,.workshop-hero__copy h2",font-size,var(--font-page-title-mobile),media (max-width: 760px),响应式,legacy 跨页文字层级，保留标题、指标与断点字号优先级,保留,291,var(--font-page-title-mobile)
+frontend/src/assets/style.css,262,"*,*::before,*::after",scroll-behavior,auto,media (prefers-reduced-motion: reduce),响应式,用户减少动态效果设置须覆盖局部过渡和动画,保留,295,auto
+frontend/src/assets/style.css,262,"*,*::before,*::after",animation-duration,.01ms,media (prefers-reduced-motion: reduce),响应式,用户减少动态效果设置须覆盖局部过渡和动画,保留,295,.01ms
+frontend/src/assets/style.css,262,"*,*::before,*::after",animation-iteration-count,1,media (prefers-reduced-motion: reduce),响应式,用户减少动态效果设置须覆盖局部过渡和动画,保留,295,1
+frontend/src/assets/style.css,262,"*,*::before,*::after",transition-duration,.01ms,media (prefers-reduced-motion: reduce),响应式,用户减少动态效果设置须覆盖局部过渡和动画,保留,295,.01ms
+frontend/src/assets/style.css,266,.management-page .history-table th,padding-block,10px,,全局兼容,旧分页和历史表格选择器无调用，活跃分页为 app-report-pagination,已移除,,
+frontend/src/assets/style.css,266,.management-page .history-table th,color,var(--text-color-1),,全局兼容,旧分页和历史表格选择器无调用，活跃分页为 app-report-pagination,已移除,,
+frontend/src/assets/style.css,266,.management-page .history-table th,background,var(--theme-table-header-color),,全局兼容,旧分页和历史表格选择器无调用，活跃分页为 app-report-pagination,已移除,,
+frontend/src/assets/style.css,266,.management-page .history-table th,font-size,var(--font-table-head),,全局兼容,旧分页和历史表格选择器无调用，活跃分页为 app-report-pagination,已移除,,
+frontend/src/assets/style.css,266,.management-page .history-table th,font-weight,700,,全局兼容,旧分页和历史表格选择器无调用，活跃分页为 app-report-pagination,已移除,,
+frontend/src/assets/style.css,288,.app-pagination,align-items,center,media (max-width:560px),全局兼容,旧分页和历史表格选择器无调用，活跃分页为 app-report-pagination,已移除,,
+frontend/src/assets/style.css,288,.app-pagination,flex-direction,row,media (max-width:560px),全局兼容,旧分页和历史表格选择器无调用，活跃分页为 app-report-pagination,已移除,,
+frontend/src/assets/style.css,288,.app-pagination,flex-wrap,wrap,media (max-width:560px),全局兼容,旧分页和历史表格选择器无调用，活跃分页为 app-report-pagination,已移除,,
+frontend/src/assets/style.css,288,.app-pagination,padding,10px 12px,media (max-width:560px),全局兼容,旧分页和历史表格选择器无调用，活跃分页为 app-report-pagination,已移除,,
+frontend/src/assets/style.css,288,.app-pagination__summary,width,auto,media (max-width:560px),全局兼容,旧分页和历史表格选择器无调用，活跃分页为 app-report-pagination,已移除,,
+frontend/src/components/AppReportTable.vue,167,".app-report-table.welding-table-wrap :deep(.n-data-table-td--fixed-left),.app-report-table.welding-table-wrap :deep(.n-data-table-th--fixed-left)",position,static,media (max-width:600px),响应式,窄屏关闭 Naive 固定列，避免覆盖剩余列,保留,167,static
+frontend/src/components/AppReportTable.vue,167,".app-report-table :deep(.n-data-table-td--fixed-right),.app-report-table :deep(.n-data-table-th--fixed-right)",position,static,media (max-width:600px),响应式,窄屏关闭 Naive 固定列，避免覆盖剩余列,保留,167,static
+frontend/src/components/ReportAnalysis.vue,182,.analysis-panel-head h2,margin,2px 0 0,,优先级竞争,分析标题或生成时间在 scoped 中无同级冲突,已移除,,
+frontend/src/components/ReportAnalysis.vue,182,.analysis-panel-head h2,color,var(--text-color-1),,优先级竞争,分析标题或生成时间在 scoped 中无同级冲突,已移除,,
+frontend/src/components/ReportAnalysis.vue,182,.analysis-panel-head h2,font-size,14px,,优先级竞争,分析标题或生成时间在 scoped 中无同级冲突,已移除,,
+frontend/src/components/ReportAnalysis.vue,183,".analysis-actions button,.analysis-error button",min-height,34px,,第三方组件,与 Naive 注入或跨组件控件尺寸竞争，限定在当前查询或操作区域,保留,183,var(--control-height-sm)
+frontend/src/components/ReportAnalysis.vue,183,".analysis-actions button,.analysis-error button",padding,0 12px,,第三方组件,与 Naive 注入或跨组件控件尺寸竞争，限定在当前查询或操作区域,保留,183,0 var(--space-3)
+frontend/src/components/ReportAnalysis.vue,242,.analysis-time,padding,0 16px 16px,,优先级竞争,分析标题或生成时间在 scoped 中无同级冲突,已移除,,
+frontend/src/components/ReportAnalysis.vue,242,.analysis-time,font-size,var(--font-auxiliary),,优先级竞争,分析标题或生成时间在 scoped 中无同级冲突,已移除,,
+frontend/src/components/ReportExportMenu.vue,33,.report-export-menu :deep(.n-base-selection),--n-height,var(--control-height),,第三方组件,与 Naive 注入或跨组件控件尺寸竞争，限定在当前查询或操作区域,保留,33,var(--control-height)
+frontend/src/components/ReportForm.vue,115,".report-form :deep(.n-base-selection), .report-form :deep(.n-input)",--n-height,var(--control-height),,第三方组件,与 Naive 注入或跨组件控件尺寸竞争，限定在当前查询或操作区域,保留,115,var(--control-height)
+frontend/src/components/ReportTrendPanel.vue,84,.report-trend-panel__heading > .report-trend-panel__activity,color,rgb(var(--info-color)),,普通业务,趋势刷新提示强调色优先于标题辅助文字色,保留,84,rgb(var(--info-color))
+frontend/src/components/StandardReportQuery.vue,118,".standard-report-query :deep(.n-base-selection),
+.standard-report-query__filters :deep(.n-input)",--n-height,var(--control-height),,第三方组件,与 Naive 注入或跨组件控件尺寸竞争，限定在当前查询或操作区域,保留,123,var(--control-height)
+frontend/src/components/StandardReportQuery.vue,120,".standard-report-query__filters :deep(.n-base-selection),
+.standard-report-query__filters :deep(.n-input)",--n-color,rgb(var(--info-color) / .1),,第三方组件,与 Naive 注入或跨组件控件尺寸竞争，限定在当前查询或操作区域,保留,125,rgb(var(--info-color) / .1)
+frontend/src/components/StandardReportQuery.vue,123,".standard-report-query :deep(.report-period-picker__trigger),
+.standard-report-query__filters :deep(.n-base-selection)",height,var(--control-height),,第三方组件,与 Naive 注入或跨组件控件尺寸竞争，限定在当前查询或操作区域,保留,128,var(--control-height)
+frontend/src/components/StandardReportQuery.vue,123,".standard-report-query :deep(.report-period-picker__trigger),
+.standard-report-query__filters :deep(.n-base-selection)",min-height,var(--control-height),,第三方组件,与 Naive 注入或跨组件控件尺寸竞争，限定在当前查询或操作区域,保留,128,var(--control-height)
+frontend/src/components/StandardReportQuery.vue,123,".standard-report-query :deep(.report-period-picker__trigger),
+.standard-report-query__filters :deep(.n-base-selection)",border-radius,var(--control-radius),,第三方组件,与 Naive 注入或跨组件控件尺寸竞争，限定在当前查询或操作区域,保留,128,var(--control-radius)
+frontend/src/components/StandardReportQuery.vue,136,.standard-report-query :deep(.report-period-picker__trigger),height,auto,container (max-width:440px),第三方组件,与 Naive 注入或跨组件控件尺寸竞争，限定在当前查询或操作区域,保留,142,auto
+frontend/src/components/dispatch/DispatchHistoryTrend.vue,143,.dispatch-trend__filters :deep(.n-base-selection),--n-height,var(--control-height),,第三方组件,与 Naive 注入或跨组件控件尺寸竞争，限定在当前查询或操作区域,保留,143,var(--control-height)
+frontend/src/views/AdminAccountsView.vue,187,.dialog-error,margin,12px 0 0,,普通业务,覆盖 permission-dialog 直属段落的正文间距与颜色,保留,187,var(--space-3) 0 0
+frontend/src/views/AdminAccountsView.vue,187,.dialog-error,color,rgb(var(--error-color)),,普通业务,覆盖 permission-dialog 直属段落的正文间距与颜色,保留,187,rgb(var(--error-color))
+frontend/src/views/AlarmCenterView.vue,531,.alarm-page .report-table-wrap th,font-size,13px,,普通业务,告警报告表专属字级，对应表头 13px 与数据 14px,保留,532,var(--font-body)
+frontend/src/views/AlarmCenterView.vue,532,.alarm-page .report-table-wrap td,font-size,14px,,普通业务,告警报告表专属字级，对应表头 13px 与数据 14px,保留,533,var(--font-emphasis)
+frontend/src/views/CuttingDispatchView.vue,364,:global(.dispatch-project-menu .n-base-select-option__content),white-space,normal,,第三方组件,与 Naive 注入或跨组件控件尺寸竞争，限定在当前查询或操作区域,保留,364,normal
+frontend/src/views/CuttingDispatchView.vue,425,.dispatch-files-panel,animation-delay,.05s,,普通业务,相邻工作区动画简写包含延时，保留文件面板错峰,保留,424,.05s
+frontend/src/views/CuttingDispatchView.vue,430,.dispatch-section-icon,width,27px,,优先级竞争,scoped 图标优先于 legacy，蓝色与默认规则相同,已移除,,
+frontend/src/views/CuttingDispatchView.vue,430,.dispatch-section-icon,height,27px,,优先级竞争,scoped 图标优先于 legacy，蓝色与默认规则相同,已移除,,
+frontend/src/views/CuttingDispatchView.vue,430,.dispatch-section-icon,display,grid,,优先级竞争,scoped 图标优先于 legacy，蓝色与默认规则相同,已移除,,
+frontend/src/views/CuttingDispatchView.vue,430,.dispatch-section-icon,padding,0,,优先级竞争,scoped 图标优先于 legacy，蓝色与默认规则相同,已移除,,
+frontend/src/views/CuttingDispatchView.vue,430,.dispatch-section-icon,color,rgb(var(--info-color)),,优先级竞争,scoped 图标优先于 legacy，蓝色与默认规则相同,已移除,,
+frontend/src/views/CuttingDispatchView.vue,430,.dispatch-section-icon,border,0,,优先级竞争,scoped 图标优先于 legacy，蓝色与默认规则相同,已移除,,
+frontend/src/views/CuttingDispatchView.vue,430,.dispatch-section-icon,border-radius,8px,,优先级竞争,scoped 图标优先于 legacy，蓝色与默认规则相同,已移除,,
+frontend/src/views/CuttingDispatchView.vue,430,.dispatch-section-icon,background,rgb(var(--info-color) / .1),,优先级竞争,scoped 图标优先于 legacy，蓝色与默认规则相同,已移除,,
+frontend/src/views/CuttingDispatchView.vue,430,.dispatch-section-icon,font-size,inherit,,优先级竞争,scoped 图标优先于 legacy，蓝色与默认规则相同,已移除,,
+frontend/src/views/CuttingDispatchView.vue,431,.dispatch-section-icon.blue,color,rgb(var(--info-color)),,优先级竞争,scoped 图标优先于 legacy，蓝色与默认规则相同,已移除,,
+frontend/src/views/CuttingDispatchView.vue,431,.dispatch-section-icon.blue,background,rgb(var(--info-color) / .1),,优先级竞争,scoped 图标优先于 legacy，蓝色与默认规则相同,已移除,,
+frontend/src/views/CuttingDispatchView.vue,432,.dispatch-section-icon.green,color,rgb(var(--success-color)),,优先级竞争,scoped 图标优先于 legacy，蓝色与默认规则相同,已移除,,
+frontend/src/views/CuttingDispatchView.vue,432,.dispatch-section-icon.green,background,rgb(var(--success-color) / .1),,优先级竞争,scoped 图标优先于 legacy，蓝色与默认规则相同,已移除,,
+frontend/src/views/EnergyPeriodReportView.vue,275,:deep(.report-trend-panel),--report-trend-height,270px,media (max-width:900px),响应式,能源趋势保持图表与表格等高，覆盖子组件自带滚动,保留,276,270px
+frontend/src/views/EnergyPeriodReportView.vue,281,:deep(.report-trend-panel__table),height,var(--report-trend-height),,普通业务,能源趋势保持图表与表格等高，覆盖子组件自带滚动,保留,282,var(--report-trend-height)
+frontend/src/views/EnergyPeriodReportView.vue,282,:deep(.report-trend-panel__table),overflow,hidden,,普通业务,能源趋势保持图表与表格等高，覆盖子组件自带滚动,保留,283,hidden
+frontend/src/views/ModelUsageView.vue,241,.usage-empty,padding,20px,,优先级竞争,普通段落的空状态留白没有竞争声明,已移除,,
+frontend/src/views/WorkshopView.vue,386,.workshop-filters,grid-template-columns,1.2fr 1fr auto,,优先级竞争,组件未分层网格优先于 legacy，保留断点顺序,已移除,,
+frontend/src/views/WorkshopView.vue,386,.workshop-dashboard--worker .workshop-filters,grid-template-columns,1fr 1fr 1fr auto,,优先级竞争,组件未分层网格优先于 legacy，保留断点顺序,已移除,,
+frontend/src/views/WorkshopView.vue,387,".workshop-filters,.workshop-dashboard--worker .workshop-filters",grid-template-columns,1fr 1fr,media (max-width:900px),优先级竞争,组件未分层网格优先于 legacy，保留断点顺序,已移除,,
+frontend/src/views/WorkshopView.vue,388,".workshop-filters,.workshop-dashboard--worker .workshop-filters",grid-template-columns,1fr,media (max-width:560px),优先级竞争,组件未分层网格优先于 legacy，保留断点顺序,已移除,,

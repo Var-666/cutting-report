@@ -70,7 +70,7 @@ const workshopMetricSeries = computed(() => {
   transition:transform .18s ease,box-shadow .18s ease;
   animation:surface-in .42s cubic-bezier(.2,.75,.25,1) both;
 }
-.workshop-kpi:hover { transform:translateY(-2px); box-shadow:var(--theme-shadow); }
+.workshop-kpi:hover { transform:var(--kpi-hover-transform); box-shadow:var(--theme-shadow); }
 .workshop-kpi:nth-child(2) { animation-delay:.04s; }
 .workshop-kpi:nth-child(3) { animation-delay:.08s; }
 .workshop-kpi:nth-child(4) { animation-delay:.12s; }

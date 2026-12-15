@@ -45,25 +45,25 @@ defineExpose({ refresh: () => load(undefined, { silent: true }) })
 </template>
 
 <style scoped>
-.my-confirmed-tasks { min-width:0; margin:0; overflow:hidden; border:1px solid var(--theme-border-color); border-radius:var(--report-panel-radius); box-shadow:var(--theme-shadow); }
-.my-confirmed-tasks__heading { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:16px; border-bottom:1px solid var(--theme-border-color); }
-.my-confirmed-tasks__heading h2 { display:flex; align-items:center; gap:8px; margin:0; color:var(--text-color-1); font-size:var(--font-section-title); }
+.my-confirmed-tasks { min-width:0; margin:0; overflow:hidden; border:var(--border-width) solid var(--theme-border-color); border-radius:var(--report-panel-radius); box-shadow:var(--theme-shadow); }
+.my-confirmed-tasks__heading { display:flex; align-items:center; justify-content:space-between; gap:var(--space-3); padding:var(--space-4); border-bottom:var(--border-width) solid var(--theme-border-color); }
+.my-confirmed-tasks__heading h2 { display:flex; align-items:center; gap:var(--space-2); margin:0; color:var(--text-color-1); font-size:var(--font-section-title); }
 .my-confirmed-tasks__heading :deep(svg) { color:rgb(var(--primary-color)); }
-.my-confirmed-tasks__query { padding:16px; border-bottom:1px solid var(--theme-border-color); }
-.my-confirmed-tasks__query > p { margin:12px 0 0; color:var(--text-color-3); font-size:var(--font-auxiliary); line-height:1.6; }
-.my-confirmed-tasks__query :deep(.report-period-picker__trigger) { white-space:normal; height:auto; min-height:40px; }
+.my-confirmed-tasks__query { padding:var(--space-4); border-bottom:var(--border-width) solid var(--theme-border-color); }
+.my-confirmed-tasks__query > p { margin:var(--space-3) 0 0; color:var(--text-color-3); font-size:var(--font-auxiliary); line-height:1.6; }
+.my-confirmed-tasks__query :deep(.report-period-picker__trigger) { white-space:normal; height:auto; min-height:var(--control-height); }
 .my-confirmed-tasks__query :deep(.report-period-picker__value) { white-space:normal; overflow-wrap:anywhere; text-align:left; }
-.my-confirmed-tasks__count { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:16px; color:var(--text-color-2); font-size:var(--font-auxiliary); }
-.my-confirmed-tasks__count strong { color:rgb(var(--primary-color)); font-size:24px; font-variant-numeric:tabular-nums; }
-.my-confirmed-tasks__count small { margin-left:8px; color:var(--text-color-3); font-size:var(--font-auxiliary); font-weight:400; }
+.my-confirmed-tasks__count { display:flex; align-items:center; justify-content:space-between; gap:var(--space-3); margin-top:var(--space-4); color:var(--text-color-2); font-size:var(--font-auxiliary); }
+.my-confirmed-tasks__count strong { color:rgb(var(--primary-color)); font-size:var(--font-kpi-value); font-variant-numeric:tabular-nums; }
+.my-confirmed-tasks__count small { margin-left:var(--space-2); color:var(--text-color-3); font-size:var(--font-auxiliary); font-weight:400; }
 .my-confirmed-tasks__list { max-height:620px; overflow:auto; list-style:none; padding:0; margin:0; }
-.my-confirmed-tasks__list li { padding:16px; border-bottom:1px solid var(--theme-border-color); }
-.my-confirmed-tasks__list li > strong { display:block; color:var(--text-color-1); font-size:13px; overflow-wrap:anywhere; }
-.my-confirmed-tasks__list li > span { display:block; margin-top:4px; color:var(--text-color-2); font-size:var(--font-auxiliary); overflow-wrap:anywhere; }
-.my-confirmed-tasks__list dl { margin:12px 0 0; color:var(--text-color-3); font-size:var(--font-auxiliary); }
-.my-confirmed-tasks__list dl > div { display:flex; flex-wrap:wrap; gap:4px 12px; margin-top:4px; }
+.my-confirmed-tasks__list li { padding:var(--space-4); border-bottom:var(--border-width) solid var(--theme-border-color); }
+.my-confirmed-tasks__list li > strong { display:block; color:var(--text-color-1); font-size:var(--font-body); overflow-wrap:anywhere; }
+.my-confirmed-tasks__list li > span { display:block; margin-top:var(--space-1); color:var(--text-color-2); font-size:var(--font-auxiliary); overflow-wrap:anywhere; }
+.my-confirmed-tasks__list dl { margin:var(--space-3) 0 0; color:var(--text-color-3); font-size:var(--font-auxiliary); }
+.my-confirmed-tasks__list dl > div { display:flex; flex-wrap:wrap; gap:var(--space-1) var(--space-3); margin-top:var(--space-1); }
 .my-confirmed-tasks__list dt { flex:0 0 auto; }.my-confirmed-tasks__list dd { margin:0; overflow-wrap:anywhere; }
-.my-confirmed-tasks__pagination { padding:12px 16px; display:flex; justify-content:flex-end; }
+.my-confirmed-tasks__pagination { padding:var(--space-3) var(--space-4); display:flex; justify-content:flex-end; }
 .my-confirmed-tasks__pagination :deep(.n-button) { width:100%; height:100%; padding:0; }
-.my-confirmed-tasks__pagination :deep(.n-button:focus-visible) { outline:2px solid rgb(var(--primary-color)); outline-offset:2px; }
+.my-confirmed-tasks__pagination :deep(.n-button:focus-visible) { outline:var(--focus-ring-width) solid rgb(var(--primary-color)); outline-offset:var(--focus-ring-offset); }
 </style>

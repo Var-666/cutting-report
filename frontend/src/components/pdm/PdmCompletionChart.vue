@@ -36,7 +36,7 @@ function openDetails(event?: KeyboardEvent) {
 <style scoped>
 .pdm-completion-chart__scroll{min-width:0}
 .pdm-completion-chart__open{cursor:pointer}
-.pdm-completion-chart__scroll:focus-visible{outline:2px solid rgb(var(--primary-color));outline-offset:-2px}
+.pdm-completion-chart__scroll:focus-visible{outline:var(--focus-ring-width) solid rgb(var(--primary-color));outline-offset:calc(-1 * var(--focus-ring-offset))}
 .pdm-completion-chart__scroll :deep(.welding-chart){height:380px}
 .pdm-completion-chart__empty{min-height:300px}
 </style>

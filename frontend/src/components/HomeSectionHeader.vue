@@ -13,8 +13,8 @@ defineProps({
 </script>
 
 <template>
-  <header class="flex-y-center justify-between gap-12px">
-    <h2 :id="headingId" class="m-0 min-w-0 flex-y-center gap-8px text-16px font-medium">
+  <header class="flex-y-center justify-between gap-inset">
+    <h2 :id="headingId" class="m-0 min-w-0 flex-y-center gap-field text-[length:var(--font-section-title)] font-medium">
       <AppIcon :name="icon" :size="18" tone="current" class="text-primary" /><NText>{{ title }}</NText>
     </h2>
     <RouterLink v-if="to" v-slot="{ href, navigate }" :to="to" custom>

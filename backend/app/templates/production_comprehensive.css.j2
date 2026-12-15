@@ -1,19 +1,17 @@
-.production-comprehensive { max-width: 1200px; }
 .production-comprehensive [hidden] { display: none !important; }
 .sc-production-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--card-gap); }
-.sc-production-summary, .sc-production-review { padding: 16px 18px; }
+.sc-production-summary, .sc-production-review { padding: var(--sc-panel-inset) var(--sc-space-wide); }
 .sc-production-summary .sc-metrics { display: flex; flex-wrap: wrap; background: transparent; text-align: left; margin: 0; }
-.sc-production-summary .sc-metrics > div { flex: 1 1 auto; padding: 0 8px; }
-.sc-production-summary p, .sc-production-review small { color: var(--muted); font-size: 13px; }
-.sc-production-review { margin-top: var(--card-gap); display: flex; align-items: center; flex-wrap: wrap; gap: 6px 20px; }
-.sc-production-review dl { display: flex; flex: 1; flex-wrap: wrap; gap: 6px 15px; margin: 0; }
-.sc-production-review dl > div { display: flex; flex: 1 0 155px; align-items: center; gap: 10px; padding-left: 12px; border-left: 1px solid var(--line); font-size: 13px; }
+.sc-production-summary .sc-metrics > div { flex: 1 1 auto; padding: 0 var(--sc-space-md); }
+.sc-production-summary p, .sc-production-review small { color: var(--muted); font-size: var(--sc-font-note); }
+.sc-production-review { margin-top: var(--card-gap); display: flex; align-items: center; flex-wrap: wrap; gap: var(--sc-space-sm) var(--sc-section-inset); }
+.sc-production-review dl { display: flex; flex: 1; flex-wrap: wrap; gap: var(--sc-space-sm) 15px; margin: 0; }
+.sc-production-review dl > div { display: flex; flex: 1 0 155px; align-items: center; gap: var(--sc-space-lg); padding-left: var(--sc-space-xl); border-left: var(--sc-rule-width) solid var(--line); font-size: var(--sc-font-note); }
 .sc-production-review dd { color: var(--red); margin: 0; font-weight: 700; white-space: nowrap; }
 .production-comprehensive .sc-production .sc-comparison { min-width: max-content; }
-.production-comprehensive .chart { height: 230px; }
-.sc-production-table-section, .sc-production-analysis { margin-top: 22px; }
-.sc-production-table-section h3, .sc-production-analysis h3 { margin-bottom: 10px; font-size: 19px; }
-.sc-production-table-section small { color: var(--muted); font-size: 13px; font-weight: 500; }
+.sc-production-table-section, .sc-production-analysis { margin-top: var(--section-gap); }
+.sc-production-table-section h3, .sc-production-analysis h3 { margin-bottom: var(--sc-space-lg); font-size: var(--sc-font-heading); }
+.sc-production-table-section small { color: var(--muted); font-size: var(--sc-font-note); font-weight: 500; }
 .sc-production-table-section table { min-width: 560px; }
 .production-comprehensive .sc-detail-table th, .production-comprehensive .sc-detail-table td:first-child { background: #f2f5fa; }
 .production-comprehensive .sc-detail-table :is(th, td):first-child { min-width: 42px; text-align: center; }
@@ -26,21 +24,21 @@
 .sc-production-issues .sc-issue-value { width: 12%; }
 .sc-production-issues .sc-issue-reason { width: 22.25%; }
 .sc-production-issues .sc-issue-impact { width: 13%; }
-.sc-production-issues :is(th, td) { padding-inline: 8px; }
-.sc-production-detail-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 12px; }
-.sc-production-detail-heading > a { color: var(--blue); font-size: 14px; }
+.sc-production-issues :is(th, td) { padding-inline: var(--sc-space-md); }
+.sc-production-detail-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sc-space-sm) var(--sc-space-xl); }
+.sc-production-detail-heading > a { color: var(--blue); font-size: var(--sc-font-body); }
 .sc-production-analysis-card { padding: 22px 24px; }
-.sc-production-analysis-card > h4 { padding-left: 11px; border-left: 3px solid var(--blue); font-size: 24px; line-height: 1.35; }
-.sc-production-analysis-card .sc-analysis-grid { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); gap: 20px; }
-.sc-production-analysis-card .sc-analysis-grid > div + div { padding-left: 20px; }
-.sc-production-analysis-card h5 { color: var(--muted); font-size: 13px; margin: 0 0 9px; }
-.sc-production-analysis-card p { font-size: 14px; line-height: 1.65; overflow-wrap: anywhere; }
-.sc-production-analysis-card .sc-production-analysis-lead { color: var(--ink); font-size: 17px; line-height: 1.5; }
-.sc-production-analysis-impact { background: #fff3df; color: #75471c; padding: 2px 6px; border-radius: 6px; box-decoration-break: clone; }
+.sc-production-analysis-card > h4 { padding-left: 11px; border-left: var(--sc-heading-accent); font-size: var(--sc-font-value); line-height: 1.35; }
+.sc-production-analysis-card .sc-analysis-grid { margin-top: var(--sc-space-wide); padding-top: var(--sc-panel-inset); border-top: var(--sc-rule-width) solid var(--line); gap: var(--sc-section-inset); }
+.sc-production-analysis-card .sc-analysis-grid > div + div { padding-left: var(--sc-section-inset); }
+.sc-production-analysis-card h5 { color: var(--muted); font-size: var(--sc-font-note); margin: 0 0 9px; }
+.sc-production-analysis-card p { font-size: var(--sc-font-body); line-height: 1.65; overflow-wrap: anywhere; }
+.sc-production-analysis-card .sc-production-analysis-lead { color: var(--ink); font-size: var(--sc-font-lead); line-height: 1.5; }
+.sc-production-analysis-impact { background: #fff3df; color: #75471c; padding: var(--sc-space-xxs) var(--sc-space-sm); border-radius: var(--sc-radius-sm); box-decoration-break: clone; }
 .sc-production-analysis-actions { margin: 0; }
-.sc-production-analysis-actions > div { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: 8px; }
-.sc-production-analysis-actions > div + div { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 8px; }
-.sc-production-analysis-actions dt { color: #0a4cb3; font-size: 14px; font-weight: 700; max-width: 5em; overflow-wrap: anywhere; }
+.sc-production-analysis-actions > div { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: var(--sc-space-md); }
+.sc-production-analysis-actions > div + div { border-top: var(--sc-rule-width) solid var(--line); margin-top: var(--sc-space-md); padding-top: var(--sc-space-md); }
+.sc-production-analysis-actions dt { color: #0a4cb3; font-size: var(--sc-font-body); font-weight: 700; max-width: 5em; overflow-wrap: anywhere; }
 .sc-production-analysis-actions dd { margin: 0; }
 @media screen and (max-width: 650px) {
   .sc-production-grid { grid-template-columns: minmax(0, 1fr); }

@@ -69,29 +69,30 @@ const status = computed(() => {
 .overview-card {
   --overview-accent:var(--line-accent, var(--primary-color));
   display:flex; flex-direction:column; min-width:0;
-  border:1px solid var(--theme-border-color);
+  border:var(--border-width) solid var(--theme-border-color);
   border-radius:var(--card-radius); background:rgb(var(--container-bg-color)); box-shadow:var(--theme-shadow);
 }
 .overview-card:focus-within { border-color:rgb(var(--overview-accent) / .55); }
 .overview-line {
-  display:grid; grid-template-columns:36px minmax(0,1fr) auto;
-  align-items:center; gap:8px; min-height:68px; padding:12px 16px;
+  --overview-icon-size:36px;
+  display:grid; grid-template-columns:var(--overview-icon-size) minmax(0,1fr) auto;
+  align-items:center; gap:var(--space-2); min-height:68px; padding:var(--space-3) var(--space-4);
 }
 .overview-line-icon {
-  display:grid; place-items:center; width:36px; height:36px;
+  display:grid; place-items:center; width:var(--overview-icon-size); height:var(--overview-icon-size);
   border-radius:var(--card-radius); background:rgb(var(--overview-accent) / .11); color:rgb(var(--overview-accent));
 }
 .overview-card-title { min-width:0; margin:0; overflow-wrap:anywhere; font-size:var(--font-section-title); font-weight:650; line-height:1.4; }
 .overview-enter { justify-self:end; background:rgb(var(--overview-accent) / .08); }
-.overview-enter .app-icon { margin-inline-start:4px; }
-.overview-card-body { flex:1; display:grid; align-content:start; gap:12px; min-width:0; padding:0 16px 16px; }
-.overview-metrics { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px 0; }
-.overview-metrics :deep(.home-kpi) { min-height:0; padding:0 8px; gap:4px; }
+.overview-enter .app-icon { margin-inline-start:var(--space-1); }
+.overview-card-body { flex:1; display:grid; align-content:start; gap:var(--space-3); min-width:0; padding:0 var(--space-4) var(--space-4); }
+.overview-metrics { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-3) 0; }
+.overview-metrics :deep(.home-kpi) { min-height:0; padding:0 var(--space-2); gap:var(--space-1); }
 .overview-metrics :deep(.home-kpi:not(.overview-output)) { --font-home-kpi-value:var(--font-kpi-value); justify-content:start; }
-.overview-metrics :deep(.home-kpi:last-child) { padding-inline-start:12px; border-inline-start:1px solid var(--theme-divider-color); }
+.overview-metrics :deep(.home-kpi:last-child) { padding-inline-start:var(--space-3); border-inline-start:var(--border-width) solid var(--theme-divider-color); }
 .overview-metrics :deep(.overview-output) {
-  position:relative; isolation:isolate; grid-area:1 / 1 / 2 / -1; padding:12px;
-  border:1px solid rgb(var(--overview-accent) / .12); border-radius:var(--card-radius);
+  position:relative; isolation:isolate; grid-area:1 / 1 / 2 / -1; padding:var(--space-3);
+  border:var(--border-width) solid rgb(var(--overview-accent) / .12); border-radius:var(--card-radius);
   background:linear-gradient(100deg, rgb(var(--overview-accent) / .1), rgb(var(--overview-accent) / .035));
 }
 .overview-metrics :deep(.overview-output)::before {
@@ -104,8 +105,8 @@ const status = computed(() => {
 .overview-metrics :deep(.n-statistic-value__content) { min-width:0; overflow-wrap:anywhere; }
 .overview-metrics :deep(.home-kpi__trend) { display:none; }
 .overview-line-state { margin:0; padding:0; }
-.overview-details { padding:8px 16px; border-top:1px solid var(--theme-divider-color); }
-.overview-details,.overview-error { display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-1); }
+.overview-details { gap:var(--space-1); padding:var(--space-2) var(--space-4); border-top:var(--border-width) solid var(--theme-divider-color); }
+.overview-details,.overview-error { display:flex; align-items:center; flex-wrap:wrap; }
 .overview-as-of { color:var(--text-color-2); font-size:var(--font-auxiliary); font-variant-numeric:tabular-nums; }
-.overview-error { justify-content:space-between; gap:8px; overflow-wrap:anywhere; }
+.overview-error { justify-content:space-between; gap:var(--space-2); overflow-wrap:anywhere; }
 </style>

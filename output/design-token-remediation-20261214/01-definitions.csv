@@ -1,0 +1,513 @@
+﻿域,名称,来源,文件,行,选择器及条件,值
+分析附件,--analysis-accent-bg,CSS 局部,backend/app/templates/analysis_cards.css.j2,15,.analysis-layout ,#e6edff
+分析附件,--analysis-blue,CSS 局部,backend/app/templates/analysis_cards.css.j2,26,.analysis-layout ,#2f54eb
+分析附件,--analysis-border,CSS 局部,backend/app/templates/analysis_cards.css.j2,26,.analysis-layout ,#e4e7ec
+分析附件,--analysis-card-accent,CSS 局部,backend/app/templates/analysis_cards.css.j2,82,.analysis-layout .analysis-card ,var(--analysis-blue)
+分析附件,--analysis-card-accent,CSS 局部,backend/app/templates/analysis_cards.css.j2,85,.analysis-layout .analysis-card.alerts ,var(--analysis-red)
+分析附件,--analysis-card-accent,CSS 局部,backend/app/templates/analysis_cards.css.j2,86,.analysis-layout .analysis-card.period ,var(--analysis-orange)
+分析附件,--analysis-font-body,CSS 局部,backend/app/templates/analysis_cards.css.j2,22,.analysis-layout ,14px
+分析附件,--analysis-font-heading,CSS 局部,backend/app/templates/analysis_cards.css.j2,8,.analysis-layout ,16px
+分析附件,--analysis-font-note,CSS 局部,backend/app/templates/analysis_cards.css.j2,11,.analysis-layout ,12px
+分析附件,--analysis-icon-size,CSS 局部,backend/app/templates/analysis_cards.css.j2,66,.analysis-metric-icon ,38px
+分析附件,--analysis-icon-size,CSS 局部,backend/app/templates/analysis_cards.css.j2,90,.analysis-card h4 .analysis-metric-icon ,21px
+分析附件,--analysis-ink,CSS 局部,backend/app/templates/analysis_cards.css.j2,27,.analysis-layout ,#101828
+分析附件,--analysis-inner-radius,CSS 局部,backend/app/templates/analysis_cards.css.j2,3,.analysis-layout ,6px
+分析附件,--analysis-inset,CSS 局部,backend/app/templates/analysis_cards.css.j2,4,.analysis-layout ,14px
+分析附件,--analysis-label-bg,CSS 局部,backend/app/templates/analysis_cards.css.j2,19,.analysis-layout ,#e6ecff
+分析附件,--analysis-label-gap,CSS 局部,backend/app/templates/analysis_cards.css.j2,12,.analysis-layout ,7px
+分析附件,--analysis-label-ink,CSS 局部,backend/app/templates/analysis_cards.css.j2,24,.analysis-layout ,#1d39c4
+分析附件,--analysis-muted,CSS 局部,backend/app/templates/analysis_cards.css.j2,27,.analysis-layout ,#344054
+分析附件,--analysis-orange,CSS 局部,backend/app/templates/analysis_cards.css.j2,27,.analysis-layout ,#f79009
+分析附件,--analysis-panel-bg,CSS 局部,backend/app/templates/analysis_cards.css.j2,26,.analysis-layout ,#f4f6fa
+分析附件,--analysis-panel-inset,CSS 局部,backend/app/templates/analysis_cards.css.j2,14,.analysis-layout ,16px
+分析附件,--analysis-positive,CSS 局部,backend/app/templates/analysis_cards.css.j2,21,.analysis-layout ,#087443
+分析附件,--analysis-radius,CSS 局部,backend/app/templates/analysis_cards.css.j2,6,.analysis-layout ,10px
+分析附件,--analysis-red,CSS 局部,backend/app/templates/analysis_cards.css.j2,27,.analysis-layout ,#d92d20
+分析附件,--analysis-rule-width,CSS 局部,backend/app/templates/analysis_cards.css.j2,5,.analysis-layout ,1px
+分析附件,--analysis-space-lg,CSS 局部,backend/app/templates/analysis_cards.css.j2,10,.analysis-layout ,10px
+分析附件,--analysis-space-md,CSS 局部,backend/app/templates/analysis_cards.css.j2,20,.analysis-layout ,8px
+分析附件,--analysis-space-sm,CSS 局部,backend/app/templates/analysis_cards.css.j2,17,.analysis-layout ,6px
+分析附件,--analysis-space-xl,CSS 局部,backend/app/templates/analysis_cards.css.j2,7,.analysis-layout ,12px
+分析附件,--analysis-space-xs,CSS 局部,backend/app/templates/analysis_cards.css.j2,23,.analysis-layout ,4px
+分析附件,--analysis-space-xxs,CSS 局部,backend/app/templates/analysis_cards.css.j2,18,.analysis-layout ,2px
+分析附件,--analysis-stripe-width,CSS 局部,backend/app/templates/analysis_cards.css.j2,2,.analysis-layout ,3px
+分析附件,--analysis-surface,CSS 局部,backend/app/templates/analysis_cards.css.j2,16,.analysis-layout ,#f7f9ff
+分析附件,--analysis-title-gap,CSS 局部,backend/app/templates/analysis_cards.css.j2,9,.analysis-layout ,5px
+分析附件,--analysis-white,CSS 局部,backend/app/templates/analysis_cards.css.j2,13,.analysis-layout ,#fff
+后端生成,CHART_ORANGE,图表常量,backend/app/modules/reports/charts.py,9,静态图表,#d47f22
+后端生成,CHART_STEEL_BLUE,图表常量,backend/app/modules/reports/charts.py,10,静态图表,#6c8ebf
+后端生成,_CUT_DURATION_COLOR,图表常量,backend/app/modules/reports/charts.py,13,静态图表,#e58e26
+后端生成,_CUT_LENGTH_COLOR,图表常量,backend/app/modules/reports/charts.py,11,静态图表,#1769aa
+后端生成,_GROOVE_LENGTH_COLOR,图表常量,backend/app/modules/reports/charts.py,12,静态图表,#56a3a6
+后端生成,white,图表常量,backend/app/modules/reports/charts.py,49,静态图表,#ffffff
+在线,--action-row-gap,CSS 根,frontend/src/assets/style.css,82,:root ,9px
+在线,--alarm-analysis-accent,CSS 局部,frontend/src/views/AlarmCenterView.vue,556,.alarm-ai-metric ,var(--info-color)
+在线,--alarm-analysis-accent,CSS 局部,frontend/src/views/AlarmCenterView.vue,561,.alarm-ai-metric--error ,var(--error-color)
+在线,--alarm-analysis-accent,CSS 局部,frontend/src/views/AlarmCenterView.vue,562,.alarm-ai-metric--warning ,var(--warning-color)
+在线,--alarm-detail-inset,CSS 局部,frontend/src/views/AlarmCenterView.vue,515,.alarm-page ,11px
+在线,--alarm-hero-image,运行时,frontend/src/views/AlarmCenterView.vue,316,对象绑定,`url(${heroImage})`
+在线,--alarm-icon-size,CSS 局部,frontend/src/views/AlarmCenterView.vue,515,.alarm-kpi__icon ,34px
+在线,--alarm-icon-size,CSS 局部,frontend/src/views/AlarmCenterView.vue,518,.alarm-kpi__icon media (max-width:1180px),30px
+在线,--alarm-section-gap,CSS 局部,frontend/src/views/AlarmCenterView.vue,515,.alarm-page ,13px
+在线,--alarm-section-inset,CSS 局部,frontend/src/views/AlarmCenterView.vue,515,.alarm-page ,15px
+在线,--analysis-accent,主题桥接,frontend/src/theme/reportVariables.ts,33,App.vue 根,"light-dark(color-mix(in srgb, #2f54eb 82%, rgb(var(--info-color))), rgb(var(--info-color)))"
+在线,--analysis-accent-width,CSS 根,frontend/src/assets/style.css,99,:root ,3px
+在线,--analysis-blue,CSS 局部,frontend/src/components/ReportAnalysis.vue,173,.analysis-panel ,"color-mix(in srgb,var(--analysis-accent) 80%,var(--text-color-1))"
+在线,--analysis-border,主题桥接,frontend/src/theme/reportVariables.ts,32,App.vue 根,"light-dark(#d0d7e3, var(--theme-border-color))"
+在线,--analysis-error-accent,主题桥接,frontend/src/theme/reportVariables.ts,37,App.vue 根,"light-dark(#d92d20, rgb(var(--error-color)))"
+在线,--analysis-error-ink,主题桥接,frontend/src/theme/reportVariables.ts,38,App.vue 根,"light-dark(#fff, #17191f)"
+在线,--analysis-green,CSS 局部,frontend/src/components/ReportAnalysis.vue,174,.analysis-panel ,"color-mix(in srgb,rgb(var(--success-color)) 45%,var(--text-color-1))"
+在线,--analysis-heading-accent,CSS 根,frontend/src/assets/style.css,97,:root ,4px
+在线,--analysis-hero-end,主题桥接,frontend/src/theme/reportVariables.ts,35,App.vue 根,"light-dark(#f7f9ff, var(--analysis-surface))"
+在线,--analysis-hero-start,主题桥接,frontend/src/theme/reportVariables.ts,34,App.vue 根,"light-dark(#e6edff, color-mix(in srgb, var(--analysis-accent) 18%, var(--analysis-surface)))"
+在线,--analysis-icon-radius,CSS 根,frontend/src/assets/style.css,96,:root ,9px
+在线,--analysis-icon-size,CSS 局部,frontend/src/components/ReportAnalysis.vue,257,.analysis-facts article container analysis-panel (max-width:540px),30px
+在线,--analysis-icon-size,CSS 根,frontend/src/assets/style.css,98,:root ,38px
+在线,--analysis-panel-bg,主题桥接,frontend/src/theme/reportVariables.ts,31,App.vue 根,"light-dark(#f4f6fa, color-mix(in srgb, var(--analysis-surface) 55%, rgb(var(--layout-bg-color))))"
+在线,--analysis-shadow,主题桥接,frontend/src/theme/reportVariables.ts,36,App.vue 根,"0 1px 4px light-dark(rgb(60 70 120 / .12), rgb(0 0 0 / .24))"
+在线,--analysis-spark-height,CSS 根,frontend/src/assets/style.css,95,:root ,24px
+在线,--analysis-spark-width,CSS 根,frontend/src/assets/style.css,94,:root ,68px
+在线,--analysis-surface,主题桥接,frontend/src/theme/reportVariables.ts,30,App.vue 根,rgb(var(--container-bg-color))
+在线,--analysis-warning-accent,主题桥接,frontend/src/theme/reportVariables.ts,39,App.vue 根,"light-dark(#f79009, rgb(var(--warning-color)))"
+在线,--analysis-warning-ink,主题桥接,frontend/src/theme/reportVariables.ts,40,App.vue 根,#231800
+在线,--app-icon-accent,运行时,frontend/src/components/AppIcon.vue,40,对象绑定,palette.value[1]
+在线,--app-icon-main,运行时,frontend/src/components/AppIcon.vue,39,对象绑定,palette.value[0]
+在线,--automation-drawer-width,CSS 根,frontend/src/assets/style.css,65,:root ,"min(640px, 100vw)"
+在线,--base-text-color,主题生成,frontend/src/theme/vars.ts,28,light / dark,tokens.light / dark · base-text
+在线,--batch-button-height,CSS 根,frontend/src/assets/style.css,85,:root ,31px
+在线,--batch-count-margin,CSS 根,frontend/src/assets/style.css,84,:root ,3px
+在线,--blue,CSS 根,frontend/src/assets/style.css,7,:root ,rgb(var(--primary-color))
+在线,--border-width,CSS 根,frontend/src/assets/style.css,29,:root ,1px
+在线,--brief-accent,CSS 局部,frontend/src/components/CuttingAnalysisBrief.vue,261,.cutting-brief ,var(--analysis-accent)
+在线,--brief-accent,CSS 局部,frontend/src/components/CuttingAnalysisBrief.vue,309,.brief-tone-warning ,var(--analysis-warning-accent)
+在线,--brief-accent,CSS 局部,frontend/src/components/CuttingAnalysisBrief.vue,310,.brief-tone-error ,var(--analysis-error-accent)
+在线,--brief-icon-size,CSS 局部,frontend/src/components/CuttingAnalysisBrief.vue,260,.cutting-brief ,40px
+在线,--brief-icon-size,CSS 局部,frontend/src/components/CuttingAnalysisBrief.vue,348,.brief-metric container analysis-panel (max-width:540px),26px
+在线,--card-radius,CSS 根,frontend/src/assets/style.css,105,:root ,8px
+在线,--chart-height,CSS 根,frontend/src/assets/style.css,63,:root ,240px
+在线,--checkbox-size,CSS 局部,frontend/src/assets/style.css,234,.workshop-select-cell input ,15px
+在线,--checkbox-size,CSS 根,frontend/src/assets/style.css,46,:root ,16px
+在线,--confirmation-row-inset,CSS 局部,frontend/src/assets/style.css,238,.confirmation-dialog ,9px
+在线,--confirmation-section-gap,CSS 局部,frontend/src/assets/style.css,238,.confirmation-dialog ,13px
+在线,--container-bg-color,主题生成,frontend/src/theme/vars.ts,25,light / dark,tokens.light / dark · container
+在线,--content-extra-pad,运行时,frontend/src/directives/contentTable.ts,103,表格指令,`${extraPad}px`
+在线,--content-table-min-width,运行时,frontend/src/directives/contentTable.ts,93,表格指令,`${tracks.tableWidth}px`
+在线,--control-height,CSS 根,frontend/src/assets/style.css,103,:root ,40px
+在线,--control-height-action,CSS 根,frontend/src/assets/style.css,39,:root ,38px
+在线,--control-height-compact,CSS 根,frontend/src/assets/style.css,91,:root ,32px
+在线,--control-height-lg,CSS 根,frontend/src/assets/style.css,43,:root ,42px
+在线,--control-height-md,CSS 根,frontend/src/assets/style.css,42,:root ,36px
+在线,--control-height-sm,CSS 根,frontend/src/assets/style.css,41,:root ,34px
+在线,--control-height-xs,CSS 根,frontend/src/assets/style.css,40,:root ,30px
+在线,--control-radius,CSS 根,frontend/src/assets/style.css,104,:root ,"var(--theme-border-radius, 6px)"
+在线,--cyan,CSS 根,frontend/src/assets/style.css,8,:root ,rgb(var(--info-color))
+在线,--database-drawer-width,CSS 根,frontend/src/assets/style.css,64,:root ,"min(720px, 100vw)"
+在线,--dialog-body-limit,CSS 根,frontend/src/assets/style.css,73,:root ,calc(100dvh - var(--dialog-chrome-height))
+在线,--dialog-chrome-height,CSS 根,frontend/src/assets/style.css,72,:root ,128px
+在线,--dialog-width-small,CSS 根,frontend/src/assets/style.css,69,:root ,480px
+在线,--dispatch-selection-shadow,CSS 根,frontend/src/assets/style.css,60,:root ,inset 3px 0 rgb(var(--info-color))
+在线,--empty-icon-size,CSS 根,frontend/src/assets/style.css,47,:root ,38px
+在线,--error-100-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,error 色阶 100
+在线,--error-200-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,error 色阶 200
+在线,--error-300-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,error 色阶 300
+在线,--error-400-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,error 色阶 400
+在线,--error-50-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,error 色阶 50
+在线,--error-500-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,error 色阶 500
+在线,--error-600-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,error 色阶 600
+在线,--error-700-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,error 色阶 700
+在线,--error-800-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,error 色阶 800
+在线,--error-900-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,error 色阶 900
+在线,--error-950-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,error 色阶 950
+在线,--error-color,主题生成,frontend/src/theme/vars.ts,9,light / dark,error 色阶 500
+在线,--feedback-action-size,CSS 根,frontend/src/assets/style.css,38,:root ,28px
+在线,--focus-offset-tight,CSS 根,frontend/src/assets/style.css,61,:root ,1px
+在线,--focus-offset-wide,CSS 根,frontend/src/assets/style.css,62,:root ,4px
+在线,--focus-outline,CSS 根,frontend/src/assets/style.css,30,:root ,3px solid rgb(var(--primary-color) / .3)
+在线,--focus-radius,CSS 根,frontend/src/assets/style.css,74,:root ,2px
+在线,--focus-ring-offset,CSS 根,frontend/src/assets/style.css,32,:root ,2px
+在线,--focus-ring-width,CSS 根,frontend/src/assets/style.css,31,:root ,2px
+在线,--folder-border,CSS 根,frontend/src/assets/style.css,13,:root ,#d99a22
+在线,--folder-fill,CSS 根,frontend/src/assets/style.css,14,:root ,#f7c85b
+在线,--font-auxiliary,CSS 根,frontend/src/assets/style.css,122,:root ,12px
+在线,--font-batch-count,CSS 根,frontend/src/assets/style.css,92,:root ,15px
+在线,--font-body,CSS 根,frontend/src/assets/style.css,119,:root ,13px
+在线,--font-caption,CSS 根,frontend/src/assets/style.css,76,:root ,11px
+在线,--font-control,CSS 根,frontend/src/assets/style.css,121,:root ,var(--font-auxiliary)
+在线,--font-emphasis,CSS 根,frontend/src/assets/style.css,77,:root ,14px
+在线,--font-home-kpi-value,CSS 局部,frontend/src/components/HomeKpiCard.vue,53,.home-kpi--report ,var(--font-kpi-value)
+在线,--font-home-kpi-value,CSS 局部,frontend/src/components/ProductionOverviewCard.vue,91,.overview-metrics :deep(.home-kpi:not(.overview-output)) ,var(--font-kpi-value)
+在线,--font-home-kpi-value,CSS 根,frontend/src/assets/style.css,118,:root ,30px
+在线,--font-kpi-label,CSS 根,frontend/src/assets/style.css,116,:root ,var(--font-auxiliary)
+在线,--font-kpi-value,CSS 局部,frontend/src/assets/production-report.css,75,.production-main ,28px
+在线,--font-kpi-value,CSS 根,frontend/src/assets/style.css,117,:root ,24px
+在线,--font-lead,CSS 根,frontend/src/assets/style.css,78,:root ,18px
+在线,--font-page-title,CSS 根,frontend/src/assets/style.css,113,:root ,28px
+在线,--font-page-title-mobile,CSS 根,frontend/src/assets/style.css,114,:root ,22px
+在线,--font-section-title,CSS 根,frontend/src/assets/style.css,115,:root ,16px
+在线,--font-table-head,CSS 根,frontend/src/assets/style.css,120,:root ,var(--font-auxiliary)
+在线,--font-title,CSS 根,frontend/src/assets/style.css,79,:root ,20px
+在线,--font-ui,主题桥接,frontend/src/theme/reportVariables.ts,11,App.vue 根,uiFontFamily
+在线,--form-label-gap,CSS 根,frontend/src/assets/style.css,102,:root ,6px
+在线,--form-label-gap-wide,CSS 根,frontend/src/assets/style.css,83,:root ,7px
+在线,--gap-action,CSS 根,frontend/src/assets/style.css,81,:root ,7px
+在线,--gap-compact,CSS 根,frontend/src/assets/style.css,100,:root ,6px
+在线,--gap-content,CSS 根,frontend/src/assets/style.css,101,:root ,10px
+在线,--gap-form,CSS 根,frontend/src/assets/style.css,86,:root ,15px
+在线,--gap-icon,CSS 根,frontend/src/assets/style.css,80,:root ,5px
+在线,--group-columns,运行时,frontend/src/views/SystemHomeView.vue,90,对象绑定,"Math.min(group.rows.length, 2)"
+在线,--header-box-shadow,主题生成,frontend/src/theme/vars.ts,31,light / dark,tokens.light / dark · header
+在线,--hero-title-tracking,CSS 根,frontend/src/assets/style.css,59,:root ,1px
+在线,--home-trend-height,CSS 局部,frontend/src/components/HomeKpiCard.vue,51,.home-kpi ,28px
+在线,--info-100-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,info 色阶 100
+在线,--info-200-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,info 色阶 200
+在线,--info-300-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,info 色阶 300
+在线,--info-400-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,info 色阶 400
+在线,--info-50-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,info 色阶 50
+在线,--info-500-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,info 色阶 500
+在线,--info-600-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,info 色阶 600
+在线,--info-700-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,info 色阶 700
+在线,--info-800-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,info 色阶 800
+在线,--info-900-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,info 色阶 900
+在线,--info-950-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,info 色阶 950
+在线,--info-color,主题生成,frontend/src/theme/vars.ts,9,light / dark,info 色阶 500
+在线,--ink,CSS 根,frontend/src/assets/style.css,9,:root ,var(--text-color-1)
+在线,--inline-action-size,CSS 根,frontend/src/assets/style.css,37,:root ,24px
+在线,--inset-compact,CSS 根,frontend/src/assets/style.css,27,:root ,14px
+在线,--inset-roomy,CSS 根,frontend/src/assets/style.css,28,:root ,18px
+在线,--inverted-bg-color,主题生成,frontend/src/theme/vars.ts,27,light / dark,tokens.light / dark · inverted
+在线,--kpi-accent-width,CSS 根,frontend/src/assets/style.css,93,:root ,2px
+在线,--kpi-color,CSS 局部,frontend/src/components/CuttingAnalysisBrief.vue,302,.brief-sparkline ,var(--brief-accent)
+在线,--kpi-color,CSS 局部,frontend/src/components/CuttingAnalysisBrief.vue,303,.brief-sparkline--groove ,rgb(var(--success-color))
+在线,--kpi-color,CSS 局部,frontend/src/components/ReportAnalysis.vue,227,.analysis-sparkline ,var(--analysis-accent)
+在线,--kpi-color,CSS 局部,frontend/src/components/workshop/WorkshopMetrics.vue,69,.workshop-kpi ,rgb(var(--info-color))
+在线,--kpi-color,CSS 局部,frontend/src/components/workshop/WorkshopMetrics.vue,78,.workshop-kpi.kpi-amber ,rgb(var(--warning-color))
+在线,--kpi-color,CSS 局部,frontend/src/components/workshop/WorkshopMetrics.vue,79,.workshop-kpi.kpi-green ,rgb(var(--success-color))
+在线,--kpi-color,CSS 局部,frontend/src/components/workshop/WorkshopMetrics.vue,80,.workshop-kpi.kpi-red ,var(--text-color-3)
+在线,--kpi-color,CSS 局部,frontend/src/components/workshop/WorkshopMetrics.vue,81,.workshop-kpi.kpi-violet ,rgb(var(--primary-color))
+在线,--kpi-color,CSS 局部,frontend/src/views/AlarmCenterView.vue,515,.alarm-kpi ,rgb(var(--info-color))
+在线,--kpi-color,CSS 局部,frontend/src/views/AlarmCenterView.vue,515,.kpi-green ,rgb(var(--success-color))
+在线,--kpi-color,CSS 局部,frontend/src/views/AlarmCenterView.vue,515,.kpi-indigo ,rgb(var(--primary-color))
+在线,--kpi-color,CSS 局部,frontend/src/views/AlarmCenterView.vue,515,.kpi-red ,rgb(var(--error-color))
+在线,--kpi-color,CSS 局部,frontend/src/views/EnergyPeriodReportView.vue,259,.device-kpi ,rgb(var(--info-color))
+在线,--kpi-color,CSS 局部,frontend/src/views/EnergyPeriodReportView.vue,268,.device-kpi.kpi-red ,var(--text-color-3)
+在线,--kpi-color,CSS 局部,frontend/src/views/EnergyPeriodReportView.vue,269,.device-kpi.kpi-violet ,rgb(var(--primary-color))
+在线,--kpi-color,运行时,frontend/src/components/HomeKpiCard.vue,30,对象绑定,color
+在线,--kpi-hover-transform,CSS 根,frontend/src/assets/style.css,52,:root ,translateY(-2px)
+在线,--kpi-icon-size,CSS 根,frontend/src/assets/style.css,56,:root ,35px
+在线,--kpi-soft,CSS 局部,frontend/src/components/workshop/WorkshopMetrics.vue,69,.workshop-kpi ,rgb(var(--info-color) / .1)
+在线,--kpi-soft,CSS 局部,frontend/src/components/workshop/WorkshopMetrics.vue,78,.workshop-kpi.kpi-amber ,rgb(var(--warning-color) / .1)
+在线,--kpi-soft,CSS 局部,frontend/src/components/workshop/WorkshopMetrics.vue,79,.workshop-kpi.kpi-green ,rgb(var(--success-color) / .1)
+在线,--kpi-soft,CSS 局部,frontend/src/components/workshop/WorkshopMetrics.vue,81,.workshop-kpi.kpi-violet ,rgb(var(--primary-color) / .1)
+在线,--kpi-soft,CSS 局部,frontend/src/views/AlarmCenterView.vue,515,.alarm-kpi ,rgb(var(--info-color) / .1)
+在线,--kpi-soft,CSS 局部,frontend/src/views/AlarmCenterView.vue,515,.kpi-green ,rgb(var(--success-color) / .1)
+在线,--kpi-soft,CSS 局部,frontend/src/views/AlarmCenterView.vue,515,.kpi-indigo ,rgb(var(--primary-color) / .1)
+在线,--kpi-soft,CSS 局部,frontend/src/views/AlarmCenterView.vue,515,.kpi-red ,rgb(var(--error-color) / .1)
+在线,--kpi-soft,CSS 局部,frontend/src/views/EnergyPeriodReportView.vue,259,.device-kpi ,rgb(var(--info-color) / .1)
+在线,--kpi-soft,CSS 局部,frontend/src/views/EnergyPeriodReportView.vue,269,.device-kpi.kpi-violet ,rgb(var(--primary-color) / .1)
+在线,--kpi-sparkline-width,CSS 根,frontend/src/assets/style.css,57,:root ,76px
+在线,--kpi-trend-height,CSS 根,frontend/src/assets/style.css,54,:root ,25px
+在线,--kpi-trend-width,CSS 根,frontend/src/assets/style.css,53,:root ,58px
+在线,--layout-bg-color,主题生成,frontend/src/theme/vars.ts,26,light / dark,tokens.light / dark · layout
+在线,--legend-dot-large,CSS 根,frontend/src/assets/style.css,49,:root ,9px
+在线,--legend-dot-size,CSS 根,frontend/src/assets/style.css,48,:root ,8px
+在线,--line,CSS 根,frontend/src/assets/style.css,11,:root ,var(--theme-border-color)
+在线,--line-accent,CSS 局部,frontend/src/views/SystemHomeView.vue,158,.overview-group ,var(--primary-color)
+在线,--line-accent,CSS 局部,frontend/src/views/SystemHomeView.vue,163,.overview-group--welding ,var(--success-color)
+在线,--muted,CSS 根,frontend/src/assets/style.css,10,:root ,var(--text-color-3)
+在线,--n-color,CSS 局部,frontend/src/components/StandardReportQuery.vue,125,".standard-report-query__filters :deep(.n-base-selection),
+.standard-report-query__filters :deep(.n-input) ",rgb(var(--info-color) / .1)
+在线,--n-height,CSS 局部,frontend/src/components/ReportExportMenu.vue,33,.report-export-menu :deep(.n-base-selection) ,var(--control-height)
+在线,--n-height,CSS 局部,frontend/src/components/ReportForm.vue,115,".report-form :deep(.n-base-selection), .report-form :deep(.n-input) ",var(--control-height)
+在线,--n-height,CSS 局部,frontend/src/components/StandardReportQuery.vue,123,".standard-report-query :deep(.n-base-selection),
+.standard-report-query__filters :deep(.n-input) ",var(--control-height)
+在线,--n-height,CSS 局部,frontend/src/components/dispatch/DispatchHistoryTrend.vue,143,.dispatch-trend__filters :deep(.n-base-selection) ,var(--control-height)
+在线,--navy,CSS 根,frontend/src/assets/style.css,6,:root ,var(--text-color-1)
+在线,--nprogress-color,主题生成,frontend/src/theme/vars.ts,24,light / dark,primary
+在线,--overlay-width-compact,CSS 根,frontend/src/assets/style.css,66,:root ,calc(100vw - 2 * var(--space-3))
+在线,--overlay-width-limit,CSS 根,frontend/src/assets/style.css,68,:root ,calc(100vw - 2 * var(--space-4))
+在线,--overlay-width-roomy,CSS 根,frontend/src/assets/style.css,67,:root ,calc(100vw - 2 * var(--space-6))
+在线,--overview-accent,CSS 局部,frontend/src/components/ProductionOverviewCard.vue,70,.overview-card ,"var(--line-accent, var(--primary-color))"
+在线,--overview-days-size,CSS 局部,frontend/src/views/AdminHomeView.vue,331,.overview-page ,26px
+在线,--overview-empty-height,CSS 局部,frontend/src/views/AdminHomeView.vue,337,.overview-page ,120px
+在线,--overview-icon-size,CSS 局部,frontend/src/components/ProductionOverviewCard.vue,77,.overview-line ,36px
+在线,--overview-list-height,CSS 局部,frontend/src/views/AdminHomeView.vue,333,.overview-page ,300px
+在线,--overview-loading-height,CSS 局部,frontend/src/views/AdminHomeView.vue,335,.overview-page ,180px
+在线,--overview-note-height,CSS 局部,frontend/src/views/AdminHomeView.vue,336,.overview-page ,16px
+在线,--overview-row-height,CSS 局部,frontend/src/views/AdminHomeView.vue,334,.overview-page ,72px
+在线,--overview-tile-radius,CSS 局部,frontend/src/views/AdminHomeView.vue,332,.overview-page ,12px
+在线,--page-hero-gap,CSS 根,frontend/src/assets/style.css,109,:root ,32px
+在线,--page-hero-height,CSS 根,frontend/src/assets/style.css,108,:root ,175px
+在线,--page-max-width,CSS 根,frontend/src/assets/style.css,87,:root ,1280px
+在线,--panel-heading-bg,CSS 根,frontend/src/assets/style.css,15,:root ,var(--theme-table-header-color)
+在线,--panel-heading-height,CSS 根,frontend/src/assets/style.css,44,:root ,48px
+在线,--panel-icon-height,CSS 根,frontend/src/assets/style.css,51,:root ,24px
+在线,--panel-icon-width,CSS 根,frontend/src/assets/style.css,50,:root ,28px
+在线,--panel-inset,CSS 根,frontend/src/assets/style.css,89,:root ,26px
+在线,--panel-radius,CSS 根,frontend/src/assets/style.css,90,:root ,11px
+在线,--panel-stack-gap,CSS 根,frontend/src/assets/style.css,88,:root ,22px
+在线,--paper,CSS 根,frontend/src/assets/style.css,12,:root ,rgb(var(--container-bg-color))
+在线,--pdm-filter-limit,CSS 局部,frontend/src/components/pdm/PdmReportPanel.vue,96,内联 NModal,calc(100vh - 96px)
+在线,--picker-inset-x,CSS 局部,frontend/src/components/ReportPeriodPicker.vue,269,.report-period-picker__panel ,17px
+在线,--picker-inset-y,CSS 局部,frontend/src/components/ReportPeriodPicker.vue,269,.report-period-picker__panel ,15px
+在线,--portal-overlay,CSS 局部,frontend/src/views/SystemHomeView.vue,109,.portal-hero ,17 30 44
+在线,--primary-100-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,primary 色阶 100
+在线,--primary-200-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,primary 色阶 200
+在线,--primary-300-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,primary 色阶 300
+在线,--primary-400-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,primary 色阶 400
+在线,--primary-50-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,primary 色阶 50
+在线,--primary-500-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,primary 色阶 500
+在线,--primary-600-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,primary 色阶 600
+在线,--primary-700-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,primary 色阶 700
+在线,--primary-800-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,primary 色阶 800
+在线,--primary-900-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,primary 色阶 900
+在线,--primary-950-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,primary 色阶 950
+在线,--primary-color,主题生成,frontend/src/theme/vars.ts,9,light / dark,primary 色阶 500
+在线,--process-donut-size,CSS 局部,frontend/src/components/WeldingProductionCharts.vue,171,.process-breakdown ,144px
+在线,--query-export-width,CSS 局部,frontend/src/components/StandardReportQuery.vue,106,.standard-report-query-shell ,132px
+在线,--query-label-height,CSS 局部,frontend/src/components/StandardReportQuery.vue,107,.standard-report-query-shell ,16px
+在线,--query-label-tracking,CSS 根,frontend/src/assets/style.css,55,:root ,.12px
+在线,--query-period-width,CSS 局部,frontend/src/components/StandardReportQuery.vue,104,.standard-report-query-shell ,448px
+在线,--query-submit-width,CSS 局部,frontend/src/components/StandardReportQuery.vue,105,.standard-report-query-shell ,110px
+在线,--radius-compact,CSS 根,frontend/src/assets/style.css,34,:root ,7px
+在线,--radius-large,CSS 根,frontend/src/assets/style.css,36,:root ,14px
+在线,--radius-pill,CSS 根,frontend/src/assets/style.css,33,:root ,999px
+在线,--radius-small,CSS 根,frontend/src/assets/style.css,35,:root ,4px
+在线,--report-hero-copy-width,CSS 局部,frontend/src/assets/production-report.css,4,.report-hero.report-hero--query ,296px
+在线,--report-panel-padding,CSS 局部,frontend/src/components/ReportTrendPanel.vue,101,.report-trend-panel media (max-width:560px),var(--space-3)
+在线,--report-panel-padding,CSS 局部,frontend/src/components/ReportTrendPanel.vue,77,.report-trend-panel ,var(--space-4)
+在线,--report-panel-radius,CSS 根,frontend/src/assets/style.css,112,:root ,10px
+在线,--report-summary-header-height,CSS 局部,frontend/src/components/ReportTrendPanel.vue,93,.report-trend-panel--summary-rows ,34px
+在线,--report-table-head-bg,CSS 根,frontend/src/assets/style.css,110,:root ,var(--theme-table-header-color)
+在线,--report-table-head-ink,CSS 根,frontend/src/assets/style.css,111,:root ,var(--text-color-1)
+在线,--report-title-size,CSS 局部,frontend/src/assets/production-report.css,74,.production-main ,var(--font-page-title)
+在线,--report-title-size,CSS 局部,frontend/src/assets/style.css,290,.report-hero-copy media (max-width: 760px),var(--font-page-title-mobile)
+在线,--report-trend-height,CSS 局部,frontend/src/components/ReportTrendPanel.vue,97,.report-trend-panel__body:has(.report-trend-panel__content--chart-only) media (min-width:901px) and (max-height:900px),var(--chart-height)
+在线,--report-trend-height,CSS 局部,frontend/src/views/EnergyPeriodReportView.vue,276,:deep(.report-trend-panel) media (max-width:900px),270px
+在线,--report-trend-height,运行时,frontend/src/components/ReportTrendPanel.vue,48,对象绑定,panelHeight
+在线,--resize-hit-width,CSS 局部,frontend/src/components/pdm/PdmSummaryTable.vue,112,.pdm-summary__resize ,8px
+在线,--schedule-accent,CSS 局部,frontend/src/components/automation/AutomationScheduleCards.vue,76,.schedule-card ,rgb(var(--primary-color))
+在线,--schedule-accent,CSS 局部,frontend/src/components/automation/AutomationScheduleCards.vue,77,.schedule-card--disabled ,var(--text-color-3)
+在线,--schedule-icon-size,CSS 局部,frontend/src/components/automation/AutomationScheduleCards.vue,76,.schedule-card ,36px
+在线,--search-key-size,CSS 根,frontend/src/assets/style.css,75,:root ,20px
+在线,--settings-field-min-width,CSS 根,frontend/src/assets/style.css,70,:root ,180px
+在线,--settings-input-width,CSS 局部,frontend/src/layouts/modules/theme-drawer/index.vue,57,.theme-settings ,120px
+在线,--shortcut-size,CSS 局部,frontend/src/views/SystemHomeView.vue,136,.portal-shortcut ,40px
+在线,--shortcut-size,CSS 局部,frontend/src/views/SystemHomeView.vue,190,.portal-shortcut container (max-width:460px),28px
+在线,--sider-box-shadow,主题生成,frontend/src/theme/vars.ts,32,light / dark,tokens.light / dark · sider
+在线,--soy-footer-height,运行时,frontend/src/vendor/soybean-admin/shared.ts,24,对象绑定,`${props.footerHeight}px`
+在线,--soy-footer-z-index,运行时,frontend/src/vendor/soybean-admin/shared.ts,25,对象绑定,props.footerZIndex
+在线,--soy-header-height,运行时,frontend/src/vendor/soybean-admin/shared.ts,16,对象绑定,`${props.headerHeight}px`
+在线,--soy-header-z-index,运行时,frontend/src/vendor/soybean-admin/shared.ts,17,对象绑定,props.headerZIndex
+在线,--soy-mobile-sider-z-index,运行时,frontend/src/vendor/soybean-admin/shared.ts,23,对象绑定,props.mobileSiderZIndex
+在线,--soy-primary-color,运行时,frontend/src/vendor/soybean-admin/materials/libs/page-tab/shared.ts,9,对象绑定,props.primaryColor
+在线,--soy-primary-color-opacity1,运行时,frontend/src/vendor/soybean-admin/materials/libs/page-tab/shared.ts,12,对象绑定,props.primaryColorOpacity1
+在线,--soy-primary-color-opacity2,运行时,frontend/src/vendor/soybean-admin/materials/libs/page-tab/shared.ts,13,对象绑定,props.primaryColorOpacity2
+在线,--soy-primary-color-opacity3,运行时,frontend/src/vendor/soybean-admin/materials/libs/page-tab/shared.ts,14,对象绑定,props.primaryColorOpacity3
+在线,--soy-primary-color1,运行时,frontend/src/vendor/soybean-admin/materials/libs/page-tab/shared.ts,10,对象绑定,props.primaryColor1
+在线,--soy-primary-color2,运行时,frontend/src/vendor/soybean-admin/materials/libs/page-tab/shared.ts,11,对象绑定,props.primaryColor2
+在线,--soy-sider-collapsed-width,运行时,frontend/src/vendor/soybean-admin/shared.ts,21,对象绑定,`${props.siderCollapsedWidth}px`
+在线,--soy-sider-width,运行时,frontend/src/vendor/soybean-admin/shared.ts,20,对象绑定,`${props.siderWidth}px`
+在线,--soy-sider-z-index,运行时,frontend/src/vendor/soybean-admin/shared.ts,22,对象绑定,props.siderZIndex
+在线,--soy-tab-height,运行时,frontend/src/vendor/soybean-admin/shared.ts,18,对象绑定,`${props.tabHeight}px`
+在线,--soy-tab-z-index,运行时,frontend/src/vendor/soybean-admin/shared.ts,19,对象绑定,props.tabZIndex
+在线,--space-1,CSS 根,frontend/src/assets/style.css,18,:root ,4px
+在线,--space-10,CSS 根,frontend/src/assets/style.css,26,:root ,40px
+在线,--space-2,CSS 根,frontend/src/assets/style.css,19,:root ,8px
+在线,--space-3,CSS 根,frontend/src/assets/style.css,20,:root ,12px
+在线,--space-4,CSS 根,frontend/src/assets/style.css,21,:root ,16px
+在线,--space-5,CSS 根,frontend/src/assets/style.css,22,:root ,20px
+在线,--space-6,CSS 根,frontend/src/assets/style.css,23,:root ,24px
+在线,--space-7,CSS 根,frontend/src/assets/style.css,24,:root ,28px
+在线,--space-8,CSS 根,frontend/src/assets/style.css,25,:root ,32px
+在线,--space-half,CSS 根,frontend/src/assets/style.css,17,:root ,2px
+在线,--spinner-size,CSS 局部,frontend/src/components/ReportTrendPanel.vue,84,.report-trend-panel__activity .spinner ,13px
+在线,--spinner-size,CSS 根,frontend/src/assets/style.css,45,:root ,14px
+在线,--status-dot-size,CSS 局部,frontend/src/components/StandardReportQuery.vue,115,.standard-report-query__pending ,6px
+在线,--status-dot-size,CSS 根,frontend/src/assets/style.css,71,:root ,7px
+在线,--structure-chart-height,CSS 局部,frontend/src/components/WorkshopStructureCharts.vue,209,.workshop-structure ,190px
+在线,--structure-inset,CSS 局部,frontend/src/components/WorkshopStructureCharts.vue,209,.workshop-structure ,13px
+在线,--success-100-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,success 色阶 100
+在线,--success-200-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,success 色阶 200
+在线,--success-300-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,success 色阶 300
+在线,--success-400-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,success 色阶 400
+在线,--success-50-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,success 色阶 50
+在线,--success-500-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,success 色阶 500
+在线,--success-600-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,success 色阶 600
+在线,--success-700-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,success 色阶 700
+在线,--success-800-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,success 色阶 800
+在线,--success-900-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,success 色阶 900
+在线,--success-950-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,success 色阶 950
+在线,--success-color,主题生成,frontend/src/theme/vars.ts,9,light / dark,success 色阶 500
+在线,--tab-box-shadow,主题生成,frontend/src/theme/vars.ts,33,light / dark,tokens.light / dark · tab
+在线,--table-cell-padding,CSS 根,frontend/src/assets/style.css,107,:root ,6px 14px
+在线,--table-row-height,CSS 根,frontend/src/assets/style.css,106,:root ,44px
+在线,--text-color-1,主题桥接,frontend/src/theme/reportVariables.ts,12,App.vue 根,theme.textColor1
+在线,--text-color-2,主题桥接,frontend/src/theme/reportVariables.ts,13,App.vue 根,theme.textColor2
+在线,--text-color-3,主题桥接,frontend/src/theme/reportVariables.ts,14,App.vue 根,theme.textColor3
+在线,--theme-border-color,主题桥接,frontend/src/theme/reportVariables.ts,15,App.vue 根,theme.borderColor
+在线,--theme-border-radius,主题桥接,frontend/src/theme/reportVariables.ts,16,App.vue 根,theme.borderRadius
+在线,--theme-code-color,主题桥接,frontend/src/theme/reportVariables.ts,20,App.vue 根,theme.codeColor
+在线,--theme-disabled-color,主题桥接,frontend/src/theme/reportVariables.ts,23,App.vue 根,theme.inputColorDisabled
+在线,--theme-divider-color,主题桥接,frontend/src/theme/reportVariables.ts,17,App.vue 根,theme.dividerColor
+在线,--theme-hover-color,主题桥接,frontend/src/theme/reportVariables.ts,18,App.vue 根,theme.hoverColor
+在线,--theme-input-color,主题桥接,frontend/src/theme/reportVariables.ts,19,App.vue 根,theme.inputColor
+在线,--theme-on-primary-color,主题桥接,frontend/src/theme/reportVariables.ts,24,App.vue 根,theme.baseColor
+在线,--theme-popover-color,主题桥接,frontend/src/theme/reportVariables.ts,21,App.vue 根,theme.popoverColor
+在线,--theme-popover-shadow,主题桥接,frontend/src/theme/reportVariables.ts,28,App.vue 根,theme.boxShadow2
+在线,--theme-primary-hover,主题桥接,frontend/src/theme/reportVariables.ts,25,App.vue 根,theme.primaryColorHover
+在线,--theme-primary-pressed,主题桥接,frontend/src/theme/reportVariables.ts,26,App.vue 根,theme.primaryColorPressed
+在线,--theme-shadow,主题桥接,frontend/src/theme/reportVariables.ts,27,App.vue 根,theme.boxShadow1
+在线,--theme-table-header-color,主题桥接,frontend/src/theme/reportVariables.ts,22,App.vue 根,theme.tableHeaderColor
+在线,--trend-chart-height,CSS 根,frontend/src/assets/style.css,58,:root ,260px
+在线,--warning-100-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,warning 色阶 100
+在线,--warning-200-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,warning 色阶 200
+在线,--warning-300-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,warning 色阶 300
+在线,--warning-400-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,warning 色阶 400
+在线,--warning-50-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,warning 色阶 50
+在线,--warning-500-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,warning 色阶 500
+在线,--warning-600-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,warning 色阶 600
+在线,--warning-700-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,warning 色阶 700
+在线,--warning-800-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,warning 色阶 800
+在线,--warning-900-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,warning 色阶 900
+在线,--warning-950-color,主题生成,frontend/src/theme/vars.ts,11,light / dark,warning 色阶 950
+在线,--warning-color,主题生成,frontend/src/theme/vars.ts,9,light / dark,warning 色阶 500
+在线,--workshop-detail-gap,CSS 局部,frontend/src/assets/style.css,229,.workshop-dashboard ,15px
+在线,--workshop-detail-inset,CSS 局部,frontend/src/assets/style.css,228,.workshop-dashboard ,25px
+在线,chartLabelSize,图表数值,frontend/src/theme/reportVariables.ts,6,ECharts,12
+在线,spacing-field,工具别名,frontend/uno.config.ts,10,UnoCSS,var(--space-2)
+在线,spacing-inset,工具别名,frontend/uno.config.ts,10,UnoCSS,var(--space-3)
+在线,spacing-panel,工具别名,frontend/uno.config.ts,10,UnoCSS,var(--space-4)
+在线,spacing-tight,工具别名,frontend/uno.config.ts,10,UnoCSS,var(--space-1)
+在线,text-auxiliary,工具别名,frontend/uno.config.ts,11,UnoCSS,var(--font-auxiliary)
+在线,text-icon,工具别名,frontend/uno.config.ts,11,UnoCSS,1.125rem
+在线,text-icon-large,工具别名,frontend/uno.config.ts,11,UnoCSS,1.5rem
+在线,text-icon-small,工具别名,frontend/uno.config.ts,11,UnoCSS,1rem
+在线,text-icon-xl,工具别名,frontend/uno.config.ts,11,UnoCSS,2rem
+在线,text-icon-xs,工具别名,frontend/uno.config.ts,11,UnoCSS,.875rem
+在线,text-section,工具别名,frontend/uno.config.ts,11,UnoCSS,var(--font-section-title)
+工业报表,--attention-bg,CSS 局部,backend/app/templates/industrial_report.css.j2,46,.lp-tone-critical ,#fff1f2
+工业报表,--attention-bg,CSS 局部,backend/app/templates/industrial_report.css.j2,47,.lp-tone-high ,#ffedd5
+工业报表,--attention-bg,CSS 局部,backend/app/templates/industrial_report.css.j2,48,.lp-tone-warning ,#fef3c7
+工业报表,--attention-ink,CSS 局部,backend/app/templates/industrial_report.css.j2,46,.lp-tone-critical ,#991b1b
+工业报表,--attention-ink,CSS 局部,backend/app/templates/industrial_report.css.j2,47,.lp-tone-high ,#9a3412
+工业报表,--attention-ink,CSS 局部,backend/app/templates/industrial_report.css.j2,48,.lp-tone-warning ,#78350f
+工业报表,--attention-line,CSS 局部,backend/app/templates/industrial_report.css.j2,46,.lp-tone-critical ,#dc2626
+工业报表,--attention-line,CSS 局部,backend/app/templates/industrial_report.css.j2,47,.lp-tone-high ,#ea580c
+工业报表,--attention-line,CSS 局部,backend/app/templates/industrial_report.css.j2,48,.lp-tone-warning ,#d97706
+工业报表,--blue,CSS 局部,backend/app/templates/industrial_report.css.j2,29,body.industrial-report ,#0057ef
+工业报表,--industrial-card-inset,CSS 局部,backend/app/templates/industrial_report.css.j2,22,body.industrial-report ,2.5mm
+工业报表,--industrial-cell-inset,CSS 局部,backend/app/templates/industrial_report.css.j2,15,body.industrial-report ,1.5mm
+工业报表,--industrial-chart-label,CSS 局部,backend/app/templates/industrial_report.css.j2,4,body.industrial-report ,#405a80
+工业报表,--industrial-chart-text,CSS 局部,backend/app/templates/industrial_report.css.j2,3,body.industrial-report ,#385480
+工业报表,--industrial-context-bg,CSS 局部,backend/app/templates/industrial_report.css.j2,2,body.industrial-report ,#eff5ff
+工业报表,--industrial-font-body,CSS 局部,backend/app/templates/industrial_report.css.j2,14,body.industrial-report ,9pt
+工业报表,--industrial-font-heading,CSS 局部,backend/app/templates/industrial_report.css.j2,16,body.industrial-report ,12pt
+工业报表,--industrial-font-lead,CSS 局部,backend/app/templates/industrial_report.css.j2,17,body.industrial-report ,10pt
+工业报表,--industrial-font-note,CSS 局部,backend/app/templates/industrial_report.css.j2,11,body.industrial-report ,8pt
+工业报表,--industrial-page-inset,CSS 局部,backend/app/templates/industrial_report.css.j2,18,body.industrial-report ,7mm
+工业报表,--industrial-radius-lg,CSS 局部,backend/app/templates/industrial_report.css.j2,23,body.industrial-report ,3mm
+工业报表,--industrial-radius-md,CSS 局部,backend/app/templates/industrial_report.css.j2,9,body.industrial-report ,2mm
+工业报表,--industrial-radius-sm,CSS 局部,backend/app/templates/industrial_report.css.j2,12,body.industrial-report ,1mm
+工业报表,--industrial-rule-width,CSS 局部,backend/app/templates/industrial_report.css.j2,8,body.industrial-report ,1px
+工业报表,--industrial-screen-gap,CSS 局部,backend/app/templates/industrial_report.css.j2,25,body.industrial-report ,16px
+工业报表,--industrial-screen-inset,CSS 局部,backend/app/templates/industrial_report.css.j2,5,body.industrial-report ,12px
+工业报表,--industrial-screen-panel,CSS 局部,backend/app/templates/industrial_report.css.j2,26,body.industrial-report ,20px
+工业报表,--industrial-secondary,CSS 局部,backend/app/templates/industrial_report.css.j2,21,body.industrial-report ,#405980
+工业报表,--industrial-space-lg,CSS 局部,backend/app/templates/industrial_report.css.j2,20,body.industrial-report ,4mm
+工业报表,--industrial-space-md,CSS 局部,backend/app/templates/industrial_report.css.j2,7,body.industrial-report ,3mm
+工业报表,--industrial-space-sm,CSS 局部,backend/app/templates/industrial_report.css.j2,10,body.industrial-report ,2mm
+工业报表,--industrial-space-xl,CSS 局部,backend/app/templates/industrial_report.css.j2,24,body.industrial-report ,5mm
+工业报表,--industrial-space-xs,CSS 局部,backend/app/templates/industrial_report.css.j2,19,body.industrial-report ,1mm
+工业报表,--industrial-stripe,CSS 局部,backend/app/templates/industrial_report.css.j2,13,body.industrial-report ,#edf3fb
+工业报表,--industrial-white,CSS 局部,backend/app/templates/industrial_report.css.j2,6,body.industrial-report ,#fff
+工业报表,--ink,CSS 局部,backend/app/templates/industrial_report.css.j2,27,body.industrial-report ,#071d46
+工业报表,--line,CSS 局部,backend/app/templates/industrial_report.css.j2,31,body.industrial-report ,#c8d9f2
+工业报表,--lp-accent,CSS 局部,backend/app/templates/industrial_report.css.j2,55,.lp-kpi.lp-kpi--attention ,var(--attention-line)
+工业报表,--lp-accent,CSS 局部,backend/app/templates/leadership_print.css.j2,34,.lp-kpi ,#0878ff
+工业报表,--lp-accent,CSS 局部,backend/app/templates/leadership_print.css.j2,36,.lp-kpi:nth-child(2) ,#00b7b2
+工业报表,--lp-accent,CSS 局部,backend/app/templates/leadership_print.css.j2,36,.lp-kpi:nth-child(3) ,#7955ec
+工业报表,--lp-accent,CSS 局部,backend/app/templates/leadership_print.css.j2,36,.lp-kpi:nth-child(4) ,#f3a100
+工业报表,--lp-cover,CSS 局部,backend/app/templates/industrial_chrome.html.j2,34,内联 ,url('{{ cover }}')
+工业报表,--lp-executive-width,CSS 局部,backend/app/templates/leadership_print.css.j2,30,.lp-executive-icon ,25mm
+工业报表,--lp-font-folio,CSS 局部,backend/app/templates/leadership_print.css.j2,3,.leadership-print ,7.5pt
+工业报表,--lp-group-gap,CSS 局部,backend/app/templates/leadership_print.css.j2,4,.leadership-print ,3.5mm
+工业报表,--lp-icon-size,CSS 局部,backend/app/templates/leadership_print.css.j2,31,.lp-executive-icon .analysis-metric-icon ,15mm
+工业报表,--lp-icon-size,CSS 局部,backend/app/templates/leadership_print.css.j2,37,.lp-kpi .analysis-metric-icon ,var(--lp-inline-icon-size)
+工业报表,--lp-icon-size,CSS 局部,backend/app/templates/leadership_print.css.j2,41,.lp-empty .analysis-metric-icon ,14mm
+工业报表,--lp-icon-size,CSS 局部,backend/app/templates/leadership_print.css.j2,58,.lp-month-insights .analysis-metric-icon ,var(--lp-inline-icon-size)
+工业报表,--lp-icon-size,CSS 局部,backend/app/templates/leadership_print.css.j2,68,.lp-finding h3 .analysis-metric-icon ,var(--lp-inline-icon-size)
+工业报表,--lp-icon-size,CSS 局部,backend/app/templates/leadership_print.css.j2,9,.leadership-print .analysis-metric-icon ,6mm
+工业报表,--lp-inline-icon-size,CSS 局部,backend/app/templates/leadership_print.css.j2,2,.leadership-print ,5mm
+工业报表,--lp-teal,CSS 局部,backend/app/templates/leadership_print.css.j2,6,.leadership-print ,#05bfc5
+工业报表,--muted,CSS 局部,backend/app/templates/industrial_report.css.j2,32,body.industrial-report ,#5e769c
+工业报表,--navy,CSS 局部,backend/app/templates/industrial_report.css.j2,28,body.industrial-report ,#053263
+工业报表,--teal,CSS 局部,backend/app/templates/industrial_report.css.j2,30,body.industrial-report ,#00afb8
+打印附件,--print-card-inset,CSS 根,backend/app/templates/report_print.css.j2,10,:root media print,2.5mm
+打印附件,--print-cell-inset,CSS 根,backend/app/templates/report_print.css.j2,11,:root media print,1.5mm
+打印附件,--print-font-body,CSS 根,backend/app/templates/report_print.css.j2,5,:root media print,9pt
+打印附件,--print-font-heading,CSS 根,backend/app/templates/report_print.css.j2,12,:root media print,12pt
+打印附件,--print-font-lead,CSS 根,backend/app/templates/report_print.css.j2,15,:root media print,10pt
+打印附件,--print-font-note,CSS 根,backend/app/templates/report_print.css.j2,7,:root media print,8pt
+打印附件,--print-line-width,CSS 根,backend/app/templates/report_print.css.j2,3,:root media print,1pt
+打印附件,--print-rule-width,CSS 根,backend/app/templates/report_print.css.j2,13,:root media print,1px
+打印附件,--print-space-lg,CSS 根,backend/app/templates/report_print.css.j2,9,:root media print,4mm
+打印附件,--print-space-md,CSS 根,backend/app/templates/report_print.css.j2,8,:root media print,3mm
+打印附件,--print-space-sm,CSS 根,backend/app/templates/report_print.css.j2,6,:root media print,2mm
+打印附件,--print-space-xs,CSS 根,backend/app/templates/report_print.css.j2,14,:root media print,1mm
+打印附件,--print-white,CSS 根,backend/app/templates/report_print.css.j2,4,:root media print,#fff
+综合,--blue,CSS 根,backend/app/templates/comprehensive_report.css.j2,37,:root ,#0963FD
+综合,--card-gap,CSS 根,backend/app/templates/comprehensive_report.css.j2,156,:root media screen and (max-width: 650px),11px
+综合,--card-gap,CSS 根,backend/app/templates/comprehensive_report.css.j2,42,:root ,16px
+综合,--green,CSS 根,backend/app/templates/comprehensive_report.css.j2,40,:root ,#208C0D
+综合,--gutter,CSS 根,backend/app/templates/comprehensive_report.css.j2,156,:root media screen and (max-width: 650px),16px
+综合,--gutter,CSS 根,backend/app/templates/comprehensive_report.css.j2,41,:root ,24px
+综合,--ink,CSS 根,backend/app/templates/comprehensive_report.css.j2,35,:root ,#060606
+综合,--line,CSS 根,backend/app/templates/comprehensive_report.css.j2,38,:root ,#D5DBE7
+综合,--muted,CSS 根,backend/app/templates/comprehensive_report.css.j2,36,:root ,#3D4555
+综合,--red,CSS 根,backend/app/templates/comprehensive_report.css.j2,39,:root ,#CC0000
+综合,--sc-chart-axis,CSS 根,backend/app/templates/comprehensive_report.css.j2,7,:root ,#D9DDE7
+综合,--sc-device-icon-size,CSS 局部,backend/app/templates/comprehensive_report.css.j2,90,.sc-device h3 ,42px
+综合,--sc-divider,CSS 根,backend/app/templates/comprehensive_report.css.j2,28,:root ,#E0E0E6
+综合,--sc-focus-width,CSS 根,backend/app/templates/comprehensive_report.css.j2,3,:root ,2px
+综合,--sc-font-body,CSS 根,backend/app/templates/comprehensive_report.css.j2,17,:root ,14px
+综合,--sc-font-caption,CSS 根,backend/app/templates/comprehensive_report.css.j2,12,:root ,12px
+综合,--sc-font-heading,CSS 根,backend/app/templates/comprehensive_report.css.j2,16,:root ,20px
+综合,--sc-font-lead,CSS 根,backend/app/templates/comprehensive_report.css.j2,5,:root ,17px
+综合,--sc-font-note,CSS 根,backend/app/templates/comprehensive_report.css.j2,34,:root ,13px
+综合,--sc-font-value,CSS 根,backend/app/templates/comprehensive_report.css.j2,21,:root ,24px
+综合,--sc-heading-accent,CSS 根,backend/app/templates/comprehensive_report.css.j2,4,:root ,3px solid var(--blue)
+综合,--sc-icon-size,CSS 局部,backend/app/templates/comprehensive_report.css.j2,163,.sc-kpi .analysis-metric-icon media screen and (max-width: 650px),19px
+综合,--sc-icon-size,CSS 局部,backend/app/templates/comprehensive_report.css.j2,172,.sc-kpi .analysis-metric-icon media screen and (max-width: 360px),var(--sc-icon-small)
+综合,--sc-icon-size,CSS 局部,backend/app/templates/comprehensive_report.css.j2,182,.sc-card-hit > .analysis-metric-icon ,var(--sc-icon-small)
+综合,--sc-icon-size,CSS 局部,backend/app/templates/comprehensive_report.css.j2,192,.sc-detail-back > .analysis-metric-icon ,var(--sc-icon-small)
+综合,--sc-icon-size,CSS 局部,backend/app/templates/comprehensive_report.css.j2,62,.analysis-metric-icon ,20px
+综合,--sc-icon-size,CSS 局部,backend/app/templates/comprehensive_report.css.j2,73,.sc-kpi .analysis-metric-icon ,28px
+综合,--sc-icon-size,CSS 局部,backend/app/templates/comprehensive_report.css.j2,91,.sc-device h3 .analysis-metric-icon ,var(--sc-device-icon-size)
+综合,--sc-icon-small,CSS 根,backend/app/templates/comprehensive_report.css.j2,2,:root ,16px
+综合,--sc-inset,CSS 根,backend/app/templates/comprehensive_report.css.j2,13,:root ,14px
+综合,--sc-label-gap,CSS 根,backend/app/templates/comprehensive_report.css.j2,9,:root ,3px
+综合,--sc-link-inset,CSS 局部,backend/app/templates/comprehensive_report.css.j2,182,.sc-card-hit > .analysis-metric-icon ,13px
+综合,--sc-metric-gap,CSS 根,backend/app/templates/comprehensive_report.css.j2,14,:root ,7px
+综合,--sc-muted-bg,CSS 根,backend/app/templates/comprehensive_report.css.j2,25,:root ,#F5F6FA
+综合,--sc-page-bg,CSS 根,backend/app/templates/comprehensive_report.css.j2,31,:root ,#F6F7FB
+综合,--sc-panel-inset,CSS 根,backend/app/templates/comprehensive_report.css.j2,23,:root ,16px
+综合,--sc-pending-bg,CSS 根,backend/app/templates/comprehensive_report.css.j2,32,:root ,#FEF1D3
+综合,--sc-pending-ink,CSS 根,backend/app/templates/comprehensive_report.css.j2,33,:root ,#864400
+综合,--sc-radius-md,CSS 根,backend/app/templates/comprehensive_report.css.j2,26,:root ,11px
+综合,--sc-radius-pill,CSS 根,backend/app/templates/comprehensive_report.css.j2,11,:root ,999px
+综合,--sc-radius-sm,CSS 根,backend/app/templates/comprehensive_report.css.j2,29,:root ,6px
+综合,--sc-rule-width,CSS 根,backend/app/templates/comprehensive_report.css.j2,19,:root ,1px
+综合,--sc-section-inset,CSS 根,backend/app/templates/comprehensive_report.css.j2,22,:root ,20px
+综合,--sc-space-lg,CSS 根,backend/app/templates/comprehensive_report.css.j2,15,:root ,10px
+综合,--sc-space-md,CSS 根,backend/app/templates/comprehensive_report.css.j2,10,:root ,8px
+综合,--sc-space-sm,CSS 根,backend/app/templates/comprehensive_report.css.j2,24,:root ,6px
+综合,--sc-space-wide,CSS 根,backend/app/templates/comprehensive_report.css.j2,6,:root ,18px
+综合,--sc-space-xl,CSS 根,backend/app/templates/comprehensive_report.css.j2,8,:root ,12px
+综合,--sc-space-xs,CSS 根,backend/app/templates/comprehensive_report.css.j2,27,:root ,4px
+综合,--sc-space-xxs,CSS 根,backend/app/templates/comprehensive_report.css.j2,20,:root ,2px
+综合,--sc-white,CSS 根,backend/app/templates/comprehensive_report.css.j2,18,:root ,#FFF
+综合,--section-gap,CSS 根,backend/app/templates/comprehensive_report.css.j2,156,:root media screen and (max-width: 650px),21px
+综合,--section-gap,CSS 根,backend/app/templates/comprehensive_report.css.j2,43,:root ,24px
+综合,--table-head,CSS 局部,backend/app/templates/comprehensive_report.css.j2,214,".sc-table, .sc-detail-table ",#FAFAFC
+综合,--table-hover,CSS 局部,backend/app/templates/comprehensive_report.css.j2,214,".sc-table, .sc-detail-table ",#F7F7FA
+综合,--table-line,CSS 局部,backend/app/templates/comprehensive_report.css.j2,214,".sc-table, .sc-detail-table ",#EFEFF5

@@ -98,7 +98,7 @@ watch(
           :inert="!showDrawer"
           :aria-hidden="!showDrawer || undefined"
         >
-          <header class="device-menu-heading flex-y-center justify-between px-12px" :style="{ height: themeStore.header.height + 'px' }">
+          <header class="device-menu-heading flex-y-center justify-between px-inset" :style="{ height: themeStore.header.height + 'px' }">
             <h2 class="device-menu-title" :title="secondaryTitle">{{ secondaryTitle }}</h2>
             <PinToggler
               :pin="appStore.mixSiderFixed"
@@ -122,15 +122,15 @@ watch(
 </template>
 
 <style scoped>
-.shared-settings { flex-shrink:0; border-top:1px solid var(--theme-border-color); }
-.device-rail { flex-shrink:0; border-right:1px solid var(--theme-border-color); }
+.shared-settings { flex-shrink:0; border-top:var(--border-width) solid var(--theme-border-color); }
+.device-rail { flex-shrink:0; border-right:var(--border-width) solid var(--theme-border-color); }
 .device-rail :deep(.soybean-brand) { padding:0; }
-.device-rail-state button:focus-visible { outline:2px solid rgb(var(--primary-color)); outline-offset:2px; }
-.device-rail-state { font-size:11px; text-align:center; overflow-wrap:anywhere; }
-.device-rail-state button { display:block; margin:6px auto; border:0; border-radius:4px; background:transparent; color:inherit; cursor:pointer; }
-.device-menu { border-right:1px solid var(--theme-border-color); }
-.device-menu-heading { gap:4px; border-bottom:1px solid var(--theme-border-color); }
-.device-menu-title { min-width:0; margin:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; font-weight:600; }
+.device-rail-state button:focus-visible { outline:var(--focus-ring-width) solid rgb(var(--primary-color)); outline-offset:var(--focus-ring-offset); }
+.device-rail-state { font-size:var(--font-caption); text-align:center; overflow-wrap:anywhere; }
+.device-rail-state button { display:block; margin:var(--gap-compact) auto; border:0; border-radius:var(--radius-small); background:transparent; color:inherit; cursor:pointer; }
+.device-menu { border-right:var(--border-width) solid var(--theme-border-color); }
+.device-menu-heading { gap:var(--space-1); border-bottom:var(--border-width) solid var(--theme-border-color); }
+.device-menu-title { min-width:0; margin:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--font-auxiliary); font-weight:600; }
 :is(.device-rail,.device-menu) :deep(.n-submenu-children) { position:relative; }
-:is(.device-rail,.device-menu) :deep(.n-submenu-children)::before { content:''; position:absolute; z-index:1; top:4px; bottom:4px; left:27px; width:1px; background:var(--theme-border-color); pointer-events:none; }
+:is(.device-rail,.device-menu) :deep(.n-submenu-children)::before { content:''; position:absolute; z-index:1; inset-block:var(--space-1); left:27px; width:var(--border-width); background:var(--theme-border-color); pointer-events:none; }
 </style>

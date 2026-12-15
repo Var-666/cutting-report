@@ -95,13 +95,13 @@ onBeforeUnmount(() => controller.abort())
 </template>
 
 <style scoped>
-.magic-box { padding: 16px; margin-bottom: 16px; }
-header, footer, .import { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-h3 { margin: 0; font-size: 16px; }
-.fields { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 12px; }
-label { display: grid; gap: 6px; min-width: 0; }
+.magic-box { padding: var(--space-4); margin-bottom: var(--space-4); }
+header, footer, .import { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+h3 { margin: 0; font-size: var(--font-section-title); }
+.fields { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: var(--space-3); }
+label { display: grid; gap: var(--gap-compact); min-width: 0; }
 .machines { grid-column: 1 / -1; }
-.fields, footer, .import, .n-alert { margin-top: 12px; }
+.fields, footer, .import, .n-alert { margin-top: var(--space-3); }
 span { color: var(--text-color-3); }
 span[role="alert"] { color: rgb(var(--error-color)); }
 </style>

@@ -17,7 +17,7 @@ const isWrapperScrollMode = computed(() => themeStore.layout.scrollMode === 'wra
 
 <template>
   <NDivider>{{ $t('theme.layout.content.title') }}</NDivider>
-  <TransitionGroup tag="div" name="setting-list" class="flex-col-stretch gap-12px">
+  <TransitionGroup tag="div" name="setting-list" class="flex-col-stretch gap-inset">
     <SettingItem key="1" :label="$t('theme.layout.content.scrollMode.title')">
       <template #suffix>
         <IconTooltip :desc="$t('theme.layout.content.scrollMode.tip')" />
@@ -26,7 +26,7 @@ const isWrapperScrollMode = computed(() => themeStore.layout.scrollMode === 'wra
         v-model:value="themeStore.layout.scrollMode"
         :options="translateOptions(themeScrollModeOptions)"
         size="small"
-        class="w-120px"
+        class="w-[var(--settings-input-width)]"
       />
     </SettingItem>
     <SettingItem key="2" :label="$t('theme.layout.content.page.animate')">
@@ -37,7 +37,7 @@ const isWrapperScrollMode = computed(() => themeStore.layout.scrollMode === 'wra
         v-model:value="themeStore.page.animateMode"
         :options="translateOptions(themePageAnimationModeOptions)"
         size="small"
-        class="w-120px"
+        class="w-[var(--settings-input-width)]"
       />
     </SettingItem>
     <SettingItem v-if="isWrapperScrollMode" key="4" :label="$t('theme.layout.content.fixedHeaderAndTab')">

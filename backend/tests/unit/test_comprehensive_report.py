@@ -159,6 +159,8 @@ def test_custom_window_drives_comprehensive_rollups_trend_energy_and_anomalies(t
     assert '<td title="Cutter01.gen">Cutter01.gen</td>' in rendered
     assert "<dialog" not in rendered
     assert '<th scope="col">工程号</th><th scope="col">船号</th><th scope="col">工段</th>' in rendered
+    assert rendered.count("切割长度同期对比") == len(cards)
+    assert rendered.index("切割长度同期对比") < rendered.index(f'aria-label="{first.settings.device_name}任务明细"') < rendered.index("<h3>本期设备分析</h3>")
     assert rendered.count("<h3>本期设备分析</h3>") == len(cards)
     assert '电耗覆盖 <strong>1/1</strong> 项，气耗覆盖 <strong>0/1</strong> 项。' in rendered
     assert '电耗覆盖 <strong>1/1</strong> 项，气耗覆盖 <strong>1/1</strong> 项。' in rendered
@@ -316,6 +318,7 @@ def test_production_layout_reconciles_welding_summary_trend_details_and_analysis
     html = template.render(report=report, demo_mode=False, echarts_source="")
     assert html.count("AI 智能分析与建议") == 3
     assert 'data-production-device="welding"' in html and "焊接作业明细" in html
+    assert html.index("焊接长度同期对比") < html.index("焊接作业明细") < html.rindex("AI 智能分析与建议")
     assert "W102" in html and "流水号无效" in html
     assert html.count("<h5>主要发现</h5>") == html.count("<h5>影响评估</h5>") == html.count("<h5>处理建议</h5>") == 3
     assert "生产记录需复核。" in html and "再复算" in html and "优先核查" not in html

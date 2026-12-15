@@ -127,7 +127,7 @@ function submit() {
 .pdm-filters__common--fixed{grid-template-columns:minmax(0,1fr)}
 .pdm-filters__common--fixed .pdm-filters__period{grid-column:auto}
 .pdm-filters__fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-4)}
-.pdm-filters__branch{min-width:0;padding-top:var(--space-4);border-top:1px solid var(--theme-divider-color)}
+.pdm-filters__branch{min-width:0;padding-top:var(--space-4);border-top:var(--border-width) solid var(--theme-divider-color)}
 .pdm-filters__branch h2{margin:0 0 var(--space-3);font-size:var(--font-section-title);color:var(--text-color-1);font-weight:600}
 .pdm-filters__branch > .report-data-status{margin-bottom:var(--space-3)}
 .pdm-filters :deep(.n-form-item),.pdm-filters :deep(.n-form-item-blank){min-width:0}

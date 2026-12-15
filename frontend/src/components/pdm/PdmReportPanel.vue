@@ -93,8 +93,8 @@ onBeforeUnmount(() => { reportController?.abort(); reportController = undefined 
       :message="region.section.groupBy === 'project' ? '选择项目后，每个项目分别生成一张按专业展开的表。' : region.section.groupBy === 'profession' ? '选择专业后，每个专业分别生成一张按项目展开的表。' : '可以调整筛选条件后重新查询。'" />
     <PdmChartTable v-for="panel in region.panels" :key="panel.table.key" :panel="panel" :loading="querying"
       :query-error="queryError" @query-period="queryPeriod" />
-    <NModal :show="visible" preset="card" :title="`${region.section.title} · 筛选`" style="width:min(880px,calc(100vw - 64px));max-height:calc(100vh - 96px)"
-      :content-style="{ maxHeight: 'calc(100vh - 224px)', overflowY: 'auto' }" :mask-closable="!querying" aria-label="本表筛选" @update:show="show => { if (!show) closeFilters() }">
+    <NModal :show="visible" preset="card" :title="`${region.section.title} · 筛选`" style="--pdm-filter-limit:calc(100vh - 96px);width:min(880px,calc(100vw - 2 * var(--space-8)));max-height:var(--pdm-filter-limit)"
+      :content-style="{ maxHeight: 'calc(var(--pdm-filter-limit) - var(--dialog-chrome-height))', overflowY: 'auto' }" :mask-closable="!querying" aria-label="本表筛选" @update:show="show => { if (!show) closeFilters() }">
       <p v-if="preparing" role="status">后台正在准备统计数据</p>
       <NAlert v-if="queryError" type="error" title="查询失败">{{ queryError }}，原表格与图表已保留。</NAlert>
       <PdmFilterBar v-model="draft" :kind="region.section.kind" :fixed-group-by="region.section.groupBy" :options="options" :projects="projects" :status="status" :busy="busy" :error="error" :querying="querying" @submit="value => query(value, queryError ? 'refresh' : 'read')" @retry="retry">

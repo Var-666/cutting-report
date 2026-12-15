@@ -98,7 +98,7 @@ def get_leadership_report(
             selected_start = start_date or end_date
             selected_end = end_date or start_date
             assert selected_start is not None and selected_end is not None
-            result = device_state(request).range_report_service.leadership(
+            result = device_state(request).range_report_service.leadership_with_comparison(
                 selected_start, selected_end
             )
             data = _with_analysis_source_version(to_primitive(result))

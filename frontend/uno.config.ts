@@ -7,7 +7,7 @@ export default defineConfig({
   transformers: [transformerDirectives(), transformerVariantGroup()],
   theme: {
     ...themeVars,
-    spacing: { panel: 'var(--space-4)', field: 'var(--space-2)' },
+    spacing: { tight: 'var(--space-1)', field: 'var(--space-2)', inset: 'var(--space-3)', panel: 'var(--space-4)' },
     fontSize: { auxiliary: 'var(--font-auxiliary)', section: 'var(--font-section-title)', 'icon-xs': '.875rem', 'icon-small': '1rem', icon: '1.125rem', 'icon-large': '1.5rem', 'icon-xl': '2rem' },
   },
   shortcuts: {

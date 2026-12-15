@@ -82,6 +82,9 @@ class BusinessConfigurationWriter:
             return {'production_lines': catalog.model_dump(mode='json')}
         return self.repository.mutate(change, updated_by=updated_by, expected_revision=expected_revision)
 
+    def save_alarm_reports(self, enabled: bool, *, updated_by: str) -> ConfigurationRecord:
+        return self.repository.update({'alarm_report_enabled': enabled}, updated_by=updated_by)
+
     def save_report_cache(self, payload: ReportCacheConfiguration, *, updated_by: str) -> ConfigurationRecord:
         return self.repository.update({name: getattr(payload, key) for key, name in REPORT_CACHE_FIELDS.items()},
                                       updated_by=updated_by)

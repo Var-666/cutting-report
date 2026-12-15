@@ -15,7 +15,7 @@ const myTasks = ref<InstanceType<typeof MyConfirmedTasksPanel> | null>(null)
 </template>
 
 <style scoped>
-.worker-tasks-layout { display:grid; grid-template-columns:minmax(0,1fr) 340px; align-items:start; gap:16px; min-width:0; }
+.worker-tasks-layout { display:grid; grid-template-columns:minmax(0,1fr) 340px; align-items:start; gap:var(--space-4); min-width:0; }
 .worker-tasks-layout > * { min-width:0; }
 @media(max-width:1699px) { .worker-tasks-layout { grid-template-columns:minmax(0,1fr); } }
 </style>

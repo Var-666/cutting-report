@@ -1,4 +1,4 @@
-{% from 'industrial_chrome.html.j2' import report_brand %}
+{% import 'comprehensive_report_layout.html.j2' as layout with context %}
 {% from 'comprehensive_report_icons.html.j2' import report_icon, tabler_notice %}
 {% from 'closing_comparison.html.j2' import highlight_percent %}
 {% macro decimal(value, digits=2) -%}
@@ -35,15 +35,7 @@
 </head>
 <body>
 <main class="industrial-document">
-  <header class="sc-header">
-    {% set cover = analysis_cover() %}
-    {% if cover %}<img class="sc-cover" src="{{ cover }}" alt="">{% endif %}
-    {{ report_brand(demo_mode) }}
-    <h1>{{ report.meta.title }}</h1>
-    <div class="sc-period">{{ report_icon('calendar') }} <b>统计周期</b>
-      <span>{{ report.window[0].strftime('%Y-%m-%d %H:%M') }} 至 {{ report.window[1].strftime('%Y-%m-%d %H:%M') }}</span>
-    </div>
-  </header>
+  {{ layout.header(report, demo_mode) }}
 
   <section class="sc-section" id="sc-overview">
     <h2>本期生产概览</h2>
@@ -189,18 +181,21 @@
   const chart = echarts.init(node, null, { renderer: "svg" });
   const trend = {{ report.trend|tojson }};
   const legendPosition = { top: 3, right: 0, left: "auto", width: "54%" };
+  const palette = getComputedStyle(node);
+  const chartText = palette.getPropertyValue("--muted").trim();
+  const chartAxis = palette.getPropertyValue("--sc-chart-axis").trim();
   const plotTop = 45;
   chart.setOption({
     baseOption: {
       animation: false,
       grid: { left: 0, right: 8, top: plotTop, bottom: 4, containLabel: true },
       legend: { ...legendPosition, type: "scroll", itemGap: 16, itemWidth: 17,
-        itemHeight: 9, pageIconSize: 11, textStyle: { color: "#3D4555", fontSize: 13 } },
+        itemHeight: 9, pageIconSize: 11, textStyle: { color: chartText, fontSize: 13 } },
       tooltip: { trigger: "axis", renderMode: "richText" },
-      xAxis: { type: "category", data: trend.labels, axisLine: { lineStyle: { color: "#D9DDE7" } },
-        axisLabel: { color: "#3D4555", showMinLabel: true, showMaxLabel: true }, axisTick: { show: false } },
+      xAxis: { type: "category", data: trend.labels, axisLine: { lineStyle: { color: chartAxis } },
+        axisLabel: { color: chartText, showMinLabel: true, showMaxLabel: true }, axisTick: { show: false } },
       yAxis: { type: "value", min: 0, minInterval: 1, splitLine: { show: false },
-        axisLabel: { color: "#3D4555" }, axisLine: { show: true, lineStyle: { color: "#D9DDE7" } } },
+        axisLabel: { color: chartText }, axisLine: { show: true, lineStyle: { color: chartAxis } } },
       series: trend.series
     },
     media: [

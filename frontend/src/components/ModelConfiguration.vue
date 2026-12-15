@@ -121,17 +121,17 @@ onBeforeUnmount(() => { disposed = true; controller.abort() })
 </template>
 
 <style scoped>
-.model-configuration-heading { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:8px 16px; margin-bottom:16px; }
+.model-configuration-heading { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:var(--space-2) var(--space-4); margin-bottom:var(--space-4); }
 .model-configuration-heading h2 { margin:0; font-size:var(--font-section-title); }
 .model-configuration-heading > span { color:var(--text-color-2); font-size:var(--font-auxiliary); }
-.model-configuration-heading strong { margin-left:8px; color:var(--text-color-1); overflow-wrap:anywhere; }
-.model-configuration :deep(.n-alert) { margin-bottom:12px; }
-.model-configuration-form { display:grid; grid-template-columns:minmax(260px,1.3fr) minmax(180px,1fr) minmax(180px,1fr); align-items:end; gap:16px; }
+.model-configuration-heading strong { margin-left:var(--space-2); color:var(--text-color-1); overflow-wrap:anywhere; }
+.model-configuration :deep(.n-alert) { margin-bottom:var(--space-3); }
+.model-configuration-form { display:grid; grid-template-columns:minmax(260px,1.3fr) repeat(2,minmax(var(--settings-field-min-width),1fr)); align-items:end; gap:var(--space-4); }
 .model-configuration-form > label { min-width:0; }
-.model-configuration-form > label > span { display:block; margin-bottom:6px; font-size:var(--font-auxiliary); }
-.model-configuration-form .model-enabled { grid-column:1/-1; display:flex; align-items:center; gap:8px; }
+.model-configuration-form > label > span { display:block; margin-bottom:var(--form-label-gap); font-size:var(--font-auxiliary); }
+.model-configuration-form .model-enabled { grid-column:1/-1; display:flex; align-items:center; gap:var(--space-2); }
 .model-configuration-form .model-enabled > span { margin:0; }
-.model-configuration-actions { grid-column:1/-1; display:flex; justify-content:flex-end; flex-wrap:wrap; gap:8px; }
+.model-configuration-actions { grid-column:1/-1; display:flex; justify-content:flex-end; flex-wrap:wrap; gap:var(--space-2); }
 @media(max-width:900px) { .model-configuration-form { grid-template-columns:repeat(2,minmax(0,1fr)); }.model-endpoint { grid-column:1/-1; } }
 @media(max-width:560px) { .model-configuration-form { grid-template-columns:minmax(0,1fr); } }
 </style>

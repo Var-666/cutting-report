@@ -34,7 +34,7 @@ const showSiderInverted = computed(() => !themeStore.darkMode && themeStore.layo
 
 <template>
   <NDivider>{{ $t('theme.appearance.themeSchema.title') }}</NDivider>
-  <div class="flex-col-stretch gap-16px">
+  <div class="flex-col-stretch gap-panel">
     <div class="i-flex-center">
       <NTabs
         :key="themeStore.themeScheme"
@@ -44,7 +44,7 @@ const showSiderInverted = computed(() => !themeStore.darkMode && themeStore.layo
         :value="themeStore.themeScheme"
         @update:value="handleSegmentChange"
       >
-        <NTab v-for="(_, key) in themeSchemaRecord" :key="key" :name="key">
+        <NTab v-for="(_, key) in themeSchemaRecord" :key="key" :name="key" :aria-label="$t(themeSchemaRecord[key])" :title="$t(themeSchemaRecord[key])">
           <SvgIcon :icon="icons[key]" class="h-23px text-icon-small" />
         </NTab>
       </NTabs>

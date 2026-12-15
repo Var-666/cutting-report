@@ -160,7 +160,7 @@ onBeforeUnmount(() => { active = false; clearTimeout(timer); controller?.abort()
       <template #c6="{ row }">{{ row.last_error }}</template>
       <template #empty>暂无故障记录</template>
     </AppReportTable>
-    <NModal :show="showEditor" preset="card" :title="editingId ? '编辑监控' : '添加监控'" style="width:min(480px, calc(100vw - 32px))" :mask-closable="false" :close-on-esc="!busy" :closable="!busy" @update:show="shown => { if (!shown) close() }">
+    <NModal :show="showEditor" preset="card" :title="editingId ? '编辑监控' : '添加监控'" style="width:min(var(--dialog-width-small), var(--overlay-width-limit))" :mask-closable="false" :close-on-esc="!busy" :closable="!busy" @update:show="shown => { if (!shown) close() }">
       <NForm label-placement="top" @submit.prevent="save">
         <NFormItem label="名称" label-for="monitor-name" required><NInput v-model:value="draft.name" :input-props="{ id: 'monitor-name' }" :maxlength="80" :disabled="busy" placeholder="例如：切割生产数据库" @update:value="dirty = true" /></NFormItem>
         <NFormItem label="IP 地址" label-for="monitor-ip" required><NInput v-model:value="draft.ip" :input-props="{ id: 'monitor-ip' }" :disabled="busy" placeholder="例如：192.168.1.10" @update:value="dirty = true" /></NFormItem>
@@ -173,9 +173,9 @@ onBeforeUnmount(() => { active = false; clearTimeout(timer); controller?.abort()
 </template>
 
 <style scoped>
-.database-monitor-panel { display:grid; gap:16px; padding:24px; min-width:0; border:1px solid var(--theme-border-color); border-radius:var(--report-panel-radius); background:rgb(var(--container-bg-color)); }
+.database-monitor-panel { display:grid; gap:var(--space-4); padding:var(--space-6); min-width:0; border:var(--border-width) solid var(--theme-border-color); border-radius:var(--report-panel-radius); background:rgb(var(--container-bg-color)); }
 h2 { margin:0; font-size:var(--font-section-title); color:var(--text-color-1); }
-.monitor-heading p, .monitor-note { margin:4px 0 0; color:var(--text-color-3); font-size:var(--font-auxiliary); line-height:1.6; }
-.monitor-toolbar { display:flex; gap:8px; justify-content:flex-end; }
-@media(max-width:620px) { .database-monitor-panel { padding:16px; } .monitor-heading { align-items:flex-start; flex-wrap:wrap; } }
+.monitor-heading p, .monitor-note { margin:var(--space-1) 0 0; color:var(--text-color-3); font-size:var(--font-auxiliary); line-height:1.6; }
+.monitor-toolbar { display:flex; gap:var(--space-2); justify-content:flex-end; }
+@media(max-width:620px) { .database-monitor-panel { padding:var(--space-4); } .monitor-heading { align-items:flex-start; flex-wrap:wrap; } }
 </style>

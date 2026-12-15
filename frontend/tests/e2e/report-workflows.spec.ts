@@ -19,7 +19,7 @@ test('leadership report displays the selected production day and task count', as
   await login(page, `/admin/reports/leadership?${period}&line=Cutter01`)
   expect((await response).status()).toBe(200)
 
-  const table = page.getByRole('region', { name: '区间每日明细与趋势' }).getByRole('table')
+  const table = page.getByRole('region', { name: '每日生产明细' }).getByRole('table')
   const row = table.getByRole('row').filter({
     has: page.getByRole('cell', { name: '2026年08月18日', exact: true }),
   })

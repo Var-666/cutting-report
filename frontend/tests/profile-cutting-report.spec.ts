@@ -99,7 +99,9 @@ test('queries the selected device and date, pages through lots, and keeps the la
   expect(Object.fromEntries(requests[0])).toEqual({ start: today, end: today, page: '1' })
   release()
   await flushPromises()
-  const details = wrapper.findAll('section[aria-labelledby]').find(section => section.find('h2').text() === '生产明细')!
+  expect(wrapper.get('h1').text()).toBe('型材切割生产报表')
+  expect(wrapper.findAll('.report-kpi-grid .home-kpi__title').map(node => node.text())).toEqual(['完工原料份数', '切割长度', '套料零件数', '开孔数'])
+  const details = wrapper.findAll('section[aria-labelledby]').find(section => section.find('h2').text() === '套料生产明细')!
   expect(wrapper.get('form[aria-label="型材切割查询条件"]').text()).not.toMatch(/图表类型|导出/)
   expect(details.findAll('th').slice(0, 4).map(cell => cell.text())).toEqual(['船名', '船号', '分段号', '任务名称'])
   expect(details.findAll('tbody td').slice(0, 4).map(cell => cell.text())).toEqual(['样例船', 'H-01', 'B02', '左端切割、右端切割'])
@@ -135,7 +137,7 @@ test('queries the selected device and date, pages through lots, and keeps the la
   await processingData.trigger('click')
   expect(wrapper.find('[role="img"][aria-label="月度切割长度趋势"]').exists()).toBe(true)
   expect(wrapper.find('[aria-label="月度趋势指标"]').exists()).toBe(false)
-  expect(wrapper.findAll('h2').map(heading => heading.text()).slice(-3)).toEqual(['生产明细', '月度型材切割汇总', '智能分析'])
+  expect(wrapper.findAll('h2').map(heading => heading.text()).slice(-3)).toEqual(['套料生产明细', '近 12 个月生产统计', '智能分析'])
   expect(wrapper.text()).toContain('2026年12月')
   expect(analysisRequests).toEqual(['stale-version', 'fixture-version'].map(data_version => ({
     start: today, end: today, data_version, force: false,

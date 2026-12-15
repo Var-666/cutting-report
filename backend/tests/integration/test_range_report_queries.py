@@ -18,7 +18,6 @@ from app.models.domain import WorkshopRecord
 from app.modules.cutting.range_reports import previous_equal_range
 from app.modules.reports.analysis.service import combined_analysis_source_version
 
-
 from tests.range_report_fixtures import _pipeline
 from tests.range_report_fixtures import pipeline_device
 
@@ -377,3 +376,25 @@ def test_leadership_page_versions_cover_both_analysis_tables(state_database, tmp
     )
 
     assert result["data"]["data_version"] == visible_version
+
+
+def test_leadership_range_and_analysis_share_the_comparison_version(state_database, tmp_path: Path) -> None:
+    _, _, pipeline = _pipeline(state_database, tmp_path)
+    request = cutting_request(pipeline_device(pipeline), request_id="range-version")
+    start, end = date(2026, 8, 18), date(2026, 8, 20)
+    page = get_leadership_report(request, report_month=None, start_date=start, end_date=end, refresh=False)["data"]
+    assert (page["comparison_start"], page["comparison_end"]) == ("2026-08-15", "2026-08-17")
+    summary = get_leadership_report(
+        request, report_month="2026-08", start_date=None, end_date=None, refresh=False,
+    )["data"]
+    version = combined_analysis_source_version(
+        page["analysis_source_version"], summary["analysis_summary_source_version"],
+    )
+    payload = AnalysisRequest(
+        report_type="leadership", report_date=start, period_start=start, period_end=end,
+        summary_period_start=date(2025, 9, 1), summary_period_end=end, data_version=version,
+    )
+    assert analyze_report(payload, request)["data"]["data_version"] == version
+    with pytest.raises(HTTPException) as stale:
+        analyze_report(payload.model_copy(update={"data_version": combined_analysis_source_version("0" * 64)}), request)
+    assert stale.value.status_code == 409

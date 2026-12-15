@@ -36,8 +36,8 @@ onBeforeUnmount(() => controller?.abort())
 </template>
 
 <style scoped>
-.pdf-download { display:inline-flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.pdf-download { display:inline-flex; flex-wrap:wrap; align-items:center; gap:var(--gap-compact); }
 .pdf-download--compact { flex-wrap:nowrap; }
 .pdf-download--compact .pdf-error { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.pdf-error { max-width:280px; color:rgb(var(--error-color)); font-size:12px; white-space:normal; }
+.pdf-error { max-width:280px; color:rgb(var(--error-color)); font-size:var(--font-auxiliary); white-space:normal; }
 </style>

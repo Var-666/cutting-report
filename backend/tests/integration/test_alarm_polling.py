@@ -3,6 +3,8 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 
+import pytest
+
 from app.modules.alarms.monitoring import AlarmMonitorService
 from app.modules.alarms.repository import AlarmRepository
 from tests.alarm_fixtures import TZ, alarm, alarm_reporter
@@ -30,7 +32,7 @@ def test_recent_recheck_does_not_skip_incremental_backlog(state_database, tmp_pa
             return [r for r in rows if r["alarm_info_id"] in ids]
 
     service = AlarmMonitorService(SimpleNamespace(alarm_retention_days=30, alarm_monitor_batch_size=1,
-        alarm_monitor_start_at="2026-09-01 00:00:00", alarm_reopen_debounce_minutes=10),
+        alarm_monitor_start_at="2026-09-01 00:00:00", alarm_report_enabled=True, alarm_reopen_debounce_minutes=10),
         repository, Source(), SimpleNamespace(analyze=lambda _: {"facts": [], "overall_risk": "warning"}),
         alarm_reporter(tmp_path))
     service.run_once(now)
@@ -46,7 +48,8 @@ def test_recent_recheck_does_not_skip_incremental_backlog(state_database, tmp_pa
     assert len(restarted.reports.list_reports()) == 1
 
 
-def test_monitor_calls_model_and_reporter_only_for_unreported_problem(state_database, tmp_path) -> None:
+@pytest.mark.parametrize("initially_enabled", [True, False])
+def test_monitor_calls_model_and_reporter_only_for_unreported_problem(state_database, tmp_path, initially_enabled) -> None:
     repository = AlarmRepository(state_database, source_name="production")
     repository.initialize()
 
@@ -84,7 +87,7 @@ def test_monitor_calls_model_and_reporter_only_for_unreported_problem(state_data
             alarm_monitor_batch_size=500,
             alarm_retention_days=30,
             alarm_monitor_start_at="2026-09-09 00:00:00",
-            alarm_reopen_debounce_minutes=10,
+            alarm_report_enabled=initially_enabled, alarm_reopen_debounce_minutes=10,
         ),
         repository,
         source,
@@ -94,6 +97,14 @@ def test_monitor_calls_model_and_reporter_only_for_unreported_problem(state_data
     now = datetime(2026, 9, 9, 9, 0, tzinfo=TZ)
     bootstrap = service.run_once(now)
     source.new_rows = [alarm(2)]
+    if not initially_enabled:
+        now += timedelta(minutes=5)
+        paused = service.run_once(now)
+        assert paused["sync_status"] == "completed" and paused["report_status"] == "disabled"
+        assert repository.get_cursor() == 2
+        assert len(repository.reports.list_unreported_incidents()) == 1
+        assert not repository.reports.list_reports() and analyzer.calls == 0
+        service.settings.alarm_report_enabled = True
     first = service.run_once(now + timedelta(minutes=5))
     second = service.run_once(now + timedelta(minutes=10))
 
@@ -130,7 +141,7 @@ def test_first_start_backfills_only_the_configured_monitoring_window(state_datab
             alarm_monitor_batch_size=500,
             alarm_retention_days=30,
             alarm_monitor_start_at="2026-09-29 00:00:00",
-            alarm_reopen_debounce_minutes=10,
+            alarm_report_enabled=True, alarm_reopen_debounce_minutes=10,
         ),
         repository,
         source,
@@ -198,7 +209,7 @@ def test_recent_recheck_captures_late_rows_once_and_applies_delayed_updates(stat
             alarm_monitor_batch_size=500,
             alarm_retention_days=30,
             alarm_monitor_start_at="2026-09-29 00:00:00",
-            alarm_reopen_debounce_minutes=10,
+            alarm_report_enabled=True, alarm_reopen_debounce_minutes=10,
         ),
         repository,
         source,
@@ -264,7 +275,7 @@ def test_report_failure_does_not_mark_successful_alarm_sync_as_failed(state_data
             alarm_monitor_batch_size=500,
             alarm_retention_days=30,
             alarm_monitor_start_at="2026-09-29 00:00:00",
-            alarm_reopen_debounce_minutes=10,
+            alarm_report_enabled=True, alarm_reopen_debounce_minutes=10,
         ),
         repository,
         source,

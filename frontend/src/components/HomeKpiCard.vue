@@ -37,20 +37,23 @@ const visibleUnit = computed(() => !props.loading && props.value !== null ? prop
       <NNumberAnimation v-else-if="numericValue !== null && !app.reducedMotion" :from="0" :to="numericValue" :precision="precision" show-separator />
       <template #suffix><NText v-if="visibleUnit" depth="2" class="text-auxiliary">{{ visibleUnit }}</NText></template>
     </NStatistic></slot>
-    <div v-if="trendLabel || series.length" class="home-kpi__trend flex-y-center justify-between gap-field">
-      <NText v-if="trendLabel" depth="2" class="text-auxiliary">{{ trendLabel }}</NText>
-      <NSkeleton v-if="loading" height="28px" width="76px" />
-      <MetricSparkline v-else-if="series.length" class="h-28px w-76px shrink-0" :variant="variant === 'report' ? 'line' : 'bar'" :values="series" :label="`${title}趋势`" />
-    </div>
+    <slot name="footer">
+      <div v-if="trendLabel || series.length" class="home-kpi__trend flex-y-center justify-between gap-field">
+        <NText v-if="trendLabel" depth="2" class="text-auxiliary">{{ trendLabel }}</NText>
+        <NSkeleton v-if="loading" height="var(--home-trend-height)" width="var(--kpi-sparkline-width)" />
+        <MetricSparkline v-else-if="series.length" class="h-[var(--home-trend-height)] w-[var(--kpi-sparkline-width)] shrink-0" :variant="variant === 'report' ? 'line' : 'bar'" :values="series" :label="`${title}趋势`" />
+      </div>
+    </slot>
   </div>
 </template>
 
 <style scoped>
+.home-kpi { --home-trend-height:28px; }
 .home-kpi__icon { display:inline-flex; flex-shrink:0; }
-.home-kpi--report { --font-home-kpi-value:var(--font-kpi-value); display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(35px,auto) auto 1fr; min-height:168px; padding:var(--space-3); gap:var(--space-2); border:1px solid var(--theme-border-color); border-top:2px solid var(--kpi-color); border-radius:var(--report-panel-radius); background:rgb(var(--container-bg-color)); box-shadow:var(--theme-shadow); }
+.home-kpi--report { --font-home-kpi-value:var(--font-kpi-value); display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(var(--kpi-icon-size),auto) auto 1fr; min-height:168px; padding:var(--space-3); gap:var(--space-2); border:var(--border-width) solid var(--theme-border-color); border-top:var(--kpi-accent-width) solid var(--kpi-color); border-radius:var(--report-panel-radius); background:rgb(var(--container-bg-color)); box-shadow:var(--theme-shadow); }
 .home-kpi--report .home-kpi__title { min-width:0; gap:var(--space-3); }
 .home-kpi--report .home-kpi__title :deep(.n-text) { color:var(--text-color-1); font-weight:700; }
-.home-kpi--report .home-kpi__icon { width:35px; height:35px; display:grid; place-items:center; border-radius:50%; background:color-mix(in srgb,var(--kpi-color) 10%,transparent); }
+.home-kpi--report .home-kpi__icon { width:var(--kpi-icon-size); height:var(--kpi-icon-size); display:grid; place-items:center; border-radius:50%; background:color-mix(in srgb,var(--kpi-color) 10%,transparent); }
 .home-kpi--report .home-kpi__trend { flex-wrap:wrap; align-content:end; align-items:end; }
-.home-kpi--report .home-kpi__trend :deep(.data-sparkline) { width:58px; height:25px; margin-left:auto; opacity:.78; }
+.home-kpi--report .home-kpi__trend :deep(.data-sparkline) { width:var(--kpi-trend-width); height:var(--kpi-trend-height); margin-left:auto; opacity:.78; }
 </style>

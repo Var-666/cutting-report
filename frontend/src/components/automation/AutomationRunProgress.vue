@@ -46,5 +46,5 @@ const processing = computed(() => !['sent', 'failed', 'unknown', 'cancelled', 's
 .execution-heading { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:var(--space-2); color:var(--text-color-1); font-size:var(--font-body); overflow-wrap:anywhere; }
 .execution-steps { color:var(--text-color-3); font-size:var(--font-auxiliary); }
 .execution-steps { display:flex; justify-content:space-between; gap:var(--space-2); }
-.execution-error { margin:8px 0 0; color:rgb(var(--error-color)); font-size:var(--font-auxiliary); overflow-wrap:anywhere; }
+.execution-error { margin:var(--space-2) 0 0; color:rgb(var(--error-color)); font-size:var(--font-auxiliary); overflow-wrap:anywhere; }
 </style>

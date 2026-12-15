@@ -25,11 +25,11 @@ const groups = computed(() => productionGroups(deviceSelection.items))
 </template>
 
 <style scoped>
-.device-switcher{display:flex;align-items:center;width:190px;min-width:0;color:rgb(var(--primary-color));font-size:13px}
-.device-switcher__field{display:flex;align-items:center;gap:8px;width:100%;margin:0}
+.device-switcher{display:flex;align-items:center;width:190px;min-width:0;color:rgb(var(--primary-color));font-size:var(--font-body)}
+.device-switcher__field{display:flex;align-items:center;gap:var(--space-2);width:100%;margin:0}
 .device-switcher__field>.app-select{flex:1;min-width:0}
 .device-switcher__icon{flex:0 0 auto}
-.device-switcher__loading,.device-switcher__error{display:flex;align-items:center;gap:8px;min-height:34px;font-size:12px}
-.device-switcher__loading{color:var(--text-color-3)}.device-switcher__error{color:rgb(var(--warning-color))}.device-switcher__error button{min-height:28px;padding:0 8px;font-size:12px}
+.device-switcher__loading,.device-switcher__error{display:flex;align-items:center;gap:var(--space-2);min-height:var(--control-height-sm);font-size:var(--font-auxiliary)}
+.device-switcher__loading{color:var(--text-color-3)}.device-switcher__error{color:rgb(var(--warning-color))}.device-switcher__error button{min-height:var(--feedback-action-size);padding:0 var(--space-2);font-size:var(--font-control)}
 @media(max-width:600px){.device-switcher{width:176px}}
 </style>

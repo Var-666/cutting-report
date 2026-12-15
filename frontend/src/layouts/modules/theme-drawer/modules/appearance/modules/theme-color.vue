@@ -35,12 +35,12 @@ const swatches: string[] = [
 
 <template>
   <NDivider>{{ $t('theme.appearance.themeColor.title') }}</NDivider>
-  <div class="flex-col-stretch gap-12px">
+  <div class="flex-col-stretch gap-inset">
     <SettingItem key="recommend-color" :label="$t('theme.appearance.recommendColor')">
       <template #suffix>
         <IconTooltip>
           <p>
-            <span class="pr-12px">{{ $t('theme.appearance.recommendColorDesc') }}</span>
+            <span class="pr-inset">{{ $t('theme.appearance.recommendColorDesc') }}</span>
             <br />
             <NButton
               text

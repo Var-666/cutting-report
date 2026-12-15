@@ -1,0 +1,120 @@
+﻿域,类别,原值,属性,文件,本轮前行号,选择器或类,来源,处理,保留项现行号,依据或归属
+分析附件,尺寸,38px,width,backend/app/templates/analysis_cards.css.j2,66,.analysis-metric-icon,CSS,统一,,--analysis-icon-size 控制外框，图形扣除两侧内边距
+分析附件,尺寸,38px,height,backend/app/templates/analysis_cards.css.j2,66,.analysis-metric-icon,CSS,统一,,--analysis-icon-size 控制外框，图形扣除两侧内边距
+分析附件,尺寸,24px,width,backend/app/templates/analysis_cards.css.j2,69,.analysis-metric-icon svg,CSS,统一,,--analysis-icon-size 控制外框，图形扣除两侧内边距
+分析附件,尺寸,24px,height,backend/app/templates/analysis_cards.css.j2,69,.analysis-metric-icon svg,CSS,统一,,--analysis-icon-size 控制外框，图形扣除两侧内边距
+分析附件,尺寸,21px,width,backend/app/templates/analysis_cards.css.j2,90,.analysis-card h4 .analysis-metric-icon,CSS,统一,,--analysis-icon-size 控制外框，图形扣除两侧内边距
+分析附件,尺寸,21px,height,backend/app/templates/analysis_cards.css.j2,90,.analysis-card h4 .analysis-metric-icon,CSS,统一,,--analysis-icon-size 控制外框，图形扣除两侧内边距
+综合,尺寸,24px,height,backend/app/templates/comprehensive_report.css.j2,56,.industrial-logo i:nth-child(3),CSS,统一,,末根柱高跟随父容器 100%
+综合,尺寸,20px,width,backend/app/templates/comprehensive_report.css.j2,62,.analysis-metric-icon,CSS,统一,,--sc-icon-size 与设备标题的 --sc-device-icon-size
+综合,尺寸,20px,height,backend/app/templates/comprehensive_report.css.j2,62,.analysis-metric-icon,CSS,统一,,--sc-icon-size 与设备标题的 --sc-device-icon-size
+综合,尺寸,28px,width,backend/app/templates/comprehensive_report.css.j2,73,.sc-kpi .analysis-metric-icon,CSS,统一,,--sc-icon-size 与设备标题的 --sc-device-icon-size
+综合,尺寸,28px,height,backend/app/templates/comprehensive_report.css.j2,73,.sc-kpi .analysis-metric-icon,CSS,统一,,--sc-icon-size 与设备标题的 --sc-device-icon-size
+综合,尺寸,42px,min-height,backend/app/templates/comprehensive_report.css.j2,90,.sc-device h3,CSS,统一,,--sc-icon-size 与设备标题的 --sc-device-icon-size
+综合,尺寸,42px,width,backend/app/templates/comprehensive_report.css.j2,91,.sc-device h3 .analysis-metric-icon,CSS,统一,,--sc-icon-size 与设备标题的 --sc-device-icon-size
+综合,尺寸,42px,height,backend/app/templates/comprehensive_report.css.j2,91,.sc-device h3 .analysis-metric-icon,CSS,统一,,--sc-icon-size 与设备标题的 --sc-device-icon-size
+综合,尺寸,19px,width,backend/app/templates/comprehensive_report.css.j2,163,.sc-kpi .analysis-metric-icon,CSS,统一,,--sc-icon-size 与设备标题的 --sc-device-icon-size
+综合,尺寸,19px,height,backend/app/templates/comprehensive_report.css.j2,163,.sc-kpi .analysis-metric-icon,CSS,统一,,--sc-icon-size 与设备标题的 --sc-device-icon-size
+综合,尺寸,13px,top,backend/app/templates/comprehensive_report.css.j2,182,.sc-card-hit > .analysis-metric-icon,CSS,统一,,--sc-link-inset
+综合,尺寸,13px,right,backend/app/templates/comprehensive_report.css.j2,182,.sc-card-hit > .analysis-metric-icon,CSS,统一,,--sc-link-inset
+工业报表,尺寸,32px,height,backend/app/templates/industrial_report.css.j2,38,.industrial-logo i:nth-child(3),CSS,统一,,末根柱高跟随父容器 100%
+工业报表,尺寸,6mm,width,backend/app/templates/leadership_print.css.j2,9,.leadership-print .analysis-metric-icon,CSS,统一,,--lp-icon-size
+工业报表,尺寸,6mm,height,backend/app/templates/leadership_print.css.j2,9,.leadership-print .analysis-metric-icon,CSS,统一,,--lp-icon-size
+工业报表,尺寸,25mm,width,backend/app/templates/leadership_print.css.j2,30,.lp-executive-icon,CSS,统一,,--lp-executive-width
+工业报表,尺寸,25mm,min-width,backend/app/templates/leadership_print.css.j2,30,.lp-executive-icon,CSS,统一,,--lp-executive-width
+工业报表,尺寸,15mm,width,backend/app/templates/leadership_print.css.j2,31,.lp-executive-icon .analysis-metric-icon,CSS,统一,,--lp-icon-size
+工业报表,尺寸,15mm,height,backend/app/templates/leadership_print.css.j2,31,.lp-executive-icon .analysis-metric-icon,CSS,统一,,--lp-icon-size
+工业报表,尺寸,14mm,width,backend/app/templates/leadership_print.css.j2,41,.lp-empty .analysis-metric-icon,CSS,统一,,--lp-icon-size
+工业报表,尺寸,14mm,height,backend/app/templates/leadership_print.css.j2,41,.lp-empty .analysis-metric-icon,CSS,统一,,--lp-icon-size
+打印附件,尺寸,1px,border-width,backend/app/templates/report_print.css.j2,47,.demo-notice,CSS,统一,,--print-rule-width
+在线,间距,1px,letter-spacing,frontend/src/assets/production-report.css,16,.report-hero-copy > h1,CSS,统一,,--hero-title-tracking
+在线,尺寸,36px,height,frontend/src/assets/soybean.css,13,.soybean-logout,CSS,统一,,--control-height-md
+在线,尺寸,36px,min-height,frontend/src/assets/soybean.css,13,.soybean-logout,CSS,统一,,--control-height-md
+在线,尺寸,1520px,max-width,frontend/src/assets/soybean.css,31,.worker-shell .worker-main,CSS,删除覆盖项,,当前外壳和品牌图标由 Soybean 及登录页控制，工人页无宽度上限
+在线,尺寸,36px,min-height,frontend/src/assets/soybean.css,44,.soybean-worker-header .soybean-brand,CSS,统一,,--control-height-md
+在线,尺寸,100vh,min-height,frontend/src/assets/style.css,124,body,CSS,合并,,四个全屏容器共用 min-height:100vh
+在线,尺寸,100vh,min-height,frontend/src/assets/style.css,137,.app-shell,CSS,删除覆盖项,,当前外壳和品牌图标由 Soybean 及登录页控制，工人页无宽度上限
+在线,尺寸,100vh,min-height,frontend/src/assets/style.css,138,.worker-shell,CSS,删除覆盖项,,当前外壳和品牌图标由 Soybean 及登录页控制，工人页无宽度上限
+在线,尺寸,46px,width,frontend/src/assets/style.css,139,.brand-logo,CSS,删除覆盖项,,当前外壳和品牌图标由 Soybean 及登录页控制，工人页无宽度上限
+在线,尺寸,46px,height,frontend/src/assets/style.css,139,.brand-logo,CSS,删除覆盖项,,当前外壳和品牌图标由 Soybean 及登录页控制，工人页无宽度上限
+在线,尺寸,1px,outline-offset,frontend/src/assets/style.css,157,"input:focus-visible, select:focus-visible, textarea:focus-visible",CSS,统一,,--focus-offset-tight
+在线,尺寸,14px,width,frontend/src/assets/style.css,166,.spinner,CSS,统一,,--spinner-size
+在线,尺寸,14px,height,frontend/src/assets/style.css,166,.spinner,CSS,统一,,--spinner-size
+在线,尺寸,100vh,min-height,frontend/src/assets/style.css,198,.auth-loading,CSS,合并,,四个全屏容器共用 min-height:100vh
+在线,尺寸,100vh,min-height,frontend/src/assets/style.css,200,.login-page,CSS,合并,,四个全屏容器共用 min-height:100vh
+在线,尺寸,100vh,min-height,frontend/src/assets/style.css,200,.login-scene,CSS,合并,,四个全屏容器共用 min-height:100vh
+在线,尺寸,28px,grid-template-columns,frontend/src/assets/style.css,202,.confirmation-feedback,CSS,统一,,--feedback-action-size
+在线,尺寸,28px,grid-template-columns,frontend/src/assets/style.css,202,.confirmation-feedback,CSS,统一,,--feedback-action-size
+在线,尺寸,28px,min-height,frontend/src/assets/style.css,202,.confirmation-feedback > button,CSS,统一,,--feedback-action-size
+在线,尺寸,15px,width,frontend/src/assets/style.css,211,.workshop-select-cell input,CSS,统一,,--checkbox-size
+在线,尺寸,15px,height,frontend/src/assets/style.css,211,.workshop-select-cell input,CSS,统一,,--checkbox-size
+在线,尺寸,24px,min-height,frontend/src/assets/style.css,213,.correction-button,CSS,统一,,--inline-action-size
+在线,尺寸,10px,right,frontend/src/assets/style.css,270,.confirmation-feedback,CSS,合并,,inset-inline 使用 --gap-content
+在线,尺寸,10px,left,frontend/src/assets/style.css,270,.confirmation-feedback,CSS,合并,,inset-inline 使用 --gap-content
+在线,尺寸,36px,width,frontend/src/assets/style.css,287,.app-shell .brand-logo,CSS,删除覆盖项,,当前外壳和品牌图标由 Soybean 及登录页控制，工人页无宽度上限
+在线,尺寸,36px,height,frontend/src/assets/style.css,287,.app-shell .brand-logo,CSS,删除覆盖项,,当前外壳和品牌图标由 Soybean 及登录页控制，工人页无宽度上限
+在线,尺寸,3px,box-shadow,frontend/src/components/CatalogTreeNode.vue,46,.catalog-node-row.selected,CSS,统一,,--dispatch-selection-shadow
+在线,尺寸,.15em,inset,frontend/src/components/CuttingAnalysisBrief.vue,283,".brief-conclusion h3::before,.brief-section-title::before",CSS,合并,,inset-block 同时控制上下位置
+在线,尺寸,.15em,inset,frontend/src/components/CuttingAnalysisBrief.vue,283,".brief-conclusion h3::before,.brief-section-title::before",CSS,合并,,inset-block 同时控制上下位置
+在线,尺寸,4px,width,frontend/src/components/CuttingAnalysisBrief.vue,283,".brief-conclusion h3::before,.brief-section-title::before",CSS,统一,,--analysis-heading-accent
+在线,间距,7px,gap,frontend/src/components/CuttingAnalysisBrief.vue,328,.brief-evidence-title,CSS,统一,,--gap-action
+在线,间距,7px,gap,frontend/src/components/CuttingAnalysisBrief.vue,348,.brief-metric,CSS,统一,,--gap-action
+在线,尺寸,28px,min-height,frontend/src/components/DeviceSwitcher.vue,33,.device-switcher__error button,CSS,统一,,--feedback-action-size
+在线,尺寸,180px,grid-template-columns,frontend/src/components/EmailDeliveryResolution.vue,142,.recipient-choice,CSS,统一,,--settings-field-min-width
+在线,尺寸,24px,min-inline-size,frontend/src/components/EnergyReading.vue,37,.energy-reading,CSS,统一,,--inline-action-size
+在线,尺寸,24px,min-block-size,frontend/src/components/EnergyReading.vue,38,.energy-reading,CSS,统一,,--inline-action-size
+在线,尺寸,1px,outline-offset,frontend/src/components/EnergyReading.vue,49,.energy-reading:focus-visible,CSS,统一,,--focus-offset-tight
+在线,尺寸,180px,grid-template-columns,frontend/src/components/ModelConfiguration.vue,129,.model-configuration-form,CSS,统一,,--settings-field-min-width
+在线,尺寸,10px,border-radius,frontend/src/components/ReportAnalysis.vue,182,.analysis-panel-icon,CSS,统一,,--report-panel-radius
+在线,尺寸,4px,border-left,frontend/src/components/ReportAnalysis.vue,213,.analysis-section-heading,CSS,统一,,--analysis-heading-accent
+在线,尺寸,13px,width,frontend/src/components/ReportTrendPanel.vue,84,.report-trend-panel__activity .spinner,CSS,统一,,--spinner-size
+在线,尺寸,13px,height,frontend/src/components/ReportTrendPanel.vue,84,.report-trend-panel__activity .spinner,CSS,统一,,--spinner-size
+在线,尺寸,260px,height,frontend/src/components/ReportTrendPanel.vue,101,.report-trend-panel__chart,CSS,统一,,--trend-chart-height
+在线,尺寸,6px,width,frontend/src/components/StandardReportQuery.vue,116,.standard-report-query__pending::before,CSS,统一,,共享 .status-indicator::before 及 --status-dot-size
+在线,尺寸,6px,height,frontend/src/components/StandardReportQuery.vue,116,.standard-report-query__pending::before,CSS,统一,,共享 .status-indicator::before 及 --status-dot-size
+在线,间距,22px,gap,frontend/src/components/WorkshopStructureCharts.vue,212,.status-visual,CSS,统一,,--panel-stack-gap
+在线,间距,22px,padding,frontend/src/components/WorkshopStructureCharts.vue,212,.status-visual,CSS,统一,,--panel-stack-gap
+在线,尺寸,100vw,width,frontend/src/components/dispatch/DispatchBatchDialog.vue,104,.push-batch-dialog,CSS,统一,,--overlay-width-roomy
+在线,尺寸,38px,min-height,frontend/src/components/dispatch/DispatchBatchDialog.vue,145,.push-batch-footer button,CSS,统一,,--control-height-action
+在线,间距,15px,padding-left,frontend/src/components/dispatch/DispatchBatchDialog.vue,155,".push-batch-header,.push-batch-content,.push-batch-footer",CSS,合并,,padding-inline 同时控制左右留白
+在线,间距,15px,padding-right,frontend/src/components/dispatch/DispatchBatchDialog.vue,155,".push-batch-header,.push-batch-content,.push-batch-footer",CSS,合并,,padding-inline 同时控制左右留白
+在线,尺寸,260px,height,frontend/src/components/dispatch/DispatchHistoryTrend.vue,147,.dispatch-trend__chart,CSS,统一,,--trend-chart-height
+在线,尺寸,7px,width,frontend/src/components/dispatch/DispatchSourceHeader.vue,23,.dispatch-source-status i,CSS,统一,,共享 .status-indicator::before 及 --status-dot-size
+在线,尺寸,7px,height,frontend/src/components/dispatch/DispatchSourceHeader.vue,23,.dispatch-source-status i,CSS,统一,,共享 .status-indicator::before 及 --status-dot-size
+在线,尺寸,4px,outline-offset,frontend/src/components/pdm/PdmCompletionCards.vue,45,.pdm-completion-cards__choice:focus-visible,CSS,统一,,--focus-offset-wide
+在线,尺寸,1px,box-shadow,frontend/src/components/pdm/PdmSummaryTable.vue,92,.pdm-summary-wrap--projects thead,CSS,统一,,--border-width 与固定表头、合计行对齐
+在线,尺寸,-1px,box-shadow,frontend/src/components/pdm/PdmSummaryTable.vue,94,".pdm-summary-wrap--projects tbody > .pdm-summary__subtotal:last-child > :is(th,td)",CSS,统一,,--border-width 与固定表头、合计行对齐
+在线,尺寸,48px,height,frontend/src/components/pdm/PdmSummaryTable.vue,100,.pdm-summary__title th,CSS,统一,,--panel-heading-height
+在线,尺寸,480px,width,frontend/src/views/AdminAccountsView.vue,187,.permission-dialog,CSS,统一,,--dialog-width-small
+在线,间距,1px,letter-spacing,frontend/src/views/AlarmCenterView.vue,515,.alarm-hero h1,CSS,统一,,--hero-title-tracking
+在线,间距,9px,gap,frontend/src/views/AlarmCenterView.vue,515,.alarm-notice,CSS,统一,,--action-row-gap
+在线,尺寸,34px,width,frontend/src/views/AlarmCenterView.vue,515,.alarm-kpi__icon,CSS,统一,,--alarm-icon-size
+在线,尺寸,34px,height,frontend/src/views/AlarmCenterView.vue,515,.alarm-kpi__icon,CSS,统一,,--alarm-icon-size
+在线,尺寸,16px,width,frontend/src/views/AlarmCenterView.vue,516,.severity-badge>span,CSS,删除旧规则,,NTag 仅接收文本，不再带旧的图标子节点
+在线,尺寸,16px,height,frontend/src/views/AlarmCenterView.vue,516,.severity-badge>span,CSS,删除旧规则,,NTag 仅接收文本，不再带旧的图标子节点
+在线,尺寸,8px,width,frontend/src/views/AlarmCenterView.vue,516,.live-state i,CSS,删除旧规则,,NTag 仅接收文本，不再带旧的图标子节点
+在线,尺寸,8px,height,frontend/src/views/AlarmCenterView.vue,516,.live-state i,CSS,删除旧规则,,NTag 仅接收文本，不再带旧的图标子节点
+在线,尺寸,30px,width,frontend/src/views/AlarmCenterView.vue,518,.alarm-kpi__icon,CSS,统一,,--alarm-icon-size
+在线,尺寸,30px,height,frontend/src/views/AlarmCenterView.vue,518,.alarm-kpi__icon,CSS,统一,,--alarm-icon-size
+在线,尺寸,3px,border-top,frontend/src/views/AlarmCenterView.vue,528,.alarm-ai-finding,CSS,统一,,--analysis-accent-width
+在线,尺寸,3px,border-left,frontend/src/views/AlarmCenterView.vue,528,.alarm-ai-actions li,CSS,统一,,--analysis-accent-width
+在线,尺寸,38px,grid-template-columns,frontend/src/views/AlarmCenterView.vue,557,.alarm-ai-metric,CSS,统一,,--analysis-icon-size
+在线,尺寸,4px,border-left,frontend/src/views/AlarmCenterView.vue,567,.alarm-ai-section > h3,CSS,统一,,--analysis-heading-accent
+在线,尺寸,3px,box-shadow,frontend/src/views/CuttingDispatchView.vue,438,.project-node-row.selected,CSS,统一,,--dispatch-selection-shadow
+在线,尺寸,240px,height,frontend/src/views/ModelUsageView.vue,243,.usage-chart,CSS,统一,,--chart-height
+在线,尺寸,40px,grid-template-columns,frontend/src/views/SystemHomeView.vue,136,.portal-shortcut,CSS,统一,,--shortcut-size 同步网格与图标
+在线,尺寸,40px,height,frontend/src/views/SystemHomeView.vue,143,.shortcut-icon,CSS,统一,,--shortcut-size 同步网格与图标
+在线,尺寸,4px,outline-offset,frontend/src/views/SystemHomeView.vue,150,.overview-heading h2:focus,CSS,统一,,--focus-offset-wide
+在线,尺寸,12px,max-inline-size,frontend/src/views/SystemHomeView.vue,161,.overview-group,CSS,统一,,--space-3
+在线,尺寸,28px,grid-template-columns,frontend/src/views/SystemHomeView.vue,190,.portal-shortcut,CSS,统一,,--shortcut-size 同步网格与图标
+在线,尺寸,28px,height,frontend/src/views/SystemHomeView.vue,191,.shortcut-icon,CSS,统一,,--shortcut-size 同步网格与图标
+在线,尺寸,38px,min-height,frontend/src/views/WorkshopView.vue,386,.workshop-filters>button,CSS,统一,,--control-height-action
+后端生成,颜色,#ffffff,字面量,backend/app/modules/reports/charts.py,47,,代码,统一,,white 供背景与提示文字复用
+后端生成,颜色,#ffffff,color,backend/app/modules/reports/charts.py,57,,代码,统一,,white 供背景与提示文字复用
+后端生成,颜色,#6c8ebf,color,backend/app/modules/reports/charts.py,171,,代码,统一,,CHART_STEEL_BLUE
+后端生成,颜色,#d47f22,color,backend/app/modules/reports/charts.py,345,,代码,统一,,CHART_ORANGE
+后端生成,颜色,#d47f22,字面量,backend/app/modules/reports/custom.py,199,,代码,统一,,CHART_ORANGE
+后端生成,颜色,#6c8ebf,字面量,backend/app/modules/reports/custom.py,199,,代码,统一,,CHART_STEEL_BLUE
+在线,尺寸,480px,width,frontend/src/components/DatabaseMonitorPanel.vue,163,内联,内联,统一,,--dialog-width-small
+在线,尺寸,100vw,字面量,frontend/src/components/pdm/PdmChartTable.vue,90,,代码,统一,,--overlay-width-roomy
+在线,尺寸,100vw,字面量,frontend/src/components/pdm/PdmChartTable.vue,90,,代码,统一,,--overlay-width-roomy

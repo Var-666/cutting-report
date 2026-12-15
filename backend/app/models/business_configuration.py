@@ -101,6 +101,7 @@ class BusinessConfiguration(BaseModel):
     llm_api_key: SecretStr
     llm_base_url: StrictStr = Field(repr=False)
     llm_model: StrictStr
+    alarm_report_enabled: StrictBool = True
     alarm_monitor_enabled: StrictBool
     automation_enabled: StrictBool
     automation_scan_seconds: StrictFloat

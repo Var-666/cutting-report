@@ -96,6 +96,11 @@ async function loadOverview(mode: ReportReadMode = 'read') {
     if (controller === overviewController) overviewLoading.value = false
   }
 }
+const sharedFailure = computed(() => !regions.value.length && overviewError.value && overviewError.value === panelsError.value)
+function retryBoth() {
+  loadOverview('refresh').catch(reportAsyncError)
+  loadPanels('refresh').catch(reportAsyncError)
+}
 onMounted(() => { loadOverview().catch(reportAsyncError); loadPanels().catch(reportAsyncError) })
 onBeforeUnmount(() => {
   panelsController?.abort(); panelsController = undefined
@@ -108,9 +113,9 @@ onBeforeUnmount(() => {
     <header class="page-heading"><h1 class="page-heading__title">CSS资料统计</h1></header>
     <PdmCompletionCards :overview="overview" :loading="overviewLoading" :active-kind="activeKind" @select="activeKind = $event" />
     <ReportDataStatus v-if="!overviewError" :meta="overview?.meta" :busy="overviewLoading" @refresh="loadOverview('refresh')" />
-    <NAlert v-if="overviewError" type="error" title="全部数据统计加载失败">{{ overviewError }}<NButton size="small" :loading="overviewLoading" @click="loadOverview('refresh')">重试</NButton></NAlert>
+    <NAlert v-if="overviewError && !sharedFailure" type="error" title="全部数据统计加载失败">{{ overviewError }}<NButton size="small" :loading="overviewLoading" @click="loadOverview('refresh')">重试</NButton></NAlert>
     <ReportPanelState v-if="panelsLoading && !regions.length" type="loading" title="正在读取当月统计数据" />
-    <ReportPanelState v-else-if="panelsError && !regions.length" type="error" title="统计查询失败" :message="panelsError" action-label="重新查询" @action="loadPanels('refresh')" />
+    <ReportPanelState v-else-if="panelsError && !regions.length" type="error" title="统计查询失败" :message="panelsError" action-label="重新查询" @action="sharedFailure ? retryBoth() : loadPanels('refresh')" />
     <NAlert v-if="panelsError && regions.length" type="error" title="统计更新失败">{{ panelsError }}，原表格与图表已保留。<NButton size="small" @click="loadPanels('refresh')">重试</NButton></NAlert>
     <section v-if="regions.length" class="pdm-page__tables" :aria-label="`${activeKindLabel}统计`">
       <h2>{{ activeKindLabel }}统计</h2>

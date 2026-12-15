@@ -345,6 +345,16 @@ export type AlarmReport = {
 };
 
 /**
+ * AlarmReportConfiguration
+ */
+export type AlarmReportConfiguration = {
+    /**
+     * Enabled
+     */
+    enabled: boolean;
+};
+
+/**
  * AlarmReportPage
  */
 export type AlarmReportPage = {
@@ -552,6 +562,21 @@ export type ApiEnvelopeAlarmIncidentPage = {
      */
     success: true;
     data: AlarmIncidentPage;
+    /**
+     * Request Id
+     */
+    request_id: string;
+};
+
+/**
+ * ApiEnvelope[AlarmReportConfiguration]
+ */
+export type ApiEnvelopeAlarmReportConfiguration = {
+    /**
+     * Success
+     */
+    success: true;
+    data: AlarmReportConfiguration;
     /**
      * Request Id
      */
@@ -12193,6 +12218,36 @@ export type PageAlarmReportsApiV1AlarmsReportsPageGetResponses = {
 
 export type PageAlarmReportsApiV1AlarmsReportsPageGetResponse = PageAlarmReportsApiV1AlarmsReportsPageGetResponses[keyof PageAlarmReportsApiV1AlarmsReportsPageGetResponses];
 
+export type DeleteAlarmReportApiV1AlarmsReportsReportIdDeleteData = {
+    body?: never;
+    path: {
+        /**
+         * Report Id
+         */
+        report_id: string;
+    };
+    query?: never;
+    url: '/api/v1/alarms/reports/{report_id}';
+};
+
+export type DeleteAlarmReportApiV1AlarmsReportsReportIdDeleteErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type DeleteAlarmReportApiV1AlarmsReportsReportIdDeleteError = DeleteAlarmReportApiV1AlarmsReportsReportIdDeleteErrors[keyof DeleteAlarmReportApiV1AlarmsReportsReportIdDeleteErrors];
+
+export type DeleteAlarmReportApiV1AlarmsReportsReportIdDeleteResponses = {
+    /**
+     * Successful Response
+     */
+    200: ApiEnvelopeBool;
+};
+
+export type DeleteAlarmReportApiV1AlarmsReportsReportIdDeleteResponse = DeleteAlarmReportApiV1AlarmsReportsReportIdDeleteResponses[keyof DeleteAlarmReportApiV1AlarmsReportsReportIdDeleteResponses];
+
 export type DownloadAlarmReportApiV1AlarmsReportsReportIdPdfGetData = {
     body?: never;
     path: {
@@ -13126,6 +13181,56 @@ export type DeliveryResolutionsApiV1AutomationDeliveriesDeliveryIdResolutionsGet
 };
 
 export type DeliveryResolutionsApiV1AutomationDeliveriesDeliveryIdResolutionsGetResponse = DeliveryResolutionsApiV1AutomationDeliveriesDeliveryIdResolutionsGetResponses[keyof DeliveryResolutionsApiV1AutomationDeliveriesDeliveryIdResolutionsGetResponses];
+
+export type GetAlarmReportConfigurationApiV1ConfigurationAlarmReportsGetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/configuration/alarm-reports';
+};
+
+export type GetAlarmReportConfigurationApiV1ConfigurationAlarmReportsGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GetAlarmReportConfigurationApiV1ConfigurationAlarmReportsGetError = GetAlarmReportConfigurationApiV1ConfigurationAlarmReportsGetErrors[keyof GetAlarmReportConfigurationApiV1ConfigurationAlarmReportsGetErrors];
+
+export type GetAlarmReportConfigurationApiV1ConfigurationAlarmReportsGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: ApiEnvelopeAlarmReportConfiguration;
+};
+
+export type GetAlarmReportConfigurationApiV1ConfigurationAlarmReportsGetResponse = GetAlarmReportConfigurationApiV1ConfigurationAlarmReportsGetResponses[keyof GetAlarmReportConfigurationApiV1ConfigurationAlarmReportsGetResponses];
+
+export type SaveAlarmReportConfigurationApiV1ConfigurationAlarmReportsPutData = {
+    body: AlarmReportConfiguration;
+    path?: never;
+    query?: never;
+    url: '/api/v1/configuration/alarm-reports';
+};
+
+export type SaveAlarmReportConfigurationApiV1ConfigurationAlarmReportsPutErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type SaveAlarmReportConfigurationApiV1ConfigurationAlarmReportsPutError = SaveAlarmReportConfigurationApiV1ConfigurationAlarmReportsPutErrors[keyof SaveAlarmReportConfigurationApiV1ConfigurationAlarmReportsPutErrors];
+
+export type SaveAlarmReportConfigurationApiV1ConfigurationAlarmReportsPutResponses = {
+    /**
+     * Successful Response
+     */
+    200: ApiEnvelopeAlarmReportConfiguration;
+};
+
+export type SaveAlarmReportConfigurationApiV1ConfigurationAlarmReportsPutResponse = SaveAlarmReportConfigurationApiV1ConfigurationAlarmReportsPutResponses[keyof SaveAlarmReportConfigurationApiV1ConfigurationAlarmReportsPutResponses];
 
 export type GetLlmConfigurationApiV1ConfigurationLlmGetData = {
     body?: never;

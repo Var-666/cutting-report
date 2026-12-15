@@ -15,6 +15,9 @@ window.prepareIndustrialReport = async () => {
       table.style.width = `${width / scale}px`;
     });
   }
+  const palette = getComputedStyle(document.body);
+  const chartText = palette.getPropertyValue('--industrial-chart-text').trim();
+  const chartLabel = palette.getPropertyValue('--industrial-chart-label').trim();
   document.querySelectorAll('.chart').forEach(element => {
     const chart = window.echarts?.getInstanceByDom(element);
     if (!chart || !element.getClientRects().length) return;
@@ -23,11 +26,11 @@ window.prepareIndustrialReport = async () => {
       const rotated = option.xAxis?.some(axis => axis.axisLabel?.rotate);
       chart.setOption({
         backgroundColor: 'transparent', animation: false,
-        textStyle: {color: '#385480', fontSize: 10, fontFamily: 'Microsoft YaHei, PingFang SC, sans-serif'},
+        textStyle: {color: chartText, fontSize: 10, fontFamily: 'Microsoft YaHei, PingFang SC, sans-serif'},
         grid: {left: 48, right: 44, top: 45, bottom: rotated ? 48 : 28},
-        legend: (option.legend || []).map(legend => ({...legend, top: 5, itemWidth: 13, itemHeight: 8, textStyle: {fontSize: 9, color: '#405a80'}})),
+        legend: (option.legend || []).map(legend => ({...legend, top: 5, itemWidth: 13, itemHeight: 8, textStyle: {fontSize: 9, color: chartLabel}})),
         xAxis: (option.xAxis || []).map(axis => ({axisLabel: {...axis.axisLabel, fontSize: 8, hideOverlap: true, width: 90, overflow: 'truncate'}})),
-        yAxis: (option.yAxis || []).map(axis => ({nameTextStyle: {fontSize: 9, color: '#405a80'}, axisLabel: {...axis.axisLabel, fontSize: 9}})),
+        yAxis: (option.yAxis || []).map(axis => ({nameTextStyle: {fontSize: 9, color: chartLabel}, axisLabel: {...axis.axisLabel, fontSize: 9}})),
       });
     }
     chart.resize({animation: {duration: 0}});

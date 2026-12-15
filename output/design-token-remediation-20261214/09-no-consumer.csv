@@ -1,0 +1,70 @@
+﻿域,名称,来源,结论
+在线,--alarm-amber,CSS 局部,无调用、非库接口，删除
+在线,--error-100-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--error-200-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--error-300-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--error-400-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--error-50-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--error-500-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--error-600-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--error-700-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--error-800-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--error-900-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--error-950-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--font-page-description,CSS 根,无调用、非库接口，删除
+在线,--info-100-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--info-200-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--info-300-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--info-400-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--info-50-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--info-500-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--info-600-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--info-700-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--info-800-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--info-900-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--info-950-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--n-color,CSS 局部,Naive 组件读取局部变量
+在线,--n-height,CSS 局部,Naive 组件读取局部变量
+在线,--nprogress-color,主题生成,保留 Uno 进度条颜色映射
+在线,--primary-100-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--primary-400-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--primary-50-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--primary-500-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--primary-600-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--primary-700-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--primary-800-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--primary-900-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--primary-950-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--success-100-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--success-200-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--success-300-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--success-400-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--success-50-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--success-500-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--success-600-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--success-700-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--success-800-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--success-900-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--success-950-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--theme-disabled-color,主题桥接,保留 Naive 主题桥接接口
+在线,--theme-input-color,主题桥接,保留 Naive 主题桥接接口
+在线,--theme-popover-color,主题桥接,保留 Naive 主题桥接接口
+在线,--theme-primary-pressed,主题桥接,保留 Naive 主题桥接接口
+在线,--warning-100-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--warning-200-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--warning-300-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--warning-400-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--warning-50-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--warning-500-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--warning-600-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--warning-700-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--warning-800-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--warning-900-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,--warning-950-color,主题生成,动态色阶，由 theme/vars.ts 及 Uno 颜色映射提供
+在线,text-icon-xl,工具别名,保留 Uno 字号工具，避免改变行高
+在线,text-icon-xs,工具别名,保留 Uno 字号工具，避免改变行高
+在线,text-section,工具别名,保留 Uno 字号工具，避免改变行高
+工业报表,--blue,CSS 局部,由领导报告直接引用，去除同值别名
+工业报表,--lp-navy,CSS 局部,已清理领导报告无消费的重复海军蓝定义
+工业报表,--teal,CSS 局部,独立工业模板局部色板，无在线依赖，保留印刷模板接口
+在线,--theme-text-disabled,主题桥接,旧账户菜单清理后不再消费，已移除

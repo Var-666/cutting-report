@@ -61,7 +61,7 @@ function toggleSiderCollapse() {
   <!-- define component: MixMenuItem -->
   <DefineMixMenuItem v-slot="{ label, icon, active, isMini }">
     <div
-      class="mx-4px mb-6px flex-col-center cursor-pointer rounded-8px bg-transparent px-4px py-8px transition-300 hover:bg-[rgb(0,0,0,0.08)]"
+      class="mx-tight mb-[var(--gap-compact)] flex-col-center cursor-pointer rounded-[var(--card-radius)] bg-transparent px-tight py-field transition-300 hover:bg-[rgb(0,0,0,0.08)]"
       :class="{
         'text-primary selected-mix-menu': active,
         'text-white:65 hover:text-white': inverted,
@@ -70,8 +70,8 @@ function toggleSiderCollapse() {
     >
       <component :is="icon" :class="[isMini ? 'text-icon-small' : 'text-icon-large']" />
       <p
-        class="w-full ellipsis-text text-center text-12px transition-height-300"
-        :class="[isMini ? 'h-0 pt-0' : 'h-20px pt-4px']"
+        class="w-full ellipsis-text text-center text-[length:var(--font-auxiliary)] transition-height-300"
+        :class="[isMini ? 'h-0 pt-0' : 'h-20px pt-tight']"
       >
         {{ label }}
       </p>

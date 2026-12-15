@@ -2,6 +2,9 @@ import type { GlobalTheme } from 'naive-ui'
 
 export const uiFontFamily = '"Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", Inter, Arial, sans-serif'
 
+// ECharts expects a numeric size for labels and legends.
+export const chartLabelSize = 12
+
 // Legacy business pages share the same Naive UI tokens as native controls.
 export function reportThemeVariables(theme: NonNullable<GlobalTheme['common']>) {
   return {
@@ -18,7 +21,6 @@ export function reportThemeVariables(theme: NonNullable<GlobalTheme['common']>) 
     '--theme-popover-color': theme.popoverColor,
     '--theme-table-header-color': theme.tableHeaderColor,
     '--theme-disabled-color': theme.inputColorDisabled,
-    '--theme-text-disabled': theme.textColorDisabled,
     '--theme-on-primary-color': theme.baseColor,
     '--theme-primary-hover': theme.primaryColorHover,
     '--theme-primary-pressed': theme.primaryColorPressed,

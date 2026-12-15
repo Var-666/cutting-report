@@ -202,15 +202,15 @@ onBeforeUnmount(() => { mounted = false; active?.abort(); clearTimeout(timer) })
 .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%, 176px),1fr)); gap:var(--space-3); }
 .metric-link { display:flex; min-width:0; color:inherit; text-decoration:none; border-radius:var(--report-panel-radius); }
 .summary-card { width:100%; min-height:114px; }
-.incident-link { display:inline-flex; align-items:center; vertical-align:middle; gap:var(--space-1); max-width:100%; padding:2px var(--space-2); border-radius:var(--control-radius); background:rgb(var(--primary-color) / .09); color:var(--text-color-1); font-weight:600; text-decoration:none; }
+.incident-link { display:inline-flex; align-items:center; vertical-align:middle; gap:var(--space-1); max-width:100%; padding:var(--space-half) var(--space-2); border-radius:var(--control-radius); background:rgb(var(--primary-color) / .09); color:var(--text-color-1); font-weight:600; text-decoration:none; }
 .incident-link > span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .incident-link > .app-icon { flex:none; color:rgb(var(--primary-color)); }
 .incident-link:hover { background:rgb(var(--primary-color) / .17); }
-.incident-link:focus-visible, .metric-link:focus-visible { outline:2px solid rgb(var(--primary-color)); outline-offset:2px; }
+.incident-link:focus-visible, .metric-link:focus-visible { outline:var(--focus-ring-width) solid rgb(var(--primary-color)); outline-offset:var(--focus-ring-offset); }
 .metric-link:hover .summary-card { border-color:var(--kpi-color); }
-.recurring { display:grid; gap:8px; margin:0; padding:0; list-style:none; }
-.recurring li { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; }
+.recurring { display:grid; gap:var(--space-2); margin:0; padding:0; list-style:none; }
+.recurring li { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-2) var(--space-3); }
 .recurring li > span:not(.n-tag) { color:var(--text-color-3); font-size:var(--font-auxiliary); }
-.runtime-bottom { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.runtime-bottom { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-3); }
 @media (max-width:820px) { .runtime-bottom { grid-template-columns:minmax(0,1fr); } }
 </style>

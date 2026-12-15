@@ -8,6 +8,7 @@ import { getProfileCuttingReport } from '../api/profileCutting.ts'
 import { reportToday } from '../api/reportDates.ts'
 import { pollReportUpdates, type ReportReadMode } from '../api/reportRequests.ts'
 import AppReportTable from '../components/AppReportTable.vue'
+import ProductionReportLayout from '../components/ProductionReportLayout.vue'
 import HomeKpiCard from '../components/HomeKpiCard.vue'
 import ProfileCuttingAnalysisPanel from '../components/ProfileCuttingAnalysisPanel.vue'
 import ProfileCuttingMonthly from '../components/ProfileCuttingMonthly.vue'
@@ -129,9 +130,9 @@ const metrics = computed(() => {
   const summary = report.value?.summary
   return [
     { title: '完工原料份数', value: summary?.lot_count ?? null, unit: '份', icon: 'tasks', color: 'rgb(var(--info-color))' },
-    { title: '套料零件数', value: summary?.part_count ?? null, unit: '件', icon: 'grid', color: 'rgb(var(--primary-color))' },
-    { title: '切割长度', value: summary?.cut_length_m ?? null, unit: '米', precision: 3, icon: 'ruler', color: 'rgb(var(--success-color))' },
-    { title: '开孔数', value: summary?.hole_count ?? null, unit: '个', icon: 'chart', color: 'rgb(var(--info-color))' },
+    { title: '切割长度', value: summary?.cut_length_m ?? null, unit: '米', precision: 3, icon: 'ruler', color: 'rgb(var(--primary-color))' },
+    { title: '套料零件数', value: summary?.part_count ?? null, unit: '件', icon: 'grid', color: 'rgb(var(--success-color))' },
+    { title: '开孔数', value: summary?.hole_count ?? null, unit: '个', icon: 'chart', color: 'rgb(var(--warning-color))' },
   ]
 })
 
@@ -152,49 +153,53 @@ const columns: DataTableBaseColumn<ProfileCuttingLot>[] = [
 </script>
 
 <template>
-  <div class="production-report">
-    <header class="report-hero report-hero--query">
-      <div class="report-hero-copy"><h1>型材切割生产报表</h1></div>
+  <ProductionReportLayout>
+    <template #header>
       <StandardReportQuery v-if="activeLine?.enabled" v-model:start-date="draft.start" v-model:end-date="draft.end"
         class="report-hero-query" aria-label="型材切割查询条件" :anchor-date="today" :loading="loading"
         :has-data="Boolean(report)" :date-dirty="datesChanged" :applied-range="appliedPeriod" period-only @submit="submit" />
-    </header>
+    </template>
+    <template #feedback>
+      <ReportPanelState v-if="!activeLine?.enabled" title="型材切割产线不可用" message="请在数据库配置中核对型材切割数据源是否已启用。" />
+      <template v-else>
+        <ReportPanelState v-if="error" type="error" title="读取型材切割报表失败" :message="error"
+          action-label="重试" @action="reload" />
+        <ReportPanelState v-else-if="loading && !report" type="loading"
+          :title="preparing ? '后台正在准备型材切割报表…' : '正在读取型材切割报表…'" />
 
-    <ReportPanelState v-if="!activeLine?.enabled" title="型材切割产线不可用" message="请在数据库配置中核对型材切割数据源是否已启用。" />
-    <template v-else>
-      <ReportPanelState v-if="error" type="error" title="读取型材切割报表失败" :message="error"
-        action-label="重试" @action="reload" />
-      <ReportPanelState v-else-if="loading && !report" type="loading"
-        :title="preparing ? '后台正在准备型材切割报表…' : '正在读取型材切割报表…'" />
-
-      <ReportDataStatus v-if="!error" status-only :meta="report?.meta" />
-      <template v-if="report">
-        <section class="report-kpi-grid" aria-label="型材切割汇总">
-          <HomeKpiCard v-for="metric in metrics" :key="metric.title" v-bind="metric" variant="report" trend-label="" />
-        </section>
-        <NAlert v-if="report.summary.review_count" type="warning" :bordered="false">
-          {{ report.summary.review_count }} 份原料有待核对指标，对应数值暂缓计入汇总。
-        </NAlert>
-        <div class="profile-charts">
-          <ProfileCuttingTrend kind="production" :applied-period="appliedPeriod" :rows="report.trend" :hourly="report.granularity === 'hour'" :busy="updating" />
-          <ProfileCuttingTrend kind="processing" :applied-period="appliedPeriod" :rows="report.trend" :hourly="report.granularity === 'hour'" :busy="updating" />
-        </div>
-        <ReportTrendPanel title="生产明细" :subtitle="appliedPeriod" :show-chart="false" fit-table-content
-          :height="report.items.length ? 0 : 128" :has-data="report.items.length > 0"
-          :empty="!report.items.length" empty-title="所选日期内暂无完工记录" retry-label="">
-          <template #table>
-            <AppReportTable :items="report.items" :columns="columns" :row-key="row => row.lot_no" :max-height="null"
-              :total="report.total" :page="report.page" :page-size="report.page_size" :loading="updating" @page="changePage" />
-          </template>
-        </ReportTrendPanel>
+        <ReportDataStatus v-if="!error" status-only :meta="report?.meta" />
       </template>
+    </template>
+    <template v-if="activeLine?.enabled && report" #metrics>
+      <section class="report-kpi-grid" aria-label="型材切割汇总">
+        <HomeKpiCard v-for="metric in metrics" :key="metric.title" v-bind="metric" variant="report" trend-label="" />
+      </section>
+      <NAlert v-if="report.summary.review_count" type="warning" :bordered="false">
+        {{ report.summary.review_count }} 份原料有待核对指标，对应数值暂缓计入汇总。
+      </NAlert>
+    </template>
+    <template v-if="activeLine?.enabled && report" #trends>
+      <div class="report-chart-pair">
+        <ProfileCuttingTrend kind="production" :applied-period="appliedPeriod" :rows="report.trend" :hourly="report.granularity === 'hour'" :busy="updating" />
+        <ProfileCuttingTrend kind="processing" :applied-period="appliedPeriod" :rows="report.trend" :hourly="report.granularity === 'hour'" :busy="updating" />
+      </div>
+    </template>
+    <template v-if="activeLine?.enabled && report" #details>
+      <ReportTrendPanel title="套料生产明细" :subtitle="appliedPeriod" :show-chart="false" fit-table-content
+        :height="report.items.length ? 0 : 128" :has-data="report.items.length > 0"
+        :empty="!report.items.length" empty-title="所选日期内暂无完工记录" retry-label="">
+        <template #table>
+          <AppReportTable :items="report.items" :columns="columns" :row-key="row => row.lot_no" :max-height="null"
+            :total="report.total" :page="report.page" :page-size="report.page_size" :loading="updating" @page="changePage" />
+        </template>
+      </ReportTrendPanel>
+    </template>
+    <template v-if="activeLine?.enabled" #monthly>
       <ProfileCuttingMonthly :line-id="activeLine.id" :today="today" :revision="monthlyRevision" />
-      <ProfileCuttingAnalysisPanel v-if="report" :report="report" :line-id="activeLine.id" :busy="loading"
+    </template>
+    <template #analysis>
+      <ProfileCuttingAnalysisPanel v-if="activeLine?.enabled && report" :report="report" :line-id="activeLine.id" :busy="loading"
         @refresh-report="refreshAnalysisSource" />
     </template>
-  </div>
+  </ProductionReportLayout>
 </template>
-
-<style scoped>
-.profile-charts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-4); }
-</style>

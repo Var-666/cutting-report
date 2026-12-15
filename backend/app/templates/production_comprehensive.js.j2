@@ -2,8 +2,10 @@ const overview = document.getElementById("production-overview");
 for (const link of overview.querySelectorAll("[data-production-device]")) {
   const panel = document.getElementById("production-device-" + link.dataset.productionDevice);
   const back = panel.querySelector(".sc-production-back");
+  let overviewPosition;
   link.addEventListener("click", event => {
     event.preventDefault();
+    overviewPosition = window.scrollY;
     overview.hidden = true;
     panel.hidden = false;
     back.focus({ preventScroll: true });
@@ -14,7 +16,7 @@ for (const link of overview.querySelectorAll("[data-production-device]")) {
     panel.hidden = true;
     overview.hidden = false;
     link.focus({ preventScroll: true });
-    link.closest(".sc-device").scrollIntoView({ block: "nearest" });
+    window.scrollTo(0, overviewPosition);
   });
 }
 for (const pager of document.querySelectorAll(".sc-task-pagination")) {

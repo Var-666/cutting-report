@@ -84,23 +84,23 @@ onBeforeUnmount(() => stopResize?.())
 /* The supplied report requires merged, multi-level headers and vertical category groups. */
 .pdm-summary-wrap{min-width:0;overflow:auto;background:rgb(var(--container-bg-color))}
 .pdm-summary-wrap--projects{max-height:min(74dvh,760px);overscroll-behavior-y:contain;scroll-padding-bottom:40px;scrollbar-width:none}
-.pdm-summary-wrap--projects .pdm-summary{border-collapse:separate;border-spacing:0;border-inline-start:1px solid var(--theme-border-color)}
-.pdm-summary-wrap--projects .pdm-summary :is(th,td){border-width:0 1px 1px 0}
-.pdm-summary-wrap--projects thead tr:first-child > th{border-top-width:1px}
+.pdm-summary-wrap--projects .pdm-summary{border-collapse:separate;border-spacing:0;border-inline-start:var(--border-width) solid var(--theme-border-color)}
+.pdm-summary-wrap--projects .pdm-summary :is(th,td){border-width:0 var(--border-width) var(--border-width) 0}
+.pdm-summary-wrap--projects thead tr:first-child > th{border-top-width:var(--border-width)}
 .pdm-summary-wrap--projects .pdm-summary__type{vertical-align:top;background:rgb(var(--container-bg-color))}
 .pdm-summary-wrap--projects .pdm-summary__type > span{display:block;position:sticky;top:58%}
-.pdm-summary-wrap--projects thead{position:sticky;top:0;z-index:2;background:var(--theme-table-header-color);box-shadow:inset 0 1px var(--theme-border-color)}
+.pdm-summary-wrap--projects thead{position:sticky;top:0;z-index:2;background:var(--theme-table-header-color);box-shadow:inset 0 var(--border-width) var(--theme-border-color)}
 .pdm-summary-wrap--projects tbody > .pdm-summary__subtotal:last-child > :is(th,td){
-  position:sticky;bottom:0;z-index:1;background:var(--theme-table-header-color);box-shadow:0 -1px var(--theme-border-color)
+  position:sticky;bottom:0;z-index:1;background:var(--theme-table-header-color);box-shadow:0 calc(-1 * var(--border-width)) var(--theme-border-color)
 }
-.pdm-summary-wrap:focus-visible{outline:2px solid rgb(var(--primary-color));outline-offset:-2px}
+.pdm-summary-wrap:focus-visible{outline:var(--focus-ring-width) solid rgb(var(--primary-color));outline-offset:calc(-1 * var(--focus-ring-offset))}
 .pdm-summary{min-width:560px;width:100%;table-layout:fixed;border-collapse:collapse;color:var(--text-color-1);font-size:var(--font-body);font-variant-numeric:tabular-nums}
-.pdm-summary th,.pdm-summary td{height:36px;padding:var(--space-2) var(--space-3);border:1px solid var(--theme-border-color);text-align:center;font-weight:400;vertical-align:middle}
+.pdm-summary th,.pdm-summary td{height:36px;padding:var(--space-2) var(--space-3);border:var(--border-width) solid var(--theme-border-color);text-align:center;font-weight:400;vertical-align:middle}
 .pdm-summary thead th{position:relative;background:var(--theme-table-header-color);font-weight:500}
-.pdm-summary__title th{height:48px;background:rgb(var(--container-bg-color));font-size:var(--font-body)}
+.pdm-summary__title th{height:var(--panel-heading-height);background:rgb(var(--container-bg-color));font-size:var(--font-body)}
 .pdm-summary__selection{width:40px}
 .pdm-summary .pdm-summary__select{padding:var(--space-1)}
-.pdm-summary__select input{width:16px;height:16px;vertical-align:middle;accent-color:rgb(var(--primary-color))}
+.pdm-summary__select input{width:var(--checkbox-size);height:var(--checkbox-size);vertical-align:middle;accent-color:rgb(var(--primary-color))}
 .pdm-summary__selected{background:rgb(var(--primary-color) / .08)}
 .pdm-summary__category{width:16%}.pdm-summary__group{width:20%}
 .pdm-summary__type{overflow-wrap:anywhere;white-space:normal}
@@ -109,7 +109,7 @@ onBeforeUnmount(() => stopResize?.())
 .pdm-summary__subtotal td,.pdm-summary__subtotal .pdm-summary__name,.pdm-summary tfoot th,.pdm-summary tfoot td{font-weight:600}
 .pdm-summary td.pdm-summary__empty{height:110px;color:var(--text-color-3)}
 .pdm-summary__note{margin:0;padding:var(--space-3);color:var(--text-color-2);font-size:var(--font-body)}
-.pdm-summary__resize{position:absolute;right:-4px;top:0;bottom:0;z-index:1;width:8px;cursor:col-resize;touch-action:none}
+.pdm-summary__resize{--resize-hit-width:8px;position:absolute;right:calc(var(--resize-hit-width) / -2);top:0;bottom:0;z-index:1;width:var(--resize-hit-width);cursor:col-resize;touch-action:none}
 .pdm-summary thead tr:last-child th:last-child .pdm-summary__resize{right:0}
-.pdm-summary__resize:focus-visible{outline:2px solid rgb(var(--primary-color))}
+.pdm-summary__resize:focus-visible{outline:var(--focus-ring-width) solid rgb(var(--primary-color))}
 </style>

@@ -87,8 +87,8 @@ function toggleProject(id: string) {
       </template>
     </div>
     <NModal :show="Boolean(detailTable)" preset="card" :title="dialogTitle" :aria-label="dialogTitle"
-      :style="{ width: projectSelection ? 'min(1680px, calc(100vw - 48px))' : 'min(940px, calc(100vw - 24px))' }"
-      :content-style="{ maxHeight: 'calc(100dvh - 128px)', overflowY: 'auto' }" @update:show="show => { if (!show) openDetail = null }">
+      :style="{ width: projectSelection ? 'min(1680px, var(--overlay-width-roomy))' : 'min(940px, var(--overlay-width-compact))' }"
+      :content-style="{ maxHeight: 'var(--dialog-body-limit)', overflowY: 'auto' }" @update:show="show => { if (!show) openDetail = null }">
       <div v-if="detailTable" class="pdm-chart-table__details">
         <form class="pdm-chart-table__date-query" aria-label="明细时间段筛选" @submit.prevent="submitPeriod">
           <span>{{ panel.filters.dateBasis === 'actual' ? '实际日期' : '计划日期' }}</span>
@@ -108,13 +108,13 @@ function toggleProject(id: string) {
 
 <style scoped>
 .pdm-chart-table{margin:0;min-width:0;overflow:hidden}
-.pdm-chart-table__heading{min-height:48px;gap:var(--space-2);padding:var(--space-2) var(--space-4);flex-wrap:wrap}
+.pdm-chart-table__heading{min-height:var(--panel-heading-height);gap:var(--space-2);padding:var(--space-2) var(--space-4);flex-wrap:wrap}
 .pdm-chart-table__heading > div{gap:var(--space-1) var(--space-2);flex-wrap:wrap}
 .pdm-chart-table__heading h4,.pdm-chart-table__chart > h5{margin:0;color:var(--text-color-1);font-size:var(--font-body);font-weight:600}
 .pdm-chart-table__heading small,.pdm-chart-table__heading .pdm-chart-table__updating{color:var(--text-color-2);font-size:var(--font-auxiliary)}
 .pdm-chart-table__body{display:grid;gap:var(--space-4);padding:var(--space-4)}
 .pdm-chart-table__group{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-4);align-items:center}
-.pdm-chart-table__chart{min-width:0;border:1px solid var(--theme-border-color);border-radius:var(--card-radius);overflow:hidden}
+.pdm-chart-table__chart{min-width:0;border:var(--border-width) solid var(--theme-border-color);border-radius:var(--card-radius);overflow:hidden}
 .pdm-chart-table__chart > h5{padding:var(--space-2) var(--space-3)}
 .pdm-chart-table__group{row-gap:0;padding:var(--space-3)}
 .pdm-chart-table__group > h5{grid-column:1/-1;padding:0 0 var(--space-2)}

@@ -58,17 +58,19 @@ export function useLeadershipReportCharts({ report, monthlyReport, dailyChartRec
         backgroundColor: 'transparent',
         textStyle: { fontFamily: chartTheme.vars.value.fontFamily },
         tooltip: { trigger: 'axis', backgroundColor: chartTheme.vars.value.popoverColor, borderColor: chartTheme.vars.value.borderColor, textStyle: { color: chartTheme.vars.value.textColor1 } },
-        legend: { data: ['切割长度', '坡口长度', '切割工时'] },
-        grid: createReportChartGrid(),
+        legend: { data: ['切割长度', '坡口长度', '切割工时', '完成任务'] },
+        grid: { ...createReportChartGrid(), right: 128 },
         xAxis: { type: 'category', data: records.map((row) => row.period_start.slice(5)), axisLabel: { hideOverlap: true } },
         yAxis: [
           { type: 'value', name: '长度（米）', splitLine: { lineStyle: { color: chartTheme.vars.value.dividerColor } } },
           { type: 'value', name: '工时（小时）', splitLine: { show: false } },
+          { type: 'value', name: '任务数（项）', minInterval: 1, position: 'right', offset: 76, splitLine: { show: false } },
         ],
         series: ([
           { name: '切割长度', type: 'bar', data: records.map((row) => roundNumber(row.cut_length_m)), tooltip: { valueFormatter: (value) => `${formatLength(value)} 米` }, itemStyle: { color: chartTheme.colors.value.primary } },
           { name: '坡口长度', type: 'bar', data: records.map((row) => roundNumber(row.groove_length_m)), tooltip: { valueFormatter: (value) => `${formatLength(value)} 米` }, itemStyle: { color: chartTheme.colors.value.secondary } },
           { name: '切割工时', type: 'line', yAxisIndex: 1, smooth: true, data: records.map(({ work_time_seconds }) => work_time_seconds == null ? null : roundNumber(work_time_seconds / 3600)), tooltip: { valueFormatter: (value) => `${formatLength(value)} 小时` }, itemStyle: { color: chartTheme.colors.value.accent } },
+          { name: '完成任务', type: 'bar', yAxisIndex: 2, data: records.map(row => row.task_count), itemStyle: { color: chartTheme.vars.value.textColor2 } },
         ] satisfies TrendSeries[]).map(applyChartType),
       }, true)
     }
@@ -89,7 +91,7 @@ export function useLeadershipReportCharts({ report, monthlyReport, dailyChartRec
         series: ([
           { name: '切割长度', type: 'bar', data: records.map((row) => roundNumber(row.cut_length_m)), tooltip: { valueFormatter: (value) => `${formatLength(value)} 米` }, itemStyle: { color: chartTheme.colors.value.primary } },
           { name: '坡口长度', type: 'bar', data: records.map((row) => roundNumber(row.groove_length_m)), tooltip: { valueFormatter: (value) => `${formatLength(value)} 米` }, itemStyle: { color: chartTheme.colors.value.secondary } },
-          { name: '完成任务', type: 'line', yAxisIndex: 1, smooth: true, data: records.map((row) => row.task_count), itemStyle: { color: chartTheme.colors.value.accent } },
+          { name: '完成任务', type: 'line', yAxisIndex: 1, smooth: true, data: records.map((row) => row.task_count), itemStyle: { color: chartTheme.vars.value.textColor2 } },
         ] satisfies TrendSeries[]).map(applyChartType),
       }, true)
     }

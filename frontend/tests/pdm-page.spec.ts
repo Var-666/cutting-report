@@ -20,6 +20,24 @@ afterEach(() => {
   localStorage.clear()
 })
 
+test('a shared source failure offers one retry that reloads both statistics requests', async () => {
+  const paths: string[] = []
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+    const path = new URL(String(input), location.origin).pathname
+    if (!path.endsWith('/cancel')) paths.push(path)
+    return Response.json({ detail: 'PDM unavailable' }, { status: 503 })
+  })
+  const wrapper = mount(PdmStatisticsView, {
+    global: { plugins: [createPinia()], stubs: { PdmCompletionChart: true, WeldingChart: true } },
+  })
+  await flushPromises()
+  expect(wrapper.text().split('PDM unavailable')).toHaveLength(2)
+  await wrapper.get('.report-panel-state button').trigger('click')
+  await flushPromises()
+  expect(paths.filter(path => path.endsWith('/overview'))).toHaveLength(2)
+  expect(paths.filter(path => path.endsWith('/report'))).toHaveLength(2)
+})
+
 test('project choices remain available during dependent option loading without allowing an unvalidated query', async () => {
   const wrapper = mount(PdmFilterBar, {
     props: { modelValue: createPdmFilters(), kind: 'equipment', status: 'loading', busy: false,

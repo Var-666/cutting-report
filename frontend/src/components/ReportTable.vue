@@ -77,9 +77,9 @@ const reportTableColumns = [
 </template>
 
 <style scoped>
-.history-wrap { min-width:0; padding:16px; }
+.history-wrap { min-width:0; padding:var(--space-4); }
 .history-wrap :deep(.app-report-pagination) { padding-bottom:0; }
 .history-empty { color:var(--text-color-3); }
-.actions-cell { display:flex; align-items:center; justify-content:center; gap:12px; white-space:nowrap; }
+.actions-cell { display:flex; align-items:center; justify-content:center; gap:var(--space-3); white-space:nowrap; }
 .actions-cell a { margin-right:0; }
 </style>

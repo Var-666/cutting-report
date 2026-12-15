@@ -46,15 +46,15 @@ test('restored welding sessions on the old overview URL preload and share the re
   const report = deferred<Response>()
   const calls = mockApi(url => {
     if (url === '/api/v1/production-lines') return response({ default_device_id: 'welding', items: [weldingLine('welding')] })
-    if (url.includes('/welding/jobs?')) return report.promise
+    if (url.includes('/welding/workpieces?')) return report.promise
   })
   globalThis.location.pathname = '/admin/welding/home'
   globalThis.location.search = '?device_no=0'
   await loadSession({ force: true })
   await new Promise(resolve => setImmediate(resolve))
-  const page = getWeldingReport('jobs', weldingProductionQuery({ device_no: '0' }, today))
+  const page = getWeldingReport('workpieces', weldingProductionQuery({ device_no: '0' }, today))
   await new Promise(resolve => setImmediate(resolve))
-  assert.equal(calls.filter(call => call.url.includes('/welding/jobs?')).length, 1)
+  assert.equal(calls.filter(call => call.url.includes('/welding/workpieces?')).length, 1)
   assert.ok(calls.every(call => !/leadership-report|energy-report|\/reports\?|\/welding\/dashboard/.test(call.url)))
   report.resolve(response({ data_version: 'welding-report' }))
   assert.equal((await page).data_version, 'welding-report')
@@ -67,17 +67,17 @@ test('old daily welding bookmarks preload the production table', async () => {
   setDeviceCatalog({ default_device_id: 'welding', items: [weldingLine('welding')] })
   await startReportPreload(admin, { pathname: '/admin/welding/reports/daily' })
   assert.equal(calls.length, 1)
-  assert.ok(calls[0].url.startsWith('/api/v1/welding/jobs?'))
+  assert.ok(calls[0].url.startsWith('/api/v1/welding/workpieces?'))
 })
 
-test('the unified welding URL preloads the job table and its project filter', async () => {
+test('the unified welding URL preloads the workpiece table and its project filter', async () => {
   const calls = mockApi()
   setDeviceCatalog({ default_device_id: 'welding', items: [weldingLine('welding')] })
   globalThis.location.pathname = '/admin/welding/reports'
   globalThis.location.search = '?project_no=P1'
   await startReportPreload(admin)
   assert.equal(calls.length, 1)
-  assert.match(calls[0].url, /^\/api\/v1\/welding\/jobs\?/)
+  assert.match(calls[0].url, /^\/api\/v1\/welding\/workpieces\?/)
   assert.equal(new URL(calls[0].url, 'http://localhost').searchParams.get('project_no'), 'P1')
 })
 

@@ -94,8 +94,8 @@ function scrollTabs(event: WheelEvent) {
 }
 </script>
 <template>
-  <DarkModeContainer class="h-full min-w-0 flex-y-center px-16px shadow-tab">
-    <div ref="root" class="theme-tabs h-full min-w-0 flex flex-1 overflow-x-auto" :class="theme.tab.mode === 'button' ? 'items-center gap-12px' : 'items-end'" role="tablist" aria-label="已打开页面" @wheel="scrollTabs" @focusout="clearTabFocus">
+  <DarkModeContainer class="h-full min-w-0 flex-y-center px-panel shadow-tab">
+    <div ref="root" class="theme-tabs h-full min-w-0 flex flex-1 overflow-x-auto" :class="theme.tab.mode === 'button' ? 'items-center gap-inset' : 'items-end'" role="tablist" aria-label="已打开页面" @wheel="scrollTabs" @focusout="clearTabFocus">
       <PageTab v-for="tab in tabs" :key="tab.id" class="flex-shrink-0" :mode="theme.tab.mode" :dark-mode="theme.darkMode"
         :active="tab.id === activeId" :active-color="theme.themeColor" :closable="tab.id !== homePath"
         :data-active="tab.id === activeId" :data-tab-id="tab.id" role="tab" :aria-selected="tab.id === activeId"
@@ -111,5 +111,5 @@ function scrollTabs(event: WheelEvent) {
 <style scoped>
 .theme-tabs { scrollbar-width:none; }
 .theme-tabs::-webkit-scrollbar { display:none; }
-.theme-tabs [role="tab"]:focus-visible { outline:2px solid var(--text-color-1); outline-offset:-2px; }
+.theme-tabs [role="tab"]:focus-visible { outline:var(--focus-ring-width) solid var(--text-color-1); outline-offset:calc(-1 * var(--focus-ring-offset)); }
 </style>

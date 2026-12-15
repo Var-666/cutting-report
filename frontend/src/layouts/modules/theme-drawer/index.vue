@@ -30,14 +30,14 @@ const drawerWidth = computed(() => {
 <template>
   <NDrawer v-model:show="appStore.themeDrawerVisible" display-directive="show" :width="drawerWidth">
     <NDrawerContent :title="$t('theme.themeDrawerTitle')" :native-scrollbar="false" closable>
-      <NTabs v-model:value="activeTab" type="segment" size="medium" class="mb-16px">
+      <NTabs v-model:value="activeTab" type="segment" size="medium" class="mb-panel">
         <NTab name="appearance" :tab="$t('theme.tabs.appearance')"></NTab>
         <NTab name="layout" :tab="$t('theme.tabs.layout')"></NTab>
         <NTab name="general" :tab="$t('theme.tabs.general')"></NTab>
         <NTab name="preset" :tab="$t('theme.tabs.preset')"></NTab>
       </NTabs>
 
-      <div class="min-h-400px">
+      <div class="theme-settings min-h-400px">
         <KeepAlive>
           <AppearanceSettings v-if="activeTab === 'appearance'" />
           <LayoutSettings v-else-if="activeTab === 'layout'" />
@@ -54,10 +54,12 @@ const drawerWidth = computed(() => {
 </template>
 
 <style scoped>
+.theme-settings { --settings-input-width: 120px; }
+
 :deep(.n-tab) {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 :deep(.n-tab-pane) {

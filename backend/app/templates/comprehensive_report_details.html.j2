@@ -33,29 +33,16 @@
   {% for device in report.devices %}
   <section class="sc-card sc-detail-view" id="sc-device-{{ device.id }}">
     <h2>{{ device.name }}明细</h2>
+    <div class="sc-detail-window">{{ layout.window(report) }}</div>
     <div class="sc-metrics sc-detail-metrics">
       <div><b>任务数量</b><strong>{{ device.task_count }} 项</strong></div>
       <div><b>切割长度</b><strong>{{ decimal(device.cut) }} 米</strong></div>
       <div><b>切割工时</b><strong>{{ device.work_time|duration }}</strong></div>
       <div><b>能耗</b>{{ energy_totals(device) }}</div>
     </div>
-    <section class="sc-device-analysis">
-      <h3>本期设备分析</h3>
-      {% if device.task_count %}
-      {% set day = device.comparisons[0] %}
-      {% set change = day.changes.cut_length_m %}
-      {% set issue_count = device.issues|length %}
-      <p>
-        {% if change %}切割长度{{ day.comparison_label }}变化 {{ delta(change) }}。
-        {% else %}切割长度暂无可用的同期变化率。{% endif %}
-        电耗覆盖 <strong>{{ device.energy.electricity_record_count }}/{{ device.task_count }}</strong> 项，气耗覆盖 <strong>{{ device.energy.gas_record_count }}/{{ device.task_count }}</strong> 项。
-        {% if issue_count %}<strong>{{ issue_count }} 项</strong>任务待核查，占本期任务 <strong>{{ decimal(issue_count * 100 / device.task_count, 1) }}%</strong>。
-        {% else %}本期无待核查任务。{% endif %}
-      </p>
-      {% else %}
-      <p>本期无完工任务。</p>
-      {% endif %}
-    </section>
+    {% call(period) layout.periods(device, 'cut_length_m', decimal) %}
+      <span title="{{ comparison_times(period) }}">{{ period.comparison_label }} {{ delta(period.changes.cut_length_m) }}</span>
+    {% endcall %}
     <section class="sc-device-issues">
       <h3 id="sc-issue-heading-{{ loop.index }}">待核查任务 <small>{{ device.issues|length }} 项</small></h3>
       {% if device.issues %}
@@ -120,10 +107,34 @@
     </nav>
     {% endif %}
     {% else %}<p class="sc-empty">本期无完工任务。</p>{% endif %}
+    <section class="sc-device-analysis">
+      <h3>本期设备分析</h3>
+      {% if device.task_count %}
+      {% set day = device.comparisons[0] %}
+      {% set change = day.changes.cut_length_m %}
+      {% set issue_count = device.issues|length %}
+      <p>
+        {% if change %}切割长度{{ day.comparison_label }}变化 {{ delta(change) }}。
+        {% else %}切割长度暂无可用的同期变化率。{% endif %}
+        电耗覆盖 <strong>{{ device.energy.electricity_record_count }}/{{ device.task_count }}</strong> 项，气耗覆盖 <strong>{{ device.energy.gas_record_count }}/{{ device.task_count }}</strong> 项。
+        {% if issue_count %}<strong>{{ issue_count }} 项</strong>任务待核查，占本期任务 <strong>{{ decimal(issue_count * 100 / device.task_count, 1) }}%</strong>。
+        {% else %}本期无待核查任务。{% endif %}
+      </p>
+      {% else %}
+      <p>本期无完工任务。</p>
+      {% endif %}
+    </section>
   </section>
   {% endfor %}
 </section>
 <script>
+  let overviewPosition;
+  for (const link of document.querySelectorAll('.sc-card-hit')) {
+    link.addEventListener('click', () => { overviewPosition = window.scrollY; });
+  }
+  document.querySelector('.sc-detail-back').addEventListener('click', () => {
+    if (overviewPosition !== undefined) requestAnimationFrame(() => window.scrollTo(0, overviewPosition));
+  });
   document.querySelectorAll('.sc-task-pagination').forEach((pager) => {
     const pages = pager.previousElementSibling.querySelector('table').tBodies;
     const [previous, next] = pager.querySelectorAll('button');

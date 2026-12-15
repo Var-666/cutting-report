@@ -10,6 +10,7 @@ from typing import Any, Generator, Iterable
 
 from app.config import Settings
 from app.database.sqlserver import SqlServerClient, SqlServerConfigurationError
+from app.modules.reports.charts import CHART_ORANGE, CHART_STEEL_BLUE
 from app.modules.reports.custom_sql import validate_readonly_sql
 from app.modules.cutting.range_reports import validate_report_range
 from app.core.report_deadline import ensure_time_remaining
@@ -196,7 +197,7 @@ class CustomReportService:
         value_fields = [field for field in chart_config.get("value_fields", []) if field in column_map]
         chart_type = chart_config.get("type", "bar")
         series = []
-        colors = [template["config"]["primary_color"], template["config"]["accent_color"], "#d47f22", "#6c8ebf"]
+        colors = [template["config"]["primary_color"], template["config"]["accent_color"], CHART_ORANGE, CHART_STEEL_BLUE]
         for index, field in enumerate(value_fields):
             series_type = "line" if chart_type in {"line", "area"} or (chart_type == "bar_line" and index > 0) else "bar"
             item = {

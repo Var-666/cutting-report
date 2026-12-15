@@ -1,4 +1,4 @@
-{% from 'industrial_chrome.html.j2' import report_brand %}
+{% import 'comprehensive_report_layout.html.j2' as layout with context %}
 {% from 'comprehensive_report_icons.html.j2' import report_icon, tabler_notice %}
 {% from 'closing_comparison.html.j2' import highlight_percent %}
 {% macro decimal(value, places=2) -%}
@@ -158,12 +158,7 @@
 </head>
 <body>
 <main class="industrial-document production-comprehensive">
-  <header class="sc-header">
-    {% set cover = analysis_cover() %}{% if cover %}<img class="sc-cover" src="{{ cover }}" alt="">{% endif %}
-    {{ report_brand(demo_mode) }}
-    <h1>{{ report.meta.title }}</h1>
-    <div class="sc-period">{{ report_icon('calendar') }} <b>统计周期</b><span>{{ report.window[0].strftime('%Y-%m-%d %H:%M') }} 至 {{ report.window[1].strftime('%Y-%m-%d %H:%M') }}</span></div>
-  </header>
+  {{ layout.header(report, demo_mode) }}
   <div id="production-overview">
     <section class="sc-section">
       <h2>本期生产概览</h2>
@@ -216,10 +211,15 @@
   {% set weld = device.jobs is defined %}
   <section id="production-device-{{ device.id }}" class="sc-section sc-attachment-only sc-production-detail" hidden>
     <div class="sc-production-detail-heading"><h2>{{ device.name }}明细</h2><a href="#production-overview" class="sc-production-back">返回概览</a></div>
+    <div class="sc-detail-window">{{ layout.window(report) }}</div>
     <div class="sc-card sc-metrics sc-detail-metrics">{{ metrics(device, weld) }}</div>
-    {{ analysis_panel(device.analysis) }}
+    {% set unit = 'weld_length_m' if weld else 'cut_length_m' %}
+    {% call(period) layout.periods(device, unit, decimal) %}
+      {{ comparison(period, unit) }}
+    {% endcall %}
     {{ issue_table(device.issues, device.issues|length) }}
     {{ task_table(device, weld) }}
+    {{ analysis_panel(device.analysis) }}
   </section>
   {% endfor %}
   <footer><span>切割生产智能产报系统　|　生产综合报表</span><span>生成时间 {{ report.meta.generated_at[:16]|replace('T', ' ') }}</span><span hidden>报告结束</span></footer>

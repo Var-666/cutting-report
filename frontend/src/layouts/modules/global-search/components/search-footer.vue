@@ -5,7 +5,7 @@ defineOptions({ name: 'SearchFooter' });
 </script>
 
 <template>
-  <div class="h-44px flex-y-center gap-14px px-24px">
+  <div class="h-44px flex-y-center gap-[var(--inset-compact)] px-[var(--space-6)]">
     <span class="flex-y-center">
       <icon-mdi-keyboard-return class="operate-shadow operate-item" />
       <span>{{ $t('common.confirm') }}</span>
@@ -31,6 +31,6 @@ defineOptions({ name: 'SearchFooter' });
 }
 
 .operate-item {
-  --uno: mr-6px p-2px text-20px;
+  --uno: mr-[var(--gap-compact)] p-[var(--space-half)] text-[length:var(--search-key-size)];
 }
 </style>

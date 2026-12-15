@@ -34,8 +34,8 @@ onDeactivated(() => { open.value = false })
 
 <style scoped>
 .energy-reading {
-  min-inline-size: 24px;
-  min-block-size: 24px;
+  min-inline-size: var(--inline-action-size);
+  min-block-size: var(--inline-action-size);
   padding: 0;
   border: 0;
   background: transparent;
@@ -46,6 +46,6 @@ onDeactivated(() => { open.value = false })
   text-underline-offset: 3px;
   cursor: pointer;
 }
-.energy-reading:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; border-radius: 2px; }
+.energy-reading:focus-visible { outline: var(--focus-ring-width) solid currentColor; outline-offset: var(--focus-offset-tight); border-radius: var(--focus-radius); }
 .energy-reading__evidence { max-inline-size: 300px; white-space: normal; overflow-wrap: anywhere; }
 </style>

@@ -6,6 +6,12 @@ from app.models.domain import (
     SummaryBaseRecord,
 )
 
+CHART_ORANGE = "#d47f22"
+CHART_STEEL_BLUE = "#6c8ebf"
+_CUT_LENGTH_COLOR = "#1769aa"
+_GROOVE_LENGTH_COLOR = "#56a3a6"
+_CUT_DURATION_COLOR = "#e58e26"
+
 
 def _chart_number(value) -> float | None:
     if value is None:
@@ -40,7 +46,8 @@ class ChartService:
         ink = "#49677a"
         axis = "#9eb4c0"
         grid = "#e6edf1"
-        option["backgroundColor"] = "#ffffff"
+        white = "#ffffff"
+        option["backgroundColor"] = white
         option["textStyle"] = {
             "color": ink,
             "fontFamily": "Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif",
@@ -50,7 +57,7 @@ class ChartService:
             {
                 "backgroundColor": "rgba(18,59,87,.94)",
                 "borderWidth": 0,
-                "textStyle": {"color": "#ffffff", "fontSize": 11},
+                "textStyle": {"color": white, "fontSize": 11},
             }
         )
         option.setdefault("legend", {}).setdefault("textStyle", {"color": ink})
@@ -111,13 +118,13 @@ class ChartService:
                     "name": "切割长度",
                     "type": "bar",
                     "data": [_chart_number(item.cut_length or 0) for item in records],
-                    "itemStyle": {"color": "#1769aa"},
+                    "itemStyle": {"color": _CUT_LENGTH_COLOR},
                 },
                 {
                     "name": "坡口长度",
                     "type": "bar",
                     "data": [_chart_number(item.groove_length or 0) for item in records],
-                    "itemStyle": {"color": "#56a3a6"},
+                    "itemStyle": {"color": _GROOVE_LENGTH_COLOR},
                 },
                 {
                     "name": "切割时长（分钟）",
@@ -125,7 +132,7 @@ class ChartService:
                     "yAxisIndex": 1,
                     "smooth": True,
                     "data": [round(float(item.work_time or 0) / 60, 1) for item in records],
-                    "itemStyle": {"color": "#e58e26"},
+                    "itemStyle": {"color": _CUT_DURATION_COLOR},
                 },
             ],
         }
@@ -164,7 +171,7 @@ class ChartService:
                         _chart_number(item.gas_consumption)
                         for item in equipment_detail_records
                     ],
-                    "itemStyle": {"color": "#6c8ebf"},
+                    "itemStyle": {"color": CHART_STEEL_BLUE},
                 },
                 {
                     "name": "电耗",
@@ -184,7 +191,7 @@ class ChartService:
                         round(float(item.work_time or 0) / 60, 1)
                         for item in equipment_detail_records
                     ],
-                    "itemStyle": {"color": "#e58e26"},
+                    "itemStyle": {"color": _CUT_DURATION_COLOR},
                 },
             ],
         }
@@ -289,13 +296,13 @@ class ChartService:
                     "name": "切割长度",
                     "type": "bar",
                     "data": [_chart_number(item.cut_length_m) for item in daily],
-                    "itemStyle": {"color": "#1769aa"},
+                    "itemStyle": {"color": _CUT_LENGTH_COLOR},
                 },
                 {
                     "name": "坡口长度",
                     "type": "bar",
                     "data": [_chart_number(item.groove_length_m) for item in daily],
-                    "itemStyle": {"color": "#56a3a6"},
+                    "itemStyle": {"color": _GROOVE_LENGTH_COLOR},
                 },
                 {
                     "name": "切割工时",
@@ -303,7 +310,7 @@ class ChartService:
                     "yAxisIndex": 1,
                     "smooth": True,
                     "data": [round(item.work_time_seconds / 3600, 1) for item in daily],
-                    "itemStyle": {"color": "#e58e26"},
+                    "itemStyle": {"color": _CUT_DURATION_COLOR},
                 },
             ],
         }
@@ -324,13 +331,13 @@ class ChartService:
                     "name": "切割长度",
                     "type": "bar",
                     "data": [_chart_number(item.cut_length_m) for item in monthly],
-                    "itemStyle": {"color": "#1769aa"},
+                    "itemStyle": {"color": _CUT_LENGTH_COLOR},
                 },
                 {
                     "name": "坡口长度",
                     "type": "bar",
                     "data": [_chart_number(item.groove_length_m) for item in monthly],
-                    "itemStyle": {"color": "#56a3a6"},
+                    "itemStyle": {"color": _GROOVE_LENGTH_COLOR},
                 },
                 {
                     "name": "完成任务",
@@ -338,7 +345,7 @@ class ChartService:
                     "yAxisIndex": 1,
                     "smooth": True,
                     "data": [item.task_count for item in monthly],
-                    "itemStyle": {"color": "#d47f22"},
+                    "itemStyle": {"color": CHART_ORANGE},
                 },
             ],
         }

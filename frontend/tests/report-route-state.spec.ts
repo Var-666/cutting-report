@@ -51,7 +51,9 @@ test('report controls announce the applied date while a draft is pending', async
     global: { components: { AppSelect, AppDatePicker } } })
   t.onTestFinished(() => wrapper.unmount())
   expect(wrapper.get('[role="status"]').text()).toContain('仍显示 2026年11月4日')
-  await wrapper.setProps({ hasData: false })
+  await wrapper.setProps({ loading: true })
+  expect(wrapper.get('[role="status"]').text()).toContain('仍显示 2026年11月4日')
+  await wrapper.setProps({ loading: false, hasData: false })
   expect(wrapper.get('[role="status"]').text()).toBe('所选区间尚未成功查询')
 })
 

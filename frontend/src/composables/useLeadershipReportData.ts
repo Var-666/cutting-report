@@ -3,7 +3,7 @@ import type { LeadershipPeriodRecord, LeadershipReport } from '../types/reports'
 import { computed } from 'vue'
 
 type LeadershipTrendRecord = Pick<LeadershipPeriodRecord, 'period_start'> & {
-  [Metric in 'cut_length_m' | 'groove_length_m' | 'work_time_seconds']: number | null
+  [Metric in 'task_count' | 'cut_length_m' | 'groove_length_m' | 'work_time_seconds']: number | null
 }
 
 export function useLeadershipReportData({ report, monthlyReport, appliedPeriodStart, appliedPeriodEnd, defaultMonthlyView }: {
@@ -21,7 +21,7 @@ export function useLeadershipReportData({ report, monthlyReport, appliedPeriodSt
     const end = Date.parse(`${appliedPeriodEnd.value}T00:00:00Z`)
     for (let day = Date.parse(`${appliedPeriodStart.value}T00:00:00Z`); day <= end; day += 86_400_000) {
       const date = new Date(day).toISOString().slice(0, 10)
-      rows.push(byDate.get(date) || { period_start: date, cut_length_m: null, groove_length_m: null, work_time_seconds: null })
+      rows.push(byDate.get(date) || { period_start: date, task_count: null, cut_length_m: null, groove_length_m: null, work_time_seconds: null })
     }
     return rows
   })
@@ -77,8 +77,9 @@ export function useLeadershipReportData({ report, monthlyReport, appliedPeriodSt
     const currentValue = Number(current)
     const previousValue = Number(previous)
     if (!previousValue) return null
-    const rate = Math.round(((currentValue - previousValue) / Math.abs(previousValue)) * 100)
-    return { value: Math.abs(rate), direction: rate > 0 ? 'up' : rate < 0 ? 'down' : 'flat' }
+    const percent = ((currentValue - previousValue) / Math.abs(previousValue)) * 100
+    const rate = Math.round(percent)
+    return { significant: Math.abs(percent) >= 20, value: Math.abs(rate), direction: rate > 0 ? 'up' : rate < 0 ? 'down' : 'flat' }
   }
   const metricChanges = computed(() => ({
     taskCount: changeRate(total.value.task_count, comparisonTotal.value?.task_count),

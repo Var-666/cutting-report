@@ -253,12 +253,12 @@ class AlarmMonitorService:
         incidents = self.repository.reports.list_unreported_incidents(
             limit=100,
             monitor_start_at=self.settings.alarm_monitor_start_at,
-        )
+        ) if self.settings.alarm_report_enabled else []
         if not incidents:
             return {
                 "status": "completed",
                 "sync_status": "completed",
-                "report_status": "idle",
+                "report_status": "idle" if self.settings.alarm_report_enabled else "disabled",
                 "report_id": None,
                 "records": ingestion["records"],
                 "new_incidents": ingestion["created_incidents"],

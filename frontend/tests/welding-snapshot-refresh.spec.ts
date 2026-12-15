@@ -58,10 +58,10 @@ test('a new filter cancels the old snapshot poll, and the report stops checking 
 
 test('draft filters are visible beside the applied query and failures leave the applied scope for exports', async () => {
   const page = await open({ ...dates, device_no: '1' })
-  expect(page.wrapper.get('h1').text()).toBe('焊接生产报表')
+  expect(page.wrapper.get('h1').text()).toBe('weld-a生产报表')
   expect(page.button('更新报表')).toBeDefined()
   await page.select('设备', 2)
-  expect(page.wrapper.get('.standard-report-query__pending[role="status"]').text()).toBe('筛选条件已修改，仍显示上次结果')
+  expect(page.wrapper.get('.standard-report-query__pending[role="status"]').text()).toBe('筛选条件已修改，仍显示上次结果（2026年09月01日 至 2026年09月02日 · 设备 1 · 全部项目）')
   expect(page.button('应用筛选')).toBeDefined()
   const failedReply = deferred<unknown>()
   getWeldingWorkpieces.mockImplementationOnce(() => failedReply.promise)

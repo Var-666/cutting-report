@@ -63,15 +63,16 @@ const columns: DataTableBaseColumn<ProfileCuttingBucket>[] = [
 </script>
 
 <template>
-  <ReportTrendPanel title="月度型材切割汇总" subtitle="近 12 个月" chart-label="月度切割长度趋势"
-    :summary-table-rows="rows.length || undefined" fit-table-content :has-data="rows.length > 0" :loading="updating" :error="error"
+  <ReportTrendPanel title="近 12 个月生产统计"
+    :note="monthly ? `${formatChineseMonth(monthly.start)} 至 ${formatChineseMonth(monthly.end)}` : ''" chart-label="月度切割长度趋势"
+    :summary-table-rows="5" :has-data="rows.length > 0" :loading="updating" :error="error"
     :loading-title="preparing ? '后台正在准备月度汇总' : '正在读取月度汇总'"
     error-title="月度汇总读取失败" empty-message="" @retry="refresh += 1">
     <template #chart>
       <ReportChart v-if="rows.length" :option="option" label="月度切割长度趋势" aria-hidden="true" />
     </template>
     <template #table>
-      <AppReportTable :items="rows" :columns="columns" :row-key="row => row.period" :paginate="false" :summary="Boolean(monthly)" :max-height="null">
+      <AppReportTable flex-height :items="rows" :columns="columns" :row-key="row => row.period" :paginate="false" :summary="Boolean(monthly)">
         <template #summary-c0>汇总</template>
         <template #summary-c1>{{ monthly?.summary.lot_count }}</template>
         <template #summary-c2>{{ monthly?.summary.part_count ?? '—' }}</template>
@@ -89,6 +90,5 @@ const columns: DataTableBaseColumn<ProfileCuttingBucket>[] = [
 
 <style scoped>
 .report-trend-panel{margin:0}
-:deep(.report-trend-panel__chart){border:0;background:transparent}
 .monthly-error{margin:0;padding:var(--space-2) var(--space-4);color:rgb(var(--warning-color))}
 </style>

@@ -28,9 +28,9 @@ function select(event: ChangeEvent) {
 
 <style scoped>
 .report-export-menu { position:relative; width:100%; min-width:0; height:var(--control-height); }
-.report-export-menu > .app-icon { position:absolute; top:50%; left:12px; z-index:2; pointer-events:none; transform:translateY(-50%); }
+.report-export-menu > .app-icon { position:absolute; top:50%; left:var(--space-3); z-index:2; pointer-events:none; transform:translateY(-50%); }
 .report-export-menu__select { width:100%; height:100%; }
 .report-export-menu :deep(.n-base-selection) { --n-height:var(--control-height)!important; }
-.report-export-menu :deep(.n-base-selection-label) { padding-left:36px; border-radius:var(--control-radius); font-size:var(--font-auxiliary); font-weight:700; }
+.report-export-menu :deep(.n-base-selection-label) { padding-left:calc(var(--space-3) + var(--space-6)); border-radius:var(--control-radius); font-size:var(--font-auxiliary); font-weight:700; }
 .report-export-menu.is-disabled { cursor:wait; opacity:.6; }
 </style>

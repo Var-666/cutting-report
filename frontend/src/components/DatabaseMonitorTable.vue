@@ -48,5 +48,5 @@ function duration(value: number | null) {
 </template>
 
 <style scoped>
-.monitor-actions { display:inline-flex; gap:8px; white-space:nowrap; }
+.monitor-actions { display:inline-flex; gap:var(--space-2); white-space:nowrap; }
 </style>

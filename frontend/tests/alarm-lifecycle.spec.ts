@@ -9,6 +9,7 @@ import AlarmCenterView from '../src/views/AlarmCenterView.vue'
 import { cuttingLine, deferred, weldingLine } from './type-fixtures'
 
 const status = { enabled: true, worker_running: true, machine_nos: ['Cutter01'] }
+const reportConfig = '/api/v1/configuration/alarm-reports'
 const endpoint = '/api/v1/alarms'
 const json = (data: unknown) => Response.json({ success: true, data })
 const incidentPage = (items: unknown[]) => ({ items, page: 1, page_size: 15, total: items.length,
@@ -22,12 +23,14 @@ beforeEach(() => {
 })
 afterEach(resetDeviceContext)
 
-function alarmResponses({ incidents = [], recent = [], reports = [], readStatus = () => json(status) }: {
+function alarmResponses({ incidents = [], recent = [], reports = [], config = () => json({ enabled: true }), readStatus = () => json(status) }: {
   incidents?: unknown[]; recent?: unknown[]; reports?: unknown[];
+  config?: (init?: RequestInit) => Response | Promise<Response>;
   readStatus?: (signal?: AbortSignal | null) => Response | Promise<Response>;
 } = {}) {
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const { pathname } = new URL(String(input), 'http://localhost')
+    if (pathname === reportConfig) return config(init)
     if (pathname === `${endpoint}/status`) return readStatus(init?.signal)
     if (pathname === `${endpoint}/incidents/page`) return json(incidentPage(incidents))
     if (pathname === `${endpoint}/reports`) return json(recent)
@@ -37,8 +40,8 @@ function alarmResponses({ incidents = [], recent = [], reports = [], readStatus 
   })
 }
 
-function openAlarmCenter() {
-  return mount(AlarmCenterView, { global: { components: { NButton, NRadioButton, NRadioGroup } } })
+function openAlarmCenter(attachTo?: HTMLElement) {
+  return mount(AlarmCenterView, { attachTo, global: { stubs: { teleport: true }, components: { NButton, NRadioButton, NRadioGroup } } })
 }
 
 test('completed alarms display their evidence and PDF actions while failed reports have no file link', async () => {
@@ -130,6 +133,7 @@ test('shared alarms merge enabled cutters, paginate globally and identify missin
   let offline = false
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const { pathname, searchParams } = new URL(String(input), 'http://localhost')
+    if (pathname === reportConfig) return json({ enabled: true })
     const id = searchParams.get('device_id') || ''
     reads.push([id, new Headers(init?.headers).get('X-Production-Line') || ''])
     if (pathname === `${endpoint}/status`) {
@@ -177,6 +181,7 @@ test.each(['incidents', 'reports'])('deep %s page excludes a failed cutter and r
   let offline = true
   vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
     const { pathname, searchParams } = new URL(String(input), 'http://localhost')
+    if (pathname === reportConfig) return json({ enabled: true })
     const id = searchParams.get('device_id')
     if (pathname === `${endpoint}/status`) return json({ ...status, machine_nos: [id] })
     if (pathname === `${endpoint}/reports`) return json([])
@@ -212,4 +217,93 @@ test.each(['incidents', 'reports'])('deep %s page excludes a failed cutter and r
   await flushPromises()
   expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   expect(wrapper.findAll('.alarm-kpi strong').map(node => node.text())).toEqual(['2', '104', '104', '104'])
+})
+
+
+test('report switch waits for the server, preserves the saved value on failure and updates pending events', async () => {
+  const pending = deferred<Response>()
+  const writes: unknown[] = []
+  alarmResponses({
+    incidents: [{ incident_id: 'i1', severity: 'warning', status: 'open', pdf_report_id: null }],
+    config: init => {
+      if (init?.method !== 'PUT') return json({ enabled: true })
+      writes.push(JSON.parse(String(init.body)))
+      return writes.length === 1 ? pending.promise : Response.json({ success: false, detail: 'offline' })
+    },
+  })
+  const wrapper = openAlarmCenter()
+  await flushPromises()
+  const toggle = wrapper.get('[role="switch"]')
+  expect(toggle.attributes('aria-checked')).toBe('true')
+  await toggle.trigger('click')
+  await toggle.trigger('click')
+  expect(writes).toEqual([{ enabled: false }])
+  expect(toggle.attributes('aria-checked')).toBe('true')
+  pending.resolve(json({ enabled: false }))
+  await flushPromises()
+  expect(toggle.attributes('aria-checked')).toBe('false')
+  expect(wrapper.get('[aria-label="切割机告警事件"]').text()).toContain('已暂停')
+  await toggle.trigger('click')
+  await flushPromises()
+  expect(writes[1]).toEqual({ enabled: true })
+  expect(toggle.attributes('aria-checked')).toBe('false')
+  expect(wrapper.get('[role="alert"]').text()).toContain('offline')
+})
+
+test('failed configuration reads disable the switch without blocking report history', async () => {
+  alarmResponses({ config: () => Response.json({ success: false }), reports: [
+    { report_id: 'history', status: 'completed', incident_ids: [], download_url: '/history.pdf' },
+  ] })
+  const wrapper = openAlarmCenter()
+  await flushPromises()
+  expect(wrapper.get('[role="switch"]').attributes('tabindex')).not.toBe('0')
+  expect(wrapper.find('[role="alert"]').exists()).toBe(true)
+  expect(wrapper.find('a[href="/history.pdf"]').exists()).toBe(true)
+})
+
+test('delete confirms a completed report on its original cutter, retains failures and refreshes the list', async () => {
+  setDeviceCatalog({ default_device_id: 'Cutter01', items: ['Cutter01', 'Cutter02'].map(cuttingLine) })
+  const deletes: string[][] = []
+  let removed = false
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const { pathname, searchParams } = new URL(String(input), 'http://localhost')
+    const id = searchParams.get('device_id') || ''
+    if (pathname === reportConfig) return json({ enabled: false })
+    if (pathname === `${endpoint}/status`) return json(status)
+    if (pathname === `${endpoint}/incidents/page`) return json(incidentPage([]))
+    if (pathname === `${endpoint}/reports`) return json([])
+    if (pathname === `${endpoint}/reports/page`) return json(reportPage(id === 'Cutter02' && !removed ? [
+      { report_id: 'r2', machine_no: id, status: 'completed', incident_ids: [], pdf_filename: 'sample.pdf' },
+    ] : []))
+    if (init?.method === 'DELETE') {
+      deletes.push([pathname, id, new Headers(init.headers).get('X-Production-Line') || ''])
+      if (deletes.length === 1) return Response.json({ success: false, detail: 'offline' })
+      removed = true
+      return json(true)
+    }
+    throw new Error(pathname)
+  })
+  const wrapper = openAlarmCenter(document.body)
+  await flushPromises()
+  const trigger = wrapper.get('button[aria-label="删除报告 sample.pdf"]')
+  async function click(label: string) {
+    const button = wrapper.findAll('button').find(node => node.text() === label)
+    assert.ok(button)
+    await button.trigger('click')
+    await flushPromises()
+  }
+  await trigger.trigger('click')
+  await flushPromises()
+  await click('取消')
+  expect(deletes).toHaveLength(0)
+  await trigger.trigger('click')
+  await flushPromises()
+  await click('删除报告')
+  expect(deletes).toEqual([[`${endpoint}/reports/r2`, 'Cutter02', 'Cutter02']])
+  expect(wrapper.get('[role="alert"]').text()).toContain('offline')
+  expect(wrapper.findAll('.report-name')).toHaveLength(1)
+  await click('删除报告')
+  expect(deletes).toHaveLength(2)
+  expect(wrapper.findAll('.report-name')).toHaveLength(0)
+  expect(wrapper.find('[role="alert"]').exists()).toBe(false)
 })

@@ -5,7 +5,7 @@ import { getWeldingDailyWait } from '../api/welding'
 import { formatChineseDate } from '../utils/dateDisplay'
 import { toError } from '../utils/errors'
 import { weldingDisplay } from '../utils/weldingReport'
-import AppIcon from './AppIcon.vue'
+import HomeKpiCard from './HomeKpiCard.vue'
 
 const props = defineProps<{ lineId: string; day: string; devices: number[]; refresh: number; active: boolean }>()
 const rows = shallowRef<WeldingDailyWaitRow[]>([])
@@ -52,19 +52,19 @@ watch([() => props.lineId, () => props.day, () => props.refresh, () => props.act
 </script>
 
 <template>
-  <article class="report-kpi-card" aria-label="每日等待时长" :aria-busy="loading"
-    style="--kpi-color: rgb(var(--info-color)); --kpi-soft: rgb(var(--info-color) / .1)">
-    <span class="report-kpi-card__icon"><AppIcon name="clock" size="22" tone="current" /></span>
-    <span class="report-kpi-card__label welding-kpi-title">每日等待时长</span>
-    <p class="welding-kpi-value" :class="{ 'report-kpi-card__duration': total === null }" :title="error || undefined" aria-live="polite">
-      <template v-if="total !== null"><strong>{{ weldingDisplay(total, 'hours', 2) }}</strong><small>h</small></template>
-      <strong v-else>{{ loading ? '读取中' : error ? '读取失败' : '待核实' }}</strong>
-    </p>
-    <p><small>{{ formatChineseDate(day) }} · {{ total === null ? '全部设备' : `${rows.length} 台合计` }} · 全部项目</small></p>
-    <p v-if="cutoff"><small>累计截至 {{ cutoff }}</small></p>
-  </article>
+  <HomeKpiCard variant="report" title="每日等待时长" icon="clock" color="rgb(var(--warning-color))"
+    aria-label="每日等待时长" :aria-busy="loading" :value="total" unit="h" :precision="2">
+    <template #value>
+      <p class="metric-value" :class="{ 'metric-value--duration': total === null }" :title="error || undefined" aria-live="polite">
+        <template v-if="total !== null">{{ weldingDisplay(total, 'hours', 2) }} <small>h</small></template>
+        <template v-else>{{ loading ? '读取中' : error ? '读取失败' : '待核实' }}</template>
+      </p>
+    </template>
+    <template #footer>
+      <div class="metric-note">
+        {{ formatChineseDate(day) }} · {{ total === null ? '全部设备' : `${rows.length} 台合计` }} · 全部项目
+        <div v-if="cutoff">累计截至 {{ cutoff }}</div>
+      </div>
+    </template>
+  </HomeKpiCard>
 </template>
-
-<style scoped>
-.welding-kpi-value { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 var(--space-1); }
-</style>

@@ -12,9 +12,9 @@ const themeStore = useThemeStore();
 
 <template>
   <NDivider>{{ $t('theme.layout.header.title') }}</NDivider>
-  <TransitionGroup tag="div" name="setting-list" class="flex-col-stretch gap-12px">
+  <TransitionGroup tag="div" name="setting-list" class="flex-col-stretch gap-inset">
     <SettingItem key="1" :label="$t('theme.layout.header.height')">
-      <NInputNumber v-model:value="themeStore.header.height" size="small" :step="1" class="w-120px" />
+      <NInputNumber v-model:value="themeStore.header.height" size="small" :step="1" class="w-[var(--settings-input-width)]" />
     </SettingItem>
     <SettingItem key="2" :label="$t('theme.layout.header.breadcrumb.visible')">
       <NSwitch v-model:value="themeStore.header.breadcrumb.visible" />

@@ -1,4 +1,5 @@
 import type { AlarmIncidentPage, AlarmReport, AlarmReportPage, AlarmIncident, AlarmStatus } from '../types/alarms'
+import type { AlarmReportConfiguration } from './generated/types.gen'
 import type { ReadOptions } from '../types/api'
 import { request } from './client.ts'
 
@@ -6,6 +7,16 @@ type AlarmOptions = ReadOptions & { deviceId?: string }
 
 function alarmOptions({ signal, deviceId }: AlarmOptions) {
   return { signal, headers: deviceId ? { 'X-Production-Line': deviceId } : undefined }
+}
+
+const reportConfigUrl = '/api/v1/configuration/alarm-reports'
+
+export function getAlarmReportConfiguration(signal: AbortSignal) {
+  return request<AlarmReportConfiguration>(reportConfigUrl, { signal })
+}
+
+export function saveAlarmReportConfiguration(config: AlarmReportConfiguration) {
+  return request<AlarmReportConfiguration>(reportConfigUrl, { method: 'PUT', body: JSON.stringify(config) })
 }
 
 export function getAlarmStatus(options: AlarmOptions = {}) {
@@ -23,6 +34,12 @@ export function listAlarmIncidentPage({ status = '', severity = '', page = 1, pa
   if (status) query.set('status', status)
   if (severity) query.set('severity', severity)
   return request<AlarmIncidentPage>(`/api/v1/alarms/incidents/page?${query}`, alarmOptions(options))
+}
+
+export function deleteAlarmReport(reportId: string, deviceId: string) {
+  return request<boolean>(`/api/v1/alarms/reports/${encodeURIComponent(reportId)}`, {
+    method: 'DELETE', ...alarmOptions({ deviceId }),
+  })
 }
 
 export function listAlarmReports({ limit = 50 } = {}, options: AlarmOptions = {}) {

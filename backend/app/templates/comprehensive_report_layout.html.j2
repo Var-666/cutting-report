@@ -1,0 +1,27 @@
+{% from 'industrial_chrome.html.j2' import report_brand %}
+{% from 'comprehensive_report_icons.html.j2' import report_icon %}
+{% macro window(report) -%}
+{{ report.window[0].strftime('%Y-%m-%d %H:%M') }} 至 {{ report.window[1].strftime('%Y-%m-%d %H:%M') }}
+{%- endmacro %}
+{% macro header(report, demo_mode) -%}
+  <header class="sc-header">
+    {% set cover = analysis_cover() %}
+    {% if cover %}<img class="sc-cover" src="{{ cover }}" alt="">{% endif %}
+    {{ report_brand(demo_mode) }}
+    <h1>{{ report.meta.title }}</h1>
+    <div class="sc-period">{{ report_icon('calendar') }} <b>统计周期</b>
+      <span>{{ window(report) }}</span>
+    </div>
+  </header>
+{%- endmacro %}
+
+{% macro periods(device, metric, decimal) -%}
+    <h3>{{ '焊接' if metric == 'weld_length_m' else '切割' }}长度同期对比</h3>
+    <div class="sc-periods sc-detail-periods">
+      {% for period in device.comparisons %}
+      <div>{{ period.label }}<b>{{ decimal(period.totals[metric]) }} <small>米</small></b>
+        {{ caller(period) }}
+      </div>
+      {% endfor %}
+    </div>
+{%- endmacro %}

@@ -14,7 +14,7 @@ START = "2026-09-01 00:00:00"
 
 def monitor(repository, source, batch_size=100, retention_days=30):
     return AlarmMonitorService(SimpleNamespace(alarm_retention_days=retention_days, alarm_monitor_batch_size=batch_size,
-        alarm_monitor_start_at=START, alarm_reopen_debounce_minutes=10), repository, source,
+        alarm_monitor_start_at=START, alarm_report_enabled=True, alarm_reopen_debounce_minutes=10), repository, source,
         SimpleNamespace(analyze=lambda _: {"facts": [], "overall_risk": "warning"}),
         SimpleNamespace(render=lambda **_: dict(html_relative_path="alarms/a.html",
             pdf_relative_path="alarms/a.pdf", pdf_filename="a.pdf", file_size=1, sha256="a")))

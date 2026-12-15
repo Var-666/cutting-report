@@ -7,9 +7,8 @@ const { exporting, error, progress, retryLabel, exportReport, retryExport } = us
 </script>
 
 <template>
-  <div class="production-report">
+  <LeadershipReportView :exporting="exporting" @export="exportReport">
     <ReportFeedback v-if="error" type="error" title="导出未完成" :message="error" :action-label="retryLabel" dismissible @action="retryExport" @dismiss="error = ''" />
     <ReportFeedback v-else-if="progress" type="info" title="导出处理中" :message="progress" />
-    <LeadershipReportView :exporting="exporting" @export="exportReport" />
-  </div>
+  </LeadershipReportView>
 </template>

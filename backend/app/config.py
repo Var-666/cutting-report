@@ -185,6 +185,7 @@ class Settings:
     llm_queue_timeout_seconds: float = 120.0
 
     # 告警源沿用生产数据库，设备范围由目录提供。
+    alarm_report_enabled: bool = True
     alarm_monitor_enabled: bool = configuration_field('ALARM_MONITOR_ENABLED', False, parse=_as_bool)
     alarm_monitor_interval_seconds: int = 300
     alarm_monitor_machine_nos: tuple[str, ...] = ()

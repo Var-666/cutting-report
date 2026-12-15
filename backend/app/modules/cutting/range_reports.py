@@ -219,6 +219,15 @@ class RangeReportService:
             period_end=end_date,
         )
 
+    def leadership_with_comparison(
+        self, start_date: date, end_date: date, *, force: bool = False
+    ) -> LeadershipReportResult:
+        current = self.leadership(start_date, end_date, force=force)
+        start, end = previous_equal_range(start_date, end_date)
+        previous = self.leadership(start, end, force=force)
+        return replace(current, comparison_total=previous.current_month_total,
+                       comparison_start=start, comparison_end=end)
+
     def cutting_closing_comparison(
         self, start_date: date, end_date: date, reference_at: datetime, *,
         project_code: str | None = None, ship_no: str | None = None, include_meter_energy: bool = False,

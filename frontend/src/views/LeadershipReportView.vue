@@ -4,6 +4,8 @@ import { reportAsyncError } from '../api/browserObservations.ts'
 import { useLeadershipReportQuery } from '../composables/useLeadershipReportQuery'
 import { useLeadershipReportData } from '../composables/useLeadershipReportData'
 import { useLeadershipReportCharts } from '../composables/useLeadershipReportCharts'
+import ProductionReportLayout from '../components/ProductionReportLayout.vue'
+import HomeKpiCard from '../components/HomeKpiCard.vue'
 import AppReportTable from '../components/AppReportTable.vue'
 import type { ReportCreateRequest } from '../types/reports'
 
@@ -48,11 +50,16 @@ const {
 const { dailyPanel, monthlyPanel, renderCharts, resizeCharts, disposeCharts, startResizeListening, stopResizeListening, chartsMissing } = useLeadershipReportCharts({ report, monthlyReport, dailyChartRecords, monthlyRecords, chartType, pageActive, roundNumber, formatLength })
 
 useDeviceSwitchQuery('leadership-report', routeStateQuery)
-const monthlyTitle = '近12个月按月对比与趋势'
+const metrics = computed(() => [
+  { key: 'taskCount', title: '完成任务', value: total.value.task_count ?? '--', unit: '项', icon: 'tasks', color: 'info' },
+  { key: 'cutLength', title: '切割长度', value: formatLength(total.value.cut_length_m), unit: '米', icon: 'ruler', color: 'primary' },
+  { key: 'grooveLength', title: '坡口长度', value: formatLength(total.value.groove_length_m), unit: '米', icon: 'grid', color: 'success' },
+  { key: 'workTime', title: '切割时长', value: formatDuration(total.value.work_time_seconds), unit: 'HH:mm:ss', icon: 'clock', color: 'warning' },
+] as const)
 const analysisReady = computed(() => Boolean(
   pageActive.value
-  &&
-  report.value
+  && report.value
+  && (!defaultMonthlyView.value || !queryDateRange(route.query))
   && monthlyReport.value?.analysis_summary_source_version
   && snapshot.value.data_as_of
   && !loading.value
@@ -122,165 +129,150 @@ const dailyTableColumns = [
   { key: 'c0', title: "序号", width: 56, align: 'center', fixed: 'left' },
   { key: 'c1', title: "日期", width: 152, align: 'left' },
   { key: 'c2', title: "任务数", width: 84, align: 'right' },
-  { key: 'c3', title: "切割长度", width: 104, align: 'right' },
-  { key: 'c4', title: "坡口长度", width: 104, align: 'right' },
-  { key: 'c5', title: "切割时长", width: 104, align: 'center' },
+  { key: 'c3', title: "切割长度（米）", width: 132, align: 'right' },
+  { key: 'c4', title: "坡口长度（米）", width: 132, align: 'right' },
+  { key: 'c5', title: "切割时长", width: 104, align: 'right' },
 ] as const
 
 const monthlyTableColumns = [
   { key: 'c0', title: "序号", width: 56, align: 'center', fixed: 'left' },
   { key: 'c1', title: "月份", width: 112, align: 'left' },
   { key: 'c2', title: "任务数", width: 84, align: 'right' },
-  { key: 'c3', title: "切割长度", width: 104, align: 'right' },
-  { key: 'c4', title: "坡口长度", width: 104, align: 'right' },
-  { key: 'c5', title: "切割时长", width: 104, align: 'center' },
+  { key: 'c3', title: "切割长度（米）", width: 132, align: 'right' },
+  { key: 'c4', title: "坡口长度（米）", width: 132, align: 'right' },
+  { key: 'c5', title: "切割时长", width: 104, align: 'right' },
 ] as const
 </script>
 
 <template>
-  <section class="report-hero report-hero--query report-hero--illustrated">
-    <div class="report-hero-copy">
-      <h1>领导报表</h1>
-    </div>
-    <StandardReportQuery
-      v-model:start-date="periodStart"
-      v-model:end-date="periodEnd"
-      :chart-type="chartType"
-      @update:chart-type="changeChartType"
-      class="report-hero-query"
-      aria-label="领导报表查询条件"
-      :anchor-date="today"
-      :loading="loading"
-      :show-loading="!report"
-      :has-data="Boolean(report)"
-      :date-dirty="dateQueryDirty"
-      :applied-range="report && snapshot.data_as_of ? `${formatChineseDate(appliedPeriodStart)} 至 ${formatChineseDate(appliedPeriodEnd)}` : ''"
-      :export-disabled="loading || !report || !snapshot.data_as_of || snapshot.refreshing"
-      :exporting="exporting"
-      @submit="report && !dateQueryDirty ? refreshAnalysisReport() : loadReport(false)"
-      @export="exportReport"
-      @validation-error="error = $event"
-    />
-  </section>
-
-  <ReportFeedback v-if="error && report" type="error" title="报表更新失败" :message="error" action-label="重新查询" dismissible @action="retryReport" @dismiss="error = ''" />
-  <ReportDataStatus v-else-if="report" status-only :meta="{ report_data: report.meta?.report_data ?? snapshot }" />
-
-  <section class="report-kpi-grid" aria-label="区间汇总" :aria-busy="loading">
-    <article class="leadership-kpi report-kpi-card leadership-kpi--tasks">
-      <span class="report-kpi-card__icon"><AppIcon name="tasks" size="22" tone="current" /></span>
-      <div><span class="report-kpi-card__label">完成任务</span><p><strong>{{ total.task_count ?? '--' }}</strong> 项</p><em v-if="metricChanges.taskCount" :class="metricChanges.taskCount.direction"><AppIcon :name="metricChanges.taskCount.direction === 'down' ? 'arrow-down' : metricChanges.taskCount.direction === 'flat' ? 'activity' : 'arrow-up'" size="12" tone="current" />{{ metricChanges.taskCount.value }}% <small>{{ comparisonLabel }}</small></em></div>
-      <MetricSparkline class="report-kpi-card__trend" variant="bar" :values="metricSeries.taskCount" label="每日完成任务趋势" />
-    </article>
-    <article class="leadership-kpi report-kpi-card leadership-kpi--cut-length">
-      <span class="report-kpi-card__icon"><AppIcon name="ruler" size="22" tone="current" /></span>
-      <div><span class="report-kpi-card__label">切割长度</span><p><strong>{{ formatLength(total.cut_length_m) }}</strong> 米</p><em v-if="metricChanges.cutLength" :class="metricChanges.cutLength.direction"><AppIcon :name="metricChanges.cutLength.direction === 'down' ? 'arrow-down' : metricChanges.cutLength.direction === 'flat' ? 'activity' : 'arrow-up'" size="12" tone="current" />{{ metricChanges.cutLength.value }}% <small>{{ comparisonLabel }}</small></em></div>
-      <MetricSparkline class="report-kpi-card__trend" variant="bar" :values="metricSeries.cutLength" label="每日切割长度趋势" />
-    </article>
-    <article class="leadership-kpi report-kpi-card leadership-kpi--groove-length">
-      <span class="report-kpi-card__icon"><AppIcon name="grid" size="22" tone="current" /></span>
-      <div><span class="report-kpi-card__label">坡口长度</span><p><strong>{{ formatLength(total.groove_length_m) }}</strong> 米</p><em v-if="metricChanges.grooveLength" :class="metricChanges.grooveLength.direction"><AppIcon :name="metricChanges.grooveLength.direction === 'down' ? 'arrow-down' : metricChanges.grooveLength.direction === 'flat' ? 'activity' : 'arrow-up'" size="12" tone="current" />{{ metricChanges.grooveLength.value }}% <small>{{ comparisonLabel }}</small></em></div>
-      <MetricSparkline class="report-kpi-card__trend" variant="bar" :values="metricSeries.grooveLength" label="每日坡口长度趋势" />
-    </article>
-    <article class="leadership-kpi report-kpi-card leadership-kpi--work-time">
-      <span class="report-kpi-card__icon"><AppIcon name="clock" size="22" tone="current" /></span>
-      <div><span class="report-kpi-card__label">切割时长</span><p class="report-kpi-card__duration"><strong>{{ formatDuration(total.work_time_seconds) }}</strong> <small>HH:mm:ss</small></p><em v-if="metricChanges.workTime" :class="metricChanges.workTime.direction"><AppIcon :name="metricChanges.workTime.direction === 'down' ? 'arrow-down' : metricChanges.workTime.direction === 'flat' ? 'activity' : 'arrow-up'" size="12" tone="current" />{{ metricChanges.workTime.value }}% <small>{{ comparisonLabel }}</small></em></div>
-      <MetricSparkline class="report-kpi-card__trend" variant="bar" :values="metricSeries.workTime" label="每日切割时长趋势" />
-    </article>
-  </section>
-
-  <ReportTrendPanel ref="dailyPanel" title="区间每日明细与趋势" :subtitle="snapshot.data_as_of ? `${formatChineseDate(appliedPeriodStart)} 至 ${formatChineseDate(appliedPeriodEnd)}` : '按生产日统计'" chart-label="区间每日趋势图" :summary-table-rows="5" :loading="!snapshot.data_as_of && (loading || refreshLoading)" :has-data="dailyRecords.length > 0" :empty="Boolean(snapshot.data_as_of) && !dailyRecords.length" :error="!snapshot.data_as_of ? error : ''" loading-title="正在读取区间生产数据" empty-title="所选区间暂无已完成任务" empty-message="请调整日期范围，或等待生产数据完成后重新查询。" @retry="retryReport">
-    <template #table>
-        <AppReportTable flex-height :columns="dailyTableColumns" :items="dailyRecords" :row-key="row => row.period_start" :paginate="false" summary>
-        <template #c0="{ row, index: rowIndex }">{{ rowIndex + 1 }}</template>
-        <template #c1="{ row }">{{ formatChineseDate(row.period_start) }}</template>
-        <template #c2="{ row }">{{ row.task_count }}</template>
-        <template #c3="{ row }">{{ formatLength(row.cut_length_m) }}</template>
-        <template #c4="{ row }">{{ formatLength(row.groove_length_m) }}</template>
-        <template #c5="{ row }"><div class="duration-cell">{{ formatDuration(row.work_time_seconds) }}</div></template>
-        <template #summary-c0>汇总</template>
-        <template #summary-c1></template>
-        <template #summary-c2>{{ total.task_count }}</template>
-        <template #summary-c3>{{ formatLength(total.cut_length_m) }}</template>
-        <template #summary-c4>{{ formatLength(total.groove_length_m) }}</template>
-        <template #summary-c5>{{ formatDuration(total.work_time_seconds) }}</template>
-        <template #empty>所选区间暂无已完成任务</template>
-      </AppReportTable>
+  <ProductionReportLayout>
+    <template #header>
+      <StandardReportQuery
+        v-model:start-date="periodStart"
+        v-model:end-date="periodEnd"
+        :chart-type="chartType"
+        @update:chart-type="changeChartType"
+        class="report-hero-query"
+        aria-label="领导报表查询条件"
+        :anchor-date="today"
+        :loading="loading"
+        :show-loading="!report"
+        :has-data="Boolean(report)"
+        :date-dirty="dateQueryDirty"
+        :applied-range="report && snapshot.data_as_of ? `${formatChineseDate(appliedPeriodStart)} 至 ${formatChineseDate(appliedPeriodEnd)}` : ''"
+        :export-disabled="loading || !report || !snapshot.data_as_of || snapshot.refreshing"
+        :exporting="exporting"
+        @submit="report && !dateQueryDirty ? refreshAnalysisReport() : loadReport(false)"
+        @export="exportReport"
+        @validation-error="error = $event"
+      />
     </template>
-  </ReportTrendPanel>
-
-  <ReportTrendPanel ref="monthlyPanel" :title="monthlyTitle" :note="`${formatChineseDate(monthlyPeriodStart)} 至 ${formatChineseDate(monthlyPeriodEnd)}`" chart-label="近12个月月度趋势图" :summary-table-rows="5" :loading="monthlyLoading && !monthlyReport" :has-data="monthlyRecords.length > 0" :empty="Boolean(monthlyReport) && !monthlyRecords.length" :error="!monthlyReport ? error : ''" loading-title="正在读取近12个月趋势" loading-message="月度汇总独立加载，不影响当前区间明细。" empty-title="近12个月暂无已完成任务" empty-message="" @retry="loadDefaultReport">
-    <template #table>
-        <AppReportTable flex-height :columns="monthlyTableColumns" :items="monthlyRecords" :row-key="row => row.period_start" :paginate="false" summary>
-        <template #c0="{ row, index: rowIndex }">{{ rowIndex + 1 }}</template>
-        <template #c1="{ row }">{{ formatChineseMonth(row.period_start) }}</template>
-        <template #c2="{ row }">{{ row.task_count }}</template>
-        <template #c3="{ row }">{{ formatLength(row.cut_length_m) }}</template>
-        <template #c4="{ row }">{{ formatLength(row.groove_length_m) }}</template>
-        <template #c5="{ row }"><div class="duration-cell">{{ formatDuration(row.work_time_seconds) }}</div></template>
-        <template #summary-c0>汇总</template>
-        <template #summary-c1></template>
-        <template #summary-c2>{{ monthlyTotal.task_count }}</template>
-        <template #summary-c3>{{ formatLength(monthlyTotal.cut_length_m) }}</template>
-        <template #summary-c4>{{ formatLength(monthlyTotal.groove_length_m) }}</template>
-        <template #summary-c5>{{ formatDuration(monthlyTotal.work_time_seconds) }}</template>
-        <template #empty>近12个月暂无已完成任务</template>
-      </AppReportTable>
+    <template #feedback>
+      <slot />
+      <ReportFeedback v-if="error && report" type="error" title="报表更新失败" :message="error" action-label="重新查询" dismissible @action="retryReport" @dismiss="error = ''" />
+      <ReportDataStatus v-else-if="report" status-only :meta="{ report_data: report.meta?.report_data ?? snapshot }" />
     </template>
-    <template #footer>
-      <ReportDataStatus v-if="monthlyReport && monthlyReport !== report && !error" status-only
-        :meta="{ report_data: monthlyReport.meta?.report_data ?? monthlyReport.snapshot }" />
+    <template #metrics>
+      <section class="report-kpi-grid" aria-label="区间汇总" :aria-busy="loading">
+        <HomeKpiCard v-for="card in metrics" :key="card.key" variant="report" :title="card.title"
+          :value="card.value" :unit="card.unit" :icon="card.icon" :color="`rgb(var(--${card.color}-color))`">
+          <template #value>
+            <p class="metric-value" :class="{ 'metric-value--duration': card.key === 'workTime' }">
+              {{ card.value }} <small>{{ card.unit }}</small>
+            </p>
+          </template>
+          <template #footer>
+            <div class="metric-comparison">
+              <span v-if="metricChanges[card.key]" :class="card.key !== 'workTime' && metricChanges[card.key]?.significant ? metricChanges[card.key]?.direction : undefined">
+                <AppIcon :name="metricChanges[card.key]?.direction === 'down' ? 'arrow-down' : metricChanges[card.key]?.direction === 'flat' ? 'activity' : 'arrow-up'" size="12" />
+                {{ metricChanges[card.key]?.value }}% <span class="metric-note">{{ comparisonLabel }}</span>
+              </span>
+              <MetricSparkline variant="bar" :values="metricSeries[card.key]" :label="`每日${card.title}趋势`" />
+            </div>
+          </template>
+        </HomeKpiCard>
+      </section>
     </template>
-  </ReportTrendPanel>
-
-  <AnalysisPanel
-    report-type="leadership"
-    :report-date="appliedPeriodStart"
-    :period-start="defaultMonthlyView ? '' : appliedPeriodStart"
-    :period-end="defaultMonthlyView ? '' : appliedPeriodEnd"
-    :summary-period-start="monthlyPeriodStart"
-    :summary-period-end="monthlyPeriodEnd"
-    :ready="analysisReady"
-    :data-version="report?.analysis_source_version || ''"
-    :leadership-report="report"
-    :summary-data-version="monthlyReport?.analysis_summary_source_version || ''"
-    :version-check-enabled="defaultMonthlyView"
-    :prefetch-latest="!queryDateRange(route.query)"
-    @refresh-report="refreshAnalysisReport"
-  />
-
+    <template #trends>
+      <ReportTrendPanel ref="dailyPanel" title="生产趋势" :show-table="false" chart-label="区间每日趋势图"
+        :subtitle="snapshot.data_as_of ? `${formatChineseDate(appliedPeriodStart)} 至 ${formatChineseDate(appliedPeriodEnd)}` : '按生产日统计'"
+        :loading="loading || refreshLoading" :has-data="dailyRecords.length > 0"
+        :empty="Boolean(snapshot.data_as_of) && !dailyRecords.length" :error="!snapshot.data_as_of ? error : ''"
+        loading-title="正在读取区间生产数据" empty-title="所选区间暂无已完成任务" @retry="retryReport" />
+    </template>
+    <template #details>
+      <ReportTrendPanel v-if="snapshot.data_as_of || dailyRecords.length" title="每日生产明细" :show-chart="false"
+        :summary-table-rows="Math.min(5, dailyRecords.length)" :subtitle="`共 ${dailyRecords.length} 天`" :has-data="dailyRecords.length > 0"
+        :empty="!dailyRecords.length" empty-title="所选区间暂无已完成任务" retry-label="">
+        <template #table>
+            <AppReportTable aria-label="每日生产明细" flex-height :columns="dailyTableColumns" :items="dailyRecords" :row-key="row => row.period_start" :paginate="false" summary>
+            <template #c0="{ row, index: rowIndex }">{{ rowIndex + 1 }}</template>
+            <template #c1="{ row }">{{ formatChineseDate(row.period_start) }}</template>
+            <template #c2="{ row }">{{ row.task_count }}</template>
+            <template #c3="{ row }">{{ formatLength(row.cut_length_m) }}</template>
+            <template #c4="{ row }">{{ formatLength(row.groove_length_m) }}</template>
+            <template #c5="{ row }"><div class="duration-cell">{{ formatDuration(row.work_time_seconds) }}</div></template>
+            <template #summary-c0>汇总</template>
+            <template #summary-c1></template>
+            <template #summary-c2>{{ total.task_count }}</template>
+            <template #summary-c3>{{ formatLength(total.cut_length_m) }}</template>
+            <template #summary-c4>{{ formatLength(total.groove_length_m) }}</template>
+            <template #summary-c5>{{ formatDuration(total.work_time_seconds) }}</template>
+            <template #empty>所选区间暂无已完成任务</template>
+          </AppReportTable>
+        </template>
+      </ReportTrendPanel>
+    </template>
+    <template #monthly>
+      <ReportTrendPanel ref="monthlyPanel" title="近 12 个月生产统计" :note="`${formatChineseDate(monthlyPeriodStart)} 至 ${formatChineseDate(monthlyPeriodEnd)}`" chart-label="近12个月月度趋势图" :summary-table-rows="5" :loading="monthlyLoading && !monthlyReport" :has-data="monthlyRecords.length > 0" :empty="Boolean(monthlyReport) && !monthlyRecords.length" :error="!monthlyReport ? error : ''" loading-title="正在读取近12个月趋势" loading-message="月度汇总独立加载，不影响当前区间明细。" empty-title="近12个月暂无已完成任务" empty-message="" @retry="loadDefaultReport">
+        <template #table>
+            <AppReportTable flex-height :columns="monthlyTableColumns" :items="monthlyRecords" :row-key="row => row.period_start" :paginate="false" summary>
+            <template #c0="{ row, index: rowIndex }">{{ rowIndex + 1 }}</template>
+            <template #c1="{ row }">{{ formatChineseMonth(row.period_start) }}</template>
+            <template #c2="{ row }">{{ row.task_count }}</template>
+            <template #c3="{ row }">{{ formatLength(row.cut_length_m) }}</template>
+            <template #c4="{ row }">{{ formatLength(row.groove_length_m) }}</template>
+            <template #c5="{ row }"><div class="duration-cell">{{ formatDuration(row.work_time_seconds) }}</div></template>
+            <template #summary-c0>汇总</template>
+            <template #summary-c1></template>
+            <template #summary-c2>{{ monthlyTotal.task_count }}</template>
+            <template #summary-c3>{{ formatLength(monthlyTotal.cut_length_m) }}</template>
+            <template #summary-c4>{{ formatLength(monthlyTotal.groove_length_m) }}</template>
+            <template #summary-c5>{{ formatDuration(monthlyTotal.work_time_seconds) }}</template>
+            <template #empty>近12个月暂无已完成任务</template>
+          </AppReportTable>
+        </template>
+        <template #footer>
+          <ReportDataStatus v-if="monthlyReport && monthlyReport !== report && !error" status-only
+            :meta="{ report_data: monthlyReport.meta?.report_data ?? monthlyReport.snapshot }" />
+        </template>
+      </ReportTrendPanel>
+    </template>
+    <template #analysis>
+      <AnalysisPanel
+        report-type="leadership"
+        :report-date="appliedPeriodStart"
+        :period-start="defaultMonthlyView ? '' : appliedPeriodStart"
+        :period-end="defaultMonthlyView ? '' : appliedPeriodEnd"
+        :summary-period-start="monthlyPeriodStart"
+        :summary-period-end="monthlyPeriodEnd"
+        :ready="analysisReady"
+        :data-version="report?.analysis_source_version || ''"
+        :leadership-report="report"
+        :summary-data-version="monthlyReport?.analysis_summary_source_version || ''"
+        :version-check-enabled="defaultMonthlyView"
+        :prefetch-latest="!queryDateRange(route.query)"
+        @refresh-report="refreshAnalysisReport"
+      />
+    </template>
+  </ProductionReportLayout>
 </template>
 
 <style scoped>
-.leadership-kpi {
-  --kpi-color:color-mix(in srgb,var(--kpi-accent) 70%,var(--text-color-1));
-  --kpi-soft:color-mix(in srgb,var(--kpi-accent) 14%,transparent);
-  transition:transform .18s ease,box-shadow .18s ease;
-  animation:surface-in .42s cubic-bezier(.2,.75,.25,1) both;
-}
-.leadership-kpi--tasks { --kpi-accent:color-mix(in srgb,rgb(var(--primary-color)) 45%,rgb(var(--success-color))); }
-.leadership-kpi--cut-length { --kpi-accent:rgb(var(--primary-color)); }
-.leadership-kpi--groove-length { --kpi-accent:rgb(var(--success-color)); }
-.leadership-kpi--work-time { --kpi-accent:rgb(var(--warning-color)); }
-.leadership-kpi:hover { transform:translateY(-2px); box-shadow:var(--theme-shadow); }
-.leadership-kpi:nth-child(2) { animation-delay:.04s; }
-.leadership-kpi:nth-child(3) { animation-delay:.08s; }
-.leadership-kpi:nth-child(4) { animation-delay:.12s; }
-.leadership-kpi em {
-  display:flex; align-items:center; gap:var(--space-1); flex-wrap:wrap;
-  color:rgb(var(--success-color)); overflow-wrap:anywhere;
-}
-.leadership-kpi em.down { color:rgb(var(--error-color)); }
-.leadership-kpi em.flat,.leadership-kpi em small { color:var(--muted); }
-.leadership-kpi em small { font-size:inherit; }
-.leadership-kpi .report-kpi-card__trend { opacity:.78; align-self:end; }
-:deep(.report-trend-panel__chart),:deep(.report-trend-panel__table) { overflow:hidden; border-color:var(--theme-border-color); border-radius:6px; }
-@media (prefers-reduced-motion:reduce) {
-  .leadership-kpi { animation:none; transition:none; }
-}
-:deep(.report-trend-panel__table) {
-  height:var(--report-trend-height)!important;
-  overflow:hidden!important;
-  scrollbar-gutter:auto;
-}
+.metric-comparison { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-1); font-size:var(--font-auxiliary); }
+.metric-comparison > span { display:flex; align-items:center; gap:var(--space-1); }
+.metric-comparison .up { color:rgb(var(--error-color)); }
+.metric-comparison .down { color:rgb(var(--success-color)); }
+.metric-comparison .flat { color:var(--muted); }
+.metric-comparison .data-sparkline { width:var(--kpi-trend-width); height:var(--kpi-trend-height); margin-left:auto; }
 </style>

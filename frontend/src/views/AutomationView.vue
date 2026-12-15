@@ -197,7 +197,7 @@ onBeforeUnmount(() => {
     <NAlert v-if="message" type="success" role="status">{{ message }}</NAlert>
     <NAlert v-if="error" type="error" role="alert">{{ error }}</NAlert>
 
-    <NDrawer :show="activePanel === 'configuration'" width="min(640px, 100vw)" aria-label="运行与邮件参数" :mask-closable="false" :close-on-esc="!configurationSaving"
+    <NDrawer :show="activePanel === 'configuration'" width="var(--automation-drawer-width)" aria-label="运行与邮件参数" :mask-closable="false" :close-on-esc="!configurationSaving"
       @update:show="shown => { if (!shown) closePanel() }">
       <NDrawerContent title="运行与邮件参数" :closable="!configurationSaving" :body-content-style="{ padding: 'var(--space-4)' }">
         <div v-if="configurationLoading" class="automation-empty" role="status">正在读取自动化配置…</div>
@@ -257,7 +257,7 @@ onBeforeUnmount(() => {
       </NDrawerContent>
     </NDrawer>
 
-    <NDrawer :show="activePanel === 'schedule'" width="min(640px, 100vw)" :aria-label="editingId ? '编辑定时任务' : '新建定时任务'" :mask-closable="false" :close-on-esc="!saving"
+    <NDrawer :show="activePanel === 'schedule'" width="var(--automation-drawer-width)" :aria-label="editingId ? '编辑定时任务' : '新建定时任务'" :mask-closable="false" :close-on-esc="!saving"
       @update:show="shown => { if (!shown) closePanel() }">
       <NDrawerContent :title="editingId ? '编辑定时任务' : '新建定时任务'" :closable="!saving" :body-content-style="{ padding: 'var(--space-4)' }">
         <form id="automation-schedule-form" class="automation-form" :inert="saving" @submit.prevent="submit" @input.capture="scheduleDirty = true" @change.capture="scheduleDirty = true">
@@ -346,7 +346,7 @@ onBeforeUnmount(() => {
 <style scoped>
 .automation-page.management-page { gap: var(--space-4); }
 .automation-header {
-  padding:var(--space-4); border:1px solid var(--theme-border-color); border-radius:var(--report-panel-radius);
+  padding:var(--space-4); border:var(--border-width) solid var(--theme-border-color); border-radius:var(--report-panel-radius);
   background:linear-gradient(100deg, rgb(var(--primary-color) / .07), transparent 45%), rgb(var(--container-bg-color));
   box-shadow:var(--theme-shadow);
 }
@@ -361,7 +361,7 @@ onBeforeUnmount(() => {
 .automation-overview { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:var(--space-3); }
 .automation-overview :deep(.automation-metric) {
   min-height:104px; justify-content:start; gap:var(--space-2); border-radius:var(--card-radius);
-  border:1px solid var(--theme-border-color); background:rgb(var(--container-bg-color)); box-shadow:var(--theme-shadow);
+  border:var(--border-width) solid var(--theme-border-color); background:rgb(var(--container-bg-color)); box-shadow:var(--theme-shadow);
 }
 .automation-page .panel-title { gap:var(--space-3); padding:var(--space-3) var(--space-4); background:transparent; }
 .automation-page .panel-title h2 { font-size:var(--font-section-title); }
@@ -375,18 +375,19 @@ onBeforeUnmount(() => {
 /* Keep panel-title typography out of Naive search controls. */
 .automation-search :deep(span) { font-size:inherit; font-weight:inherit; color:inherit; }
 
-.configuration-form, .automation-form, .configuration-grid, .drawer-footer { display:grid; gap:var(--space-4); }
+.configuration-form, .automation-form, .configuration-grid { display:grid; gap:var(--space-4); }
 .configuration-notice, .automation-switches {
-  display:flex; align-items:center; gap:var(--space-2); padding:var(--space-3); border-radius:var(--card-radius);
+  display:flex; align-items:center; padding:var(--space-3); border-radius:var(--card-radius);
   color:var(--text-color-2); font-size:var(--font-auxiliary);
 }
+.configuration-notice { gap:var(--space-2); }
 .configuration-notice .app-icon { flex:0 0 auto; }
 .configuration-card { min-width:0; margin:0; padding:0; border:0; }
 .configuration-card legend { margin-bottom:var(--space-3); padding:0; font-size:var(--font-section-title); font-weight:650; }
-.smtp-configuration-card { padding-top:var(--space-3); border-top:1px solid var(--theme-divider-color); }
+.smtp-configuration-card { padding-top:var(--space-3); border-top:var(--border-width) solid var(--theme-divider-color); }
 .setting-switch {
   display:flex; align-items:center; gap:var(--space-2); width:100%; margin-bottom:var(--space-3); padding:var(--space-3);
-  border:1px solid var(--theme-border-color); border-radius:var(--card-radius); background:var(--theme-hover-color);
+  border:var(--border-width) solid var(--theme-border-color); border-radius:var(--card-radius); background:var(--theme-hover-color);
 }
 .setting-switch strong, .setting-switch small { display:block; font-size:var(--font-auxiliary); }
 .setting-switch small { margin-top:var(--space-1); color:var(--text-color-3); }
@@ -401,16 +402,16 @@ onBeforeUnmount(() => {
 }
 .security-options {
   display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-2) var(--space-3); margin-top:var(--space-3);
-  padding-top:var(--space-3); border-top:1px solid var(--theme-divider-color);
+  padding-top:var(--space-3); border-top:var(--border-width) solid var(--theme-divider-color);
   color:var(--text-color-2); font-size:var(--font-auxiliary);
 }
 .security-options > span { font-weight:650; }
 .security-options small { flex-basis:100%; }
-.drawer-footer { width:100%; min-width:0; gap:var(--space-2); }
+.drawer-footer { display:grid; width:100%; min-width:0; gap:var(--space-2); }
 .drawer-actions, .drawer-actions > div { display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-2); }
 .drawer-actions { justify-content:space-between; }
 .drawer-actions > span { flex:1 1 180px; }
-.drawer-actions .n-button { min-height:36px; }
+.drawer-actions .n-button { min-height:var(--control-height-md); }
 .drawer-actions > .n-button, .drawer-actions > div { margin-inline-start:auto; }
 .recipient-field { min-width:0; }
 .recipient-heading { display:flex; justify-content:space-between; margin-bottom:var(--space-2); }

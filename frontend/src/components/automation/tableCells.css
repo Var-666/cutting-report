@@ -1,4 +1,4 @@
 .error-cell { color: var(--muted); white-space: nowrap; }
-.delivery-actions { display: flex; align-items: center; justify-content: center; gap: 6px; }
+.delivery-actions { display: flex; align-items: center; justify-content: center; gap: var(--gap-compact); }
 .delivery-actions button { flex-shrink: 0; }
-.delivery-actions button { min-height: 30px; padding: 0 9px; white-space: nowrap; }
+.delivery-actions button { min-height: var(--control-height-xs); padding: 0 9px; white-space: nowrap; }

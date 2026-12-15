@@ -8,7 +8,7 @@ from app.modules.dispatch.magic_box import MagicBoxConfigurationError
 from app.api.auth import require_admin
 from app.models.contracts import ApiEnvelope
 from app.models.configuration_contracts import (
-    ConfigurationDiagnostics, LlmCatalogRequest, LlmConfiguration, LlmConfigurationRequest, LlmModelCatalog,
+    AlarmReportConfiguration, ConfigurationDiagnostics, LlmCatalogRequest, LlmConfiguration, LlmConfigurationRequest, LlmModelCatalog,
 )
 from app.services.llm_configuration import LlmConfigurationService, ModelCatalogError
 from psycopg import Error as PostgresError
@@ -16,6 +16,23 @@ from app.database.business_configuration import ConfigurationNotInitialized, Con
 
 
 router = APIRouter(prefix="/api/v1/configuration", tags=["configuration"], dependencies=[Depends(require_admin)])
+
+
+@router.get("/alarm-reports", response_model=ApiEnvelope[AlarmReportConfiguration])
+def get_alarm_report_configuration(request: Request) -> dict:
+    with available_configuration():
+        config = writer(request).repository.read().configuration
+    return {"success": True, "data": {"enabled": config.alarm_report_enabled}, "request_id": request.state.request_id}
+
+
+@router.put("/alarm-reports", response_model=ApiEnvelope[AlarmReportConfiguration])
+def save_alarm_report_configuration(
+    payload: AlarmReportConfiguration, request: Request, admin: dict = Depends(require_admin),
+) -> dict:
+    with available_configuration():
+        record = writer(request).save_alarm_reports(payload.enabled, updated_by=admin["user_id"])
+    return {"success": True, "data": {"enabled": record.configuration.alarm_report_enabled},
+            "request_id": request.state.request_id}
 
 
 def llm_configuration_service(request: Request) -> LlmConfigurationService:

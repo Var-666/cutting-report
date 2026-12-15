@@ -38,5 +38,5 @@ const rowProps: DataTableCreateRowProps<WeldingWorkpieceRow> = row => ({
 
 <style scoped>
 :deep(.welding-workpiece-row) { cursor:pointer; }
-:deep(.welding-workpiece-row:focus-visible) { outline:2px solid rgb(var(--primary-color)); outline-offset:-2px; }
+:deep(.welding-workpiece-row:focus-visible) { outline:var(--focus-ring-width) solid rgb(var(--primary-color)); outline-offset:calc(-1 * var(--focus-ring-offset)); }
 </style>

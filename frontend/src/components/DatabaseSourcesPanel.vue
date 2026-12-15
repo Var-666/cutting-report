@@ -175,7 +175,7 @@ onMounted(load)
       <template #c6="{ row }">{{ row.references.length ? row.references.join('、') : '—' }}</template>
       <template #empty>{{ loading ? '正在读取数据源…' : '暂无其他数据源，点击“新增数据源”登记连接。' }}</template>
     </AppReportTable>
-    <NDrawer :show="showEditor" width="min(720px, 100vw)" :aria-label="title" :mask-closable="false" :close-on-esc="!busy" @update:show="value => { if (!value) close() }">
+    <NDrawer :show="showEditor" width="var(--database-drawer-width)" :aria-label="title" :mask-closable="false" :close-on-esc="!busy" @update:show="value => { if (!value) close() }">
       <NDrawerContent :title="title" :closable="!busy">
       <form id="database-source-form" class="source-form" @submit.prevent="save" @input.capture="dirty = true; result = null" @change.capture="dirty = true; result = null">
         <fieldset :disabled="busy" class="source-fields">
@@ -215,21 +215,21 @@ onMounted(load)
 </template>
 
 <style scoped>
-.sources-heading { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:24px; }
+.sources-heading { display:flex; align-items:center; justify-content:space-between; gap:var(--space-4); padding:var(--space-6); }
 .sources-heading h2 { margin:0; color:var(--text-color-1); font-size:var(--font-section-title); }
-.sources-heading p,.source-note { margin:8px 0 0; color:var(--text-color-3); font-size:var(--font-auxiliary); }
+.sources-heading p,.source-note { margin:var(--space-2) 0 0; color:var(--text-color-3); font-size:var(--font-auxiliary); }
 .source-secondary { color:var(--text-color-3); white-space:nowrap; }
-.source-actions,.source-footer { display:flex; align-items:center; gap:8px; }
+.source-actions,.source-footer { display:flex; align-items:center; gap:var(--space-2); }
 .source-actions { flex-wrap:nowrap; }
 .source-footer { flex-wrap:wrap; }
-.source-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; min-width:0; margin:0; padding:0; border:0; }
+.source-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-4); min-width:0; margin:0; padding:0; border:0; }
 .source-fields label { min-width:0; }
-.source-fields label > span { display:block; margin-bottom:8px; color:var(--text-color-2); font-size:var(--font-auxiliary); }
-.source-checkbox { display:flex; align-items:center; gap:8px; }
+.source-fields label > span { display:block; margin-bottom:var(--space-2); color:var(--text-color-2); font-size:var(--font-auxiliary); }
+.source-checkbox { display:flex; align-items:center; gap:var(--space-2); }
 .source-full { grid-column:1/-1; }
-.source-footer { justify-content:flex-end; margin-top:24px; }
-.source-message { margin:0; padding:12px 24px; color:var(--text-color-2); overflow-wrap:anywhere; }
-.source-form .source-message { padding:12px 0; }
+.source-footer { justify-content:flex-end; margin-top:var(--space-6); }
+.source-message { margin:0; padding:var(--space-3) var(--space-6); color:var(--text-color-2); overflow-wrap:anywhere; }
+.source-form .source-message { padding:var(--space-3) 0; }
 .error { color:rgb(var(--error-color)); }
-@media(max-width:560px) { .sources-heading { align-items:flex-start; flex-direction:column; padding:16px; }.source-fields { grid-template-columns:minmax(0,1fr); }.source-full { grid-column:1; }.source-footer { justify-content:flex-start; } }
+@media(max-width:560px) { .sources-heading { align-items:flex-start; flex-direction:column; padding:var(--space-4); }.source-fields { grid-template-columns:minmax(0,1fr); }.source-full { grid-column:1; }.source-footer { justify-content:flex-start; } }
 </style>

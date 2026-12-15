@@ -44,7 +44,7 @@ export function startReportPreload(
   const weldingPath = pathname.replace(/\/$/, '')
   const weldingReport = /^\/admin\/welding(?:\/(?:home|analysis|reports(?:\/daily)?))?$/.test(weldingPath)
   const jobs: { key: string; label: string; load: () => Promise<unknown> }[] = lineType === 'welding'
-    ? weldingReport ? [{ key: 'welding', label: '焊接报表', load: () => getWeldingReport('jobs', weldingProductionQuery(weldingFilters, today)) }] : []
+    ? weldingReport ? [{ key: 'welding', label: '焊接报表', load: () => getWeldingReport('workpieces', weldingProductionQuery(weldingFilters, today)) }] : []
     : [{ key: 'workshop', label: '车间报表', load: async () => {
     const reportDate = user.role === 'worker'
       ? (await getLatestWorkshopProductionDate(today)).report_date || today

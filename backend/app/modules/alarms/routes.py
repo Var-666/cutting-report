@@ -150,6 +150,16 @@ def page_alarm_reports(
     }
 
 
+@router.delete("/reports/{report_id}", response_model=ApiEnvelope[bool])
+def delete_alarm_report(report_id: str, request: Request) -> dict:
+    deleted = application_state(request).retention_service.delete_alarm_report(
+        report_id, machine_no=device_settings(request).report_machine_no,
+    )
+    if not deleted:
+        raise HTTPException(status_code=404, detail="未找到可删除的已生成告警报告")
+    return {"success": True, "data": deleted, "request_id": request.state.request_id}
+
+
 def _report_path(request: Request, report_id: str, field: str) -> tuple[dict, Path]:
     report = device_state(request).alarm_repository.reports.get_report(report_id)
     if report is None:

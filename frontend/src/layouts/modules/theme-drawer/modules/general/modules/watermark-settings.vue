@@ -18,7 +18,7 @@ const isWatermarkTextVisible = computed(
 
 <template>
   <NDivider>{{ $t('theme.general.watermark.title') }}</NDivider>
-  <TransitionGroup tag="div" name="setting-list" class="flex-col-stretch gap-12px">
+  <TransitionGroup tag="div" name="setting-list" class="flex-col-stretch gap-inset">
     <SettingItem key="1" :label="$t('theme.general.watermark.visible')">
       <NSwitch v-model:value="themeStore.watermark.visible" />
     </SettingItem>
@@ -46,7 +46,7 @@ const isWatermarkTextVisible = computed(
         autosize
         type="text"
         size="small"
-        class="w-120px"
+        class="w-[var(--settings-input-width)]"
         placeholder="SoybeanAdmin"
       />
     </SettingItem>

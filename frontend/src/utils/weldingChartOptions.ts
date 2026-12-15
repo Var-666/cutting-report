@@ -1,3 +1,4 @@
+import { chartLabelSize } from '../theme/reportVariables'
 import type { EChartsOption, LineSeriesOption } from 'echarts'
 import type { GlobalTheme } from 'naive-ui'
 import { colord } from 'colord'
@@ -19,11 +20,11 @@ export function weldingProductionTrendOption(rows: Pick<WeldingDailyRow, 'produc
   const showLabels = rows.length <= 14
   const zoom = rows.length > 31
   const number = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 })
-  const axisLabel = { color: textColor3, fontSize: 12, hideOverlap: true }
+  const axisLabel = { color: textColor3, fontSize: chartLabelSize, hideOverlap: true }
   function axis(length: boolean, gridIndex = 0) {
     return {
       type: 'value' as const, gridIndex, name: length ? 'm' : '件', minInterval: length ? 0 : 1,
-      nameTextStyle: { color: textColor2, fontWeight: 600, fontSize: 12 },
+      nameTextStyle: { color: textColor2, fontWeight: 600, fontSize: chartLabelSize },
       axisTick: { show: false }, axisLine: { show: false }, axisLabel, nameGap: monthly ? 5 : 12, splitNumber: monthly ? 2 : 4,
       splitLine: { lineStyle: { color: dividerColor, type: 'dashed' as const } },
     }
@@ -73,7 +74,7 @@ export function weldingProductionTrendOption(rows: Pick<WeldingDailyRow, 'produc
     series: monthly ? [line(true), line(false)] : showLength ? [line(true)] : [{
         name: '焊接件数', type: 'bar', data: rows.map(row => row.involved_part_count),
         barMaxWidth: 24, itemStyle: { color: colord(primaryColor).alpha(0.78).toRgbString(), borderRadius: [5, 5, 0, 0] },
-        label: { show: showLabels, position: 'top', color: textColor2, fontSize: 12, distance: 6 },
+        label: { show: showLabels, position: 'top', color: textColor2, fontSize: chartLabelSize, distance: 6 },
       }],
   }
 }

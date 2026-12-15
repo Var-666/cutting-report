@@ -120,7 +120,7 @@ async function copyLog() {
 <template>
   <NDrawer :show="visible" width="min(560px, 100vw)" :mask-closable="!dirty && !saving" :close-on-esc="!saving" @update:show="value => { if (!value) close() }">
     <NDrawerContent :title="incidentId ? '异常事件详情' : '运行日志详情'" :closable="!saving">
-      <NAlert v-if="error" type="error" class="mb-12px">{{ error }} <NButton v-if="incidentId && !incident && !loading" text @click="reload++">重新读取</NButton></NAlert>
+      <NAlert v-if="error" type="error" class="mb-inset">{{ error }} <NButton v-if="incidentId && !incident && !loading" text @click="reload++">重新读取</NButton></NAlert>
       <NSpin :show="loading">
         <template v-if="record">
           <div class="headline">
@@ -177,7 +177,7 @@ async function copyLog() {
             <p v-else>暂无处理记录。</p>
             <template v-if="incident.status === 'open'">
               <NInput v-model:value="note" :disabled="saving" placeholder="填写确认备注（选填）" aria-label="确认备注" maxlength="240" />
-              <NButton class="mt-8px" type="primary" :loading="saving" :disabled="saving" @click="acknowledge">确认已知悉</NButton>
+              <NButton class="mt-field" type="primary" :loading="saving" :disabled="saving" @click="acknowledge">确认已知悉</NButton>
               <p class="muted">确认表示已知悉，不代表异常已修复。</p>
             </template>
           </section>
@@ -217,18 +217,18 @@ async function copyLog() {
 </template>
 
 <style scoped>
-.headline { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.headline { display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-2); }
 .headline h3 { margin:0; font-size:var(--font-section-title); overflow-wrap:anywhere; }
-.explanation { margin-top:16px; }
-.explanation h4 { margin:16px 0 4px; font-size:var(--font-body); }
-.explanation p, .muted { margin:4px 0 12px; line-height:1.7; }
+.explanation { margin-top:var(--space-4); }
+.explanation h4 { margin:var(--space-4) 0 var(--space-1); font-size:var(--font-body); }
+.explanation p, .muted { margin:var(--space-1) 0 var(--space-3); line-height:1.7; }
 .muted { color:var(--text-color-3); font-size:var(--font-auxiliary); }
-.technical { border-top:1px solid var(--theme-divider-color); padding-top:16px; }
+.technical { border-top:var(--border-width) solid var(--theme-divider-color); padding-top:var(--space-4); }
 summary { cursor:pointer; }
-.details { display:grid; grid-template-columns:minmax(96px, auto) minmax(0,1fr); gap:8px 16px; margin:12px 0 20px; }
+.details { display:grid; grid-template-columns:minmax(96px, auto) minmax(0,1fr); gap:var(--space-2) var(--space-4); margin:var(--space-3) 0 var(--space-5); }
 .details dt { color:var(--text-color-3); }
 .details dd { margin:0; overflow-wrap:anywhere; }
-section { border-top:1px solid var(--theme-divider-color); margin-top:12px; padding:12px 0; }
-section h4 { margin:0 0 8px; font-size:var(--font-section-title); }
-details pre { white-space:pre-wrap; overflow-wrap:anywhere; padding:12px; background:var(--theme-code-color); font-size:var(--font-auxiliary); }
+section { border-top:var(--border-width) solid var(--theme-divider-color); margin-top:var(--space-3); padding:var(--space-3) 0; }
+section h4 { margin:0 0 var(--space-2); font-size:var(--font-section-title); }
+details pre { white-space:pre-wrap; overflow-wrap:anywhere; padding:var(--space-3); background:var(--theme-code-color); font-size:var(--font-auxiliary); }
 </style>

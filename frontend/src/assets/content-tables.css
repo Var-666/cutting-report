@@ -12,9 +12,9 @@ table.content-table td {
   height:47px !important;
   min-width:0 !important;
   max-width:none !important;
-  padding-block:8px !important;
-  padding-inline:calc(12px + var(--content-extra-pad, 0px)) !important;
-  border-bottom:1px solid var(--theme-border-color) !important;
+  padding-block:var(--space-2) !important;
+  padding-inline:calc(var(--space-3) + var(--content-extra-pad, 0px)) !important;
+  border-bottom:var(--border-width) solid var(--theme-border-color) !important;
   text-align:left !important;
   vertical-align:middle !important;
   font-size:var(--content-table-font-size,var(--font-body)) !important;
@@ -52,9 +52,6 @@ table.content-table tbody [data-content-action="true"] {
 table.content-table thead [data-content-action="true"] {
   z-index:3;
 }
-table.content-table tbody tr:hover {
-  background:rgb(var(--info-color) / .1);
-}
 /* Sticky totals need an opaque surface beneath the theme tint, like the header. */
 table.content-table tfoot th,
 table.content-table tfoot td {
@@ -81,12 +78,12 @@ table.content-table td > :is(div,p,span) {
   display:inline-flex !important;
   flex-flow:row nowrap !important;
   align-items:center !important;
-  gap:8px;
+  gap:var(--space-2);
   margin-block:0 !important;
   vertical-align:middle;
 }
 table.content-table td :is(button,a) { white-space:nowrap !important; }
-table.content-table td small:not(:first-child) { margin-left:8px !important; }
+table.content-table td small:not(:first-child) { margin-left:var(--space-2) !important; }
 table.content-table td :is(.push-batch-file > span,.error-cell > span) {
   display:inline-block !important;
   white-space:nowrap !important;
@@ -105,7 +102,7 @@ table.content-table td > .confirmation-person {
 }
 table.content-table .actions-cell a,
 table.content-table .report-actions a {
-  margin-inline:8px !important;
+  margin-inline:var(--space-2) !important;
 }
 /* Contain narrow-screen overflow in the existing table scroll regions. */
 :is(.history-wrap,.workshop-table-wrap,.dispatch-table-wrap,

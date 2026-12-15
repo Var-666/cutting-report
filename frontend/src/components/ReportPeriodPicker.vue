@@ -200,7 +200,7 @@ onDeactivated(closePanel)
     <Teleport to="body">
       <div :id="calendarHostId" ref="calendarHost" @keydown.esc.capture="handleEscape"></div>
     </Teleport>
-    <NPopover :show="open" trigger="manual" placement="bottom-end" :show-arrow="false" :on-clickoutside="handleClickoutside" :style="{ width: 'min(470px, calc(100vw - 20px))', padding: 0, maxHeight: 'calc(100vh - 20px)', overflow: 'auto' }">
+    <NPopover :show="open" trigger="manual" placement="bottom-end" :show-arrow="false" :on-clickoutside="handleClickoutside" :style="{ width: 'min(470px, calc(100vw - 2 * var(--gap-content)))', padding: 0, maxHeight: 'calc(100vh - 2 * var(--gap-content))', overflow: 'auto' }">
     <template #trigger>
     <NButton
       ref="trigger"
@@ -261,23 +261,23 @@ onDeactivated(closePanel)
 
 <style scoped>
 .report-period-picker { position:relative; min-width:0; width:100%; grid-column:span 2; }
-.report-period-picker__label { display:flex; align-items:center; gap:5px; margin-bottom:6px; color:var(--text-color-2); font-size:var(--font-auxiliary); font-weight:700; letter-spacing:.12px; }
+.report-period-picker__label { display:flex; align-items:center; gap:var(--gap-icon); margin-bottom:var(--form-label-gap); color:var(--text-color-2); font-size:var(--font-control); font-weight:700; letter-spacing:var(--query-label-tracking); }
 .report-period-picker__trigger { width:100%; height:var(--control-height); min-width:0; }
 .report-period-picker__trigger[aria-disabled="true"] { cursor:not-allowed; opacity:var(--n-opacity-disabled); }
 .report-period-picker__trigger :deep(.n-button__content) { min-width:0; width:100%; justify-content:space-between; }
 .report-period-picker__value { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.report-period-picker__panel { min-width:0; }
-.report-period-picker__panel > header { display:flex; align-items:center; justify-content:space-between; gap:var(--space-4); padding:15px 17px; border-bottom:1px solid var(--theme-border-color); }
+.report-period-picker__panel { --picker-inset-x:17px; --picker-inset-y:15px; min-width:0; }
+.report-period-picker__panel > header { display:flex; align-items:center; justify-content:space-between; gap:var(--space-4); padding:var(--picker-inset-y) var(--picker-inset-x); border-bottom:var(--border-width) solid var(--theme-border-color); }
 .report-period-picker__panel > header strong { color:var(--navy); font-size:var(--font-section-title); }
-.report-period-picker__panel > header button { min-width:34px; min-height:34px; padding:0; }
-.report-period-picker__presets { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:7px; padding:15px 17px 8px; }
-.report-period-picker__dates { display:grid; grid-template-columns:1fr 1fr; gap:11px; padding:10px 17px 8px; }
+.report-period-picker__panel > header button { min-width:var(--control-height-sm); min-height:var(--control-height-sm); padding:0; }
+.report-period-picker__presets { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:var(--gap-action); padding:var(--picker-inset-y) var(--picker-inset-x) var(--space-2); }
+.report-period-picker__dates { display:grid; grid-template-columns:1fr 1fr; gap:11px; padding:var(--gap-content) var(--picker-inset-x) var(--space-2); }
 .report-period-picker__dates label { min-width:0; }
-.report-period-picker__dates label > span { display:block; margin-bottom:6px; color:var(--text-color-2); font-size:var(--font-auxiliary); font-weight:700; }
-.report-period-picker__hint,.report-period-picker__error { min-height:20px; margin:3px 17px 8px; font-size:var(--font-auxiliary); line-height:1.55; }
+.report-period-picker__dates label > span { display:block; margin-bottom:var(--form-label-gap); color:var(--text-color-2); font-size:var(--font-control); font-weight:700; }
+.report-period-picker__hint,.report-period-picker__error { min-height:20px; margin:3px var(--picker-inset-x) var(--space-2); font-size:var(--font-auxiliary); line-height:1.55; }
 .report-period-picker__hint { color:var(--text-color-2); }
 .report-period-picker__error { color:rgb(var(--error-color)); }
-.report-period-picker__panel > footer { display:flex; justify-content:flex-end; gap:9px; padding:12px 17px 15px; border-top:1px solid var(--theme-border-color); }
+.report-period-picker__panel > footer { display:flex; justify-content:flex-end; gap:var(--action-row-gap); padding:var(--space-3) var(--picker-inset-x) var(--picker-inset-y); border-top:var(--border-width) solid var(--theme-border-color); }
 .report-period-picker__panel > footer button { min-width:82px; min-height:var(--control-height); }
 @media (max-width:560px) {
   .report-period-picker { grid-column:auto; }

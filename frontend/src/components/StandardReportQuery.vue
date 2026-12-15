@@ -73,7 +73,7 @@ async function applyPeriod() {
           @apply="applyPeriod"
           @validation-error="emit('validation-error', $event)"
         />
-        <p v-if="dateDirty && !loading" class="standard-report-query__pending" role="status" aria-live="polite" :title="hasData ? appliedRange : undefined"><slot name="pending">{{ hasData && appliedRange ? `仍显示 ${appliedRange}` : '所选区间尚未成功查询' }}</slot></p>
+        <p v-if="dateDirty && (!loading || hasData)" class="standard-report-query__pending status-indicator" role="status" aria-live="polite" :title="hasData ? appliedRange : undefined"><slot name="pending">{{ hasData && appliedRange ? `仍显示 ${appliedRange}` : '所选区间尚未成功查询' }}</slot></p>
       </div>
       <div v-if="!periodOnly" class="standard-report-query__filters">
         <slot name="filters">
@@ -88,7 +88,7 @@ async function applyPeriod() {
       <NButton class="standard-report-query__submit" type="primary" attr-type="submit" :aria-disabled="loading || undefined">
         <span v-if="loading && showLoading" class="spinner"></span>
         <AppIcon v-else name="search" size="15" tone="current" />
-        {{ loading && showLoading ? '查询中' : dateDirty ? '应用筛选' : hasData ? '更新报表' : '查询报表' }}
+        {{ loading && (showLoading || dateDirty) ? '查询中' : dateDirty ? '应用筛选' : hasData ? '更新报表' : '查询报表' }}
       </NButton>
       <div v-if="!periodOnly" class="standard-report-query__export">
         <slot name="export">
@@ -100,18 +100,23 @@ async function applyPeriod() {
 </template>
 
 <style scoped>
-.standard-report-query-shell { min-width:0; max-width:850px; container-type:inline-size; }
+.standard-report-query-shell {
+  --query-period-width: 448px;
+  --query-submit-width: 110px;
+  --query-export-width: 132px;
+  --query-label-height: 16px;
+  min-width:0; max-width:850px; container-type:inline-size;
+}
 .standard-report-query-shell:has(> .standard-report-query--filters) { max-width:964px; }
-.standard-report-query-shell--period-only { max-width:448px; }
-.standard-report-query { width:100%; display:grid; grid-template-columns:minmax(0,1fr) 110px 110px 132px; grid-template-areas:"period filters query export"; align-items:start; gap:var(--space-2); margin:0; padding:0; border:0; background:transparent; box-shadow:none; }
-.standard-report-query__period { grid-area:period; min-width:0; max-width:448px; }
-.standard-report-query :deep(.report-period-picker) { display:grid; grid-template-rows:var(--space-4) var(--control-height); align-self:start; row-gap:var(--space-2); }
-.standard-report-query__pending { min-height:16px; display:flex; align-items:center; gap:6px; margin:5px 0 0; color:var(--text-color-1); font-size:var(--font-control); font-weight:600; line-height:16px; contain:inline-size; }
-.standard-report-query__pending::before { width:6px; height:6px; flex:0 0 auto; border-radius:50%; background:rgb(var(--warning-color)); box-shadow:var(--theme-shadow); content:""; }
+.standard-report-query-shell--period-only { max-width:var(--query-period-width); }
+.standard-report-query { width:100%; display:grid; grid-template-columns:minmax(0,1fr) 110px var(--query-submit-width) var(--query-export-width); grid-template-areas:"period filters query export"; align-items:start; gap:var(--space-2); margin:0; padding:0; border:0; background:transparent; box-shadow:none; }
+.standard-report-query__period { grid-area:period; min-width:0; max-width:var(--query-period-width); }
+.standard-report-query :deep(.report-period-picker) { display:grid; grid-template-rows:var(--query-label-height) var(--control-height); align-self:start; row-gap:var(--space-2); }
+.standard-report-query__pending { --status-dot-size:6px; min-height:var(--query-label-height); display:flex; align-items:center; gap:var(--gap-compact); margin:5px 0 0; color:var(--text-color-1); font-size:var(--font-control); font-weight:600; line-height:var(--query-label-height); contain:inline-size; }
 .standard-report-query__filters { grid-area:filters; min-width:0; }
-.standard-report-query__filters :deep(.standard-report-query__field) { min-width:0; display:grid; grid-template-rows:var(--space-4) var(--control-height); row-gap:var(--space-2); }
+.standard-report-query__filters :deep(.standard-report-query__field) { min-width:0; display:grid; grid-template-rows:var(--query-label-height) var(--control-height); row-gap:var(--space-2); }
 .standard-report-query__filters :deep(.standard-report-query__field > span),
-.standard-report-query :deep(.report-period-picker__label) { height:16px; display:flex; align-items:center; gap:var(--space-1); margin:0; color:rgb(var(--info-color)); font-size:var(--font-control); font-weight:700; line-height:16px; letter-spacing:.12px; }
+.standard-report-query :deep(.report-period-picker__label) { height:var(--query-label-height); display:flex; align-items:center; gap:var(--space-1); margin:0; color:rgb(var(--info-color)); font-size:var(--font-control); font-weight:700; line-height:var(--query-label-height); letter-spacing:var(--query-label-tracking); }
 .standard-report-query__filters :deep(.app-select) { width:100%; height:var(--control-height); }
 /* Override Naive's inline control tokens and legacy picker geometry within the query bar. */
 .standard-report-query :deep(.n-base-selection),
@@ -120,7 +125,8 @@ async function applyPeriod() {
 .standard-report-query__filters :deep(.n-input) { --n-color:rgb(var(--info-color) / .1)!important; }
 .standard-report-query__filters :deep(.n-input) { border-radius:var(--control-radius); font-size:var(--font-control); }
 .standard-report-query :deep(.report-period-picker__trigger),
-.standard-report-query__filters :deep(.n-base-selection) { width:100%; height:var(--control-height)!important; min-height:var(--control-height)!important; border-color:var(--theme-border-color); border-radius:var(--control-radius)!important; color:var(--text-color-1); font-size:var(--font-control); font-weight:600; }
+.standard-report-query__filters :deep(.n-base-selection) { width:100%; height:var(--control-height)!important; min-height:var(--control-height)!important; border-radius:var(--control-radius)!important; color:var(--text-color-1); font-size:var(--font-control); font-weight:600; }
+.standard-report-query__filters :deep(.n-base-selection) { border-color:var(--theme-border-color); }
 .standard-report-query :deep(.report-period-picker__trigger),
 .standard-report-query :deep(.report-period-picker__trigger:hover) { border-color:var(--theme-border-color); background:rgb(var(--info-color) / .1); }
 .standard-report-query__submit { grid-area:query; width:100%; height:var(--control-height); min-height:var(--control-height); align-self:start; margin-top:var(--space-6); padding:0 var(--space-3); border-radius:var(--control-radius); font-size:var(--font-control); }
@@ -128,11 +134,11 @@ async function applyPeriod() {
 .standard-report-query__export { grid-area:export; align-self:start; margin-top:var(--space-6); }
 .standard-report-query__export :deep(.n-base-selection) { height:var(--control-height); min-height:var(--control-height); border-radius:var(--control-radius); font-size:var(--font-control); font-weight:700; }
 @container (max-width:599px) {
-  .standard-report-query { grid-template-columns:minmax(0,1fr) 110px 132px; grid-template-areas:"period period period" "filters query export"; }
+  .standard-report-query { grid-template-columns:minmax(0,1fr) var(--query-submit-width) var(--query-export-width); grid-template-areas:"period period period" "filters query export"; }
 }
 @container (max-width:440px) {
   .standard-report-query { grid-template-columns:minmax(0,1fr) minmax(0,1fr); grid-template-areas:"period period" "filters filters" "query export"; }
-  .standard-report-query :deep(.report-period-picker) { grid-template-rows:var(--space-4) auto; }
+  .standard-report-query :deep(.report-period-picker) { grid-template-rows:var(--query-label-height) auto; }
   .standard-report-query :deep(.report-period-picker__trigger) { height:auto!important; padding-block:var(--space-1); }
   .standard-report-query :deep(.report-period-picker__value) { white-space:normal; overflow-wrap:anywhere; text-align:start; line-height:1.35; }
   .standard-report-query__submit,.standard-report-query__export { margin-top:0; }
@@ -140,15 +146,15 @@ async function applyPeriod() {
 @container (max-width:360px) {
   .standard-report-query { grid-template-columns:1fr; grid-template-areas:"period" "filters" "query" "export"; }
 }
-.standard-report-query--filters { grid-template-columns:minmax(0,1fr) 110px 132px; grid-template-areas:"period filters filters" ". query export"; }
+.standard-report-query--filters { grid-template-columns:minmax(0,1fr) var(--query-submit-width) var(--query-export-width); grid-template-areas:"period filters filters" ". query export"; }
 .standard-report-query--filters .standard-report-query__filters { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-2); }
 .standard-report-query--filters .standard-report-query__submit,
 .standard-report-query--filters .standard-report-query__export { margin-top:0; }
 @container (min-width:780px) {
-  .standard-report-query--filters { grid-template-columns:minmax(0,1fr) 224px 110px 132px; grid-template-areas:"period filters query export"; }
+  .standard-report-query--filters { grid-template-columns:minmax(0,1fr) 224px var(--query-submit-width) var(--query-export-width); grid-template-areas:"period filters query export"; }
   .standard-report-query--filters .standard-report-query__submit,
   .standard-report-query--filters .standard-report-query__export { margin-top:var(--space-6); }
 }
-.standard-report-query--period-only { grid-template-columns:minmax(0,1fr) 110px; grid-template-areas:"period query"; }
+.standard-report-query--period-only { grid-template-columns:minmax(0,1fr) var(--query-submit-width); grid-template-areas:"period query"; }
 .standard-report-query--period-only .standard-report-query__submit { margin-top:var(--space-6); }
 </style>

@@ -35,10 +35,10 @@ class DatabaseServices:
 
 DATABASE_FIELDS = {'data_source_mode', 'worker_database_auth_enabled', 'file_database_enabled', 'magic_box_enabled',
                    'database_sources_json', 'production_lines_json', 'worker_source_key', 'file_source_key', 'dispatch_source_key',
-                   'report_background_refresh_seconds', 'llm_model', 'magic_box'}
+                   'report_background_refresh_seconds', 'llm_model', 'magic_box', 'alarm_report_enabled'}
 DATABASE_FIELDS.update(REPORT_CACHE_FIELDS.values())
 DATABASE_SETTINGS = {item.metadata['env']: item.name for item in fields(Settings)
-                     if item.name in DATABASE_FIELDS and item.name not in {'magic_box_enabled', 'magic_box'}}
+                     if item.name in DATABASE_FIELDS and item.name not in {'magic_box_enabled', 'magic_box', 'alarm_report_enabled'}}
 DATABASE_DIAGNOSTIC_KEYS = set(DATABASE_SETTINGS) | {'APP_EFFECTIVE_DATA_SOURCE_MODE', 'MAGIC_BOX_ENABLED'}
 DATABASE_SWITCHES = {
     'WORKER_DATABASE_AUTH_ENABLED': ('worker_database_auth_enabled', 'worker_source_key'),

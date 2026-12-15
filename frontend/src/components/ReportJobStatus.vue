@@ -44,5 +44,5 @@ const statusText = { pending: '后台排队', querying: '查询中', calculating
 
 <style scoped>
 .job-report-type{color:var(--text-color-3);font-size:var(--font-auxiliary)}
-.report-job-steps{margin:20px 0;flex-wrap:wrap;gap:12px}
+.report-job-steps{margin:var(--space-5) 0;flex-wrap:wrap;gap:var(--space-3)}
 </style>

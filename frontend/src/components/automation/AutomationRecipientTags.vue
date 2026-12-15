@@ -23,7 +23,7 @@ const recipients = computed(() => [...new Set([...props.delivery.recipients, ...
       <span class="recipient-address">{{ item.address }}</span><span v-if="!compact && item.detail" class="recipient-result">{{ item.detail }}</span>
     </NTag>
     <NPopover v-if="compact && recipients.length > 1" trigger="click" placement="bottom-start"
-      style="width:min(520px, calc(100vw - 32px)); max-height:50vh; overflow:auto">
+      style="width:min(520px, var(--overlay-width-limit)); max-height:50vh; overflow:auto">
       <template #trigger><NButton size="tiny" quaternary :aria-label="`查看全部 ${recipients.length} 位收件人`">+{{ recipients.length - 1 }}</NButton></template>
       <AutomationRecipientTags :delivery="delivery" />
     </NPopover>

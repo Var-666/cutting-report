@@ -173,21 +173,21 @@ const weldingMetrics = computed(() => welding.value ? weldingDailyKpis(welding.v
   --analysis-blue:color-mix(in srgb,var(--analysis-accent) 80%,var(--text-color-1));
   --analysis-green:color-mix(in srgb,rgb(var(--success-color)) 45%,var(--text-color-1));
   container:analysis-panel / inline-size; overflow:hidden; margin-bottom:0; padding:0;
-  border:1px solid var(--analysis-border); border-radius:var(--report-panel-radius);
+  border:var(--border-width) solid var(--analysis-border); border-radius:var(--report-panel-radius);
   background:var(--analysis-panel-bg); box-shadow:var(--analysis-shadow);
 }
-.analysis-panel-head{min-height:76px;display:flex;align-items:center;justify-content:space-between;gap:24px;padding:16px;border-bottom:1px solid var(--analysis-border)}
-.analysis-panel-title{display:flex;align-items:center;gap:12px}
-.analysis-panel-icon{width:38px;height:38px;display:grid;place-items:center;flex:none;color:var(--analysis-blue);border-radius:10px;background:color-mix(in srgb,var(--analysis-accent) 12%,var(--analysis-surface))}
-.analysis-panel-head h2{margin:2px 0 0!important;color:var(--text-color-1)!important;font-size:14px!important}
-.analysis-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}.analysis-actions button,.analysis-error button{min-height:34px!important;padding:0 12px!important}
-.analysis-mode{display:inline-flex;align-items:center;gap:8px;padding:8px 12px;color:var(--analysis-blue);border:1px solid var(--theme-border-color);border-radius:999px;background:rgb(var(--info-color) / .1);font-weight:700;white-space:normal;overflow-wrap:anywhere;max-width:100%}.analysis-mode.model{color:var(--analysis-green);border-color:color-mix(in srgb,rgb(var(--success-color)) 26%,var(--analysis-surface));background:color-mix(in srgb,rgb(var(--success-color)) 9%,var(--analysis-surface))}
+.analysis-panel-head{min-height:76px;display:flex;align-items:center;justify-content:space-between;gap:var(--space-6);padding:var(--space-4);border-bottom:var(--border-width) solid var(--analysis-border)}
+.analysis-panel-title{display:flex;align-items:center;gap:var(--space-3)}
+.analysis-panel-icon{width:var(--analysis-icon-size);height:var(--analysis-icon-size);display:grid;place-items:center;flex:none;color:var(--analysis-blue);border-radius:var(--report-panel-radius);background:color-mix(in srgb,var(--analysis-accent) 12%,var(--analysis-surface))}
+.analysis-panel-head h2{margin:var(--space-half) 0 0;color:var(--text-color-1);font-size:var(--font-emphasis)}
+.analysis-actions{display:flex;align-items:center;gap:var(--space-2);flex-shrink:0}.analysis-actions button,.analysis-error button{min-height:var(--control-height-sm)!important;padding:0 var(--space-3)!important}
+.analysis-mode{display:inline-flex;align-items:center;gap:var(--space-2);padding:var(--space-2) var(--space-3);color:var(--analysis-blue);border:var(--border-width) solid var(--theme-border-color);border-radius:var(--radius-pill);background:rgb(var(--info-color) / .1);font-weight:700;white-space:normal;overflow-wrap:anywhere;max-width:100%}.analysis-mode.model{color:var(--analysis-green);border-color:color-mix(in srgb,rgb(var(--success-color)) 26%,var(--analysis-surface));background:color-mix(in srgb,rgb(var(--success-color)) 9%,var(--analysis-surface))}
 .analysis-mode.unavailable{color:rgb(var(--warning-color));background:rgb(var(--warning-color) / .1)}
-.analysis-reload :deep(.n-button__content) { gap:6px; }
-.analysis-state{padding:40px 24px;color:var(--text-color-2);text-align:center;background:rgb(var(--container-bg-color))}.analysis-error{display:flex;align-items:center;justify-content:center;gap:16px;margin:24px;padding:4px 0;color:rgb(var(--error-color));}
+.analysis-reload :deep(.n-button__content) { gap:var(--gap-compact); }
+.analysis-state{padding:var(--space-10) var(--space-6);color:var(--text-color-2);text-align:center;background:rgb(var(--container-bg-color))}.analysis-error{display:flex;align-items:center;justify-content:center;gap:var(--space-4);margin:var(--space-6);padding:var(--space-1) 0;color:rgb(var(--error-color));}
 .analysis-conclusion {
-  position:relative; isolation:isolate; display:flex; align-items:flex-start; gap:12px;
-  margin:12px; padding:14px 16px; overflow:hidden; border:1px solid var(--theme-border-color);
+  position:relative; isolation:isolate; display:flex; align-items:flex-start; gap:var(--space-3);
+  margin:var(--space-3); padding:var(--inset-compact) var(--space-4); overflow:hidden; border:var(--border-width) solid var(--theme-border-color);
   border-radius:var(--report-panel-radius); background:rgb(var(--container-bg-color)); box-shadow:var(--theme-shadow);
 }
 .analysis-conclusion--report {
@@ -201,47 +201,48 @@ const weldingMetrics = computed(() => welding.value ? weldingDailyKpis(welding.v
     url('../assets/home-laser-cutting.webp') 78% 57% / auto 165% no-repeat;
 }
 .analysis-conclusion__icon,.analysis-fact-icon {
-  display:grid; place-items:center; flex:none; width:38px; height:38px; border-radius:9px;
+  display:grid; place-items:center; flex:none; width:var(--analysis-icon-size); height:var(--analysis-icon-size); border-radius:var(--analysis-icon-radius);
   color:var(--analysis-blue); background:color-mix(in srgb,var(--analysis-accent) 11%,var(--analysis-surface));
 }
 .analysis-conclusion__copy { min-width:0; max-width:62%; overflow-wrap:anywhere; }
 .analysis-conclusion__copy > span,.analysis-scope { color:var(--text-color-2); font-size:var(--font-auxiliary); }
-.analysis-conclusion__copy > span small { margin-left:6px; color:var(--analysis-blue); font-size:inherit; }
-.analysis-conclusion h3 { margin:4px 0; font-size:20px; line-height:1.4; }
+.analysis-conclusion__copy > span small { margin-left:var(--gap-compact); color:var(--analysis-blue); font-size:inherit; }
+.analysis-conclusion h3 { margin:var(--space-1) 0; font-size:var(--font-title); line-height:1.4; }
 .analysis-conclusion p { margin:0; color:var(--text-color-2); line-height:1.65; }
-.analysis-section-heading { margin:12px 12px 8px; padding-left:8px; border-left:4px solid var(--analysis-accent); }
+.analysis-section-heading { margin:var(--space-3) var(--space-3) var(--space-2); padding-left:var(--space-2); border-left:var(--analysis-heading-accent) solid var(--analysis-accent); }
 .analysis-section-heading h3 { margin:0; font-size:var(--font-section-title); }
-.analysis-facts,.analysis-grid { display:grid; gap:12px; padding:0 12px 12px; }
+.analysis-facts,.analysis-grid { display:grid; gap:var(--space-3); padding:0 var(--space-3) var(--space-3); }
 .analysis-facts { grid-template-columns:repeat(3,minmax(0,1fr)); }
 .analysis-facts--welding { grid-template-columns:repeat(4,minmax(0,1fr)); }
 .analysis-facts article,.analysis-grid article,.analysis-evidence {
-  min-width:0; padding:12px; border:1px solid var(--theme-border-color);
-  border-radius:var(--report-panel-radius); background:var(--analysis-surface); box-shadow:var(--analysis-shadow);
+  min-width:0; padding:var(--space-3); border:var(--border-width) solid var(--theme-border-color);
+  border-radius:var(--report-panel-radius); background:var(--analysis-surface);
 }
-.analysis-facts article { display:grid; grid-template-columns:38px minmax(0,1fr); align-items:center; gap:8px; }
+.analysis-facts article,.analysis-evidence { box-shadow:var(--analysis-shadow); }
+.analysis-facts article { display:grid; grid-template-columns:var(--analysis-icon-size) minmax(0,1fr); align-items:center; gap:var(--space-2); }
 .analysis-facts article > div { min-width:0; overflow-wrap:anywhere; }
 .analysis-facts article > div > span { font-size:var(--font-auxiliary); color:var(--text-color-2); }
 .analysis-facts strong { display:block; font-size:var(--font-kpi-value); line-height:1.2; font-variant-numeric:tabular-nums; }
 .analysis-facts small { font-size:var(--font-auxiliary); }
-.analysis-sparkline { grid-column:1/-1; width:68px; height:24px; justify-self:end; --kpi-color:var(--analysis-accent); }
+.analysis-sparkline { grid-column:1/-1; width:var(--analysis-spark-width); height:var(--analysis-spark-height); justify-self:end; --kpi-color:var(--analysis-accent); }
 .analysis-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
-.analysis-grid article { border-top:3px solid var(--analysis-accent); box-shadow:none; }
+.analysis-grid article { border-top:var(--analysis-accent-width) solid var(--analysis-accent); box-shadow:none; }
 .analysis-grid article:only-child,.analysis-followup article { grid-column:1/-1; }
 .analysis-grid .analysis-grid-alert { border-top-color:var(--analysis-warning-accent); }
-.analysis-followup article { border-top:1px solid var(--theme-border-color); border-left:3px solid var(--analysis-accent); }
-.analysis-grid h3 { display:flex; align-items:center; gap:7px; margin:0 0 6px; font-size:14px; }
+.analysis-followup article { border-top:var(--border-width) solid var(--theme-border-color); border-left:var(--analysis-accent-width) solid var(--analysis-accent); }
+.analysis-grid h3 { display:flex; align-items:center; gap:var(--gap-action); margin:0 0 var(--gap-compact); font-size:var(--font-emphasis); }
 .analysis-grid h3 .app-icon { color:var(--analysis-blue); flex:none; }
-.analysis-grid h4 { margin:0 0 4px; font-size:var(--font-body); overflow-wrap:anywhere; }
+.analysis-grid h4 { margin:0 0 var(--space-1); font-size:var(--font-body); overflow-wrap:anywhere; }
 .analysis-grid p { margin:0; color:var(--text-color-2); line-height:1.65; overflow-wrap:anywhere; white-space:pre-wrap; }
 .analysis-grid p:empty { display:none; }
-.analysis-evidence { margin:0 12px 12px; }
-.analysis-notices { padding-left:20px; line-height:1.65; }
-.evidence-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px 16px; }
-.evidence-list article { min-width:0; display:grid; gap:4px; overflow-wrap:anywhere; font-size:var(--font-auxiliary); }
+.analysis-evidence { margin:0 var(--space-3) var(--space-3); }
+.analysis-notices { padding-left:var(--space-5); line-height:1.65; }
+.evidence-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-2) var(--space-4); }
+.evidence-list article { min-width:0; display:grid; gap:var(--space-1); overflow-wrap:anywhere; font-size:var(--font-auxiliary); }
 .evidence-list article small { color:var(--text-color-2); }
-.analysis-time{margin:0;padding:0 16px 16px!important;color:var(--text-color-2);text-align:right;font-size:var(--font-auxiliary)!important}
+.analysis-time{margin:0;padding:0 var(--space-4) var(--space-4);color:var(--text-color-2);text-align:right;font-size:var(--font-auxiliary)}
 @media(max-width:720px) {
-  .analysis-panel-head { align-items:flex-start; flex-direction:column; gap:12px; }
+  .analysis-panel-head { align-items:flex-start; flex-direction:column; gap:var(--space-3); }
   .analysis-actions { width:100%; justify-content:space-between; flex-wrap:wrap; }
 }
 @container analysis-panel (max-width:850px) {
@@ -253,9 +254,8 @@ const weldingMetrics = computed(() => welding.value ? weldingDailyKpis(welding.v
   .analysis-conclusion--report::before { opacity:.2; width:48%; }
   .analysis-conclusion__copy { max-width:100%; }
   .analysis-conclusion h3 { font-size:var(--font-section-title); }
-  .analysis-facts article { grid-template-columns:30px minmax(0,1fr); padding:8px; }
-  .analysis-fact-icon { width:30px; height:30px; }
-  .analysis-facts strong { font-size:18px; }
+  .analysis-facts article { --analysis-icon-size:30px; padding:var(--space-2); }
+  .analysis-facts strong { font-size:var(--font-lead); }
   .analysis-grid,.evidence-list { grid-template-columns:1fr; }
 }
 </style>

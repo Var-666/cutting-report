@@ -86,7 +86,8 @@ const columns: DataTableBaseColumn<WeldingMonthlyRow>[] = [
 </script>
 
 <template>
-  <ReportTrendPanel title="月度焊接汇总" subtitle="近 12 个月" :chart-label="chartLabel" :summary-table-rows="5" :loading="loading"
+  <ReportTrendPanel title="近 12 个月生产统计"
+    :note="rows.length ? `${formatChineseMonth(rows[rows.length - 1].production_month)} 至 ${formatChineseMonth(rows[0].production_month)}` : ''" :chart-label="chartLabel" :summary-table-rows="5" :loading="loading"
     :has-data="rows.length > 0" :empty="Boolean(monthly) && !rows.length" :error="error"
     loading-title="正在读取月度焊接数据" error-title="月度焊接数据读取失败" empty-title="暂无月度焊接数据" empty-message=""
     @retry="load('refresh')">
@@ -108,7 +109,3 @@ const columns: DataTableBaseColumn<WeldingMonthlyRow>[] = [
     </template>
   </ReportTrendPanel>
 </template>
-
-<style scoped>
-:deep(.report-trend-panel__chart) { border:0; background:transparent; }
-</style>

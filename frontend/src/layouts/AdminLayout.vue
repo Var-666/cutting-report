@@ -152,7 +152,7 @@ function getSiderAndCollapsedWidth(isCollapsed: boolean) {
           <NBreadcrumb v-else-if="themeStore.header.breadcrumb.visible" class="soybean-breadcrumb" aria-label="当前位置">
             <NBreadcrumbItem v-if="routeStore.section === 'line'">{{ routeStore.activeLine?.name }}</NBreadcrumbItem>
             <NBreadcrumbItem v-for="item in breadcrumbs" :key="item.path">
-              <span class="flex-y-center gap-6px"><AppIcon v-if="themeStore.header.breadcrumb.showIcon && item.meta.icon" :name="item.meta.icon" :size="18" tone="current" />{{ item.meta.title }}</span>
+              <span class="flex-y-center gap-[var(--gap-compact)]"><AppIcon v-if="themeStore.header.breadcrumb.showIcon && item.meta.icon" :name="item.meta.icon" :size="18" tone="current" />{{ item.meta.title }}</span>
             </NBreadcrumbItem>
           </NBreadcrumb>
           <div class="soybean-header-actions">

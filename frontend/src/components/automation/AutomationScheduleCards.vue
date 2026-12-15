@@ -73,14 +73,14 @@ function scheduleText(item: AutomationSchedule) {
 
 <style scoped>
 .schedule-grid { display:flex; flex-wrap:wrap; align-items:stretch; gap:var(--space-4); }
-.schedule-card { --schedule-accent:rgb(var(--primary-color)); display:flex; flex:1 1 360px; flex-direction:column; gap:var(--space-4); min-width:0; max-width:440px; padding:var(--space-4); border:1px solid var(--theme-border-color); border-radius:var(--card-radius); background:rgb(var(--container-bg-color)); box-shadow:var(--theme-shadow); container-type:inline-size; }
+.schedule-card { --schedule-icon-size:36px; --schedule-accent:rgb(var(--primary-color)); display:flex; flex:1 1 360px; flex-direction:column; gap:var(--space-4); min-width:0; max-width:440px; padding:var(--space-4); border:var(--border-width) solid var(--theme-border-color); border-radius:var(--card-radius); background:rgb(var(--container-bg-color)); box-shadow:var(--theme-shadow); container-type:inline-size; }
 .schedule-card--disabled { --schedule-accent:var(--text-color-3); }
 .schedule-card:focus-within { border-color:color-mix(in srgb,var(--schedule-accent) 55%,var(--theme-border-color)); }
 .card-heading, .card-actions { display:flex; align-items:center; gap:var(--space-2); }
-.card-state, .card-remove { flex:none; justify-content:center; width:36px; height:var(--space-6); padding:0; border-radius:var(--control-radius); }
-.card-remove { border:1px solid rgb(var(--error-color) / .24); }
+.card-state, .card-remove { flex:none; justify-content:center; width:var(--schedule-icon-size); height:var(--space-6); padding:0; border-radius:var(--control-radius); }
+.card-remove { border:var(--border-width) solid rgb(var(--error-color) / .24); }
 .card-remove span { font-size:18px; line-height:1; }
-.card-icon { display:grid; place-items:center; width:36px; height:36px; flex:none; color:var(--schedule-accent); background:color-mix(in srgb,var(--schedule-accent) 11%,transparent); border-radius:var(--card-radius); }
+.card-icon { display:grid; place-items:center; width:var(--schedule-icon-size); height:var(--schedule-icon-size); flex:none; color:var(--schedule-accent); background:color-mix(in srgb,var(--schedule-accent) 11%,transparent); border-radius:var(--card-radius); }
 .card-title { flex:1; min-width:0; }
 .card-title h3, .card-title p { margin:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .card-title h3 { font-size:var(--font-section-title); line-height:1.4; font-weight:650; color:var(--text-color-1); }
@@ -90,13 +90,13 @@ function scheduleText(item: AutomationSchedule) {
 .card-details > div { min-width:0; }
 .card-details dd { margin:var(--space-1) 0 0; color:var(--text-color-1); font-size:var(--font-kpi-value); font-weight:600; line-height:1.3; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
 .card-details dd small { margin-left:var(--space-1); font-size:var(--font-auxiliary); font-weight:400; color:var(--text-color-3); }
-.card-details > div:last-child { padding-left:var(--space-3); border-left:1px solid var(--theme-divider-color); }
-.card-details .card-next { grid-column:1/-1; padding:var(--space-3); border:1px solid color-mix(in srgb,var(--schedule-accent) 12%,transparent); border-radius:var(--card-radius); background:linear-gradient(100deg,color-mix(in srgb,var(--schedule-accent) 10%,transparent),color-mix(in srgb,var(--schedule-accent) 3.5%,transparent)); }
-.card-next dd { display:grid; grid-template-rows:minmax(1lh,auto) auto; margin-top:var(--space-2); font-size:clamp(var(--font-section-title),5cqi,20px); }
+.card-details > div:last-child { padding-left:var(--space-3); border-left:var(--border-width) solid var(--theme-divider-color); }
+.card-details .card-next { grid-column:1/-1; padding:var(--space-3); border:var(--border-width) solid color-mix(in srgb,var(--schedule-accent) 12%,transparent); border-radius:var(--card-radius); background:linear-gradient(100deg,color-mix(in srgb,var(--schedule-accent) 10%,transparent),color-mix(in srgb,var(--schedule-accent) 3.5%,transparent)); }
+.card-next dd { display:grid; grid-template-rows:minmax(1lh,auto) auto; margin-top:var(--space-2); font-size:clamp(var(--font-section-title),5cqi,var(--font-title)); }
 .card-frequency { grid-row:2; display:flex; align-items:center; gap:var(--space-1); margin:var(--space-2) 0 0; font-size:var(--font-auxiliary); font-weight:400; color:var(--text-color-2); }
 .card-details dd.card-failed { color:rgb(var(--error-color)); }
 .last-status { margin:0; }
-.card-actions { justify-content:flex-end; flex-wrap:wrap; margin-top:auto; padding:var(--space-3) 0 0; border-top:1px solid var(--theme-divider-color); }
+.card-actions { justify-content:flex-end; flex-wrap:wrap; margin-top:auto; padding:var(--space-3) 0 0; border-top:var(--border-width) solid var(--theme-divider-color); }
 .card-actions > :first-child { margin-right:auto; }
 .schedule-empty { padding:var(--space-6); }
 </style>

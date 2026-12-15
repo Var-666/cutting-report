@@ -131,23 +131,23 @@ onBeforeUnmount(dispose)
 </template>
 
 <style scoped>
-.dispatch-trend { padding:16px; border-bottom:1px solid var(--theme-border-color); }
-.dispatch-trend__heading,.dispatch-trend__filters { display:flex; align-items:center; flex-wrap:wrap; gap:12px; }
-.dispatch-trend__heading { justify-content:space-between; margin-bottom:12px; }
+.dispatch-trend { padding:var(--space-4); border-bottom:var(--border-width) solid var(--theme-border-color); }
+.dispatch-trend__heading,.dispatch-trend__filters { display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-3); }
+.dispatch-trend__heading { justify-content:space-between; margin-bottom:var(--space-3); }
 .dispatch-trend__heading h3 { margin:0; color:var(--text-color-1); font-size:var(--font-section-title); }
 .dispatch-trend__heading > span,.dispatch-trend__note { color:var(--text-color-3); font-size:var(--font-auxiliary); }
-.dispatch-trend__filters label,.dispatch-trend__day { display:flex; align-items:center; gap:8px; min-width:0; color:var(--text-color-2); font-size:var(--font-auxiliary); }
+.dispatch-trend__filters label,.dispatch-trend__day { display:flex; align-items:center; gap:var(--space-2); min-width:0; color:var(--text-color-2); font-size:var(--font-auxiliary); }
 .dispatch-trend__filters .app-select { width:240px; }
-.dispatch-trend__filters :deep(.n-button),.dispatch-trend__filters :deep(.n-base-selection) { min-height:40px; }
+.dispatch-trend__filters :deep(.n-button),.dispatch-trend__filters :deep(.n-base-selection) { min-height:var(--control-height); }
 /* Naive's inline height also controls the inner label's vertical alignment. */
 .dispatch-trend__filters :deep(.n-base-selection) { --n-height:var(--control-height)!important; }
-.dispatch-trend__day { margin-top:12px; }
+.dispatch-trend__day { margin-top:var(--space-3); }
 .dispatch-trend__day .app-select { width:260px; }
-.dispatch-trend__note { margin:12px 0 0; line-height:1.6; }
-.dispatch-trend__chart { width:100%; height:260px; }
+.dispatch-trend__note { margin:var(--space-3) 0 0; line-height:1.6; }
+.dispatch-trend__chart { width:100%; height:var(--trend-chart-height); }
 .dispatch-trend__error { color:rgb(var(--error-color)); font-size:var(--font-auxiliary); }
 @media(max-width:560px) {
-  .dispatch-trend { padding:12px; }
+  .dispatch-trend { padding:var(--space-3); }
   .dispatch-trend__filters { align-items:stretch; flex-direction:column; }
   .dispatch-trend__filters label { flex-direction:column; align-items:stretch; }
   .dispatch-trend__filters .app-select { width:100%; }

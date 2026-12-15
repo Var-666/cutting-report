@@ -257,7 +257,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="management-page report-center-page">
-    <ManagementPageHero title="报表生成与历史" />
+    <ManagementPageHero :title="historyOnly ? '焊接报告历史' : '报表生成与历史'" />
 
   <section v-if="!historyOnly" class="panel form-panel">
     <div class="panel-title">

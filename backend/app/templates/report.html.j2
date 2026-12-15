@@ -148,16 +148,19 @@
   const charts = [];
   {% if report.meta.report_type == 'leadership' %}
   const prepareLeadershipCharts = () => {
+    const palette = getComputedStyle(document.body);
+    const chartText = palette.getPropertyValue('--industrial-chart-text').trim();
+    const chartLabel = palette.getPropertyValue('--industrial-chart-label').trim();
     const render = (id, option, monthly) => {
       const element = document.getElementById(id);
       if (!element || echarts.getInstanceByDom(element)) return;
       option.animation = false;
       option.backgroundColor = 'transparent';
-      option.textStyle = { ...option.textStyle, color: '#385480', fontSize: 10 };
+      option.textStyle = { ...option.textStyle, color: chartText, fontSize: 10 };
       option.grid = { left: 48, right: 44, top: 45, bottom: 28 };
-      option.legend = { ...option.legend, top: 5, itemWidth: 13, itemHeight: 8, textStyle: { fontSize: 9, color: '#405a80' } };
+      option.legend = { ...option.legend, top: 5, itemWidth: 13, itemHeight: 8, textStyle: { fontSize: 9, color: chartLabel } };
       const axes = Array.isArray(option.yAxis) ? option.yAxis : [option.yAxis];
-      axes.forEach(axis => { axis.nameTextStyle = { fontSize: 9, color: '#405a80' }; axis.axisLabel = { ...axis.axisLabel, fontSize: 9 }; });
+      axes.forEach(axis => { axis.nameTextStyle = { fontSize: 9, color: chartLabel }; axis.axisLabel = { ...axis.axisLabel, fontSize: 9 }; });
       option.xAxis.axisLabel = { ...option.xAxis.axisLabel, fontSize: 8, hideOverlap: true };
       option.series.forEach((series, index) => {
         const color = ['#0869c5', monthly ? '#00aaa5' : '#8a6aea', monthly ? '#005bff' : '#f39b00'][index % 3];

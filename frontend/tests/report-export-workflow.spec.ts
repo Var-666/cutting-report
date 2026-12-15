@@ -133,7 +133,7 @@ test.each([
   ] })
   try {
     await router.push('/')
-    const wrapper = mount(shell, { global: { plugins: [router], stubs: { [stub]: true } } })
+    const wrapper = mount(shell, { global: { plugins: [router], renderStubDefaultSlot: true, stubs: { [stub]: true } } })
     wrapper.getComponent(reportView).vm.$emit('export', { ...form, report_type: reportType }, 'html')
     await flushPromises()
     expect(wrapper.get('[role="alert"]').text()).toContain('导出未完成')

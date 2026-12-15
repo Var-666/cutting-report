@@ -57,6 +57,29 @@ class RetentionService:
             parent = parent.parent
         return existed
 
+    def delete_alarm_report(self, report_id: str, *, machine_no: str) -> bool:
+        current = datetime.now(ZoneInfo(self.settings.timezone)).isoformat(timespec="seconds")
+        paths = self.repository.delete_alarm_report(report_id, machine_no=machine_no, queued_at=current)
+        if paths is None:
+            return False
+        self._delete_queued_files(paths, current)
+        return True
+
+    def _delete_queued_files(self, paths: list[str], current: str) -> dict[str, int]:
+        files = {"deleted": 0, "missing": 0, "failed": 0}
+        for relative_path in paths:
+            try:
+                if self._delete_report_file(relative_path):
+                    files["deleted"] += 1
+                else:
+                    files["missing"] += 1
+                self.repository.complete_file_deletion(relative_path)
+            except Exception as exc:
+                files["failed"] += 1
+                self.repository.fail_file_deletion(relative_path, str(exc), current)
+                logger.exception("retained report file cleanup failed", extra={"relative_path": relative_path})
+        return files
+
     def cleanup_expired(self, now: datetime | None = None) -> dict[str, Any]:
         if not self._cleanup_lock.acquire(blocking=False):
             return {"skipped": True, "records": {}, "files": {}}
@@ -86,26 +109,8 @@ class RetentionService:
                 queued_at=current,
                 batch_size=batch_size,
             )
-            files = {"deleted": 0, "missing": 0, "failed": 0}
-            for item in self.repository.list_file_deletions(batch_size):
-                relative_path = str(item["relative_path"])
-                try:
-                    if self._delete_report_file(relative_path):
-                        files["deleted"] += 1
-                    else:
-                        files["missing"] += 1
-                    self.repository.complete_file_deletion(relative_path)
-                except Exception as exc:
-                    files["failed"] += 1
-                    self.repository.fail_file_deletion(
-                        relative_path,
-                        str(exc),
-                        current,
-                    )
-                    logger.exception(
-                        "retained report file cleanup failed",
-                        extra={"relative_path": relative_path},
-                    )
+            paths = [str(item["relative_path"]) for item in self.repository.list_file_deletions(batch_size)]
+            files = self._delete_queued_files(paths, current)
             return {"skipped": False, "records": records, "files": files}
         finally:
             self._cleanup_lock.release()

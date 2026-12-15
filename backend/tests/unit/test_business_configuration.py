@@ -21,7 +21,7 @@ from tests.line_fixtures import configuration
 
 def test_business_fields_and_deployment_fields_partition_the_settings_contract():
     actual = {ENV_FIELDS[STRUCTURED_SETTINGS.get(key, key)].metadata['env']
-              for key in BusinessConfiguration.model_fields if key != 'magic_box'}
+              for key in BusinessConfiguration.model_fields if key not in {'magic_box', 'alarm_report_enabled'}}
     deployment = {'APP_ENV', 'APP_TIMEZONE', 'APP_VERSION', 'APP_CORS_ORIGINS', 'AUTH_COOKIE_SECURE',
                   'POSTGRES_HOST', 'POSTGRES_PORT', 'POSTGRES_DATABASE', 'POSTGRES_USER', 'POSTGRES_PASSWORD'}
     derived = {'ENERGY_API_ENABLED', 'SSO_ENABLED', 'MAGIC_BOX_ENABLED'}

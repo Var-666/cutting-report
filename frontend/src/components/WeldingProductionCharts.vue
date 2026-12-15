@@ -17,6 +17,7 @@ import WeldingChart from './WeldingChart.vue'
 
 const { report, today, lineId, projectNo, deviceNo, refresh, active } = defineProps<{
   report: Pick<WeldingReport<'jobs'>, 'summary' | 'daily' | 'project_output'> | null
+  appliedLabel: string
   today: string; lineId: string; projectNo: string; deviceNo: string; refresh: number; active: boolean
 }>()
 const vars = useThemeVars()
@@ -91,14 +92,14 @@ const processTotalLabel = computed(() => formatLength(processTotal.value))
 </script>
 
 <template>
-  <div class="production-charts">
-    <ReportTrendPanel class="production-trend" title="每日焊接趋势" subtitle="最近 7 天" :chart-label="chartLabel" :height="260"
+  <div class="production-charts report-chart-pair">
+    <ReportTrendPanel class="production-trend" title="每日焊接趋势" :subtitle="`最近 7 天 · ${weekDates[0]} 至 ${today}`" :chart-label="chartLabel"
       :has-data="trendRows.length > 0" :loading="weekLoading" :error="weekError" :show-table="false"
       loading-title="正在读取最近 7 天焊接数据" error-title="最近 7 天焊接趋势读取失败" @retry="retryWeek?.()">
       <template #actions>
         <NRadioGroup v-if="trendSummary" v-model:value="metric" :theme-overrides="metricTheme" class="metric-selector" size="small" aria-label="每日趋势指标">
-          <NRadioButton value="weld_length_m"><span class="metric-choice">区间焊接长度 <strong>{{ formatLength(trendSummary.weld_length_m) }} <small>m</small></strong></span></NRadioButton>
-          <NRadioButton value="involved_part_count"><span class="metric-choice">区间焊接件数 <strong>{{ trendSummary.involved_part_count }} <small>件</small></strong></span></NRadioButton>
+          <NRadioButton value="weld_length_m"><span class="metric-choice">近七天焊接长度 <strong>{{ formatLength(trendSummary.weld_length_m) }} <small>m</small></strong></span></NRadioButton>
+          <NRadioButton value="involved_part_count"><span class="metric-choice">近七天焊接件数 <strong>{{ trendSummary.involved_part_count }} <small>件</small></strong></span></NRadioButton>
         </NRadioGroup>
       </template>
       <template #chart><WeldingChart v-if="trendRows.length" :option="trend" :label="chartLabel" aria-hidden="true" /></template>
@@ -111,6 +112,7 @@ const processTotalLabel = computed(() => formatLength(processTotal.value))
     <section v-if="report?.daily.length" class="panel breakdown" :aria-labelledby="id + '-projects'">
       <header class="panel-title">
         <h2 :id="id + '-projects'">项目焊接产出</h2>
+        <small>{{ appliedLabel }}</small>
         <small v-if="(report?.project_output?.length ?? 0) > projectLimit">按长度取前 {{ projectLimit }} 组</small>
       </header>
       <ul v-if="projectOutput.length" class="project-bars">
@@ -127,7 +129,7 @@ const processTotalLabel = computed(() => formatLength(processTotal.value))
     </section>
 
     <section v-if="report?.daily.length" class="panel breakdown" :aria-labelledby="id + '-processes'">
-      <header class="panel-title"><h2 :id="id + '-processes'">焊接工艺长度占比</h2></header>
+      <header class="panel-title"><h2 :id="id + '-processes'">焊接工艺长度占比</h2><small>{{ appliedLabel }}</small></header>
       <div v-if="processes.length" class="process-breakdown">
         <div class="process-donut">
           <WeldingChart :option="processChart" label="焊接工艺长度占比" aria-hidden="true" />
@@ -150,27 +152,24 @@ const processTotalLabel = computed(() => formatLength(processTotal.value))
 </template>
 
 <style scoped>
-.production-charts { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.05fr); gap:var(--space-3); }
-.production-charts > .panel { min-width:0; margin:0; border:1px solid var(--theme-border-color); border-radius:var(--report-panel-radius); overflow:hidden; }
+.production-charts > .panel { min-width:0; margin:0; border:var(--border-width) solid var(--theme-border-color); border-radius:var(--report-panel-radius); overflow:hidden; }
 .production-trend { grid-column:1 / -1; }
-.production-trend :deep(.report-trend-panel__chart) { border:0; background:transparent; }
-.production-trend :deep(.report-trend-panel__content) { padding:var(--space-2) var(--space-4) var(--space-3); }
-.metric-selector { padding:2px; border-radius:var(--theme-border-radius); background:rgb(var(--primary-color) / .04); }
+.metric-selector { padding:var(--space-half); border-radius:var(--theme-border-radius); background:rgb(var(--primary-color) / .04); }
 .metric-choice { display:inline-flex; align-items:baseline; gap:var(--space-2); font-size:var(--font-auxiliary); font-weight:500; }
 .metric-choice strong,.project-bars strong,.process-list strong,.process-total strong { color:var(--text-color-1); font-variant-numeric:tabular-nums; font-weight:650; white-space:nowrap; }
 .production-charts small { color:var(--text-color-3); font-size:var(--font-auxiliary); font-weight:400; }
 .breakdown { display:flex; flex-direction:column; }
-.breakdown > .panel-title { min-height:44px; padding:var(--space-2) var(--space-4); }
+.breakdown > .panel-title { min-height:var(--panel-heading-height); flex-wrap:wrap; gap:var(--space-2); padding:var(--space-2) var(--space-4); }
 .project-bars,.process-list { display:grid; align-content:center; gap:var(--space-2); margin:0; list-style:none; }
 .project-bars { flex:1; padding:var(--space-4); }
 .project-bars li { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1.5fr) minmax(92px,max-content); align-items:center; gap:var(--space-3); font-variant-numeric:tabular-nums; }
 .project-label { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.project-values { display:grid; justify-items:end; gap:2px; white-space:nowrap; }
+.project-values { display:grid; justify-items:end; gap:var(--space-half); white-space:nowrap; }
 .process-list strong,.process-list li > span:last-child { text-align:right; }
-.bar-track { height:8px; border-radius:4px; background:rgb(var(--primary-color) / .09); overflow:hidden; }
+.bar-track { height:8px; border-radius:var(--radius-small); background:rgb(var(--primary-color) / .09); overflow:hidden; }
 .bar-track > span { display:block; height:100%; border-radius:inherit; background:rgb(var(--primary-color)); }
-.process-breakdown { flex:1; display:grid; grid-template-columns:144px minmax(0,max-content); align-items:center; justify-content:center; gap:var(--space-6); padding:var(--space-4); min-height:170px; }
-.process-donut { position:relative; height:144px; }
+.process-breakdown { --process-donut-size:144px; flex:1; display:grid; grid-template-columns:var(--process-donut-size) minmax(0,max-content); align-items:center; justify-content:center; gap:var(--space-6); padding:var(--space-4); min-height:170px; }
+.process-donut { position:relative; height:var(--process-donut-size); }
 .process-donut :deep(.welding-chart) { min-height:0; }
 .process-total { position:absolute; inset:0; display:grid; align-content:center; grid-template-columns:minmax(0,1fr); width:96px; margin-inline:auto; gap:var(--space-1); text-align:center; pointer-events:none; }
 .process-total > span,.process-list li > span:last-child { color:var(--text-color-3); font-size:var(--font-auxiliary); font-variant-numeric:tabular-nums; }
@@ -178,5 +177,5 @@ const processTotalLabel = computed(() => formatLength(processTotal.value))
 .process-list { grid-template-columns:max-content max-content max-content; column-gap:var(--space-3); padding:0; }
 .process-list li { display:grid; grid-column:1/-1; grid-template-columns:subgrid; align-items:center; min-height:20px; }
 .process-list li > span:first-child { min-width:0; white-space:nowrap; }
-.process-list i { display:inline-block; width:8px; height:8px; margin-inline-end:var(--space-2); border-radius:50%; }
+.process-list i { display:inline-block; width:var(--legend-dot-size); height:var(--legend-dot-size); margin-inline-end:var(--space-2); border-radius:50%; }
 </style>

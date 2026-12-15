@@ -14,7 +14,7 @@ const themeStore = useThemeStore();
 </script>
 
 <template>
-  <div class="flex-col-stretch gap-16px">
+  <div class="flex-col-stretch gap-panel">
     <LayoutMode />
     <TabSettings />
     <HeaderSettings />

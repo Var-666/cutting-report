@@ -5,6 +5,8 @@ import { getAlarmStatus, listAlarmIncidentPage, listAlarmReportPage, listAlarmRe
 
 export const alarmPageSize = 10
 
+export type CenterReport = AlarmReport & { deviceId: string }
+
 type Batch<T> = { items: T[]; total: number; page: number; page_count: number }
 type Monitor = { status: AlarmStatus | null; error: string }
 
@@ -55,9 +57,12 @@ export async function readAlarmCenter(filters: { status: string; severity: strin
     const readIncidents = (page: number) => listAlarmIncidentPage({
       ...filters, page, pageSize: single ? alarmPageSize : Math.min(100, incidentPage * alarmPageSize),
     }, options)
-    const readReports = (page: number) => listAlarmReportPage({
-      page, pageSize: single ? alarmPageSize : Math.min(100, reportPage * alarmPageSize),
-    }, options)
+    const readReports = async (page: number) => {
+      const batch = await listAlarmReportPage({
+        page, pageSize: single ? alarmPageSize : Math.min(100, reportPage * alarmPageSize),
+      }, options)
+      return { ...batch, items: batch.items.map(item => ({ ...item, deviceId: machine.id })) }
+    }
     const [status, incidents, reports, recent] = await Promise.all([
       getAlarmStatus(options), readIncidents(single ? incidentPage : 1), readReports(single ? reportPage : 1), listAlarmReports({ limit: 50 }, options),
     ])
@@ -80,7 +85,7 @@ export async function readAlarmCenter(filters: { status: string; severity: strin
     [incidents, reports] = await Promise.all([
       mergePage<AlarmIncident>(available.map(d => ({ monitor: d.monitor, batch: d.incidents, read: d.readIncidents })),
         incidentPage, item => item.first_seen_at, item => item.incident_id),
-      mergePage<AlarmReport>(available.map(d => ({ monitor: d.monitor, batch: d.reports, read: d.readReports })),
+      mergePage<CenterReport>(available.map(d => ({ monitor: d.monitor, batch: d.reports, read: d.readReports })),
         reportPage, item => item.created_at, item => item.report_id),
     ])
     if (!incidents || !reports) {
