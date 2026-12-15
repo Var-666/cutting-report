@@ -22,6 +22,7 @@ from psycopg import Error as PostgresError
 from app.config import Settings
 from app.core.operations_logging import data_quality, event
 from app.database.coordination import CoordinationRepository
+from app.modules.reports.cache_policy import report_refresh_seconds
 from app.modules.reports.query_cache import QueryCache
 from app.modules.reports.snapshot_repository import ReportKey, ReportSnapshotRepository, fingerprint
 from app.modules.reports.snapshots import ReportData, ReportSnapshotService
@@ -400,7 +401,7 @@ class WeldingService:
                 if mode == 'snapshot':
                     info = self._cached_statistics(('source-info', self.source_identity()),
                         lambda: {**repo.source_info(session), 'sampled_at': datetime.now(ZoneInfo(self.settings.weld_db_timezone)).isoformat()},
-                        ttl=max(30, self.settings.report_background_refresh_seconds))
+                        ttl=report_refresh_seconds(self.settings))
                 else:
                     info = repo.source_info(session)
                 filters = query.model_dump(mode='json', exclude={'page', 'page_size', 'sort_by', 'descending'})
@@ -651,11 +652,12 @@ class WeldingService:
         homepage = WeldingQuery(start=today - timedelta(days=6), end=today, page_size=10)
         month = datetime.now(ZoneInfo(self.settings.timezone)).date().replace(day=1)
         overview = WeldingQuery(start=month, end=month.replace(day=monthrange(month.year, month.month)[1]), page_size=10)
-        today_jobs = WeldingQuery(start=today, end=today, page_size=10)
-        queries = [(homepage, 'dashboard'), (overview, 'page:daily'), (today_jobs, 'page:jobs'),
-                   (self.monthly_query(today_jobs), 'page:monthly')]
+        today_page = WeldingQuery(start=today, end=today, page_size=10)
+        queries = [(homepage, 'dashboard'), (overview, 'page:daily'),
+                   (today_page, 'page:workpieces'), (today_page, 'page:jobs'),
+                   (self.monthly_query(today_page), 'page:monthly')]
         return [(self.snapshot_service.task_payload(self._snapshot_key(query, kind)),
-                 max(30, self.settings.report_background_refresh_seconds)) for query, kind in queries]
+                 report_refresh_seconds(self.settings)) for query, kind in queries]
 
     def _cached_statistics(self, key: tuple[str, str], load: Callable[[], Any], *, use_cache: bool = True, ttl: float = 30) -> Any:
         if not use_cache:

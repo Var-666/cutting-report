@@ -13,10 +13,16 @@ const loading = shallowRef(false)
 const error = shallowRef('')
 let controller: AbortController | undefined
 let requestedRefresh = ''
-const ready = computed(() => props.report.analysis_enabled && props.report.total > 0 && !props.busy)
+const hasData = computed(() => Boolean(props.report.total || props.report.last_sample || props.report.active_count || props.report.exception_count || props.report.summary.activity.utilization !== null))
+const ready = computed(() => props.report.analysis_enabled && hasData.value && !props.busy)
 const localReading = computed(() => {
   const { summary, trend, granularity } = props.report
-  if (!summary.lot_count) return '所选区间暂无完工记录可供分析。'
+  if (!props.report.last_sample && summary.activity.utilization === null && !summary.lot_count) {
+    return '区间内无有效采集记录，历史结转任务不代表本期生产。'
+  }
+  if (!summary.lot_count) return hasData.value
+    ? `本期正常完成 ${summary.activity.completed_parts} 件零件，暂无整份原料完工记录。`
+    : '所选区间暂无生产记录可供分析。'
   const peak = Math.max(0, ...trend.map(row => row.lot_count))
   const peaks = trend.filter(row => row.lot_count === peak)
   const reading = !peak ? '' : peaks.length === 1
@@ -27,7 +33,7 @@ const localReading = computed(() => {
 })
 
 async function load(force = false) {
-  if (!props.report.analysis_enabled || !props.report.total) return
+  if (!props.report.analysis_enabled || !hasData.value) return
   controller?.abort()
   const request = new AbortController()
   controller = request
@@ -71,7 +77,7 @@ onBeforeUnmount(() => controller?.abort())
     :report-version="report.data_version" :show-metrics="false" :empty-message="localReading"
     :action-label="analysis ? '重新分析' : '生成分析'" @reload="load(Boolean(analysis))" @retry="load()">
     <template #fallback>
-      <p v-if="!report.analysis_enabled && report.total" class="profile-reading" role="status">
+      <p v-if="!report.analysis_enabled && hasData" class="profile-reading" role="status">
         {{ report.analysis_unavailable_reason || '智能分析模型尚未启用' }}。
         <RouterLink :to="{ name: 'model-usage' }">查看模型配置</RouterLink>
       </p>

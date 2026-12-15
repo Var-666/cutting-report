@@ -10,7 +10,7 @@ from app.api.workloads import analysis_requests, snapshot_requests
 from app.models.contracts import ApiEnvelope
 from app.models.report_contracts import ReportAnalysis
 from app.modules.profile_cutting.contracts import (
-    ProfileCuttingAnalysisRequest, ProfileCuttingMonthlyReport, ProfileCuttingReport, valid_period,
+    ProfileCuttingAnalysisRequest, ProfileCuttingMonthlyReport, ProfileCuttingReport, TaskStatus, valid_period,
 )
 from app.modules.profile_cutting.repository import ProfileCuttingSourceUnavailable
 from app.modules.profile_cutting.service import ProfileCuttingService
@@ -53,12 +53,13 @@ def profile_cutting_report(
     end: date,
     page: Annotated[int, Query(ge=1, le=1_000_000)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+    task_status: TaskStatus | None = None,
     refresh: bool = False,
 ) -> ApiEnvelope[ProfileCuttingReport]:
     if not valid_period(start, end):
         raise HTTPException(status_code=422, detail='请选择有效日期，查询区间最长为 366 天')
     with report_errors():
-        report = service.report(start, end, page, page_size, force=refresh)
+        report = service.report(start, end, page, page_size, task_status=task_status, force=refresh)
     return ApiEnvelope(success=True, data=report, request_id=getattr(request.state, 'request_id', ''))
 
 
@@ -83,8 +84,8 @@ async def profile_cutting_analysis(
         raise HTTPException(status_code=503, detail=reason)
     with report_errors():
         report = await snapshot_requests.run_sync(service.report, payload.start, payload.end, 1, 1, _request=request)
-    if not report.total:
-        raise HTTPException(status_code=422, detail='当前统计区间暂无可分析的完工套料')
+    if not (report.total or report.last_sample or report.task_total or report.summary.activity.utilization is not None):
+        raise HTTPException(status_code=422, detail='当前统计区间暂无可分析的生产数据')
     try:
         analysis = await analysis_requests.run_sync(
             service.analysis.generate, report, payload.data_version, payload.force, _request=request,

@@ -22,7 +22,7 @@ from app.modules.reports.snapshot_repository import fingerprint
 
 
 SCENE = 'profile_cutting'
-PROFILE_PROMPT_VERSION = f'{PROMPT_VERSION}:profile-cutting-v3'
+PROFILE_PROMPT_VERSION = f'{PROMPT_VERSION}:profile-cutting-v5'
 
 
 def analysis_context(report: ProfileCuttingReport, settings: Settings) -> dict:
@@ -37,8 +37,22 @@ def analysis_context(report: ProfileCuttingReport, settings: Settings) -> dict:
         for identifier, label, value, suffix in (
             ('F001', '完工原料份数', summary.lot_count, '份'),
             ('F002', '套料零件数', summary.part_count, '件'),
-            ('F003', '切割长度', summary.cut_length_m, '米'),
+            ('F003', '完工套料切割长度', summary.cut_length_m, '米'),
             ('F004', '开孔数', summary.hole_count, '个'),
+            ('F007', '正常完工零件', summary.activity.completed_parts, '件'),
+            ('F008', '异常完成零件', summary.activity.abnormal_parts, '件'),
+            ('F009', '异常未完成零件', summary.activity.unfinished_parts, '件'),
+            ('F010', '正常完工零件切割长度', summary.activity.part_length_m, '米'),
+            ('F011', '自动运行时长', summary.activity.running if summary.activity.utilization is not None else None, '秒'),
+            ('F012', '采集时段稼动率', summary.activity.utilization, '%'),
+            ('F013', '报警时长', summary.activity.alarm if summary.activity.alarm else None, '秒'),
+            ('F014', '急停时长', summary.activity.stopped if summary.activity.stopped else None, '秒'),
+            ('F015', '期末在制的正常套料（含历史结转）', report.active_count, '份'),
+            ('F016', '异常或待核对任务', report.exception_count, '份'),
+            ('F017', '缺少套料号或零件号的状态记录（不计件）', summary.activity.unidentified_samples, '条'),
+            ('F018', '正常完工中曾异常的零件', summary.activity.recovered_parts, '件'),
+            ('F019', '有效采集时长', round(summary.activity.observed_seconds, 2), '秒'),
+            ('F021', '日历采集覆盖率', summary.activity.coverage, '%'),
             ('F005', f'有完工记录的{unit}数', len(ranked), '个'),
         ) if value is not None
     ]
@@ -49,9 +63,13 @@ def analysis_context(report: ProfileCuttingReport, settings: Settings) -> dict:
         value = (f'{period} 时段完工 {peak.lot_count} 份' if ties == 1
                  else f'{period} 等 {ties} 个时段并列，每个时段完工 {peak.lot_count} 份')
         facts.append(dict(id='F006', label='完工最多的时段', value=value, source=source))
-    candidates = [dict(id='C_production', category='production', title='套料完工分布',
+    candidates = [dict(id='C_production', category='production', title='生产与设备运行',
                        evidence_ids=[fact['id'] for fact in facts], priority=1)]
     quality = []
+    if summary.activity.coverage is None or summary.activity.observed_seconds < summary.activity.expected_seconds:
+        quality.append('采集未覆盖整个已过日历区间，不可据此推断全天效率或停机原因。')
+    if summary.activity.unidentified_samples:
+        quality.append('缺少标识的状态记录未计入件数，不能将采样条数换算为产量。')
     if summary.review_count:
         note = f'{summary.review_count} 份套料存在缺失或冲突指标，对应数值暂缓计入零件数、切割长度或开孔数汇总'
         facts.append(dict(id='F020', label='待核对套料', value=note, source=source))

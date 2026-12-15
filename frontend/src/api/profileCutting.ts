@@ -2,8 +2,9 @@ import { request } from './client.ts'
 import type { ProfileCuttingAnalysisRequest, ProfileCuttingMonthlyReport, ProfileCuttingReport, ReportAnalysis } from './generated/types.gen'
 import { readReport, type ReportReadOptions } from './reportRequests.ts'
 
-export function getProfileCuttingReport(lineId: string, period: { start: string; end: string; page: number }, options: ReportReadOptions) {
+export function getProfileCuttingReport(lineId: string, period: { start: string; end: string; page: number; task_status?: ProfileCuttingReport['task_status'] }, options: ReportReadOptions) {
   const query = new URLSearchParams({ start: period.start, end: period.end, page: String(period.page) })
+  if (period.task_status) query.set('task_status', period.task_status)
   return readReport(`profile-cutting:${lineId}:report:${query}`, (signal, refresh) =>
     request<ProfileCuttingReport>(`/api/v1/profile-cutting/report?${query}${refresh ? '&refresh=true' : ''}`, {
       signal, headers: { 'X-Production-Line': lineId },
