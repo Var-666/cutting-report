@@ -4,6 +4,7 @@ import hashlib
 import json
 import logging
 import math
+import re
 from calendar import monthrange
 from contextlib import nullcontext
 from copy import deepcopy
@@ -146,6 +147,14 @@ def summary_values(row: dict) -> dict:
     return result
 
 
+_DATABASE_FIELD = re.compile(r'(?<![a-z0-9_])[a-z][a-z0-9]*(?:_[a-z0-9]+)+(?![a-z0-9_])', re.IGNORECASE)
+
+
+def _has_database_fields(result: dict) -> bool:
+    return any(_DATABASE_FIELD.search(text) for key in ('overview', 'features', 'alerts', 'suggestions')
+               if isinstance(text := result.get(key), str))
+
+
 class WeldingService:
     def __init__(self, settings: Settings, repository: WeldingRepository, *, snapshots: ReportSnapshotRepository | None = None,
                  coordination: CoordinationRepository | None = None,
@@ -181,11 +190,11 @@ class WeldingService:
                 return deepcopy(value[1]) if value and monotonic() - value[0] < 300 else None
         label = f'{query.start} 至 {query.end}'
         cached = self.analysis_metadata.get_analysis(key, report_type=f'welding_{kind}', report_date=label, data_version=version)
-        if cached and cached.get('status') == 'success' and cached.get('mode') == 'model':
+        if cached and cached.get('status') == 'success' and cached.get('mode') == 'model' and not _has_database_fields(cached):
             return {**cached, 'cached': True}
         if historical:
             cached = self.analysis_metadata.get_reusable_analysis(self._analysis_scope(kind, query))
-            if cached:
+            if cached and not _has_database_fields(cached):
                 return {**cached, 'cached': True,
                     'cache_note': '沿用同一焊接报表范围的历史成功分析；分析依据为原生成时的数据，请结合本次报表核对。'}
         return None

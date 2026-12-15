@@ -10,6 +10,7 @@ from app.models.analysis_brief import AnalysisBrief, BriefInput
 from app.modules.reports.analysis.display import analysis_sentences, strip_analysis_fact_ids
 
 
+_CLOCK_TIME = re.compile(r'(?<!\d)(\d{1,2})\s*[:：]\s*(\d{2})(?!\d)')
 _REPORT_TABLE_VALUE = re.compile(r'\d\s*(?:[%％]|米|项|件|条|小时|分钟|秒|kWh|Nm³)|\d+:\d{2}')
 
 
@@ -71,6 +72,10 @@ def validate_brief(content: object, context: dict) -> dict:
             raise ValueError(f'正文引用的事实不存在：{identifier[:32]}')
         return str(facts[identifier]['value'])
 
+    observed_hours = None
+    if context['scope'].get('report_type') == 'profile_cutting':
+        observed_hours = {row['period'] for table in context['tables'] for row in table['rows']}
+
     result = draft.model_dump(exclude={'findings'})
     for item in [result, *findings, *result['actions']]:
         for key in ('headline', 'summary', 'title', 'detail'):
@@ -82,6 +87,10 @@ def validate_brief(content: object, context: dict) -> dict:
             text = strip_analysis_fact_ids(text)
             if not text:
                 raise ValueError('分析结论或正文为空')
+            if observed_hours is not None and any(
+                f'{int(hour):02d}:{minute}' not in observed_hours for hour, minute in _CLOCK_TIME.findall(text)
+            ):
+                raise ValueError('分析包含报表中未列出的完工时段，请引用表内时段或{{F006}}')
             item[key] = text
     return AnalysisBrief(**result, findings=findings,
                          scope=context['scope'], data_quality=context['data_quality']).model_dump()
