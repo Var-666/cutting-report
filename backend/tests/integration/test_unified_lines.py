@@ -249,7 +249,7 @@ def test_fresh_example_bootstraps_explicit_demo_without_legacy_config(postgres_s
     runtime = build_domain_runtime(state_settings(cfg,postgres_state), role='web')
     context = current_services(runtime)
     assert context.settings.effective_data_source_mode == 'demo'
-    assert set(context.lines) == {'Cutter01', 'Cutter02', 'welding'}
+    assert set(context.lines) == {'Cutter01', 'Cutter02', 'Cutter03', 'welding'}
     assert context.lines['Cutter01'].cutting().query_service.repository.client is None
     assert not context.lines['welding'].config.enabled
 

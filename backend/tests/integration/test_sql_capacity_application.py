@@ -319,7 +319,7 @@ def test_report_boundaries_preserve_cancellation_capacity_and_total_timeout(monk
     def fail(*args, **kwargs): raise error
     settings = cutting_settings()
     device = make_device_runtime(settings=settings, report_provider=SimpleNamespace(snapshot_service=None),
-                 pipeline=make_pipeline_stub(query_service=SimpleNamespace(fetch_equipment_data=fail), energy_period_service=SimpleNamespace(get_monthly_range=fail), range_service=SimpleNamespace(leadership=fail, equipment=fail)))
+                 pipeline=make_pipeline_stub(query_service=SimpleNamespace(fetch_equipment_data=fail), energy_period_service=SimpleNamespace(get_monthly_range=fail), range_service=SimpleNamespace(leadership_with_comparison=fail, equipment=fail)))
     day = date(2026, 11, 3)
     module, handler, args = {
         'equipment': (equipment, equipment.get_equipment_report, dict(report_date=day, refresh=False)),

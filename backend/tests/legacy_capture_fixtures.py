@@ -1,9 +1,8 @@
-"""Known P2 supervisor bytes, not the current supervisor or a new accepted hash."""
+"""Known P2 sources matching the deployed hashes, independent of current settings."""
 from pathlib import Path
 from shutil import copyfile
 
-# backend/app/docker_runtime.py at 1260646f885984deecee092247a67fae8482b580.
-# SHA-256 bc7d3b1aaaaab508608c01916d1bf8cb5b9079b7bb7d2d98ddd2cad8990a6a3d.
+# backend/app/config.py and docker_runtime.py at 1260646f885984deecee092247a67fae8482b580.
 P2_FIXTURES = Path(__file__).parent / 'fixtures/p2'
 
 
