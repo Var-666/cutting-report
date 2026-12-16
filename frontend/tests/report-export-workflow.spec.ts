@@ -54,6 +54,7 @@ test('leaving during report creation prevents late navigation without showing an
   const { state, wrapper, router } = await mountExport()
   const pending = state.exportReport(form)
   expect(state.exporting.value).toBe(true)
+  await flushPromises()
   wrapper.unmount()
   if (!finish) throw new Error('Report creation did not start')
   finish(Response.json({ success: true, data: { report_id: 'late-report' } }))

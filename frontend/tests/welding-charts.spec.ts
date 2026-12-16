@@ -27,16 +27,17 @@ beforeEach(() => {
   setPlatformAPI({ measureText: text => ({ width: text.length * 8 }) })
 })
 afterEach(() => {
+  vi.unstubAllGlobals()
   vi.mocked(init).mockClear()
   localStorage.clear()
 })
 
 function stubResizeObserver() {
-  const observers: { notify: () => void; observe: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn> }[] = []
+  const observers: { notify: (entries?: Partial<ResizeObserverEntry>[]) => void; observe: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn> }[] = []
   vi.stubGlobal('ResizeObserver', class {
     observe = vi.fn()
     disconnect = vi.fn()
-    constructor(notify: () => void) { observers.push({ notify, observe: this.observe, disconnect: this.disconnect }) }
+    constructor(notify: (entries?: Partial<ResizeObserverEntry>[]) => void) { observers.push({ notify, observe: this.observe, disconnect: this.disconnect }) }
   })
   return observers
 }
@@ -62,6 +63,30 @@ function mountChart() {
   return { wrapper, theme, observers, chart: vi.mocked(init).mock.results[0].value }
 }
 
+test('a chart below the viewport initializes with the latest series only on approach', async () => {
+  stubResizeObserver()
+  let notify!: (entries: { isIntersecting: boolean; time: number }[]) => void
+  const disconnect = vi.fn()
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(callback: typeof notify) { notify = callback }
+    observe() {}
+    disconnect = disconnect
+  })
+  const wrapper = mount(WeldingChart, {
+    props: { option: trend('2026-09', 12, 2), label: '月度趋势' },
+    global: { plugins: [createPinia()] },
+  })
+  await wrapper.vm.$nextTick()
+  notify([{ isIntersecting: false, time: 1 }])
+  await wrapper.setProps({ option: trend('2026-10', 22, 3) })
+  expect(init).not.toHaveBeenCalled()
+  notify([{ isIntersecting: true, time: 2 }])
+  await wrapper.vm.$nextTick()
+  expect(init).toHaveBeenCalledOnce()
+  expect(vi.mocked(init).mock.results[0].value.getOption().series[0].data).toEqual([22])
+  expect(disconnect).toHaveBeenCalledOnce()
+})
+
 test('updating data preserves legend selection and the observed SVG chart instance', async () => {
   const { wrapper, observers, chart } = mountChart()
   expect(init).toHaveBeenCalledWith(wrapper.element, undefined, { renderer: 'svg' })
@@ -71,6 +96,13 @@ test('updating data preserves legend selection and the observed SVG chart instan
   const option = chart.getOption()
   expect(option).toMatchObject({ series: [{ data: [22] }, { data: [3] }], legend: [{ selected: { 焊接件数: false } }] })
   const resize = vi.spyOn(chart, 'resize')
+  const notifySize = (width: number) => observers[0].notify([{ contentRect: new DOMRectReadOnly(0, 0, width, 280) }])
+  notifySize(600)
+  notifySize(0)
+  expect(resize).not.toHaveBeenCalled()
+  notifySize(780)
+  expect(resize).toHaveBeenCalledOnce()
+  resize.mockClear()
   observers[0].notify()
   expect(resize).toHaveBeenCalledOnce()
 })

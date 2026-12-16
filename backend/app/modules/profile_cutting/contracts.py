@@ -25,12 +25,61 @@ class ProfileCuttingLot(BaseModel):
     needs_review: bool
 
 
+class ProfileActivity(BaseModel):
+    completed_parts: int
+    abnormal_parts: int
+    unfinished_parts: int
+    part_length_m: float | None
+    running: float
+    idle: float
+    paused: float
+    alarm: float
+    stopped: float
+    powered: float
+    utilization: float | None
+    observed_seconds: float
+    expected_seconds: float
+    coverage: float | None
+    unidentified_samples: int
+    recovered_parts: int
+
+
+class MachineSpan(BaseModel):
+    device: str
+    start: datetime
+    end: datetime
+    state: int
+
+
+TaskStatus = Literal['active', 'completed', 'exception']
+
+
+class ProfileTask(BaseModel):
+    last_seen: datetime
+    carried: bool
+    lot_no: str
+    task_names: list[str]
+    ship_no: str | None
+    ship_name: str | None
+    section_no: str | None
+    started_at: datetime | None
+    completed_at: datetime | None
+    part_count: int | None
+    completed_parts: int | None
+    cut_length_m: float | None
+    hole_count: int | None
+    period_parts: int
+    status: TaskStatus
+    needs_review: bool
+
+
 class ProfileCuttingSummary(BaseModel):
     lot_count: int
     part_count: int | None
     cut_length_m: float | None
     hole_count: int | None
     review_count: int
+    activity: ProfileActivity
 
 
 class ProfileCuttingBucket(ProfileCuttingSummary):
@@ -54,6 +103,13 @@ class ProfileCuttingAnalysisRequest(ProfileCuttingPeriod):
 
 
 class ProfileCuttingReport(Page[ProfileCuttingLot]):
+    timeline: list[MachineSpan]
+    tasks: list[ProfileTask]
+    task_total: int
+    active_count: int
+    exception_count: int
+    task_status: TaskStatus | None
+    last_sample: datetime | None
     start: date
     end: date
     summary: ProfileCuttingSummary

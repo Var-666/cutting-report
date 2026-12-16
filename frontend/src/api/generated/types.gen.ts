@@ -5601,6 +5601,28 @@ export type MachineResult = {
 };
 
 /**
+ * MachineSpan
+ */
+export type MachineSpan = {
+    /**
+     * Device
+     */
+    device: string;
+    /**
+     * Start
+     */
+    start: string;
+    /**
+     * End
+     */
+    end: string;
+    /**
+     * State
+     */
+    state: number;
+};
+
+/**
  * MachineTime
  */
 export type MachineTime = {
@@ -6549,6 +6571,76 @@ export type ProductionLineInstance = {
 };
 
 /**
+ * ProfileActivity
+ */
+export type ProfileActivity = {
+    /**
+     * Completed Parts
+     */
+    completed_parts: number;
+    /**
+     * Abnormal Parts
+     */
+    abnormal_parts: number;
+    /**
+     * Unfinished Parts
+     */
+    unfinished_parts: number;
+    /**
+     * Part Length M
+     */
+    part_length_m: number | null;
+    /**
+     * Running
+     */
+    running: number;
+    /**
+     * Idle
+     */
+    idle: number;
+    /**
+     * Paused
+     */
+    paused: number;
+    /**
+     * Alarm
+     */
+    alarm: number;
+    /**
+     * Stopped
+     */
+    stopped: number;
+    /**
+     * Powered
+     */
+    powered: number;
+    /**
+     * Utilization
+     */
+    utilization: number | null;
+    /**
+     * Observed Seconds
+     */
+    observed_seconds: number;
+    /**
+     * Expected Seconds
+     */
+    expected_seconds: number;
+    /**
+     * Coverage
+     */
+    coverage: number | null;
+    /**
+     * Unidentified Samples
+     */
+    unidentified_samples: number;
+    /**
+     * Recovered Parts
+     */
+    recovered_parts: number;
+};
+
+/**
  * ProfileCuttingAnalysisRequest
  */
 export type ProfileCuttingAnalysisRequest = {
@@ -6594,6 +6686,7 @@ export type ProfileCuttingBucket = {
      * Review Count
      */
     review_count: number;
+    activity: ProfileActivity;
     /**
      * Period
      */
@@ -6691,6 +6784,34 @@ export type ProfileCuttingReport = {
      */
     page_size: number;
     /**
+     * Timeline
+     */
+    timeline: Array<MachineSpan>;
+    /**
+     * Tasks
+     */
+    tasks: Array<ProfileTask>;
+    /**
+     * Task Total
+     */
+    task_total: number;
+    /**
+     * Active Count
+     */
+    active_count: number;
+    /**
+     * Exception Count
+     */
+    exception_count: number;
+    /**
+     * Task Status
+     */
+    task_status: 'active' | 'completed' | 'exception' | null;
+    /**
+     * Last Sample
+     */
+    last_sample: string | null;
+    /**
      * Start
      */
     start: string;
@@ -6746,6 +6867,77 @@ export type ProfileCuttingSummary = {
      * Review Count
      */
     review_count: number;
+    activity: ProfileActivity;
+};
+
+/**
+ * ProfileTask
+ */
+export type ProfileTask = {
+    /**
+     * Last Seen
+     */
+    last_seen: string;
+    /**
+     * Carried
+     */
+    carried: boolean;
+    /**
+     * Lot No
+     */
+    lot_no: string;
+    /**
+     * Task Names
+     */
+    task_names: Array<string>;
+    /**
+     * Ship No
+     */
+    ship_no: string | null;
+    /**
+     * Ship Name
+     */
+    ship_name: string | null;
+    /**
+     * Section No
+     */
+    section_no: string | null;
+    /**
+     * Started At
+     */
+    started_at: string | null;
+    /**
+     * Completed At
+     */
+    completed_at: string | null;
+    /**
+     * Part Count
+     */
+    part_count: number | null;
+    /**
+     * Completed Parts
+     */
+    completed_parts: number | null;
+    /**
+     * Cut Length M
+     */
+    cut_length_m: number | null;
+    /**
+     * Hole Count
+     */
+    hole_count: number | null;
+    /**
+     * Period Parts
+     */
+    period_parts: number;
+    /**
+     * Status
+     */
+    status: 'active' | 'completed' | 'exception';
+    /**
+     * Needs Review
+     */
+    needs_review: boolean;
 };
 
 /**
@@ -11060,6 +11252,10 @@ export type ProfileCuttingReportApiV1ProfileCuttingReportGetData = {
          * Page Size
          */
         page_size?: number;
+        /**
+         * Task Status
+         */
+        task_status?: 'active' | 'completed' | 'exception' | null;
         /**
          * Refresh
          */

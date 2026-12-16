@@ -35,7 +35,7 @@ function expectRequest(path: string, params: Record<string, string>) {
 enableAutoUnmount(afterEach)
 beforeEach(() => {
   vi.resetAllMocks()
-  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
   vi.setSystemTime(new Date(`${today}T01:00:00Z`))
   setDeviceCatalog({ default_device_id: 'Cutter01', items: [cuttingLine('Cutter01')] })
   requests.length = 0

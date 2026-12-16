@@ -29,11 +29,8 @@ export function reportThemeVariables(theme: NonNullable<GlobalTheme['common']>) 
     // Light mode follows the report design. Dark mode uses the current theme surfaces and accents.
     '--analysis-surface': 'rgb(var(--container-bg-color))',
     '--analysis-panel-bg': 'light-dark(#f4f6fa, color-mix(in srgb, var(--analysis-surface) 55%, rgb(var(--layout-bg-color))))',
-    '--analysis-border': 'light-dark(#d0d7e3, var(--theme-border-color))',
     '--analysis-accent': 'light-dark(color-mix(in srgb, #2f54eb 82%, rgb(var(--info-color))), rgb(var(--info-color)))',
-    '--analysis-hero-start': 'light-dark(#e6edff, color-mix(in srgb, var(--analysis-accent) 18%, var(--analysis-surface)))',
-    '--analysis-hero-end': 'light-dark(#f7f9ff, var(--analysis-surface))',
-    '--analysis-shadow': '0 1px 4px light-dark(rgb(60 70 120 / .12), rgb(0 0 0 / .24))',
+    '--analysis-summary-bg': 'color-mix(in srgb, var(--analysis-accent) 6%, var(--analysis-surface))',
     '--analysis-error-accent': 'light-dark(#d92d20, rgb(var(--error-color)))',
     '--analysis-error-ink': 'light-dark(#fff, #17191f)',
     '--analysis-warning-accent': 'light-dark(#f79009, rgb(var(--warning-color)))',

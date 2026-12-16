@@ -25,6 +25,14 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (/\/src\/(?:api\/reportDates|utils\/dateDisplay|composables\/useReportLifecycle)\.ts$/.test(id)) return 'report-common'
+          if (/\/node_modules\/(?:@vue\/(?:runtime-core|runtime-dom|reactivity|shared)|vue|vue-router|pinia)\//.test(id)) return 'vue-runtime'
+        },
+      },
+    },
   },
 })
 

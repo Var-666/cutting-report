@@ -2,9 +2,9 @@
 
 import assert from 'node:assert/strict'
 import { flushPromises, mount } from '@vue/test-utils'
-import { afterEach, test, vi } from 'vitest'
+import { afterEach, onTestFinished, test, vi } from 'vitest'
 import type { TestContext } from 'vitest'
-import { ref } from 'vue'
+import { effectScope, nextTick, ref } from 'vue'
 import AppDatePicker from '../src/components/AppDatePicker.vue'
 import DispatchHistoryTrend from '../src/components/dispatch/DispatchHistoryTrend.vue'
 import type { CuttingDispatch, DispatchTrend } from '../src/api/generated/types.gen'
@@ -43,7 +43,11 @@ const response = (data: unknown) => Response.json({ success: true, data })
 function state() {
   const pageActive = ref(true)
   const busy = ref(false)
-  return { ...useCuttingDispatchHistory({ pageActive, isBusy: () => busy.value }), pageActive, busy }
+  const scope = effectScope()
+  onTestFinished(() => scope.stop())
+  const state = scope.run(() => useCuttingDispatchHistory({ pageActive, isBusy: () => busy.value }))
+  assert.ok(state)
+  return { ...state, pageActive, busy }
 }
 function dataFor(url: URL) {
   const query = url.searchParams
@@ -321,7 +325,7 @@ test('visible history and trend refresh silently once per tick, preserving filte
     return response(dataFor(url))
   }
   page.historyPage.value = 2
-  page.startHistoryPolling(); page.startHistoryPolling()
+  page.startHistoryPolling(); page.startHistoryPolling(); await nextTick()
   assert.equal(vi.getTimerCount(),1)
   const tick = () => vi.advanceTimersByTimeAsync(5000)
   await tick()
@@ -331,7 +335,7 @@ test('visible history and trend refresh silently once per tick, preserving filte
   hidden.mockReturnValue(true); await tick(); assert.equal(calls.length,2)
   hidden.mockReturnValue(false); page.busy.value=true; await tick(); assert.equal(calls.length,2)
   page.busy.value=false
-  page.pauseHistory(); assert.equal(vi.getTimerCount(),0)
+  page.pauseHistory(); await nextTick(); assert.equal(vi.getTimerCount(),0)
 })
 
 test('trend date selector exposes separate completed counts including days with only completions', t => {

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { test } from 'vitest'
+import { test, vi } from 'vitest'
 import { deferred } from './type-fixtures'
 import { createReportCache } from '../src/api/reportCache.ts'
 import { recentTwelveMonthStart, reportToday } from '../src/api/reportDates.ts'
@@ -8,7 +8,8 @@ import { createActivationBinding, createActivationTimer } from '../src/utils/act
 test('server expiry bounds every statistics browser cache', async () => {
   let now = Date.parse('2026-11-19T02:00:00Z')
   let calls = 0
-  const cache = createReportCache({ now: () => now })
+  vi.spyOn(Date, 'now').mockImplementation(() => now)
+  const cache = createReportCache()
   const load = async () => ({ meta: { report_data: { expires_at: '2026-11-19T02:00:30Z', stale: false } }, count: ++calls })
   await cache.read('statistics', load, { ttl: 300000 })
   now += 29999
@@ -25,6 +26,30 @@ test('preparing, stale, refreshing and failed statistics cannot become five-minu
     await cache.read(flag, load, { ttl: 300000 })
     assert.equal((await cache.read(flag, load, { ttl: 300000 })).count, 2, flag)
   }
+})
+
+test('expired previews are scoped, marked stale and replaced by one shared read', async () => {
+  let now = 0
+  vi.spyOn(Date, 'now').mockImplementation(() => now)
+  const cache = createReportCache()
+  const first = { count: 1, meta: { report_data: { stale: false } } }
+  const pending = deferred<typeof first>()
+  const shown: (typeof first)[] = []
+  const options = { ttl: 100, cacheScope: 'a', onCached: (row: typeof first) => shown.push(row) }
+  await cache.read('day', async () => first, options)
+  now = 101
+  const preload = cache.read('day', () => pending.promise, { ttl: 100, cacheScope: 'a' })
+  const page = cache.read('day', () => assert.fail('duplicate'), options)
+  assert.deepEqual(shown, [{ count: 1, meta: { report_data: { stale: true } } }])
+  assert.equal(first.meta.report_data.stale, false)
+  await cache.read('day', async () => first, { ...options, cacheScope: 'b' })
+  await cache.read('other', async () => first, options)
+  pending.resolve({ ...first, count: 2 })
+  assert.equal((await page).count, 2)
+  assert.equal((await preload).count, 2)
+  now += 201
+  await cache.read('day', async () => first, options)
+  assert.equal(shown.length, 1)
 })
 
 test('shared business caches do not change with the selected production line', async () => {
@@ -48,7 +73,8 @@ test('recent twelve-month window includes the selected month and previous eleven
 test('shares inflight requests and cached data, separates keys and expires results', async () => {
   let now = 0
   let calls = 0
-  const cache = createReportCache({ now: () => now })
+  vi.spyOn(Date, 'now').mockImplementation(() => now)
+  const cache = createReportCache()
   const data = deferred<{ count: number }>()
   const load = () => { calls++; return data.promise }
   const a = cache.read('a', load, { ttl: 10 })
@@ -196,4 +222,31 @@ test('failed requests can be retried and cache size is bounded', async () => {
   await cache.read('b', async () => 2)
   await cache.read('c', async () => 3)
   assert.equal(await cache.read('a', async () => 4), 4)
+})
+
+test('invalidating a report group matches complete key segments across scopes', async () => {
+  const cache = createReportCache()
+  const files = ['cutting', 'files', 'project:1']
+  const history = ['cutting', 'files-history', 'project:1']
+  for (const cacheScope of ['one', 'two']) {
+    await cache.read(files, async () => 'old', { cacheScope })
+    await cache.read(history, async () => 'history', { cacheScope })
+  }
+  cache.invalidate('cutting', 'files')
+  for (const cacheScope of ['one', 'two']) {
+    assert.equal(await cache.read(files, async () => 'fresh', { cacheScope }), 'fresh')
+    assert.equal(await cache.read(history, () => assert.fail('unrelated group evicted'), { cacheScope }), 'history')
+  }
+})
+
+test('a write invalidates pending reads and late replies cannot overwrite the new result', async () => {
+  const cache = createReportCache()
+  const key = ['workshop', 'range', 'today']
+  const stale = deferred<string>()
+  const rejected = assert.rejects(cache.read(key, () => stale.promise), { name: 'AbortError' })
+  cache.invalidate('workshop')
+  assert.equal(await cache.read(key, async () => 'confirmed'), 'confirmed')
+  stale.resolve('pending')
+  await rejected
+  assert.equal(await cache.read(key, () => assert.fail('unexpected reload')), 'confirmed')
 })

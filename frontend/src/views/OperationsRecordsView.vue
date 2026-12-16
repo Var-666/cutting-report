@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useQuery } from '@tanstack/vue-query'
+import { queryClient } from '../api/queryClient'
 import { reportAsyncError } from '../api/browserObservations.ts'
 
 import { computed, reactive, shallowRef, watch, onBeforeUnmount } from 'vue'
@@ -23,9 +25,7 @@ const cursors = shallowRef<(string | null)[]>([null])
 const logIndex = shallowRef(0)
 const incidentId = shallowRef<string | null>(null)
 const selectedLog = shallowRef<LogRecord | null>(null)
-const error = shallowRef('')
-const loading = shallowRef(false)
-let controller: AbortController | null = null
+const routeError = shallowRef('')
 const exportRequest = shallowRef<AbortController | null>(null)
 const exportFeedback = shallowRef<{ type: 'info' | 'warning' | 'error'; text: string } | null>(null)
 const draft = reactive<LogQuery & IncidentQuery>({})
@@ -131,27 +131,28 @@ function apply(value: [number, number] | null = range.value) {
   return true
 }
 
-async function load(target: number) {
-  controller?.abort()
-  const active = new AbortController()
-  controller = active
-  const modeAtStart = mode
-  loading.value = true
-  error.value = ''
-  try {
-    if (modeAtStart === 'logs') {
-      const page = await operations.logs({ ...applied.value, limit: 10, cursor: cursors.value[target - 1] }, active.signal)
-      if (active.signal.aborted) return
-      logPage.value = page
-      logIndex.value = target - 1
-      cursors.value = [...cursors.value.slice(0, target), ...(page.next_cursor ? [page.next_cursor] : [])]
-    } else {
-      const page = await operations.incidents({ ...applied.value, page: target, page_size: 10 }, active.signal)
-      if (!active.signal.aborted) incidentPage.value = page
-    }
-  } catch (caught) {
-    if (!active.signal.aborted) error.value = String(caught)
-  } finally { if (controller === active) loading.value = false }
+const target = shallowRef(1)
+const { data, error: readError, isFetching: loading, refetch } = useQuery({
+  queryKey: computed(() => ['operations', mode, applied.value, target.value, cursors.value[target.value - 1]]),
+  enabled: false,
+  queryFn: async ({ signal }) => {
+    const index = target.value - 1
+    if (isLogs.value) return { index, logs: await operations.logs({ ...applied.value, limit: 10, cursor: cursors.value[index] }, signal) }
+    return { incidents: await operations.incidents({ ...applied.value, page: target.value, page_size: 10 }, signal) }
+  },
+}, queryClient)
+const error = computed(() => routeError.value || readError.value?.message)
+watch(data, result => {
+  if (result?.logs) {
+    logPage.value = result.logs
+    logIndex.value = result.index
+    cursors.value = [...cursors.value.slice(0, result.index + 1), ...(result.logs.next_cursor ? [result.logs.next_cursor] : [])]
+  } else if (result?.incidents) incidentPage.value = result.incidents
+})
+function load(page: number) {
+  routeError.value = ''
+  target.value = page
+  return refetch()
 }
 
 function refresh() {
@@ -222,11 +223,10 @@ watch(() => [mode, route.fullPath], () => {
   const end = typeof route.query.end === 'string' ? Date.parse(route.query.end) : NaN
   range.value = Number.isFinite(start) && Number.isFinite(end) ? [start, end] : null
   incidentId.value = !isLogs.value && typeof route.query.incident === 'string' ? route.query.incident : null
-  if (!apply()) error.value = filterError.value
+  if (!apply()) routeError.value = filterError.value
 }, { immediate: true })
 
 onBeforeUnmount(() => {
-  controller?.abort()
   exportRequest.value?.abort()
 })
 </script>

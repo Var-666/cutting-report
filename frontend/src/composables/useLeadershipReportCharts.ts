@@ -10,6 +10,7 @@ import { init, use } from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
 import ReportTrendPanel from '../components/ReportTrendPanel.vue'
 import { createReportChartGrid } from '../utils/reportChartTheme'
+import { useReportChartResize } from './useReportChartResize'
 import { useReportChartTheme } from './useReportChartTheme'
 
 export function useLeadershipReportCharts({ report, monthlyReport, dailyChartRecords, monthlyRecords, chartType, pageActive, roundNumber, formatLength }: {
@@ -29,8 +30,10 @@ export function useLeadershipReportCharts({ report, monthlyReport, dailyChartRec
   const monthlyPanel = ref<InstanceType<typeof ReportTrendPanel> | null>(null)
   let dailyChart: ECharts | null = null
   let monthlyChart: ECharts | null = null
-  let resizeListening = false
-  let chartResizeObserver: ResizeObserver | undefined
+  const resize = useReportChartResize(
+    () => [dailyPanel.value?.getChartElement(), monthlyPanel.value?.getChartElement()],
+    () => pageActive.value ? [dailyChart, monthlyChart] : [],
+  )
 
   function applyChartType(series: TrendSeries): TrendSeries {
     if (chartType.value === 'bar_line') return series
@@ -97,13 +100,6 @@ export function useLeadershipReportCharts({ report, monthlyReport, dailyChartRec
     }
   }
 
-  function resizeCharts() {
-    if (pageActive.value) {
-      dailyChart?.resize()
-      monthlyChart?.resize()
-    }
-  }
-
   function disposeCharts() {
     dailyChart?.dispose()
     monthlyChart?.dispose()
@@ -111,26 +107,7 @@ export function useLeadershipReportCharts({ report, monthlyReport, dailyChartRec
     monthlyChart = null
   }
 
-  function startResizeListening() {
-    if (resizeListening) return
-    resizeListening = true
-    window.addEventListener('resize', resizeCharts)
-    chartResizeObserver = new ResizeObserver(resizeCharts)
-    for (const panel of [dailyPanel, monthlyPanel]) {
-      const element = panel.value?.getChartElement()
-      if (element) chartResizeObserver.observe(element)
-    }
-  }
-
-  function stopResizeListening() {
-    if (!resizeListening) return
-    resizeListening = false
-    window.removeEventListener('resize', resizeCharts)
-    chartResizeObserver?.disconnect()
-    chartResizeObserver = undefined
-  }
-
   function chartsMissing() { return !dailyChart || Boolean(monthlyReport.value && !monthlyChart) }
 
-  return { dailyPanel, monthlyPanel, renderCharts, resizeCharts, disposeCharts, startResizeListening, stopResizeListening, chartsMissing }
+  return { dailyPanel, monthlyPanel, renderCharts, disposeCharts, ...resize, chartsMissing }
 }

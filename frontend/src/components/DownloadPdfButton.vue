@@ -1,31 +1,29 @@
 <script setup lang="ts">
 import { toError } from '../utils/errors'
 
-import { onBeforeUnmount, onDeactivated, ref } from 'vue'
+import { computed, onBeforeUnmount, onDeactivated, ref, shallowRef } from 'vue'
 import { downloadReportPdf } from '../api/reportExport.ts'
 
 const props = defineProps({ reportId: { type: String, required: true }, compact: Boolean })
-const loading = ref(false)
+const controller = shallowRef<AbortController>()
+const loading = computed(() => !!controller.value)
 const error = ref('')
-let controller: AbortController | undefined
 
 async function download() {
   if (loading.value) return
-  loading.value = true
   error.value = ''
-  controller = new AbortController()
+  controller.value = new AbortController()
   try {
-    await downloadReportPdf(props.reportId, { signal: controller.signal })
+    await downloadReportPdf(props.reportId, { signal: controller.value.signal })
   } catch (caught) {
     const exception = toError(caught)
     if (exception.name !== 'AbortError') error.value = `${exception.message}。可重试 PDF，或下载已归档的 HTML。`
   } finally {
-    loading.value = false
-    controller = undefined
+    controller.value = undefined
   }
 }
-onDeactivated(() => controller?.abort())
-onBeforeUnmount(() => controller?.abort())
+onDeactivated(() => controller.value?.abort())
+onBeforeUnmount(() => controller.value?.abort())
 </script>
 
 <template>

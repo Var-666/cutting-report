@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { reportAsyncError } from '../api/browserObservations.ts'
+import { hashKey, useQuery } from '@tanstack/vue-query'
+import { reportAsyncError } from '../api/browserObservations'
+import { queryClient } from '../api/queryClient'
 
 import type { EChartsType as ECharts } from 'echarts/core'
 import type { EChartsOption } from 'echarts'
 import type { UsageReport } from '../types/usage'
 
-import { toError } from '../utils/errors'
 import { NAlert, NButton, NCard, NStatistic } from 'naive-ui'
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, watch, onBeforeUnmount, shallowRef, reactive, ref } from 'vue'
 import { BarChart, LineChart } from 'echarts/charts'
 import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
 import { init, use } from 'echarts/core'
@@ -27,9 +28,15 @@ use([BarChart, LineChart, GridComponent, LegendComponent, TooltipComponent, Canv
 const today = reportToday()
 const draft = reactive({ startDate: `${today.slice(0, 7)}-01`, endDate: today, scene: '', granularity: 'day' })
 const applied = ref({ ...draft })
-const report = ref<UsageReport | null>(null)
-const loading = ref(false)
-const error = ref('')
+const report = shallowRef<UsageReport>()
+const validation = ref('')
+const { data, isFetching: loading, error: failure, refetch } = useQuery({
+  queryKey: ['model-usage', applied],
+  queryFn: ({ signal }) => getLlmUsageReport(applied.value, { signal }),
+}, queryClient)
+const error = computed(() => validation.value || failure.value?.message)
+watch(data, value => { if (value) report.value = value }, { immediate: true })
+watch(report, drawChart, { flush: 'post' })
 const chartElement = ref<HTMLElement | null>(null)
 const scenes: Record<string, string> = { leadership: '领导报表', workshop: '车间报表', equipment: '设备报表', alarm: '告警分析', custom: '自定义报表', welding: '焊接分析', profile_cutting: '型材切割分析', other: '其他调用' }
 const formatter = new Intl.NumberFormat('zh-CN')
@@ -37,9 +44,6 @@ const summary = computed(() => report.value?.summary)
 const series = computed(() => (report.value?.series || []).filter(row => row.call_count !== null && row.call_count > 0))
 const periods = computed(() => [...series.value].reverse())
 const missingCount = computed(() => summary.value ? summary.value.call_count - summary.value.metered_count : 0)
-let controller: AbortController | null = null
-let sequence = 0
-let disposed = false
 let chart: ECharts | null = null
 let observer: ResizeObserver | null = null
 const chartTheme = useReportChartTheme(() => { disposeChart(); drawChart() })
@@ -78,7 +82,7 @@ function preset(value: string) {
 
 function drawChart() {
   if (!series.value.length) { disposeChart(); return }
-  if (disposed || !chartElement.value || !report.value) return
+  if (!chartElement.value || !report.value) return
   if (!chart) {
     chart = init(chartElement.value, chartTheme.darkMode.value ? 'dark' : undefined)
     observer = new ResizeObserver(() => chart?.resize())
@@ -103,52 +107,30 @@ function drawChart() {
   }, true)
 }
 
-async function load() {
-  const current = ++sequence
-  controller?.abort()
-  controller = new AbortController()
-  loading.value = true
-  error.value = ''
-  try {
-    const result = await getLlmUsageReport({ ...applied.value }, { signal: controller.signal })
-    if (disposed || current !== sequence) return
-    report.value = result
-    await nextTick()
-    drawChart()
-  } catch (caught) {
-    const exception = toError(caught)
-    if (!disposed && current === sequence && exception.name !== 'AbortError') error.value = exception.message || '模型用量读取失败'
-  } finally {
-    if (!disposed && current === sequence) loading.value = false
-  }
+function load(values = applied.value) {
+  validation.value = ''
+  if (hashKey([values]) === hashKey([applied.value])) refetch().catch(reportAsyncError)
+  else applied.value = values
 }
 
 function query() {
   if (!draft.startDate || !draft.endDate || draft.endDate < draft.startDate) {
-    error.value = '请选择有效的开始和结束日期'
+    validation.value = '请选择有效的开始和结束日期'
     return
   }
   if ((Date.parse(draft.endDate) - Date.parse(draft.startDate)) / 86400000 >= 366) {
-    error.value = '统计区间最长 366 天'
+    validation.value = '统计区间最长 366 天'
     return
   }
-  applied.value = { ...draft }
-  load().catch(reportAsyncError)
+  load({ ...draft })
 }
 
 function changeGranularity(value: string) {
   draft.granularity = value
-  applied.value = { ...applied.value, granularity: value }
-  load().catch(reportAsyncError)
+  load({ ...applied.value, granularity: value })
 }
 
-onMounted(() => { load().catch(reportAsyncError) })
-onBeforeUnmount(() => {
-  disposed = true
-  sequence += 1
-  controller?.abort()
-  disposeChart()
-})
+onBeforeUnmount(disposeChart)
 const periodTableColumns = [
   { key: 'c0', title: '统计周期', width: 152, align: 'left', fixed: 'left' },
   { key: 'c1', title: '请求次数', width: 104, align: 'right' },

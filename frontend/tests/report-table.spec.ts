@@ -5,7 +5,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import type { DataTableBaseColumn } from 'naive-ui'
 import { NDataTable, NPagination } from 'naive-ui'
 import { afterEach, expect, test, vi } from 'vitest'
-import { h } from 'vue'
+import { h, ref } from 'vue'
 import AppReportTable from '../src/components/AppReportTable.vue'
 import WeldingTable from '../src/components/WeldingTable.vue'
 import type { WeldingJobRow } from '../src/types/welding'
@@ -171,6 +171,37 @@ test('fitting caps text, reserves controls and preserves user resizing across up
   expect(table.props('scrollX')).toBe(1200)
   wrapper.unmount()
   expect(observer.disconnect).toHaveBeenCalledOnce()
+})
+
+test('only changed cell content needs a new intrinsic width measurement', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  const getStyle = window.getComputedStyle
+  vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => {
+    const style = getStyle(element, pseudo)
+    return element.matches('td,th') ? Object.assign(style, { paddingLeft: '10px', paddingRight: '10px' }) : style
+  })
+  const label = ref('short')
+  const measured: string[] = []
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    if (this.textContent === label.value) measured.push(label.value)
+    return new DOMRect(0, 0, this.textContent === 'longer label' ? 240 : 70, 20)
+  })
+  const wrapper = mount(AppReportTable<{ id: number }>, {
+    props: { items: [{ id: 1 }], rowKey, columns: [{ key: 'c0', title: 'name' }], total: 1 },
+    slots: { c0: () => label.value },
+  })
+  await flushPromises()
+  expect(measured).toContain('short')
+  measured.length = 0
+  await wrapper.setProps({ total: 100 })
+  await wrapper.setProps({ loading: true })
+  await wrapper.setProps({ loading: false })
+  await flushPromises()
+  expect(measured).toHaveLength(0)
+  label.value = 'longer label'
+  await flushPromises()
+  expect(measured).toContain(label.value)
+  expect(wrapper.getComponent(NDataTable).props('scrollX')).toBeGreaterThanOrEqual(240)
 })
 
 test('the weld job table preserves production columns, source values and pagination', async () => {

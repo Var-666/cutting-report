@@ -47,7 +47,7 @@ const {
   monthlyTotal, roundNumber, formatLength, formatDuration,
   metricChanges, comparisonLabel,
 } = useLeadershipReportData({ report, monthlyReport, appliedPeriodStart, appliedPeriodEnd, defaultMonthlyView })
-const { dailyPanel, monthlyPanel, renderCharts, resizeCharts, disposeCharts, startResizeListening, stopResizeListening, chartsMissing } = useLeadershipReportCharts({ report, monthlyReport, dailyChartRecords, monthlyRecords, chartType, pageActive, roundNumber, formatLength })
+const { dailyPanel, monthlyPanel, renderCharts, disposeCharts, startResizeListening, stopResizeListening, chartsMissing } = useLeadershipReportCharts({ report, monthlyReport, dailyChartRecords, monthlyRecords, chartType, pageActive, roundNumber, formatLength })
 
 useDeviceSwitchQuery('leadership-report', routeStateQuery)
 const metrics = computed(() => [
@@ -108,7 +108,6 @@ onActivated(async () => {
   if (routeStateReady && await restoreRouteState()) return
   if (!report.value && !loading.value) await loadDefaultReport()
   else if (chartsMissing()) renderCharts()
-  resizeCharts()
   if (routeStateReady) refreshCachedReport()?.catch(reportAsyncError)
   scheduleRefreshPoll(true)
 })
@@ -196,7 +195,7 @@ const monthlyTableColumns = [
     <template #trends>
       <ReportTrendPanel ref="dailyPanel" title="生产趋势" :show-table="false" chart-label="区间每日趋势图"
         :subtitle="snapshot.data_as_of ? `${formatChineseDate(appliedPeriodStart)} 至 ${formatChineseDate(appliedPeriodEnd)}` : '按生产日统计'"
-        :loading="loading || refreshLoading" :has-data="dailyRecords.length > 0"
+        :loading="(loading || refreshLoading) && !dailyRecords.length" :has-data="dailyRecords.length > 0"
         :empty="Boolean(snapshot.data_as_of) && !dailyRecords.length" :error="!snapshot.data_as_of ? error : ''"
         loading-title="正在读取区间生产数据" empty-title="所选区间暂无已完成任务" @retry="retryReport" />
     </template>

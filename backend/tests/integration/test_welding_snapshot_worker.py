@@ -32,16 +32,21 @@ def test_refresh_plan_warms_each_default_page_with_homepage_first(configured, mo
         def now(zone):
             return datetime(selected.year, selected.month, selected.day, tzinfo=zone)
     monkeypatch.setattr('app.modules.welding.service.datetime', Clock)
+    source.workpiece_rows = [{'serial_number': 'A', 'job_count': 2}, {'serial_number': 'B', 'job_count': 1}]
+    source.workpiece_job_rows = [{'id': i, 'serial_number': serial, 'workpiece_serial': serial}
+                                 for i, serial in enumerate(('A', 'A', 'B'), 1)]
     plan = service.refresh_plan()
     month_start = selected.replace(day=1)
     month_end = selected.replace(day=monthrange(selected.year, selected.month)[1])
     periods = [(payload['query']['start'], payload['query']['end']) for payload, _ in plan]
     year, month = divmod(selected.year * 12 + selected.month - 12, 12)
     assert periods == [((selected - timedelta(days=6)).isoformat(), selected.isoformat()),
-                       (month_start.isoformat(), month_end.isoformat()), (selected.isoformat(), selected.isoformat()),
+                       (month_start.isoformat(), month_end.isoformat()),
+                       (selected.isoformat(), selected.isoformat()), (selected.isoformat(), selected.isoformat()),
                        (date(year, month + 1, 1).isoformat(), selected.isoformat())]
-    assert [payload['report_type'] for payload, _ in plan] == ['dashboard', 'page:daily', 'page:jobs', 'page:monthly']
-    assert 'page_size' not in plan[2][0]['query'] and 'page' not in plan[2][0]['query']
+    assert [payload['report_type'] for payload, _ in plan] == [
+        'dashboard', 'page:daily', 'page:workpieces', 'page:jobs', 'page:monthly']
+    assert 'page_size' not in plan[3][0]['query'] and 'page' not in plan[3][0]['query']
     assert all(interval == max(30, cfg.report_background_refresh_seconds) for _, interval in plan)
     owner = queue.acquire('worker:consumer', ttl=30)
     for payload, interval in plan:
@@ -67,8 +72,22 @@ def test_refresh_plan_warms_each_default_page_with_homepage_first(configured, mo
         assert result['meta']['report_data']['refreshed_at']
         assert result['meta']['report_data']['source'] in ('snapshot', 'cache')
         assert not result['meta']['report_data']['refreshing']
+    default_page = WeldingQuery(start=selected, end=selected, page=1, page_size=10, sort_by='time', descending=True)
+    report = restarted.workpieces_page(default_page)
+    assert report['items'] == source.workpiece_rows
+    assert report['meta']['report_data']['source'] == 'snapshot'
+    assert not report['meta']['report_data']['refreshing']
     monthly = restarted.monthly_page(WeldingQuery(start=selected, end=selected))
     assert len(monthly['rows']) == 12 and monthly['meta']['report_data']['source'] == 'snapshot'
+    expire(restarted, snapshots, default_page, 'page:workpieces')
+    stale = restarted.workpieces_page(default_page)
+    assert stale['meta']['report_data']['stale'] and stale['meta']['report_data']['refreshing']
+    manual = restarted.workpieces_page(default_page, force=True)
+    assert manual['items'] == stale['items'] == report['items']
+    assert manual['meta']['report_data']['refreshing']
+    pending = queue.claim_task(owner, analysis=False)
+    assert pending['payload']['report_type'] == 'page:workpieces'
+    assert queue.claim_task(owner, analysis=False) is None
     assert source.calls == before, 'default pages must reuse scheduled snapshots even after service restart'
 
 

@@ -17,21 +17,39 @@ function normalized(value: unknown): unknown {
   return value
 }
 export function getPdmOptions(kind: PdmDocumentKind, filters: FilterBranch, signal: AbortSignal, options: Omit<ReportReadOptions, 'signal'> = {}) {
-  const body = JSON.stringify(normalized({ kind, filters: { types: filters.types, projects: filters.projects, professions: filters.professions } }))
-  return readReport(`pdm:options:${body}`, (sharedSignal, refresh) => request<PdmBranchOptions>(`/api/v1/pdm-statistics/options${refresh ? '?refresh=true' : ''}`, {
-    method: 'POST', body, signal: sharedSignal,
-  }), { ...options, signal, cacheScope: '@pdm-statistics' })
+  const { key, source, lineId } = pdmOptionsSource(kind, filters)
+  return readReport(key, source, { ...options, signal, cacheScope: lineId })
 }
-export function getPdmReport(filters: PdmFilters, signal: AbortSignal, options: Omit<ReportReadOptions, 'signal'> = {}) {
+
+export function pdmOptionsSource(kind: PdmDocumentKind, filters: FilterBranch) {
+  const body = JSON.stringify(normalized({ kind, filters: { types: filters.types, projects: filters.projects, professions: filters.professions } }))
+  return {
+    lineId: '@pdm-statistics', key: ['pdm', 'options', body],
+    source: (signal: AbortSignal, refresh: boolean) => request<PdmBranchOptions>(`/api/v1/pdm-statistics/options${refresh ? '?refresh=true' : ''}`, {
+      method: 'POST', body, signal,
+    }),
+  }
+}
+export function pdmReportSource(filters: PdmFilters) {
   const values = pdmQuery(filters)
   for (const kind of ['equipment', 'drawing'] as const) if (!values.document_kinds.includes(kind)) values[kind] = {}
   const body = JSON.stringify(normalized(values))
-  return readReport(`pdm:report:${body}`, (sharedSignal, refresh) => request<PdmStatisticsReport>(`/api/v1/pdm-statistics/report${refresh ? '?refresh=true' : ''}`, {
-    method: 'POST', body, signal: sharedSignal,
-  }), { ...options, signal, cacheScope: '@pdm-statistics' })
+  return {
+    lineId: '@pdm-statistics', key: ['pdm', 'report', body],
+    source: (signal: AbortSignal, refresh: boolean) => request<PdmStatisticsReport>(`/api/v1/pdm-statistics/report${refresh ? '?refresh=true' : ''}`, {
+      method: 'POST', body, signal,
+    }),
+  }
 }
-export function getPdmOverview(signal: AbortSignal, options: Omit<ReportReadOptions, 'signal'> = {}) {
-  return readReport('pdm:overview', (sharedSignal, refresh) => request<PdmOverviewReport>(`/api/v1/pdm-statistics/overview${refresh ? '?refresh=true' : ''}`, {
-    signal: sharedSignal,
-  }), { ...options, signal, cacheScope: '@pdm-statistics' })
+
+export function getPdmReport(filters: PdmFilters, signal: AbortSignal, options: Omit<ReportReadOptions, 'signal'> = {}) {
+  const { key, source, lineId } = pdmReportSource(filters)
+  return readReport(key, source, { ...options, signal, cacheScope: lineId })
+}
+
+export function pdmOverviewSource() {
+  return {
+    lineId: '@pdm-statistics', key: ['pdm', 'overview'],
+    source: (signal: AbortSignal, refresh: boolean) => request<PdmOverviewReport>(`/api/v1/pdm-statistics/overview${refresh ? '?refresh=true' : ''}`, { signal }),
+  }
 }

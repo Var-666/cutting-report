@@ -9,7 +9,8 @@ import { toError } from '../utils/errors'
 
 import { computed, onActivated, onBeforeUnmount, onDeactivated, ref, watch } from 'vue'
 import { analyzeReport, getAnalysisVersion, getLatestAnalysis } from '../api/cutting.ts'
-import { createActivationTimer } from '../utils/activationTimer.ts'
+import { useQuery } from '@tanstack/vue-query'
+import { queryClient } from '../api/queryClient'
 import ReportAnalysis from './ReportAnalysis.vue'
 import { getDeviceId, subscribeDevices } from '../api/deviceContext.ts'
 
@@ -31,26 +32,19 @@ const props = defineProps({
 const emit = defineEmits<{ 'refresh-report': [] }>()
 
 const analysis = ref<AnalysisResult | null>(null)
-const loading = ref(false)
+const activeRequestKey = ref('')
+const loading = computed(() => Boolean(activeRequestKey.value))
 const readingLatest = ref(false)
 const error = ref('')
-let requestSequence = 0
-let activeRequestKey = ''
 let displayedRequestKey = ''
 let displayedScope = ''
 let checkedCacheScope = ''
 const deviceId = ref(getDeviceId())
 const unsubscribeDevice = subscribeDevices(() => { deviceId.value = getDeviceId() })
 let requestController: AbortController | null = null
-let sourceCheckController: AbortController | null = null
-let sourceCheckTimer: number | null = null
-let resultCheckTimer: number | null = null
+const active = ref(true)
 let refreshRequestedKey = ''
-let nextAnalysisRetryAt = 0
-const activationTimer = createActivationTimer({
-  setTimer: (callback, delay) => window.setTimeout(callback, delay),
-  clearTimer: (timer) => window.clearTimeout(timer),
-})
+const nextAnalysisRetryAt = ref(0)
 
 const analysisDataVersion = computed(() => {
   if (!props.dataVersion) return ''
@@ -76,10 +70,6 @@ function requestKey() {
   ])
 }
 
-function clearScheduledAnalysis() {
-  activationTimer.cancel()
-}
-
 function requestReportRefresh(targetKey: string) {
   if (targetKey !== requestKey() || refreshRequestedKey === targetKey) return
   refreshRequestedKey = targetKey
@@ -87,50 +77,47 @@ function requestReportRefresh(targetKey: string) {
   emit('refresh-report')
 }
 
-async function revalidateSource() {
-  if (!activationTimer.isActive() || document.visibilityState !== 'visible'
-      || !props.versionCheckEnabled || !props.ready || !props.reportDate || !analysisDataVersion.value
-      || loading.value || sourceCheckController) return
-  const targetKey = requestKey()
-  if (!analysis.value) {
-    if (refreshRequestedKey === targetKey) {
-      refreshRequestedKey = ''
-      requestReportRefresh(targetKey)
+const checking = computed(() => active.value && props.ready && !!props.reportDate && props.versionCheckEnabled)
+const source = useQuery({
+  queryKey: computed(() => ['analysis-version', requestKey(), checking.value]),
+  enabled: checking, initialData: null, staleTime: Infinity,
+  refetchInterval: REPORT_ANALYSIS_SOURCE_CHECK_INTERVAL,
+  queryFn: async ({ signal }) => {
+    if (loading.value || !analysisDataVersion.value || document.visibilityState !== 'visible') return null
+    if (!analysis.value) {
+      if (refreshRequestedKey === requestKey()) {
+        refreshRequestedKey = ''
+        requestReportRefresh(requestKey())
+      }
+      return null
     }
-    return
-  }
-  sourceCheckController = new AbortController()
-  const controller = sourceCheckController
-  try {
-    const refreshed = await getAnalysisVersion({
-      reportType: props.reportType,
-      reportDate: props.reportDate,
-    }, { signal: controller.signal })
-    if (!controller.signal.aborted && targetKey === requestKey()
-        && refreshed?.data_version
-        && refreshed.data_version !== analysisDataVersion.value) requestReportRefresh(targetKey)
-  } catch (caught) {
-    const exception = toError(caught)
-    if (!controller.signal.aborted) console.warn('智能分析版本检查失败', exception)
-  } finally {
-    if (sourceCheckController === controller) sourceCheckController = null
+    return getAnalysisVersion({ reportType: props.reportType, reportDate: props.reportDate }, { signal })
+  },
+}, queryClient)
+watch(source.data, value => {
+  if (checking.value && value?.data_version && value.data_version !== analysisDataVersion.value) requestReportRefresh(requestKey())
+})
+watch(source.error, failure => { if (failure) console.warn('智能分析版本检查失败', failure) })
+
+function analysisFailure(caught: unknown, targetKey: string) {
+  const exception = toError(caught)
+  if (exception.status === 409) requestReportRefresh(targetKey)
+  else {
+    error.value = exception.message
+    if (exception.status === 503) nextAnalysisRetryAt.value = Date.now() + (exception.retryAfterMs || 60_000)
   }
 }
 
-async function loadAnalysis(force = false, targetKey = requestKey()) {
-  const latestOnly = props.versionCheckEnabled && !force
-  if (!activationTimer.isActive() || !deviceId.value || !props.reportDate
+async function loadAnalysis(force = false, targetKey = requestKey(), missing = false) {
+  const latestOnly = props.versionCheckEnabled && !force && !missing
+  if (!active.value || !deviceId.value || !props.reportDate
       || (!props.ready && !(latestOnly && props.prefetchLatest))) return
   const scope = queryScope()
-  sourceCheckController?.abort()
-  sourceCheckController = null
   requestController?.abort()
   requestController = new AbortController()
   const signal = requestController.signal
-  const sequence = ++requestSequence
-  const requestIsCurrent = () => !signal.aborted && sequence === requestSequence
-  activeRequestKey = targetKey
-  loading.value = true
+  const isCurrent = () => !signal.aborted && scope === queryScope()
+  activeRequestKey.value = targetKey
   readingLatest.value = latestOnly
   error.value = ''
   try {
@@ -149,53 +136,66 @@ async function loadAnalysis(force = false, targetKey = requestKey()) {
       reportType: props.reportType,
       reportDate: props.reportDate,
     }, { signal }) : await generate()
-    if (!requestIsCurrent() || scope !== queryScope()) return
+    if (!isCurrent()) return
     if (latestOnly) checkedCacheScope = scope
     if (latestOnly && !result && !analysis.value && props.ready) {
       readingLatest.value = false
       result = await generate()
     }
-    if (activationTimer.isActive() && requestIsCurrent() && targetKey === requestKey()) {
+    if (isCurrent() && targetKey === requestKey()) {
       if (result?.status === 'success' && result.mode === 'model' && (!latestOnly || !analysis.value?.generated_at || !result.generated_at
           || result.generated_at >= analysis.value.generated_at)) analysis.value = result
       if (props.ready) displayedRequestKey = targetKey
       if (analysis.value) displayedScope = scope
-      nextAnalysisRetryAt = 0
+      nextAnalysisRetryAt.value = 0
     }
   } catch (caught) {
     const exception = toError(caught)
-    if (!signal.aborted && scope === queryScope() && exception.name !== 'AbortError' && sequence === requestSequence) {
-      if (exception.status === 409) requestReportRefresh(targetKey)
-      else {
-        error.value = exception.message
-        if (exception.status === 503) nextAnalysisRetryAt = Date.now() + (exception.retryAfterMs || 60_000)
-      }
+    if (isCurrent() && exception.name !== 'AbortError') {
+      analysisFailure(exception, targetKey)
     }
   } finally {
-    if (sequence === requestSequence) {
-      loading.value = false
+    if (!signal.aborted) {
       readingLatest.value = false
-      activeRequestKey = ''
+      activeRequestKey.value = ''
       requestController = null
     }
   }
 }
 
-function pollLatestAnalysis() {
-  if (!activationTimer.isActive() || document.visibilityState !== 'visible' || !props.ready
-      || loading.value || sourceCheckController) return
-  if (nextAnalysisRetryAt && Date.now() < nextAnalysisRetryAt) return
-  if (!props.versionCheckEnabled && (!nextAnalysisRetryAt || Date.now() < nextAnalysisRetryAt)) return
-  loadAnalysis(false).catch(reportAsyncError)
-}
+const poll = useQuery({
+  queryKey: computed(() => ['analysis-check', requestKey(), active.value]),
+  enabled: computed(() => active.value && props.ready && (props.versionCheckEnabled || !!nextAnalysisRetryAt.value)),
+  initialData: null, staleTime: Infinity, refetchInterval: REPORT_ANALYSIS_RESULT_CHECK_INTERVAL,
+  queryFn: async ({ signal }) => {
+    if (document.visibilityState !== 'visible' || loading.value || source.isFetching.value || Date.now() < nextAnalysisRetryAt.value) return null
+    const key = requestKey()
+    const latest = props.versionCheckEnabled
+      ? await getLatestAnalysis({ reportType: props.reportType, reportDate: props.reportDate }, { signal })
+      : null
+    return { latest, key }
+  },
+}, queryClient)
+watch(poll.data, result => {
+  if (!result || !active.value || loading.value || result.key !== requestKey()) return
+  if (!result.latest && (!analysis.value || !props.versionCheckEnabled)) {
+    loadAnalysis(false, result.key, true).catch(reportAsyncError)
+    return
+  }
+  if (result.latest?.status === 'success' && result.latest.mode === 'model'
+      && (!analysis.value?.generated_at || !result.latest.generated_at || result.latest.generated_at >= analysis.value.generated_at)) {
+    analysis.value = result.latest
+    displayedScope = queryScope()
+  }
+  error.value = ''
+  nextAnalysisRetryAt.value = 0
+})
+watch(poll.error, failure => { if (failure && active.value) analysisFailure(failure, requestKey()) })
 
 function scheduleAutomaticAnalysis() {
-  clearScheduledAnalysis()
-  if (!activationTimer.isActive()) return
+  if (!active.value) return
   const targetKey = requestKey()
   const scope = queryScope()
-  sourceCheckController?.abort()
-  sourceCheckController = null
   if (targetKey !== refreshRequestedKey) refreshRequestedKey = ''
   if (scope !== checkedCacheScope) checkedCacheScope = ''
   if (scope !== displayedScope) {
@@ -204,37 +204,31 @@ function scheduleAutomaticAnalysis() {
   }
   if (!props.ready || !props.reportDate) {
     const canPrefetch = props.versionCheckEnabled && props.prefetchLatest && deviceId.value && props.reportDate
-    if (canPrefetch && readingLatest.value && activeRequestKey === targetKey) return
+    if (canPrefetch && readingLatest.value && activeRequestKey.value === targetKey) return
     requestController?.abort()
     requestController = null
-    requestSequence += 1
-    activeRequestKey = ''
-    loading.value = false
+    activeRequestKey.value = ''
     readingLatest.value = false
     if (scope !== displayedScope) error.value = ''
     if (canPrefetch && !analysis.value && checkedCacheScope !== scope) loadAnalysis(false, targetKey).catch(reportAsyncError)
     return
   }
-  if (targetKey === displayedRequestKey || (loading.value && targetKey === activeRequestKey)) return
+  if (targetKey === displayedRequestKey || (loading.value && targetKey === activeRequestKey.value)) return
 
   // The API checks the authoritative source version before it can call the model.
   requestController?.abort()
   requestController = null
-  requestSequence += 1
-  activeRequestKey = ''
-  loading.value = false
-  if (scope !== displayedScope) nextAnalysisRetryAt = 0
+  activeRequestKey.value = ''
+  if (scope !== displayedScope) nextAnalysisRetryAt.value = 0
   loadAnalysis(false, targetKey).catch(reportAsyncError)
 }
 
 function reloadAnalysis() {
-  clearScheduledAnalysis()
   refreshRequestedKey = ''
   return loadAnalysis(true)
 }
 
 function retryAnalysis() {
-  clearScheduledAnalysis()
   refreshRequestedKey = ''
   return loadAnalysis(false)
 }
@@ -260,27 +254,16 @@ watch(
 )
 
 function pauseAnalysis() {
-  activationTimer.deactivate()
-  clearScheduledAnalysis()
-  if (sourceCheckTimer) window.clearInterval(sourceCheckTimer)
-  sourceCheckTimer = null
-  if (resultCheckTimer) window.clearInterval(resultCheckTimer)
-  resultCheckTimer = null
-  sourceCheckController?.abort()
-  sourceCheckController = null
+  active.value = false
   requestController?.abort()
   requestController = null
-  requestSequence += 1
-  activeRequestKey = ''
-  loading.value = false
+  activeRequestKey.value = ''
   readingLatest.value = false
 }
 
 onActivated(() => {
-  activationTimer.activate()
+  active.value = true
   scheduleAutomaticAnalysis()
-  if (!sourceCheckTimer) sourceCheckTimer = window.setInterval(() => { revalidateSource().catch(reportAsyncError) }, REPORT_ANALYSIS_SOURCE_CHECK_INTERVAL)
-  if (!resultCheckTimer) resultCheckTimer = window.setInterval(pollLatestAnalysis, REPORT_ANALYSIS_RESULT_CHECK_INTERVAL)
 })
 onDeactivated(pauseAnalysis)
 onBeforeUnmount(() => { pauseAnalysis(); unsubscribeDevice() })

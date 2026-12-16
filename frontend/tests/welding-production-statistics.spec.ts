@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 
 import { flushPromises } from '@vue/test-utils'
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import type { VueWrapper } from '@vue/test-utils'
 import WeldingChart from '../src/components/WeldingChart.vue'
 import { deferred } from './type-fixtures'
-import { data, dates, getWeeklyReport, getWeldingDailyWait, getWeldingMonths, getWeldingWorkpieces, job, open } from './welding-workflow-fixtures'
+import { data, dates, getLatestWeldingAnalysis, getWeeklyReport, getWeldingDailyWait, getWeldingMonths, getWeldingWorkpieces, job, open } from './welding-workflow-fixtures'
 
 type ChartSeries = { data: unknown[]; name: string; type: string; xAxisIndex: number; yAxisIndex: number; lineStyle: { color: string } }
 type ChartAxis = { name: string; data: string[]; axisLabel: { showMaxLabel: boolean } }
@@ -271,4 +271,25 @@ test('monthly panel preserves independent loading, retry and empty states', asyn
   expect(panel.text()).toContain('暂无月度焊接数据')
   expect(panel.find('button').exists()).toBe(false)
   expect(getWeldingMonths.mock.lastCall?.[4]).toBe(true)
+})
+
+test('quick returns reuse fresh welding data, then recheck live values and expired snapshots', async () => {
+  const { router } = await open()
+  const report = router.currentRoute.value.fullPath
+  const revisit = async (elapsed: number) => {
+    await router.push('/admin/settings/database')
+    await flushPromises()
+    vi.setSystemTime(Date.now() + elapsed)
+    await router.push(report)
+    await flushPromises()
+  }
+  const snapshots = [getWeeklyReport, getWeldingMonths, getWeldingWorkpieces]
+  const live = [getWeldingDailyWait, getLatestWeldingAnalysis]
+  await revisit(500)
+  expect([...snapshots, ...live].map(read => read.mock.calls.length)).toEqual([1, 1, 1, 1, 1])
+  await revisit(10_000)
+  for (const read of live) expect(read).toHaveBeenCalledTimes(2)
+  for (const read of snapshots) expect(read).toHaveBeenCalledOnce()
+  await revisit(300_000)
+  for (const read of snapshots) expect(read).toHaveBeenCalledTimes(2)
 })

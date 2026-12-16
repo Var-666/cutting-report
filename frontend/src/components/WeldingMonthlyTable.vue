@@ -2,60 +2,26 @@
 import type { DataTableBaseColumn } from 'naive-ui'
 import type { WeldingMonthlyRow } from '../types/welding'
 import type { WeldingMonthlyReport } from '../api/generated/types.gen'
-import { computed, h, onBeforeUnmount, shallowRef, watch } from 'vue'
+import { computed, h } from 'vue'
 import { useThemeVars } from 'naive-ui'
-import { reportAsyncError } from '../api/browserObservations'
-import { pollReportUpdates } from '../api/reportRequests'
-import { getWeldingMonths } from '../api/welding'
+import { useReportSeries } from '../composables/useReportSeries'
+import { weldingMonthsSource } from '../api/welding'
 import AppReportTable from './AppReportTable.vue'
 import ReportDataStatus from './ReportDataStatus.vue'
 import ReportFeedback from './ReportFeedback.vue'
 import ReportTrendPanel from './ReportTrendPanel.vue'
-import WeldingChart from './WeldingChart.vue'
+import WeldingChart from './AsyncReportChart'
 import { formatChineseMonth } from '../utils/dateDisplay'
 import { weldingMonthlyTrendOption } from '../utils/weldingChartOptions'
 import { weldingColumnLayout, weldingDisplay } from '../utils/weldingReport'
-import { toError } from '../utils/errors'
 
 const props = defineProps<{ lineId: string; projectNo: string; deviceNo: string; refresh: number; active: boolean }>()
-const monthly = shallowRef<WeldingMonthlyReport>()
+const { data: monthly, loading, error, retry } = useReportSeries<WeldingMonthlyReport>(
+  () => weldingMonthsSource(props.lineId, props.projectNo, props.deviceNo), () => props.refresh, () => props.active)
 const rows = computed(() => monthly.value?.rows ?? [])
 const theme = useThemeVars()
 const trend = computed(() => weldingMonthlyTrendOption(rows.value, theme.value))
 const chartLabel = '近 12 个月焊接长度和焊接件数趋势'
-const loading = shallowRef(false)
-const error = shallowRef('')
-let controller: AbortController | undefined
-
-async function load(mode: 'read' | 'refresh' | 'poll' = 'read') {
-  controller?.abort()
-  const request = controller = new AbortController()
-  const { lineId, projectNo, deviceNo } = props
-  const get = (mode: 'read' | 'refresh' | 'poll') => getWeldingMonths(lineId, projectNo, deviceNo, request.signal, mode)
-  error.value = ''
-  loading.value = true
-  try {
-    const initial = await get(mode)
-    if (request.signal.aborted) return
-    monthly.value = initial
-    await pollReportUpdates(initial, () => get('poll'), value => { monthly.value = value }, request.signal)
-  } catch (caught) {
-    if (!request.signal.aborted) error.value = toError(caught).message
-  } finally {
-    if (controller === request) loading.value = false
-  }
-}
-
-watch([() => props.lineId, () => props.projectNo, () => props.deviceNo, () => props.refresh, () => props.active],
-  ([line, project, device, refresh, active], previous) => {
-    if (!active) {
-      controller?.abort()
-      return
-    }
-    if (line !== previous[0] || project !== previous[1] || device !== previous[2]) monthly.value = undefined
-    load(previous[3] !== undefined && refresh !== previous[3] ? 'refresh' : monthly.value ? 'poll' : 'read').catch(reportAsyncError)
-  }, { immediate: true })
-onBeforeUnmount(() => controller?.abort())
 
 const metrics = [
   ['weld_length_m', '焊接长度(m)'],
@@ -87,10 +53,10 @@ const columns: DataTableBaseColumn<WeldingMonthlyRow>[] = [
 
 <template>
   <ReportTrendPanel title="近 12 个月生产统计"
-    :note="rows.length ? `${formatChineseMonth(rows[rows.length - 1].production_month)} 至 ${formatChineseMonth(rows[0].production_month)}` : ''" :chart-label="chartLabel" :summary-table-rows="5" :loading="loading"
+    :note="rows.length ? `${formatChineseMonth(rows[rows.length - 1].production_month)} 至 ${formatChineseMonth(rows[0].production_month)}` : ''" :chart-label="chartLabel" :summary-table-rows="5" :loading="loading && !monthly"
     :has-data="rows.length > 0" :empty="Boolean(monthly) && !rows.length" :error="error"
     loading-title="正在读取月度焊接数据" error-title="月度焊接数据读取失败" empty-title="暂无月度焊接数据" empty-message=""
-    @retry="load('refresh')">
+    @retry="retry()">
     <template #chart>
       <WeldingChart v-if="rows.length" :option="trend" :label="chartLabel" aria-hidden="true" />
     </template>
@@ -105,7 +71,7 @@ const columns: DataTableBaseColumn<WeldingMonthlyRow>[] = [
     </template>
     <template #footer>
       <ReportDataStatus v-if="!error" status-only :meta="monthly?.meta" />
-      <ReportFeedback v-if="error && rows.length" type="warning" title="月度数据更新失败" :message="error" action-label="重试" @action="load('refresh')" />
+      <ReportFeedback v-if="error && rows.length" type="warning" title="月度数据更新失败" :message="error" action-label="重试" @action="retry()" />
     </template>
   </ReportTrendPanel>
 </template>

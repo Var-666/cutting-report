@@ -142,3 +142,25 @@ test('accepted recipients stay outside the payload and an audit failure stays vi
   expect(page.panel.get('[role="status"]').text()).toContain('核对已保存')
   expect(page.panel.get('[role="alert"]').text()).toContain('审计暂时不可用')
 })
+
+test('saving while the initial audit is pending replaces that read with a fresh one', async () => {
+  const audit = deferred<Response>()
+  const signals: (AbortSignal | null | undefined)[] = []
+  const page = mountResolution({
+    read: signal => {
+      signals.push(signal)
+      return signals.length === 1 ? audit.promise : Response.json({ success: true, data: { items: [] } })
+    },
+  })
+  await page.choose(addresses[0], 'accepted')
+  await page.choose(addresses[1], 'accepted')
+  await page.field().setValue('已核对')
+  await page.submit()
+  await flushPromises()
+  expect(signals).toHaveLength(2)
+  expect(signals[0]?.aborted).toBe(true)
+  audit.resolve(Response.json({ success: true, data: { items: [{ resolution_id: 'old' }] } }))
+  await flushPromises()
+  expect(page.panel.findAll('article')).toHaveLength(0)
+  expect(page.requests).toHaveLength(1)
+})

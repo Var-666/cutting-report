@@ -1,17 +1,18 @@
+import { request } from './client'
+import { mutateRequest } from './serverRequests'
 import type { AutomationConfigurationRequestWritable as AutomationConfigurationRequest, ScheduleEnabledRequest, ScheduledRun, Deleted, Queued, Resolved } from './generated/types.gen'
 import type { SaveResult } from '../types/configuration'
 import type { AutomationConfiguration, AutomationSchedule, DeliveryResolutionRequest, AutomationStatus, EmailDelivery, SchedulePayload, EmailResolution } from '../types/automation'
 import type { Items, Page, ReadOptions } from '../types/api'
-import { request } from './client.ts'
 
 const headers = { 'X-Production-Line': '' }
 
-export function getAutomationStatus() {
-  return request<AutomationStatus>('/api/v1/automation/status', { headers })
+export function getAutomationStatus(signal?: AbortSignal) {
+  return request<AutomationStatus>('/api/v1/automation/status', { headers, signal })
 }
 
-export function getAutomationConfiguration() {
-  return request<AutomationConfiguration>('/api/v1/automation/configuration', { headers })
+export function getAutomationConfiguration(signal?: AbortSignal) {
+  return request<AutomationConfiguration>('/api/v1/automation/configuration', { headers, signal })
 }
 
 export function saveAutomationConfiguration(payload: AutomationConfigurationRequest) {
@@ -22,8 +23,8 @@ export function saveAutomationConfiguration(payload: AutomationConfigurationRequ
   })
 }
 
-export function listAutomationSchedules() {
-  return request<Items<AutomationSchedule>>('/api/v1/automation/schedules', { headers })
+export function listAutomationSchedules(signal?: AbortSignal) {
+  return request<Items<AutomationSchedule>>('/api/v1/automation/schedules', { headers, signal })
 }
 
 export function saveAutomationSchedule(payload: SchedulePayload, scheduleId = '') {
@@ -46,14 +47,14 @@ export function setAutomationScheduleEnabled(scheduleId: string, payload: Schedu
 }
 
 export function deleteAutomationSchedule(scheduleId: string) {
-  return request<Deleted>(`/api/v1/automation/schedules/${encodeURIComponent(scheduleId)}`, {
+  return mutateRequest<Deleted>(`/api/v1/automation/schedules/${encodeURIComponent(scheduleId)}`, {
     headers,
     method: 'DELETE',
   })
 }
 
 export function runAutomationSchedule(scheduleId: string) {
-  return request<ScheduledRun>(`/api/v1/automation/schedules/${encodeURIComponent(scheduleId)}/run`, {
+  return mutateRequest<ScheduledRun>(`/api/v1/automation/schedules/${encodeURIComponent(scheduleId)}/run`, {
     headers,
     method: 'POST',
   })
@@ -64,7 +65,7 @@ export function getAutomationRun(runId: string, { signal }: ReadOptions = {}) {
 }
 
 export function cancelAutomationRun(runId: string) {
-  return request<ScheduledRun>(`/api/v1/automation/runs/${encodeURIComponent(runId)}/cancel`, { method: 'POST', headers })
+  return mutateRequest<ScheduledRun>(`/api/v1/automation/runs/${encodeURIComponent(runId)}/cancel`, { method: 'POST', headers })
 }
 
 export function listEmailDeliveries({ page = 1, pageSize = 20, search = '' } = {}, { signal }: ReadOptions = {}) {
@@ -74,7 +75,7 @@ export function listEmailDeliveries({ page = 1, pageSize = 20, search = '' } = {
 }
 
 export function retryEmailDelivery(deliveryId: string) {
-  return request<Queued>(`/api/v1/automation/deliveries/${encodeURIComponent(deliveryId)}/retry`, {
+  return mutateRequest<Queued>(`/api/v1/automation/deliveries/${encodeURIComponent(deliveryId)}/retry`, {
     headers,
     method: 'POST',
   })

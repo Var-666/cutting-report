@@ -1,15 +1,14 @@
+import { VueQueryPlugin } from '@tanstack/vue-query'
+import { queryClient } from './api/queryClient'
 import { createApp } from 'vue'
+import { loadRouteLocation } from 'vue-router'
 import { createPinia } from 'pinia'
 import App from './App.vue'
 import { observeBrowserErrors } from './api/browserObservations'
 import router from './router'
 import 'virtual:uno.css'
 import './assets/application.css'
-import AppSelect from './components/AppSelect.vue'
-import AppDatePicker from './components/AppDatePicker.vue'
 import { resetSetupStore } from './store/plugins/index.ts'
-import { setupI18n } from './locales'
-import { setupSoybeanComponents } from './vendor/soybean-admin/components.ts'
 
 const app = createApp(App)
 const observations = observeBrowserErrors()
@@ -22,11 +21,23 @@ app.config.errorHandler = (error, instance, info) => {
 if (import.meta.hot) import.meta.hot.dispose(observations.stop)
 const pinia = createPinia()
 pinia.use(resetSetupStore)
-setupI18n(app)
-setupSoybeanComponents(app)
+// Login and session recovery do not need the authenticated workspace controls.
+const unregister = router.beforeEach(async to => {
+  if (to.meta.public) return
+  const [{ setupI18n }, { setupSoybeanComponents }, { default: AppSelect }] = await Promise.all([
+    import('./locales'),
+    import('./vendor/soybean-admin/components'),
+    import('./components/AppSelect.vue'),
+    import('./layouts/WorkspaceProviders.vue'),
+    loadRouteLocation(to),
+  ])
+  setupI18n(app)
+  app.component('AppSelect', AppSelect)
+  setupSoybeanComponents(app)
+  unregister()
+})
 app
   .use(pinia)
-  .component('AppSelect', AppSelect)
-  .component('AppDatePicker', AppDatePicker)
+  .use(VueQueryPlugin, { queryClient })
   .use(router)
   .mount('#app')

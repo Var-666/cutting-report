@@ -1,7 +1,7 @@
 import { reactive } from 'vue'
 import { getDeviceCatalog, getProductionLines } from '../api/devices.ts'
 import { getDeviceId, getDevices, selectDevice, setDeviceCatalog, subscribeDevices } from '../api/deviceContext.ts'
-import { stopReportPreload } from './reportPreload.ts'
+import { stopReportPreload } from './preloadLifecycle'
 
 export const deviceSelection = reactive({ id: getDeviceId(), items: getDevices(), ready: false, loading: false, error: '' })
 let loading: Promise<void> | null = null

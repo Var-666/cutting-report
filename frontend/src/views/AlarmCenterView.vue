@@ -3,50 +3,85 @@ import { NCollapse, NCollapseItem, NPopconfirm, NSwitch, NTag } from 'naive-ui'
 import AppReportTable from '../components/AppReportTable.vue'
 import type { AlarmIncident, AlarmIncidentSummary, AlarmReport } from '../types/alarms'
 
-import { toError } from '../utils/errors'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useMutation, useQuery } from '@tanstack/vue-query'
+import { queryClient } from '../api/queryClient'
+import { getDevices } from '../api/deviceContext'
+import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { alarmPageSize, readAlarmCenter, type CenterReport } from '../api/alarmCenter'
 import { deleteAlarmReport, getAlarmReportConfiguration, saveAlarmReportConfiguration } from '../api/alarms'
-import heroImage from '../assets/home-laser-cutting.webp'
 import AppIcon from '../components/AppIcon.vue'
 import { alarmConfidencePercent, latestModelAlarmReport } from '../utils/alarmAnalysis.ts'
 import { formatChineseDateTime } from '../utils/dateDisplay.ts'
 import { formatDeviceDisplay } from '../utils/deviceDisplay.ts'
 
-const monitors = ref<Awaited<ReturnType<typeof readAlarmCenter>>['monitors']>([])
-const failedMachines = computed(() => monitors.value.filter(m => !m.status).map(m => formatDeviceDisplay(m.machine.name)))
-const incidents = ref<AlarmIncident[]>([])
-const reports = ref<AlarmReport[]>([])
-const reportItems = ref<CenterReport[]>([])
-const deletingReport = ref(false)
-const deleteError = ref('')
 const reportSection = ref<HTMLElement | null>(null)
-const reading = ref(false)
-const loading = computed(() => reading.value || deletingReport.value)
-const error = ref('')
-const reportEnabled = ref<boolean | null>(null)
-const reportConfigBusy = ref(false)
-const reportConfigError = ref('')
+const configKey = ['settings', 'alarm-reports']
+const { mutate: saveConfig, isPending: saving, error: saveError, reset: resetConfig } = useMutation({
+  mutationFn: (enabled: boolean) => saveAlarmReportConfiguration({ enabled }),
+  onSuccess: value => { queryClient.setQueryData(configKey, value) },
+}, queryClient)
+const { data: config, isFetching: configLoading, error: configError, refetch: readConfig } = useQuery({
+  queryKey: configKey, queryFn: ({ signal }) => getAlarmReportConfiguration(signal),
+}, queryClient)
+const reportEnabled = computed(() => configError.value ? null : config.value?.enabled ?? null)
+const reportConfigBusy = computed(() => configLoading.value || saving.value)
+const reportConfigError = computed(() => configError.value ? '开关读取失败，请刷新重试'
+  : saveError.value ? '开关保存失败，' + saveError.value.message : '')
+const centerKey = ['alarm-center', getDevices().filter(line => line.enabled && line.type === 'cutting').map(line => line.id)]
+const { mutateAsync: remove, isPending: deletingReport, error: deleteFailure, reset: resetDelete } = useMutation({
+  mutationFn: ({ report_id, deviceId }: CenterReport) => deleteAlarmReport(report_id, deviceId),
+  onSuccess: () => queryClient.invalidateQueries({ queryKey: centerKey }),
+}, queryClient)
+const deleteError = computed(() => deleteFailure.value?.message)
 const activeSeverity = ref('all')
 const onlyOpen = ref(false)
-const incidentPage = ref(1)
-const reportPage = ref(1)
-const reportSummary = ref({ total: 0, completed_count: 0, page_count: 1 })
-const incidentSummary = ref<Omit<AlarmIncidentSummary, 'dominant_alarm'>>({
-  total: 0,
-  all_total: 0,
-  open_count: 0,
-  page_count: 1,
+const requestedIncident = ref(1)
+const requestedReport = ref(1)
+const { data, isFetching: reading, error: failure, refetch: loadData } = useQuery({
+  queryKey: [...centerKey, activeSeverity, onlyOpen, requestedIncident, requestedReport],
+  queryFn: ({ signal }) => readAlarmCenter({
+    status: onlyOpen.value ? 'open' : '',
+    severity: activeSeverity.value === 'all' ? '' : activeSeverity.value,
+  }, requestedIncident.value, requestedReport.value, signal),
+  refetchInterval: () => deletingReport.value ? false : 60_000,
+  refetchIntervalInBackground: true,
+}, queryClient)
+const loading = computed(() => reading.value || deletingReport.value || configLoading.value)
+const error = computed(() => failure.value?.message)
+const shown = shallowRef(data.value)
+const monitors = computed(() => shown.value?.monitors ?? [])
+const failedMachines = computed(() => monitors.value.filter(m => !m.status).map(m => formatDeviceDisplay(m.machine.name)))
+const incidents = shallowRef<AlarmIncident[]>([])
+const reports = computed(() => shown.value?.recent ?? [])
+const reportItems = computed(() => shown.value?.reports.items ?? [])
+const incidentPage = computed(() => shown.value?.incidents.page ?? 1)
+const reportPage = computed(() => shown.value?.reports.page ?? 1)
+const reportSummary = computed(() => shown.value?.reports ?? { total: 0, completed_count: 0, page_count: 1 })
+const incidentSummary = computed<Omit<AlarmIncidentSummary, 'dominant_alarm'>>(() => shown.value?.incidents ?? {
+  total: 0, all_total: 0, open_count: 0, page_count: 1,
   severity_counts: { critical: 0, high: 0, warning: 0 },
 })
 const currentTime = ref(new Date())
-let refreshTimer: number | null = null
-let clockTimer: number | null = null
-let requestController: AbortController | null = null
-let requestSequence = 0
-let pageActive = false
-const isPageActive = () => pageActive
-
+const clockTimer = window.setInterval(() => { currentTime.value = new Date() }, 30_000)
+onUnmounted(() => {
+  window.clearInterval(clockTimer)
+  queryClient.removeQueries({ queryKey: centerKey, type: 'inactive' })
+  queryClient.removeQueries({ queryKey: configKey, type: 'inactive' })
+})
+watch(data, value => {
+  if (!value) return
+  shown.value = value
+  incidents.value = value.incidents.items
+  currentTime.value = new Date()
+}, { immediate: true })
+watch(reading, active => {
+  if (!active) return
+  if (!deletingReport.value) resetDelete()
+  if (!reportConfigBusy.value) {
+    resetConfig()
+    return readConfig()
+  }
+})
 const openCount = computed(() => incidentSummary.value.open_count || 0)
 const completedCount = computed(() => reportSummary.value.completed_count || 0)
 const severityLabels: Record<string, string> = { warning: '提示', high: '一般', critical: '严重' }
@@ -142,150 +177,46 @@ function priorityLabel(value: unknown) {
 }
 
 
-async function selectSeverity(value: string) {
+function selectSeverity(value: string) {
   if (loading.value || activeSeverity.value === value) return
   activeSeverity.value = value
-  incidentPage.value = 1
+  requestedIncident.value = 1
   incidents.value = []
-  await loadData()
 }
 
-async function toggleOpenFilter() {
+function toggleOpenFilter() {
   if (loading.value) return
   onlyOpen.value = !onlyOpen.value
-  incidentPage.value = 1
+  requestedIncident.value = 1
   incidents.value = []
-  await loadData()
 }
 
-async function changeIncidentPage(value: number) {
+function changeIncidentPage(value: number) {
   if (loading.value || value < 1 || value > incidentPageCount.value) return
-  await loadData({ incidentPage: value })
+  requestedIncident.value = value
 }
 
-async function changeReportPage(value: number) {
+function changeReportPage(value: number) {
   if (loading.value || value < 1 || value > reportPageCount.value) return
-  await loadData({ reportPage: value })
+  requestedReport.value = value
 }
 
-function stopRefreshTimer() {
-  if (!refreshTimer) return
-  window.clearTimeout(refreshTimer)
-  refreshTimer = null
-}
-
-function scheduleRefresh() {
-  stopRefreshTimer()
-  if (!isPageActive()) return
-  refreshTimer = window.setTimeout(async () => {
-    refreshTimer = null
-    await loadData()
-    scheduleRefresh()
-  }, 60_000)
-}
-
-async function loadReportConfiguration(signal: AbortSignal) {
-  if (reportConfigBusy.value) return
-  reportConfigBusy.value = true
-  reportConfigError.value = ''
-  try {
-    reportEnabled.value = (await getAlarmReportConfiguration(signal)).enabled
-  } catch {
-    if (!signal.aborted) {
-      reportEnabled.value = null
-      reportConfigError.value = '开关读取失败，请刷新重试'
-    }
-  } finally {
-    reportConfigBusy.value = false
-  }
-}
-
-async function toggleReportGeneration(enabled: boolean) {
-  if (reportConfigBusy.value || reportEnabled.value === null) return
-  reportConfigBusy.value = true
-  reportConfigError.value = ''
-  try {
-    reportEnabled.value = (await saveAlarmReportConfiguration({ enabled })).enabled
-  } catch (caught) {
-    reportConfigError.value = '开关保存失败，' + toError(caught).message
-  } finally {
-    reportConfigBusy.value = false
-  }
+function toggleReportGeneration(enabled: boolean) {
+  if (!reportConfigBusy.value && reportEnabled.value !== null) saveConfig(enabled)
 }
 
 async function removeReport(item: CenterReport) {
   if (loading.value) return false
-  deletingReport.value = true
-  deleteError.value = ''
   try {
-    await deleteAlarmReport(item.report_id, item.deviceId)
-  } catch (caught) {
-    deleteError.value = toError(caught).message
+    await remove(item)
+  } catch {
+    // The mutation error remains visible alongside the report.
     return false
-  } finally {
-    deletingReport.value = false
   }
-  await loadData()
   await nextTick()
   reportSection.value?.querySelector<HTMLElement>('button:not([disabled]), [role="switch"][tabindex="0"]')?.focus()
   return true
 }
-
-async function loadData({ incidentPage: targetIncidentPage = incidentPage.value, reportPage: targetReportPage = reportPage.value }: { incidentPage?: number; reportPage?: number } = {}) {
-  if (!isPageActive() || requestController || deletingReport.value) return
-  const controller = new AbortController()
-  const sequence = ++requestSequence
-  requestController = controller
-  reading.value = true
-  const configuration = loadReportConfiguration(controller.signal)
-  error.value = ''
-  deleteError.value = ''
-  try {
-    const data = await readAlarmCenter({
-      status: onlyOpen.value ? 'open' : '',
-      severity: activeSeverity.value === 'all' ? '' : activeSeverity.value,
-    }, targetIncidentPage, targetReportPage, controller.signal)
-    if (!isPageActive() || controller.signal.aborted || sequence !== requestSequence) return
-    monitors.value = data.monitors
-    incidents.value = data.incidents.items
-    incidentPage.value = data.incidents.page
-    incidentSummary.value = data.incidents
-    reports.value = data.recent
-    reportItems.value = data.reports.items
-    reportPage.value = data.reports.page
-    reportSummary.value = data.reports
-    currentTime.value = new Date()
-  } catch (caught) {
-    const exception = toError(caught)
-    if (exception.name !== 'AbortError' && isPageActive() && sequence === requestSequence) {
-      error.value = exception.message
-    }
-  } finally {
-    await configuration
-    if (sequence === requestSequence) {
-      requestController = null
-      reading.value = false
-    }
-  }
-}
-
-onMounted(async () => {
-  pageActive = true
-  await loadData()
-  if (!isPageActive()) return
-  scheduleRefresh()
-  clockTimer = window.setInterval(() => { currentTime.value = new Date() }, 30_000)
-})
-onBeforeUnmount(() => {
-  pageActive = false
-  stopRefreshTimer()
-  window.clearInterval(clockTimer ?? undefined)
-  clockTimer = null
-  requestSequence += 1
-  requestController?.abort()
-  requestController = null
-  reading.value = false
-})
 
 const incidentTableColumns = [
   { key: 'c0', title: "告警级别", width: 88, align: 'center', fixed: 'left' },
@@ -313,7 +244,7 @@ const reportTableColumns = [
 
 <template>
   <div class="alarm-page">
-    <section class="page-hero report-hero alarm-hero" :style="{ '--alarm-hero-image': `url(${heroImage})` }">
+    <section class="page-hero report-hero alarm-hero">
       <div class="alarm-hero__copy">
         <h1>智能告警中心</h1>
         <NButton text type="primary" @click="reportSection?.focus()">查看实体告警报告</NButton>
@@ -340,19 +271,19 @@ const reportTableColumns = [
     <div v-if="monitors.some(m => m.status && !m.status.enabled)" class="alarm-notice"><AppIcon name="alert" size="18" />部分设备监控未启用，请检查部署配置。</div>
 
     <section v-if="monitors.length" class="leadership-kpis alarm-kpis" aria-label="告警监控概况">
-      <article class="alarm-kpi kpi-sky">
+      <article class="alarm-kpi">
         <span class="alarm-kpi__icon"><AppIcon name="factory" size="22" tone="muted" /></span>
         <div><span>监控设备</span><p><strong>{{ monitors.length - failedMachines.length }}</strong> 台</p></div>
       </article>
-      <article class="alarm-kpi kpi-red">
+      <article class="alarm-kpi" :class="{ 'kpi-red': openCount > 0 }">
         <span class="alarm-kpi__icon"><AppIcon name="alert" size="22" /></span>
         <div><span>未解除告警</span><p><strong>{{ openCount }}</strong> 项</p></div>
       </article>
-      <article class="alarm-kpi kpi-indigo">
+      <article class="alarm-kpi">
         <span class="alarm-kpi__icon"><AppIcon name="database" size="22" tone="muted" /></span>
         <div><span>告警总数</span><p><strong>{{ incidentSummary.all_total }}</strong> 项</p></div>
       </article>
-      <article class="alarm-kpi kpi-green">
+      <article class="alarm-kpi">
         <span class="alarm-kpi__icon"><AppIcon name="file" size="22" tone="muted" /></span>
         <div><span>已生成报告</span><p><strong>{{ completedCount }}</strong> 份</p></div>
       </article>
@@ -379,15 +310,15 @@ const reportTableColumns = [
         </div>
         <div v-else class="alarm-table-wrap">
           <AppReportTable :columns="incidentTableColumns" :items="filteredIncidents" :total="incidentSummary.total" :page="incidentPage" :page-size="alarmPageSize" :max-height="null" @page="changeIncidentPage" :row-key="item => item.incident_id" aria-label="切割机告警事件" :loading="loading">
-        <template #c0="{ row: item }"><NTag class="severity-badge" :class="item.severity" size="small" :type="item.severity === 'critical' ? 'error' : item.severity === 'high' ? 'warning' : 'info'">{{ severityLabels[item.severity] || item.severity }}</NTag></template>
+        <template #c0="{ row: item }"><NTag class="severity-badge" :bordered="false" :class="item.severity" size="small" :type="item.severity === 'critical' ? 'error' : item.severity === 'high' ? 'warning' : 'default'">{{ severityLabels[item.severity] || item.severity }}</NTag></template>
         <template #c1="{ row: item }">{{ formatDeviceDisplay(item.machine_no) || '--' }}</template>
         <template #c2="{ row: item }"><strong class="alarm-name">{{ item.alarm_desc || '--' }}</strong><small>{{ item.alarm_code || item.alarm_type || '--' }}</small></template>
         <template #c3="{ row: item }">{{ formatChineseDateTime(item.first_start_time) }}</template>
         <template #c4="{ row: item }">{{ formatChineseDateTime(item.first_seen_at) }}</template>
         <template #c5="{ row: item }">{{ durationLabel(item) }}</template>
-        <template #c6="{ row: item }"><NTag class="live-state" :class="item.status" size="small" :type="item.status === 'open' ? 'error' : 'success'">{{ item.status === 'open' ? '异常' : '正常' }}</NTag></template>
+        <template #c6="{ row: item }"><NTag :bordered="false" class="live-state" :class="item.status" size="small" :type="item.status === 'open' ? 'error' : 'default'">{{ item.status === 'open' ? '异常' : '正常' }}</NTag></template>
         <template #c7="{ row: item }"><div class="cause-cell">{{ possibleCause(item) }}</div></template>
-        <template #c8="{ row: item }"><NTag class="incident-state" :class="item.status" size="small" :type="item.status === 'open' ? 'warning' : 'success'">{{ item.status === 'open' ? '待处理' : '已处理' }}</NTag></template>
+        <template #c8="{ row: item }"><NTag :bordered="false" class="incident-state" :class="item.status" size="small" :type="item.status === 'open' ? 'warning' : 'default'">{{ item.status === 'open' ? '待处理' : '已处理' }}</NTag></template>
         <template #c9="{ row: item }"><div class="report-actions"><a v-if="item.reportDisplay.url" :href="item.reportDisplay.url" :title="item.reportDisplay.title" target="_blank" rel="noopener">{{ item.reportDisplay.label }}</a><span v-else class="report-status" :class="item.reportDisplay.state" :title="item.reportDisplay.title">{{ item.reportDisplay.label }}</span></div></template>
       </AppReportTable>
         </div>
@@ -512,12 +443,12 @@ const reportTableColumns = [
 .report-toggle [role="alert"] { color:rgb(var(--error-color)); }
 .alarm-content-grid>.panel{margin-bottom:0}
 .alarm-status-filter{min-height:var(--control-height-compact);display:inline-flex;align-items:center;gap:var(--gap-icon);padding:0 var(--gap-content)}
-.alarm-page{--alarm-section-inset:15px;--alarm-section-gap:13px;--alarm-detail-inset:11px;display:grid;gap:var(--space-4);padding-bottom:var(--space-half);color:var(--text-color-1)}.alarm-page>.panel{margin-bottom:0}.alarm-page>.global-error{margin-bottom:0}.alarm-hero{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-4);min-height:0;overflow:hidden;padding:var(--space-4);border:var(--border-width) solid var(--theme-border-color);border-radius:var(--radius-large);background:linear-gradient(90deg,rgb(var(--container-bg-color) / 0.98) 0%,rgb(var(--container-bg-color) / 0.94) 43%,rgb(var(--container-bg-color) / 0.06) 72%),var(--alarm-hero-image) center 46%/cover no-repeat;box-shadow:var(--theme-shadow);animation:surface-in .46s cubic-bezier(.2,.75,.25,1) both}.alarm-hero::after{content:"";position:absolute;inset:0;pointer-events:none;background:transparent}.alarm-hero__copy,.monitor-card{position:relative;z-index:1}.alarm-hero__copy{flex:1 1 320px;min-width:0}.alarm-hero h1{margin:var(--gap-compact) 0;color:var(--text-color-1);font-size:var(--font-page-title);line-height:1.1;letter-spacing:var(--hero-title-tracking)}.monitor-card{flex:1 1 260px;min-width:0;max-width:320px;padding:var(--space-3);border:var(--border-width) solid var(--theme-border-color);border-radius:var(--panel-radius);background:rgb(var(--container-bg-color));box-shadow:var(--theme-shadow);transition:transform .2s ease,box-shadow .2s ease}.monitor-card__head{display:flex;align-items:center;gap:var(--gap-content);padding-bottom:9px;border-bottom:var(--border-width) solid var(--theme-border-color)}.monitor-card__head p{min-width:0;margin:0;overflow-wrap:anywhere}.monitor-card__head small,.monitor-card__head strong{display:block}.monitor-card__head small{color:var(--text-color-3);font-size:var(--font-auxiliary)}.monitor-card__head strong{margin-top:var(--space-half);color:var(--text-color-3);font-size:17px}.monitor-card.ready .monitor-card__head strong{color:rgb(var(--success-color))}.monitor-pulse{flex-shrink:0;width:32px;height:32px;display:grid;place-items:center;color:rgb(var(--error-color));border-radius:50%;background:rgb(var(--error-color) / .1);box-shadow:var(--theme-shadow)}.monitor-card.ready .monitor-pulse{background:rgb(var(--success-color) / .1);box-shadow:var(--theme-shadow)}.monitor-card dl{margin:var(--gap-compact) 0 0}.monitor-card dl div{display:grid;grid-template-columns:55px minmax(0,1fr);gap:var(--gap-compact);padding-top:var(--gap-compact);font-size:var(--font-auxiliary)}.monitor-card dt{color:var(--text-color-3)}.monitor-card dd{min-width:0;margin:0;color:var(--text-color-2);white-space:normal;overflow-wrap:anywhere}.alarm-notice{display:flex;align-items:center;gap:var(--action-row-gap);padding:var(--space-1) 0;color:var(--text-color-1);font-size:var(--font-auxiliary)}.alarm-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--space-4);margin:0}.alarm-kpi{--kpi-color:rgb(var(--info-color));--kpi-soft:rgb(var(--info-color) / .1);position:relative;min-width:0;min-height:96px;padding:var(--space-3);border:var(--border-width) solid var(--theme-border-color);border-top:var(--kpi-accent-width) solid var(--kpi-color);border-radius:var(--panel-radius);background:rgb(var(--container-bg-color));box-shadow:var(--theme-shadow);transition:transform .18s ease,box-shadow .18s ease;animation:surface-in .42s cubic-bezier(.2,.75,.25,1) both;display:grid;grid-template-columns:var(--kpi-icon-size) minmax(0,1fr);align-items:center;gap:var(--space-2) var(--space-3)}.monitor-card:hover,.alarm-kpi:hover{transform:var(--kpi-hover-transform);box-shadow:var(--theme-shadow)}.alarm-kpi:nth-child(2){animation-delay:.04s}.alarm-kpi:nth-child(3){animation-delay:.08s}.alarm-kpi:nth-child(4){animation-delay:.12s}.alarm-kpi:nth-child(5){animation-delay:.16s}.kpi-red{--kpi-color:rgb(var(--error-color));--kpi-soft:rgb(var(--error-color) / .1)}.kpi-indigo{--kpi-color:rgb(var(--primary-color));--kpi-soft:rgb(var(--primary-color) / .1)}.kpi-green{--kpi-color:rgb(var(--success-color));--kpi-soft:rgb(var(--success-color) / .1)}.alarm-kpi__icon{position:relative;z-index:1;--alarm-icon-size:34px;width:var(--alarm-icon-size);height:var(--alarm-icon-size);display:grid;place-items:center;flex:0 0 auto;color:var(--kpi-color);border-radius:50%;background:var(--kpi-soft);transition:transform .2s ease}.alarm-kpi:hover .alarm-kpi__icon{transform:scale(1.08) rotate(-3deg)}.alarm-kpi>div{display:contents}.alarm-kpi>div>span{display:block;color:var(--text-color-1);font-size:var(--font-kpi-label);font-weight:700;white-space:normal;overflow-wrap:anywhere;grid-column:2}.alarm-kpi p{margin:0;color:var(--text-color-1);font-size:var(--font-auxiliary);grid-column:1/-1;min-width:0;overflow-wrap:anywhere}.alarm-kpi p strong{font-size:25px;font-variant-numeric:tabular-nums}.alarm-content-grid{display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:var(--space-4)}.alarm-list,.alarm-insights{min-width:0;overflow:hidden;border:var(--border-width) solid var(--theme-border-color);border-radius:var(--panel-radius);background:rgb(var(--container-bg-color));box-shadow:var(--theme-shadow);animation:surface-in .46s cubic-bezier(.2,.75,.25,1) both}.alarm-section-head,.alarm-insights>header{min-height:52px;display:flex;align-items:center;gap:var(--space-4);padding:7px var(--alarm-section-inset);border-bottom:var(--border-width) solid var(--theme-border-color);background:var(--panel-heading-bg)}.alarm-section-title{display:flex;align-items:center;gap:var(--space-2);flex:0 0 auto}.alarm-section-title h2{margin:0;color:var(--text-color-1);font-size:var(--font-section-title)}.section-icon{width:28px;height:28px;display:grid;place-items:center;color:rgb(var(--info-color));border-radius:var(--card-radius);background:rgb(var(--info-color) / .1)}.section-icon.danger{color:rgb(var(--error-color));background:rgb(var(--error-color) / .1)}.alarm-tabs{display:flex;align-items:center;gap:0;margin-left:var(--space-1);min-width:0;max-width:100%;height:auto;overflow:visible}.alarm-tabs :deep(.n-radio-button){flex:1;min-width:0;text-align:center;padding-inline:var(--space-2)}.alarm-refresh-button{min-height:var(--control-height-compact);display:inline-flex;align-items:center;gap:var(--gap-icon);margin-left:auto;padding:0 var(--gap-content)}.alarm-empty-state,.alarm-ai-empty{min-height:116px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:var(--gap-action);text-align:center}
+.alarm-page{--alarm-section-inset:15px;--alarm-section-gap:13px;--alarm-detail-inset:11px;display:grid;gap:var(--space-4);padding-bottom:var(--space-half);color:var(--text-color-1)}.alarm-page>.panel{margin-bottom:0}.alarm-page>.global-error{margin-bottom:0}.alarm-hero{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-4);min-height:0;overflow:hidden;padding:var(--space-4);border:var(--panel-border);border-radius:var(--radius-large);background:rgb(var(--container-bg-color))}.alarm-hero::after{content:"";position:absolute;inset:0;pointer-events:none;background:transparent}.alarm-hero__copy,.monitor-card{position:relative;z-index:1}.alarm-hero__copy{flex:1 1 320px;min-width:0}.alarm-hero h1{margin:var(--gap-compact) 0;color:var(--text-color-1);font-size:var(--font-page-title);line-height:1.1;letter-spacing:var(--hero-title-tracking)}.monitor-card{flex:1 1 260px;min-width:0;max-width:320px;padding:var(--space-3);border-radius:var(--panel-radius);background:var(--theme-table-header-color)}.monitor-card__head{display:flex;align-items:center;gap:var(--gap-content);padding-bottom:9px;border-bottom:var(--border-width) solid var(--theme-border-color)}.monitor-card__head p{min-width:0;margin:0;overflow-wrap:anywhere}.monitor-card__head small,.monitor-card__head strong{display:block}.monitor-card__head small{color:var(--text-color-3);font-size:var(--font-auxiliary)}.monitor-card__head strong{margin-top:var(--space-half);color:var(--text-color-2);font-size:var(--font-emphasis)}.monitor-card.ready .monitor-card__head strong,.monitor-card.ready .monitor-pulse{color:var(--text-color-2)}.monitor-pulse{flex-shrink:0;width:32px;height:32px;display:grid;place-items:center;color:rgb(var(--error-color));border-radius:50%;background:rgb(var(--error-color) / .1)}.monitor-card.ready .monitor-pulse{background:var(--theme-hover-color)}.monitor-card dl{margin:var(--gap-compact) 0 0}.monitor-card dl div{display:grid;grid-template-columns:55px minmax(0,1fr);gap:var(--gap-compact);padding-top:var(--gap-compact);font-size:var(--font-auxiliary)}.monitor-card dt{color:var(--text-color-3)}.monitor-card dd{min-width:0;margin:0;color:var(--text-color-2);white-space:normal;overflow-wrap:anywhere}.alarm-notice{display:flex;align-items:center;gap:var(--action-row-gap);padding:var(--space-1) 0;color:var(--text-color-1);font-size:var(--font-auxiliary)}.alarm-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--space-4);margin:0}.alarm-kpi{--kpi-color:var(--text-color-2);--kpi-soft:var(--theme-hover-color);position:relative;min-width:0;min-height:96px;padding:var(--space-3);border:var(--panel-border);border-radius:var(--panel-radius);background:rgb(var(--container-bg-color));display:grid;grid-template-columns:var(--kpi-icon-size) minmax(0,1fr);align-items:center;gap:var(--space-2) var(--space-3)}.kpi-red{--kpi-color:rgb(var(--error-color));--kpi-soft:rgb(var(--error-color) / .1)}.alarm-kpi__icon{position:relative;z-index:1;--alarm-icon-size:34px;width:var(--alarm-icon-size);height:var(--alarm-icon-size);display:grid;place-items:center;flex:0 0 auto;color:var(--kpi-color);border-radius:50%;background:var(--kpi-soft)}.alarm-kpi>div{display:contents}.alarm-kpi>div>span{display:block;color:var(--text-color-1);font-size:var(--font-kpi-label);font-weight:700;white-space:normal;overflow-wrap:anywhere;grid-column:2}.alarm-kpi p{margin:0;color:var(--text-color-1);font-size:var(--font-auxiliary);grid-column:1/-1;min-width:0;overflow-wrap:anywhere}.alarm-kpi.kpi-red strong{color:rgb(var(--error-color))}.alarm-kpi p strong{font-size:var(--font-kpi-value);font-variant-numeric:tabular-nums}.alarm-content-grid{display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:var(--space-4)}.alarm-list,.alarm-insights{min-width:0;overflow:hidden;border:var(--panel-border);border-radius:var(--panel-radius);background:rgb(var(--container-bg-color))}.alarm-section-head,.alarm-insights>header{min-height:52px;display:flex;align-items:center;gap:var(--space-4);padding:7px var(--alarm-section-inset);border-bottom:var(--border-width) solid var(--theme-border-color);background:var(--panel-heading-bg)}.alarm-section-title{display:flex;align-items:center;gap:var(--space-2);flex:0 0 auto}.alarm-section-title h2{margin:0;color:var(--text-color-1);font-size:var(--font-section-title)}.section-icon{width:28px;height:28px;display:grid;place-items:center;color:rgb(var(--info-color));border-radius:var(--card-radius);background:rgb(var(--info-color) / .1)}.section-icon.danger{color:rgb(var(--error-color));background:rgb(var(--error-color) / .1)}.alarm-tabs{display:flex;align-items:center;gap:0;margin-left:var(--space-1);min-width:0;max-width:100%;height:auto;overflow:visible}.alarm-tabs :deep(.n-radio-button){flex:1;min-width:0;text-align:center;padding-inline:var(--space-2)}.alarm-refresh-button{min-height:var(--control-height-compact);display:inline-flex;align-items:center;gap:var(--gap-icon);margin-left:auto;padding:0 var(--gap-content)}.alarm-empty-state,.alarm-ai-empty{min-height:116px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:var(--gap-action);text-align:center}
 .alarm-empty-state{padding:var(--panel-inset);background:rgb(var(--container-bg-color))}.alarm-empty-state strong{color:var(--text-color-2);font-size:var(--font-emphasis)}.alarm-empty-state>span:not(.spinner):not(.empty-icon){color:var(--text-color-3);font-size:var(--font-auxiliary);line-height:1.6}.empty-icon{width:var(--empty-icon-size);height:var(--empty-icon-size);display:grid;place-items:center;color:rgb(var(--success-color));border-radius:50%;background:rgb(var(--success-color) / .1)}.alarm-table-wrap{min-width:0;padding:var(--space-4);overflow-x:auto}.alarm-table-wrap table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}.alarm-table-wrap th,.alarm-table-wrap td{height:45px;padding:var(--space-2) var(--gap-content);border-bottom:var(--border-width) solid var(--theme-border-color);text-align:left;vertical-align:middle;white-space:nowrap}.alarm-table-wrap th{color:var(--text-color-1);background:var(--theme-table-header-color);font-size:var(--font-table-head);font-weight:600;letter-spacing:.2px}.alarm-table-wrap tbody tr{transition:background .15s ease}.alarm-table-wrap tbody tr:hover{background:rgb(var(--layout-bg-color))}.alarm-table-wrap td{color:var(--muted);font-size:var(--font-auxiliary)}.alarm-table-wrap td small{color:var(--muted);white-space:nowrap}.alarm-name{color:var(--text-color-2);font-size:var(--font-auxiliary)}.severity-badge,.incident-state,.report-status{display:inline-flex;align-items:center;gap:var(--gap-icon);padding:var(--space-1) var(--space-2)}.live-state{display:inline-flex;align-items:center;gap:var(--gap-compact)}.report-status.generating{color:rgb(var(--warning-color));background:rgb(var(--warning-color) / .1)}.report-status.failed{color:rgb(var(--error-color));background:rgb(var(--error-color) / .1)}.cause-cell{max-width:100%;overflow:hidden;text-overflow:ellipsis}.report-actions{white-space:nowrap}.report-actions a{margin-right:var(--space-3);color:rgb(var(--info-color));text-decoration:none;font-weight:600}.report-actions a:hover{text-decoration:underline}.report-actions>span{display:inline-block;max-width:100%;overflow:hidden;color:var(--text-color-3);text-overflow:ellipsis;vertical-align:middle}.alarm-insights{padding-bottom:var(--gap-content)}.alarm-insights>header{justify-content:space-between}.alarm-insights>header>span{color:rgb(var(--info-color));font-size:var(--font-auxiliary)}.report-head{justify-content:space-between;flex-wrap:wrap}.report-count{color:rgb(var(--info-color));font-size:var(--font-auxiliary)}.report-table-wrap th,.report-table-wrap td{height:39px}.report-table-wrap th{background:var(--theme-table-header-color)}.report-name{display:inline-flex;align-items:center;gap:var(--space-2);color:var(--text-color-2)}.report-status{border-radius:var(--radius-pill)}.global-error{border-radius:9px}
 .alarm-content-grid .alarm-table-wrap th:last-child,.alarm-content-grid .alarm-table-wrap td:last-child{position:sticky;right:0;background:var(--theme-table-header-color);box-shadow:var(--theme-shadow)}.alarm-content-grid .alarm-table-wrap td:last-child{z-index:1}.alarm-content-grid .alarm-table-wrap th:last-child{z-index:2}.alarm-content-grid .alarm-table-wrap tbody tr:hover td:last-child{background:rgb(var(--layout-bg-color))}
 @media(max-width:1180px){.alarm-kpi{padding:var(--space-3);display:grid;grid-template-columns:var(--kpi-icon-size) minmax(0,1fr);align-items:center;gap:var(--space-2) var(--space-3)}.alarm-kpi__icon{--alarm-icon-size:30px}.alarm-section-head{flex-wrap:wrap}.alarm-tabs{order:3;width:100%;margin:0}.alarm-refresh-button{margin-left:auto}.alarm-table-wrap table{min-width:960px}}
 @media(max-width:900px){.alarm-page,.alarm-content-grid{gap:var(--space-3)}.alarm-hero{padding:var(--space-4)}.alarm-insights{display:grid;grid-template-columns:repeat(3,1fr);padding-bottom:var(--gap-content)}.alarm-insights>header{grid-column:1/-1}}
-@media(max-width:620px){.alarm-hero{padding:22px var(--inset-roomy);background:linear-gradient(90deg,rgb(var(--container-bg-color) / 0.96),rgb(var(--container-bg-color) / 0.88)),var(--alarm-hero-image) center/cover}.alarm-hero h1{font-size:var(--font-page-title-mobile)}.monitor-card{width:100%;max-width:none;box-sizing:border-box}.alarm-section-head{position:relative;align-items:flex-start}.alarm-section-title{width:100%}.alarm-refresh-button{position:absolute;right:14px}.alarm-insights{display:block}.alarm-empty-state{min-height:104px;padding:22px var(--space-4)}}
+@media(max-width:620px){.alarm-hero{padding:22px var(--inset-roomy);background:rgb(var(--container-bg-color))}.alarm-hero h1{font-size:var(--font-page-title-mobile)}.monitor-card{width:100%;max-width:none;box-sizing:border-box}.alarm-section-head{position:relative;align-items:flex-start}.alarm-section-title{width:100%}.alarm-refresh-button{position:absolute;right:14px}.alarm-insights{display:block}.alarm-empty-state{min-height:104px;padding:22px var(--space-4)}}
 .alarm-ai-panel{display:block;padding-bottom:0}
 .report-failure-reason { color:var(--text-color-2); }
 .alarm-ai-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:var(--space-4);padding:var(--alarm-section-gap) var(--alarm-section-inset) 0}
@@ -527,7 +458,7 @@ const reportTableColumns = [
 @media(max-width:760px){.alarm-ai-columns{grid-template-columns:minmax(0,1fr)}}
 .alarm-ai-summary{padding:var(--alarm-section-inset);border-bottom:var(--border-width) solid var(--theme-border-color);background:rgb(var(--container-bg-color))}.alarm-ai-summary>div{display:flex;align-items:center;gap:var(--space-2)}.alarm-ai-summary>div>strong{color:var(--text-color-1);font-size:var(--font-auxiliary)}.alarm-ai-summary>p{margin:9px 0 0;color:var(--text-color-2);font-size:var(--font-auxiliary);line-height:1.7;overflow-wrap:anywhere}.alarm-ai-summary>a{display:inline-flex;margin-top:9px;color:rgb(var(--info-color));font-size:var(--font-auxiliary);font-weight:700;text-decoration:none}.alarm-ai-summary>a:hover{text-decoration:underline}.alarm-ai-risk{display:inline-flex;align-items:center;min-height:23px;padding:0 var(--space-2);border-radius:var(--radius-pill);color:rgb(var(--warning-color));background:rgb(var(--warning-color) / .1);font-size:var(--font-auxiliary);font-weight:700}.alarm-ai-risk.high{color:rgb(var(--warning-color));background:rgb(var(--warning-color) / .1)}.alarm-ai-risk.critical{color:rgb(var(--error-color));background:rgb(var(--error-color) / .1)}.alarm-ai-section{padding:var(--alarm-section-gap) var(--alarm-section-inset) 0}.alarm-ai-section>h3,.alarm-ai-limitations>h3{margin:0 0 var(--space-2);color:var(--text-color-2);font-size:var(--font-auxiliary)}.alarm-ai-finding{margin-top:var(--space-2);padding:var(--alarm-detail-inset) var(--space-3);border:var(--border-width) solid var(--theme-border-color);border-top:var(--analysis-accent-width) solid var(--analysis-accent);border-radius:var(--report-panel-radius);background:var(--analysis-surface)}.alarm-ai-finding.high,.alarm-ai-finding.warning{border-top-color:var(--analysis-warning-accent)}.alarm-ai-finding.critical{border-top-color:var(--analysis-error-accent)}.alarm-ai-finding>header{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--space-2)}.alarm-ai-finding>header span{flex:0 0 auto;color:var(--text-color-2);font-size:var(--font-auxiliary);font-variant-numeric:tabular-nums}.alarm-ai-finding>p{margin:7px 0 0;color:var(--text-color-3);font-size:var(--font-auxiliary);line-height:1.65;overflow-wrap:anywhere}.alarm-ai-finding>.alarm-ai-causes{padding-top:7px;border-top:var(--border-width) dashed var(--theme-border-color)}.alarm-ai-causes>strong{margin-right:var(--gap-compact);color:var(--text-color-2)}.alarm-ai-finding>small,.alarm-ai-actions li>small{display:block;margin-top:var(--gap-compact);color:var(--text-color-3);font-size:var(--font-auxiliary)}.alarm-ai-actions ol{display:grid;gap:var(--gap-action);margin:0;padding:0;list-style:none}.alarm-ai-actions li{padding:var(--gap-content) var(--alarm-detail-inset);border:var(--border-width) solid var(--theme-border-color);border-left:var(--analysis-accent-width) solid var(--analysis-accent);border-radius:var(--report-panel-radius);background:var(--analysis-surface)}.alarm-ai-actions li>span{color:rgb(var(--warning-color));font-size:var(--font-auxiliary);font-weight:700}.alarm-ai-actions li>p{margin:var(--space-1) 0 0;color:var(--text-color-2);font-size:var(--font-auxiliary);line-height:1.6;overflow-wrap:anywhere}.alarm-ai-evidence{margin:var(--alarm-section-gap) var(--alarm-section-inset) 0;border:var(--border-width) solid var(--theme-border-color);border-radius:var(--radius-compact);background:rgb(var(--info-color) / .1)}.alarm-ai-evidence summary{padding:var(--gap-content) var(--alarm-detail-inset);color:var(--text-color-2);font-size:var(--font-auxiliary);font-weight:700;cursor:pointer}.alarm-ai-evidence article{display:grid;gap:3px;padding:9px var(--alarm-detail-inset);border-top:var(--border-width) solid var(--theme-border-color)}.alarm-ai-evidence article strong{color:var(--text-color-2);font-size:var(--font-auxiliary);overflow-wrap:anywhere}.alarm-ai-evidence article span,.alarm-ai-evidence article small{color:var(--text-color-3);font-size:var(--font-auxiliary)}.alarm-ai-limitations{margin:var(--alarm-section-gap) var(--alarm-section-inset) 0;padding:var(--gap-content) var(--alarm-detail-inset);border-radius:var(--radius-compact);background:var(--theme-hover-color)}.alarm-ai-limitations ul{margin:0;padding-left:17px;color:var(--text-color-3);font-size:var(--font-auxiliary);line-height:1.6}.alarm-ai-disclaimer{margin:var(--space-3) var(--alarm-section-inset) var(--inset-compact);color:var(--text-color-3);font-size:var(--font-auxiliary);line-height:1.6}.alarm-ai-empty{padding:var(--space-6) var(--inset-roomy)}.alarm-ai-empty strong{color:var(--text-color-2);font-size:var(--font-auxiliary)}.alarm-ai-empty>span:last-child{max-width:270px;color:var(--text-color-3);font-size:var(--font-auxiliary);line-height:1.6}
 @media(max-width:900px){.alarm-ai-panel{display:block}.alarm-ai-summary,.alarm-ai-section,.alarm-ai-limitations,.alarm-ai-disclaimer,.alarm-ai-evidence{max-width:none}}
-@media(prefers-reduced-motion:reduce){.alarm-hero,.alarm-kpi,.alarm-list,.alarm-insights{animation:none}}
+
 /* Keep incident rows on shared table typography; reports and AI use the larger scale. */
 .alarm-page .report-table-wrap th{font-size:var(--font-body)!important}
 .alarm-page .report-table-wrap td{font-size:var(--font-emphasis)!important}
@@ -539,24 +470,18 @@ const reportTableColumns = [
 .alarm-page .alarm-ai-empty>span:last-child,.alarm-page .alarm-empty-state>span:not(.spinner):not(.empty-icon){font-size:var(--font-emphasis)}
 .alarm-page .alarm-ai-finding>header,.alarm-page .alarm-insights>header{flex-wrap:wrap}
 .alarm-page .alarm-ai-evidence article{overflow-wrap:anywhere}
-.alarm-ai-panel { container:alarm-analysis / inline-size; border-color:var(--analysis-border); background:var(--analysis-panel-bg); }
+.alarm-ai-panel { container:alarm-analysis / inline-size; background:var(--analysis-panel-bg); }
 .alarm-ai-panel .alarm-ai-summary {
-  position:relative; isolation:isolate; overflow:hidden; margin:var(--space-3);
-  border:var(--border-width) solid color-mix(in srgb,var(--analysis-accent) 22%,var(--analysis-surface)); border-radius:var(--report-panel-radius);
-  background:linear-gradient(105deg,var(--analysis-hero-start),var(--analysis-hero-end));
+  margin:var(--space-3);
+  border:0;
+  border-radius:var(--report-panel-radius);
+  background:var(--analysis-summary-bg);
 }
-.alarm-ai-summary::before {
-  content:''; position:absolute; z-index:-1; inset:0 0 0 auto; width:34%;
-  background:linear-gradient(95deg,var(--analysis-hero-end),transparent 46%),
-    url('../assets/home-laser-cutting.webp') 78% 57% / auto 165% no-repeat;
-}
-.alarm-ai-summary > p { max-width:68%; }
 .alarm-ai-metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:var(--space-3); margin:0 var(--space-3); }
 .alarm-ai-metric {
   --alarm-analysis-accent:var(--info-color);
   min-width:0; display:grid; grid-template-columns:var(--analysis-icon-size) minmax(0,1fr); gap:var(--space-half) var(--gap-content); padding:var(--space-3);
-  border:var(--border-width) solid var(--theme-border-color); border-radius:var(--report-panel-radius);
-  background:rgb(var(--container-bg-color)); box-shadow:var(--theme-shadow);
+  border-radius:var(--report-panel-radius); background:var(--analysis-surface);
 }
 .alarm-ai-metric--error { --alarm-analysis-accent:var(--error-color); }
 .alarm-ai-metric--warning { --alarm-analysis-accent:var(--warning-color); }
@@ -568,8 +493,6 @@ const reportTableColumns = [
 .alarm-ai-evidence { padding:var(--space-3); }
 @container alarm-analysis (max-width:620px) {
   .alarm-ai-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
-  .alarm-ai-summary::before { opacity:.2; }
-  .alarm-ai-summary > p { max-width:100%; }
 }
 .alarm-page .alarm-table-wrap:not(.report-table-wrap) :is(.alarm-name,td small,.severity-badge,.incident-state,.report-status){font-size:inherit}
 .alarm-page { container: alarm-page / inline-size; }

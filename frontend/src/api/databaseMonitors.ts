@@ -1,4 +1,4 @@
-import { request } from './client.ts'
+import { request } from './client'
 import type { ReadOptions } from '../types/api'
 import type {
   DatabaseMonitorInput, DatabaseMonitorList, PageDatabaseMonitorIncident,

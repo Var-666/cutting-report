@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useReportLifecycle } from '../composables/useReportLifecycle'
+import AppDatePicker from '../components/AppDatePicker.vue'
 import { NModal, NTag } from 'naive-ui'
 import AppReportTable from '../components/AppReportTable.vue'
 import WorkshopCorrectionDialog from '../components/workshop/WorkshopCorrectionDialog.vue'
@@ -13,7 +15,7 @@ import type { User } from '../types/auth'
 import type { WorkshopTask } from '../types/reports'
 import type { WorkshopAnalysisScope } from '../api/generated/types.gen'
 
-import { computed, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import AnalysisPanel from '../components/AnalysisPanel.vue'
 import AppIcon from '../components/AppIcon.vue'
@@ -22,13 +24,14 @@ import ReportDataStatus from '../components/ReportDataStatus.vue'
 import ReportFeedback from '../components/ReportFeedback.vue'
 import ReportTrendPanel from '../components/ReportTrendPanel.vue'
 import StandardReportQuery from '../components/StandardReportQuery.vue'
-import WorkshopStructureCharts from '../components/WorkshopStructureCharts.vue'
 import { taskProductionDate } from '../api/reportDates.ts'
 import { formatChineseDate, formatChineseDateTime as time } from '../utils/dateDisplay.ts'
 import { useUnsavedChanges } from '../composables/useUnsavedChanges'
 import { registerDeviceSwitchGuard } from '../api/deviceContext.ts'
 import { useWorkshopReportData } from '../composables/useWorkshopReportData'
 import { queryDateRange } from '../utils/reportRouteState'
+
+const WorkshopStructureCharts = defineAsyncComponent(() => import('../components/WorkshopStructureCharts.vue'))
 
 const props = defineProps({
   exporting: Boolean,
@@ -46,6 +49,7 @@ const {
   mode: () => props.mode,
   beforeApply: () => clearSelectedTasks(),
   onRows: rows => reconcileVisibleTaskSelection(rows),
+  workerBusy: () => batchConfirmation.visible || batchConfirmation.saving || correction.visible,
   onWorkerRefreshed: () => emit('refreshed'),
 })
 const workshopScope = computed<WorkshopAnalysisScope>(() => ({
@@ -54,6 +58,19 @@ const workshopScope = computed<WorkshopAnalysisScope>(() => ({
   confirmation_status: appliedRouteState.confirmationStatus === 'confirmed' || appliedRouteState.confirmationStatus === 'unconfirmed'
     ? appliedRouteState.confirmationStatus : undefined,
 }))
+const reportPeriod = computed(() => {
+  const report = result.value.report
+  if (!report) return ''
+  if (isWorker.value) return formatChineseDate(report.report_date)
+  const start = formatChineseDate(report.period_start)
+  return report.period_start === report.period_end ? start : `${start} 至 ${formatChineseDate(report.period_end)}`
+})
+const showDetailSummary = computed(() => {
+  const { project_code, task_id, confirmation_status } = workshopScope.value
+  const { report, total, confirmed_count } = result.value
+  return Boolean(report && (isWorker.value || project_code || task_id || confirmation_status
+    || total !== report.item_count || confirmed_count !== report.confirmed_count))
+})
 const detailScopeLabel = computed(() => [
   appliedRouteState.projectName ? `工程 ${appliedRouteState.projectName}` : '全部工程',
   workshopScope.value.confirmation_status === 'confirmed' ? '已确认' : workshopScope.value.confirmation_status === 'unconfirmed' ? '未确认' : '全部确认状态',
@@ -99,32 +116,6 @@ const analysisReady = computed(() => Boolean(
   && result.value.report.period_end === appliedRouteState.endDate
   && !loading.value
 ))
-let refreshTimer: number | null = null
-function stopRefreshTimer() {
-  if (!refreshTimer) return
-  window.clearTimeout(refreshTimer)
-  refreshTimer = null
-}
-
-function startRefreshTimer() {
-  if (!pageActive.value || !isWorker.value || refreshTimer) return
-  refreshTimer = window.setTimeout(async () => {
-    refreshTimer = null
-    if (
-      pageActive.value
-      && document.visibilityState === 'visible'
-      && result.value.report
-      && !loading.value
-      && !batchConfirmation.visible
-      && !batchConfirmation.saving
-      && !correction.visible
-    ) {
-      await load(result.value.page, { silent: true, ensureReport: false, force: true })
-    }
-    startRefreshTimer()
-  }, 5000)
-}
-
 watch(() => [filters.reportDate, filters.startDate, filters.endDate], () => {
   if (restoringRouteState.value) return
   filters.projectName = ''
@@ -164,25 +155,17 @@ function exportReport(format: ExportFormat) {
 }
 
 function pausePage() {
-  if (!pauseReport()) return
+  pauseReport()
   exportOpen.value = false
-  stopRefreshTimer()
   closeCorrection()
   closeBatchConfirmation()
   pauseFeedback()
 }
 
-onMounted(async () => {
-  await mountReport()
-  startRefreshTimer()
-})
-onActivated(() => {
-  pageActive.value = true
-  startRefreshTimer()
+onMounted(mountReport)
+useReportLifecycle(pageActive, () => {
   return resumeReport(!batchConfirmation.visible && !batchConfirmation.saving)
-})
-onDeactivated(pausePage)
-onUnmounted(pausePage)
+}, pausePage)
 
 const taskTableColumns = computed(() => [
   ...(isWorker.value ? [{ key: 'c0', title: '', width: 48, align: 'center' as const, fixed: 'left' as const, ellipsis: false }] : []),
@@ -288,9 +271,9 @@ const workerTableColumns = [
         <label><span>确认状态</span><AppSelect v-model="filters.confirmationStatus" :disabled="!result.report || (!isWorker && loading)"><option value="all">全部</option><option value="unconfirmed">未确认</option><option value="confirmed">已确认</option></AppSelect></label>
         <NButton attr-type="submit" :disabled="loading || (isWorker ? !filters.reportDate : !result.report)"><AppIcon name="sparkles" size="14" tone="current" />{{ loading ? '筛选中' : '筛选明细' }}</NButton>
       </form>
-      <div v-if="result.report" class="workshop-report-state"><strong>{{ isWorker ? formatChineseDate(result.report.report_date) : `${formatChineseDate(result.report.period_start)} 至 ${formatChineseDate(result.report.period_end)}` }} 车间报表</strong><span>{{ isWorker ? `生成人：${result.report.generated_by_name || '--'} · 生成时间：${time(result.report.generated_at)} · ` : '' }}总任务 {{ result.report.item_count }} 项 · 已确认 {{ result.report.confirmed_count }} 项</span></div>
+      <div v-if="result.report" class="workshop-report-state"><strong>{{ reportPeriod }} 车间报表</strong><span>{{ isWorker ? `生成人：${result.report.generated_by_name || '--'} · 生成时间：${time(result.report.generated_at)} · ` : '' }}总任务 {{ result.report.item_count }} 项 · 已确认 {{ result.report.confirmed_count }} 项</span></div>
       <div v-if="!isWorker && appliedRouteState.taskId" class="workshop-summary" role="status">正在定位任务 {{ appliedRouteState.taskId }}；范围内没有该任务时显示空结果。<NButton text :disabled="loading" @click="clearTaskLocation">清除任务定位</NButton></div>
-      <div v-if="result.report" class="workshop-summary">{{ !isWorker ? `${detailScopeLabel} · ` : '' }}当前结果 {{ result.total }} 项任务 · 已确认 {{ result.confirmed_count }} 项</div>
+      <div v-if="showDetailSummary" class="workshop-summary">{{ !isWorker ? `${detailScopeLabel} · ` : '' }}当前结果 {{ result.total }} 项任务 · 已确认 {{ result.confirmed_count }} 项</div>
       <div v-if="isWorker && result.report" class="workshop-batch-actions"><span>已选择 <strong>{{ selectedTaskCount }}</strong> 项待确认任务</span><div><NButton attr-type="button" :disabled="!selectedTaskCount || batchConfirmation.saving" @click="clearSelectedTasks">清空选择</NButton><NButton class="primary" attr-type="button" :disabled="!selectedTaskCount || loading || batchConfirmation.saving" @click="openBatchConfirmation()" type="primary">确认选中任务</NButton></div></div>
     </template>
     <template #table>
@@ -306,7 +289,7 @@ const workerTableColumns = [
         <template #c7="{ row }">{{ number(row.groove_length) }}</template>
         <template #c8="{ row }"><div class="duration-cell">{{ duration(row.work_time) }}</div></template>
         <template #c9="{ row }"><div class="time-cell">{{ time(row.production_time) }}</div></template>
-        <template #c10="{ row }"><div class="confirm-cell"><div v-if="row.confirmed_by" class="confirmation-person"><NTag type="success" size="small" class="confirmed-mark">✓ {{ row.confirmed_by }}<small>{{ time(row.confirmed_at) }}</small></NTag><NButton v-if="isOwnConfirmation(row)" attr-type="button" class="correction-button" :disabled="loading || correction.saving" @click="openCorrection(row)">撤销我的确认</NButton><NButton v-else-if="!isWorker" attr-type="button" class="correction-button" :disabled="loading || correction.saving" @click="openCorrection(row)">更正确认</NButton></div><NButton v-else-if="isWorker" attr-type="button" :disabled="loading || batchConfirmation.saving" @click="openSingleConfirmation(row)">确认是我完成</NButton><NTag v-else type="warning" size="small" class="pending-confirmation">待确认</NTag></div></template>
+        <template #c10="{ row }"><div class="confirm-cell"><div v-if="row.confirmed_by" class="confirmation-person"><NTag :bordered="false" size="small" class="confirmed-mark">✓ {{ row.confirmed_by }}<small>{{ time(row.confirmed_at) }}</small></NTag><NButton v-if="isOwnConfirmation(row)" attr-type="button" class="correction-button" :disabled="loading || correction.saving" @click="openCorrection(row)">撤销我的确认</NButton><NButton v-else-if="!isWorker" attr-type="button" class="correction-button" :disabled="loading || correction.saving" @click="openCorrection(row)">更正确认</NButton></div><NButton v-else-if="isWorker" attr-type="button" :disabled="loading || batchConfirmation.saving" @click="openSingleConfirmation(row)">确认是我完成</NButton><NTag v-else type="warning" size="small" class="pending-confirmation">待确认</NTag></div></template>
         <template #empty>当前条件下暂无任务</template>
       </AppReportTable>
     </template>
@@ -383,7 +366,7 @@ const workerTableColumns = [
 .workshop-heading { display:flex; align-items:center; justify-content:space-between; gap:var(--space-4); min-height:var(--control-height); }
 .workshop-dashboard--worker .workshop-heading h1 { margin:0; font-size:var(--font-title); font-weight:600; }
 .workshop-heading span { color:var(--text-color-3); font-size:var(--font-auxiliary); }
-:deep(.workshop-panel),:deep(.worker-time-summary){margin-bottom:var(--space-6);border:var(--border-width) solid var(--theme-border-color);border-radius:var(--report-panel-radius);box-shadow:var(--theme-shadow)}.workshop-filters{grid-template-columns:1.2fr 1fr auto;gap:var(--space-4);padding:var(--space-4);border-bottom:var(--border-width) solid var(--theme-border-color)}.workshop-dashboard--worker .workshop-filters{grid-template-columns:1fr 1fr 1fr auto}.workshop-filters.manager{display:flex;flex-wrap:wrap}.workshop-filters.manager>label{flex:0 1 12rem;min-width:0}.workshop-filters.manager>label:nth-child(2){flex-basis:9rem}.workshop-filters label span{margin-bottom:5px;font-size:var(--font-auxiliary)}.workshop-filters>button{min-height:var(--control-height-action);display:flex;align-items:center;justify-content:center;gap:var(--gap-compact);padding:0 15px}.workshop-report-state,.workshop-empty-report{margin:0 var(--space-4) var(--space-2);padding:var(--space-2) var(--space-3);border:0;font-size:var(--font-auxiliary)}.workshop-report-state strong,.workshop-empty-report strong{font-size:var(--font-auxiliary)}.workshop-summary{padding:0 var(--space-4) var(--space-4);font-size:var(--font-auxiliary)}:deep(.workshop-panel .report-trend-panel__table),:deep(.worker-time-summary .report-trend-panel__table){overflow-x:auto;border-color:var(--theme-border-color);border-radius:var(--radius-compact)}.pending-confirmation{display:inline-flex;align-items:center;justify-content:center;min-height:22px;padding:0 9px;border-radius:var(--radius-pill);background:rgb(var(--warning-color) / .1);color:rgb(var(--warning-color));font-weight:700}.confirm-cell{white-space:nowrap}.confirmation-person{display:inline-flex;align-items:center;gap:var(--space-2);width:auto}.confirmed-mark{display:inline-flex;flex-direction:row;white-space:nowrap;color:rgb(var(--success-color))}.confirmed-mark small{margin:0 0 0 var(--space-2)}.workshop-batch-actions{margin:0 var(--inset-compact) 9px;border:var(--border-width) solid var(--theme-border-color);border-radius:var(--radius-compact)}
+:deep(.workshop-panel),:deep(.worker-time-summary){margin-bottom:var(--space-6);border:var(--panel-border);border-radius:var(--report-panel-radius)}.workshop-filters{grid-template-columns:1.2fr 1fr auto;gap:var(--space-4);padding:var(--space-4);border-bottom:var(--border-width) solid var(--theme-border-color)}.workshop-dashboard--worker .workshop-filters{grid-template-columns:1fr 1fr 1fr auto}.workshop-filters.manager{display:flex;flex-wrap:wrap}.workshop-filters.manager>label{flex:0 1 12rem;min-width:0}.workshop-filters.manager>label:nth-child(2){flex-basis:9rem}.workshop-filters label span{margin-bottom:5px;font-size:var(--font-auxiliary)}.workshop-filters>button{min-height:var(--control-height-action);display:flex;align-items:center;justify-content:center;gap:var(--gap-compact);padding:0 15px}.workshop-report-state,.workshop-empty-report{margin:0 var(--space-4) var(--space-2);padding:var(--space-2) 0;border:0;font-size:var(--font-auxiliary)}.workshop-report-state strong,.workshop-empty-report strong{font-size:var(--font-auxiliary)}.workshop-summary{padding:0 var(--space-4) var(--space-4);font-size:var(--font-auxiliary)}:deep(.workshop-panel .report-trend-panel__table),:deep(.worker-time-summary .report-trend-panel__table){overflow-x:auto;border-color:var(--theme-border-color);border-radius:var(--radius-compact)}.pending-confirmation{display:inline-flex;align-items:center;justify-content:center;min-height:22px;padding:0 9px;border-radius:var(--radius-pill);background:rgb(var(--warning-color) / .1);color:rgb(var(--warning-color));font-weight:700}.confirm-cell{white-space:nowrap}.confirmation-person{display:inline-flex;align-items:center;gap:var(--space-2);width:auto}.confirmed-mark{display:inline-flex;flex-direction:row;white-space:nowrap;color:rgb(var(--success-color))}.confirmed-mark small{margin:0 0 0 var(--space-2)}.workshop-batch-actions{margin:0 var(--inset-compact) 9px;border:var(--border-width) solid var(--theme-border-color);border-radius:var(--radius-compact)}
 @media(max-width:900px){.workshop-filters,.workshop-dashboard--worker .workshop-filters{grid-template-columns:1fr 1fr}}
 @media(max-width:560px){.workshop-filters,.workshop-dashboard--worker .workshop-filters{grid-template-columns:1fr}.workshop-report-state,.workshop-empty-report{align-items:flex-start;flex-direction:column;margin:0 var(--space-4) var(--space-2);padding:var(--space-2) var(--space-3)}}
 /* Match the table and panel density used by the other management reports. */

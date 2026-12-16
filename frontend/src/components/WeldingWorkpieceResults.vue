@@ -10,7 +10,6 @@ defineProps<{
   report: WeldingWorkpiecesReport
   appliedLabel: string
   updating: boolean
-  preparing: boolean
 }>()
 const emit = defineEmits<{ page: [page: number]; open: [serial: string] }>()
 </script>
@@ -30,7 +29,6 @@ const emit = defineEmits<{ page: [page: number]; open: [serial: string] }>()
     fit-table-content
   >
     <template #actions>
-      <span v-if="preparing" role="status">后台正在准备焊接报表</span>
       <div class="welding-history-actions">
         <RouterLink v-slot="{ href, navigate }" :to="{ name: 'welding-report-history' }" custom>
           <NButton tag="a" :href="href" type="primary" secondary size="tiny" class="welding-history-link" @click="navigate">

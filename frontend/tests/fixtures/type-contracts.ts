@@ -26,8 +26,8 @@ const resolution: DeliveryResolutionRequest = { message_id: 'mail-id', evidence_
 resolution.outcomes.push({ recipient: 'worker@example.com', outcome: 'unknown' })
 void [role, invalidRole, welding, deviceLabel, report, invalidReport, history, resolution]
 
-import type { WeldingDailyRow, WeldingEquipmentRow, WeldingJobRow, WeldingPartRow, WeldingPart, WeldingQuery, WeldingFilterDraft, WeldingReport } from '../../src/types/welding'
-import type { WeldingProjectDailyRow } from '../../src/api/generated/types.gen'
+import type { WeldingDailyRow, WeldingJobRow, WeldingQuery, WeldingReport } from '../../src/types/welding'
+import type { WeldingEquipmentRow, WeldingPartRow, WeldingPart, WeldingProjectDailyRow } from '../../src/api/generated/types.gen'
 import { analyzeWelding, getWeldingReport } from '../../src/api/welding'
 
 const period = { start: '2026-10-01', end: '2026-10-02' }
@@ -77,7 +77,7 @@ async function weldingApi() {
   getWeldingReport('jobs', { start: period.start })
   // @ts-expect-error The start date is required.
   getWeldingReport('equipment', { end: period.end })
-  const draft: WeldingFilterDraft = {}
+  const draft: Partial<WeldingQuery> = {}
   // @ts-expect-error An unsubmitted draft is not a complete API query.
   getWeldingReport('parts', draft)
   // @ts-expect-error Analysis must also include both dates.

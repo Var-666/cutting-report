@@ -1,9 +1,10 @@
+// @vitest-environment jsdom
 import { cuttingLine } from './type-fixtures'
 import assert from 'node:assert/strict'
 import { afterEach, test, vi } from 'vitest'
-import { readReport, pollReportUpdates, REPORT_POLL_LIMIT } from '../src/api/reportRequests.ts'
+import { readReport, reportLoader, pollReportUpdates, REPORT_POLL_LIMIT } from '../src/api/reportRequests.ts'
 import { reportCache } from '../src/api/reportCache.ts'
-import { getPdmOverview } from '../src/api/pdmStatistics.ts'
+import { pdmOverviewSource } from '../src/api/pdmStatistics.ts'
 import { getEnergyRange } from '../src/api/energy.ts'
 import { resetDeviceContext, selectDevice, setDeviceCatalog } from '../src/api/deviceContext.ts'
 
@@ -32,14 +33,15 @@ test('a device switch before the HTTP loader starts cannot place another line in
 })
 
 test('PDM uses the shared HTTP preparation code and sends manual refresh only once', async t => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
   const urls: URL[] = []
   vi.spyOn(globalThis, 'fetch').mockImplementation(async url => {
     urls.push(new URL(String(url), 'http://test'))
     return urls.length === 1 ? Response.json({ detail: '准备中' }, { status: 503, headers: { 'X-Report-Error': 'snapshot_refresh_busy' } })
       : Response.json({ success: true, data: { equipment: null, drawing: null } })
   })
-  const pending = getPdmOverview(new AbortController().signal, { mode: 'refresh' })
+  const { source, lineId } = pdmOverviewSource()
+  const pending = reportLoader(source, lineId, true)(new AbortController().signal)
   await flush()
   assert.equal(urls[0].searchParams.get('refresh'), 'true')
   vi.advanceTimersByTime(5000)
@@ -49,12 +51,14 @@ test('PDM uses the shared HTTP preparation code and sends manual refresh only on
 })
 
 test('background result polling continues through active retries and stops on a terminal failure', async t => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
   const old = { meta: { report_data: { refreshing: true } }, count: 1 }
   const updated: typeof old[] = []
   const replies = [{ meta: { report_data: { refreshing: true, refresh_failed: true } }, count: 1 },
     { meta: { report_data: { refreshing: false } }, count: 2 }]
-  const pending = pollReportUpdates(old, async () => replies.shift() ?? assert.fail('Unexpected poll'), value => updated.push(value))
+  const signal = new AbortController().signal
+  const descriptor = { key: ['sample'], lineId: 'test', source: async () => replies.shift() ?? assert.fail('Unexpected poll') }
+  const pending = pollReportUpdates(old, descriptor, value => updated.push(value), signal)
   assert.equal(updated.length, 0)
   vi.advanceTimersByTime(5000)
   await flush()
@@ -64,11 +68,11 @@ test('background result polling continues through active retries and stops on a 
   assert.equal(updated[1].count, 2)
   assert.equal(old.count, 1)
   await pollReportUpdates({ meta: { report_data: { refreshing: false, refresh_failed: true } } },
-    () => assert.fail('terminal failures must not continue polling'), () => assert.fail())
+    { ...descriptor, source: async () => assert.fail('terminal failures must not continue polling') }, () => assert.fail(), signal)
 })
 
 test('only explicit refresh asks for source refresh and preparation polls never repeat it', async t => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
   const modes: boolean[] = []
   const pending = readReport('preparing', async (_signal, refresh) => {
     modes.push(refresh)
@@ -87,10 +91,10 @@ test('only explicit refresh asks for source refresh and preparation polls never 
 })
 
 test('preparation is bounded to 75 five-second waits', async t => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
   let calls = 0
   const pending = readReport('bounded', async () => { calls++; throw busy() })
-  const rejected = assert.rejects(pending, { status: 503, message: '准备中' })
+  const rejected = assert.rejects(pending, { status: 503, code: 'snapshot_refresh_busy', message: '报表读取超时，请重试。' })
   for (let attempt = 0; attempt < REPORT_POLL_LIMIT; attempt++) {
     await flush()
     vi.advanceTimersByTime(5000)
@@ -100,7 +104,7 @@ test('preparation is bounded to 75 five-second waits', async t => {
 })
 
 test('a shared preparation notice reaches active readers including late subscribers', async () => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
   let calls = 0
   const load = async () => {
     if (++calls < 3) throw busy()
@@ -129,7 +133,7 @@ test('a shared preparation notice reaches active readers including late subscrib
 })
 
 test('cancellation clears the shared preparation wait and source failures do not retry', async t => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
   const controller = new AbortController()
   let calls = 0
   const pending = readReport('cancel', async () => { calls++; throw busy() }, { signal: controller.signal })
@@ -148,7 +152,7 @@ test('cancellation clears the shared preparation wait and source failures do not
 })
 
 test('report reads wait for temporary HTTP capacity errors and cap retries', async t => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
   const calls: (string | null)[] = []
   const headers = ['X-SQL-Resource-Error', 'X-Workload-Error', 'X-Report-Error']
   const codes = ['queue_timeout', 'queue_full', 'snapshot_queue_full']
@@ -157,7 +161,8 @@ test('report reads wait for temporary HTTP capacity errors and cap retries', asy
     calls.push(new URL(String(url), 'http://test').searchParams.get('refresh'))
     return Response.json({ detail: '队列繁忙' }, { status: 503, headers: { [headers[index]]: codes[index], 'Retry-After': '1' } })
   })
-  const pending = getPdmOverview(new AbortController().signal, { mode: 'refresh' })
+  const { source, lineId } = pdmOverviewSource()
+  const pending = reportLoader(source, lineId, true)(new AbortController().signal)
   const rejected = assert.rejects(pending, { status: 503, message: '队列繁忙' })
   for (let i = 0; i < 2; i++) {
     await flush()

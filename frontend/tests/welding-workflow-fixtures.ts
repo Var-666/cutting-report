@@ -2,7 +2,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { NButton, NInput } from 'naive-ui'
 import { createPinia } from 'pinia'
 import { afterEach, beforeEach, vi } from 'vitest'
-import { h } from 'vue'
+import { h, KeepAlive } from 'vue'
 import { createMemoryHistory, createRouter, RouterView, type LocationQueryRaw } from 'vue-router'
 import { resetDeviceContext, setDeviceCatalog } from '../src/api/deviceContext'
 import AppDatePicker from '../src/components/AppDatePicker.vue'
@@ -13,7 +13,7 @@ import { useAppStore } from '../src/state/app'
 import { weldingRoutes } from '../src/router/weldingRoutes'
 import { stubTableLayout } from './table-layout-fixture.mjs'
 
-import { reportCache } from '../src/api/reportCache'
+import { queryClient } from '../src/api/queryClient'
 import type { ReportCreateRequest, ReportJob } from '../src/api/generated/types.gen'
 import type { WeldingQuery } from '../src/types/welding'
 import type { ExportFormat } from '../src/types/api'
@@ -117,7 +117,7 @@ export const pendingData = (query: WeldingQuery, label: string) => data(query, l
 enableAutoUnmount(afterEach)
 beforeEach(() => {
   vi.resetAllMocks()
-  reportCache.clear()
+  queryClient.clear()
   installTransport()
   vi.stubGlobal('URL', class extends URL {
     static createObjectURL = () => 'blob:report'
@@ -137,22 +137,26 @@ afterEach(() => {
   vi.useRealTimers()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
+  Reflect.deleteProperty(Element.prototype, 'scrollTo')
   resetDeviceContext()
 })
 
 export async function open(query: LocationQueryRaw = dates, enabled = true) {
   if (!vi.isFakeTimers()) vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-10-26T04:00:00Z'))
+  Object.defineProperty(Element.prototype, 'scrollTo', { configurable: true, value: vi.fn() })
   stubTableLayout()
   setDeviceCatalog({ default_device_id: 'weld-a', items: [{ ...weldingLine('weld-a'), enabled }, weldingLine('weld-b')] })
   const router = createRouter({ history: createMemoryHistory(), routes: [
     { path: '/admin', children: [weldingRoutes] },
-    { path: '/admin/settings/database', component: { render: () => h('h1', '数据库设置') } },
+    { path: '/admin/settings/database', name: 'database', component: { render: () => h('h1', '数据库设置') } },
   ] })
   await router.push({ name: 'welding-report', query })
   const pinia = createPinia()
   useAppStore(pinia).reducedMotion = true
-  const wrapper = mount(RouterView, { attachTo: document.body,
+  const wrapper = mount({ render: () => h(RouterView, {}, {
+    default: ({ Component }: { Component: import('vue').VNode }) => h(KeepAlive, {}, { default: () => Component }),
+  }) }, { attachTo: document.body,
     global: { plugins: [router, pinia], components: { AppDatePicker, AppSelect, NButton, NInput },
       stubs: { teleport: true, WeldingChart: true } },
   })

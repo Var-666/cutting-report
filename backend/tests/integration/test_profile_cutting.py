@@ -88,6 +88,11 @@ def test_profile_cutting_counts_first_completion_and_excludes_only_conflicting_m
             (2, '2026-12-04 01:00:00', 'other-device', 2, 1, 1, 1000, '打孔', *ship),
         ])
 
+        for column in ('etime', 'EquipmentState', 'KeyCode2', 'WorkpieceCondition', 'Dou11'):
+            db.execute(f'ALTER TABLE dbo.record001 ADD COLUMN {column}')
+        empty_activity = dict(observed_seconds=0, expected_seconds=2 * 86399, coverage=0,
+                              unidentified_samples=0, recovered_parts=0, completed_parts=0, abnormal_parts=0, unfinished_parts=0, part_length_m=0,
+                              running=0, idle=0, paused=0, alarm=0, stopped=0, powered=0, utilization=None)
         reads = []
 
         def fetch(client, sql, parameters):
@@ -112,11 +117,12 @@ def test_profile_cutting_counts_first_completion_and_excludes_only_conflicting_m
         response = client.get(url, params=params, headers=headers)
         assert response.status_code == 200, response.text
         first = response.json()['data']
-        assert first['summary'] == dict(lot_count=3, part_count=4, cut_length_m=3.0, hole_count=3, review_count=1)
+        assert first['summary'] == dict(activity=empty_activity, lot_count=3, part_count=4, cut_length_m=3.0, hole_count=3, review_count=1)
         assert first['total'] == 3
         assert first['items'] == [dict(lot_no='review-lot', started_at=None, completed_at='2026-12-04T23:59:59',
                                        task_names=[], ship_no='H-02', ship_name=None, section_no=None,
                                        part_count=None, cut_length_m=1.1, hole_count=2, needs_review=True)]
+        initial_reads = len(reads)
         second = client.get(url, params={**params, 'page': 2}, headers=headers).json()['data']
         assert [lot['lot_no'] for lot in second['items']] == ['good-lot']
         assert second['items'][0]['started_at'] == '2026-12-04T02:10:00'
@@ -127,14 +133,14 @@ def test_profile_cutting_counts_first_completion_and_excludes_only_conflicting_m
         assert [lot['lot_no'] for lot in third['items']] == ['other-device']
         assert first['meta']['report_data']['source'] == 'database'
         assert second['meta']['report_data']['source'] in ('cache', 'snapshot')
-        assert len(reads) == 1
+        assert len(reads) == initial_reads
         assert second['summary'] == first['summary']
         assert second['data_version'] == first['data_version']
         assert first['granularity'] == 'hour'
         assert [bucket for bucket in first['trend'] if bucket['lot_count']] == [
-            dict(period='2026-12-04T01:00:00', lot_count=1, part_count=1, cut_length_m=1.0, hole_count=1, review_count=0),
-            dict(period='2026-12-04T02:00:00', lot_count=1, part_count=3, cut_length_m=0.9, hole_count=0, review_count=0),
-            dict(period='2026-12-04T23:00:00', lot_count=1, part_count=None, cut_length_m=1.1, hole_count=2, review_count=1),
+            dict(activity=dict(empty_activity, expected_seconds=2 * 3600), period='2026-12-04T01:00:00', lot_count=1, part_count=1, cut_length_m=1.0, hole_count=1, review_count=0),
+            dict(activity=dict(empty_activity, expected_seconds=2 * 3600), period='2026-12-04T02:00:00', lot_count=1, part_count=3, cut_length_m=0.9, hole_count=0, review_count=0),
+            dict(activity=dict(empty_activity, expected_seconds=2 * 3599), period='2026-12-04T23:00:00', lot_count=1, part_count=None, cut_length_m=1.1, hole_count=2, review_count=1),
         ]
         next_day = client.get(url, params={'start': '2026-12-05', 'end': '2026-12-05'}, headers=headers).json()['data']
         assert next_day['items'] == []
@@ -207,9 +213,9 @@ def test_profile_cutting_counts_first_completion_and_excludes_only_conflicting_m
         for task in (history, current):
             runtime.service.refresh_summary(task['report_type'], task['query'])
             queue.set_status(line.id, task, False, False)
-        assert [read[:2] for read in reads[-2:]] == [
-            (date(2026, 1, 1), date(2026, 12, 1)), (date(2026, 12, 1), date(2026, 12, 5)),
-        ]
+        assert [read[:2] for read in reads[-6:]] == (
+            [(date(2026, 1, 1), date(2026, 12, 1))] * 3 + [(date(2026, 12, 1), date(2026, 12, 5))] * 3
+        )
         monthly = client.get(monthly_url, headers=headers).json()['data']
         assert len(monthly['rows']) == 12
         assert monthly['rows'][0]['period'] == '2026-12-01T00:00:00'
@@ -218,7 +224,7 @@ def test_profile_cutting_counts_first_completion_and_excludes_only_conflicting_m
         assert monthly['summary']['part_count'] == 8
         reads_before = len(reads)
         runtime.service.refresh_summary(current['report_type'], current['query'])
-        assert [read[:2] for read in reads[reads_before:]] == [(date(2026, 12, 1), date(2026, 12, 5))]
+        assert [read[:2] for read in reads[reads_before:]] == [(date(2026, 12, 1), date(2026, 12, 5))] * 3
         refreshed = client.get(monthly_url, params={'refresh': True}, headers=headers).json()['data']
         assert refreshed['rows'] == monthly['rows']
         assert refreshed['meta']['report_data']['refreshing'] is True
@@ -234,8 +240,60 @@ def test_profile_cutting_counts_first_completion_and_excludes_only_conflicting_m
                    ('2026-12-04 02:10:00', 'incomplete-lot'))
         runtime.service.refresh_summary(current['report_type'], current['query'])
         incomplete = client.get(monthly_url, headers=headers).json()['data']
-        assert incomplete['summary'] == dict(lot_count=1, part_count=None, cut_length_m=None, hole_count=None, review_count=1)
+        assert incomplete['summary'] == dict(activity=dict(empty_activity, expected_seconds=338 * 86400 - 1), lot_count=1, part_count=None, cut_length_m=None, hole_count=None, review_count=1)
 
         next_history, next_current = runtime.service.monthly_periods(date(2027, 1, 1))
         assert (next_history.start, next_history.end) == (date(2026, 2, 1), date(2026, 12, 31))
         assert next_current.start == next_current.end == date(2027, 1, 1)
+
+
+        class LaterClock(FixedClock):
+            @classmethod
+            def now(cls, tz=None):
+                return super().now(tz).replace(day=15)
+
+        monkeypatch.setattr(profile_service, 'datetime', LaterClock)
+        db.execute('DELETE FROM dbo.record001')
+        db.executemany('INSERT INTO dbo.record001 (stime, etime, EquipmentState, KeyCode2, WorkpieceCondition, '
+                       'KeyCode3, RawCondition, RawPartCount, Dou11) VALUES (?,?,?,?,?,?,?,?,?)', [
+            ('2026-11-30 23:59:50', '2026-12-01 00:00:10', 1, 'P1', 2, 'L', 1, 3, 280),
+            ('2026-12-01 00:00:10', '2026-12-01 00:00:15', 1, 'P1', 2, 'L', 1, 3, 280),
+            ('2026-12-01 00:00:15', '2026-12-01 00:00:20', 1, 'P2', 2, 'L', 1, 3, 320),
+            ('2026-12-01 00:00:25', '2026-12-01 00:00:35', 0, 'P2', 1, '', 0, 3, 320),
+            ('2026-12-01 00:00:35', '2026-12-01 00:00:45', 4, 'P2', 1, '', 0, 3, 320),
+            ('2026-12-02 00:00:00', '2026-12-02 00:00:03', 3, 'P3', 4, 'L', 1, 3, 40),
+            ('2026-12-02 00:01:00', '2026-12-02 00:01:05', 2, 'P3', 3, 'L', 2, 3, 40),
+            ('2026-12-14 07:14:48', '2026-12-14 07:14:50', 0, 'P2', 1, '', 0, 7, 280),
+        ])
+        for day in ('2026-12-01', '2026-12-02', '2026-12-14'):
+            runtime.service.refresh_summary(profile_service.LOT_REPORT, {'start': day, 'end': day})
+        active = dict(start='2026-12-01', end='2026-12-01', task_status='active')
+        report = client.get(url, headers=headers, params=active).json()['data']
+        assert report['total'] == 0 and report['task_total'] == report['active_count'] == 1
+        assert report['exception_count'] == 0
+        assert client.get(url, headers=headers, params={**active, 'task_status': 'unknown'}).status_code == 422
+        task = report['tasks'][0]
+        assert task['completed_parts'] == 2 and task['period_parts'] == 1 and task['completed_at'] is None
+        metrics = report['summary']['activity']
+        assert metrics['completed_parts'] == 1 and metrics['part_length_m'] == 0.32
+        assert metrics['running'] == 20 and metrics['utilization'] == 50
+        assert [span['state'] for span in report['timeline']] == [1, 0, 4]
+        assert report['trend'][0]['activity'] == dict(metrics, expected_seconds=3600, coverage=round(100*40/3600, 4))
+        before_filter = len(reads)
+        filtered = client.get(url, headers=headers, params={**active, 'task_status': 'completed'}).json()['data']
+        assert filtered['task_total'] == 0 and filtered['summary'] == report['summary']
+        assert len(reads) == before_filter
+        exception = runtime.service.report(date(2026, 12, 2), date(2026, 12, 2), 1, 20)
+        assert exception.exception_count == 1 and exception.tasks[0].status == 'exception'
+        assert exception.tasks[0].hole_count is None and exception.tasks[0].cut_length_m is None
+        assert exception.summary.activity.abnormal_parts == exception.summary.activity.unfinished_parts == 1
+        idle = runtime.service.report(date(2026, 12, 14), date(2026, 12, 14), 1, 20)
+        assert idle.task_total == idle.summary.activity.completed_parts == idle.summary.activity.running == 0
+        assert idle.summary.activity.idle == 2 and idle.summary.activity.utilization == 0
+        monkeypatch.setattr(profile_service, 'datetime', FixedClock)
+        for task in (history, current):
+            runtime.service.refresh_summary(task['report_type'], task['query'])
+        months = runtime.service.monthly_report()
+        assert months.rows[1].activity.running == 10 and months.rows[0].activity.running == 20
+        assert months.summary.activity.completed_parts == 2 and months.summary.activity.part_length_m == 0.6
+        assert months.summary.activity.utilization == round(100 * 30 / 58, 2)

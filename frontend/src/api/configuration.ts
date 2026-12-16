@@ -1,5 +1,6 @@
-import type { DatabaseConfigurationRequestWritable as DatabaseConfigurationRequest, DatabaseConfiguration as DatabaseConfigurationData, DatabasePreview, ConnectionTestRequestWritable as ConnectionTestRequest, WeldingConnectionRequestWritable as WeldingConnectionRequest } from './generated/types.gen'
-import type { ConfigurationDiagnostics, ConnectionTestResult, DatabasePreviewRequest, DatabaseStatus, SaveResult } from '../types/configuration'
+import { queryRequest, mutateRequest } from './serverRequests'
+import type { DatabaseConfigurationRequestWritable as DatabaseConfigurationRequest, DatabaseConfiguration as DatabaseConfigurationData, ConnectionTestRequestWritable as ConnectionTestRequest, WeldingConnectionRequestWritable as WeldingConnectionRequest } from './generated/types.gen'
+import type { ConfigurationDiagnostics, ConnectionTestResult, DatabaseStatus, SaveResult } from '../types/configuration'
 import type { ReadOptions } from '../types/api'
 import { reportCache } from './reportCache.ts'
 import { request } from './client.ts'
@@ -14,16 +15,16 @@ export function saveReportCacheConfiguration(payload: import('./generated/types.
   }).then(result => { reportCache.clear(); return result })
 }
 
-export function getDatabaseStatus() {
-  return request<DatabaseStatus>('/api/v1/database/status')
+export function getDatabaseStatus(signal?: AbortSignal) {
+  return request<DatabaseStatus>('/api/v1/database/status', { signal })
 }
 
-export function getDatabaseConfiguration(lineId?: string) {
-  return request<DatabaseConfigurationData>('/api/v1/database/configuration', { headers: lineId ? { 'X-Production-Line': lineId } : {} })
+export function getDatabaseConfiguration(lineId?: string, signal?: AbortSignal) {
+  return request<DatabaseConfigurationData>('/api/v1/database/configuration', { signal, headers: lineId ? { 'X-Production-Line': lineId } : {} })
 }
 
 export function saveDatabaseConfiguration(payload: DatabaseConfigurationRequest, lineId?: string) {
-  return request<SaveResult>('/api/v1/database/configuration', {
+  return mutateRequest<SaveResult>('/api/v1/database/configuration', {
     method: 'PUT',
     headers: lineId ? { 'X-Production-Line': lineId } : {},
     body: JSON.stringify(payload),
@@ -34,23 +35,16 @@ export function saveDatabaseConfiguration(payload: DatabaseConfigurationRequest,
 }
 
 export function testDatabaseConnection(connection: ConnectionTestRequest, lineId?: string) {
-  return request<ConnectionTestResult>('/api/v1/database/test-connection', {
+  return mutateRequest<ConnectionTestResult>('/api/v1/database/test-connection', {
     method: 'POST',
     headers: lineId ? { 'X-Production-Line': lineId } : {},
     body: JSON.stringify(connection),
   })
 }
 
-export function previewDatabaseDataset(filters: DatabasePreviewRequest) {
-  return request<DatabasePreview>('/api/v1/database/preview', {
-    method: 'POST',
-    body: JSON.stringify(filters),
-  })
-}
-
-export function testWeldingConnection(payload: WeldingConnectionRequest, lineId?: string) { return request<ConnectionTestResult>('/api/v1/database/welding/test-connection', { method: 'POST', headers: lineId ? { 'X-Production-Line': lineId } : {}, body: JSON.stringify(payload) }) }
+export function testWeldingConnection(payload: WeldingConnectionRequest, lineId?: string) { return mutateRequest<ConnectionTestResult>('/api/v1/database/welding/test-connection', { method: 'POST', headers: lineId ? { 'X-Production-Line': lineId } : {}, body: JSON.stringify(payload) }) }
 export function saveWeldingConfiguration(payload: WeldingConnectionRequest, lineId?: string) {
-  return request<SaveResult>('/api/v1/database/welding/configuration', { method: 'PUT', headers: lineId ? { 'X-Production-Line': lineId } : {}, body: JSON.stringify(payload) })
+  return mutateRequest<SaveResult>('/api/v1/database/welding/configuration', { method: 'PUT', headers: lineId ? { 'X-Production-Line': lineId } : {}, body: JSON.stringify(payload) })
     .then(result => { reportCache.clear(); return result })
 }
 
@@ -75,11 +69,11 @@ export function listLlmModels(payload: import('./generated/types.gen').LlmCatalo
 }
 
 // Additional sources share generated contracts; no arbitrary query API is exposed.
-export function listDatabaseSources() {
-  return request<import('./generated/types.gen').ItemsDatabaseSourceView>('/api/v1/database/sources')
+export function listDatabaseSources(signal?: AbortSignal) {
+  return request<import('./generated/types.gen').ItemsDatabaseSourceView>('/api/v1/database/sources', { signal })
 }
 export function getDatabaseSource(id: string) {
-  return request<import('./generated/types.gen').DatabaseSourceView>(`/api/v1/database/sources/${encodeURIComponent(id)}`)
+  return queryRequest<import('./generated/types.gen').DatabaseSourceView>(`/api/v1/database/sources/${encodeURIComponent(id)}`)
 }
 export function saveDatabaseSource(payload: import('./generated/types.gen').DatabaseSourceRequestWritable, create: boolean) {
   return request<import('./generated/types.gen').DatabaseSourceView>(create ? '/api/v1/database/sources' : `/api/v1/database/sources/${encodeURIComponent(payload.id)}`, {
@@ -107,10 +101,10 @@ export function getMagicBox(signal: AbortSignal) {
 
 export function saveMagicBox(payload: import('./generated/types.gen').MagicBoxUpdateWritable, signal: AbortSignal) {
   return request<MagicBoxView>(magicBoxUrl, { method: 'PUT', body: JSON.stringify(payload), signal })
-    .then(result => { reportCache.invalidate('cutting:'); return result })
+    .then(result => { reportCache.invalidate('cutting'); return result })
 }
 
 export function importMagicBox(revision: number, signal: AbortSignal) {
   return request<MagicBoxView>(`${magicBoxUrl}/import?revision=${revision}`, { method: 'POST', signal })
-    .then(result => { reportCache.invalidate('cutting:'); return result })
+    .then(result => { reportCache.invalidate('cutting'); return result })
 }

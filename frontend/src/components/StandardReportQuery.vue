@@ -116,19 +116,19 @@ async function applyPeriod() {
 .standard-report-query__filters { grid-area:filters; min-width:0; }
 .standard-report-query__filters :deep(.standard-report-query__field) { min-width:0; display:grid; grid-template-rows:var(--query-label-height) var(--control-height); row-gap:var(--space-2); }
 .standard-report-query__filters :deep(.standard-report-query__field > span),
-.standard-report-query :deep(.report-period-picker__label) { height:var(--query-label-height); display:flex; align-items:center; gap:var(--space-1); margin:0; color:rgb(var(--info-color)); font-size:var(--font-control); font-weight:700; line-height:var(--query-label-height); letter-spacing:var(--query-label-tracking); }
+.standard-report-query :deep(.report-period-picker__label) { height:var(--query-label-height); display:flex; align-items:center; gap:var(--space-1); margin:0; color:var(--text-color-2); font-size:var(--font-control); font-weight:600; line-height:var(--query-label-height); letter-spacing:var(--query-label-tracking); }
 .standard-report-query__filters :deep(.app-select) { width:100%; height:var(--control-height); }
 /* Override Naive's inline control tokens and legacy picker geometry within the query bar. */
 .standard-report-query :deep(.n-base-selection),
 .standard-report-query__filters :deep(.n-input) { --n-height:var(--control-height)!important; }
 .standard-report-query__filters :deep(.n-base-selection),
-.standard-report-query__filters :deep(.n-input) { --n-color:rgb(var(--info-color) / .1)!important; }
+.standard-report-query__filters :deep(.n-input) { --n-color:var(--theme-table-header-color)!important; }
 .standard-report-query__filters :deep(.n-input) { border-radius:var(--control-radius); font-size:var(--font-control); }
 .standard-report-query :deep(.report-period-picker__trigger),
 .standard-report-query__filters :deep(.n-base-selection) { width:100%; height:var(--control-height)!important; min-height:var(--control-height)!important; border-radius:var(--control-radius)!important; color:var(--text-color-1); font-size:var(--font-control); font-weight:600; }
 .standard-report-query__filters :deep(.n-base-selection) { border-color:var(--theme-border-color); }
 .standard-report-query :deep(.report-period-picker__trigger),
-.standard-report-query :deep(.report-period-picker__trigger:hover) { border-color:var(--theme-border-color); background:rgb(var(--info-color) / .1); }
+.standard-report-query :deep(.report-period-picker__trigger:hover) { border-color:var(--theme-border-color); background:var(--theme-table-header-color); }
 .standard-report-query__submit { grid-area:query; width:100%; height:var(--control-height); min-height:var(--control-height); align-self:start; margin-top:var(--space-6); padding:0 var(--space-3); border-radius:var(--control-radius); font-size:var(--font-control); }
 .standard-report-query__submit[aria-disabled="true"] { opacity:var(--n-opacity-disabled); cursor:not-allowed; }
 .standard-report-query__export { grid-area:export; align-self:start; margin-top:var(--space-6); }

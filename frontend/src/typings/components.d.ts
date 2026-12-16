@@ -22,7 +22,6 @@ declare module 'vue' {
     NScrollbar: typeof import('naive-ui')['NScrollbar']
     NDropdown: typeof import('naive-ui')['NDropdown']
     AppSelect: typeof import('../components/AppSelect.vue')['default']
-    AppDatePicker: typeof import('../components/AppDatePicker.vue')['default']
     SvgIcon: typeof import('../components/custom/svg-icon.vue')['default']
     IconTooltip: typeof import('../components/common/icon-tooltip.vue')['default']
     DarkModeContainer: typeof import('../components/common/dark-mode-container.vue')['default']

@@ -1,59 +1,61 @@
+import { useQuery } from '@tanstack/vue-query'
+import { queryClient } from '../api/queryClient'
+import { getDeviceId } from '../api/deviceContext'
 import { reportAsyncError } from '../api/browserObservations.ts'
-import type { MyConfirmedTasks } from '../api/generated/types.gen'
-import { computed, ref, shallowRef } from 'vue'
+import { computed, onScopeDispose, ref, watch } from 'vue'
 import { listMyConfirmedTasks } from '../api/cutting'
 import { reportToday } from '../api/reportDates'
-import { toError } from '../utils/errors'
 
 export function useMyConfirmedTasks() {
   const today = reportToday()
   const period = ref({ startDate: today, endDate: today })
-  const result = ref<MyConfirmedTasks | null>(null)
-  const pending = shallowRef<'foreground' | 'background' | null>(null)
-  const loading = computed(() => pending.value !== null)
-  const foregroundLoading = computed(() => pending.value === 'foreground')
-  const error = ref('')
   const pageSize = 10
-  let controller: AbortController | null = null
+  const queryKey = ['my-confirmed-tasks', getDeviceId()]
   let active = true
+  let target = 1
+  const background = ref(false)
+  const { data, isFetching: loading, error: failure, refetch } = useQuery({
+    queryKey, enabled: false,
+    queryFn: async ({ signal }) => {
+      const range = period.value
+      const query = { start_date: range.startDate, end_date: range.endDate, page: target, page_size: pageSize }
+      let rows = await listMyConfirmedTasks(query, { signal })
+      signal.throwIfAborted()
+      const lastPage = Math.max(1, Math.ceil(rows.total / pageSize))
+      if (query.page > lastPage) rows = await listMyConfirmedTasks({ ...query, page: lastPage }, { signal })
+      return rows
+    },
+  }, queryClient)
+  onScopeDispose(() => queryClient.removeQueries({ queryKey, exact: true }))
+  const result = computed(() => data.value ?? null)
+  const foregroundLoading = computed(() => loading.value && !background.value)
+  const error = ref('')
+  watch(failure, cause => {
+    if (cause && cause.name !== 'AbortError') error.value = cause.message
+  })
+
+  function cancel() {
+    queryClient.cancelQueries({ queryKey, exact: true }).catch(reportAsyncError)
+  }
 
   async function load(page = result.value?.page || 1, { silent = false } = {}) {
     if (!active || (silent && loading.value)) return
-    controller?.abort()
-    const request = new AbortController()
-    controller = request
-    const isCurrent = () => controller === request && !request.signal.aborted
-    pending.value = silent ? 'background' : 'foreground'
+    cancel()
     error.value = ''
-    const query = { start_date: period.value.startDate, end_date: period.value.endDate, page, page_size: pageSize }
-    try {
-      let data = await listMyConfirmedTasks(query, { signal: request.signal })
-      if (!isCurrent()) return
-      const lastPage = Math.max(1, Math.ceil(data.total / pageSize))
-      if (page > lastPage) data = await listMyConfirmedTasks({ ...query, page: lastPage }, { signal: request.signal })
-      if (isCurrent()) result.value = data
-    } catch (caught) {
-      const exception = toError(caught)
-      if (exception.name !== 'AbortError' && isCurrent()) error.value = exception.message
-    } finally {
-      if (controller === request) {
-        pending.value = null
-        controller = null
-      }
-    }
+    background.value = silent
+    target = page
+    await refetch()
   }
 
   async function applyPeriod(value: { startDate: string; endDate: string }) {
+    queryClient.resetQueries({ queryKey, exact: true }).catch(reportAsyncError)
     period.value = { startDate: value.startDate, endDate: value.endDate }
-    result.value = null
     await load(1)
   }
 
   function pause() {
     active = false
-    controller?.abort()
-    controller = null
-    pending.value = null
+    cancel()
   }
 
   function activate() {

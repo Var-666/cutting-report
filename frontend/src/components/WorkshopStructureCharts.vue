@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { chartLabelSize } from '../theme/reportVariables'
-import { reportAsyncError } from '../api/browserObservations.ts'
+import { useReportChartResize } from '../composables/useReportChartResize'
 
 import type { PropType } from 'vue'
 import type { EChartsOption } from 'echarts'
@@ -11,7 +11,7 @@ import { BarChart, PieChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent } from 'echarts/components'
 import { init, use } from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
-import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import AppIcon from './AppIcon.vue'
 import { useReportChartTheme } from '../composables/useReportChartTheme.ts'
 
@@ -26,7 +26,6 @@ const props = defineProps({
 
 const chartTheme = useReportChartTheme(() => { disposeCharts(); renderCharts() })
 const pageActive = ref(true)
-const root = ref<HTMLElement | null>(null)
 const durationElement = ref<HTMLElement | null>(null)
 const topElement = ref<HTMLElement | null>(null)
 const durationColors = computed(() => [chartTheme.colors.value.primary, chartTheme.vars.value.infoColor, chartTheme.colors.value.accent, chartTheme.colors.value.secondary, chartTheme.vars.value.textColor3])
@@ -39,7 +38,10 @@ const statusTotal = computed(() => statusItems.value.reduce((sum, item) => sum +
 const hasData = computed(() => durationTotal.value > 0 || statusTotal.value > 0 || topItems.value.length > 0)
 let durationChart: ECharts | null = null
 let topChart: ECharts | null = null
-let resizeObserver: ResizeObserver | null = null
+const { startResizeListening, stopResizeListening } = useReportChartResize(
+  () => [durationElement.value, topElement.value],
+  () => [durationChart, topChart],
+)
 
 function percent(count: number, total: number) {
   return total ? `${(Number(count) / total * 100).toFixed(1)}%` : '0.0%'
@@ -89,6 +91,9 @@ function renderCharts() {
         data: durationItems.value.map((item) => ({ name: item.label, value: Number(item.count) })),
       }],
     }, true)
+  } else {
+    durationChart?.dispose()
+    durationChart = null
   }
   if (topElement.value && topItems.value.length) {
     if (!topChart || topChart.getDom() !== topElement.value) {
@@ -132,40 +137,28 @@ function renderCharts() {
         label: { show: true, position: 'right', color: chartTheme.vars.value.textColor1, fontSize: chartLabelSize, formatter: ({ value }) => length(value) },
       }],
     }, true)
+  } else {
+    topChart?.dispose()
+    topChart = null
   }
 }
 
-async function refreshCharts() {
-  await nextTick()
-  renderCharts()
-  durationChart?.resize()
-  topChart?.resize()
-}
-
-watch(
-  () => [props.durationDistribution, props.statusDistribution, props.topCutLengthTasks, props.loading],
-  refreshCharts,
-  { deep: true },
-)
-
-onMounted(() => {
-  resizeObserver = new ResizeObserver(() => {
-    durationChart?.resize()
-    topChart?.resize()
-  })
-  if (root.value) resizeObserver.observe(root.value)
-  refreshCharts().catch(reportAsyncError)
-})
-onActivated(() => { pageActive.value = true; refreshCharts().catch(reportAsyncError) })
+watch([durationElement, topElement, pageActive], () => {
+  stopResizeListening()
+  if (pageActive.value) startResizeListening()
+}, { flush: 'post' })
+watch([durationItems, topItems, hasData, pageActive], renderCharts, { flush: 'post', deep: true })
+onMounted(renderCharts)
+onActivated(() => { pageActive.value = true })
 onDeactivated(() => { pageActive.value = false })
 onBeforeUnmount(() => {
-  resizeObserver?.disconnect()
+  stopResizeListening()
   disposeCharts()
 })
 </script>
 
 <template>
-  <section ref="root" class="workshop-structure" aria-labelledby="workshop-structure-title">
+  <section class="workshop-structure" aria-labelledby="workshop-structure-title">
     <header class="workshop-structure__head">
       <div><span><AppIcon name="chart" :size="17" tone="current" /></span><h2 id="workshop-structure-title">任务结构概览</h2></div>
     </header>
@@ -206,7 +199,7 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.workshop-structure{--structure-chart-height:190px;--structure-inset:13px;overflow:hidden;margin:0 0 var(--gap-content);border:var(--border-width) solid var(--theme-border-color);border-radius:var(--report-panel-radius);background:rgb(var(--container-bg-color));box-shadow:var(--theme-shadow)}
+.workshop-structure{--structure-chart-height:190px;--structure-inset:13px;overflow:hidden;margin:0 0 var(--gap-content);border:var(--border-width) solid var(--theme-border-color);border-radius:var(--report-panel-radius);background:rgb(var(--container-bg-color))}
 .workshop-structure__head{min-height:47px;display:flex;align-items:center;justify-content:space-between;gap:var(--space-4);padding:0 var(--inset-compact);border-bottom:var(--border-width) solid var(--theme-border-color);background:var(--panel-heading-bg)}.workshop-structure__head>div,.workshop-structure article header>div{display:flex;align-items:center;gap:var(--space-2)}.workshop-structure__head>div>span{width:var(--panel-icon-width);height:var(--panel-icon-height);display:grid;place-items:center;color:rgb(var(--info-color));border-radius:var(--radius-compact);background:rgb(var(--info-color) / .1)}.workshop-structure__head h2{margin:0;color:var(--text-color-1);font-size:var(--font-emphasis)}.workshop-structure__head p{margin:0;color:var(--text-color-3);font-size:var(--font-auxiliary)}
 .workshop-structure__grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--gap-content);padding:11px var(--structure-inset) var(--structure-inset)}.workshop-structure article{min-width:0;overflow:hidden;border:var(--border-width) solid var(--theme-border-color);border-radius:var(--card-radius);background:rgb(var(--container-bg-color))}.workshop-structure article header{min-height:42px;display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);padding:0 var(--structure-inset);border-bottom:var(--border-width) solid var(--theme-border-color);background:rgb(var(--container-bg-color))}.workshop-structure article h3{margin:0;color:var(--text-color-1);font-size:var(--font-auxiliary)}.workshop-structure article header .app-icon{color:rgb(var(--info-color))}.workshop-structure article header>span{color:var(--muted);font-size:var(--font-auxiliary)}
 .duration-visual{min-height:var(--structure-chart-height);display:grid;grid-template-columns:minmax(125px,.8fr) minmax(0,1fr);align-items:center;gap:var(--gap-compact);padding:var(--gap-compact) var(--gap-content) var(--gap-content)}.duration-donut{position:relative;min-width:0;height:174px}.duration-chart{width:100%;height:100%}.duration-donut>p{position:absolute;inset:50% auto auto 50%;display:flex;align-items:center;flex-direction:column;margin:0;pointer-events:none;transform:translate(-50%,-50%)}.duration-donut strong{color:var(--text-color-1);font-size:var(--font-kpi-value);line-height:1}.duration-donut span{margin-top:5px;color:var(--muted);font-size:var(--font-auxiliary)}.duration-visual ul{display:grid;gap:9px;min-width:0;margin:0;padding:0;list-style:none}.duration-visual li{display:grid;grid-template-columns:var(--legend-dot-size) minmax(0,1fr) 20px 35px;align-items:center;gap:var(--gap-icon);color:var(--text-color-3);font-size:var(--font-auxiliary)}.duration-visual li i{width:var(--legend-dot-size);height:var(--legend-dot-size);border-radius:50%}.duration-visual li span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.duration-visual li strong{color:var(--text-color-1);text-align:right;font-size:var(--font-auxiliary)}.duration-visual li small{color:var(--text-color-3);text-align:right;font-size:var(--font-auxiliary)}.status-visual{min-height:var(--structure-chart-height);display:flex;flex-direction:column;justify-content:center;gap:var(--panel-stack-gap);padding:var(--panel-stack-gap) var(--inset-roomy)}.status-progress{height:26px;display:flex;overflow:hidden;border-radius:var(--radius-compact);background:rgb(var(--info-color) / .1)}.status-progress span{height:100%}.status-visual ul{display:grid;gap:var(--space-3);margin:0;padding:0;list-style:none}.status-visual li{display:grid;grid-template-columns:var(--legend-dot-large) minmax(0,1fr) auto 47px;align-items:center;gap:var(--space-2);color:var(--text-color-3);font-size:var(--font-auxiliary)}.status-visual li i{width:var(--legend-dot-large);height:var(--legend-dot-large);border-radius:50%}.status-visual li strong{color:var(--text-color-1);font-size:var(--font-auxiliary)}.status-visual li small{text-align:right;color:var(--muted);font-size:var(--font-auxiliary)}.top-chart{width:100%;height:var(--structure-chart-height)}.chart-empty{min-height:var(--structure-chart-height);display:grid;place-items:center;padding:var(--space-5);color:var(--muted);font-size:var(--font-auxiliary);text-align:center}.workshop-structure__state{min-height:150px;display:grid;place-items:center;color:var(--muted);font-size:var(--font-auxiliary)}

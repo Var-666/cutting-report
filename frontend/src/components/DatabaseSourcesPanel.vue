@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import { useQuery, useMutation } from '@tanstack/vue-query'
+import { queryClient } from '../api/queryClient'
 import { reportAsyncError } from '../api/browserObservations.ts'
 
 import type { DatabaseSourceRequestWritable, DatabaseSourceView, ConnectionTestResult } from '../api/generated/types.gen'
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { NButton, NCheckbox, NInput, NInputNumber, NDrawer, NDrawerContent, NPopconfirm, NTag } from 'naive-ui'
 import AppReportTable from './AppReportTable.vue'
 import { listDatabaseSources, getDatabaseSource, saveDatabaseSource, setDatabaseSourceEnabled, deleteDatabaseSource, testDatabaseSource } from '../api/configuration.ts'
@@ -12,10 +14,31 @@ import { useUnsavedChanges } from '../composables/useUnsavedChanges.ts'
 
 const emit = defineEmits<{ changed: [] }>()
 type Draft = Required<DatabaseSourceRequestWritable>
-const sources = ref<DatabaseSourceView[]>([])
-const loading = ref(false)
-const busy = ref(false)
-const error = ref('')
+const queryKey = ['settings', 'database-sources']
+const { data, isFetching: loading, error: readError, refetch } = useQuery({
+  queryKey, queryFn: ({ signal }) => listDatabaseSources(signal),
+}, queryClient)
+const sources = computed(() => data.value?.items ?? [])
+const operationError = ref('')
+const error = computed(() => operationError.value || readError.value?.message)
+const { isPending: busy, mutateAsync: run } = useMutation({
+  mutationKey: queryKey,
+  mutationFn: async (action: { type: 'save' } | { type: 'toggle'; id: string; enabled: boolean }
+    | { type: 'remove'; id: string } | { type: 'test'; id?: string }) => {
+    if (action.type === 'save') await saveDatabaseSource({ ...draft.value, password: draft.value.password || null }, !editing.value)
+    else if (action.type === 'toggle') await setDatabaseSourceEnabled(action.id, action.enabled)
+    else if (action.type === 'remove') await deleteDatabaseSource(action.id)
+    else {
+      const payload = action.id ? fromSource(await getDatabaseSource(action.id)) : draft.value
+      result.value = await testDatabaseSource({ ...payload, password: payload.password || null })
+    }
+  },
+  onSuccess: async (_, action) => {
+    if (action.type === 'test') return
+    await queryClient.cancelQueries({ queryKey })
+    await queryClient.invalidateQueries({ queryKey })
+  },
+}, queryClient)
 const editorError = ref('')
 const result = ref<ConnectionTestResult | null>(null)
 const showEditor = ref(false)
@@ -46,13 +69,9 @@ function fromSource(source: DatabaseSourceView): Draft {
   const { password_configured, configured, references, ...fields } = source
   return { ...defaults(source.engine), ...fields, password: '' }
 }
-async function load() {
-  if (loading.value) return
-  loading.value = true
-  error.value = ''
-  try { sources.value = (await listDatabaseSources()).items }
-  catch (caught) { error.value = toError(caught).message }
-  finally { loading.value = false }
+function load() {
+  operationError.value = ''
+  return refetch()
 }
 function open(source?: DatabaseSourceView) {
   if (busy.value || showEditor.value) return
@@ -79,34 +98,28 @@ async function close() {
 }
 async function save() {
   if (busy.value) return
-  busy.value = true
   editorError.value = ''
   result.value = null
   try {
-    await saveDatabaseSource({ ...draft.value, password: draft.value.password || null }, !editing.value)
+    await run({ type: 'save' })
     dirty.value = false
     draft.value.password = ''
     showEditor.value = false
     globalThis.window.$message?.success('数据源已保存')
     emit('changed')
-    await load()
   } catch (caught) { editorError.value = toError(caught).message }
-  finally { busy.value = false }
 }
 async function testConnection(source?: DatabaseSourceView) {
   if (busy.value) return
-  busy.value = true
-  if (source) error.value = ''
+  if (source) operationError.value = ''
   else editorError.value = ''
   result.value = null
   try {
-    // Read the latest saved profile for row tests; passwords stay server-side.
-    const payload = source ? fromSource(await getDatabaseSource(source.id)) : { ...draft.value }
-    result.value = await testDatabaseSource({ ...payload, password: payload.password || null })
+    await run({ type: 'test', id: source?.id })
   } catch (caught) {
-    if (source) error.value = toError(caught).message
+    if (source) operationError.value = toError(caught).message
     else editorError.value = toError(caught).message
-  } finally { busy.value = false }
+  }
 }
 async function toggle(source: DatabaseSourceView) {
   const enabled = !source.enabled
@@ -119,35 +132,28 @@ async function toggle(source: DatabaseSourceView) {
     positiveText: action,
   })) return
   if (isBusy()) return
-  busy.value = true
-  error.value = ''
+  operationError.value = ''
   try {
-    await setDatabaseSourceEnabled(source.id, enabled)
+    await run({ type: 'toggle', id: source.id, enabled })
     globalThis.window.$message?.success(enabled ? '数据源已启用' : '数据源已停用')
     emit('changed')
-    await load()
   }
-  catch (caught) { error.value = toError(caught).message }
-  finally { busy.value = false }
+  catch (caught) { operationError.value = toError(caught).message }
 }
 async function remove(source: DatabaseSourceView) {
   if (busy.value || source.references.length) return false
-  busy.value = true
-  error.value = ''
+  operationError.value = ''
   try {
-    await deleteDatabaseSource(source.id)
+    await run({ type: 'remove', id: source.id })
     globalThis.window.$message?.success('数据源已删除')
-    await load()
     return true
   } catch (caught) {
-    error.value = toError(caught).message
+    operationError.value = toError(caught).message
     return false
   } finally {
-    busy.value = false
     if (!sources.value.some(item => item.id === source.id)) nextTick(() => addButton.value?.$el?.focus()).catch(reportAsyncError)
   }
 }
-onMounted(load)
 </script>
 
 <template>
@@ -162,7 +168,7 @@ onMounted(load)
       <template #c1="{ row }"><strong>{{ row.name }}</strong><small class="source-secondary">{{ row.id }}</small></template>
       <template #c2="{ row }">{{ row.engine === 'mysql' ? 'MySQL' : 'SQL Server' }}</template>
       <template #c3="{ row }">{{ row.host }}:{{ row.port }}<small class="source-secondary">{{ row.database }}</small></template>
-      <template #c4="{ row }"><NTag :type="row.enabled ? 'success' : 'default'" size="small">{{ row.enabled ? '已启用' : '已停用' }}</NTag><small class="source-secondary">{{ row.configured ? '参数已配置' : '缺少密码' }}</small></template>
+      <template #c4="{ row }"><NTag :bordered="false" size="small">{{ row.enabled ? '已启用' : '已停用' }}</NTag><small class="source-secondary">{{ row.configured ? '参数已配置' : '缺少密码' }}</small></template>
       <template #c5="{ row }"><div class="source-actions">
         <NButton size="small" :disabled="busy" @click="testConnection(row)">测试连接</NButton>
         <NButton size="small" :disabled="busy" @click="open(row)">编辑</NButton>

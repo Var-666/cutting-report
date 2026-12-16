@@ -1,11 +1,18 @@
+import { effectScope } from 'vue'
 import assert from 'node:assert/strict'
-import { afterEach, beforeEach, expect, test } from 'vitest'
+import { afterEach, onTestFinished, beforeEach, expect, test } from 'vitest'
 import { useMyConfirmedTasks } from '../src/composables/useMyConfirmedTasks.ts'
 import { setDeviceCatalog, resetDeviceContext } from '../src/api/deviceContext.ts'
 import { reportToday } from '../src/api/reportDates.ts'
 import type { MyConfirmedTasks } from '../src/api/generated/types.gen'
 import { cuttingLine, deferred } from './type-fixtures'
 import { renderComponent } from './vue-component-helpers.mjs'
+
+function personalHistory() {
+  const scope = effectScope()
+  onTestFinished(() => scope.stop())
+  return scope.run(useMyConfirmedTasks)!
+}
 
 const fetchBefore = globalThis.fetch
 beforeEach(() => setDeviceCatalog({ default_device_id: 'Cutter01', items: ['Cutter01', 'Cutter02'].map(cuttingLine) }))
@@ -22,7 +29,7 @@ test('personal query defaults to today, keeps its own period when paging and nev
     const url = new URL(String(value), 'http://localhost'); calls.push(url)
     return response(data(Number(url.searchParams.get('page'))))
   }
-  const state = useMyConfirmedTasks()
+  const state = personalHistory()
   assert.deepEqual(state.period.value, { startDate: reportToday(), endDate: reportToday() })
   await state.load()
   await state.applyPeriod({ startDate: '2026-11-01', endDate: '2026-11-02' })
@@ -45,7 +52,7 @@ test('refresh reflects confirmation changes and clamps a page after revocation r
     const result = data(page, total)
     return response(page === 2 && total <= 10 ? { ...result, items: [] } : result)
   }
-  const state = useMyConfirmedTasks()
+  const state = personalHistory()
   await state.load(2)
   total = 10
   await state.load(undefined, { silent: true })
@@ -65,7 +72,7 @@ test('late or paused responses cannot replace a newer personal history period', 
     assert.ok(signal)
     return new Promise(resolve => pending.push({ resolve, signal }))
   }
-  const state = useMyConfirmedTasks()
+  const state = personalHistory()
   const initial = state.load()
   const historic = state.applyPeriod({ startDate: '2026-10-01', endDate: '2026-10-31' })
   assert.equal(pending[0].signal.aborted, true)
@@ -87,8 +94,10 @@ test('late or paused responses cannot replace a newer personal history period', 
 })
 
 test('failed historic query clears old results, exposes retry, and prevents overlapping background refresh', async () => {
-  const state = useMyConfirmedTasks()
-  state.result.value = data()
+  const state = personalHistory()
+  globalThis.fetch = async () => response(data())
+  await state.load()
+  assert.equal(state.result.value?.total, 12)
   globalThis.fetch = async () => { throw Error('读取失败') }
   await state.applyPeriod({ startDate: '2026-10-01', endDate: '2026-10-31' })
   assert.equal(state.result.value, null)

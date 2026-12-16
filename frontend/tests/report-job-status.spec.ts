@@ -227,7 +227,7 @@ test('report history restores the linked page, keeps its fixed page size and pre
 
 test('leaving an active report job aborts its status poll and ignores the late result', async () => {
   vi.useRealTimers()
-  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], now: new Date('2026-09-01T04:00:00Z') })
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'], now: new Date('2026-09-01T04:00:00Z') })
   const reads: (AbortSignal | null | undefined)[] = []
   const status = deferred<Response>()
   const { wrapper } = await center({
@@ -248,4 +248,30 @@ test('leaving an active report job aborts its status poll and ignores the late r
   status.resolve(Response.json({ success: true, data: { report_id: 'batch-42', status: 'completed' } }))
   await vi.advanceTimersByTimeAsync(5000)
   expect(reads).toHaveLength(2)
+})
+
+test('job progress backs off after a temporary failure and stops after completion', async () => {
+  vi.useRealTimers()
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'], now: new Date('2026-09-01T04:00:00Z') })
+  let reads = 0
+  let pages = 0
+  const { wrapper } = await center({
+    query: { job: 'batch-42' },
+    readHistory() {
+      pages++
+      return Response.json({ success: true, data: { items: [], page: 1, total: 0, page_size: 10 } })
+    },
+    readStatus() {
+      if (++reads === 1) return Response.json({ detail: 'busy' }, { status: 503 })
+      return Response.json({ success: true, data: { report_id: 'batch-42', status: 'completed' } })
+    },
+  })
+  await vi.advanceTimersByTimeAsync(4999)
+  expect(reads).toBe(1)
+  await vi.advanceTimersByTimeAsync(1)
+  expect(reads).toBe(2)
+  expect(pages).toBe(2)
+  await vi.advanceTimersByTimeAsync(10000)
+  expect(reads).toBe(2)
+  wrapper.unmount()
 })

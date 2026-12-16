@@ -30,7 +30,7 @@ afterEach(() => {
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
   vi.useRealTimers()
-  reportCache.invalidate('cutting:')
+  reportCache.invalidate('cutting')
   Reflect.deleteProperty(Element.prototype, 'scrollTo')
 })
 

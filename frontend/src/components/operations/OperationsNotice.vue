@@ -1,37 +1,25 @@
 <script setup lang="ts">
-import { reportAsyncError } from '../../api/browserObservations.ts'
-
+import { useQuery } from '@tanstack/vue-query'
+import { queryClient } from '../../api/queryClient'
 import { useDocumentVisibility } from '@vueuse/core'
 import { NButton } from 'naive-ui'
-import { ref, watch } from 'vue'
+import { computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { operations } from '../../api/operations'
 import AppIcon from '../AppIcon.vue'
 
 const router = useRouter()
-const pending = ref(false)
-watch(useDocumentVisibility(), (visibility, _, onCleanup) => {
-  if (visibility !== 'visible') return
-
-  const controller = new AbortController()
-  let timer: ReturnType<typeof setTimeout> | undefined
-  onCleanup(() => {
-    clearTimeout(timer)
-    controller.abort()
-  })
-
-  async function refresh() {
-    try {
-      const result = await operations.pendingNotice(controller.signal)
-      if (!controller.signal.aborted) pending.value = result
-    } catch {
-      // Keep the last confirmed indication when the status database is unavailable.
-    } finally {
-      if (!controller.signal.aborted) timer = setTimeout(refresh, 60_000)
-    }
-  }
-  refresh().catch(reportAsyncError)
-}, { immediate: true })
+const visibility = useDocumentVisibility()
+const enabled = computed(() => visibility.value === 'visible')
+const queryKey = ['operations', 'pending-notice']
+watch(enabled, visible => {
+  if (!visible) return queryClient.cancelQueries({ queryKey })
+})
+const { data: pending } = useQuery({
+  queryKey, enabled,
+  queryFn: ({ signal }) => operations.pendingNotice(signal),
+  refetchInterval: 60_000,
+}, queryClient)
 </script>
 
 <template>

@@ -1,3 +1,7 @@
+import { useQuery } from '@tanstack/vue-query'
+import { queryClient } from '../api/queryClient'
+import { getDeviceId } from '../api/deviceContext'
+import { reportAsyncError } from '../api/browserObservations'
 import type { Ref } from 'vue'
 import type { User } from '../types/auth'
 import type { ConfirmationAudit, WorkshopTask } from '../types/reports'
@@ -21,12 +25,25 @@ export function useWorkshopCorrection({ isWorker, user, filters, rowDate, showCo
     workerId: '',
     reason: '',
     saving: false,
-    loading: false,
+    get loading(): boolean { return details.isFetching.value },
     error: '',
-    workers: [] as User[],
-    audits: [] as ConfirmationAudit[],
+    get workers(): User[] { return details.data.value?.[0].items ?? [] },
+    get audits(): ConfirmationAudit[] { return details.data.value?.[1].items ?? [] },
   })
-  let loadSequence = 0
+  const queryKey = ['workshop-correction', getDeviceId()]
+  const details = useQuery({
+    queryKey, enabled: false,
+    queryFn: ({ signal }) => {
+      const row = correction.row!
+      return Promise.all([
+        listUserAccounts(signal),
+        listWorkshopConfirmationAudits({ reportDate: rowDate(row), taskId: row.task_id }, signal),
+      ])
+    },
+  }, queryClient)
+  watch(details.error, error => {
+    if (error && correction.visible) correction.error = error.message
+  })
   const correctionDirty = computed(() => correction.visible && (
     Boolean(correction.reason) || correction.action !== 'revoke' || Boolean(correction.workerId)
   ))
@@ -65,39 +82,21 @@ export function useWorkshopCorrection({ isWorker, user, filters, rowDate, showCo
 
   async function openCorrection(row: WorkshopTask) {
     if (correction.saving || !row.confirmed_by || (isWorker.value && !isOwnConfirmation(row))) return
-    const sequence = ++loadSequence
+    queryClient.resetQueries({ queryKey, exact: true }).catch(reportAsyncError)
     Object.assign(correction, {
       visible: true,
       row,
       action: 'revoke',
       workerId: '',
       reason: '',
-      saving: false,
-      loading: !isWorker.value,
       error: '',
-      workers: [] as User[],
-      audits: [] as ConfirmationAudit[],
     })
-    if (isWorker.value) return
-    try {
-      const [users, auditResult] = await Promise.all([
-        listUserAccounts(),
-        listWorkshopConfirmationAudits({ reportDate: rowDate(row), taskId: row.task_id }),
-      ])
-      if (sequence !== loadSequence) return
-      correction.workers = users.items
-      correction.audits = auditResult.items
-    } catch (caught) {
-      const exception = toError(caught)
-      if (sequence === loadSequence) correction.error = exception.message
-    } finally {
-      if (sequence === loadSequence) correction.loading = false
-    }
+    if (!isWorker.value) await details.refetch()
   }
 
   function closeCorrection() {
     if (correction.saving) return
-    loadSequence += 1
+    queryClient.resetQueries({ queryKey, exact: true }).catch(reportAsyncError)
     Object.assign(correction, { visible: false, row: null, reason: '', action: 'revoke', workerId: '', error: '' })
   }
 

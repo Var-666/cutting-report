@@ -4,11 +4,11 @@
   --report-hero-copy-width: 296px;
   position:relative; display:grid; min-height:96px; grid-template-columns:minmax(0,1fr);
   align-items:center; justify-content:stretch; gap:var(--space-2) var(--space-6);
-  padding:var(--space-4); overflow:hidden; border:var(--border-width) solid var(--theme-border-color);
-  border-radius:var(--report-panel-radius); background:rgb(var(--container-bg-color)); box-shadow:var(--theme-shadow);
+  padding:var(--space-4); overflow:hidden; border:var(--panel-border);
+  border-radius:var(--report-panel-radius); background:rgb(var(--container-bg-color));
 }
 .report-hero.report-hero--illustrated {
-  background:linear-gradient(90deg,rgb(var(--container-bg-color) / .98) 0%,rgb(var(--container-bg-color) / .91) 39%,rgb(var(--container-bg-color) / .04) 72%),url('./home-laser-cutting.webp') center 48%/cover no-repeat;
+  background:linear-gradient(90deg,rgb(var(--container-bg-color) / .98) 0%,rgb(var(--container-bg-color) / .91) 39%,rgb(var(--container-bg-color) / .68) 85%),url('./home-laser-cutting.webp') center 48%/cover no-repeat;
 }
 .report-hero.report-hero--query > .report-hero-copy { display:grid; min-width:0; align-content:center; }
 .report-hero-copy > h1 {
@@ -21,7 +21,7 @@
 }
 .report-hero--illustrated > .report-hero-query {
   padding:var(--space-2);
-  border-radius:var(--report-panel-radius); background:rgb(var(--container-bg-color)); box-shadow:var(--theme-shadow);
+  border-radius:var(--report-panel-radius); background:rgb(var(--container-bg-color));
 }
 .report-kpi-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:var(--space-4); }
 .report-kpi-grid--five { grid-template-columns:repeat(5,minmax(0,1fr)); }
@@ -31,12 +31,12 @@
 .report-kpi-card {
   display:grid; grid-template-columns:var(--kpi-icon-size) minmax(0,1fr); grid-template-rows:var(--kpi-icon-size) auto 1fr auto;
   align-items:center; column-gap:var(--space-3); padding:var(--space-3);
-  border:var(--border-width) solid var(--theme-border-color); border-top:var(--kpi-accent-width) solid var(--kpi-color);
-  border-radius:var(--report-panel-radius); background:rgb(var(--container-bg-color)); box-shadow:var(--theme-shadow);
+  border:var(--panel-border);
+  border-radius:var(--report-panel-radius); background:rgb(var(--container-bg-color));
 }
 .report-kpi-card__icon {
   width:var(--kpi-icon-size); height:var(--kpi-icon-size); display:grid; place-items:center; color:var(--kpi-color);
-  border-radius:50%; background:var(--kpi-soft); transition:transform .2s ease;
+  border-radius:50%; background:var(--kpi-soft);
 }
 .report-kpi-card > div { display:contents; }
 .report-kpi-card__label {
@@ -103,9 +103,8 @@
 .production-main .report-trend-panel, .production-main .analysis-panel {
   min-width: 0;
   margin: 0;
-  border: var(--border-width) solid var(--theme-border-color);
+  border: var(--panel-border);
   border-radius: var(--report-panel-radius);
-  box-shadow: var(--theme-shadow);
 }
 .production-main .report-trend-panel__chart { border: 0; background: transparent; }
 .production-main .report-trend-panel__table { border-radius: var(--card-radius); }

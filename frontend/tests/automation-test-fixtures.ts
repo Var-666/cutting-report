@@ -53,7 +53,7 @@ interface FixtureOptions {
 }
 
 export async function mountAutomation({ confirm = async () => true, run, readRun, scheduleItems = [] }: FixtureOptions = {}) {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
   const calls = {
     emails: [] as EmailRead[], actions: [] as string[], runReads: [] as { id: string; signal: AbortSignal }[],
     savedSchedules: [] as { body: SchedulePayload; id: string }[],

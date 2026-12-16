@@ -120,3 +120,30 @@ test('switching production lines can leave a cached workshop report with a clean
   assert.equal(weldingMounts, 1)
   assert.equal(wrapper.get('h1').text(), '焊接生产报表')
 })
+
+test('profile report is visible on the first render after navigation and resets on line changes', async t => {
+  const device = Vue.ref('profile-a')
+  const router = createRouter({ history: createMemoryHistory(), routes: [{
+    path: '/admin', component: { setup: () => () => Vue.h(AdminPageView, {
+      ready: true, deviceId: device.value, devicePage: true, transitionName: 'fade-slide',
+    }) },
+    children: [
+      { path: 'alarms', component: { render: () => Vue.h('p', 'alarms') } },
+      { path: 'profile-cutting/reports', name: 'profile-cutting-report', component: { setup() {
+        const line = device.value
+        return () => Vue.h('output', line)
+      } } },
+    ],
+  }] })
+  await router.push('/admin/alarms')
+  const wrapper = mount(RouterView, { global: { plugins: [router], stubs: { transition: false } } })
+  t.onTestFinished(() => wrapper.unmount())
+  await router.push('/admin/profile-cutting/reports')
+  await Vue.nextTick()
+  assert.equal(wrapper.get('output').text(), 'profile-a')
+  device.value = 'profile-b'
+  await Vue.nextTick()
+  assert.equal(wrapper.get('output').text(), 'profile-b')
+  await router.push('/admin/alarms')
+  assert.equal(wrapper.find('output').exists(), false)
+})

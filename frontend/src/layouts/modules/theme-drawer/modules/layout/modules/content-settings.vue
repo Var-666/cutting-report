@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { themePageAnimationModeOptions, themeScrollModeOptions } from '@/constants/app';
-import { translateOptions } from '@/utils/common';
-import { $t } from '@/locales';
+import { $t, translateOptions } from '@/locales';
 import { useThemeStore } from '@/store/modules/theme';
 import SettingItem from '../../../components/setting-item.vue';
 

@@ -1,6 +1,6 @@
 import type { DatabaseConfiguration as DatabaseData, SavedConnection, SavedConnectionRequestWritable as SavedConnectionRequest, WeldingConnection as WeldingData, WeldingConnectionRequestWritable as WeldingConnectionRequest } from '../api/generated/types.gen'
 
-export type { DatabaseStatus, ConfigurationDiagnostics, DiagnosticProcess, ConnectionTestResult, DatabasePreviewRequest, ConfigurationSaved as SaveResult } from '../api/generated/types.gen'
+export type { DatabaseStatus, ConfigurationDiagnostics, DiagnosticProcess, ConnectionTestResult, ConfigurationSaved as SaveResult } from '../api/generated/types.gen'
 export type DatabaseSource = 'production' | 'worker' | 'file'
 // Editable drafts combine the response with a write-only password and optional presence flag.
 export type SqlConnection = Omit<SavedConnection, 'password_configured'> & Pick<SavedConnectionRequest, 'password'> & Partial<Pick<SavedConnection, 'password_configured'>>

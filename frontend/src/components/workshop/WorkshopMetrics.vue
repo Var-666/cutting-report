@@ -67,19 +67,10 @@ const workshopMetricSeries = computed(() => {
 <style scoped>
 .workshop-kpi {
   --kpi-color:rgb(var(--info-color)); --kpi-soft:rgb(var(--info-color) / .1);
-  transition:transform .18s ease,box-shadow .18s ease;
-  animation:surface-in .42s cubic-bezier(.2,.75,.25,1) both;
 }
-.workshop-kpi:hover { transform:var(--kpi-hover-transform); box-shadow:var(--theme-shadow); }
-.workshop-kpi:nth-child(2) { animation-delay:.04s; }
-.workshop-kpi:nth-child(3) { animation-delay:.08s; }
-.workshop-kpi:nth-child(4) { animation-delay:.12s; }
-.workshop-kpi:nth-child(5) { animation-delay:.16s; }
 .workshop-kpi.kpi-amber { --kpi-color:rgb(var(--warning-color)); --kpi-soft:rgb(var(--warning-color) / .1); }
 .workshop-kpi.kpi-green { --kpi-color:rgb(var(--success-color)); --kpi-soft:rgb(var(--success-color) / .1); }
 .workshop-kpi.kpi-red { --kpi-color:var(--text-color-3); }
 .workshop-kpi.kpi-violet { --kpi-color:rgb(var(--primary-color)); --kpi-soft:rgb(var(--primary-color) / .1); }
-.workshop-kpi:hover .report-kpi-card__icon { transform:scale(1.08) rotate(-3deg); }
 .workshop-kpi .report-kpi-card__trend { opacity:.72; align-self:end; }
-@media(prefers-reduced-motion:reduce){.workshop-kpi{animation:none}.workshop-kpi{transition:none}}
 </style>

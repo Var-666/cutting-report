@@ -2,16 +2,34 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { NAlert, NButton, NInput } from 'naive-ui'
 import { getMagicBox, importMagicBox, saveMagicBox } from '../api/configuration'
-import type { MagicBoxView } from '../api/generated/types.gen'
+import { useMutation, useQuery } from '@tanstack/vue-query'
+import { queryClient } from '../api/queryClient'
+import { getDeviceId } from '../api/deviceContext'
 import { useUnsavedChanges } from '../composables/useUnsavedChanges'
 import { toError } from '../utils/errors'
 
-const saved = ref<MagicBoxView>()
+const queryKey = ['settings', 'magic-box', getDeviceId()]
+const { data: saved, isFetching, refetch } = useQuery({
+  queryKey, enabled: false, queryFn: ({ signal }) => getMagicBox(signal),
+}, queryClient)
 const gateway = ref('')
 const token = ref('')
 const secret = ref('')
 const addresses = ref('')
-const busy = ref(false)
+const { mutateAsync, isPending } = useMutation({
+  mutationKey: queryKey,
+  mutationFn: (action: 'save' | 'import') => {
+    const signal = controller.signal
+    signal.throwIfAborted()
+    if (!queryClient.getQueryData(queryKey) || !saved.value) throw new DOMException('会话已切换', 'AbortError')
+    const revision = saved.value.revision
+    return action === 'import' ? importMagicBox(revision, signal)
+      : saveMagicBox({ gateway: gateway.value.trim(), token: token.value || undefined,
+        secret: secret.value || undefined, machine_ips: ips.value, revision }, signal)
+  },
+  onSuccess: result => { if (isMounted() && queryClient.getQueryData(queryKey)) queryClient.setQueryData(queryKey, result) },
+}, queryClient)
+const busy = computed(() => isFetching.value || isPending.value)
 const error = ref('')
 const message = ref('')
 const controller = new AbortController()
@@ -25,30 +43,23 @@ const invalidIps = computed(() => new Set(ips.value).size !== ips.value.length |
 const canSave = computed(() => dirty.value && gateway.value.trim() && !invalidIps.value &&
   (!needsKeys.value || (token.value && secret.value)))
 
+const isMounted = () => !controller.signal.aborted
 async function submit(action: 'load' | 'save' | 'import') {
   if (action === 'load' && dirty.value && !await canDiscard('重新读取会丢弃未保存的魔盒配置。')) return
-  const current = saved.value
-  const signal = controller.signal
-  if (busy.value) return
-  busy.value = true
+  if (busy.value || !isMounted()) return
+  if (action === 'import' && (!saved.value?.can_import || dirty.value)) return
+  if (action === 'save' && !canSave.value) return
   error.value = message.value = ''
   try {
-    let result: MagicBoxView
-    if (action === 'load') result = await getMagicBox(signal)
-    else if (current && action === 'import' && current.can_import && !dirty.value) {
-      result = await importMagicBox(current.revision, signal)
-    } else if (current && action === 'save' && canSave.value) {
-      result = await saveMagicBox({ gateway: gateway.value.trim(), token: token.value || undefined,
-        secret: secret.value || undefined, machine_ips: ips.value, revision: current.revision }, signal)
-    } else return
-    saved.value = result
+    const result = action === 'load' ? (await refetch({ throwOnError: true })).data : await mutateAsync(action)
+    if (!result || controller.signal.aborted) return
     gateway.value = result.gateway
     addresses.value = result.machine_ips.join('\n')
     token.value = secret.value = ''
     if (action !== 'load') message.value = '已保存到 PostgreSQL，各进程将在下次配置检查时生效。'
   } catch (caught) {
-    if (!signal.aborted) error.value = toError(caught).message
-  } finally { busy.value = false }
+    if (!controller.signal.aborted) error.value = toError(caught).message
+  }
 }
 onMounted(() => submit('load'))
 onBeforeUnmount(() => controller.abort())

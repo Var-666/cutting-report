@@ -2,7 +2,7 @@
 import type { PropType, VNode } from 'vue'
 import type { DataTableBaseColumn, DataTableColumns, DataTableCreateRowProps, DataTableCreateSummary } from 'naive-ui'
 
-import { computed, h, onBeforeUnmount, onMounted, onUpdated, ref, watch } from 'vue'
+import { computed, h, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { NButton, NDataTable, NPagination } from 'naive-ui'
 
 const props = defineProps({
@@ -28,27 +28,41 @@ const slots = defineSlots<{
   [name in `header-c${number}` | `summary-c${number}`]?: () => VNode[]
 } & { empty?: () => VNode[] }>()
 const root = ref<HTMLElement>()
-const fittedWidths = ref<Partial<Record<string, number>>>({})
-const controlWidths = ref<Partial<Record<string, number>>>({})
-const resizedWidths = ref<Partial<Record<string, number>>>({})
+const fittedWidths = shallowRef<Partial<Record<string, number>>>({})
+const controlWidths = shallowRef<Partial<Record<string, number>>>({})
+const resizedWidths = shallowRef<Partial<Record<string, number>>>({})
 const containerWidth = ref(0)
 const rowRevision = ref(0)
 // Naive's opened tooltip can retain its old trigger slot when a row is replaced.
 watch(() => props.items, () => { rowRevision.value += 1 })
+function updateContainerWidth() {
+  const width = root.value?.clientWidth
+  if (width && !props.loading) containerWidth.value = Math.max(0, width - 2)
+}
+let pendingFit = false
 function fitColumns() {
-  if (!props.autoFit || !root.value || props.loading) return
-  containerWidth.value = Math.max(0, (root.value.clientWidth || 0) - 2)
+  if (!props.autoFit || !root.value) return
+  pendingFit = props.loading
+  if (pendingFit) return
+  const controls = new Set<HTMLElement>()
+  const contents = root.value.querySelectorAll<HTMLElement>('[data-fit-column]')
+  for (const content of contents) {
+    const interactive = content.querySelector('button, a[href], input, select, textarea, [role="checkbox"], [role="combobox"]')
+    if (interactive) controls.add(content)
+    if (!content.classList.contains('app-report-table-cell--controls')) continue
+    content.classList.toggle('app-report-table-cell--text', !interactive)
+    const title = interactive ? '' : content.textContent.trim()
+    if (content.title !== title) content.title = title
+  }
+  updateContainerWidth()
   const widths: Record<string, number> = {}
   const minimums: Record<string, number> = {}
-  for (const content of root.value.querySelectorAll<HTMLElement>('[data-fit-column]')) {
+  for (const content of contents) {
     const cell = content.closest('td,th')
     if (!cell) continue
     const style = getComputedStyle(cell)
     const key = content.dataset.fitColumn!
-    const hasControls = Boolean(content.querySelector('button, a[href], input, select, textarea, [role="checkbox"], [role="combobox"]'))
-    const plainControlCell = content.classList.contains('app-report-table-cell--controls') && !hasControls
-    content.classList.toggle('app-report-table-cell--text', plainControlCell)
-    content.title = plainControlCell ? content.textContent.trim() : ''
+    const hasControls = controls.has(content)
     const width = Math.ceil(content.getBoundingClientRect().width + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + 2)
     widths[key] = Math.max(widths[key] || 0, hasControls ? width : Math.min(360, width))
     if (hasControls) minimums[key] = Math.max(minimums[key] || 0, width)
@@ -56,16 +70,37 @@ function fitColumns() {
   if (JSON.stringify(widths) !== JSON.stringify(fittedWidths.value)) fittedWidths.value = widths
   if (JSON.stringify(minimums) !== JSON.stringify(controlWidths.value)) controlWidths.value = minimums
 }
+// Slot text and actions can change without a new items array. Ignore pagination,
+// resize handles and the styles written by the table's own width calculation.
+function changesCell(record: MutationRecord) {
+  const target = record.target instanceof Element ? record.target : record.target.parentElement
+  if (target?.closest('[data-fit-column]')) return true
+  if (record.type !== 'childList') return false
+  return [...record.addedNodes, ...record.removedNodes].some(node =>
+    node instanceof Element && (node.matches('[data-fit-column]') || node.querySelector('[data-fit-column]')))
+}
+let contentObserver: MutationObserver | undefined
 let observer: ResizeObserver | undefined
 onMounted(() => {
   fitColumns()
   if (props.autoFit && root.value) {
-    observer = new ResizeObserver(fitColumns)
+    observer = new ResizeObserver(updateContainerWidth)
     observer.observe(root.value)
+    contentObserver = new MutationObserver(records => {
+      if (records.some(changesCell)) fitColumns()
+    })
+    contentObserver.observe(root.value, { childList: true, characterData: true, subtree: true })
   }
 })
-onUpdated(fitColumns)
-onBeforeUnmount(() => observer?.disconnect())
+watch(() => props.loading, loading => {
+  if (loading || !props.autoFit) return
+  if (pendingFit) fitColumns()
+  else updateContainerWidth()
+}, { flush: 'post' })
+onBeforeUnmount(() => {
+  observer?.disconnect()
+  contentObserver?.disconnect()
+})
 function rememberColumnWidth(_width: number, width: number, column: DataTableBaseColumn) {
   if (props.autoFit) resizedWidths.value = { ...resizedWidths.value, [column.key]: width }
 }
@@ -86,6 +121,7 @@ const columns = computed<DataTableColumns<T>>(() => {
     const cell = slots[column.key as `c${number}`]
     return {
       resizable: true,
+      ellipsisComponent: 'performant-ellipsis' as const,
       ...column,
       className: [column.className, resizedWidths.value[column.key] ? 'app-report-table-column--resized' : ''].filter(Boolean).join(' '),
       ellipsis: column.ellipsis === false || column.ellipsis === true ? column.ellipsis : {

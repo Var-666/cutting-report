@@ -36,7 +36,7 @@ const {
   energyCoverage, deviceMetricSeries, summaryCountLabel, summarySubtitle, format,
   duration, valueText, summaryPeriod,
 } = useEnergyReportData({ taskDay, monthlyReport, summaryPeriodStart, summaryPeriodEnd })
-const { taskPanel, periodPanel, renderCharts, resizeCharts, disposeCharts, startResizeListening, stopResizeListening, chartsMissing } = useEnergyReportCharts({ taskDay, monthlyReport, taskChartRows, summaryChartRows, units, format, chartType, pageActive })
+const { taskPanel, periodPanel, renderCharts, disposeCharts, startResizeListening, stopResizeListening, chartsMissing } = useEnergyReportCharts({ taskDay, monthlyReport, taskChartRows, summaryChartRows, units, format, chartType, pageActive })
 
 const energyChartOptions = [
   { value: 'bar_line', label: '柱线组合' },
@@ -65,20 +65,15 @@ function exportReport(format: ExportFormat = 'html') {
   }, format)
 }
 
-watch(taskDay, async () => {
-  await nextTick()
-  renderCharts({ summary: false })
-})
-watch([monthlyReport, chartType], async () => {
-  await nextTick()
-  renderCharts()
-})
+watch([taskDay, monthlyReport, chartType], ([day, month, type], [oldDay, oldMonth, oldType]) => {
+  const unitsChanged = day?.units.electricity !== oldDay?.units.electricity || day?.units.gas !== oldDay?.units.gas
+  renderCharts({ task: day !== oldDay || type !== oldType, summary: unitsChanged || month !== oldMonth || type !== oldType })
+}, { flush: 'post' })
 onActivated(async () => {
   await nextTick()
   if (!pageActive.value) return
   startResizeListening()
   if (chartsMissing()) renderCharts()
-  resizeCharts()
 })
 onDeactivated(stopResizeListening)
 onBeforeUnmount(() => { stopResizeListening(); disposeCharts() })
@@ -257,26 +252,15 @@ const summaryTableColumns = [
 <style scoped>
 .device-kpi {
   --kpi-color:rgb(var(--info-color)); --kpi-soft:rgb(var(--info-color) / .1);
-  transition:transform .18s ease,box-shadow .18s ease;
-  animation:surface-in .42s cubic-bezier(.2,.75,.25,1) both;
 }
-.device-kpi:hover { transform:var(--kpi-hover-transform); box-shadow:var(--theme-shadow); }
-.device-kpi:nth-child(2) { animation-delay:.04s; }
-.device-kpi:nth-child(3) { animation-delay:.08s; }
-.device-kpi:nth-child(4) { animation-delay:.12s; }
-.device-kpi:nth-child(5) { animation-delay:.16s; }
 .device-kpi.kpi-red { --kpi-color:var(--text-color-3); }
 .device-kpi.kpi-violet { --kpi-color:rgb(var(--primary-color)); --kpi-soft:rgb(var(--primary-color) / .1); }
-.device-kpi:hover .report-kpi-card__icon { transform:scale(1.08) rotate(-3deg); }
 .device-kpi em { color:var(--muted); overflow-wrap:anywhere; }
 .device-kpi .report-kpi-card__trend { opacity:.72; align-self:end; }
 :deep(.report-trend-panel__chart),:deep(.report-trend-panel__table) { border-color:var(--theme-border-color); border-radius:6px; }
 :deep(.report-trend-panel__chart) { height:var(--report-trend-height); overflow:hidden; }
 @media (max-width:900px) {
   :deep(.report-trend-panel) { --report-trend-height:270px!important; }
-}
-@media (prefers-reduced-motion:reduce) {
-  .device-kpi { animation:none; transition:none; }
 }
 :deep(.report-trend-panel__table) {
   height:var(--report-trend-height)!important;

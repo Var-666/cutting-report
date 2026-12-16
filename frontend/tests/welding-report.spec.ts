@@ -12,6 +12,7 @@ import AppDatePicker from '../src/components/AppDatePicker.vue'
 import AppSelect from '../src/components/AppSelect.vue'
 import WeldingWorkpieceJobsDrawer from '../src/components/WeldingWorkpieceJobsDrawer.vue'
 import WeldingReportView from '../src/views/WeldingReportView.vue'
+import { weldingMeta } from './type-fixtures'
 import { stubTableLayout } from './table-layout-fixture.mjs'
 
 enableAutoUnmount(afterEach)
@@ -41,7 +42,7 @@ function report(query: URLSearchParams, label: string) {
     summary: { job_count: 1, involved_part_count: 1 },
     data_version: label,
     workpiece_snapshot_version: 'a'.repeat(64),
-    meta: { quality: {}, notices: [], pending_metrics: {} },
+    meta: weldingMeta(),
   } })
 }
 
@@ -220,20 +221,39 @@ test('returning to previously applied filters uses the cached rows without reque
   expect(wrapper.get('.welding-results-summary').text()).toContain('全部项目')
 })
 
-test('an unprepared snapshot shows the background preparation state and displays the result once ready', async () => {
+test('a cold snapshot loads silently and displays the result once ready', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   let reads = 0
   const { wrapper, calls } = await setup(query => ++reads === 1
     ? Response.json({ detail: '统计正在生成' }, { status: 503, headers: { 'X-Welding-Error': 'snapshot_refresh_busy' } })
     : report(query, '已准备好'))
   expect(calls).toHaveLength(1)
-  expect(wrapper.text()).toContain('后台正在准备焊接报表')
+  expect(wrapper.find('.report-panel-state--loading').exists()).toBe(true)
+  expect(wrapper.text()).not.toContain('后台正在准备焊接报表')
   await vi.advanceTimersByTimeAsync(5000)
   await flushPromises()
   expect(calls).toHaveLength(2)
   expect(calls[1].query.has('refresh')).toBe(false)
   expect(wrapper.text()).toContain('已准备好')
   expect(wrapper.text()).not.toContain('后台正在准备焊接报表')
+})
+
+test('manual refresh keeps the previous workpieces through a busy response and only refreshes once', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  const { wrapper, calls, replyWith } = await setup()
+  replyWith(query => query.has('refresh')
+    ? Response.json({ detail: '统计正在生成' }, { status: 503, headers: { 'X-Report-Error': 'snapshot_refresh_busy' } })
+    : report(query, 'W-NEW'))
+  await wrapper.get('form[aria-label="焊接报表查询"]').trigger('submit')
+  await flushPromises()
+  expect(calls[1].query.get('refresh')).toBe('true')
+  expect(wrapper.get('.welding-results tbody').text()).toContain('初始作业-1')
+  expect(wrapper.text()).not.toContain('后台正在准备焊接报表')
+  await vi.advanceTimersByTimeAsync(5000)
+  await flushPromises()
+  expect(calls).toHaveLength(3)
+  expect(calls[2].query.has('refresh')).toBe(false)
+  expect(wrapper.get('.welding-results tbody').text()).toContain('W-NEW')
 })
 
 test('leaving a queued source read aborts the network without replay', async () => {
