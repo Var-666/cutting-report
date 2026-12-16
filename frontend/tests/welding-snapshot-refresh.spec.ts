@@ -2,6 +2,9 @@
 
 import { flushPromises } from '@vue/test-utils'
 import { expect, test, vi } from 'vitest'
+import { effectScope, shallowRef } from 'vue'
+import { weldingReportSource } from '../src/api/welding'
+import { useReportSeries } from '../src/composables/useReportSeries'
 import type { WeldingQuery } from '../src/types/welding'
 import ReportPeriodPicker from '../src/components/ReportPeriodPicker.vue'
 import { deferred } from './type-fixtures'
@@ -26,16 +29,14 @@ test('replaces a retained snapshot in a background read without submitting filte
   expect(getWeldingWorkpieces).toHaveBeenCalledTimes(2)
 })
 
-test('a new filter cancels the old snapshot poll, and the report stops checking at its cap', { timeout: 30000 }, async () => {
+test('a new filter cancels the old snapshot poll and ignores its late result', async () => {
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
-  let snapshot: ReturnType<typeof pendingData> | undefined
   const oldReply = deferred<ReturnType<typeof data>>()
   let oldQuery: WeldingQuery | undefined
   getWeldingWorkpieces.mockImplementationOnce(async (_kind, query) => pendingData(query, '旧快照'))
     .mockImplementationOnce((_kind, query) => (oldQuery = query, oldReply.promise))
-    .mockImplementation(async (_kind, query) => snapshot ??= {
-      ...pendingData(query, '新范围快照'), items: [], total: 0,
-    })
+    .mockImplementationOnce(async (_kind, query) => pendingData(query, '新范围快照'))
+    .mockImplementationOnce(async (_kind, query) => data(query, '新范围完成'))
   const page = await open()
   expect(page.wrapper.get('.welding-results tbody').text()).toContain('旧快照')
   await vi.advanceTimersByTimeAsync(5000)
@@ -48,12 +49,34 @@ test('a new filter cancels the old snapshot poll, and the report stops checking 
   await flushPromises()
   expect(page.wrapper.text()).not.toContain('迟到的快照')
   expect(getWeldingWorkpieces.mock.lastCall?.[1].device_no).toBe(0)
-  await vi.advanceTimersByTimeAsync(76 * 5000)
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(page.wrapper.get('.welding-results tbody').text()).toContain('新范围完成')
+  expect(page.wrapper.get('.welding-results').text()).not.toContain('正在更新')
+})
+
+test('each welding filter gets its own 75 snapshot checks and stops at the cap', async ({ onTestFinished }) => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+  getWeldingWorkpieces.mockImplementation(async (_kind, query) => pendingData(query, '待更新'))
+  const scope = effectScope()
+  onTestFinished(() => scope.stop())
+  const filter = shallowRef<WeldingQuery>(dates)
+  const report = scope.run(() => useReportSeries(
+    () => weldingReportSource('workpieces', filter.value, 'weld-a'), () => 0, () => true,
+  ))!
+  await flushPromises()
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(getWeldingWorkpieces).toHaveBeenCalledTimes(2)
+  filter.value = { ...dates, device_no: 0 }
+  await flushPromises()
+  await vi.advanceTimersByTimeAsync(74 * 5000)
+  expect(report.error.value).toBe('')
+  await vi.advanceTimersByTimeAsync(5000)
   const polls = getWeldingWorkpieces.mock.calls.filter(([, query, , context]) => query.device_no === 0 && !context.refresh).slice(1)
   expect(polls).toHaveLength(75)
-  await vi.advanceTimersByTimeAsync(5000)
+  expect(report.loading.value).toBe(false)
+  expect(report.error.value).toBe('报表更新超时，请重试。')
+  await vi.advanceTimersByTimeAsync(2 * 5000)
   expect(getWeldingWorkpieces).toHaveBeenCalledTimes(78)
-  expect(page.wrapper.get('.welding-results').text()).not.toContain('正在更新')
 })
 
 test('draft filters are visible beside the applied query and failures leave the applied scope for exports', async () => {
