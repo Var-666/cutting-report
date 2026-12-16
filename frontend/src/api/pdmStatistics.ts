@@ -53,8 +53,3 @@ export function pdmOverviewSource() {
     source: (signal: AbortSignal, refresh: boolean) => request<PdmOverviewReport>(`/api/v1/pdm-statistics/overview${refresh ? '?refresh=true' : ''}`, { signal }),
   }
 }
-
-export function getPdmOverview(signal: AbortSignal, options: Omit<ReportReadOptions, 'signal'> = {}) {
-  const { key, source, lineId } = pdmOverviewSource()
-  return readReport(key, source, { ...options, signal, cacheScope: lineId })
-}

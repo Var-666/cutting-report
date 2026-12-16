@@ -2,10 +2,10 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
-import { getPdmOverview, pdmQuery } from '../src/api/pdmStatistics'
+import { pdmQuery } from '../src/api/pdmStatistics'
 import { clonePdmFilters, createPdmFilters, pdmCurrentMonth, pdmPreferences, validatePdmFilters } from '../src/utils/pdmFilters'
 import { pdmReportSections } from '../src/utils/pdmReport'
-import { checkElement, renderedDocument, totals } from './pdm-test-data'
+import { checkElement, renderedDocument } from './pdm-test-data'
 import { renderComponent } from './vue-component-helpers.mjs'
 
 test('filters remember only project/profession per document kind, and owners reset to all', () => {
@@ -104,22 +104,6 @@ test('query contract keeps both kinds, grouping and explicit empty owner selecti
   assert.equal(payload.date_basis, 'actual')
   filters.dateBasis = 'plan'
   assert.equal(pdmQuery(filters).date_basis, 'plan')
-})
-
-test('global cards load both kinds through a separate request without report filters or dates', async () => {
-  const original = globalThis.fetch
-  const calls: { url: RequestInfo | URL; options?: RequestInit }[] = []
-  const overview = { equipment: totals, drawing: { ...totals, total_rate: 75 } }
-  globalThis.fetch = async (url, options) => {
-    calls.push({ url, options })
-    return new Response(JSON.stringify({ success: true, data: overview }), { headers: { 'Content-Type': 'application/json' } })
-  }
-  try {
-    assert.deepEqual(await getPdmOverview(new AbortController().signal), overview)
-    assert.equal(calls.length, 1)
-    assert.equal(calls[0].url, '/api/v1/pdm-statistics/overview')
-    assert.equal(calls[0].options?.body, undefined)
-  } finally { globalThis.fetch = original }
 })
 
 test('filter panels display both sets of required fields and source failures', async () => {

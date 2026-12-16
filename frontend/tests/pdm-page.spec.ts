@@ -5,6 +5,8 @@ import { NDatePicker, NSelect } from 'naive-ui'
 import { createPinia } from 'pinia'
 import { afterEach, expect, test, vi } from 'vitest'
 import WeldingChart from '../src/components/WeldingChart.vue'
+import { totals as overviewTotals } from './pdm-test-data'
+import PdmCompletionCards from '../src/components/pdm/PdmCompletionCards.vue'
 import PdmCompletionChart from '../src/components/pdm/PdmCompletionChart.vue'
 import PdmChartTable from '../src/components/pdm/PdmChartTable.vue'
 import PdmFilterBar from '../src/components/pdm/PdmFilterBar.vue'
@@ -80,12 +82,13 @@ test('PDM submits selected project, profession and owner, then keeps the result 
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
   const requests: PdmStatisticsQuery[] = []
+  const overview = { equipment: overviewTotals, drawing: { ...overviewTotals, total_rate: 75 } }
   let fail = true
   let preparingSignal: AbortSignal | null | undefined
   const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = String(input)
     if (url.includes('/cancel')) return Response.json({})
-    if (url.includes('/overview')) return Response.json({ success: true, data: { equipment: {}, drawing: {} } })
+    if (url.includes('/overview')) return Response.json({ success: true, data: overview })
     if (url.includes('/options')) {
       return Response.json({ success: true, data: {
         projects: [{ value: 'p1', label: '一号项目' }],
@@ -110,6 +113,11 @@ test('PDM submits selected project, profession and owner, then keeps the result 
   })
   expect(wrapper.text()).toContain('正在读取当月统计数据')
   await flushPromises()
+  const cards = fetch.mock.calls.filter(([url]) => String(url).includes('/overview'))
+  expect(cards).toHaveLength(1)
+  expect(cards[0][0]).toBe('/api/v1/pdm-statistics/overview')
+  expect(cards[0][1]?.body).toBeUndefined()
+  expect(wrapper.getComponent(PdmCompletionCards).props('overview')).toEqual(overview)
   const launch = wrapper.findAll('button').find(button => button.attributes('aria-label')?.startsWith('筛选设备资料'))
   if (!launch) throw new Error('Equipment filter button is missing')
   await launch.trigger('click')

@@ -6,7 +6,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import type { RouteRecordRaw } from 'vue-router'
 import { lineHome, productionGroups, selectedLineType } from '../src/utils/productionLines.ts'
 import { adminMenus } from '../src/router/menus.ts'
-import { analyzeWelding, getLatestWeldingAnalysis, downloadWelding, getWeldingPart, getWeldingReport, weldingQuery } from '../src/api/welding.ts'
+import { analyzeWelding, getLatestWeldingAnalysis, getWeldingWorkpieceJobs, getWeldingReport, weldingQuery } from '../src/api/welding.ts'
 import { weldingDisplay, weldingDailyKpis } from '../src/utils/weldingReport.ts'
 import { weldingRoutes } from '../src/router/weldingRoutes.ts'
 import { setDeviceCatalog, selectDevice } from '../src/api/deviceContext.ts'
@@ -192,11 +192,10 @@ test('latest welding analysis reads cache with the applied scope and cancellatio
   assert.equal(fetchMock.mock.calls[1][1]?.signal?.aborted, true)
 })
 
-test('reports, details, downloads and analysis never replay a capacity rejection', async t => {
+test('reports, workpiece jobs and analysis never replay a capacity rejection', async t => {
   for (const read of [
     ...(['dashboard', 'daily', 'parts', 'jobs', 'equipment'] as const).map(kind => () => getWeldingReport(kind, period)),
-    () => getWeldingPart(1, 1),
-    () => downloadWelding('/api/v1/welding/export', 'report.pdf'),
+    () => getWeldingWorkpieceJobs('welding', period, 'SERIAL-1', 1, 10, new AbortController().signal),
     () => analyzeWelding('jobs', period, 'version'),
     () => getLatestWeldingAnalysis('jobs', period, 'version'),
   ]) {
@@ -235,17 +234,12 @@ test('welding table dates preserve timestamps and handle non-date cells', () => 
   assert.equal(weldingDisplay(20261119, 'production_date'), '未记录')
 })
 
-test('welding paginated reports and part details use ten rows', async t => {
+test('welding route page size stays at ten rows', () => {
   for (const kind of ['daily', 'parts', 'jobs', 'equipment'] as const) {
     for (const size of [undefined, '20', '50', 'bad']) {
       assert.equal(parseWeldingRouteQuery(size === undefined ? {} : { page_size: size }, kind, '2026-10-30').page_size, 10)
     }
   }
-  const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ part: { id: 2 }, items: [], total: 0 }))
-  await getWeldingPart(2, 3)
-  const url = new URL(String(fetchMock.mock.calls[0][0]), 'http://localhost')
-  assert.equal(url.searchParams.get('page'), '3')
-  assert.equal(url.searchParams.get('page_size'), '10')
 })
 
 test('two welding instances use distinct cache entries and explicit request scopes', async (t) => {

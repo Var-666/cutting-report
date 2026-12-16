@@ -1,10 +1,10 @@
-import type { WeldingAnalysis, WeldingPart, WeldingQuery, WeldingReport, WeldingReportKind, WeldingReportType } from '../types/welding'
+import type { WeldingAnalysis, WeldingQuery, WeldingReport, WeldingReportKind, WeldingReportType } from '../types/welding'
 import type { WeldingDailyWait, WeldingWorkpieceJobs, WeldingWorkpiecesReport } from './generated/types.gen'
 import { request } from './client.ts'
 import { getDeviceId } from './deviceContext.ts'
 import { recentTwelveMonthStart, reportToday } from './reportDates.ts'
 import { readReport, type ReportReadMode } from './reportRequests.ts'
-import { throwIfAborted, waitWithSignal } from '../utils/abort.ts'
+import { waitWithSignal } from '../utils/abort.ts'
 
 const paths = { dashboard: 'dashboard', daily: 'statistics/daily', parts: 'parts', jobs: 'jobs', equipment: 'equipment/summary', workpieces: 'workpieces' }
 type WeldingPage = WeldingReportKind | 'workpieces'
@@ -40,9 +40,6 @@ export function getWeldingWorkpieceJobs(lineId: string, values: WeldingQuery, se
   const query = new URLSearchParams(Object.entries(weldingQuery(filters)).map(([name, value]) => [name, String(value)]))
   return request<WeldingWorkpieceJobs>(`/api/v1/welding/workpieces/jobs?${query}`, { signal, headers: { 'X-Production-Line': lineId } })
 }
-export function getWeldingPart(id: number, page: number, signal?: AbortSignal) {
-  return request<WeldingPart>(`/api/v1/welding/parts/${encodeURIComponent(id)}?page=${page}&page_size=10`, { signal })
-}
 export function getWeldingDailyWait(lineId: string, day: string, signal: AbortSignal) {
   const query = new URLSearchParams({ day })
   return request<WeldingDailyWait>(`/api/v1/welding/statistics/daily-wait?${query}`, {
@@ -64,21 +61,4 @@ export function getLatestWeldingAnalysis(reportType: Exclude<WeldingReportKind, 
     .map(([name, value]) => [name, String(value)]))
   const result = request<WeldingAnalysis | null>(`/api/v1/welding/analysis/latest?${query}`, { signal, headers: { 'X-Production-Line': lineId } })
   return signal ? waitWithSignal(result, signal) : result
-}
-export async function downloadWelding(url: string, filename: string, signal?: AbortSignal) {
-  throwIfAborted(signal)
-  const { blob } = await request(url, { signal, responseType: 'blob' })
-  throwIfAborted(signal)
-  const extension = filename.split('.').pop()
-  const formats: Record<string, string> = { pdf: 'application/pdf', csv: 'text/csv', html: 'text/html' }
-  const expected = formats[extension || '']
-  if (expected && !blob.type.includes(expected)) throw new Error('服务器返回的文件格式不正确，请重试')
-  const objectUrl = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = objectUrl
-  link.download = filename
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-  setTimeout(() => URL.revokeObjectURL(objectUrl), 60000)
 }

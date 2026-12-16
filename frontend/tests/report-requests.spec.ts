@@ -2,9 +2,9 @@
 import { cuttingLine } from './type-fixtures'
 import assert from 'node:assert/strict'
 import { afterEach, test, vi } from 'vitest'
-import { readReport, pollReportUpdates, REPORT_POLL_LIMIT } from '../src/api/reportRequests.ts'
+import { readReport, reportLoader, pollReportUpdates, REPORT_POLL_LIMIT } from '../src/api/reportRequests.ts'
 import { reportCache } from '../src/api/reportCache.ts'
-import { getPdmOverview } from '../src/api/pdmStatistics.ts'
+import { pdmOverviewSource } from '../src/api/pdmStatistics.ts'
 import { getEnergyRange } from '../src/api/energy.ts'
 import { resetDeviceContext, selectDevice, setDeviceCatalog } from '../src/api/deviceContext.ts'
 
@@ -40,7 +40,8 @@ test('PDM uses the shared HTTP preparation code and sends manual refresh only on
     return urls.length === 1 ? Response.json({ detail: '准备中' }, { status: 503, headers: { 'X-Report-Error': 'snapshot_refresh_busy' } })
       : Response.json({ success: true, data: { equipment: null, drawing: null } })
   })
-  const pending = getPdmOverview(new AbortController().signal, { mode: 'refresh' })
+  const { source, lineId } = pdmOverviewSource()
+  const pending = reportLoader(source, lineId, true)(new AbortController().signal)
   await flush()
   assert.equal(urls[0].searchParams.get('refresh'), 'true')
   vi.advanceTimersByTime(5000)
@@ -160,7 +161,8 @@ test('report reads wait for temporary HTTP capacity errors and cap retries', asy
     calls.push(new URL(String(url), 'http://test').searchParams.get('refresh'))
     return Response.json({ detail: '队列繁忙' }, { status: 503, headers: { [headers[index]]: codes[index], 'Retry-After': '1' } })
   })
-  const pending = getPdmOverview(new AbortController().signal, { mode: 'refresh' })
+  const { source, lineId } = pdmOverviewSource()
+  const pending = reportLoader(source, lineId, true)(new AbortController().signal)
   const rejected = assert.rejects(pending, { status: 503, message: '队列繁忙' })
   for (let i = 0; i < 2; i++) {
     await flush()
