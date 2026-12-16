@@ -4,7 +4,8 @@ import type { WeldingQuery } from '../types/welding'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { NDrawer, NDrawerContent } from 'naive-ui'
 import { getWeldingWorkpieceJobs } from '../api/welding'
-import { toError } from '../utils/errors'
+import { useQuery } from '@tanstack/vue-query'
+import { queryClient } from '../api/queryClient'
 import type { ApiError } from '../types/api'
 import ReportDataStatus from './ReportDataStatus.vue'
 import ReportPanelState from './ReportPanelState.vue'
@@ -19,39 +20,26 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ close: []; refreshReport: [] }>()
 const page = ref(1)
-const retry = ref(0)
 const pageSize = 10
-const result = shallowRef<WeldingWorkpieceJobs>()
-const loading = ref(true)
-const error = shallowRef<ApiError>()
+const { data, isFetching: loading, error, refetch } = useQuery<WeldingWorkpieceJobs, ApiError>({
+  queryKey: computed(() => ['welding', props.lineId, 'jobs-by-serial', props.query, props.serial, props.snapshotVersion, page.value]),
+  queryFn: ({ signal }) => getWeldingWorkpieceJobs(
+    props.lineId, props.query, props.serial, page.value, pageSize, signal, props.snapshotVersion,
+  ),
+}, queryClient)
+const result = shallowRef(data.value)
 const shownPage = ref(1)
+watch(data, value => {
+  if (!value) return
+  result.value = value
+  shownPage.value = page.value
+})
 const waitingForReport = computed(() => props.reportBusy && error.value?.code === 'workpiece_snapshot_changed')
 
 function resolveError() {
   if (error.value?.code === 'workpiece_snapshot_changed') emit('refreshReport')
-  else retry.value++
+  else return refetch()
 }
-
-watch([page, retry], async ([requestedPage], _previous, onCleanup) => {
-  const controller = new AbortController()
-  const { signal } = controller
-  onCleanup(() => controller.abort())
-  loading.value = true
-  error.value = undefined
-  try {
-    const value = await getWeldingWorkpieceJobs(
-      props.lineId, props.query, props.serial, requestedPage, pageSize, signal, props.snapshotVersion,
-    )
-    if (!signal.aborted) {
-      result.value = value
-      shownPage.value = requestedPage
-    }
-  } catch (caught) {
-    if (!signal.aborted) error.value = toError(caught)
-  } finally {
-    if (!signal.aborted) loading.value = false
-  }
-}, { immediate: true })
 </script>
 
 <template>

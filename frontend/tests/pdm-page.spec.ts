@@ -78,7 +78,7 @@ function report(body: PdmStatisticsQuery, total: number, refreshing = false) {
 
 test('PDM submits selected project, profession and owner, then keeps the result through background refresh', async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
   const requests: PdmStatisticsQuery[] = []
   let fail = true
   let preparingSignal: AbortSignal | null | undefined

@@ -1,7 +1,8 @@
+import { request } from './client'
+import { queryRequest } from './serverRequests'
 import type { AlarmIncidentPage, AlarmReport, AlarmReportPage, AlarmIncident, AlarmStatus } from '../types/alarms'
 import type { AlarmReportConfiguration } from './generated/types.gen'
 import type { ReadOptions } from '../types/api'
-import { request } from './client.ts'
 
 type AlarmOptions = ReadOptions & { deviceId?: string }
 
@@ -26,7 +27,7 @@ export function getAlarmStatus(options: AlarmOptions = {}) {
 export function listAlarmIncidents({ status = '', limit = 100 } = {}, options: AlarmOptions = {}) {
   const query = new URLSearchParams({ limit: String(limit) })
   if (status) query.set('status', status)
-  return request<AlarmIncident[]>(`/api/v1/alarms/incidents?${query}`, alarmOptions(options))
+  return queryRequest<AlarmIncident[]>(`/api/v1/alarms/incidents?${query}`, alarmOptions(options))
 }
 
 export function listAlarmIncidentPage({ status = '', severity = '', page = 1, pageSize = 15 } = {}, options: AlarmOptions = {}) {

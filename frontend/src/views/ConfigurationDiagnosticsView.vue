@@ -1,19 +1,21 @@
 <script setup lang="ts">
 import type { TagProps } from 'naive-ui'
-import type { ConfigurationDiagnostics, DiagnosticStatus } from '../types/configuration'
+import type { DiagnosticStatus } from '../types/configuration'
 
 import { formatChineseDateTime } from '../utils/dateDisplay'
-import { toError } from '../utils/errors'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useQuery } from '@tanstack/vue-query'
+import { queryClient } from '../api/queryClient'
+import { computed, ref, watch } from 'vue'
 import { NAlert, NButton, NCard, NInput, NTag } from 'naive-ui'
 import { getConfigurationDiagnostics } from '../api/configuration.ts'
 import AppSelect from '../components/AppSelect.vue'
 import AppReportTable from '../components/AppReportTable.vue'
 import ManagementPageHero from '../components/ManagementPageHero.vue'
 
-const report = ref<ConfigurationDiagnostics | null>(null)
-const loading = ref(false)
-const error = ref('')
+const { data: report, isFetching: loading, isError: error, refetch: load } = useQuery({
+  queryKey: ['settings', 'diagnostics'],
+  queryFn: ({ signal }) => getConfigurationDiagnostics({ signal }),
+}, queryClient)
 const category = ref('')
 const search = ref('')
 const selectedStatus = ref<'error' | 'pending' | 'unknown'>('error')
@@ -35,9 +37,6 @@ const rows = computed(() => (report.value?.items || []).filter(item =>
 ))
 const visibleRows = computed(() => rows.value.slice((page.value - 1) * pageSize, page.value * pageSize))
 watch([category, search, selectedStatus, report], () => { page.value = 1 })
-let controller: AbortController | undefined
-let sequence = 0
-
 function processTime(value: string | null | undefined) {
   return formatChineseDateTime(value, '未知', 'Asia/Shanghai')
 }
@@ -48,25 +47,6 @@ function display(value: unknown) {
   return Array.isArray(value) ? value.join('、') : String(value)
 }
 
-async function load() {
-  const current = ++sequence
-  controller?.abort()
-  controller = new AbortController()
-  loading.value = true
-  error.value = ''
-  try {
-    const data = await getConfigurationDiagnostics({ signal: controller.signal })
-    if (current === sequence) report.value = data
-  } catch (caught) {
-    const exception = toError(caught)
-    if (current === sequence && exception.name !== 'AbortError') error.value = '配置诊断读取失败，请稍后重试。'
-  } finally {
-    if (current === sequence) loading.value = false
-  }
-}
-
-onMounted(load)
-onBeforeUnmount(() => { sequence++; controller?.abort() })
 const diagnosticsTableColumns = [
   { key: 'c0', title: '配置项', width: 260, align: 'left', fixed: 'left' },
   { key: 'c1', title: 'Web 当前生效值 / 来源', minWidth: 320, align: 'left' },
@@ -81,7 +61,7 @@ const diagnosticsTableColumns = [
 <template>
   <div class="management-page configuration-diagnostics-page" :aria-busy="loading">
     <ManagementPageHero title="配置诊断" />
-    <NAlert v-if="error" type="error" role="alert">{{ error }}<span v-if="report">以下保留上次结果。</span><NButton :disabled="loading" @click="load">重试</NButton></NAlert>
+    <NAlert v-if="error" type="error" role="alert">配置诊断读取失败，请稍后重试。<span v-if="report">以下保留上次结果。</span><NButton :disabled="loading" @click="load()">重试</NButton></NAlert>
     <p v-if="loading" role="status">正在读取配置快照…</p>
     <template v-if="report">
       <NAlert v-for="message in report.errors" :key="message" type="error" role="alert">{{ message }}</NAlert>
@@ -105,7 +85,7 @@ const diagnosticsTableColumns = [
         <div class="diagnostics-filters">
           <label><span>配置分类</span><AppSelect v-model="category" aria-label="配置分类"><option value="">全部分类</option><option v-for="item in report.categories" :key="item" :value="item">{{ item }}</option></AppSelect></label>
           <label><span>配置项名称</span><NInput v-model:value="search" placeholder="搜索配置项名称" :input-props="{ 'aria-label': '配置项名称' }" clearable /></label>
-          <NButton :loading="loading" :disabled="loading" @click="load">刷新快照</NButton>
+          <NButton :loading="loading" :disabled="loading" @click="load()">刷新快照</NButton>
         </div>
         <div class="diagnostics-table">
           <AppReportTable :columns="diagnosticsTableColumns" :items="visibleRows" :row-key="row => row.key" :total="rows.length" :page="page" :page-size="pageSize" :loading="loading" aria-label="各应用实例配置来源和生效状态及异常配置项分页" @page="page = $event">
@@ -127,7 +107,7 @@ const diagnosticsTableColumns = [
         </div>
       </NCard>
     </template>
-    <NButton v-else-if="!loading && !error" @click="load">读取配置诊断</NButton>
+    <NButton v-else-if="!loading && !error" @click="load()">读取配置诊断</NButton>
   </div>
 </template>
 

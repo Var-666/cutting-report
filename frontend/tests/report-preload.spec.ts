@@ -11,6 +11,7 @@ import { getEnergyDay, getEnergyMonth, getEnergyMonthlyRange, getEnergyRange, ge
 import { session, loadSession, completeAuthentication, endSession } from '../src/state/session.ts'
 import { resetDeviceContext, setDeviceCatalog, selectDevice, getDeviceId } from '../src/api/deviceContext.ts'
 import { deviceSelection } from '../src/state/devices.ts'
+import { getProfileCuttingMonthly, getProfileCuttingReport } from '../src/api/profileCutting'
 import { getWeldingReport } from '../src/api/welding.ts'
 import { weldingProductionQuery } from '../src/utils/weldingRouteState.ts'
 import { cuttingLine, deferred, weldingLine } from './type-fixtures'
@@ -60,6 +61,31 @@ test('restored welding sessions on the old overview URL preload and share the re
   assert.equal((await page).data_version, 'welding-report')
   await startReportPreload(admin)
   assert.deepEqual(reportPreload.items, [{ key: 'welding', label: '焊接报表', status: 'ready' }])
+})
+
+test('profile entry shares the selected period, page, status and monthly snapshot with the page', async () => {
+  const calls = mockApi()
+  const line = { ...cuttingLine('profile-a'), type: 'profile_cutting' as const, enabled: true }
+  setDeviceCatalog({ default_device_id: line.id, items: [line] })
+  globalThis.location.search = '?start=2026-12-01&end=2026-12-02&page=2&task_status=active'
+  await startReportPreload(admin, { pathname: '/admin/profile-cutting/reports' })
+  assert.equal(calls.length, 2)
+  await getProfileCuttingReport(line.id, { start: '2026-12-01', end: '2026-12-02', page: 2, task_status: 'active' }, {})
+  await getProfileCuttingMonthly(line.id, today, {})
+  assert.equal(calls.length, 2)
+  for (const call of calls) {
+    assert.equal(new Headers(call.options.headers).get('X-Production-Line'), line.id)
+    assert.equal(call.url.includes('refresh=true'), false)
+  }
+})
+
+test('cutting bookmarks preload only the requested workshop filters', async () => {
+  const calls = mockApi()
+  globalThis.location.search = '?start=2026-12-01&end=2026-12-02&page=2&project=P1&confirmation=confirmed'
+  await startReportPreload(admin, { pathname: '/admin/reports/workshop' })
+  await listWorkshopRangeTasks({ startDate: '2026-12-01', endDate: '2026-12-02', page: 2,
+    projectName: 'P1', confirmationStatus: 'confirmed' })
+  assert.equal(calls.length, 1)
 })
 
 test('old daily welding bookmarks preload the production table', async () => {

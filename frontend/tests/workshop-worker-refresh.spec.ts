@@ -12,7 +12,7 @@ import { cuttingLine, deferred } from './type-fixtures'
 enableAutoUnmount(afterEach)
 
 test('worker synchronizes the selected production day once and automatic polling only reads tasks', async () => {
-  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
   let reads = 0
   const { wrapper, calls } = await open('worker', ({ path }) => {

@@ -36,7 +36,7 @@ const {
   energyCoverage, deviceMetricSeries, summaryCountLabel, summarySubtitle, format,
   duration, valueText, summaryPeriod,
 } = useEnergyReportData({ taskDay, monthlyReport, summaryPeriodStart, summaryPeriodEnd })
-const { taskPanel, periodPanel, renderCharts, resizeCharts, disposeCharts, startResizeListening, stopResizeListening, chartsMissing } = useEnergyReportCharts({ taskDay, monthlyReport, taskChartRows, summaryChartRows, units, format, chartType, pageActive })
+const { taskPanel, periodPanel, renderCharts, disposeCharts, startResizeListening, stopResizeListening, chartsMissing } = useEnergyReportCharts({ taskDay, monthlyReport, taskChartRows, summaryChartRows, units, format, chartType, pageActive })
 
 const energyChartOptions = [
   { value: 'bar_line', label: '柱线组合' },
@@ -65,20 +65,15 @@ function exportReport(format: ExportFormat = 'html') {
   }, format)
 }
 
-watch(taskDay, async () => {
-  await nextTick()
-  renderCharts({ summary: false })
-})
-watch([monthlyReport, chartType], async () => {
-  await nextTick()
-  renderCharts()
-})
+watch([taskDay, monthlyReport, chartType], ([day, month, type], [oldDay, oldMonth, oldType]) => {
+  const unitsChanged = day?.units.electricity !== oldDay?.units.electricity || day?.units.gas !== oldDay?.units.gas
+  renderCharts({ task: day !== oldDay || type !== oldType, summary: unitsChanged || month !== oldMonth || type !== oldType })
+}, { flush: 'post' })
 onActivated(async () => {
   await nextTick()
   if (!pageActive.value) return
   startResizeListening()
   if (chartsMissing()) renderCharts()
-  resizeCharts()
 })
 onDeactivated(stopResizeListening)
 onBeforeUnmount(() => { stopResizeListening(); disposeCharts() })

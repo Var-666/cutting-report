@@ -16,7 +16,8 @@ export interface RequestOptions extends Omit<RequestInit, 'headers'> {
   headers?: Record<string, string>;
   responseType?: 'blob';
 }
-export interface ReadOptions {
+export interface ReadOptions<T = unknown> {
+  onCached?: (data: T) => void;
   signal?: AbortSignal;
   force?: boolean;
   warmup?: boolean;

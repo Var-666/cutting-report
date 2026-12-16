@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { useMutation, useQuery } from '@tanstack/vue-query'
+import { queryClient } from '../api/queryClient'
 import type { PropType } from 'vue'
-import type { EmailDelivery, EmailResolution, RecipientOutcome } from '../types/automation'
+import type { EmailDelivery, RecipientOutcome } from '../types/automation'
 
 import { toError } from '../utils/errors'
 
-import { computed, onActivated, onDeactivated, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, onActivated, onDeactivated, onUnmounted, reactive, ref, watch } from 'vue'
 import { listEmailDeliveryResolutions, resolveEmailDelivery } from '../api/automation.ts'
 import { formatChineseDateTime } from '../utils/dateDisplay.ts'
 import { useUnsavedChanges } from '../composables/useUnsavedChanges.ts'
@@ -15,12 +17,20 @@ const props = defineProps({ delivery: { type: Object as PropType<EmailDelivery>,
 const emit = defineEmits<{ resolved: []; close: []; dirty: [value: boolean]; saving: [value: boolean] }>()
 const outcomes = reactive<Record<string, RecipientOutcome>>({})
 const evidence = ref('')
-const saving = ref(false)
+const { isPending: saving, mutateAsync: resolve } = useMutation({
+  mutationKey: ['automation', 'resolve-delivery'],
+  mutationFn: (submitResolution: () => ReturnType<typeof resolveEmailDelivery>) => submitResolution(),
+  retry: false,
+}, queryClient)
 const resolved = ref(false)
 const error = ref('')
-const audits = ref<EmailResolution[]>([])
-const auditLoading = ref(false)
-const auditError = ref('')
+const active = ref(true)
+const { data: audits, isFetching: auditLoading, error: auditError, refetch: loadAudit } = useQuery({
+  queryKey: computed(() => ['automation', 'resolutions', props.delivery.delivery_id, active.value, resolved.value]),
+  enabled: active,
+  queryFn: ({ signal }) => listEmailDeliveryResolutions(props.delivery.delivery_id, { signal }),
+  select: data => data.items,
+}, queryClient)
 const pendingRecipients = computed(() => props.delivery.recipients.filter(
   (address) => props.delivery.recipient_results[address]?.status !== 'accepted',
 ))
@@ -36,51 +46,29 @@ const canSubmit = computed(() => props.delivery.status === 'unknown' && props.de
   && pendingRecipients.value.every((address) => ['accepted', 'not_accepted'].includes(outcomes[address])))
 watch(dirty, value => emit('dirty', value), { flush: 'sync' })
 watch(saving, value => emit('saving', value), { flush: 'sync' })
-let active = true
 let mounted = true
-let auditController: AbortController | undefined
-let auditGeneration = 0
-
-async function loadAudit() {
-  const generation = ++auditGeneration
-  auditController?.abort()
-  auditController = new AbortController()
-  auditLoading.value = true
-  auditError.value = ''
-  try {
-    const response = await listEmailDeliveryResolutions(props.delivery.delivery_id, { signal: auditController.signal })
-    if (active && generation === auditGeneration) audits.value = response.items
-  } catch (caught) {
-    const exception = toError(caught)
-    if (active && generation === auditGeneration && exception.name !== 'AbortError') auditError.value = exception.message
-  } finally {
-    if (active && generation === auditGeneration) auditLoading.value = false
-  }
-}
 
 async function submit() {
   const messageId = props.delivery.message_id
   if (saving.value || resolved.value || !canSubmit.value || !messageId) return
-  saving.value = true
   error.value = ''
   try {
-    await resolveEmailDelivery(props.delivery.delivery_id, {
+    const id = props.delivery.delivery_id
+    const payload = {
       message_id: messageId,
       evidence_note: evidence.value.trim(),
       outcomes: pendingRecipients.value.map((recipient) => ({ recipient, outcome: outcomes[recipient] })),
-    })
+    }
+    await resolve(() => resolveEmailDelivery(id, payload))
     if (!mounted) return
     resolved.value = true
-    if (active) {
+    if (active.value) {
       emit('dirty', false)
       emit('resolved')
-      await loadAudit()
     }
   } catch (caught) {
     const exception = toError(caught)
     if (mounted) error.value = exception.message
-  } finally {
-    if (mounted) saving.value = false
   }
 }
 
@@ -92,16 +80,12 @@ function outcomeText(status: string) {
   const labels: Record<string, string> = { accepted: '服务器已接收', not_accepted: '服务器未接收', unknown: '结果待核对', refused: '服务器拒收' }
   return labels[status] || status
 }
-onMounted(loadAudit)
-onDeactivated(() => { active = false; auditController?.abort() })
+onDeactivated(() => { active.value = false })
 onActivated(() => {
-  if (!active) {
-    active = true
-    if (resolved.value) { emit('dirty', false); emit('resolved') }
-    return loadAudit()
-  }
+  active.value = true
+  if (resolved.value) { emit('dirty', false); emit('resolved') }
 })
-onUnmounted(() => { mounted = false; active = false; auditController?.abort(); emit('dirty', false); emit('saving', false) })
+onUnmounted(() => { mounted = false; emit('dirty', false); emit('saving', false) })
 </script>
 
 <template>
@@ -128,8 +112,8 @@ onUnmounted(() => { mounted = false; active = false; auditController?.abort(); e
     <p v-if="resolved" role="status">核对已保存。确认未接收的收件人仍需在发送记录中手动重试。</p>
     <h3>核对记录</h3>
     <p v-if="auditLoading" role="status">正在读取核对记录…</p>
-    <p v-else-if="auditError" role="alert" class="resolution-error">{{ auditError }} <NButton attr-type="button" @click="loadAudit">重新读取</NButton></p>
-    <p v-else-if="!audits.length">暂无人工核对记录。</p>
+    <p v-else-if="auditError" role="alert" class="resolution-error">{{ auditError.message }} <NButton attr-type="button" @click="loadAudit()">重新读取</NButton></p>
+    <p v-else-if="!audits?.length">暂无人工核对记录。</p>
     <article v-for="item in audits" :key="item.resolution_id" class="resolution-audit">
       <strong>{{ item.actor_name }} · {{ formatChineseDateTime(item.created_at) }}</strong>
       <p>{{ item.evidence_note }}</p>

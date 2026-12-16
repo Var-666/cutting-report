@@ -4,6 +4,11 @@ import { deviceUrl, getDeviceId } from './deviceContext.ts'
 import { createRequestCancellation } from './requestCancellation.ts'
 import { notifySessionExpired } from './sessionExpiry.ts'
 
+// Clearing the session cancels the query that detected expiry too. Preserve
+// its original HTTP error without exposing it to unrelated cancelled callers.
+const expiredRequests = new WeakMap<AbortSignal, ApiError>()
+export const sessionError = (signal: AbortSignal) => expiredRequests.get(signal)
+
 const DEFAULT_HEADERS = { 'Content-Type': 'application/json' }
 
 export function request(url: string, options: RequestOptions & { responseType: 'blob' }): Promise<{ blob: Blob; headers: Headers }>
@@ -34,12 +39,6 @@ export async function request<T = unknown>(url: string, options: RequestOptions 
       if (error instanceof Error && error.name === 'AbortError') throw error
       throw new Error('服务器返回了无法识别的响应')
     }
-    if (
-      response.status === 401
-      && response.headers.get('X-Session-Expired') === '1'
-    ) {
-      await notifySessionExpired().catch(() => undefined)
-    }
     if (!response.ok || payload.success === false) {
       const message = payload.error?.message || payload.detail || '请求失败，请稍后重试'
       const error: ApiError = new Error(message)
@@ -48,6 +47,10 @@ export async function request<T = unknown>(url: string, options: RequestOptions 
       if (code) error.code = code
       const retryAfter = Number(response.headers.get('Retry-After'))
       if (Number.isFinite(retryAfter) && retryAfter > 0) error.retryAfterMs = retryAfter * 1000
+      if (response.status === 401 && response.headers.get('X-Session-Expired') === '1') {
+        if (options.signal) expiredRequests.set(options.signal, error)
+        await notifySessionExpired().catch(() => undefined)
+      }
       throw error
     }
     return payload.data

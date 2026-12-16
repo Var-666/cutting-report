@@ -24,14 +24,14 @@ export function useCuttingFileBrowser({ pageActive, systemStatus, isDispatching,
 }) {
   const isPageActive = () => pageActive.value
   const canPush = () => systemStatus.value?.can_push === true
-  let querySequence = 0
+  type DirectoryAction = 'projects' | 'catalog' | 'files' | 'selectAll'
+  const action = ref<DirectoryAction>()
   let directoryController: AbortController | null = null
   let failedFileQuery: { page: number; keyword: string; format: string; force: boolean; withFormats: boolean } | undefined
   const projectsLoaded = ref(false)
 
-  function beginDirectoryRequest() {
-    selectingAll.value = false
-    loading.value = false
+  function beginDirectoryRequest(next?: DirectoryAction) {
+    action.value = next
     directoryController?.abort()
     directoryController = new AbortController()
     return directoryController.signal
@@ -39,8 +39,8 @@ export function useCuttingFileBrowser({ pageActive, systemStatus, isDispatching,
   const rows = ref<CuttingFile[]>([])
   const selectedFiles = ref(new Map<string, CuttingFile>())
   const catalogSelectionRows = ref<CuttingFile[] | null>(null)
-  const selectingAll = ref(false)
-  const loading = ref(false)
+  const selectingAll = computed(() => action.value === 'selectAll')
+  const loading = computed(() => selectingAll.value || action.value === 'files')
   const page = ref(1)
   const requestedPage = ref(1)
   const pageSize = 10
@@ -68,8 +68,8 @@ export function useCuttingFileBrowser({ pageActive, systemStatus, isDispatching,
   const selectedCatalog = ref<CuttingCatalog | null>(null)
   const projectExpanded = ref(false)
   const expandedCatalogIds = ref(new Set<string>())
-  const projectLoading = ref(false)
-  const catalogLoading = ref(false)
+  const projectLoading = computed(() => action.value === 'projects')
+  const catalogLoading = computed(() => action.value === 'catalog')
   const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize)))
   const selectableRows = computed(() => (catalogSelectionRows.value ?? rows.value).filter((row) => row.path_available && systemStatus.value?.can_push))
   const allCatalogFilesSelected = computed(() => (
@@ -93,10 +93,7 @@ export function useCuttingFileBrowser({ pageActive, systemStatus, isDispatching,
 
   function clearSelectedFiles() {
     if (selectingAll.value) {
-      querySequence += 1
-      directoryController?.abort()
-      selectingAll.value = false
-      loading.value = false
+      pauseDirectory()
     }
     catalogSelectionRows.value = null
     selectedFiles.value = new Map()
@@ -120,10 +117,7 @@ export function useCuttingFileBrowser({ pageActive, systemStatus, isDispatching,
 
   async function toggleCatalogFiles(selected: boolean) {
     if (loading.value || isDispatching() || !canPush() || !selectedProject.value || !selectedCatalog.value) return
-    const sequence = ++querySequence
-    const signal = beginDirectoryRequest()
-    loading.value = true
-    selectingAll.value = true
+    const signal = beginDirectoryRequest('selectAll')
     try {
       if (catalogSelectionRows.value === null) {
         let files = rows.value
@@ -140,7 +134,7 @@ export function useCuttingFileBrowser({ pageActive, systemStatus, isDispatching,
               page: filePage,
               pageSize: 100,
             }, { signal, force: true })
-            if (signal.aborted || !isPageActive() || sequence !== querySequence) return
+            if (signal.aborted || !isPageActive()) return
             if (!data.items.length && files.length < data.total) throw new Error('文件列表发生变化，请重新查询后全选。')
             files.push(...data.items)
             fileTotal = data.total
@@ -174,12 +168,9 @@ export function useCuttingFileBrowser({ pageActive, systemStatus, isDispatching,
       if (skipped) showNotice(`另有 ${skipped} 项因已达 100 项上限或文件版本重复而未选中，请取消部分文件或已选版本后再选择。`, 'error')
     } catch (caught) {
       const error = toError(caught)
-      if (error.name !== 'AbortError' && sequence === querySequence) showNotice(`全选失败：${error.message}`, 'error')
+      if (error.name !== 'AbortError' && !signal.aborted) showNotice(`全选失败：${error.message}`, 'error')
     } finally {
-      if (sequence === querySequence) {
-        loading.value = false
-        selectingAll.value = false
-      }
+      if (!signal.aborted) action.value = undefined
     }
   }
 
@@ -251,13 +242,11 @@ export function useCuttingFileBrowser({ pageActive, systemStatus, isDispatching,
   }
 
   async function loadProjects(scope = initialScope) {
-    const sequence = ++querySequence
-    const signal = beginDirectoryRequest()
-    projectLoading.value = true
+    const signal = beginDirectoryRequest('projects')
     let projectToOpen = null
     try {
       const data = await listCuttingProjects('', 1000, { signal })
-      if (signal.aborted || !isPageActive() || sequence !== querySequence) return
+      if (signal.aborted || !isPageActive()) return
       projectOptions.value = data.items
       projectsLoaded.value = true
       projectToOpen = projectOptions.value.find(
@@ -272,12 +261,12 @@ export function useCuttingFileBrowser({ pageActive, systemStatus, isDispatching,
       notice.value = ''
     } catch (caught) {
       const error = toError(caught)
-      if (error.name !== 'AbortError' && sequence === querySequence) showNotice(error.message, 'error')
+      if (error.name !== 'AbortError' && !signal.aborted) showNotice(error.message, 'error')
       return
     } finally {
-      if (sequence === querySequence) projectLoading.value = false
+      if (!signal.aborted) action.value = undefined
     }
-    if (!isPageActive() || sequence !== querySequence) return
+    if (!isPageActive() || directoryController?.signal !== signal) return
     if (projectToOpen) await selectProject(projectToOpen, scope.projectId === selectedProjectId.value ? scope : undefined)
     else rememberScope({ projectId: '' })
   }
@@ -300,13 +289,11 @@ export function useCuttingFileBrowser({ pageActive, systemStatus, isDispatching,
       projectExpanded.value = true
       if (scope) {
         beginDirectoryRequest()
-        querySequence += 1
         await restoreCatalog(scope)
       }
       return
     }
-    const sequence = ++querySequence
-    const signal = beginDirectoryRequest()
+    const signal = beginDirectoryRequest('catalog')
     selectedProjectId.value = String(project.project_id)
     if (!scope?.catalogId) rememberScope({ projectId: selectedProjectId.value })
     selectedProject.value = project
@@ -314,11 +301,10 @@ export function useCuttingFileBrowser({ pageActive, systemStatus, isDispatching,
     resetCatalog()
     catalogTree.value = []
     expandedCatalogIds.value = new Set()
-    catalogLoading.value = true
     let catalogLoaded = false
     try {
       const data = await listCuttingCatalogs(project.project_id, { signal })
-      if (signal.aborted || !isPageActive() || sequence !== querySequence) return
+      if (signal.aborted || !isPageActive()) return
       let roots = data.tree
       // PDM may repeat the project itself as a catalog root. The project is
       // already the first visible node, so begin with its real child folders.
@@ -333,11 +319,11 @@ export function useCuttingFileBrowser({ pageActive, systemStatus, isDispatching,
       catalogLoaded = true
     } catch (caught) {
       const error = toError(caught)
-      if (error.name !== 'AbortError' && sequence === querySequence) showNotice(error.message, 'error')
+      if (error.name !== 'AbortError' && !signal.aborted) showNotice(error.message, 'error')
     } finally {
-      if (sequence === querySequence) catalogLoading.value = false
+      if (!signal.aborted) action.value = undefined
     }
-    if (scope?.catalogId && catalogLoaded && !signal.aborted && sequence === querySequence && isPageActive()) await restoreCatalog(scope)
+    if (scope?.catalogId && catalogLoaded && !signal.aborted && isPageActive()) await restoreCatalog(scope)
   }
 
   function toggleProject(project: CuttingProject) {
@@ -371,11 +357,8 @@ export function useCuttingFileBrowser({ pageActive, systemStatus, isDispatching,
   }
 
   async function loadFiles(targetPage = 1, keyword = appliedFileKeyword.value, format = appliedFileFormat.value, force = false, withFormats = false) {
-    selectingAll.value = false
     if (!selectedProject.value || !selectedCatalog.value) return
-    const sequence = ++querySequence
-    const signal = beginDirectoryRequest()
-    loading.value = true
+    const signal = beginDirectoryRequest('files')
     requestedPage.value = targetPage
     fileError.value = ''
     failedFileQuery = undefined
@@ -392,7 +375,7 @@ export function useCuttingFileBrowser({ pageActive, systemStatus, isDispatching,
         listCuttingFiles(query, { signal, force }),
         withFormats && targetPage > 1 ? listCuttingFiles({ ...query, page: 1 }, { signal }) : null,
       ])
-      if (signal.aborted || !isPageActive() || sequence !== querySequence) return
+      if (signal.aborted || !isPageActive()) return
       const lastPage = Math.max(1, Math.ceil(data.total / pageSize))
       if (targetPage > lastPage) {
         await loadFiles(lastPage, keyword, format, force, withFormats)
@@ -409,12 +392,12 @@ export function useCuttingFileBrowser({ pageActive, systemStatus, isDispatching,
       saveAppliedScope()
     } catch (caught) {
       const error = toError(caught)
-      if (error.name !== 'AbortError' && sequence === querySequence) {
+      if (error.name !== 'AbortError' && !signal.aborted) {
         failedFileQuery = { page: targetPage, keyword, format, force, withFormats }
         fileError.value = error.message
       }
     } finally {
-      if (sequence === querySequence) loading.value = false
+      if (!signal.aborted) action.value = undefined
     }
   }
 
@@ -431,7 +414,7 @@ export function useCuttingFileBrowser({ pageActive, systemStatus, isDispatching,
 
   async function refreshVisibleFileStatuses() {
     if (!selectedProject.value || !selectedCatalog.value || !isPageActive()) return
-    const sequence = querySequence
+    const signal = directoryController?.signal
     const data = await listCuttingFiles({
       projectId: selectedProject.value.project_id,
       catalogId: selectedCatalog.value.catalog_id,
@@ -440,7 +423,7 @@ export function useCuttingFileBrowser({ pageActive, systemStatus, isDispatching,
       page: page.value,
       pageSize,
     }, { force: true })
-    if (!isPageActive() || sequence !== querySequence) return
+    if (!isPageActive() || signal !== directoryController?.signal || signal?.aborted) return
     const statuses = new Map(data.items.map((row) => [fileKey(row), row.dispatch_status]))
     rows.value = rows.value.map((row) => statuses.has(fileKey(row))
       ? { ...row, dispatch_status: statuses.get(fileKey(row)) }
@@ -448,13 +431,9 @@ export function useCuttingFileBrowser({ pageActive, systemStatus, isDispatching,
   }
 
   function pauseDirectory() {
-    querySequence += 1
-    selectingAll.value = false
     directoryController?.abort()
     directoryController = null
-    loading.value = false
-    projectLoading.value = false
-    catalogLoading.value = false
+    action.value = undefined
   }
 
   return { rows, selectedFiles, selectingAll, loading, page, requestedPage, pageSize, total, projectOptions, projectSearch, projectSuggestions, projects, catalogTree, fileKeyword, appliedFileKeyword, appliedFileFormat, fileFormats, fileError, selectedProject, selectedCatalog, projectExpanded, expandedCatalogIds, projectLoading, catalogLoading, allCatalogFilesSelected, someCatalogFilesSelected, selectedPath, clearSelectedFiles, setFileSelected, toggleCatalogFiles, expandCatalog, loadProjects, restoreScope, openSelectedProject, selectProject, toggleProject, selectCatalog, applyFileSearch, applyFileFormat, retryFileLoad, loadFiles, changePage, refreshVisibleFileStatuses, projectsLoaded, pauseDirectory }

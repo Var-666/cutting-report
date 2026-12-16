@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import assert from 'node:assert/strict'
 import { afterEach, test, vi } from 'vitest'
 import { effectScope, nextTick, ref } from 'vue'
@@ -51,7 +52,7 @@ test('option preparation shares the existing cache across tables and leaves clos
 })
 
 test('option cache hits avoid loading flashes and new scopes keep the global project dictionary', async () => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
   const requests: OptionRequest[] = []
   vi.spyOn(globalThis, 'fetch').mockImplementation((url, options) => new Promise(resolve => requests.push({ options, resolve })))
   const scope = effectScope(), draft = ref(createPdmFilters()), visible = ref(true)
@@ -147,7 +148,7 @@ test('popup option loading stays independent, cancels closed requests and ignore
 })
 
 test('stale selector options update in place and preserve selections through automatic retries', async () => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
   const urls: string[] = []
   const replies = [
     { people: ['甲', '乙'], refreshing: true },

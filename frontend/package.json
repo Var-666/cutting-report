@@ -25,6 +25,7 @@
     "@iconify-icons/mdi": "^2.0.0",
     "@iconify-icons/ph": "^2.0.0",
     "@iconify/vue": "^5.0.3",
+    "@tanstack/vue-query": "5.108.7",
     "@vueuse/core": "^15.0.0",
     "clipboard": "^2.0.11",
     "colord": "^2.10.0",

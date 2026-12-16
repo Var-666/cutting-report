@@ -97,7 +97,7 @@ test('clearing task location drops only the linked task and keeps unsubmitted fi
 })
 
 test('manager snapshot polling cancels outstanding reads on navigation', async () => {
-  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
   let finish: (result: Response) => void = () => { throw new Error('No pending report request') }
   let first = true
   const { wrapper, calls, router } = await open('manager', () => {

@@ -1,19 +1,17 @@
 <script setup lang="ts">
 import type { WeldingReport } from '../types/welding'
-import { computed, shallowRef, useId, watch } from 'vue'
+import { computed, shallowRef, useId } from 'vue'
 import { NRadioButton, NRadioGroup, useThemeVars } from 'naive-ui'
-import { reportAsyncError } from '../api/browserObservations'
+import { useReportSeries } from '../composables/useReportSeries'
 import { offsetReportDate } from '../api/reportDates'
-import { pollReportUpdates, type ReportReadMode } from '../api/reportRequests'
-import { getWeldingReport } from '../api/welding'
-import { toError } from '../utils/errors'
+import { weldingReportSource } from '../api/welding'
 import { weldingProcessOption, weldingProductionTrendOption, type WeldingProductionMetric } from '../utils/weldingChartOptions'
 import { weldingDisplay, weldingProcessRows } from '../utils/weldingReport'
 import ReportDataStatus from './ReportDataStatus.vue'
 import ReportFeedback from './ReportFeedback.vue'
 import ReportPanelState from './ReportPanelState.vue'
 import ReportTrendPanel from './ReportTrendPanel.vue'
-import WeldingChart from './WeldingChart.vue'
+import WeldingChart from './AsyncReportChart'
 
 const { report, today, lineId, projectNo, deviceNo, refresh, active } = defineProps<{
   report: Pick<WeldingReport<'jobs'>, 'summary' | 'daily' | 'project_output'> | null
@@ -30,9 +28,10 @@ const metricTheme = {
 }
 const countColor = computed(() => vars.value.primaryColor === vars.value.successColor ? vars.value.textColor2 : vars.value.successColor)
 const weekDates = computed(() => Array.from({ length: 7 }, (_, index) => offsetReportDate(today, index - 6)))
-const week = shallowRef<WeldingReport<'jobs'>>()
-const weekLoading = shallowRef(false)
-const weekError = shallowRef('')
+const { data: week, loading: weekLoading, error: weekError, retry: retryWeek } = useReportSeries<WeldingReport<'jobs'>>(
+  () => weldingReportSource('dashboard', {
+    start: weekDates.value[0], end: today, project_no: projectNo, device_no: deviceNo,
+  }, lineId), () => refresh, () => active)
 const trendSummary = computed(() => week.value?.summary)
 const trendRows = computed(() => {
   if (!week.value) return []
@@ -40,36 +39,6 @@ const trendRows = computed(() => {
   return weekDates.value.map(production_date => days.get(production_date) ?? { production_date, weld_length_m: 0, involved_part_count: 0 })
 })
 const trend = computed(() => weldingProductionTrendOption(trendRows.value, vars.value, metric.value))
-const retryWeek = shallowRef<() => void>()
-
-watch([weekDates, () => lineId, () => projectNo, () => deviceNo, () => refresh, () => active],
-  ([dates, line, project_no, device_no, revision, enabled], previous, onCleanup) => {
-    if (!enabled) return
-    if (dates !== previous[0] || line !== previous[1] || project_no !== previous[2] || device_no !== previous[3]) {
-      week.value = undefined
-    }
-    const controller = new AbortController()
-    onCleanup(() => controller.abort())
-    const signal = controller.signal
-    const query = { start: dates[0], end: today, project_no, device_no }
-    const get = (mode: ReportReadMode) => getWeldingReport('dashboard', query, signal, false, { lineId: line, mode })
-    async function load(mode: ReportReadMode) {
-      weekLoading.value = true
-      weekError.value = ''
-      try {
-        const initial = await get(mode)
-        if (signal.aborted) return
-        week.value = initial
-        await pollReportUpdates(initial, () => get('poll'), value => { week.value = value }, signal)
-      } catch (caught) {
-        if (!signal.aborted) weekError.value = toError(caught).message
-      } finally {
-        if (!signal.aborted) weekLoading.value = false
-      }
-    }
-    retryWeek.value = () => load('refresh').catch(reportAsyncError)
-    load(previous[4] !== undefined && revision !== previous[4] ? 'refresh' : week.value ? 'poll' : 'read').catch(reportAsyncError)
-  }, { immediate: true })
 const projectLimit = 6
 const projectOutput = computed(() => (report?.project_output ?? []).slice(0, projectLimit).map(row => ({
   ...row,
@@ -94,8 +63,8 @@ const processTotalLabel = computed(() => formatLength(processTotal.value))
 <template>
   <div class="production-charts report-chart-pair">
     <ReportTrendPanel class="production-trend" title="每日焊接趋势" :subtitle="`最近 7 天 · ${weekDates[0]} 至 ${today}`" :chart-label="chartLabel"
-      :has-data="trendRows.length > 0" :loading="weekLoading" :error="weekError" :show-table="false"
-      loading-title="正在读取最近 7 天焊接数据" error-title="最近 7 天焊接趋势读取失败" @retry="retryWeek?.()">
+      :has-data="trendRows.length > 0" :loading="weekLoading && !week" :error="weekError" :show-table="false"
+      loading-title="正在读取最近 7 天焊接数据" error-title="最近 7 天焊接趋势读取失败" @retry="retryWeek()">
       <template #actions>
         <NRadioGroup v-if="trendSummary" v-model:value="metric" :theme-overrides="metricTheme" class="metric-selector" size="small" aria-label="每日趋势指标">
           <NRadioButton value="weld_length_m"><span class="metric-choice">近七天焊接长度 <strong>{{ formatLength(trendSummary.weld_length_m) }} <small>m</small></strong></span></NRadioButton>
@@ -105,7 +74,7 @@ const processTotalLabel = computed(() => formatLength(processTotal.value))
       <template #chart><WeldingChart v-if="trendRows.length" :option="trend" :label="chartLabel" aria-hidden="true" /></template>
       <template #footer>
         <ReportDataStatus v-if="!weekError" status-only :meta="week?.meta" />
-        <ReportFeedback v-if="weekError && trendRows.length" type="warning" title="最近 7 天趋势更新失败" :message="weekError" action-label="重试" @action="retryWeek?.()" />
+        <ReportFeedback v-if="weekError && trendRows.length" type="warning" title="最近 7 天趋势更新失败" :message="weekError" action-label="重试" @action="retryWeek()" />
       </template>
     </ReportTrendPanel>
 

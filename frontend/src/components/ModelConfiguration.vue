@@ -1,78 +1,62 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, watch, reactive, ref } from 'vue'
 import { NAlert, NButton, NCard, NInput, NSelect, NSwitch } from 'naive-ui'
-import type { LlmConfiguration } from '../api/generated/types.gen'
+import { useMutation, useQuery } from '@tanstack/vue-query'
+import { queryClient } from '../api/queryClient'
 import { getLlmConfiguration, listLlmModels, saveLlmConfiguration } from '../api/configuration'
 import { useUnsavedChanges } from '../composables/useUnsavedChanges'
-import { toError } from '../utils/errors'
 
-const configuration = ref<LlmConfiguration | null>(null)
+const controller = new AbortController()
+const { signal } = controller
+const queryKey = ['settings', 'llm']
+const { data: configuration, isFetching: loading, error: loadError, refetch } = useQuery({
+  queryKey, queryFn: ({ signal }) => getLlmConfiguration({ signal }),
+}, queryClient)
 const draft = reactive({ enabled: false, base_url: '', model: '', api_key: '' })
 const models = ref<string[]>([])
-const loading = ref(false)
-const saving = ref(false)
-const catalogLoading = ref(false)
-const error = ref('')
 const message = ref('')
+const { mutate: readCatalog, isPending: catalogLoading, error: catalogError, reset: resetCatalog } = useMutation({
+  mutationFn: () => listLlmModels({ base_url: draft.base_url, api_key: draft.api_key || undefined }, { signal }),
+  onSuccess(result) {
+    if (signal.aborted) return
+    models.value = result.models
+    message.value = result.models.length ? `已读取 ${result.models.length} 个模型，请选择用于智能分析的模型。` : '接口未返回可用模型，可手工输入模型 ID。'
+  },
+}, queryClient)
+const { mutate, isPending: saving, error: saveError, reset: resetSave } = useMutation({
+  mutationFn: () => saveLlmConfiguration({ ...draft, api_key: draft.api_key || undefined }, { signal }),
+  onSuccess(result) {
+    if (signal.aborted) return
+    queryClient.setQueryData(queryKey, result)
+    globalThis.window.$message?.success(result.enabled ? '模型配置已保存' : '智能分析配置已保存')
+  },
+}, queryClient)
+const error = computed(() => (loadError.value ?? catalogError.value ?? saveError.value)?.message)
 const busy = computed(() => loading.value || saving.value || catalogLoading.value)
-const dirty = computed(() => configuration.value !== null && (
+const dirty = computed(() => !!configuration.value && (
   draft.enabled !== configuration.value.enabled || draft.base_url !== configuration.value.base_url
   || draft.model !== configuration.value.model || Boolean(draft.api_key)
 ))
 useUnsavedChanges(dirty, '离开将丢弃尚未保存的模型配置。', saving)
 const options = computed(() => [...new Set([...models.value, draft.model].filter(Boolean))]
   .map(model => ({ label: model, value: model })))
-const controller = new AbortController()
-let disposed = false
+watch(configuration, result => {
+  if (!result) return
+  Object.assign(draft, { enabled: result.enabled, base_url: result.base_url, model: result.model, api_key: '' })
+  if (!saving.value && result.base_url && result.api_key_configured) readModels()
+})
 
-async function load() {
-  loading.value = true
-  error.value = ''
-  try {
-    const result = await getLlmConfiguration({ signal: controller.signal })
-    if (disposed) return
-    configuration.value = result
-    Object.assign(draft, { enabled: result.enabled, base_url: result.base_url, model: result.model, api_key: '' })
-    if (result.base_url && result.api_key_configured) await readModels()
-  } catch (caught) {
-    if (!disposed) error.value = toError(caught).message
-  } finally {
-    if (!disposed) loading.value = false
-  }
-}
-
-async function readModels() {
-  catalogLoading.value = true
-  error.value = ''
+function readModels() {
+  resetSave()
   message.value = ''
-  try {
-    const result = await listLlmModels({ base_url: draft.base_url, api_key: draft.api_key || undefined }, { signal: controller.signal })
-    if (disposed) return
-    models.value = result.models
-    message.value = result.models.length ? `已读取 ${result.models.length} 个模型，请选择用于智能分析的模型。` : '接口未返回可用模型，可手工输入模型 ID。'
-  } catch (caught) {
-    if (!disposed) error.value = toError(caught).message
-  } finally {
-    if (!disposed) catalogLoading.value = false
-  }
+  readCatalog()
 }
 
-async function save() {
+function save() {
   if (busy.value || !configuration.value) return
-  saving.value = true
-  error.value = ''
+  resetCatalog()
   message.value = ''
-  try {
-    const result = await saveLlmConfiguration({ ...draft, api_key: draft.api_key || undefined }, { signal: controller.signal })
-    if (disposed) return
-    configuration.value = result
-    Object.assign(draft, { enabled: result.enabled, base_url: result.base_url, model: result.model, api_key: '' })
-    globalThis.window.$message?.success(result.enabled ? '模型配置已保存' : '智能分析配置已保存')
-  } catch (caught) {
-    if (!disposed) error.value = toError(caught).message
-  } finally {
-    if (!disposed) saving.value = false
-  }
+  mutate()
 }
 
 function changeBaseUrl(value: string) {
@@ -81,8 +65,7 @@ function changeBaseUrl(value: string) {
   message.value = ''
 }
 
-onMounted(load)
-onBeforeUnmount(() => { disposed = true; controller.abort() })
+onBeforeUnmount(() => controller.abort())
 </script>
 
 <template>
@@ -95,7 +78,7 @@ onBeforeUnmount(() => { disposed = true; controller.abort() })
       接口地址、密钥或启用状态有变更，需重启 Web、Scheduler、全部 Consumer 和 Automation 后连同模型一起生效。各进程状态可在“配置诊断”中查看。
     </NAlert>
     <NAlert v-if="error" type="error" :show-icon="false">
-      {{ error }} <NButton v-if="!configuration" text @click="load" :disabled="busy">重新读取</NButton>
+      {{ error }} <NButton v-if="!configuration" text @click="refetch()" :disabled="busy">重新读取</NButton>
     </NAlert>
     <NAlert v-if="message" type="success" :show-icon="false">{{ message }}</NAlert>
     <form v-if="configuration" class="model-configuration-form" @submit.prevent="save">
@@ -112,7 +95,7 @@ onBeforeUnmount(() => { disposed = true; controller.abort() })
           placeholder="选择或输入模型 ID" aria-label="分析模型" />
       </label>
       <div class="model-configuration-actions">
-        <NButton attr-type="button" @click="readModels" :loading="catalogLoading" :disabled="busy || !draft.base_url">刷新模型列表</NButton>
+        <NButton attr-type="button" @click="readModels()" :loading="catalogLoading" :disabled="busy || !draft.base_url">刷新模型列表</NButton>
         <NButton attr-type="submit" type="primary" :loading="saving" :disabled="busy">保存配置</NButton>
       </div>
     </form>

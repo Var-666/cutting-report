@@ -13,7 +13,7 @@ import { reportCache } from '../src/api/reportCache'
 const originalFetch = globalThis.fetch
 afterEach(() => {
   globalThis.fetch = originalFetch
-  reportCache.invalidate('cutting:')
+  reportCache.invalidate('cutting')
 })
 
 type BatchEndpoints = {

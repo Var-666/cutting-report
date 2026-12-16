@@ -33,6 +33,28 @@ export function queryPositiveInteger(value: unknown, fallback = 1) {
   return Number.isSafeInteger(number) && number > 0 ? number : fallback
 }
 
+export function workshopReportQuery(query: LocationQuery, lineId: string) {
+  const range = queryDateRange(query)
+  return {
+    range,
+    chartType: queryChoice(query.chart, ['bar_line', 'bar', 'line', 'area'], 'bar_line'),
+    taskId: range && queryText(query.task_line) === lineId ? queryText(query.task).trim() : '',
+    projectName: range ? queryText(query.project).trim() : '',
+    confirmationStatus: range ? queryChoice(query.confirmation, ['all', 'unconfirmed', 'confirmed'] as const, 'all') : 'all' as const,
+    page: range ? queryPositiveInteger(query.page) : 1,
+  }
+}
+
+export function profileReportQuery(query: LocationQuery, today: string) {
+  const status = query.task_status
+  const task_status: 'active' | 'completed' | 'exception' | null =
+    status === 'active' || status === 'completed' || status === 'exception' ? status : null
+  return {
+    ...(queryDateRange(query) ?? { start: today, end: today }),
+    page: queryPositiveInteger(query.page), task_status,
+  }
+}
+
 export function mergeOwnedQuery(current: LocationQuery, ownedKeys: string[], values: Record<string, unknown>) {
   const query = { ...current }
   for (const key of ownedKeys) delete query[key]

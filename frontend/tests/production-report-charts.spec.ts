@@ -86,6 +86,12 @@ test.each(['leadership', 'equipment', 'workshop'] as const)('%s charts recover t
   const before = reads.map(read => read.mock.calls.length)
   const beforeTheme = chartInit.mock.results.map(({ value }) => value)
   expect(beforeTheme).toHaveLength(2)
+  if (kind === 'workshop') {
+    for (const chart of beforeTheme) {
+      expect(chart.setOption).toHaveBeenCalledOnce()
+      expect(chart.resize).not.toHaveBeenCalled()
+    }
+  }
   theme.setThemeScheme('dark')
   await flushPromises()
   expect(beforeTheme.every(chart => chart.dispose.mock.calls.length === 1)).toBe(true)
@@ -110,7 +116,7 @@ test.each(['leadership', 'equipment', 'workshop'] as const)('%s charts recover t
 })
 
 test('equipment resumes the cached monthly poll and updates its chart when the meter summary is ready', async () => {
-  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
   const initial = { syncing: true, missing_day_count: 2, rows: [{ report_date: '2026-11-01', electricity: { value: 9 }, gas: { value: 2 } }] }
   const completed = { syncing: false, missing_day_count: 0, rows: [{ report_date: '2026-11-01', electricity: { value: 42 }, gas: { value: 8 } }] }
   getEnergyDay.mockImplementation(() => new Promise(() => {}))
@@ -131,9 +137,11 @@ test('equipment resumes the cached monthly poll and updates its chart when the m
   wrapper.getComponent(StandardReportQuery).vm.$emit('update:chartType', 'line')
   await vi.advanceTimersByTimeAsync(5000)
   expect(polls()).toHaveLength(1)
+  const taskOptions = chartOptions('任务能耗图')
   pending.resolve(completed)
   await flushPromises()
   expect(electricity()).toEqual([42])
+  expect(chartOptions('任务能耗图')).toBe(taskOptions)
   await vi.advanceTimersByTimeAsync(10_000)
   expect(polls()).toHaveLength(1)
 })

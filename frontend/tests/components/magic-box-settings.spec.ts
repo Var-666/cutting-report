@@ -5,6 +5,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { h } from 'vue'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import MagicBoxSettings from '../../src/components/MagicBoxSettings.vue'
+import { queryClient } from '../../src/api/queryClient'
 import { deferred } from '../type-fixtures'
 
 enableAutoUnmount(afterEach)
@@ -51,4 +52,12 @@ test('import and edit the machine allowlist without returning saved credentials'
   await wrapper.get('input[name="box_token"]').setValue('new-token')
   await wrapper.get('input[name="box_secret"]').setValue('new-secret')
   expect(save().element.disabled).toBe(false)
+  const submission = wrapper.get('form').trigger('submit')
+  const [write] = queryClient.getMutationCache().getAll().filter(item => item.state.status === 'pending')
+  expect(write.state.variables).toBe('save')
+  expect(JSON.stringify(write.options.mutationKey)).not.toContain('new-secret')
+  queryClient.clear()
+  await submission
+  await flushPromises()
+  expect(fetch).toHaveBeenCalledTimes(4)
 })

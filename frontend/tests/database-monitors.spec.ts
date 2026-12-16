@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
 
 import assert from 'node:assert/strict'
-import { enableAutoUnmount, mount } from '@vue/test-utils'
-import { NTag } from 'naive-ui'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { h } from 'vue'
+import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
+import DatabaseMonitorPanel from '../src/components/DatabaseMonitorPanel.vue'
+import { NDialogProvider, NTag } from 'naive-ui'
 import { afterEach, test, vi } from 'vitest'
 import type { DatabaseMonitor } from '../src/api/generated/types.gen'
 import { listDatabaseMonitors, saveDatabaseMonitor, deleteDatabaseMonitor, listDatabaseMonitorIncidents } from '../src/api/databaseMonitors.ts'
@@ -74,4 +77,48 @@ test('monitor API sends the intended endpoint without credentials or probe reque
   assert.equal(calls[4].url, '/api/v1/database-monitors/incidents/page?page=2&page_size=10')
   assert.deepEqual(JSON.parse(String(calls[1].body)), { name: '生产库', ip: '192.0.2.1', port: 1433 })
   assert.equal(JSON.parse(String(calls[2].body)).enabled, false)
+})
+
+test('monitor polls both lists, revalidates after a single pause and stops on navigation', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  stubTableLayout()
+  let enabled = true
+  const calls: string[] = []
+  const response = (data: unknown) => Response.json({ success: true, data })
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const path = new URL(String(input), 'http://localhost').pathname
+    if (path.endsWith('/healthy') && init?.method === 'PUT') {
+      calls.push('pause')
+      enabled = JSON.parse(String(init.body)).enabled
+      return response({})
+    }
+    if (path.endsWith('/incidents/page')) {
+      calls.push('history')
+      return response({ items: [], page: 1, total: 0 })
+    }
+    assert.equal(path, '/api/v1/database-monitors')
+    calls.push('targets')
+    return response({ items: [item('healthy', { enabled })], timezone: 'Asia/Shanghai' })
+  })
+  const router = createRouter({ history: createMemoryHistory(), routes: [
+    { path: '/', component: DatabaseMonitorPanel }, { path: '/other', component: { render: () => null } },
+  ] })
+  await router.push('/')
+  const wrapper = mount({ render: () => h(NDialogProvider, {}, { default: () => h(RouterView) }) }, {
+    global: { plugins: [router] },
+  })
+  await flushPromises()
+  const pair = ['targets', 'history']
+  assert.deepEqual(calls, pair)
+  await vi.advanceTimersByTimeAsync(15000)
+  assert.deepEqual(calls, [...pair, ...pair])
+  const pause = wrapper.findAll('button').find(button => button.text() === '暂停')
+  assert.ok(pause)
+  await pause.trigger('click')
+  await flushPromises()
+  assert.ok(wrapper.findAll('button').some(button => button.text() === '启用'))
+  await router.push('/other')
+  await vi.advanceTimersByTimeAsync(30000)
+  assert.deepEqual(calls, [...pair, ...pair, 'pause', ...pair])
+  vi.useRealTimers()
 })

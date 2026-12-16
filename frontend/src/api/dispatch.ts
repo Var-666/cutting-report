@@ -1,3 +1,4 @@
+import { queryRequest, mutateRequest } from './serverRequests'
 import type { DispatchBatchCreateRequest, BatchCreationResult, CuttingFilePage, DispatchExecuteRequest, DispatchTrend, ListDispatchesApiV1CuttingDispatchesGetData, DispatchTrendApiV1CuttingDispatchesTrendGetData } from './generated/types.gen'
 import type { CuttingCatalog, CuttingDispatch, CuttingMachine, CuttingProject, CuttingStatus, DispatchBatchItem, DispatchCreationResult } from '../types/cutting'
 import type { Items, Page, ReadOptions } from '../types/api'
@@ -7,7 +8,7 @@ import { request } from './client.ts'
 export function getCuttingStatus(scope = 'push', { signal, force = false }: ReadOptions = {}) {
   const query = new URLSearchParams({ scope })
   return reportCache.read(
-    `cutting:status:${scope}`,
+    ['cutting', 'status', scope],
     (signal) => request<CuttingStatus>(`/api/v1/cutting/status?${query}`, { signal }),
     { ttl: 60000, signal, force },
   )
@@ -18,7 +19,7 @@ export function listCuttingProjects(keyword = '', limit = 1000, { signal }: Read
   if (keyword) query.set('keyword', keyword)
   const url = `/api/v1/cutting/projects?${query}`
   return reportCache.read(
-    `cutting:projects:${query}`,
+    ['cutting', 'projects', query.toString()],
     (signal) => request<Items<CuttingProject>>(url, { signal }),
     { ttl: 300000, signal },
   )
@@ -28,7 +29,7 @@ export function listCuttingCatalogs(projectId: string, { signal }: ReadOptions =
   const query = new URLSearchParams({ project_id: projectId })
   const url = `/api/v1/cutting/catalogs?${query}`
   return reportCache.read(
-    `cutting:catalogs:${String(projectId)}`,
+    ['cutting', 'catalogs', String(projectId)],
     (signal) => request<{ tree: CuttingCatalog[] }>(url, { signal }),
     { ttl: 300000, signal },
   )
@@ -46,17 +47,17 @@ export function listCuttingFiles({ projectId, catalogId = '', status = 'all', ke
   if (fileFormat) query.set('file_format', fileFormat)
   const url = `/api/v1/cutting/files?${query}`
   return reportCache.read(
-    `cutting:files:${query}`,
+    ['cutting', 'files', query.toString()],
     (signal) => request<CuttingFilePage>(url, { signal }),
     { ttl: 300000, signal, force },
   )
 }
 
 export function createCuttingDispatchBatch(payload: DispatchBatchCreateRequest) {
-  return request<BatchCreationResult>('/api/v1/cutting/dispatches/batch', {
+  return mutateRequest<BatchCreationResult>('/api/v1/cutting/dispatches/batch', {
     method: 'POST',
     body: JSON.stringify(payload),
-  }).finally(() => reportCache.invalidate('cutting:files:'))
+  }).finally(() => reportCache.invalidate('cutting', 'files'))
 }
 
 export type DispatchHistoryFilters = Pick<NonNullable<ListDispatchesApiV1CuttingDispatchesGetData['query']>, 'start_date' | 'end_date' | 'machine_ip' | 'date_type'>
@@ -75,16 +76,16 @@ export function getCuttingDispatchTrend(filters: DispatchTrendFilters, { signal 
 }
 
 export function getCuttingDispatch(dispatchId: string, { signal }: ReadOptions = {}) {
-  return request<CuttingDispatch>(`/api/v1/cutting/dispatches/${encodeURIComponent(dispatchId)}`, { signal })
+  return queryRequest<CuttingDispatch>(`/api/v1/cutting/dispatches/${encodeURIComponent(dispatchId)}`, { signal })
 }
 
 export function listCuttingMachines({ signal }: ReadOptions = {}) {
-  return request<Items<CuttingMachine>>('/api/v1/cutting/machines', { signal })
+  return queryRequest<Items<CuttingMachine>>('/api/v1/cutting/machines', { signal })
 }
 
 export function executeCuttingDispatch(dispatchId: string, segmentName?: string) {
-  return request<CuttingDispatch>(`/api/v1/cutting/dispatches/${encodeURIComponent(dispatchId)}/execute`, {
+  return mutateRequest<CuttingDispatch>(`/api/v1/cutting/dispatches/${encodeURIComponent(dispatchId)}/execute`, {
     method: 'POST',
     ...(segmentName ? { body: JSON.stringify({ segment_name: segmentName } satisfies DispatchExecuteRequest) } : {}),
-  }).finally(() => reportCache.invalidate('cutting:files:'))
+  }).finally(() => reportCache.invalidate('cutting', 'files'))
 }

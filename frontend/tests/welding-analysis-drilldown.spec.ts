@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { flushPromises } from '@vue/test-utils'
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { deferred } from './type-fixtures'
 import { analyzeWelding, data, dates, getLatestWeldingAnalysis, getWeldingWorkpieceJobs, getWeldingWorkpieces,
   job, open, weldingAnalysis } from './welding-workflow-fixtures'
@@ -74,6 +74,7 @@ test('opening a workpiece loads its jobs under the applied filters and pages ins
   const page = await open({ ...dates, device_no: '0', project_no: 'P01' })
   await page.wrapper.get('input[placeholder="全部项目"]').setValue('未提交项目')
   await page.wrapper.get('.welding-results tbody tr').trigger('keydown', { key: 'Enter' })
+  await vi.dynamicImportSettled()
   await flushPromises()
   const drawer = page.wrapper.get('[aria-label="工件焊接作业"]')
   expect(drawer.text()).toContain('SERIAL-1')
@@ -96,6 +97,7 @@ test('a workpiece drilldown shows loading, a retryable error, and an empty resul
     .mockResolvedValueOnce({ items: [], total: 0 })
   const page = await open()
   await page.wrapper.get('.welding-results tbody tr').trigger('click')
+  await vi.dynamicImportSettled()
   await flushPromises()
   const drawer = page.wrapper.get('[aria-label="工件焊接作业"]')
   expect(drawer.text()).toContain('正在读取焊接作业')

@@ -1,7 +1,10 @@
+import { useQuery } from '@tanstack/vue-query'
+import { queryClient } from '../api/queryClient'
+import { reportAsyncError } from '../api/browserObservations'
 import type { Ref } from 'vue'
 import type { ConfirmOptions } from './useConfirm'
 import type { EmailDelivery } from '../types/automation'
-import { computed, ref } from 'vue'
+import { computed, onScopeDispose, ref, watch } from 'vue'
 import { listEmailDeliveries, retryEmailDelivery } from '../api/automation'
 import { toError } from '../utils/errors'
 
@@ -13,14 +16,32 @@ export function useAutomationDeliveries({ message, error, refresh, isDisposed, c
   confirm: (options: ConfirmOptions) => Promise<boolean>
 }) {
   const pageSize = 10
-  const deliveries = ref<EmailDelivery[]>([])
-  const deliveryPage = ref(1)
-  const deliveryTotal = ref(0)
-  const deliveryLoading = ref(false)
   const deliverySearch = ref('')
-  const appliedDeliverySearch = ref('')
-  let deliveryController: AbortController | null = null
-  let deliverySequence = 0
+  const queryKey = ['automation', 'delivery-list']
+  let submitted = { page: 1, search: '' }
+  const { data, isFetching: deliveryLoading, refetch, error: readError } = useQuery({
+    queryKey, enabled: false, gcTime: Infinity,
+    queryFn: async ({ signal }) => {
+      const { search } = submitted
+      let page = submitted.page
+      const read = () => listEmailDeliveries({ page, pageSize, search }, { signal })
+      let result = await read()
+      while (page > Math.max(1, Math.ceil(result.total / pageSize))) {
+        signal.throwIfAborted()
+        page = Math.max(1, Math.ceil(result.total / pageSize))
+        result = await read()
+      }
+      return { ...result, search }
+    },
+  }, queryClient)
+  onScopeDispose(() => queryClient.removeQueries({ queryKey, exact: true }))
+  const deliveries = computed(() => data.value?.items ?? [])
+  const deliveryTotal = computed(() => data.value?.total ?? 0)
+  const deliveryPage = computed(() => data.value?.page ?? 1)
+  const appliedDeliverySearch = computed(() => data.value?.search ?? '')
+  watch(readError, failure => {
+    if (failure && !isDisposed() && failure.name !== 'AbortError') error.value = failure.message
+  })
   const selectedDelivery = ref<EmailDelivery | null>(null)
   const resolutionDirty = ref(false)
   const resolutionSaving = ref(false)
@@ -29,32 +50,10 @@ export function useAutomationDeliveries({ message, error, refresh, isDisposed, c
 
   async function loadDeliveries(page = deliveryPage.value, search = appliedDeliverySearch.value) {
     if (isDisposed() || !Number.isSafeInteger(page)) return
-    let target = Math.min(Math.max(page, 1), pageCount.value)
-    deliveryController?.abort()
-    const controller = new AbortController()
-    const sequence = ++deliverySequence
-    deliveryController = controller
-    deliveryLoading.value = true
+    pauseDeliveries()
+    submitted = { page: Math.min(Math.max(page, 1), pageCount.value), search: search.trim() }
     error.value = ''
-    const current = () => !isDisposed() && !controller.signal.aborted && sequence === deliverySequence
-    const query = search.trim()
-    try {
-      let data = await listEmailDeliveries({ page: target, pageSize, search: query }, { signal: controller.signal })
-      while (current() && target > Math.max(1, Math.ceil(data.total / pageSize))) {
-        target = Math.max(1, Math.ceil(data.total / pageSize))
-        data = await listEmailDeliveries({ page: target, pageSize, search: query }, { signal: controller.signal })
-      }
-      if (!current()) return
-      deliveries.value = data.items
-      deliveryTotal.value = data.total
-      deliveryPage.value = data.page
-      appliedDeliverySearch.value = query
-    } catch (caught) {
-      const exception = toError(caught)
-      if (current() && exception.name !== 'AbortError') error.value = exception.message
-    } finally {
-      if (sequence === deliverySequence) { deliveryLoading.value = false; deliveryController = null }
-    }
+    await refetch()
   }
 
   function searchDeliveries() {
@@ -108,8 +107,7 @@ export function useAutomationDeliveries({ message, error, refresh, isDisposed, c
   }
 
   function pauseDeliveries() {
-    deliverySequence += 1
-    deliveryController?.abort()
+    queryClient.cancelQueries({ queryKey, exact: true }).catch(reportAsyncError)
   }
 
   return { deliveries, deliveryPage, deliveryTotal, deliveryLoading, deliverySearch, appliedDeliverySearch, searchDeliveries, clearDeliverySearch, selectedDelivery, resolutionDirty, resolutionSaving, pageCount, loadDeliveries, changeDeliveryPage, retry, openDelivery, deliveryResolved, pauseDeliveries }

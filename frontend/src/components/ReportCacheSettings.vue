@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import type { ReportCacheConfiguration } from '../api/generated/types.gen'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { useMutation, useQuery } from '@tanstack/vue-query'
+import { queryClient } from '../api/queryClient'
 import { NAlert, NButton, NInputNumber } from 'naive-ui'
 import { getReportCacheConfiguration, saveReportCacheConfiguration } from '../api/configuration'
 import { useUnsavedChanges } from '../composables/useUnsavedChanges'
-import { toError } from '../utils/errors'
 
 const fields = [
   { key: 'current_seconds', label: '当期统计有效期（秒）', min: 0 },
@@ -13,42 +14,35 @@ const fields = [
   { key: 'refresh_seconds', label: '后台刷新周期（秒）', min: 30 },
 ] as const
 const draft = ref<ReportCacheConfiguration | null>(null)
-const saved = ref<ReportCacheConfiguration | null>(null)
-const loading = ref(false)
-const saving = ref(false)
-const error = ref('')
-const message = ref('')
 const controller = new AbortController()
-const dirty = computed(() => JSON.stringify(draft.value) !== JSON.stringify(saved.value))
+const { data: saved, isFetching: loading, error: loadError, refetch } = useQuery({
+  queryKey: ['settings', 'report-cache'],
+  queryFn: ({ signal }) => getReportCacheConfiguration(signal),
+}, queryClient)
+const message = ref('')
+const { mutate, isPending: saving, error: saveError } = useMutation({
+  mutationKey: ['settings', 'report-cache'],
+  mutationFn: (submitted: ReportCacheConfiguration) => saveReportCacheConfiguration(submitted, controller.signal),
+  onSuccess: async result => {
+    if (controller.signal.aborted) return
+    message.value = result.message
+    await refetch()
+  },
+}, queryClient)
+const error = computed(() => (saveError.value ?? loadError.value)?.message)
+const dirty = computed(() => JSON.stringify(draft.value) !== JSON.stringify(saved.value ?? null))
+watch(saved, (value, previous) => {
+  if (value && (!previous || saving.value || JSON.stringify(draft.value) === JSON.stringify(previous))) draft.value = { ...value }
+}, { immediate: true })
 useUnsavedChanges(dirty, '离开将丢弃尚未保存的统计缓存配置。', saving)
-async function load() {
-  if (loading.value || saving.value) return
-  loading.value = true
-  error.value = ''
-  try {
-    const result = await getReportCacheConfiguration(controller.signal)
-    saved.value = { ...result }
-    draft.value = { ...result }
-  } catch (caught) { if (!controller.signal.aborted) error.value = toError(caught).message }
-  finally { loading.value = false }
-}
 function update(key: keyof ReportCacheConfiguration, value: number | null) {
   if (draft.value && value !== null) { draft.value[key] = value; message.value = '' }
 }
-async function save() {
-  if (!draft.value || saving.value) return
-  const submitted = { ...draft.value }
-  saving.value = true
-  error.value = ''
+function save() {
+  if (!draft.value || saving.value || !dirty.value) return
   message.value = ''
-  try {
-    const result = await saveReportCacheConfiguration(submitted, controller.signal)
-    saved.value = submitted
-    message.value = result.message
-  } catch (caught) { if (!controller.signal.aborted) error.value = toError(caught).message }
-  finally { saving.value = false }
+  mutate({ ...draft.value })
 }
-onMounted(load)
 onBeforeUnmount(() => controller.abort())
 </script>
 
@@ -69,7 +63,7 @@ onBeforeUnmount(() => controller.abort())
         <NButton attr-type="submit" type="primary" :loading="saving" :disabled="!dirty || saving">保存全局配置</NButton>
       </div>
     </form>
-    <NAlert v-if="error" type="error" title="统计缓存配置操作失败" role="alert">{{ error }}<NButton v-if="!draft" size="small" :loading="loading" @click="load">重试</NButton></NAlert>
+    <NAlert v-if="error" type="error" title="统计缓存配置操作失败" role="alert">{{ error }}<NButton v-if="loadError" size="small" :loading="loading" @click="refetch()">重试</NButton></NAlert>
     <NAlert v-if="message" type="success" role="status">{{ message }}</NAlert>
   </section>
 </template>

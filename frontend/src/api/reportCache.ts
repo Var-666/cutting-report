@@ -1,17 +1,25 @@
+import { waitWithSignal } from '../utils/abort'
+import { toError } from '../utils/errors'
+import { hashKey, isCancelledError, QueryObserver } from '@tanstack/vue-query'
+import { reportAsyncError } from './browserObservations'
+import { sessionError } from './client'
+import { createQueryClient, queryClient } from './queryClient'
 import { getDeviceId } from './deviceContext.ts'
 export const REPORT_VIEW_CACHE_TTL = 5 * 60 * 1000
 
-// Session-local read cache. Never persist production data to browser storage.
-interface PendingRead {
-  controller: AbortController
-  force: boolean
-  settled: boolean
-  subscribers: number
-  promise: Promise<unknown>
-  preparing: boolean
-  preparationListeners: Set<() => void>
+interface CacheOptions<T> { onCached?: (data: T) => void; ttl?: number; force?: boolean; signal?: AbortSignal; cacheScope?: string; onPreparing?: () => void }
+
+export function preview<T>(data: T): T {
+  if (!data || typeof data !== 'object') return data
+  const copy = { ...data }
+  if ('snapshot' in copy && copy.snapshot && typeof copy.snapshot === 'object') {
+    Object.assign(copy, { snapshot: { ...copy.snapshot, stale: true } })
+  }
+  if ('meta' in copy && copy.meta && typeof copy.meta === 'object' && 'report_data' in copy.meta && copy.meta.report_data) {
+    Object.assign(copy, { meta: { ...copy.meta, report_data: { ...copy.meta.report_data, stale: true } } })
+  }
+  return copy
 }
-interface CacheOptions { ttl?: number; force?: boolean; signal?: AbortSignal; cacheScope?: string; onPreparing?: () => void }
 
 function cacheLifetime(data: unknown, ttl: number, now: number) {
   if (!data || typeof data !== 'object') return ttl
@@ -26,100 +34,97 @@ function cacheLifetime(data: unknown, ttl: number, now: number) {
   return Number.isFinite(expires) ? Math.max(0, Math.min(ttl, expires - now)) : ttl
 }
 
-export function createReportCache({ now = Date.now, limit = 128, scope = () => '' }: { now?: () => number; limit?: number; scope?: () => string } = {}) {
-  const entries = new Map<string, { data: unknown; expires: number }>()
-  const pending = new Map<string, PendingRead>()
-  const aborted = () => new DOMException('请求已取消', 'AbortError')
-
-  function subscribe(key: string, item: PendingRead, signal?: AbortSignal, onPreparing?: () => void) {
-    if (signal?.aborted) return Promise.reject(aborted())
-    item.subscribers += 1
-    return new Promise((resolve, reject) => {
-      let released = false
-      const notify = () => onPreparing?.()
-      const release = () => {
-        if (released) return
-        released = true
-        item.preparationListeners.delete(notify)
-        item.subscribers -= 1
-        if (!item.settled && item.subscribers === 0 && pending.get(key) === item) {
-          pending.delete(key)
-          item.controller.abort()
-        }
-      }
-      const cancel = () => {
-        release()
-        reject(aborted())
-      }
-      signal?.addEventListener('abort', cancel, { once: true })
-      item.promise.then(resolve, reject).finally(() => {
-        signal?.removeEventListener('abort', cancel)
-        release()
-      })
-      if (onPreparing) {
-        if (item.preparing) notify()
-        else item.preparationListeners.add(notify)
-      }
-    })
+// Shared only by subscribers of the same TanStack fetch. Preparation is a
+// server-specific intermediate state, independent of the query's fetch status.
+class ReportFetch {
+  signal?: AbortSignal
+  preparing = false
+  readonly listeners = new Set<() => void>()
+  constructor(readonly force: boolean) {}
+  prepare() {
+    if (this.preparing) return
+    this.preparing = true
+    for (const notify of this.listeners) notify()
+    this.listeners.clear()
   }
-
-  function invalidate(prefix = '') {
-    for (const key of entries.keys()) if (key.startsWith(prefix)) entries.delete(key)
-    for (const [key, item] of pending) {
-      if (key.startsWith(prefix)) {
-        pending.delete(key)
-        item.controller.abort()
-      }
-    }
-  }
-
-  function read<T>(key: string, loader: (signal: AbortSignal, markPreparing: () => void) => Promise<T>,
-    { ttl = 30000, force = false, signal, cacheScope, onPreparing }: CacheOptions = {}): Promise<T> {
-    key = `${key}|device:${cacheScope ?? scope()}`
-    if (signal?.aborted) return Promise.reject(aborted())
-    const cached = entries.get(key)
-    if (!force && cached && cached.expires > now()) {
-      if (signal?.aborted) return Promise.reject(aborted())
-      return Promise.resolve(cached.data as T)
-    }
-    if (cached) entries.delete(key)
-    let item = pending.get(key)
-    if (force && item && !item.force) {
-      pending.delete(key)
-      item.controller.abort()
-      item = undefined
-    }
-    if (!item) {
-      item = {
-        controller: new AbortController(), force, settled: false, subscribers: 0, promise: Promise.resolve(),
-        preparing: false, preparationListeners: new Set(),
-      }
-      pending.set(key, item)
-      const current = item
-      item.promise = Promise.resolve().then(() => {
-        if (current.controller.signal.aborted) throw aborted()
-        return loader(current.controller.signal, () => {
-          if (current.preparing || current.controller.signal.aborted) return
-          current.preparing = true
-          for (const notify of current.preparationListeners) notify()
-          current.preparationListeners.clear()
-        })
-      }).then((data) => {
-        if (current.controller.signal.aborted || pending.get(key) !== current) throw aborted()
-        const remaining = cacheLifetime(data, ttl, now())
-        if (remaining > 0) entries.set(key, { data, expires: now() + remaining })
-        while (entries.size > limit) entries.delete(entries.keys().next().value as string)
-        return data
-      }).finally(() => {
-        current.settled = true
-        if (pending.get(key) === current) pending.delete(key)
-      })
-    }
-    // Keep a shared request only while at least one page or login preload needs it.
-    return subscribe(key, item, signal, onPreparing) as Promise<T>
-  }
-
-  return { read, invalidate, clear: () => invalidate() }
 }
 
-export const reportCache = createReportCache({ scope: getDeviceId })
+export type ReportKey = string | readonly string[]
+export interface Snapshot<T> { value: T; ttl: number }
+export function snapshotKey(key: ReportKey, scope: string, ttl = REPORT_VIEW_CACHE_TTL) {
+  return [ttl === 0 ? 'live' : 'report', ...(typeof key === 'string' ? [key] : key), { scope }]
+}
+
+export function snapshotLifetime({ state }: { state: { data?: Snapshot<unknown>; dataUpdatedAt: number } }) {
+  return state.data ? cacheLifetime(state.data.value, state.data.ttl, state.dataUpdatedAt) : 0
+}
+
+const aborted = () => new DOMException('请求已取消', 'AbortError')
+
+export function createReportCache({ limit = 128, scope = () => '', client = createQueryClient() }:
+  { limit?: number; scope?: () => string; client?: typeof queryClient } = {}) {
+  const cache = client.getQueryCache()
+  cache.subscribe(({ type, query }) => {
+    if (type !== 'observerRemoved' || query.queryKey[0] !== 'report' || query.getObserversCount()) return
+    if (cache.getAll().length <= limit) return
+    const idle = cache.findAll({ queryKey: ['report'], predicate: entry => !entry.getObserversCount() })
+    for (const entry of idle.slice(0, Math.max(0, idle.length - limit))) cache.remove(entry)
+  })
+
+  function invalidate(...prefix: string[]) {
+    const queryKey = ['report', ...prefix]
+    // A read that predates the write must not publish a fresh result afterwards.
+    client.cancelQueries({ queryKey, fetchStatus: 'fetching' }).catch(reportAsyncError)
+    client.invalidateQueries({ queryKey, refetchType: 'none' }).catch(reportAsyncError)
+  }
+
+  async function read<T>(key: ReportKey, loader: (signal: AbortSignal, markPreparing: () => void) => Promise<T>,
+    { ttl = 30000, force = false, signal, cacheScope, onPreparing, onCached }: CacheOptions<T> = {}): Promise<T> {
+    if (signal?.aborted) return Promise.reject(aborted())
+    const queryKey = snapshotKey(key, cacheScope ?? scope(), ttl)
+    const prior = cache.get<Snapshot<T>>(hashKey(queryKey))
+    if (!force && onCached && prior?.state.data) {
+      const lifetime = snapshotLifetime(prior)
+      if (lifetime && prior.isStaleByTime(lifetime) && !prior.isStaleByTime(lifetime + ttl)) onCached(preview(prior.state.data.value))
+    }
+    const pending = prior?.state.fetchStatus === 'fetching' && prior.meta?.reportFetch
+    const joining = pending instanceof ReportFetch && (!force || pending.force)
+    if (force && prior?.state.fetchStatus === 'fetching' && !joining) client.cancelQueries({ queryKey, exact: true }).catch(reportAsyncError)
+    const fetch = joining ? pending : new ReportFetch(force)
+    // Keep one subscriber per caller, including warmups that outlive a page.
+    const options = { queryKey, gcTime: ttl * 2, meta: { reportFetch: fetch } }
+    const observer = new QueryObserver(client, { ...options, enabled: false })
+    const unsubscribe = observer.subscribe(() => {})
+    const result = client.query<Snapshot<T>, Error, T>({
+      ...options, staleTime: force ? 0 : snapshotLifetime,
+      queryFn: async ({ signal: shared }) => {
+        fetch.signal = shared
+        return { value: await loader(shared, () => fetch.prepare()), ttl }
+      },
+      select: data => data.value,
+    })
+    if (onPreparing) {
+      if (fetch.preparing) onPreparing()
+      else fetch.listeners.add(onPreparing)
+    }
+    const release = () => {
+      if (onPreparing) fetch.listeners.delete(onPreparing)
+      unsubscribe()
+    }
+    try {
+      return await (signal ? waitWithSignal(result, signal, release) : result)
+    } catch (error) {
+      if (isCancelledError(error)) throw (fetch.signal && sessionError(fetch.signal)) ?? aborted()
+      if (error instanceof DOMException) throw error
+      throw toError(error)
+    } finally {
+      release()
+      const entry = observer.getCurrentQuery()
+      if (!entry.getObserversCount() && (!ttl || !entry.state.data) && Object.is(cache.get(entry.queryHash), entry)) cache.remove(entry)
+    }
+  }
+
+  return { read, invalidate, clear: () => client.removeQueries({ queryKey: ['report'] }) }
+}
+
+export const reportCache = createReportCache({ scope: getDeviceId, client: queryClient })

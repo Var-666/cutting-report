@@ -1,15 +1,20 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, shallowRef, watch } from 'vue'
+import { useMutation } from '@tanstack/vue-query'
+import { queryClient } from '../api/queryClient'
 import { RouterLink } from 'vue-router'
 import type { ProfileCuttingReport, ReportAnalysis as Analysis } from '../api/generated/types.gen'
 import { analyzeProfileCutting } from '../api/profileCutting.ts'
 import { toError } from '../utils/errors.ts'
 import ReportAnalysis from './ReportAnalysis.vue'
 
-const props = defineProps<{ report: ProfileCuttingReport; lineId: string; busy: boolean }>()
+const props = defineProps<{ report: ProfileCuttingReport; lineId: string; busy: boolean; active: boolean }>()
 const emit = defineEmits<{ 'refresh-report': [] }>()
 const analysis = shallowRef<Analysis | null>(null)
-const loading = shallowRef(false)
+const { mutateAsync: generate, isPending: loading } = useMutation({
+  mutationKey: ['profile-analysis'], retry: false,
+  mutationFn: (args: Parameters<typeof analyzeProfileCutting>) => analyzeProfileCutting(...args),
+}, queryClient)
 const error = shallowRef('')
 let controller: AbortController | undefined
 let requestedRefresh = ''
@@ -33,15 +38,14 @@ const localReading = computed(() => {
 })
 
 async function load(force = false) {
-  if (!props.report.analysis_enabled || !hasData.value) return
+  if (!props.active || !props.report.analysis_enabled || !hasData.value) return
   controller?.abort()
   const request = new AbortController()
   controller = request
   const { start, end, data_version } = props.report
-  loading.value = true
   error.value = ''
   try {
-    const result = await analyzeProfileCutting(props.lineId, { start, end, data_version, force }, request.signal)
+    const result = await generate([props.lineId, { start, end, data_version, force }, request.signal])
     if (!request.signal.aborted) analysis.value = result
   } catch (cause) {
     if (!request.signal.aborted) {
@@ -53,22 +57,20 @@ async function load(force = false) {
         emit('refresh-report')
       }
     }
-  } finally {
-    if (controller === request) {
-      controller = undefined
-      loading.value = false
-    }
   }
 }
 
 watch([() => props.lineId, () => props.report.data_version, () => props.report.analysis_enabled], async () => {
   controller?.abort()
   controller = undefined
-  loading.value = false
   analysis.value = null
   error.value = ''
   await load()
 }, { immediate: true })
+watch(() => props.active, active => {
+  if (!active) controller?.abort()
+  else if (!analysis.value && !error.value) return load()
+})
 onBeforeUnmount(() => controller?.abort())
 </script>
 

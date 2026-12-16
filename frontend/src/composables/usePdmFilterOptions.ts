@@ -1,6 +1,6 @@
 import { computed, onScopeDispose, shallowRef, watch } from 'vue'
 import type { Ref } from 'vue'
-import { getPdmOptions } from '../api/pdmStatistics'
+import { getPdmOptions, pdmOptionsSource } from '../api/pdmStatistics'
 import type { PdmBranchOptions } from '../api/generated/types.gen'
 import { pollReportUpdates } from '../api/reportRequests'
 import { clonePdmFilters, pdmFilterFields } from '../utils/pdmFilters'
@@ -74,7 +74,7 @@ export function usePdmFilterOptions(draft: Ref<PdmFilters>, visible: Ref<boolean
       }
       const result = await getPdmOptions(kind, submitted, controller.signal, { mode })
       apply(result)
-      await pollReportUpdates(result, () => getPdmOptions(kind, submitted, controller.signal, { mode: 'poll' }), apply, controller.signal)
+      await pollReportUpdates(result, pdmOptionsSource(kind, submitted), apply, controller.signal)
     } catch (caught) {
       if (controller.signal.aborted) return
       error.value = caught instanceof Error ? caught.message : String(caught)

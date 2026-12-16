@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { themeTabModeOptions } from '@/constants/app';
-import { translateOptions } from '@/utils/common';
-import { $t } from '@/locales';
+import { $t, translateOptions } from '@/locales';
 import { useThemeStore } from '@/store/modules/theme';
 import SettingItem from '../../../components/setting-item.vue';
 

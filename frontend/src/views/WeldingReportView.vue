@@ -1,13 +1,14 @@
 <script setup lang="ts">
+import { useReportLifecycle } from '../composables/useReportLifecycle'
 import type { WeldingWorkpiecesReport } from '../api/generated/types.gen'
 import type { WeldingQuery } from '../types/welding'
-import { computed, onActivated, onBeforeUnmount, onDeactivated, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, reactive, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NInput, NInputNumber } from 'naive-ui'
 import { reportAsyncError } from '../api/browserObservations.ts'
 import { reportToday } from '../api/reportDates.ts'
-import { REPORT_ANALYSIS_SOURCE_CHECK_INTERVAL, REPORT_POLL_INTERVAL, REPORT_POLL_LIMIT } from '../api/reportRequests'
-import { getWeldingReport } from '../api/welding.ts'
+import { REPORT_ANALYSIS_SOURCE_CHECK_INTERVAL } from '../api/reportRequests'
+import { weldingReportSource } from '../api/welding.ts'
 import ProductionReportLayout from '../components/ProductionReportLayout.vue'
 import HomeKpiCard from '../components/HomeKpiCard.vue'
 import AppIcon from '../components/AppIcon.vue'
@@ -21,12 +22,11 @@ import WeldingAnalysisPanel from '../components/WeldingAnalysisPanel.vue'
 import WeldingDailyWaitCard from '../components/WeldingDailyWaitCard.vue'
 import WeldingMonthlyTable from '../components/WeldingMonthlyTable.vue'
 import WeldingProductionCharts from '../components/WeldingProductionCharts.vue'
-import WeldingWorkpieceJobsDrawer from '../components/WeldingWorkpieceJobsDrawer.vue'
 import WeldingWorkpieceResults from '../components/WeldingWorkpieceResults.vue'
 import { useWeldingReportExport } from '../composables/useWeldingReportExport'
 import { deviceSelection } from '../state/devices.ts'
 import { formatChineseDate } from '../utils/dateDisplay'
-import { toError } from '../utils/errors'
+import { useReportSeries } from '../composables/useReportSeries'
 import { selectedLineType } from '../utils/productionLines.ts'
 import { queryDateRange, sameRouteQuery } from '../utils/reportRouteState.ts'
 import { weldingProductionQuery, weldingRouteQuery } from '../utils/weldingRouteState.ts'
@@ -38,6 +38,7 @@ const kpis = [
   { key: 'working_hours', title: '焊接时间', unit: 'h', icon: 'clock', color: 'warning' },
 ] as const
 
+const WeldingWorkpieceJobsDrawer = defineAsyncComponent(() => import('../components/WeldingWorkpieceJobsDrawer.vue'))
 const route = useRoute()
 const router = useRouter()
 const today = reportToday()
@@ -46,14 +47,11 @@ const draft = reactive({ ...routeValues.value })
 const report = shallowRef<WeldingWorkpiecesReport | null>(null)
 const activeQuery = computed(() => report.value?.query)
 const selectedWorkpiece = shallowRef<{ serial: string; lineId: string; query: WeldingQuery; snapshotVersion?: string | null }>()
-const readState = shallowRef<'idle' | 'loading' | 'refreshing' | 'paging' | 'preparing'>('idle')
-const loading = computed(() => readState.value !== 'idle')
-const error = ref('')
+const manualRefresh = shallowRef(false)
 const actionError = ref('')
 const { exporting, exportError, exportProgress, retryLabel, exportReport, retryExport } =
   useWeldingReportExport(activeQuery)
 const sourceEnabled = computed(() => deviceSelection.items.find(item => item.id === deviceSelection.id)?.enabled !== false)
-let controller: AbortController | undefined
 let appliedLine = ''
 const pageActive = ref(true)
 const auxiliary = shallowRef<{ lineId: string; projectNo: string; deviceNo: string; refresh: number }>()
@@ -65,13 +63,9 @@ function readAuxiliary(lineId: string, values: WeldingQuery, force: boolean) {
     auxiliary.value = { lineId, projectNo, deviceNo, refresh: force ? (previous?.refresh ?? 0) + 1 : previous?.refresh ?? 0 }
   }
 }
-let failedRead: { values: WeldingQuery; syncRoute: boolean } | null = null
-let generation = 0
-let pendingRead: { key: string; promise: Promise<void> } | undefined
-let refreshTimer: ReturnType<typeof setTimeout> | undefined
-const refreshPollCount = shallowRef(0)
-const updating = computed(() => readState.value !== 'preparing' && !error.value && (loading.value
-  || (report.value?.meta.report_data?.refreshing && refreshPollCount.value < REPORT_POLL_LIMIT)))
+const requested = shallowRef<WeldingQuery>(routeValues.value)
+const revision = ref(0)
+let pushRoute = false
 
 function queryKey(values: WeldingQuery) {
   return JSON.stringify([deviceSelection.id, weldingProductionQuery(weldingRouteQuery({}, values), today)])
@@ -94,81 +88,31 @@ const appliedLabel = computed(() => {
   ].join(' · ')
 })
 
-function read(values: WeldingQuery, force = false, syncRoute = true) {
-  const key = queryKey(values)
-  if (pendingRead?.key === key && !controller?.signal.aborted) return pendingRead.promise
-  const promise = load(values, force, syncRoute).finally(() => {
-    if (pendingRead?.promise === promise) pendingRead = undefined
-  })
-  pendingRead = { key, promise }
-  return promise
-}
+const available = computed(() => sourceEnabled.value && selectedLineType(deviceSelection.items, deviceSelection.id) === 'welding')
+const { data, loading: fetching, error, refetch } = useReportSeries<WeldingWorkpiecesReport>(
+  () => weldingReportSource('workpieces', requested.value, deviceSelection.id),
+  () => revision.value, () => pageActive.value && available.value,
+  ({ query }) => query.start === today && query.end === today && query.device_no == null && !query.project_no
+    ? REPORT_ANALYSIS_SOURCE_CHECK_INTERVAL : false,
+)
+const loading = computed(() => fetching.value && (manualRefresh.value || !data.value))
 
-async function load(values: WeldingQuery, force: boolean, syncRoute: boolean, background = false) {
-  const line = deviceSelection.id
-  clearTimeout(refreshTimer)
-  if (!background) readAuxiliary(line, values, force)
-  if (!background) refreshPollCount.value = 0
-  controller?.abort()
-  const run = ++generation
-  controller = new AbortController()
-  readState.value = background ? 'idle' : 'loading'
-  if (!background && appliedLine === line && activeQuery.value
-    && queryKey({ ...activeQuery.value, page: values.page }) === queryKey(values)) {
-    readState.value = activeQuery.value.page === values.page ? 'refreshing' : 'paging'
-  }
-  error.value = ''
-  failedRead = null
-  try {
-    const value = await getWeldingReport('workpieces', values, controller.signal, force,
-      {
-        lineId: line,
-        mode: background ? 'poll' : force ? 'refresh' : 'read',
-        onPreparing: () => {
-          if (!background && run === generation) readState.value = 'preparing'
-        },
-      })
-    if (run !== generation || line !== deviceSelection.id || !sourceEnabled.value || selectedLineType(deviceSelection.items, line) !== 'welding') return
-    report.value = value
-    appliedLine = line
-    const query = weldingRouteQuery(route.query, weldingProductionQuery(weldingRouteQuery({}, value.query), today))
-    if (!background && !sameRouteQuery(query, route.query)) {
-      if (syncRoute) await router.push({ query })
-      else await router.replace({ query })
-    }
-    if (run === generation && value.meta.report_data?.refreshing && refreshPollCount.value < REPORT_POLL_LIMIT) {
-      refreshPollCount.value += 1
-      refreshTimer = setTimeout(() => {
-        if (run === generation) load(values, false, false, true).catch(reportAsyncError)
-      }, REPORT_POLL_INTERVAL)
-    }
-  } catch (caught) {
-    const exception = toError(caught)
-    if (run === generation && exception.name !== 'AbortError') {
-      failedRead = { values, syncRoute }
-      error.value = exception.code === 'snapshot_refresh_busy'
-        ? '后台仍在准备焊接报表，已停止自动检查。'
-        : exception.message
-    }
-  } finally {
-    if (run === generation) readState.value = 'idle'
-  }
+function read(values: WeldingQuery, force = false, syncRoute = true) {
+  if (loading.value && queryKey(requested.value) === queryKey(values)) return
+  pushRoute = syncRoute
+  manualRefresh.value = force
+  readAuxiliary(deviceSelection.id, values, force)
+  if (force) revision.value++
+  else if (error.value && queryKey(requested.value) === queryKey(values)) return refetch()
+  requested.value = values
 }
 
 function checkCurrentReport(): boolean {
-  const values = activeQuery.value
-  if (!values || !pageActive.value || appliedLine !== deviceSelection.id || loading.value) return false
-  load(values, false, false, true).catch(reportAsyncError)
+  if (!activeQuery.value || !pageActive.value || appliedLine !== deviceSelection.id || loading.value) return false
+  if (queryKey(requested.value) !== queryKey(activeQuery.value)) return false
+  refetch().catch(reportAsyncError)
   return true
 }
-
-watch([pageActive, activeQuery], ([active, values], _previous, onCleanup) => {
-  if (!active || values?.start !== today || values.end !== today || values.device_no != null || values.project_no) return
-  const timer = setInterval(() => {
-    if (document.visibilityState === 'visible') checkCurrentReport()
-  }, REPORT_ANALYSIS_SOURCE_CHECK_INTERVAL)
-  onCleanup(() => clearInterval(timer))
-})
 
 function submit() {
   const range = queryDateRange({ start: draft.start, end: draft.end })
@@ -183,7 +127,7 @@ function submit() {
 }
 
 function retryReport() {
-  return failedRead ? read(failedRead.values, true, failedRead.syncRoute) : submit()
+  return read(requested.value, true, pushRoute)
 }
 
 function changePage(page: number) {
@@ -201,57 +145,33 @@ function refreshWorkpieceReport() {
   if (checkCurrentReport()) selectedWorkpiece.value = undefined
 }
 
-function cancel() {
-  clearTimeout(refreshTimer)
-  generation += 1
-  readState.value = 'idle'
-  controller?.abort()
-}
-
 function restoreRouteState() {
   if (!pageActive.value || (route.name && route.name !== 'welding-report')) return
-  if (!sourceEnabled.value || selectedLineType(deviceSelection.items, deviceSelection.id) !== 'welding') {
-    cancel()
-    report.value = null
-    auxiliary.value = undefined
-    return
-  }
+  if (!available.value || appliedLine !== deviceSelection.id) report.value = null
+  if (!available.value) { auxiliary.value = undefined; return }
   const values = routeValues.value
-  const key = queryKey(values)
-  const sameLine = appliedLine === deviceSelection.id
-  if (sameLine && activeQuery.value && queryKey(activeQuery.value) === key) {
-    error.value = ''
-    if (pendingRead && pendingRead.key !== key) {
-      controller?.abort()
-      generation += 1
-      readState.value = 'idle'
-      Object.assign(draft, values)
-    }
-    return
-  }
-  if (pendingRead?.key === key && !controller?.signal.aborted) return
-  if (!sameLine) {
-    cancel()
-    report.value = null
-  }
+  if (auxiliary.value?.lineId === deviceSelection.id && queryKey(requested.value) === queryKey(values)) return
   Object.assign(draft, values)
-  return read(values, false, false)
+  pushRoute = false
+  manualRefresh.value = false
+  readAuxiliary(deviceSelection.id, values, false)
+  requested.value = values
 }
-watch(() => JSON.stringify([route.name, sourceEnabled.value, deviceSelection.id,
-  selectedLineType(deviceSelection.items, deviceSelection.id), routeValues.value]), restoreRouteState, { immediate: true })
-onActivated(() => {
-  if (pageActive.value) return
-  pageActive.value = true
-  if (appliedLine === deviceSelection.id && activeQuery.value && queryKey(activeQuery.value) === queryKey(routeValues.value)) {
-    load(routeValues.value, false, false, true).catch(reportAsyncError)
-  } else restoreRouteState()?.catch(reportAsyncError)
-})
-onDeactivated(() => {
-  pageActive.value = false
-  selectedWorkpiece.value = undefined
-  cancel()
-})
-onBeforeUnmount(cancel)
+watch(() => JSON.stringify([route.name, available.value, deviceSelection.id, routeValues.value]), restoreRouteState, { immediate: true })
+watch([data, fetching], async ([value, pending]) => {
+  if (!pending) manualRefresh.value = false
+  if (!pageActive.value || !available.value || !value || error.value) return
+  appliedLine = deviceSelection.id
+  if (pending) { report.value ??= value; return }
+  report.value = value
+  const query = weldingRouteQuery(route.query, weldingProductionQuery(weldingRouteQuery({}, value.query), today))
+  if (!sameRouteQuery(query, route.query)) {
+    if (pushRoute) await router.push({ query })
+    else await router.replace({ query })
+  }
+}, { immediate: true })
+useReportLifecycle(pageActive, restoreRouteState, () => { selectedWorkpiece.value = undefined })
+
 </script>
 
 <template>
@@ -265,7 +185,7 @@ onBeforeUnmount(cancel)
         aria-label="焊接报表查询"
         :anchor-date="today"
         :loading="loading"
-        :has-data="Boolean(report)"
+        :show-loading="!report" :has-data="Boolean(report)"
         :date-dirty="filtersDirty"
         @submit="submit"
         @validation-error="actionError = $event"
@@ -293,7 +213,7 @@ onBeforeUnmount(cancel)
     <template #feedback>
       <ReportFeedback v-if="!sourceEnabled" title="焊接数据库尚未启用" message="请先保存数据库连接参数并启用小组立焊接线。" action-label="配置数据库" @action="router.push('/admin/settings/database')" />
       <ReportFeedback v-else-if="error" type="error" title="焊接数据读取失败" :message="error" action-label="重试" @action="retryReport" />
-      <ReportPanelState v-else-if="loading && !report" type="loading" class="card-wrapper" :title="readState === 'preparing' ? '后台正在准备焊接报表' : '正在读取焊接数据'" />
+      <ReportPanelState v-else-if="loading && !report" type="loading" class="card-wrapper" title="正在读取焊接数据" />
       <ReportDataStatus v-if="sourceEnabled && !error" status-only :meta="report?.meta" />
       <ReportFeedback v-if="exportError" type="error" title="导出未完成" :message="exportError" :action-label="retryLabel" dismissible @action="retryExport" @dismiss="exportError = ''" />
       <ReportFeedback v-else-if="exportProgress" title="导出报表" :message="exportProgress" />
@@ -313,7 +233,7 @@ onBeforeUnmount(cancel)
     </template>
     <template #details>
       <WeldingWorkpieceResults v-if="report && activeQuery"
-        :report="report" :applied-label="appliedLabel" :updating="Boolean(updating)" :preparing="readState === 'preparing'"
+        :report="report" :applied-label="appliedLabel" :updating="loading && manualRefresh"
         @page="changePage" @open="openWorkpiece" />
     </template>
     <template #monthly>

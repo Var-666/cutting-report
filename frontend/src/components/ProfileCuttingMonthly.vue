@@ -1,56 +1,23 @@
 <script setup lang="ts">
-import { computed, shallowRef, watch } from 'vue'
+import { computed } from 'vue'
 import type { DataTableBaseColumn } from 'naive-ui'
 import { useThemeVars } from 'naive-ui'
-import { getProfileCuttingMonthly } from '../api/profileCutting.ts'
+import { profileMonthsSource } from '../api/profileCutting.ts'
 import type { ProfileCuttingBucket, ProfileCuttingMonthlyReport } from '../api/generated/types.gen'
-import { pollReportUpdates, type ReportReadMode } from '../api/reportRequests.ts'
+import { useReportSeries } from '../composables/useReportSeries'
 import { formatChineseMonth } from '../utils/dateDisplay.ts'
 import { coverageLabel, machineTime, profileCuttingChartOption } from '../utils/profileCuttingChart.ts'
-import { toError } from '../utils/errors.ts'
 import AppReportTable from './AppReportTable.vue'
 import ReportDataStatus from './ReportDataStatus.vue'
 import ReportTrendPanel from './ReportTrendPanel.vue'
-import ReportChart from './WeldingChart.vue'
+import ReportChart from './AsyncReportChart'
 
-const props = defineProps<{ lineId: string; today: string; revision: number }>()
-const monthly = shallowRef<ProfileCuttingMonthlyReport | null>(null)
-const loading = shallowRef(false)
-const preparing = shallowRef(false)
-const error = shallowRef('')
-const refresh = shallowRef(0)
+const props = defineProps<{ lineId: string; today: string; revision: number; active: boolean }>()
+const { data: monthly, loading, error, retry } = useReportSeries<ProfileCuttingMonthlyReport>(
+  () => profileMonthsSource(props.lineId, props.today), () => props.revision, () => props.active)
 const theme = useThemeVars()
 const rows = computed(() => monthly.value?.rows ?? [])
 const option = computed(() => profileCuttingChartOption([...rows.value].reverse(), 'cut_length_m', 'month', theme.value))
-const updating = computed(() => loading.value || Boolean(monthly.value?.meta.report_data.refreshing && !error.value))
-
-watch([() => props.lineId, () => props.today, () => props.revision, refresh],
-  async ([lineId, today, revision, retry], previous, onCleanup) => {
-    if (lineId !== previous[0] || today !== previous[1]) monthly.value = null
-    const sameScope = lineId === previous[0] && today === previous[1]
-    const mode: ReportReadMode = sameScope && (revision !== previous[2] || retry !== previous[3]) ? 'refresh' : 'read'
-    const controller = new AbortController()
-    onCleanup(() => controller.abort())
-    const signal = controller.signal
-    loading.value = true
-    preparing.value = false
-    error.value = ''
-    try {
-      const result = await getProfileCuttingMonthly(lineId, today, {
-        signal, mode, onPreparing: () => { if (!signal.aborted) preparing.value = true },
-      })
-      if (signal.aborted) return
-      monthly.value = result
-      loading.value = false
-      preparing.value = false
-      await pollReportUpdates(result, () => getProfileCuttingMonthly(lineId, today, { signal, mode: 'poll' }),
-        value => { monthly.value = value }, signal)
-    } catch (cause) {
-      if (!signal.aborted) error.value = toError(cause).message
-    } finally {
-      if (!signal.aborted) loading.value = false
-    }
-  }, { immediate: true })
 
 const columns: DataTableBaseColumn<ProfileCuttingBucket>[] = [
   { key: 'c0', title: '生产月份', render: row => formatChineseMonth(row.period) },
@@ -72,9 +39,9 @@ const columns: DataTableBaseColumn<ProfileCuttingBucket>[] = [
 <template>
   <ReportTrendPanel title="近 12 个月生产统计"
     :note="monthly ? `${formatChineseMonth(monthly.start)} 至 ${formatChineseMonth(monthly.end)}` : ''" chart-label="月度整料切割长度趋势"
-    :summary-table-rows="5" :has-data="rows.length > 0" :loading="updating" :error="error"
-    :loading-title="preparing ? '后台正在准备月度汇总' : '正在读取月度汇总'"
-    error-title="月度汇总读取失败" empty-message="" @retry="refresh += 1">
+    :summary-table-rows="5" :has-data="rows.length > 0" :loading="loading && !monthly" :error="error"
+    loading-title="正在读取月度汇总"
+    error-title="月度汇总读取失败" empty-message="" @retry="retry()">
     <template #chart>
       <ReportChart v-if="rows.length" :option="option" label="月度整料切割长度趋势" aria-hidden="true" />
     </template>

@@ -1,8 +1,10 @@
-import { reportAsyncError } from '../api/browserObservations.ts'
+import { useMutation, useQueries } from '@tanstack/vue-query'
+import { queryClient } from '../api/queryClient'
+import type { ScheduledRun } from '../api/generated/types.gen'
 import type { Ref } from 'vue'
 import type { ConfirmOptions } from './useConfirm'
 import type { AutomationExecution, AutomationSchedule, SchedulePayload } from '../types/automation'
-import { computed, onActivated, onBeforeUnmount, onDeactivated, reactive, ref, watch } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onUnmounted, onDeactivated, reactive, ref, watch } from 'vue'
 import { cancelAutomationRun, deleteAutomationSchedule, getAutomationRun, runAutomationSchedule, saveAutomationSchedule } from '../api/automation'
 import { deviceSelection } from '../state/devices'
 import { toError } from '../utils/errors'
@@ -14,18 +16,14 @@ export function useAutomationSchedules({ hasUnsavedChanges, message, error, refr
   refresh: () => Promise<void>
   confirm: (options: ConfirmOptions) => Promise<boolean>
 }) {
-  const saving = ref(false)
   const editingId = ref('')
   const scheduleError = ref('')
   const executions = reactive<Partial<Record<string, AutomationExecution>>>({})
   const activeExecutions = () => Object.values(executions).filter(item => item !== undefined)
   const runningScheduleIds = computed(() => activeExecutions().filter(isRunning).map(item => item.schedule_id))
   const cancellableScheduleIds = computed(() => activeExecutions().filter(canCancel).map(item => item.schedule_id))
-  const timers = new Map<string, ReturnType<typeof setTimeout>>()
   const removing = new Set<string>()
-  const controllers = new Map<string, AbortController>()
-  let active = true
-  const isActive = () => active
+  const active = ref(true)
   let disposed = false
   const isDisposed = () => disposed
 
@@ -37,49 +35,39 @@ export function useAutomationSchedules({ hasUnsavedChanges, message, error, refr
     return !!execution.run_id && ['queued', 'generating', 'analysis_wait', 'email_pending', 'retry_wait'].includes(execution.status)
   }
 
-  function schedulePoll(execution: AutomationExecution) {
-    if (!isActive() || !execution.run_id || !isRunning(execution) || execution.cancelling) return
-    const id = execution.schedule_id
-    clearTimeout(timers.get(id))
-    timers.set(id, setTimeout(() => { timers.delete(id); pollExecution(execution).catch(reportAsyncError) }, 2000))
+  const progress = computed(() => active.value ? activeExecutions().flatMap(execution => {
+    const runId = execution.run_id
+    if (!runId || execution.cancelling || !isRunning(execution)) return []
+    return [{
+      queryKey: ['automation-run', runId],
+      initialData: { runId, run: null }, staleTime: Infinity, refetchInterval: 2000, refetchIntervalInBackground: true,
+      queryFn: async ({ signal }: { signal: AbortSignal }): Promise<{ runId: string; run: ScheduledRun | null }> => ({ runId, run: await getAutomationRun(runId, { signal }) }),
+    }]
+  }) : [])
+  const runs = useQueries({ queries: progress }, queryClient)
+  function releaseFinishedRuns() {
+    queryClient.removeQueries({ queryKey: ['automation-run'], type: 'inactive' })
   }
-
-  async function pollExecution(execution: AutomationExecution) {
-    if (!isActive() || !execution.run_id) return
-    const id = execution.schedule_id
-    const controller = new AbortController()
-    controllers.set(id, controller)
-    try {
-      const run = await getAutomationRun(execution.run_id, { signal: controller.signal })
-      if (!isActive() || controller.signal.aborted || executions[id] !== execution) return
-      const changed = execution.status !== run.status
-      Object.assign(execution, { status: run.status, last_error: run.last_error, monitoring_error: '' })
-      if (changed) await refresh()
-    } catch (caught) {
-      if (isActive() && !controller.signal.aborted && executions[id] === execution) {
-        execution.monitoring_error = `进度暂时读取失败：${toError(caught).message}。正在重新读取，请勿重复执行。`
-      }
-    } finally {
-      if (controllers.get(id) === controller) {
-        controllers.delete(id)
-        schedulePoll(execution)
+  watch(progress, releaseFinishedRuns, { flush: 'post' })
+  onUnmounted(releaseFinishedRuns)
+  watch(runs, results => {
+    if (!active.value || disposed) return
+    let changed = false
+    for (const result of results) {
+      const { runId, run } = result.data
+      const execution = activeExecutions().find(item => item.run_id === runId)
+      if (!execution || execution.cancelling || !isRunning(execution)) continue
+      if (result.error) execution.monitoring_error = `进度暂时读取失败：${result.error.message}。正在重新读取，请勿重复执行。`
+      else if (run) {
+        changed ||= execution.status !== run.status
+        Object.assign(execution, { status: run.status, last_error: run.last_error, monitoring_error: '' })
       }
     }
-  }
-
-  function pauseExecutions() {
-    active = false
-    timers.forEach(timer => clearTimeout(timer))
-    timers.clear()
-    controllers.forEach(controller => controller.abort())
-    controllers.clear()
-  }
-  onDeactivated(pauseExecutions)
-  onActivated(() => {
-    active = true
-    activeExecutions().forEach(schedulePoll)
+    if (changed) return refresh()
   })
-  onBeforeUnmount(() => { disposed = true; pauseExecutions() })
+  onDeactivated(() => { active.value = false })
+  onActivated(() => { active.value = true })
+  onBeforeUnmount(() => { disposed = true })
   const recipientInputVisible = ref(false)
   const recipientDraft = ref('')
   const recipientError = ref('')
@@ -208,6 +196,17 @@ export function useAutomationSchedules({ hasUnsavedChanges, message, error, refr
     }
   }
 
+  const { mutateAsync: save, isPending: saving } = useMutation({
+    mutationKey: ['automation', 'save-schedule'],
+    mutationFn: ({ body, id }: { body: SchedulePayload; id: string }) => saveAutomationSchedule(body, id),
+    onSuccess: async () => {
+      if (isDisposed()) return
+      message.value = editingId.value ? '定时任务已更新' : '定时任务已创建'
+      resetForm()
+      await refresh()
+    },
+  }, queryClient)
+
   async function submit() {
     if (saving.value) return false
     scheduleError.value = ''
@@ -217,21 +216,14 @@ export function useAutomationSchedules({ hasUnsavedChanges, message, error, refr
       recipientError.value = '至少添加一个收件人'
       return
     }
-    saving.value = true
     error.value = ''
     message.value = ''
     try {
-      await saveAutomationSchedule(payload(), editingId.value)
-      if (isDisposed()) return false
-      message.value = editingId.value ? '定时任务已更新' : '定时任务已创建'
-      resetForm()
-      await refresh()
-      return true
+      await save({ body: payload(), id: editingId.value })
+      return !isDisposed()
     } catch (caught) {
       if (!isDisposed()) scheduleError.value = toError(caught).message
       return false
-    } finally {
-      saving.value = false
     }
   }
 
@@ -247,7 +239,6 @@ export function useAutomationSchedules({ hasUnsavedChanges, message, error, refr
       const run = await runAutomationSchedule(item.schedule_id)
       if (isDisposed()) return
       Object.assign(execution, { run_id: run.run_id, status: run.status, last_error: run.last_error })
-      schedulePoll(execution)
       message.value = `已提交“${item.name}”，报表生成后将自动发送。`
       await refresh()
     } catch (caught) {
@@ -266,19 +257,13 @@ export function useAutomationSchedules({ hasUnsavedChanges, message, error, refr
       if (!id || !status || (current && (current.run_id === id || isRunning(current)))) continue
       const execution = reactive<AutomationExecution>({ run_id: id, schedule_id: item.schedule_id, schedule_name: item.name, status })
       executions[item.schedule_id] = execution
-      schedulePoll(execution)
     }
   }
 
   async function cancelExecution(execution: AutomationExecution) {
-    const id = execution.schedule_id
     const runId = execution.run_id
     if (!runId || !canCancel(execution) || execution.cancelling || isDisposed()) return
     execution.cancelling = true
-    clearTimeout(timers.get(id))
-    timers.delete(id)
-    controllers.get(id)?.abort()
-    controllers.delete(id)
     error.value = ''
     message.value = ''
     try {
@@ -291,7 +276,6 @@ export function useAutomationSchedules({ hasUnsavedChanges, message, error, refr
       if (!isDisposed()) error.value = toError(caught).message
     } finally {
       execution.cancelling = false
-      schedulePoll(execution)
     }
   }
 

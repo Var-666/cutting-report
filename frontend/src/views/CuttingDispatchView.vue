@@ -10,7 +10,6 @@ import { useCuttingDispatchHistory } from '../composables/useCuttingDispatchHist
 import { useCuttingDispatchBatch } from '../composables/useCuttingDispatchBatch'
 import type { CuttingFile } from '../types/cutting'
 
-import { toError } from '../utils/errors'
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { NAutoComplete, NTag } from 'naive-ui'
@@ -26,18 +25,11 @@ import { mergeOwnedQuery, queryPositiveInteger, queryText, sameRouteQuery } from
 const pageActive = ref(true)
 const route = useRoute()
 const router = useRouter()
-let lifecycleSequence = 0
-let lifecycleController: AbortController | null = null
 let firstActivation = true
 
-function beginLifecycleRequest() {
-  lifecycleController?.abort()
-  lifecycleController = new AbortController()
-  return { sequence: ++lifecycleSequence, signal: lifecycleController.signal }
-}
 const {
   dispatchForm, systemStatus, statusLoading, statusError, machines, machineName, loadRuntimeStatus, cancelStatusRead,
-} = useCuttingDispatchStatus({ pageActive, activation: () => lifecycleSequence, showNotice })
+} = useCuttingDispatchStatus({ pageActive, showNotice })
 const operatingId = ref('')
 const notice = ref('')
 const noticeType = ref('info')
@@ -162,30 +154,17 @@ function openSinglePush(file: CuttingFile) {
 }
 
 async function initializePage({ refreshProjects = true } = {}) {
-  const { sequence, signal } = beginLifecycleRequest()
-  try {
-    await Promise.allSettled([
-      loadRuntimeStatus({ signal }),
-      ...(refreshProjects ? [loadProjects(readFileScope())] : []),
-      refreshHistory({ signal }),
-    ])
-  } catch (caught) {
-    const error = toError(caught)
-    if (error.name !== 'AbortError' && sequence === lifecycleSequence) showNotice(error.message, 'error')
-  } finally {
-    if (sequence === lifecycleSequence) {
-      lifecycleController = null
-    }
-  }
+  await Promise.all([
+    loadRuntimeStatus(),
+    ...(refreshProjects ? [loadProjects(readFileScope())] : []),
+    refreshHistory(),
+  ])
 }
 
 function pausePage() {
   if (!pageActive.value) return
   pageActive.value = false
   closePushBatch()
-  lifecycleSequence += 1
-  lifecycleController?.abort()
-  lifecycleController = null
   cancelStatusRead()
   pauseDirectory()
   pauseHistory()
@@ -228,7 +207,7 @@ const fileTableColumns = [
 
   <div v-if="statusError" class="dispatch-notice error" role="alert">
     <span>{{ statusError }}</span>
-    <NButton attr-type="button" :disabled="statusLoading" @click="loadRuntimeStatus({ force: true })">重新检查</NButton>
+    <NButton attr-type="button" :disabled="statusLoading" @click="loadRuntimeStatus()">重新检查</NButton>
   </div>
   <div v-if="notice" class="dispatch-notice" :class="{ error: noticeType === 'error' }" :role="noticeType === 'error' ? 'alert' : 'status'">
     <span>{{ notice }}</span>

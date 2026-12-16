@@ -1,12 +1,14 @@
+import { reportAsyncError } from '../api/browserObservations'
 import type { Ref } from 'vue'
 import type { RouteLocationNormalizedLoaded, Router } from 'vue-router'
 import type { LeadershipReport } from '../types/reports'
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, ref, shallowRef } from 'vue'
 import { getLeadershipRange, getLeadershipReport } from '../api/cutting'
 import { recentTwelveMonthStart, reportToday } from '../api/reportDates'
 import { mergeOwnedQuery, queryChoice, queryDateRange, sameRouteQuery } from '../utils/reportRouteState'
 import { toError } from '../utils/errors'
-import { REPORT_POLL_INTERVAL, REPORT_POLL_LIMIT } from '../api/reportRequests'
+import { useReportRequest } from './useReportRequest'
+import { REPORT_POLL_LIMIT, waitForReportPoll } from '../api/reportRequests'
 
 export function useLeadershipReportQuery({ route, router, today, routeRange, pageActive, renderCharts }: {
   route: RouteLocationNormalizedLoaded
@@ -25,17 +27,14 @@ export function useLeadershipReportQuery({ route, router, today, routeRange, pag
   const monthlyPeriodEnd = ref(today)
   const defaultMonthlyView = ref(true)
   const chartType = ref(queryChoice(route.query.chart, ['bar_line', 'bar', 'line', 'area'], 'bar_line'))
-  const report = ref<LeadershipReport | null>(null)
-  const monthlyReport = ref<LeadershipReport | null>(null)
-  const loading = ref(false)
-  const monthlyLoading = ref(false)
-  const refreshLoading = ref(false)
-  const error = ref('')
-  let refreshTimer: number | null = null
+  const report = shallowRef<LeadershipReport | null>(null)
+  const monthlyReport = shallowRef<LeadershipReport | null>(null)
+  const { run, cancelReportRequest: cancel, pendingRange, loading, error } = useReportRequest()
+  const includeSummary = ref(false)
+  const monthlyLoading = computed(() => loading.value && includeSummary.value)
+  const pollController = shallowRef<AbortController>()
+  const refreshLoading = computed(() => !!pollController.value)
   let refreshPollCount = 0
-  let requestController: AbortController | null = null
-  let requestSequence = 0
-  let requestRange: string | null = null
   const routeQueryKeys = ['start', 'end', 'chart']
   const dateQueryDirty = computed(() => (
     periodStart.value !== appliedPeriodStart.value || periodEnd.value !== appliedPeriodEnd.value
@@ -56,14 +55,9 @@ export function useLeadershipReportQuery({ route, router, today, routeRange, pag
   }
 
   function cancelReportRequest() {
-    stopRefreshPoll()
-    requestSequence += 1
-    requestController?.abort()
-    requestController = null
-    requestRange = null
-    loading.value = false
-    monthlyLoading.value = false
-    refreshLoading.value = false
+    cancel()
+    pollController.value?.abort()
+    pollController.value = undefined
   }
 
   async function changeChartType(value: string) {
@@ -72,15 +66,20 @@ export function useLeadershipReportQuery({ route, router, today, routeRange, pag
     if (pageActive.value && !sameRouteQuery(query, route.query)) await router.push({ query })
   }
 
-  function beginRequest() {
-    cancelReportRequest()
-    requestController = new AbortController()
-    return { sequence: requestSequence, signal: requestController.signal }
+  function submit(range: string, monthly: boolean, read: (signal: AbortSignal) => Promise<void>, syncRoute = false) {
+    pollController.value?.abort()
+    pollController.value = undefined
+    includeSummary.value = monthly
+    return run(range, async signal => {
+      await read(signal)
+      await nextTick()
+      if (signal.aborted || !pageActive.value) return
+      renderCharts({ monthly })
+      scheduleRefreshPoll(true)
+      if (syncRoute) await syncRouteState()
+    })
   }
 
-  function requestIsCurrent(sequence: number, signal: AbortSignal) {
-    return pageActive.value && !signal.aborted && sequence === requestSequence
-  }
   const snapshot = computed(() => report.value?.snapshot || {})
 
   async function loadReport(force = false, { syncRoute = true, useAppliedPeriod = false } = {}) {
@@ -91,31 +90,22 @@ export function useLeadershipReportQuery({ route, router, today, routeRange, pag
       error.value = '结束日期不能早于开始日期'
       return
     }
-    const { sequence, signal } = beginRequest()
-    requestRange = `${requestedStart}:${requestedEnd}`
-    loading.value = true
-    error.value = ''
-    try {
-      const result = await getLeadershipRange(requestedStart, requestedEnd, { force, signal })
-      if (!requestIsCurrent(sequence, signal)) return
-      report.value = result
+    function apply(value: LeadershipReport) {
+      report.value = value
       appliedPeriodStart.value = requestedStart
       appliedPeriodEnd.value = requestedEnd
       defaultMonthlyView.value = false
-      await nextTick()
-      if (!requestIsCurrent(sequence, signal)) return
-      renderCharts({ monthly: false })
-      scheduleRefreshPoll(true)
-      if (syncRoute) await syncRouteState()
-    } catch (caught) {
-      const exception = toError(caught)
-      if (exception.name !== 'AbortError' && sequence === requestSequence) error.value = exception.message
-    } finally {
-      if (sequence === requestSequence) {
-        loading.value = false
-        requestController = null
-      }
     }
+    return submit(`${requestedStart}:${requestedEnd}`, false, async signal => {
+      const result = await getLeadershipRange(requestedStart, requestedEnd, {
+        force, signal, onCached: cached => {
+          if (report.value) return
+          apply(cached)
+          nextTick(() => { if (!signal.aborted) renderCharts({ monthly: false }) }).catch(reportAsyncError)
+        },
+      })
+      if (!signal.aborted && pageActive.value) apply(result)
+    }, syncRoute)
   }
 
   async function restoreRouteState({ preserveDraft = false } = {}) {
@@ -124,7 +114,7 @@ export function useLeadershipReportQuery({ route, router, today, routeRange, pag
     const nextChartType = queryChoice(route.query.chart, ['bar_line', 'bar', 'line', 'area'], 'bar_line')
     chartType.value = nextChartType
     const routeRangeKey = range ? `${range.start}:${range.end}` : ''
-    if (loading.value && (preserveDraft || requestRange === routeRangeKey)) return true
+    if (loading.value && (preserveDraft || pendingRange.value === routeRangeKey)) return true
     if (loading.value) cancelReportRequest()
 
     if (range) {
@@ -153,14 +143,15 @@ export function useLeadershipReportQuery({ route, router, today, routeRange, pag
 
   async function loadDefaultReport(force = false) {
     const currentDay = reportToday()
-    const { sequence, signal } = beginRequest()
-    requestRange = ''
-    loading.value = true
-    monthlyLoading.value = true
-    error.value = ''
-    try {
-      const result = await getLeadershipReport(currentDay.slice(0, 7), { force, signal })
-      if (!requestIsCurrent(sequence, signal)) return
+    return submit('', true, async signal => {
+      const result = await getLeadershipReport(currentDay.slice(0, 7), {
+        force, signal, onCached: cached => {
+          if (report.value) return
+          report.value = monthlyReport.value = cached
+          nextTick(() => { if (!signal.aborted && pageActive.value) renderCharts() }).catch(reportAsyncError)
+        },
+      })
+      if (signal.aborted || !pageActive.value) return
       const updateDraft = !queryDateRange(route.query)
         && periodStart.value === appliedPeriodStart.value && periodEnd.value === appliedPeriodEnd.value
       report.value = result
@@ -174,74 +165,38 @@ export function useLeadershipReportQuery({ route, router, today, routeRange, pag
         periodEnd.value = appliedPeriodEnd.value
       }
       defaultMonthlyView.value = true
-      await nextTick()
-      if (!requestIsCurrent(sequence, signal)) return
-      renderCharts()
-      scheduleRefreshPoll(true)
-    } catch (caught) {
-      const exception = toError(caught)
-      if (exception.name !== 'AbortError' && sequence === requestSequence) error.value = exception.message
-    } finally {
-      if (sequence === requestSequence) {
-        loading.value = false
-        monthlyLoading.value = false
-        requestController = null
-      }
-    }
-  }
-
-  function stopRefreshPoll() {
-    if (refreshTimer) window.clearTimeout(refreshTimer)
-    refreshTimer = null
+    })
   }
 
   function scheduleRefreshPoll(reset = false) {
-    stopRefreshPoll()
     if (reset) refreshPollCount = 0
-    if (!pageActive.value || !snapshot.value.refreshing) {
-      refreshLoading.value = false
-      return
-    }
-    refreshLoading.value = true
-    const sequence = requestSequence
-    const requestedStart = appliedPeriodStart.value
-    const requestedEnd = appliedPeriodEnd.value
-    const requestedRange = `${requestedStart}:${requestedEnd}`
-    const requestedDefaultView = defaultMonthlyView.value
-    refreshTimer = window.setTimeout(async () => {
-      if (!pageActive.value || sequence !== requestSequence || loading.value || monthlyLoading.value || requestedRange !== `${appliedPeriodStart.value}:${appliedPeriodEnd.value}` || requestedDefaultView !== defaultMonthlyView.value) {
-        return
-      }
-      refreshTimer = null
-      const controller = new AbortController()
-      requestController = controller
-      const signal = controller.signal
-      try {
-        const result = requestedDefaultView
-          ? await getLeadershipReport(requestedStart.slice(0, 7), { mode: 'poll', signal })
-          : await getLeadershipRange(requestedStart, requestedEnd, { mode: 'poll', signal })
-        if (!requestIsCurrent(sequence, signal)) return
+    if (!pageActive.value || !snapshot.value.refreshing || refreshLoading.value) return
+    pollController.value = new AbortController()
+    const { signal } = pollController.value
+    const start = appliedPeriodStart.value
+    const end = appliedPeriodEnd.value
+    const monthly = defaultMonthlyView.value
+    const active = () => pageActive.value && !signal.aborted
+    async function poll() {
+      while (snapshot.value.refreshing && refreshPollCount < REPORT_POLL_LIMIT) {
+        await waitForReportPoll(signal)
+        if (!active() || loading.value) return
+        const result = monthly
+          ? await getLeadershipReport(start.slice(0, 7), { mode: 'poll', signal })
+          : await getLeadershipRange(start, end, { mode: 'poll', signal })
+        if (!active()) return
         report.value = result
-        if (requestedDefaultView) monthlyReport.value = result
+        if (monthly) monthlyReport.value = result
+        refreshPollCount++
         await nextTick()
-        if (!requestIsCurrent(sequence, signal)) return
-        renderCharts({ monthly: requestedDefaultView })
-        refreshPollCount += 1
-        if (snapshot.value.refreshing && refreshPollCount < REPORT_POLL_LIMIT) {
-          scheduleRefreshPoll()
-        } else {
-          refreshLoading.value = false
-        }
-      } catch (caught) {
-        const exception = toError(caught)
-        if (sequence === requestSequence) {
-          refreshLoading.value = false
-          if (exception.name !== 'AbortError') error.value = exception.message
-        }
-      } finally {
-        if (requestController === controller) requestController = null
+        if (!active()) return
+        renderCharts({ monthly })
       }
-    }, REPORT_POLL_INTERVAL)
+    }
+    poll().catch(caught => {
+      const failure = toError(caught)
+      if (!signal.aborted && failure.name !== 'AbortError') error.value = failure.message
+    }).finally(() => { if (!signal.aborted) pollController.value = undefined })
   }
 
   function retryReport() {
@@ -250,33 +205,15 @@ export function useLeadershipReportQuery({ route, router, today, routeRange, pag
   }
 
   async function refreshRangeAnalysisReport() {
-    const { sequence, signal } = beginRequest()
-    requestRange = `${appliedPeriodStart.value}:${appliedPeriodEnd.value}`
-    loading.value = true
-    monthlyLoading.value = true
-    error.value = ''
-    try {
+    return submit(`${appliedPeriodStart.value}:${appliedPeriodEnd.value}`, true, async signal => {
       const [refreshedReport, refreshedSummary] = await Promise.all([
         getLeadershipRange(appliedPeriodStart.value, appliedPeriodEnd.value, { force: true, signal }),
         getLeadershipReport(monthlyPeriodEnd.value.slice(0, 7), { force: true, signal }),
       ])
-      if (!requestIsCurrent(sequence, signal)) return
+      if (signal.aborted || !pageActive.value) return
       report.value = refreshedReport
       monthlyReport.value = refreshedSummary
-      await nextTick()
-      if (!requestIsCurrent(sequence, signal)) return
-      renderCharts()
-      scheduleRefreshPoll(true)
-    } catch (caught) {
-      const exception = toError(caught)
-      if (exception.name !== 'AbortError' && sequence === requestSequence) error.value = exception.message
-    } finally {
-      if (sequence === requestSequence) {
-        loading.value = false
-        monthlyLoading.value = false
-        requestController = null
-      }
-    }
+    })
   }
 
   function refreshAnalysisReport() {

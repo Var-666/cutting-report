@@ -5,7 +5,7 @@ import { resetDeviceContext } from '../api/deviceContext.ts'
 import { reactive } from 'vue'
 import { getAuthStatus, logoutAccount } from '../api/auth.ts'
 import { getSystemHealth } from '../api/system.ts'
-import { startReportPreload, stopReportPreload } from './reportPreload.ts'
+import { stopReportPreload, generation as preloadGeneration } from './preloadLifecycle'
 import { deviceSelection, loadDevices } from './devices.ts'
 
 export const session = reactive({
@@ -24,8 +24,9 @@ let sessionGeneration = 0
 function preloadDeviceReports(user: User | null, generation: number) {
   if (!user) { stopReportPreload(); return }
   // Validate the remembered device before any production report warmup starts.
-  loadDevices({ includeLines: user.role === 'admin' }).then(() => {
-    if (generation === sessionGeneration && deviceSelection.ready) return startReportPreload(user)
+  const run = preloadGeneration
+  Promise.all([import('./reportPreload'), loadDevices({ includeLines: user.role === 'admin' })]).then(([{ startReportPreload }]) => {
+    if (generation === sessionGeneration && run === preloadGeneration && deviceSelection.ready) return startReportPreload(user)
   }).catch(reportAsyncError)
 }
 

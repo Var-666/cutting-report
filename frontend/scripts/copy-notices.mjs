@@ -7,11 +7,13 @@ import { createRequire } from 'node:module'
 const root = fileURLToPath(new URL('..', import.meta.url))
 const { dependencies } = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'))
 const echartsRequire = createRequire(createRequire(import.meta.url).resolve('echarts/package.json'))
+const queryRequire = createRequire(import.meta.resolve('@tanstack/vue-query'))
 const indirect = {
+  '@tanstack/query-core': dirname(queryRequire.resolve('@tanstack/query-core/package.json')),
   zrender: dirname(echartsRequire.resolve('zrender/package.json')),
   tslib: dirname(echartsRequire.resolve('tslib')),
 }
-for (const name of [...Object.keys(dependencies), 'zrender', 'tslib', 'soybean-admin']) {
+for (const name of [...Object.keys(dependencies), ...Object.keys(indirect), 'soybean-admin']) {
   const source = indirect[name] || resolve(root, name === 'soybean-admin' ? 'src/vendor/soybean-admin' : `node_modules/${name}`)
   const notices = (await readdir(source)).filter((file) => /^(LICENSE|COPYING|NOTICE)/i.test(file))
   assert.ok(notices.length, `Missing third-party notice: ${name}`)

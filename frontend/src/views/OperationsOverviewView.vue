@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { reportAsyncError } from '../api/browserObservations.ts'
-
-import { computed, onBeforeUnmount, shallowRef, watch } from 'vue'
+import { useQuery } from '@tanstack/vue-query'
+import { queryClient } from '../api/queryClient'
+import { computed, shallowRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { NAlert, NButton, NCard, NEmpty, NSpin, NTag } from 'naive-ui'
 import AppReportTable from '../components/AppReportTable.vue'
@@ -9,22 +9,26 @@ import AppIcon from '../components/AppIcon.vue'
 import HomeKpiCard from '../components/HomeKpiCard.vue'
 import OperationsPageHeader from '../components/operations/OperationsPageHeader.vue'
 import { health, incidentLevels, incidentStatus, links, operationMessage, roles, stamp, tone, workGroup, workStatus } from '../components/operations/presentation'
-import type { OperationsOverview, OperationsStatus } from '../api/generated/types.gen'
 import { operations } from '../api/operations'
 
 const { statusOnly = false } = defineProps<{ statusOnly?: boolean }>()
-const overview = shallowRef<OperationsOverview | null>(null)
-const status = shallowRef<OperationsStatus | null>(null)
-const error = shallowRef('')
-const loading = shallowRef(false)
+const { data, error, isFetching: loading, refetch: refresh } = useQuery(computed(() => ({
+  queryKey: ['operations', statusOnly ? 'status' : 'overview'],
+  queryFn: async ({ signal }: { signal: AbortSignal }) => {
+    if (statusOnly) return { status: await operations.status(signal), overview: null }
+    const overview = await operations.overview(signal)
+    return { status: overview.runtime, overview }
+  },
+  refetchInterval: 30_000,
+  refetchIntervalInBackground: true,
+})), queryClient)
+const status = computed(() => data.value?.status)
+const overview = computed(() => data.value?.overview)
 const rolePage = shallowRef(1)
 const rolePageSize = 10
 const roleCount = computed(() => status.value?.roles.length ?? 0)
 const roleItems = computed(() => status.value?.roles.slice((rolePage.value - 1) * rolePageSize, rolePage.value * rolePageSize) ?? [])
 watch(roleCount, count => { rolePage.value = Math.min(rolePage.value, Math.max(1, Math.ceil(count / rolePageSize))) })
-let active: AbortController | null = null
-let timer: ReturnType<typeof setTimeout> | undefined
-let mounted = true
 const cards = computed(() => {
   const state = status.value
   const roleStates = state?.roles.filter(item => !item.instance_id) ?? []
@@ -73,42 +77,13 @@ function stateTone(state: string) {
   if (['suspect', 'recovering', 'unknown'].includes(state)) return 'warning'
   return 'default'
 }
-async function refresh() {
-  clearTimeout(timer)
-  active?.abort()
-  const controller = new AbortController()
-  active = controller
-  loading.value = true
-  try {
-    if (statusOnly) {
-      const data = await operations.status(controller.signal)
-      if (!controller.signal.aborted) status.value = data
-    } else {
-      const data = await operations.overview(controller.signal)
-      if (!controller.signal.aborted) {
-        overview.value = data
-        status.value = data.runtime
-      }
-    }
-    if (!controller.signal.aborted) error.value = ''
-  } catch (caught) {
-    if (!controller.signal.aborted) error.value = String(caught)
-  } finally {
-    if (active === controller && mounted) {
-      loading.value = false
-      timer = setTimeout(refresh, 30_000)
-    }
-  }
-}
-watch(() => statusOnly, () => { overview.value = null; status.value = null; refresh().catch(reportAsyncError) }, { immediate: true })
-onBeforeUnmount(() => { mounted = false; active?.abort(); clearTimeout(timer) })
 </script>
 
 <template>
   <div class="management-page operations" :aria-busy="loading">
     <OperationsPageHeader :title="statusOnly ? '运行状态' : '运维概览'" icon="activity">
       <template #actions>
-        <NButton size="small" :loading="loading" @click="refresh">刷新</NButton>
+        <NButton size="small" :loading="loading" @click="refresh()">刷新</NButton>
       </template>
       <nav class="links" aria-label="运维管理入口">
         <RouterLink v-for="link in shortcuts" :key="link.name" :to="{ name: link.name }" custom v-slot="{ href, navigate }">
@@ -116,7 +91,7 @@ onBeforeUnmount(() => { mounted = false; active?.abort(); clearTimeout(timer) })
         </RouterLink>
       </nav>
     </OperationsPageHeader>
-    <NAlert v-if="error" type="error" title="本次刷新失败">{{ error }}</NAlert>
+    <NAlert v-if="error" type="error" title="本次刷新失败">{{ String(error) }}</NAlert>
     <NAlert v-else-if="status?.postgres === 'abnormal'" type="error" title="PostgreSQL 状态库不可用">角色和业务状态暂不可确认。</NAlert>
     <section v-if="!statusOnly" class="cards" aria-label="运维统计">
       <RouterLink v-for="card in cards" :key="card.title" :to="card.to" class="metric-link">

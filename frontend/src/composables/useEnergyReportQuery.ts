@@ -1,11 +1,12 @@
 import { reportAsyncError } from '../api/browserObservations.ts'
 import type { TaskEnergyReport } from '../types/energy'
-import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { getEnergyMonthlyRange, getEnergyRange, getTaskEnergyDay } from '../api/energy'
-import { pollReportUpdates } from '../api/reportRequests'
+import { energyRangeSource, taskEnergyDaySource, getEnergyMonthlyRange, getEnergyRange, getTaskEnergyDay } from '../api/energy'
+import { pollReportUpdates, reportIsRefreshing } from '../api/reportRequests'
 import { reportToday } from '../api/reportDates'
 import { useDeviceSwitchQuery } from './useDeviceSwitchQuery'
+import { useReportRequest } from './useReportRequest'
 import { useEnergyReportSummary } from './useEnergyReportSummary'
 import { mergeOwnedQuery, queryChoice, queryDateRange, sameRouteQuery } from '../utils/reportRouteState'
 import { toError } from '../utils/errors'
@@ -20,20 +21,15 @@ export function useEnergyReportQuery() {
   const appliedPeriodStart = ref(today)
   const appliedPeriodEnd = ref(today)
   const rangeQueryApplied = ref(false)
-  const taskDay = ref<TaskEnergyReport | null>(null)
+  const taskDay = shallowRef<TaskEnergyReport | null>(null)
   const chartType = ref(queryChoice(route.query.chart, ['bar_line', 'bar', 'line'], 'bar_line'))
-  const loading = ref(false)
-  const error = ref('')
+  const { run, pendingRange, loading, error, cancelReportRequest } = useReportRequest()
   const pageActive = ref(true)
   const isPageActive = () => pageActive.value
   const {
     monthlyReport, summaryPeriodStart, summaryPeriodEnd, summaryLoading, summaryRefreshError,
     resetSummaryScope, loadInitialSummary, applyMonthlySummary, scheduleSummaryRefresh, pauseSummary,
   } = useEnergyReportSummary(pageActive, today)
-  let controller: AbortController | null = null
-  let taskRefreshController: AbortController | null = null
-  let requestSequence = 0
-  let requestRange: string | null = null
   let routeStateReady = false
 
   const routeQueryKeys = ['start', 'end', 'chart']
@@ -59,44 +55,18 @@ export function useEnergyReportQuery() {
     await router.push({ query })
   }
 
-  function cancelReportRequest() {
-    requestSequence += 1
-    controller?.abort()
-    taskRefreshController?.abort()
-    taskRefreshController = null
-    controller = null
-    requestRange = null
-    loading.value = false
-  }
-
   async function changeChartType(value: string) {
     chartType.value = value
     const query = mergeOwnedQuery(route.query, ['chart'], { chart: value === 'bar_line' ? '' : value })
     if (isPageActive() && !sameRouteQuery(query, route.query)) await router.push({ query })
   }
 
-  function beginRequest({ preserveSummary = false } = {}) {
-    cancelReportRequest()
-    if (!preserveSummary) {
-      pauseSummary()
-    }
-    controller = new AbortController()
-    return { sequence: requestSequence, signal: controller.signal }
+  function pollRange(initial: Awaited<ReturnType<typeof getEnergyRange>>, start: string, end: string, signal: AbortSignal) {
+    void pollReportUpdates(initial, energyRangeSource(start, end), value => { taskDay.value = value.task_report },
+      signal, value => reportIsRefreshing(value.task_report))
+      .catch(caught => { if (!signal.aborted) error.value = toError(caught).message })
   }
 
-  function requestIsCurrent(sequence: number, signal: AbortSignal) {
-    return isPageActive() && !signal.aborted && sequence === requestSequence
-  }
-  function pollTaskReport(initial: TaskEnergyReport, read: (signal: AbortSignal) => Promise<TaskEnergyReport>, sequence: number) {
-    taskRefreshController?.abort()
-    const current = new AbortController()
-    taskRefreshController = current
-    void pollReportUpdates(initial, () => read(current.signal), value => {
-      if (requestIsCurrent(sequence, current.signal)) taskDay.value = value
-    }, current.signal).catch(caught => {
-      if (requestIsCurrent(sequence, current.signal)) error.value = toError(caught).message
-    }).finally(() => { if (taskRefreshController === current) taskRefreshController = null })
-  }
   const analysisReady = computed(() => Boolean(
     isPageActive()
     && taskDay.value
@@ -115,81 +85,58 @@ export function useEnergyReportQuery() {
       error.value = '结束日期不能早于开始日期'
       return
     }
-    const { sequence, signal } = beginRequest({ preserveSummary: true })
-    requestRange = `${requestedStart}:${requestedEnd}`
-    loading.value = true
-    error.value = ''
-    try {
-      const rangeRequest = getEnergyRange(requestedStart, requestedEnd, { force, signal })
+    function apply(value: TaskEnergyReport) {
+      taskDay.value = value
+      appliedPeriodStart.value = requestedStart
+      appliedPeriodEnd.value = requestedEnd
+      rangeQueryApplied.value = true
+    }
+    return run(`${requestedStart}:${requestedEnd}`, async signal => {
+      const rangeRequest = getEnergyRange(requestedStart, requestedEnd, {
+        force, signal, onCached: cached => { if (!taskDay.value) apply(cached.task_report) },
+      })
       if (initialSummaryDate) {
         resetSummaryScope(initialSummaryDate)
         loadInitialSummary(false).catch(reportAsyncError)
       }
       const result = await rangeRequest
-      if (!requestIsCurrent(sequence, signal)) return
-      taskDay.value = result.task_report
-      pollTaskReport(result.task_report, async signal => (await getEnergyRange(requestedStart, requestedEnd, { mode: 'poll', signal })).task_report, sequence)
-      appliedPeriodStart.value = requestedStart
-      appliedPeriodEnd.value = requestedEnd
-      rangeQueryApplied.value = true
+      if (signal.aborted) return
+      apply(result.task_report)
+      pollRange(result, requestedStart, requestedEnd, signal)
       await nextTick()
-      if (!requestIsCurrent(sequence, signal)) return
-
+      signal.throwIfAborted()
       if (syncRoute) await syncRouteState()
-    } catch (caught) {
-      const exception = toError(caught)
-      if (exception.name !== 'AbortError' && sequence === requestSequence) error.value = exception.message
-    } finally {
-      if (sequence === requestSequence) {
-        loading.value = false
-        controller = null
-      }
-    }
+    })
   }
 
-  async function loadDefaultRanges(force = false) {
-    const { sequence, signal } = beginRequest()
-    requestRange = ''
-    loading.value = true
-    error.value = ''
-    const selectedDate = periodStart.value
-    if (appliedPeriodStart.value !== selectedDate || appliedPeriodEnd.value !== selectedDate) taskDay.value = null
-    appliedPeriodStart.value = selectedDate
-    appliedPeriodEnd.value = selectedDate
-    resetSummaryScope(selectedDate)
-    rangeQueryApplied.value = false
-
-    const showError = (exception: Error) => {
-      if (exception.name !== 'AbortError' && requestIsCurrent(sequence, signal)) error.value ||= exception.message
-    }
-    const taskRequest = getTaskEnergyDay(selectedDate, { force, signal })
-      .then(async (taskResult) => {
-        if (!requestIsCurrent(sequence, signal)) return
-        taskDay.value = {
-          ...taskResult,
-          period_start: selectedDate,
-          period_end: selectedDate,
-        }
-        pollTaskReport(taskDay.value, async signal => ({ ...await getTaskEnergyDay(selectedDate, { mode: 'poll', signal }),
-          period_start: selectedDate, period_end: selectedDate }), sequence)
-        await nextTick()
-
+  function loadDefaultRanges(force = false) {
+    return run('', async signal => {
+      const selectedDate = periodStart.value
+      if (appliedPeriodStart.value !== selectedDate || appliedPeriodEnd.value !== selectedDate) taskDay.value = null
+      appliedPeriodStart.value = appliedPeriodEnd.value = selectedDate
+      resetSummaryScope(selectedDate)
+      rangeQueryApplied.value = false
+      const period = { period_start: selectedDate, period_end: selectedDate }
+      const taskRequest = getTaskEnergyDay(selectedDate, {
+        force, signal, onCached: cached => { taskDay.value ??= { ...cached, ...period } },
+      }).then(result => {
+        if (signal.aborted) return
+        taskDay.value = { ...result, ...period }
+        void pollReportUpdates(result, taskEnergyDaySource(selectedDate), value => {
+          taskDay.value = { ...value, ...period }
+        }, signal).catch(caught => { if (!signal.aborted) error.value = toError(caught).message })
+      }).catch(caught => {
+        const failure = toError(caught)
+        if (!signal.aborted && failure.name !== 'AbortError') error.value = failure.message
       })
-      .catch(showError)
-    const summaryRequest = loadInitialSummary(force)
-
-    await Promise.allSettled([taskRequest, summaryRequest])
-    if (requestIsCurrent(sequence, signal)) {
-      loading.value = false
-      controller = null
-    }
+      await Promise.all([taskRequest, loadInitialSummary(force)])
+    })
   }
 
   function pause() {
     if (isPageActive()) {
       pageActive.value = false
       cancelReportRequest()
-      loading.value = false
       pauseSummary()
     }
   }
@@ -210,7 +157,7 @@ export function useEnergyReportQuery() {
     const nextChartType = queryChoice(route.query.chart, ['bar_line', 'bar', 'line'], 'bar_line')
     chartType.value = nextChartType
     const routeRangeKey = range ? `${range.start}:${range.end}` : ''
-    if (loading.value && (preserveDraft || requestRange === routeRangeKey)) return true
+    if (loading.value && (preserveDraft || pendingRange.value === routeRangeKey)) return true
     if (loading.value) cancelReportRequest()
 
     if (range) {
@@ -245,35 +192,20 @@ export function useEnergyReportQuery() {
     return rangeQueryApplied.value || range && (dateQueryDirty.value || linkedRange) ? loadRange(true) : loadDefaultRanges(true)
   }
 
-  async function refreshRangeAnalysisReport() {
-    const { sequence, signal } = beginRequest()
-    loading.value = true
-    error.value = ''
-    try {
-      const [rangeResult, summaryResult] = await Promise.all([
-        getEnergyRange(appliedPeriodStart.value, appliedPeriodEnd.value, { force: true, signal }),
-        getEnergyMonthlyRange(
-          summaryPeriodStart.value,
-          summaryPeriodEnd.value,
-          { force: true, signal },
-        ),
+  function refreshRangeAnalysisReport() {
+    const start = appliedPeriodStart.value
+    const end = appliedPeriodEnd.value
+    pauseSummary()
+    return run(`${start}:${end}`, async signal => {
+      const [range, summary] = await Promise.all([
+        getEnergyRange(start, end, { force: true, signal }),
+        getEnergyMonthlyRange(summaryPeriodStart.value, summaryPeriodEnd.value, { force: true, signal }),
       ])
-      if (!requestIsCurrent(sequence, signal)) return
-      taskDay.value = rangeResult.task_report
-      pollTaskReport(rangeResult.task_report, async signal => (await getEnergyRange(appliedPeriodStart.value, appliedPeriodEnd.value,
-        { mode: 'poll', signal })).task_report, sequence)
-      await applyMonthlySummary(summaryResult, true)
-      await nextTick()
-
-    } catch (caught) {
-      const exception = toError(caught)
-      if (exception.name !== 'AbortError' && sequence === requestSequence) error.value = exception.message
-    } finally {
-      if (sequence === requestSequence) {
-        loading.value = false
-        controller = null
-      }
-    }
+      if (signal.aborted) return
+      taskDay.value = range.task_report
+      pollRange(range, start, end, signal)
+      await applyMonthlySummary(summary, true)
+    })
   }
 
   async function refreshAnalysisReport() {

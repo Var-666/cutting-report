@@ -4,7 +4,7 @@ import { NAlert, NButton, NModal } from 'naive-ui'
 import PdmChartTable from './PdmChartTable.vue'
 import PdmFilterBar from './PdmFilterBar.vue'
 import ReportPanelState from '../ReportPanelState.vue'
-import { getPdmReport } from '../../api/pdmStatistics'
+import { getPdmReport, pdmReportSource } from '../../api/pdmStatistics'
 import { pollReportUpdates, type ReportReadMode } from '../../api/reportRequests'
 import ReportDataStatus from '../ReportDataStatus.vue'
 import { usePdmFilterOptions } from '../../composables/usePdmFilterOptions'
@@ -61,7 +61,7 @@ async function query(filters: PdmFilters, mode: ReportReadMode = 'read') {
     visible.value = false
     emit('remember', submitted)
     emit('update', region)
-    void pollReportUpdates(result, () => getPdmReport(submitted, controller.signal, { mode: 'poll' }), value => {
+    void pollReportUpdates(result, pdmReportSource(submitted), value => {
       if (controller === reportController) emit('update', pdmReportRegion(props.region.section, submitted, value, options.value))
     }, controller.signal).catch(caught => {
       if (controller === reportController && !controller.signal.aborted) queryError.value = caught instanceof Error ? caught.message : String(caught)

@@ -5,10 +5,12 @@ import { useAutomationConfiguration } from '../composables/useAutomationConfigur
 import { useAutomationSchedules } from '../composables/useAutomationSchedules'
 import { useAutomationDeliveries } from '../composables/useAutomationDeliveries'
 
-import type { AutomationSchedule, AutomationStatus } from '../types/automation'
+import { useMutation, useQuery } from '@tanstack/vue-query'
+import { queryClient } from '../api/queryClient'
+import type { AutomationSchedule } from '../types/automation'
 
 import { toError } from '../utils/errors'
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { getAutomationStatus, listAutomationSchedules, setAutomationScheduleEnabled } from '../api/automation.ts'
 import { deviceSelection } from '../state/devices.ts'
 import HomeKpiCard from '../components/HomeKpiCard.vue'
@@ -19,18 +21,24 @@ import EmailDeliveryResolution from '../components/EmailDeliveryResolution.vue'
 import { useUnsavedChanges } from '../composables/useUnsavedChanges.ts'
 
 const confirm = useConfirm()
-const status = ref<AutomationStatus | null>(null)
-const schedules = ref<AutomationSchedule[]>([])
+const queryKey = ['automation', 'overview']
+const { data, error: readError, isFetching: loading } = useQuery({
+  queryKey, shallow: true,
+  queryFn: async ({ signal }) => {
+    const [status, schedules] = await Promise.all([getAutomationStatus(signal), listAutomationSchedules(signal)])
+    return { status, schedules: schedules.items }
+  },
+}, queryClient)
+const status = computed(() => data.value?.status)
+const schedules = computed(() => data.value?.schedules ?? [])
 const updatingScheduleIds = reactive(new Set<string>())
 const scheduleSearch = ref('')
 const appliedScheduleSearch = ref('')
 const visibleSchedules = computed(() => schedules.value.filter(item => item.name.toLocaleLowerCase().includes(appliedScheduleSearch.value.toLocaleLowerCase())))
 function searchSchedules() { appliedScheduleSearch.value = scheduleSearch.value.trim() }
 function clearScheduleSearch() { scheduleSearch.value = ''; appliedScheduleSearch.value = '' }
-let loadSequence = 0
 let disposed = false
 const isDisposed = () => disposed
-const loading = ref(false)
 const message = ref('')
 const error = ref('')
 const activePanel = ref<'configuration' | 'schedule' | null>(null)
@@ -90,6 +98,10 @@ async function closePanel() {
   activePanel.value = null
 }
 
+const { mutateAsync: toggle } = useMutation({
+  mutationKey: ['automation', 'toggle'],
+  mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) => setAutomationScheduleEnabled(id, { enabled }),
+}, queryClient)
 async function toggleSchedule(item: AutomationSchedule) {
   const id = item.schedule_id
   if (updatingScheduleIds.has(id)) return
@@ -98,10 +110,12 @@ async function toggleSchedule(item: AutomationSchedule) {
   message.value = ''
   error.value = ''
   try {
-    const saved = await setAutomationScheduleEnabled(id, { enabled })
+    const saved = await toggle({ id, enabled })
     if (isDisposed()) return
-    const current = schedules.value.find(schedule => schedule.schedule_id === id)
-    if (current) Object.assign(current, { enabled: saved.enabled, next_run_at: saved.next_run_at })
+    queryClient.setQueryData(queryKey, (current: typeof data.value) => current && ({
+      ...current, schedules: current.schedules.map(schedule => schedule.schedule_id === id
+        ? { ...schedule, enabled: saved.enabled, next_run_at: saved.next_run_at } : schedule),
+    }))
     message.value = saved.enabled ? '定时任务已恢复' : '定时任务已暂停'
     await loadAll()
   } catch (caught) {
@@ -134,33 +148,18 @@ const deliveryLabels: Record<string, string> = {
 }
 const scheduleLabels: Record<string, string> = { ...deliveryLabels, queued: '等待生成报表' }
 
+watch(schedules, restoreExecutions, { immediate: true })
+watch(readError, exception => { if (exception) error.value = exception.message })
 async function loadAll() {
   if (isDisposed()) return
-  const sequence = ++loadSequence
-  loading.value = true
   error.value = ''
-  try {
-    const [statusData, scheduleData] = await Promise.all([
-      getAutomationStatus(),
-      listAutomationSchedules(),
-      loadDeliveries(),
-    ])
-    if (isDisposed() || sequence !== loadSequence) return
-    status.value = statusData
-    schedules.value = scheduleData.items
-    restoreExecutions(scheduleData.items)
-  } catch (caught) {
-    const exception = toError(caught)
-    if (!isDisposed() && sequence === loadSequence) error.value = exception.message
-  } finally {
-    if (sequence === loadSequence) loading.value = false
-  }
+  await queryClient.cancelQueries({ queryKey })
+  if (!isDisposed()) await Promise.all([queryClient.invalidateQueries({ queryKey }), loadDeliveries()])
 }
 
-onMounted(() => Promise.all([loadConfiguration(), loadAll()]))
+onMounted(() => Promise.all([loadConfiguration(), loadDeliveries()]))
 onBeforeUnmount(() => {
   disposed = true
-  loadSequence += 1
   pauseDeliveries()
 })
 </script>

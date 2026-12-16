@@ -6,9 +6,8 @@ import { toError } from '../utils/errors'
 
 const STATUS_CHECK_TIMEOUT_MS = 30_000
 
-export function useCuttingDispatchStatus({ pageActive, activation, showNotice }: {
+export function useCuttingDispatchStatus({ pageActive, showNotice }: {
   pageActive: Readonly<Ref<boolean>>
-  activation: () => number
   showNotice: (message: string, type: 'error') => void
 }) {
   const dispatchForm = reactive({ machineIp: '' })
@@ -52,25 +51,17 @@ export function useCuttingDispatchStatus({ pageActive, activation, showNotice }:
     else if (!machines.value.some(machine => machine.machine_ip === dispatchForm.machineIp)) dispatchForm.machineIp = ''
   }
 
-  async function loadRuntimeStatus({ signal, force = true }: ReadOptions = {}) {
-    if (!pageActive.value || signal?.aborted) return
+  async function loadRuntimeStatus() {
+    if (!pageActive.value) return
     statusController?.abort()
     const controller = new AbortController()
     statusController = controller
-    const sequence = activation()
-    const isCurrent = () => pageActive.value && sequence === activation() && statusController === controller
-    const cancel = () => controller.abort()
-    signal?.addEventListener('abort', cancel, { once: true })
-    let timedOut = false
-    const didTimeOut = () => timedOut
-    const timer = window.setTimeout(() => {
-      timedOut = true
-      controller.abort()
-    }, STATUS_CHECK_TIMEOUT_MS)
+    const isCurrent = () => pageActive.value && statusController === controller
+    const timer = window.setTimeout(() => controller.abort(), STATUS_CHECK_TIMEOUT_MS)
     statusLoading.value = true
     statusError.value = ''
     try {
-      const data = await getCuttingStatus('push', { signal: controller.signal, force })
+      const data = await getCuttingStatus('push', { signal: controller.signal, force: true })
       if (controller.signal.aborted || !isCurrent()) return
       systemStatus.value = data
       window.clearTimeout(timer)
@@ -78,16 +69,18 @@ export function useCuttingDispatchStatus({ pageActive, activation, showNotice }:
       await loadMachines({ signal: controller.signal })
     } catch (caught) {
       const error = toError(caught)
-      if (signal?.aborted || !isCurrent()) return
-      if (didTimeOut() || error.name !== 'AbortError') {
+      if (!isCurrent()) return
+      // Replaced and paused checks are no longer current. Only the deadline
+      // aborts a check while it still owns the status panel.
+      const timedOut = controller.signal.aborted
+      if (timedOut || error.name !== 'AbortError') {
         systemStatus.value = null
-        statusError.value = didTimeOut()
+        statusError.value = timedOut
           ? '文件派发状态检查超时（30秒），项目目录可继续浏览，请重新检查后再派发。'
           : `文件派发状态检查失败：${error.message}`
       }
     } finally {
       window.clearTimeout(timer)
-      signal?.removeEventListener('abort', cancel)
       if (statusController === controller) {
         statusLoading.value = false
         statusController = null

@@ -3,6 +3,8 @@ import { computed, onBeforeUnmount, shallowRef, watch } from 'vue'
 import { onBeforeRouteUpdate, RouterLink } from 'vue-router'
 import { NAlert, NButton, NDrawer, NDrawerContent, NInput, NSpin, NTag } from 'naive-ui'
 import type { Incident, LogRecord, RelatedOperation } from '../../api/generated/types.gen'
+import { useQuery, useMutation } from '@tanstack/vue-query'
+import { queryClient } from '../../api/queryClient'
 import { operations } from '../../api/operations'
 import { incidentExplanation, incidentLevels, incidentLogQuery, incidentStatus, operationFeature, operationLocation, operationMessage, operationSource, operationStages, roles, stamp, tone, workStatus } from './presentation'
 import { formatChineseDate } from '../../utils/dateDisplay'
@@ -11,17 +13,26 @@ import { deviceSelection } from '../../state/devices'
 
 const { incidentId, log } = defineProps<{ incidentId: string | null; log: LogRecord | null }>()
 const emit = defineEmits<{ close: []; changed: [Incident] }>()
-const incident = shallowRef<Incident | null>(null)
-const related = shallowRef<RelatedOperation | null>(null)
 const note = shallowRef('')
-const error = shallowRef('')
-const relatedError = shallowRef('')
-const loading = shallowRef(false)
-const saving = shallowRef(false)
-const relatedLoading = shallowRef(false)
-const reload = shallowRef(0)
+const copyError = shallowRef('')
 let disposed = false
 onBeforeUnmount(() => { disposed = true })
+const incidentKey = computed(() => ['operations', 'incident', incidentId])
+const { data: incident, isFetching: loading, error: loadError, refetch: reload } = useQuery({
+  queryKey: incidentKey, enabled: () => !!incidentId,
+  queryFn: ({ signal }) => operations.incident(incidentId!, signal),
+}, queryClient)
+const { mutate, isPending: saving, error: saveError, reset } = useMutation({
+  mutationFn: (id: string) => operations.acknowledge(id, { note: note.value.trim() || null }),
+  onSuccess(updated, id) {
+    if (disposed || incidentId !== id) return
+    queryClient.setQueryData(incidentKey.value, updated)
+    note.value = ''
+    emit('changed', updated)
+  },
+}, queryClient)
+const error = computed(() => copyError.value || saveError.value?.message || loadError.value?.message)
+watch(() => [incidentId, log?.id], () => { note.value = ''; copyError.value = ''; reset() })
 const visible = computed(() => !!(incidentId || log))
 const dirty = computed(() => visible.value && Boolean(note.value))
 const canDiscard = useUnsavedChanges(dirty, '离开将丢弃尚未提交的异常确认备注。', saving)
@@ -59,53 +70,18 @@ function isRelatedKind(kind: string): kind is RelatedOperation['kind'] {
   return ['reports', 'background', 'automation', 'email', 'database-monitor', 'dispatch'].includes(kind)
 }
 
-watch(() => [incidentId, log?.id, reload.value], async (_, __, onCleanup) => {
-  incident.value = null
-  note.value = ''
-  error.value = ''
-  loading.value = !!incidentId
-  const controller = new AbortController()
-  onCleanup(() => controller.abort())
-  if (!incidentId) return
-  try {
-    const item = await operations.incident(incidentId, controller.signal)
-    if (!controller.signal.aborted) incident.value = item
-  }
-  catch (caught) { if (!controller.signal.aborted) error.value = String(caught) }
-  finally { if (!controller.signal.aborted) loading.value = false }
-}, { immediate: true })
-
-watch(linkedRecord, async (link, _, onCleanup) => {
-  related.value = null
-  relatedError.value = ''
-  relatedLoading.value = !!link
-  if (!link) return
-  const controller = new AbortController()
-  onCleanup(() => controller.abort())
-  try {
-    const item = await operations.related(link.kind, link.id, controller.signal)
-    if (!controller.signal.aborted) related.value = item
-  }
-  catch (caught) { if (!controller.signal.aborted) relatedError.value = String(caught) }
-  finally { if (!controller.signal.aborted) relatedLoading.value = false }
-}, { immediate: true })
+const { data: related, isFetching: relatedLoading, error: relatedError } = useQuery({
+  queryKey: ['operations', 'related', linkedRecord], enabled: () => !!linkedRecord.value,
+  queryFn: ({ signal }) => {
+    const { kind, id } = linkedRecord.value!
+    return operations.related(kind, id, signal)
+  },
+}, queryClient)
 
 const logLink = computed(() => incident.value ? incidentLogQuery(incident.value) : {})
 
-async function acknowledge() {
-  if (!incidentId || saving.value) return
-  const id = incidentId
-  saving.value = true
-  error.value = ''
-  try {
-    const updated = await operations.acknowledge(id, { note: note.value.trim() || null })
-    if (disposed || incidentId !== id) return
-    incident.value = updated
-    note.value = ''
-    emit('changed', updated)
-  } catch (caught) {
-    if (!disposed && incidentId === id) error.value = String(caught)
-  } finally { if (!disposed) saving.value = false }
+function acknowledge() {
+  if (incidentId && !saving.value) mutate(incidentId)
 }
 
 async function copyLog() {
@@ -113,14 +89,14 @@ async function copyLog() {
   try {
     await navigator.clipboard.writeText(JSON.stringify(log, null, 2))
     globalThis.window.$message?.success('日志已复制')
-  } catch { error.value = '复制失败，可展开结构化字段后手动复制。' }
+  } catch { copyError.value = '复制失败，可展开结构化字段后手动复制。' }
 }
 </script>
 
 <template>
   <NDrawer :show="visible" width="min(560px, 100vw)" :mask-closable="!dirty && !saving" :close-on-esc="!saving" @update:show="value => { if (!value) close() }">
     <NDrawerContent :title="incidentId ? '异常事件详情' : '运行日志详情'" :closable="!saving">
-      <NAlert v-if="error" type="error" class="mb-inset">{{ error }} <NButton v-if="incidentId && !incident && !loading" text @click="reload++">重新读取</NButton></NAlert>
+      <NAlert v-if="error" type="error" class="mb-inset">{{ error }} <NButton v-if="incidentId && !incident && !loading" text @click="reload()">重新读取</NButton></NAlert>
       <NSpin :show="loading">
         <template v-if="record">
           <div class="headline">
@@ -155,7 +131,7 @@ async function copyLog() {
           <section v-if="linkedRecord">
             <h4>关联业务记录</h4>
             <p v-if="relatedLoading" role="status">正在读取关联记录</p>
-            <NAlert v-else-if="relatedError" type="warning">{{ relatedError }}</NAlert>
+            <NAlert v-else-if="relatedError" type="warning">{{ relatedError.message }}</NAlert>
             <dl v-else-if="related" class="details">
               <dt>处理状态</dt><dd>{{ workStatus[related.status] || '其他状态（见技术详情）' }}</dd>
               <dt v-if="related.stage">处理内容</dt><dd v-if="related.stage">{{ operationStages[related.stage] || '其他处理环节（见技术详情）' }}</dd>

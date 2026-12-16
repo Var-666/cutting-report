@@ -13,7 +13,7 @@ import { cuttingLine, deferred } from './type-fixtures'
 const requests: { url: URL; signal: AbortSignal }[] = []
 const readSummary = vi.fn<() => Response | Promise<Response>>()
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
   setDeviceCatalog({ default_device_id: 'Cutter01', items: [cuttingLine('Cutter01')] })
   readSummary.mockReset()
   requests.length = 0

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useReportLifecycle } from '../composables/useReportLifecycle'
+import AppDatePicker from '../components/AppDatePicker.vue'
 import { NModal, NTag } from 'naive-ui'
 import AppReportTable from '../components/AppReportTable.vue'
 import WorkshopCorrectionDialog from '../components/workshop/WorkshopCorrectionDialog.vue'
@@ -13,7 +15,7 @@ import type { User } from '../types/auth'
 import type { WorkshopTask } from '../types/reports'
 import type { WorkshopAnalysisScope } from '../api/generated/types.gen'
 
-import { computed, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import AnalysisPanel from '../components/AnalysisPanel.vue'
 import AppIcon from '../components/AppIcon.vue'
@@ -22,13 +24,14 @@ import ReportDataStatus from '../components/ReportDataStatus.vue'
 import ReportFeedback from '../components/ReportFeedback.vue'
 import ReportTrendPanel from '../components/ReportTrendPanel.vue'
 import StandardReportQuery from '../components/StandardReportQuery.vue'
-import WorkshopStructureCharts from '../components/WorkshopStructureCharts.vue'
 import { taskProductionDate } from '../api/reportDates.ts'
 import { formatChineseDate, formatChineseDateTime as time } from '../utils/dateDisplay.ts'
 import { useUnsavedChanges } from '../composables/useUnsavedChanges'
 import { registerDeviceSwitchGuard } from '../api/deviceContext.ts'
 import { useWorkshopReportData } from '../composables/useWorkshopReportData'
 import { queryDateRange } from '../utils/reportRouteState'
+
+const WorkshopStructureCharts = defineAsyncComponent(() => import('../components/WorkshopStructureCharts.vue'))
 
 const props = defineProps({
   exporting: Boolean,
@@ -46,6 +49,7 @@ const {
   mode: () => props.mode,
   beforeApply: () => clearSelectedTasks(),
   onRows: rows => reconcileVisibleTaskSelection(rows),
+  workerBusy: () => batchConfirmation.visible || batchConfirmation.saving || correction.visible,
   onWorkerRefreshed: () => emit('refreshed'),
 })
 const workshopScope = computed<WorkshopAnalysisScope>(() => ({
@@ -112,32 +116,6 @@ const analysisReady = computed(() => Boolean(
   && result.value.report.period_end === appliedRouteState.endDate
   && !loading.value
 ))
-let refreshTimer: number | null = null
-function stopRefreshTimer() {
-  if (!refreshTimer) return
-  window.clearTimeout(refreshTimer)
-  refreshTimer = null
-}
-
-function startRefreshTimer() {
-  if (!pageActive.value || !isWorker.value || refreshTimer) return
-  refreshTimer = window.setTimeout(async () => {
-    refreshTimer = null
-    if (
-      pageActive.value
-      && document.visibilityState === 'visible'
-      && result.value.report
-      && !loading.value
-      && !batchConfirmation.visible
-      && !batchConfirmation.saving
-      && !correction.visible
-    ) {
-      await load(result.value.page, { silent: true, ensureReport: false, force: true })
-    }
-    startRefreshTimer()
-  }, 5000)
-}
-
 watch(() => [filters.reportDate, filters.startDate, filters.endDate], () => {
   if (restoringRouteState.value) return
   filters.projectName = ''
@@ -177,25 +155,17 @@ function exportReport(format: ExportFormat) {
 }
 
 function pausePage() {
-  if (!pauseReport()) return
+  pauseReport()
   exportOpen.value = false
-  stopRefreshTimer()
   closeCorrection()
   closeBatchConfirmation()
   pauseFeedback()
 }
 
-onMounted(async () => {
-  await mountReport()
-  startRefreshTimer()
-})
-onActivated(() => {
-  pageActive.value = true
-  startRefreshTimer()
+onMounted(mountReport)
+useReportLifecycle(pageActive, () => {
   return resumeReport(!batchConfirmation.visible && !batchConfirmation.saving)
-})
-onDeactivated(pausePage)
-onUnmounted(pausePage)
+}, pausePage)
 
 const taskTableColumns = computed(() => [
   ...(isWorker.value ? [{ key: 'c0', title: '', width: 48, align: 'center' as const, fixed: 'left' as const, ellipsis: false }] : []),

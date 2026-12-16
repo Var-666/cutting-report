@@ -9,6 +9,7 @@ import { reportCache } from '../src/api/reportCache'
 import { offsetReportDate, reportToday } from '../src/api/reportDates'
 import AppDatePicker from '../src/components/AppDatePicker.vue'
 import AppSelect from '../src/components/AppSelect.vue'
+import AdminPageView from '../src/layouts/AdminPageView.vue'
 import ProfileCuttingReportView from '../src/views/ProfileCuttingReportView.vue'
 import { stubTableLayout } from './table-layout-fixture.mjs'
 
@@ -16,6 +17,7 @@ enableAutoUnmount(afterEach)
 afterEach(() => {
   reportCache.clear()
   resetDeviceContext()
+  Reflect.deleteProperty(Element.prototype, 'scrollTo')
 })
 
 test('queries the selected device and date, pages through lots, and keeps the last report on error', async () => {
@@ -25,6 +27,7 @@ test('queries the selected device and date, pages through lots, and keeps the la
   }
   setDeviceCatalog({ default_device_id: line.id, items: [line] })
   stubTableLayout()
+  Object.defineProperty(Element.prototype, 'scrollTo', { configurable: true, value: vi.fn() })
   const requests: URLSearchParams[] = []
   const monthlyRequests: URLSearchParams[] = []
   const analysisRequests: unknown[] = []
@@ -93,10 +96,11 @@ test('queries the selected device and date, pages through lots, and keeps the la
     } })
   })
   const router = createRouter({ history: createMemoryHistory(),
-    routes: [{ path: '/', component: ProfileCuttingReportView },
+    routes: [{ path: '/', name: 'profile-cutting-report', component: ProfileCuttingReportView },
       { path: '/admin/settings/model-usage', name: 'model-usage', component: { template: '<div />' } }] })
   await router.push('/')
-  const wrapper = mount(ProfileCuttingReportView, {
+  const wrapper = mount(AdminPageView, {
+    props: { ready: true, deviceId: line.id, devicePage: true, transitionName: '' },
     attachTo: document.body,
     global: { plugins: [createPinia(), router], components: { AppDatePicker, AppSelect },
       stubs: { teleport: true, ReportChart: true } },
@@ -198,4 +202,23 @@ test('queries the selected device and date, pages through lots, and keeps the la
   expect(requests.at(-1)?.get('task_status')).toBe('active')
   expect(router.currentRoute.value.query.task_status).toBe('active')
   expect(requests.at(-1)?.get('page')).toBe('1')
+
+  const current = router.currentRoute.value.fullPath
+  const counts = () => [requests.length, monthlyRequests.length, analysisRequests.length]
+  const before = counts()
+  await router.push('/admin/settings/model-usage')
+  await flushPromises()
+  expect(wrapper.find('.report-kpi-grid').exists()).toBe(false)
+  await router.push(current)
+  await flushPromises()
+  expect(wrapper.get('.report-kpi-grid').findAll('.home-kpi')).toHaveLength(4)
+  expect(counts()).toEqual(before)
+  await router.push('/admin/settings/model-usage')
+  reportCache.clear()
+  await router.push(current)
+  await flushPromises()
+  expect(requests).toHaveLength(before[0] + 1)
+  expect(monthlyRequests).toHaveLength(before[1] + 1)
+  expect(requests.at(-1)?.has('refresh')).toBe(false)
+  expect(requests.at(-1)?.get('task_status')).toBe('active')
 })

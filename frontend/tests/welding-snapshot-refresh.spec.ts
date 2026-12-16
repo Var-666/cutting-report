@@ -8,12 +8,12 @@ import { deferred } from './type-fixtures'
 import { createReport, data, dates, getWeeklyReport, getWeldingMonths, getWeldingWorkpieces, listReports, open, pendingData } from './welding-workflow-fixtures'
 
 test('replaces a retained snapshot in a background read without submitting filter drafts', async () => {
-  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
   getWeldingWorkpieces.mockImplementationOnce(async (_kind, query) => pendingData(query, '当前快照'))
     .mockImplementationOnce(async (_kind, query) => data(query, '后台完成', { total: 36 }))
   const page = await open({ ...dates, device_no: '1' })
   expect(page.wrapper.text()).toContain('设备 1')
-  expect(page.wrapper.get('.welding-results').text()).toContain('正在更新')
+  expect(page.wrapper.get('.welding-results').find('.report-trend-panel__activity').exists()).toBe(false)
   expect(page.wrapper.get('.welding-results .app-report-table').attributes('aria-busy')).toBe('false')
   await page.select('设备', 2)
   await vi.advanceTimersByTimeAsync(5000)
@@ -27,7 +27,7 @@ test('replaces a retained snapshot in a background read without submitting filte
 })
 
 test('a new filter cancels the old snapshot poll, and the report stops checking at its cap', { timeout: 30000 }, async () => {
-  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
   let snapshot: ReturnType<typeof pendingData> | undefined
   const oldReply = deferred<ReturnType<typeof data>>()
   let oldQuery: WeldingQuery | undefined

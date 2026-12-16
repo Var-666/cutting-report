@@ -1,19 +1,20 @@
-import { computed, nextTick, reactive, readonly, ref, watch } from 'vue'
+import { computed, nextTick, reactive, readonly, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { reportAsyncError } from '../api/browserObservations'
-import { generateWorkshopDailyReport, getLatestWorkshopProductionDate, listWorkshopRangeTasks, listWorkshopTasks } from '../api/cutting'
+import { generateWorkshopDailyReport, getLatestWorkshopProductionDate, workshopTaskSource, workshopRangeSource } from '../api/cutting'
 import { getDeviceId } from '../api/deviceContext'
 import { reportToday } from '../api/reportDates'
-import { pollReportUpdates } from '../api/reportRequests'
+import { useReportSeries } from './useReportSeries'
 import type { WorkshopResult, WorkshopTask } from '../types/reports'
 import { toError } from '../utils/errors'
-import { mergeOwnedQuery, queryChoice, queryDateRange, queryPositiveInteger, queryText, sameRouteQuery } from '../utils/reportRouteState'
+import { mergeOwnedQuery, queryChoice, queryDateRange, queryText, sameRouteQuery, workshopReportQuery } from '../utils/reportRouteState'
 import { useDeviceSwitchQuery } from './useDeviceSwitchQuery'
 
 interface WorkshopReportDataOptions {
   mode: () => string
   beforeApply: () => void
   onRows: (rows: WorkshopTask[]) => void
+  workerBusy: () => boolean
   onWorkerRefreshed: () => void
 }
 
@@ -24,8 +25,11 @@ export function useWorkshopReportData(options: WorkshopReportDataOptions) {
   const pageSize = 10
   const filters = reactive({ reportDate: today, startDate: today, endDate: today, projectName: '', taskId: '', confirmationStatus: 'all' })
   const appliedRouteState = reactive({ startDate: today, endDate: today, projectName: '', taskId: '', confirmationStatus: 'all', page: 1, defaultView: true })
-  const result = ref<WorkshopResult>({ analysis_source_version: '', report: null, items: [], total: 0, page: 1, page_size: pageSize, project_names: [], confirmed_count: 0, worker_summaries: [], duration_distribution: [], status_distribution: [], top_cut_length_tasks: [] })
-  const loading = ref(false)
+  const emptyResult = (): WorkshopResult => ({ analysis_source_version: '', report: null, items: [], total: 0, page: 1, page_size: pageSize, project_names: [], confirmed_count: 0, worker_summaries: [], duration_distribution: [], status_distribution: [], top_cut_length_tasks: [] })
+  const result = shallowRef(emptyResult())
+  const phase = ref<'reading' | 'background' | 'syncing'>()
+  const loading = computed(() => phase.value === 'reading' || phase.value === 'syncing')
+  const requestPending = computed(() => phase.value === 'reading' || phase.value === 'background')
   const error = ref('')
   const pageActive = ref(true)
   const defaultReportView = ref(true)
@@ -35,12 +39,9 @@ export function useWorkshopReportData(options: WorkshopReportDataOptions) {
     filters.startDate !== appliedRouteState.startDate || filters.endDate !== appliedRouteState.endDate
   ))
 
-  let statisticsPollController: AbortController | null = null
   let requestController: AbortController | null = null
-  let requestSequence = 0
   let routeStateReady = false
   const restoringRouteState = ref(false)
-  let requestPending = false
   let retryFailedLoad: (() => Promise<void>) | null = null
 
   const routeQueryKeys = ['start', 'end', 'project', 'confirmation', 'page', 'chart', 'task', 'task_line']
@@ -80,23 +81,40 @@ export function useWorkshopReportData(options: WorkshopReportDataOptions) {
     if (routeStateReady && pageActive.value && !sameRouteQuery(query, route.query)) await router.push({ query })
   }
 
-  function beginRequest() {
+  function beginRequest(silent = false) {
     requestController?.abort()
-    statisticsPollController?.abort()
-    statisticsPollController = null
     requestController = new AbortController()
-    requestPending = true
-    return { sequence: ++requestSequence, signal: requestController.signal }
+    phase.value = silent ? 'background' : 'reading'
+    return requestController.signal
   }
 
   function clearReport() {
-    result.value = { analysis_source_version: '', report: null, items: [], total: 0, page: 1, page_size: pageSize, project_names: [], confirmed_count: 0, worker_summaries: [], duration_distribution: [], status_distribution: [], top_cut_length_tasks: [] }
+    result.value = emptyResult()
   }
 
   function appliedTaskFilters() {
     const { startDate, endDate, taskId, projectName, confirmationStatus } = appliedRouteState
     return { ...filters, startDate, endDate, taskId, projectName, confirmationStatus }
   }
+
+  const range = shallowRef<ReturnType<typeof workshopRangeSource>>()
+  const tasks = useReportSeries<WorkshopResult>(
+    () => range.value ?? { key: ['workshop', 'inactive'], source: '', lineId: '' },
+    () => 0, () => !!range.value && pageActive.value,
+    isWorker.value ? computed(() => result.value.report && !loading.value && !options.workerBusy() ? 5000 : false) : undefined,
+  )
+  watch([tasks.data, tasks.error], ([data, message]) => {
+    if (!range.value || !pageActive.value || requestPending.value || tasks.loading.value) return
+    if (message) {
+      if (isWorker.value) return
+      error.value = message
+      retryFailedLoad = () => load(result.value.page, { force: true, useAppliedFilters: true })
+    } else if (data && data !== result.value) {
+      result.value = data
+      options.onRows(data.items)
+      if (isWorker.value) options.onWorkerRefreshed()
+    }
+  })
 
   async function load(page = 1, { silent = false, ensureReport = true, force = false, syncRoute = false, useAppliedFilters = false,
     scope = undefined as typeof filters | undefined, defaultView = undefined as boolean | undefined } = {}) {
@@ -107,11 +125,10 @@ export function useWorkshopReportData(options: WorkshopReportDataOptions) {
       error.value = '结束日期不能早于开始日期'
       return
     }
-    const { sequence, signal } = beginRequest()
-    const isCurrent = () => pageActive.value && !signal.aborted && sequence === requestSequence
+    const signal = beginRequest(silent)
+    const isCurrent = () => pageActive.value && !signal.aborted
       && (!isWorker.value || submitted.reportDate === filters.reportDate)
     if (!silent) {
-      loading.value = true
       error.value = ''
       retryFailedLoad = null
     }
@@ -123,18 +140,7 @@ export function useWorkshopReportData(options: WorkshopReportDataOptions) {
         page,
         pageSize: result.value.page_size,
       }
-      let data = isWorker.value
-        ? await listWorkshopTasks(query, { force, signal })
-        : await listWorkshopRangeTasks(query, { force, signal })
-      if (isWorker.value && ensureReport) {
-        if (!isCurrent()) return
-        if (data.report) savedWorkerResult = data
-        await generateWorkshopDailyReport(query.reportDate, { signal })
-        if (!isCurrent()) return
-        data = await listWorkshopTasks(query, { force: true, signal })
-      }
-      if (isCurrent()) {
-        requestPending = false
+      const applyRows = (data: WorkshopResult) => {
         result.value = data
         if (!isWorker.value) {
           filters.taskId = query.taskId
@@ -149,26 +155,35 @@ export function useWorkshopReportData(options: WorkshopReportDataOptions) {
           })
         }
         options.onRows(data.items)
-        if (!isWorker.value && data.meta?.report_data.refreshing) {
-          const pollController = new AbortController()
-          statisticsPollController = pollController
-          void pollReportUpdates(data, () => listWorkshopRangeTasks(query, { mode: 'poll', signal: pollController.signal }), updated => {
-            if (pageActive.value && !pollController.signal.aborted && sequence === requestSequence) {
-              result.value = updated
-              options.onRows(updated.items)
-            }
-          }, pollController.signal).catch(caught => {
-            if (pageActive.value && !pollController.signal.aborted && sequence === requestSequence) {
-              retryFailedLoad = () => load(data.page, { force: true, useAppliedFilters: true })
-              error.value = toError(caught).message
-            }
-          }).finally(() => { if (statisticsPollController === pollController) statisticsPollController = null })
-        }
+      }
+      const next = isWorker.value ? workshopTaskSource(query) : workshopRangeSource(query)
+      const same = next.source === range.value?.source && next.lineId === range.value.lineId
+      if (!same) range.value = next
+      await nextTick()
+      if (!isCurrent()) return
+      if (!isWorker.value && tasks.loading.value && tasks.data.value && !result.value.meta && !result.value.items.length) applyRows(tasks.data.value)
+      if (force && same && !isWorker.value) await tasks.retry()
+      else if (force || tasks.loading.value || tasks.isStale.value) await tasks.refetch({ cancelRefetch: false })
+      if (!isCurrent()) return
+      if (tasks.error.value) throw new Error(tasks.error.value)
+      let data = tasks.data.value
+      if (!data) return
+      if (isWorker.value && ensureReport) {
+        if (data.report) savedWorkerResult = data
+        await generateWorkshopDailyReport(query.reportDate, { signal })
+        if (!isCurrent()) return
+        const refreshed = await tasks.refetch({ throwOnError: true })
+        if (!refreshed.data) return
+        data = refreshed.data.value
+      }
+      if (isCurrent()) {
+        phase.value = silent ? undefined : 'syncing'
+        if (!silent || data !== result.value) applyRows(data)
         if (syncRoute) await syncRouteState()
       }
     } catch (caught) {
       const exception = toError(caught)
-      if (exception.name !== 'AbortError' && isCurrent() && !silent) {
+      if (exception.name !== 'AbortError' && isCurrent() && (!silent || !isWorker.value)) {
         if (savedWorkerResult) {
           result.value = savedWorkerResult
           options.onRows(savedWorkerResult.items)
@@ -177,11 +192,9 @@ export function useWorkshopReportData(options: WorkshopReportDataOptions) {
         error.value = savedWorkerResult ? `已显示保存的日报。刷新失败：${exception.message}` : exception.message
       }
     } finally {
-      if (sequence === requestSequence) {
-        requestPending = false
-        if (!silent) loading.value = false
-        requestController = null
-        if (isWorker.value && pageActive.value && !signal.aborted) options.onWorkerRefreshed()
+      if (!signal.aborted) {
+        phase.value = undefined
+        if (isWorker.value && pageActive.value) options.onWorkerRefreshed()
       }
     }
   }
@@ -217,17 +230,7 @@ export function useWorkshopReportData(options: WorkshopReportDataOptions) {
     return load(page, { syncRoute: !isWorker.value, useAppliedFilters: !isWorker.value })
   }
 
-  function requestedRouteState() {
-    const range = queryDateRange(route.query)
-    return {
-      range,
-      chartType: queryChoice(route.query.chart, ['bar_line', 'bar', 'line', 'area'], 'bar_line'),
-      taskId: range && queryText(route.query.task_line) === getDeviceId() ? queryText(route.query.task).trim() : '',
-      projectName: range ? queryText(route.query.project).trim() : '',
-      confirmationStatus: range ? queryChoice(route.query.confirmation, ['all', 'unconfirmed', 'confirmed'], 'all') : 'all',
-      page: range ? queryPositiveInteger(route.query.page) : 1,
-    }
-  }
+  const requestedRouteState = () => workshopReportQuery(route.query, getDeviceId())
 
   async function applyRequestedRouteState(state: ReturnType<typeof requestedRouteState>) {
     restoringRouteState.value = true
@@ -246,15 +249,15 @@ export function useWorkshopReportData(options: WorkshopReportDataOptions) {
 
   async function initializeReport({ restoreQuery = false } = {}) {
     const requested = restoreQuery ? requestedRouteState() : null
-    const { sequence, signal } = beginRequest()
-    loading.value = true
+    const signal = beginRequest()
+    const current = () => !signal.aborted && pageActive.value
     error.value = ''
     try {
       const selectedDate = reportToday()
       const reportDate = isWorker.value
         ? (await getLatestWorkshopProductionDate(selectedDate, { signal })).report_date
         : selectedDate
-      if (!pageActive.value || signal.aborted || sequence !== requestSequence) return
+      if (!current()) return
       if (reportDate) {
         if (!isWorker.value && (filters.startDate !== reportDate || filters.endDate !== reportDate)) clearReport()
         filters.reportDate = reportDate
@@ -269,14 +272,15 @@ export function useWorkshopReportData(options: WorkshopReportDataOptions) {
       defaultReportView.value = true
     } catch (caught) {
       const exception = toError(caught)
-      if (exception.name !== 'AbortError' && sequence === requestSequence) error.value = exception.message
+      if (exception.name !== 'AbortError' && !signal.aborted) error.value = exception.message
     }
-    if (!pageActive.value || signal.aborted || sequence !== requestSequence) return
+    if (!current()) return
     if (requested?.range) {
       await applyRequestedRouteState(requested)
       defaultReportView.value = false
     }
-    await load(requested?.page || 1, { force: false })
+    if (isWorker.value) await nextTick()
+    if (current()) await load(requested?.page || 1, { force: false })
   }
 
   async function restoreRouteState() {
@@ -310,14 +314,14 @@ export function useWorkshopReportData(options: WorkshopReportDataOptions) {
   }
 
   function cancelPendingRead() {
-    requestSequence += 1
+    range.value = undefined
     requestController?.abort()
     requestController = null
-    requestPending = false
-    loading.value = false
+    phase.value = undefined
   }
 
   function resetWorkerReport() {
+    range.value = undefined
     clearReport()
     error.value = ''
     retryFailedLoad = null
@@ -337,20 +341,11 @@ export function useWorkshopReportData(options: WorkshopReportDataOptions) {
     if (isWorker.value && result.value.report && !loading.value && mayRefreshWorker) {
       load(result.value.page, { silent: true, ensureReport: false, force: true }).catch(reportAsyncError)
     } else if (!isWorker.value && routeStateReady && result.value.report && !loading.value) {
-      if (defaultReportView.value && !dateQueryDirty.value
+      if (defaultReportView.value && appliedRouteState.startDate !== reportToday() && !dateQueryDirty.value
           && filters.projectName === appliedRouteState.projectName
           && filters.confirmationStatus === appliedRouteState.confirmationStatus) initializeReport().catch(reportAsyncError)
-      else load(result.value.page, { ensureReport: false, useAppliedFilters: true }).catch(reportAsyncError)
+      else load(result.value.page, { silent: !error.value, ensureReport: false, useAppliedFilters: true }).catch(reportAsyncError)
     }
-  }
-
-  function pauseReport() {
-    statisticsPollController?.abort()
-    statisticsPollController = null
-    if (!pageActive.value) return false
-    pageActive.value = false
-    cancelPendingRead()
-    return true
   }
 
   watch(() => route.query, async (query, previous) => {
@@ -359,7 +354,7 @@ export function useWorkshopReportData(options: WorkshopReportDataOptions) {
       chartType.value = requestedRouteState().chartType
       return
     }
-    if (requestPending) cancelPendingRead()
+    if (requestPending.value) cancelPendingRead()
     await restoreRouteState()
   }, { deep: true })
 
@@ -367,6 +362,6 @@ export function useWorkshopReportData(options: WorkshopReportDataOptions) {
     isWorker, filters, appliedRouteState, result, loading, error, pageActive, chartType, dateQueryDirty,
     restoringRouteState: readonly(restoringRouteState),
     load, refreshAnalysisReport, applyTaskFilters, clearTaskLocation, retryReport, changePage, changeChartType,
-    resetWorkerReport, mountReport, resumeReport, pauseReport,
+    resetWorkerReport, mountReport, resumeReport, pauseReport: cancelPendingRead,
   }
 }

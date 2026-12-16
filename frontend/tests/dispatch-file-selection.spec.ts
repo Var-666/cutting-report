@@ -12,7 +12,7 @@ import { reportCache } from '../src/api/reportCache'
 const originalFetch = globalThis.fetch
 afterEach(() => {
   globalThis.fetch = originalFetch
-  reportCache.invalidate('cutting:')
+  reportCache.invalidate('cutting')
 })
 
 type FileQuery = Required<Pick<Parameters<typeof listCuttingFiles>[0], 'projectId' | 'catalogId' | 'keyword' | 'fileFormat' | 'page' | 'pageSize'>>

@@ -21,6 +21,8 @@ function rememberDevice(id: string | null) {
     }
   }
 }
+let contextGeneration = 0
+export const getContextGeneration = () => contextGeneration
 let rememberedId = storedDeviceId()
 let defaultDeviceId = ''
 let selectedId = rememberedId || defaultDeviceId
@@ -46,7 +48,7 @@ export function selectDevice(id: string) {
   rememberDevice(id)
   notify()
 }
-export function resetDeviceContext() { rememberDevice(null); rememberedId = ''; defaultDeviceId = ''; selectedId = defaultDeviceId; catalog = []; switchQueries.clear(); switchGuards.clear(); notify() }
+export function resetDeviceContext() { contextGeneration++; rememberDevice(null); rememberedId = ''; defaultDeviceId = ''; selectedId = defaultDeviceId; catalog = []; switchQueries.clear(); switchGuards.clear(); notify() }
 export function deviceUrl(url: string, deviceId = selectedId) {
   if (!/^\/api\/v1\/(workshop|leadership-report|equipment-report|energy-report|analysis|options|projects|ships|reports|alarms)(?:[/?]|$)|^\/api\/v1\/database\/preview(?:[?]|$)/.test(url)) return url
   const [path, query = ''] = url.split('?')

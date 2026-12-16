@@ -9,6 +9,7 @@ import { init, use } from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
 import ReportTrendPanel from '../components/ReportTrendPanel.vue'
 import { createReportChartGrid } from '../utils/reportChartTheme'
+import { useReportChartResize } from './useReportChartResize'
 import { useReportChartTheme } from './useReportChartTheme'
 
 export function useEnergyReportCharts({ taskDay, monthlyReport, taskChartRows, summaryChartRows, units, format, chartType, pageActive }: {
@@ -27,8 +28,10 @@ export function useEnergyReportCharts({ taskDay, monthlyReport, taskChartRows, s
   const periodPanel = ref<InstanceType<typeof ReportTrendPanel> | null>(null)
   let taskChart: ECharts | null = null
   let periodChart: ECharts | null = null
-  let resizeListening = false
-  let chartResizeObserver: ResizeObserver | undefined
+  const resize = useReportChartResize(
+    () => [taskPanel.value?.getChartElement(), periodPanel.value?.getChartElement()],
+    () => pageActive.value ? [taskChart, periodChart] : [],
+  )
 
   function chartValue(value: unknown) {
     if (value === null || value === undefined || !Number.isFinite(Number(value))) return null
@@ -55,11 +58,11 @@ export function useEnergyReportCharts({ taskDay, monthlyReport, taskChartRows, s
     }
   }
 
-  function renderCharts({ summary: renderSummary = true } = {}) {
+  function renderCharts({ task = true, summary: renderSummary = true } = {}) {
     if (!pageActive.value) return
     const taskChartElement = taskPanel.value?.getChartElement()
     const periodChartElement = periodPanel.value?.getChartElement()
-    if (taskChartElement && taskDay.value) {
+    if (task && taskChartElement && taskDay.value) {
       taskChart ||= init(taskChartElement, chartTheme.darkMode.value ? 'dark' : undefined)
       const rows = taskChartRows.value.map((row) => ({ electricity: row.electricity_consumption, gas: row.gas_consumption }))
       const labels = taskChartRows.value.map((row) => `${String(row.production_time || '').slice(5, 16).replace('T', ' ')} ${row.segment_name || ''}`)
@@ -73,8 +76,6 @@ export function useEnergyReportCharts({ taskDay, monthlyReport, taskChartRows, s
     }
   }
 
-  function resizeCharts() { if (pageActive.value) { taskChart?.resize(); periodChart?.resize() } }
-
   function disposeCharts() {
     taskChart?.dispose()
     periodChart?.dispose()
@@ -82,26 +83,7 @@ export function useEnergyReportCharts({ taskDay, monthlyReport, taskChartRows, s
     periodChart = null
   }
 
-  function startResizeListening() {
-    if (resizeListening) return
-    resizeListening = true
-    window.addEventListener('resize', resizeCharts)
-    chartResizeObserver = new ResizeObserver(resizeCharts)
-    for (const panel of [taskPanel, periodPanel]) {
-      const element = panel.value?.getChartElement()
-      if (element) chartResizeObserver.observe(element)
-    }
-  }
-
-  function stopResizeListening() {
-    if (!resizeListening) return
-    resizeListening = false
-    window.removeEventListener('resize', resizeCharts)
-    chartResizeObserver?.disconnect()
-    chartResizeObserver = undefined
-  }
-
   function chartsMissing() { return !taskChart || Boolean(monthlyReport.value && !periodChart) }
 
-  return { taskPanel, periodPanel, renderCharts, resizeCharts, disposeCharts, startResizeListening, stopResizeListening, chartsMissing }
+  return { taskPanel, periodPanel, renderCharts, disposeCharts, ...resize, chartsMissing }
 }

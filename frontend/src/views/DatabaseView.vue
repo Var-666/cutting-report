@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import { reportAsyncError } from '../api/browserObservations.ts'
+import { useQuery } from '@tanstack/vue-query'
+import { queryClient } from '../api/queryClient'
 
-import type { ConnectionTestResult, DatabaseConfiguration, DatabaseSource, DatabaseStatus, SaveResult, SqlConnection, WeldingConnection } from '../types/configuration'
+import type { ConnectionTestResult, DatabaseConfiguration, DatabaseSource, SaveResult, SqlConnection, WeldingConnection } from '../types/configuration'
 
 import { toError } from '../utils/errors'
 import { getProductionLines, saveProductionLines } from '../api/devices'
-import { setDeviceCatalog } from '../api/deviceContext'
+import { getDeviceId, setDeviceCatalog } from '../api/deviceContext'
 import { useConfirm } from '../composables/useConfirm'
 import { selectedLineType } from '../utils/productionLines.ts'
-import { computed, onMounted, reactive, ref, useTemplateRef, watch } from 'vue'
+import { computed, onMounted, reactive, ref, toRaw, useTemplateRef, watch } from 'vue'
 import { getDatabaseConfiguration, getDatabaseStatus, saveDatabaseConfiguration, testDatabaseConnection, testWeldingConnection, saveWeldingConfiguration } from '../api/configuration.ts'
 import { deviceSelection, loadDevices } from '../state/devices.ts'
 import { formatChineseDateTime, formatTableDateValue } from '../utils/dateDisplay.ts'
@@ -20,14 +21,8 @@ import ReportCacheSettings from '../components/ReportCacheSettings.vue'
 import MagicBoxSettings from '../components/MagicBoxSettings.vue'
 import { useUnsavedChanges } from '../composables/useUnsavedChanges.ts'
 
-const status = ref<DatabaseStatus | null>(null)
-const statusError = ref('')
-const statusLoading = ref(true)
-const statusReadAt = ref('')
 const statusSection = useTemplateRef<HTMLElement>('statusSection')
-let statusRequest = 0
 const databaseConfiguration = ref<DatabaseConfiguration | null>(null)
-const configurationLoading = ref(false)
 const configurationSaving = ref(false)
 const configurationError = ref('')
 const configurationResult = ref<SaveResult | null>(null)
@@ -35,6 +30,22 @@ const testing = ref(false)
 const testResult = ref<ConnectionTestResult | null>(null)
 const testError = ref('')
 const configurationLine = ref('')
+const statusKey = ['database-status', getDeviceId()]
+const { data: checked, isPending: statusPending, isFetching: checking, error: statusFailure, refetch: readStatus, dataUpdatedAt } = useQuery({
+  queryKey: statusKey, enabled: false,
+  queryFn: async ({ signal }) => {
+    const revision = testRevision
+    return { revision, status: await getDatabaseStatus(signal) }
+  },
+}, queryClient)
+const status = computed(() => checked.value?.status)
+const statusLoading = computed(() => statusPending.value || checking.value)
+const statusError = computed(() => statusFailure.value?.message)
+const statusReadAt = computed(() => formatChineseDateTime(new Date(dataUpdatedAt.value), '--', 'Asia/Shanghai'))
+const { data: published, isFetching: configurationLoading, error: configurationFailure, refetch: loadConfiguration } = useQuery({
+  queryKey: ['database-configuration', configurationLine], enabled: computed(() => !!configurationLine.value),
+  queryFn: ({ signal }) => getDatabaseConfiguration(configurationLine.value, signal),
+}, queryClient)
 const testSection = ref<HTMLElement | null>(null)
 const configurationLines = computed(() => deviceSelection.items.filter(line => line.type !== 'profile_cutting'))
 const canAddCutter03 = computed(() => configurationLines.value.some(line =>
@@ -75,7 +86,6 @@ async function addCutter03() {
   }
 }
 
-let configurationRequest = 0
 const weldingScope = computed(() => selectedLineType(deviceSelection.items, configurationLine.value) === 'welding')
 const testSource = ref('sqlserver')
 const testIsWelding = computed(() => testSource.value === 'welding')
@@ -136,7 +146,7 @@ const connection = reactive({
 })
 const weldingConnection = reactive({ host: '', port: 3306, database: 'weld_production_data', username: '', password: '', timezone: 'Asia/Shanghai' })
 const activeTestConnection = computed(() => testIsWelding.value ? weldingConnection : connection)
-watch(configurationLine, () => {
+watch(configurationLine, async () => {
   editor.value = null
   editorDirty.value = false
   hasUnsavedChanges.value = false
@@ -145,7 +155,8 @@ watch(configurationLine, () => {
   testResult.value = null
   testError.value = ''
   testSource.value = weldingScope.value ? 'welding' : 'sqlserver'
-  if (configurationLine.value) { loadConfiguration().catch(reportAsyncError); loadStatus().catch(reportAsyncError) }
+  configurationError.value = ''
+  await loadStatus()
 })
 let testRevision = 0
 watch(() => ({ ...activeTestConnection.value }), () => {
@@ -166,27 +177,16 @@ function formatCell(value: unknown) {
   return formatTableDateValue(value)
 }
 
+watch(checked, result => {
+  if (!result || result.revision !== testRevision) return
+  connection.driver = result.status.driver
+  connection.host = result.status.configured_host || ''
+  connection.database = result.status.configured_database || ''
+})
+
 async function loadStatus() {
-  const line = configurationLine.value
-  const current = ++statusRequest
-  const revision = testRevision
-  statusLoading.value = true
-  try {
-    const result = await getDatabaseStatus()
-    if (current !== statusRequest) return
-    status.value = result
-    statusError.value = ''
-    statusReadAt.value = formatChineseDateTime(new Date(), '--', 'Asia/Shanghai')
-    if (line !== configurationLine.value || revision !== testRevision) return
-    connection.driver = status.value.driver
-    connection.host = status.value.configured_host || ''
-    connection.database = status.value.configured_database || ''
-  } catch (caught) {
-    const exception = toError(caught)
-    if (current === statusRequest) statusError.value = exception.message
-  } finally {
-    if (current === statusRequest) statusLoading.value = false
-  }
+  if (checking.value) await queryClient.cancelQueries({ queryKey: statusKey, exact: true })
+  return readStatus()
 }
 
 async function retryStatus() {
@@ -195,30 +195,19 @@ async function retryStatus() {
   if (!statusError.value) statusSection.value?.focus()
 }
 
-async function loadConfiguration() {
-  const line = configurationLine.value
-  const sequence = ++configurationRequest
-  configurationLoading.value = true
-  configurationError.value = ''
-  try {
-    const result = await getDatabaseConfiguration(line)
-    if (line !== configurationLine.value || sequence !== configurationRequest) return
-    databaseConfiguration.value = result
-    for (const source of configurationSources) {
-      databaseConfiguration.value[source.key].password = ''
-    }
-    if (databaseConfiguration.value.welding) {
-      databaseConfiguration.value.welding.password = ''
-      for (const key of Object.keys(weldingConnection)) Object.assign(weldingConnection, { [key]: databaseConfiguration.value.welding[key as keyof WeldingConnection] })
-    }
-    hasUnsavedChanges.value = false
-  } catch (caught) {
-    const exception = toError(caught)
-    if (line === configurationLine.value && sequence === configurationRequest) configurationError.value = exception.message
-  } finally {
-    if (line === configurationLine.value && sequence === configurationRequest) configurationLoading.value = false
+watch(configurationFailure, failure => { if (failure) configurationError.value = failure.message })
+watch(published, result => {
+  if (!result) return
+  // Credentials entered in the editor must never mutate a query cache entry.
+  const draft: DatabaseConfiguration = structuredClone(toRaw(result))
+  for (const source of configurationSources) draft[source.key].password = ''
+  if (draft.welding) {
+    draft.welding.password = ''
+    for (const key of Object.keys(weldingConnection)) Object.assign(weldingConnection, { [key]: draft.welding[key as keyof WeldingConnection] })
   }
-}
+  databaseConfiguration.value = draft
+  hasUnsavedChanges.value = false
+})
 
 function editConnection(key: DatabaseSource | 'welding') {
   const configuration = databaseConfiguration.value
@@ -335,7 +324,7 @@ async function runConnectionTest() {
 onMounted(async () => {
   await loadDevices({ includeLines: true })
   configurationLine.value = (configurationLines.value.find(line => line.type === 'cutting') ?? configurationLines.value.at(0))?.id || ''
-  if (!configurationLine.value) loadStatus().catch(reportAsyncError)
+  if (!configurationLine.value) await loadStatus()
 })
 async function selectConfigurationLine(id: string) {
   if (id === configurationLine.value || configurationSaving.value || testing.value) return

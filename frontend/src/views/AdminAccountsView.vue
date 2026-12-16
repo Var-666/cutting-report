@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import type { HrPerson, User } from '../types/auth'
 
+import { useQuery } from '@tanstack/vue-query'
+import { queryClient } from '../api/queryClient'
 import { toError } from '../utils/errors'
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { grantAdminAccess, listAdminAccounts, revokeAdminAccess, searchHrPeople } from '../api/auth.ts'
 import { session } from '../state/session'
 import { formatChineseDateTime } from '../utils/dateDisplay.ts'
@@ -10,12 +12,18 @@ import { useUnsavedChanges } from '../composables/useUnsavedChanges'
 import ManagementPageHero from '../components/ManagementPageHero.vue'
 import AppReportTable from '../components/AppReportTable.vue'
 
-const admins = ref<User[]>([])
-const results = ref<HrPerson[]>([])
 const keyword = ref('')
-const loading = ref(false)
-const searching = ref(false)
-const error = ref('')
+const adminKey = ['auth', 'admins']
+const { data: accounts, isFetching: loading, error: listError, refetch: loadAdmins } = useQuery({
+  queryKey: adminKey, queryFn: ({ signal }) => listAdminAccounts(signal),
+}, queryClient)
+const admins = computed(() => accounts.value?.items ?? [])
+const { data: matches, isFetching: searching, error: searchError, refetch: lookup } = useQuery({
+  queryKey: ['auth', 'hr-directory'], enabled: false,
+  queryFn: ({ signal }) => searchHrPeople(keyword.value.trim(), signal),
+}, queryClient)
+const results = computed(() => matches.value?.items ?? [])
+const error = computed(() => (searchError.value ?? listError.value)?.message)
 const notice = ref('')
 const dialog = reactive({ visible: false, action: 'grant', target: null as (User | HrPerson) | null, password: '', saving: false, error: '' })
 const dialogOpen = computed(() => dialog.visible)
@@ -30,34 +38,10 @@ function formatTime(value: string | null | undefined) {
   return formatChineseDateTime(value, '—')
 }
 
-async function loadAdmins() {
-  loading.value = true
-  error.value = ''
-  try {
-    const data = await listAdminAccounts()
-    admins.value = data.items
-  } catch (caught) {
-    const exception = toError(caught)
-    error.value = exception.message
-  } finally {
-    loading.value = false
-  }
-}
-
-async function search() {
-  if (!keyword.value.trim()) return
-  searching.value = true
-  error.value = ''
+function search() {
+  if (!keyword.value.trim() || searching.value) return
   notice.value = ''
-  try {
-    const data = await searchHrPeople(keyword.value.trim())
-    results.value = data.items
-  } catch (caught) {
-    const exception = toError(caught)
-    error.value = exception.message
-  } finally {
-    searching.value = false
-  }
+  return lookup()
 }
 
 async function openDialog(action: string, target: User | HrPerson) {
@@ -94,7 +78,8 @@ async function confirmPermissionChange() {
       await revokeAdminAccess(dialog.target.user_id, dialog.password)
       notice.value = `已撤销 ${dialog.target.display_name} 的管理员权限`
     }
-    await loadAdmins()
+    await queryClient.cancelQueries({ queryKey: adminKey })
+    await queryClient.invalidateQueries({ queryKey: adminKey })
     succeeded = true
   } catch (caught) {
     const exception = toError(caught)
@@ -104,8 +89,6 @@ async function confirmPermissionChange() {
   }
   if (succeeded) clearDialog()
 }
-
-onMounted(loadAdmins)
 
 const adminTableColumns = [
   { key: 'c0', title: '姓名', width: 96, align: 'left', fixed: 'left' },
@@ -126,7 +109,7 @@ const adminTableColumns = [
     <section class="panel account-panel">
       <div class="panel-title">
         <div><h2>现有管理员<template v-if="admins.length">（{{ admins.length }}）</template></h2></div>
-        <NButton attr-type="button" :disabled="loading" @click="loadAdmins" :loading="loading">{{ loading ? '刷新中' : '刷新' }}</NButton>
+        <NButton attr-type="button" :disabled="loading" @click="loadAdmins()" :loading="loading">{{ loading ? '刷新中' : '刷新' }}</NButton>
       </div>
       <div class="history-wrap account-table-wrap">
         <AppReportTable :columns="adminTableColumns" :items="admins" :row-key="admin => admin.user_id" :paginate="false" :loading="loading" aria-label="现有管理员">

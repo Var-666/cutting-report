@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { chartLabelSize } from '../theme/reportVariables'
-import { reportAsyncError } from '../api/browserObservations.ts'
+import { useReportChartResize } from '../composables/useReportChartResize'
 
 import type { PropType } from 'vue'
 import type { EChartsOption } from 'echarts'
@@ -11,7 +11,7 @@ import { BarChart, PieChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent } from 'echarts/components'
 import { init, use } from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
-import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import AppIcon from './AppIcon.vue'
 import { useReportChartTheme } from '../composables/useReportChartTheme.ts'
 
@@ -26,7 +26,6 @@ const props = defineProps({
 
 const chartTheme = useReportChartTheme(() => { disposeCharts(); renderCharts() })
 const pageActive = ref(true)
-const root = ref<HTMLElement | null>(null)
 const durationElement = ref<HTMLElement | null>(null)
 const topElement = ref<HTMLElement | null>(null)
 const durationColors = computed(() => [chartTheme.colors.value.primary, chartTheme.vars.value.infoColor, chartTheme.colors.value.accent, chartTheme.colors.value.secondary, chartTheme.vars.value.textColor3])
@@ -39,7 +38,10 @@ const statusTotal = computed(() => statusItems.value.reduce((sum, item) => sum +
 const hasData = computed(() => durationTotal.value > 0 || statusTotal.value > 0 || topItems.value.length > 0)
 let durationChart: ECharts | null = null
 let topChart: ECharts | null = null
-let resizeObserver: ResizeObserver | null = null
+const { startResizeListening, stopResizeListening } = useReportChartResize(
+  () => [durationElement.value, topElement.value],
+  () => [durationChart, topChart],
+)
 
 function percent(count: number, total: number) {
   return total ? `${(Number(count) / total * 100).toFixed(1)}%` : '0.0%'
@@ -89,6 +91,9 @@ function renderCharts() {
         data: durationItems.value.map((item) => ({ name: item.label, value: Number(item.count) })),
       }],
     }, true)
+  } else {
+    durationChart?.dispose()
+    durationChart = null
   }
   if (topElement.value && topItems.value.length) {
     if (!topChart || topChart.getDom() !== topElement.value) {
@@ -132,40 +137,28 @@ function renderCharts() {
         label: { show: true, position: 'right', color: chartTheme.vars.value.textColor1, fontSize: chartLabelSize, formatter: ({ value }) => length(value) },
       }],
     }, true)
+  } else {
+    topChart?.dispose()
+    topChart = null
   }
 }
 
-async function refreshCharts() {
-  await nextTick()
-  renderCharts()
-  durationChart?.resize()
-  topChart?.resize()
-}
-
-watch(
-  () => [props.durationDistribution, props.statusDistribution, props.topCutLengthTasks, props.loading],
-  refreshCharts,
-  { deep: true },
-)
-
-onMounted(() => {
-  resizeObserver = new ResizeObserver(() => {
-    durationChart?.resize()
-    topChart?.resize()
-  })
-  if (root.value) resizeObserver.observe(root.value)
-  refreshCharts().catch(reportAsyncError)
-})
-onActivated(() => { pageActive.value = true; refreshCharts().catch(reportAsyncError) })
+watch([durationElement, topElement, pageActive], () => {
+  stopResizeListening()
+  if (pageActive.value) startResizeListening()
+}, { flush: 'post' })
+watch([durationItems, topItems, hasData, pageActive], renderCharts, { flush: 'post', deep: true })
+onMounted(renderCharts)
+onActivated(() => { pageActive.value = true })
 onDeactivated(() => { pageActive.value = false })
 onBeforeUnmount(() => {
-  resizeObserver?.disconnect()
+  stopResizeListening()
   disposeCharts()
 })
 </script>
 
 <template>
-  <section ref="root" class="workshop-structure" aria-labelledby="workshop-structure-title">
+  <section class="workshop-structure" aria-labelledby="workshop-structure-title">
     <header class="workshop-structure__head">
       <div><span><AppIcon name="chart" :size="17" tone="current" /></span><h2 id="workshop-structure-title">任务结构概览</h2></div>
     </header>

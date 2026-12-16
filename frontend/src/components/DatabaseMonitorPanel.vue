@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { reportAsyncError } from '../api/browserObservations.ts'
 
-import { computed, nextTick, onMounted, onBeforeUnmount, ref } from 'vue'
+import { computed, nextTick, ref, shallowRef, watch } from 'vue'
+import { useMutation, useQuery } from '@tanstack/vue-query'
+import { queryClient } from '../api/queryClient'
 import { NAlert, NButton, NForm, NFormItem, NInput, NInputNumber, NModal } from 'naive-ui'
 import DatabaseMonitorTable from './DatabaseMonitorTable.vue'
 import AppReportTable from './AppReportTable.vue'
@@ -11,26 +13,52 @@ import { toError } from '../utils/errors'
 import { formatChineseDateTime } from '../utils/dateDisplay'
 import { useUnsavedChanges } from '../composables/useUnsavedChanges'
 
-const items = ref<DatabaseMonitor[]>([])
-const incidents = ref<DatabaseMonitorIncident[]>([])
-const page = ref(1)
-const total = ref(0)
-const loading = ref(false)
-const busy = ref(false)
-const error = ref('')
+const queryKey = ['database-monitors']
+const requestedPage = ref(1)
+const { data, dataUpdatedAt, isFetching: loading, error: readError, refetch } = useQuery({
+  queryKey: [...queryKey, requestedPage],
+  queryFn: async ({ signal }) => {
+    const [targets, history] = await Promise.all([
+      listDatabaseMonitors({ signal }), listDatabaseMonitorIncidents(requestedPage.value, { signal }),
+    ])
+    return { targets, history }
+  },
+  refetchInterval: 15_000,
+  refetchIntervalInBackground: true,
+}, queryClient)
+const shown = shallowRef(data.value)
+watch(data, value => { if (value) shown.value = value })
+const items = computed(() => shown.value?.targets.items ?? [])
+const timezone = computed(() => shown.value?.targets.timezone ?? 'Asia/Shanghai')
+const incidents = computed(() => shown.value?.history.items ?? [])
+const total = computed(() => shown.value?.history.total ?? 0)
+const page = computed(() => shown.value?.history.page ?? 1)
+const error = computed(() => readError.value?.message)
+function load(target = page.value) {
+  if (loading.value) return
+  if (target === requestedPage.value) return refetch()
+  requestedPage.value = target
+}
+const { mutateAsync: write, isPending: busy } = useMutation({
+  mutationKey: queryKey,
+  mutationFn: async ({ input, id }: { input: DatabaseMonitorInput; id?: string } | { input?: never; id: string }) => {
+    if (input) await saveDatabaseMonitor(input, id)
+    else await deleteDatabaseMonitor(id)
+  },
+  onSuccess: async () => {
+    await queryClient.cancelQueries({ queryKey })
+    await queryClient.invalidateQueries({ queryKey })
+  },
+}, queryClient)
 const operationError = ref('')
 const editorError = ref('')
 const editingId = ref<string>()
 const showEditor = ref(false)
 const dirty = ref(false)
 const draft = ref({ name: '', ip: '', port: null as number | null })
-const now = ref(Date.now() / 1000)
-const timezone = ref('Asia/Shanghai')
+const now = computed(() => dataUpdatedAt.value / 1000 || Date.now() / 1000)
 const canDiscard = useUnsavedChanges(dirty, '离开将丢弃未保存的监控目标。', busy)
 const addButton = ref<InstanceType<typeof NButton> | null>(null)
-let controller: AbortController | null = null
-let timer: ReturnType<typeof setTimeout> | undefined
-let active = false
 const summary = computed(() => `共 ${items.value.length} 个监控目标，${items.value.filter(item => !item.enabled).length} 个已暂停`)
 const historyColumns = [
   { key: 'c0', title: '监控名称', align: 'left' }, { key: 'c1', title: 'IP / 端口', align: 'left' },
@@ -43,32 +71,6 @@ function stamp(value: number | null) { return value === null ? '—' : formatChi
 function duration(item: DatabaseMonitorIncident) {
   const minutes = Math.max(0, Math.floor(((item.ended_at ?? now.value) - item.started_at) / 60))
   return minutes < 60 ? `${minutes} 分钟` : `${Math.floor(minutes / 60)} 小时 ${minutes % 60} 分钟`
-}
-function schedule() {
-  clearTimeout(timer)
-  if (active) timer = setTimeout(async () => { now.value = Date.now() / 1000; await load(); schedule() }, 15_000)
-}
-async function load(targetPage = page.value) {
-  if (!active || controller) return
-  const requestController = new AbortController()
-  controller = requestController
-  const requestIsCurrent = () => active && controller === requestController && !requestController.signal.aborted
-  loading.value = true
-  try {
-    const [targets, history] = await Promise.all([listDatabaseMonitors({ signal: controller.signal }), listDatabaseMonitorIncidents(targetPage, { signal: controller.signal })])
-    if (!requestIsCurrent()) return
-    items.value = targets.items
-    timezone.value = targets.timezone
-    incidents.value = history.items
-    total.value = history.total
-    page.value = history.page
-    now.value = Date.now() / 1000
-    error.value = ''
-  } catch (caught) {
-    if (requestIsCurrent()) error.value = toError(caught).message
-  } finally {
-    if (controller === requestController) { controller = null; loading.value = false }
-  }
 }
 function open(item?: DatabaseMonitor) {
   if (busy.value || showEditor.value) return
@@ -89,54 +91,39 @@ async function save() {
     editorError.value = '请填写名称、IP 地址和端口'
     return
   }
-  busy.value = true
   editorError.value = ''
   try {
     const existing = items.value.find(item => item.monitor_id === editingId.value)
-    await saveDatabaseMonitor({ ...draft.value, port: draft.value.port, enabled: existing?.enabled ?? true }, editingId.value)
+    await write({ input: { ...draft.value, port: draft.value.port, enabled: existing?.enabled ?? true }, id: editingId.value })
     dirty.value = false
     showEditor.value = false
     globalThis.window.$message?.success('监控目标已保存')
-    controller?.abort()
-    controller = null
-    await load()
   } catch (caught) { editorError.value = toError(caught).message }
-  finally { busy.value = false }
 }
 async function toggle(item: DatabaseMonitor) {
   if (busy.value) return
-  busy.value = true
   operationError.value = ''
   try {
     const input: DatabaseMonitorInput = { name: item.name, ip: item.ip, port: item.port, enabled: !item.enabled }
-    await saveDatabaseMonitor(input, item.monitor_id)
-    controller?.abort(); controller = null
-    await load()
+    await write({ input, id: item.monitor_id })
   } catch (caught) { operationError.value = toError(caught).message }
-  finally { busy.value = false }
 }
 async function remove(item: DatabaseMonitor) {
   if (busy.value) return false
-  busy.value = true
   operationError.value = ''
   try {
-    await deleteDatabaseMonitor(item.monitor_id)
+    await write({ id: item.monitor_id })
     globalThis.window.$message?.success('监控目标已删除')
-    controller?.abort(); controller = null
-    await load()
     return true
   } catch (caught) {
     operationError.value = toError(caught).message
     return false
   } finally {
-    busy.value = false
     if (!items.value.some(target => target.monitor_id === item.monitor_id)) {
       nextTick(() => addButton.value?.$el?.focus()).catch(reportAsyncError)
     }
   }
 }
-onMounted(async () => { active = true; await load(); schedule() })
-onBeforeUnmount(() => { active = false; clearTimeout(timer); controller?.abort() })
 </script>
 
 <template>

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
-import { afterEach, test } from 'vitest'
-import { computed, ref } from 'vue'
+import { afterEach, onTestFinished, test } from 'vitest'
+import { computed, effectScope, ref } from 'vue'
 import type { CuttingDispatch } from '../src/types/cutting'
 import { useCuttingDispatchHistory } from '../src/composables/useCuttingDispatchHistory'
 import { renderComponent } from './vue-component-helpers.mjs'
@@ -10,12 +10,15 @@ import { reportCache } from '../src/api/reportCache'
 const originalFetch = globalThis.fetch
 afterEach(() => {
   globalThis.fetch = originalFetch
-  reportCache.invalidate('cutting:')
+  reportCache.invalidate('cutting')
 })
 
 function historyPagination() {
   const inputs = { pageActive: ref(true), operatingId: ref(''), pushBatch: { saving: false } }
-  const state = useCuttingDispatchHistory({ pageActive: inputs.pageActive, isBusy: () => Boolean(inputs.operatingId.value || inputs.pushBatch.saving) })
+  const scope = effectScope()
+  onTestFinished(() => scope.stop())
+  const state = scope.run(() => useCuttingDispatchHistory({ pageActive: inputs.pageActive, isBusy: () => Boolean(inputs.operatingId.value || inputs.pushBatch.saving) }))
+  assert.ok(state)
   return { ...inputs, ...state, historyPageCount: computed(() => Math.max(1, Math.ceil(state.historyTotal.value / 10))) }
 }
 

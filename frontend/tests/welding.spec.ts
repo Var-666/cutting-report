@@ -176,7 +176,7 @@ test('latest welding analysis reads cache with the applied scope and cancellatio
     assert.equal(parsed.pathname, '/api/v1/welding/analysis/latest')
     assert.equal(options?.method || 'GET', 'GET')
     assert.equal(new Headers(options?.headers).get('X-Production-Line'), 'welding')
-    assert.equal(options?.signal, current.signal)
+    assert.equal(options?.signal?.aborted, false)
     assert.equal(parsed.searchParams.get('device_no'), '0')
     assert.equal(parsed.searchParams.get('report_type'), 'jobs')
     assert.equal(parsed.searchParams.get('data_version'), 'a'.repeat(64))
@@ -185,6 +185,11 @@ test('latest welding analysis reads cache with the applied scope and cancellatio
   })
   assert.equal(await getLatestWeldingAnalysis('jobs', { ...period, device_no: 0, serial_number: '' }, 'a'.repeat(64), current.signal), null)
   assert.equal(fetchMock.mock.calls.length, 1)
+  fetchMock.mockImplementationOnce(() => new Promise(() => {}))
+  const pending = getLatestWeldingAnalysis('jobs', period, 'a'.repeat(64), current.signal)
+  current.abort()
+  await assert.rejects(pending, { name: 'AbortError' })
+  assert.equal(fetchMock.mock.calls[1][1]?.signal?.aborted, true)
 })
 
 test('reports, details, downloads and analysis never replay a capacity rejection', async t => {

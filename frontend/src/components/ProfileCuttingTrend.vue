@@ -5,7 +5,7 @@ import type { ProfileCuttingBucket } from '../api/generated/types.gen'
 import { metricValue, profileCuttingChartOption, profileCuttingMetrics as definitions, type ProfileCuttingMetric } from '../utils/profileCuttingChart.ts'
 import AppSelect from './AppSelect.vue'
 import ReportTrendPanel from './ReportTrendPanel.vue'
-import ReportChart from './WeldingChart.vue'
+import ReportChart from './AsyncReportChart'
 
 const props = defineProps<{ kind: 'production' | 'processing'; rows: ProfileCuttingBucket[]; hourly: boolean; busy: boolean }>()
 const theme = useThemeVars()

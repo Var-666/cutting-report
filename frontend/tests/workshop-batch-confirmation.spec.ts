@@ -239,3 +239,36 @@ test('worker can review several tasks before confirming once and blank fields re
   expect(wrapper.text()).toContain('撤销我的确认')
   expect(tasks[0]).toMatchObject({ project_code: null, ship_no: '  ', segment_name: '' })
 })
+
+test('closing a correction aborts both reads and stale workers cannot replace the next task', async t => {
+  const scope = Vue.effectScope()
+  t.onTestFinished(() => scope.stop())
+  const old = deferred<Response>()
+  const signals: AbortSignal[] = []
+  globalThis.fetch = async (url, options) => {
+    if (String(url).includes('/requests/')) return response({})
+    if (signals.length < 2) {
+      assert.ok(options?.signal)
+      signals.push(options.signal)
+      return (await old.promise).clone()
+    }
+    return response({ items: String(url).includes('/users') ? [{ user_id: 'new' }] : [] })
+  }
+  const state = scope.run(() => useWorkshopCorrection({
+    isWorker: Vue.ref(false), user: () => operator, filters: { reportDate: '2026-10-01' },
+    rowDate: () => '2026-10-01', showConfirmationFeedback() {}, refresh: async () => {},
+  }))
+  assert.ok(state)
+  const prior = state.openCorrection(workshopTask({ confirmed_by: '甲' }))
+  assert.equal(state.correction.loading, true)
+  state.closeCorrection()
+  assert.deepEqual(signals.map(signal => signal.aborted), [true, true])
+  await state.openCorrection(workshopTask({ task_id: 'B', confirmed_by: '乙' }))
+  old.resolve(response({ items: [{ user_id: 'old' }] }))
+  await prior
+  await flushPromises()
+  assert.equal(state.correction.row?.task_id, 'B')
+  assert.equal(state.correction.loading, false)
+  assert.deepEqual(state.correction.workers.map(user => user.user_id), ['new'])
+  assert.deepEqual(state.correction.audits, [])
+})

@@ -2,7 +2,7 @@ import { toError } from '../utils/errors'
 import { throwIfAborted } from '../utils/abort.ts'
 import type { ExportFormat } from '../types/api'
 import type { ReportCreateRequest } from '../types/reports'
-import { onBeforeUnmount, onDeactivated, ref } from 'vue'
+import { computed, onBeforeUnmount, onDeactivated, ref, shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
 import { createReport, createReportKey, downloadReportPdf, waitForReport } from '../api/reportExport.ts'
 import { getDeviceId } from '../api/deviceContext.ts'
@@ -12,11 +12,11 @@ type ExportRequest = { payload: ReportCreateRequest; format: ExportFormat; devic
 
 export function useReportExport(centerRoute = 'report-center') {
   const router = useRouter()
-  const exporting = ref(false)
+  const controller = shallowRef<AbortController>()
+  const exporting = computed(() => !!controller.value)
   const error = ref('')
   const progress = ref('')
   const retryLabel = ref('确认创建结果')
-  let controller: AbortController | undefined
   let lastRequest: ExportRequest | null = null
 
   function exportReport(payload: ReportCreateRequest, format: ExportFormat = 'html') {
@@ -32,9 +32,8 @@ export function useReportExport(centerRoute = 'report-center') {
   }
 
   async function deliver(request: ExportRequest) {
-    controller = new AbortController()
-    const signal = controller.signal
-    exporting.value = true
+    controller.value = new AbortController()
+    const signal = controller.value.signal
     error.value = ''
     progress.value = request.reportId ? '正在查询报告进度…' : '正在创建报告…'
     try {
@@ -64,7 +63,7 @@ export function useReportExport(centerRoute = 'report-center') {
       }
       progress.value = ''
     } finally {
-      exporting.value = false
+      controller.value = undefined
     }
   }
 
@@ -73,7 +72,7 @@ export function useReportExport(centerRoute = 'report-center') {
     return deliver(lastRequest)
   }
 
-  const pause = () => controller?.abort()
+  const pause = () => controller.value?.abort()
   onDeactivated(pause)
   onBeforeUnmount(pause)
   return { exporting, error, progress, retryLabel, exportReport, retryExport }
