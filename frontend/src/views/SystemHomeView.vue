@@ -7,9 +7,9 @@ import { useProductionOverview } from '../composables/useProductionOverview.ts'
 import { useDeviceSelection } from '../composables/useDeviceSelection.ts'
 import { productionGroups, productionLineIcon } from '../utils/productionLines.ts'
 import { formatChineseMonth } from '../utils/dateDisplay.ts'
-import AppIcon from '../components/AppIcon.vue'
-import ProductionOverviewCard from '../components/ProductionOverviewCard.vue'
-import ReportPanelState from '../components/ReportPanelState.vue'
+import AppIcon from '@/components/common/AppIcon.vue'
+import ProductionOverviewCard from '@/components/home/ProductionOverviewCard.vue'
+import ReportPanelState from '@/components/reports/ReportPanelState.vue'
 
 const { month, rows, refresh, refreshingAll } = useProductionOverview(() => deviceSelection.items)
 const { enterLine, switching } = useDeviceSelection()

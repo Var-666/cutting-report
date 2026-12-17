@@ -45,6 +45,10 @@ export function formatChineseDateTime(value: DateText | Date, fallback = '--', t
   return `${date} ${time}`
 }
 
+export function formatUnixSeconds(value: number | null, timeZone: string) {
+  return value === null ? '—' : formatChineseDateTime(new Date(value * 1000), '—', timeZone)
+}
+
 export function formatSeconds(seconds: number) {
   const total = Math.round(seconds)
   return [Math.floor(total / 3600), Math.floor(total / 60) % 60, total % 60]

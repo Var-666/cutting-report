@@ -36,18 +36,12 @@ export function useLeadershipReportData({ report, monthlyReport, appliedPeriodSt
     }
   })
   const monthlyRecords = computed(() => monthlyReport.value?.monthly_records || [])
-  const total = computed(() => (report.value?.snapshot.stale && !report.value.snapshot.data_as_of ? null : report.value?.current_month_total) || {
-    task_count: null,
-    cut_length_m: null,
-    groove_length_m: null,
-    work_time_seconds: null,
-  })
-  const monthlyTotal = computed(() => (monthlyReport.value?.snapshot.stale && !monthlyReport.value.snapshot.data_as_of ? null : monthlyReport.value?.twelve_month_total) || {
-    task_count: null,
-    cut_length_m: null,
-    groove_length_m: null,
-    work_time_seconds: null,
-  })
+  function visibleTotal(data: LeadershipReport | null, key: 'current_month_total' | 'twelve_month_total') {
+    const value = data?.snapshot.stale && !data.snapshot.data_as_of ? null : data?.[key]
+    return value ?? { task_count: null, cut_length_m: null, groove_length_m: null, work_time_seconds: null }
+  }
+  const total = computed(() => visibleTotal(report.value, 'current_month_total'))
+  const monthlyTotal = computed(() => visibleTotal(monthlyReport.value, 'twelve_month_total'))
   const comparisonTotal = computed(() => report.value?.comparison_total || null)
 
   function roundNumber(value: unknown, digits = 1) {
@@ -56,12 +50,9 @@ export function useLeadershipReportData({ report, monthlyReport, appliedPeriodSt
     return Math.round((Number(value) + Number.EPSILON) * factor) / factor
   }
 
+  const lengthFormat = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
   function formatLength(value: unknown) {
-    if (value === null || value === undefined || !Number.isFinite(Number(value))) return '--'
-    return new Intl.NumberFormat('zh-CN', {
-      minimumFractionDigits: 1,
-      maximumFractionDigits: 1,
-    }).format(Number(value))
+    return value == null || !Number.isFinite(Number(value)) ? '--' : lengthFormat.format(Number(value))
   }
 
   function changeRate(current: unknown, previous: unknown) {

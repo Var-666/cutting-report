@@ -1,3 +1,4 @@
+import { ref, shallowRef } from 'vue'
 import type { LocationQueryRaw, RouteRecordName } from 'vue-router'
 import type { DeviceCatalog, ProductionLine } from '../types/devices'
 // Only device identifiers and public labels live here; production data stays in reportCache.
@@ -23,33 +24,33 @@ function rememberDevice(id: string | null) {
 }
 let contextGeneration = 0
 export const getContextGeneration = () => contextGeneration
-let rememberedId = storedDeviceId()
-let defaultDeviceId = ''
-let selectedId = rememberedId || defaultDeviceId
-let catalog: ProductionLine[] = []
-const subscribers = new Set<() => void>()
+const selectedId = ref(storedDeviceId())
+const catalog = shallowRef<ProductionLine[]>([])
 const switchQueries = new Map<RouteRecordName | null | undefined, () => LocationQueryRaw>()
-export const getDeviceId = () => selectedId
-export const getDevices = () => catalog
-export const subscribeDevices = (listener: () => void) => { subscribers.add(listener); return () => subscribers.delete(listener) }
-function notify() { for (const listener of subscribers) listener() }
-export function setDeviceCatalog(data: DeviceCatalog) {
-  catalog = data.items
-  defaultDeviceId = catalog.some(item => item.id === data.default_device_id) ? data.default_device_id : ''
-  selectedId = catalog.some((item) => item.id === rememberedId) ? rememberedId : defaultDeviceId
-  rememberedId = selectedId
-  rememberDevice(selectedId)
-  notify()
+export const getDeviceId = () => selectedId.value
+export const getDevices = () => catalog.value
+
+export function setDeviceCatalog({ items, default_device_id }: DeviceCatalog) {
+  catalog.value = items
+  if (!items.some(item => item.id === selectedId.value)) {
+    selectedId.value = items.some(item => item.id === default_device_id) ? default_device_id : ''
+  }
+  rememberDevice(selectedId.value)
 }
 export function selectDevice(id: string) {
-  if (!catalog.some((item) => item.id === id)) throw new Error('设备不存在或尚未接入')
-  selectedId = id
-  rememberedId = id
+  if (!catalog.value.some(item => item.id === id)) throw new Error('设备不存在或尚未接入')
+  selectedId.value = id
   rememberDevice(id)
-  notify()
 }
-export function resetDeviceContext() { contextGeneration++; rememberDevice(null); rememberedId = ''; defaultDeviceId = ''; selectedId = defaultDeviceId; catalog = []; switchQueries.clear(); switchGuards.clear(); notify() }
-export function deviceUrl(url: string, deviceId = selectedId) {
+export function resetDeviceContext() {
+  contextGeneration++
+  rememberDevice(null)
+  selectedId.value = ''
+  catalog.value = []
+  switchQueries.clear()
+  switchGuards.clear()
+}
+export function deviceUrl(url: string, deviceId = getDeviceId()) {
   if (!/^\/api\/v1\/(workshop|leadership-report|equipment-report|energy-report|analysis|options|projects|ships|reports|alarms)(?:[/?]|$)|^\/api\/v1\/database\/preview(?:[?]|$)/.test(url)) return url
   const [path, query = ''] = url.split('?')
   const values = new URLSearchParams(query)

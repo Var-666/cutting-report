@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { CuttingDispatch, CuttingProject } from '../../types/cutting'
 import { NTag } from 'naive-ui'
-import AppReportTable from '../AppReportTable.vue'
+import AppReportTable from '@/components/common/AppReportTable.vue'
 import { parseCuttingInstructionFilename } from '../../utils/cuttingInstructionName'
 import { formatChineseDateTime as formatTime } from '../../utils/dateDisplay'
 

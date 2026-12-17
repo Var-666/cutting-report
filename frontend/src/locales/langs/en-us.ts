@@ -1,62 +1,15 @@
-const local: Pick<App.I18n.Schema, 'system' | 'common' | 'request' | 'theme' | 'icon'> = {
+const local: App.I18n.Schema = {
   system: {
-    title: 'SoybeanAdmin',
-    updateTitle: 'System Version Update Notification',
-    updateContent: 'A new version of the system has been detected. Do you want to refresh the page immediately?',
-    updateConfirm: 'Refresh immediately',
-    updateCancel: 'Later'
+    title: 'SoybeanAdmin'
   },
   common: {
-    action: 'Action',
-    add: 'Add',
-    addSuccess: 'Add Success',
-    backToHome: 'Back to home',
-    batchDelete: 'Batch Delete',
     cancel: 'Cancel',
     close: 'Close',
-    check: 'Check',
-    selectAll: 'Select All',
-    expandColumn: 'Expand Column',
-    columnSetting: 'Column Setting',
-    config: 'Config',
     confirm: 'Confirm',
-    delete: 'Delete',
-    deleteSuccess: 'Delete Success',
-    confirmDelete: 'Are you sure you want to delete?',
-    edit: 'Edit',
-    warning: 'Warning',
-    error: 'Error',
-    index: 'Index',
     keywordSearch: 'Please enter keyword',
-    logout: 'Logout',
-    logoutConfirm: 'Are you sure you want to log out?',
-    lookForward: 'Coming soon',
-    modify: 'Modify',
-    modifySuccess: 'Modify Success',
     noData: 'No Data',
-    operate: 'Operate',
-    pleaseCheckValue: 'Please check whether the value is valid',
-    refresh: 'Refresh',
-    reset: 'Reset',
     search: 'Search',
-    switch: 'Switch',
-    tip: 'Tip',
-    trigger: 'Trigger',
-    update: 'Update',
-    updateSuccess: 'Update Success',
-    userCenter: 'User Center',
-    yesOrNo: {
-      yes: 'Yes',
-      no: 'No'
-    }
-  },
-  request: {
-    logout: 'Logout user after request failed',
-    logoutMsg: 'User status is invalid, please log in again',
-    logoutWithModal: 'Pop up modal after request failed and then log out user',
-    logoutWithModalMsg: 'User status is invalid, please log in again',
-    refreshToken: 'The requested token has expired, refresh the token',
-    tokenExpired: 'The requested token has expired'
+    switch: 'Switch'
   },
   theme: {
     themeDrawerTitle: 'Theme Configuration',
@@ -67,7 +20,7 @@ const local: Pick<App.I18n.Schema, 'system' | 'common' | 'request' | 'theme' | '
       preset: 'Preset'
     },
     appearance: {
-      themeSchema: {
+      themeScheme: {
         title: 'Theme Schema',
         light: 'Light',
         dark: 'Dark',
@@ -217,12 +170,7 @@ const local: Pick<App.I18n.Schema, 'system' | 'common' | 'request' | 'theme' | '
     }
   },
   icon: {
-    themeConfig: 'Theme Configuration',
-    themeSchema: 'Theme Schema',
     lang: 'Switch Language',
-    fullscreen: 'Fullscreen',
-    fullscreenExit: 'Exit Fullscreen',
-    reload: 'Reload Page',
     collapse: 'Collapse Menu',
     expand: 'Expand Menu',
     pin: 'Pin',

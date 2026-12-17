@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { NCard } from 'naive-ui'
-import AppIcon from '../AppIcon.vue'
+import AppIcon from '@/components/common/AppIcon.vue'
 
 defineProps<{ title: string; icon: string }>()
 </script>

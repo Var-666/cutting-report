@@ -4,7 +4,7 @@ import { computed, h } from 'vue'
 import { defineStore } from 'pinia'
 import router from '../../../router'
 import { adminMenus, navigationSection } from '../../../router/menus.ts'
-import AppIcon from '../../../components/AppIcon.vue'
+import AppIcon from '@/components/common/AppIcon.vue'
 import { deviceSelection } from '../../../state/devices.ts'
 import { lineHome, productionGroups, productionLineIcon, routeLineType, selectedLineType } from '../../../utils/productionLines.ts'
 

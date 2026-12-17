@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import AppIcon from '../AppIcon.vue'
-import MetricSparkline from '../MetricSparkline.vue'
+import AppIcon from '@/components/common/AppIcon.vue'
+import MetricSparkline from '@/components/common/MetricSparkline.vue'
 import type { WorkshopResult } from '../../types/reports'
 
 const props = defineProps<{ result: WorkshopResult; loading: boolean }>()

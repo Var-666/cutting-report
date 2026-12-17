@@ -186,19 +186,6 @@ declare namespace App {
   /** Global namespace */
   namespace Global {
     type VNode = import('vue').VNode;
-    type RouteLocationNormalizedLoaded = import('vue-router').RouteLocationNormalizedLoaded;
-    type RouteKey = string;
-    type RouteMap = Record<string, string>;
-    type RoutePath = string;
-    type LastLevelRouteKey = string;
-
-    /** The router push options */
-    type RouterPushOptions = {
-      query?: Record<string, string>;
-      params?: Record<string, string>;
-      force?: boolean;
-    };
-
     /** The global header props */
     interface HeaderProps {
       /** Whether to show the logo */
@@ -222,9 +209,9 @@ declare namespace App {
       /** The menu i18n key */
       i18nKey?: I18n.I18nKey | null;
       /** The route key */
-      routeKey: RouteKey;
+      routeKey: string;
       /** The route path */
-      routePath: RoutePath;
+      routePath: string;
       /** The menu icon */
       icon?: () => VNode;
       /** The menu children */
@@ -232,72 +219,9 @@ declare namespace App {
       routeName?: import('vue-router').RouteRecordName;
       onClick?: () => unknown;
     };
-
-    type Breadcrumb = Omit<Menu, 'children'> & {
-      options?: Breadcrumb[];
-    };
-
-    /** Tab route */
-    type TabRoute = Pick<RouteLocationNormalizedLoaded, 'name' | 'path' | 'meta'> &
-      Partial<Pick<RouteLocationNormalizedLoaded, 'fullPath' | 'query' | 'matched'>>;
-
-    /** The global tab */
-    type Tab = {
-      /** The tab id */
-      id: string;
-      /** The tab label */
-      label: string;
-      /**
-       * The new tab label
-       *
-       * If set, the tab label will be replaced by this value
-       */
-      newLabel?: string;
-      /**
-       * The old tab label
-       *
-       * when reset the tab label, the tab label will be replaced by this value
-       */
-      oldLabel?: string;
-      /** The tab route key */
-      routeKey: LastLevelRouteKey;
-      /** The tab route path */
-      routePath: RouteMap[LastLevelRouteKey];
-      /** The tab route full path */
-      fullPath: string;
-      /** The tab fixed index */
-      fixedIndex?: number | null;
-      /**
-       * Tab icon
-       *
-       * Iconify icon
-       */
-      icon?: string;
-      /**
-       * Tab local icon
-       *
-       * Local icon
-       */
-      localIcon?: string;
-      /** I18n key */
-      i18nKey?: I18n.I18nKey | null;
-    };
-
-    /** Form rule */
-    type FormRule = import('naive-ui').FormItemRule;
-
-    /** The global dropdown key */
-    type DropdownKey = 'closeCurrent' | 'closeOther' | 'closeLeft' | 'closeRight' | 'closeAll' | 'pin' | 'unpin';
   }
 
-  /**
-   * I18n namespace
-   *
-   * Locales type
-   */
   namespace I18n {
-    type RouteKey = string;
-
     type LangType = 'en-US' | 'zh-CN';
 
     type LangOption = {
@@ -305,237 +229,7 @@ declare namespace App {
       key: LangType;
     };
 
-    type I18nRouteKey = Exclude<RouteKey, 'root' | 'not-found'>;
-
-    type FormMsg = {
-      required: string;
-      invalid: string;
-    };
-
-    type Schema = {
-      system: {
-        title: string;
-        updateTitle: string;
-        updateContent: string;
-        updateConfirm: string;
-        updateCancel: string;
-      };
-      common: {
-        action: string;
-        add: string;
-        addSuccess: string;
-        backToHome: string;
-        batchDelete: string;
-        cancel: string;
-        close: string;
-        check: string;
-        selectAll: string;
-        expandColumn: string;
-        columnSetting: string;
-        config: string;
-        confirm: string;
-        delete: string;
-        deleteSuccess: string;
-        confirmDelete: string;
-        edit: string;
-        warning: string;
-        error: string;
-        index: string;
-        keywordSearch: string;
-        logout: string;
-        logoutConfirm: string;
-        lookForward: string;
-        modify: string;
-        modifySuccess: string;
-        noData: string;
-        operate: string;
-        pleaseCheckValue: string;
-        refresh: string;
-        reset: string;
-        search: string;
-        switch: string;
-        tip: string;
-        trigger: string;
-        update: string;
-        updateSuccess: string;
-        userCenter: string;
-        yesOrNo: {
-          yes: string;
-          no: string;
-        };
-      };
-      request: {
-        logout: string;
-        logoutMsg: string;
-        logoutWithModal: string;
-        logoutWithModalMsg: string;
-        refreshToken: string;
-        tokenExpired: string;
-      };
-      theme: {
-        themeDrawerTitle: string;
-        tabs: {
-          appearance: string;
-          layout: string;
-          general: string;
-          preset: string;
-        };
-        appearance: {
-          themeSchema: { title: string } & Record<UnionKey.ThemeScheme, string>;
-          grayscale: string;
-          colourWeakness: string;
-          themeColor: {
-            title: string;
-            followPrimary: string;
-          } & Record<Theme.ThemeColorKey, string>;
-          recommendColor: string;
-          recommendColorDesc: string;
-          themeRadius: {
-            title: string;
-          };
-          preset: {
-            title: string;
-            apply: string;
-            applySuccess: string;
-            [key: string]:
-              | {
-                  name: string;
-                  desc: string;
-                }
-              | string;
-          };
-        };
-        layout: {
-          layoutMode: { title: string } & Record<UnionKey.ThemeLayoutMode, string> & {
-              [K in `${UnionKey.ThemeLayoutMode}_detail`]: string;
-            };
-          tab: {
-            title: string;
-            visible: string;
-            cache: string;
-            cacheTip: string;
-            height: string;
-            mode: { title: string } & Record<UnionKey.ThemeTabMode, string>;
-            closeByMiddleClick: string;
-            closeByMiddleClickTip: string;
-          };
-          header: {
-            title: string;
-            height: string;
-            breadcrumb: {
-              visible: string;
-              showIcon: string;
-            };
-          };
-          sider: {
-            title: string;
-            inverted: string;
-            width: string;
-            collapsedWidth: string;
-            mixWidth: string;
-            mixCollapsedWidth: string;
-            mixChildMenuWidth: string;
-            autoSelectFirstMenu: string;
-            autoSelectFirstMenuTip: string;
-          };
-          content: {
-            title: string;
-            scrollMode: { title: string; tip: string } & Record<UnionKey.ThemeScrollMode, string>;
-            page: {
-              animate: string;
-              mode: { title: string } & Record<UnionKey.ThemePageAnimateMode, string>;
-            };
-            fixedHeaderAndTab: string;
-          };
-        };
-        general: {
-          title: string;
-          watermark: {
-            title: string;
-            visible: string;
-            text: string;
-            enableUserName: string;
-            enableTime: string;
-            timeFormat: string;
-          };
-          multilingual: {
-            title: string;
-            visible: string;
-          };
-          globalSearch: {
-            title: string;
-            visible: string;
-          };
-        };
-        configOperation: {
-          copyConfig: string;
-          copySuccessMsg: string;
-          resetConfig: string;
-          resetSuccessMsg: string;
-        };
-      };
-      route: Record<I18nRouteKey, string>;
-      page: {
-        home: {
-          branchDesc: string;
-          greeting: string;
-          weatherDesc: string;
-          projectCount: string;
-          todo: string;
-          message: string;
-          downloadCount: string;
-          registerCount: string;
-          schedule: string;
-          study: string;
-          work: string;
-          rest: string;
-          entertainment: string;
-          visitCount: string;
-          turnover: string;
-          dealCount: string;
-          projectNews: {
-            title: string;
-            moreNews: string;
-            desc1: string;
-            desc2: string;
-            desc3: string;
-            desc4: string;
-            desc5: string;
-          };
-          creativity: string;
-        };
-      };
-      form: {
-        required: string;
-        userName: FormMsg;
-        phone: FormMsg;
-        pwd: FormMsg;
-        confirmPwd: FormMsg;
-        code: FormMsg;
-        email: FormMsg;
-      };
-      dropdown: Record<Global.DropdownKey, string>;
-      icon: {
-        themeConfig: string;
-        themeSchema: string;
-        lang: string;
-        fullscreen: string;
-        fullscreenExit: string;
-        reload: string;
-        collapse: string;
-        expand: string;
-        pin: string;
-        unpin: string;
-      };
-      datatable: {
-        itemCount: string;
-        fixed: {
-          left: string;
-          right: string;
-          unFixed: string;
-        };
-      };
-    };
+    type Schema = typeof import('../locales/langs/zh-cn').default;
 
     type GetI18nKey<T extends Record<string, unknown>, K extends keyof T = keyof T> = K extends string
       ? T[K] extends Record<string, unknown>
@@ -558,52 +252,5 @@ declare namespace App {
       (key: I18nKey, named: Record<string, unknown>, plural: number): string;
       (key: I18nKey, named: Record<string, unknown>, defaultMsg: string): string;
     }
-  }
-
-  /** Service namespace */
-  namespace Service {
-    /** Other baseURL key */
-    type OtherBaseURLKey = 'demo';
-
-    interface ServiceConfigItem {
-      /** The backend service base url */
-      baseURL: string;
-      /** The proxy pattern of the backend service base url */
-      proxyPattern: string;
-    }
-
-    interface OtherServiceConfigItem extends ServiceConfigItem {
-      key: OtherBaseURLKey;
-    }
-
-    /** The backend service config */
-    interface ServiceConfig extends ServiceConfigItem {
-      /** Other backend service config */
-      other: OtherServiceConfigItem[];
-    }
-
-    interface SimpleServiceConfig extends Pick<ServiceConfigItem, 'baseURL'> {
-      other: Record<OtherBaseURLKey, string>;
-    }
-
-    /** The backend service response data */
-    type Response<T = unknown> = {
-      /** The backend service response code */
-      code: string;
-      /** The backend service response message */
-      msg: string;
-      /** The backend service response data */
-      data: T;
-    };
-
-    /** The demo backend service response data */
-    type DemoResponse<T = unknown> = {
-      /** The backend service response code */
-      status: string;
-      /** The backend service response message */
-      message: string;
-      /** The backend service response data */
-      result: T;
-    };
   }
 }

@@ -7,7 +7,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { PageTab } from '../../vendor/soybean-admin/materials'
 import { useThemeStore } from '../../store/modules/theme'
 import { localStg } from '../../utils/storage'
-import AppIcon from '../../components/AppIcon.vue'
+import AppIcon from '@/components/common/AppIcon.vue'
 import { getTabIdByRoute } from '../../utils/themeTabs.ts'
 import { deviceSelection } from '../../state/devices.ts'
 

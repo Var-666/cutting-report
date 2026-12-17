@@ -4,7 +4,7 @@ import { useThemeVars } from 'naive-ui'
 import type { EChartsOption } from 'echarts'
 import type { PdmSummaryTable } from '../../api/generated/types.gen'
 import { formatPdmRate, pdmChartRows, pdmInitialProjectCount } from '../../utils/pdmReport'
-import WeldingChart from '../WeldingChart.vue'
+import ReportChart from '@/components/reports/ReportChart.vue'
 
 const props = defineProps<{ table: PdmSummaryTable; selectedProjects?: ReadonlySet<string> }>()
 const theme = useThemeVars()
@@ -81,7 +81,7 @@ const metrics = computed(() => ([
     <section v-for="metric in metrics" :key="metric.label" class="pdm-completion-pies__metric">
       <h5>{{ metric.label }} <strong>{{ metric.rate }}</strong></h5>
       <div class="pdm-completion-pies__plot">
-        <WeldingChart :option="metric.option" :label="`${metric.label} ${metric.rate}，按${table.group_label || '资料类型'}分布`" />
+        <ReportChart :option="metric.option" :label="`${metric.label} ${metric.rate}，按${table.group_label || '资料类型'}分布`" />
       </div>
     </section>
     <ul v-if="table.group_label !== '项目'" class="pdm-completion-pies__legend" :aria-label="`${table.group_label || '资料类型'}图例`">
@@ -97,7 +97,7 @@ const metrics = computed(() => ([
 .pdm-completion-pies__scope{grid-column:1/-1;text-align:center;margin:0;color:var(--text-color-2);font-size:var(--font-auxiliary)}
 .pdm-completion-pies__metric h5{margin:0;text-align:center;color:var(--text-color-2);font-size:var(--font-body);font-weight:500}
 .pdm-completion-pies__plot{height:148px}
-.pdm-completion-pies__plot :deep(.welding-chart){min-height:0}
+.pdm-completion-pies__plot :deep(.report-chart){min-height:0}
 .pdm-completion-pies__metric strong{margin-inline-start:var(--space-1);color:var(--text-color-1);font-variant-numeric:tabular-nums;font-weight:700}
 .pdm-completion-pies__legend{grid-column:1/-1;display:flex;flex-wrap:wrap;justify-content:center;gap:var(--space-1) var(--space-2);margin:0;padding:0;list-style:none}
 .pdm-completion-pies__legend li{display:inline-flex;align-items:center;gap:var(--space-1);padding:var(--space-1);color:var(--text-color-1);font-size:var(--font-auxiliary)}

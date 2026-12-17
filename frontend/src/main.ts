@@ -27,7 +27,7 @@ const unregister = router.beforeEach(async to => {
   const [{ setupI18n }, { setupSoybeanComponents }, { default: AppSelect }] = await Promise.all([
     import('./locales'),
     import('./vendor/soybean-admin/components'),
-    import('./components/AppSelect.vue'),
+    import('@/components/common/AppSelect.vue'),
     import('./layouts/WorkspaceProviders.vue'),
     loadRouteLocation(to),
   ])

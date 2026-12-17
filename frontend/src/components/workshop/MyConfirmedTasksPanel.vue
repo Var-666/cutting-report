@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { onMounted, onActivated, onDeactivated, onBeforeUnmount } from 'vue'
 import { NButton, NPagination } from 'naive-ui'
-import AppIcon from '../AppIcon.vue'
-import ReportPeriodPicker from '../ReportPeriodPicker.vue'
-import ReportPanelState from '../ReportPanelState.vue'
+import AppIcon from '@/components/common/AppIcon.vue'
+import ReportPeriodPicker from '@/components/reports/ReportPeriodPicker.vue'
+import ReportPanelState from '@/components/reports/ReportPanelState.vue'
 import { reportToday } from '../../api/reportDates'
 import { useMyConfirmedTasks } from '../../composables/useMyConfirmedTasks'
 import { formatChineseDate, formatChineseDateTime } from '../../utils/dateDisplay'

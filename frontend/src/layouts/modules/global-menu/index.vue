@@ -3,12 +3,12 @@ import { computed } from 'vue';
 import type { Component } from 'vue';
 import { useAppStore } from '@/store/modules/app';
 import { useThemeStore } from '@/store/modules/theme';
-import HorizontalMenu from './modules/horizontal-menu.vue';
-import TopHybridHeaderFirst from './modules/top-hybrid-header-first.vue';
-import TopHybridSidebarFirst from './modules/top-hybrid-sidebar-first.vue';
-import VerticalHybridHeaderFirst from './modules/vertical-hybrid-header-first.vue';
-import VerticalMenu from './modules/vertical-menu.vue';
-import VerticalMixMenu from './modules/vertical-mix-menu.vue';
+import HorizontalMenu from './modules/HorizontalMenu.vue';
+import TopHybridHeaderFirst from './modules/TopHybridHeaderFirst.vue';
+import TopHybridSidebarFirst from './modules/TopHybridSidebarFirst.vue';
+import VerticalHybridHeaderFirst from './modules/VerticalHybridHeaderFirst.vue';
+import VerticalMenu from './modules/VerticalMenu.vue';
+import VerticalMixMenu from './modules/VerticalMixMenu.vue';
 
 defineOptions({
   name: 'GlobalMenu'

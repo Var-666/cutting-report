@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useReportExport } from '../composables/useReportExport'
-import ReportFeedback from '../components/ReportFeedback.vue'
+import ReportFeedback from '@/components/reports/ReportFeedback.vue'
 import { session } from '../state/session'
 import WorkshopView from './WorkshopView.vue'
 

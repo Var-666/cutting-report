@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, shallowRef, useId } from 'vue'
 import { NAlert, NButton, NDatePicker, NFormItem, NRadioButton, NRadioGroup, NSelect } from 'naive-ui'
-import ReportDataStatus from '../ReportDataStatus.vue'
+import ReportDataStatus from '@/components/reports/ReportDataStatus.vue'
 import type { PdmDocumentKind, PdmFilterField, PdmFilterOptions, PdmFilters, PdmOption } from '../../utils/pdmFilters'
 import { clonePdmFilters, pdmDocumentKinds, pdmFilterFields, pdmTypeOptions, validatePdmFilters } from '../../utils/pdmFilters'
 

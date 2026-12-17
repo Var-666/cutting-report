@@ -13,12 +13,12 @@ import { computed, onMounted, reactive, ref, toRaw, useTemplateRef, watch } from
 import { getDatabaseConfiguration, getDatabaseStatus, saveDatabaseConfiguration, testDatabaseConnection, testWeldingConnection, saveWeldingConfiguration } from '../api/configuration.ts'
 import { deviceSelection, loadDevices } from '../state/devices.ts'
 import { formatChineseDateTime, formatTableDateValue } from '../utils/dateDisplay.ts'
-import ManagementPageHero from '../components/ManagementPageHero.vue'
-import AppReportTable from '../components/AppReportTable.vue'
+import ManagementPageHero from '@/components/common/ManagementPageHero.vue'
+import AppReportTable from '@/components/common/AppReportTable.vue'
 import { NButton, NCheckbox, NInput, NInputNumber, NDrawer, NDrawerContent, NTag } from 'naive-ui'
-import DatabaseSourcesPanel from '../components/DatabaseSourcesPanel.vue'
-import ReportCacheSettings from '../components/ReportCacheSettings.vue'
-import MagicBoxSettings from '../components/MagicBoxSettings.vue'
+import DatabaseSourcesPanel from '@/components/database/DatabaseSourcesPanel.vue'
+import ReportCacheSettings from '@/components/settings/ReportCacheSettings.vue'
+import MagicBoxSettings from '@/components/settings/MagicBoxSettings.vue'
 import { useUnsavedChanges } from '../composables/useUnsavedChanges.ts'
 
 const statusSection = useTemplateRef<HTMLElement>('statusSection')

@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { formatChineseDateTime as time } from '../../utils/dateDisplay'
 import type { User } from '../../types/auth'
 import type { WorkshopBatchConfirmation } from '../../composables/useWorkshopConfirmation'
-import AppReportTable from '../AppReportTable.vue'
+import AppReportTable from '@/components/common/AppReportTable.vue'
 
 const props = defineProps<{ batchConfirmation: WorkshopBatchConfirmation; user: User }>()
 const batchDialogOpen = computed(() => props.batchConfirmation.visible)

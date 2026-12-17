@@ -6,7 +6,6 @@ import { computed, nextTick, ref, shallowRef } from 'vue'
 import { getLeadershipRange, getLeadershipReport } from '../api/cutting'
 import { recentTwelveMonthStart, reportToday } from '../api/reportDates'
 import { queryDateRange } from '../utils/reportRouteState'
-import { toError } from '../utils/errors'
 import { useReportRequest } from './useReportRequest'
 import { REPORT_POLL_LIMIT, waitForReportPoll } from '../api/reportRequests'
 
@@ -20,9 +19,9 @@ export function useLeadershipReportQuery({ route, router, today, routeRange, pag
 }) {
   const defaultPeriodStart = `${today.slice(0, 7)}-01`
   const {
-    run, pendingRange, loading, error, requestedPeriod, restoreRange, cancelReportRequest: cancel,
+    run, loading, error, reportFailure, requestedPeriod, restoreRange, cancelReportRequest: cancel,
     periodStart, periodEnd, appliedPeriodStart, appliedPeriodEnd, dateQueryDirty, rangeQueryApplied,
-    routeChart, chartType, changeChartType, routeStateQuery, syncRouteState,
+    chartType, changeChartType, routeStateQuery, syncRouteState,
   } = useReportRequest({
     route, router, pageActive, start: routeRange?.start || defaultPeriodStart, end: routeRange?.end || today,
     charts: ['bar_line', 'bar', 'line', 'area'],
@@ -38,15 +37,18 @@ export function useLeadershipReportQuery({ route, router, today, routeRange, pag
   const refreshLoading = computed(() => !!pollController.value)
   let refreshPollCount = 0
 
-  function cancelReportRequest() {
-    cancel()
+  function cancelPoll() {
     pollController.value?.abort()
     pollController.value = undefined
   }
 
+  function cancelReportRequest() {
+    cancel()
+    cancelPoll()
+  }
+
   function submit(range: string, monthly: boolean, read: (signal: AbortSignal) => Promise<void>, syncRoute = false) {
-    pollController.value?.abort()
-    pollController.value = undefined
+    cancelPoll()
     includeSummary.value = monthly
     return run(range, async signal => {
       await read(signal)
@@ -61,37 +63,27 @@ export function useLeadershipReportQuery({ route, router, today, routeRange, pag
   const snapshot = computed(() => report.value?.snapshot || {})
 
   async function loadReport(force = false, { syncRoute = true, useAppliedPeriod = false } = {}) {
-    const period = requestedPeriod(useAppliedPeriod)
+    const period = requestedPeriod(useAppliedPeriod, report)
     if (!period) return
-    const { start: requestedStart, end: requestedEnd } = period
-    function apply(value: LeadershipReport) {
-      report.value = value
-      appliedPeriodStart.value = requestedStart
-      appliedPeriodEnd.value = requestedEnd
-      rangeQueryApplied.value = true
-    }
-    return submit(`${requestedStart}:${requestedEnd}`, false, async signal => {
-      const result = await getLeadershipRange(requestedStart, requestedEnd, {
+    return submit(period.key, false, async signal => {
+      const result = await getLeadershipRange(period.start, period.end, {
         force, signal, onCached: cached => {
           if (report.value) return
-          apply(cached)
+          period.apply(cached)
           nextTick(() => { if (!signal.aborted) renderCharts({ monthly: false }) }).catch(reportAsyncError)
         },
       })
-      if (!signal.aborted && pageActive.value) apply(result)
+      if (!signal.aborted && pageActive.value) period.apply(result)
     }, syncRoute)
   }
 
   async function restoreRouteState({ preserveDraft = false } = {}) {
     if (route.name !== 'leadership-report') return false
     const range = queryDateRange(route.query)
-    chartType.value = routeChart()
-    const routeRangeKey = range ? `${range.start}:${range.end}` : ''
-    if (loading.value && (preserveDraft || pendingRange.value === routeRangeKey)) return true
-    if (loading.value) cancelReportRequest()
-
-    if (range) {
-      if (!restoreRange(range, preserveDraft, !!report.value)) return false
+    const action = restoreRange(range, preserveDraft, !!report.value, cancelReportRequest)
+    if (action === 'pending') return true
+    if (action === 'current') return false
+    if (action === 'load') {
       await loadReport(false, { syncRoute: false })
       return true
     }
@@ -118,8 +110,7 @@ export function useLeadershipReportQuery({ route, router, today, routeRange, pag
         },
       })
       if (signal.aborted || !pageActive.value) return
-      const updateDraft = !queryDateRange(route.query)
-        && periodStart.value === appliedPeriodStart.value && periodEnd.value === appliedPeriodEnd.value
+      const updateDraft = !queryDateRange(route.query) && !dateQueryDirty.value
       report.value = result
       monthlyReport.value = result
       appliedPeriodStart.value = `${currentDay.slice(0, 7)}-01`
@@ -159,10 +150,8 @@ export function useLeadershipReportQuery({ route, router, today, routeRange, pag
         renderCharts({ monthly })
       }
     }
-    poll().catch(caught => {
-      const failure = toError(caught)
-      if (!signal.aborted && failure.name !== 'AbortError') error.value = failure.message
-    }).finally(() => { if (!signal.aborted) pollController.value = undefined })
+    poll().catch(caught => reportFailure(signal, caught))
+      .finally(() => { if (!signal.aborted) pollController.value = undefined })
   }
 
   function retryReport() {

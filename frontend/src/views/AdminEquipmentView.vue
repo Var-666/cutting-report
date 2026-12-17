@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useReportExport } from '../composables/useReportExport'
-import ReportFeedback from '../components/ReportFeedback.vue'
+import ReportFeedback from '@/components/reports/ReportFeedback.vue'
 import EnergyPeriodReportView from './EnergyPeriodReportView.vue'
 
 const { exporting, error, progress, retryLabel, exportReport, retryExport } = useReportExport()

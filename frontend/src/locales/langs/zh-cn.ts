@@ -1,62 +1,15 @@
-const local: Pick<App.I18n.Schema, 'system' | 'common' | 'request' | 'theme' | 'icon'> = {
+const local = {
   system: {
-    title: 'Soybean 管理系统',
-    updateTitle: '系统版本更新通知',
-    updateContent: '检测到系统有新版本发布，是否立即刷新页面？',
-    updateConfirm: '立即刷新',
-    updateCancel: '稍后再说'
+    title: 'Soybean 管理系统'
   },
   common: {
-    action: '操作',
-    add: '新增',
-    addSuccess: '添加成功',
-    backToHome: '返回首页',
-    batchDelete: '批量删除',
     cancel: '取消',
     close: '关闭',
-    check: '勾选',
-    selectAll: '全选',
-    expandColumn: '展开列',
-    columnSetting: '列设置',
-    config: '配置',
     confirm: '确认',
-    delete: '删除',
-    deleteSuccess: '删除成功',
-    confirmDelete: '确认删除吗？',
-    edit: '编辑',
-    warning: '警告',
-    error: '错误',
-    index: '序号',
     keywordSearch: '请输入关键词搜索',
-    logout: '退出登录',
-    logoutConfirm: '确认退出登录吗？',
-    lookForward: '敬请期待',
-    modify: '修改',
-    modifySuccess: '修改成功',
     noData: '无数据',
-    operate: '操作',
-    pleaseCheckValue: '请检查输入的值是否合法',
-    refresh: '刷新',
-    reset: '重置',
     search: '搜索',
-    switch: '切换',
-    tip: '提示',
-    trigger: '触发',
-    update: '更新',
-    updateSuccess: '更新成功',
-    userCenter: '个人中心',
-    yesOrNo: {
-      yes: '是',
-      no: '否'
-    }
-  },
-  request: {
-    logout: '请求失败后登出用户',
-    logoutMsg: '用户状态失效，请重新登录',
-    logoutWithModal: '请求失败后弹出模态框再登出用户',
-    logoutWithModalMsg: '用户状态失效，请重新登录',
-    refreshToken: '请求的token已过期，刷新token',
-    tokenExpired: 'token已过期'
+    switch: '切换'
   },
   theme: {
     themeDrawerTitle: '主题配置',
@@ -67,7 +20,7 @@ const local: Pick<App.I18n.Schema, 'system' | 'common' | 'request' | 'theme' | '
       preset: '预设'
     },
     appearance: {
-      themeSchema: {
+      themeScheme: {
         title: '主题模式',
         light: '亮色模式',
         dark: '暗黑模式',
@@ -213,12 +166,7 @@ const local: Pick<App.I18n.Schema, 'system' | 'common' | 'request' | 'theme' | '
     }
   },
   icon: {
-    themeConfig: '主题配置',
-    themeSchema: '主题模式',
     lang: '切换语言',
-    fullscreen: '全屏',
-    fullscreenExit: '退出全屏',
-    reload: '刷新页面',
     collapse: '折叠菜单',
     expand: '展开菜单',
     pin: '固定',

@@ -16,6 +16,8 @@ frontend/dist/
 data/
 reports/
 !/backend/app/modules/reports/
+!/frontend/src/components/reports/
+!/frontend/tests/components/reports/
 logs/
 tmp/
 *.tmp

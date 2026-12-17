@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import { useBoolean } from '@sa/hooks';
 import { $t } from '@/locales';
-import SearchModal from './components/search-modal.vue';
+import SearchModal from './components/SearchModal.vue';
 
 defineOptions({ name: 'GlobalSearch' });
 

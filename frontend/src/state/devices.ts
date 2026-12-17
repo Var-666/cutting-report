@@ -1,16 +1,18 @@
-import { reactive } from 'vue'
+import { reactive, watch } from 'vue'
 import { getDeviceCatalog, getProductionLines } from '../api/devices.ts'
-import { getDeviceId, getDevices, selectDevice, setDeviceCatalog, subscribeDevices } from '../api/deviceContext.ts'
+import { getDeviceId, getDevices, selectDevice, setDeviceCatalog } from '../api/deviceContext.ts'
 import { stopReportPreload } from './preloadLifecycle'
 
-export const deviceSelection = reactive({ id: getDeviceId(), items: getDevices(), ready: false, loading: false, error: '' })
+export const deviceSelection = reactive({
+  get id() { return getDeviceId() },
+  get items() { return getDevices() },
+  ready: false, loading: false, error: '',
+})
 let loading: Promise<void> | null = null
 let generation = 0
 let includesLines = false
-subscribeDevices(() => {
-  deviceSelection.id = getDeviceId()
-  deviceSelection.items = getDevices()
-  if (!deviceSelection.items.length) {
+watch(getDevices, items => {
+  if (!items.length) {
     generation += 1
     loading = null
     deviceSelection.ready = false
@@ -18,7 +20,7 @@ subscribeDevices(() => {
     deviceSelection.error = ''
     includesLines = false
   }
-})
+}, { flush: 'sync' })
 export async function loadDevices({ force = false, includeLines = includesLines } = {}) {
   if (deviceSelection.ready && !force && (!includeLines || includesLines)) return
   if (loading) return loading

@@ -8,9 +8,9 @@ import { init, use } from 'echarts/core'
 import { BarChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent, LegendComponent } from 'echarts/components'
 import { SVGRenderer } from 'echarts/renderers'
-import AppSelect from '../AppSelect.vue'
-import ReportPeriodPicker from '../ReportPeriodPicker.vue'
-import ReportPanelState from '../ReportPanelState.vue'
+import AppSelect from '@/components/common/AppSelect.vue'
+import ReportPeriodPicker from '@/components/reports/ReportPeriodPicker.vue'
+import ReportPanelState from '@/components/reports/ReportPanelState.vue'
 
 const props = defineProps<{
   trend: DispatchTrend | null

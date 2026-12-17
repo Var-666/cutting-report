@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { NButton, NTag } from 'naive-ui'
-import AppReportTable from '../AppReportTable.vue'
+import AppReportTable from '@/components/common/AppReportTable.vue'
 import AutomationRecipientTags from './AutomationRecipientTags.vue'
 import { formatChineseDateTime as formatDateTime } from '../../utils/dateDisplay'
 import type { EmailDelivery } from '../../types/automation'

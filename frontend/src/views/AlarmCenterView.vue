@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { NCollapse, NCollapseItem, NPopconfirm, NSwitch, NTag } from 'naive-ui'
-import AppReportTable from '../components/AppReportTable.vue'
+import AppReportTable from '@/components/common/AppReportTable.vue'
 import type { AlarmIncident, AlarmIncidentSummary, AlarmReport } from '../types/alarms'
 
 import { useIntervalFn } from '@vueuse/core'
@@ -10,7 +10,7 @@ import { getDevices } from '../api/deviceContext'
 import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { alarmPageSize, readAlarmCenter, type CenterReport } from '../api/alarmCenter'
 import { deleteAlarmReport, getAlarmReportConfiguration, saveAlarmReportConfiguration } from '../api/alarms'
-import AppIcon from '../components/AppIcon.vue'
+import AppIcon from '@/components/common/AppIcon.vue'
 import { alarmConfidencePercent, latestModelAlarmReport } from '../utils/alarmAnalysis.ts'
 import { formatChineseDateTime } from '../utils/dateDisplay.ts'
 import { formatDeviceDisplay } from '../utils/deviceDisplay.ts'

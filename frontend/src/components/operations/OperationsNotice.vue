@@ -6,7 +6,7 @@ import { NButton } from 'naive-ui'
 import { computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { operations } from '../../api/operations'
-import AppIcon from '../AppIcon.vue'
+import AppIcon from '@/components/common/AppIcon.vue'
 
 const router = useRouter()
 const visibility = useDocumentVisibility()

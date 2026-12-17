@@ -1,11 +1,12 @@
 import { reportAsyncError } from '../api/browserObservations.ts'
 import type { TaskEnergyReport } from '../types/energy'
-import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { energyRangeSource, taskEnergyDaySource, getEnergyMonthlyRange, getEnergyRange, getTaskEnergyDay } from '../api/energy'
 import { pollReportUpdates, reportIsRefreshing } from '../api/reportRequests'
 import { reportToday } from '../api/reportDates'
 import { useDeviceSwitchQuery } from './useDeviceSwitchQuery'
+import { useReportLifecycle } from './useReportLifecycle'
 import { useReportRequest } from './useReportRequest'
 import { useEnergyReportSummary } from './useEnergyReportSummary'
 import { queryDateRange } from '../utils/reportRouteState'
@@ -17,12 +18,11 @@ export function useEnergyReportQuery() {
   const today = reportToday()
   const anchorDate = ref(today)
   const pageActive = ref(true)
-  const isPageActive = () => pageActive.value
   const taskDay = shallowRef<TaskEnergyReport | null>(null)
   const {
-    run, pendingRange, loading, error, requestedPeriod, restoreRange, cancelReportRequest,
+    run, loading, error, reportFailure, requestedPeriod, restoreRange, cancelReportRequest,
     periodStart, periodEnd, appliedPeriodStart, appliedPeriodEnd, dateQueryDirty, rangeQueryApplied,
-    routeChart, chartType, changeChartType, routeStateQuery, syncRouteState,
+    chartType, changeChartType, routeStateQuery, syncRouteState,
   } = useReportRequest({
     route, router, pageActive, start: today, end: today, charts: ['bar_line', 'bar', 'line'],
   })
@@ -53,18 +53,11 @@ export function useEnergyReportQuery() {
   ))
 
   async function loadRange(force = false, { syncRoute = true, useAppliedPeriod = false, initialSummaryDate = '' } = {}) {
-    const period = requestedPeriod(useAppliedPeriod)
+    const period = requestedPeriod(useAppliedPeriod, taskDay)
     if (!period) return
-    const { start: requestedStart, end: requestedEnd } = period
-    function apply(value: TaskEnergyReport) {
-      taskDay.value = value
-      appliedPeriodStart.value = requestedStart
-      appliedPeriodEnd.value = requestedEnd
-      rangeQueryApplied.value = true
-    }
-    return run(`${requestedStart}:${requestedEnd}`, async signal => {
-      const rangeRequest = getEnergyRange(requestedStart, requestedEnd, {
-        force, signal, onCached: cached => { if (!taskDay.value) apply(cached.task_report) },
+    return run(period.key, async signal => {
+      const rangeRequest = getEnergyRange(period.start, period.end, {
+        force, signal, onCached: cached => { if (!taskDay.value) period.apply(cached.task_report) },
       })
       if (initialSummaryDate) {
         resetSummaryScope(initialSummaryDate)
@@ -72,8 +65,8 @@ export function useEnergyReportQuery() {
       }
       const result = await rangeRequest
       if (signal.aborted) return
-      apply(result.task_report)
-      pollRange(result, requestedStart, requestedEnd, signal)
+      period.apply(result.task_report)
+      pollRange(result, period.start, period.end, signal)
       await nextTick()
       signal.throwIfAborted()
       if (syncRoute) await syncRouteState()
@@ -96,20 +89,9 @@ export function useEnergyReportQuery() {
         void pollReportUpdates(result, taskEnergyDaySource(selectedDate), value => {
           taskDay.value = { ...value, ...period }
         }, signal).catch(caught => { if (!signal.aborted) error.value = toError(caught).message })
-      }).catch(caught => {
-        const failure = toError(caught)
-        if (!signal.aborted && failure.name !== 'AbortError') error.value = failure.message
-      })
+      }).catch(caught => reportFailure(signal, caught))
       await Promise.all([taskRequest, loadInitialSummary(force)])
     })
-  }
-
-  function pause() {
-    if (pageActive.value) {
-      pageActive.value = false
-      cancelReportRequest()
-      pauseSummary()
-    }
   }
 
   async function initializeReport({ restoreQuery = false } = {}) {
@@ -125,13 +107,10 @@ export function useEnergyReportQuery() {
   async function restoreRouteState({ preserveDraft = false } = {}) {
     if (route.name !== 'equipment-report') return false
     const range = queryDateRange(route.query, { maxDays: 31 })
-    chartType.value = routeChart()
-    const routeRangeKey = range ? `${range.start}:${range.end}` : ''
-    if (loading.value && (preserveDraft || pendingRange.value === routeRangeKey)) return true
-    if (loading.value) cancelReportRequest()
-
-    if (range) {
-      if (!restoreRange(range, preserveDraft, !!taskDay.value)) return false
+    const action = restoreRange(range, preserveDraft, !!taskDay.value)
+    if (action === 'pending') return true
+    if (action === 'current') return false
+    if (action === 'load') {
       if (!monthlyReport.value && !summaryLoading.value) {
         await initializeReport({ restoreQuery: true })
       } else {
@@ -184,11 +163,9 @@ export function useEnergyReportQuery() {
     routeStateReady = true
     await initializeReport({ restoreQuery: true })
   })
-  onActivated(async () => {
-    if (pageActive.value) return
-    pageActive.value = true
+  useReportLifecycle(pageActive, async () => {
     await nextTick()
-    if (!isPageActive()) return
+    if (!pageActive.value) return
     if (routeStateReady && await restoreRouteState()) return
     if (!loading.value && (!taskDay.value || !monthlyReport.value && !summaryLoading.value)) {
       await initializeReport({ restoreQuery: true })
@@ -199,15 +176,15 @@ export function useEnergyReportQuery() {
       if (rangeQueryApplied.value) loadRange(false, { syncRoute: false, useAppliedPeriod: true }).catch(reportAsyncError)
       else initializeReport().catch(reportAsyncError)
     }
+  }, () => {
+    cancelReportRequest()
+    pauseSummary()
   })
-  onDeactivated(pause)
-  onBeforeUnmount(pause)
   watch(() => route.query, async (query, previous) => {
     if (routeStateReady && pageActive.value && route.name === 'equipment-report') {
       await restoreRouteState({ preserveDraft: query.start === previous.start && query.end === previous.end })
     }
   }, { deep: true })
-
 
   return {
     anchorDate, periodStart, periodEnd, appliedPeriodStart, appliedPeriodEnd,

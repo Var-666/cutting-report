@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { NSkeleton } from 'naive-ui'
-import HomeKpiCard from '../HomeKpiCard.vue'
+import HomeKpiCard from '@/components/home/HomeKpiCard.vue'
 import type { PdmReportSummaries } from '../../api/generated/types.gen'
 import { pdmDocumentKinds } from '../../utils/pdmFilters'
 import type { PdmDocumentKind } from '../../utils/pdmFilters'

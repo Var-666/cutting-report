@@ -3,7 +3,7 @@ import { computed, ref } from 'vue';
 import { $t } from '@/locales';
 import { useAppStore } from '@/store/modules/app';
 import AppearanceSettings from './modules/appearance/index.vue';
-import ConfigOperation from './modules/config-operation.vue';
+import ConfigOperation from './modules/ConfigOperation.vue';
 import GeneralSettings from './modules/general/index.vue';
 import LayoutSettings from './modules/layout/index.vue';
 import PresetSettings from './modules/preset/index.vue';

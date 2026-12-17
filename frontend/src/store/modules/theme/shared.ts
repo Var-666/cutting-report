@@ -1,12 +1,12 @@
 import type { GlobalThemeOverrides } from 'naive-ui';
 import { defu } from 'defu';
 import { addColorAlpha, getColorPalette, getPaletteColorByNumber, getRgb } from '@sa/color';
-import { DARK_CLASS } from '@/constants/app';
-import { toggleHtmlClass } from '@/utils/common';
 import { localStg } from '@/utils/storage';
 import { overrideThemeSettings, themeSettings } from '@/theme/settings';
 import { themeVars } from '@/theme/vars';
 import { uiFontFamily } from '@/theme/reportVariables';
+
+const DARK_CLASS = 'dark';
 
 /** Init theme settings */
 export function initThemeSettings() {
@@ -179,13 +179,7 @@ export function addThemeVarsToGlobal(tokens: App.Theme.BaseToken, darkTokens: Ap
  * @param darkMode Is dark mode
  */
 export function toggleCssDarkMode(darkMode = false) {
-  const { add, remove } = toggleHtmlClass(DARK_CLASS);
-
-  if (darkMode) {
-    add();
-  } else {
-    remove();
-  }
+  document.documentElement.classList.toggle(DARK_CLASS, darkMode);
 }
 
 /**

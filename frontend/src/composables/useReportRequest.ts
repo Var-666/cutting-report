@@ -35,6 +35,11 @@ export function useReportRequest({ route, router, pageActive, start, end, charts
     pendingRange.value = null
   }
 
+  function reportFailure(signal: AbortSignal, cause: unknown) {
+    const failure = toError(cause)
+    if (!signal.aborted && failure.name !== 'AbortError') error.value = failure.message
+  }
+
   async function run(range: string, submit: (signal: AbortSignal) => Promise<void>) {
     cancelReportRequest()
     controller = new AbortController()
@@ -44,14 +49,13 @@ export function useReportRequest({ route, router, pageActive, start, end, charts
     try {
       await submit(signal)
     } catch (caught) {
-      const failure = toError(caught)
-      if (!signal.aborted && failure.name !== 'AbortError') error.value = failure.message
+      reportFailure(signal, caught)
     } finally {
       if (!signal.aborted) pendingRange.value = null
     }
   }
 
-  function requestedPeriod(useApplied: boolean) {
+  function requestedPeriod<T>(useApplied: boolean, report: Ref<T | null>) {
     const start = useApplied ? appliedPeriodStart.value : periodStart.value
     const end = useApplied ? appliedPeriodEnd.value : periodEnd.value
     if (!start || !end) return
@@ -59,7 +63,13 @@ export function useReportRequest({ route, router, pageActive, start, end, charts
       error.value = '结束日期不能早于开始日期'
       return
     }
-    return { start, end }
+    function apply(value: T) {
+      report.value = value
+      appliedPeriodStart.value = start
+      appliedPeriodEnd.value = end
+      rangeQueryApplied.value = true
+    }
+    return { start, end, key: `${start}:${end}`, apply }
   }
 
   function routeStateQuery() {
@@ -81,19 +91,27 @@ export function useReportRequest({ route, router, pageActive, start, end, charts
     if (pageActive.value && !sameRouteQuery(query, route.query)) await router.push({ query })
   }
 
-  function restoreRange(range: { start: string; end: string }, preserveDraft: boolean, hasData: boolean) {
+  function restoreRange(
+    range: { start: string; end: string } | null, preserveDraft: boolean, hasData: boolean,
+    cancel = cancelReportRequest,
+  ) {
+    chartType.value = routeChart()
+    const key = range ? `${range.start}:${range.end}` : ''
+    if (loading.value && (preserveDraft || pendingRange.value === key)) return 'pending'
+    if (loading.value) cancel()
+    if (!range) return 'default'
     const needsLoad = !hasData || !rangeQueryApplied.value
       || appliedPeriodStart.value !== range.start || appliedPeriodEnd.value !== range.end
     if (!preserveDraft || needsLoad) {
       periodStart.value = range.start
       periodEnd.value = range.end
     }
-    return needsLoad
+    return needsLoad ? 'load' : 'current'
   }
 
   return {
-    run, cancelReportRequest, pendingRange, loading, error, requestedPeriod, restoreRange,
+    run, cancelReportRequest, reportFailure, loading, error, requestedPeriod, restoreRange,
     periodStart, periodEnd, appliedPeriodStart, appliedPeriodEnd, dateQueryDirty, rangeQueryApplied,
-    routeChart, chartType, changeChartType, routeStateQuery, syncRouteState,
+    chartType, changeChartType, routeStateQuery, syncRouteState,
   }
 }

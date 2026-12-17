@@ -18,11 +18,11 @@ import { getLlmUsageReport } from '../api/system.ts'
 import { offsetReportDate, recentTwelveMonthStart, reportToday } from '../api/reportDates.ts'
 import { formatChineseDate, formatChineseMonth } from '../utils/dateDisplay.ts'
 import { useReportChartTheme } from '../composables/useReportChartTheme.ts'
-import AppDatePicker from '../components/AppDatePicker.vue'
-import AppSelect from '../components/AppSelect.vue'
-import AppReportTable from '../components/AppReportTable.vue'
-import ManagementPageHero from '../components/ManagementPageHero.vue'
-import ModelConfiguration from '../components/ModelConfiguration.vue'
+import AppDatePicker from '@/components/common/AppDatePicker.vue'
+import AppSelect from '@/components/common/AppSelect.vue'
+import AppReportTable from '@/components/common/AppReportTable.vue'
+import ManagementPageHero from '@/components/common/ManagementPageHero.vue'
+import ModelConfiguration from '@/components/settings/ModelConfiguration.vue'
 
 use([BarChart, LineChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer])
 

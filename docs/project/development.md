@@ -56,6 +56,10 @@ pnpm run dev
 
 ## 前端开发
 
+`frontend/src/components/` 按业务域归类。通用控件放 `common/`，跨产线报表组件放 `reports/`。Pinia 状态放 `store/modules/`，会话、设备和预加载生命周期由 `state/` 管理。组合函数放 `composables/`。Vue 组件文件名与组件名统一使用 PascalCase，目录入口保留 `index.vue`。
+
+主题默认值和选项分别放在 `theme/settings.ts` 和 `theme/options.ts`。菜单容器标识在 `layouts/menuIds.ts` 维护。路径别名在 `frontend/tsconfig.json` 的 `compilerOptions.paths` 维护，Vite 和 Vitest 复用同一份映射。
+
 ### Design Token 维护规范
 
 先检查现有组件和样式的调用方，再按基础值、业务语义、组件差异三层选择变量。CSS 变量用小写连字符，按用途命名，例如 `--font-table-head`。同一用途只维护一处。跨页面重复且需要一起调整的值才进入共享层。单页差异放在最近的 scoped 容器，用组件前缀限定作用域，避免改写全局值。
@@ -118,7 +122,7 @@ KPI 迷你趋势图用 `--kpi-trend-width` 和 `--kpi-trend-height`，图例圆�
 
 ```bash
 # frontend/：单个前端用例
-pnpm test tests/components/operations-browser.spec.ts -t 'incident log links'
+pnpm test tests/components/operations/operations-browser.spec.ts -t 'incident log links'
 
 # frontend/：类型检查
 pnpm run typecheck
@@ -141,7 +145,7 @@ API contracts CI 对整个 `backend/app` 运行 Pyright，统一使用 `basic` �
 | `backend/tests/unit/` | 纯计算、统计口径、模型校验。禁止连库和启动子进程 |
 | `backend/tests/integration/` | 仓储、事务、迁移、真实 PostgreSQL/MySQL 查询和 HTTP 行为 |
 | `backend/tests/contracts/` | OpenAPI、生成类型、响应及关键安全或部署行为 |
-| `frontend/tests/components/` | Vitest 与 Vue Test Utils 组件行为、公共前端逻辑，使用 `.spec.ts` |
+| `frontend/tests/components/` | 按业务域放置 Vitest 与 Vue Test Utils 用例（`.spec.ts`）和专用夹具，跨域夹具放 `frontend/tests/fixtures/` |
 | `frontend/tests/e2e/` | Playwright 桌面 Chromium，通过实际页面调用应用及隔离状态库 |
 
 后端测试用例放入上述分层目录，公共夹具与测试辅助模块仍放在 `backend/tests/`。编写规则见[开发规范](../../AGENTS.md#测试与交付)。

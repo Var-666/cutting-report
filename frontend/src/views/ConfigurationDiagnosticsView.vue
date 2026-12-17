@@ -8,9 +8,9 @@ import { queryClient } from '../api/queryClient'
 import { computed, ref, watch } from 'vue'
 import { NAlert, NButton, NCard, NInput, NTag } from 'naive-ui'
 import { getConfigurationDiagnostics } from '../api/configuration.ts'
-import AppSelect from '../components/AppSelect.vue'
-import AppReportTable from '../components/AppReportTable.vue'
-import ManagementPageHero from '../components/ManagementPageHero.vue'
+import AppSelect from '@/components/common/AppSelect.vue'
+import AppReportTable from '@/components/common/AppReportTable.vue'
+import ManagementPageHero from '@/components/common/ManagementPageHero.vue'
 
 const { data: report, isFetching: loading, isError: error, refetch: load } = useQuery({
   queryKey: ['settings', 'diagnostics'],

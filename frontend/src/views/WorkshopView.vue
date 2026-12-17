@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { useReportLifecycle } from '../composables/useReportLifecycle'
-import AppDatePicker from '../components/AppDatePicker.vue'
+import AppDatePicker from '@/components/common/AppDatePicker.vue'
 import { NModal, NTag } from 'naive-ui'
-import AppReportTable from '../components/AppReportTable.vue'
+import AppReportTable from '@/components/common/AppReportTable.vue'
 import WorkshopCorrectionDialog from '../components/workshop/WorkshopCorrectionDialog.vue'
 import WorkshopBatchConfirmationDialog from '../components/workshop/WorkshopBatchConfirmationDialog.vue'
 import { useWorkshopConfirmation } from '../composables/useWorkshopConfirmation'
@@ -17,13 +17,13 @@ import type { WorkshopAnalysisScope } from '../api/generated/types.gen'
 
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import AnalysisPanel from '../components/AnalysisPanel.vue'
-import AppIcon from '../components/AppIcon.vue'
+import AnalysisPanel from '@/components/reports/AnalysisPanel.vue'
+import AppIcon from '@/components/common/AppIcon.vue'
 import WorkshopMetrics from '../components/workshop/WorkshopMetrics.vue'
-import ReportDataStatus from '../components/ReportDataStatus.vue'
-import ReportFeedback from '../components/ReportFeedback.vue'
-import ReportTrendPanel from '../components/ReportTrendPanel.vue'
-import StandardReportQuery from '../components/StandardReportQuery.vue'
+import ReportDataStatus from '@/components/reports/ReportDataStatus.vue'
+import ReportFeedback from '@/components/reports/ReportFeedback.vue'
+import ReportTrendPanel from '@/components/reports/ReportTrendPanel.vue'
+import StandardReportQuery from '@/components/reports/StandardReportQuery.vue'
 import { taskProductionDate } from '../api/reportDates.ts'
 import { formatChineseDate, formatChineseDateTime as time, formatSeconds } from '../utils/dateDisplay.ts'
 import { useUnsavedChanges } from '../composables/useUnsavedChanges'
@@ -31,7 +31,7 @@ import { registerDeviceSwitchGuard } from '../api/deviceContext.ts'
 import { useWorkshopReportData } from '../composables/useWorkshopReportData'
 import { queryDateRange } from '../utils/reportRouteState'
 
-const WorkshopStructureCharts = defineAsyncComponent(() => import('../components/WorkshopStructureCharts.vue'))
+const WorkshopStructureCharts = defineAsyncComponent(() => import('@/components/workshop/WorkshopStructureCharts.vue'))
 
 const props = defineProps({
   exporting: Boolean,

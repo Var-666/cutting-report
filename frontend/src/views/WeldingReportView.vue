@@ -9,20 +9,20 @@ import { reportAsyncError } from '../api/browserObservations.ts'
 import { reportToday } from '../api/reportDates.ts'
 import { REPORT_ANALYSIS_SOURCE_CHECK_INTERVAL } from '../api/reportRequests'
 import { weldingReportSource } from '../api/welding.ts'
-import ProductionReportLayout from '../components/ProductionReportLayout.vue'
-import HomeKpiCard from '../components/HomeKpiCard.vue'
-import AppIcon from '../components/AppIcon.vue'
-import AppSelect from '../components/AppSelect.vue'
-import ReportExportMenu from '../components/ReportExportMenu.vue'
-import ReportDataStatus from '../components/ReportDataStatus.vue'
-import ReportFeedback from '../components/ReportFeedback.vue'
-import ReportPanelState from '../components/ReportPanelState.vue'
-import StandardReportQuery from '../components/StandardReportQuery.vue'
-import WeldingAnalysisPanel from '../components/WeldingAnalysisPanel.vue'
-import WeldingDailyWaitCard from '../components/WeldingDailyWaitCard.vue'
-import WeldingMonthlyTable from '../components/WeldingMonthlyTable.vue'
-import WeldingProductionCharts from '../components/WeldingProductionCharts.vue'
-import WeldingWorkpieceResults from '../components/WeldingWorkpieceResults.vue'
+import ProductionReportLayout from '@/components/reports/ProductionReportLayout.vue'
+import HomeKpiCard from '@/components/home/HomeKpiCard.vue'
+import AppIcon from '@/components/common/AppIcon.vue'
+import AppSelect from '@/components/common/AppSelect.vue'
+import ReportExportMenu from '@/components/reports/ReportExportMenu.vue'
+import ReportDataStatus from '@/components/reports/ReportDataStatus.vue'
+import ReportFeedback from '@/components/reports/ReportFeedback.vue'
+import ReportPanelState from '@/components/reports/ReportPanelState.vue'
+import StandardReportQuery from '@/components/reports/StandardReportQuery.vue'
+import WeldingAnalysisPanel from '@/components/welding/WeldingAnalysisPanel.vue'
+import WeldingDailyWaitCard from '@/components/welding/WeldingDailyWaitCard.vue'
+import WeldingMonthlyTable from '@/components/welding/WeldingMonthlyTable.vue'
+import WeldingProductionCharts from '@/components/welding/WeldingProductionCharts.vue'
+import WeldingWorkpieceResults from '@/components/welding/WeldingWorkpieceResults.vue'
 import { useWeldingReportExport } from '../composables/useWeldingReportExport'
 import { deviceSelection } from '../state/devices.ts'
 import { formatChineseDate } from '../utils/dateDisplay'
@@ -38,7 +38,7 @@ const kpis = [
   { key: 'working_hours', title: '焊接时间', unit: 'h', icon: 'clock', color: 'warning' },
 ] as const
 
-const WeldingWorkpieceJobsDrawer = defineAsyncComponent(() => import('../components/WeldingWorkpieceJobsDrawer.vue'))
+const WeldingWorkpieceJobsDrawer = defineAsyncComponent(() => import('@/components/welding/WeldingWorkpieceJobsDrawer.vue'))
 const route = useRoute()
 const router = useRouter()
 const today = reportToday()

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { NButton, NEmpty, NTag } from 'naive-ui'
-import AppIcon from '../AppIcon.vue'
+import AppIcon from '@/components/common/AppIcon.vue'
 import AutomationRunProgress from './AutomationRunProgress.vue'
 import { formatChineseDateTime as formatDateTime } from '../../utils/dateDisplay'
 import type { AutomationExecution, AutomationSchedule } from '../../types/automation'

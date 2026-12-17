@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { useThemeStore } from '@/store/modules/theme';
-import ContentSettings from './modules/content-settings.vue';
-import HeaderSettings from './modules/header-settings.vue';
-import LayoutMode from './modules/layout-mode.vue';
-import SiderSettings from './modules/sider-settings.vue';
-import TabSettings from './modules/tab-settings.vue';
+import ContentSettings from './modules/ContentSettings.vue';
+import HeaderSettings from './modules/HeaderSettings.vue';
+import LayoutMode from './modules/LayoutMode.vue';
+import SiderSettings from './modules/SiderSettings.vue';
+import TabSettings from './modules/TabSettings.vue';
 
 defineOptions({
   name: 'LayoutSettings'

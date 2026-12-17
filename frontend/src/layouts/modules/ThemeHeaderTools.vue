@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import GlobalSearch from './global-search/index.vue'
-import LangSwitch from '../../components/common/lang-switch.vue'
+import LangSwitch from '../../components/common/LangSwitch.vue'
 import { useThemeStore } from '../../store/modules/theme'
 import { getLocale, setLocale } from '../../locales'
 import { localStg } from '../../utils/storage'

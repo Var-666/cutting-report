@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useThemeVars } from 'naive-ui'
-import WeldingChart from '../WeldingChart.vue'
-import ReportPanelState from '../ReportPanelState.vue'
+import ReportChart from '@/components/reports/ReportChart.vue'
+import ReportPanelState from '@/components/reports/ReportPanelState.vue'
 import type { PdmSummaryTable } from '../../api/generated/types.gen'
 import { pdmChartRows, pdmCompletionChartOption } from '../../utils/pdmReport'
 
@@ -28,7 +28,7 @@ function openDetails(event?: KeyboardEvent) {
     :role="opensDetails ? 'button' : 'region'" :aria-haspopup="opensDetails ? 'dialog' : undefined"
     :aria-label="opensDetails ? `${chartLabel}，查看完整明细` : `${table.title}完成率图表`" tabindex="0"
     @click="openDetails()" @keydown.enter.self="openDetails($event)" @keydown.space.self="openDetails($event)">
-    <WeldingChart v-if="hasData" :option="option" :label="chartLabel" />
+    <ReportChart v-if="hasData" :option="option" :label="chartLabel" />
     <ReportPanelState v-else class="pdm-completion-chart__empty" type="empty" title="当前条件下暂无可统计文档" />
   </div>
 </template>
@@ -37,6 +37,6 @@ function openDetails(event?: KeyboardEvent) {
 .pdm-completion-chart__scroll{min-width:0}
 .pdm-completion-chart__open{cursor:pointer}
 .pdm-completion-chart__scroll:focus-visible{outline:var(--focus-ring-width) solid rgb(var(--primary-color));outline-offset:calc(-1 * var(--focus-ring-offset))}
-.pdm-completion-chart__scroll :deep(.welding-chart){height:380px}
+.pdm-completion-chart__scroll :deep(.report-chart){height:380px}
 .pdm-completion-chart__empty{min-height:300px}
 </style>

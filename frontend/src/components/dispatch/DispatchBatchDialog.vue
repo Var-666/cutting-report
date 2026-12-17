@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { NProgress } from 'naive-ui'
-import AppReportTable from '../AppReportTable.vue'
+import AppReportTable from '@/components/common/AppReportTable.vue'
 import type { CuttingMachine } from '../../types/cutting'
 import type { PushBatchItem } from '../../utils/cuttingDispatchBatch'
 import type { PushBatchState } from '../../composables/useCuttingDispatchBatch'

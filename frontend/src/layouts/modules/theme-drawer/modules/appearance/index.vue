@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import ThemeColor from './modules/theme-color.vue';
-import ThemeRadius from './modules/theme-radius.vue';
-import ThemeSchema from './modules/theme-schema.vue';
+import ThemeColor from './modules/ThemeColor.vue';
+import ThemeRadius from './modules/ThemeRadius.vue';
+import ThemeScheme from './modules/ThemeScheme.vue';
 
 defineOptions({
   name: 'AppearanceSettings'
@@ -10,7 +10,7 @@ defineOptions({
 
 <template>
   <div class="flex-col-stretch gap-panel">
-    <ThemeSchema />
+    <ThemeScheme />
     <ThemeColor />
     <ThemeRadius />
   </div>

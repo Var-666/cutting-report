@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { GLOBAL_SIDER_MENU_ID } from '@/constants/app';
+import { GLOBAL_SIDER_MENU_ID } from '@/layouts/menuIds';
 import { useAppStore } from '@/store/modules/app';
 import { useThemeStore } from '@/store/modules/theme';
 import GlobalLogo from '../global-logo/index.vue';

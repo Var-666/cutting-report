@@ -128,7 +128,7 @@ const router = createRouter({
             {
               path: 'database-monitors',
               name: 'database-monitors',
-              component: () => import('../components/DatabaseMonitorPanel.vue'),
+              component: () => import('@/components/database/DatabaseMonitorPanel.vue'),
               meta: { title: '数据库监控', icon: 'activity' },
             },
             {

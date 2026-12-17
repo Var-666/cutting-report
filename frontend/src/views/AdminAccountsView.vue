@@ -9,8 +9,8 @@ import { grantAdminAccess, listAdminAccounts, revokeAdminAccess, searchHrPeople 
 import { session } from '../state/session'
 import { formatChineseDateTime } from '../utils/dateDisplay.ts'
 import { useUnsavedChanges } from '../composables/useUnsavedChanges'
-import ManagementPageHero from '../components/ManagementPageHero.vue'
-import AppReportTable from '../components/AppReportTable.vue'
+import ManagementPageHero from '@/components/common/ManagementPageHero.vue'
+import AppReportTable from '@/components/common/AppReportTable.vue'
 
 const keyword = ref('')
 const adminKey = ['auth', 'admins']
