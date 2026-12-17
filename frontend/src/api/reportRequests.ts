@@ -2,7 +2,7 @@ import { QueryObserver } from '@tanstack/vue-query'
 import { queryClient } from './queryClient'
 import { request } from './client'
 import type { ApiError } from '../types/api'
-import { throwIfAborted } from '../utils/abort'
+import { throwIfAborted, waitWithSignal } from '../utils/abort'
 import { toError } from '../utils/errors'
 import { reportCache, REPORT_VIEW_CACHE_TTL, snapshotKey, snapshotLifetime, type Snapshot, type ReportKey } from './reportCache'
 import { getDeviceId } from './deviceContext'
@@ -76,12 +76,9 @@ export async function pollReportUpdates<T>(initial: T, descriptor: ReportSource<
 
 export function waitForReportPoll(signal?: AbortSignal, delay = REPORT_POLL_INTERVAL): Promise<void> {
   throwIfAborted(signal)
-  return new Promise((resolve, reject) => {
-    const cancel = () => { clearTimeout(timer); signal?.removeEventListener('abort', cancel); reject(new DOMException('请求已取消', 'AbortError')) }
-    const timer = setTimeout(() => { signal?.removeEventListener('abort', cancel); resolve() }, delay)
-    signal?.addEventListener('abort', cancel, { once: true })
-    if (signal?.aborted) cancel()
-  })
+  let timer: ReturnType<typeof setTimeout>
+  const waiting = new Promise<void>(resolve => { timer = setTimeout(resolve, delay) })
+  return waitWithSignal(waiting, signal, () => clearTimeout(timer))
 }
 
 type Source<T> = string | ((signal: AbortSignal, refresh: boolean, scope: string) => Promise<T>)

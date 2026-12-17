@@ -5,10 +5,7 @@ import { throwIfAborted } from '../utils/abort.ts'
 import { toError } from '../utils/errors.ts'
 import { waitForReportPoll } from './reportRequests.ts'
 
-export function createReportKey() {
-  // getRandomValues is also available on the HTTP intranet.
-  return Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
-}
+export { randomRequestId as createReportKey } from './requestCancellation'
 
 export async function downloadReportPdf(reportId: string, { signal, deviceId }: ReadOptions & { deviceId?: string } = {}) {
   throwIfAborted(signal)

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatSeconds as duration } from '../utils/dateDisplay'
 import { reportAsyncError } from '../api/browserObservations.ts'
 
 import type { AnalysisBrief, AnalysisFact, BriefFinding, BusinessReference, LeadershipPeriodRecord, LeadershipReport } from '../api/generated/types.gen'
@@ -41,12 +42,6 @@ const reportMetricIcons = {
   equipment: { F001: 'tasks', F002: 'clock', F003: 'wind', F004: 'zap' },
   profile_cutting: {},
 } satisfies Record<string, Record<string, string>>
-
-function duration(seconds: number) {
-  const whole = Math.round(seconds)
-  return [Math.floor(whole / 3600), Math.floor(whole / 60) % 60, whole % 60]
-    .map(part => String(part).padStart(2, '0')).join(':')
-}
 
 function metricNote(field: keyof LeadershipPeriodRecord, report: LeadershipReport, sampleDays: number) {
   const current = report.current_month_total

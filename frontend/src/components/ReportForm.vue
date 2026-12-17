@@ -4,6 +4,7 @@ import type { ReportCreateRequest, ReportType } from '../types/reports'
 
 import type { PropType } from 'vue'
 
+import { reportToday } from '../api/reportDates'
 import { computed, reactive, watch } from 'vue'
 
 defineProps({
@@ -17,7 +18,7 @@ defineProps({
 const isLeadership = computed(() => form.report_type === 'leadership')
 const emit = defineEmits<{ submit: [payload: ReportCreateRequest]; 'date-change': [date: string]; 'project-change': [query: { reportDate: string; projectCode: string }] }>()
 
-const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' })
+const today = reportToday()
 const form = reactive({
   report_type: 'leadership' as ReportType,
   report_date: today,

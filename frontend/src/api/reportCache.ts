@@ -1,4 +1,4 @@
-import { waitWithSignal } from '../utils/abort'
+import { abortError, throwIfAborted, waitWithSignal } from '../utils/abort'
 import { toError } from '../utils/errors'
 import { hashKey, isCancelledError, QueryObserver } from '@tanstack/vue-query'
 import { reportAsyncError } from './browserObservations'
@@ -59,8 +59,6 @@ export function snapshotLifetime({ state }: { state: { data?: Snapshot<unknown>;
   return state.data ? cacheLifetime(state.data.value, state.data.ttl, state.dataUpdatedAt) : 0
 }
 
-const aborted = () => new DOMException('请求已取消', 'AbortError')
-
 export function createReportCache({ limit = 128, scope = () => '', client = createQueryClient() }:
   { limit?: number; scope?: () => string; client?: typeof queryClient } = {}) {
   const cache = client.getQueryCache()
@@ -80,7 +78,7 @@ export function createReportCache({ limit = 128, scope = () => '', client = crea
 
   async function read<T>(key: ReportKey, loader: (signal: AbortSignal, markPreparing: () => void) => Promise<T>,
     { ttl = 30000, force = false, signal, cacheScope, onPreparing, onCached }: CacheOptions<T> = {}): Promise<T> {
-    if (signal?.aborted) return Promise.reject(aborted())
+    throwIfAborted(signal)
     const queryKey = snapshotKey(key, cacheScope ?? scope(), ttl)
     const prior = cache.get<Snapshot<T>>(hashKey(queryKey))
     if (!force && onCached && prior?.state.data) {
@@ -112,9 +110,9 @@ export function createReportCache({ limit = 128, scope = () => '', client = crea
       unsubscribe()
     }
     try {
-      return await (signal ? waitWithSignal(result, signal, release) : result)
+      return await waitWithSignal(result, signal, release)
     } catch (error) {
-      if (isCancelledError(error)) throw (fetch.signal && sessionError(fetch.signal)) ?? aborted()
+      if (isCancelledError(error)) throw (fetch.signal && sessionError(fetch.signal)) ?? abortError()
       if (error instanceof DOMException) throw error
       throw toError(error)
     } finally {

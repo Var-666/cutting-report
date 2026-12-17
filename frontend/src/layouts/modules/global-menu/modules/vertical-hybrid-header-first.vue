@@ -1,15 +1,13 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
-import { useRoute } from 'vue-router';
+import { computed } from 'vue';
 type RouteKey = string;
 import { useBoolean } from '@sa/hooks';
 import { SimpleScrollbar } from '@sa/materials';
 import { GLOBAL_HEADER_MENU_ID, GLOBAL_SIDER_MENU_ID } from '@/constants/app';
 import { useAppStore } from '@/store/modules/app';
-import { useRouteStore } from '@/store/modules/route';
 import { useThemeStore } from '@/store/modules/theme';
 import { useRouterPush } from '@/hooks/common/router';
-import { useMenu, useMixMenuContext } from '../context';
+import { useVerticalMenu, useMixMenuContext } from '../context';
 import GlobalLogo from '../../global-logo/index.vue';
 import FirstLevelMenu from '../components/first-level-menu.vue';
 
@@ -17,10 +15,8 @@ defineOptions({
   name: 'VerticalHybridHeaderFirst'
 });
 
-const route = useRoute();
 const appStore = useAppStore();
 const themeStore = useThemeStore();
-const routeStore = useRouteStore();
 const { routerPushByKeyWithMetaQuery } = useRouterPush();
 const { bool: drawerVisible, setBool: setDrawerVisible } = useBoolean();
 const {
@@ -30,14 +26,13 @@ const {
   getActiveFirstLevelMenuKey,
   secondLevelMenus,
   activeSecondLevelMenuKey,
-  isActiveSecondLevelMenuHasChildren,
   handleSelectSecondLevelMenu,
   getActiveSecondLevelMenuKey,
   childLevelMenus,
   hasChildLevelMenus,
   activeDeepestLevelMenuKey
 } = useMixMenuContext('VerticalHybridHeaderFirst');
-const { selectedKey } = useMenu();
+const { selectedKey, expandedKeys } = useVerticalMenu('hybrid');
 
 const inverted = computed(() => !themeStore.darkMode && themeStore.sider.inverted);
 
@@ -46,7 +41,7 @@ const showDrawer = computed(() => hasChildLevelMenus.value && (drawerVisible.val
 function handleSelectMixMenu(key: RouteKey) {
   handleSelectSecondLevelMenu(key);
 
-  if (isActiveSecondLevelMenuHasChildren.value) {
+  if (hasChildLevelMenus.value) {
     setDrawerVisible(true);
   }
 }
@@ -88,24 +83,6 @@ function handleResetActiveMenu() {
     getActiveSecondLevelMenuKey();
   }
 }
-
-const expandedKeys = ref<string[]>([]);
-
-function updateExpandedKeys() {
-  if (appStore.siderCollapse || !selectedKey.value) {
-    expandedKeys.value = [];
-    return;
-  }
-  expandedKeys.value = routeStore.getSelectedMenuKeyPath(selectedKey.value);
-}
-
-watch(
-  [() => route.name, () => routeStore.navigationMenus, () => appStore.siderCollapse],
-  () => {
-    updateExpandedKeys();
-  },
-  { immediate: true }
-);
 </script>
 
 <template>
@@ -168,5 +145,3 @@ watch(
     </div>
   </Teleport>
 </template>
-
-<style scoped></style>

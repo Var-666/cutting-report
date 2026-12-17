@@ -25,7 +25,7 @@ import ReportFeedback from '../components/ReportFeedback.vue'
 import ReportTrendPanel from '../components/ReportTrendPanel.vue'
 import StandardReportQuery from '../components/StandardReportQuery.vue'
 import { taskProductionDate } from '../api/reportDates.ts'
-import { formatChineseDate, formatChineseDateTime as time } from '../utils/dateDisplay.ts'
+import { formatChineseDate, formatChineseDateTime as time, formatSeconds } from '../utils/dateDisplay.ts'
 import { useUnsavedChanges } from '../composables/useUnsavedChanges'
 import { registerDeviceSwitchGuard } from '../api/deviceContext.ts'
 import { useWorkshopReportData } from '../composables/useWorkshopReportData'
@@ -133,9 +133,7 @@ watch(() => [filters.projectName, filters.confirmationStatus], () => {
 function display(value: string | null | undefined) { return value || '--' }
 function number(value: number | null | undefined) { return value == null ? '--' : new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(value) }
 function duration(value: unknown) {
-  if (value == null) return '--'
-  const seconds = Math.max(0, Math.round(Number(value)))
-  return [Math.floor(seconds / 3600), Math.floor(seconds % 3600 / 60), seconds % 60].map((item) => String(item).padStart(2, '0')).join(':')
+  return value == null ? '--' : formatSeconds(Math.max(0, Number(value)))
 }
 function rowDate(row: WorkshopTask) { return taskProductionDate(row, filters.reportDate) }
 

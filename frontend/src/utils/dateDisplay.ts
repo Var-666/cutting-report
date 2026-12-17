@@ -6,19 +6,17 @@ type DateText = string | null | undefined
 function parseDateParts(value: DateText) {
   const match = value?.match(DATE_PARTS)
   if (!match) return null
-  return { year: match[1], month: Number(match[2]), day: match[3] ? Number(match[3]) : null }
+  return { month: `${match[1]}年${match[2].padStart(2, '0')}月`, day: match[3] && match[3].padStart(2, '0') }
 }
 
 export function formatChineseMonth(value: DateText, fallback = '--') {
-  const parts = parseDateParts(value)
-  return parts ? `${parts.year}年${String(parts.month).padStart(2, '0')}月` : fallback
+  return parseDateParts(value)?.month ?? fallback
 }
 
 export function formatChineseDate(value: DateText, fallback = '--') {
   const parts = parseDateParts(value)
   if (!parts) return fallback
-  if (parts.day == null) return formatChineseMonth(value, fallback)
-  return `${parts.year}年${String(parts.month).padStart(2, '0')}月${String(parts.day).padStart(2, '0')}日`
+  return parts.day ? `${parts.month}${parts.day}日` : parts.month
 }
 
 export function formatChineseDateTime(value: DateText | Date, fallback = '--', timeZone?: string) {
@@ -47,14 +45,20 @@ export function formatChineseDateTime(value: DateText | Date, fallback = '--', t
   return `${date} ${time}`
 }
 
+export function formatSeconds(seconds: number) {
+  const total = Math.round(seconds)
+  return [Math.floor(total / 3600), Math.floor(total / 60) % 60, total % 60]
+    .map(part => String(part).padStart(2, '0')).join(':')
+}
+
+export function formatDuration(value: unknown) {
+  return value == null || !Number.isFinite(Number(value)) ? '--' : formatSeconds(Math.max(0, Number(value)))
+}
+
 export function formatTableDateValue(value: unknown, fallback = '--') {
   if (value === null || value === undefined || value === '') return fallback
   if (typeof value !== 'string') return value
-  const text = value
-  if (!DATE_PARTS.test(text)) return value
-  if (TIME_PARTS.test(text)) return formatChineseDateTime(text, fallback)
-  if (/^\d{4}-\d{1,2}$/.test(text)) return formatChineseMonth(text, fallback)
-  return formatChineseDate(text, fallback)
+  return formatChineseDateTime(value, value)
 }
 
 export function sortReportPeriods<T extends { report_date?: string | null; period_start?: string | null }>(rows: T[], direction = 'asc') {

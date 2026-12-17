@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useResizeObserver } from '@vueuse/core'
 import { hashKey, useQuery } from '@tanstack/vue-query'
 import { reportAsyncError } from '../api/browserObservations'
 import { queryClient } from '../api/queryClient'
@@ -14,7 +15,7 @@ import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/compon
 import { init, use } from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
 import { getLlmUsageReport } from '../api/system.ts'
-import { recentTwelveMonthStart, reportToday } from '../api/reportDates.ts'
+import { offsetReportDate, recentTwelveMonthStart, reportToday } from '../api/reportDates.ts'
 import { formatChineseDate, formatChineseMonth } from '../utils/dateDisplay.ts'
 import { useReportChartTheme } from '../composables/useReportChartTheme.ts'
 import AppDatePicker from '../components/AppDatePicker.vue'
@@ -45,12 +46,10 @@ const series = computed(() => (report.value?.series || []).filter(row => row.cal
 const periods = computed(() => [...series.value].reverse())
 const missingCount = computed(() => summary.value ? summary.value.call_count - summary.value.metered_count : 0)
 let chart: ECharts | null = null
-let observer: ResizeObserver | null = null
+useResizeObserver(chartElement, () => chart?.resize())
 const chartTheme = useReportChartTheme(() => { disposeChart(); drawChart() })
 
 function disposeChart() {
-  observer?.disconnect()
-  observer = null
   chart?.dispose()
   chart = null
 }
@@ -73,8 +72,7 @@ function preset(value: string) {
   if (value === 'year') draft.startDate = `${today.slice(0, 4)}-01-01`
   if (value === 'twelve') { draft.startDate = recentTwelveMonthStart(today); draft.granularity = 'month' }
   if (value === 'previous') {
-    const first = new Date(`${today.slice(0, 7)}-01T00:00:00Z`)
-    const last = new Date(first.getTime() - 86400000).toISOString().slice(0, 10)
+    const last = offsetReportDate(`${today.slice(0, 7)}-01`, -1)
     draft.startDate = `${last.slice(0, 7)}-01`
     draft.endDate = last
   }
@@ -83,11 +81,7 @@ function preset(value: string) {
 function drawChart() {
   if (!series.value.length) { disposeChart(); return }
   if (!chartElement.value || !report.value) return
-  if (!chart) {
-    chart = init(chartElement.value, chartTheme.darkMode.value ? 'dark' : undefined)
-    observer = new ResizeObserver(() => chart?.resize())
-    observer.observe(chartElement.value)
-  }
+  chart ??= init(chartElement.value, chartTheme.darkMode.value ? 'dark' : undefined)
   const rows = series.value
   chart.setOption<EChartsOption>({
     animation: false,

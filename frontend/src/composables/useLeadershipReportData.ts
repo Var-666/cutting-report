@@ -1,6 +1,7 @@
 import type { Ref } from 'vue'
 import type { LeadershipPeriodRecord, LeadershipReport } from '../types/reports'
 import { computed } from 'vue'
+import { formatDuration } from '../utils/dateDisplay'
 
 type LeadershipTrendRecord = Pick<LeadershipPeriodRecord, 'period_start'> & {
   [Metric in 'task_count' | 'cut_length_m' | 'groove_length_m' | 'work_time_seconds']: number | null
@@ -61,15 +62,6 @@ export function useLeadershipReportData({ report, monthlyReport, appliedPeriodSt
       minimumFractionDigits: 1,
       maximumFractionDigits: 1,
     }).format(Number(value))
-  }
-
-  function formatDuration(value: unknown) {
-    if (value === null || value === undefined || !Number.isFinite(Number(value))) return '--'
-    const totalSeconds = Math.max(0, Math.round(Number(value)))
-    const hours = Math.floor(totalSeconds / 3600)
-    const minutes = Math.floor((totalSeconds % 3600) / 60)
-    const seconds = totalSeconds % 60
-    return [hours, minutes, seconds].map((part) => String(part).padStart(2, '0')).join(':')
   }
 
   function changeRate(current: unknown, previous: unknown) {

@@ -60,5 +60,5 @@ export function getLatestWeldingAnalysis(reportType: Exclude<WeldingReportKind, 
   const query = new URLSearchParams(Object.entries({ ...weldingQuery(values), report_type: reportType, data_version: version })
     .map(([name, value]) => [name, String(value)]))
   const result = request<WeldingAnalysis | null>(`/api/v1/welding/analysis/latest?${query}`, { signal, headers: { 'X-Production-Line': lineId } })
-  return signal ? waitWithSignal(result, signal) : result
+  return waitWithSignal(result, signal)
 }

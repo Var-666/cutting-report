@@ -1,61 +1,25 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
-import { useRoute } from 'vue-router';
-type RouteKey = string;
 import { SimpleScrollbar } from '@sa/materials';
 import { GLOBAL_HEADER_MENU_ID, GLOBAL_SIDER_MENU_ID } from '@/constants/app';
 import { useAppStore } from '@/store/modules/app';
-import { useRouteStore } from '@/store/modules/route';
 import { useThemeStore } from '@/store/modules/theme';
 import { useRouterPush } from '@/hooks/common/router';
-import { useMenu, useMixMenuContext } from '../context';
+import { useVerticalMenu, useMixMenuContext } from '../context';
 
 defineOptions({
   name: 'TopHybridHeaderFirst'
 });
 
-const route = useRoute();
 const appStore = useAppStore();
 const themeStore = useThemeStore();
-const routeStore = useRouteStore();
 const { routerPushByKeyWithMetaQuery } = useRouterPush();
 const {
   firstLevelMenus,
   secondLevelMenus,
   activeFirstLevelMenuKey,
-  handleSelectFirstLevelMenu,
-  activeDeepestLevelMenuKey
+  handleSelectMenu
 } = useMixMenuContext('TopHybridHeaderFirst');
-const { selectedKey } = useMenu();
-
-const expandedKeys = ref<string[]>([]);
-
-/**
- * Handle first level menu select
- * @param key RouteKey
- */
-function handleSelectMenu(key: RouteKey) {
-  handleSelectFirstLevelMenu(key);
-
-  // if there are second level menus, select the deepest one by default
-  activeDeepestLevelMenuKey();
-}
-
-function updateExpandedKeys() {
-  if (appStore.siderCollapse || !selectedKey.value) {
-    expandedKeys.value = [];
-    return;
-  }
-  expandedKeys.value = routeStore.getSelectedMenuKeyPath(selectedKey.value);
-}
-
-watch(
-  [() => route.name, () => routeStore.navigationMenus, () => appStore.siderCollapse],
-  () => {
-    updateExpandedKeys();
-  },
-  { immediate: true }
-);
+const { selectedKey, expandedKeys } = useVerticalMenu('hybrid');
 </script>
 
 <template>
@@ -85,5 +49,3 @@ watch(
     </SimpleScrollbar>
   </Teleport>
 </template>
-
-<style scoped></style>

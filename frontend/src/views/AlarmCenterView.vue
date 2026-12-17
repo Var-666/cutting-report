@@ -3,6 +3,7 @@ import { NCollapse, NCollapseItem, NPopconfirm, NSwitch, NTag } from 'naive-ui'
 import AppReportTable from '../components/AppReportTable.vue'
 import type { AlarmIncident, AlarmIncidentSummary, AlarmReport } from '../types/alarms'
 
+import { useIntervalFn } from '@vueuse/core'
 import { useMutation, useQuery } from '@tanstack/vue-query'
 import { queryClient } from '../api/queryClient'
 import { getDevices } from '../api/deviceContext'
@@ -62,9 +63,8 @@ const incidentSummary = computed<Omit<AlarmIncidentSummary, 'dominant_alarm'>>((
   severity_counts: { critical: 0, high: 0, warning: 0 },
 })
 const currentTime = ref(new Date())
-const clockTimer = window.setInterval(() => { currentTime.value = new Date() }, 30_000)
+useIntervalFn(() => { currentTime.value = new Date() }, 30_000)
 onUnmounted(() => {
-  window.clearInterval(clockTimer)
   queryClient.removeQueries({ queryKey: centerKey, type: 'inactive' })
   queryClient.removeQueries({ queryKey: configKey, type: 'inactive' })
 })

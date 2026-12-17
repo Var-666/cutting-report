@@ -1,5 +1,4 @@
 <script setup lang="ts">
-type RouteKey = string;
 import { GLOBAL_HEADER_MENU_ID, GLOBAL_SIDER_MENU_ID } from '@/constants/app';
 import { useAppStore } from '@/store/modules/app';
 import { useThemeStore } from '@/store/modules/theme';
@@ -18,21 +17,9 @@ const {
   firstLevelMenus,
   secondLevelMenus,
   activeFirstLevelMenuKey,
-  handleSelectFirstLevelMenu,
-  activeDeepestLevelMenuKey
+  handleSelectMenu
 } = useMixMenuContext('TopHybridSidebarFirst');
 const { selectedKey } = useMenu();
-
-/**
- * Handle first level menu select
- * @param key RouteKey
- */
-function handleSelectMenu(key: RouteKey) {
-  handleSelectFirstLevelMenu(key);
-
-  // if there are second level menus, select the deepest one by default
-  activeDeepestLevelMenuKey();
-}
 </script>
 
 <template>
@@ -60,5 +47,3 @@ function handleSelectMenu(key: RouteKey) {
     </div>
   </Teleport>
 </template>
-
-<style scoped></style>

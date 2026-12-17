@@ -1,3 +1,4 @@
+import { reportToday } from '../api/reportDates'
 import { queryDate } from './reportRouteState'
 import type { PdmBranchFilters as ApiBranchFilters, PdmBranchOptions, PdmStatisticsQuery } from '../api/generated/types.gen'
 
@@ -47,7 +48,7 @@ function rememberedBranch(value: unknown): Pick<PdmBranchFilters, 'projects' | '
 }
 
 export function pdmCurrentMonth(now = new Date()) {
-  const date = now.toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' })
+  const date = reportToday(now)
   const [year, month] = date.split('-').map(Number)
   const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate()
   return { startDate: `${date.slice(0, 7)}-01`, endDate: `${date.slice(0, 7)}-${lastDay}` }

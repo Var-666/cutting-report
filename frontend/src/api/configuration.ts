@@ -5,6 +5,11 @@ import type { ReadOptions } from '../types/api'
 import { reportCache } from './reportCache.ts'
 import { request } from './client.ts'
 
+function clearReportCache<T>(result: T): T {
+  reportCache.clear()
+  return result
+}
+
 export function getReportCacheConfiguration(signal?: AbortSignal) {
   return request<import('./generated/types.gen').ReportCacheConfiguration>('/api/v1/database/report-cache', { signal })
 }
@@ -12,7 +17,7 @@ export function getReportCacheConfiguration(signal?: AbortSignal) {
 export function saveReportCacheConfiguration(payload: import('./generated/types.gen').ReportCacheConfiguration, signal?: AbortSignal) {
   return request<SaveResult>('/api/v1/database/report-cache', {
     method: 'PUT', body: JSON.stringify(payload), signal,
-  }).then(result => { reportCache.clear(); return result })
+  }).then(clearReportCache)
 }
 
 export function getDatabaseStatus(signal?: AbortSignal) {
@@ -28,10 +33,7 @@ export function saveDatabaseConfiguration(payload: DatabaseConfigurationRequest,
     method: 'PUT',
     headers: lineId ? { 'X-Production-Line': lineId } : {},
     body: JSON.stringify(payload),
-  }).then((result) => {
-    reportCache.clear()
-    return result
-  })
+  }).then(clearReportCache)
 }
 
 export function testDatabaseConnection(connection: ConnectionTestRequest, lineId?: string) {
@@ -45,7 +47,7 @@ export function testDatabaseConnection(connection: ConnectionTestRequest, lineId
 export function testWeldingConnection(payload: WeldingConnectionRequest, lineId?: string) { return mutateRequest<ConnectionTestResult>('/api/v1/database/welding/test-connection', { method: 'POST', headers: lineId ? { 'X-Production-Line': lineId } : {}, body: JSON.stringify(payload) }) }
 export function saveWeldingConfiguration(payload: WeldingConnectionRequest, lineId?: string) {
   return mutateRequest<SaveResult>('/api/v1/database/welding/configuration', { method: 'PUT', headers: lineId ? { 'X-Production-Line': lineId } : {}, body: JSON.stringify(payload) })
-    .then(result => { reportCache.clear(); return result })
+    .then(clearReportCache)
 }
 
 export function getConfigurationDiagnostics({ signal }: ReadOptions = {}) {
@@ -78,15 +80,15 @@ export function getDatabaseSource(id: string) {
 export function saveDatabaseSource(payload: import('./generated/types.gen').DatabaseSourceRequestWritable, create: boolean) {
   return request<import('./generated/types.gen').DatabaseSourceView>(create ? '/api/v1/database/sources' : `/api/v1/database/sources/${encodeURIComponent(payload.id)}`, {
     method: create ? 'POST' : 'PUT', body: JSON.stringify(payload),
-  }).then(result => { reportCache.clear(); return result })
+  }).then(clearReportCache)
 }
 export function setDatabaseSourceEnabled(id: string, enabled: boolean) {
   return request<import('./generated/types.gen').DatabaseSourceView>(`/api/v1/database/sources/${encodeURIComponent(id)}/enabled`, {
     method: 'PATCH', body: JSON.stringify({ enabled }),
-  }).then(result => { reportCache.clear(); return result })
+  }).then(clearReportCache)
 }
 export function deleteDatabaseSource(id: string) {
-  return request<import('./generated/types.gen').SourceDeleted>(`/api/v1/database/sources/${encodeURIComponent(id)}`, { method: 'DELETE' }).then(result => { reportCache.clear(); return result })
+  return request<import('./generated/types.gen').SourceDeleted>(`/api/v1/database/sources/${encodeURIComponent(id)}`, { method: 'DELETE' }).then(clearReportCache)
 }
 export function testDatabaseSource(payload: import('./generated/types.gen').DatabaseSourceRequestWritable) {
   return request<ConnectionTestResult>('/api/v1/database/sources/test-connection', { method: 'POST', body: JSON.stringify(payload) })

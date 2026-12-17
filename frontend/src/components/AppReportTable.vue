@@ -2,7 +2,8 @@
 import type { PropType, VNode } from 'vue'
 import type { DataTableBaseColumn, DataTableColumns, DataTableCreateRowProps, DataTableCreateSummary } from 'naive-ui'
 
-import { computed, h, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, h, onMounted, ref, shallowRef, watch } from 'vue'
+import { useMutationObserver, useResizeObserver } from '@vueuse/core'
 import { NButton, NDataTable, NPagination } from 'naive-ui'
 
 const props = defineProps({
@@ -79,28 +80,19 @@ function changesCell(record: MutationRecord) {
   return [...record.addedNodes, ...record.removedNodes].some(node =>
     node instanceof Element && (node.matches('[data-fit-column]') || node.querySelector('[data-fit-column]')))
 }
-let contentObserver: MutationObserver | undefined
-let observer: ResizeObserver | undefined
 onMounted(() => {
   fitColumns()
-  if (props.autoFit && root.value) {
-    observer = new ResizeObserver(updateContainerWidth)
-    observer.observe(root.value)
-    contentObserver = new MutationObserver(records => {
-      if (records.some(changesCell)) fitColumns()
-    })
-    contentObserver.observe(root.value, { childList: true, characterData: true, subtree: true })
-  }
+  if (!props.autoFit || !root.value) return
+  useResizeObserver(root.value, updateContainerWidth)
+  useMutationObserver(root.value, records => {
+    if (records.some(changesCell)) fitColumns()
+  }, { childList: true, characterData: true, subtree: true })
 })
 watch(() => props.loading, loading => {
   if (loading || !props.autoFit) return
   if (pendingFit) fitColumns()
   else updateContainerWidth()
 }, { flush: 'post' })
-onBeforeUnmount(() => {
-  observer?.disconnect()
-  contentObserver?.disconnect()
-})
 function rememberColumnWidth(_width: number, width: number, column: DataTableBaseColumn) {
   if (props.autoFit) resizedWidths.value = { ...resizedWidths.value, [column.key]: width }
 }

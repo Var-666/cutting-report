@@ -2,7 +2,7 @@ import type { Ref } from 'vue'
 import type { EnergyChannel, EnergyPeriodReport, TaskEnergyReport } from '../types/energy'
 import { computed } from 'vue'
 import { taskProductionDate } from '../api/reportDates'
-import { formatChineseDate, formatChineseMonth, sortReportPeriods } from '../utils/dateDisplay'
+import { formatChineseDate, formatChineseMonth, formatDuration, sortReportPeriods } from '../utils/dateDisplay'
 import { formatDeviceDisplay } from '../utils/deviceDisplay'
 import { deviceSelection } from '../state/devices'
 
@@ -73,16 +73,7 @@ export function useEnergyReportData({ taskDay, monthlyReport, summaryPeriodStart
     return new Intl.NumberFormat('zh-CN', { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(Number(value))
   }
 
-  function duration(value: unknown) {
-    if (value === null || value === undefined || !Number.isFinite(Number(value))) return '--'
-    const seconds = Math.max(0, Math.round(Number(value)))
-    return [Math.floor(seconds / 3600), Math.floor(seconds % 3600 / 60), seconds % 60]
-      .map((item) => String(item).padStart(2, '0')).join(':')
-  }
-
   function valueText(item: EnergyChannel | null | undefined) { return format(item?.value) }
 
-  function summaryPeriod(value: string | null | undefined) { return formatChineseMonth(value) }
-
-  return { taskRows, taskChartRows, summaryRows, summaryChartRows, month, units, summary, equipmentScopeLabel, energyConnected, configurationError, energyCoverage, deviceMetricSeries, summaryCountLabel, summarySubtitle, format, duration, valueText, summaryPeriod }
+  return { taskRows, taskChartRows, summaryRows, summaryChartRows, month, units, summary, equipmentScopeLabel, energyConnected, configurationError, energyCoverage, deviceMetricSeries, summaryCountLabel, summarySubtitle, format, duration: formatDuration, valueText, summaryPeriod: formatChineseMonth }
 }

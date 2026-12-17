@@ -41,20 +41,3 @@ const isHybridLayoutMode = computed(() => layoutMode.value.includes('hybrid'));
     </SettingItem>
   </TransitionGroup>
 </template>
-
-<style scoped>
-.setting-list-move,
-.setting-list-enter-active,
-.setting-list-leave-active {
-  --uno: transition-all-300;
-}
-
-.setting-list-enter-from,
-.setting-list-leave-to {
-  --uno: opacity-0 -translate-x-30px;
-}
-
-.setting-list-leave-active {
-  --uno: absolute;
-}
-</style>

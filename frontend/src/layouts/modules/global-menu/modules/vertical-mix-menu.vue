@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
-import { useRoute } from 'vue-router';
+import { computed, ref } from 'vue';
 import { useBoolean } from '@sa/hooks';
 import { SimpleScrollbar } from '@sa/materials';
 import { GLOBAL_SIDER_MENU_ID } from '@/constants/app';
@@ -8,7 +7,7 @@ import { useAppStore } from '@/store/modules/app';
 import { useRouteStore } from '@/store/modules/route';
 import { useThemeStore } from '@/store/modules/theme';
 import { useRouterPush } from '@/hooks/common/router';
-import { useMenu } from '../context';
+import { useVerticalMenu } from '../context';
 import { useDeviceSelection } from '@/composables/useDeviceSelection.ts';
 import GlobalLogo from '../../global-logo/index.vue';
 
@@ -16,14 +15,13 @@ defineOptions({
   name: 'VerticalMixMenu'
 });
 
-const route = useRoute();
 const appStore = useAppStore();
 const themeStore = useThemeStore();
 const routeStore = useRouteStore();
 const { routerPushByKeyWithMetaQuery } = useRouterPush();
 const { bool: drawerVisible, setBool: setDrawerVisible } = useBoolean();
 const { deviceSelection, switching, loadDevices } = useDeviceSelection();
-const { selectedKey } = useMenu();
+const { selectedKey, expandedKeys } = useVerticalMenu('vertical-mix');
 
 const expandedTypes = ref(['type:cutting', 'type:welding']);
 const firstProductionKey = computed(() => routeStore.primaryMenus.find(menu => menu.key.startsWith('type:'))?.key);
@@ -39,24 +37,6 @@ const secondaryTitle = computed(() => {
   if (routeStore.section === 'operations') return '系统运维'
   return routeStore.activeLine?.name || '产线功能'
 })
-
-const expandedKeys = ref<string[]>([]);
-
-function updateExpandedKeys() {
-  if (!selectedKey.value) {
-    expandedKeys.value = [];
-    return;
-  }
-  expandedKeys.value = routeStore.getSelectedMenuKeyPath(selectedKey.value);
-}
-
-watch(
-  () => route.name,
-  () => {
-    updateExpandedKeys();
-  },
-  { immediate: true }
-);
 </script>
 
 <template>

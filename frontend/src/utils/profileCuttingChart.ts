@@ -23,10 +23,7 @@ export function coverageLabel(value: number | null) {
   return `${Number(value.toFixed(2))}%`
 }
 
-export function machineTime(seconds: number) {
-  const total = Math.round(seconds)
-  return [Math.floor(total / 3600), Math.floor(total / 60) % 60, total % 60].map(n => String(n).padStart(2, '0')).join(':')
-}
+export { formatSeconds as machineTime } from './dateDisplay'
 
 export function metricValue(row: ProfileCuttingBucket, key: ProfileCuttingMetric) {
   switch (key) {

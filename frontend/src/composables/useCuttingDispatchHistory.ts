@@ -2,6 +2,7 @@ import type { Ref } from 'vue'
 import type { CuttingDispatch } from '../types/cutting'
 import type { DispatchTrend } from '../api/generated/types.gen'
 import type { DispatchHistoryFilters, DispatchTrendFilters } from '../api/dispatch'
+import { offsetReportDate, reportToday } from '../api/reportDates'
 import { computed, onScopeDispose, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { reportAsyncError } from '../api/browserObservations'
@@ -22,9 +23,8 @@ export function useCuttingDispatchHistory({ pageActive, isBusy }: { pageActive: 
   const historyFilters = ref<DispatchHistoryFilters>({})
   const trend = ref<DispatchTrend | null>(null)
   function defaultPeriod(): DispatchTrendFilters {
-    const end = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' })
-    const start = new Date(Date.parse(`${end}T00:00:00Z`) - 6 * 86400000).toISOString().slice(0, 10)
-    return { start_date: start, end_date: end }
+    const end = reportToday()
+    return { start_date: offsetReportDate(end, -6), end_date: end }
   }
   const trendFilters = ref<DispatchTrendFilters>(defaultPeriod())
   const selectedHistoryDay = computed(() => historyFilters.value.start_date === historyFilters.value.end_date ? historyFilters.value.start_date || '' : '')

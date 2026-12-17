@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { reportToday } from '../api/reportDates'
 import { reportAsyncError } from '../api/browserObservations.ts'
 
 import { computed, nextTick, onDeactivated, ref, useId, useTemplateRef, watch } from 'vue'
@@ -39,13 +40,6 @@ function parseDate(value: string) {
   return Number.isNaN(result.getTime()) ? null : result
 }
 
-function formatDate(value: Date) {
-  const year = value.getUTCFullYear()
-  const month = String(value.getUTCMonth() + 1).padStart(2, '0')
-  const day = String(value.getUTCDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
-}
-
 function addDays(value: Date, days: number) {
   const result = new Date(value)
   result.setUTCDate(result.getUTCDate() + days)
@@ -57,18 +51,14 @@ function monthStart(value: Date) {
 }
 
 function quarterStart(value: Date) {
-  return new Date(Date.UTC(
-    value.getUTCFullYear(),
-    Math.floor(value.getUTCMonth() / 3) * 3,
-    1,
-  ))
+  return new Date(Date.UTC(value.getUTCFullYear(), Math.floor(value.getUTCMonth() / 3) * 3, 1))
 }
 
 function inclusiveDays(start: Date, end: Date) {
   return Math.round((end.getTime() - start.getTime()) / 86400000) + 1
 }
 
-const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' })
+const today = reportToday()
 const anchor = computed(() => parseDate(props.anchorDate || props.endDate || today) || parseDate(today)!)
 const presets = computed(() => {
   const end = anchor.value
@@ -96,8 +86,8 @@ const presets = computed(() => {
     },
   ].filter(item => inclusiveDays(item.start, item.end) <= props.maxDays).map((item) => ({
     ...item,
-    start: formatDate(item.start),
-    end: formatDate(item.end),
+    start: item.start.toISOString().slice(0, 10),
+    end: item.end.toISOString().slice(0, 10),
   }))
 })
 

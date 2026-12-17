@@ -1,3 +1,4 @@
+import { useIntervalFn } from '@vueuse/core'
 import { reportAsyncError } from '../api/browserObservations.ts'
 import type { ProductionLine } from '../types/devices'
 import type { ProductionOverview } from '../api/productionOverview.ts'
@@ -25,7 +26,6 @@ export function useProductionOverview(lines: () => ProductionLine[]) {
   const controllers = new Map<OverviewRow, AbortController>()
   const timers = new Map<OverviewRow, ReturnType<typeof setTimeout>>()
   const polls = new Map<OverviewRow, number>()
-  let monthTimer: ReturnType<typeof setInterval> | undefined
 
   function current(row: OverviewRow, requestedMonth = month.value) {
     return !disposed && requestedMonth === month.value && rows.value.includes(row)
@@ -109,12 +109,11 @@ export function useProductionOverview(lines: () => ProductionLine[]) {
     const existing = new Set(previous.values())
     rows.value.filter(row => !existing.has(row)).forEach(row => enqueue(row, period === previousPeriod && previous.has(row.line.id) ? 'reload' : 'read'))
   }, { immediate: true })
-  onMounted(() => { monthTimer = setInterval(() => { month.value = reportToday().slice(0, 7) }, 60_000) })
+  onMounted(() => { useIntervalFn(() => { month.value = reportToday().slice(0, 7) }, 60_000) })
   onBeforeUnmount(() => {
     disposed = true
     queue = []
     rows.value.forEach(stop)
-    clearInterval(monthTimer)
   })
   return { month, rows, refresh, refreshingAll }
 }

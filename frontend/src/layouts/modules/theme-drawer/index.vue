@@ -65,4 +65,19 @@ const drawerWidth = computed(() => {
 :deep(.n-tab-pane) {
   padding: 0;
 }
+
+:deep(.setting-list-move),
+:deep(.setting-list-enter-active),
+:deep(.setting-list-leave-active) {
+  --uno: transition-all-300;
+}
+
+:deep(.setting-list-enter-from),
+:deep(.setting-list-leave-to) {
+  --uno: opacity-0 -translate-x-30px;
+}
+
+:deep(.setting-list-leave-active) {
+  --uno: absolute;
+}
 </style>
