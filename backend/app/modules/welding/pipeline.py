@@ -10,7 +10,7 @@ from app.database.postgres import ExecutionLeaseLost
 from app.modules.reports.analysis.execution import AnalysisUnavailableError
 from app.modules.reports.archive import complete_report_archive
 from app.modules.reports.execution import ReportAnalysisPendingError, ReportPipelineCancelled
-from app.modules.reports.generation.common import _job_parameters, _job_period, report_analysis_payload
+from app.modules.reports.generation.common import job_parameters, job_period, report_analysis_payload
 from app.modules.reports.repository import MetadataRepository
 from app.modules.reports.service import ReportService
 from app.modules.welding.export import WeldingExport
@@ -39,11 +39,11 @@ class WeldingReportPipeline:
         try:
             with report_deadline(self.settings.report_operation_timeout_seconds):
                 ensure_active()
-                parameters = _job_parameters(job)
+                parameters = job_parameters(job)
                 source = parameters.pop('source_fingerprint', None)
                 if job['device_id'] != self.settings.device_id or source != self.service.source_identity():
                     raise ValueError('焊接报告任务来源已变化')
-                start, end = _job_period(job)
+                start, end = job_period(job)
                 query = WeldingQuery.model_validate({**parameters, 'start': start, 'end': end})
                 self.metadata.update_status(report_id, stage, '正在读取焊接作业')
                 report = self.exporter.read_report('production', query, 'html')

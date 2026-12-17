@@ -1,0 +1,49 @@
+"""Calendar periods shared by report queries, analysis, refresh and export."""
+from collections.abc import Callable
+from datetime import date, timedelta
+
+
+def previous_month(value: date, months: int) -> date:
+    year, month = divmod(value.year * 12 + value.month - 1 - months, 12)
+    return date(year, month + 1, 1)
+
+
+def recent_twelve_month_start(end: date) -> date:
+    return previous_month(end, 11)
+
+
+def previous_year_date(value: date) -> date:
+    try:
+        return value.replace(year=value.year - 1)
+    except ValueError:
+        return value.replace(year=value.year - 1, day=28)
+
+
+def period_label(start: date, end: date) -> str:
+    return start.isoformat() if start == end else f"{start.isoformat()} 至 {end.isoformat()}"
+
+
+def summary_filters(start: date, end: date) -> dict[str, str]:
+    return {"summary_period_start": start.isoformat(), "summary_period_end": end.isoformat()}
+
+
+def previous_equal_range(start_date: date, end_date: date) -> tuple[date, date]:
+    length = end_date - start_date + timedelta(days=1)
+    previous_end = start_date - timedelta(days=1)
+    return previous_end - length + timedelta(days=1), previous_end
+
+
+def comparison_inputs(
+    start: date, end: date, load: Callable[[date, date], list | None],
+) -> dict:
+    """Load the preceding period and last year's dates, preserving absent daily reports."""
+    previous = previous_equal_range(start, end)
+    last_year = previous_year_date(start), previous_year_date(end)
+    prior_rows = load(*previous)
+    year_rows = load(*last_year)
+    return {
+        "comparison_records": prior_rows,
+        "comparison_date": period_label(*previous) if prior_rows is not None else None,
+        "year_ago_records": year_rows,
+        "year_ago_date": period_label(*last_year) if year_rows is not None else None,
+    }

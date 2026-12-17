@@ -23,9 +23,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import ValidationError
 
-from app.config import Settings
-from app.configuration_loader import ENV_FIELDS, load_settings
-from app.configuration_sources import load_environment
+from app.config import ENV_FIELDS, Settings
+from app.configuration.legacy import load_environment, load_settings
 from app.database.source_registry import DatabaseSourceRegistry
 from app.device_config import load_line_catalog
 from app.modules.automation.runtime import HOT_SETTINGS, validate_automation_settings

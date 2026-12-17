@@ -4,7 +4,7 @@ import logging
 import threading
 from collections import deque
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from time import monotonic, time
 from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo
@@ -12,15 +12,13 @@ from pydantic import TypeAdapter
 
 from app.config import Settings
 from app.models.domain import EquipmentRecord, ReportFilter
-from app.modules.energy.periods import EnergyPeriodService, restore_task_energy_records
+from app.modules.energy.periods import EnergyPeriodService
+from app.modules.cutting.analysis import equipment_inputs
 from app.modules.cutting.service import QueryService
-from app.modules.reports.generation.common import previous_year_date, recent_twelve_month_start
+from app.modules.reports.periods import comparison_inputs, recent_twelve_month_start
 from app.modules.reports.analysis.llm import background_llm_work
 from app.modules.cutting.range_reports import RangeReportService
-from app.modules.reports.analysis.service import (
-    ReportAnalysisService,
-    equipment_analysis_source_version,
-)
+from app.modules.reports.analysis.service import ReportAnalysisService
 from app.workers.parallel_analysis import ParallelAnalysisTasks
 from app.workers.bounded_executor import ExecutionQueueFull
 
@@ -111,58 +109,46 @@ class CurrentReportRefreshWorker:
             self.query_service.fetch_workshop_data(ReportFilter(report_date=selected), force=True)
         self._schedule_analysis("workshop", (selected,))
 
-    def _analyze_workshop(self, selected: date) -> None:
-        def records_for(day):
+    def analyze_workshop(self, selected: date) -> None:
+        def records_for(day: date, end: date) -> list:
             if self.report_provider is not None and self.report_provider.snapshot_service is not None:
-                bundle, _ = self.report_provider.workshop_source(day, day, requested_at=time())
+                bundle, _ = self.report_provider.workshop_source(day, end, requested_at=time())
                 return self.range_service.with_workshop_confirmations(bundle.workshop_records)
-            return self.range_service.workshop_records(day, day)[1]
-        records = records_for(selected)
-        previous = selected - timedelta(days=1)
-        year_ago = previous_year_date(selected)
-        previous_records = records_for(previous)
-        year_ago_records = records_for(year_ago)
+            return self.range_service.workshop_records(day, end)[1]
+
         self.analysis_service.analyze_workshop(
-            selected.isoformat(),
-            records,
-            comparison_records=previous_records,
-            comparison_date=previous.isoformat(),
-            year_ago_records=year_ago_records,
-            year_ago_date=year_ago.isoformat(),
-            force=True,
-            publish_latest=True,
+            selected.isoformat(), records_for(selected, selected),
+            **comparison_inputs(selected, selected, records_for), force=True, publish_latest=True,
         )
 
-    def _refresh_equipment(self, selected: date, *, requested_at: float | None = None) -> None:
+    def _equipment_tasks(
+        self, selected: date, *, force: bool = False, requested_at: float | None = None,
+    ) -> tuple[list[EquipmentRecord], dict]:
         if self.report_provider is not None and self.report_provider.snapshot_service is not None:
             query = {'report_date': selected}
-            self.report_provider.refresh_summary('energy:tasks', query, requested_at=requested_at)
-            task_report = self.report_provider.fetch_summary('energy:tasks', query).payload
-            records = TypeAdapter(list[EquipmentRecord]).validate_python(task_report['records'])
-            self._schedule_analysis('equipment', (selected, records, task_report))
-            return
-        equipment = self.query_service.fetch_equipment_data(
-            ReportFilter(report_date=selected), force=True
-        )
-        task_report = self.energy_service.get_task_day(
-            selected, equipment.records, force=True
-        )
-        try:
-            self.energy_service.get_day(selected, force=True)
-        except Exception:
-            logger.exception("equipment daily energy snapshot refresh failed")
-        self._schedule_analysis("equipment", (selected, equipment.records, task_report))
+            if force:
+                self.report_provider.refresh_summary('energy:tasks', query, requested_at=requested_at)
+            tasks = self.report_provider.fetch_summary('energy:tasks', query).payload
+            return TypeAdapter(list[EquipmentRecord]).validate_python(tasks['records']), tasks
 
-    def _analyze_equipment(self, selected: date, source_records: list, task_report: dict) -> None:
-        records = restore_task_energy_records(source_records, task_report)
-        previous = selected - timedelta(days=1)
-        year_ago = previous_year_date(selected)
-        previous_records = self.query_service.fetch_equipment_data(
-            ReportFilter(report_date=previous)
-        ).records
-        year_ago_records = self.query_service.fetch_equipment_data(
-            ReportFilter(report_date=year_ago)
-        ).records
+        equipment = self.query_service.fetch_equipment_data(ReportFilter(report_date=selected), force=force)
+        tasks = self.energy_service.get_task_day(selected, equipment.records, force=force)
+        if force:
+            try:
+                self.energy_service.get_day(selected, force=True)
+            except Exception:
+                logger.exception("equipment daily energy snapshot refresh failed")
+        return equipment.records, tasks
+
+    def _refresh_equipment(self, selected: date, *, requested_at: float | None = None) -> None:
+        tasks = self._equipment_tasks(selected, force=True, requested_at=requested_at)
+        self._schedule_analysis("equipment", (selected, *tasks))
+
+    def analyze_current_equipment(self, selected: date) -> None:
+        self.analyze_equipment(selected, *self._equipment_tasks(selected))
+
+    def analyze_equipment(self, selected: date, source_records: list[EquipmentRecord], task_report: dict) -> None:
+        inputs = equipment_inputs(self.query_service, self.energy_service, source_records, task_report, selected)
         try:
             energy_summary_rows = self.energy_service.get_monthly_range(
                 recent_twelve_month_start(selected), selected
@@ -171,19 +157,7 @@ class CurrentReportRefreshWorker:
             logger.exception("equipment monthly summary refresh failed")
             energy_summary_rows = []
         self.analysis_service.analyze_equipment(
-            selected.isoformat(),
-            records,
-            energy_data_mode=task_report["summary"].get("energy_data_mode") or "unavailable",
-            energy_units=task_report["units"],
-            energy_notice=task_report.get("energy_notice") or "",
-            energy_summary_rows=energy_summary_rows,
-            comparison_records=self.energy_service.filter_task_records(previous_records),
-            comparison_date=previous.isoformat(),
-            year_ago_records=self.energy_service.filter_task_records(year_ago_records),
-            year_ago_date=year_ago.isoformat(),
-            source_data_version=equipment_analysis_source_version(task_report),
-            force=True,
-            publish_latest=True,
+            selected.isoformat(), **inputs, energy_summary_rows=energy_summary_rows, force=True, publish_latest=True,
         )
 
     def _schedule_analysis(self, report_type: str, args: tuple) -> None:
@@ -202,7 +176,7 @@ class CurrentReportRefreshWorker:
     @background_llm_work()
     def _analysis_loop(self) -> None:
         assert self._analysis_tasks is not None
-        handlers = {"workshop": self._analyze_workshop, "equipment": self._analyze_equipment}
+        handlers = {"workshop": self.analyze_workshop, "equipment": self.analyze_equipment}
         while not self.stop_event.is_set():
             self._analysis_wake.wait(1)
             self._analysis_wake.clear()

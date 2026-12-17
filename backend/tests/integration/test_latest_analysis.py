@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 import httpx
 import pytest
 
-from app.modules.cutting.analysis_routes import AnalysisRequest, _is_default_view, router
+from app.modules.cutting.analysis_routes import AnalysisRequest, router
 from app.api.auth import require_admin
 from app.modules.reports.repository import MetadataRepository
 from app.models.domain import ReportFilter
@@ -133,7 +133,7 @@ def test_page_reads_previous_success_during_refresh_then_replaces_it_without_cal
     ({'report_type': 'leadership', 'period_start': '2026-10-01', 'period_end': '2026-10-21'}, False),
 ])
 def test_only_default_report_scope_is_published_for_other_page_visits(payload, expected):
-    assert _is_default_view(AnalysisRequest(report_date='2026-10-21', **payload)) is expected
+    assert AnalysisRequest(report_date='2026-10-21', **payload).is_default_view() is expected
 
 
 @pytest.mark.parametrize('report_type', ['leadership', 'workshop', 'equipment'])

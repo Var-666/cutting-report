@@ -8,7 +8,7 @@ from functools import partial
 import logging
 from threading import Lock
 from time import monotonic
-from typing import Any, SupportsInt
+from typing import Any, SupportsInt, TypedDict
 from zoneinfo import ZoneInfo
 
 from app.config import Settings
@@ -16,7 +16,7 @@ from app.core.operations_logging import data_quality
 from app.modules.cutting.repository import CuttingQueryRepository
 from app.services.ship_name_service import ShipNameService
 from app.modules.reports.cache_revision import CacheRevision
-from app.modules.reports.query_cache import QueryCache as _QueryCache
+from app.modules.reports.query_cache import QueryCache, QueryResults
 from app.modules.reports.closing_comparison import CUTOFF, Window, business_day_window, closing_bucket
 from app.database.sqlserver import SqlServerClient
 from app.models.domain import (
@@ -37,7 +37,6 @@ class EquipmentQueryResult:
     data_updated_at: datetime | None = None
 
 
-
 def _date(value: object) -> date | None:
     if value is None:
         return None
@@ -54,20 +53,45 @@ def _decimal(value: object) -> Decimal | None:
     return Decimal(str(value))
 
 
+class _TaskFields(TypedDict):
+    task_id: str
+    project_code: str | None
+    ship_no: str | None
+    segment_name: str | None
+    cut_length: Decimal | None
+    work_time: Decimal | None
+    production_time: datetime | None
+
+
+def _task_fields(row: dict[str, Any]) -> _TaskFields:
+    return {
+        "task_id": str(row["task_id"]),
+        "project_code": row.get("project_code"),
+        "ship_no": row.get("ship_no"),
+        "segment_name": row.get("segment_name"),
+        "cut_length": _decimal(row.get("cut_length")),
+        "work_time": _decimal(row.get("work_time")),
+        "production_time": row.get("production_time"),
+    }
+
+
+def _latest_update(rows: list[dict[str, Any]]) -> datetime | None:
+    return max((stamp for row in rows if (stamp := row.get("source_updated_at"))), default=None)
+
+
 class QueryService:
     def __init__(self, settings: Settings, *, client: SqlServerClient | None = None, ship_names: ShipNameService | None = None, repository: CuttingQueryRepository | None = None) -> None:
         self.settings = settings
         self.ship_names = ship_names
         self.cache_revision = CacheRevision(settings, "production")
         self.repository = repository or CuttingQueryRepository(client, settings.report_machine_no)
-        self._equipment_cache = _QueryCache[EquipmentQueryResult]()
-        self._bundle_cache = _QueryCache[QueryBundle]()
-        self._equipment_metrics_cache = _QueryCache[dict[str, dict[str, Decimal | int]]](limit=32)
+        self._equipment_cache = QueryCache[EquipmentQueryResult]()
+        self._bundle_cache = QueryCache[QueryBundle]()
+        self._equipment_metrics_cache = QueryCache[dict[str, dict[str, Decimal | int]]](limit=32)
         self._latest_date_lock = Lock()
-        self._latest_date_cache: dict[tuple, tuple[float, date | None]] = {}
-        self._workshop_cache_lock = Lock()
+        self._latest_date_cache = QueryResults[date | None]()
         self._workshop_prepare_locks = [Lock() for _ in range(16)]
-        self._workshop_cache: dict[tuple, tuple[float, QueryBundle]] = {}
+        self._workshop_cache = QueryResults[QueryBundle](limit=32)
 
     def enrich_ship_names(self, records: list, *, force: bool = False) -> list:
         return self.ship_names.enrich(records, force=force) if self.ship_names else records
@@ -83,22 +107,13 @@ class QueryService:
         prepare_lock = self._workshop_prepare_locks[hash(report_date) % len(self._workshop_prepare_locks)]
         with prepare_lock:
             cache_key = (report_date, self.cache_revision.version())
-            with self._workshop_cache_lock:
-                now = monotonic()
-                cached = self._workshop_cache.get(cache_key)
-                if cached and cached[0] > now:
-                    return cached[1]
-                self._workshop_cache = {
-                    key: value for key, value in self._workshop_cache.items() if value[0] > now
-                }
-            # Source reads run outside the cache publication lock.
+            cached = self._workshop_cache.get(cache_key)
+            if cached and cached.expires_at > monotonic():
+                return cached.value
             bundle = self.fetch_workshop_data(ReportFilter(report_date=report_date))
             ttl = min(60, self.settings.report_data_cache_seconds)
             if ttl > 0 and bundle.workshop_records:
-                with self._workshop_cache_lock:
-                    self._workshop_cache[cache_key] = (monotonic() + ttl, bundle)
-                    while len(self._workshop_cache) > 32:
-                        self._workshop_cache.pop(next(iter(self._workshop_cache)))
+                self._workshop_cache.put(cache_key, bundle, ttl=ttl, now=monotonic())
             return bundle
 
     def fetch_report_data(self, filters: ReportFilter) -> QueryBundle:
@@ -215,15 +230,10 @@ class QueryService:
         """Return cached daily equipment metrics for a range."""
         if end_exclusive <= start_date:
             return {}
-        cache_seconds = self.settings.report_data_cache_seconds
-        if cache_seconds <= 0:
-            return self._fetch_equipment_range_metrics_uncached(
-                start_date, end_exclusive
-            )
         return self._equipment_metrics_cache.read_serialized(
             (start_date, end_exclusive, self.cache_revision.version()),
             lambda: self._fetch_equipment_range_metrics_uncached(start_date, end_exclusive),
-            ttl=cache_seconds, force=force,
+            ttl=self.settings.report_data_cache_seconds, force=force,
         )
 
     def _fetch_equipment_range_metrics_uncached(
@@ -249,15 +259,12 @@ class QueryService:
         ) -> None:
             if not equipment_id or str(equipment_id).strip().casefold() not in allowed:
                 return
-            if isinstance(report_date, datetime):
-                stamp = report_date.date()
-            elif isinstance(report_date, date):
-                stamp = report_date
-            else:
-                try:
-                    stamp = date.fromisoformat(str(report_date)[:10])
-                except ValueError:
-                    return
+            try:
+                stamp = _date(report_date)
+            except ValueError:
+                return
+            if stamp is None:
+                return
             value = _decimal(work_time) or Decimal("0")
             if value < 0:
                 return
@@ -312,26 +319,17 @@ class QueryService:
         rows = self._report_rows("equipment.sql", filters)
         records = [
             EquipmentRecord(
-                task_id=str(row["task_id"]),
+                **_task_fields(row),
                 equipment_id=row.get("equipment_id"),
-                project_code=row.get("project_code"),
-                ship_no=row.get("ship_no"),
-                segment_name=row.get("segment_name"),
-                cut_length=_decimal(row.get("cut_length")),
-                work_time=_decimal(row.get("work_time")),
                 gas_consumption=_decimal(row.get("gas_consumption")),
                 electricity_consumption=_decimal(row.get("electricity_consumption")),
-                production_time=row.get("production_time"),
                 production_date=_date(row.get("production_date")),
                 production_end_time=row.get("production_end_time"),
                 remark=row.get("remark"),
             )
             for row in rows
         ]
-        latest_update = max(
-            (stamp for row in rows if (stamp := row.get("source_updated_at"))),
-            default=None,
-        )
+        latest_update = _latest_update(rows)
         self._observe_query_quality('equipment', filters, rows, records, latest_update)
         return EquipmentQueryResult(records, latest_update)
 
@@ -362,17 +360,10 @@ class QueryService:
         cache_key = (on_or_before, self.cache_revision.version())
         with self._latest_date_lock:
             cached = self._latest_date_cache.get(cache_key)
-            if not force and cached and cached[0] > now:
-                return cached[1]
+            if not force and cached and cached.expires_at > now:
+                return cached.value
             result = self._latest_production_date_uncached(on_or_before)
-            self._latest_date_cache = {
-                key: value
-                for key, value in self._latest_date_cache.items()
-                if value[0] > now
-            }
-            self._latest_date_cache[cache_key] = (now + cache_seconds, result)
-            while len(self._latest_date_cache) > 128:
-                self._latest_date_cache.pop(next(iter(self._latest_date_cache)))
+            self._latest_date_cache.put(cache_key, result, ttl=cache_seconds, now=now)
             return result
 
     def _latest_production_date_uncached(self, on_or_before: date) -> date | None:
@@ -446,25 +437,15 @@ class QueryService:
         rows = self._report_rows("summary_base.sql", filters)
         records = [
             SummaryBaseRecord(
-                task_id=str(row["task_id"]),
-                project_code=row.get("project_code"),
-                ship_no=row.get("ship_no"),
-                segment_name=row.get("segment_name"),
+                **_task_fields(row),
                 program_no=row.get("program_no"),
-                cut_length=_decimal(row.get("cut_length")),
                 groove_length=_decimal(row.get("groove_length")),
-                work_time=_decimal(row.get("work_time")),
-                production_time=row.get("production_time"),
                 production_date=_date(row.get("production_date")),
                 source_updated_at=row.get("source_updated_at"),
             )
             for row in rows
         ]
-        latest_update = max(
-            (row.source_updated_at for row in records if row.source_updated_at),
-            default=None,
-        )
-        return QueryBundle(records, [], [], latest_update)
+        return QueryBundle(records, [], [], _latest_update(rows))
 
     @staticmethod
     def _workshop_business_date(completed_at: datetime) -> date:
@@ -477,25 +458,16 @@ class QueryService:
         rows = self._report_rows("workshop.sql", filters, window)
         records = [
             WorkshopRecord(
-                task_id=str(row["task_id"]),
-                project_code=row.get("project_code"),
-                ship_no=row.get("ship_no"),
-                segment_name=row.get("segment_name"),
+                **_task_fields(row),
                 program_no=row.get("program_no"),
-                cut_length=_decimal(row.get("cut_length")),
                 groove_length=_decimal(row.get("groove_length")),
-                work_time=_decimal(row.get("work_time")),
                 remark=row.get("remark"),
-                production_time=row.get("production_time"),
                 production_date=(self._workshop_business_date(row["source_updated_at"]) if business_days
                                  else _date(row.get("production_date"))),
             )
             for row in rows
         ]
-        latest_update = max(
-            (stamp for row in rows if (stamp := row.get("source_updated_at"))),
-            default=None,
-        )
+        latest_update = _latest_update(rows)
         self._observe_query_quality('workshop', filters, rows, records, latest_update)
         equipment = [
             EquipmentRecord(
@@ -533,49 +505,25 @@ class QueryService:
                 groove_length = Decimal("3.5") + Decimal(index % 7) * Decimal("1.650")
                 work_time = Decimal(95 + index * 13)
                 production_time = base_time + timedelta(minutes=index * 21)
-                summary = SummaryBaseRecord(
-                    task_id=task_id,
-                    project_code=project_name,
-                    ship_no=project_name,
-                    segment_name=f"P{((index - 1) % 8) + 1:02d}",
-                    program_no=f"OP-{index:03d}",
-                    cut_length=cut_length,
-                    groove_length=groove_length,
-                    work_time=work_time,
-                    production_time=production_time,
-                    production_date=stamp,
+                task = _TaskFields(
+                    task_id=task_id, project_code=project_name, ship_no=project_name,
+                    segment_name=f"P{((index - 1) % 8) + 1:02d}", cut_length=cut_length,
+                    work_time=work_time, production_time=production_time,
+                )
+                program_no = f"OP-{index:03d}"
+                summaries.append(SummaryBaseRecord(
+                    **task, production_date=stamp, program_no=program_no, groove_length=groove_length,
                     source_updated_at=base_time + timedelta(hours=10),
-                )
-                summaries.append(summary)
-                workshops.append(
-                    WorkshopRecord(
-                        task_id=task_id,
-                        project_code=project_name,
-                        ship_no=project_name,
-                        segment_name=summary.segment_name,
-                        program_no=summary.program_no,
-                        cut_length=cut_length,
-                        groove_length=groove_length,
-                        work_time=work_time,
-                        production_time=summary.production_time,
-                        production_date=summary.production_date,
-                        remark="演示数据",
-                    )
-                )
+                ))
+                workshops.append(WorkshopRecord(
+                    **task, production_date=stamp, program_no=program_no, groove_length=groove_length, remark="演示数据",
+                ))
                 equipment.append(
                     EquipmentRecord(
-                        task_id=task_id,
-                        equipment_id=equipment_id,
-                        project_code=project_name,
-                        ship_no=project_name,
-                        segment_name=summary.segment_name,
-                        cut_length=cut_length,
-                        work_time=work_time,
+                        **task, production_date=stamp, equipment_id=equipment_id,
                         gas_consumption=Decimal("8.5") + Decimal(index) * Decimal("0.42"),
                         electricity_consumption=Decimal("14.2")
                         + Decimal(index) * Decimal("0.61"),
-                        production_time=summary.production_time,
-                        production_date=summary.production_date,
                         production_end_time=production_time + timedelta(seconds=float(work_time)),
                         remark="演示数据",
                     )

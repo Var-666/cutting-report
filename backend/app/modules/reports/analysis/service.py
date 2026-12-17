@@ -13,6 +13,7 @@ import httpx
 from collections import Counter
 
 from app.config import Settings
+from app.modules.reports.periods import period_label
 from app.modules.reports.analysis.prompts import PROMPT_VERSION
 from app.modules.reports.analysis.generation import AnalysisGeneration
 from app.modules.reports.repository import MetadataRepository
@@ -64,10 +65,6 @@ def _present_analysis(result: AnalysisResult) -> AnalysisResult:
         for fact in result.facts
     ]
     return result
-
-
-def analysis_period_label(start: date, end: date) -> str:
-    return start.isoformat() if start == end else f"{start.isoformat()} 至 {end.isoformat()}"
 
 
 def leadership_analysis_source_version(report: LeadershipReportResult | dict) -> str:
@@ -179,7 +176,7 @@ class ReportAnalysisService:
     def _reuse_identity(self, report_type: str, value, options: dict) -> tuple[str, str | None]:
         label = str(value)
         if report_type == 'leadership':
-            label = (analysis_period_label(value.period_start, value.period_end)
+            label = (period_label(value.period_start, value.period_end)
                      if value.period_start and value.period_end else value.report_month.strftime('%Y-%m'))
         scope = period_scope(report_type, label)
         filters = {key: item for key, item in (options.get('cache_filters') or {}).items() if item is not None and item != ''}
@@ -434,7 +431,7 @@ class ReportAnalysisService:
         _require_current_data_version(expected_data_version, source_data_version)
         records = None
         if self.query_service is not None:
-            scope = period_scope('leadership', analysis_period_label(report.period_start, report.period_end)
+            scope = period_scope('leadership', period_label(report.period_start, report.period_end)
                                  if report.period_start and report.period_end else report.report_month.strftime('%Y-%m'))
             records = self.query_service.fetch_summary_data(ReportFilter(report_date=date.fromisoformat(scope['period_start']),
                 period_start=date.fromisoformat(scope['period_start']), period_end=date.fromisoformat(scope['period_end'])), force=force).summary_records

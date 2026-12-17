@@ -111,7 +111,7 @@ def test_analysis_api_includes_data_preparation_in_deadline_and_reports_timeout(
 
     leader = LeadershipReportService(settings, client=SimpleNamespace(fetch_result_sets=read))
     device = make_device_runtime(settings=settings, report_analysis_service=SimpleNamespace(settings=settings),
-                                 leadership_report_service=leader)
+                                 leadership_report_service=leader, pipeline=make_pipeline_stub())
     payload = analysis_api.AnalysisRequest(report_type="leadership", report_date="2026-10-01")
     with pytest.raises(HTTPException) as error:
         analysis_api.analyze_report(payload, cutting_request(device, request_id="api-request"))

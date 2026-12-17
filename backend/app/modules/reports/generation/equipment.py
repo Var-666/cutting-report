@@ -8,20 +8,20 @@ from zoneinfo import ZoneInfo
 from app.config import Settings
 from app.models.domain import AnalysisResult, ReportFilter
 from app.modules.reports.charts import ChartService
-from app.modules.energy.periods import EnergyPeriodService, restore_task_energy_records
+from app.modules.energy.periods import EnergyPeriodService
+from app.modules.cutting.analysis import task_energy_inputs
 from app.modules.cutting.service import QueryService
-from app.modules.cutting.range_reports import RangeReportService, previous_equal_range
+from app.modules.cutting.range_reports import RangeReportService
 from app.modules.reports.analysis.service import ReportAnalysisService
+from app.modules.reports.periods import period_label, previous_equal_range, previous_year_date, summary_filters
 from app.modules.reports.generation.common import (
     report_analysis_payload,
     PreparedReport,
-    _chart_type,
-    _is_range_job,
-    _job_parameters,
-    _job_period,
-    _period_label,
-    _recent_twelve_month_period,
-    previous_year_date,
+    job_chart_type,
+    is_range_job,
+    job_parameters,
+    job_period,
+    recent_twelve_month_period,
     report_meta,
     report_reference_at,
 )
@@ -41,12 +41,12 @@ def prepare_report(
 ) -> PreparedReport:
     ensure_active()
     timezone = ZoneInfo(settings.timezone)
-    period_start, period_end = _job_period(job)
-    legacy_day = not _is_range_job(job)
+    period_start, period_end = job_period(job)
+    legacy_day = not is_range_job(job)
     report_month = None
     if legacy_day:
         report_month = str(
-            _job_parameters(job).get("report_month") or period_start.isoformat()[:7]
+            job_parameters(job).get("report_month") or period_start.isoformat()[:7]
         )
         try:
             month_date = date.fromisoformat(report_month + "-01")
@@ -63,19 +63,18 @@ def prepare_report(
     if legacy_day:
         # The old daily format includes daily totals for one selected month.
         month_report = energy_period_service.get_month(report_month, force=True)
+        cache_filters = {"daily_summary_month": report_month}
     else:
-        summary_start, summary_end = _recent_twelve_month_period(job, period_end)
+        summary_start, summary_end = recent_twelve_month_period(job, period_end)
+        cache_filters = summary_filters(summary_start, summary_end)
         month_report = energy_period_service.get_monthly_range(summary_start, summary_end, force=True)
-    chart_type = _chart_type(job)
+    chart_type = job_chart_type(job)
     charts = chart_service.build_energy_period(task_report, month_report, chart_type)
     summary = task_report["summary"]
-    cache_filters = ({'daily_summary_month': report_month} if legacy_day else
-                     dict(zip(('summary_period_start', 'summary_period_end'),
-                              (day.isoformat() for day in _recent_twelve_month_period(job, period_end)))))
     update_status("analyzing", "正在生成智能分析")
 
     def analyze_equipment() -> AnalysisResult:
-        calculated_records = restore_task_energy_records(equipment.records, task_report)
+        inputs = task_energy_inputs(equipment.records, task_report)
         comparison_start, comparison_end = previous_equal_range(period_start, period_end)
         comparison_records = query_service.fetch_equipment_data(
             ReportFilter(
@@ -95,21 +94,18 @@ def prepare_report(
                 ).records
             )
         return analysis_service.analyze_equipment(
-            _period_label(period_start, period_end),
-            calculated_records,
-            energy_data_mode=summary.get("energy_data_mode") or "unavailable",
-            energy_units=task_report["units"],
-            energy_notice=task_report.get("energy_notice") or "",
+            period_label(period_start, period_end),
+            **inputs,
             energy_summary_rows=month_report["rows"],
             cache_filters=cache_filters,
             comparison_records=comparison_records,
-            comparison_date=_period_label(comparison_start, comparison_end),
+            comparison_date=period_label(comparison_start, comparison_end),
             year_ago_records=year_ago_records,
             year_ago_date=year_ago_date.isoformat() if year_ago_date else None,
         )
 
     analysis = analyze(analyze_equipment, cached=lambda: analysis_service.cached_analysis('equipment',
-        _period_label(period_start, period_end), energy_units=task_report['units'], energy_summary_rows=month_report['rows'],
+        period_label(period_start, period_end), energy_units=task_report['units'], energy_summary_rows=month_report['rows'],
         cache_filters=cache_filters))
     ensure_active()
     generated_at = datetime.now(timezone)

@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from threading import RLock
 
-from app.configuration_sources import read_env_file
+from app.configuration.legacy import read_env_file
 from app.core.process_lock import settings_file_lock
 
 

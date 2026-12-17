@@ -8,6 +8,7 @@ from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 from app.config import Settings
+from app.modules.reports.periods import recent_twelve_month_start
 from app.models.domain import AnalysisResult, to_primitive
 
 
@@ -37,7 +38,7 @@ REPORT_TITLES = {
 CHART_TYPES = {"bar", "line", "area", "bar_line"}
 
 
-def _job_parameters(job: dict) -> dict:
+def job_parameters(job: dict) -> dict:
     try:
         value = json.loads(job.get("parameters_json") or "{}")
     except (TypeError, ValueError):
@@ -45,33 +46,21 @@ def _job_parameters(job: dict) -> dict:
     return value if isinstance(value, dict) else {}
 
 
-def _chart_type(job: dict) -> str:
-    value = str(_job_parameters(job).get("chart_type") or "bar_line")
+def job_chart_type(job: dict) -> str:
+    value = str(job_parameters(job).get("chart_type") or "bar_line")
     return value if value in CHART_TYPES else "bar_line"
 
 
-def previous_year_date(value: date) -> date:
-    try:
-        return value.replace(year=value.year - 1)
-    except ValueError:
-        return value.replace(year=value.year - 1, day=28)
-
-
-def recent_twelve_month_start(end: date) -> date:
-    year, month = divmod(end.year * 12 + end.month - 12, 12)
-    return date(year, month + 1, 1)
-
-
-def _job_period(job: dict) -> tuple[date, date]:
+def job_period(job: dict) -> tuple[date, date]:
     start = date.fromisoformat(job.get("period_start") or job["report_date"])
     end = date.fromisoformat(job.get("period_end") or job.get("period_start") or job["report_date"])
-    if job.get("report_type") == "leadership" and not _is_range_job(job):
+    if job.get("report_type") == "leadership" and not is_range_job(job):
         start = start.replace(day=1)
         end = start.replace(day=calendar.monthrange(start.year, start.month)[1])
     return start, end
 
 
-def _is_range_job(job: dict) -> bool:
+def is_range_job(job: dict) -> bool:
     return bool(job.get("period_start") and job.get("period_end"))
 
 
@@ -80,13 +69,9 @@ def report_reference_at(job: dict, timezone: str) -> datetime:
     return datetime.fromisoformat(str(created_at)) if created_at else datetime.now(ZoneInfo(timezone))
 
 
-def _period_label(start: date, end: date) -> str:
-    return start.isoformat() if start == end else f"{start.isoformat()} 至 {end.isoformat()}"
-
-
-def _recent_twelve_month_period(job: dict, fallback_end: date) -> tuple[date, date]:
+def recent_twelve_month_period(job: dict, fallback_end: date) -> tuple[date, date]:
     """Return the independent monthly-summary window used by report exports."""
-    raw_end = _job_parameters(job).get("summary_period_end")
+    raw_end = job_parameters(job).get("summary_period_end")
     try:
         end = date.fromisoformat(str(raw_end)) if raw_end else fallback_end
     except ValueError:
@@ -103,9 +88,9 @@ def report_meta(
     data_updated_at: datetime | None,
     title: str | None = None,
 ) -> dict:
-    start, end = _job_period(job)
+    start, end = job_period(job)
     period_start, period_end = start.isoformat(), end.isoformat()
-    custom_period = _is_range_job(job)
+    custom_period = is_range_job(job)
     resolved_title = title or REPORT_TITLES.get(report_type, report_type)
     if custom_period:
         resolved_title = {

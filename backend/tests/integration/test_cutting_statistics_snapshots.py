@@ -169,7 +169,7 @@ def test_legacy_periodic_jobs_reuse_the_same_snapshots_as_default_prewarming(con
         saved[kind] = (key, snapshots.get(key))
     forbid_source_reads(provider, monkeypatch)
     current = current_services(runtime).lines['Cutter01'].cutting()
-    current.leadership_refresh_worker._refresh(today.replace(day=1), False, requested_at=submitted)
+    current.leadership_refresh_worker.refresh(today.replace(day=1), False, requested_at=submitted)
     current.current_report_refresh_worker._refresh_workshop(today, requested_at=submitted)
     current.current_report_refresh_worker._refresh_equipment(today, requested_at=submitted)
     for key, snapshot in saved.values():

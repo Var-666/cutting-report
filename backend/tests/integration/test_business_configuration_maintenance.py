@@ -16,7 +16,7 @@ from scripts.configuration_maintenance import (
 )
 
 from app.config import Settings
-from app.configuration_loader import load_settings
+from app.configuration.legacy import load_settings
 from app.database.business_configuration import (
     BusinessConfigurationRepository,
     ConfigurationNotVerified,

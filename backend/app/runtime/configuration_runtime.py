@@ -11,8 +11,7 @@ from types import MappingProxyType
 
 from psycopg import Error as PostgresError
 
-from app.config import Settings
-from app.configuration_loader import ENV_FIELDS
+from app.config import ENV_FIELDS, Settings
 from app.core.sql_capacity import SqlCapacity
 from app.database.business_configuration import BusinessConfigurationRepository
 from app.database.pdm_catalog import PostgresPdmCatalogRepository

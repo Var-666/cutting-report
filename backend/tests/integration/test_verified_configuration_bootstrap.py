@@ -4,7 +4,7 @@ from dataclasses import FrozenInstanceError, replace
 import pytest
 from psycopg.errors import InsufficientPrivilege
 
-from app.configuration_loader import load_settings
+from app.configuration.legacy import load_settings
 from app.database.business_configuration import (
     BusinessConfigurationRepository,
     ConfigurationNotInitialized,

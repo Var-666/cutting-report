@@ -12,6 +12,9 @@ from app.services.file_source import DisabledFileSource, MockFileSource
 from app.modules.dispatch.magic_box import MagicBoxConfig, MagicBoxError
 
 
+DOCUMENT_ID = "F1A0796D-7118-4E37-8F69-B6D917BD6456"
+
+
 def dispatch_service(state_database, tmp_path: Path, file_source=None):
     configured = cutting_settings(project_root=tmp_path)
     database = state_database
@@ -110,3 +113,19 @@ def push_service(state_database, tmp_path: Path, client: RecordingMagicClient):
         cfg, pdm, dispatches, source, downloads, FixedMagicConfig(), lambda _: client
     )
     return service, dispatches, admin
+
+
+def create_dispatch(
+    service: CuttingDispatchService,
+    admin: dict,
+    document_id: str,
+    *,
+    machine_ip: str = "10.1.133.197",
+    material: str | None = None,
+    thickness: float | None = None,
+    quantity: int = 1,
+) -> dict:
+    return service.create_dispatch(
+        document_id=document_id, machine_ip=machine_ip, user=admin,
+        material=material, thickness=thickness, quantity=quantity,
+    )

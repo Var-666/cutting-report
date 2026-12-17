@@ -5,9 +5,8 @@ import pytest
 from pydantic import SecretStr
 from scripts.configuration_maintenance import _require_legacy_equivalence
 
-from app.config import ConfigurationOrigin, Settings
-from app.configuration_loader import ENV_FIELDS
-from app.configuration_sources import PAGE_OWNED_SWITCHES
+from app.config import ENV_FIELDS, ConfigurationOrigin, Settings
+from app.configuration.external import PAGE_OWNED_SWITCHES
 from app.database.postgres_migrations import MigrationError
 from app.database.source_registry import DatabaseSourceRegistry, source_configs_json
 from app.models.business_configuration import (

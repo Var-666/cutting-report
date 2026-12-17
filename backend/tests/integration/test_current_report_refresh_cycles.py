@@ -99,7 +99,7 @@ def test_unchanged_overlapping_periodic_rounds_each_send_http_and_record_usage(s
         worker = LeadershipRefreshWorker(settings,
             SimpleNamespace(refresh=lambda *a, **kw: 1, fetch=lambda *a: "same report"), analysis)
         worker._now = lambda: datetime.combine(TODAY, datetime.min.time(), tzinfo=ZoneInfo("Asia/Shanghai"))
-        schedule = lambda: worker._refresh(TODAY.replace(day=1), False)
+        schedule = lambda: worker.refresh(TODAY.replace(day=1), False)
     else:
         worker = CurrentReportRefreshWorker(settings,
             SimpleNamespace(fetch_equipment_data=lambda *a: SimpleNamespace(records=[])),
@@ -239,7 +239,7 @@ def test_current_reports_force_model_analysis_each_round_without_a_browser(daily
     assert not any("analysis" in call[0] for call in calls)
     assert [kind for kind, _args in worker._analysis_pending] == ["workshop", "equipment"] * 2
     for kind, args in worker._analysis_pending:
-        getattr(worker, f"_analyze_{kind}")(*args)
+        getattr(worker, f"analyze_{kind}")(*args)
     assert calls.count(("workshop_analysis", TODAY.isoformat(), True)) == 2
     assert calls.count(("equipment_analysis", TODAY.isoformat(), True)) == 2
 
@@ -257,8 +257,8 @@ def test_leadership_refresh_schedules_current_month_analysis_if_unchanged() -> N
         SimpleNamespace(analyze_leadership=lambda *a, **kw: pytest.fail("analysis ran synchronously")),
     )
     worker._now = lambda: datetime(2026, 9, 28, tzinfo=ZoneInfo("Asia/Shanghai"))
-    worker._refresh(month, False)
-    worker._refresh(month, False)
+    worker.refresh(month, False)
+    worker.refresh(month, False)
 
     assert calls == [(month, False)] * 2
     assert list(worker._analysis_pending) == [month, month]

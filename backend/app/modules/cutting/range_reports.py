@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 
 from app.config import Settings
 from app.modules.cutting.confirmations import ConfirmationRepository
+from app.modules.reports.periods import previous_equal_range
 from app.models.domain import (
     EquipmentRecord,
     production_day,
@@ -70,12 +71,6 @@ def report_filter(
         project_code=project_code,
         ship_no=ship_no,
     )
-
-
-def previous_equal_range(start_date: date, end_date: date) -> tuple[date, date]:
-    length = end_date - start_date + timedelta(days=1)
-    previous_end = start_date - timedelta(days=1)
-    return previous_end - length + timedelta(days=1), previous_end
 
 
 def _number(value: Decimal | None) -> Decimal:
@@ -223,6 +218,11 @@ class RangeReportService:
         self, start_date: date, end_date: date, *, force: bool = False
     ) -> LeadershipReportResult:
         current = self.leadership(start_date, end_date, force=force)
+        return self.attach_leadership_comparison(current, start_date, end_date, force=force)
+
+    def attach_leadership_comparison(
+        self, current: LeadershipReportResult, start_date: date, end_date: date, *, force: bool = False
+    ) -> LeadershipReportResult:
         start, end = previous_equal_range(start_date, end_date)
         previous = self.leadership(start, end, force=force)
         return replace(current, comparison_total=previous.current_month_total,

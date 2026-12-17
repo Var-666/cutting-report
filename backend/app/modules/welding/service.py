@@ -20,6 +20,7 @@ import httpx
 from psycopg import Error as PostgresError
 
 from app.config import Settings
+from app.modules.reports.periods import recent_twelve_month_start
 from app.core.operations_logging import data_quality, event
 from app.database.coordination import CoordinationRepository
 from app.modules.reports.cache_policy import report_refresh_seconds
@@ -766,8 +767,7 @@ class WeldingService:
 
     def monthly_query(self, query: WeldingQuery) -> WeldingQuery:
         today = datetime.now(ZoneInfo(self.settings.weld_db_timezone)).date()
-        year, month = divmod(today.year * 12 + today.month - 12, 12)
-        start = today.replace(year=year, month=month + 1, day=1)
+        start = recent_twelve_month_start(today)
         return self._aggregate_query(query.model_copy(update={'start': start, 'end': today, 'group_by_project': False}))
 
     def workpieces_page(self, query: WeldingQuery, *, force: bool = False) -> dict:

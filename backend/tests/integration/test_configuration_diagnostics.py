@@ -11,8 +11,8 @@ from fastapi.testclient import TestClient
 
 from app.api.auth import require_user
 from app.api.configuration import router
-from app.config import Settings
-from app.configuration_loader import load_settings
+from app.config import ENV_FIELDS, Settings
+from app.configuration.legacy import load_settings
 from tests.line_fixtures import configuration
 from app.services.runtime_settings_store import write_runtime_env
 
@@ -25,7 +25,6 @@ def configured(tmp_path, postgres_state):
     def create(process=None):
         cfg = configuration(tmp_path)
         if process:
-            from app.configuration_loader import ENV_FIELDS
             lookup = {f.metadata['env']: name for name, f in ENV_FIELDS.items()}
             cfg = replace(cfg, **{lookup[k]:v for k,v in process.items()})
         runtime = role_runtime(state_settings(cfg, postgres_state))
@@ -217,7 +216,7 @@ def test_worker_heartbeat_uses_its_own_snapshot_and_diagnostic_failure_is_isolat
 
 
 def test_example_defaults_only_choose_demo_mode_explicitly(tmp_path):
-    from app.configuration_sources import read_env_file
+    from app.configuration.legacy import read_env_file
     example = Path(__file__).resolve().parents[3] / '.env.example'
     values, errors = read_env_file(example, environment={}, interpolate=True)
     assert not errors

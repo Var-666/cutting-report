@@ -5,6 +5,7 @@ from typing import Literal
 from zoneinfo import ZoneInfo
 
 from app.config import Settings
+from app.modules.reports.periods import recent_twelve_month_start
 from app.modules.profile_cutting.activity import ProductionActivity, monthly_activity
 from app.modules.profile_cutting.analysis import ProfileCuttingAnalysis
 from app.modules.profile_cutting.contracts import (
@@ -123,10 +124,9 @@ class ProfileCuttingService:
 
     @staticmethod
     def monthly_periods(today: date) -> tuple[ProfileCuttingPeriod, ProfileCuttingPeriod]:
-        year, month = divmod(today.year * 12 + today.month - 12, 12)
         month_start = today.replace(day=1)
         return (
-            ProfileCuttingPeriod(start=date(year, month + 1, 1), end=month_start - timedelta(days=1)),
+            ProfileCuttingPeriod(start=recent_twelve_month_start(today), end=month_start - timedelta(days=1)),
             ProfileCuttingPeriod(start=month_start, end=today),
         )
 

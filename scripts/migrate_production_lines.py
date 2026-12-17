@@ -15,7 +15,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'backend'))
 
-from app.configuration_sources import load_environment
+from app.configuration.legacy import load_environment
 from app.device_config import ProductionLineCatalog, load_line_catalog
 from app.database.source_registry import DatabaseSourceRegistry, source_configs_json
 from app.models.database_sources import DatabaseSourceConfig

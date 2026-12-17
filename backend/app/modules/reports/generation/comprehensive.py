@@ -17,8 +17,9 @@ from app.modules.energy.periods import LABELS, EnergyPeriodService
 from app.modules.reports.analysis.common import task_quality_issues
 from app.modules.reports.analysis.service import ReportAnalysisService
 from app.modules.reports.closing_comparison import Window, comparison_column
+from app.modules.reports.periods import period_label
 from app.modules.reports.generation.common import (
-    PreparedReport, _job_parameters, _period_label, report_analysis_payload, report_meta,
+    PreparedReport, job_parameters, report_analysis_payload, report_meta,
 )
 from app.modules.reports.snapshot_repository import fingerprint
 from app.modules.welding.production_report import read_production_welding
@@ -105,7 +106,7 @@ def prepare_report(
     update_status: Callable[[str, str], None], analyze: Callable[..., AnalysisResult],
     welding_services: Mapping[str, WeldingService] | None = None,
 ) -> PreparedReport:
-    parameters = _job_parameters(job)
+    parameters = job_parameters(job)
     zone = ZoneInfo(parameters["comprehensive_timezone"])
     start = datetime.fromisoformat(parameters["query_start"]).astimezone(zone)
     end = datetime.fromisoformat(parameters["query_end"]).astimezone(zone)
@@ -228,7 +229,7 @@ def prepare_report(
         "business_window": window,
         "cache_filters": {"comprehensive": parameters["comprehensive_devices"]},
     }
-    period = _period_label(start.date(), (end - timedelta(microseconds=1)).date())
+    period = period_label(start.date(), (end - timedelta(microseconds=1)).date())
     update_status("analyzing", "正在分析异常任务")
     data_version = None
     if production:

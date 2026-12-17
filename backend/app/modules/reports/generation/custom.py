@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 from app.config import Settings
 from app.database.definitions import DefinitionRepository
 from app.modules.reports.custom import CustomReportService
-from app.modules.reports.generation.common import PreparedReport, _is_range_job, _job_period, report_meta
+from app.modules.reports.generation.common import PreparedReport, is_range_job, job_period, report_meta
 
 
 def prepare_report(
@@ -31,8 +31,8 @@ def prepare_report(
         raise ValueError("报表定义引用的查询任务或模板不可用")
 
     report_date = date.fromisoformat(job["report_date"])
-    range_job = _is_range_job(job)
-    period_start, period_end = _job_period(job)
+    range_job = is_range_job(job)
+    period_start, period_end = job_period(job)
     parameters = json.loads(job.get("parameters_json") or "{}")
     update_status("calculating", "正在查询并计算完整自定义指标")
     with closing(custom_report_service.iter_rows(

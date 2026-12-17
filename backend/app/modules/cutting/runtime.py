@@ -3,9 +3,6 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
-from pydantic import TypeAdapter
-from app.models.domain import EquipmentRecord, ReportFilter
-from app.modules.cutting.leadership import _previous_month
 from typing import TYPE_CHECKING, cast
 
 from app.config import Settings, settings_for_line
@@ -15,6 +12,7 @@ from app.database.sqlserver import SqlServerClient
 from app.modules.cutting.repository import CuttingQueryRepository
 from app.modules.alarms.repository import AlarmRepository
 from app.modules.alarms.source import SqlServerAlarmSource
+from app.modules.reports.periods import previous_month
 from app.modules.reports.repository import MetadataRepository
 from app.database.definitions import DefinitionRepository
 from app.modules.cutting.leadership_snapshots import LeadershipSnapshotRepository
@@ -113,7 +111,7 @@ class DeviceRuntime:
             if now.hour >= self.settings.leadership_report_reconcile_hour:
                 # The current month is already scheduled by the periodic refresh.
                 for offset in range(1, 3):
-                    selected = _previous_month(month, offset)
+                    selected = previous_month(month, offset)
                     scheduler.enqueue_once("leadership_refresh", self.settings.device_id, {"date": selected.isoformat(), "bootstrap": False, "source_fingerprint": self.settings.source_fingerprint},
                         key=f"reconcile:{self.settings.device_id}:{now.date()}:{selected}")
         history = self.energy_history_worker
@@ -134,21 +132,13 @@ class DeviceRuntime:
             current.run_once(date.fromisoformat(payload["date"]), requested_at=payload.get('requested_at'))
             self.query_service.cache_revision.publish()
         elif kind == "leadership_refresh":
-            self.leadership_refresh_worker._refresh(date.fromisoformat(payload["date"]), payload["bootstrap"], requested_at=payload.get('requested_at'))
+            self.leadership_refresh_worker.refresh(date.fromisoformat(payload["date"]), payload["bootstrap"], requested_at=payload.get('requested_at'))
         elif kind == "analysis_leadership":
-            self.leadership_refresh_worker._analyze(date.fromisoformat(payload["date"]))
+            self.leadership_refresh_worker.analyze(date.fromisoformat(payload["date"]))
         elif kind == "analysis_workshop":
-            current._analyze_workshop(date.fromisoformat(payload["date"]))
+            current.analyze_workshop(date.fromisoformat(payload["date"]))
         elif kind == "analysis_equipment":
-            selected = date.fromisoformat(payload["date"])
-            if self.report_provider.snapshot_service is not None:
-                task_report = self.report_provider.fetch_summary('energy:tasks', {'report_date': selected}).payload
-                records = TypeAdapter(list[EquipmentRecord]).validate_python(task_report['records'])
-            else:
-                equipment = self.query_service.fetch_equipment_data(ReportFilter(report_date=selected))
-                task_report = self.energy_period_service.get_task_day(selected, equipment.records)
-                records = equipment.records
-            current._analyze_equipment(selected, records, task_report)
+            current.analyze_current_equipment(date.fromisoformat(payload["date"]))
         elif kind == "alarm":
             self.alarm_monitor_service.run_once(datetime.now(ZoneInfo(self.settings.timezone)))
         elif kind == "energy_sync":

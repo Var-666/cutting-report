@@ -21,7 +21,7 @@ from app.modules.welding.pipeline import WeldingReportPipeline
 from app.modules.welding.service import WeldingService
 from app.modules.automation.schedules import AutomationService
 from app.modules.reports.analysis.llm import background_llm_work
-from app.modules.reports.generation.common import _job_parameters
+from app.modules.reports.generation.common import job_parameters
 
 
 logger = logging.getLogger(__name__)
@@ -167,7 +167,7 @@ class ReportWorker:
                         pipeline = self.pipeline if pipelines is None else pipelines[job["device_id"]]
                         if pipeline is None:
                             raise ValueError('报表生成服务未配置')
-                        parameters = _job_parameters(job)
+                        parameters = job_parameters(job)
                         if parameters.get("comprehensive_devices"):
                             if parameters.get("production_layout") and self.welding_services is not None:
                                 pipeline.run(job, cancellation_check=self.stop_event.is_set,

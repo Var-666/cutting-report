@@ -7,7 +7,7 @@ import pytest
 
 from app.config import Settings, settings_for_line
 from app.device_config import load_line_catalog
-from app.configuration_loader import load_settings
+from app.configuration.legacy import load_settings
 from tests.line_fixtures import configuration
 
 

@@ -20,10 +20,9 @@ from pydantic import (
     ValidationError,
 )
 
-from app.config import Settings
-from app.configuration_sources import resolve_external_settings
+from app.config import ENV_FIELDS, Settings
+from app.configuration.external import resolve_external_settings
 from app.deployment_configuration import DeploymentConfiguration
-from app.configuration_loader import ENV_FIELDS
 from app.database.sessions import session_expiry
 from app.database.source_registry import DatabaseSourceRegistry, source_configs_json
 from app.device_config import ProductionLineCatalog, load_line_catalog

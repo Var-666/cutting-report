@@ -1,5 +1,6 @@
 from datetime import datetime
 from decimal import Decimal
+from functools import partial
 
 from app.models.domain import SummaryBaseRecord, WorkshopRecord
 from app.modules.cutting.statistics import (
@@ -67,36 +68,41 @@ def test_negative_values_are_excluded_per_field() -> None:
     assert any("负数数据" in item.message for item in result.data_quality)
 
 
-def test_worker_work_summary_uses_only_confirmed_tasks_and_company_numbers() -> None:
-    def workshop_record(
-        task_id: str,
-        work_time: str,
-        worker_id: str | None,
-        worker_name: str | None,
-        company_no: str | None,
-        confirmed_at: str | None,
-    ) -> WorkshopRecord:
-        return WorkshopRecord(
-            task_id=task_id,
-            project_code="A001",
-            ship_no="S001",
-            segment_name="P01",
-            program_no=f"OP-{task_id}",
-            cut_length=Decimal("10.5"),
-            groove_length=Decimal("2.5"),
-            work_time=Decimal(work_time),
-            confirmed_by_id=worker_id,
-            confirmed_by=worker_name,
-            confirmed_by_company_no=company_no,
-            confirmed_at=datetime.fromisoformat(confirmed_at) if confirmed_at else None,
-        )
+def workshop_record(
+    task_id: str,
+    work: str | None = None,
+    worker_id: str | None = None,
+    worker_name: str | None = None,
+    company_no: str | None = None,
+    confirmed_at: str | None = None,
+    *,
+    cut: str | None = None,
+    groove: str | None = None,
+) -> WorkshopRecord:
+    return WorkshopRecord(
+        task_id=task_id,
+        project_code="A001",
+        ship_no="S001",
+        segment_name="P01",
+        program_no=f"OP-{task_id}",
+        cut_length=Decimal(cut) if cut is not None else None,
+        groove_length=Decimal(groove) if groove is not None else None,
+        work_time=Decimal(work) if work is not None else None,
+        confirmed_by_id=worker_id,
+        confirmed_by=worker_name,
+        confirmed_by_company_no=company_no,
+        confirmed_at=datetime.fromisoformat(confirmed_at) if confirmed_at else None,
+    )
 
+
+def test_worker_work_summary_uses_only_confirmed_tasks_and_company_numbers() -> None:
+    task = partial(workshop_record, cut="10.5", groove="2.5")
     summaries = build_worker_work_summaries(
         [
-            workshop_record("1", "60", "worker-a", "张三", "C001", "2026-09-01T09:00:00+08:00"),
-            workshop_record("2", "120", "worker-a", "张三", "C001", "2026-09-02T10:00:00+08:00"),
-            workshop_record("3", "60", "worker-b", "李四", "C002", "2026-09-02T09:00:00+08:00"),
-            workshop_record("4", "999", None, None, None, None),
+            task("1", "60", "worker-a", "张三", "C001", "2026-09-01T09:00:00+08:00"),
+            task("2", "120", "worker-a", "张三", "C001", "2026-09-02T10:00:00+08:00"),
+            task("3", "60", "worker-b", "李四", "C002", "2026-09-02T09:00:00+08:00"),
+            task("4", "999"),
         ]
     )
 
@@ -111,29 +117,13 @@ def test_worker_work_summary_uses_only_confirmed_tasks_and_company_numbers() -> 
 
 
 def test_workshop_task_distributions_use_complete_real_records() -> None:
-    def workshop_record(
-        task_id: str,
-        work_time: str | None,
-        confirmed_by: str | None = None,
-    ) -> WorkshopRecord:
-        return WorkshopRecord(
-            task_id=task_id,
-            project_code="A001",
-            ship_no="S001",
-            segment_name="P01",
-            program_no=f"OP-{task_id}",
-            cut_length=Decimal("10"),
-            groove_length=Decimal("0"),
-            work_time=Decimal(work_time) if work_time is not None else None,
-            confirmed_by=confirmed_by,
-        )
-
+    task = partial(workshop_record, cut="10", groove="0")
     records = [
-        workshop_record("1", "30", "张三"),
-        workshop_record("2", "120"),
-        workshop_record("3", "600", "李四"),
-        workshop_record("4", "2400"),
-        workshop_record("5", None),
+        task("1", "30", worker_name="张三"),
+        task("2", "120"),
+        task("3", "600", worker_name="李四"),
+        task("4", "2400"),
+        task("5"),
     ]
 
     result = build_workshop_task_distributions(records)
@@ -147,24 +137,12 @@ def test_workshop_task_distributions_use_complete_real_records() -> None:
 
 
 def test_top_cut_length_tasks_skips_missing_lengths_and_keeps_a_stable_top_five() -> None:
-    def task(task_id: str, length: str | None) -> WorkshopRecord:
-        return WorkshopRecord(
-            task_id=task_id,
-            project_code="A001",
-            ship_no="S001",
-            segment_name="P01",
-            program_no=f"OP-{task_id}",
-            cut_length=Decimal(length) if length is not None else None,
-            groove_length=None,
-            work_time=None,
-        )
-
-    records = [task(str(index), str(index)) for index in range(1, 7)]
-    records.extend([task("missing", None), task("negative", "-1"), task("zero", "0")])
-    records.append(task("0", "6"))
+    records = [workshop_record(str(index), cut=str(index)) for index in range(1, 7)]
+    records.extend([workshop_record("missing", cut=None), workshop_record("negative", cut="-1"), workshop_record("zero", cut="0")])
+    records.append(workshop_record("0", cut="6"))
 
     ranked = build_top_cut_length_tasks(records)
 
     assert [row["task_id"] for row in ranked] == ["0", "6", "5", "4", "3"]
     assert ranked[0]["cut_length_m"] == Decimal("6")
-    assert build_top_cut_length_tasks([task("missing", None), task("zero", "0")]) == []
+    assert build_top_cut_length_tasks([workshop_record("missing", cut=None), workshop_record("zero", cut="0")]) == []

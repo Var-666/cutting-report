@@ -10,28 +10,28 @@ from app.config import Settings
 from app.models.domain import AnalysisResult, LeadershipReportResult, to_primitive
 from app.modules.reports.charts import ChartService
 from app.modules.cutting.leadership import LeadershipReportService
-from app.modules.cutting.range_reports import RangeReportService, previous_equal_range
+from app.modules.cutting.range_reports import RangeReportService
 from app.modules.reports.analysis.service import ReportAnalysisService
+from app.modules.reports.periods import summary_filters
 from app.modules.reports.generation.common import (
     report_analysis_payload,
     PreparedReport,
-    _chart_type,
-    _is_range_job,
-    _job_period,
-    _recent_twelve_month_period,
+    job_chart_type,
+    is_range_job,
+    job_period,
+    recent_twelve_month_period,
     report_meta,
     report_reference_at,
 )
 
 
 def _leadership_data(
-    job: dict, period_start: date, period_end: date, *,
+    period_start: date, period_end: date, summary_end: date, *, range_job: bool,
     leadership_service: LeadershipReportService, range_service: RangeReportService
 ) -> LeadershipReportResult:
     """Adapt the legacy month query to the common period report shape."""
-    if _is_range_job(job):
+    if range_job:
         primary = range_service.leadership(period_start, period_end, force=True)
-        _, summary_end = _recent_twelve_month_period(job, period_end)
         monthly_leadership = leadership_service.fetch(summary_end, force=True)
     else:
         # Keep the aggregated month query and its natural-month comparisons.
@@ -59,9 +59,15 @@ def prepare_report(
 ) -> PreparedReport:
     ensure_active()
     timezone = ZoneInfo(settings.timezone)
-    period_start, period_end = _job_period(job)
-    leadership = _leadership_data(job, period_start, period_end, leadership_service=leadership_service, range_service=range_service)
-    chart_type = _chart_type(job)
+    period_start, period_end = job_period(job)
+    range_job = is_range_job(job)
+    summary_start, summary_end = recent_twelve_month_period(job, period_end)
+    cache_filters = summary_filters(summary_start, summary_end)
+    leadership = _leadership_data(
+        period_start, period_end, summary_end, range_job=range_job,
+        leadership_service=leadership_service, range_service=range_service,
+    )
+    chart_type = job_chart_type(job)
     charts = chart_service.build_leadership(leadership, chart_type)
     ensure_active()
 
@@ -72,31 +78,19 @@ def prepare_report(
     ensure_active()
     update_status("analyzing", "正在生成智能分析")
 
+    # Legacy jobs use the monthly cache identity. Load comparisons only on a cache miss.
+    cache_report = leadership if range_job else replace(leadership, period_start=None, period_end=None)
+
     def analyze_leadership() -> AnalysisResult:
-        analysis_report = leadership
-        if _is_range_job(job):
-            comparison_start, comparison_end = previous_equal_range(period_start, period_end)
-            comparison = range_service.leadership(comparison_start, comparison_end)
-            analysis_report = replace(
-                analysis_report,
-                comparison_total=comparison.current_month_total,
-                comparison_start=comparison_start,
-                comparison_end=comparison_end,
-            )
-        else:
-            # Preserve the legacy model's monthly label and cache identity.
-            analysis_report = replace(leadership, period_start=None, period_end=None)
+        report = (range_service.attach_leadership_comparison(leadership, period_start, period_end)
+                  if range_job else cache_report)
         return analysis_service.analyze_leadership(
-            analysis_report, monthly_records=leadership.monthly_records,
-            cache_filters=dict(zip(('summary_period_start', 'summary_period_end'),
-                                   (day.isoformat() for day in _recent_twelve_month_period(job, period_end)))),
+            report, monthly_records=leadership.monthly_records, cache_filters=cache_filters,
         )
 
-    cache_report = leadership if _is_range_job(job) else replace(leadership, period_start=None, period_end=None)
-    analysis = analyze(analyze_leadership, cached=lambda: analysis_service.cached_analysis('leadership', cache_report,
-        monthly_records=leadership.monthly_records,
-        cache_filters=dict(zip(('summary_period_start', 'summary_period_end'),
-                               (day.isoformat() for day in _recent_twelve_month_period(job, period_end))))))
+    analysis = analyze(analyze_leadership, cached=lambda: analysis_service.cached_analysis(
+        'leadership', cache_report, monthly_records=leadership.monthly_records, cache_filters=cache_filters,
+    ))
     generated_at = datetime.now(timezone)
     report = {
         "meta": report_meta(

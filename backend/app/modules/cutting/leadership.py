@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 from app.config import Settings
 from app.core.operations_logging import data_quality
+from app.modules.reports.periods import previous_month
 from app.modules.reports.cache_revision import CacheRevision
 from app.modules.reports.query_cache import QueryCache
 from app.modules.reports.cache_policy import report_cache_seconds
@@ -45,11 +46,6 @@ def _date(value: object) -> date:
     if isinstance(value, date):
         return value
     return date.fromisoformat(str(value)[:10])
-
-
-def _previous_month(month_start: date, months: int) -> date:
-    absolute_month = month_start.year * 12 + month_start.month - 1 - months
-    return date(absolute_month // 12, absolute_month % 12 + 1, 1)
 
 
 class LeadershipReportService:
@@ -97,8 +93,8 @@ class LeadershipReportService:
         if self.settings.effective_data_source_mode == "demo":
             return self._demo_data(month_start)
 
-        range_start = _previous_month(month_start, 12)
-        next_month = _previous_month(month_start, -1)
+        range_start = previous_month(month_start, 12)
+        next_month = previous_month(month_start, -1)
         snapshots = self._query_snapshots(range_start, next_month)
         return self._compose_snapshot_report(
             month_start, snapshots, cached=False
@@ -112,8 +108,8 @@ class LeadershipReportService:
 
     def refresh(self, report_month: date, *, bootstrap: bool = False) -> int:
         month_start = report_month.replace(day=1)
-        range_start = _previous_month(month_start, 12) if bootstrap else month_start
-        range_end = _previous_month(month_start, -1)
+        range_start = previous_month(month_start, 12) if bootstrap else month_start
+        range_end = previous_month(month_start, -1)
         snapshots = self._query_snapshots(range_start, range_end)
         if self.snapshots is not None:
             self.snapshots.upsert_many(list(snapshots.values()))
@@ -250,7 +246,7 @@ class LeadershipReportService:
                     daily, key=lambda item: item.period_start, reverse=True
                 ),
                 project_distribution=sorted(
-                    projects_by_month.get(report_month, []),
+                    projects,
                     key=lambda item: (-item.task_count, item.project_name),
                 ),
                 total=self._total(
@@ -276,10 +272,6 @@ class LeadershipReportService:
     ) -> LeadershipReportResult:
         months = self._window_months(month_start)
         selected = snapshots.get(month_start)
-        monthly_records = [
-            snapshots[period].total if period in snapshots else self._empty(period)
-            for period in months[:12]
-        ]
         now = datetime.now(ZoneInfo(self.settings.timezone))
         stale = (
             selected is None
@@ -290,8 +282,7 @@ class LeadershipReportService:
             month_start=month_start,
             source_mode="sqlserver",
             daily_records=selected.daily_records if selected else [],
-            monthly_records=monthly_records
-            + ([snapshots[months[12]].total] if months[12] in snapshots else []),
+            monthly_by_period={period: snapshots[period].total for period in months if period in snapshots},
             project_distribution=(selected.project_distribution if selected else []),
             snapshot=LeadershipSnapshotState(
                 data_as_of=selected.data_as_of if selected else None,
@@ -321,23 +312,12 @@ class LeadershipReportService:
         current = range_start.replace(day=1)
         while current < range_end:
             months.append(current)
-            current = _previous_month(current, -1)
+            current = previous_month(current, -1)
         return months
 
     @staticmethod
     def _window_months(month_start: date) -> list[date]:
-        return [_previous_month(month_start, offset) for offset in range(13)]
-
-    @staticmethod
-    def _empty(period_start: date) -> LeadershipPeriodRecord:
-        return LeadershipPeriodRecord(
-            period_start=period_start,
-            task_count=0,
-            cut_length_m=ZERO,
-            groove_length_m=ZERO,
-            work_time_seconds=0,
-            remark=None,
-        )
+        return [previous_month(month_start, offset) for offset in range(13)]
 
     @staticmethod
     def _total(
@@ -363,41 +343,13 @@ class LeadershipReportService:
         month_start: date,
         source_mode: str,
         daily_records: list[LeadershipPeriodRecord],
-        monthly_records: list[LeadershipPeriodRecord],
+        monthly_by_period: dict[date, LeadershipPeriodRecord],
         project_distribution: list[ProjectDistributionRecord] | None = None,
         snapshot: LeadershipSnapshotState | None = None,
     ) -> LeadershipReportResult:
         total = self._total(month_start, daily_records)
-        monthly_by_period = {item.period_start: item for item in monthly_records}
-        year_ago_total = monthly_by_period.get(_previous_month(month_start, 12))
-        complete_months = [
-            monthly_by_period.get(
-                period_start,
-                LeadershipPeriodRecord(
-                    period_start=period_start,
-                    task_count=0,
-                    cut_length_m=ZERO,
-                    groove_length_m=ZERO,
-                    work_time_seconds=0,
-                    remark=None,
-                ),
-            )
-            for period_start in (
-                _previous_month(month_start, offset)
-                for offset in range(0, 12)
-            )
-        ]
-        twelve_month_total = LeadershipPeriodRecord(
-            period_start=month_start,
-            task_count=sum(item.task_count for item in complete_months),
-            cut_length_m=sum((item.cut_length_m for item in complete_months), ZERO),
-            groove_length_m=sum(
-                (item.groove_length_m for item in complete_months), ZERO
-            ),
-            work_time_seconds=sum(item.work_time_seconds for item in complete_months),
-            remark=None,
-        )
-        previous_month_start = _previous_month(month_start, 1)
+        months = self._window_months(month_start)
+        complete_months = [monthly_by_period.get(period) or self._total(period, []) for period in months[:12]]
         return LeadershipReportResult(
             report_month=month_start,
             source_mode=source_mode,
@@ -406,15 +358,11 @@ class LeadershipReportService:
             ),
             monthly_records=complete_months,
             current_month_total=total,
-            twelve_month_total=twelve_month_total,
-            year_ago_total=year_ago_total,
+            twelve_month_total=self._total(month_start, complete_months),
+            year_ago_total=monthly_by_period.get(months[12]),
             comparison_total=complete_months[1],
-            comparison_start=previous_month_start,
-            comparison_end=date(
-                previous_month_start.year,
-                previous_month_start.month,
-                monthrange(previous_month_start.year, previous_month_start.month)[1],
-            ),
+            comparison_start=months[1],
+            comparison_end=month_start - timedelta(days=1),
             project_distribution=project_distribution or [],
             snapshot=snapshot
             or LeadershipSnapshotState(
@@ -449,43 +397,23 @@ class LeadershipReportService:
             for day, task_count, cut_length, work_seconds in demo_rows
             if day <= last_day
         ]
-        current_total = LeadershipPeriodRecord(
-            period_start=month_start,
-            task_count=sum(item.task_count for item in daily_records),
-            cut_length_m=sum((item.cut_length_m for item in daily_records), ZERO),
-            groove_length_m=sum(
-                (item.groove_length_m for item in daily_records), ZERO
-            ),
-            work_time_seconds=sum(item.work_time_seconds for item in daily_records),
-            remark=None,
-        )
-
-        monthly_records: list[LeadershipPeriodRecord] = []
-        for offset in range(12, -1, -1):
-            period_start = _previous_month(month_start, offset)
-            if offset == 0:
-                monthly_records.append(current_total)
-                continue
+        current_total = self._total(month_start, daily_records)
+        monthly_by_period = {month_start: current_total}
+        for offset in range(1, 13):
+            period_start = previous_month(month_start, offset)
             scale = Decimal("0.72") + Decimal(11 - offset) * Decimal("0.031")
-            monthly_records.append(
-                LeadershipPeriodRecord(
-                    period_start=period_start,
-                    task_count=max(1, int(Decimal(current_total.task_count) * scale)),
-                    cut_length_m=(current_total.cut_length_m * scale).quantize(
-                        METER_PRECISION, rounding=ROUND_HALF_UP
-                    ),
-                    groove_length_m=ZERO,
-                    work_time_seconds=int(
-                        Decimal(current_total.work_time_seconds) * scale
-                    ),
-                    remark=None,
-                )
+            monthly_by_period[period_start] = LeadershipPeriodRecord(
+                period_start=period_start,
+                task_count=max(1, int(Decimal(current_total.task_count) * scale)),
+                cut_length_m=(current_total.cut_length_m * scale).quantize(METER_PRECISION, rounding=ROUND_HALF_UP),
+                groove_length_m=ZERO,
+                work_time_seconds=int(Decimal(current_total.work_time_seconds) * scale),
             )
         return self._result(
             month_start=month_start,
             source_mode="demo",
             daily_records=daily_records,
-            monthly_records=monthly_records,
+            monthly_by_period=monthly_by_period,
             project_distribution=[
                 ProjectDistributionRecord(
                     project_name="DEMO-A",

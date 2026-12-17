@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import ipaddress
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import Field, dataclass, field, fields, replace
 from pathlib import Path
 from typing import TypeVar
 
@@ -13,29 +13,6 @@ from app.models.sso import account_bindings, http_url
 
 PROJECT_ROOT = Path(__file__).parents[2]
 DEFAULT_ENERGY_API_URL = 'http://10.147.0.38:10091'
-
-
-DEPRECATED_ENV_KEYS = frozenset({
-    'ALARM_MONITOR_BATCH_SIZE', 'ALARM_MONITOR_INTERVAL_SECONDS', 'ALARM_REOPEN_DEBOUNCE_MINUTES',
-    'ALARM_RETENTION_DAYS', 'ANALYSIS_RETENTION_DAYS', 'APP_DEMO_MODE', 'APP_HOST', 'APP_PORT', 'AUDIT_RETENTION_DAYS',
-    'CHART_TOP_N', 'CONSUMER_ANALYSIS_CONCURRENCY', 'CONSUMER_INSTANCE_ID',
-    'CONSUMER_OPERATION_CONCURRENCY', 'CONSUMER_REPLICAS', 'DISPATCH_RETENTION_DAYS',
-    'ENERGY_ALLOW_INTERPOLATION', 'ENERGY_API_TIMEOUT_SECONDS', 'ENERGY_ELECTRICITY_FACTOR',
-    'ENERGY_ELECTRICITY_UNIT', 'ENERGY_GAS_FACTOR', 'ENERGY_GAS_UNIT', 'ENERGY_NEW_MAX_GAP_SECONDS',
-    'ENERGY_REPORT_MAX_GAP_SECONDS', 'ENERGY_SAMPLING_CHANGE_AT', 'FILE_DOWNLOAD_MAX_BYTES',
-    'FILE_DOWNLOAD_RETENTION_DAYS', 'FILE_DOWNLOAD_TIMEOUT_SECONDS', 'HTTP_ANALYSIS_MAX_CONCURRENT',
-    'HTTP_AUTH_MAX_CONCURRENT', 'HTTP_MAX_WAITERS', 'HTTP_PDF_MAX_CONCURRENT',
-    'HTTP_QUERY_MAX_CONCURRENT', 'HTTP_SNAPSHOT_MAX_CONCURRENT', 'LLM_MAX_CONCURRENT',
-    'LLM_MAX_INPUT_CHARS', 'LLM_MAX_OUTPUT_CHARS', 'LLM_QUEUE_TIMEOUT_SECONDS', 'LLM_TIMEOUT_SECONDS',
-    'MAGIC_BOX_CONFIG_CACHE_SECONDS', 'MAGIC_BOX_OPERATION_TIMEOUT_SECONDS',
-    'MAGIC_BOX_TIMEOUT_SECONDS', 'MYSQL_DEFAULT_MAX_CONCURRENT', 'OPERATIONS_INCIDENT_RETENTION_DAYS',
-    'OPERATIONS_LOG_RETENTION_DAYS', 'PDF_RENDER_TIMEOUT_SECONDS', 'POSTGRES_CONNECT_TIMEOUT_SECONDS',
-    'POSTGRES_POOL_MAX_SIZE', 'POSTGRES_POOL_MIN_SIZE', 'REPORT_MAX_DETAIL_ROWS',
-    'REPORT_OPERATION_TIMEOUT_SECONDS', 'REPORT_RETENTION_DAYS', 'REPORT_WORKER_POLL_SECONDS',
-    'REPORT_WORKER_STALL_TIMEOUT_SECONDS', 'RETENTION_CLEANUP_BATCH_SIZE',
-    'RETENTION_CLEANUP_INTERVAL_HOURS', 'SQLSERVER_DEFAULT_MAX_CONCURRENT', 'SQL_GLOBAL_MAX_CONCURRENT',
-    'SQL_GLOBAL_MAX_WAITERS', 'SQL_LINE_MAX_CONCURRENT', 'SQL_QUEUE_TIMEOUT_SECONDS',
-})
 
 
 T = TypeVar('T')
@@ -338,6 +315,17 @@ class Settings:
     def ensure_runtime_dirs(self) -> None:
         for path in (self.data_dir, self.reports_dir, self.logs_dir):
             path.mkdir(parents=True, exist_ok=True)
+
+
+ENV_FIELDS = {item.name: item for item in fields(Settings) if 'env' in item.metadata}
+
+
+def configuration_value(item: Field, values: Mapping[str, str]) -> object:
+    value = values.get(item.metadata['env'])
+    parse = item.metadata['parse']
+    if value is None or value == '' and parse in (int, float):
+        return item.default
+    return parse(value) if parse is not None else value
 
 
 def settings_for_line(base: Settings, line: ProductionLineInstance, source_fingerprint: str = "") -> Settings:

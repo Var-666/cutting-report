@@ -205,7 +205,7 @@ def prepare(db, fresh, root=OLD):
         private(root / '.env', "APP_DATA_SOURCE_MODE=demo\nPRODUCTION_LINES_JSON='" + sample['PRODUCTION_LINES_JSON']
                 + "'\nDATABASE_SOURCES_JSON='" + json.dumps(entries) + "'\n")
     if fresh:
-        from app.configuration_loader import load_settings
+        from app.configuration.legacy import load_settings
         from app.models.business_configuration import BusinessConfiguration
         target = BusinessConfiguration.from_settings(load_settings(root, app))
         private(PRIVATE / 'manifest', json.dumps(target.to_storage()))

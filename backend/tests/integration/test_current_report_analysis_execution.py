@@ -38,7 +38,7 @@ def test_automatic_report_and_alarm_consumers_use_background_capacity_then_resto
     leadership = LeadershipRefreshWorker(settings, SimpleNamespace(refresh=lambda *a, **k: 1, fetch=lambda *a: 'report'),
                                          SimpleNamespace(analyze_leadership=analyze))
     leadership._now = lambda: datetime(2026, 9, 28, tzinfo=ZoneInfo('Asia/Shanghai'))
-    leadership._refresh(TODAY.replace(day=1), False)
+    leadership.refresh(TODAY.replace(day=1), False)
 
     alarm = AlarmWorker(settings, None)
 
@@ -80,10 +80,10 @@ def test_slow_leadership_analysis_does_not_delay_or_merge_later_rounds():
     worker._now = lambda: datetime(2026, 9, 28, tzinfo=ZoneInfo('Asia/Shanghai'))
     worker.analysis_thread.start()
     try:
-        worker._refresh(TODAY.replace(day=1), False)
+        worker.refresh(TODAY.replace(day=1), False)
         assert entered.wait(1)
         for _ in range(5):
-            worker._refresh(TODAY.replace(day=1), False)
+            worker.refresh(TODAY.replace(day=1), False)
         assert revision[0] == 6
         assert updated.wait(1)
         assert len(calls) == 6, "all later rounds must start while the first is blocked"

@@ -6,15 +6,25 @@ from app.modules.pdm.repository import MockPdmRepository
 from app.database.pdm_catalog import PostgresPdmCatalogRepository
 from app.modules.dispatch.repository import DispatchRepository
 from app.services.file_source import LocalFileSource
+from tests.dispatch_fixtures import create_dispatch
 from tests.dispatch_fixtures import dispatch_service as _service
+
+
+@pytest.fixture
+def catalog_dispatch(state_database, tmp_path: Path):
+    service, dispatches, admin = _service(state_database, tmp_path)
+    source = service.pdm.files[0]
+    task = create_dispatch(
+        service, admin, source["document_id"], machine_ip="10.1.133.196", material="AH36", thickness=12,
+    )
+    return service, dispatches, admin, source, task
 
 
 def test_dispatch_history_saves_ship_and_segment_without_reading_pdm_when_listing(state_database, tmp_path):
     service, repository, admin = _service(state_database, tmp_path)
     source = service.pdm.files[0]
     source['document_no'] = 'S802C120A001.gen'
-    draft = service.create_dispatch(document_id=source['document_id'], machine_ip='10.1.133.197',
-                                    material='A0', thickness=12, quantity=3, user=admin)
+    draft = create_dispatch(service, admin, source['document_id'], material='A0', thickness=12, quantity=3)
     assert (draft['ship_no'], draft['segment_name']) == ('CMYZ0177', '802C')
     expected_location = '扬州切割联调项目 / 船体专业 / PK-707C1 / GEN切割文件'
     assert draft['file_location'] == expected_location
@@ -31,8 +41,7 @@ def test_dispatch_history_reads_nullable_ship_and_segment_from_imported_records(
     service, repository, admin = _service(state_database, tmp_path)
     source = service.pdm.files[0]
     source['document_no'] = 'S802C120A001.gen'
-    draft = service.create_dispatch(document_id=source['document_id'], machine_ip='10.1.133.197',
-                                    material='A0', thickness=12, quantity=1, user=admin)
+    draft = create_dispatch(service, admin, source['document_id'], material='A0', thickness=12)
     with repository.connect() as connection:
         connection.execute('UPDATE cutting_dispatches SET ship_no=NULL, segment_name=NULL, file_location=NULL')
     repository.initialize()
@@ -56,8 +65,7 @@ def test_dispatch_location_keeps_repeated_directory_titles_and_one_project_root(
         parent_id=f'path-{index-1}' if index else None, title=title)
         for index, title in enumerate(titles)]
     source.update(catalog_id='path-5', catalog_title='Gen指令')
-    draft = service.create_dispatch(document_id=source['document_id'], machine_ip='10.1.133.197',
-                                    material='A0', thickness=12, quantity=1, user=admin)
+    draft = create_dispatch(service, admin, source['document_id'], material='A0', thickness=12)
     expected = '18600-2 / 船体 / 船体 / 410S / 板材 / Gen指令'
     assert draft['file_location'] == expected
     assert repository.get(draft['dispatch_id'])['file_location'] == expected
@@ -149,13 +157,8 @@ def test_file_list_keeps_selected_path_available_with_physical_history(state_dat
     [("sent", "complete", "已派发"), ("push_failed", "assign_failed", "推送失败"),
      ("pushing", "assigning", "正在推送")],
 )
-def test_file_list_dispatch_status_matches_local_record(state_database, tmp_path: Path, status: str, stage: str, label: str) -> None:
-    service, dispatches, admin = _service(state_database, tmp_path)
-    source = service.pdm.files[0]
-    task = service.create_dispatch(
-        document_id=source["document_id"], machine_ip="10.1.133.196",
-        material="AH36", thickness=12, quantity=1, user=admin,
-    )
+def test_file_list_dispatch_status_matches_local_record(catalog_dispatch, status: str, stage: str, label: str) -> None:
+    service, dispatches, admin, source, task = catalog_dispatch
     dispatches.transition(task["dispatch_id"], expected={task["status"]}, status=status,
                           stage=stage, now="2026-10-21T10:00:00+08:00")
     result = service.list_files(source["project_id"], catalog_id=None, status="all",
@@ -169,13 +172,8 @@ def test_file_list_dispatch_status_matches_local_record(state_database, tmp_path
     assert item["status_label"] == "待派发", "keep the existing PDM status contract"
 
 
-def test_file_list_uses_latest_matching_version_outside_history_page(state_database, tmp_path: Path) -> None:
-    service, dispatches, admin = _service(state_database, tmp_path)
-    source = service.pdm.files[0]
-    task = service.create_dispatch(
-        document_id=source["document_id"], machine_ip="10.1.133.196",
-        material="AH36", thickness=12, quantity=1, user=admin,
-    )
+def test_file_list_uses_latest_matching_version_outside_history_page(catalog_dispatch) -> None:
+    service, dispatches, admin, source, task = catalog_dispatch
     dispatches.create({**task, "status": "sent", "stage": "complete"}, user=admin, now="2090-01-01")
     for index in range(12):
         dispatches.create({**task, "document_id": f"other-{index}"}, user=admin, now="2091-01-01")
@@ -193,13 +191,8 @@ def test_file_list_uses_latest_matching_version_outside_history_page(state_datab
     assert dispatches.latest_for_files([]) == {}
 
 
-def test_dispatch_summary_backfills_existing_history_and_survives_restart(state_database, tmp_path: Path) -> None:
-    service, dispatches, admin = _service(state_database, tmp_path)
-    source = service.pdm.files[0]
-    task = service.create_dispatch(
-        document_id=source["document_id"], machine_ip="10.1.133.196",
-        material="AH36", thickness=12, quantity=1, user=admin,
-    )
+def test_dispatch_summary_backfills_existing_history_and_survives_restart(catalog_dispatch) -> None:
+    service, dispatches, admin, source, task = catalog_dispatch
     sent = dispatches.create({**task, "status": "sent", "stage": "complete"},
                              user=admin, now="2090-01-01")
     key = (source["document_id"], source["version_id"])
@@ -224,13 +217,8 @@ def test_dispatch_summary_backfills_existing_history_and_survives_restart(state_
     assert restarted.list(page=1, page_size=10)[1] == 0
 
 
-def test_dispatch_summary_ignores_older_task_updates_and_keeps_versions_separate(state_database, tmp_path: Path) -> None:
-    service, dispatches, admin = _service(state_database, tmp_path)
-    source = service.pdm.files[0]
-    older = service.create_dispatch(
-        document_id=source["document_id"], machine_ip="10.1.133.196",
-        material="AH36", thickness=12, quantity=1, user=admin,
-    )
+def test_dispatch_summary_ignores_older_task_updates_and_keeps_versions_separate(catalog_dispatch) -> None:
+    service, dispatches, admin, source, older = catalog_dispatch
     newer = dispatches.create({**older, "status": "pushing", "stage": "uploaded",
                                "machine_ip": "10.1.133.197"}, user=admin, now="2090-01-01")
     dispatches.transition(older["dispatch_id"], expected={older["status"]}, status="sent",
@@ -251,13 +239,8 @@ def test_dispatch_summary_ignores_older_task_updates_and_keeps_versions_separate
     assert summaries[(key[0], "")]["status"] == "sent"
 
 
-def test_dispatch_summary_rolls_back_with_history_changes(state_database, tmp_path: Path) -> None:
-    service, dispatches, admin = _service(state_database, tmp_path)
-    source = service.pdm.files[0]
-    task = service.create_dispatch(
-        document_id=source["document_id"], machine_ip="10.1.133.196",
-        material="AH36", thickness=12, quantity=1, user=admin,
-    )
+def test_dispatch_summary_rolls_back_with_history_changes(catalog_dispatch) -> None:
+    service, dispatches, admin, source, task = catalog_dispatch
     key = (source["document_id"], source["version_id"])
     summary = dispatches.latest_for_files([key])[key]
     with pytest.raises(RuntimeError, match="rollback"):

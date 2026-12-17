@@ -12,8 +12,28 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from dotenv.parser import parse_stream
 from dotenv.variables import Variable, parse_variables
 
-from app.config import ConfigurationOrigin, Settings
-from app.configuration_loader import DEPENDENCY_ENVIRONMENT, ENV_FIELDS, configuration_value
+from app.config import ENV_FIELDS, ConfigurationOrigin, Settings, configuration_value
+
+
+# Libraries resolve these settings from the process, including when starting their own subprocesses.
+_DEPENDENCY_ENVIRONMENT = frozenset({
+    'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY',
+    'http_proxy', 'https_proxy', 'all_proxy', 'no_proxy', 'REQUEST_METHOD',
+    'SSL_CERT_FILE', 'SSL_CERT_DIR',
+    'ODBCINI', 'ODBCSYSINI', 'ODBCINSTINI', 'ODBCSEARCH', 'ODBCINSTUI',
+    'OPENSSL_CONF', 'OPENSSL_MODULES', 'KRB5_CONFIG', 'KRB5CCNAME', 'KRB5_KTNAME',
+    'PGSSLMODE', 'PGSSLROOTCERT', 'PGSSLCERT', 'PGSSLKEY', 'PGSSLCRL', 'PGSSLCRLDIR',
+    'PGSSLPASSWORD', 'PGSSLMINPROTOCOLVERSION', 'PGSSLMAXPROTOCOLVERSION',
+    'PGCHANNELBINDING', 'PGGSSENCMODE', 'PGKRBSRVNAME', 'PGGSSLIB',
+    'PGSERVICE', 'PGSERVICEFILE', 'PGSYSCONFDIR', 'PGPASSFILE',
+    'PGTARGETSESSIONATTRS', 'PGHOSTADDR', 'PGREQUIREAUTH', 'PGSSLNEGOTIATION',
+    'PGAPPNAME', 'PGCLIENTENCODING', 'PGREQUIREPEER', 'PGSSLCERTMODE',
+    'PGSSLSNI', 'PGSSLCOMPRESSION', 'PGGSSDELEGATION', 'PGLOADBALANCEHOSTS',
+    'PGMINPROTOCOLVERSION', 'PGMAXPROTOCOLVERSION',
+    'PLAYWRIGHT_BROWSERS_PATH', 'PLAYWRIGHT_NODEJS_PATH', 'PLAYWRIGHT_HOST_PLATFORM_OVERRIDE',
+    'NODE_EXTRA_CA_CERTS', 'XDG_CACHE_HOME', 'XDG_CONFIG_HOME', 'XDG_RUNTIME_DIR',
+    'PATH', 'PYTHONPATH', 'HOME', 'TMPDIR', 'TMP', 'TEMP', 'TZ',
+})
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -46,6 +66,7 @@ class DeploymentConfiguration:
 DEPLOYMENT_FIELDS = {item.name: ENV_FIELDS[item.name] for item in fields(DeploymentConfiguration)
                      if item.name in ENV_FIELDS}
 _DEPLOY_KEYS = frozenset(item.metadata['env'] for item in DEPLOYMENT_FIELDS.values())
+_ALLOWED = _DEPLOY_KEYS | _DEPENDENCY_ENVIRONMENT
 _BLOCKED = frozenset(item.metadata['env'] for item in ENV_FIELDS.values()) - _DEPLOY_KEYS
 
 
@@ -75,17 +96,15 @@ def _root_values(root: Path, process: Mapping[str, str]) -> dict[str, str]:
         return {}
     except (OSError, UnicodeError):
         raise ValueError('无法读取项目根部署配置') from None
-    allowed = _DEPLOY_KEYS | DEPENDENCY_ENVIRONMENT
-    if forbidden & allowed:
+    if forbidden & _ALLOWED:
         raise ValueError('部署或外部依赖配置不能引用旧业务环境字段')
-    return {key: value for key, value in values.items() if key in allowed and value is not None}
+    return {key: value for key, value in values.items() if key in _ALLOWED and value is not None}
 
 
 def read_deployment(root: Path, process: Mapping[str, str]) -> DeploymentConfiguration:
     """Pure input boundary: explicit native process overrides the project root file."""
     base = _root_values(root, process)
-    allowed = _DEPLOY_KEYS | DEPENDENCY_ENVIRONMENT
-    values = {**base, **{key: process[key] for key in allowed if key in process}}
+    values = {**base, **{key: process[key] for key in _ALLOWED if key in process}}
     parsed: dict[str, Any] = {}
     sources = {}
     for name, item in DEPLOYMENT_FIELDS.items():
@@ -101,6 +120,6 @@ def read_deployment(root: Path, process: Mapping[str, str]) -> DeploymentConfigu
         ZoneInfo(parsed['timezone'])
     except (ValueError, ZoneInfoNotFoundError):
         raise ValueError('APP_TIMEZONE 无效') from None
-    external = {key: values[key] for key in DEPENDENCY_ENVIRONMENT if key in values}
+    external = {key: values[key] for key in _DEPENDENCY_ENVIRONMENT if key in values}
     return DeploymentConfiguration(project_root=root, **parsed, external_environment=MappingProxyType(external),
                                    sources=MappingProxyType(sources))

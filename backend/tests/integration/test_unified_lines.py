@@ -233,8 +233,7 @@ def test_analysis_latest_and_version_remain_bound_to_operation_source_after_swit
 
 
 def test_fresh_example_bootstraps_explicit_demo_without_legacy_config(postgres_state, tmp_path):
-    from app.configuration_loader import load_settings
-    from app.configuration_sources import read_env_file
+    from app.configuration.legacy import load_settings, read_env_file
     example = Path(__file__).resolve().parents[3] / '.env.example'
     values, errors = read_env_file(example, environment={}, interpolate=True)
     assert not errors

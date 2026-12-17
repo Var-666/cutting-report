@@ -80,7 +80,7 @@ def test_unified_device_page_export_and_analysis_share_meter_values(state_databa
         combined_analysis_source_version,
     )
 
-    cfg = configured(project_root=tmp_path, llm_enabled=True)
+    cfg = configured(project_root=tmp_path, llm_enabled=True, report_data_cache_seconds=0)
     cfg.ensure_runtime_dirs()
     vendor = tmp_path / "vendor"
     vendor.mkdir()
@@ -90,9 +90,12 @@ def test_unified_device_page_export_and_analysis_share_meter_values(state_databa
     pipeline.analysis_service.llm.analyze_context = model_analysis
     pipeline.energy_period_service.client = MeterStub()
     rows = [record()]
+    task_queries = []
+
     def fetch(sql, parameters):
         _, start, end, *_ = parameters
         if len(parameters) == 7:
+            task_queries.append((start, end))
             return [dict(asdict(rows[0]), source_updated_at=END)] if start <= END < end else []
         if isinstance(start, datetime):
             return [dict(bucket_start=START.replace(hour=0), task_count=1, cut_length_m=100,
@@ -135,6 +138,14 @@ def test_unified_device_page_export_and_analysis_share_meter_values(state_databa
     assert Decimal(page_analysis_facts["F004"].split()[0]) == 18
     assert page_analysis_facts["F006"] == "0 项"
     assert page_analysis_facts["F011"] == page_analysis_facts["F012"] == "100.0%"
+    task_queries.clear()
+    ranged = analyze_report(AnalysisRequest(
+        report_type="equipment", report_date=START.date(), period_start=START.date(),
+        period_end=START.date(), data_version=visible_version,
+    ), request)
+    assert ranged["data"]["data_version"] == visible_version
+    assert sum(start <= END < end for start, end in task_queries) == 1
+
     rendered = rendered_reports(pipeline)
     now = datetime.now().isoformat()
     metadata.create_job(report_id="energy_test", report_date=START.date().isoformat(),

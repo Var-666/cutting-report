@@ -20,18 +20,17 @@ from app.models.report_contracts import WorkshopAnalysisScope
 from app.modules.reports.charts import ChartService
 from app.modules.cutting.equipment import summarize_equipment
 from app.modules.cutting.service import QueryService
-from app.modules.cutting.range_reports import RangeReportService, filter_workshop_records, previous_equal_range
+from app.modules.cutting.range_reports import RangeReportService, filter_workshop_records
 from app.modules.reports.analysis.service import ReportAnalysisService
 from app.modules.reports.closing_comparison import Totals, Window, business_day_window, comparison_column
+from app.modules.reports.periods import comparison_inputs, period_label, previous_year_date
 from app.modules.reports.generation.common import (
     report_analysis_payload,
     PreparedReport,
-    _chart_type,
-    _is_range_job,
-    _job_parameters,
-    _job_period,
-    _period_label,
-    previous_year_date,
+    job_chart_type,
+    is_range_job,
+    job_parameters,
+    job_period,
     report_meta,
     report_reference_at,
 )
@@ -69,8 +68,8 @@ def prepare_report(
 ) -> PreparedReport:
     ensure_active()
     timezone = ZoneInfo(settings.timezone)
-    period_start, period_end = _job_period(job)
-    range_job = _is_range_job(job)
+    period_start, period_end = job_period(job)
+    range_job = is_range_job(job)
     filters = ReportFilter(
         report_date=period_start,
         project_code=job["project_code"],
@@ -78,7 +77,7 @@ def prepare_report(
         period_start=period_start if range_job else None,
         period_end=period_end if range_job else None,
     )
-    parameters = _job_parameters(job)
+    parameters = job_parameters(job)
     detail_filters = WorkshopAnalysisScope(
         task_id=parameters.get('task_id'), confirmation_status=parameters.get('confirmation_status', 'all'),
     ).model_dump(exclude_defaults=True) if report_type == 'workshop' and range_job else {}
@@ -150,7 +149,7 @@ def prepare_report(
             project_code=filters.project_code, ship_no=filters.ship_no,
             business_day_totals=business_day_totals if workshop_window is not None else None,
         )
-    chart_type = _chart_type(job)
+    chart_type = job_chart_type(job)
     charts = chart_service.build(
         statistics.valid_summary_records,
         bundle.equipment_records,
@@ -174,19 +173,10 @@ def prepare_report(
                 business_window=query_window,
             )
         if workshop_window is not None:
-            comparison_start, comparison_end = previous_equal_range(period_start, period_end)
-            _, previous_records = load_workshop(comparison_start, comparison_end)
-            year_ago_start, year_ago_end = previous_year_date(period_start), previous_year_date(period_end)
-            _, year_ago_records = load_workshop(year_ago_start, year_ago_end)
             return analysis_service.analyze_workshop(
-                cache_period,
-                bundle.workshop_records,
-                cache_filters=cache_filters,
-                comparison_records=previous_records,
-                comparison_date=_period_label(comparison_start, comparison_end),
-                year_ago_records=year_ago_records,
-                year_ago_date=_period_label(year_ago_start, year_ago_end),
+                cache_period, bundle.workshop_records, cache_filters=cache_filters,
                 business_window=workshop_window,
+                **comparison_inputs(period_start, period_end, lambda start, end: load_workshop(start, end)[1]),
             )
         # Persisted jobs without a built-in template still compare raw equipment task counts.
         comparison_date = filters.report_date - timedelta(days=1)
@@ -201,7 +191,7 @@ def prepare_report(
         )
 
     cache_kind = 'workshop' if workshop_window is not None else 'equipment'
-    cache_period = _period_label(period_start, period_end)
+    cache_period = period_label(period_start, period_end)
     analysis = analyze(analyze_daily, cached=lambda: analysis_service.cached_analysis(cache_kind, cache_period,
         cache_filters=cache_filters, energy_units=energy_units, business_window=workshop_window))
     ensure_active()

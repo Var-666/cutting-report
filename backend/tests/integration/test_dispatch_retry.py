@@ -6,21 +6,14 @@ import pytest
 
 from app.modules.dispatch.service import DispatchConflictError, DuplicateDispatchError
 from app.modules.dispatch.magic_box import MagicBoxError
-from tests.dispatch_fixtures import RecordingMagicClient
+from tests.dispatch_fixtures import DOCUMENT_ID, RecordingMagicClient, create_dispatch
 from tests.dispatch_fixtures import push_service as _push_service
 
 
 def test_assign_retry_does_not_upload_file_twice(state_database, tmp_path: Path):
     client = RecordingMagicClient(fail_assign=True)
     service, dispatches, admin = _push_service(state_database, tmp_path, client)
-    draft = service.create_dispatch(
-        document_id="F1A0796D-7118-4E37-8F69-B6D917BD6456",
-        machine_ip="10.1.133.197",
-        material=None,
-        thickness=None,
-        quantity=1,
-        user=admin,
-    )
+    draft = create_dispatch(service, admin, DOCUMENT_ID)
     with pytest.raises(MagicBoxError):
         service.execute_dispatch(draft["dispatch_id"], user=admin)
     assert dispatches.get(draft["dispatch_id"])["stage"] == "assign_failed"
@@ -34,12 +27,13 @@ def test_assign_retry_does_not_upload_file_twice(state_database, tmp_path: Path)
     assert len(client.assignments) == 2
 
 
-def test_unknown_upload_result_cannot_be_blindly_retried(state_database, tmp_path: Path) -> None:
-    class UnknownUploadClient(RecordingMagicClient):
-        def upload_task(self, **kwargs):
-            self.uploads.append(kwargs)
-            raise MagicBoxError("上传响应丢失", outcome_unknown=True)
+class UnknownUploadClient(RecordingMagicClient):
+    def upload_task(self, **kwargs):
+        self.uploads.append(kwargs)
+        raise MagicBoxError("上传响应丢失", outcome_unknown=True)
 
+
+def test_unknown_upload_result_cannot_be_blindly_retried(state_database, tmp_path: Path) -> None:
     client = UnknownUploadClient()
     service, _dispatches, admin = _push_service(state_database, tmp_path, client)
     raw = service.pdm.files[0]
@@ -69,28 +63,21 @@ def test_unknown_upload_result_cannot_be_blindly_retried(state_database, tmp_pat
 
 
 def test_unknown_upload_blocks_replacement_and_survives_restart(state_database, tmp_path: Path):
-    class UnknownClient(RecordingMagicClient):
-        def upload_task(self, **kwargs):
-            self.uploads.append(kwargs)
-            raise MagicBoxError("上传响应丢失", outcome_unknown=True)
-
-    client = UnknownClient()
+    client = UnknownUploadClient()
     service, dispatches, admin = _push_service(state_database, tmp_path, client)
-    arguments = dict(document_id=service.pdm.files[0]["document_id"],
-                     machine_ip="10.1.133.197", material=None, thickness=None,
-                     quantity=1, user=admin)
-    first = service.create_dispatch(**arguments)
+    document_id = service.pdm.files[0]["document_id"]
+    first = create_dispatch(service, admin, document_id)
     with pytest.raises(MagicBoxError):
         service.execute_dispatch(first["dispatch_id"], user=admin)
     dispatches.initialize()
     dispatches.recover_interrupted(service._now())
     with pytest.raises(DuplicateDispatchError) as duplicate:
-        service.create_dispatch(**arguments)
+        create_dispatch(service, admin, document_id)
     assert duplicate.value.dispatch["dispatch_id"] == first["dispatch_id"]
 
     def create_again():
         try:
-            service.create_dispatch(**arguments)
+            create_dispatch(service, admin, document_id)
         except DuplicateDispatchError as error:
             return error.dispatch["dispatch_id"]
         pytest.fail("uncertain upload must block every replacement")
@@ -110,8 +97,7 @@ def test_unknown_upload_blocks_replacement_and_survives_restart(state_database, 
 def test_concurrent_assign_retries_have_one_remote_executor(state_database, tmp_path: Path):
     client = RecordingMagicClient(fail_assign=True)
     service, dispatches, admin = _push_service(state_database, tmp_path, client)
-    draft = service.create_dispatch(document_id=service.pdm.files[0]["document_id"],
-        machine_ip="10.1.133.197", material=None, thickness=None, quantity=1, user=admin)
+    draft = create_dispatch(service, admin, service.pdm.files[0]["document_id"])
     with pytest.raises(MagicBoxError):
         service.execute_dispatch(draft["dispatch_id"], user=admin)
     client.fail_assign = False
@@ -174,9 +160,8 @@ def test_restart_preserves_uncertain_effects_and_only_retries_unstarted_assignme
 ):
     client = RecordingMagicClient()
     service, dispatches, admin = _push_service(state_database, tmp_path, client)
-    arguments = dict(document_id=service.pdm.files[0]["document_id"],
-        machine_ip="10.1.133.197", material=None, thickness=None, quantity=1, user=admin)
-    draft = service.create_dispatch(**arguments)
+    document_id = service.pdm.files[0]["document_id"]
+    draft = create_dispatch(service, admin, document_id)
     dispatches.transition(draft["dispatch_id"], expected={"ready"}, status="pushing",
         stage=stage, remote_task_id=remote_id, increment_attempt=True, now=service._now())
     for _ in range(2):
@@ -184,7 +169,7 @@ def test_restart_preserves_uncertain_effects_and_only_retries_unstarted_assignme
         assert dispatches.get(draft["dispatch_id"])["stage"] == recovered
     assert service.get_dispatch(draft["dispatch_id"])["can_execute"] is retry_safe
     with pytest.raises(DuplicateDispatchError):
-        service.create_dispatch(**arguments)
+        create_dispatch(service, admin, document_id)
     if retry_safe:
         assert service.execute_dispatch(draft["dispatch_id"], user=admin)["status"] == "sent"
         assert len(client.assignments) == 1
@@ -203,16 +188,15 @@ def test_known_upload_rejection_retries_but_old_task_cannot_bypass_replacement(s
 
     client = RejectedClient()
     service, dispatches, admin = _push_service(state_database, tmp_path, client)
-    arguments = dict(document_id=service.pdm.files[0]["document_id"],
-        machine_ip="10.1.133.197", material=None, thickness=None, quantity=1, user=admin)
-    first = service.create_dispatch(**arguments)
+    document_id = service.pdm.files[0]["document_id"]
+    first = create_dispatch(service, admin, document_id)
     with pytest.raises(MagicBoxError):
         service.execute_dispatch(first["dispatch_id"], user=admin)
     assert service.get_dispatch(first["dispatch_id"])["can_execute"] is True
     with pytest.raises(MagicBoxError):
         service.execute_dispatch(first["dispatch_id"], user=admin)
     assert len(client.uploads) == 2  # confirmed rejection can retry the same identity
-    replacement = service.create_dispatch(**arguments)
+    replacement = create_dispatch(service, admin, document_id)
     with pytest.raises(DispatchConflictError):
         service.execute_dispatch(first["dispatch_id"], user=admin)
     assert len(client.uploads) == 2
@@ -221,8 +205,7 @@ def test_known_upload_rejection_retries_but_old_task_cannot_bypass_replacement(s
 
 def test_attempt_version_prevents_a_stale_retry_after_status_returns_to_same_value(state_database, tmp_path):
     service, dispatches, admin = _push_service(state_database, tmp_path, RecordingMagicClient())
-    draft = service.create_dispatch(document_id=service.pdm.files[0]["document_id"],
-        machine_ip="10.1.133.197", material=None, thickness=None, quantity=1, user=admin)
+    draft = create_dispatch(service, admin, service.pdm.files[0]["document_id"])
     original = dispatches.transition(draft["dispatch_id"], expected={"ready"},
         status="push_failed", stage="upload_failed", now=service._now())
     dispatches.transition(draft["dispatch_id"], expected={"push_failed"},
@@ -238,9 +221,8 @@ def test_attempt_version_prevents_a_stale_retry_after_status_returns_to_same_val
 def test_unexpected_side_effect_failure_is_fail_closed(state_database, tmp_path, operation):
     client = RecordingMagicClient()
     service, dispatches, admin = _push_service(state_database, tmp_path, client)
-    arguments = dict(document_id=service.pdm.files[0]["document_id"],
-        machine_ip="10.1.133.197", material=None, thickness=None, quantity=1, user=admin)
-    draft = service.create_dispatch(**arguments)
+    document_id = service.pdm.files[0]["document_id"]
+    draft = create_dispatch(service, admin, document_id)
     if operation == "cancel":
         service.execute_dispatch(draft["dispatch_id"], user=admin)
 
@@ -257,7 +239,7 @@ def test_unexpected_side_effect_failure_is_fail_closed(state_database, tmp_path,
     assert dispatches.get(draft["dispatch_id"])["stage"] == operation + "_unknown"
     assert service.get_dispatch(draft["dispatch_id"])["can_execute"] is False
     with pytest.raises(DuplicateDispatchError):
-        service.create_dispatch(**arguments)
+        create_dispatch(service, admin, document_id)
     if operation == "cancel":
         assert service.get_dispatch(draft["dispatch_id"])["can_cancel"] is False
         with pytest.raises(DispatchConflictError):

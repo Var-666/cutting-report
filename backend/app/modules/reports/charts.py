@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from app.models.domain import (
     EquipmentRecord,
+    LeadershipPeriodRecord,
     LeadershipReportResult,
     SummaryBaseRecord,
 )
@@ -17,6 +18,25 @@ def _chart_number(value) -> float | None:
     if value is None:
         return None
     return round(float(value), 1)
+
+
+def _bar(name: str, values: list, color: str) -> dict:
+    return {
+        "name": name, "type": "bar", "data": values, "barMaxWidth": 26,
+        "itemStyle": {"color": color, "borderRadius": [3, 3, 0, 0]},
+    }
+
+
+def _line(name: str, values: list, color: str) -> dict:
+    return {
+        "name": name, "type": "line", "data": values, "yAxisIndex": 1,
+        "symbolSize": 6, "lineStyle": {"width": 2}, "itemStyle": {"color": color},
+    }
+
+
+def _duration(records: list[SummaryBaseRecord] | list[EquipmentRecord]) -> dict:
+    minutes = [round(float(item.work_time or 0) / 60, 1) for item in records]
+    return {**_line("切割时长（分钟）", minutes, _CUT_DURATION_COLOR), "smooth": True}
 
 
 class ChartService:
@@ -40,53 +60,36 @@ class ChartService:
                     series["areaStyle"] = {"opacity": 0.16}
         return option
 
-    @staticmethod
-    def _apply_report_theme(option: dict) -> dict:
-        """Apply the shared export-report visual language without changing data."""
+    def _chart(
+        self, chart_type: str, *, grid: dict, x_axis: dict, axes: tuple[str, str], series: list[dict],
+    ) -> dict:
         ink = "#49677a"
-        axis = "#9eb4c0"
-        grid = "#e6edf1"
-        white = "#ffffff"
-        option["backgroundColor"] = white
-        option["textStyle"] = {
-            "color": ink,
-            "fontFamily": "Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif",
-            "fontSize": 11,
+        x_axis.setdefault("axisLabel", {})["color"] = ink
+        option = {
+            "backgroundColor": "#ffffff",
+            "textStyle": {
+                "color": ink, "fontFamily": "Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif", "fontSize": 11,
+            },
+            "tooltip": {
+                "trigger": "axis", "backgroundColor": "rgba(18,59,87,.94)", "borderWidth": 0,
+                "textStyle": {"color": "#ffffff", "fontSize": 11},
+            },
+            "legend": {"data": [item["name"] for item in series], "textStyle": {"color": ink}},
+            "grid": grid,
+            "xAxis": {
+                "type": "category", "axisLine": {"lineStyle": {"color": "#9eb4c0"}},
+                "axisTick": {"show": False}, **x_axis,
+            },
+            "yAxis": [
+                {
+                    "type": "value", "name": name, "axisLine": {"show": False}, "axisTick": {"show": False},
+                    "axisLabel": {"color": ink}, "splitLine": {"lineStyle": {"color": "#e6edf1"}},
+                }
+                for name in axes
+            ],
+            "series": series,
         }
-        option.setdefault("tooltip", {}).update(
-            {
-                "backgroundColor": "rgba(18,59,87,.94)",
-                "borderWidth": 0,
-                "textStyle": {"color": white, "fontSize": 11},
-            }
-        )
-        option.setdefault("legend", {}).setdefault("textStyle", {"color": ink})
-
-        x_axes = option.get("xAxis", [])
-        if isinstance(x_axes, dict):
-            x_axes = [x_axes]
-        for item in x_axes:
-            item.setdefault("axisLine", {"lineStyle": {"color": axis}})
-            item.setdefault("axisTick", {"show": False})
-            item.setdefault("axisLabel", {}).setdefault("color", ink)
-
-        y_axes = option.get("yAxis", [])
-        if isinstance(y_axes, dict):
-            y_axes = [y_axes]
-        for item in y_axes:
-            item.setdefault("axisLine", {"show": False})
-            item.setdefault("axisTick", {"show": False})
-            item.setdefault("axisLabel", {}).setdefault("color", ink)
-            item.setdefault("splitLine", {"lineStyle": {"color": grid}})
-
-        for series in option.get("series", []):
-            if series.get("type") == "bar":
-                series.setdefault("barMaxWidth", 26)
-                series.setdefault("itemStyle", {}).setdefault("borderRadius", [3, 3, 0, 0])
-            elif series.get("type") == "line":
-                series.setdefault("symbolSize", 6)
-                series.setdefault("lineStyle", {}).setdefault("width", 2)
-        return option
+        return self._apply_chart_type(option, chart_type)
 
     def build(
         self,
@@ -99,44 +102,7 @@ class ChartService:
             key=lambda item: item.cut_length or 0,
             reverse=True,
         )[: self.top_n]
-        labels = [item.program_no or item.task_id for item in records]
-        length_combo = {
-            "tooltip": {"trigger": "axis"},
-            "legend": {"data": ["切割长度", "坡口长度", "切割时长（分钟）"]},
-            "grid": {"left": 58, "right": 62, "bottom": 76, "top": 52},
-            "xAxis": {
-                "type": "category",
-                "data": labels,
-                "axisLabel": {"rotate": 35},
-            },
-            "yAxis": [
-                {"type": "value", "name": "长度"},
-                {"type": "value", "name": "时长（分钟）"},
-            ],
-            "series": [
-                {
-                    "name": "切割长度",
-                    "type": "bar",
-                    "data": [_chart_number(item.cut_length or 0) for item in records],
-                    "itemStyle": {"color": _CUT_LENGTH_COLOR},
-                },
-                {
-                    "name": "坡口长度",
-                    "type": "bar",
-                    "data": [_chart_number(item.groove_length or 0) for item in records],
-                    "itemStyle": {"color": _GROOVE_LENGTH_COLOR},
-                },
-                {
-                    "name": "切割时长（分钟）",
-                    "type": "line",
-                    "yAxisIndex": 1,
-                    "smooth": True,
-                    "data": [round(float(item.work_time or 0) / 60, 1) for item in records],
-                    "itemStyle": {"color": _CUT_DURATION_COLOR},
-                },
-            ],
-        }
-        equipment_detail_records = sorted(
+        equipment = sorted(
             equipment_records,
             key=lambda item: (
                 item.production_time is None,
@@ -144,63 +110,29 @@ class ChartService:
                 item.task_id,
             ),
         )[: self.top_n]
-        equipment_detail = {
-            "tooltip": {"trigger": "axis"},
-            "legend": {"data": ["气耗", "电耗", "切割时长（分钟）"]},
-            "grid": {"left": 58, "right": 62, "bottom": 66, "top": 52},
-            "xAxis": {
-                "type": "category",
-                "name": "开始时间",
-                "data": [
-                    item.production_time.strftime("%H:%M")
-                    if item.production_time
-                    else "--"
-                    for item in equipment_detail_records
-                ],
-                "axisLabel": {"rotate": 30},
-            },
-            "yAxis": [
-                {"type": "value", "name": "气耗 / 电耗"},
-                {"type": "value", "name": "切割时长（分钟）"},
-            ],
-            "series": [
-                {
-                    "name": "气耗",
-                    "type": "bar",
-                    "data": [
-                        _chart_number(item.gas_consumption)
-                        for item in equipment_detail_records
-                    ],
-                    "itemStyle": {"color": CHART_STEEL_BLUE},
-                },
-                {
-                    "name": "电耗",
-                    "type": "bar",
-                    "data": [
-                        _chart_number(item.electricity_consumption)
-                        for item in equipment_detail_records
-                    ],
-                    "itemStyle": {"color": "#d79b00"},
-                },
-                {
-                    "name": "切割时长（分钟）",
-                    "type": "line",
-                    "yAxisIndex": 1,
-                    "smooth": True,
-                    "data": [
-                        round(float(item.work_time or 0) / 60, 1)
-                        for item in equipment_detail_records
-                    ],
-                    "itemStyle": {"color": _CUT_DURATION_COLOR},
-                },
-            ],
-        }
         return {
-            "length_combo": self._apply_chart_type(
-                self._apply_report_theme(length_combo), chart_type
+            "length_combo": self._chart(
+                chart_type, grid={"left": 58, "right": 62, "bottom": 76, "top": 52},
+                x_axis={"data": [row.program_no or row.task_id for row in records], "axisLabel": {"rotate": 35}},
+                axes=("长度", "时长（分钟）"),
+                series=[
+                    _bar("切割长度", [_chart_number(row.cut_length or 0) for row in records], _CUT_LENGTH_COLOR),
+                    _bar("坡口长度", [_chart_number(row.groove_length or 0) for row in records], _GROOVE_LENGTH_COLOR),
+                    _duration(records),
+                ],
             ),
-            "equipment_detail": self._apply_chart_type(
-                self._apply_report_theme(equipment_detail), chart_type
+            "equipment_detail": self._chart(
+                chart_type, grid={"left": 58, "right": 62, "bottom": 66, "top": 52},
+                x_axis={
+                    "name": "开始时间", "axisLabel": {"rotate": 30},
+                    "data": [row.production_time.strftime("%H:%M") if row.production_time else "--" for row in equipment],
+                },
+                axes=("气耗 / 电耗", "切割时长（分钟）"),
+                series=[
+                    _bar("气耗", [_chart_number(row.gas_consumption) for row in equipment], CHART_STEEL_BLUE),
+                    _bar("电耗", [_chart_number(row.electricity_consumption) for row in equipment], "#d79b00"),
+                    _duration(equipment),
+                ],
             ),
         }
 
@@ -214,38 +146,19 @@ class ChartService:
         task_rows = task_report.get("records") or []
         month_rows = month_report.get("rows") or []
 
-        def option(labels, electricity, gas):
-            return {
-                "tooltip": {"trigger": "axis", "confine": True},
-                "legend": {"data": ["电耗", "气耗"], "top": 6},
-                "grid": {"top": 70, "bottom": 58, "left": 65, "right": 65},
-                "xAxis": {
-                    "type": "category",
-                    "data": labels,
-                    "axisLabel": {"hideOverlap": True, "rotate": 28},
-                },
-                "yAxis": [
-                    {"type": "value", "name": f"电耗 {units['electricity']}"},
-                    {"type": "value", "name": f"气耗 {units['gas']}"},
+        def option(labels: list[str], electricity: list, gas: list) -> dict:
+            chart = self._chart(
+                chart_type, grid={"top": 70, "bottom": 58, "left": 65, "right": 65},
+                x_axis={"data": labels, "axisLabel": {"hideOverlap": True, "rotate": 28}},
+                axes=(f"电耗 {units['electricity']}", f"气耗 {units['gas']}"),
+                series=[
+                    {**_bar("电耗", electricity, "#db8c32"), "yAxisIndex": 0},
+                    {**_line("气耗", gas, "#167e85"), "connectNulls": False},
                 ],
-                "series": [
-                    {
-                        "name": "电耗",
-                        "type": "bar",
-                        "yAxisIndex": 0,
-                        "data": electricity,
-                        "itemStyle": {"color": "#db8c32"},
-                    },
-                    {
-                        "name": "气耗",
-                        "type": "line",
-                        "yAxisIndex": 1,
-                        "data": gas,
-                        "connectNulls": False,
-                        "itemStyle": {"color": "#167e85"},
-                    },
-                ],
-            }
+            )
+            chart["tooltip"]["confine"] = True
+            chart["legend"]["top"] = 6
+            return chart
 
         task_labels = []
         for index, row in enumerate(task_rows):
@@ -254,106 +167,41 @@ class ChartService:
             segment = row.get("segment_name") or row.get("project_code") or f"任务{index + 1}"
             task_labels.append(f"{clock} {segment}".strip())
 
-        task = option(
-            task_labels,
-            [_chart_number(row.get("electricity_consumption")) for row in task_rows],
-            [_chart_number(row.get("gas_consumption")) for row in task_rows],
-        )
-        monthly = option(
-            [str(row.get("report_date") or "") for row in month_rows],
-            [_chart_number((row.get("electricity") or {}).get("value")) for row in month_rows],
-            [_chart_number((row.get("gas") or {}).get("value")) for row in month_rows],
-        )
         return {
-            "equipment_detail": self._apply_chart_type(
-                self._apply_report_theme(task), chart_type
+            "equipment_detail": option(
+                task_labels,
+                [_chart_number(row.get("electricity_consumption")) for row in task_rows],
+                [_chart_number(row.get("gas_consumption")) for row in task_rows],
             ),
-            "equipment_month": self._apply_chart_type(
-                self._apply_report_theme(monthly), chart_type
+            "equipment_month": option(
+                [str(row.get("report_date") or "") for row in month_rows],
+                [_chart_number((row.get("electricity") or {}).get("value")) for row in month_rows],
+                [_chart_number((row.get("gas") or {}).get("value")) for row in month_rows],
             ),
         }
 
     def build_leadership(
         self, report: LeadershipReportResult, chart_type: str = "bar_line"
     ) -> dict[str, dict]:
-        # 表格保持最近日期优先；图表按时间从左到右递增。
-        daily = sorted(report.daily_records, key=lambda item: item.period_start)
-        monthly = sorted(report.monthly_records, key=lambda item: item.period_start)
-        daily_trend = {
-            "tooltip": {"trigger": "axis"},
-            "legend": {"data": ["切割长度", "坡口长度", "切割工时"]},
-            "grid": {"left": 62, "right": 70, "bottom": 36, "top": 36},
-            "xAxis": {
-                "type": "category",
-                "data": [item.period_start.strftime("%m-%d") for item in daily],
-            },
-            "yAxis": [
-                {"type": "value", "name": "长度（米）"},
-                {"type": "value", "name": "工时（小时）"},
-            ],
-            "series": [
-                {
-                    "name": "切割长度",
-                    "type": "bar",
-                    "data": [_chart_number(item.cut_length_m) for item in daily],
-                    "itemStyle": {"color": _CUT_LENGTH_COLOR},
-                },
-                {
-                    "name": "坡口长度",
-                    "type": "bar",
-                    "data": [_chart_number(item.groove_length_m) for item in daily],
-                    "itemStyle": {"color": _GROOVE_LENGTH_COLOR},
-                },
-                {
-                    "name": "切割工时",
-                    "type": "line",
-                    "yAxisIndex": 1,
-                    "smooth": True,
-                    "data": [round(item.work_time_seconds / 3600, 1) for item in daily],
-                    "itemStyle": {"color": _CUT_DURATION_COLOR},
-                },
-            ],
-        }
-        monthly_trend = {
-            "tooltip": {"trigger": "axis"},
-            "legend": {"data": ["切割长度", "坡口长度", "完成任务"]},
-            "grid": {"left": 62, "right": 70, "bottom": 36, "top": 36},
-            "xAxis": {
-                "type": "category",
-                "data": [item.period_start.strftime("%Y-%m") for item in monthly],
-            },
-            "yAxis": [
-                {"type": "value", "name": "长度（米）"},
-                {"type": "value", "name": "任务数"},
-            ],
-            "series": [
-                {
-                    "name": "切割长度",
-                    "type": "bar",
-                    "data": [_chart_number(item.cut_length_m) for item in monthly],
-                    "itemStyle": {"color": _CUT_LENGTH_COLOR},
-                },
-                {
-                    "name": "坡口长度",
-                    "type": "bar",
-                    "data": [_chart_number(item.groove_length_m) for item in monthly],
-                    "itemStyle": {"color": _GROOVE_LENGTH_COLOR},
-                },
-                {
-                    "name": "完成任务",
-                    "type": "line",
-                    "yAxisIndex": 1,
-                    "smooth": True,
-                    "data": [item.task_count for item in monthly],
-                    "itemStyle": {"color": CHART_ORANGE},
-                },
-            ],
-        }
+        def trend(records: list[LeadershipPeriodRecord], *, monthly: bool) -> dict:
+            rows = sorted(records, key=lambda item: item.period_start)
+            if monthly:
+                metric = _line("完成任务", [row.task_count for row in rows], CHART_ORANGE)
+            else:
+                metric = _line("切割工时", [round(row.work_time_seconds / 3600, 1) for row in rows], _CUT_DURATION_COLOR)
+            date_format = "%Y-%m" if monthly else "%m-%d"
+            return self._chart(
+                chart_type, grid={"left": 62, "right": 70, "bottom": 36, "top": 36},
+                x_axis={"data": [row.period_start.strftime(date_format) for row in rows]},
+                axes=("长度（米）", "任务数" if monthly else "工时（小时）"),
+                series=[
+                    _bar("切割长度", [_chart_number(row.cut_length_m) for row in rows], _CUT_LENGTH_COLOR),
+                    _bar("坡口长度", [_chart_number(row.groove_length_m) for row in rows], _GROOVE_LENGTH_COLOR),
+                    {**metric, "smooth": True},
+                ],
+            )
+
         return {
-            "daily_trend": self._apply_chart_type(
-                self._apply_report_theme(daily_trend), chart_type
-            ),
-            "monthly_trend": self._apply_chart_type(
-                self._apply_report_theme(monthly_trend), chart_type
-            ),
+            "daily_trend": trend(report.daily_records, monthly=False),
+            "monthly_trend": trend(report.monthly_records, monthly=True),
         }

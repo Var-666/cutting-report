@@ -1,4 +1,5 @@
 """Known P2 sources matching the deployed hashes, independent of current settings."""
+from collections.abc import Iterable
 from pathlib import Path
 from shutil import copyfile
 
@@ -6,9 +7,6 @@ from shutil import copyfile
 P2_FIXTURES = Path(__file__).parent / 'fixtures/p2'
 
 
-def install_p2_sources(target: Path, names) -> None:
-    application = Path(__file__).resolve().parents[1] / 'app'
+def install_p2_sources(target: Path, names: Iterable[str]) -> None:
     for name in names:
-        fixture = P2_FIXTURES / f'{name}.py.fixture'
-        source = fixture if fixture.is_file() else application / f'{name}.py'
-        copyfile(source, target / f'{name}.py')
+        copyfile(P2_FIXTURES / f'{name}.py.fixture', target / f'{name}.py')

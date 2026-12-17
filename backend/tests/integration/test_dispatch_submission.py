@@ -11,7 +11,7 @@ from app.modules.dispatch.service import (
 from app.modules.dispatch.repository import DispatchRepository
 from app.services.file_download_service import DownloadError
 from app.services.file_source import MockFileSource
-from tests.dispatch_fixtures import RecordingMagicClient
+from tests.dispatch_fixtures import DOCUMENT_ID, RecordingMagicClient, create_dispatch
 from tests.dispatch_fixtures import dispatch_service as _service
 from tests.dispatch_fixtures import push_service as _push_service
 
@@ -19,13 +19,8 @@ from tests.dispatch_fixtures import push_service as _push_service
 def test_saving_dispatch_is_persistent_but_does_not_download(state_database, tmp_path: Path) -> None:
     service, dispatches, admin = _service(state_database, tmp_path)
 
-    item = service.create_dispatch(
-        document_id="F1A0796D-7118-4E37-8F69-B6D917BD6456",
-        machine_ip="10.1.133.196",
-        material="AH36",
-        thickness=12.0,
-        quantity=2,
-        user=admin,
+    item = create_dispatch(
+        service, admin, DOCUMENT_ID, machine_ip="10.1.133.196", material="AH36", thickness=12.0, quantity=2,
     )
 
     assert item["status"] == "waiting_source"
@@ -34,14 +29,7 @@ def test_saving_dispatch_is_persistent_but_does_not_download(state_database, tmp
     assert dispatches.get(item["dispatch_id"])["document_no"].endswith(".GEN")
 
     with pytest.raises(DuplicateDispatchError):
-        service.create_dispatch(
-            document_id="F1A0796D-7118-4E37-8F69-B6D917BD6456",
-            machine_ip="10.1.133.196",
-            material=None,
-            thickness=None,
-            quantity=1,
-            user=admin,
-        )
+        create_dispatch(service, admin, DOCUMENT_ID, machine_ip="10.1.133.196")
 
 
 def test_concurrent_duplicate_dispatch_creation_is_atomic(state_database, tmp_path: Path) -> None:
@@ -51,13 +39,8 @@ def test_concurrent_duplicate_dispatch_creation_is_atomic(state_database, tmp_pa
     def create() -> tuple[str, str]:
         ready.wait(timeout=5)
         try:
-            item = service.create_dispatch(
-                document_id="F1A0796D-7118-4E37-8F69-B6D917BD6456",
-                machine_ip="10.1.133.196",
-                material="AH36",
-                thickness=12.0,
-                quantity=1,
-                user=admin,
+            item = create_dispatch(
+                service, admin, DOCUMENT_ID, machine_ip="10.1.133.196", material="AH36", thickness=12.0,
             )
             return "created", item["dispatch_id"]
         except DuplicateDispatchError as exc:
@@ -83,28 +66,14 @@ def test_create_dispatch_accepts_any_file_extension(state_database, tmp_path: Pa
     file["document_no"] = f"cutting-task{suffix}"
     file["file_path"] = f"CMYZ0177\\PK-707C1\\cutting-task{suffix}"
 
-    item = service.create_dispatch(
-        document_id=file["document_id"],
-        machine_ip="10.1.133.196",
-        material=None,
-        thickness=None,
-        quantity=1,
-        user=admin,
-    )
+    item = create_dispatch(service, admin, file["document_id"], machine_ip="10.1.133.196")
 
     assert item["document_no"] == f"cutting-task{suffix}"
 
 
 def test_enabled_mock_source_creates_ready_task_and_state_transition(state_database, tmp_path: Path) -> None:
     service, dispatches, admin = _service(state_database, tmp_path, MockFileSource())
-    item = service.create_dispatch(
-        document_id="F1A0796D-7118-4E37-8F69-B6D917BD6456",
-        machine_ip="10.1.133.197",
-        material=None,
-        thickness=None,
-        quantity=1,
-        user=admin,
-    )
+    item = create_dispatch(service, admin, DOCUMENT_ID)
 
     assert item["status"] == "ready"
     downloading = dispatches.transition(
@@ -128,14 +97,7 @@ def test_enabled_mock_source_creates_ready_task_and_state_transition(state_datab
 def test_real_push_combines_ship_segment_and_uploaded_filename_in_task_name(state_database, tmp_path: Path):
     client = RecordingMagicClient()
     service, dispatches, admin = _push_service(state_database, tmp_path, client)
-    draft = service.create_dispatch(
-        document_id="F1A0796D-7118-4E37-8F69-B6D917BD6456",
-        machine_ip="10.1.133.197",
-        material="AH36",
-        thickness=12,
-        quantity=2,
-        user=admin,
-    )
+    draft = create_dispatch(service, admin, DOCUMENT_ID, material="AH36", thickness=12, quantity=2)
 
     sent = service.execute_dispatch(draft["dispatch_id"], user=admin)
 

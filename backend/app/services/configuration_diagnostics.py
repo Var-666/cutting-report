@@ -5,8 +5,7 @@ import math
 import re
 from uuid import uuid4
 
-from app.config import Settings
-from app.configuration_loader import ENV_FIELDS
+from app.config import ENV_FIELDS, Settings
 from app.database.business_configuration import (
     BusinessConfigurationRepository, ConfigurationNotInitialized, ConfigurationNotVerified,
 )

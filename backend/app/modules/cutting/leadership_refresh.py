@@ -8,7 +8,8 @@ from time import monotonic
 from zoneinfo import ZoneInfo
 
 from app.config import Settings
-from app.modules.cutting.leadership import LeadershipReportService, _previous_month
+from app.modules.cutting.leadership import LeadershipReportService
+from app.modules.reports.periods import previous_month
 from app.modules.reports.analysis.service import ReportAnalysisService
 from app.modules.reports.analysis.llm import background_llm_work
 from app.workers.parallel_analysis import ParallelAnalysisTasks
@@ -121,7 +122,7 @@ class LeadershipRefreshWorker:
                 continue
             report_month, bootstrap = request
             try:
-                self._refresh(report_month, bootstrap)
+                self.refresh(report_month, bootstrap)
             except Exception:
                 logger.exception(
                     "leadership snapshot refresh failed",
@@ -132,7 +133,7 @@ class LeadershipRefreshWorker:
                     self._running.discard(report_month)
 
     @background_llm_work()
-    def _refresh(self, report_month: date, bootstrap: bool, *, requested_at: float | None = None) -> None:
+    def refresh(self, report_month: date, bootstrap: bool, *, requested_at: float | None = None) -> None:
         if self.report_provider is not None and self.report_provider.snapshot_service is not None:
             self.report_provider.refresh_summary('leadership', {'report_month': report_month}, requested_at=requested_at)
             count = len(self.service.fetch(report_month).monthly_records)
@@ -171,7 +172,7 @@ class LeadershipRefreshWorker:
                 if self._analysis_pending:
                     self._analysis_wake.set()
             try:
-                self._analysis_tasks.start(self._analyze, report_month)
+                self._analysis_tasks.start(self.analyze, report_month)
             except ExecutionQueueFull:
                 logger.warning("periodic leadership analysis capacity full; retaining pending task")
                 with self._lock:
@@ -179,7 +180,7 @@ class LeadershipRefreshWorker:
                 self.stop_event.wait(1)
                 self._analysis_wake.set()
 
-    def _analyze(self, report_month: date) -> None:
+    def analyze(self, report_month: date) -> None:
         assert self.analysis_service is not None
         self.analysis_service.analyze_leadership(
             self.service.fetch(report_month), force=True, publish_latest=True
@@ -209,7 +210,7 @@ class LeadershipRefreshWorker:
         )
         if now.hour >= reconcile_hour and self._last_reconcile_date != now.date():
             for offset in range(3):
-                self.schedule(_previous_month(current_month, offset))
+                self.schedule(previous_month(current_month, offset))
             self._last_reconcile_date = now.date()
 
     def _now(self) -> datetime:

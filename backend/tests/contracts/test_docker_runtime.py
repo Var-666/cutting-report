@@ -153,7 +153,7 @@ def observe(event, args):
     assert event not in {'os.putenv', 'os.unsetenv', 'socket.connect'}, event
 
 sys.addaudithook(observe)
-for name in ('app.config', 'app.configuration_loader', 'app.main', 'app.scheduler',
+for name in ('app.config', 'app.configuration.legacy', 'app.main', 'app.scheduler',
              'app.worker', 'app.automation_worker', 'app.database.sqlserver_legacy'):
     module = importlib.import_module(name)
     assert importlib.import_module(name) is module

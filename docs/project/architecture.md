@@ -48,6 +48,8 @@ API 和 Service 只按 `ApplicationRuntime`、`DatabaseServices` 和 `DeviceRunt
 
 ## Runtime与配置
 
+`backend/app/config.py` 定义设置字段、默认值和解析规则，`deployment_configuration.py` 管理部署参数和外部依赖环境白名单。`configuration/external.py` 推导外部服务开关，`configuration/legacy.py` 供迁移和诊断读取旧配置。产线目录模型与校验位于 `device_config.py`。
+
 - `runtime.application.build_runtime(settings, role=...)` 装配各角色共享资源，通过各领域的构建函数装配产线。所有产线实例统一登记在`DatabaseServices.lines`。
 - Web 只挂载 `app.state.runtime`。API 通过 `application_state` 获取共享资源，`runtime_state` 固定请求快照，`device_state` 校验唯一有效的 `device_id`。
 - 普通启动只读取部署参数和已核验 PostgreSQL 业务配置。Web 和 Worker 各自创建一个 `ApplicationRuntime` 和一个 PostgreSQL 连接池，Worker 内的 Scheduler、Consumer、Automation 共用它们。启动要求精确 017、普通角色权限和已核验的合法单行配置。

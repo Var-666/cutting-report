@@ -3,8 +3,7 @@ import os
 
 import pytest
 
-from app.configuration_loader import load_settings
-from app.configuration_sources import load_environment
+from app.configuration.legacy import load_environment, load_settings
 from app.device_config import load_line_catalog
 from app.models.database_sources import SOURCE_CONFIGS
 from app.models.sso import account_bindings

@@ -13,6 +13,7 @@ from app.modules.dispatch.service import (
 )
 from app.services.file_source import FileSourceError
 from app.modules.dispatch.magic_box import MagicBoxError
+from tests.dispatch_fixtures import create_dispatch
 from tests.dispatch_fixtures import RecordingMagicClient
 from tests.dispatch_fixtures import push_service as _push_service
 
@@ -20,8 +21,7 @@ from tests.dispatch_fixtures import push_service as _push_service
 def test_execution_and_cancellation_share_one_atomic_claim(state_database, tmp_path):
     client = RecordingMagicClient(fail_assign=True)
     service, dispatches, admin = _push_service(state_database, tmp_path, client)
-    draft = service.create_dispatch(document_id=service.pdm.files[0]["document_id"],
-        machine_ip="10.1.133.197", material=None, thickness=None, quantity=1, user=admin)
+    draft = create_dispatch(service, admin, service.pdm.files[0]["document_id"])
     with pytest.raises(MagicBoxError):
         service.execute_dispatch(draft["dispatch_id"], user=admin)
     client.fail_assign = False
@@ -49,9 +49,8 @@ def test_execution_and_cancellation_share_one_atomic_claim(state_database, tmp_p
 def test_lost_remote_response_disables_retry_and_replacement(state_database, tmp_path, operation):
     client = RecordingMagicClient()
     service, dispatches, admin = _push_service(state_database, tmp_path, client)
-    arguments = dict(document_id=service.pdm.files[0]["document_id"],
-        machine_ip="10.1.133.197", material=None, thickness=None, quantity=1, user=admin)
-    draft = service.create_dispatch(**arguments)
+    document_id = service.pdm.files[0]["document_id"]
+    draft = create_dispatch(service, admin, document_id)
     if operation == "cancel":
         service.execute_dispatch(draft["dispatch_id"], user=admin)
 
@@ -68,14 +67,13 @@ def test_lost_remote_response_disables_retry_and_replacement(state_database, tmp
     with pytest.raises(DispatchConflictError):
         service.execute_dispatch(draft["dispatch_id"], user=admin)
     with pytest.raises(DuplicateDispatchError):
-        service.create_dispatch(**arguments)
+        create_dispatch(service, admin, document_id)
 
 
 def test_rejected_cancellation_preserves_original_state_and_can_retry(state_database, tmp_path):
     client = RecordingMagicClient()
     service, dispatches, admin = _push_service(state_database, tmp_path, client)
-    draft = service.create_dispatch(document_id=service.pdm.files[0]["document_id"],
-        machine_ip="10.1.133.197", material=None, thickness=None, quantity=1, user=admin)
+    draft = create_dispatch(service, admin, service.pdm.files[0]["document_id"])
     service.execute_dispatch(draft["dispatch_id"], user=admin)
 
     def reject(**_kwargs):
@@ -92,8 +90,7 @@ def test_rejected_cancellation_preserves_original_state_and_can_retry(state_data
 
 def test_concurrent_file_preparation_failure_has_one_executor(state_database, tmp_path):
     service, dispatches, admin = _push_service(state_database, tmp_path, RecordingMagicClient())
-    draft = service.create_dispatch(document_id=service.pdm.files[0]["document_id"],
-        machine_ip="10.1.133.197", material=None, thickness=None, quantity=1, user=admin)
+    draft = create_dispatch(service, admin, service.pdm.files[0]["document_id"])
     started = Event()
     competing_claim_rejected = Event()
     calls = []
@@ -132,9 +129,8 @@ def test_remote_success_with_local_commit_failure_cannot_be_repeated(postgres_st
     client = RecordingMagicClient()
     database, _, migrator = postgres_state
     service, dispatches, admin = _push_service(database, tmp_path, client)
-    arguments = dict(document_id=service.pdm.files[0]["document_id"],
-        machine_ip="10.1.133.197", material=None, thickness=None, quantity=1, user=admin)
-    draft = service.create_dispatch(**arguments)
+    document_id = service.pdm.files[0]["document_id"]
+    draft = create_dispatch(service, admin, document_id)
     with PostgresDatabase(migrator) as schema, schema.connect() as connection:
         connection.execute(sql.SQL(
             "ALTER TABLE cutting_dispatches ADD CONSTRAINT test_persistence_failure CHECK (stage <> {})"
@@ -144,13 +140,13 @@ def test_remote_success_with_local_commit_failure_cannot_be_repeated(postgres_st
     assert len(client.uploads) == 1
     assert len(client.assignments) == (1 if failed_stage == "complete" else 0)
     with pytest.raises(DuplicateDispatchError):
-        service.create_dispatch(**arguments)
+        create_dispatch(service, admin, document_id)
     with pytest.raises(DispatchConflictError):
         service.execute_dispatch(draft["dispatch_id"], user=admin)
     dispatches.recover_interrupted(service._now())
     assert dispatches.get(draft["dispatch_id"])["stage"] == recovered_stage
     with pytest.raises(DuplicateDispatchError):
-        service.create_dispatch(**arguments)
+        create_dispatch(service, admin, document_id)
     with pytest.raises(DispatchConflictError):
         service.execute_dispatch(draft["dispatch_id"], user=admin)
     assert len(client.uploads) == 1

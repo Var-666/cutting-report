@@ -1,6 +1,6 @@
 import json
 
-from app.configuration_sources import resolve_external_settings
+from app.configuration.external import resolve_external_settings
 
 
 def test_external_services_infer_availability_from_complete_connections():

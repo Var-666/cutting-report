@@ -15,7 +15,7 @@ from app.modules.cutting.workshop_routes import list_range_tasks
 from app.modules.reports.repository import MetadataRepository
 from app.models.api import ReportCreateRequest
 from app.models.domain import WorkshopRecord
-from app.modules.cutting.range_reports import previous_equal_range
+from app.modules.reports.periods import previous_equal_range
 from app.modules.reports.analysis.service import combined_analysis_source_version
 
 from tests.range_report_fixtures import _pipeline
@@ -79,7 +79,7 @@ def test_report_creation_preserves_monthly_and_explicit_range_semantics(body, st
     from fastapi.testclient import TestClient
     from app.modules.reports import routes as reports
     from app.api.auth import require_admin
-    from app.modules.reports.generation.common import _job_period
+    from app.modules.reports.generation.common import job_period
 
     jobs = []
     app = embedded_app()
@@ -100,7 +100,7 @@ def test_report_creation_preserves_monthly_and_explicit_range_semantics(body, st
     assert response.status_code == 202, response.text
     job, = jobs
     assert (job["period_start"], job["period_end"]) == stored_period
-    assert tuple(day.isoformat() for day in _job_period(job)) == effective_period
+    assert tuple(day.isoformat() for day in job_period(job)) == effective_period
 
 
 def test_report_creation_replay_is_atomic_and_scoped_to_admin_line_and_payload(state_database):
