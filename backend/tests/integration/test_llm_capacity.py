@@ -6,6 +6,7 @@ import time
 import pytest
 import httpx
 
+from tests.llm_output_fixtures import _model_response
 from app.config import Settings
 from app.database.coordination import CoordinationRepository
 from app.modules.reports.analysis.llm import (
@@ -179,73 +180,28 @@ def test_llm_limits_are_validated(tmp_path, kwargs):
 
 def test_model_output_budget_rejects_oversized_content(state_database, tmp_path, monkeypatch):
     settings = config(tmp_path, llm_max_output_chars=1000)
-    class Response:
-        def raise_for_status(self): pass
-        def json(self):
-            return {"choices": [{"message": {"content": "x" * 1001}}]}
-    class Client:
-        def __init__(self, **kwargs): pass
-        def __enter__(self): return self
-        def __exit__(self, *args): pass
-        def post(self, *args, **kwargs): return Response()
-    monkeypatch.setattr("app.modules.reports.analysis.llm.httpx.Client", Client)
-    with pytest.raises(Exception, match="超过配置容量"):
+    _model_response(monkeypatch, "x" * 1001)
+    with pytest.raises(AnalysisOutputValidationError, match="超过配置容量"):
         LlmService(settings, database=state_database).analyze_context("workshop", build_context("2026-08-18", []))
 
 
 def test_streaming_model_response_has_one_total_deadline():
-    class Response:
-        def raise_for_status(self):
-            pass
+    def chunks():
+        time.sleep(0.02)
+        yield b"{}"
 
-        def iter_bytes(self):
-            time.sleep(0.02)
-            yield b"{}"
-
-    class Stream:
-        def __enter__(self):
-            return Response()
-
-        def __exit__(self, *args):
-            pass
-
-    class Client:
-        def stream(self, *args, **kwargs):
-            return Stream()
-
-    with pytest.raises(LlmRequestTimeout):
-        post_llm_json(
-            Client(), "http://llm.local/chat/completions", headers={}, payload={},
-            timeout_seconds=0.001,
-            max_response_bytes=1024,
-        )
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, content=chunks()))
+    with httpx.Client(transport=transport) as client, pytest.raises(LlmRequestTimeout):
+        post_llm_json(client, "http://llm.local/chat/completions", headers={}, payload={},
+                      timeout_seconds=0.001, max_response_bytes=1024)
 
 
 def test_streaming_model_response_is_parsed_after_body_is_consumed():
-    class Response:
-        def raise_for_status(self):
-            pass
-
-        def iter_bytes(self):
-            yield b'{"choices": '
-            yield b'[]}'
-
-    class Stream:
-        def __enter__(self):
-            return Response()
-
-        def __exit__(self, *args):
-            pass
-
-    class Client:
-        def stream(self, *args, **kwargs):
-            return Stream()
-
-    _response, body = post_llm_json(
-        Client(), "http://llm.local/chat/completions", headers={}, payload={},
-        timeout_seconds=1,
-        max_response_bytes=1024,
-    )
+    chunks = iter([b'{"choices": ', b'[]}'])
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, content=chunks))
+    with httpx.Client(transport=transport) as client:
+        _, body = post_llm_json(client, "http://llm.local/chat/completions", headers={}, payload={},
+                                timeout_seconds=1, max_response_bytes=1024)
     assert body == {"choices": []}
 
 
@@ -328,11 +284,6 @@ def test_capacity_wait_obeys_report_deadline(state_database, tmp_path):
 
 def test_alarm_output_budget_is_checked_before_json_parsing(state_database, tmp_path, monkeypatch):
     settings = config(tmp_path, llm_max_output_chars=1000)
-    original_client = httpx.Client
-    transport = httpx.MockTransport(lambda request: httpx.Response(
-        200, json={"choices": [{"message": {"content": "x" * 1001}}]},
-    ))
-    monkeypatch.setattr("app.modules.alarms.analysis.httpx.Client",
-                        lambda **kwargs: original_client(transport=transport, **kwargs))
+    _model_response(monkeypatch, "x" * 1001)
     with pytest.raises(AnalysisOutputValidationError, match="超过配置容量"):
         AlarmAnalysisService(settings, database=state_database).analyze([])

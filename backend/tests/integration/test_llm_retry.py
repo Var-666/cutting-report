@@ -1,6 +1,7 @@
 import json
 import logging
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
 from threading import Event, Lock
@@ -9,6 +10,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
+from tests.llm_output_fixtures import mock_http
 from app.config import Settings
 from app.core import report_deadline
 from app.database.llm_usage import LlmUsageRepository
@@ -37,12 +39,6 @@ def clock(monkeypatch):
 def settings(tmp_path):
     return Settings(project_root=tmp_path, llm_enabled=True, llm_base_url='http://llm.test',
                     llm_api_key='secret-key-must-not-be-logged', llm_max_concurrent=10, llm_timeout=180)
-
-
-def mock_http(monkeypatch, handler):
-    original_client = httpx.Client
-    monkeypatch.setattr(llm_service.httpx, 'Client',
-                        lambda **kwargs: original_client(transport=httpx.MockTransport(handler), **kwargs))
 
 
 def envelope(scenario='report'):
@@ -165,7 +161,6 @@ def test_invalid_output_has_one_correction_but_invalid_envelopes_are_not_retried
 
 @pytest.mark.parametrize('failure', ['candidate', 'evidence', 'placeholder', 'json', 'blank'])
 def test_validation_feedback_recovers_once_with_grounded_values_and_honest_usage(state_database, settings, clock, monkeypatch, failure):
-    from dataclasses import replace
     from decimal import Decimal
     from app.models.domain import WorkshopRecord
     from app.modules.reports.analysis.common import normalize_analysis_context
@@ -202,7 +197,6 @@ def test_validation_feedback_recovers_once_with_grounded_values_and_honest_usage
 
 
 def test_output_correction_shares_the_original_deadline(state_database, settings, clock, monkeypatch):
-    from dataclasses import replace
     requests = []
     def respond(request):
         requests.append(request)
@@ -217,7 +211,6 @@ def test_output_correction_shares_the_original_deadline(state_database, settings
 
 
 def test_output_correction_respects_input_capacity_before_a_second_call(state_database, settings, clock, monkeypatch):
-    from dataclasses import replace
     requests = []
     def respond(request):
         requests.append(request)

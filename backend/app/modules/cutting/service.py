@@ -8,7 +8,7 @@ from functools import partial
 import logging
 from threading import Lock
 from time import monotonic
-from typing import SupportsInt
+from typing import Any, SupportsInt
 from zoneinfo import ZoneInfo
 
 from app.config import Settings
@@ -62,11 +62,7 @@ class QueryService:
         self.repository = repository or CuttingQueryRepository(client, settings.report_machine_no)
         self._equipment_cache = _QueryCache[EquipmentQueryResult]()
         self._bundle_cache = _QueryCache[QueryBundle]()
-        self._equipment_metrics_cache_lock = Lock()
-        self._equipment_metrics_cache: dict[
-            tuple, tuple[float, dict[str, dict[str, Decimal | int]]]
-        ] = {}
-        self._equipment_metrics_locks = [Lock() for _ in range(16)]
+        self._equipment_metrics_cache = _QueryCache[dict[str, dict[str, Decimal | int]]](limit=32)
         self._latest_date_lock = Lock()
         self._latest_date_cache: dict[tuple, tuple[float, date | None]] = {}
         self._workshop_cache_lock = Lock()
@@ -224,33 +220,11 @@ class QueryService:
             return self._fetch_equipment_range_metrics_uncached(
                 start_date, end_exclusive
             )
-        key = (start_date, end_exclusive, self.cache_revision.version())
-        with self._equipment_metrics_locks[
-            hash(key) % len(self._equipment_metrics_locks)
-        ]:
-            now = monotonic()
-            with self._equipment_metrics_cache_lock:
-                cached = self._equipment_metrics_cache.get(key)
-                if not force and cached and cached[0] > now:
-                    return cached[1]
-            result = self._fetch_equipment_range_metrics_uncached(
-                start_date, end_exclusive
-            )
-            with self._equipment_metrics_cache_lock:
-                self._equipment_metrics_cache = {
-                    cache_key: value
-                    for cache_key, value in self._equipment_metrics_cache.items()
-                    if value[0] > now
-                }
-                self._equipment_metrics_cache[key] = (
-                    monotonic() + cache_seconds,
-                    result,
-                )
-                while len(self._equipment_metrics_cache) > 32:
-                    self._equipment_metrics_cache.pop(
-                        next(iter(self._equipment_metrics_cache))
-                    )
-            return result
+        return self._equipment_metrics_cache.read_serialized(
+            (start_date, end_exclusive, self.cache_revision.version()),
+            lambda: self._fetch_equipment_range_metrics_uncached(start_date, end_exclusive),
+            ttl=cache_seconds, force=force,
+        )
 
     def _fetch_equipment_range_metrics_uncached(
         self, start_date: date, end_exclusive: date
@@ -321,26 +295,21 @@ class QueryService:
             return EquipmentQueryResult(bundle.equipment_records, bundle.data_updated_at)
         return self._sqlserver_equipment_data(filters)
 
-    def _sqlserver_equipment_data(
-        self, filters: ReportFilter
-    ) -> EquipmentQueryResult:
-        timezone = ZoneInfo(self.settings.timezone)
-        start = datetime.combine(filters.start_date, time.min, tzinfo=timezone).replace(
-            tzinfo=None
-        )
-        end = datetime.combine(
-            filters.end_exclusive, time.min, tzinfo=timezone
-        ).replace(tzinfo=None)
-        parameters = (
-            self.settings.report_machine_no,
-            start,
-            end,
-            filters.project_code,
-            filters.project_code,
-            None if self.ship_names else filters.ship_no,
-            None if self.ship_names else filters.ship_no,
-        )
-        rows = self.repository.report_rows("equipment.sql", parameters)
+    def _report_rows(
+        self, name: str, filters: ReportFilter, window: Window | None = None,
+    ) -> list[dict[str, Any]]:
+        if window is None:
+            start = datetime.combine(filters.start_date, time.min)
+            end = datetime.combine(filters.end_exclusive, time.min)
+        else:
+            start, end = (stamp.replace(tzinfo=None) for stamp in window)
+        ship = None if self.ship_names else filters.ship_no
+        return self.repository.report_rows(name, (
+            self.settings.report_machine_no, start, end, filters.project_code, filters.project_code, ship, ship,
+        ))
+
+    def _sqlserver_equipment_data(self, filters: ReportFilter) -> EquipmentQueryResult:
+        rows = self._report_rows("equipment.sql", filters)
         records = [
             EquipmentRecord(
                 task_id=str(row["task_id"]),
@@ -474,23 +443,7 @@ class QueryService:
                      data_as_of=latest_update.isoformat() if isinstance(latest_update, datetime) else None)
 
     def _sqlserver_summary_data(self, filters: ReportFilter) -> QueryBundle:
-        timezone = ZoneInfo(self.settings.timezone)
-        start = datetime.combine(filters.start_date, time.min, tzinfo=timezone).replace(
-            tzinfo=None
-        )
-        end = datetime.combine(
-            filters.end_exclusive, time.min, tzinfo=timezone
-        ).replace(tzinfo=None)
-        parameters = (
-            self.settings.report_machine_no,
-            start,
-            end,
-            filters.project_code,
-            filters.project_code,
-            None if self.ship_names else filters.ship_no,
-            None if self.ship_names else filters.ship_no,
-        )
-        rows = self.repository.report_rows("summary_base.sql", parameters)
+        rows = self._report_rows("summary_base.sql", filters)
         records = [
             SummaryBaseRecord(
                 task_id=str(row["task_id"]),
@@ -519,24 +472,9 @@ class QueryService:
 
     def _sqlserver_workshop_data(self, filters: ReportFilter, *, business_days: bool = False,
                                  window: Window | None = None, include_equipment: bool = False) -> QueryBundle:
-        if window is not None:
-            start, end = (stamp.replace(tzinfo=None) for stamp in window)
-        elif business_days:
-            start, end = business_day_window(filters.start_date, filters.end_date, ZoneInfo(self.settings.timezone))
-            start, end = start.replace(tzinfo=None), end.replace(tzinfo=None)
-        else:
-            start = datetime.combine(filters.start_date, time.min)
-            end = datetime.combine(filters.end_exclusive, time.min)
-        parameters = (
-            self.settings.report_machine_no,
-            start,
-            end,
-            filters.project_code,
-            filters.project_code,
-            None if self.ship_names else filters.ship_no,
-            None if self.ship_names else filters.ship_no,
-        )
-        rows = self.repository.report_rows("workshop.sql", parameters)
+        if window is None and business_days:
+            window = business_day_window(filters.start_date, filters.end_date, ZoneInfo(self.settings.timezone))
+        rows = self._report_rows("workshop.sql", filters, window)
         records = [
             WorkshopRecord(
                 task_id=str(row["task_id"]),

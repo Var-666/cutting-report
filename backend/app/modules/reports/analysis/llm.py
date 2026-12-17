@@ -105,7 +105,7 @@ def post_llm_json(
     payload: dict[str, Any],
     timeout_seconds: float,
     max_response_bytes: int,
-) -> tuple[Any, dict[str, Any]]:
+) -> tuple[httpx.Response, dict[str, Any]]:
     """Read a bounded response, checking cancellation/deadlines at chunk boundaries."""
     ensure_time_remaining()
     report_remaining = remaining_seconds()
@@ -123,38 +123,25 @@ def post_llm_json(
     check_active()
     # Check the shared deadline between chunks; an in-flight blocking read
     # still relies on httpx's socket timeout and cannot be killed by this loop.
-    if hasattr(client, "stream"):
-        content = bytearray()
-        remaining = max(0.001, deadline - monotonic())
-        with client.stream(
-            "POST", url, headers=headers, json=payload,
-            timeout=httpx.Timeout(remaining, connect=min(10.0, remaining)),
-        ) as response:
-            response.raise_for_status()
-            for chunk in response.iter_bytes():
-                check_active()
-                if len(content) + len(chunk) > max_response_bytes:
-                    raise AnalysisOutputValidationError("大模型响应体超过配置容量")
-                content.extend(chunk)
+    content = bytearray()
+    remaining = max(0.001, deadline - monotonic())
+    with client.stream(
+        "POST", url, headers=headers, json=payload,
+        timeout=httpx.Timeout(remaining, connect=min(10.0, remaining)),
+    ) as response:
+        response.raise_for_status()
+        for chunk in response.iter_bytes():
             check_active()
-        try:
-            body = json.loads(content.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise AnalysisOutputValidationError("大模型未返回有效 JSON") from exc
-        if not isinstance(body, dict):
-            raise AnalysisOutputValidationError("大模型未返回 JSON 对象")
+            if len(content) + len(chunk) > max_response_bytes:
+                raise AnalysisOutputValidationError("大模型响应体超过配置容量")
+            content.extend(chunk)
         check_active()
-        return response, body
-
-    # Small test doubles and older adapters may only expose post().
-    response = client.post(url, headers=headers, json=payload)
-    check_active()
-    response.raise_for_status()
-    body = response.json()
+    try:
+        body = json.loads(content.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise AnalysisOutputValidationError("大模型未返回有效 JSON") from exc
     if not isinstance(body, dict):
         raise AnalysisOutputValidationError("大模型未返回 JSON 对象")
-    if len(json.dumps(body, ensure_ascii=True).encode("utf-8")) > max_response_bytes:
-        raise AnalysisOutputValidationError("大模型响应体超过配置容量")
     check_active()
     return response, body
 
@@ -187,12 +174,14 @@ def _wait_for_retry(delay: float) -> None:
 
 
 def request_llm_json(
-    settings: Settings, client: httpx.Client, url: str, *, headers: dict[str, str],
+    settings: Settings, client: httpx.Client, *,
     payload: dict[str, Any], scene: str, database: PostgresDatabase | None,
 ) -> dict[str, Any]:
     """Retry only explicit throttling; share capacity, deadline and usage accounting."""
     if database is None:
         raise AnalysisUnavailableError('模型请求缺少应用状态库')
+    url = settings.llm_base_url.rstrip("/") + "/chat/completions"
+    headers = {"Authorization": f"Bearer {settings.llm_api_key}", "Content-Type": "application/json"}
     analysis_id = current_analysis_id() or uuid4().hex
     budget = settings.llm_queue_timeout_seconds + settings.llm_timeout
     outer_remaining = remaining_seconds()
@@ -209,7 +198,7 @@ def request_llm_json(
                         ensure_time_remaining()
                         if sql_request_cancellations.is_cancelled(current_request_id.get()):
                             raise SqlRequestCancelled("智能分析请求已取消")
-                        response = response_body = None
+                        response_body = None
                         occurred_at = datetime.now(ZoneInfo(settings.timezone))
                         started = monotonic()
                         attempts += 1
@@ -223,7 +212,7 @@ def request_llm_json(
                                     # Allow escaped surrogate pairs and provider envelope.
                                     max_response_bytes=12 * settings.llm_max_output_chars + 65536,
                                 )
-                            status = getattr(response, "status_code", None)
+                            status = response.status_code
                             return response_body
                         except BaseException as exc:
                             error_type = type(exc).__name__
@@ -235,7 +224,7 @@ def request_llm_json(
                             raise
                         finally:
                             duration_ms = round((monotonic() - started) * 1000)
-                            record_llm_call(settings, database, response, response_body, scene=scene,
+                            record_llm_call(settings, database, response_body, scene=scene,
                                             occurred_at=occurred_at, duration_ms=duration_ms)
                             logger.info(
                                 "model HTTP attempt: analysis_id=%s request_id=%s device=%s scene=%s attempt=%d "
@@ -360,16 +349,11 @@ class LlmService:
                 {"role": "user", "content": user_content},
             ],
         }
-        headers = {
-            "Authorization": f"Bearer {self.settings.llm_api_key}",
-            "Content-Type": "application/json",
-        }
-        url = self.settings.llm_base_url.rstrip("/") + "/chat/completions"
         with operation_deadline(self.settings.llm_queue_timeout_seconds + self.settings.llm_timeout), \
                 httpx.Client(timeout=self.settings.llm_timeout) as client:
             attempt = 0
             while True:
-                response_body = request_llm_json(self.settings, client, url, headers=headers,
+                response_body = request_llm_json(self.settings, client,
                                                 database=self.database, payload=payload, scene=report_type)
                 try:
                     raw_content = response_body['choices'][0]['message']['content']

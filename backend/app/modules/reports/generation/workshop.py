@@ -31,7 +31,7 @@ from app.modules.reports.generation.common import (
     _job_parameters,
     _job_period,
     _period_label,
-    _year_ago,
+    previous_year_date,
     report_meta,
     report_reference_at,
 )
@@ -164,7 +164,7 @@ def prepare_report(
 
     def analyze_daily() -> AnalysisResult:
         if query_window is not None:
-            year_offset = query_window[0].date() - _year_ago(query_window[0].date())
+            year_offset = query_window[0].date() - previous_year_date(query_window[0].date())
             year_window = query_window[0] - year_offset, query_window[1] - year_offset
             _, year_ago_records = load_window(year_window)
             return analysis_service.analyze_workshop(
@@ -176,7 +176,7 @@ def prepare_report(
         if workshop_window is not None:
             comparison_start, comparison_end = previous_equal_range(period_start, period_end)
             _, previous_records = load_workshop(comparison_start, comparison_end)
-            year_ago_start, year_ago_end = _year_ago(period_start), _year_ago(period_end)
+            year_ago_start, year_ago_end = previous_year_date(period_start), previous_year_date(period_end)
             _, year_ago_records = load_workshop(year_ago_start, year_ago_end)
             return analysis_service.analyze_workshop(
                 cache_period,
@@ -190,7 +190,7 @@ def prepare_report(
             )
         # Persisted jobs without a built-in template still compare raw equipment task counts.
         comparison_date = filters.report_date - timedelta(days=1)
-        year_ago_date = _year_ago(filters.report_date)
+        year_ago_date = previous_year_date(filters.report_date)
         previous = query_service.fetch_report_data(ReportFilter(report_date=comparison_date))
         year_ago = query_service.fetch_report_data(ReportFilter(report_date=year_ago_date))
         return analysis_service.analyze_equipment(

@@ -42,13 +42,8 @@ class AlarmAnalysisService:
                 },
             ],
         }
-        headers = {
-            "Authorization": f"Bearer {self.settings.llm_api_key}",
-            "Content-Type": "application/json",
-        }
-        url = self.settings.llm_base_url.rstrip("/") + "/chat/completions"
         with httpx.Client(timeout=self.settings.llm_timeout) as client:
-            response_body = request_llm_json(self.settings, client, url, headers=headers,
+            response_body = request_llm_json(self.settings, client,
                                             database=self.database, payload=payload, scene="alarm")
         raw_content = response_body["choices"][0]["message"]["content"]
         if not isinstance(raw_content, str) or len(raw_content) > self.settings.llm_max_output_chars:

@@ -22,6 +22,7 @@ from app.modules.reports.analysis.execution import AnalysisDataVersionMismatch, 
 from app.modules.reports.analysis.service import analysis_period_label as _period_label, equipment_analysis_source_version
 from app.core.request_cancellation import SqlRequestCancelled
 from app.modules.reports.analysis.execution import analysis_operation
+from app.modules.reports.generation.common import previous_year_date, recent_twelve_month_start
 from app.modules.reports.analysis.llm import analysis_error_message
 from app.core.report_deadline import ReportOperationTimeout
 
@@ -36,19 +37,9 @@ router = APIRouter(
 )
 
 
-def _year_ago(value: date) -> date:
-    try:
-        return value.replace(year=value.year - 1)
-    except ValueError:
-        return value.replace(year=value.year - 1, day=28)
-
-
 def _summary_period(payload: "AnalysisRequest", fallback_end: date) -> tuple[date, date]:
     end = payload.summary_period_end or fallback_end
-    if payload.summary_period_start is not None:
-        return payload.summary_period_start, end
-    absolute_month = end.year * 12 + end.month - 1 - 11
-    return date(absolute_month // 12, absolute_month % 12 + 1, 1), end
+    return payload.summary_period_start or recent_twelve_month_start(end), end
 
 
 class AnalysisRequest(BaseModel):
@@ -76,8 +67,7 @@ def _is_default_view(payload: AnalysisRequest) -> bool:
     if payload.period_start is not None:
         return False
     summary_start, summary_end = _summary_period(payload, payload.report_date)
-    absolute_month = summary_end.year * 12 + summary_end.month - 1 - 11
-    if summary_start != date(absolute_month // 12, absolute_month % 12 + 1, 1):
+    if summary_start != recent_twelve_month_start(summary_end):
         return False
     if payload.report_type == "leadership":
         return summary_end.replace(day=1) == payload.report_date.replace(day=1)
@@ -205,8 +195,8 @@ def _analyze_report(payload: AnalysisRequest, request: Request) -> dict:
                 _, previous_records = device_state(request).range_report_service.workshop_records(
                     comparison_start, comparison_end
                 )
-                year_ago_start = _year_ago(period_start)
-                year_ago_end = _year_ago(period_end)
+                year_ago_start = previous_year_date(period_start)
+                year_ago_end = previous_year_date(period_end)
                 _, year_ago_records = device_state(request).range_report_service.workshop_records(
                     year_ago_start, year_ago_end
                 )
@@ -234,7 +224,7 @@ def _analyze_report(payload: AnalysisRequest, request: Request) -> dict:
                         comparison_day.isoformat()
                     )
                 )
-                year_ago_day = _year_ago(payload.report_date)
+                year_ago_day = previous_year_date(payload.report_date)
                 year_ago_report, year_ago_records = (
                     device_state(request).workshop.get_daily_report_records(
                         year_ago_day.isoformat()
@@ -310,8 +300,8 @@ def _analyze_equipment(payload: AnalysisRequest, request: Request):
                 period_end=comparison_end,
             ),
         )
-        year_ago_start = _year_ago(period_start)
-        year_ago_end = _year_ago(period_end)
+        year_ago_start = previous_year_date(period_start)
+        year_ago_end = previous_year_date(period_end)
         year_ago_data = runtime.query_service.fetch_equipment_data(
             ReportFilter(
                 report_date=year_ago_start,
@@ -337,7 +327,7 @@ def _analyze_equipment(payload: AnalysisRequest, request: Request):
         previous_data = runtime.query_service.fetch_equipment_data(
             ReportFilter(report_date=comparison_day)
         )
-        year_ago_day = _year_ago(payload.report_date)
+        year_ago_day = previous_year_date(payload.report_date)
         year_ago_data = runtime.query_service.fetch_equipment_data(
             ReportFilter(report_date=year_ago_day)
         )

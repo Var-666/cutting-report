@@ -4,6 +4,7 @@ from tests.line_fixtures import cutting_settings
 import logging
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from fastapi import HTTPException
 
@@ -37,21 +38,15 @@ def test_preparation_and_both_queues_reduce_one_total_response_budget(tmp_path, 
             clock.now += 30
         assert analysis_queue_remaining(settings) == 10
 
-        class Response:
-            def __enter__(self): return self
-            def __exit__(self, *args): pass
-            def raise_for_status(self): pass
-            def iter_bytes(self): yield b"{}"
+        def respond(request):
+            # No fresh 90-second allowance after spending 140 seconds.
+            assert request.extensions["timeout"]["read"] == 70
+            assert request.extensions["timeout"]["connect"] == 10
+            return httpx.Response(200, json={})
 
-        class Client:
-            def stream(self, *args, **kwargs):
-                # No fresh 90-second allowance after spending 140 seconds.
-                assert kwargs["timeout"].read == 70
-                assert kwargs["timeout"].connect == 10
-                return Response()
-
-        llm_service.post_llm_json(Client(), "http://llm.test", headers={}, payload={},
-                                 timeout_seconds=90, max_response_bytes=100)
+        with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+            llm_service.post_llm_json(client, "http://llm.test", headers={}, payload={},
+                                      timeout_seconds=90, max_response_bytes=100)
     assert report_deadline.remaining_seconds() is None
 
 

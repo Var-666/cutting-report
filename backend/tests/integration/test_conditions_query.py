@@ -163,7 +163,7 @@ def test_null_matches_sql_semantics(operator, value, expected):
 
 def test_pdm_project_and_catalog_queries_are_cached(monkeypatch):
     now = [0]
-    monkeypatch.setattr("app.modules.pdm.repository.monotonic", lambda: now[0])
+    monkeypatch.setattr("app.modules.reports.query_cache.monotonic", lambda: now[0])
     pdm = SqlServerPdmRepository(settings, client=source_client(cutting_settings()))
 
     class DirectoryClient:
@@ -253,7 +253,7 @@ def test_sqlserver_count_and_page_use_identical_safe_filter():
 
 def test_pdm_pages_share_count_but_new_search_and_expiry_recount(monkeypatch):
     now = [0]
-    monkeypatch.setattr("app.modules.pdm.repository.monotonic", lambda: now[0])
+    monkeypatch.setattr("app.modules.reports.query_cache.monotonic", lambda: now[0])
     pdm = SqlServerPdmRepository(settings, client=source_client(cutting_settings()))
     pdm.client = SqlClient()
     criteria = group(rule("document_no", "contains", ".GEN"))

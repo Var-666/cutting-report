@@ -27,12 +27,27 @@ class QueryCache(Generic[_CachedResult]):
             cached = self._entries.get(key)
             if not force and cached and cached[0] > requested_at:
                 return cached[2]
+        return self._read_locked(key, loader, ttl, force, requested_at)
+
+    def read_serialized(
+        self, key: tuple, loader: Callable[[], _CachedResult], *, ttl: float, force: bool = False
+    ) -> _CachedResult:
+        """Wait for any refresh before reading. Each explicit refresh must run its own query."""
+        if ttl <= 0:
+            return loader()
+        return self._read_locked(key, loader, ttl, force, None)
+
+    def _read_locked(
+        self, key: tuple, loader: Callable[[], _CachedResult], ttl: float, force: bool, requested_at: float | None,
+    ) -> _CachedResult:
         query_lock = self._query_locks[hash(key) % len(self._query_locks)]
         with query_lock:
             now = monotonic()
             with self._lock:
                 cached = self._entries.get(key)
-                if cached is not None and ((not force and cached[0] > now) or cached[1] >= requested_at):
+                if cached is not None and (
+                    (not force and cached[0] > now) or (requested_at is not None and cached[1] >= requested_at)
+                ):
                     return cached[2]
             result = loader()
             created_at = monotonic()

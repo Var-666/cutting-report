@@ -14,6 +14,7 @@ from app.config import Settings
 from app.models.domain import EquipmentRecord, ReportFilter
 from app.modules.energy.periods import EnergyPeriodService, restore_task_energy_records
 from app.modules.cutting.service import QueryService
+from app.modules.reports.generation.common import previous_year_date, recent_twelve_month_start
 from app.modules.reports.analysis.llm import background_llm_work
 from app.modules.cutting.range_reports import RangeReportService
 from app.modules.reports.analysis.service import (
@@ -30,18 +31,6 @@ if TYPE_CHECKING:
 
 # Persisted operations incident fingerprints include the logger name.
 logger = logging.getLogger('app.workers.current_report_refresh_worker')
-
-
-def _year_ago(value: date) -> date:
-    try:
-        return value.replace(year=value.year - 1)
-    except ValueError:
-        return value.replace(year=value.year - 1, day=28)
-
-
-def _recent_twelve_month_start(end: date) -> date:
-    absolute_month = end.year * 12 + end.month - 1 - 11
-    return date(absolute_month // 12, absolute_month % 12 + 1, 1)
 
 
 @dataclass
@@ -130,7 +119,7 @@ class CurrentReportRefreshWorker:
             return self.range_service.workshop_records(day, day)[1]
         records = records_for(selected)
         previous = selected - timedelta(days=1)
-        year_ago = _year_ago(selected)
+        year_ago = previous_year_date(selected)
         previous_records = records_for(previous)
         year_ago_records = records_for(year_ago)
         self.analysis_service.analyze_workshop(
@@ -167,7 +156,7 @@ class CurrentReportRefreshWorker:
     def _analyze_equipment(self, selected: date, source_records: list, task_report: dict) -> None:
         records = restore_task_energy_records(source_records, task_report)
         previous = selected - timedelta(days=1)
-        year_ago = _year_ago(selected)
+        year_ago = previous_year_date(selected)
         previous_records = self.query_service.fetch_equipment_data(
             ReportFilter(report_date=previous)
         ).records
@@ -176,7 +165,7 @@ class CurrentReportRefreshWorker:
         ).records
         try:
             energy_summary_rows = self.energy_service.get_monthly_range(
-                _recent_twelve_month_start(selected), selected
+                recent_twelve_month_start(selected), selected
             )["rows"]
         except Exception:
             logger.exception("equipment monthly summary refresh failed")

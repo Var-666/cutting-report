@@ -21,7 +21,7 @@ from app.modules.reports.generation.common import (
     _job_period,
     _period_label,
     _recent_twelve_month_period,
-    _year_ago,
+    previous_year_date,
     report_meta,
     report_reference_at,
 )
@@ -88,7 +88,7 @@ def prepare_report(
         year_ago_records = None
         if legacy_day:
             comparison_records = energy_period_service.filter_task_records(comparison_records)
-            year_ago_date = _year_ago(period_start)
+            year_ago_date = previous_year_date(period_start)
             year_ago_records = energy_period_service.filter_task_records(
                 query_service.fetch_equipment_data(
                     ReportFilter(report_date=year_ago_date)

@@ -74,7 +74,7 @@ def test_call_and_lifetime_are_atomic_and_concurrent_calls_are_not_lost(reposito
 def test_accounting_uses_business_timezone_and_does_not_double_count_token_subsets(state_database, tmp_path):
     settings = Settings(project_root=tmp_path, timezone="Asia/Shanghai", llm_model="model-a")
     stamp = datetime(2026, 2, 28, 16, 1, tzinfo=timezone.utc)
-    record_llm_call(settings, state_database, object(), {"usage": {
+    record_llm_call(settings, state_database, {"usage": {
         "prompt_tokens": 20, "completion_tokens": 10,
         "prompt_tokens_details": {"cached_tokens": 12},
         "completion_tokens_details": {"reasoning_tokens": 3},
@@ -91,7 +91,7 @@ def test_accounting_uses_business_timezone_and_does_not_double_count_token_subse
 @pytest.mark.parametrize("usage", [None, {"total_tokens": True}, {"total_tokens": -1}, {"prompt_tokens": 3}, {"total_tokens": "20"}])
 def test_invalid_or_partial_token_counts_stay_unknown(state_database, tmp_path, usage):
     settings = Settings(project_root=tmp_path)
-    record_llm_call(settings, state_database, object(), {"usage": usage})
+    record_llm_call(settings, state_database, {"usage": usage})
     repository = LlmUsageRepository(state_database)
     with repository.connect() as connection:
         row = connection.execute("SELECT * FROM llm_usage_calls").fetchone()

@@ -7,6 +7,8 @@ from pathlib import Path
 import httpx
 import pytest
 
+from tests.llm_output_fixtures import _model_response, mock_http
+
 from app.modules.cutting.leadership import LeadershipReportService
 from app.modules.reports.analysis.execution import (
     AnalysisUnavailableError,
@@ -150,7 +152,6 @@ def test_oversized_report_explains_input_problem_instead_of_model_outage(state_d
 def test_response_header_timeout_is_explained_and_all_report_types_can_recover(state_database, tmp_path, monkeypatch, report_type):
     settings, service = _services(state_database, tmp_path)
     service.llm = LlmService(replace(settings, llm_api_key='test-key', llm_base_url='http://llm.test', llm_timeout=90), database=state_database)
-    original_client = httpx.Client
     attempts = []
 
     def respond(request):
@@ -162,9 +163,7 @@ def test_response_header_timeout_is_explained_and_all_report_types_can_recover(s
         content = dict(headline='连接恢复后的分析', summary='本期暂无任务。', key_metric_ids=[], findings=[], actions=[])
         return httpx.Response(200, json={'choices': [{'message': {'content': json.dumps(content)}}]})
 
-    transport = httpx.MockTransport(respond)
-    monkeypatch.setattr('app.modules.reports.analysis.llm.httpx.Client',
-                        lambda **kwargs: original_client(transport=transport, **kwargs))
+    mock_http(monkeypatch, respond)
     parameters = dict(report_type=report_type, report_date='2026-10-13',
                       context=build_workshop_context('2026-10-13', []), force=False)
     with pytest.raises(AnalysisUnavailableError, match='模型响应超时'):
@@ -185,41 +184,16 @@ def test_model_output_with_unknown_metric_reference_is_rejected(state_database, 
     service.settings = model_settings
     service.llm = LlmService(model_settings, database=state_database)
 
-    class FakeResponse:
-        def raise_for_status(self):
-            return None
-
-        def json(self):
-            content = {
-                "headline": "本期生产任务已汇总",
-                "summary": "本期完成 999999 项任务。",
-                "key_metric_ids": ["F999"], "findings": [], "actions": [],
-            }
-            return {"choices": [{"message": {"content": json.dumps(content)}}]}
-
-    calls = 0
-
-    class FakeClient:
-        def __init__(self, **_kwargs):
-            pass
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_args):
-            return None
-
-        def post(self, *_args, **_kwargs):
-            nonlocal calls
-            calls += 1
-            return FakeResponse()
-
-    monkeypatch.setattr("app.modules.reports.analysis.llm.httpx.Client", FakeClient)
+    calls = _model_response(monkeypatch, json.dumps({
+        "headline": "本期生产任务已汇总",
+        "summary": "本期完成 999999 项任务。",
+        "key_metric_ids": ["F999"], "findings": [], "actions": [],
+    }))
     report = LeadershipReportService(settings, client=source_client(settings)).fetch(date(2026, 8, 1))
 
     with pytest.raises(AnalysisUnavailableError, match='未通过格式或数据校验'):
         service.analyze_leadership(report)
-    assert calls == 2
+    assert len(calls) == 2
     assert 'device=Cutter01 report_type=leadership report_date=2026-08 analysis_id=' in caplog.text
     assert '关键指标引用不存在或重复' in caplog.text
     assert model_settings.llm_api_key not in caplog.text

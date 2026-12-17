@@ -1,12 +1,11 @@
 from __future__ import annotations
 
-
 from typing import Any
-
-
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from uuid import uuid4
+
+from app.database.postgres import StateConnection
 from app.models.domain import WorkshopRecord
 from app.modules.cutting.workshop_scope import WorkshopScopeRepository
 from app.modules.cutting.confirmations import ConfirmationRepository
@@ -171,6 +170,39 @@ class WorkshopReportRepository(WorkshopScopeRepository):
             ).fetchone()
         return self._report_dict(row)
 
+    def _checked_scope(self, scope_machine_no: str | None) -> str:
+        selected = self.require_scope()
+        if scope_machine_no is not None and scope_machine_no != selected:
+            raise DailyReportScopeMismatchError("日报范围与设备上下文不一致")
+        return selected
+
+    @staticmethod
+    def _insert_items(
+        connection: StateConnection, report_id: str, report_date: str,
+        records: list[WorkshopRecord], revision: int, *, offset: int = 0,
+    ) -> None:
+        with connection.cursor() as cursor:
+            cursor.executemany(
+                """
+                INSERT INTO workshop_report_items (
+                    report_item_id, report_id, task_id, ordinal, project_name, segment_name,
+                    program_no, cut_length, groove_length, work_time, production_time, remark,
+                    production_date, snapshot_revision, ship_no
+                ) VALUES (
+                    %(item_id)s, %(report_id)s, %(task_id)s, %(ordinal)s, %(project_name)s,
+                    %(segment_name)s, %(program_no)s, %(cut_length)s, %(groove_length)s,
+                    %(work_time)s, %(production_time)s, %(remark)s, %(production_date)s,
+                    %(revision)s, %(ship_no)s
+                )
+                """,
+                ({
+                    **_snapshot_values(record, report_date),
+                    "item_id": f"wdi_{uuid4().hex[:20]}", "report_id": report_id,
+                    "task_id": str(record.task_id), "ordinal": ordinal,
+                    "revision": revision, "ship_no": record.ship_no,
+                } for ordinal, record in enumerate(records, start=offset + 1)),
+            )
+
     def sync_daily_report(
         self,
         *,
@@ -182,10 +214,7 @@ class WorkshopReportRepository(WorkshopScopeRepository):
         scope_machine_no: str | None = None,
     ) -> dict[str, Any]:
         """Refresh task data and append new tasks atomically, preserving confirmations."""
-        selected_scope = self.require_scope()
-        if scope_machine_no is not None and scope_machine_no != selected_scope:
-            raise DailyReportScopeMismatchError("日报范围与设备上下文不一致")
-        scope_machine_no = selected_scope
+        scope_machine_no = self._checked_scope(scope_machine_no)
         with self.connect() as connection:
             self.lock_scope(connection)
             repository = WorkshopReportRepository(self.database, connection=connection, scope_machine_no=self.scope_machine_no)
@@ -215,10 +244,7 @@ class WorkshopReportRepository(WorkshopScopeRepository):
         scope_machine_no: str | None = None,
     ) -> dict[str, Any]:
         report_id = f"wdr_{uuid4().hex[:16]}"
-        selected_scope = self.require_scope()
-        if scope_machine_no is not None and scope_machine_no != selected_scope:
-            raise DailyReportScopeMismatchError("日报范围与设备上下文不一致")
-        scope_machine_no = selected_scope
+        scope_machine_no = self._checked_scope(scope_machine_no)
         with self.connect() as connection:
             self.lock_scope(connection)
             existing = connection.execute(
@@ -230,12 +256,13 @@ class WorkshopReportRepository(WorkshopScopeRepository):
 
             unique_records = _unique_snapshot_records(records, report_date)
 
-            connection.execute(
+            inserted = connection.execute(
                 """
                 INSERT INTO workshop_reports (
                     report_id, report_date, source_mode, scope_machine_no, item_count,
                     generated_by_id, generated_by_name, generated_at, created_at
                 ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                RETURNING snapshot_revision_floor
                 """,
                 (
                     report_id,
@@ -249,35 +276,7 @@ class WorkshopReportRepository(WorkshopScopeRepository):
                     now,
                 ),
             )
-            with connection.cursor() as cursor:
-                cursor.executemany(
-                    """
-                    INSERT INTO workshop_report_items (
-                        report_item_id, report_id, task_id, ordinal, project_name,
-                        segment_name, program_no, cut_length, groove_length,
-                        work_time, production_time, remark, production_date, ship_no
-                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                    """,
-                    [
-                        (
-                            f"wdi_{uuid4().hex[:20]}",
-                            report_id,
-                            str(record.task_id),
-                            ordinal,
-                            record.project_code or record.ship_no,
-                            record.segment_name,
-                            record.program_no,
-                            str(record.cut_length) if record.cut_length is not None else None,
-                            str(record.groove_length) if record.groove_length is not None else None,
-                            str(record.work_time) if record.work_time is not None else None,
-                            record.production_time.isoformat() if record.production_time else None,
-                            record.remark,
-                            record.production_date.isoformat() if record.production_date else report_date,
-                            record.ship_no,
-                        )
-                        for ordinal, record in enumerate(unique_records, start=1)
-                    ],
-                )
+            self._insert_items(connection, report_id, report_date, unique_records, next(inserted)["snapshot_revision_floor"])
         report = self.get_daily_report(report_date)
         if report is None:
             raise RuntimeError("车间报表生成后未能读取")
@@ -293,10 +292,7 @@ class WorkshopReportRepository(WorkshopScopeRepository):
         now: str,
         scope_machine_no: str | None = None,
     ) -> dict[str, Any] | None:
-        selected_scope = self.require_scope()
-        if scope_machine_no is not None and scope_machine_no != selected_scope:
-            raise DailyReportScopeMismatchError("日报范围与设备上下文不一致")
-        scope_machine_no = selected_scope
+        scope_machine_no = self._checked_scope(scope_machine_no)
         with self.connect() as connection:
             self.lock_scope(connection)
             report = connection.execute(
@@ -317,7 +313,6 @@ class WorkshopReportRepository(WorkshopScopeRepository):
                         (report["report_id"],),
                     ).fetchall()
                 }
-                existing_ids = set(existing_rows)
                 unique_records: list[WorkshopRecord] = []
                 task_updates: list[tuple[Any, ...]] = []
                 ship_backfills: list[tuple[str, str]] = []
@@ -358,37 +353,12 @@ class WorkshopReportRepository(WorkshopScopeRepository):
                         "SELECT COALESCE(MAX(ordinal), 0) AS count FROM workshop_report_items WHERE report_id = %s",
                         (report["report_id"],),
                     ))['count'])
-                    with connection.cursor() as cursor:
-                        cursor.executemany(
-                            """
-                            INSERT INTO workshop_report_items (
-                                report_item_id, report_id, task_id, ordinal, project_name,
-                                segment_name, program_no, cut_length, groove_length,
-                                work_time, production_time, remark, production_date, snapshot_revision, ship_no
-                            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                            """,
-                            [
-                                (
-                                    f"wdi_{uuid4().hex[:20]}", report["report_id"],
-                                    str(record.task_id), ordinal + index,
-                                    record.project_code or record.ship_no, record.segment_name,
-                                    record.program_no,
-                                    str(record.cut_length) if record.cut_length is not None else None,
-                                    str(record.groove_length) if record.groove_length is not None else None,
-                                    str(record.work_time) if record.work_time is not None else None,
-                                    record.production_time.isoformat() if record.production_time else None,
-                                    record.remark,
-                                    record.production_date.isoformat() if record.production_date else report_date,
-                                    snapshot_revision,
-                                    record.ship_no,
-                                )
-                                for index, record in enumerate(unique_records, start=1)
-                            ],
-                        )
+                    self._insert_items(connection, report["report_id"], report_date, unique_records,
+                                       snapshot_revision, offset=ordinal)
                 if unique_records or task_updates or ship_backfills:
                     connection.execute(
                         "UPDATE workshop_reports SET item_count = %s, generated_by_id = %s, generated_by_name = %s, generated_at = %s WHERE report_id = %s",
-                        (len(existing_ids) + len(unique_records), user["user_id"], user["display_name"], now, report["report_id"]),
+                        (len(existing_rows) + len(unique_records), user["user_id"], user["display_name"], now, report["report_id"]),
                     )
                 populated = connection.execute(
                     """
@@ -404,37 +374,7 @@ class WorkshopReportRepository(WorkshopScopeRepository):
                 ).fetchone()
                 return self._report_dict(populated)
 
-            unique_records = records
-            with connection.cursor() as cursor:
-                cursor.executemany(
-                    """
-                    INSERT INTO workshop_report_items (
-                        report_item_id, report_id, task_id, ordinal, project_name,
-                        segment_name, program_no, cut_length, groove_length,
-                        work_time, production_time, remark, production_date, snapshot_revision, ship_no
-                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                    """,
-                    [
-                        (
-                            f"wdi_{uuid4().hex[:20]}",
-                            report["report_id"],
-                            str(record.task_id),
-                            ordinal,
-                            record.project_code or record.ship_no,
-                            record.segment_name,
-                            record.program_no,
-                            str(record.cut_length) if record.cut_length is not None else None,
-                            str(record.groove_length) if record.groove_length is not None else None,
-                            str(record.work_time) if record.work_time is not None else None,
-                            record.production_time.isoformat() if record.production_time else None,
-                            record.remark,
-                            record.production_date.isoformat() if record.production_date else report_date,
-                            snapshot_revision,
-                            record.ship_no,
-                        )
-                        for ordinal, record in enumerate(unique_records, start=1)
-                    ],
-                )
+            self._insert_items(connection, report["report_id"], report_date, records, snapshot_revision)
             connection.execute(
                 """
                 UPDATE workshop_reports
@@ -445,7 +385,7 @@ class WorkshopReportRepository(WorkshopScopeRepository):
                 (
                     source_mode,
                     scope_machine_no,
-                    len(unique_records),
+                    len(records),
                     user["user_id"],
                     user["display_name"],
                     now,

@@ -1,27 +1,28 @@
+import json
+
+import httpx
 import pytest
+from httpx import Client
 from app.config import Settings
 from app.modules.reports.analysis.llm import LlmService
 from app.modules.reports.analysis.workshop import build_context
 
 
-def _model_response(monkeypatch, raw_content):
+def mock_http(monkeypatch, handler):
+    monkeypatch.setattr(httpx, 'Client', lambda **kwargs: Client(transport=httpx.MockTransport(handler), **kwargs))
+
+
+def _model_response(monkeypatch, raw_content, *, usage=None):
     requests = []
-    class FakeResponse:
-        def raise_for_status(self):
-            pass
-        def json(self):
-            return {'choices': [{'message': {'content': raw_content}}]}
-    class FakeClient:
-        def __init__(self, **_kwargs):
-            pass
-        def __enter__(self):
-            return self
-        def __exit__(self, *_args):
-            pass
-        def post(self, _url, **kwargs):
-            requests.append(kwargs['json'])
-            return FakeResponse()
-    monkeypatch.setattr('app.modules.reports.analysis.llm.httpx.Client', FakeClient)
+
+    def respond(request):
+        requests.append(json.loads(request.content))
+        body = {'choices': [{'message': {'content': raw_content}}]}
+        if usage is not None:
+            body['usage'] = usage
+        return httpx.Response(200, json=body)
+
+    mock_http(monkeypatch, respond)
     return requests
 
 

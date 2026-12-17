@@ -50,11 +50,16 @@ def _chart_type(job: dict) -> str:
     return value if value in CHART_TYPES else "bar_line"
 
 
-def _year_ago(value: date) -> date:
+def previous_year_date(value: date) -> date:
     try:
         return value.replace(year=value.year - 1)
     except ValueError:
         return value.replace(year=value.year - 1, day=28)
+
+
+def recent_twelve_month_start(end: date) -> date:
+    year, month = divmod(end.year * 12 + end.month - 12, 12)
+    return date(year, month + 1, 1)
 
 
 def _job_period(job: dict) -> tuple[date, date]:
@@ -86,9 +91,7 @@ def _recent_twelve_month_period(job: dict, fallback_end: date) -> tuple[date, da
         end = date.fromisoformat(str(raw_end)) if raw_end else fallback_end
     except ValueError:
         end = fallback_end
-    absolute_month = end.year * 12 + end.month - 1 - 11
-    start = date(absolute_month // 12, absolute_month % 12 + 1, 1)
-    return start, end
+    return recent_twelve_month_start(end), end
 
 
 def report_meta(
