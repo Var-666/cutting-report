@@ -11,10 +11,20 @@ from app.config import Settings
 from app.modules.reports.repository import MetadataRepository
 from app.main import health
 from app.workers.report_worker import ReportWorker
-from tests.integration.test_report_worker_resilience import IdleMetadata
 
 
 settings = Settings()
+
+
+class IdleMetadata:
+    def queue_observation(self):
+        return {"queued_count": 0, "oldest_queued_at": None, "running_count": 0}
+
+    def recover_interrupted_jobs(self):
+        pass
+
+    def claim_next_job(self, now):
+        return None
 
 
 def health_request(worker):
@@ -28,7 +38,8 @@ def test_live_but_blocked_consumer_degrades_health_and_recovers(monkeypatch, blo
     stamp = [100.0]
     monkeypatch.setattr("app.workers.report_worker.monotonic", lambda: stamp[0])
     monkeypatch.setattr("app.automation_worker.monotonic", lambda: stamp[0])
-    entered, release, returned = Event(), Event(), Event()
+    from tests.sql_capacity_fixtures import wait_until
+    entered, release = Event(), Event()
 
     def block():
         entered.set()
@@ -68,14 +79,6 @@ def test_live_but_blocked_consumer_degrades_health_and_recovers(monkeypatch, blo
     if blocked_worker != 'report':
         from tests.automation_process_helpers import automation_process
         worker = automation_process(replace(settings, worker_poll_seconds=0.01,worker_stall_timeout_seconds=60),Automation())
-    original = worker._checkpoint
-
-    def checkpoint(name, stage):
-        original(name, stage)
-        if name == blocked_worker and stage == "idle" and release.is_set():
-            returned.set()
-
-    monkeypatch.setattr(worker, "_checkpoint", checkpoint)
     try:
         worker.start()
         assert entered.wait(1)
@@ -88,7 +91,7 @@ def test_live_but_blocked_consumer_degrades_health_and_recovers(monkeypatch, blo
         assert health_result["data"]["background_ready"] is False
         assert blocked_worker in health_result["data"]["workers"]["stalled_workers"]
         release.set()
-        assert returned.wait(1)
+        wait_until(lambda: blocked_worker not in worker.status()['stalled_workers'])
         assert blocked_worker not in worker.status()["stalled_workers"]
     finally:
         release.set()

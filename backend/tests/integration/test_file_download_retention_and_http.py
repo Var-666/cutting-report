@@ -9,9 +9,7 @@ from app.services.file_source import HttpFileSource, FileSourceError
 from app.workers.download_cleanup_worker import DownloadCleanupWorker
 
 
-from tests.file_download_fixtures import ADMIN
-from tests.file_download_fixtures import make_service
-from tests.file_download_fixtures import settings
+from tests.file_download_fixtures import ADMIN, make_service, settings
 
 
 def test_expired_download_file_is_deleted_but_audit_record_is_retained(tmp_path, state_database):
@@ -119,7 +117,7 @@ def test_restart_marks_only_incomplete_records_failed(tmp_path, state_database):
     assert service.repository.get(finished["download_id"])["status"] == "downloaded"
 
 
-def test_real_http_transport_get_and_redirect_not_followed(tmp_path, state_database):
+def test_real_http_transport_get_and_redirect_not_followed(tmp_path):
     requests = []
 
     class Handler(BaseHTTPRequestHandler):

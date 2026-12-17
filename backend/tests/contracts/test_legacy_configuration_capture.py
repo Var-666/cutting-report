@@ -188,9 +188,12 @@ def test_offline_docker_recognizes_readonly_backend_and_rejects_writable_overlay
         {'Destination': '/app/backend', 'Type': 'bind', 'Source': str(backend), 'RW': False},
         {'Destination': '/app/data', 'Type': 'volume', 'Source': str(data), 'RW': True},
     ]
-    def inspect(container, template):
-        return json.dumps(mounts) if template == '{{json .Mounts}}' else 'container image 0 exited true'
-    monkeypatch.setattr(capture, 'inspect_docker', inspect)
+    def inspect(command, **options):
+        import subprocess
+        assert command[-1] == 'container' and 'inspect' in command
+        value = json.dumps(mounts) if command[-2] == '{{json .Mounts}}' else 'container image 0 exited true'
+        return subprocess.CompletedProcess(command, 0, stdout=value)
+    monkeypatch.setattr(capture.subprocess, 'run', inspect)
     info, _, status = capture.docker_state('container')
     assert status == 'exited' and info['backend'] == str(backend) and info['data'] == str(data)
     mounts[0]['RW'] = True

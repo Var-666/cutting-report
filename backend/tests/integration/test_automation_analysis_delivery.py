@@ -1,3 +1,4 @@
+from tests.postgres_fixtures import reject_write
 from dataclasses import replace
 import json
 from unittest.mock import Mock
@@ -152,11 +153,10 @@ def test_parallel_delivery_consumers_create_only_one_replacement(workflow):
     service.delivery.email_service.send.assert_not_called()
 
 
-def test_rebuild_transaction_failure_preserves_original_links_and_retries_without_smtp(workflow, monkeypatch):
-    from app.modules.reports.repository import MetadataRepository
+def test_rebuild_transaction_failure_preserves_original_links_and_retries_without_smtp(workflow, postgres_state):
     repository, metadata, service, run, old_id = legacy_delivery(workflow)
-    monkeypatch.setattr(MetadataRepository, 'create_job', Mock(side_effect=RuntimeError('temporary database failure')))
-    assert service.delivery.process_next_email(NOW)
+    with reject_write(postgres_state, 'report_jobs', event='INSERT'):
+        assert service.delivery.process_next_email(NOW)
     assert repository.get_run(run['run_id'])['report_id'] == old_id
     assert metadata.list_reports(page=1, page_size=10)[1] == 1
     assert repository.deliveries.delivery_for_report(old_id)['status'] == 'retry_wait'

@@ -40,6 +40,27 @@ def handle_task(process, task):
         return process._handle(task)
 
 
+def record_cutting_reads(monkeypatch, *, error=None):
+    from app.database.sqlserver import SqlServerClient
+    from app.core.sql_capacity import current_sql_identity
+
+    calls = []
+
+    def read(client, sql, parameters, *args, **kwargs):
+        calls.append((current_sql_identity.get(), parameters))
+        if error is not None:
+            raise error
+        return []
+
+    def sets(*args, **kwargs):
+        read(*args, **kwargs)
+        return [[], []]
+
+    monkeypatch.setattr(SqlServerClient, 'fetch_all', read)
+    monkeypatch.setattr(SqlServerClient, 'fetch_result_sets', sets)
+    return calls
+
+
 def _save_metrics(path, item):
     path = Path(path)
     records = json.loads(path.read_text()) if path.exists() else []
@@ -97,14 +118,6 @@ def _stress_consumer(cfg, stopped, ready, go, release, events, results):
             in_use.remove(id(conn))
         putconn(conn)
     pool.getconn, pool.putconn = get, put
-    heartbeat = worker._heartbeat
-    def renew():
-        started = monotonic()
-        heartbeat()
-        with lock:
-            metrics['heartbeat_max_seconds'] = max(metrics['heartbeat_max_seconds'], monotonic()-started)
-            metrics['heartbeats'] += 1
-    worker._heartbeat = renew
     def phase(task_id, line, delay=0):
         events.put(('task', 'start', time(), task_id, CONSUMER_INSTANCE, line))
         deadline = monotonic() + 60
@@ -126,29 +139,60 @@ def _stress_consumer(cfg, stopped, ready, go, release, events, results):
             events.put(('pdf', 'start', time(), task_id, CONSUMER_INSTANCE, line))
             sleep(.01)
             events.put(('pdf', 'end', time(), task_id, CONSUMER_INSTANCE, line))
-    def handle(task):
-        with worker.runtime.database.connect() as conn:
-            conn.execute('UPDATE background_tasks SET last_error=%s WHERE task_id=%s', ('TEST_STAGE', task['task_id']))
-        phase(task['task_id'], task['device_id'], task['payload'].get('arrival_delay', 0))
-        with worker.runtime.database.connect() as conn:
-            conn.execute('UPDATE background_tasks SET last_error=NULL WHERE task_id=%s', (task['task_id'],))
-        events.put(('task', 'end', time(), task['task_id'], CONSUMER_INSTANCE, task['device_id']))
-    worker._handle = handle
-    for line in worker.runtime.database_runtime.current_context.lines.values():
-        if line.pipeline is not None:
-            original = line.pipeline.run
-            def run(job, cancellation_check=None, original=original):
-                phase(job['report_id'], job['device_id'])
-                original(job, cancellation_check=cancellation_check)
-                events.put(('task', 'end', time(), job['report_id'], CONSUMER_INSTANCE, job['device_id']))
-            line.pipeline.run = run
+    # Wait at the externally observable start event, before any task takes a
+    # snapshot lock or checks out a connection. Filters run outside handler locks.
+    import logging
+    from app.core.operations_logging import _context
+    from app.database.sqlserver import SqlServerClient
+
+    def hold_at_start(record):
+        if not hasattr(record, 'operations_fields'):
+            return True
+        operation = _context.get()
+        task_id = operation.get('task_id') or operation.get('report_id')
+        if not task_id:
+            return True
+        line = operation['line_id']
+        if 'duration_ms' in record.operations_fields:
+            events.put(('task', 'end', time(), task_id, CONSUMER_INSTANCE, line))
+            return True
+        delay = 0
+        if 'task_id' in operation:
+            with runtime.database.connect() as conn:
+                row = conn.execute("UPDATE background_tasks SET last_error='TEST_STAGE' WHERE task_id=%s RETURNING payload",
+                                   (task_id,)).fetchone()
+                delay = json.loads(row['payload']).get('arrival_delay', 0)
+        phase(task_id, line, delay)
+        if 'task_id' in operation:
+            with runtime.database.connect() as conn:
+                conn.execute('UPDATE background_tasks SET last_error=NULL WHERE task_id=%s', (task_id,))
+        return True
+
+    for name in ('app.worker', 'app.workers.report_worker'):
+        logger = logging.getLogger(name)
+        logger.setLevel(logging.INFO)
+        logger.addFilter(hold_at_start)
+    SqlServerClient.fetch_all = lambda *_args, **_kwargs: []
+    SqlServerClient.fetch_result_sets = lambda *_args, **_kwargs: [[], []]
+
+    def observe_heartbeat(operation):
+        before = worker._next_heartbeat
+        started = monotonic()
+        operation()
+        if worker._next_heartbeat != before:
+            metrics['heartbeat_max_seconds'] = max(metrics['heartbeat_max_seconds'], monotonic() - started)
+            metrics['heartbeats'] += 1
+
     try:
-        worker.start()
-        ready.put((CONSUMER_INSTANCE, worker.owner))
+        observe_heartbeat(worker.start)
+        lines = worker.runtime.database_runtime.current_context.lines
+        sources = {name: (line.settings.source_fingerprint, line.report_provider.source_identity())
+                   for name, line in lines.items() if line.config.enabled and line.config.type == 'cutting'}
+        ready.put((CONSUMER_INSTANCE, worker.owner, sources))
         assert go.wait(20)
         while not stopped.is_set():
             try:
-                worker.tick()
+                observe_heartbeat(worker.tick)
             except Exception:
                 metrics['loop_errors'] += 1
                 raise

@@ -8,19 +8,14 @@ from pydantic import ValidationError
 
 from app.api.auth import require_admin
 from app.database.pdm_catalog import CatalogSnapshotConflict, CatalogSnapshotOmission, PostgresPdmCatalogRepository
-from app.main import create_app
 from app.modules.cutting.pdm_catalog import PdmCatalogValidationError, publish_catalog_snapshot
 from app.modules.cutting.pdm_catalog_contracts import PdmCatalogSnapshotRequest
 from app.modules.dispatch.magic_box import MagicBoxClient
 from tests.dispatch_fixtures import FixedMagicConfig
-from tests.line_fixtures import configuration
-from tests.postgres_fixtures import state_settings
-from tests.verified_role_fixtures import verified_deployment
+from tests.pdm_catalog_fixtures import CUTTING_API, INCREMENT_API, catalog_app, incremental_update
 
 CATALOG_API = '/api/v1/integrations/pdm/catalog-snapshots'
-INCREMENT_API = '/api/v1/integrations/pdm/files'
 PROCESSING_API = '/api/v1/integrations/pdm/processing-status'
-CUTTING_API = '/api/v1/cutting'
 
 
 def snapshot():
@@ -33,18 +28,6 @@ def snapshot():
                     'physical_version_no': '10', 'operator_job_no': '00125', 'operate_time': '2026-11-24T09:00:00'}]},
         {'project_id': 'P002', 'project_name': 'Beta', 'ship_no': None, 'catalogs': [], 'files': []},
     ]}
-
-
-def catalog_app(tmp_path, postgres_state, *, auto_import=False):
-    source = tmp_path / 'fo'
-    versions = source / 'P001' / 'GEN'
-    versions.mkdir(parents=True)
-    (versions / 'file_A.gen').write_bytes(b'GEN A')
-    (versions / 'file_B.gen').write_bytes(b'GEN B')
-    settings = state_settings(configuration(tmp_path, real=auto_import, file_database_enabled=auto_import,
-        file_source_key='cutting-production', file_source_mode='local',
-        file_source_local_root=str(source)), postgres_state)
-    return create_app(verified_deployment(settings), initialize_pdm_catalog=auto_import)
 
 
 def publish_snapshot(state, payload):
@@ -157,13 +140,6 @@ def test_snapshot_conflicts_and_invalid_snapshots_keep_current_catalog(postgres_
     assert results[0] in {19, None} and results[1] == 20
     assert publish_snapshot(postgres_state, another).revision == 20
     assert repository.list_projects('Newest')[0]['project_id'] == 'P001'
-
-
-def incremental_update(**details):
-    return {'request_id': 'pdm-update-19', 'files': [
-        {'operation': 'update', 'project_id': 'P001', 'document_id': 'D001', 'old_version_id': 'V1',
-         'new_version_id': 'V2', 'version': 'V1', 'file_path': 'P001/GEN/file_B.gen', **details},
-    ]}
 
 
 def new_file(document_id='D003', project_id='P001', path='Hull/GEN/新增'):

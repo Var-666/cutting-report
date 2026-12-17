@@ -198,8 +198,8 @@ def test_unverified_source_task_never_uses_current_connection(postgres_state, mo
     database, cfg, _ = postgres_state
     process = fixture_process(WorkerProcess, cfg)
     process.owner = process.repository.acquire(process.lease_name, ttl=30)
-    line = process.runtime.database_runtime.current_context.lines['Cutter01']
-    monkeypatch.setattr(line.background, 'handle_background', lambda *args: pytest.fail('unverified source executed'))
+    from tests.postgres_consumer_fixtures import record_cutting_reads
+    reads = record_cutting_reads(monkeypatch)
     try:
         process.repository.enqueue('alarm', 'Cutter01', {}, key='unknown-source')
         with process.scope():
@@ -207,6 +207,7 @@ def test_unverified_source_task_never_uses_current_connection(postgres_state, mo
             process._execute(task)
             process._flush_completions()
         assert process.repository.task_counts() == {'blocked': 1}
+        assert not reads
     finally:
         process.stop()
 

@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 from uuid import uuid4
 import psycopg
+from psycopg_pool import ConnectionPool
 from psycopg import sql
 import pytest
 from app.database.postgres import PostgresDatabase
@@ -56,17 +57,19 @@ def provisioned_postgres_state(tmp_path, **settings):
 
 def _isolated_state(tmp_path, monkeypatch):
     pools = []
-    original_enter = PostgresDatabase.__enter__
-    def entered(database):
-        pools.append(database)
-        return original_enter(database)
-    monkeypatch.setattr(PostgresDatabase, '__enter__', entered)
+    original_open = ConnectionPool.open
+
+    def opened(pool, *args, **kwargs):
+        pools.append(pool)
+        return original_open(pool, *args, **kwargs)
+
+    monkeypatch.setattr(ConnectionPool, 'open', opened)
     with provisioned_postgres_state(tmp_path) as state:
         try:
             yield state
         finally:
-            for database in reversed(pools):
-                database.close()
+            for pool in reversed(pools):
+                pool.close()
 
 
 @pytest.fixture
@@ -91,3 +94,26 @@ def state_settings(configuration, state):
     from dataclasses import fields
     return replace(configuration, **{item.name:getattr(state[1],item.name)
                                     for item in fields(type(configuration)) if item.name.startswith('postgres_')})
+
+
+@contextmanager
+def reject_write(postgres_state, table: str, *, event: str = 'UPDATE', when: str = 'TRUE', skip: bool = False):
+    """Fail a specific write in the isolated DB while exercising the real transaction and rollback."""
+    with PostgresDatabase(postgres_state[2]) as owner:
+        with owner.connect() as conn:
+            action = "RETURN NULL" if skip else "RAISE EXCEPTION 'secret-detail' USING ERRCODE = '08006'"
+            conn.execute(sql.SQL("""
+                CREATE FUNCTION reject_test_write() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN
+                    {};
+                END $$""").format(sql.SQL(action)))
+            conn.execute(sql.SQL("""
+                CREATE TRIGGER reject_test_write BEFORE {} ON {} FOR EACH ROW
+                WHEN ({}) EXECUTE FUNCTION reject_test_write()
+            """).format(sql.SQL(event), sql.Identifier(table), sql.SQL(when)))
+        try:
+            yield
+        finally:
+            with owner.connect() as conn:
+                conn.execute(sql.SQL("DROP TRIGGER reject_test_write ON {}").format(sql.Identifier(table)))
+                conn.execute("DROP FUNCTION reject_test_write()")

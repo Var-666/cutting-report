@@ -159,12 +159,6 @@ class EnergyApiClient:
     def fetch(self, ids: tuple[str, ...], start: datetime, end: datetime, *, force=False) -> list[dict]:
         return self.fetch_observed(ids, start, end, force=force)[0]
 
-    def fetch_month(
-        self, ids: tuple[str, ...], start: datetime, end: datetime, *, force=False
-    ) -> list[dict]:
-        """Read historical meter values in week-sized requests for backfill."""
-        return self.fetch_observed(ids, start, end, force=force, monthly=True)[0]
-
     def fetch_observed(
         self,
         ids: tuple[str, ...],

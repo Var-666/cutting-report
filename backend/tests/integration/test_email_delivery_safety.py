@@ -1,3 +1,4 @@
+from tests.postgres_fixtures import reject_write
 from tests.web_fixtures import embedded_app, request_for
 import logging
 import smtplib
@@ -9,13 +10,12 @@ from types import SimpleNamespace
 import pytest
 
 from app.config import Settings
-from app.modules.automation import delivery_repository
+from psycopg import OperationalError
 from app.modules.automation.repository import AutomationRepository
 from app.modules.automation.runtime import StaticAutomationSettings
 from app.modules.automation.email import (
     EmailService, EmailDeliveryFailure, EmailDeliveryUnknown, EmailRecipientsRefused,
 )
-from app.modules.reports.generation.email import EmailReport
 from tests.automation_fixtures import complete_report, NOW, STAMP
 
 
@@ -44,7 +44,6 @@ def smtp_service(monkeypatch, responses, *, quit_error=False):
             return result
 
     monkeypatch.setattr("app.modules.automation.email.smtplib.SMTP", SMTP)
-    monkeypatch.setattr("app.modules.reports.pdf.PdfService.render_email", lambda self, path, **kwargs: EmailReport("<h1>日报</h1>", {}))
     configured = replace(settings, smtp_enabled=True, smtp_host="smtp.example.com",
                          smtp_from_email="report@example.com", smtp_username="", smtp_use_tls=False,
                          smtp_use_ssl=False)
@@ -230,13 +229,16 @@ def test_corrupted_html_is_stopped_before_submitting_any_email(workflow):
     assert record['status'] == 'retry_wait' and '尚未提交 SMTP' in record['last_error']
 
 
-def test_success_then_database_failure_is_not_automatically_resent(workflow, monkeypatch, caplog):
+def test_success_then_database_failure_is_not_automatically_resent(workflow, postgres_state, monkeypatch, caplog):
     caplog.set_level(logging.INFO, logger='app.services.automation_service')
     repository, service, report_id = ready(workflow)
-    service.delivery.email_service = SimpleNamespace(send=lambda job, *args, **kwargs: job["message_id"])
-    monkeypatch.setattr(repository.deliveries, "mark_delivery_sent", lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("disk failure")))
-    with pytest.raises(RuntimeError, match="disk failure"):
+    email, configured, sent = smtp_service(monkeypatch, [{}])
+    service.delivery.email_service = email
+    service.delivery.runtime = StaticAutomationSettings(configured)
+    with (reject_write(postgres_state, 'email_deliveries', when="NEW.status='sent'"),
+          pytest.raises(OperationalError, match="secret-detail")):
         service.delivery.process_next_email(NOW)
+    assert len(sent) == 1
     assert not any(getattr(record, 'operations_fields', {}).get('error_code') == 'SMTP_ACCEPTED'
                    for record in caplog.records)
     assert repository.deliveries.delivery_for_report(report_id)["status"] == "sending"
@@ -299,11 +301,10 @@ def test_concurrent_manual_retries_claim_failed_delivery_once(workflow):
     assert sorted(results) == [False, True]
 
 
-def test_delivery_and_run_status_commit_atomically(workflow, monkeypatch):
+def test_delivery_and_run_status_commit_atomically(workflow, postgres_state):
     repository, _, report_id = ready(workflow)
     record = repository.deliveries.claim_delivery(STAMP)
-    monkeypatch.setattr(delivery_repository, "update_run", lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("run write failed")))
-    with pytest.raises(RuntimeError, match="run write failed"):
+    with reject_write(postgres_state, 'scheduled_report_runs'), pytest.raises(OperationalError, match="secret-detail"):
         repository.deliveries.mark_delivery_sent(record, message_id=record["message_id"], now=STAMP)
     assert repository.deliveries.delivery_for_report(report_id)["status"] == "sending"
 

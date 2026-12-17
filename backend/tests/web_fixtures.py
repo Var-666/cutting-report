@@ -86,6 +86,12 @@ def request_for(app: FastAPI, *, path="/", method="GET", params=(), headers=None
     return request
 
 
+def line_request(state, line_id: str = 'Cutter01') -> Request:
+    app = FastAPI()
+    install_runtime(app, state)
+    return request_for(app, headers={'X-Production-Line': line_id}, request_id='test-hot-database')
+
+
 def cutting_request(device: DeviceRuntime, *, request_id="test") -> Request:
     app = embedded_app(device.settings)
     line_id = device.settings.device_id

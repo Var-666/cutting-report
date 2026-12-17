@@ -1,16 +1,15 @@
 """New leadership and equipment reports must read current production data."""
-from dataclasses import replace
 from datetime import date, datetime
 from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
 
-from app.models.domain import AnalysisResult, EquipmentRecord, QueryBundle, SummaryBaseRecord
+from app.models.domain import AnalysisResult
 from app.modules.reports.charts import ChartService
 from app.modules.energy.periods import EnergyPeriodService
 from app.modules.cutting.leadership import LeadershipReportService
-from app.modules.cutting.service import EquipmentQueryResult, QueryService
+from app.modules.cutting.service import QueryService
 from app.modules.cutting.range_reports import RangeReportService
 from app.modules.reports.generation.equipment import prepare_report as equipment_report
 from app.modules.reports.generation.leadership import prepare_report as leadership_report
@@ -33,28 +32,27 @@ def job(kind, interval):
 
 
 @pytest.mark.parametrize('interval', [False, True])
-def test_leadership_export_refreshes_both_period_and_month_trend(tmp_path, monkeypatch, interval):
+def test_leadership_export_refreshes_both_period_and_month_trend(tmp_path, interval):
     cfg = cutting_settings(project_root=tmp_path, data_source_mode='sqlserver', report_data_cache_seconds=600,
         leadership_report_cache_seconds=600)
-    query = QueryService(cfg)
-    ranges = RangeReportService(cfg, query, None, None)
-    leader = LeadershipReportService(cfg)
     current_count = 2
-    summary = SummaryBaseRecord('task', 'P1', None, 'S1', 'A.gen', Decimal('10'), Decimal('1'), Decimal('60'),
-        datetime(2026, 11, 16, 8), production_date=DAY)
-    monkeypatch.setattr(query, '_sqlserver_summary_data', lambda filters: QueryBundle(
-        [replace(summary, task_id=f'task-{i}') for i in range(current_count)], [], []))
-    monkeypatch.setattr(query.repository, 'cutting_closing_totals', lambda start, end: [{
-        'bucket_start': datetime.combine(DAY, datetime.min.time()), 'task_count': current_count, 'cut_length_m': current_count * 10,
-        'groove_length_m': current_count, 'work_time_seconds': current_count * 60,
-    }])
-    def monthly(month):
+
+    def fetch(sql, parameters):
+        if len(parameters) == 7:
+            return [dict(task_id=f'task-{i}', production_date=DAY, production_time=datetime(2026, 11, 16, 8),
+                         cut_length=10, groove_length=1, work_time=60) for i in range(current_count)]
+        return [dict(bucket_start=datetime.combine(DAY, datetime.min.time()), task_count=current_count,
+                     cut_length_m=current_count * 10, groove_length_m=current_count, work_time_seconds=current_count * 60)]
+
+    def monthly(sql, parameters):
         total = dict(task_count=current_count, cut_length_m=Decimal(current_count * 10),
-            groove_length_m=Decimal(current_count), work_time_seconds=current_count * 60)
-        result = leader._demo_data(month)
-        record = replace(result.current_month_total, **total)
-        return replace(result, current_month_total=record, monthly_records=[record], twelve_month_total=record)
-    monkeypatch.setattr(leader, '_fetch_uncached', monthly)
+                     groove_length_m=Decimal(current_count), work_time_seconds=current_count * 60)
+        return [[dict(total, period_start=DAY, remark_count=0)], [dict(total, period_start=DAY.replace(day=1), project_name='P1')]]
+
+    client = SimpleNamespace(fetch_all=fetch, fetch_result_sets=monthly)
+    query = QueryService(cfg, client=client)
+    ranges = RangeReportService(cfg, query, None, None)
+    leader = LeadershipReportService(cfg, client=client)
     assert ranges.leadership(DAY, DAY).current_month_total.task_count == 2
     assert leader.fetch(DAY).current_month_total.task_count == 2
     current_count = 8
@@ -68,26 +66,27 @@ def test_leadership_export_refreshes_both_period_and_month_trend(tmp_path, monke
 
 
 @pytest.mark.parametrize('interval', [False, True])
-def test_equipment_export_refreshes_task_rows_and_month_counts(tmp_path, monkeypatch, interval):
+def test_equipment_export_refreshes_task_rows_and_month_counts(tmp_path, interval):
     cfg = cutting_settings(project_root=tmp_path, data_source_mode='sqlserver', report_data_cache_seconds=600)
-    query = QueryService(cfg)
+    current_count = 2
+    metric_calls = []
+
+    def fetch(sql, parameters):
+        if len(parameters) == 7:
+            return [dict(task_id=f'task-{i}', production_date=DAY, equipment_id=cfg.report_machine_no,
+                         production_time=datetime(2026, 11, 16, 8), cut_length=10, work_time=60,
+                         source_updated_at=datetime(2026, 11, 16, 10)) for i in range(current_count)]
+        if isinstance(parameters[1], datetime):
+            return [dict(bucket_start=datetime.combine(DAY, datetime.min.time()), task_count=current_count,
+                         cut_length_m=current_count * 10, groove_length_m=0, work_time_seconds=current_count * 60)]
+        metric_calls.append(parameters[1:])
+        return [dict(report_date=DAY, equipment_id=cfg.report_machine_no,
+                     task_count=current_count, work_time_seconds=current_count * 60)]
+
+    query = QueryService(cfg, client=SimpleNamespace(fetch_all=fetch))
     repository = SimpleNamespace(list_month=lambda *a: [])
     energy = EnergyPeriodService(cfg, repository, query_service=query, clock=lambda: datetime(2026, 11, 17, 12))
     ranges = RangeReportService(cfg, query, None, energy)
-    current_count = 2
-    record = EquipmentRecord('task', cfg.energy_report_equipment_ids[0], 'P1', None, 'S1', Decimal('10'), Decimal('60'),
-        None, None, production_time=datetime(2026, 11, 16, 8), production_date=DAY)
-    monkeypatch.setattr(query, '_sqlserver_equipment_data', lambda filters: EquipmentQueryResult(
-        [replace(record, task_id=f'task-{i}') for i in range(current_count)], datetime(2026, 11, 16, 10)))
-    monkeypatch.setattr(query.repository, 'cutting_closing_totals', lambda start, end: [{
-        'bucket_start': datetime.combine(DAY, datetime.min.time()), 'task_count': current_count, 'cut_length_m': current_count * 10,
-        'groove_length_m': 0, 'work_time_seconds': current_count * 60,
-    }])
-    metric_calls = []
-    def metrics(start, end):
-        metric_calls.append((start, end))
-        return {DAY.isoformat(): dict(task_count=current_count, work_time_seconds=current_count * 60)}
-    monkeypatch.setattr(query, '_fetch_equipment_range_metrics_uncached', metrics)
     assert ranges.equipment_tasks(DAY, DAY)[1]['summary']['task_count'] == 2
     if interval:
         assert energy.get_monthly_range(date(2025, 12, 1), date(2026, 11, 30))['total_task_count'] == 2

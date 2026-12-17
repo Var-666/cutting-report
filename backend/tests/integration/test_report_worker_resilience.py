@@ -136,17 +136,6 @@ def test_health_is_degraded_when_background_thread_stopped(stopped):
     assert response["data"]["workers"][stopped] is False
 
 
-class IdleMetadata:
-    def queue_observation(self):
-        return {"queued_count": 0, "oldest_queued_at": None, "running_count": 0}
-
-    def recover_interrupted_jobs(self):
-        pass
-
-    def claim_next_job(self, now):
-        return None
-
-
 @pytest.mark.parametrize("phase", ["recovery", "schedule"])
 def test_slow_scheduler_preparation_cannot_starve_email(phase):
     blocked, release, emailed = (Event() for _ in range(3))
@@ -227,8 +216,8 @@ def test_email_consumer_recovers_after_one_claim_error():
             recovered.set()
             return False
 
-    worker = automation_process(replace(settings, worker_poll_seconds=0.01), Automation())
-    worker.runtime.automation.deliveries.recover_interrupted_deliveries = lambda: reconciliations.append(True)
+    worker = automation_process(replace(settings, worker_poll_seconds=0.01), Automation(),
+                                recover=lambda: reconciliations.append(True))
     try:
         worker.start()
         assert recovered.wait(1), "one outbox fault must not permanently stop delivery"

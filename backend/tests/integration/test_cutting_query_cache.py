@@ -7,7 +7,7 @@ from app.models.domain import ReportFilter
 
 
 from tests.cutting_query_cache_fixtures import CACHE_KINDS
-from tests.cutting_query_cache_fixtures import _cache_result
+from tests.cutting_query_cache_fixtures import cache_rows
 from tests.cutting_query_cache_fixtures import _service
 
 
@@ -19,11 +19,11 @@ def test_query_cache_expiry_and_force_refresh_keep_the_latest_result(tmp_path, m
     monkeypatch.setattr("app.modules.reports.query_cache.monotonic", lambda: clock[0])
     calls = []
 
-    def load(filters):
-        calls.append(filters)
-        return _cache_result(kind, len(calls))
+    def load(sql, parameters):
+        calls.append(parameters)
+        return cache_rows(parameters, len(calls))
 
-    monkeypatch.setattr(service, f"_sqlserver_{kind}_data", load)
+    monkeypatch.setattr(service.repository.client, "fetch_all", load)
     read = getattr(service, f"fetch_{kind}_data")
     filters = ReportFilter(report_date=date(2026, 8, 25))
     first = read(filters)
@@ -45,11 +45,11 @@ def test_zero_ttl_keeps_queries_uncached(tmp_path, monkeypatch, kind):
     service.settings = replace(service.settings, report_data_cache_seconds=0)
     calls = []
 
-    def load(filters):
-        calls.append(filters)
-        return _cache_result(kind, len(calls))
+    def load(sql, parameters):
+        calls.append(parameters)
+        return cache_rows(parameters, len(calls))
 
-    monkeypatch.setattr(service, f"_sqlserver_{kind}_data", load)
+    monkeypatch.setattr(service.repository.client, "fetch_all", load)
     read = getattr(service, f"fetch_{kind}_data")
     filters = ReportFilter(report_date=date(2026, 8, 25))
     assert read(filters) is not read(filters)
@@ -63,11 +63,11 @@ def test_cache_keys_isolate_date_ranges_projects_and_ships(tmp_path, monkeypatch
     service = _service(tmp_path)
     calls = []
 
-    def load(filters):
-        calls.append(filters)
-        return _cache_result(kind, len(calls))
+    def load(sql, parameters):
+        calls.append(parameters)
+        return cache_rows(parameters, len(calls))
 
-    monkeypatch.setattr(service, f"_sqlserver_{kind}_data", load)
+    monkeypatch.setattr(service.repository.client, "fetch_all", load)
     read = getattr(service, f"fetch_{kind}_data")
     day = date(2026, 8, 25)
     filters = [ReportFilter(report_date=day),
@@ -110,14 +110,14 @@ def test_concurrent_reads_share_the_query_already_started(tmp_path, monkeypatch,
 
     cache._query_locks[index] = ObservedLock()
 
-    def load(_filters):
+    def load(sql, parameters):
         calls.append(len(calls) + 1)
         if len(calls) == 1:
             entered.set()
             assert release.wait(5)
-        return _cache_result(kind, len(calls))
+        return cache_rows(parameters, len(calls))
 
-    monkeypatch.setattr(service, f"_sqlserver_{kind}_data", load)
+    monkeypatch.setattr(service.repository.client, "fetch_all", load)
     read = getattr(service, f"fetch_{kind}_data")
     with ThreadPoolExecutor(max_workers=2) as pool:
         first = pool.submit(read, filters)
@@ -139,13 +139,13 @@ def test_failed_refresh_does_not_replace_good_data_and_can_retry(tmp_path, monke
     service = _service(tmp_path)
     calls = []
 
-    def load(_filters):
+    def load(sql, parameters):
         calls.append(len(calls) + 1)
         if len(calls) == 2:
             raise OSError("temporary query failure")
-        return _cache_result(kind, len(calls))
+        return cache_rows(parameters, len(calls))
 
-    monkeypatch.setattr(service, f"_sqlserver_{kind}_data", load)
+    monkeypatch.setattr(service.repository.client, "fetch_all", load)
     read = getattr(service, f"fetch_{kind}_data")
     filters = ReportFilter(report_date=date(2026, 8, 25))
     first = read(filters)
@@ -160,8 +160,7 @@ def test_failed_refresh_does_not_replace_good_data_and_can_retry(tmp_path, monke
 
 def test_equipment_and_bundle_caches_keep_independent_capacities(tmp_path, monkeypatch):
     service = _service(tmp_path)
-    for kind in CACHE_KINDS:
-        monkeypatch.setattr(service, f"_sqlserver_{kind}_data", lambda _filters, kind=kind: _cache_result(kind, 1))
+    monkeypatch.setattr(service.repository.client, "fetch_all", lambda sql, params: cache_rows(params, 1))
     filters = ReportFilter(report_date=date(2026, 8, 25))
     summary = service.fetch_summary_data(filters)
     workshop = service.fetch_workshop_data(filters)

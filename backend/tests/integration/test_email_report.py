@@ -380,13 +380,15 @@ def test_archived_report_becomes_pdf_page_email(tmp_path, report_type, empty, wi
 
 
 def test_pdf_page_conversion_failure_releases_capacity_and_removes_temporary_pdf(tmp_path, monkeypatch):
+    from playwright.sync_api import Page
     temporary_pdfs = []
 
-    def invalid_pdf(source, target):
+    def invalid_pdf(self, *, path, **kwargs):
+        target = Path(path)
         target.write_bytes(b"not a PDF")
         temporary_pdfs.append(target)
 
-    monkeypatch.setattr(PdfService, "_render_with_playwright", invalid_pdf)
+    monkeypatch.setattr(Page, "pdf", invalid_pdf)
     path = tmp_path / "report.html"
     path.write_text("<h1>original report</h1>")
     service = PdfService(max_waiters=0)

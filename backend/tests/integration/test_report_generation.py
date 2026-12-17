@@ -1,5 +1,5 @@
 """Protect deterministic report payloads and task transitions across P03."""
-from copy import deepcopy
+from app.database.postgres import PostgresDatabase
 from datetime import date
 
 import pytest
@@ -8,11 +8,9 @@ from app.modules.reports.analysis.common import generate_data_version
 from app.models.domain import ReportFilter
 from app.modules.reports.generation.workshop import prepare_report
 from tests.analysis_fakes import model_analysis
-from tests.integration.test_pipeline_ai_isolation import pipeline_job
+from tests.report_pipeline_fixtures import pipeline_job, rendered_reports
 
 
-SCENARIOS = [(kind, interval) for kind in ('leadership', 'workshop', 'equipment')
-             for interval in (False, True)]
 EXPECTED_REPORTS = {('leadership', False): 'aebde5a1165b21a18401b4d67fe21c96ea4470b53ccdf55ccb83aa0c1e1d031d',
  ('leadership', True): '4c12649bb3291777d11e2246671a847620ded5b84550494f094a0acd3c5c3ed7',
  ('workshop', False): '9662574de5a01189400f8731d25c502d1e4fae59eebebc1b3885498f170ed6bb',
@@ -30,36 +28,41 @@ def business_payload(value):
     return value
 
 
-def generate_report_case(state_database, directory, report_type, interval):
-    pipeline, job = pipeline_job(state_database, directory, report_type, interval)
+@pytest.mark.parametrize(('report_type', 'interval'), EXPECTED_REPORTS)
+def test_report_payload_and_transitions_are_unchanged(state_database, postgres_state, tmp_path, report_type, interval):
+    pipeline, job = pipeline_job(state_database, tmp_path, report_type, interval)
     pipeline.analysis_service.llm.analyze_context = model_analysis
-    captured, transitions = [], []
-    original_render, original_status = pipeline.report_service.render, pipeline.metadata.update_status
-
-    def render(*, report, **kwargs):
-        captured.append(deepcopy(report))
-        return original_render(report=report, **kwargs)
-
-    def update_status(report_id, status, message, **kwargs):
-        transitions.append((status, message, kwargs))
-        return original_status(report_id, status, message, **kwargs)
-
-    pipeline.report_service.render = render
-    pipeline.metadata.update_status = update_status
-    # The report's closure windows are anchored to the job submission time.
-    pipeline.run({**job, 'created_at': '2026-09-10T10:00:00+08:00'})
+    captured = rendered_reports(pipeline)
+    with PostgresDatabase(postgres_state[2]) as owner:
+        with owner.connect() as connection:
+            connection.execute("""
+                CREATE TABLE report_transitions (
+                    id bigint GENERATED ALWAYS AS IDENTITY, status text, message text, ai_status text);
+                GRANT INSERT ON report_transitions TO cutting_app;
+                CREATE FUNCTION record_transition() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN
+                    INSERT INTO report_transitions (status, message, ai_status)
+                    VALUES (NEW.status, NEW.stage_message, NEW.ai_status);
+                    RETURN NEW;
+                END $$;
+                CREATE TRIGGER record_transition AFTER UPDATE OF status ON report_jobs
+                FOR EACH ROW WHEN (NEW.status <> 'completed') EXECUTE FUNCTION record_transition()
+            """, prepare=False)
+        # The report's closure windows are anchored to the job submission time.
+        pipeline.run({**job, 'created_at': '2026-09-10T10:00:00+08:00'})
+        with owner.connect() as connection:
+            transitions = [
+                (row['status'], row['message'], {'ai_status': row['ai_status']} if row['status'] == 'rendering' else {})
+                for row in connection.execute('SELECT * FROM report_transitions ORDER BY id')
+            ]
     completed = pipeline.metadata.get_job(job['report_id'])
     assert completed['status'] == 'completed'
     assert (pipeline.settings.reports_dir / completed['relative_path']).is_file()
-    return generate_data_version(business_payload({
+    actual = generate_data_version(business_payload({
         'report': captured[0], 'transitions': transitions,
         'task_count': completed['task_count'], 'ai_status': completed['ai_status'],
     }))
-
-
-@pytest.mark.parametrize(('report_type', 'interval'), SCENARIOS)
-def test_report_payload_and_transitions_are_unchanged(state_database, tmp_path, report_type, interval):
-    assert generate_report_case(state_database, tmp_path, report_type, interval) == EXPECTED_REPORTS[(report_type, interval)]
+    assert actual == EXPECTED_REPORTS[(report_type, interval)]
 
 
 def test_persisted_job_without_template_compares_raw_equipment_counts_on_calendar_dates(state_database, tmp_path):

@@ -10,7 +10,7 @@ from app.database.coordination import CONSUMER_LEASE, CoordinationRepository
 from app.database.pdm_catalog import PostgresPdmCatalogRepository
 from app.database.sqlserver import SqlServerClient, SqlServerConfigurationError
 from app.models.configuration_contracts import ReportCacheConfiguration
-from tests.integration.test_pdm_catalog_snapshots import CUTTING_API, INCREMENT_API, catalog_app, incremental_update
+from tests.pdm_catalog_fixtures import CUTTING_API, INCREMENT_API, catalog_app, incremental_update
 
 
 def mark_worker_ready(postgres_state):

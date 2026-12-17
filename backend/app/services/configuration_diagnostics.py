@@ -17,7 +17,6 @@ from app.runtime.configuration_runtime import ConfigurationRuntime
 
 CATEGORIES = ["基础运行配置", "数据库连接配置", "设备及产线配置", "AI 模型配置",
               "报表与后台任务配置", "自动化及 SMTP 配置", "告警与数据保留配置", "文件服务配置", "PostgreSQL 应用状态库"]
-HOT_FIELDS = {item[0] for item in HOT_SETTINGS.values()}
 SOURCE_LABELS = {"default": "程序默认值", "process": "进程环境变量", ".env": ".env",
                  "data/settings.env": "data/settings.env（管理页面保存）", "runtime": "运行时更新",
                  "postgresql": "PostgreSQL 已核验业务配置", "derived": "运行配置推导"}

@@ -28,9 +28,12 @@ CLASSES={'scheduler':SchedulerProcess,'worker':WorkerProcess,'automation':Automa
 @pytest.mark.parametrize('role', ['scheduler', 'automation'])
 def test_diagnostic_failure_does_not_block_role_heartbeat(postgres_state, monkeypatch, role):
     process = fixture_process(CLASSES[role], postgres_state[1])
+    from types import SimpleNamespace
+
     def unavailable(*args):
         raise RuntimeError('diagnostics unavailable')
-    monkeypatch.setattr(process.runtime.configuration_diagnostics, 'observed', unavailable)
+
+    monkeypatch.setattr('app.services.configuration_diagnostics.re', SimpleNamespace(fullmatch=unavailable))
     try:
         process.start()
         status = process.repository.worker_status(role)
@@ -69,28 +72,27 @@ def test_scheduler_only_enqueues_consumer_only_executes_and_old_source_never_ref
     cfg=state_settings(configuration(tmp_path,real=True,welding=True),postgres_state)
     scheduler=fixture_process(SchedulerProcess, cfg);consumer=fixture_process(WorkerProcess, cfg)
     try:
-        # Source execution doubles must never be called by scheduler.
-        for line in scheduler.runtime.database_runtime.current_context.lines.values():
-            if line.background:
-                monkeypatch.setattr(line.background,'handle_background',lambda *a:pytest.fail('scheduler executed business'))
+        from tests.postgres_consumer_fixtures import record_cutting_reads
+        reads = record_cutting_reads(monkeypatch)
+        monkeypatch.setattr('mysql.connector.pooling.MySQLConnectionPool',
+                            lambda **kwargs: pytest.fail('unexpected welding query'))
         scheduler.owner=scheduler.repository.acquire('scheduler',ttl=30)
         with scheduler.scope():schedule_round(scheduler)
         assert scheduler.repository.task_counts()['pending']>0
+        assert not reads
         assert not hasattr(scheduler,'operations') and not hasattr(consumer,'_schedule')
         consumer.owner=consumer.repository.acquire('worker:consumer',ttl=30)
-        before=consumer.repository.task_counts()
-        task=consumer.repository.claim_task(consumer.owner,analysis=False)
-        line=consumer.runtime.database_runtime.current_context.lines[task['device_id']]
-        seen=[]
-        monkeypatch.setattr(line.background,'handle_background',lambda kind,payload:seen.append(kind))
-        with consumer.scope():consumer._execute(task);consumer._flush_completions()
-        assert seen==[task['kind']]
         with consumer.repository.connect() as connection:
-            assert connection.execute("SELECT count(*) FROM background_tasks").fetchone()['count']==sum(before.values())
+            connection.execute("DELETE FROM background_tasks WHERE kind<>'current_refresh' OR device_id<>'Cutter01'")
+        task=consumer.repository.claim_task(consumer.owner,analysis=False)
+        assert task['kind'] == 'current_refresh'
+        with consumer.scope():consumer._execute(task);consumer._flush_completions()
+        assert reads and all(identity.line_id == 'Cutter01' for identity, _ in reads)
+        assert consumer.repository.task_counts() == {'completed': 1}
         provider=consumer.runtime.database_runtime.current_context.lines['welding'].report_provider
-        monkeypatch.setattr(provider,'refresh_summary',lambda *a,**kw:pytest.fail('stale source refreshed'))
+        payload = {**provider.refresh_plan()[0][0], 'source_fingerprint': 'old-source'}
         with pytest.raises(RuntimeError, match='来源'):
-            handle_task(consumer, dict(kind='report_snapshot_refresh',device_id='welding',payload={'source_fingerprint':'old-source'}))
+            handle_task(consumer, dict(kind='report_snapshot_refresh',device_id='welding',payload=payload, created_at=task['created_at']))
     finally:scheduler.stop();consumer.stop()
 
 
@@ -147,13 +149,17 @@ def test_consumer_callback_and_automation_reconciliation_share_one_outbox(postgr
             with automation.scope(), automation.runtime.configuration_runtime.operation():automation.automation_service.reconcile_runs(NOW)
         with ThreadPoolExecutor(max_workers=2) as pool:
             list(pool.map(lambda f:f(),[callback,reconcile]))
-        sends=[]
-        monkeypatch.setattr(automation.runtime.email_service,'send',lambda *a,**kw:sends.append(1) or 'message-id')
-        automation.runtime.configuration_writer.repository.update({'smtp_enabled':True, 'smtp_host':'isolated.invalid', 'smtp_from_email':'fixture@example.invalid'}, updated_by='test-user')
+        from contextlib import nullcontext
+        from types import SimpleNamespace
+        sends = []
+        smtp = SimpleNamespace(send_message=lambda message: sends.append(message))
+        monkeypatch.setattr('smtplib.SMTP', lambda *args, **kwargs: nullcontext(smtp))
+        automation.runtime.configuration_writer.repository.update({'smtp_enabled':True, 'smtp_use_tls':False, 'smtp_host':'isolated.invalid', 'smtp_from_email':'fixture@example.invalid'}, updated_by='test-user')
         with automation.scope(), automation.runtime.configuration_runtime.operation():
             assert automation.automation_service.delivery.process_next_email(NOW)
             assert not automation.automation_service.delivery.process_next_email(NOW)
-        assert sends==[1] and auto.get_run(run['run_id'])['status']=='sent'
+        assert len(sends) == 1 and sends[0]['To'] == 'test@example.test'
+        assert auto.get_run(run['run_id'])['status']=='sent'
         with auto.connect() as connection:assert connection.execute('SELECT count(*) FROM email_deliveries').fetchone()['count']==1
     finally:consumer.stop();automation.stop()
 
@@ -187,8 +193,7 @@ def test_role_diagnostics_include_all_snapshots_and_public_health_never_leaks_fi
 
 
 @pytest.mark.parametrize("updates", [{"REPORT_BACKGROUND_REFRESH_SECONDS": 60}, {"LLM_MODEL": "hot-model"}])
-def test_consumer_owns_energy_recovery_and_hot_rebuild_keeps_inflight_claim(postgres_state,tmp_path,monkeypatch,updates):
-    from app.runtime.database import database_context
+def test_consumer_owns_energy_recovery_and_hot_rebuild_keeps_inflight_claim(postgres_state,tmp_path,updates):
     cfg=state_settings(configuration(tmp_path,real=True,energy_api_username="fixture",energy_api_password="offline-test"),postgres_state)
     consumer=fixture_process(WorkerProcess, cfg, clock=count(0,10).__next__);scheduler=fixture_process(SchedulerProcess, cfg)
     consumer.owner=consumer.repository.acquire('worker:consumer',ttl=30)
@@ -212,7 +217,9 @@ def test_consumer_owns_energy_recovery_and_hot_rebuild_keeps_inflight_claim(post
         with consumer.scope(), consumer.runtime.configuration_runtime.operation():consumer._initialize_lines()
         assert new._pending_finish is None
         snapshot=scheduler.runtime.database_runtime.current_context.lines['Cutter01'].cutting().energy_history_worker
-        monkeypatch.setattr(snapshot,'flush_pending_finish',lambda:pytest.fail('scheduler flushed execution result'))
+        pending = (claim, new._now(), new._now(), None)
+        snapshot._pending_finish = pending
         scheduler.owner=scheduler.repository.acquire('scheduler',ttl=30)
         with scheduler.scope():schedule_round(scheduler)
+        assert snapshot._pending_finish is pending
     finally:consumer.stop();scheduler.stop()

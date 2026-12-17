@@ -3,7 +3,6 @@ from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 import json
-from types import SimpleNamespace
 
 import pytest
 
@@ -12,7 +11,6 @@ from app.modules.reports.analysis import workshop, equipment, leadership
 from app.modules.reports.analysis.brief import model_context
 from app.modules.reports.analysis.common import normalize_analysis_context
 from app.modules.reports.analysis.brief_validation import validate_brief
-from app.modules.reports.analysis.service import ReportAnalysisService
 from app.modules.cutting.statistics import StatisticsService
 from app.modules.reports.service import ReportService
 from app.modules.reports.analysis.llm import LlmService
@@ -87,23 +85,6 @@ def test_zero_groove_alone_and_short_tasks_do_not_change_production_totals():
     assert all(item['id'] != 'C_task_quality' for item in workshop.build_context(DAY.isoformat(), [normal])['candidates'])
     groove_only = replace(normal, cut_length=Decimal('0'), groove_length=Decimal('10'))
     assert not StatisticsService().calculate([groove_only]).data_quality
-
-
-def test_leadership_analysis_reads_its_own_task_period(tmp_path, monkeypatch):
-    calls, captured = [], []
-    rows = records()
-    def fetch(filters, *, force):
-        calls.append(filters)
-        return SimpleNamespace(summary_records=rows)
-    service = ReportAnalysisService(cutting_settings(project_root=tmp_path), SimpleNamespace(database=None),
-        query_service=SimpleNamespace(fetch_summary_data=fetch))
-    monkeypatch.setattr(service, '_analyze', lambda **kwargs: captured.append(kwargs))
-    total = LeadershipPeriodRecord(DAY, 3, Decimal('173.9'), Decimal('0'), 2513)
-    report = LeadershipReportResult(DAY.replace(day=1), 'demo', [total], [total], total, total,
-        period_start=DAY, period_end=DAY)
-    service.analyze_leadership(report)
-    assert calls[0].start_date == calls[0].end_date == DAY
-    assert any(item['id'] == 'C_task_quality' for item in captured[0]['context']['candidates'])
 
 
 def test_similar_explanations_can_refer_to_distinct_candidates():

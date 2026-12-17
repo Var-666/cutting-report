@@ -12,7 +12,7 @@ import pytest
 
 from app.api import auth, workloads
 from app.config import Settings
-from app.database import users as workshop
+import hashlib
 from app.database.sessions import SessionRepository
 from app.database.users import UserRepository
 from tests.web_fixtures import app
@@ -51,7 +51,7 @@ def test_eight_expensive_authentications_leave_local_and_cached_hr_business_requ
     release, all_entered = Event(), Event()
     lock = Lock()
     calls = 0
-    original_verify = workshop.verify_password
+    original_verify = hashlib.pbkdf2_hmac
     original_fetch = source.fetch_all
 
     def block(operation, *args):
@@ -64,7 +64,7 @@ def test_eight_expensive_authentications_leave_local_and_cached_hr_business_requ
         return operation(*args)
 
     if blocking_kind == 'password':
-        monkeypatch.setattr(workshop, 'verify_password', lambda *args: block(original_verify, *args))
+        monkeypatch.setattr(hashlib, 'pbkdf2_hmac', lambda *args: block(original_verify, *args))
         slow_path, slow_payload = '/api/v1/auth/login', {'username': 'local-admin', 'password': 'test-password'}
     else:
         monkeypatch.setattr(source, 'fetch_all', lambda *args: block(original_fetch, *args))
@@ -209,15 +209,15 @@ def test_bootstrap_and_local_account_hashing_use_authentication_capacity_and_kee
         request.state.request_id = 'isolated-auth-test'
         return await call_next(request)
 
-    original_hash = workshop.hash_password
+    original_hash = hashlib.pbkdf2_hmac
     hashes = []
 
-    def hash_password(password):
+    def derive(algorithm, password, *args):
         assert isolated.state.workloads['authentication']._threads.borrowed_tokens == 1
-        hashes.append(password)
-        return original_hash(password)
+        hashes.append(password.decode())
+        return original_hash(algorithm, password, *args)
 
-    monkeypatch.setattr(workshop, 'hash_password', hash_password)
+    monkeypatch.setattr(hashlib, 'pbkdf2_hmac', derive)
     with TestClient(isolated) as client:
         response = client.post('/api/v1/auth/bootstrap', json={
             'username': 'local-admin', 'display_name': '管理员', 'password': 'admin-password',

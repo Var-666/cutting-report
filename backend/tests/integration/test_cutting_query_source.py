@@ -2,10 +2,9 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 import pytest
 from app.models.domain import ReportFilter
-from app.modules.cutting.service import EquipmentQueryResult
 
 
-from tests.cutting_query_cache_fixtures import _equipment_result
+from tests.cutting_query_cache_fixtures import cache_rows
 from tests.cutting_query_cache_fixtures import _service
 
 
@@ -69,12 +68,12 @@ def test_equipment_query_reuses_same_date_and_force_refreshes(
     service = _service(tmp_path)
     calls = 0
 
-    def fetch(_filters: ReportFilter) -> EquipmentQueryResult:
+    def fetch(sql, parameters):
         nonlocal calls
         calls += 1
-        return _equipment_result(f"task-{calls}")
+        return cache_rows(parameters, calls)
 
-    monkeypatch.setattr(service, "_sqlserver_equipment_data", fetch)
+    monkeypatch.setattr(service.repository.client, "fetch_all", fetch)
     filters = ReportFilter(report_date=date(2026, 8, 25))
 
     first = service.fetch_equipment_data(filters)
@@ -92,12 +91,12 @@ def test_latest_date_query_is_shared_and_can_be_refreshed(
     service = _service(tmp_path)
     calls = 0
 
-    def fetch(_on_or_before: date) -> date:
+    def fetch(sql, parameters):
         nonlocal calls
         calls += 1
-        return date(2026, 8, 24 + calls)
+        return [dict(latest_date=date(2026, 8, 24 + calls))]
 
-    monkeypatch.setattr(service, "_latest_production_date_uncached", fetch)
+    monkeypatch.setattr(service.repository.client, "fetch_all", fetch)
     selected = date(2026, 8, 25)
 
     assert service.latest_production_date(selected) == date(2026, 8, 25)
@@ -191,11 +190,7 @@ def test_equipment_cache_and_query_locks_are_bounded(
     tmp_path: Path, monkeypatch
 ) -> None:
     service = _service(tmp_path)
-    monkeypatch.setattr(
-        service,
-        "_sqlserver_equipment_data",
-        lambda _filters: EquipmentQueryResult([]),
-    )
+    monkeypatch.setattr(service.repository.client, "fetch_all", lambda *_: [])
 
     for offset in range(140):
         service.fetch_equipment_data(ReportFilter(report_date=date(2025, 1, 1)))

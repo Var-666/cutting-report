@@ -42,6 +42,10 @@ include = ["app/**/*.py", "app/**/*.pyi"]
 select = ["E722", "BLE001", "S110", "S112", "SIM", "TID251"]
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
+"app.config.settings".msg = "Use request_settings or inject the active settings snapshot."
+"app.services.process_lock".msg = "Use app.core.process_lock."
+"app.services.report_deadline".msg = "Use app.core.report_deadline."
+"app.services.request_cancellation".msg = "Use app.core.request_cancellation."
 "app.database.workshop".msg = "Use app.modules.cutting.workshop_repository."
 
 [tool.pyright]

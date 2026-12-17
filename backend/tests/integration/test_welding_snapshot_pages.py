@@ -17,7 +17,6 @@ from app.modules.welding.service import (
     WeldingService,
     WorkpieceSnapshotChanged,
 )
-from tests.unit.test_welding_statistics_cache import aggregate_groups as aggregate_groups
 from tests.welding_snapshot_fixtures import configured as configured
 from tests.welding_snapshot_fixtures import (
     query,

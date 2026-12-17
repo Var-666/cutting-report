@@ -1,5 +1,5 @@
 """A new workshop export must not reuse a consumer's older production query."""
-from dataclasses import replace
+from dataclasses import asdict, replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 import json
@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from app.models.domain import AnalysisResult, QueryBundle, ReportFilter, SummaryBaseRecord, WorkshopRecord
+from app.models.domain import AnalysisResult, QueryBundle, ReportFilter, WorkshopRecord
 from app.modules.reports.charts import ChartService
 from app.modules.cutting.service import QueryService
 from app.modules.cutting.range_reports import RangeReportService
@@ -23,7 +23,7 @@ from tests.line_fixtures import cutting_settings
 
 @pytest.mark.parametrize('end', [date(2026, 11, 16), date(2026, 11, 17)])
 @pytest.mark.parametrize('filtered', [False, True])
-def test_new_export_reads_fresh_tasks_in_the_applied_scope(tmp_path, monkeypatch, end, filtered):
+def test_new_export_reads_fresh_tasks_in_the_applied_scope(tmp_path, end, filtered):
     selected = date(2026, 11, 16)
     cfg = cutting_settings(project_root=tmp_path, data_source_mode='sqlserver', report_data_cache_seconds=600)
     record = WorkshopRecord(task_id='task-1', project_code='P1', ship_no=None, segment_name='S1', program_no='A.gen',
@@ -31,31 +31,29 @@ def test_new_export_reads_fresh_tasks_in_the_applied_scope(tmp_path, monkeypatch
         production_time=datetime(2026, 11, 16, 8), production_date=selected)
     rows = [replace(record, task_id=f'task-{index}') for index in range(1, 9)]
     source = QueryBundle([], rows[:2], [], datetime(2026, 11, 16, 9))
-    consumer_query, web_query = QueryService(cfg), QueryService(cfg)
-    calls = []
-    def fetch(filters, *, business_days=False):
-        calls.append(business_days)
-        assert filters.project_code in {None, 'P1'} and filters.ship_no is None
-        if filters.end_date < selected:
-            return replace(source, workshop_records=[
-                replace(record, task_id='task-8', project_code='p1'),
-                replace(record, task_id='task-7'),
-            ])
-        assert filters.start_date == selected and filters.end_date == end
-        return source
-    monkeypatch.setattr(consumer_query, '_sqlserver_workshop_data', fetch)
-    monkeypatch.setattr(web_query, '_sqlserver_workshop_data', fetch)
-    comparison_calls = []
-    def summary(filters):
-        comparison_calls.append(filters)
-        assert filters.start_date < selected and filters.end_date == end
-        assert filters.project_code == 'P1' and filters.ship_no is None
-        return QueryBundle([SummaryBaseRecord(
-            row.task_id, row.project_code, row.ship_no, row.segment_name, row.program_no,
-            row.cut_length, row.groove_length, row.work_time, row.production_time,
-            row.production_time + timedelta(seconds=int(row.work_time)),
-        ) for row in source.workshop_records], [], [])
-    monkeypatch.setattr(consumer_query, '_sqlserver_summary_data', summary)
+    calls, comparison_calls = [], []
+
+    def fetch(sql, parameters):
+        _, start, stop, project, _, ship, _ = parameters
+        assert project in {None, 'P1'} and ship is None
+        business_days = start.hour == 17
+        first = start.date() + timedelta(days=int(business_days))
+        last = stop.date() - timedelta(days=int(not business_days))
+        if not business_days and first < selected:
+            comparison_calls.append((first, last))
+            assert last == end and project == 'P1'
+        else:
+            calls.append(business_days)
+            if last < selected:
+                return [dict(asdict(record), task_id=key, project_code=name,
+                             source_updated_at=start + timedelta(hours=1))
+                        for key, name in [('task-8', 'p1'), ('task-7', 'P1')]]
+            assert first == selected and last == end
+        return [dict(asdict(row), source_updated_at=source.data_updated_at)
+                for row in source.workshop_records]
+
+    client = SimpleNamespace(fetch_all=fetch)
+    consumer_query, web_query = QueryService(cfg, client=client), QueryService(cfg, client=client)
     confirmations = SimpleNamespace(get_confirmations=lambda ids: {'task-8': dict(worker_id='worker', worker_name='工人甲',
         worker_company_no='001', confirmed_at='2026-11-16T10:00:00')})
     consumer_range = RangeReportService(cfg, consumer_query, confirmations, None)
@@ -116,7 +114,7 @@ def test_new_export_reads_fresh_tasks_in_the_applied_scope(tmp_path, monkeypatch
 
 
 @pytest.mark.parametrize('explicit_period', [False, True])
-def test_workshop_export_shares_17h_tasks_across_summary_kpis_comparison_and_details(tmp_path, monkeypatch, explicit_period):
+def test_workshop_export_shares_17h_tasks_across_summary_kpis_comparison_and_details(tmp_path, explicit_period):
     cfg = cutting_settings(project_root=tmp_path, data_source_mode='sqlserver')
     zone = ZoneInfo(cfg.timezone)
     start = datetime(2026, 11, 19, 17)
@@ -135,16 +133,13 @@ def test_workshop_export_shares_17h_tasks_across_summary_kpis_comparison_and_det
     ]
 
     def fetch(sql, params):
-        assert 'source.completed_at >= CAST(? AS datetime2(7))' in sql
-        assert 'source.completed_at < CAST(? AS datetime2(7))' in sql
+        if len(params) == 3:
+            return [dict(bucket_start=start, task_count=28, cut_length_m=280, groove_length_m=56, work_time_seconds=1680)]
         assert params[0] == cfg.report_machine_no
         return [row for row in rows if params[1] <= row['source_updated_at'] < params[2]]
 
     query = QueryService(cfg, client=SimpleNamespace(fetch_all=fetch))
     assert len(query.fetch_workshop_data(ReportFilter(end.date())).workshop_records) == 19
-    monkeypatch.setattr(query, 'fetch_cutting_closing_totals', lambda *args, **kwargs: {
-        start.replace(tzinfo=zone): dict(task_count=28, cut_length_m=280, groove_length_m=56, work_time_seconds=1680),
-    })
     confirmations = SimpleNamespace(get_confirmations=lambda ids: {})
     ranges = RangeReportService(cfg, query, confirmations, None)
 

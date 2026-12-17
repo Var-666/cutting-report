@@ -105,13 +105,11 @@ def test_version_conflict_and_explicit_cancellation_do_not_return_cache(service,
 
 def test_expired_model_deadline_can_return_cache_through_outer_api_operation(service, monkeypatch):
     generate(service)
-    expired = [False]
-    def ensure():
-        if expired[0]: raise ReportOperationTimeout('deadline')
+    now = [0.0]
     def failed(*_):
-        expired[0] = True
+        now[0] += 86400
         raise ReportOperationTimeout('deadline')
-    monkeypatch.setattr('app.modules.reports.analysis.execution.ensure_time_remaining', ensure)
+    monkeypatch.setattr('app.core.report_deadline.monotonic', lambda: now[0])
     monkeypatch.setattr(service.llm, 'analyze_context', failed)
     with analysis_operation(service.settings, 'workshop', '2026-11-12'):
         result = generate(service)

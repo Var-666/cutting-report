@@ -1,3 +1,4 @@
+from tests.postgres_fixtures import reject_write
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -94,17 +95,13 @@ def test_concurrent_verifiers_only_one_can_commit(workflow):
     assert len(repository.deliveries.delivery_resolutions(delivery["delivery_id"])) == 1
 
 
-def test_audit_and_run_update_failure_roll_back_delivery_resolution(workflow, monkeypatch):
-    from app.modules.automation import delivery_repository
+def test_audit_and_run_update_failure_roll_back_delivery_resolution(workflow, postgres_state):
+    from psycopg import OperationalError
 
     repository, _, _, _ = workflow
     delivery = unknown_delivery(workflow)
 
-    def fail(*args, **kwargs):
-        raise RuntimeError("run update unavailable")
-
-    monkeypatch.setattr(delivery_repository, "update_run", fail)
-    with pytest.raises(RuntimeError):
+    with reject_write(postgres_state, 'scheduled_report_runs'), pytest.raises(OperationalError):
         resolve(repository, delivery)
     assert repository.deliveries.delivery_state(delivery["delivery_id"]) == "unknown"
     assert repository.get_run(delivery["run_id"])["status"] == "unknown"

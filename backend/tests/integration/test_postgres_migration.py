@@ -91,36 +91,36 @@ def test_schema_installation_is_serialized_between_processes(postgres):
         for parent,child in channels: parent.close();child.close()
 
 
-def test_archive_migration_appends_to_existing_003_without_changing_state(postgres,monkeypatch):
+def install_baseline(database, count, fingerprint):
+    """Replay the released scripts and verify the historical catalog before exercising the upgrade."""
     import hashlib
+    from app.database.postgres_migrations import VERSIONS, catalog
+    with database.connect() as conn:
+        conn.execute('CREATE SCHEMA app_state')
+        conn.execute('CREATE TABLE _postgres_schema_migrations (version text PRIMARY KEY, checksum text NOT NULL, applied_at text NOT NULL)')
+        for version in VERSIONS[:count]:
+            script = (DIRECTORY / f'{version}.sql').read_bytes()
+            conn.execute(script.decode(), prepare=False)
+            conn.execute('INSERT INTO _postgres_schema_migrations VALUES (%s,%s,CURRENT_TIMESTAMP::text)',
+                         (version, hashlib.sha256(script).hexdigest()))
+        assert conn.execute('SELECT count(*) AS n FROM _postgres_schema_migrations').fetchone()['n'] == count
+        assert hashlib.sha256(json.dumps(catalog(conn), sort_keys=True).encode()).hexdigest() == fingerprint
+
+
+def test_archive_migration_appends_to_existing_003_without_changing_state(postgres):
     import app.database.postgres_migrations as migrations
-    database,_,_=postgres
-    def original_schema(connection):
-        digest=hashlib.sha256(json.dumps(migrations.catalog(connection),sort_keys=True).encode()).hexdigest()
-        assert digest=='5188665e353111c6564ac52223e9efe6f9aca517d4c608ad5227d576f5171495'
-        return connection.execute('SELECT version,checksum FROM _postgres_schema_migrations ORDER BY version').fetchall()
-    with monkeypatch.context() as patch:
-        patch.setattr(migrations,'VERSIONS',migrations.VERSIONS[:3])
-        patch.setattr(migrations,'validate_schema',original_schema)
-        assert len(apply_migrations(database))==3
+    database, _, _ = postgres
+    install_baseline(database, 3, '5188665e353111c6564ac52223e9efe6f9aca517d4c608ad5227d576f5171495')
     with database.connect() as connection:connection.execute('INSERT INTO llm_usage_totals(id) VALUES (1)')
     assert len(apply_migrations(database))==len(migrations.VERSIONS)
     with database.connect() as connection:
         assert connection.execute('SELECT id FROM llm_usage_totals').fetchall()==[{'id':1}]
 
 
-def test_monitor_migration_preserves_existing_007_state(postgres, monkeypatch):
-    import hashlib
+def test_monitor_migration_preserves_existing_007_state(postgres):
     import app.database.postgres_migrations as migrations
     database, _, _ = postgres
-    def old_schema(connection):
-        digest = hashlib.sha256(json.dumps(migrations.catalog(connection), sort_keys=True).encode()).hexdigest()
-        assert digest == '822f84c9bcf72b534b8589ef5faef6e3be040d9c01d297a2f7b5ff11a4e2ef96'
-        return connection.execute('SELECT version,checksum FROM _postgres_schema_migrations ORDER BY version').fetchall()
-    with monkeypatch.context() as patch:
-        patch.setattr(migrations, 'VERSIONS', migrations.VERSIONS[:7])
-        patch.setattr(migrations, 'validate_schema', old_schema)
-        assert len(apply_migrations(database)) == 7
+    install_baseline(database, 7, '822f84c9bcf72b534b8589ef5faef6e3be040d9c01d297a2f7b5ff11a4e2ef96')
     with database.connect() as connection:
         connection.execute('INSERT INTO llm_usage_totals(id) VALUES (1)')
     assert len(apply_migrations(database)) == len(migrations.VERSIONS)
@@ -129,18 +129,10 @@ def test_monitor_migration_preserves_existing_007_state(postgres, monkeypatch):
         assert connection.execute('SELECT * FROM database_monitors').fetchall() == []
 
 
-def test_analysis_delivery_migration_preserves_008_jobs_and_success_cache(postgres, monkeypatch):
-    import hashlib
+def test_analysis_delivery_migration_preserves_008_jobs_and_success_cache(postgres):
     import app.database.postgres_migrations as migrations
     database, _, _ = postgres
-    def old_schema(connection):
-        digest = hashlib.sha256(json.dumps(migrations.catalog(connection), sort_keys=True).encode()).hexdigest()
-        assert digest == '37cc8d656bdc1fd49a122bd77bfa7e7baa6086b8554eea229a20afb9abb267a0'
-        return connection.execute('SELECT version,checksum FROM _postgres_schema_migrations ORDER BY version').fetchall()
-    with monkeypatch.context() as patch:
-        patch.setattr(migrations, 'VERSIONS', migrations.VERSIONS[:8])
-        patch.setattr(migrations, 'validate_schema', old_schema)
-        assert len(apply_migrations(database)) == 8
+    install_baseline(database, 8, '37cc8d656bdc1fd49a122bd77bfa7e7baa6086b8554eea229a20afb9abb267a0')
     with database.connect() as connection:
         connection.execute("""INSERT INTO report_analyses(cache_key,report_type,report_date,input_hash,data_version,
             status,mode,prompt_version,result_json,generated_at) VALUES ('old','workshop','2026-11-12','hash','version',
@@ -160,18 +152,10 @@ def test_analysis_delivery_migration_preserves_008_jobs_and_success_cache(postgr
     (5,'10a49c5d5b0abba14d009aa7704f2dc6e59636396b1a74c29cc8f2978c107181','18600-2 / 船体 / Gen指令'),
     (6,'9973144f7c70422993ec68bd47a1ae1eab84b2944a8e2434867f846c22ea9440',None),
 ])
-def test_file_location_migration_preserves_existing_dispatches(postgres,monkeypatch,baseline,fingerprint,location):
-    import hashlib
+def test_file_location_migration_preserves_existing_dispatches(postgres,baseline,fingerprint,location):
     import app.database.postgres_migrations as migrations
-    database,_,_=postgres
-    def original_schema(connection):
-        digest=hashlib.sha256(json.dumps(migrations.catalog(connection),sort_keys=True).encode()).hexdigest()
-        assert digest==fingerprint
-        return connection.execute('SELECT version,checksum FROM _postgres_schema_migrations ORDER BY version').fetchall()
-    with monkeypatch.context() as patch:
-        patch.setattr(migrations,'VERSIONS',migrations.VERSIONS[:baseline])
-        patch.setattr(migrations,'validate_schema',original_schema)
-        assert len(apply_migrations(database))==baseline
+    database, _, _ = postgres
+    install_baseline(database, baseline, fingerprint)
     with database.connect() as target:
         target.execute("""INSERT INTO users(user_id,username,display_name,password_hash,role,created_at,updated_at)
             VALUES ('creator','creator','测试','hash','worker','2026-11-04','2026-11-04')""")

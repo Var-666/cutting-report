@@ -1,7 +1,6 @@
 """A real Web lifespan must keep up with verified writes even without ordinary requests."""
 import asyncio
 from contextlib import contextmanager
-from functools import partial
 from itertools import count
 from threading import Event
 from time import monotonic, sleep
@@ -13,7 +12,7 @@ from app.api.auth import require_admin
 from app.database.business_configuration import BusinessConfigurationRepository
 from app.main import create_app
 from app.models.configuration_contracts import ReportCacheConfiguration
-from app.runtime import application, web
+from app.runtime import web
 from app.services.business_configuration_writer import BusinessConfigurationWriter
 from tests.verified_role_fixtures import verified_deployment
 
@@ -22,7 +21,6 @@ def prepared(postgres_state, monkeypatch, interval):
     database, cfg, _ = postgres_state
     deployment = verified_deployment(cfg)
     monkeypatch.setattr(web, 'IDLE_CONFIGURATION_INTERVAL_SECONDS', interval)
-    monkeypatch.setattr(application, 'build_runtime', partial(application.build_runtime, clock=count(0, 5).__next__))
     writer = BusinessConfigurationWriter(BusinessConfigurationRepository(database, deployment=deployment))
     return create_app(deployment), writer
 
@@ -45,15 +43,15 @@ def test_idle_web_recovers_verified_write_without_requests(postgres_state, monke
         initial, _ = observer.inspect()
         offline = Event()
         offline.set()
-        connect = runtime.database.connect
+        monkeypatch.setattr(observer, '_clock', count(10**12, 6).__next__)
+        pool = runtime.database.pool
+        getconn = pool.getconn
 
-        @contextmanager
         def interrupted(*args, **kwargs):
-            if kwargs.get('repeatable_read') and offline.is_set():
+            if offline.is_set():
                 raise OperationalError('private fixture detail')
-            with connect(*args, **kwargs) as connection:
-                yield connection
-        monkeypatch.setattr(runtime.database, 'connect', interrupted)
+            return getconn(*args, **kwargs)
+        monkeypatch.setattr(pool, 'getconn', interrupted)
         writer.save_report_cache(ReportCacheConfiguration(current_seconds=211, history_seconds=222,
             query_seconds=233, refresh_seconds=44), updated_by='independent-editor')
         retained, failed = wait_for_state(observer, lambda _, status: status.error is not None)
@@ -89,18 +87,19 @@ def test_shutdown_waits_for_inflight_idle_database_read(postgres_state, monkeypa
         async def serve():
             async with app.router.lifespan_context(app):
                 runtime = app.state.runtime
-                connect = runtime.database.connect
+                pool = runtime.database.pool
+                connect = pool.connection
+                monkeypatch.setattr(runtime.configuration_runtime, '_clock', count(10**12, 6).__next__)
 
                 @contextmanager
                 def paused(*args, **kwargs):
                     with connect(*args, **kwargs) as conn:
-                        if kwargs.get('repeatable_read'):
-                            entered.set()
-                            assert release.wait(5)
-                            assert conn.execute('SELECT 1 AS n').fetchone()['n'] == 1
-                            completed.set()
+                        entered.set()
+                        assert release.wait(5)
+                        assert conn.execute('SELECT 1 AS n').fetchone()['n'] == 1
+                        completed.set()
                         yield conn
-                monkeypatch.setattr(runtime.database, 'connect', paused)
+                monkeypatch.setattr(pool, 'connection', paused)
                 started.set()
                 await shutdown_requested.wait()
                 exiting.set()

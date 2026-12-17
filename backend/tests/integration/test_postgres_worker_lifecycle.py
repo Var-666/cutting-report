@@ -161,7 +161,7 @@ def test_expired_snapshot_cleanup_does_not_wait_on_another_line_publication(post
     assert repository.get(key) is None
 
 
-def test_alarm_renewal_thread_inherits_worker_execution_fence(postgres_state, monkeypatch):
+def test_alarm_renewal_thread_inherits_worker_execution_fence(postgres_state, monkeypatch, caplog):
     from threading import Event
     from types import SimpleNamespace
     from app.modules.alarms.repository import AlarmRepository
@@ -170,14 +170,21 @@ def test_alarm_renewal_thread_inherits_worker_execution_fence(postgres_state, mo
     alarms = AlarmRepository(database,machine_no='Cutter01',source_name='renewal-fence')
     alarms.initialize()
     owner = CoordinationRepository(database).acquire('worker:consumer',ttl=0.3)
-    service = AlarmMonitorService(SimpleNamespace(),alarms,object(),object(),object())
-    monkeypatch.setattr(service,'LEASE_RENEW_SECONDS',0.02)
+    from tests.sql_capacity_fixtures import wait_until
+
     observed = Event()
-    def external_work(now, alarm_owner, lease_now, lost):
-        assert lost.wait(2), 'alarm heartbeat must notice an expired global Worker lease'
+
+    def fetch_by_ids(ids):
+        wait_until(lambda: any(record.threadName == 'alarm-lease-renewal' and
+                               record.exc_info and isinstance(record.exc_info[1], ExecutionLeaseLost)
+                               for record in caplog.records))
         observed.set()
-        return {}
-    monkeypatch.setattr(service,'_run_owned',external_work)
+        raise TimeoutError('external read interrupted after lease loss')
+
+    source = SimpleNamespace(fetch_by_ids=fetch_by_ids)
+    service = AlarmMonitorService(postgres_state[1], alarms, source, object(), object())
+    monkeypatch.setattr(service, 'LEASE_RENEW_SECONDS', 0.02)
+
     def run():
         with execution_scope(database,'worker:consumer',owner):
             service.run_once(datetime.now(timezone.utc))

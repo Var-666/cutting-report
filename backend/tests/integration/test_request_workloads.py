@@ -10,11 +10,9 @@ import httpx
 import pytest
 from fastapi import HTTPException
 
-from app.modules.cutting import analysis_routes as analysis
-from app.modules.reports import routes as reports
 from app.api import workloads
 from app.api.auth import require_admin, require_user
-from tests.line_fixtures import cutting_settings, as_line_services
+from tests.line_fixtures import as_line_services
 from app.device_config import ProductionLineCatalog
 from tests.web_fixtures import app
 from app.core.request_cancellation import SqlRequestCancelled
@@ -23,7 +21,7 @@ from app.core.request_cancellation import SqlRequestCancelled
 pytestmark = pytest.mark.usefixtures("shared_web")
 
 
-def test_busy_analysis_pdf_and_queries_leave_default_threads_and_fast_routes_free(tmp_path, monkeypatch):
+def test_busy_analysis_pdf_and_queries_leave_default_threads_and_fast_routes_free(tmp_path, state_database, monkeypatch):
     release = Event()
     entered = {name: Event() for name in ("analysis", "pdf", "query")}
     for pool in (app.state.workloads[name] for name in ('analysis', 'pdf', 'query')):
@@ -37,11 +35,22 @@ def test_busy_analysis_pdf_and_queries_leave_default_threads_and_fast_routes_fre
 
     pdf = tmp_path / "report.pdf"
     pdf.write_bytes(b"%PDF-1.7\nreport")
-    monkeypatch.setattr(analysis, "_analyze_report", lambda *_: block("analysis", {"success": True}))
-    monkeypatch.setattr(reports, "_resolve_report_file", lambda *_: ({"filename": "report.html"}, pdf))
-    settings = cutting_settings(project_root=tmp_path)
-    device = make_device_runtime(settings=settings, report_analysis_service=SimpleNamespace(settings=settings),
-        pipeline=make_pipeline_stub(energy_period_service=SimpleNamespace(get_day=lambda *_, **__: block("query", {}))),
+    from tests.report_pipeline_fixtures import pipeline_job, REPORT_DATE
+    from tests.analysis_fakes import model_analysis
+    from tests.automation_fixtures import complete_report, ARCHIVED_HTML, STAMP
+
+    pipeline, _ = pipeline_job(state_database, tmp_path, 'workshop', False)
+    settings = pipeline.settings
+    metadata = pipeline.metadata
+    metadata.create_job(report_id='saved', report_type='workshop', report_date=REPORT_DATE.isoformat(),
+                        project_code=None, ship_no=None, request_id='saved', created_at=STAMP)
+    (settings.reports_dir / 'r.html').write_bytes(ARCHIVED_HTML)
+    complete_report(metadata, 'saved')
+    pipeline.analysis_service.llm.analyze_context = lambda kind, context: block('analysis', model_analysis(kind, context))
+    device = make_device_runtime(settings=settings, report_analysis_service=pipeline.analysis_service,
+        metadata=metadata, workshop=pipeline.workshop_repository,
+        pipeline=make_pipeline_stub(query_service=pipeline.query_service,
+            energy_period_service=SimpleNamespace(get_day=lambda *_, **__: block("query", {}))),
         report_provider=SimpleNamespace(snapshot_service=None))
     replace_database_services(app, settings=settings, lines=as_line_services({"Cutter01": device}))
     app.state.runtime.pdf_service = SimpleNamespace(render=lambda _: block("pdf", pdf))
@@ -55,7 +64,7 @@ def test_busy_analysis_pdf_and_queries_leave_default_threads_and_fast_routes_fre
     async def exercise():
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
             requests = (
-                ("POST", "/api/v1/analysis?device_id=Cutter01", {"report_type": "workshop", "report_date": "2026-10-24"}),
+                ("POST", "/api/v1/analysis?device_id=Cutter01", {"report_type": "workshop", "report_date": REPORT_DATE.isoformat()}),
                 ("GET", "/api/v1/reports/saved/download?format=pdf&device_id=Cutter01", None),
                 ("GET", "/api/v1/energy-report/day?report_date=2026-10-24&device_id=Cutter01", None),
             )

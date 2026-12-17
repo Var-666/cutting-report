@@ -25,15 +25,14 @@ ZONE = ZoneInfo("Asia/Shanghai")
 
 
 @pytest.mark.parametrize(("reference_day", "expected_week", "expected_month"), [(18, 3, 5), (19, 5, 7)])
-def test_week_and_month_count_only_complete_calendar_days(tmp_path, monkeypatch, reference_day, expected_week, expected_month):
+def test_week_and_month_count_only_complete_calendar_days(tmp_path, reference_day, expected_week, expected_month):
     cfg = cutting_settings(project_root=tmp_path, data_source_mode="sqlserver")
-    query = QueryService(cfg)
     stamps = ["2026-10-31 23:59:59", "2026-11-01 00:00:00", "2026-11-15 23:59:59",
               "2026-11-16 00:00:00", "2026-11-17 16:59:59", "2026-11-17 17:00:00",
               "2026-11-18 00:00:00", "2026-11-18 17:00:00", "2026-11-19 00:00:00"]
-    monkeypatch.setattr(query, "fetch_summary_data", lambda *args, **kwargs: SimpleNamespace(summary_records=[
-        SimpleNamespace(project_code="P1", source_updated_at=stamp, cut_length=10, groove_length=1, work_time=60)
-        for stamp in stamps
+    query = QueryService(cfg, client=SimpleNamespace(fetch_all=lambda *_: [
+        dict(task_id=str(i), production_date=stamp[:10], project_code="P1", source_updated_at=stamp,
+             cut_length=10, groove_length=1, work_time=60) for i, stamp in enumerate(stamps)
     ]))
     columns = RangeReportService(cfg, query, None, None).cutting_closing_comparison(
         date(2026, 11, 18), date(2026, 11, 18), datetime(2026, 11, reference_day, 18, tzinfo=ZONE), project_code="P1"
@@ -51,10 +50,8 @@ def test_week_and_month_count_only_complete_calendar_days(tmp_path, monkeypatch,
     assert month["comparison_end"] == datetime(2026, 10, reference_day, tzinfo=ZONE)
 
 
-def test_cutting_cutoff_uses_actual_end_time_and_half_open_intervals(tmp_path, monkeypatch):
-    cfg = cutting_settings(project_root=tmp_path)
-    query = QueryService(cfg)
-    ranges = RangeReportService(cfg, query, None, None)
+def test_cutting_cutoff_uses_actual_end_time_and_half_open_intervals(tmp_path):
+    cfg = cutting_settings(project_root=tmp_path, data_source_mode='sqlserver')
     ends = [
         datetime(2026, 11, 16, 16, 59, 59, tzinfo=ZONE),
         datetime(2026, 11, 16, 17, 0, tzinfo=ZONE),
@@ -62,14 +59,14 @@ def test_cutting_cutoff_uses_actual_end_time_and_half_open_intervals(tmp_path, m
         datetime(2026, 11, 17, 17, 0, tzinfo=ZONE),
         None,
     ]
-    bundle = SimpleNamespace(summary_records=[
-        SimpleNamespace(production_time=end - timedelta(minutes=1) if end else None,
-                        cut_length=20, groove_length=0, work_time=60) for end in ends
-    ], data_updated_at=None)
-    monkeypatch.setattr(query, "_demo_data", lambda _: bundle)
-
+    def fetch(*args):
+        return [dict(task_id=str(i), source_updated_at=end, production_date=end.date() if end else None,
+                     project_code="P1", production_time=end - timedelta(minutes=1) if end else None,
+                     cut_length=20, groove_length=0, work_time=60) for i, end in enumerate(ends)]
+    query = QueryService(cfg, client=SimpleNamespace(fetch_all=fetch))
+    ranges = RangeReportService(cfg, query, None, None)
     columns = ranges.cutting_closing_comparison(
-        date(2026, 11, 1), date(2026, 11, 30), datetime.fromisoformat("2026-11-17T09:00:00+00:00")
+        date(2026, 11, 1), date(2026, 11, 30), datetime.fromisoformat("2026-11-17T09:00:00+00:00"), project_code="P1"
     )
     today, week, month = columns
     assert [column["label"] for column in columns] == ["今日", "本周累计", "本月累计"]
@@ -84,8 +81,8 @@ def test_cutting_cutoff_uses_actual_end_time_and_half_open_intervals(tmp_path, m
     assert month["comparison_end"] == datetime(2026, 10, 17, tzinfo=ZONE)
     assert today["end"] == datetime(2026, 11, 17, 17, tzinfo=ZONE)
     before_cutoff = datetime(2026, 11, 17, 16, 59, tzinfo=ZONE)
-    assert ranges.cutting_closing_comparison(before_cutoff.date(), before_cutoff.date(), before_cutoff) == []
-    yesterday = ranges.cutting_closing_comparison(date(2026, 11, 1), date(2026, 11, 30), before_cutoff)[0]
+    assert ranges.cutting_closing_comparison(before_cutoff.date(), before_cutoff.date(), before_cutoff, project_code="P1") == []
+    yesterday = ranges.cutting_closing_comparison(date(2026, 11, 1), date(2026, 11, 30), before_cutoff, project_code="P1")[0]
     assert yesterday["label"] == "当日"
     assert yesterday["end"] == datetime(2026, 11, 16, 17, tzinfo=ZONE)
 
@@ -165,14 +162,12 @@ def test_leadership_shorter_prior_quarter_or_year_compares_equal_days(cutoff, in
     assert column["changes"]["tasks"] == "0.0%"
 
 
-def test_generated_leadership_html_shows_its_month_quarter_year_ranges(monkeypatch):
+def test_generated_leadership_html_shows_its_month_quarter_year_ranges():
     root = Path(__file__).resolve().parents[3]
     cfg = cutting_settings(project_root=root)
-    query = QueryService(cfg)
-    monkeypatch.setattr(query, 'fetch_cutting_closing_totals', lambda *args, **kwargs: {
-        datetime(2026, 3, 31, tzinfo=ZONE): dict(task_count=27, cut_length_m=1350.3,
-                                               groove_length_m=180.3, work_time_seconds=26650),
-    })
+    source = SimpleNamespace(fetch_all=lambda *_: [dict(bucket_start=datetime(2026, 3, 31), task_count=27,
+        cut_length_m=1350.3, groove_length_m=180.3, work_time_seconds=26650)])
+    query = QueryService(cutting_settings(project_root=root, data_source_mode='sqlserver'), client=source)
     ranges = RangeReportService(cfg, query, None, None)
     analysis = AnalysisResult(status="success", overview="演示分析", features="", alerts="", suggestions="")
     prepared = prepare_report(
@@ -244,26 +239,28 @@ def test_comparison_colors_follow_metric_direction_and_threshold(tmp_path, metri
         assert '较同期' not in html
 
 
-def test_workshop_closing_comparison_keeps_ship_filter_and_cutoff(tmp_path, monkeypatch):
+def test_workshop_closing_comparison_keeps_ship_filter_and_cutoff(tmp_path):
     cfg = cutting_settings(project_root=tmp_path, data_source_mode="sqlserver")
-    query = QueryService(cfg)
     calls = []
 
-    def fetch(filters, *, force):
-        calls.append((filters.start_date, filters.end_date, filters.project_code, filters.ship_no, force))
-        return SimpleNamespace(summary_records=[
-            SimpleNamespace(project_code=project, source_updated_at=stamp, cut_length=30, groove_length=2, work_time=120)
-            for project, stamp in (("P1", "2026-11-16 17:00:00"), ("P1", "2026-11-17 17:00:00"),
-                                   ("p1", "2026-11-17 17:00:00"))
-        ])
+    def fetch(sql, params):
+        _, start, end, project, _, ship, _ = params
+        calls.append((start.date(), end.date() - timedelta(days=1), project, ship))
+        return [dict(task_id=str(i), production_date=stamp[:10], project_code=key, source_updated_at=stamp,
+                     cut_length=30, groove_length=2, work_time=120)
+                for i, (key, stamp) in enumerate([("P1", "2026-11-16 17:00:00"), ("P1", "2026-11-17 17:00:00"),
+                                                  ("p1", "2026-11-17 17:00:00")])]
 
-    monkeypatch.setattr(query, "fetch_summary_data", fetch)
+    query = QueryService(cfg, client=SimpleNamespace(fetch_all=fetch))
     ranges = RangeReportService(cfg, query, None, None)
     today = ranges.cutting_closing_comparison(
         date(2026, 11, 17), date(2026, 11, 17), datetime(2026, 11, 17, 17, 5, tzinfo=ZONE),
         project_code="P1", ship_no="船名",
     )[0]
-    assert calls == [(date(2026, 10, 1), date(2026, 11, 17), "P1", "船名", True)]
+    ranges.cutting_closing_comparison(
+        date(2026, 11, 17), date(2026, 11, 17), datetime(2026, 11, 17, 17, 5, tzinfo=ZONE),
+        project_code="P1", ship_no="船名")
+    assert calls == [(date(2026, 10, 1), date(2026, 11, 17), "P1", "船名")] * 2
     assert today["totals"] == dict(task_count=1, cut_length_m=30, groove_length_m=2, work_time_seconds=120)
 
 
@@ -297,13 +294,19 @@ def test_equipment_meter_cutoff_returns_known_hours_without_crossing_17(tmp_path
     ("workshop", ("坡口长度（米）", "切割长度（米）")),
     ("equipment", ("仪表电耗（kWh）", "仪表气耗（Nm³）")),
 ])
-def test_generated_cutting_export_renders_its_own_comparison(kind, own_metrics, tmp_path, monkeypatch):
+def test_generated_cutting_export_renders_its_own_comparison(kind, own_metrics, tmp_path):
     cfg = cutting_settings(project_root=tmp_path)
     query = QueryService(cfg)
-    monkeypatch.setattr(query, 'fetch_cutting_closing_totals', lambda *args, **kwargs: {
-        datetime(2026, 11, 17, tzinfo=ZONE): dict(task_count=27, cut_length_m=1350.3,
-                                                groove_length_m=180.3, work_time_seconds=26650),
-    })
+    def read(sql, params):
+        if len(params) == 7:
+            from dataclasses import asdict
+            from app.models.domain import ReportFilter
+            return [asdict(row) for row in query.fetch_equipment_data(ReportFilter(params[1].date())).records]
+        return [dict(bucket_start=datetime(2026, 11, 17), task_count=27, cut_length_m=1350.3,
+                     groove_length_m=180.3, work_time_seconds=26650)]
+
+    metrics = QueryService(cutting_settings(project_root=tmp_path, data_source_mode="sqlserver"),
+                           client=SimpleNamespace(fetch_all=read))
     snapshots = []
     energy = EnergyPeriodService(cfg, SimpleNamespace(list_month=lambda _source, month: [
         item for item in snapshots if item["report_date"].startswith(month)
@@ -316,7 +319,8 @@ def test_generated_cutting_export_renders_its_own_comparison(kind, own_metrics, 
                 row["electricity"] = {"value": 2, "status": "measured"}
             snapshots.append(snapshot)
         snapshots[-1]["rows"][5]["gas"] = {"value": None, "status": "missing"}
-    ranges = RangeReportService(cfg, query, SimpleNamespace(get_confirmations=lambda ids: {}), energy)
+    ranges = RangeReportService(cfg, metrics if kind == 'equipment' else query,
+                                SimpleNamespace(get_confirmations=lambda ids: {}), energy)
     analysis = AnalysisResult(status="success", overview="演示分析", features="", alerts="", suggestions="")
     job = dict(report_id="closing", report_type=kind, report_date="2026-11-17",
                period_start="2026-11-17", period_end="2026-11-17",

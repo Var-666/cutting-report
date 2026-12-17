@@ -1,5 +1,4 @@
 from tests.runtime_factories import make_database_services
-from types import SimpleNamespace
 from tests.web_fixtures import embedded_app
 from tests.postgres_fixtures import state_settings
 from dataclasses import replace
@@ -58,7 +57,7 @@ def test_new_instances_share_resources_without_sharing_scopes_or_snapshots(postg
         runtime.close()
 
 
-def test_source_change_rebuilds_only_bound_lines_and_worker_loads_it_at_new_operation(postgres_state, tmp_path):
+def test_source_change_rebuilds_only_bound_lines_and_worker_loads_it_at_new_operation(postgres_state, tmp_path, monkeypatch):
     cfg = configuration(tmp_path, real=True, welding=True)
     web, worker = (build_domain_runtime(state_settings(cfg,postgres_state), role=role) for role in ('web', 'worker'))
     old = current_services(web)
@@ -76,8 +75,8 @@ def test_source_change_rebuilds_only_bound_lines_and_worker_loads_it_at_new_oper
         assert worker.database_runtime.current_context is old_worker
         assert current_services(worker).lines['Cutter01'].settings.source_fingerprint == fresh.lines['Cutter01'].settings.source_fingerprint
         process = WorkerProcess(web)
-        called = []
-        fresh.lines['Cutter01'].background.handle_background = lambda *args: called.append(args)
+        from tests.postgres_consumer_fixtures import record_cutting_reads
+        called = record_cutting_reads(monkeypatch)
         task = {'kind': 'current_refresh', 'device_id': 'Cutter01',
                 'dedup_key': 'current_refresh:Cutter01:round', 'created_at': time()}
         with pytest.raises(RuntimeError, match='来源'):
@@ -86,14 +85,14 @@ def test_source_change_rebuilds_only_bound_lines_and_worker_loads_it_at_new_oper
         assert not called
         fingerprint = fresh.lines['Cutter01'].settings.source_fingerprint
         with process.runtime.configuration_runtime.operation():
-            process._handle({**task, 'payload': {'source_fingerprint': fingerprint}})
-        assert called == [('current_refresh', {'source_fingerprint': fingerprint, 'requested_at': task['created_at']})]
+            process._handle({**task, 'payload': {'source_fingerprint': fingerprint, 'date': '2026-11-01'}})
+        assert called and all(identity.line_id == 'Cutter01' for identity, _ in called)
     finally:
         web.close()
         worker.close()
 
 
-def test_invalid_bindings_and_failed_save_preserve_file_and_snapshot(postgres_state, tmp_path, monkeypatch):
+def test_invalid_bindings_and_failed_save_preserve_file_and_snapshot(postgres_state, tmp_path):
     cfg = configuration(tmp_path, real=True)
     runtime = build_domain_runtime(state_settings(cfg,postgres_state), role='web')
     current = current_services(runtime)
@@ -105,16 +104,16 @@ def test_invalid_bindings_and_failed_save_preserve_file_and_snapshot(postgres_st
             action()
         assert runtime.database_runtime.current_context is current
         assert cfg.runtime_settings_env_path.read_bytes() == before
-    monkeypatch.setattr(runtime.configuration_writer.repository, 'mutate', lambda *args, **kwargs: (_ for _ in ()).throw(OSError()))
+    from psycopg import OperationalError
+    from tests.postgres_fixtures import reject_write
     payload = DatabaseSourceRequest.model_validate({**current.database_sources.get('cutting-production').model_dump(), 'host': 'new.test'})
-    with pytest.raises(OSError):
+    with reject_write(postgres_state, 'business_configuration'), pytest.raises(OperationalError):
         runtime.configuration_writer.save_source(payload, updated_by='fixture-admin')
     assert runtime.database_runtime.current_context is current
     assert cfg.runtime_settings_env_path.read_bytes() == before
 
 
-def test_shared_mysql_scope_is_required_and_bound_in_sql(postgres_state, tmp_path):
-    from app.modules.welding.repository import WeldingRepository
+def test_shared_mysql_requires_disjoint_device_scopes_and_separate_snapshots(postgres_state, tmp_path):
     cfg = configuration(tmp_path, welding=True)
     catalog = load_line_catalog(cfg.production_lines_json)
     first = catalog.get('welding')
@@ -123,13 +122,7 @@ def test_shared_mysql_scope_is_required_and_bound_in_sql(postgres_state, tmp_pat
         ProductionLineCatalog(lines=(*catalog.lines, second))
     first, second = first.model_copy(update={'device_nos': (0,)}), second.model_copy(update={'device_nos': (2,)})
     ProductionLineCatalog(lines=(*catalog.lines[:-1], first, second))
-    repo = WeldingRepository(SimpleNamespace(), device_nos=(0,))
     query = WeldingQuery(start=date(2026, 10, 1), end=date(2026, 10, 1), device_no=2)
-    sql, values = repo.conditions(query)
-    assert 'j.device_no IN (%s)' in sql and 'j.device_no = %s' in sql
-    assert values[2:4] == (0, 2)
-    sql, values = repo.part_conditions(query)
-    assert 'j.device_no IN (%s)' in sql and 0 in values
     catalog = load_line_catalog(cfg.production_lines_json)
     catalog = catalog.model_copy(update={'lines': (*catalog.lines[:-1], first, second)})
     runtime = build_domain_runtime(state_settings(replace(cfg, production_lines_json=catalog.model_dump_json()),postgres_state), role='web')

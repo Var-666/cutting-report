@@ -10,7 +10,7 @@ sys.path.insert(0, str(ROOT / 'backend'))
 from app.runtime.command_configuration import verified_command
 from app.runtime.configuration_operations import process_deployment
 from app.database.postgres import PostgresDatabase
-from app.database.postgres_migrations import VERSIONS, apply_migrations, prepare_consumers, validate_runtime_schema, MigrationError
+from app.database.postgres_migrations import VERSIONS, apply_migrations, prepare_consumers, validate_maintenance_schema, MigrationError
 
 
 def main(argv=None):
@@ -58,7 +58,7 @@ def main(argv=None):
                         connection.execute(grants.replace('BEGIN;', '').replace('COMMIT;', ''), prepare=False)
                 else:
                     with database.connect() as connection:
-                        result = validate_runtime_schema(connection)
+                        result = validate_maintenance_schema(connection)
                 print(json.dumps({'postgres_versions': result}, ensure_ascii=False, indent=2))
         return 0
     except MigrationError as exc:

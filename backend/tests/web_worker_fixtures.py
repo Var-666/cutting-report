@@ -67,16 +67,24 @@ def _worker(root, stop, entered=None, release=None):
     process = WorkerProcess(runtime)
     process.stop_event = stop
     if entered is not None:
-        for device in (line.service for line in process.runtime.database_runtime.current_context.lines.values() if line.pipeline is not None):
-            original = device.pipeline.run
+        from psycopg import Cursor
 
-            def blocked(job, *, cancellation_check=None, pipeline_run=original, metadata=device.metadata):
-                metadata.update_status(job["report_id"], "calculating", "blocked fixture")
-                entered.set()
-                assert release.wait(20)
-                pipeline_run(job, cancellation_check=cancellation_check)
+        class WaitingCursor(Cursor):
+            def execute(self, query, params=None, **kwargs):
+                if params and isinstance(params, tuple) and params[0:1] == ('analyzing',):
+                    entered.set()
+                    assert release.wait(20)
+                return super().execute(query, params, **kwargs)
 
-            device.pipeline.run = blocked
+        pool = runtime.database.pool
+        checkout = pool.getconn
+
+        def getconn(*args, **kwargs):
+            connection = checkout(*args, **kwargs)
+            connection.cursor_factory = WaitingCursor
+            return connection
+
+        pool.getconn = getconn
     try:
         process.run()
     finally:
@@ -149,15 +157,16 @@ def _cleanup_after_push(root, download_id, entered, release, output):
     from tests.file_download_fixtures import make_service
     database = PostgresDatabase(root).__enter__()
     service, _ = make_service(root.project_root, database)
-    original = service.repository.save
+    from unittest.mock import patch
+    unlink = Path.unlink
 
-    def pause_before_commit(item):
+    def pause_after_unlink(path, **kwargs):
+        unlink(path, **kwargs)
         entered.set()
         assert release.wait(10)
-        original(item)
 
-    service.repository.save = pause_before_commit
-    output.put(service.delete_after_push(download_id, dispatch_id="dispatch-process-test"))
+    with patch.object(Path, 'unlink', pause_after_unlink):
+        output.put(service.delete_after_push(download_id, dispatch_id="dispatch-process-test"))
 
 
 def join(process):

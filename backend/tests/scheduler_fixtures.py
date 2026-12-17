@@ -25,6 +25,11 @@ def clock(monkeypatch):
     return value
 
 
+def advance(clock, seconds):
+    clock[0] += seconds
+    clock[1] += seconds
+
+
 def trace_sql(database, monkeypatch):
     from psycopg import Cursor
     statements = []
@@ -32,7 +37,7 @@ def trace_sql(database, monkeypatch):
         def execute(self, query, *args, **kwargs):
             statements.append(query if isinstance(query,str) else query.as_string(self.connection))
             return super().execute(query,*args,**kwargs)
-    original = database.connect
+    original = database.pool.connection
     @contextmanager
     def connect(**options):
         with original(**options) as connection:
@@ -42,7 +47,7 @@ def trace_sql(database, monkeypatch):
                 yield connection
             finally:
                 connection.cursor_factory = before
-    monkeypatch.setattr(database, 'connect', connect)
+    monkeypatch.setattr(database.pool, 'connection', connect)
     return statements
 
 

@@ -1,28 +1,12 @@
-from datetime import datetime, timedelta
-from types import SimpleNamespace
-from zoneinfo import ZoneInfo
+from datetime import timedelta
 
 from app.modules.alarms.repository import AlarmRepository
 from app.database.retention import RetentionRepository
-from app.modules.alarms.monitoring import AlarmMonitorService
-from tests.alarm_fixtures import alarm
+from tests.alarm_fixtures import alarm_repository, NOW, START, alarm, monitor
 
 
-NOW = datetime(2026, 9, 30, 9, tzinfo=ZoneInfo("Asia/Shanghai"))
-START = "2026-09-01 00:00:00"
-
-
-def monitor(repository, source, batch_size=100, retention_days=30):
-    return AlarmMonitorService(SimpleNamespace(alarm_retention_days=retention_days, alarm_monitor_batch_size=batch_size,
-        alarm_monitor_start_at=START, alarm_report_enabled=True, alarm_reopen_debounce_minutes=10), repository, source,
-        SimpleNamespace(analyze=lambda _: {"facts": [], "overall_risk": "warning"}),
-        SimpleNamespace(render=lambda **_: dict(html_relative_path="alarms/a.html",
-            pdf_relative_path="alarms/a.pdf", pdf_filename="a.pdf", file_size=1, sha256="a")))
-
-
-def test_expired_open_alarm_updates_then_stays_deleted_after_history_recheck(state_database, tmp_path):
-    repository = AlarmRepository(state_database, source_name="production")
-    repository.initialize()
+def test_expired_open_alarm_updates_then_stays_deleted_after_history_recheck(state_database):
+    repository = alarm_repository(state_database)
     retention = RetentionRepository(repository.database)
     now = NOW + timedelta(days=40)
     row = alarm(1, start_time="2026-09-01 09:00:00")
@@ -49,9 +33,8 @@ def test_expired_open_alarm_updates_then_stays_deleted_after_history_recheck(sta
     assert repository.get_cursor() == 1, "discarded history still advances the scan boundary"
 
 
-def test_disabled_retention_still_imports_old_resolved_history(state_database, tmp_path):
-    repository = AlarmRepository(state_database, source_name="production")
-    repository.initialize()
+def test_disabled_retention_still_imports_old_resolved_history(state_database):
+    repository = alarm_repository(state_database)
     row = alarm(1, remove_time="2026-09-01 10:00:00", start_time="2026-09-01 09:00:00")
 
     class Source:
@@ -64,9 +47,8 @@ def test_disabled_retention_still_imports_old_resolved_history(state_database, t
     assert len(repository.list_incidents("closed")) == 1
 
 
-def test_open_recheck_reaches_page_after_2000_even_after_restart(state_database, tmp_path):
-    repository = AlarmRepository(state_database, source_name="production")
-    repository.initialize()
+def test_open_recheck_reaches_page_after_2000_even_after_restart(state_database):
+    repository = alarm_repository(state_database)
     repository.configure_monitoring_window(START)
     repository.ingest([alarm(i) for i in range(1, 2002)], now=NOW, cursor=2001, debounce_minutes=10)
 
@@ -85,8 +67,7 @@ def test_open_recheck_reaches_page_after_2000_even_after_restart(state_database,
 
     monitor(repository, Source()).run_once(NOW)
     assert repository.get_sync_state()["open_recheck_after_id"] == 2000
-    restarted = AlarmRepository(repository.database, source_name="production")
-    restarted.initialize()
+    restarted = alarm_repository(repository.database)
     monitor(restarted, Source()).run_once(NOW)
     with restarted.connect() as connection:
         event = connection.execute("SELECT is_open FROM alarm_source_events WHERE source_alarm_id = 2001").fetchone()
@@ -94,9 +75,8 @@ def test_open_recheck_reaches_page_after_2000_even_after_restart(state_database,
     assert restarted.get_sync_state()["open_recheck_after_id"] == 0
 
 
-def test_late_old_alarm_is_found_without_advancing_incremental_cursor(state_database, tmp_path):
-    repository = AlarmRepository(state_database, source_name="production")
-    repository.initialize()
+def test_late_old_alarm_is_found_without_advancing_incremental_cursor(state_database):
+    repository = alarm_repository(state_database)
     repository.configure_monitoring_window(START)
     rows = [alarm(i, remove_time="2026-09-10 10:00:00") for i in (1, 2, 100)]
     repository.ingest(rows, now=NOW, cursor=100, debounce_minutes=10)
@@ -119,8 +99,7 @@ def test_late_old_alarm_is_found_without_advancing_incremental_cursor(state_data
     monitor(repository, source, 1).run_once(NOW)
     assert repository.get_sync_state()["history_recheck_after_id"] == 1
     rows.insert(2, alarm(3, remove_time="2026-09-10 10:00:00"))
-    restarted = AlarmRepository(repository.database, source_name="production")
-    restarted.initialize()
+    restarted = alarm_repository(repository.database)
     service = monitor(restarted, source, 1)
     service.run_once(NOW)
     service.run_once(NOW)

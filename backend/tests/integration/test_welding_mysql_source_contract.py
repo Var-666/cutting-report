@@ -21,7 +21,7 @@ from app.modules.welding.service import WeldingService
 
 
 from tests.welding_mysql_integration_fixtures import period
-from tests.welding_mysql_integration_fixtures import reference_common_statistics
+from tests.welding_mysql_integration_fixtures import reference_common_statistics, reference_part_conditions
 from tests.welding_mysql_integration_fixtures import weld_mysql as weld_mysql
 
 
@@ -40,8 +40,12 @@ def test_real_mysql_export_closes_at_17_and_counts_parts_per_window(weld_mysql, 
     parts = weld_mysql.read_for_export('parts', WeldingQuery(start=date(2026, 10, 1), end=date(2026, 10, 2), state=3),
                                       row_limit=5001, include_closing_comparison=True)
     assert [column['totals'] for column in parts['closing_comparison']] == [{'part_row_count': 1}] * 3
-    monkeypatch.setattr(weld_mysql, 'analyze_report', lambda *args: None)
-    content, media = WeldingExport(weld_mysql.settings, weld_mysql, None).generate('jobs', period(), 'html')
+    from app.modules.reports.analysis.llm import LlmService
+    from tests.analysis_fakes import model_analysis
+    cfg = replace(weld_mysql.settings, llm_enabled=True)
+    service = WeldingService(cfg, weld_mysql.repository)
+    monkeypatch.setattr(LlmService, 'analyze_context', lambda self, kind, context: model_analysis(kind, context))
+    content, media = WeldingExport(cfg, service, None).generate('jobs', period(), 'html')
     assert media.startswith('text/html')
     html = content.decode('utf-8')
     assert '日、周、月同期对比' in html and '2026-10-01 17:00' in html
@@ -78,6 +82,21 @@ def test_real_mysql_week_and_month_use_complete_calendar_days(weld_mysql):
         root.commit()
         cursor.close()
         root.close()
+
+
+def test_line_scope_intersects_device_filter_for_jobs_and_parts(weld_mysql):
+    client = weld_mysql.repository.client
+    line = WeldingRepository(client, device_nos=(0,))
+    with client.snapshot() as session:
+        jobs, total = line.jobs(session, period())
+        assert total == 2 and {row['id'] for row in jobs} == {2, 6}
+        parts, total = line.parts(session, period())
+        assert total == 1 and parts[0]['id'] == 1
+        other = period(device_no=1)
+        assert weld_mysql.repository.jobs(session, other)[1] > 0
+        assert weld_mysql.repository.parts(session, other)[1] > 0
+        assert line.jobs(session, other) == ([], 0)
+        assert line.parts(session, other) == ([], 0)
 
 
 def test_real_mysql_filters_page_state_and_association(weld_mysql):
@@ -150,7 +169,7 @@ def test_part_scope_matches_original_project_totals_and_page_queries(weld_mysql,
     repository = weld_mysql.repository
     query = WeldingQuery.model_validate({**period().model_dump(), **changes})
     where, values = job_conditions(query)
-    conditions, part_values = repository.part_conditions(query)
+    conditions, part_values = reference_part_conditions(repository, query)
     with repository.client.snapshot() as session:
         projects = session.fetch(f'SELECT p.project_no, MIN(p.project_name) AS project_name, COUNT(*) AS part_count, '
             f'SUM(CASE WHEN p.reality_lenght >= 0 THEN p.reality_lenght ELSE 0 END) / 1000 AS cumulative_actual_length_m '

@@ -1,14 +1,12 @@
-from app.modules.cutting.service import QueryService
-from tests.line_fixtures import source_client
-from datetime import date, datetime
+from unittest.mock import Mock
 from zoneinfo import ZoneInfo
 
 import pytest
 
-from tests.line_fixtures import cutting_settings, source_client
-from app.modules.reports.repository import MetadataRepository
-from app.database.users import UserRepository
-from app.models.domain import ReportFilter
+from tests.line_fixtures import cutting_settings
+from datetime import datetime, timedelta
+from tests.report_pipeline_fixtures import REPORT_DATE, pipeline_job as create_pipeline_job, rendered_reports
+from app.modules.reports.analysis.execution import AnalysisUnavailableError
 from app.modules.reports.analysis.llm import AnalysisOutputValidationError, LlmRequestTimeout
 from app.modules.cutting.pipeline import ReportPipeline, ReportPipelineCancelled, ReportAnalysisPendingError
 from app.core.report_deadline import ReportOperationTimeout
@@ -17,7 +15,6 @@ from tests.analysis_fakes import model_analysis
 
 
 def test_unavailable_analysis_log_identifies_the_report_and_reason(tmp_path, caplog):
-    from app.modules.reports.analysis.execution import AnalysisUnavailableError
     pipeline = ReportPipeline.__new__(ReportPipeline)
     pipeline.settings = cutting_settings(project_root=tmp_path, llm_enabled=True)
     pipeline._cancellation_check = None
@@ -30,149 +27,124 @@ def test_unavailable_analysis_log_identifies_the_report_and_reason(tmp_path, cap
 
 SCENARIOS = [(kind, interval) for kind in ("leadership", "workshop", "equipment")
              for interval in (False, True)]
-REPORT_DATE = date(2026, 8, 18)
 
 
-def pipeline_job(state_database, tmp_path, report_type, interval, *, llm_enabled=True):
-    settings = cutting_settings(project_root=tmp_path, data_source_mode="demo",
-                        llm_enabled=llm_enabled)
-    settings.ensure_runtime_dirs()
-    vendor_dir = tmp_path / "vendor"
-    vendor_dir.mkdir(exist_ok=True)
-    (vendor_dir / "echarts.min.js").write_text("window.echarts={};")
-    metadata = MetadataRepository(state_database, device_id='Cutter01')
-    pipeline = ReportPipeline(settings, metadata, query_service=QueryService(settings, client=source_client(settings)))
-    now = datetime.now(ZoneInfo(settings.timezone)).isoformat(timespec="seconds")
-    if report_type == "workshop" and not interval:
-        user = UserRepository(state_database).bootstrap_admin(
-            username="tester", display_name="测试工人", password="safe-password", now=now,
-        )
-        records = pipeline.query_service.fetch_report_data(ReportFilter(report_date=REPORT_DATE))
-        pipeline.workshop_repository.create_daily_report(
-            report_date=REPORT_DATE.isoformat(), source_mode="demo", records=records.workshop_records,
-            user=user, now=now, scope_machine_no=settings.report_machine_no,
-        )
-    metadata.create_job(
-        report_id="ai-isolation", report_date=REPORT_DATE.isoformat(),
-        project_code=None, ship_no=None, request_id="ai-isolation", created_at=now,
-        report_type=report_type,
-        period_start=REPORT_DATE.isoformat() if interval else None,
-        period_end="2026-08-19" if interval else None,
-    )
-    return pipeline, metadata.claim_next_job(now)
+class ReportSource:
+    """SQL Server day rows and monthly result sets with independently interruptible reads."""
+    def __init__(self):
+        self.failures = []
+        self.error = None
+        self.fail_primary = False
+
+    def fetch_all(self, sql, parameters):
+        if len(parameters) == 3:
+            return []
+        start = parameters[1]
+        day = start.date() + timedelta(days=int(start.hour == 17))
+        if self.error and (self.fail_primary or (day < REPORT_DATE and parameters[2].date() <= REPORT_DATE)):
+            self.failures.append(day)
+            raise self.error("source unavailable")
+        stamp = datetime.combine(day, datetime.min.time())
+        return [dict(task_id=day.isoformat(), production_date=day, production_time=stamp,
+                     production_end_time=stamp + timedelta(hours=1), source_updated_at=stamp + timedelta(hours=1),
+                     equipment_id='Cutter01', project_code='A', ship_no='A', cut_length=10, groove_length=1,
+                     work_time=3600, program_no='P', segment_name='S')]
+
+    def fetch_result_sets(self, sql, parameters):
+        if self.error and self.fail_primary:
+            raise self.error("source unavailable")
+        total = dict(task_count=1, cut_length_m=10, work_time_seconds=3600)
+        return [[dict(total, period_start=REPORT_DATE, groove_length_m=1, remark_count=0)],
+                [dict(total, period_start=REPORT_DATE.replace(day=1), project_name='A')]]
 
 
-def intercept_history(monkeypatch, pipeline, report_type, interval, error, *, fail_primary=False):
-    calls = []
-    if report_type == "leadership" and not interval:
-        return calls  # Monthly comparisons come from the same required query.
-    if report_type == "leadership":
-        owner, method = pipeline.range_service, "leadership"
-        get_date = lambda args: args[0]
-    elif report_type == "equipment":
-        owner, method = pipeline.query_service, "fetch_equipment_data"
-        get_date = lambda args: args[0].report_date
-    else:
-        owner, method = pipeline.range_service, "workshop_records"
-        get_date = lambda args: args[0]
-    original = getattr(owner, method)
-
-    def query(*args, **kwargs):
-        primary = get_date(args) == REPORT_DATE
-        if primary == fail_primary:
-            calls.append(get_date(args))
-            raise error("source unavailable")
-        return original(*args, **kwargs)
-
-    monkeypatch.setattr(owner, method, query)
-    return calls
+def pipeline_job(*args, **kwargs):
+    return create_pipeline_job(*args, source=ReportSource(), **kwargs)
 
 
-def capture_facts(monkeypatch, pipeline):
-    captured = {}
-    original = pipeline.report_service.render
+def intercept_history(pipeline, error, *, fail_primary=False):
+    source = pipeline.query_service.repository.client
+    source.error = error
+    source.fail_primary = fail_primary
+    return source.failures
 
-    def render(*, report, **kwargs):
-        for key in ("filters", "units", "charts", "leadership", "summary", "data_quality",
-                    "attention_items", "workshop_records", "worker_summaries", "equipment_summary",
-                    "equipment_records", "energy_notice"):
-            if key in report:
-                captured[key] = report[key]
-        if "leadership" in captured:
-            leadership = dict(captured["leadership"])
-            if leadership.get("snapshot"):
-                # Each independent fetch has its own observation timestamp.
-                leadership["snapshot"] = {key: value for key, value in leadership["snapshot"].items()
-                                          if key != "data_as_of"}
-            captured["leadership"] = leadership
-        if "energy_month" in report:
-            captured["energy_month_rows"] = report["energy_month"]["rows"]
-        return original(report=report, **kwargs)
 
-    monkeypatch.setattr(pipeline.report_service, "render", render)
+def facts(report):
+    captured = {key: report[key] for key in (
+        "filters", "units", "charts", "leadership", "summary", "data_quality", "attention_items",
+        "workshop_records", "worker_summaries", "equipment_summary", "equipment_records", "energy_notice"
+    ) if key in report}
+    if "leadership" in captured:
+        leadership = dict(captured["leadership"])
+        if leadership.get("snapshot"):
+            leadership["snapshot"] = {key: value for key, value in leadership["snapshot"].items()
+                                      if key != "data_as_of"}
+        captured["leadership"] = leadership
+    if "energy_month" in report:
+        captured["energy_month_rows"] = report["energy_month"]["rows"]
     return captured
 
 
 @pytest.mark.parametrize(("report_type", "interval"), SCENARIOS)
-@pytest.mark.parametrize("failure", ["disabled", "history", "model_timeout", "model_invalid"])
-def test_optional_ai_failure_does_not_discard_complete_factual_report(state_database, baseline_state,
-    tmp_path, monkeypatch, report_type, interval, failure,
-):
+@pytest.mark.parametrize("failure", ["disabled", "model_timeout", "model_invalid"])
+def test_unavailable_model_keeps_report_unpublished(state_database, tmp_path, report_type, interval, failure):
     pipeline, job = pipeline_job(state_database, tmp_path, report_type, interval, llm_enabled=failure != "disabled")
-    # Compare every published deterministic section with a successful AI run;
-    # a nonzero task count alone would miss lost details or altered totals.
-    baseline, baseline_job = pipeline_job(baseline_state[0], tmp_path / "baseline", report_type, interval)
+    error = LlmRequestTimeout("slow model") if failure == "model_timeout" else AnalysisOutputValidationError("invalid model output")
+    model = Mock(side_effect=error)
+    pipeline.analysis_service.llm.analyze_context = model
+    reports = rendered_reports(pipeline)
+    with pytest.raises(ReportAnalysisPendingError) as pending:
+        pipeline.run(job)
+    assert pipeline.metadata.get_job(job["report_id"])["relative_path"] is None
+    assert not reports
+    if failure == "disabled":
+        assert isinstance(pending.value.__cause__, AnalysisUnavailableError)
+        model.assert_not_called()
+    else:
+        model.assert_called()
+
+
+@pytest.mark.parametrize(("report_type", "interval"), [case for case in SCENARIOS if case != ("leadership", False)])
+def test_missing_comparison_history_keeps_report_unpublished(state_database, tmp_path, report_type, interval):
+    pipeline, job = pipeline_job(state_database, tmp_path, report_type, interval)
+    model = Mock(side_effect=model_analysis)
+    pipeline.analysis_service.llm.analyze_context = model
+    reports = rendered_reports(pipeline)
+    historical = intercept_history(pipeline, OSError)
+    with pytest.raises(ReportAnalysisPendingError):
+        pipeline.run(job)
+    assert pipeline.metadata.get_job(job["report_id"])["relative_path"] is None
+    assert not reports and len(historical) == 1
+    model.assert_not_called()
+
+
+def test_monthly_leadership_report_needs_no_comparison_query(state_database, baseline_state, tmp_path):
+    baseline, baseline_job = pipeline_job(baseline_state[0], tmp_path / "baseline", "leadership", False)
     baseline.analysis_service.llm.analyze_context = model_analysis
-    expected_facts = capture_facts(monkeypatch, baseline)
+    expected_reports = rendered_reports(baseline)
     baseline.run(baseline_job)
-    actual_facts = capture_facts(monkeypatch, pipeline)
-    historical = []
-    if failure in {"disabled", "history"}:
-        historical = intercept_history(monkeypatch, pipeline, report_type, interval, OSError)
-    model_calls = []
 
-    def model(kind, context):
-        model_calls.append(kind)
-        if failure == "model_timeout":
-            raise LlmRequestTimeout("slow model")
-        if failure == "model_invalid":
-            raise AnalysisOutputValidationError("invalid model output")
-        return model_analysis(kind, context)
-
-    monkeypatch.setattr(pipeline.analysis_service.llm, "analyze_context", model)
-    has_optional_history = report_type != "leadership" or interval
-    waiting = failure != 'history' or has_optional_history
-    if waiting:
-        with pytest.raises(ReportAnalysisPendingError):
-            pipeline.run(job)
-        assert pipeline.metadata.get_job(job['report_id'])['relative_path'] is None
-        assert actual_facts == {}
-        return
+    pipeline, job = pipeline_job(state_database, tmp_path, "leadership", False)
+    model = Mock(side_effect=model_analysis)
+    pipeline.analysis_service.llm.analyze_context = model
+    actual_reports = rendered_reports(pipeline)
+    historical = intercept_history(pipeline, OSError)
     pipeline.run(job)
     completed = pipeline.metadata.get_job(job["report_id"])
-    # The file is rendered by the actual template, rather than faking completion.
     assert completed["status"] == "completed"
     assert completed["task_count"] > 0
     html = (pipeline.settings.reports_dir / completed["relative_path"]).read_text()
     assert completed["ai_status"] == 'success'
     assert "报告结束" in html
-    assert actual_facts == expected_facts
-    if failure == "disabled":
-        assert historical == []
-        assert model_calls == []
-    if failure == "history" and has_optional_history:
-        assert len(historical) == 1
-        assert model_calls == []
+    assert facts(actual_reports[0]) == facts(expected_reports[0])
+    model.assert_called()
+    assert not historical
 
 
 @pytest.mark.parametrize(("report_type", "interval"), SCENARIOS)
-def test_required_source_failure_still_prevents_report_publication(state_database, tmp_path, monkeypatch, report_type, interval):
+def test_required_source_failure_still_prevents_report_publication(state_database, tmp_path, report_type, interval):
     pipeline, job = pipeline_job(state_database, tmp_path, report_type, interval)
-    if report_type == "leadership" and not interval:
-        monkeypatch.setattr(pipeline.leadership_service, "fetch",
-                            lambda *args, **kwargs: (_ for _ in ()).throw(OSError("source unavailable")))
-    else:
-        intercept_history(monkeypatch, pipeline, report_type, interval, OSError, fail_primary=True)
+    intercept_history(pipeline, OSError, fail_primary=True)
     with pytest.raises(OSError, match="source unavailable"):
         pipeline.run(job)
     assert pipeline.metadata.get_job(job["report_id"])["status"] != "completed"
@@ -180,9 +152,9 @@ def test_required_source_failure_still_prevents_report_publication(state_databas
 
 
 @pytest.mark.parametrize("error", [SqlRequestCancelled, ReportOperationTimeout, ReportPipelineCancelled])
-def test_control_signals_in_ai_preparation_are_not_degraded(state_database, tmp_path, monkeypatch, error):
+def test_control_signals_in_ai_preparation_are_not_degraded(state_database, tmp_path, error):
     pipeline, job = pipeline_job(state_database, tmp_path, "equipment", False)
-    intercept_history(monkeypatch, pipeline, "equipment", False, error)
+    intercept_history(pipeline, error)
     with pytest.raises(ReportAnalysisPendingError if error is ReportOperationTimeout else error, match="source unavailable"):
         pipeline.run(job)
     assert pipeline.metadata.get_job(job["report_id"])["status"] != "completed"
@@ -199,13 +171,10 @@ def test_report_reuses_current_analysis_and_omits_it_when_history_changes(state_
     original = pipeline.metadata.get_job(job['report_id'])
     original_html = (pipeline.settings.reports_dir / original['relative_path']).read_text()
     monkeypatch.setattr(pipeline.analysis_service.llm, 'analyze_context', lambda *_: pytest.fail('cached report must not wait on a model'))
-    history_calls = intercept_history(monkeypatch, pipeline, report_type, interval, OSError)
-    analyses = []
-    render = pipeline.report_service.render
-    def capture_analysis(*, report, **kwargs):
-        analyses.append(report['analysis'])
-        return render(report=report, **kwargs)
-    monkeypatch.setattr(pipeline.report_service, 'render', capture_analysis)
+    # The second export must observe the source outage even if the first populated the SQL cache.
+    pipeline.query_service.cache_revision.publish()
+    history_calls = intercept_history(pipeline, OSError)
+    reports = rendered_reports(pipeline)
     pipeline.metadata.create_job(report_id='cached-report', device_id='Cutter01', report_type=report_type,
         report_date=job['report_date'], project_code=None, ship_no=None, request_id='cached-report',
         created_at=job['created_at'], period_start=job.get('period_start'), period_end=job.get('period_end'))
@@ -213,18 +182,19 @@ def test_report_reuses_current_analysis_and_omits_it_when_history_changes(state_
     pipeline.run(retry)
     completed = pipeline.metadata.get_job('cached-report')
     assert completed['status'] == 'completed'
+    analysis = reports[0]['analysis']
     html = (pipeline.settings.reports_dir / completed['relative_path']).read_text()
     has_optional_history = report_type != 'leadership' or interval
     assert len(history_calls) == (1 if has_optional_history else 0)
     assert '本期生产记录已整理' in original_html
     if has_optional_history:
-        assert completed['ai_status'] == analyses[0]['status'] == 'unavailable'
-        assert '历史分析与本次导出统计不匹配' in analyses[0]['overview']
+        assert completed['ai_status'] == analysis['status'] == 'unavailable'
+        assert '历史分析与本次导出统计不匹配' in analysis['overview']
         assert '历史分析与本次导出统计不匹配' in html
         assert '本期生产记录已整理' not in html
     else:
         assert completed['ai_status'] == 'success'
-        assert analyses[0]['cached']
+        assert analysis['cached']
         assert '本期生产记录已整理' in html
         assert '智能分析暂不可用' not in html
     assert 'class="analysis-sparkline"' not in html
@@ -237,7 +207,6 @@ def test_report_reuses_current_analysis_and_omits_it_when_history_changes(state_
 
 
 def test_waiting_report_survives_consumer_restart_and_publishes_only_after_model_recovers(state_database, tmp_path):
-    from unittest.mock import Mock
     from app.workers.report_worker import ReportWorker
     pipeline, job = pipeline_job(state_database, tmp_path, 'workshop', False)
     metadata = pipeline.metadata

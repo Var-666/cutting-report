@@ -22,7 +22,7 @@ from tests.postgres_consumer_fixtures import _stress_consumer, stop_consumer, ve
 @pytest.mark.parametrize('pool_size', [4, 8, 12])
 def test_single_consumer_keeps_full_local_concurrency_pool_and_heartbeat(postgres_state, tmp_path, pool_size):
     database, _, _ = postgres_state
-    cfg = state_settings(configuration(tmp_path, consumer_operation_concurrency=4, consumer_analysis_concurrency=10,
+    cfg = state_settings(configuration(tmp_path, real=True, consumer_operation_concurrency=4, consumer_analysis_concurrency=10,
         sql_global_max_concurrent=2, sqlserver_default_max_concurrent=1, sql_line_max_concurrent=1,
         llm_max_concurrent=2, postgres_connect_timeout_seconds=5), postgres_state)
     cfg = replace(cfg, postgres_pool_max_size=pool_size, postgres_connect_timeout_seconds=5)
@@ -47,12 +47,19 @@ def test_single_consumer_keeps_full_local_concurrency_pool_and_heartbeat(postgre
             false_expiry += conn.execute("SELECT count(*) AS n FROM process_leases WHERE name=%s AND expires_at<=EXTRACT(EPOCH FROM clock_timestamp())", (CONSUMER_LEASE,)).fetchone()['n']
     process.start()
     try:
-        _, owner = ready.get(timeout=20)
+        _, owner, sources = ready.get(timeout=20)
         assert queue.worker_status(CONSUMER_LEASE)['owner'] == owner
-        for i in range(4):
-            queue.enqueue(f'stress_operation_{i}', ('Cutter01','Cutter02')[i%2], {'arrival_delay':i*.03}, key=f'op-{i}')
+        for i, line in enumerate(('Cutter01', 'Cutter02')):
+            source, snapshot = sources[line]
+            queue.enqueue('leadership_refresh', line, {'date': '2025-10-01', 'bootstrap': False,
+                          'source_fingerprint': source, 'arrival_delay': i * .03}, key=f'op-{i}')
+            queue.enqueue('report_snapshot_refresh', line, {'report_type': 'equipment',
+                          'query': {'start': '2025-09-01', 'end': '2025-09-01'},
+                          'source_fingerprint': snapshot, 'arrival_delay': (i + 2) * .03}, key=f'op-{i+2}')
         for i in range(10):
-            queue.enqueue('analysis_stress', ('Cutter01','Cutter02')[i%2], {'arrival_delay':(i+4)*.03}, key=f'ai-{i}')
+            line = ('Cutter01', 'Cutter02')[i % 2]
+            queue.enqueue('analysis_workshop', line, {'date': f'2025-08-{i+1:02d}',
+                          'source_fingerprint': sources[line][0], 'arrival_delay': (i + 4) * .03}, key=f'ai-{i}')
         create_report(metadata, 'stress-report', report_type='equipment')
         started = monotonic()
         go.set()

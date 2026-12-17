@@ -1,4 +1,5 @@
-from tests.web_fixtures import embedded_app, request_for
+from tests.web_fixtures import embedded_app, request_for, replace_database_services
+from tests.line_fixtures import cutting_settings
 import pytest
 import sqlglot
 from fastapi.testclient import TestClient
@@ -189,10 +190,12 @@ def test_empty_period_keeps_selected_project_and_profession_in_title(source):
 
 def test_report_http_contract_role_validation_and_failure_redaction(source, monkeypatch):
     source.add('first')
-    app = embedded_app()
+    cfg = cutting_settings(file_database_enabled=True, file_source_key='pdm-source')
+    app = embedded_app(cfg)
     app.include_router(api.router)
     app.dependency_overrides[require_admin] = lambda: {'role': 'admin'}
-    monkeypatch.setattr(api, 'service', lambda request: PdmStatisticsService(PdmStatisticsRepository(source)))
+    replace_database_services(app, shared_reports={
+        api.PDM_STATISTICS_SCOPE: PdmStatisticsService(PdmStatisticsRepository(source))})
     @app.middleware('http')
     async def request_id(request, call_next):
         request.state.request_id = 'pdm-test'
@@ -231,20 +234,23 @@ def test_disabled_source_does_not_fall_back_to_mock(tmp_path):
     assert error.value.status_code == 503
 
 
-def test_main_mount_and_shared_source_identity(source, monkeypatch):
+def test_main_mount_and_shared_source_identity(source):
     from app import main
     from app.core.sql_capacity import current_sql_identity
-    from tests.line_fixtures import cutting_settings
     from tests.web_fixtures import configure_web
     source.add('first')
-    cfg = cutting_settings(file_source_key='pdm-source', dispatch_source_key='magic-source')
+    cfg = cutting_settings(file_database_enabled=True, file_source_key='pdm-source', dispatch_source_key='magic-source')
     app = main.create_app(cfg)
     configure_web(app, cfg)
-    def current_service(request):
-        assert current_sql_identity.get().source_key == 'pdm-source'
-        return PdmStatisticsService(PdmStatisticsRepository(source))
-    monkeypatch.setattr(api, 'service', current_service)
-    monkeypatch.setattr(app, 'dependency_overrides', {require_admin: lambda: {'role': 'admin'}})
+
+    class SharedReports(dict):
+        def get(self, key, default=None):
+            assert current_sql_identity.get().source_key == 'pdm-source'
+            return super().get(key, default)
+
+    replace_database_services(app, shared_reports=SharedReports({
+        api.PDM_STATISTICS_SCOPE: PdmStatisticsService(PdmStatisticsRepository(source))}))
+    app.dependency_overrides[require_admin] = lambda: {'role': 'admin'}
     # No lifespan: this isolated request must not build a production Runtime.
     client = TestClient(app)
     try:

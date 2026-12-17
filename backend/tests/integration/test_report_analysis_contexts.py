@@ -1,3 +1,6 @@
+from tests.analysis_fakes import model_analysis
+from tests.line_fixtures import cutting_settings
+from app.modules.cutting.service import QueryService
 """Pin report model inputs and source versions."""
 from dataclasses import replace
 from datetime import date, datetime
@@ -71,13 +74,14 @@ def analysis_cases():
 
 
 @pytest.mark.parametrize('case', analysis_cases())
-def test_report_context_has_scope_and_valid_candidate_evidence(tmp_path, monkeypatch, case):
+def test_report_context_has_scope_and_valid_candidate_evidence(state_database, tmp_path, case):
     kind, args, kwargs = analysis_cases()[case]
-    service = ReportAnalysisService(Settings(project_root=tmp_path, data_source_mode='demo'), SimpleNamespace(database=None))
+    settings = cutting_settings(project_root=tmp_path, llm_enabled=True)
+    service = ReportAnalysisService(settings, MetadataRepository(state_database, device_id=settings.device_id))
     captured = []
-    monkeypatch.setattr(service, '_analyze', lambda **values: captured.append(values))
+    service.llm.analyze_context = lambda kind, context: captured.append(context) or model_analysis(kind, context)
     getattr(service, f'analyze_{kind}')(*args, **kwargs)
-    context = captured[0]['context']
+    context, = captured
     assert context['scope']['report_type'] == kind
     assert all(set(c['evidence_ids']) <= {f['id'] for f in context['facts']} for c in context['candidates'])
     assert set(context['_references']) == {c['id'] for c in context['candidates']}
@@ -257,3 +261,25 @@ def test_task_change_facts_explicitly_name_total_tasks():
             pending = next(f['value'] for f in context['facts'] if f['id'] == 'F005')
             assert pending == '待确认 1 项，占全部任务 50.0%'
             assert 'C_comparison' not in context['_references']
+
+
+def test_leadership_analysis_reads_its_own_task_period(state_database, tmp_path):
+    day = date(2026, 11, 18)
+    settings = cutting_settings(project_root=tmp_path, data_source_mode='sqlserver', llm_enabled=True)
+    calls, captured = [], []
+
+    def fetch(sql, parameters):
+        calls.append(parameters[1:3])
+        return [dict(task_id=str(key), production_date=day, cut_length=cut, work_time=work, groove_length=0)
+                for key, cut, work in [(31519, '1', '22'), (31490, '0', '51'), (31520, '172.9', '2440')]]
+
+    query = QueryService(settings, client=SimpleNamespace(fetch_all=fetch))
+    service = ReportAnalysisService(settings, MetadataRepository(state_database, device_id=settings.device_id),
+                                    query_service=query)
+    service.llm.analyze_context = lambda kind, context: captured.append(context) or model_analysis(kind, context)
+    total = LeadershipPeriodRecord(day, 3, Decimal('173.9'), Decimal('0'), 2513)
+    report = LeadershipReportResult(day.replace(day=1), 'sqlserver', [total], [total], total, total,
+        period_start=day, period_end=day)
+    service.analyze_leadership(report)
+    assert calls == [(datetime(2026, 11, 18), datetime(2026, 11, 19))]
+    assert any(item['id'] == 'C_task_quality' for item in captured[0]['candidates'])

@@ -160,9 +160,6 @@ class WeldingRepository:
         self.client = client
         self.device_nos = device_nos
 
-    def conditions(self, query: WeldingQuery, alias: str = "j") -> tuple[str, tuple]:
-        return job_conditions(query, alias, self.device_nos)
-
     def summary(self, session: MySqlSession, query: WeldingQuery, *,
                 bounds: tuple[str, str] | None = None) -> dict:
         source, values = job_source(query, self.device_nos, bounds=bounds)
@@ -175,10 +172,6 @@ class WeldingRepository:
                 AND (end_time >= %s OR end_time IS NULL OR end_time = ''){scope} LIMIT 1""",
             (end, end, *self.device_nos), limit=1,
         ))
-
-    def daily(self, session: MySqlSession, query: WeldingQuery) -> list[dict]:
-        source, values = job_source(query, self.device_nos)
-        return session.fetch(f'SELECT LEFT(j.end_time, 10) AS production_date, {job_aggregate()} FROM {source} WHERE j.valid_end_time GROUP BY LEFT(j.end_time, 10) ORDER BY production_date', values, limit=367)
 
     def daily_power(self, session: MySqlSession, selected: date, device_no: int | None) -> dict[int, dict[str, str | None]]:
         devices = self.device_nos
@@ -268,11 +261,6 @@ class WeldingRepository:
         return session.fetch(f'''SELECT CONCAT(LEFT(j.end_time, 10),
                 CASE WHEN SUBSTRING(j.end_time, 12, 2) >= '17' THEN ' 17:00:00' ELSE ' 00:00:00' END) AS bucket_start, {metrics}
             FROM ({source}) j WHERE j.valid_end_time GROUP BY bucket_start''', params, limit=126)
-
-    def equipment(self, session: MySqlSession, query: WeldingQuery) -> list[dict]:
-        source, values = job_source(query, self.device_nos)
-        return session.fetch(f'''SELECT j.group_device_no AS device_no, j.group_robot_no AS robot_no, {job_aggregate()}
-            FROM {source} GROUP BY j.group_device_no, j.group_robot_no ORDER BY j.group_device_no, j.group_robot_no LIMIT 10001''', values, limit=10001)
 
     def speed_distribution(self, session: MySqlSession, query: WeldingQuery) -> list[dict]:
         source, values = job_source(query, self.device_nos)
@@ -389,18 +377,6 @@ class WeldingRepository:
                 clauses.append(f'p.{name} = %s')
                 values.append(value)
         return ' AND '.join(clauses), tuple(values)
-
-    def part_conditions(self, query: WeldingQuery) -> tuple[str, tuple]:
-        # State on this page belongs to the part, not to the job that establishes involvement.
-        where, values = self.conditions(query.model_copy(update={'state': None}))
-        related = f'p.serial_number = j.serial_number AND {valid_serial("p.serial_number")}'
-        conditions = f"EXISTS (SELECT 1 FROM weld_info_table j WHERE {where} AND {related}){device_scope('p.device_no', self.device_nos)}"
-        values += self.device_nos
-        own, own_values = WeldingRepository.part_filters(query)
-        if own:
-            conditions += f' AND {own}'
-            values += own_values
-        return conditions, values
 
     def part_scope(self, query: WeldingQuery, *, bounds: tuple[str, str] | None = None) -> tuple[str, tuple]:
         where, values = job_conditions(query.model_copy(update={'state': None}), 'part_job', self.device_nos, bounds=bounds)

@@ -1,3 +1,4 @@
+from tests.postgres_fixtures import reject_write
 """Completion callbacks use the existing dispatch row and preserve dispatch semantics."""
 
 from tests.web_fixtures import embedded_app
@@ -225,13 +226,12 @@ def test_simulation_or_unuploaded_dispatch_cannot_be_completed(completion):
         assert repository.get(identity)['processing_finished_at'] is None
 
 
-def test_callback_database_failure_is_not_acknowledged_as_success(completion, monkeypatch):
-    service, _, _, app, _, payload = completion
-    def unavailable(**kwargs):
-        raise RuntimeError('database unavailable')
-    monkeypatch.setattr(service.dispatches,'record_completion',unavailable)
-    with TestClient(app, client=('192.0.2.10',50000), raise_server_exceptions=False) as client:
+def test_callback_database_failure_is_not_acknowledged_as_success(completion, postgres_state):
+    _, repository, identity, app, _, payload = completion
+    with (reject_write(postgres_state, 'cutting_dispatches'),
+          TestClient(app, client=('192.0.2.10',50000), raise_server_exceptions=False) as client):
         assert client.post('/api/v1/magic-box/callbacks/task-finished',json=payload).status_code == 500
+    assert repository.get(identity)['processing_finished_at'] is None
 
 
 def test_concurrent_notifications_commit_one_completion(completion):

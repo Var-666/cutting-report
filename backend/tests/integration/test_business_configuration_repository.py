@@ -11,9 +11,10 @@ from app.database.business_configuration import (
 )
 from app.database.postgres import PostgresDatabase
 from app.database.postgres_migrations import (
-    MigrationError, apply_migrations, validate_predecessor_schema, validate_schema,
+    MigrationError, apply_migrations, validate_maintenance_schema, validate_predecessor_schema, validate_schema,
 )
 from app.models.business_configuration import BusinessConfiguration
+from tests.postgres_fixtures import RUNTIME_GRANTS
 
 
 def test_pending_verified_and_idempotent_edits(postgres_state):
@@ -82,7 +83,7 @@ def test_concurrent_disjoint_updates_preserve_both_edits(postgres_state):
     assert final.configuration.smtp_host == 'first.test.invalid' and final.configuration.smtp_port == 2526
 
 
-def test_runtime_accepts_only_exact_previous_or_current_catalog(postgres_state):
+def test_maintenance_accepts_exact_016_or_017_but_runtime_requires_017(postgres_state):
     db, _, maintenance = postgres_state
     with PostgresDatabase(maintenance) as owner:
         with owner.connect() as c:
@@ -91,15 +92,21 @@ def test_runtime_accepts_only_exact_previous_or_current_catalog(postgres_state):
             assert len(validate_predecessor_schema(c)) == 16
             with pytest.raises(MigrationError, match='版本'):
                 validate_schema(c)
-        db.check_runtime()
+            assert len(validate_maintenance_schema(c)) == 16
+        with pytest.raises(MigrationError, match='版本'):
+            db.check_runtime()
         with owner.connect() as c:
             c.execute("CREATE TABLE unexpected_test_only (id integer)")
-        with pytest.raises(MigrationError, match='结构漂移'):
-            db.check_runtime()
+            with pytest.raises(MigrationError, match='结构漂移'):
+                validate_maintenance_schema(c)
         with owner.connect() as c:
             c.execute("DROP TABLE unexpected_test_only")
         assert len(apply_migrations(owner)) == 17
         with owner.connect() as c:
+            c.execute(RUNTIME_GRANTS.read_text().replace('BEGIN;', '').replace('COMMIT;', ''), prepare=False)
+        db.check_runtime()
+        with owner.connect() as c:
+            assert len(validate_maintenance_schema(c)) == 17
             assert len(validate_schema(c)) == 17
             with pytest.raises(MigrationError, match='版本'):
                 validate_predecessor_schema(c)

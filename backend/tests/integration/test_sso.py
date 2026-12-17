@@ -1,3 +1,4 @@
+from tests.postgres_fixtures import reject_write
 """OIDC login with signed tokens, real isolated state, and no external requests."""
 
 from tests.web_fixtures import embedded_app, replace_database_services, request_for
@@ -309,12 +310,10 @@ def test_sso_refreshes_existing_hr_profile_and_preserves_identity_and_role(sso, 
         auth._verify_current_admin_password(request_for(sso.client.app), current, SecretStr('correct-password'))
 
 
-def test_sso_profile_refresh_rolls_back_if_session_creation_fails(sso, monkeypatch):
+def test_sso_profile_refresh_rolls_back_if_session_creation_fails(sso, postgres_state):
     sso.directory.find_person = lambda key: sso.hr | dict(group_no='G-NEW')
-    def fail(*args, **kwargs):
-        raise RuntimeError('session failed')
-    monkeypatch.setattr(SessionRepository, 'create_session', fail)
-    with pytest.raises(RuntimeError, match='session failed'):
+    from psycopg import OperationalError
+    with reject_write(postgres_state, 'auth_sessions', event='INSERT'), pytest.raises(OperationalError):
         sso.client.get(sso.provider.callback(begin(sso), sub='hr-1'))
     assert sso.users.active_user(sso.hr['user_id']) == sso.hr
 

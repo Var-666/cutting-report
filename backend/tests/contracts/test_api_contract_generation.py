@@ -12,10 +12,11 @@ from tests.dispatch_fixtures import dispatch_service as _service
 
 
 def test_alarm_contract_export_has_typed_json_responses_and_no_database_side_effects(tmp_path, monkeypatch):
-    from app.database.postgres import PostgresDatabase
+    from psycopg_pool import ConnectionPool
     def forbidden(*args, **kwargs):
         raise AssertionError("Schema export must not access databases")
-    monkeypatch.setattr(PostgresDatabase, "connect", forbidden)
+    monkeypatch.setattr(ConnectionPool, "open", forbidden)
+    monkeypatch.setattr(ConnectionPool, "getconn", forbidden)
     path = Path(__file__).resolve().parents[3] / 'scripts/export_api_contracts.py'
     spec = importlib.util.spec_from_file_location('export_api_contracts', path)
     module = importlib.util.module_from_spec(spec)

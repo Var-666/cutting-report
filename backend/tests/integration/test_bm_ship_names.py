@@ -100,7 +100,15 @@ def test_only_snapshots_that_include_bm_ship_names_use_the_new_schema():
 def test_enrichment_caches_without_mutating_records_and_fails_without_losing_tasks(caplog):
     rows = [record(), replace(record('2'), project_code=None), replace(record('3'), project_code='MISSING')]
     calls = []
-    repository = SimpleNamespace(ship_names=lambda numbers: calls.append(numbers) or {'CMYZ0170': '18600DWT-02'})
+    error = None
+
+    def fetch(sql, numbers):
+        calls.append(numbers)
+        if error is not None:
+            raise error
+        return [{'project_number': 'CMYZ0170', 'ship_name': '18600DWT-02'}]
+
+    repository = BmProjectRepository(SimpleNamespace(fetch_all=fetch))
     service = ShipNameService(repository, cache_seconds=600)
     mapped = service.enrich(rows)
     assert [row.ship_no for row in mapped] == ['18600DWT-02', None, None]
@@ -110,15 +118,12 @@ def test_enrichment_caches_without_mutating_records_and_fails_without_losing_tas
     assert len(calls) == 1
     service.enrich(rows, force=True)
     assert len(calls) == 2
-    def fail(numbers):
-        raise RuntimeError('private-password-and-query')
-    service.repository.ship_names = fail
+    error = RuntimeError('private-password-and-query')
     with caplog.at_level(logging.WARNING):
         fallback = service.enrich([record(), mapped[0]], force=True)
     assert [row.ship_no for row in fallback] == [None, '18600DWT-02']
     assert len(fallback) == 2 and 'private-password' not in caplog.text
     for error in (SqlRequestCancelled('cancelled'), ReportOperationTimeout('timeout')):
-        service.repository.ship_names = lambda _, error=error: (_ for _ in ()).throw(error)
         with pytest.raises(type(error)):
             service.enrich(rows, force=True)
 
@@ -197,14 +202,22 @@ def test_snapshot_stores_separate_ship_name_and_backfills_without_revision_or_au
 def test_historical_snapshot_page_enriches_but_confirm_does_not_query_bm(workshop):
     repo, confirmations, admin, now = workshop
     repo.sync_daily_report(report_date='2026-11-01',source_mode='sqlserver',records=[record()],user=admin,now=now)
-    query = QueryService(cutting_settings(data_source_mode='sqlserver'),ship_names=ShipNameService(
-        SimpleNamespace(ship_names=lambda numbers:{'CMYZ0170':'18600DWT-02'}),cache_seconds=600), client=source_client(cutting_settings(data_source_mode='sqlserver')))
+    reads = []
+
+    def fetch(sql, numbers):
+        reads.append(numbers)
+        return [{'project_number': 'CMYZ0170', 'ship_name': '18600DWT-02'}]
+
+    names = ShipNameService(BmProjectRepository(SimpleNamespace(fetch_all=fetch)), cache_seconds=0)
+    settings = cutting_settings(data_source_mode='sqlserver')
+    query = QueryService(settings, ship_names=names, client=source_client(settings))
     service = WorkshopService(repo,confirmations,cutting_settings(),query_service=query)
     payload = service.list_tasks(date(2026,11,1),None,'all','manager',1,20,False,admin)
     assert payload['items'][0]['ship_no'] == '18600DWT-02' and payload['total'] == 1
     from app.models.workshop_requests import ConfirmSnapshotTaskRequest
-    query.enrich_ship_names = lambda _: pytest.fail('confirmation must not require BM')
+    assert len(reads) == 1
     service.confirm_task('1',ConfirmSnapshotTaskRequest(report_date=date(2026,11,1),snapshot_revision=1),admin)
+    assert len(reads) == 1
 
 
 def test_runtime_range_report_keeps_tasks_and_device_confirmations_when_bm_is_down(postgres_state, tmp_path, monkeypatch):
@@ -275,15 +288,15 @@ def test_bm_runtime_registration_hot_reload_protection_and_old_request(postgres_
     runtime.close()
 
 
-def test_snapshot_page_and_html_export_share_bm_names_and_filtered_totals(state_database, tmp_path, monkeypatch):
+def test_snapshot_page_and_html_export_share_bm_names_and_filtered_totals(state_database, tmp_path):
     from app.modules.reports.repository import MetadataRepository
-    from app.models.domain import AnalysisResult
+    from tests.analysis_fakes import model_analysis
     from app.models.workshop_requests import ConfirmTaskRequest
     from app.modules.cutting.pipeline import ReportPipeline
     vendor = tmp_path/'vendor'
     vendor.mkdir()
     (vendor/'echarts.min.js').write_text('window.echarts={init(){return {setOption(){},resize(){}}}}')
-    cfg = cutting_settings(project_root=tmp_path,data_source_mode='sqlserver',llm_enabled=False)
+    cfg = cutting_settings(project_root=tmp_path,data_source_mode='sqlserver',llm_enabled=True)
     metadata = MetadataRepository(state_database,device_id=cfg.device_id)
     query = QueryService(cfg,ship_names=ShipNameService(
         SimpleNamespace(ship_names=lambda numbers:{'CMYZ0170':'18600DWT-02'}),cache_seconds=600), client=source_client(cfg))
@@ -297,8 +310,7 @@ def test_snapshot_page_and_html_export_share_bm_names_and_filtered_totals(state_
         row for row in rows if values[1] <= row['source_updated_at'] < values[2]
     ])
     pipeline = ReportPipeline(cfg,metadata,query_service=query)
-    monkeypatch.setattr(pipeline.analysis_service, 'analyze_workshop', lambda *args, **kwargs: AnalysisResult(
-        status='success', overview='测试分析', features='', alerts='', suggestions=''))
+    pipeline.analysis_service.llm.analyze_context = model_analysis
     repo = pipeline.workshop_repository
     now = '2026-11-01T10:00:00+08:00'
     admin = UserRepository(state_database).bootstrap_admin(

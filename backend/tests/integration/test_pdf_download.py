@@ -22,18 +22,20 @@ def report_client(tmp_path, monkeypatch):
     job = {"relative_path": html.name, "filename": "车间日报_2026-08-18.html", "status": "completed"}
     calls = []
 
-    def render(path):
-        calls.append(path)
-        pdf = path.with_suffix(".pdf")
-        pdf.write_bytes(b"%PDF-1.7\nreport content")
-        return pdf
+    from playwright.sync_api import Page
+    render = Page.pdf
 
+    def record(page, **options):
+        calls.append(options['path'])
+        return render(page, **options)
+
+    monkeypatch.setattr(Page, 'pdf', record)
     app = embedded_app(configuration(tmp_path))
     app.include_router(reports.router)
     app.dependency_overrides[require_admin] = lambda: {"role": "admin"}
     app.state.runtime.metadata = SimpleNamespace(get_job=lambda report_id: job if report_id == "saved" else None)
     replace_database_services(app, lines=as_line_services({'Cutter01': make_device_runtime(metadata=app.state.runtime.metadata)}))
-    app.state.runtime.pdf_service = SimpleNamespace(render=render)
+    app.state.runtime.pdf_service = PdfService()
     # Settings resolves report files under project_root/reports.
     (tmp_path / "reports").mkdir()
     html = html.rename(tmp_path / "reports" / html.name)
@@ -69,13 +71,10 @@ def test_pdf_download_has_pdf_bytes_type_and_chinese_filename(report_client):
     assert response.headers["cache-control"] == "private, no-store"
 
 
-def test_pdf_render_failure_is_actionable_and_html_is_still_available(report_client):
+def test_pdf_render_failure_is_actionable_and_html_is_still_available(report_client, monkeypatch):
+    import sys
     client, _, _, _ = report_client
-
-    def fail(_path):
-        raise PdfRenderError("服务器未安装 PDF 渲染依赖")
-
-    client.app.state.runtime.pdf_service.render = fail
+    monkeypatch.setitem(sys.modules, 'playwright.sync_api', None)
     response = client.get('/api/v1/reports/saved/download?format=pdf&device_id=Cutter01')
     assert response.status_code == 503
     assert "渲染依赖" in response.json()["detail"]
@@ -136,7 +135,10 @@ def test_incomplete_pdf_and_missing_chart_are_never_published(tmp_path, monkeypa
     with pytest.raises(PdfRenderError, match="图表"):
         PdfService().render(html)
     renderer = PdfService()
-    monkeypatch.setattr(renderer, "_render_with_playwright", lambda _, output: output.write_bytes(b"%PDF-1.7\npartial"))
+    from playwright.sync_api import Page
+    from pathlib import Path
+    html.write_text('<p>有效报表</p>')
+    monkeypatch.setattr(Page, "pdf", lambda self, *, path, **kwargs: Path(path).write_bytes(b"%PDF-1.7\npartial"))
     with pytest.raises(PdfRenderError, match="完整文件"):
         renderer.render(html)
     assert not list(tmp_path.glob('.report-*'))

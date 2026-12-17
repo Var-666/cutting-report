@@ -60,29 +60,30 @@ def test_pipeline_exports_the_selected_range(state_database,
 
 @pytest.mark.parametrize('committed', [False, True])
 def test_archive_is_removed_only_after_confirmed_rollback(state_database, tmp_path, monkeypatch, committed):
-    from app.database.unit_of_work import UnitOfWork
+    from psycopg import Transaction
 
     settings, metadata, pipeline = _pipeline(state_database, tmp_path)
     now = datetime.now(ZoneInfo(settings.timezone))
     metadata.create_job(report_id='archive-commit', report_type='leadership', report_date=now.date().isoformat(),
                         project_code=None, ship_no=None, request_id='archive', created_at=now.isoformat())
     job = metadata.claim_next_job(now.isoformat())
-    archive = settings.reports_dir / 'archive-commit.html'
+    archive = settings.reports_dir / f'{now:%Y}/{now:%m}/archive-commit.html'
+    original_exit = Transaction.__exit__
+    attempts = []
 
-    def render(**_kwargs):
-        archive.write_text('<p>报告结束</p>', encoding='utf-8')
-        return dict(relative_path=archive.name, filename=archive.name, sha256='test-digest', file_size=archive.stat().st_size)
-
-    original_exit = UnitOfWork.__exit__
-    def finish(self, *_args):
+    def finish(self, *args):
+        if attempts or not archive.is_file():
+            return original_exit(self, *args)
+        attempts.append(archive.read_bytes())
         error = OSError('database commit reply lost')
-        original_exit(self, None, None, None) if committed else original_exit(self, type(error), error, None)
+        original_exit(self, *args) if committed else original_exit(self, type(error), error, None)
         raise error
 
-    monkeypatch.setattr(pipeline.report_service, 'render', render)
-    monkeypatch.setattr(UnitOfWork, '__exit__', finish)
+    monkeypatch.setattr(Transaction, '__exit__', finish)
+
     def publish():
-        pipeline._render_and_complete(job=job, report={}, generated_at=now, task_count=1, analysis_status='success')
+        pipeline.run(job)
+
     if committed:
         publish()
         assert metadata.get_job(job['report_id'])['status'] == 'completed' and archive.exists()
@@ -90,6 +91,7 @@ def test_archive_is_removed_only_after_confirmed_rollback(state_database, tmp_pa
         with pytest.raises(OSError, match='commit reply'):
             publish()
         assert metadata.get_job(job['report_id'])['relative_path'] is None and not archive.exists()
+    assert len(attempts) == 1 and '报告结束'.encode() in attempts[0]
 
 
 def test_workshop_task_link_filters_real_id_within_original_period(state_database, tmp_path):

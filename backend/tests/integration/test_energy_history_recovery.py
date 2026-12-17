@@ -1,3 +1,5 @@
+from psycopg import OperationalError
+from tests.postgres_fixtures import reject_write
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 
@@ -24,13 +26,15 @@ def test_failed_month_does_not_drop_other_months_and_backoff_survives_requests(t
     worker.schedule_range(date(2026, 7, 1), date(2026, 8, 1))
     calls = []
 
-    def sync(month):
+    read = worker.service.client.fetch_observed
+    def fetch(ids, start, end, **kwargs):
+        month = (start.date() + timedelta(days=1)).replace(day=1)
         calls.append(month)
         if month.month == 8:
             raise EnergyApiError("platform unavailable")
-        return 1
+        return read(ids, start, end, **kwargs)
 
-    monkeypatch.setattr(worker.service, "sync_month", sync)
+    monkeypatch.setattr(worker.service.client, "fetch_observed", fetch)
     failed = worker._claim()
     worker._process(failed)
     assert not worker.schedule_range(date(2026, 8, 1), date(2026, 8, 1))
@@ -46,16 +50,13 @@ def test_failed_month_does_not_drop_other_months_and_backoff_survives_requests(t
     assert calls == [date(2026, 8, 1), date(2026, 7, 1)]
 
 
-def test_repeated_energy_failure_links_to_task_and_recovers_only_for_that_source(tmp_path, state_database, monkeypatch):
+def test_repeated_energy_failure_links_to_task_and_recovers_only_for_that_source(tmp_path, state_database):
     worker, now = worker_and_clock(tmp_path, state_database)
     now[0] = datetime.now(UTC)
     month = worker.service.now().date().replace(day=1)
     assert worker.schedule_range(month, month)
 
-    def unavailable(_):
-        raise EnergyApiError("platform unavailable")
-
-    monkeypatch.setattr(worker.service, 'sync_month', unavailable)
+    worker.service.client.error = EnergyApiError("platform unavailable")
     repository = OperationsRepository(state_database)
     failure_code = 'ENERGY_HISTORY_SYNC_FAILED'
     with configured_logging(tmp_path, 'worker', 'energy-test') as logs:
@@ -73,7 +74,7 @@ def test_repeated_energy_failure_links_to_task_and_recovers_only_for_that_source
     assert repository.list(IncidentFilters(error_code=failure_code, status='open'))['total'] == 2
     assert not repository.business_status(now[0].isoformat(), BUSINESS_ERROR_CODES)[1]
     now[0] += timedelta(seconds=61)
-    monkeypatch.setattr(worker.service, 'sync_month', lambda _: 1)
+    worker.service.client.error = None
     worker._process(worker._claim())
     _, recoveries = repository.business_status(now[0].isoformat(), BUSINESS_ERROR_CODES)
     evidence, = recoveries
@@ -112,10 +113,10 @@ def test_month_requests_persist_and_atomic_claim_has_one_winner(tmp_path, state_
     assert second.is_syncing_range(date(2026, 8, 1), date(2026, 8, 31))
 
 
-def test_successful_partial_fetch_remains_scheduled_without_spinning(tmp_path, state_database, monkeypatch):
+def test_successful_partial_fetch_remains_scheduled_without_spinning(tmp_path, state_database):
     worker, now = worker_and_clock(tmp_path, state_database)
     worker.schedule_range(date(2026, 8, 1), date(2026, 8, 1))
-    monkeypatch.setattr(worker.service, "sync_month", lambda month: 0)
+    worker.service.client.rows = []
     worker._process(worker._claim())
     assert worker._claim() is None
     assert not worker.is_syncing_range(date(2026, 8, 1), date(2026, 8, 31))
@@ -123,24 +124,17 @@ def test_successful_partial_fetch_remains_scheduled_without_spinning(tmp_path, s
     assert worker._claim()["report_month"] == "2026-08-01"
 
 
-def test_completion_write_retry_does_not_repeat_external_query(tmp_path, state_database, monkeypatch):
+def test_completion_write_retry_does_not_repeat_external_query(tmp_path, state_database, postgres_state):
     worker, now = worker_and_clock(tmp_path, state_database)
     worker.schedule_range(date(2026, 8, 1), date(2026, 8, 1))
-    calls = []
-    monkeypatch.setattr(worker.service, "sync_month", lambda month: calls.append(month) or 1)
-    original = worker.repository.reschedule_history_month
-
-    def unavailable(*args):
-        raise RuntimeError("database unavailable")
-
-    monkeypatch.setattr(worker.repository, "reschedule_history_month", unavailable)
-    with pytest.raises(RuntimeError):
-        worker._process(worker._claim())
+    claim = worker._claim()
+    with (reject_write(postgres_state, 'energy_history_queue', when="NEW.status='pending'"),
+          pytest.raises(OperationalError)):
+        worker._process(claim)
     assert worker._pending_finish is not None
-    monkeypatch.setattr(worker.repository, "reschedule_history_month", original)
     worker.flush_pending_finish()
     assert worker._pending_finish is None
-    assert calls == [date(2026, 8, 1)]
+    assert len(worker.service.client.calls) == 1
     assert worker._claim() is None
 
 
@@ -148,18 +142,22 @@ def test_hot_snapshots_share_one_serialized_completion_retry(tmp_path, state_dat
     from threading import Event
     worker, _ = worker_and_clock(tmp_path, state_database)
     replacement = EnergyHistoryWorker(worker.settings, worker.service)
-    replacement._completion = worker._completion
-    worker._pending_finish = ({'report_month': '2026-08-01'}, 'later', 'now', None)
+    replacement.reuse_pending(worker)
+    worker.schedule_range(date(2026, 8, 1), date(2026, 8, 1))
+    claim = worker._claim()
+    worker._pending_finish = (claim, '2026-10-01T00:00:00', NOW.isoformat(), None)
     entered, release = Event(), Event()
     calls = []
+    pool = state_database.pool
+    getconn = pool.getconn
 
-    def finish(*args):
-        calls.append(args)
+    def checkout(*args, **kwargs):
+        calls.append(True)
         entered.set()
         assert release.wait(2)
-        return True
+        return getconn(*args, **kwargs)
 
-    monkeypatch.setattr(worker.repository, 'reschedule_history_month', finish)
+    monkeypatch.setattr(pool, 'getconn', checkout)
     with ThreadPoolExecutor(max_workers=2) as pool:
         old = pool.submit(worker.flush_pending_finish)
         assert entered.wait(1)
@@ -199,23 +197,25 @@ def test_live_worker_survives_claim_failure_and_finishes_later_month(tmp_path, s
 
     worker, _ = worker_and_clock(tmp_path, state_database)
     worker.schedule_range(date(2026, 8, 1), date(2026, 8, 1))
-    original_claim = worker._claim
+    pool = state_database.pool
+    checkout = pool.getconn
     claims = []
     processed = Event()
 
-    def claim():
+    def getconn(*args, **kwargs):
         claims.append(True)
         if len(claims) == 1:
-            raise RuntimeError("temporary database outage")
-        return original_claim()
+            raise OperationalError("temporary database outage")
+        return checkout(*args, **kwargs)
 
-    def sync(month):
+    read = worker.service.client.fetch_observed
+    def sync(*args, **kwargs):
         worker.stop_event.set()
         processed.set()
-        return 1
+        return read(*args, **kwargs)
 
-    monkeypatch.setattr(worker, "_claim", claim)
-    monkeypatch.setattr(worker.service, "sync_month", sync)
+    monkeypatch.setattr(pool, "getconn", getconn)
+    monkeypatch.setattr(worker.service.client, "fetch_observed", sync)
     worker.thread.start()
     try:
         assert processed.wait(3), "a claim error must not kill the background queue"

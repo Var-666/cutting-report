@@ -253,7 +253,11 @@ def test_export_then_rollback_preserve_newest_values_and_unrelated_history(
                 assert BusinessConfigurationRepository(db, connection=conn).read() == changed
                 assert conn.execute('SELECT count(*) AS n FROM _postgres_schema_migrations').fetchone()['n'] == 17
     with PostgresDatabase(cfg) as app_db:
-        app_db.check_runtime()
+        if destructive and not rejected:
+            with pytest.raises(MigrationError, match='版本'):
+                app_db.check_runtime()
+        else:
+            app_db.check_runtime()
 
 
 def test_existing_schema_command_stays_at_16_and_explicit_upgrade_preserves_state(tmp_path):
@@ -266,7 +270,8 @@ def test_existing_schema_command_stays_at_16_and_explicit_upgrade_preserves_stat
         assert default.returncode == 0, default.stderr
         assert len(json.loads(default.stdout)['postgres_versions']) == 16
         with PostgresDatabase(cfg) as running_app:
-            running_app.check_runtime()
+            with pytest.raises(MigrationError, match='版本'):
+                running_app.check_runtime()
             with running_app.connect() as conn:
                 conn.execute('INSERT INTO llm_usage_totals(id) VALUES (1)')
             blocked = _command(maintenance, 'schema', '--include-business-configuration', '--confirm-stopped')

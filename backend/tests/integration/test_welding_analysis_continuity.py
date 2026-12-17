@@ -165,7 +165,10 @@ def test_latest_endpoint_is_read_only_and_returns_original_analysis_after_restar
     build, model = analysis_service
     first = to_primitive(build().analyze_report('daily', QUERY, report(), 'a' * 64))
     restarted = build()
-    restarted.page = lambda *_: pytest.fail('cache read must not query the source')
+    from app.modules.welding.repository import WeldingRepository
+    source = Mock()
+    source.snapshot.side_effect = AssertionError('cache read must not query the source')
+    restarted.repository = WeldingRepository(source)
     app = embedded_app()
     app.include_router(router)
     app.dependency_overrides[require_admin] = lambda: {'role': 'admin'}
@@ -183,15 +186,23 @@ def test_latest_endpoint_is_read_only_and_returns_original_analysis_after_restar
         assert client.get('/api/v1/welding/analysis/latest', params={**params, 'device_no': 0}).json()['data'] is None
         assert client.get('/api/v1/welding/analysis/latest', params={**params, 'data_version': 'invalid'}).status_code == 422
         assert model.call_count == 1
+        source.snapshot.assert_not_called()
         app.dependency_overrides.pop(require_admin)
         from app.api.auth import require_user
         app.dependency_overrides[require_user] = lambda: {'role': 'worker'}
         assert client.get('/api/v1/welding/analysis/latest', params=params).status_code == 403
 
 
-def test_historical_export_metrics_do_not_mix_new_report_values():
-    from app.modules.reports.analysis.display import analysis_metrics
-    assert analysis_metrics({'cache_note': '历史成功分析', 'facts': []}, 'welding', report('b')) == []
+def test_historical_export_metrics_do_not_mix_new_report_values(tmp_path):
+    from app.modules.reports.service import ReportService
+
+    current = report('b')
+    current['summary']['job_count'] = 987654321
+    analysis = dict(cache_note='历史成功分析', overview='原有焊接分析', facts=[])
+    template = ReportService(welding_settings(project_root=tmp_path)).environment.get_template('report_analysis.html.j2')
+    html = template.module.render_analysis(analysis, current, QUERY.start, QUERY.end)
+    assert '原有焊接分析' in html
+    assert '987654321' not in html and '987,654,321' not in html
 
 
 @pytest.mark.parametrize('failure, expected', [

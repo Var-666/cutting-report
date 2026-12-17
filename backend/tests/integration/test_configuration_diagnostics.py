@@ -48,18 +48,16 @@ def item(report, key):
     return next(row for row in report['items'] if row['key'] == key)
 
 
-def test_diagnostics_does_not_reload_hot_settings_or_write_files(configured, tmp_path, monkeypatch):
+def test_diagnostics_does_not_reload_hot_settings_or_write_files(configured, tmp_path):
     web, background = configured(), configured()
     path = settings(web).runtime_settings_env_path
     write_runtime_env(path, {'SMTP_HOST':'legacy', 'SMTP_PASSWORD':'legacy-secret'})
     before = path.read_bytes()
     web.repository.update({'smtp_password':'new-password'}, updated_by='admin')
     previous = web.runtime.inspect()
-    with monkeypatch.context() as patch:
-        patch.setattr(web.runtime, 'poll', lambda: pytest.fail('diagnostics must not reload'))
-        row = item(web.report(worker(background)), 'SMTP_PASSWORD')
-        assert row['processes']['web']['status'] == 'pending'
-        assert web.runtime.inspect() == previous and path.read_bytes() == before
+    row = item(web.report(worker(background)), 'SMTP_PASSWORD')
+    assert row['processes']['web']['status'] == 'pending'
+    assert web.runtime.inspect() == previous and path.read_bytes() == before
     background.runtime.poll()
     web.runtime.poll()
     result = item(web.report(worker(background)), 'SMTP_PASSWORD')
@@ -198,7 +196,7 @@ def test_health_never_exposes_internal_configuration_fingerprints(configured):
     assert 'digest' not in json.dumps(response)
 
 
-def test_worker_heartbeat_uses_its_own_snapshot_and_diagnostic_failure_is_isolated(configured):
+def test_worker_heartbeat_uses_its_own_snapshot_and_diagnostic_failure_is_isolated(configured, monkeypatch):
     from app.worker import WorkerProcess
     web, background = configured(), configured()
     saved = []
@@ -210,7 +208,10 @@ def test_worker_heartbeat_uses_its_own_snapshot_and_diagnostic_failure_is_isolat
     process._heartbeat()
     assert saved[-1]['configuration']['version'] == background.observed()['version']
     assert saved[-1]['configuration']['version'] != web.observed()['version']
-    background.observed = lambda: (_ for _ in ()).throw(ValueError('secret-diagnostic-error'))
+    def unavailable(*args):
+        raise ValueError('secret-diagnostic-error')
+
+    monkeypatch.setattr('app.services.configuration_diagnostics.re', SimpleNamespace(fullmatch=unavailable))
     process._heartbeat()
     assert saved[-1]['configuration'] == {'error': '配置快照暂不可用'}
 
@@ -254,21 +255,28 @@ def test_unified_catalog_and_sources_are_compared_without_returning_raw_configur
     assert '改名产线' not in json.dumps(row, ensure_ascii=False)
 
 
-def test_operations_target_validity_checks_verified_row_without_publishing(configured, monkeypatch):
+def test_operations_target_validity_checks_verified_row_without_publishing(configured, postgres_state, monkeypatch):
     from psycopg import OperationalError
-    from app.database.business_configuration import ConfigurationNotVerified
+    from psycopg_pool import ConnectionPool
+    from app.database.postgres import PostgresDatabase
+
     web = configured()
     previous = web.runtime.inspect()
-    monkeypatch.setattr(web.runtime, 'poll', lambda: pytest.fail('validation must not publish'))
-    for failure in (ConfigurationNotVerified('pending'), ValueError('private-invalid-value'),
-                    OperationalError('unavailable')):
-        with monkeypatch.context() as patch:
-            def unavailable():
-                raise failure
-            patch.setattr(web.repository, 'read_verified_settings', unavailable)
-            if isinstance(failure, OperationalError):
-                with pytest.raises(OperationalError):
-                    web.target_valid()
-            else:
-                assert not web.target_valid()
+    with PostgresDatabase(postgres_state[2]) as owner:
+        with owner.connect() as conn:
+            conn.execute('UPDATE business_configuration SET verified_at=NULL')
+        assert not web.target_valid()
+        with owner.connect() as conn:
+            conn.execute("UPDATE business_configuration SET verified_at=now(), "
+                         "configuration=configuration || jsonb_build_object('invalid', 'private-invalid-value')")
+        assert not web.target_valid()
+        with owner.connect() as conn:
+            conn.execute("UPDATE business_configuration SET configuration=configuration - 'invalid', revision=revision+1")
+    with monkeypatch.context() as patch:
+        def unavailable(*args, **kwargs):
+            raise OperationalError('unavailable')
+        patch.setattr(ConnectionPool, 'getconn', unavailable)
+        with pytest.raises(OperationalError):
+            web.target_valid()
     assert web.target_valid() and web.runtime.inspect() == previous
+    assert web.runtime.poll() == 2

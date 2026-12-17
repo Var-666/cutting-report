@@ -1,6 +1,5 @@
 from tests.web_fixtures import embedded_app
-import ast
-from pathlib import Path
+from importlib.util import find_spec
 from types import SimpleNamespace
 
 import pytest
@@ -8,25 +7,9 @@ import pytest
 from app.core import process_lock, report_deadline, request_cancellation
 
 
-def test_infrastructure_has_only_core_entry_points():
-    root = Path(__file__).resolve().parents[3]
-    modules = ('request_cancellation', 'report_deadline', 'process_lock')
-    retired = tuple(f'app.services.{name}' for name in modules)
-    for name in modules:
-        assert not (root / 'backend/app/services' / f'{name}.py').exists()
-    paths = [path for folder in ('backend/app', 'backend/tests', 'scripts')
-             for path in (root / folder).rglob('*.py')]
-    paths.extend(root.glob('*.py'))
-    for path in paths:
-        for node in ast.walk(ast.parse(path.read_text(), filename=str(path))):
-            references = []
-            if isinstance(node, ast.Import):
-                references = [alias.name for alias in node.names]
-            elif isinstance(node, ast.ImportFrom):
-                references = [f'{node.module}.{alias.name}' for alias in node.names]
-            elif isinstance(node, ast.Constant) and isinstance(node.value, str):
-                references = [node.value]
-            assert not any(ref == old or ref.startswith(old + '.') for ref in references for old in retired), path
+@pytest.mark.parametrize('name', ['request_cancellation', 'report_deadline', 'process_lock'])
+def test_retired_service_modules_are_not_importable(name):
+    assert find_spec(f'app.services.{name}') is None
 
 
 def test_cancellation_context_and_cursor_share_the_registered_execution():

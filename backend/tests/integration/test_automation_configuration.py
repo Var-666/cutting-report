@@ -1,6 +1,6 @@
 from tests.admin_configuration_fixtures import role_runtime, pinned_request, observe
 from tests.line_fixtures import configuration
-from tests.postgres_fixtures import state_settings
+from tests.postgres_fixtures import reject_write, state_settings
 from dataclasses import replace
 
 import pytest
@@ -113,13 +113,10 @@ def test_configuration_save_updates_live_status_and_preserves_password(runtime):
         assert not status['automation_enabled'] and status['smtp']['host'] == 'smtp.live.example' and status['smtp']['use_ssl']
 
 
-def test_failed_save_keeps_active_configuration(runtime, monkeypatch):
-    from psycopg import OperationalError
-    def fail(*_, **__):
-        raise OperationalError('secret-detail')
-    monkeypatch.setattr(runtime.configuration_writer, 'save_automation', fail)
+def test_failed_save_keeps_active_configuration(runtime, postgres_state):
     before = observe(runtime)
-    with pinned_request(runtime) as request, pytest.raises(HTTPException) as error:
+    with (pinned_request(runtime) as request, reject_write(postgres_state, 'business_configuration'),
+          pytest.raises(HTTPException) as error):
         automation.save_automation_configuration(automation.AutomationConfigurationRequest(), request, ADMIN)
     assert error.value.status_code == 503 and 'secret-detail' not in error.value.detail
     assert observe(runtime) is before
@@ -155,13 +152,14 @@ def test_save_uses_runtime_root_and_keeps_existing_operation_snapshot(runtime, t
     assert initial.smtp_host == 'smtp.old.example' and not other.runtime_settings_env_path.exists()
 
 
-def test_failed_candidate_preparation_does_not_write_or_publish(runtime, monkeypatch):
+def test_failed_candidate_preparation_does_not_write_or_publish(runtime):
     repo = runtime.configuration_writer.repository
     initial = observe(runtime)
     before = repo.read()
-    monkeypatch.setattr(repo, 'update', lambda *_, **__: (_ for _ in ()).throw(ValueError('private-details')))
+    invalid = automation.AutomationConfigurationRequest(smtp_host='private-details').model_copy(
+        update={'smtp_use_ssl': True, 'smtp_use_tls': True, 'smtp_enabled': True})
     with pinned_request(runtime) as request, pytest.raises(HTTPException) as error:
-        automation.save_automation_configuration(automation.AutomationConfigurationRequest(), request, ADMIN)
+        automation.save_automation_configuration(invalid, request, ADMIN)
     assert error.value.status_code == 422 and 'private-details' not in error.value.detail
     assert repo.read() == before and observe(runtime) is initial
 

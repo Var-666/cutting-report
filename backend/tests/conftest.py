@@ -3,7 +3,7 @@ from hashlib import sha256
 import pytest
 
 
-pytest_plugins = ["tests.postgres_fixtures", "tests.automation_fixtures", "tests.web_fixtures"]
+pytest_plugins = ["tests.postgres_fixtures", "tests.automation_fixtures", "tests.web_fixtures", "tests.welding_statistics_fixtures"]
 
 
 def pytest_addoption(parser):

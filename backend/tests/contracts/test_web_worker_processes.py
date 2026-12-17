@@ -111,7 +111,7 @@ def test_pdf_capacity_is_shared_and_crash_releases_os_locks(tmp_path):
         join(replacement)
 
 
-def test_settings_writers_and_hot_runtime_are_cross_process_safe(tmp_path, postgres_state):
+def test_worker_observes_published_configuration_and_ignores_legacy_file(tmp_path, postgres_state):
     from app.services.runtime_settings_store import read_runtime_env, write_runtime_env
     context = mp.get_context("spawn")
     path = configuration(tmp_path).runtime_settings_env_path
@@ -129,6 +129,14 @@ def test_settings_writers_and_hot_runtime_are_cross_process_safe(tmp_path, postg
     changed.set()
     assert output.get(timeout=10) == ("new-host", True, True, True)
     join(observer)
+    assert read_runtime_env(path)["SMTP_HOST"] == "legacy-host"
+
+
+def test_legacy_settings_writers_preserve_concurrent_updates(tmp_path):
+    from app.services.runtime_settings_store import read_runtime_env, write_runtime_env
+    context = mp.get_context("spawn")
+    path = configuration(tmp_path).runtime_settings_env_path
+    write_runtime_env(path, {"SMTP_HOST": "legacy-host"})
     start = context.Event()
     writers = [context.Process(target=_config_increment, args=(str(path), start)) for _ in range(3)]
     for writer in writers:
@@ -156,28 +164,33 @@ def test_postgres_rolls_back_process_killed_inside_write_transaction(tmp_path, p
         connection.execute("INSERT INTO llm_waiters VALUES ('recovered',0)")
 
 
-def test_worker_refresh_invalidates_only_its_device_local_caches(tmp_path, postgres_state, monkeypatch):
-    from dataclasses import replace
+def test_worker_refresh_invalidates_only_its_device_local_caches(tmp_path, postgres_state):
+    from types import SimpleNamespace
     from datetime import date
-    from app.modules.cutting.service import QueryService, EquipmentQueryResult
+    from app.modules.cutting.service import QueryService
     from app.models.domain import ReportFilter
     from app.modules.cutting.leadership import LeadershipReportService
-    configured = configuration(tmp_path, postgres_state)
+    from tests.line_fixtures import line_settings, configuration as line_configuration
+    from tests.postgres_fixtures import state_settings
+    configured = state_settings(line_configuration(tmp_path, real=True), postgres_state)
     runtime = build_runtime(verified_deployment(configured), role="worker")
-    from tests.line_fixtures import line_settings
-    first, second = QueryService(line_settings(configured)), QueryService(line_settings(configured, "Cutter02"))
     calls = []
-    for label, service in (("one", first), ("two", second)):
-        monkeypatch.setattr(service, "_fetch_equipment_uncached", lambda _, label=label: calls.append(label) or EquipmentQueryResult([]))
+
+    def service(device, label):
+        client = SimpleNamespace(fetch_all=lambda *_: calls.append(label) or [])
+        return QueryService(line_settings(configured, device), client=client)
+
+    first, second = service("Cutter01", "one"), service("Cutter02", "two")
     filters = ReportFilter(report_date=date(2026, 10, 24))
     one, two = first.fetch_equipment_data(filters), second.fetch_equipment_data(filters)
     assert first.fetch_equipment_data(filters).records is one.records
-    leader = LeadershipReportService(line_settings(configured), runtime.database_runtime.current_context.lines["Cutter01"].service.leadership_report_service.snapshots)
-    base = runtime.database_runtime.current_context.lines["Cutter01"].service.leadership_report_service.fetch(date(2026, 10, 1))
-    monkeypatch.setattr(leader, "_compose_snapshot_report", lambda *_, **__: replace(base))
-    # The isolated demo result has a fresh snapshot, so the second call uses local cache.
-    report = leader._fetch_snapshot_report(date(2026, 10, 1))
-    assert leader._fetch_snapshot_report(date(2026, 10, 1)) is report
+    snapshots = runtime.database_runtime.current_context.lines["Cutter01"].service.leadership_report_service.snapshots
+    leader = LeadershipReportService(line_settings(configured), snapshots,
+        client=SimpleNamespace(fetch_result_sets=lambda *_: [[], []]))
+    month = date(2026, 10, 1)
+    leader.refresh(month, bootstrap=True)
+    report = leader.fetch(month)
+    assert leader.fetch(month) is report
     context = mp.get_context("spawn")
     publisher = context.Process(target=_publish_cache, args=(configuration(tmp_path, postgres_state),))
     publisher.start()
@@ -185,7 +198,7 @@ def test_worker_refresh_invalidates_only_its_device_local_caches(tmp_path, postg
     assert first.fetch_equipment_data(filters).records is not one.records
     assert second.fetch_equipment_data(filters).records is two.records
     assert calls == ["one", "two", "one"]
-    assert leader._fetch_snapshot_report(date(2026, 10, 1)) is not report
+    assert leader.fetch(month) is not report
     assert len(leader._cache) == 1, "revision changes must not accumulate old local cache keys"
 
 

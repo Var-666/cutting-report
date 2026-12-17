@@ -1,64 +1,24 @@
-import ast
 from dataclasses import replace
-from pathlib import Path
 from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
 from app.api.auth import router
+from app.main import create_app
+from tests.verified_role_fixtures import verified_deployment
 from tests.line_fixtures import configuration
 from tests.web_fixtures import embedded_app
 from tests.runtime_factories import install_runtime, make_application_runtime, make_database_services
 
 
-APP = Path(__file__).resolve().parents[2] / 'app'
-
-
-def test_application_does_not_read_global_settings():
-    violations = []
-    for path in APP.rglob('*.py'):
-        tree = ast.parse(path.read_text(), filename=str(path))
-        root_aliases, config_aliases = {'app'}, set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                for item in node.names:
-                    if item.name == 'app':
-                        root_aliases.add(item.asname or 'app')
-                    if item.name == 'app.config' and item.asname:
-                        config_aliases.add(item.asname)
-            if isinstance(node, ast.ImportFrom) and node.module == 'app':
-                config_aliases.update(item.asname or item.name for item in node.names if item.name == 'config')
-
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom) and node.module == 'app.config':
-                if any(item.name in {'settings', '*'} for item in node.names):
-                    violations.append(f'{path}:{node.lineno} imports configuration singleton')
-            if isinstance(node, ast.Attribute) and node.attr == 'settings':
-                owner = ast.unparse(node.value)
-                if owner in config_aliases | {f'{alias}.config' for alias in root_aliases}:
-                    violations.append(f'{path}:{node.lineno} reads configuration singleton')
-            if path.parent == APP / 'api' and isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-                if node.func.id == 'getattr' and len(node.args) >= 2:
-                    key = node.args[1]
-                    if isinstance(key, ast.Constant) and key.value == 'settings':
-                        violations.append(f'{path}:{node.lineno} probes for Settings instead of using request_settings')
-
-        constructors = {'Settings', *(f'{alias}.Settings' for alias in config_aliases),
-                        *(f'{alias}.config.Settings' for alias in root_aliases)}
-        constructors.update(item.asname for node in tree.body
-                            if isinstance(node, ast.ImportFrom) and node.module == 'app.config'
-                            for item in node.names if item.name == 'Settings' and item.asname)
-        for statement in tree.body:
-            if isinstance(statement, (ast.Assign, ast.AnnAssign, ast.Expr)):
-                for call in ast.walk(statement):
-                    if isinstance(call, ast.Call) and ast.unparse(call.func) in constructors:
-                        violations.append(f'{path}:{call.lineno} constructs Settings at module import')
-
-    config = ast.parse((APP / 'config.py').read_text())
-    assert not any(isinstance(node, ast.Name) and node.id == 'settings' and isinstance(node.ctx, ast.Store)
-                   for statement in config.body if isinstance(statement, (ast.Assign, ast.AnnAssign))
-                   for node in ast.walk(statement))
-    assert not violations, '\n'.join(violations)
+def test_health_reads_the_deployment_of_each_running_application(postgres_state, baseline_state):
+    first = create_app(verified_deployment(replace(postgres_state[1], app_version='1.0.0')))
+    second = create_app(verified_deployment(replace(baseline_state[1], app_version='2.0.0')))
+    with TestClient(first) as a, TestClient(second) as b:
+        for client, version in [(a, '1.0.0'), (b, '2.0.0'), (a, '1.0.0')]:
+            response = client.get('/api/v1/health')
+            assert response.status_code == 200
+            assert response.json()['data']['version'] == version
 
 
 def test_login_uses_same_snapshot_for_hr_and_session_settings(tmp_path):

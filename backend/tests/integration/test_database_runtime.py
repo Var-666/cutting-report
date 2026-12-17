@@ -1,10 +1,9 @@
-from tests.runtime_factories import install_runtime
-from tests.postgres_fixtures import state_settings
+from tests.postgres_fixtures import reject_write, state_settings
 from dataclasses import FrozenInstanceError
 
 import pytest
 from fastapi import Depends, FastAPI, HTTPException, Request
-from tests.web_fixtures import request_for
+from tests.web_fixtures import line_request, request_for
 from fastapi.testclient import TestClient
 
 from app.api import database
@@ -42,12 +41,6 @@ def advance(runtime):
 ADMIN = {'user_id': 'fixture-admin'}
 
 
-def request(state, line_id='Cutter01'):
-    app = FastAPI()
-    install_runtime(app, state)
-    return request_for(app, headers={'X-Production-Line': line_id}, request_id='test-hot-database')
-
-
 def payload(cfg):
     values = database.database_configuration_data(cfg, 'Cutter01')
     values.update(data_source_mode='sqlserver')
@@ -66,7 +59,7 @@ def test_report_cache_save_hotloads_all_lines_and_preserves_inflight_snapshot(en
     original = database_context(runtime)
     write_runtime_env(cfg.runtime_settings_env_path, {'CUSTOM': 'keep'})
     result = database.save_report_cache_configuration(ReportCacheConfiguration(
-        current_seconds=73, history_seconds=119, query_seconds=0, refresh_seconds=37), request(runtime), ADMIN)
+        current_seconds=73, history_seconds=119, query_seconds=0, refresh_seconds=37), line_request(runtime), ADMIN)
     advance(runtime)
     updated = database_context(runtime)
     assert result['data']['restart_required'] is False
@@ -79,19 +72,16 @@ def test_report_cache_save_hotloads_all_lines_and_preserves_inflight_snapshot(en
         assert line.settings.leadership_report_history_cache_seconds == 119
         assert line.settings.report_data_cache_seconds == 0
         assert line.settings.report_background_refresh_seconds == 37
-    assert database.get_report_cache_configuration(request(runtime))['data'] == {
+    assert database.get_report_cache_configuration(line_request(runtime))['data'] == {
         'current_seconds': 73, 'history_seconds': 119, 'query_seconds': 0, 'refresh_seconds': 37}
 
 
-def test_report_cache_write_failure_keeps_file_and_published_services(environment, monkeypatch):
+def test_report_cache_write_failure_keeps_file_and_published_services(environment, postgres_state):
     cfg, runtime = environment
     original = database_context(runtime)
-    def fail(*args, **kwargs):
-        raise RuntimeError('database unavailable')
-    monkeypatch.setattr(runtime.configuration_writer, 'save_report_cache', fail)
-    with pytest.raises(HTTPException) as error:
+    with reject_write(postgres_state, 'business_configuration'), pytest.raises(HTTPException) as error:
         database.save_report_cache_configuration(ReportCacheConfiguration(
-            current_seconds=73, history_seconds=119, query_seconds=0, refresh_seconds=37), request(runtime), ADMIN)
+            current_seconds=73, history_seconds=119, query_seconds=0, refresh_seconds=37), line_request(runtime), ADMIN)
     assert error.value.status_code == 503
     assert runtime.database_runtime.current_context is original
     assert not cfg.runtime_settings_env_path.exists()
@@ -155,35 +145,40 @@ def test_diagnostics_authentication_uses_published_context_without_reloading(pos
     app = create_app(verified_deployment(postgres_state[1]))
     with TestClient(app, root_path=root_path) as client:
         state = app.state.runtime
-        monkeypatch.setattr(state.configuration_runtime, 'poll', lambda: pytest.fail('只读诊断不得加载快照'))
+        observer = state.configuration_runtime
+        before = observer.inspect()
+        state.configuration_writer.repository.update({'smtp_host': 'pending'}, updated_by='fixture')
+        monkeypatch.setattr(observer, '_clock', lambda: float('inf'))
         assert client.get(f'{root_path}/api/v1/configuration/diagnostics').status_code == 401
+        assert observer.inspect() == before
+        assert observer.poll() == 2
 
 
 def test_welding_save_uses_selected_instance_and_keeps_other_lines_and_password(environment):
     cfg, state = environment
     old = database_context(state)
     body = database.WeldingConnectionRequest(enabled=True, host='weld.test', database='weld', username='reader', password='weld-private')
-    database.save_welding_configuration(body, request(state, 'welding'), ADMIN)
+    database.save_welding_configuration(body, line_request(state, 'welding'), ADMIN)
     advance(state)
     fresh = database_context(state)
     assert all(fresh.lines[key] is old.lines[key] for key in ("Cutter01", "Cutter02"))
     assert fresh.lines['welding'].settings.device_id == 'welding'
     assert fresh.lines['welding'].service.repository.client._pool is None
     assert old.settings is not fresh.settings
-    visible = database.get_database_configuration(request(state, 'welding'))['data']['welding']
+    visible = database.get_database_configuration(line_request(state, 'welding'))['data']['welding']
     assert visible['password_configured'] and 'password' not in visible
     body.password = None
-    database.save_welding_configuration(body, request(state, 'welding'), ADMIN)
+    database.save_welding_configuration(body, line_request(state, 'welding'), ADMIN)
     assert database_context(state).database_sources.get('welding-production').password.get_secret_value() == 'weld-private'
     with pytest.raises(HTTPException) as error:
-        database.save_welding_configuration(body, request(state, 'Cutter01'), ADMIN)
+        database.save_welding_configuration(body, line_request(state, 'Cutter01'), ADMIN)
     assert error.value.status_code == 422
 
 
 def test_cutting_save_rebuilds_bound_services_preserves_old_request_and_shared_capacity(environment):
     cfg, state = environment
     old = database_context(state)
-    result = database.save_database_configuration(payload(cfg), request(state), ADMIN)
+    result = database.save_database_configuration(payload(cfg), line_request(state), ADMIN)
     advance(state)
     fresh = database_context(state)
     assert not result['data']['restart_required']
@@ -195,21 +190,23 @@ def test_cutting_save_rebuilds_bound_services_preserves_old_request_and_shared_c
         assert fresh.lines[key].cutting().query_service.repository.client.connection_config()['host'] == 'new.test'
         assert fresh.lines[key].background.energy_history_worker._completion is old.lines[key].background.energy_history_worker._completion
     assert not cfg.runtime_settings_env_path.exists()
-    assert 'private' not in str(database.get_database_configuration(request(state)))
+    assert 'private' not in str(database.get_database_configuration(line_request(state)))
 
 
-def test_worker_sees_same_published_values_but_diagnostics_does_not_reload(postgres_state, environment, monkeypatch):
+def test_worker_sees_same_published_values_but_diagnostics_does_not_reload(postgres_state, environment):
     cfg, web = environment
     write_runtime_env(cfg.runtime_settings_env_path, {'PRODUCTION_LINES_JSON': cfg.production_lines_json, 'DATABASE_SOURCES_JSON': cfg.database_sources_json})
     worker = build_runtime(verified_deployment(state_settings(cfg,postgres_state)), role='worker')
     old = database_context(worker)
-    database.save_database_configuration(payload(cfg), request(web), ADMIN)
+    database.save_database_configuration(payload(cfg), line_request(web), ADMIN)
     assert worker.database_runtime.current_context is old
     advance(worker)
     assert database_context(worker).settings.effective_data_source_mode == 'sqlserver'
-    monkeypatch.setattr(web.database_runtime, 'snapshot', lambda: pytest.fail('diagnostics cannot reload'))
+    before = web.configuration_runtime.inspect()
+    web.configuration_runtime._clock = lambda: float('inf')
     observed = worker.configuration_diagnostics.observed()
     report = web.configuration_diagnostics.report({'state': 'running', 'owner': 'worker-owner', 'configuration': observed})
+    assert web.configuration_runtime.inspect() == before
     assert worker.configuration_runtime.status.hot_revision == 2
     assert 'private' not in str(report)
     worker.close()
@@ -219,10 +216,11 @@ def test_failed_candidate_keeps_running_graph_after_successful_commit(environmen
     cfg, state = environment
     original = database_context(state)
     with monkeypatch.context() as patch:
-        def fail(*_):
-            raise RuntimeError('private-details')
-        patch.setattr(state.configuration_runtime, '_build', fail)
-        database.save_database_configuration(payload(cfg), request(state), ADMIN)
+        from jinja2 import FileSystemLoader
+        def fail(*args, **kwargs):
+            raise OSError('private-details')
+        patch.setattr(FileSystemLoader, '__init__', fail)
+        database.save_database_configuration(payload(cfg), line_request(state), ADMIN)
         advance(state)
         assert state.configuration_runtime.status.target_revision == 2
         assert state.configuration_runtime.status.hot_revision == 1

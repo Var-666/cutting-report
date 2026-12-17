@@ -1,8 +1,10 @@
+from tests.welding_mysql_integration_fixtures import weld_mysql as weld_mysql
 from tests.postgres_fixtures import state_settings
 from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 from dataclasses import replace
-from unittest.mock import Mock
+from psycopg import OperationalError
+from tests.postgres_fixtures import reject_write
 import pytest
 
 from tests.verified_role_fixtures import build_domain_runtime
@@ -15,7 +17,7 @@ from app.modules.energy.client import EnergyApiError
 from app.modules.cutting.range_reports import RangeReportService
 from app.worker import WorkerProcess
 from app.scheduler import SchedulerProcess
-from tests.line_fixtures import configuration, cutting_settings
+from tests.line_fixtures import cutting_settings
 from tests.energy_fixtures import record
 from tests.energy_period_fixtures import DAY, START, service
 
@@ -36,11 +38,11 @@ def test_cutting_provider_preserves_month_summary_detail_and_business_refresh_co
     (('equipment', 'energy:day', 'energy:tasks', 'energy:range', 'energy:month', 'energy:monthly-range'),
      (date(2026, 10, 8), date(2026, 10, 12))),
 ])
-def test_cutting_snapshot_updates_expire_the_warm_cache_after_storage_succeeds(tmp_path, report_types, changed_days):
+def test_cutting_snapshot_updates_expire_the_warm_cache_after_storage_succeeds(tmp_path, postgres_state, report_types, changed_days):
     settings = cutting_settings(project_root=tmp_path, data_source_mode='demo', report_data_cache_seconds=60)
     leadership = LeadershipReportService(settings)
     energy = SimpleNamespace()
-    repository = Mock(spec=ReportSnapshotRepository)
+    repository = ReportSnapshotRepository(postgres_state[0])
     provider = CuttingReportProvider(leadership, pipeline=SimpleNamespace(energy_period_service=energy), snapshots=repository)
     reader = ReportSnapshotService(settings, repository)
     source = provider.source_identity()
@@ -48,24 +50,26 @@ def test_cutting_snapshot_updates_expire_the_warm_cache_after_storage_succeeds(t
     now = datetime.now(timezone.utc)
     payload = {'count': 3}
     saved = ReportSnapshot(selected, payload, fingerprint(payload), now, now, now + timedelta(minutes=5))
-    repository.get.return_value = saved
-
+    affected = [replace(selected, report_type=kind) for kind in report_types]
+    unaffected = [replace(selected, line_id='other'), replace(selected, source_fingerprint='other'),
+                  replace(selected, report_type='unrelated')]
+    if changed_days:
+        for day in ('2026-10-08', '2026-10-12'):
+            affected.append(replace(selected, period_start=day, period_end=day))
+        for day in ('2026-10-07', '2026-10-13'):
+            unaffected.append(replace(selected, period_start=day, period_end=day))
+    for key in affected + unaffected:
+        repository.save(replace(saved, key=key))
     assert reader.read(selected, lambda: pytest.fail('fresh snapshot')).payload == payload
 
     on_saved = energy.on_snapshot_saved if changed_days else leadership.on_snapshot_saved
-    repository.invalidate.side_effect = ConnectionError('state database unavailable')
-    with pytest.raises(ConnectionError, match='state database unavailable'):
+    with reject_write(postgres_state, 'report_snapshots'), pytest.raises(OperationalError):
         on_saved(*changed_days)
     assert reader.read(selected, lambda: pytest.fail('snapshot remains fresh')).meta['source'] == 'cache'
-    assert repository.get.call_count == 1
-
-    def expire(*_args, **_kwargs):
-        repository.get.return_value = replace(saved, expires_at=now - timedelta(microseconds=1))
-
-    repository.invalidate.side_effect = expire
+    assert all(repository.get(key).expires_at == saved.expires_at for key in affected)
     on_saved(*changed_days)
-    start, end = (day.isoformat() for day in changed_days) if changed_days else (None, None)
-    repository.invalidate.assert_called_with(settings.device_id, source, report_types, start=start, end=end)
+    assert all(repository.get(key).expires_at < now for key in affected)
+    assert all(repository.get(key).expires_at == saved.expires_at for key in unaffected)
     refreshed = reader.read(selected, lambda: {'count': 4})
     assert refreshed.payload == {'count': 4}
     assert refreshed.meta['source'] == 'database'
@@ -124,17 +128,16 @@ def test_task_energy_snapshots_save_overlap_warnings_and_preserve_last_result_on
     assert retained.payload == updated.payload
 
 
-def test_worker_dispatches_instance_provider_without_a_global_welding_field(postgres_state, tmp_path):
-    cfg = configuration(tmp_path, welding=True)
+def test_worker_dispatches_instance_provider_without_a_global_welding_field(postgres_state, tmp_path, weld_mysql):
+    import json
+    from app.modules.welding.models import WeldingQuery
+    cfg = replace(weld_mysql.settings, project_root=tmp_path)
     runtime = build_domain_runtime(state_settings(cfg,postgres_state), role='worker')
     context = runtime.database_runtime.current_context
-    key = ReportKey('welding', 'dashboard', '2026-10-01', '2026-10-02', {}, 'source-v1')
-    payload = ReportSnapshotService.task_payload(key)
-    refreshed = []
     provider = context.lines['welding'].report_provider
-    provider.source_identity = lambda: 'source-v1'
-    provider.refresh_plan = lambda: [(payload, 30)]
-    provider.refresh_summary = lambda kind, query, **kwargs: refreshed.append((kind, query, kwargs))
+    plan = provider.refresh_plan()
+    payload = next(item for item, _ in plan if item['report_type'] == 'dashboard')
+    key = provider._snapshot_key(WeldingQuery.model_validate(payload['query']), 'dashboard')
     assert report_provider(context, 'welding') is provider
     process = WorkerProcess(runtime)
     try:
@@ -147,15 +150,16 @@ def test_worker_dispatches_instance_provider_without_a_global_welding_field(post
             tasks = connection.execute(
                 "SELECT * FROM background_tasks WHERE kind='report_snapshot_refresh' AND device_id='welding'"
             ).fetchall()
-        assert len(tasks) == 1
-        task = {'kind': 'report_snapshot_refresh', 'device_id': 'welding', 'payload': payload, 'created_at': tasks[0]['created_at']}
+        assert len(tasks) == len(plan)
+        selected, = [row for row in tasks if json.loads(row['payload']) == payload]
+        task = {**selected, 'payload': payload}
         with process.runtime.configuration_runtime.operation():
             process._handle(task)
-        assert refreshed == [('dashboard', payload['query'], {'requested_at': task['created_at']})]
-        provider.source_identity = lambda: 'source-v2'
+        saved = provider.snapshot_service.repository.get(key)
+        assert saved and saved.refreshed_at.timestamp() >= task['created_at']
         with pytest.raises(RuntimeError, match='来源'):
             with process.runtime.configuration_runtime.operation():
-                process._handle(task)
-        assert len(refreshed) == 1
+                process._handle({**task, 'payload': {**payload, 'source_fingerprint': 'old-source'}})
+        assert provider.snapshot_service.repository.get(key).refreshed_at == saved.refreshed_at
     finally:
         process.stop()

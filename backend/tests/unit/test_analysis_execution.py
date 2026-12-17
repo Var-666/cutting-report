@@ -103,16 +103,20 @@ def test_timing_log_accounts_for_waits_on_success_and_failure(tmp_path, clock, c
     assert "sensitive" not in message
 
 
-def test_analysis_api_includes_data_preparation_in_deadline_and_reports_timeout(tmp_path, clock, monkeypatch):
+def test_analysis_api_includes_data_preparation_in_deadline_and_reports_timeout(tmp_path, clock):
     settings = cutting_settings(project_root=tmp_path, llm_queue_timeout_seconds=120, llm_timeout=90)
-    device = make_device_runtime(settings=settings, report_analysis_service=SimpleNamespace(settings=settings))
+    from app.modules.cutting.leadership import LeadershipReportService
+    from dataclasses import replace
+    settings = replace(settings, data_source_mode='sqlserver')
 
-    def prepare_data(payload, request):
+    def read(sql, parameters):
         assert report_deadline.remaining_seconds() == 210
         clock.now += 211
-        return {"success": True}
+        report_deadline.ensure_time_remaining()
 
-    monkeypatch.setattr(analysis_api, "_analyze_report", prepare_data)
+    leader = LeadershipReportService(settings, client=SimpleNamespace(fetch_result_sets=read))
+    device = make_device_runtime(settings=settings, report_analysis_service=SimpleNamespace(settings=settings),
+                                 leadership_report_service=leader)
     payload = analysis_api.AnalysisRequest(report_type="leadership", report_date="2026-10-01")
     with pytest.raises(HTTPException) as error:
         analysis_api.analyze_report(payload, cutting_request(device, request_id="api-request"))

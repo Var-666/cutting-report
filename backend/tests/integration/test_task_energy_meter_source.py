@@ -91,7 +91,8 @@ def test_historical_month_fetch_uses_week_chunks():
     opener = OpenerStub(login(), readings(), readings())
     client = EnergyApiClient(configured(), opener=opener)
 
-    client.fetch_month((GAS,), START, START + timedelta(days=8))
+    rows, fresh = client.fetch_observed((GAS,), START, START + timedelta(days=8), monthly=True)
+    assert fresh and rows == readings() + readings()
 
     bodies = [json.loads(req.data) for req in opener.requests if req.data]
     assert len(bodies) == 2

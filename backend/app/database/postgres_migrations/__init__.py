@@ -24,7 +24,7 @@ def prepare_consumers(database) -> dict:
         if connection.execute('SELECT current_user AS name').fetchone()['name'] != 'cutting_migrator':
             raise MigrationError('Consumer切换必须显式使用cutting_migrator')
         connection.execute('SELECT pg_advisory_xact_lock(%s)', (MIGRATION_LOCK,))
-        validate_runtime_schema(connection)
+        validate_maintenance_schema(connection)
         leases = connection.execute("""SELECT name,expires_at,
             EXTRACT(EPOCH FROM clock_timestamp())::double precision AS observed_at
             FROM process_leases WHERE name='worker' OR name LIKE 'worker:%' FOR UPDATE""").fetchall()
@@ -75,8 +75,8 @@ def validate_predecessor_schema(connection: StateConnection) -> list[dict]:
     return _validate(connection, P2_VERSIONS, 'schema_016.json')
 
 
-def validate_runtime_schema(connection: StateConnection) -> list[dict]:
-    # Transitional P3 runtime still reads files. Accept only an exact P2 or P3 catalog.
+def validate_maintenance_schema(connection: StateConnection) -> list[dict]:
+    """Maintenance accepts exact 016 and 017 catalogs. Startup requires the current schema."""
     if connection.execute("SELECT 1 FROM _postgres_schema_migrations WHERE version=%s",
                           (P3_MIGRATION,)).fetchone():
         return validate_schema(connection)
@@ -125,7 +125,7 @@ def apply_migrations(database, *, include_business_configuration: bool = True,
             # Only a new empty database or one of the two recognized complete states can
             # enter this explicit 017 transition. Never fill in missing old migrations.
             if present:
-                validate_runtime_schema(connection)
+                validate_maintenance_schema(connection)
             else:
                 occupied = connection.execute("""
                     SELECT 1 FROM pg_namespace n

@@ -1,14 +1,12 @@
 from dataclasses import replace
 from datetime import date, datetime
 from decimal import Decimal
-from pathlib import Path
-import re
-import sqlite3
 from types import SimpleNamespace
 
 import pytest
 
 from app.modules.cutting.workshop import _workshop_trend
+from tests.cutting_sql_fixtures import cutting_query_service, detail_records
 from tests.line_fixtures import cutting_settings, source_client
 settings = cutting_settings()
 from app.modules.cutting.confirmations import ConfirmationRepository
@@ -28,13 +26,6 @@ END = datetime(2026, 9, 30, 1)
 @pytest.mark.parametrize('source', ['summary_base', 'workshop', 'equipment', 'leadership_report',
     'leadership_projects', 'equipment_month_work_time', 'list_projects', 'list_ships', 'latest_production_date'])
 def test_source_queries_assign_cross_day_and_cross_month_tasks_to_completion_day(source):
-    query = (Path(__file__).parents[2] / 'app/modules/cutting/queries' / f'{source}.sql').read_text()
-    # Exercise the production date expression using SQLite's date conversion;
-    # the SQL Server batch, driver and query plan still require site validation.
-    line = next(line for line in query.splitlines() if ' AS production_date' in line)
-    expression = line.split(' AS production_date')[0].strip().removeprefix('SELECT ')
-    expression = expression.replace('TRY_CONVERT(date,', 'date(')
-    expression = re.sub(r'CONVERT\(varchar\(64\),\s*([^(),]+),\s*126\)', r'CAST(\1 AS TEXT)', expression)
     rows = [
         ('midnight', '2026-09-29', '2026-09-29 23:30:00', '2026-09-30 01:00:00'),
         ('month-end', '2026-09-30', '2026-09-30 23:30:00', '2026-10-01 00:00:00'),
@@ -44,17 +35,43 @@ def test_source_queries_assign_cross_day_and_cross_month_tasks_to_completion_day
         ('invalid-end', '2026-09-30', '2026-09-30 10:00:00', 'invalid'),
         ('blank-end', '2026-09-30', '2026-09-30 10:00:00', '   '),
     ]
-    with sqlite3.connect(':memory:') as connection:
-        connection.execute('CREATE TABLE task (id TEXT, OP_DATE TEXT, START_TIME TEXT, END_TIME TEXT)')
-        connection.executemany('INSERT INTO task VALUES (?, ?, ?, ?)', rows)
-        result = dict(connection.execute(f'SELECT id, {expression} AS production_date FROM task AS t'))
-        assert result == dict(zip([row[0] for row in rows],
-            ['2026-09-30', '2026-10-01', '2027-01-01', '2026-10-01', None, None, None]))
-        daily = dict(connection.execute(f'''WITH source AS (SELECT {expression} AS production_date FROM task AS t)
-            SELECT production_date, COUNT(*) FROM source
-            WHERE production_date >= ? AND production_date < ? GROUP BY production_date''',
-            ('2026-10-01', '2026-11-01')))
-        assert daily == {'2026-10-01': 2}
+    service = cutting_query_service([(*row, row[0], None) for row in rows])
+    expected = {
+        date(2026, 9, 30): ['midnight'],
+        date(2026, 10, 1): ['conflicting-op-date', 'month-end'],
+        date(2027, 1, 1): ['year-end'],
+    }
+    if source == 'latest_production_date':
+        for row, day in zip(rows, [DAY, date(2026, 10, 1), date(2027, 1, 1), date(2026, 10, 1),
+                                    None, None, None], strict=True):
+            single = cutting_query_service([(*row, row[0], None)])
+            assert single.latest_production_date(date(2027, 1, 1)) == day
+        assert service.latest_production_date(date(2026, 10, 31)) == date(2026, 10, 1)
+        return
+
+    for day in [date(2026, 9, 29), *expected, date(2026, 10, 2), date(2026, 12, 31)]:
+        ids = expected.get(day, [])
+        filters = ReportFilter(report_date=day)
+        bounds = (day, filters.end_exclusive)
+        if source in ('summary_base', 'workshop', 'equipment'):
+            records = detail_records(service, source, filters)
+            assert sorted((r.task_id, r.production_date) for r in records) == [(key, day) for key in ids]
+        elif source in ('list_projects', 'list_ships'):
+            assert getattr(service, source)(filters) == ids
+        elif source == 'equipment_month_work_time':
+            metrics = service.fetch_equipment_range_metrics(*bounds)
+            assert {key: value['task_count'] for key, value in metrics.items()} == (
+                {day.isoformat(): len(ids)} if ids else {}
+            )
+        else:
+            if source == 'leadership_report':
+                daily, projects = service.repository.leadership_result_sets(*bounds)
+                assert [(r['period_start'], r['task_count']) for r in daily] == (
+                    [(day.isoformat(), len(ids))] if ids else []
+                )
+            else:
+                projects = service.repository.report_rows('leadership_projects.sql', bounds)
+            assert sorted((r['project_name'], r['task_count']) for r in projects) == [(key, 1) for key in ids]
 
 
 def source_row():
@@ -78,7 +95,6 @@ def test_sqlserver_mapping_retains_business_day_for_all_report_paths(date_value)
 
     def fetch(query, parameters):
         queries.append(query)
-        assert "source.production_date AS production_date" in query
         return [row]
 
     service.repository.client = SimpleNamespace(fetch_all=fetch)
@@ -88,7 +104,7 @@ def test_sqlserver_mapping_retains_business_day_for_all_report_paths(date_value)
                (bundle.summary_records, bundle.workshop_records, bundle.equipment_records) for record in group]
     equipment = service.fetch_equipment_data(filters).records
     records += equipment
-    assert len(queries) == 6
+    assert len(queries) == len(records) == 6
     assert all(record.production_date == DAY for record in records)
     assert all(record.production_time == START for record in records)
     assert equipment[0].production_end_time == END

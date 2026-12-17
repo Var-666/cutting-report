@@ -1,5 +1,4 @@
 from app.modules.cutting.service import QueryService
-from tests.line_fixtures import source_client
 from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -12,6 +11,7 @@ from app.modules.cutting.workshop_repository import WorkshopReportRepository
 from app.models.domain import ReportFilter
 from app.modules.cutting.pipeline import ReportPipeline, ReportAnalysisPendingError
 from tests.analysis_fakes import model_analysis
+from tests.report_pipeline_fixtures import pipeline_job
 
 
 @pytest.mark.parametrize(("filter_name", "value", "expected"), [
@@ -34,20 +34,8 @@ def test_export_dates_use_two_digits(tmp_path: Path, filter_name: str, value, ex
     assert template.render(value=value) == expected
 
 
-@pytest.mark.parametrize(
-    ("report_type", "expected_title", "expected_chart"),
-    [
-        ("leadership", "切割生产领导月报", "lp-daily-chart"),
-        ("workshop", "切割生产车间日报", "length-chart"),
-        ("equipment", "切割生产设备报表", "equipment-detail-chart"),
-    ],
-)
-def test_demo_pipeline_generates_offline_report(state_database,
-    tmp_path: Path,
-    report_type: str,
-    expected_title: str,
-    expected_chart: str,
-) -> None:
+@pytest.fixture
+def demo_pipeline(state_database, tmp_path):
     vendor_dir = tmp_path / "vendor"
     vendor_dir.mkdir()
     (vendor_dir / "echarts.min.js").write_text(
@@ -64,6 +52,25 @@ def test_demo_pipeline_generates_offline_report(state_database,
     metadata = MetadataRepository(state_database, device_id='Cutter01')
     pipeline = ReportPipeline(test_settings, metadata, query_service=QueryService(test_settings, client=source_client(test_settings)))
     pipeline.analysis_service.llm.analyze_context = model_analysis
+    return pipeline
+
+
+@pytest.mark.parametrize(
+    ("report_type", "expected_title", "expected_chart"),
+    [
+        ("leadership", "切割生产领导月报", "lp-daily-chart"),
+        ("workshop", "切割生产车间日报", "length-chart"),
+        ("equipment", "切割生产设备报表", "equipment-detail-chart"),
+    ],
+)
+def test_demo_pipeline_generates_offline_report(state_database, demo_pipeline,
+    report_type: str,
+    expected_title: str,
+    expected_chart: str,
+) -> None:
+    pipeline = demo_pipeline
+    test_settings = pipeline.settings
+    metadata = pipeline.metadata
     now = datetime.now(ZoneInfo(test_settings.timezone)).isoformat(timespec="seconds")
     if report_type == "workshop":
         workshop = WorkshopReportRepository(state_database, scope_machine_no='Cutter01')
@@ -161,64 +168,23 @@ def test_demo_pipeline_generates_offline_report(state_database,
 
 
 def test_pipeline_waits_without_publishing_when_no_analysis_cache_exists(state_database, tmp_path: Path) -> None:
-    vendor_dir = tmp_path / "vendor"
-    vendor_dir.mkdir()
-    (vendor_dir / "echarts.min.js").write_text(
-        "window.echarts={init:function(){return {setOption:function(){},resize:function(){}}}};",
-        encoding="utf-8",
-    )
-    test_settings = cutting_settings(
-        project_root=tmp_path,
-        data_source_mode="demo",
-        llm_enabled=False,
-        app_version="test",
-    )
-    test_settings.ensure_runtime_dirs()
-    metadata = MetadataRepository(state_database, device_id='Cutter01')
-    pipeline = ReportPipeline(test_settings, metadata, query_service=QueryService(test_settings, client=source_client(test_settings)))
-    now = datetime.now(ZoneInfo(test_settings.timezone)).isoformat(timespec="seconds")
-    metadata.create_job(
-        report_id="rpt_ai_unavailable",
-        report_date="2026-08-18",
-        project_code=None,
-        ship_no=None,
-        request_id="req_ai_unavailable",
-        created_at=now,
-        report_type="leadership",
-    )
-    job = metadata.claim_next_job(now)
+    pipeline, job = pipeline_job(state_database, tmp_path, "leadership", False, llm_enabled=False)
+    metadata = pipeline.metadata
     assert job is not None
-
     with pytest.raises(ReportAnalysisPendingError):
         pipeline.run(job)
     metadata.defer_analysis(job['report_id'], '等待启用模型')
     waiting = metadata.get_job(job['report_id'])
     assert waiting['status'] == 'pending' and waiting['ai_status'] == 'waiting'
     assert waiting['relative_path'] is None
-    assert metadata.claim_next_job(now) is None
+    assert metadata.claim_next_job(job["created_at"]) is None
 
 
 @pytest.mark.parametrize("report_type", ["leadership", "equipment"])
-def test_range_export_keeps_the_recent_twelve_month_summary(state_database,
-    tmp_path: Path,
-    report_type: str,
-) -> None:
-    vendor_dir = tmp_path / "vendor"
-    vendor_dir.mkdir()
-    (vendor_dir / "echarts.min.js").write_text(
-        "window.echarts={init:function(){return {setOption:function(){},resize:function(){}}}};",
-        encoding="utf-8",
-    )
-    test_settings = cutting_settings(
-        project_root=tmp_path,
-        data_source_mode="demo",
-        llm_enabled=True,
-        app_version="test",
-    )
-    test_settings.ensure_runtime_dirs()
-    metadata = MetadataRepository(state_database, device_id='Cutter01')
-    pipeline = ReportPipeline(test_settings, metadata, query_service=QueryService(test_settings, client=source_client(test_settings)))
-    pipeline.analysis_service.llm.analyze_context = model_analysis
+def test_range_export_keeps_the_recent_twelve_month_summary(demo_pipeline, report_type: str) -> None:
+    pipeline = demo_pipeline
+    test_settings = pipeline.settings
+    metadata = pipeline.metadata
     now = datetime.now(ZoneInfo(test_settings.timezone)).isoformat(timespec="seconds")
     metadata.create_job(
         report_id=f"rpt_range_{report_type}",

@@ -123,7 +123,7 @@ def test_pool_exhaustion_times_out_then_returns_all_connections_and_fences_owner
 
 def test_single_consumer_recovers_a_crashed_task_and_report_after_natural_lease_expiry(postgres_state, tmp_path):
     database, _, _ = postgres_state
-    cfg = replace(state_settings(configuration(tmp_path, consumer_operation_concurrency=1,
+    cfg = replace(state_settings(configuration(tmp_path, real=True, consumer_operation_concurrency=1,
         consumer_analysis_concurrency=1), postgres_state), postgres_pool_max_size=4, postgres_connect_timeout_seconds=5)
     verified_consumer_deployment(cfg)
     cfg.echarts_vendor_path.parent.mkdir(parents=True, exist_ok=True)
@@ -141,12 +141,14 @@ def test_single_consumer_recovers_a_crashed_task_and_report_after_natural_lease_
         process = context.Process(target=_stress_consumer, args=(cfg, stopped, ready, go, release, events, results))
         process.start()
         workers.append((process, stopped))
-        _, owner = ready.get(timeout=15)
-        return process, owner
+        _, owner, sources = ready.get(timeout=15)
+        return process, owner, sources['Cutter01'][1]
 
     try:
-        failed, owner = start()
-        queue.enqueue('stress_operation', 'Cutter01', {}, key='crash-task')
+        failed, owner, source = start()
+        queue.enqueue('report_snapshot_refresh', 'Cutter01', {'report_type': 'equipment',
+                      'query': {'start': '2025-09-01', 'end': '2025-09-01'},
+                      'source_fingerprint': source}, key='crash-task')
         create_report(metadata, 'crash-report', report_type='equipment')
         originals = [events.get(timeout=8), events.get(timeout=8)]
         assert all(event[:2] == ('task', 'start') for event in originals)
@@ -160,7 +162,7 @@ def test_single_consumer_recovers_a_crashed_task_and_report_after_natural_lease_
         while queue.worker_status(CONSUMER_LEASE)['state'] != 'lost':
             assert monotonic() < deadline
             sleep(.1)
-        _, replacement = start()
+        _, replacement, _ = start()
         assert replacement != owner
         recovered = [events.get(timeout=8), events.get(timeout=8)]
         assert all(event[:2] == ('task', 'start') for event in recovered)

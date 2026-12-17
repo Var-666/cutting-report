@@ -1,28 +1,24 @@
-from tests.web_fixtures import replace_database_services
-from types import SimpleNamespace
-
 import pytest
 from fastapi.testclient import TestClient
 
-
-from tests.web_fixtures import app
+from tests.web_fixtures import app, replace_database_services
 
 
 pytestmark = pytest.mark.usefixtures("shared_web")
 
 
 class _AdminRepository:
-    def __init__(self, admin: dict, *, password_valid: bool = True) -> None:
+    def __init__(self, admin: dict | None) -> None:
         self.admin = admin
-        self.password_valid = password_valid
         self.grants = []
 
     def user_for_session(self, _token, *, now):
         return self.admin
 
     def verify_local_user_password(self, user_id, password):
+        assert self.admin is not None
         assert user_id == self.admin["user_id"]
-        return self.password_valid and password == "current-password"
+        return password == "current-password"
 
     def grant_external_admin(self, *, identity, operator, now):
         self.grants.append((identity, operator, now))
@@ -38,6 +34,9 @@ class _AdminRepository:
 
 
 class _HrDirectory:
+    current_group = "G0001"
+    authenticated_id = "7001"
+
     def __init__(self) -> None:
         self.find_calls = []
         self.auth_calls = []
@@ -52,10 +51,12 @@ class _HrDirectory:
 
     def find_person(self, external_id):
         self.find_calls.append(external_id)
+        if external_id == "7001" and not self.current_group:
+            return None
         return {
             "external_id": external_id,
             "company_no": "C0007",
-            "group_no": "G0001" if external_id == "7001" else "G0021",
+            "group_no": self.current_group if external_id == "7001" else "G0021",
             "display_name": "张三",
         }
 
@@ -65,7 +66,7 @@ class _HrDirectory:
             from app.database.identity_security import AuthenticationError
             raise AuthenticationError('集团工号或密码错误')
         return {
-            "external_id": "7001",
+            "external_id": self.authenticated_id,
             "company_no": "C0001",
             "group_no": group_no,
             "display_name": "当前管理员",
@@ -86,133 +87,74 @@ def _local_admin() -> dict:
     }
 
 
-def test_grant_hr_admin_requires_current_local_admin_password(monkeypatch) -> None:
-    repository = _AdminRepository(_local_admin())
-    directory = _HrDirectory()
-    app.state.runtime.users = repository
-    app.state.runtime.sessions = SimpleNamespace(user_for_session=repository.user_for_session)
+def grant_admin(current, password, directory):
+    repository = _AdminRepository(current)
+    app.state.runtime.users = app.state.runtime.sessions = repository
     replace_database_services(app, worker_auth=directory)
     client = TestClient(app)
-    client.cookies.set("cutting_session", "session")
+    if current is not None:
+        client.cookies.set("cutting_session", "session")
+    response = client.post("/api/v1/auth/admins", json={"external_id": "9123", "current_password": password})
+    return response, repository.grants
 
-    response = client.post(
-        "/api/v1/auth/admins",
-        json={"external_id": "9123", "current_password": "current-password"},
-    )
 
+def test_grant_hr_admin_requires_current_local_admin_password():
+    directory = _HrDirectory()
+    response, grants = grant_admin(_local_admin(), "current-password", directory)
     assert response.status_code == 201
     assert response.json()["data"]["role"] == "admin"
     assert directory.find_calls == ["9123"]
-    assert repository.grants[0][0]["display_name"] == "张三"
+    assert grants[0][0]["display_name"] == "张三"
 
 
-def test_wrong_current_password_cannot_grant_admin(monkeypatch) -> None:
-    repository = _AdminRepository(_local_admin(), password_valid=False)
+def test_wrong_current_password_cannot_grant_admin():
     directory = _HrDirectory()
-    app.state.runtime.users = repository
-    app.state.runtime.sessions = SimpleNamespace(user_for_session=repository.user_for_session)
-    replace_database_services(app, worker_auth=directory)
-    client = TestClient(app)
-    client.cookies.set("cutting_session", "session")
-
-    response = client.post(
-        "/api/v1/auth/admins",
-        json={"external_id": "9123", "current_password": "wrong-password"},
-    )
-
+    response, grants = grant_admin(_local_admin(), "wrong-password", directory)
     assert response.status_code == 401
     assert response.json()["detail"] == "当前管理员密码错误"
     assert "x-session-expired" not in response.headers
     assert directory.find_calls == []
-    assert repository.grants == []
+    assert grants == []
 
 
-@pytest.mark.parametrize('stored_group_no', [None, 'G0001', 'G-old'])
-@pytest.mark.parametrize(('password', 'expected_status'), [('hr-password', 201), ('wrong-password', 401)])
-def test_hr_admin_password_is_verified_against_hr_before_grant(monkeypatch, stored_group_no, password, expected_status) -> None:
-    # Dependency HR revalidation must release its slot before endpoint reauthentication.
-    monkeypatch.setattr(app.state.workloads['authentication'], 'limit', 1)
-    current = {
-        **_local_admin(),
-        "user_id": "usr_current_hr_admin",
-        "username": "G0001",
-        "group_no": stored_group_no,
-        "company_no": "C0001",
-        "external_id": "7001",
-        "auth_source": "hr_database",
-    }
-    repository = _AdminRepository(current)
+def hr_admin(group):
+    return {**_local_admin(), "user_id": "usr_current_hr_admin", "username": "G-old",
+            "group_no": group, "company_no": "C-old", "external_id": "7001", "auth_source": "hr_database"}
+
+
+@pytest.mark.parametrize("stored_group_no", [None, "G0001", "G-old"])
+@pytest.mark.parametrize(("password", "expected_status"), [("hr-password", 201), ("wrong-password", 401)])
+def test_hr_admin_password_is_verified_against_hr_before_grant(monkeypatch, stored_group_no, password, expected_status):
+    # Session validation must release the slot before the grant reauthenticates.
+    monkeypatch.setattr(app.state.workloads["authentication"], "limit", 1)
     directory = _HrDirectory()
-    app.state.runtime.users = repository
-    app.state.runtime.sessions = SimpleNamespace(user_for_session=repository.user_for_session)
-    replace_database_services(app, worker_auth=directory)
-    client = TestClient(app)
-    client.cookies.set("cutting_session", "session")
-
-    response = client.post(
-        "/api/v1/auth/admins",
-        json={"external_id": "9123", "current_password": password},
-    )
-
+    response, grants = grant_admin(hr_admin(stored_group_no), password, directory)
     assert response.status_code == expected_status
     assert directory.auth_calls == [("G0001", password)]
     assert directory.session_calls == [("7001", True)]
-    assert directory.find_calls == (['7001', '9123'] if expected_status == 201 else ['7001'])
-    assert bool(repository.grants) == (expected_status == 201)
+    assert directory.find_calls == (["7001", "9123"] if expected_status == 201 else ["7001"])
+    assert bool(grants) == (expected_status == 201)
 
 
-def test_anonymous_user_cannot_manage_admin_permissions(monkeypatch) -> None:
-    class _AnonymousRepository:
-        def user_for_session(self, _token, *, now):
-            return None
-
-    app.state.runtime.sessions = _AnonymousRepository()
-    response = TestClient(app).post(
-        "/api/v1/auth/admins",
-        json={"external_id": "9123", "current_password": "password"},
-    )
-
+def test_legacy_hr_admin_cannot_reauthenticate_as_another_identity():
+    directory = _HrDirectory()
+    directory.authenticated_id = "someone-else"
+    response, grants = grant_admin(hr_admin(None), "hr-password", directory)
     assert response.status_code == 401
+    assert directory.auth_calls == [("G0001", "hr-password")]
+    assert not grants
 
 
-def test_legacy_hr_admin_uses_current_hr_group_number_for_password_check(monkeypatch):
-    from types import SimpleNamespace
-    from pydantic import SecretStr
-    from app.api import auth
-    calls = []
-    directory = SimpleNamespace(
-        find_person=lambda external_id: calls.append(('find', external_id)) or {'group_no': 'G-current'},
-        authenticate=lambda group_no, password: calls.append(('authenticate', group_no, password)) or {'external_id': 'person'},
-    )
-    monkeypatch.setattr(auth, 'runtime_state', lambda request: SimpleNamespace(worker_auth=directory))
-    auth._verify_current_admin_password(SimpleNamespace(), {'auth_source': 'hr_database', 'external_id': 'person',
-        'company_no': 'C-old', 'group_no': None}, SecretStr('hr-password'))
-    assert calls == [('find', 'person'), ('authenticate', 'G-current', 'hr-password')]
+def test_hr_admin_cannot_use_stored_group_when_current_person_is_unavailable():
+    directory = _HrDirectory()
+    directory.current_group = None
+    response, grants = grant_admin(hr_admin("G-old"), "hr-password", directory)
+    assert response.status_code == 401
+    assert directory.auth_calls == []
+    assert not grants
 
 
-def test_legacy_hr_admin_cannot_reauthenticate_as_another_identity(monkeypatch):
-    import pytest
-    from types import SimpleNamespace
-    from pydantic import SecretStr
-    from fastapi import HTTPException
-    from app.api import auth
-    directory = SimpleNamespace(find_person=lambda external_id: {'group_no': 'G-current'},
-        authenticate=lambda group_no, password: {'external_id': 'someone-else'})
-    monkeypatch.setattr(auth, 'runtime_state', lambda request: SimpleNamespace(worker_auth=directory))
-    with pytest.raises(HTTPException) as error:
-        auth._verify_current_admin_password(SimpleNamespace(), {'auth_source': 'hr_database', 'external_id': 'person',
-            'group_no': None}, SecretStr('hr-password'))
-    assert error.value.status_code == 401
-
-
-def test_hr_admin_cannot_use_stored_group_when_current_person_is_unavailable(monkeypatch):
-    from types import SimpleNamespace
-    from pydantic import SecretStr
-    from fastapi import HTTPException
-    from app.api import auth
-    directory = SimpleNamespace(find_person=lambda key: None)
-    monkeypatch.setattr(auth, 'runtime_state', lambda request: SimpleNamespace(worker_auth=directory))
-    with pytest.raises(HTTPException) as error:
-        auth._verify_current_admin_password(SimpleNamespace(), {'auth_source': 'hr_database', 'external_id': 'person',
-            'group_no': 'G-old'}, SecretStr('hr-password'))
-    assert error.value.status_code == 401
+def test_anonymous_user_cannot_manage_admin_permissions():
+    response, grants = grant_admin(None, "password", _HrDirectory())
+    assert response.status_code == 401
+    assert not grants

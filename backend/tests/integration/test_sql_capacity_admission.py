@@ -154,7 +154,7 @@ def test_mysql_admits_before_pool_checkout_and_returns_each_independent_transact
             active[1] = max(active)
             assert active[0] <= 2, 'pool exhausted before admission'
         return Connection()
-    monkeypatch.setattr(client, '_get_pool', lambda: SimpleNamespace(get_connection=checkout))
+    monkeypatch.setattr('mysql.connector.pooling.MySQLConnectionPool', lambda **kw: SimpleNamespace(get_connection=checkout))
     def query(_):
         with client.snapshot(): sleep(.01)
     with ThreadPoolExecutor(max_workers=20) as pool: list(pool.map(query, range(20)))
@@ -178,7 +178,7 @@ def test_mysql_failure_and_cancellation_restore_shared_and_local_pool_slots(tmp_
     def checkout():
         if failing[0] and failure == 'checkout': raise TimeoutError('connection timeout')
         return Connection()
-    monkeypatch.setattr(client, '_get_pool', lambda: SimpleNamespace(get_connection=checkout))
+    monkeypatch.setattr('mysql.connector.pooling.MySQLConnectionPool', lambda **kw: SimpleNamespace(get_connection=checkout))
     with pytest.raises(SqlRequestCancelled if failure == 'cancel' else MySqlUnavailable):
         with client.snapshot():
             if failure == 'cancel': raise SqlRequestCancelled('cancelled')

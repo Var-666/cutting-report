@@ -7,8 +7,7 @@ from psycopg.errors import CheckViolation
 
 from app.database.postgres import PostgresDatabase
 from app.modules.alarms.monitoring import AlarmMonitorService
-from app.modules.alarms.repository import AlarmRepository
-from tests.alarm_fixtures import TZ, alarm
+from tests.alarm_fixtures import alarm_repository, TZ, alarm
 from tests.line_fixtures import cutting_settings
 
 
@@ -17,8 +16,7 @@ def test_alarm_closing_totals_use_calendar_week_and_month_boundaries(state_datab
     now = datetime(2026, 11, 18, 18, tzinfo=TZ)
     stamps = ["2026-10-31 23:59:59", "2026-11-01 00:00:00", "2026-11-15 23:59:59",
               "2026-11-16 00:00:00", "2026-11-17 17:00:00", "2026-11-18 16:59:59", "2026-11-18 17:00:00"]
-    repository = AlarmRepository(state_database, source_name="production")
-    repository.initialize()
+    repository = alarm_repository(state_database)
     repository.ingest([alarm(index, start_time=stamp, alarm_code=3101 + index) for index, stamp in enumerate(stamps, 1)],
                       now=now, cursor=len(stamps), debounce_minutes=10)
     service = AlarmMonitorService(cfg, repository, None, None, None)
@@ -32,8 +30,7 @@ def test_alarm_closing_totals_use_calendar_week_and_month_boundaries(state_datab
 
 
 def test_alarm_closing_comparison_counts_first_start_with_coverage(state_database, tmp_path):
-    repository = AlarmRepository(state_database, source_name="production")
-    repository.initialize()
+    repository = alarm_repository(state_database)
     now = datetime(2026, 11, 17, 17, 5, tzinfo=TZ)
     settings = cutting_settings(project_root=tmp_path, alarm_monitor_start_at="2026-11-15 17:00:00")
     rows = [
@@ -55,8 +52,7 @@ def test_alarm_closing_comparison_counts_first_start_with_coverage(state_databas
 
 def test_alarm_events_and_scan_boundary_rollback_and_retry_together(postgres_state):
     database, _, migrator = postgres_state
-    repository = AlarmRepository(database, source_name="production")
-    repository.initialize()
+    repository = alarm_repository(database)
     now = datetime(2026, 9, 30, 9, 0, tzinfo=TZ)
     arguments = dict(now=now, debounce_minutes=10)
     repository.ingest([], cursor=10, open_recheck_after_id=5,
@@ -82,8 +78,7 @@ def test_alarm_events_and_scan_boundary_rollback_and_retry_together(postgres_sta
 
 
 def test_invalid_alarm_start_time_is_reported_without_skipping_ingestion(state_database, caplog):
-    repository = AlarmRepository(state_database, source_name="production")
-    repository.initialize()
+    repository = alarm_repository(state_database)
     now = datetime(2026, 11, 17, tzinfo=TZ)
     result = repository.ingest(
         [
@@ -98,11 +93,10 @@ def test_invalid_alarm_start_time_is_reported_without_skipping_ingestion(state_d
                for record in caplog.records)
 
 
-def test_same_open_problem_emits_once_and_real_recurrence_emits_again(state_database, tmp_path) -> None:
-    repository = AlarmRepository(state_database, source_name="production")
-    repository.initialize()
+@pytest.fixture
+def reported_alarm(state_database):
+    repository = alarm_repository(state_database)
     now = datetime(2026, 9, 9, 9, 0, tzinfo=TZ)
-
     first = repository.ingest(
         [alarm(1)], now=now, cursor=1, debounce_minutes=10
     )
@@ -116,6 +110,11 @@ def test_same_open_problem_emits_once_and_real_recurrence_emits_again(state_data
         now=now.isoformat(),
     )
 
+    return repository, now
+
+
+def test_same_open_problem_emits_once_and_real_recurrence_emits_again(reported_alarm):
+    repository, now = reported_alarm
     # A second source row with the same identity belongs to the already reported
     # open incident, even if the alarm remains active for a long time.
     repository.ingest(
@@ -146,19 +145,8 @@ def test_same_open_problem_emits_once_and_real_recurrence_emits_again(state_data
     assert len(repository.list_incidents(None)) == 2
 
 
-def test_recurrence_inside_debounce_window_does_not_emit_again(state_database, tmp_path) -> None:
-    repository = AlarmRepository(state_database, source_name="production")
-    repository.initialize()
-    now = datetime(2026, 9, 9, 9, 0, tzinfo=TZ)
-    repository.ingest([alarm(1)], now=now, cursor=1, debounce_minutes=10)
-    incident = repository.reports.list_unreported_incidents()[0]
-    repository.reports.reserve_report(
-        proposed_report_id="alarm_report_1",
-        emission_key="first",
-        machine_no="20kw切割机",
-        incident_ids=[incident["incident_id"]],
-        now=now.isoformat(),
-    )
+def test_recurrence_inside_debounce_window_does_not_emit_again(reported_alarm):
+    repository, now = reported_alarm
     repository.ingest(
         [alarm(1, remove_time="2026-09-09 09:01:00")],
         now=now + timedelta(minutes=1),
@@ -172,11 +160,8 @@ def test_recurrence_inside_debounce_window_does_not_emit_again(state_database, t
     assert repository.reports.list_unreported_incidents() == []
 
 
-def test_failed_report_remains_visible_after_incidents_are_released_for_retry(state_database,
-    tmp_path,
-) -> None:
-    repository = AlarmRepository(state_database, source_name="production")
-    repository.initialize()
+def test_failed_report_remains_visible_after_incidents_are_released_for_retry(state_database) -> None:
+    repository = alarm_repository(state_database)
     cutoff = "2026-09-29 00:00:00"
     now = datetime(2026, 9, 29, 9, 0, tzinfo=TZ)
     repository.ingest(
@@ -204,9 +189,8 @@ def test_failed_report_remains_visible_after_incidents_are_released_for_retry(st
     assert reports[0]["error_message"] == "模型输出格式错误"
 
 
-def test_window_resync_detaches_eligible_source_row_from_older_incident(state_database, tmp_path) -> None:
-    repository = AlarmRepository(state_database, source_name="production")
-    repository.initialize()
+def test_window_resync_detaches_eligible_source_row_from_older_incident(state_database) -> None:
+    repository = alarm_repository(state_database)
     cutoff = "2026-09-29 00:00:00"
     now = datetime(2026, 9, 29, 10, 0, tzinfo=TZ)
     older = alarm(1, start_time="2026-09-28 23:55:00")

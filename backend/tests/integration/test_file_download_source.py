@@ -8,13 +8,10 @@ from app.services.file_download_service import DownloadError, download_filename
 from app.services.file_source import HttpFileSource, normalize_relative_path
 
 
-from tests.file_download_fixtures import ADMIN
-from tests.file_download_fixtures import Opener
-from tests.file_download_fixtures import make_service
-from tests.file_download_fixtures import settings
+from tests.file_download_fixtures import ADMIN, Opener, make_service, settings
 
 
-def test_http_query_encodes_path_and_has_separate_optional_auth(tmp_path, state_database):
+def test_http_query_encodes_path_and_has_separate_optional_auth(tmp_path):
     cfg = replace(settings, file_http_base_url="http://files.internal:8800", file_http_authorization="Bearer file-only", file_http_cookie="file-session=test")
     opener = Opener()
     HttpFileSource(cfg, opener=opener).download(r"Root\2026-08-25\中文 空格.gen", tmp_path / "download.part")
@@ -61,22 +58,17 @@ def test_failed_download_not_published_and_partial_is_cleaned(tmp_path, state_da
         service.local_file(record["download_id"])
 
 
-@pytest.mark.parametrize("code", [301, 302, 401, 403, 404, 500])
+@pytest.mark.parametrize("code", [301, 302, 401, 403, 404, 500, pytest.param(None, id="connection-failure")])
 def test_http_errors_hide_credentials_and_remote_body(tmp_path, state_database, code):
     service, payload = make_service(tmp_path, state_database)
-    service.source.opener = Opener(error=HTTPError("http://files/?secret=do-not-log", code, "remote-secret", {}, BytesIO(b"private body")))
+    failure = URLError("secret in remote URL") if code is None else HTTPError(
+        "http://files/?secret=do-not-log", code, "remote-secret", {}, BytesIO(b"private body")
+    )
+    service.source.opener = Opener(error=failure)
     with pytest.raises(DownloadError) as error:
         service.download(**payload, user=ADMIN)
     assert "secret" not in str(error.value)
     assert "private" not in str(service.repository.get(error.value.download_id))
-
-
-def test_connection_failure_safe_message(tmp_path, state_database):
-    service, payload = make_service(tmp_path, state_database)
-    service.source.opener = Opener(error=URLError("secret in remote URL"))
-    with pytest.raises(DownloadError) as error:
-        service.download(**payload, user=ADMIN)
-    assert "secret" not in str(error.value)
 
 
 def test_names_and_separate_downloads_persist_without_overwrite(tmp_path, state_database):
@@ -145,25 +137,23 @@ def test_filename_sanitizes_windows_names_and_limits_utf8():
 
 
 @pytest.mark.parametrize("changed", ["version", "path"])
-def test_stale_selection_does_not_fetch(tmp_path, state_database, changed, monkeypatch):
+def test_stale_selection_does_not_fetch(tmp_path, state_database, changed):
     service, payload = make_service(tmp_path, state_database)
-    raw = dict(service.pdm.get_file(payload["document_id"]))
+    raw = next(item for item in service.pdm.files if item["document_id"] == payload["document_id"])
     if changed == "version":
         raw["version_id"] = "new-version"
     elif changed == "path":
         raw["file_path"] = "Root/new.gen"
-    monkeypatch.setattr(service.pdm, "get_file", lambda _: raw)
     with pytest.raises(DownloadError) as error:
         service.download(**payload, user=ADMIN)
     assert error.value.status_code == 409
     assert not service.source.opener.requests
 
 
-def test_multiple_physical_history_rows_can_save_selected_current_path(tmp_path, state_database, monkeypatch):
+def test_multiple_physical_history_rows_can_save_selected_current_path(tmp_path, state_database):
     service, payload = make_service(tmp_path, state_database)
-    raw = dict(service.pdm.get_file(payload["document_id"]))
+    raw = next(item for item in service.pdm.files if item["document_id"] == payload["document_id"])
     raw["physical_file_count"] = 3
-    monkeypatch.setattr(service.pdm, "get_file", lambda _: raw)
 
     result = service.download(**payload, user=ADMIN)
 

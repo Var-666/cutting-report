@@ -215,12 +215,13 @@ def test_legacy_hr_public_user_keeps_nonempty_username(group_no, company_no, exp
 
 
 @pytest.mark.parametrize('group_no', [None, '', '  '])
-def test_grant_admin_rejects_missing_group_number_before_writing(monkeypatch, group_no):
+def test_grant_admin_rejects_missing_group_number_before_writing(monkeypatch, state_database, group_no):
     from app.database.users import UserRepository
-    repository = UserRepository(None)
-    def unexpected_connection():
+    from psycopg_pool import ConnectionPool
+    repository = UserRepository(state_database)
+    def unexpected_connection(*args, **kwargs):
         raise AssertionError('无效HR身份不得启动写事务')
-    monkeypatch.setattr(repository, 'connect', unexpected_connection)
+    monkeypatch.setattr(ConnectionPool, 'getconn', unexpected_connection)
     with pytest.raises(ValueError, match='HR人员信息不完整'):
         repository.grant_external_admin(identity=dict(external_id='person', company_no='C001', group_no=group_no,
             display_name='测试人员'), operator={}, now='2026-11-10T10:00:00')

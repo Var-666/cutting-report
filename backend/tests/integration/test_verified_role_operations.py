@@ -88,9 +88,10 @@ def test_consumer_activation_not_candidate_preparation_initializes_alarm_rows(po
         consumer.start()
         initialized = cursors()
         assert initialized
-        def fail(*_):
-            raise RuntimeError('private preparation details')
-        monkeypatch.setattr(observer, '_build', fail)
+        from jinja2 import FileSystemLoader
+        def fail(*args, **kwargs):
+            raise OSError('private preparation details')
+        monkeypatch.setattr(FileSystemLoader, '__init__', fail)
         consumer.runtime.configuration_writer.save_report_cache(ReportCacheConfiguration(
             current_seconds=111, history_seconds=222, query_seconds=333, refresh_seconds=44), updated_by='fixture-admin')
         deadline = observer._clock() + 6.

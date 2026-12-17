@@ -12,8 +12,7 @@ from app.config import Settings
 from app.modules.alarms.leases import AlarmLeaseLostError
 from app.modules.alarms.repository import AlarmRepository
 from app.modules.alarms.reports import AlarmReportService
-from tests.integration.test_alarm_recheck import NOW, START, monitor
-from tests.alarm_fixtures import alarm
+from tests.alarm_fixtures import NOW, START, alarm, monitor
 
 
 settings = Settings()
@@ -118,18 +117,17 @@ def test_expired_owner_cannot_renew_ingest_complete_fail_or_clear_new_lease(repo
 
 
 def test_same_service_is_non_reentrant_and_long_analysis_renews_lease(repository, monkeypatch):
-    entered, finish, renewed = Event(), Event(), Event()
+    entered, finish = Event(), Event()
     service = monitor(repository, Source())
     service.LEASE_RENEW_SECONDS = 0.01
-    original = repository.renew_lease
+    from time import monotonic, sleep
+    clock = [0.]
+    monkeypatch.setattr('app.modules.alarms.monitoring.monotonic', lambda: clock[0])
 
-    def renew(owner, now, **kwargs):
-        result = original(owner, now, **kwargs)
-        if entered.is_set():
-            renewed.set()
-        return result
-
-    monkeypatch.setattr(repository, "renew_lease", renew)
+    def lease_until():
+        with repository.connect() as connection:
+            return connection.execute('SELECT lease_until FROM alarm_sync_state WHERE source_name=%s',
+                                      (repository.source_name,)).fetchone()['lease_until']
 
     def analyze(items):
         entered.set()
@@ -142,7 +140,12 @@ def test_same_service_is_non_reentrant_and_long_analysis_renews_lease(repository
         try:
             assert entered.wait(1)
             assert service.run_once(NOW)["reason"] == "same_service_running"
-            assert renewed.wait(1), "renewal must continue while external analysis blocks"
+            before = lease_until()
+            clock[0] += 5
+            deadline = monotonic() + 1
+            while lease_until() == before and monotonic() < deadline:
+                sleep(.01)
+            assert lease_until() > before, "renewal must continue while external analysis blocks"
             competing = monitor(repository, Source())
             assert competing.run_once(NOW)["reason"] == "another_worker"
         finally:
@@ -195,7 +198,7 @@ def test_lease_takeover_during_render_cannot_fail_new_attempt(repository):
     assert repository.reports.list_unreported_incidents() == []
 
 
-def test_recovery_requires_live_lease_and_releases_local_lock_after_error(repository, monkeypatch):
+def test_recovery_requires_live_lease_and_releases_local_lock_after_error(repository, postgres_state):
     assert repository.try_acquire_lease("live", NOW)
     reserve(repository, "live")
     with pytest.raises(AlarmLeaseLostError):
@@ -203,11 +206,10 @@ def test_recovery_requires_live_lease_and_releases_local_lock_after_error(reposi
     assert repository.reports.get_report("interrupted")["status"] == "generating"
     repository.release_lease("live")
     service = monitor(repository, Source())
-    original = repository.try_acquire_lease
-    monkeypatch.setattr(repository, "try_acquire_lease", lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("database locked")))
-    with pytest.raises(RuntimeError):
+    from tests.postgres_fixtures import reject_write
+    from psycopg import OperationalError
+    with reject_write(postgres_state, 'alarm_sync_state'), pytest.raises(OperationalError):
         service.run_once(NOW)
-    monkeypatch.setattr(repository, "try_acquire_lease", original)
     assert service.run_once(NOW)["report_status"] == "completed"
 
 

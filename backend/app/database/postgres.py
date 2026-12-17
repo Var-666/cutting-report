@@ -120,11 +120,11 @@ class PostgresDatabase:
             require_execution_lease(connection, self)
 
     def check_runtime(self) -> None:
-        """Runtime verifies the prepared schema and role; it never performs DDL."""
-        from app.database.postgres_migrations import validate_runtime_schema
+        """Check the application role and current schema only. Startup also verifies the configuration."""
+        from app.database.postgres_migrations import validate_schema
         with self.connect() as connection:
             validate_application_role(connection)
-            validate_runtime_schema(connection)
+            validate_schema(connection)
 
     def healthy(self) -> bool:
         with self.connect() as connection:

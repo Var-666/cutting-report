@@ -140,14 +140,14 @@ def test_worker_uses_registry_dedup_capacity_and_current_database_context(config
 
 def test_hot_configuration_never_reuses_previous_source_snapshots(configured):
     from app.api import database
-    from tests.integration.test_database_runtime import request
+    from tests.web_fixtures import line_request
     cfg, _, _, _, _ = configured
     runtime = build_domain_runtime(cfg, role='web')
     old = current_services(runtime).lines['welding'].service
     old.repository = Source()
     expected = old.report('daily', query())
     body = database.WeldingConnectionRequest(enabled=True, host='new-source', database='new-db', username='reader', password='changed-test-only')
-    database.save_welding_configuration(body, request(runtime, 'welding'), {'user_id': 'fixture'})
+    database.save_welding_configuration(body, line_request(runtime, 'welding'), {'user_id': 'fixture'})
     new = current_services(runtime).lines['welding'].service
     assert old.source_identity() != new.source_identity()
     new.repository = Source()

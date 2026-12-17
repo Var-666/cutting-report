@@ -1,7 +1,7 @@
 from tests.runtime_factories import make_device_runtime, make_pipeline_stub
 from tests.web_fixtures import embedded_app, replace_database_services
 from tests.line_fixtures import source_client
-from tests.line_fixtures import as_line_services, runtime_line
+from tests.line_fixtures import as_line_services
 from datetime import date
 from types import SimpleNamespace
 
@@ -14,13 +14,17 @@ from tests.line_fixtures import cutting_settings
 from app.modules.cutting.confirmations import ConfirmationRepository
 from app.database.users import UserRepository
 from app.modules.cutting.workshop_repository import WorkshopReportRepository
-from app.models.domain import QueryBundle
+from app.models.domain import ReportFilter
 from app.modules.cutting.service import QueryService
 
 
 @pytest.fixture
 def service(tmp_path):
-    return QueryService(cutting_settings(project_root=tmp_path, data_source_mode="demo"), client=source_client(cutting_settings(project_root=tmp_path, data_source_mode="demo")))
+    cfg = cutting_settings(project_root=tmp_path, data_source_mode="sqlserver")
+    client = source_client(cfg)
+    client.fetch_all = lambda sql, parameters: [dict(task_id="new", production_date=parameters[1].date(),
+                                                  work_time=60, cut_length=10, source_updated_at=parameters[1])]
+    return QueryService(cfg, client=client)
 
 
 def test_workshop_warmup_and_report_generation_share_query_without_confirming(state_database, service, tmp_path, monkeypatch):
@@ -42,13 +46,13 @@ def test_workshop_warmup_and_report_generation_share_query_without_confirming(st
         return await call_next(request)
 
     calls = []
-    fetch = service.fetch_report_data
+    fetch = service.repository.client.fetch_all
 
-    def spy(filters):
-        calls.append(filters.report_date)
-        return fetch(filters)
+    def spy(sql, parameters):
+        calls.append(parameters)
+        return fetch(sql, parameters)
 
-    monkeypatch.setattr(service, "fetch_report_data", spy)
+    monkeypatch.setattr(service.repository.client, "fetch_all", spy)
     with TestClient(app) as client:
         query = {"report_date": "2026-09-03", "warmup": "true", "device_id": "Cutter01"}
         response = client.get('/api/v1/workshop/tasks?device_id=Cutter01', params=query)
@@ -100,23 +104,26 @@ def test_warmup_cache_expires_and_separates_dates(service, monkeypatch):
 
 
 def test_empty_warmup_does_not_hide_new_tasks(service, monkeypatch):
-    results = iter([QueryBundle([], [], []), QueryBundle([], [SimpleNamespace(task_id="new")], [])])
-    monkeypatch.setattr(service, "fetch_report_data", lambda filters: next(results))
+    rows = []
+    monkeypatch.setattr(service.repository.client, 'fetch_all', lambda *_: rows)
     target = date(2026, 9, 3)
     assert service.prepare_workshop_data(target).workshop_records == []
+    rows.append(dict(task_id="new", production_date=target))
+    # A fresh source read must be visible immediately, even inside the warmup TTL.
+    service.fetch_workshop_data(ReportFilter(target), force=True)
     assert service.prepare_workshop_data(target).workshop_records[0].task_id == "new"
 
 
 def test_failed_warmup_is_retryable(service, monkeypatch):
     calls = []
 
-    def fetch(filters):
-        calls.append(filters)
+    def fetch(sql, parameters):
+        calls.append(parameters)
         if len(calls) == 1:
             raise RuntimeError("offline")
-        return QueryBundle([], [], [])
+        return []
 
-    monkeypatch.setattr(service, "fetch_report_data", fetch)
+    monkeypatch.setattr(service.repository.client, "fetch_all", fetch)
     with pytest.raises(RuntimeError, match="offline"):
         service.prepare_workshop_data(date(2026, 9, 3))
     assert service.prepare_workshop_data(date(2026, 9, 3)).workshop_records == []

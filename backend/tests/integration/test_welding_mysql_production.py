@@ -246,10 +246,10 @@ def test_workpiece_api_reads_pinned_postgres_pages_after_mysql_refresh_fails(
     service.refresh_summary(task['payload']['report_type'], task['payload']['query'], requested_at=task['created_at'])
     assert queue.finish_task(task, owner)
 
-    def unavailable():
-        raise MySqlUnavailable('isolated MySQL failure')
+    def unavailable(self):
+        raise TimeoutError('isolated MySQL failure')
 
-    monkeypatch.setattr(service.repository.client, 'snapshot', unavailable)
+    monkeypatch.setattr('mysql.connector.pooling.MySQLConnectionPool.get_connection', unavailable)
     refresh = client.get(path, params={**filters, 'refresh': 'true'})
     assert refresh.status_code == 200, refresh.text
     failed = queue.claim_task(owner, analysis=False)

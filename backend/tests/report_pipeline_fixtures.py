@@ -1,7 +1,7 @@
 from app.modules.cutting.service import QueryService
-from tests.line_fixtures import source_client
+from app.database.users import UserRepository
+from app.models.domain import ReportFilter
 from datetime import date, datetime
-from copy import deepcopy
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 import pytest
@@ -9,6 +9,22 @@ from tests.line_fixtures import cutting_settings, source_client
 from app.modules.reports.repository import MetadataRepository
 from app.modules.cutting.pipeline import ReportPipeline
 from tests.analysis_fakes import model_analysis
+
+
+def rendered_reports(pipeline):
+    """Collect the inputs Jinja receives while the real template and archive run normally."""
+    from jinja2.runtime import Context
+    reports = []
+
+    class ReportContext(Context):
+        def __init__(self, environment, parent, name, blocks, globals=None):
+            super().__init__(environment, parent, name, blocks, globals)
+            if 'report' in parent and 'echarts_source' in parent:
+                if not reports or reports[-1] is not parent['report']:
+                    reports.append(parent['report'])
+
+    pipeline.report_service.environment.context_class = ReportContext
+    return reports
 
 
 @pytest.fixture
@@ -95,23 +111,14 @@ def report_flow(state_database, tmp_path, monkeypatch):
 
     monkeypatch.setattr(pipeline.query_service.repository.client, "fetch_all", fetch_all)
     monkeypatch.setattr(pipeline.leadership_service.repository.client, "fetch_result_sets", fetch_result_sets)
-    pipeline.analysis_service.llm.analyze_context = model_analysis
-    reports, analyses = {}, []
-    original_render = pipeline.report_service.render
+    reports = rendered_reports(pipeline)
+    analyses = []
 
-    def render(*, report_id, report, **kwargs):
-        reports[report_id] = deepcopy(report)
-        return original_render(report_id=report_id, report=report, **kwargs)
+    def model(kind, context):
+        analyses.append(context)
+        return model_analysis(kind, context)
 
-    monkeypatch.setattr(pipeline.report_service, "render", render)
-    for method in ("analyze_equipment", "analyze_leadership"):
-        original = getattr(pipeline.analysis_service, method)
-
-        def analyze(*args, _original=original, **kwargs):
-            analyses.append((args, kwargs))
-            return _original(*args, **kwargs)
-
-        monkeypatch.setattr(pipeline.analysis_service, method, analyze)
+    pipeline.analysis_service.llm.analyze_context = model
 
     def run(report_id, report_type, report_date="2024-02-29", **kwargs):
         now = datetime.now(ZoneInfo(settings.timezone)).isoformat(timespec="seconds")
@@ -125,6 +132,38 @@ def report_flow(state_database, tmp_path, monkeypatch):
         assert completed["ai_status"] == "success"
         html = (settings.reports_dir / completed["relative_path"]).read_text()
         assert "报告结束" in html
-        return reports[report_id], html
+        return reports[-1], html
 
     return pipeline, run, analyses
+
+
+REPORT_DATE = date(2026, 8, 18)
+
+
+def pipeline_job(state_database, tmp_path, report_type, interval, *, llm_enabled=True, source=None):
+    settings = cutting_settings(project_root=tmp_path, data_source_mode="sqlserver" if source else "demo",
+                        llm_enabled=llm_enabled)
+    settings.ensure_runtime_dirs()
+    vendor_dir = tmp_path / "vendor"
+    vendor_dir.mkdir(exist_ok=True)
+    (vendor_dir / "echarts.min.js").write_text("window.echarts={};")
+    metadata = MetadataRepository(state_database, device_id='Cutter01')
+    pipeline = ReportPipeline(settings, metadata, query_service=QueryService(settings, client=source or source_client(settings)))
+    now = datetime.now(ZoneInfo(settings.timezone)).isoformat(timespec="seconds")
+    if report_type == "workshop" and not interval:
+        user = UserRepository(state_database).bootstrap_admin(
+            username="tester", display_name="测试工人", password="safe-password", now=now,
+        )
+        records = pipeline.query_service.fetch_report_data(ReportFilter(report_date=REPORT_DATE))
+        pipeline.workshop_repository.create_daily_report(
+            report_date=REPORT_DATE.isoformat(), source_mode=settings.effective_data_source_mode, records=records.workshop_records,
+            user=user, now=now, scope_machine_no=settings.report_machine_no,
+        )
+    metadata.create_job(
+        report_id="ai-isolation", report_date=REPORT_DATE.isoformat(),
+        project_code=None, ship_no=None, request_id="ai-isolation", created_at=now,
+        report_type=report_type,
+        period_start=REPORT_DATE.isoformat() if interval else None,
+        period_end="2026-08-19" if interval else None,
+    )
+    return pipeline, metadata.claim_next_job(now)

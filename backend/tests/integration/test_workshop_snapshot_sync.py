@@ -1,8 +1,8 @@
 from tests.runtime_factories import make_device_runtime, make_pipeline_stub
 from tests.web_fixtures import embedded_app, replace_database_services
-from tests.line_fixtures import as_line_services, runtime_line
+from tests.line_fixtures import as_line_services
 from dataclasses import replace
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from decimal import Decimal
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
@@ -13,32 +13,12 @@ from fastapi.testclient import TestClient
 import pytest
 
 from app.modules.cutting.confirmations import ConfirmationRepository
-from app.database.users import UserRepository
-from app.modules.cutting.workshop_repository import WorkshopReportRepository
 from app.modules.cutting.workshop_errors import (
     ConfirmationConflictError,
     DailyReportScopeMismatchError,
     DailyReportSourceMismatchError,
 )
-from app.models.domain import WorkshopRecord
-
-
-def record(task_id, *, project='P', work=60):
-    return WorkshopRecord(task_id=task_id, project_code=project, ship_no=None,
-                          segment_name='S', program_no='OP',
-                          cut_length=Decimal('10'), groove_length=Decimal('1'),
-                          work_time=Decimal(str(work)), production_time=datetime(2026, 9, 30, 8),
-                          remark=None,
-                          production_date=date(2026, 9, 30))
-
-
-def setup(state_database, tmp_path):
-    repository = WorkshopReportRepository(state_database, scope_machine_no='Cutter01')
-    users = UserRepository(state_database)
-    admin = users.create_user(username='admin', display_name='管理员', password='password', role='admin', now='2026-10-01T00:00:00')
-    worker = users.create_user(username='w', display_name='工人', password='password', role='worker', now='2026-10-01T00:00:00')
-    repository.test_admin_id, repository.test_worker_id = admin['user_id'], worker['user_id']
-    return repository
+from tests.workshop_snapshot_fixtures import record, setup
 
 
 def test_source_correction_routes_are_removed_without_removing_confirmation_routes():
@@ -157,7 +137,8 @@ def test_empty_snapshot_can_be_populated_and_then_incrementally_synced(state_dat
     assert populated['item_count'] == 2
 
 
-def test_scope_change_does_not_overwrite_confirmed_snapshot(state_database, tmp_path):
+@pytest.mark.parametrize('orphaned', [False, True], ids=['confirmed', 'orphaned'])
+def test_scope_change_cannot_overwrite_a_confirmed_snapshot(state_database, tmp_path, orphaned):
     repository = setup(state_database, tmp_path)
     confirmations = ConfirmationRepository(state_database, scope_machine_no='Cutter01')
     report = repository.create_daily_report(
@@ -170,42 +151,23 @@ def test_scope_change_does_not_overwrite_confirmed_snapshot(state_database, tmp_
         user={'user_id': repository.test_worker_id, 'display_name': '工人', 'role': 'worker'},
         report_id=report['report_id'], now='2026-10-01T02:00:00',
     )
+    if orphaned:
+        # Simulate a legacy cleanup that removed the item but left its audit/confirmation.
+        with repository.connect() as connection:
+            connection.execute(
+                'DELETE FROM workshop_report_items WHERE report_id = %s',
+                (report['report_id'],),
+            )
+
     with pytest.raises(DailyReportScopeMismatchError):
         repository.populate_empty_daily_report(
             report_date='2026-09-30', source_mode='sqlserver', records=[record('B')],
             user={'user_id': repository.test_admin_id, 'display_name': '管理员'}, now='2026-10-02T01:00:00',
             scope_machine_no='Cutter02',
         )
-    assert [row.task_id for row in repository.get_daily_report_records('2026-09-30')[1]] == ['A']
+    items = repository.get_daily_report_records('2026-09-30')[1]
+    assert [row.task_id for row in items] == ([] if orphaned else ['A'])
     assert confirmations.list_confirmation_audits(task_id='A')[0]['action'] == 'confirm'
-
-
-def test_scope_change_rejects_orphaned_report_confirmation(state_database, tmp_path):
-    repository = setup(state_database, tmp_path)
-    confirmations = ConfirmationRepository(state_database, scope_machine_no='Cutter01')
-    report = repository.create_daily_report(
-        report_date='2026-09-30', source_mode='sqlserver', records=[record('A')],
-        user={'user_id': repository.test_admin_id, 'display_name': '管理员'}, now='2026-10-01T01:00:00',
-        scope_machine_no='Cutter01',
-    )
-    confirmations.confirm_tasks(
-        task_ids=['A'],
-        user={'user_id': repository.test_worker_id, 'display_name': '工人', 'role': 'worker'},
-        report_id=report['report_id'], now='2026-10-01T02:00:00',
-    )
-    # Simulate a legacy cleanup that removed the item but left its audit/confirmation.
-    with repository.connect() as connection:
-        connection.execute(
-            'DELETE FROM workshop_report_items WHERE report_id = %s',
-            (report['report_id'],),
-        )
-
-    with pytest.raises(DailyReportScopeMismatchError):
-        repository.populate_empty_daily_report(
-            report_date='2026-09-30', source_mode='sqlserver', records=[record('B')],
-            user={'user_id': repository.test_admin_id, 'display_name': '管理员'}, now='2026-10-02T01:00:00',
-            scope_machine_no='Cutter02',
-        )
     assert confirmations.get_confirmations(['A'], report_id=report['report_id'])['A']['report_id'] == report['report_id']
 
 

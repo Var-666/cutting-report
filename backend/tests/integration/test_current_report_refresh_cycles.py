@@ -131,40 +131,64 @@ def test_unchanged_overlapping_periodic_rounds_each_send_http_and_record_usage(s
 
 
 @pytest.mark.parametrize("kind", ["current", "leadership"])
-def test_refresh_schedule_starts_new_round_at_300_seconds(kind, monkeypatch):
-    settings = SimpleNamespace(report_background_refresh_seconds=300, timezone="Asia/Shanghai",
-                               leadership_report_reconcile_hour=2)
+def test_refresh_schedule_starts_new_round_at_300_seconds(kind, monkeypatch, state_database):
+    from tests.line_fixtures import cutting_settings, source_client
+    from app.modules.cutting.service import QueryService
+    from app.modules.cutting.leadership import LeadershipReportService
+    from app.modules.cutting.pipeline import ReportPipeline
+    from app.modules.cutting.leadership_snapshots import LeadershipSnapshotRepository
+    settings = cutting_settings(data_source_mode='sqlserver', report_background_refresh_seconds=300,
+                                leadership_report_reconcile_hour=2, llm_enabled=False)
     tick = [0.0]
     rounds = []
     if kind == "current":
-        worker = CurrentReportRefreshWorker(settings, None, None, None, None)
-        monkeypatch.setattr("app.modules.cutting.current_refresh.monotonic", lambda: tick[0])
-        def run_once(today):
-            rounds.append(tick[0])
-            tick[0] += 7  # Data preparation time must not extend the five-minute interval.
+        client = source_client(settings)
+        first_read = True
+
+        def read(*args):
+            nonlocal first_read
+            if first_read:
+                first_read = False
+                rounds.append(tick[0])
+                tick[0] += 7  # Data preparation consumes part of the interval.
+            return []
+
         def wait(delay):
+            nonlocal first_read
+            first_read = True
             tick[0] += delay
-        worker.run_once = run_once
-        worker.stop_event = SimpleNamespace(is_set=lambda: len(rounds) >= 2, wait=wait)
+
+        monkeypatch.setattr(client, 'fetch_all', read)
+        monkeypatch.setattr(client, 'fetch_result_sets', lambda *_: [[], []])
+        pipeline = ReportPipeline(settings, MetadataRepository(state_database, device_id=settings.device_id),
+                                  query_service=QueryService(settings, client=client))
+        worker = CurrentReportRefreshWorker(settings, pipeline.query_service, pipeline.range_service,
+                                            pipeline.energy_period_service, pipeline.analysis_service)
+        monkeypatch.setattr("app.modules.cutting.current_refresh.monotonic", lambda: tick[0])
+        worker.stop_event = SimpleNamespace(is_set=lambda: tick[0] >= 600, wait=wait)
         worker._run_loop()
     else:
-        worker = LeadershipRefreshWorker(settings, None)
+        worker = LeadershipRefreshWorker(settings, LeadershipReportService(settings, snapshots=LeadershipSnapshotRepository(state_database)))
         worker._now = lambda: datetime.combine(TODAY, datetime.min.time(), tzinfo=ZoneInfo("Asia/Shanghai"))
         worker._last_reconcile_date = TODAY
         monkeypatch.setattr("app.modules.cutting.leadership_refresh.monotonic", lambda: tick[0])
-        worker.schedule = lambda *a, **kw: rounds.append(tick[0])
         for tick[0] in (0.0, 299.0, 300.0):
             worker._schedule_periodic_work()
+            task = worker._claim()
+            if task:
+                assert task == (TODAY.replace(day=1), False)
+                rounds.append(tick[0])
+                worker._running.discard(task[0])
     assert rounds == [0.0, 300.0]
 
 
-def test_current_reports_force_model_analysis_each_round_without_a_browser() -> None:
+@pytest.mark.parametrize("daily_failure", [False, True], ids=["normal", "daily-energy-failure"])
+def test_current_reports_force_model_analysis_each_round_without_a_browser(daily_failure) -> None:
     calls = []
 
     class Query:
         def latest_production_date(self, day, *, force=False):
-            calls.append(("latest", day, force))
-            return TODAY
+            return day
 
         def fetch_workshop_data(self, filters, *, force=False):
             calls.append(("workshop_query", filters.report_date, force))
@@ -173,21 +197,21 @@ def test_current_reports_force_model_analysis_each_round_without_a_browser() -> 
             calls.append(("equipment_query", filters.report_date, force))
             return SimpleNamespace(records=[])
 
-    class Range:
-        def workshop_records(self, start, end):
-            calls.append(("workshop_records", start, end))
-            return None, []
-
     class Energy:
         def get_task_day(self, selected, records, *, force=False):
             calls.append(("task_energy", selected, force))
             return {
                 "report_date": selected.isoformat(), "records": [],
-                "summary": {"energy_data_mode": "unavailable"}, "units": {},
+                "summary": {} if daily_failure else {"energy_data_mode": "unavailable"}, "units": {},
             }
 
         def get_day(self, selected, *, force=False):
             calls.append(("energy_day", selected, force))
+            if daily_failure:
+                raise RuntimeError("meter unavailable")
+
+        def get_monthly_range(self, start, end):
+            return {"rows": []}
 
         def filter_task_records(self, records):
             return records
@@ -203,7 +227,7 @@ def test_current_reports_force_model_analysis_each_round_without_a_browser() -> 
 
     worker = CurrentReportRefreshWorker(
         SimpleNamespace(llm_enabled=True, effective_data_source_mode="sqlserver"),
-        Query(), Range(), Energy(), Analysis(),
+        Query(), SimpleNamespace(workshop_records=lambda *_: (None, [])), Energy(), Analysis(),
     )
     worker.run_once(TODAY)
     worker.run_once(TODAY)
@@ -224,58 +248,17 @@ def test_leadership_refresh_schedules_current_month_analysis_if_unchanged() -> N
     calls = []
     month = TODAY.replace(day=1)
 
-    class Leadership:
-        def refresh(self, selected, *, bootstrap=False):
-            calls.append(("refresh", selected, bootstrap))
-            return 1
-
-        def fetch(self, selected):
-            calls.append(("fetch", selected))
-            return "report"
-
-    class Analysis:
-        def analyze_leadership(self, report, *, force=False, publish_latest=False):
-            assert publish_latest
-            calls.append(("analysis", report, force))
+    def refresh(selected, *, bootstrap=False):
+        calls.append((selected, bootstrap))
+        return 1
 
     worker = LeadershipRefreshWorker(
-        SimpleNamespace(llm_enabled=True), Leadership(), Analysis()
+        SimpleNamespace(llm_enabled=True), SimpleNamespace(refresh=refresh),
+        SimpleNamespace(analyze_leadership=lambda *a, **kw: pytest.fail("analysis ran synchronously")),
     )
     worker._now = lambda: datetime(2026, 9, 28, tzinfo=ZoneInfo("Asia/Shanghai"))
     worker._refresh(month, False)
     worker._refresh(month, False)
 
-    assert calls.count(("analysis", "report", False)) == 0
+    assert calls == [(month, False)] * 2
     assert list(worker._analysis_pending) == [month, month]
-    assert calls.count(("refresh", month, False)) == 2
-
-
-def test_daily_energy_snapshot_failure_does_not_skip_task_analysis() -> None:
-    calls = []
-
-    class Query:
-        def fetch_equipment_data(self, _filters, *, force=False):
-            return SimpleNamespace(records=[])
-
-    class Energy:
-        def get_task_day(self, selected, records, *, force=False):
-            return {"report_date": selected.isoformat(), "records": [],
-                    "summary": {}, "units": {}}
-
-        def get_day(self, selected, *, force=False):
-            raise RuntimeError("meter unavailable")
-
-        def filter_task_records(self, records):
-            return records
-
-    class Analysis:
-        def analyze_equipment(self, report_date, records, **kwargs):
-            calls.append((report_date, kwargs["force"]))
-
-    worker = CurrentReportRefreshWorker(
-        SimpleNamespace(llm_enabled=True), Query(), None, Energy(), Analysis(),
-    )
-    worker._refresh_equipment(TODAY)
-    assert not calls
-    worker._analyze_equipment(*worker._analysis_pending[0][1])
-    assert calls == [(TODAY.isoformat(), True)]

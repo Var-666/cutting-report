@@ -67,18 +67,18 @@ def finish(queue, service):
 
 def test_pdm_cold_queries_deduplicate_and_restart_reuses_source_isolated_snapshots(configured, monkeypatch):
     cfg, source, snapshots, queue, service = configured
-    requests = []
-    request_refresh = queue.request_snapshot_refresh
-    def enqueue(*args, **kwargs):
-        requests.append(1)
-        return request_refresh(*args, **kwargs)
-    monkeypatch.setattr(queue, 'request_snapshot_refresh', enqueue)
-    for _ in range(3):
+    from tests.scheduler_fixtures import trace_sql
+    statements = trace_sql(queue.database, monkeypatch)
+    with pytest.raises(SnapshotRefreshBusy):
+        service.overview()
+    assert queue.task_counts() == {'pending': 1}
+    statements.clear()
+    for _ in range(2):
         with pytest.raises(SnapshotRefreshBusy):
             service.overview()
     assert not source.calls
     assert queue.task_counts() == {'pending': 1}
-    assert len(requests) == 1, 'preparation polls only inspect the already queued task'
+    assert not any('pg_advisory_xact_lock' in statement for statement in statements)
     finish(queue, service)
     first = service.overview()
     assert first.equipment.total == 4 and first.drawing.total == 4

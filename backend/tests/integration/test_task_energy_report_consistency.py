@@ -1,3 +1,5 @@
+from dataclasses import asdict
+from tests.report_pipeline_fixtures import rendered_reports
 from tests.runtime_factories import make_device_runtime
 from tests.web_fixtures import embedded_app, replace_database_services, request_for
 from tests.energy_fixtures import GAS, ELECTRIC, START, END, configured, record, MeterStub
@@ -73,7 +75,6 @@ def test_unified_device_page_export_and_analysis_share_meter_values(state_databa
     from app.modules.energy.routes import get_task_energy_day
     from app.modules.reports.repository import MetadataRepository
     from app.modules.cutting.pipeline import ReportPipeline
-    from app.modules.cutting.service import EquipmentQueryResult
     from app.modules.reports.analysis.service import (
         analysis_table_source_version,
         combined_analysis_source_version,
@@ -89,30 +90,17 @@ def test_unified_device_page_export_and_analysis_share_meter_values(state_databa
     pipeline.analysis_service.llm.analyze_context = model_analysis
     pipeline.energy_period_service.client = MeterStub()
     rows = [record()]
-    monkeypatch.setattr(pipeline.query_service, "fetch_equipment_data", lambda filters, force=False: EquipmentQueryResult(rows, END))
-    monkeypatch.setattr(pipeline.query_service.repository, "cutting_closing_totals", lambda start, end: [
-        dict(bucket_start=START.replace(hour=0, minute=0, second=0, microsecond=0, tzinfo=None), task_count=1, cut_length_m=100, groove_length_m=0, work_time_seconds=30)
-    ])
-    monkeypatch.setattr(
-        pipeline.query_service,
-        "fetch_equipment_month_metrics",
-        lambda _month, *, force=False: {
-            START.date().isoformat(): {
-                "task_count": 1,
-                "work_time_seconds": Decimal("30"),
-            }
-        },
-    )
-    monkeypatch.setattr(
-        pipeline.query_service,
-        "fetch_equipment_range_metrics",
-        lambda _start, _end, *, force=False: {
-            START.date().isoformat(): {
-                "task_count": 1,
-                "work_time_seconds": Decimal("30"),
-            }
-        },
-    )
+    def fetch(sql, parameters):
+        _, start, end, *_ = parameters
+        if len(parameters) == 7:
+            return [dict(asdict(rows[0]), source_updated_at=END)] if start <= END < end else []
+        if isinstance(start, datetime):
+            return [dict(bucket_start=START.replace(hour=0), task_count=1, cut_length_m=100,
+                         groove_length_m=0, work_time_seconds=30)] if start <= END < end else []
+        return [dict(report_date=START.date(), equipment_id='Cutter01', task_count=1,
+                     work_time_seconds=30)] if start <= START.date() < end else []
+
+    monkeypatch.setattr(pipeline.query_service.repository.client, 'fetch_all', fetch)
     app = embedded_app(cfg)
     device = make_device_runtime(settings=cfg, pipeline=pipeline, report_analysis_service=pipeline.analysis_service,
         report_provider=SimpleNamespace(snapshot_service=None))
@@ -147,14 +135,7 @@ def test_unified_device_page_export_and_analysis_share_meter_values(state_databa
     assert Decimal(page_analysis_facts["F004"].split()[0]) == 18
     assert page_analysis_facts["F006"] == "0 项"
     assert page_analysis_facts["F011"] == page_analysis_facts["F012"] == "100.0%"
-    rendered = []
-    original_render = pipeline.report_service.render
-
-    def render(**kwargs):
-        rendered.append(kwargs["report"])
-        return original_render(**kwargs)
-
-    monkeypatch.setattr(pipeline.report_service, "render", render)
+    rendered = rendered_reports(pipeline)
     now = datetime.now().isoformat()
     metadata.create_job(report_id="energy_test", report_date=START.date().isoformat(),
         project_code=None, ship_no=None, request_id="test", created_at=now, report_type="equipment")
@@ -193,7 +174,6 @@ def test_unified_device_page_export_and_analysis_share_meter_values(state_databa
 def test_same_day_range_reuses_task_meter_scope_and_interpolation(state_database, tmp_path, monkeypatch):
     from app.modules.reports.repository import MetadataRepository
     from app.modules.cutting.pipeline import ReportPipeline
-    from app.modules.cutting.service import EquipmentQueryResult
     from app.modules.reports.analysis.service import equipment_analysis_source_version
 
     cfg = replace(configured(
@@ -210,10 +190,8 @@ def test_same_day_range_reuses_task_meter_scope_and_interpolation(state_database
         production_end_time=START + timedelta(minutes=1, seconds=30),
     )
     rows = [selected, record("other", equipment_id="Cutter02")]
-    monkeypatch.setattr(
-        pipeline.query_service, "fetch_equipment_data",
-        lambda filters, force=False: EquipmentQueryResult(rows, END),
-    )
+    monkeypatch.setattr(pipeline.query_service.repository.client, 'fetch_all',
+                        lambda *_: [dict(asdict(row), source_updated_at=END) for row in rows])
 
     daily = pipeline.energy_period_service.get_task_day(START.date(), rows)
     selected_range = pipeline.range_service.equipment(START.date(), START.date())

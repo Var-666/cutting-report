@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 """Availability monitoring through the public HTTP and persistent queue contracts."""
 
 from tests.postgres_consumer_fixtures import fixture_process, schedule_round, handle_task
@@ -40,9 +41,11 @@ def test_failure_confirmation_recovery_dedup_and_history(monitor, monkeypatch, c
     service, repository, clock = monitor
     identifier = repository.save(target())
     assert service.list()[0]['state'] == 'unknown'
-    error = ['连接超时']
+    def timeout(*args, **kwargs):
+        raise TimeoutError
+
     caplog.set_level(logging.INFO, logger='app.database.database_monitors')
-    monkeypatch.setattr(service, 'probe', lambda *_: error[0])
+    monkeypatch.setattr(socket, 'create_connection', timeout)
     for expected in ['suspect', 'suspect', 'down', 'down']:
         service.run_once(clock[0])
         assert service.list()[0]['state'] == expected
@@ -58,7 +61,7 @@ def test_failure_confirmation_recovery_dedup_and_history(monitor, monkeypatch, c
                     if getattr(record, 'operations_fields', {}).get('error_code') == 'DATABASE_TCP_DOWN']
     assert [item['resource_id'] for item in failure_logs] == [event['incident_id']] * 2
     assert service.list()[0]['failures'] == 4
-    error[0] = None
+    monkeypatch.setattr(socket, 'create_connection', lambda *a, **kw: nullcontext())
     service.run_once(clock[0])
     assert service.list()[0]['state'] == 'recovering'
     clock[0] += 181
@@ -83,11 +86,14 @@ def test_failure_confirmation_recovery_dedup_and_history(monitor, monkeypatch, c
 def test_stale_detection_is_unknown_and_does_not_count_a_gap_as_consecutive(monitor, monkeypatch):
     service, repository, clock = monitor
     repository.save(target())
-    monkeypatch.setattr(service, 'probe', lambda *_: None)
+    monkeypatch.setattr(socket, 'create_connection', lambda *a, **kw: nullcontext())
     service.run_once(clock[0])
     clock[0] += 181
     assert service.list()[0]['state'] == 'unknown'
-    monkeypatch.setattr(service, 'probe', lambda *_: '连接超时')
+    def timeout(*args, **kwargs):
+        raise TimeoutError
+
+    monkeypatch.setattr(socket, 'create_connection', timeout)
     service.run_once(clock[0])
     clock[0] += 60
     service.run_once(clock[0])
@@ -192,7 +198,7 @@ def test_scheduler_consumer_dedup_and_stale_owner_fence(postgres_state, tmp_path
         other = queue.acquire('worker:other', ttl=30)
         task = queue.claim_task(owner, analysis=False)
         assert task['kind'] == 'database_monitor' and queue.claim_task(other, analysis=False) is None
-        monkeypatch.setattr(consumer.runtime.database_monitor, 'probe', lambda *_: None)
+        monkeypatch.setattr(socket, 'create_connection', lambda *a, **kw: nullcontext())
         with execution_scope(consumer.runtime.database, 'worker:consumer', owner):
             handle_task(consumer, task)
         assert consumer.runtime.database_monitor.list()[0]['state'] == 'healthy'
@@ -202,7 +208,7 @@ def test_scheduler_consumer_dedup_and_stale_owner_fence(postgres_state, tmp_path
         with execution_scope(consumer.runtime.database, 'worker:consumer', owner), pytest.raises(ExecutionLeaseLost):
             consumer.runtime.database_monitor.repository.record(old, '连接超时', time())
         # An obsolete queued round must never run a delayed burst of probes.
-        monkeypatch.setattr(consumer.runtime.database_monitor, 'probe', lambda *_: pytest.fail('expired round'))
+        monkeypatch.setattr(socket, 'create_connection', lambda *a, **kw: pytest.fail('expired round'))
         handle_task(consumer, task | {'created_at': time() - 61})
     finally:
         scheduler.stop()

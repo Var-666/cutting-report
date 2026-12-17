@@ -205,15 +205,6 @@ class QueryService:
         )
         return replace(result, records=self._ship_records(result.records, filters, force=force))
 
-    def fetch_equipment_month_work_times(
-        self, report_month: date
-    ) -> dict[str, Decimal]:
-        """Return configured-machine cutting seconds grouped by production day."""
-        return {
-            report_date: Decimal(values["work_time_seconds"])
-            for report_date, values in self.fetch_equipment_month_metrics(report_month).items()
-        }
-
     def fetch_equipment_month_metrics(
         self, report_month: date, *, force: bool = False
     ) -> dict[str, dict[str, Decimal | int]]:

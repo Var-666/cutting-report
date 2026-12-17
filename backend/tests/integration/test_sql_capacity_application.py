@@ -123,7 +123,7 @@ def test_http_disconnect_and_cancel_scope_release_a_database_waiter(tmp_path, ca
     finally: sql_request_cancellations.finish(request_id)
 
 
-def test_source_quota_save_is_cold_and_preserves_clients_and_existing_data_identity(postgres_state, tmp_path, monkeypatch):
+def test_source_quota_save_is_cold_and_preserves_clients_and_existing_data_identity(postgres_state, tmp_path):
     from hashlib import sha256
     import json
     from app.models.database_sources import DatabaseSourceRequest
@@ -153,9 +153,10 @@ def test_source_quota_save_is_cold_and_preserves_clients_and_existing_data_ident
     assert row['restart_required'] and row['processes']['web']['status'] == 'pending'
     restarted = build_runtime(verified_deployment(state_settings(fresh.settings,postgres_state)), role='web')
     assert restarted.database_runtime.current_context.database_sources.capacity.source_limit(key) == 1
-    monkeypatch.setattr(runtime.configuration_writer.repository, 'mutate', lambda *a, **kw: (_ for _ in ()).throw(OperationalError('test')))
+    from tests.postgres_fixtures import reject_write
     new = DatabaseSourceRequest.model_validate({**config.model_dump(), 'id': 'not-published', 'sql_max_concurrent': 1})
-    with pytest.raises(OperationalError): runtime.configuration_writer.save_source(new, create=True, updated_by='test-user')
+    with reject_write(postgres_state, 'business_configuration'), pytest.raises(OperationalError):
+        runtime.configuration_writer.save_source(new, create=True, updated_by='test-user')
     assert fresh.database_sources.capacity.source_limit('not-published') == 6
 
 
@@ -236,7 +237,6 @@ def test_worker_and_automation_share_web_quota_and_retry_without_losing_task(pos
     from app.database.source_registry import DatabaseSourceRegistry, source_configs_json
     from app.runtime.application import build_runtime
     from app.runtime.database import database_context
-    from app.models.domain import QueryBundle
     from app.worker import WorkerProcess
     cfg = configuration(tmp_path, real=True, sql_queue_timeout_seconds=.05)
     configs = DatabaseSourceRegistry.from_json(cfg.database_sources_json).configs()
@@ -248,24 +248,24 @@ def test_worker_and_automation_share_web_quota_and_retry_without_losing_task(pos
     context = worker.runtime.database_runtime.current_context
     resource = context.database_sources.capacity
     line = context.lines['Cutter01']
-    client = context.database_sources.client('cutting-production')
+    device = line.cutting()
+
+    class EmptySource(OdbcConnection):
+        def fetchall(self):
+            return []
+
     connections = []
     def connect(*args, **kwargs):
         assert usage(resource, 'line')['resource'] == 'Cutter01'
-        connection = OdbcConnection(resource)
+        connection = EmptySource(resource)
         connections.append(connection)
         return connection
     monkeypatch.setitem(sys.modules, 'pyodbc', SimpleNamespace(connect=connect))
-    monkeypatch.setattr(line.background, 'handle_background', lambda *a: client.fetch_all('SELECT 1', ()))
-    def prepare(*args):
-        client.fetch_all('SELECT 1', ())
-        return QueryBundle(summary_records=[], workshop_records=[], equipment_records=[])
-    saved = []
-    device = SimpleNamespace(settings=line.settings, query_service=SimpleNamespace(fetch_workshop_data=prepare),
-        workshop=SimpleNamespace(sync_daily_report=lambda **kw: saved.append(kw)))
-    run = dict(report_date='2026-11-03', created_by_id=1, created_by_name='test')
     now = datetime.fromisoformat('2026-11-03T10:00:00+08:00')
-    worker.repository.enqueue('current_refresh', 'Cutter01', {'source_fingerprint': line.settings.source_fingerprint})
+    user = worker.runtime.users.create_user(username='workshop-admin', display_name='test',
+        password='test-password', role='admin', now=now.isoformat())
+    run = dict(report_date='2026-11-03', created_by_id=user['user_id'], created_by_name=user['display_name'])
+    worker.repository.enqueue('current_refresh', 'Cutter01', {'source_fingerprint': line.settings.source_fingerprint, 'date': '2026-11-04'})
     task = worker.repository.claim_task(worker.owner, analysis=False)
     try:
         web_context = web.database_runtime.current_context
@@ -275,7 +275,7 @@ def test_worker_and_automation_share_web_quota_and_retry_without_losing_task(pos
                 worker._flush_completions()
             with pytest.raises(SqlCapacityError):
                 worker.runtime.automation_service._ensure_workshop_report(run, now, device)
-        assert not connections and not saved
+        assert not connections and device.workshop.get_daily_report(run['report_date']) is None
         assert worker.repository.task_counts() == {'deferred': 1}
         with worker.repository.connect() as connection:
             row = connection.execute('SELECT last_error,next_attempt,updated_at FROM background_tasks').fetchone()
@@ -287,10 +287,12 @@ def test_worker_and_automation_share_web_quota_and_retry_without_losing_task(pos
         with worker.scope():
             worker._execute(retry)
             worker._flush_completions()
+        worker_reads = len(connections)
         worker.runtime.automation_service._ensure_workshop_report(run, now, device)
         assert worker.repository.task_counts() == {'completed': 1}
-        assert len(connections) == 2 and all(connection.closed for connection in connections)
-        assert len(saved) == 1 and usage(resource)['executing'] == usage(resource)['waiting'] == 0
+        assert 0 < worker_reads < len(connections) and all(connection.closed for connection in connections)
+        assert device.workshop.get_daily_report(run['report_date']) is not None
+        assert usage(resource)['executing'] == usage(resource)['waiting'] == 0
     finally:
         worker.stop()
         web.close()
@@ -311,24 +313,29 @@ def test_unsaved_probe_ids_share_fixed_slots_without_polluting_source_registrati
 
 @pytest.mark.parametrize('boundary', ['equipment', 'leadership', 'energy_tasks', 'energy_range', 'energy_monthly_range'])
 @pytest.mark.parametrize('error', [SqlRequestCancelled('cancelled'), SqlCapacityError('queue_full'), ReportOperationTimeout('deadline')])
-def test_report_boundaries_preserve_cancellation_capacity_and_total_timeout(monkeypatch, boundary, error):
+def test_report_boundaries_preserve_cancellation_capacity_and_total_timeout(boundary, error):
     from datetime import date
     from app.modules.energy import routes as energy
     from app.modules.cutting import equipment_routes as equipment, leadership_routes as leadership
     from tests.line_fixtures import as_line_services, cutting_settings
     def fail(*args, **kwargs): raise error
-    settings = cutting_settings()
+    from app.modules.cutting.service import QueryService
+    from app.modules.cutting.range_reports import RangeReportService
+    from app.modules.energy.periods import EnergyPeriodService
+    settings = cutting_settings(data_source_mode='sqlserver')
+    query = QueryService(settings, client=SimpleNamespace(fetch_all=fail))
+    energy_service = EnergyPeriodService(settings, SimpleNamespace(list_month=lambda *_: []), query_service=query)
     device = make_device_runtime(settings=settings, report_provider=SimpleNamespace(snapshot_service=None),
-                 pipeline=make_pipeline_stub(query_service=SimpleNamespace(fetch_equipment_data=fail), energy_period_service=SimpleNamespace(get_monthly_range=fail), range_service=SimpleNamespace(leadership_with_comparison=fail, equipment=fail)))
+        pipeline=make_pipeline_stub(query_service=query, energy_period_service=energy_service,
+                                    range_service=RangeReportService(settings, query, None, energy_service)))
     day = date(2026, 11, 3)
-    module, handler, args = {
-        'equipment': (equipment, equipment.get_equipment_report, dict(report_date=day, refresh=False)),
-        'leadership': (leadership, leadership.get_leadership_report, dict(report_month=None, start_date=day, end_date=day, refresh=False)),
-        'energy_tasks': (energy, energy.get_task_energy_day, dict(report_date=day, refresh=False)),
-        'energy_range': (energy, energy.get_energy_range, dict(start_date=day, end_date=day, refresh=False)),
-        'energy_monthly_range': (energy, energy.get_energy_monthly_range, dict(start_date=day, end_date=day)),
+    handler, args = {
+        'equipment': (equipment.get_equipment_report, dict(report_date=day, refresh=False)),
+        'leadership': (leadership.get_leadership_report, dict(report_month=None, start_date=day, end_date=day, refresh=False)),
+        'energy_tasks': (energy.get_task_energy_day, dict(report_date=day, refresh=False)),
+        'energy_range': (energy.get_energy_range, dict(start_date=day, end_date=day, refresh=False)),
+        'energy_monthly_range': (energy.get_energy_monthly_range, dict(start_date=day, end_date=day)),
     }[boundary]
-    monkeypatch.setattr(module, 'device_state', lambda request: device)
     app = embedded_app(settings)
     replace_database_services(app, lines=as_line_services({'Cutter01': device}))
     request = request_for(app, params={'device_id': 'Cutter01'})

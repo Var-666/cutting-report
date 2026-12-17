@@ -2,17 +2,42 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
 from app.modules.alarms.monitoring import AlarmMonitorService
-from app.modules.alarms.repository import AlarmRepository
-from tests.alarm_fixtures import TZ, alarm, alarm_reporter
+from tests.alarm_fixtures import alarm_repository, TZ, alarm, alarm_reporter
+
+
+class PollingSource:
+    def __init__(self):
+        self.rows = []
+
+    def latest_id(self):
+        return max([1, *(row["alarm_info_id"] for row in self.rows)])
+
+    def fetch_new(self, after, through, limit):
+        return [r for r in self.rows if after < r["alarm_info_id"] <= through][:limit]
+
+    def fetch_recent(self, *_args):
+        return []
+
+    def fetch_by_ids(self, ids):
+        return [r for r in self.rows if r["alarm_info_id"] in ids]
+
+
+def polling_service(repository, source, tmp_path, *, start="2026-09-29 00:00:00", batch_size=500):
+    settings = SimpleNamespace(alarm_monitor_batch_size=batch_size, alarm_retention_days=30,
+                               alarm_monitor_start_at=start, alarm_report_enabled=True,
+                               alarm_reopen_debounce_minutes=10)
+    analyzer = Mock()
+    analyzer.analyze.return_value = {"facts": [], "overall_risk": "warning"}
+    return AlarmMonitorService(settings, repository, source, analyzer, alarm_reporter(tmp_path))
 
 
 def test_recent_recheck_does_not_skip_incremental_backlog(state_database, tmp_path):
-    repository = AlarmRepository(state_database, source_name="production")
-    repository.initialize()
+    repository = alarm_repository(state_database)
     now = datetime(2026, 9, 30, 9, 0, tzinfo=TZ)
     rows = [alarm(i, start_time="2026-09-28 09:00:00") for i in range(1, 22)]
     rows.append(alarm(22, start_time="2026-09-30 08:00:00"))
@@ -31,14 +56,10 @@ def test_recent_recheck_does_not_skip_incremental_backlog(state_database, tmp_pa
         def fetch_by_ids(self, ids):
             return [r for r in rows if r["alarm_info_id"] in ids]
 
-    service = AlarmMonitorService(SimpleNamespace(alarm_retention_days=30, alarm_monitor_batch_size=1,
-        alarm_monitor_start_at="2026-09-01 00:00:00", alarm_report_enabled=True, alarm_reopen_debounce_minutes=10),
-        repository, Source(), SimpleNamespace(analyze=lambda _: {"facts": [], "overall_risk": "warning"}),
-        alarm_reporter(tmp_path))
+    service = polling_service(repository, Source(), tmp_path, start="2026-09-01 00:00:00", batch_size=1)
     service.run_once(now)
     assert repository.get_cursor() == 20  # 22 is supplemental; 21 is still unscanned.
-    restarted = AlarmRepository(repository.database, source_name="production")
-    restarted.initialize()
+    restarted = alarm_repository(repository.database)
     service.repository = restarted
     service.run_once(now + timedelta(minutes=5))
     assert restarted.get_cursor() == 22
@@ -50,60 +71,21 @@ def test_recent_recheck_does_not_skip_incremental_backlog(state_database, tmp_pa
 
 @pytest.mark.parametrize("initially_enabled", [True, False])
 def test_monitor_calls_model_and_reporter_only_for_unreported_problem(state_database, tmp_path, initially_enabled) -> None:
-    repository = AlarmRepository(state_database, source_name="production")
-    repository.initialize()
+    repository = alarm_repository(state_database)
 
-    class Source:
-        def __init__(self):
-            self.new_rows = []
-
-        def latest_id(self):
-            return max([1, *(int(row["alarm_info_id"]) for row in self.new_rows)])
-
-        def fetch_new(self, _after_id, _through_id, _limit):
-            rows, self.new_rows = self.new_rows, []
-            return rows
-
-        def fetch_recent(self, *_args):
-            return []
-
-        def fetch_by_ids(self, ids):
-            return [alarm(value) for value in ids]
-
-    class Analyzer:
-        def __init__(self):
-            self.calls = 0
-
-        def analyze(self, incidents):
-            self.calls += 1
-            return {"facts": [], "overall_risk": "warning"}
-
-    analyzer = Analyzer()
-
-    source = Source()
-    reporter = alarm_reporter(tmp_path)
-    service = AlarmMonitorService(
-        SimpleNamespace(
-            alarm_monitor_batch_size=500,
-            alarm_retention_days=30,
-            alarm_monitor_start_at="2026-09-09 00:00:00",
-            alarm_report_enabled=initially_enabled, alarm_reopen_debounce_minutes=10,
-        ),
-        repository,
-        source,
-        analyzer,
-        reporter,
-    )
+    source = PollingSource()
+    service = polling_service(repository, source, tmp_path, start="2026-09-09 00:00:00")
+    service.settings.alarm_report_enabled = initially_enabled
     now = datetime(2026, 9, 9, 9, 0, tzinfo=TZ)
     bootstrap = service.run_once(now)
-    source.new_rows = [alarm(2)]
+    source.rows.append(alarm(2))
     if not initially_enabled:
         now += timedelta(minutes=5)
         paused = service.run_once(now)
         assert paused["sync_status"] == "completed" and paused["report_status"] == "disabled"
         assert repository.get_cursor() == 2
         assert len(repository.reports.list_unreported_incidents()) == 1
-        assert not repository.reports.list_reports() and analyzer.calls == 0
+        assert not repository.reports.list_reports() and service.analyzer.analyze.call_count == 0
         service.settings.alarm_report_enabled = True
     first = service.run_once(now + timedelta(minutes=5))
     second = service.run_once(now + timedelta(minutes=10))
@@ -111,48 +93,24 @@ def test_monitor_calls_model_and_reporter_only_for_unreported_problem(state_data
     assert bootstrap["report_id"] is None
     assert first["report_id"]
     assert second["report_id"] is None
-    assert analyzer.calls == 1
-    assert len(list(reporter.settings.reports_dir.rglob("*.pdf"))) == 1
+    assert service.analyzer.analyze.call_count == 1
+    assert len(list(service.report_service.settings.reports_dir.rglob("*.pdf"))) == 1
 
 
 def test_first_start_backfills_only_the_configured_monitoring_window(state_database, tmp_path) -> None:
-    repository = AlarmRepository(state_database, source_name="production")
-    repository.initialize()
+    repository = alarm_repository(state_database)
 
-    class Source:
-        fetch_new_calls = 0
-
-        def latest_id(self):
-            return 900
-
-        def fetch_new(self, _after_id, _through_id, _limit):
-            self.fetch_new_calls += 1
-            return [alarm(899, start_time="2026-09-29 08:00:00")]
-
-        def fetch_recent(self, *_args):
-            return []
-
-        def fetch_by_ids(self, _ids):
-            return []
-
-    source = Source()
-    service = AlarmMonitorService(
-        SimpleNamespace(
-            alarm_monitor_batch_size=500,
-            alarm_retention_days=30,
-            alarm_monitor_start_at="2026-09-29 00:00:00",
-            alarm_report_enabled=True, alarm_reopen_debounce_minutes=10,
-        ),
-        repository,
-        source,
-        SimpleNamespace(analyze=lambda _items: {"overall_risk": "high", "facts": []}),
-        alarm_reporter(tmp_path),
-    )
+    source = Mock()
+    source.latest_id.return_value = 900
+    source.fetch_new.return_value = [alarm(899, start_time="2026-09-29 08:00:00")]
+    source.fetch_recent.return_value = source.fetch_by_ids.return_value = []
+    service = polling_service(repository, source, tmp_path)
+    service.analyzer.analyze.return_value["overall_risk"] = "high"
 
     result = service.run_once(datetime(2026, 9, 29, 9, 0, tzinfo=TZ))
 
     assert result["report_id"]
-    assert source.fetch_new_calls == 1
+    source.fetch_new.assert_called_once()
     assert repository.get_cursor() == 900
     assert repository.get_sync_state()["monitor_start_at"] == "2026-09-29 00:00:00"
     assert len(repository.list_incidents(None)) == 1
@@ -161,8 +119,7 @@ def test_first_start_backfills_only_the_configured_monitoring_window(state_datab
 def test_recent_recheck_captures_late_rows_once_and_applies_delayed_updates(state_database,
     tmp_path,
 ) -> None:
-    repository = AlarmRepository(state_database, source_name="production")
-    repository.initialize()
+    repository = alarm_repository(state_database)
     now = datetime(2026, 9, 30, 9, 0, tzinfo=TZ)
     repository.configure_monitoring_window("2026-09-29 00:00:00")
     repository.ingest(
@@ -192,30 +149,8 @@ def test_recent_recheck_captures_late_rows_once_and_applies_delayed_updates(stat
         def fetch_by_ids(self, ids):
             return [dict(self.row)] if 50 in ids else []
 
-    class Analyzer:
-        def __init__(self):
-            self.calls = 0
-
-        def analyze(self, _incidents):
-            self.calls += 1
-            return {"facts": [], "overall_risk": "warning"}
-
-
     source = Source()
-    analyzer = Analyzer()
-    reporter = alarm_reporter(tmp_path)
-    service = AlarmMonitorService(
-        SimpleNamespace(
-            alarm_monitor_batch_size=500,
-            alarm_retention_days=30,
-            alarm_monitor_start_at="2026-09-29 00:00:00",
-            alarm_report_enabled=True, alarm_reopen_debounce_minutes=10,
-        ),
-        repository,
-        source,
-        analyzer,
-        reporter,
-    )
+    service = polling_service(repository, source, tmp_path)
 
     first = service.run_once(now)
     source.row["remove_time"] = "2026-09-30 09:03:00"
@@ -243,52 +178,21 @@ def test_recent_recheck_captures_late_rows_once_and_applies_delayed_updates(stat
     assert incidents[0]["status"] == "closed"
     assert len(reports) == 1
     assert reports[0]["status"] == "completed"
-    assert analyzer.calls == 1
-    assert len(list(reporter.settings.reports_dir.rglob("*.pdf"))) == 1
+    assert service.analyzer.analyze.call_count == 1
+    assert len(list(service.report_service.settings.reports_dir.rglob("*.pdf"))) == 1
 
 
 def test_report_failure_does_not_mark_successful_alarm_sync_as_failed(state_database, tmp_path) -> None:
-    repository = AlarmRepository(state_database, source_name="production")
-    repository.initialize()
+    repository = alarm_repository(state_database)
     now = datetime(2026, 9, 30, 9, 0, tzinfo=TZ)
 
-    class Source:
-        def __init__(self):
-            self.new_rows = [alarm(1, start_time="2026-09-30 08:55:00")]
-
-        def latest_id(self):
-            return max([1, *(int(row["alarm_info_id"]) for row in self.new_rows)])
-
-        def fetch_new(self, _after_id, _through_id, _limit):
-            rows, self.new_rows = self.new_rows, []
-            return rows
-
-        def fetch_recent(self, *_args):
-            return []
-
-        def fetch_by_ids(self, _ids):
-            return []
-
-    source = Source()
-    service = AlarmMonitorService(
-        SimpleNamespace(
-            alarm_monitor_batch_size=500,
-            alarm_retention_days=30,
-            alarm_monitor_start_at="2026-09-29 00:00:00",
-            alarm_report_enabled=True, alarm_reopen_debounce_minutes=10,
-        ),
-        repository,
-        source,
-        SimpleNamespace(
-            analyze=lambda _incidents: (_ for _ in ()).throw(
-                RuntimeError("模型服务不可用")
-            )
-        ),
-        alarm_reporter(tmp_path),
-    )
+    source = PollingSource()
+    source.rows = [alarm(1, start_time="2026-09-30 08:55:00")]
+    service = polling_service(repository, source, tmp_path)
+    service.analyzer.analyze.side_effect = RuntimeError("模型服务不可用")
 
     first = service.run_once(now)
-    source.new_rows = [
+    source.rows = [
         alarm(
             2,
             start_time="2026-09-30 09:04:00",

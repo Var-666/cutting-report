@@ -3,12 +3,10 @@ from datetime import datetime, timedelta, timezone
 import logging
 import multiprocessing as mp
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 from time import monotonic
 
 import pytest
 
-from app.config import Settings
 from app.database.coordination import CoordinationRepository
 from app.modules.reports.snapshot_repository import SHIFT_COUNTER, ReportKey, ReportSnapshot, ReportSnapshotRepository, fingerprint
 from app.database.postgres import PostgresDatabase, ExecutionLeaseLost, execution_scope
@@ -32,7 +30,7 @@ def record(report_key=None, **changes):
     return replace(ReportSnapshot(report_key or key(), payload, fingerprint(payload), now, now, now + timedelta(seconds=300)), **changes)
 
 
-def test_unified_policy_hot_change_rechecks_original_completion_time(tmp_path, postgres_state):
+def test_unified_policy_hot_change_rechecks_original_completion_time(postgres_state):
     from app.modules.reports.cache_policy import report_ttl
     cfg, snapshots, queue = infrastructure(postgres_state[1], postgres_state[0])
     service = ReportSnapshotService(cfg, snapshots, queue)
@@ -52,8 +50,8 @@ def test_unified_policy_hot_change_rechecks_original_completion_time(tmp_path, p
     assert result.meta['expires_at'] == (old + timedelta(seconds=73)).isoformat()
 
 
-def test_snapshot_is_additive_atomic_versioned_and_bounded(tmp_path, postgres_state):
-    settings, repo, _ = infrastructure(postgres_state[1], postgres_state[0])
+def test_snapshot_is_additive_atomic_versioned_and_bounded(postgres_state):
+    repo = ReportSnapshotRepository(postgres_state[0])
     with repo.connect() as connection:
         connection.execute("INSERT INTO llm_waiters VALUES ('keep', 0)")
     first = record()
@@ -77,17 +75,19 @@ def test_snapshot_is_additive_atomic_versioned_and_bounded(tmp_path, postgres_st
     assert repo.get(shift_key).payload == {'count': 3}
 
 
-@pytest.mark.parametrize('changes', [
-    {'line_id': 'Cutter01'}, {'report_type': 'parts'}, {'period_end': '2026-10-26'},
-    {'filters': {'device_no': 1}}, {'source_fingerprint': 'other'}, {'schema_version': 2}, {'access_scope': 'worker:7'},
-])
-def test_snapshot_key_isolates_every_data_boundary(tmp_path, postgres_state, changes):
-    _, repo, _ = infrastructure(postgres_state[1], postgres_state[0])
+def test_snapshot_key_isolates_every_data_boundary(postgres_state):
+    repo = ReportSnapshotRepository(postgres_state[0])
     repo.save(record())
-    assert repo.get(key(**changes)) is None
+    assert repo.get(key()).payload == {'count': 3}
+    for changes in (
+        {'line_id': 'Cutter01'}, {'report_type': 'parts'}, {'period_end': '2026-10-26'},
+        {'filters': {'device_no': 1}}, {'source_fingerprint': 'other'},
+        {'schema_version': 2}, {'access_scope': 'worker:7'},
+    ):
+        assert repo.get(key(**changes)) is None, changes
 
 
-def test_l1_restart_revision_force_and_stale_policy(tmp_path, postgres_state, caplog):
+def test_l1_restart_revision_force_and_stale_policy(postgres_state, caplog):
     caplog.set_level(logging.INFO, logger='app.services.report_snapshots')
     settings, repo, coordination = infrastructure(postgres_state[1], postgres_state[0])
     service = ReportSnapshotService(settings, repo, coordination)
@@ -146,8 +146,7 @@ def _concurrent_read(root, start, entered, release, counter, output, force=False
 
 
 @pytest.mark.parametrize('force', [False, True])
-def test_process_singleflight_shares_one_source_query(tmp_path, postgres_state, force):
-    infrastructure(postgres_state[1], postgres_state[0])
+def test_process_singleflight_shares_one_source_query(postgres_state, force):
     context = mp.get_context('spawn')
     start, entered, release = context.Event(), context.Event(), context.Event()
     counter, output = context.Value('i', 0), context.Queue()
@@ -172,7 +171,7 @@ def test_process_singleflight_shares_one_source_query(tmp_path, postgres_state, 
                 process.join(10)
 
 
-def test_worker_lease_loss_cannot_publish_and_queue_has_retry_dedup_and_limits(tmp_path, postgres_state):
+def test_worker_lease_loss_cannot_publish_and_queue_has_retry_dedup_and_limits(postgres_state):
     _, repo, coordination = infrastructure(postgres_state[1], postgres_state[0])
     payload = ReportSnapshotService.task_payload(key())
     assert coordination.request_snapshot_refresh('welding', payload)
@@ -202,7 +201,7 @@ def _refresh_in_another_process(root):
         service.read(key(), lambda: {'count': 9}, ttl=300, force=True)
 
 
-def test_worker_publication_invalidates_a_warm_web_l1_across_processes(tmp_path, postgres_state):
+def test_worker_publication_invalidates_a_warm_web_l1_across_processes(postgres_state):
     settings, repository, _ = infrastructure(postgres_state[1], postgres_state[0])
     web = ReportSnapshotService(settings, repository)
     web.read(key(), lambda: {'count': 1}, ttl=300)
@@ -222,7 +221,7 @@ def test_worker_publication_invalidates_a_warm_web_l1_across_processes(tmp_path,
             worker.join(10)
 
 
-def test_background_read_refreshes_expired_snapshot_without_queuing_itself(tmp_path, postgres_state):
+def test_background_read_refreshes_expired_snapshot_without_queuing_itself(postgres_state):
     settings, repository, coordination = infrastructure(postgres_state[1], postgres_state[0])
     repository.save(record(expires_at=datetime.now(timezone.utc) - timedelta(seconds=1)))
     service = ReportSnapshotService(settings, repository, coordination)
@@ -242,7 +241,7 @@ def _hold_slow_refresh(root, entered, release, output):
         output.put(service.read(key(), load, ttl=300, force=True).payload)
 
 
-def test_slow_cross_process_refresh_bounds_waiters_and_serves_stale_without_extra_sql(tmp_path, postgres_state):
+def test_slow_cross_process_refresh_bounds_waiters_and_serves_stale_without_extra_sql(postgres_state):
     settings, repository, coordination = infrastructure(postgres_state[1], postgres_state[0])
     old = record(expires_at=datetime.now(timezone.utc) - timedelta(seconds=1))
     repository.save(old)
@@ -285,8 +284,8 @@ def test_slow_cross_process_refresh_bounds_waiters_and_serves_stale_without_extr
         process.join(10)
 
 
-def test_snapshot_tasks_serialize_each_line_and_retries_reuse_the_same_queue_row(tmp_path, postgres_state, monkeypatch):
-    _, _, coordination = infrastructure(postgres_state[1], postgres_state[0])
+def test_snapshot_tasks_serialize_each_line_and_retries_reuse_the_same_queue_row(postgres_state, monkeypatch):
+    coordination = CoordinationRepository(postgres_state[0])
     clock = [1000.0]
     monkeypatch.setattr('app.database.coordination.time', lambda: clock[0])
     payloads = [ReportSnapshotService.task_payload(key(period_start=start)) for start in ('2026-10-27', '2026-10-21', '2026-10-01')]
@@ -326,7 +325,7 @@ def test_snapshot_tasks_serialize_each_line_and_retries_reuse_the_same_queue_row
     assert coordination.task_counts() == {'completed': 4}
 
 
-def test_failed_worker_refresh_retains_snapshot_then_recovers_without_duplicate_tasks(tmp_path, postgres_state):
+def test_failed_worker_refresh_retains_snapshot_then_recovers_without_duplicate_tasks(postgres_state):
     settings, repository, coordination = infrastructure(postgres_state[1], postgres_state[0])
     old = record(expires_at=datetime.now(timezone.utc) - timedelta(seconds=1))
     repository.save(old)

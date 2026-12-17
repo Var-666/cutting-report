@@ -328,7 +328,10 @@ def test_another_round_can_finish_while_previous_round_is_in_backoff(state_datab
         second_done.set()
 
     mock_http(monkeypatch, respond)
-    monkeypatch.setattr(llm_service, '_wait_for_retry', wait)
+    def sleep(delay):
+        wait(delay)
+        clock.now += delay
+    monkeypatch.setattr(llm_service, 'sleep', sleep)
     with ThreadPoolExecutor(max_workers=2) as executor:
         first = executor.submit(analyze, state_database, settings)
         try:

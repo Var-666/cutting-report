@@ -8,20 +8,22 @@ from tests.report_pipeline_fixtures import report_flow as report_flow
 def test_equipment_daily_and_single_day_range_share_facts_but_keep_summary_formats(report_flow, monkeypatch):
     pipeline, run, analyses = report_flow
     queries = []
-    original = pipeline.query_service.fetch_equipment_data
+    client = pipeline.query_service.repository.client
+    original = client.fetch_all
 
-    def fetch(filters, **kwargs):
-        queries.append((filters.start_date, filters.end_date))
-        return original(filters, **kwargs)
+    def fetch(sql, parameters):
+        if len(parameters) == 7:
+            queries.append((parameters[1].date(), parameters[2].date()))
+        return original(sql, parameters)
 
-    monkeypatch.setattr(pipeline.query_service, "fetch_equipment_data", fetch)
+    monkeypatch.setattr(client, "fetch_all", fetch)
     daily, daily_html = run("daily", "equipment", parameters={"report_month": "2024-01"})
     interval, interval_html = run("interval", "equipment", period_start="2024-02-29", period_end="2024-02-29")
     for key in ("equipment_records", "equipment_summary", "units", "energy_notice"):
         assert daily[key] == interval[key]
     assert daily["charts"]["equipment_detail"] == interval["charts"]["equipment_detail"]
     assert [row["task_id"] for row in daily["equipment_records"]] == ["4"]
-    assert queries.count((date(2024, 2, 29), date(2024, 2, 29))) == 2  # one primary query per report
+    assert queries.count((date(2024, 2, 29), date(2024, 3, 1))) == 2  # one primary query per report
     assert daily["filters"]["period_start"] == daily["filters"]["period_end"] == "2024-02-29"
     assert daily["energy_month"]["report_month"] == "2024-01"
     assert len(daily["energy_month"]["rows"]) == 31
@@ -30,10 +32,10 @@ def test_equipment_daily_and_single_day_range_share_facts_but_keep_summary_forma
     assert interval["energy_month"]["period_end"] == "2024-02-29"
     assert "月度每日能耗汇总" in daily_html
     assert "近 12 个月月度能耗汇总" in interval_html
-    assert analyses[0][1]["comparison_date"] == "2024-02-28"
-    assert analyses[0][1]["year_ago_date"] == "2023-02-28"
-    assert analyses[1][1]["comparison_date"] == "2024-02-28"
-    assert analyses[1][1]["year_ago_date"] is None
+    assert analyses[0]["comparisons"]["comparison_date"] == "2024-02-28"
+    assert analyses[0]["comparisons"]["year_ago_date"] == "2023-02-28"
+    assert analyses[1]["comparisons"]["comparison_date"] == "2024-02-28"
+    assert analyses[1]["comparisons"]["year_ago_date"] is None
 
 
 def test_leadership_month_and_full_month_range_keep_calendar_and_comparison_semantics(report_flow):
@@ -51,14 +53,11 @@ def test_leadership_month_and_full_month_range_keep_calendar_and_comparison_sema
     assert monthly["leadership"]["monthly_records"] == interval["leadership"]["monthly_records"]
     assert len(monthly["leadership"]["monthly_records"]) == 12
     assert "当月明细与趋势" in monthly_html
-    legacy_context = analyses[0][0][0]
-    assert legacy_context.period_start is None  # retain the monthly AI label/cache key
-    assert legacy_context.comparison_start == date(2024, 1, 1)
-    assert legacy_context.comparison_end == date(2024, 1, 31)
-    assert legacy_context.year_ago_total.task_count == 1
-    range_context = analyses[1][0][0]
-    assert range_context.comparison_start == date(2024, 1, 3)
-    assert range_context.comparison_end == date(2024, 1, 31)
+    monthly_context, range_context = analyses
+    assert monthly_context['report_month'] == '2024-02'
+    assert monthly_context['comparisons']['comparison_date'] == '2024-01-01 至 2024-01-31'
+    assert monthly_context['comparisons']['task_yoy_percent'] == 100.0
+    assert range_context['comparisons']['comparison_date'] == '2024-01-03 至 2024-01-31'
 
 
 @pytest.mark.parametrize(("selected", "last_day"), [
@@ -80,7 +79,7 @@ def test_invalid_legacy_equipment_month_is_rejected_before_source_queries(report
     def unexpected_query(*args, **kwargs):
         pytest.fail("An invalid summary month must not start external queries")
 
-    monkeypatch.setattr(pipeline.query_service, "fetch_equipment_data", unexpected_query)
+    monkeypatch.setattr(pipeline.query_service.repository.client, "fetch_all", unexpected_query)
     with pytest.raises(ValueError, match="导出月份无效"):
         run("invalid-month", "equipment", parameters={"report_month": "2024-13"})
     assert list(pipeline.settings.reports_dir.rglob("*.html")) == []
@@ -90,11 +89,15 @@ def test_invalid_legacy_equipment_month_is_rejected_before_source_queries(report
 def test_required_equipment_summary_failure_prevents_both_formats_from_publishing(report_flow, monkeypatch, interval):
     pipeline, run, _ = report_flow
 
-    def failed_summary(*args, **kwargs):
-        raise OSError("summary unavailable")
+    client = pipeline.query_service.repository.client
+    original = client.fetch_all
 
-    method = "get_monthly_range" if interval else "get_month"
-    monkeypatch.setattr(pipeline.energy_period_service, method, failed_summary)
+    def failed_summary(sql, parameters):
+        if len(parameters) == 3 and type(parameters[1]) is date:
+            raise OSError("summary unavailable")
+        return original(sql, parameters)
+
+    monkeypatch.setattr(client, "fetch_all", failed_summary)
     period = {"period_start": "2024-02-29", "period_end": "2024-02-29"} if interval else {}
     with pytest.raises(OSError, match="summary unavailable"):
         run("failed-summary", "equipment", **period)

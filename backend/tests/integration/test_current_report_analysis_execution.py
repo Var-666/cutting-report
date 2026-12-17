@@ -1,5 +1,6 @@
 import pytest
 from datetime import date, datetime
+from threading import Event
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 from app.modules.cutting.current_refresh import CurrentReportRefreshWorker
@@ -12,7 +13,7 @@ from app.modules.reports.analysis.llm import llm_capacity
 from tests.current_report_refresh_fixtures import TODAY
 
 
-def test_automatic_report_and_alarm_consumers_use_background_capacity_then_restore_foreground(state_database, tmp_path, monkeypatch):
+def test_automatic_report_and_alarm_consumers_use_background_capacity_then_restore_foreground(state_database, tmp_path):
     calls = []
     settings = SimpleNamespace(data_dir=tmp_path, llm_enabled=True, llm_max_concurrent=4, llm_queue_timeout_seconds=1,
                                timezone='Asia/Shanghai', alarm_monitor_interval_seconds=300)
@@ -24,10 +25,14 @@ def test_automatic_report_and_alarm_consumers_use_background_capacity_then_resto
             probe.release()
             calls.append(not available)
 
-    current = CurrentReportRefreshWorker(settings, SimpleNamespace(latest_production_date=lambda *a, **k: TODAY),
-                                         None, None, None)
-    monkeypatch.setattr(current, '_refresh_workshop', analyze)
-    monkeypatch.setattr(current, '_refresh_equipment', analyze)
+    def equipment(*args, **kwargs):
+        analyze()
+        return SimpleNamespace(records=[])
+
+    query = SimpleNamespace(latest_production_date=lambda *a, **k: TODAY,
+                            fetch_workshop_data=analyze, fetch_equipment_data=equipment)
+    energy = SimpleNamespace(get_task_day=lambda *a, **k: {}, get_day=lambda *a, **k: {})
+    current = CurrentReportRefreshWorker(settings, query, None, energy, None)
     current.run_once(TODAY)
 
     leadership = LeadershipRefreshWorker(settings, SimpleNamespace(refresh=lambda *a, **k: 1, fetch=lambda *a: 'report'),
@@ -49,7 +54,6 @@ def test_automatic_report_and_alarm_consumers_use_background_capacity_then_resto
 
 
 def test_slow_leadership_analysis_does_not_delay_or_merge_later_rounds():
-    from threading import Event
     entered, release, updated = Event(), Event(), Event()
     calls = []
     revision = [0]
@@ -91,8 +95,7 @@ def test_slow_leadership_analysis_does_not_delay_or_merge_later_rounds():
 
 
 @pytest.mark.parametrize("blocked_type", ["workshop", "equipment"])
-def test_current_slow_analysis_preserves_every_round_and_its_equipment_inputs(state_database, monkeypatch, blocked_type):
-    from threading import Event
+def test_current_slow_analysis_preserves_every_round_and_its_equipment_inputs(blocked_type):
     entered, release, completed = Event(), Event(), Event()
     revisions = {"workshop": 0, "equipment": 0, "energy": 0}
     calls = []
@@ -103,25 +106,30 @@ def test_current_slow_analysis_preserves_every_round_and_its_equipment_inputs(st
             assert force
             revisions["workshop"] += 1
         def fetch_equipment_data(self, filters, *, force=False):
-            assert force
+            from tests.energy_fixtures import record
+            if not force:
+                return SimpleNamespace(records=[])
             revisions["equipment"] += 1
-            return SimpleNamespace(records=[revisions["equipment"]])
+            return SimpleNamespace(records=[record(str(revisions["equipment"]))])
 
     class Energy:
         def get_task_day(self, day, records, *, force=False):
             assert force
-            return {"revision": records[0]}
+            return {"records": [{"task_id": records[0].task_id}], "summary": {}, "units": {},
+                    "energy_notice": records[0].task_id}
         def get_day(self, day, *, force=False):
             assert force
             revisions["energy"] += 1
+        def get_monthly_range(self, *args):
+            return {"rows": []}
+        def filter_task_records(self, records):
+            return records
 
-    worker = CurrentReportRefreshWorker(SimpleNamespace(llm_enabled=True), Query(), None, Energy(), None)
-
-    def workshop(day):
-        analyze("workshop", day)
-    def equipment(day, records, snapshot):
-        assert records[0] == snapshot["revision"]
-        analyze("equipment", day, records[0])
+    def workshop(day, records, **kwargs):
+        analyze("workshop", date.fromisoformat(day))
+    def equipment(day, records, **kwargs):
+        assert records[0].task_id == kwargs["energy_notice"]
+        analyze("equipment", date.fromisoformat(day), int(records[0].task_id))
     def analyze(kind, day, revision=None):
         calls.append((kind, day, revision))
         if kind == blocked_type and not entered.is_set():
@@ -130,8 +138,9 @@ def test_current_slow_analysis_preserves_every_round_and_its_equipment_inputs(st
         if len(calls) == 12:
             completed.set()
 
-    monkeypatch.setattr(worker, "_analyze_workshop", workshop)
-    monkeypatch.setattr(worker, "_analyze_equipment", equipment)
+    worker = CurrentReportRefreshWorker(SimpleNamespace(llm_enabled=True), Query(),
+        SimpleNamespace(workshop_records=lambda *_: (None, [])), Energy(),
+        SimpleNamespace(analyze_workshop=workshop, analyze_equipment=equipment))
     worker.run_once(TODAY)
     worker.analysis_thread.start()
     try:
@@ -152,20 +161,21 @@ def test_current_slow_analysis_preserves_every_round_and_its_equipment_inputs(st
     assert not worker.analysis_thread.is_alive()
 
 
-def test_current_analysis_failure_does_not_skip_other_type_or_later_work(monkeypatch):
-    from threading import Event
+def test_current_analysis_failure_does_not_skip_other_type_or_later_work():
     equipment_done, recovered = Event(), Event()
-    worker = CurrentReportRefreshWorker(SimpleNamespace(llm_enabled=True), None, None, None, None)
     calls = []
-    def workshop(day):
+    def workshop(day, records, **kwargs):
         calls.append(day)
         if len(calls) == 1:
             raise RuntimeError("model unavailable")
         recovered.set()
-    monkeypatch.setattr(worker, "_analyze_workshop", workshop)
-    monkeypatch.setattr(worker, "_analyze_equipment", lambda *args: equipment_done.set())
+    worker = CurrentReportRefreshWorker(SimpleNamespace(llm_enabled=True),
+        SimpleNamespace(fetch_equipment_data=lambda *_: SimpleNamespace(records=[])),
+        SimpleNamespace(workshop_records=lambda *_: (None, [])),
+        SimpleNamespace(get_monthly_range=lambda *_: {"rows": []}, filter_task_records=lambda rows: rows),
+        SimpleNamespace(analyze_workshop=workshop, analyze_equipment=lambda *a, **kw: equipment_done.set()))
     worker._schedule_analysis("workshop", (TODAY,))
-    worker._schedule_analysis("equipment", (TODAY, [], {}))
+    worker._schedule_analysis("equipment", (TODAY, [], {"summary": {}, "units": {}}))
     worker.analysis_thread.start()
     try:
         assert equipment_done.wait(1)
@@ -177,7 +187,7 @@ def test_current_analysis_failure_does_not_skip_other_type_or_later_work(monkeyp
 
 
 @pytest.mark.parametrize("mode, llm_enabled", [("demo", True), ("sqlserver", False)])
-def test_current_disabled_modes_do_not_start_unneeded_analysis(monkeypatch, mode, llm_enabled):
+def test_current_disabled_modes_do_not_start_unneeded_analysis(mode, llm_enabled):
     settings = SimpleNamespace(effective_data_source_mode=mode, llm_enabled=llm_enabled)
     worker = CurrentReportRefreshWorker(settings, None, None, None, None)
     if mode == "demo":

@@ -9,7 +9,7 @@ from app.core.sql_capacity import SqlCapacity
 from app.database.mysql import MySqlClient
 from app.models.database_sources import DatabaseSourceConfig
 from tests.line_fixtures import welding_settings
-from app.modules.welding.repository import WeldingRepository, job_source, job_aggregate, job_conditions, valid_serial, valid_time
+from app.modules.welding.repository import WeldingRepository, device_scope, job_source, job_aggregate, job_conditions, valid_serial, valid_time
 from app.modules.welding.models import WeldingQuery
 from app.modules.welding.service import WeldingService
 
@@ -41,6 +41,7 @@ def weld_mysql():
     ]
     cursor.executemany('INSERT INTO weld_info_table (id,serial_number,device_no,robot_no,weld_type,weld_lenght,used_time,end_time,wrap_angle_lenght,state,update_date) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,500000,0,\'2026-10-02 01:00:00\')', values)
     cursor.executemany('INSERT INTO weld_part_info_table (id,serial_number,project_no,project_name,reality_lenght,state,update_date) VALUES (%s,%s,%s,%s,%s,%s,\'2026-10-02 01:00:00\')', [(1, 'p-A', 'P1', '项目1', 10000, 3), (2, 'p-B', 'P1', '项目1', 2000, 0), (3, 'p-dup', 'P2', '项目2', 1000, 0), (4, 'p-dup', 'P3', '项目3', 1000, 0)])
+    cursor.execute('UPDATE weld_part_info_table SET device_no = id - 1 WHERE id IN (1, 2)')
     cursor.executemany('INSERT INTO welding_seam_info_table (id,serial_number,robot_no,reality_lenght,update_date) VALUES (%s,%s,%s,%s,\'2026-10-02 01:00:00\')', [(1, 'p-A', 2, 2000), (2, 'p-A', 2, 4000), (3, 'p-dup', 2, 1000)])
     root.commit()
     cfg = welding_settings()
@@ -84,11 +85,27 @@ def collaborative_weld_mysql(weld_mysql):
             root.commit()
 
 
+def reference_part_conditions(repository: WeldingRepository, query: WeldingQuery) -> tuple[str, tuple]:
+    # The original EXISTS query filters the part's state separately from job involvement.
+    where, values = job_conditions(query.model_copy(update={'state': None}), device_nos=repository.device_nos)
+    related = f'p.serial_number = j.serial_number AND {valid_serial("p.serial_number")}'
+    conditions = f"EXISTS (SELECT 1 FROM weld_info_table j WHERE {where} AND {related}){device_scope('p.device_no', repository.device_nos)}"
+    own, own_values = repository.part_filters(query)
+    if own:
+        conditions += f' AND {own}'
+    return conditions, (*values, *repository.device_nos, *own_values)
+
+
 def reference_common_statistics(repository, session, query):
     """The five original SELECTs are the semantic reference for the combined query."""
     source, source_values = job_source(query)
     where, values = job_conditions(query)
-    return (repository.summary(session, query), repository.daily(session, query), repository.equipment(session, query),
+    return (repository.summary(session, query),
+        session.fetch(f'SELECT LEFT(j.end_time, 10) AS production_date, {job_aggregate()} FROM {source} '
+                      'WHERE j.valid_end_time GROUP BY LEFT(j.end_time, 10) ORDER BY production_date', source_values, limit=367),
+        session.fetch(f'SELECT j.group_device_no AS device_no, j.group_robot_no AS robot_no, {job_aggregate()} '
+                      f'FROM {source} GROUP BY j.group_device_no, j.group_robot_no '
+                      'ORDER BY j.group_device_no, j.group_robot_no LIMIT 10001', source_values, limit=10001),
         session.fetch(f'SELECT j.group_device_no AS device_no, {job_aggregate()} FROM {source} GROUP BY j.group_device_no ORDER BY j.group_device_no LIMIT 1001', source_values),
         session.fetch(f'SELECT COUNT(CASE WHEN p.owners IS NULL THEN 1 END) AS unlinked, '
             f'COUNT(CASE WHEN p.owners > 1 THEN 1 END) AS ambiguous '

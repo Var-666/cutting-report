@@ -39,13 +39,13 @@ def test_energy_uses_global_period_ttl_and_retains_cross_day_revalidation(tmp_pa
     assert energy._snapshot_due(date(2026, 11, 18), cached, now)
 
 
-def test_energy_source_cache_can_be_disabled_by_the_shared_query_setting(tmp_path, monkeypatch):
+def test_energy_source_cache_can_be_disabled_by_the_shared_query_setting():
     from app.modules.energy.client import EnergyApiClient
-    cfg = replace(line_settings(configuration(tmp_path)), report_data_cache_seconds=0)
-    client = EnergyApiClient(cfg)
-    calls = []
-    monkeypatch.setattr(client, '_query', lambda *args: calls.append(args) or [{'value': 7}])
+    from tests.task_energy_fixtures import OpenerStub, login
+    from tests.energy_fixtures import configured, readings
+    opener = OpenerStub(login(), readings(), readings())
+    client = EnergyApiClient(configured(report_data_cache_seconds=0), opener=opener)
     start = datetime(2026, 11, 19)
     assert client.fetch_observed(('meter',), start, start + timedelta(hours=1))[1]
     assert client.fetch_observed(('meter',), start, start + timedelta(hours=1))[1]
-    assert len(calls) == 2
+    assert len(opener.requests) == 3 and opener.requests[1].full_url == opener.requests[2].full_url
