@@ -4,23 +4,10 @@ export const GLOBAL_HEADER_MENU_ID = '__GLOBAL_HEADER_MENU__';
 
 export const GLOBAL_SIDER_MENU_ID = '__GLOBAL_SIDER_MENU__';
 
-/** Wheel speed ratio for horizontal scrolling on the global tab bar. <1 slower, >1 faster */
-export const GLOBAL_TAB_WHEEL_SPEED_RATIO = 0.3;
-
 export const themeSchemaRecord: Record<UnionKey.ThemeScheme, App.I18n.I18nKey> = {
   light: 'theme.appearance.themeSchema.light',
   dark: 'theme.appearance.themeSchema.dark',
   auto: 'theme.appearance.themeSchema.auto'
-};
-
-export const themeSchemaOptions = transformRecordToOption(themeSchemaRecord);
-
-export const loginModuleRecord: Record<UnionKey.LoginModule, App.I18n.I18nKey> = {
-  'pwd-login': 'page.login.pwdLogin.title',
-  'code-login': 'page.login.codeLogin.title',
-  register: 'page.login.register.title',
-  'reset-pwd': 'page.login.resetPwd.title',
-  'bind-wechat': 'page.login.bindWeChat.title'
 };
 
 export const themeLayoutModeRecord: Record<UnionKey.ThemeLayoutMode, App.I18n.I18nKey> = {
@@ -31,8 +18,6 @@ export const themeLayoutModeRecord: Record<UnionKey.ThemeLayoutMode, App.I18n.I1
   'top-hybrid-sidebar-first': 'theme.layout.layoutMode.top-hybrid-sidebar-first',
   'top-hybrid-header-first': 'theme.layout.layoutMode.top-hybrid-header-first'
 };
-
-export const themeLayoutModeOptions = transformRecordToOption(themeLayoutModeRecord);
 
 export const themeScrollModeRecord: Record<UnionKey.ThemeScrollMode, App.I18n.I18nKey> = {
   wrapper: 'theme.layout.content.scrollMode.wrapper',

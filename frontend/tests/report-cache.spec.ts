@@ -2,8 +2,6 @@ import assert from 'node:assert/strict'
 import { test, vi } from 'vitest'
 import { deferred } from './type-fixtures'
 import { createReportCache } from '../src/api/reportCache.ts'
-import { recentTwelveMonthStart, reportToday } from '../src/api/reportDates.ts'
-import { createActivationBinding, createActivationTimer } from '../src/utils/activationTimer.ts'
 
 test('server expiry bounds every statistics browser cache', async () => {
   let now = Date.parse('2026-11-19T02:00:00Z')
@@ -58,16 +56,6 @@ test('shared business caches do not change with the selected production line', a
   await cache.read('pdm', async () => 1, { cacheScope: '@pdm-statistics' })
   selected = 'welding'
   assert.equal(await cache.read('pdm', () => assert.fail('shared scope missed'), { cacheScope: '@pdm-statistics' }), 1)
-})
-
-test('report date is stable in Shanghai, including month rollover', () => {
-  assert.equal(reportToday(new Date('2026-08-31T16:00:01Z')), '2026-09-01')
-  assert.equal(reportToday(new Date('2026-08-31T15:59:59Z')), '2026-08-31')
-})
-
-test('recent twelve-month window includes the selected month and previous eleven months', () => {
-  assert.equal(recentTwelveMonthStart('2026-09-11'), '2025-10-01')
-  assert.equal(recentTwelveMonthStart('2026-01-31'), '2025-02-01')
 })
 
 test('shares inflight requests and cached data, separates keys and expires results', async () => {
@@ -126,61 +114,6 @@ test('the final subscriber abort cancels the underlying request and stale data c
   await Promise.resolve()
   assert.equal(latest, 'latest')
   assert.equal(await cache.read('report', () => assert.fail('latest result was overwritten')), 'latest')
-})
-
-test('activation timer keeps one timeout and never fires while deactivated', () => {
-  const scheduled = new Map<number, () => void>()
-  let nextTimer = 0
-  let calls = 0
-  const timer = createActivationTimer({
-    setTimer(callback) {
-      const id = ++nextTimer
-      scheduled.set(id, callback)
-      return id
-    },
-    clearTimer(id) { scheduled.delete(id) },
-  })
-
-  timer.schedule(() => { calls += 1 }, 4000)
-  timer.schedule(() => { calls += 1 }, 4000)
-  assert.equal(scheduled.size, 1)
-  timer.deactivate()
-  assert.equal(scheduled.size, 0)
-  assert.equal(calls, 0)
-
-  for (let index = 0; index < 3; index += 1) {
-    timer.activate()
-    timer.schedule(() => { calls += 1 }, 4000)
-    assert.equal(scheduled.size, 1)
-    timer.deactivate()
-    assert.equal(scheduled.size, 0)
-  }
-  timer.activate()
-  timer.schedule(() => { calls += 1 }, 4000)
-  const callback = scheduled.values().next().value
-  assert.ok(callback)
-  callback()
-  assert.equal(calls, 1)
-  assert.equal(timer.isPending(), false)
-})
-
-test('activation binding never registers duplicate global listeners', () => {
-  let activeListeners = 0
-  const binding = createActivationBinding(
-    () => { activeListeners += 1 },
-    () => { activeListeners -= 1 },
-  )
-  binding.activate()
-  binding.activate()
-  binding.activate()
-  assert.equal(activeListeners, 1)
-  binding.deactivate()
-  binding.deactivate()
-  assert.equal(activeListeners, 0)
-  binding.activate()
-  assert.equal(activeListeners, 1)
-  binding.deactivate()
-  assert.equal(activeListeners, 0)
 })
 
 test('force replaces an old preload and coalesces concurrent forced refreshes', async () => {

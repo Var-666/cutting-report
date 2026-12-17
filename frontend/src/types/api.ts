@@ -39,11 +39,6 @@ export interface ApiError extends Error {
   retryAfterMs?: number;
 }
 export type ExportFormat = 'html' | 'pdf';
-export type ChartType = 'bar_line' | 'bar' | 'line' | 'area';
-export interface DateRange {
-  startDate: string;
-  endDate: string;
-}
 export interface ChangeEvent<T = string> {
   target: {
     value: T;

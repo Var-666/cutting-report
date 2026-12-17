@@ -2,7 +2,6 @@ export type { WorkshopTask, WorkshopReportInfo, WorkshopResult, DistributionItem
 import type { ReportCreateRequest as ApiReportCreateRequest, ReportJob, WorkshopAnalysisScope } from '../api/generated/types.gen'
 export type { ReportJob, AnalysisFact, ReportAnalysis as AnalysisResult, LeadershipReport, LeadershipPeriodRecord, LeadershipSnapshotState as SnapshotState } from '../api/generated/types.gen'
 export type ReportType = NonNullable<ApiReportCreateRequest['report_type']>
-export type ReportStatus = ReportJob['status']
 // The generation form requires a selected type/date; the API also accepts explicit ranges.
 export type ReportCreateRequest = Omit<ApiReportCreateRequest, 'report_type' | 'report_date'> & { report_type: ReportType; report_date: string }
 // A newly accepted job has only an ID/status; polling supplies the remaining display fields.

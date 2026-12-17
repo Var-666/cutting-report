@@ -198,7 +198,8 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 
 .global-error { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-3); margin-bottom:var(--space-5); padding:var(--space-1) 0; color:rgb(var(--error-color)); }.global-error button { min-height:var(--control-height-xs); margin-left:auto; padding:0 var(--gap-content); color:rgb(var(--error-color)); border:0; background:transparent; }
 .text-button { min-height:var(--control-height-sm); padding:0 var(--space-2); color:var(--blue); border:0; background:transparent; }
-.history-wrap { overflow-x:auto; }
+:is(.history-wrap,.workshop-table-wrap,.dispatch-table-wrap,
+    .download-table-wrap,.automation-table-wrap) { min-width:0; overflow-x:auto; }
 .actions-cell a { margin-right:var(--inset-compact); color:var(--blue); text-decoration:none; }
 footer { padding:23px; color:var(--text-color-3); text-align:center; font-size:var(--font-caption); }
 .db-status-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:var(--inset-compact); margin-bottom:var(--panel-stack-gap); }
@@ -249,8 +250,6 @@ footer { padding:23px; color:var(--text-color-3); text-align:center; font-size:v
   border-bottom-color:var(--theme-border-color)!important;
   background:var(--panel-heading-bg)!important;
 }
-
-table.content-table tbody tr:hover { background:rgb(var(--info-color) / .1)!important; }
 
 /* Shared typography scale for dashboards, reports, alarms and file dispatch. */
 .alarm-hero h1 { font-size:var(--font-page-title)!important; font-weight:600; }
