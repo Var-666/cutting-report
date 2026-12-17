@@ -1,7 +1,6 @@
 import hashlib
 import importlib.util
 import json
-import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -56,7 +55,10 @@ def package_root(tmp_path):
     for name in (*packager.FILES, *required):
         path = tmp_path / name
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(b"fixture")
+        if path.suffix == ".md":
+            shutil.copyfile(ROOT / name, path)
+        else:
+            path.write_bytes(b"fixture")
     for name in ("vue", "vue-router", "echarts", "zrender", "tslib", "naive-ui", "pinia"):
         path = tmp_path / "frontend/dist/licenses" / name / "LICENSE"
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -79,6 +81,8 @@ def test_source_package_keeps_soybean_build_configuration_and_license(package_ro
         files = {name.removeprefix("source-release/") for name in archive.namelist()}
         assert {
             ".env.example", "frontend/uno.config.ts", "frontend/dist/index.html", "frontend/dist/assets/app.js",
+            "docs/design/PDM增量对接接口.md", "docs/deployment/业务配置迁移维护.md",
+            "docs/project/frontend-interactions.md",
             "backend/app/modules/energy/routes.py",
             "frontend/src/vendor/soybean-admin/LICENSE", "frontend/dist/licenses/soybean-admin/LICENSE",
             "backend/pyproject.toml", "backend/uv.lock", "backend/.python-version",

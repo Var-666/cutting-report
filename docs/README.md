@@ -1,45 +1,29 @@
 # 项目文档
 
-按使用场景查阅；每项规则只维护一处，其他文档引用，不复制整段内容。
+## 使用与业务
 
-## 开发与业务
+- [项目简介与快速启动](../README.md) · [当前状态与待办](project/progress.md)
+- [功能与接口](project/功能与接口参考.md)涵盖统计口径、工人确认、权限、派发、分析和导出。
+- [焊接接入](project/welding-integration.md)说明数据源、专属指标和现场核对。[综合报表版式](design/生产综合报表新版式设计.md)说明班次、分析和附件。
+- PDM 对接分为[清单首次导入](design/PDM对接接口.md)和[加工状态查询、文件新增与换版](design/PDM增量对接接口.md)。
 
-| 文档 | 内容 |
+## 部署与维护
+
+| 任务 | 查阅 |
 | --- | --- |
-| [项目说明](../README.md) | 项目用途、主要功能、快速启动与文档入口 |
-| [开发指南](project/development.md) | 环境准备、本地启动、前端设计规范、定向测试与依赖维护 |
-| [开发规范](../AGENTS.md) | 任务范围、工程约束、交付门禁与查阅入口 |
-| [前端验收](project/ui-refactor-verification.md) | 本轮界面、交互、状态和可访问性检查证据及边界 |
-| [前端反馈与浮层交互规范](project/frontend-interactions.md) | 反馈选型、操作确认、草稿保护和键盘行为 |
-| [系统架构](project/architecture.md) | 当前模块、Runtime、数据源与后台角色职责 |
-| [功能与接口](project/功能与接口参考.md) | 统计口径、确认、派发、回调、分析及导出 |
-| [报表缓存与快照](project/multi-line-report-data.md) | 多产线复用、快照身份、新鲜度与刷新 |
-| [焊接接入](project/welding-integration.md) | 焊接配置、指标口径和专属接口 |
-| [当前进度](project/progress.md) | 当前状态、最近完成、问题与下一步 |
-| [API契约与迁移](design/API契约与迁移约定.md) | 类型生成、Schema与车间仓储边界 |
-| [生产综合报表新版式设计](design/生产综合报表新版式设计.md) | 切割与焊接的统计、班次等待时长、分析和附件 |
-| [PDM 清单首次导入](design/PDM对接接口.md) | 部署时自动读取 PDM SQL Server 和清单切换 |
-| [PDM 增量对接接口](design/PDM增量对接接口.md) | 加工状态查询、文件新增和换版 |
-| [PostgreSQL事务设计](design/PostgreSQL仓储与事务设计.md) | 连接、事务、并发和提交围栏 |
+| 选择新装、迁移或更新 | [部署路径判断](../README-DOCKER.md#首先选择现场状态) · [离线 Docker](deployment/OFFLINE_DOCKER部署说明.md) · [麒麟原生部署](deployment/KYLIN原生部署说明.md) |
+| 配置与诊断 | [配置来源、数据源与生效规则](deployment/配置参考.md) · [维护脚本与打包](../scripts/README.md) |
+| 维护数据库 | [状态库、备份和恢复](deployment/PostgreSQL状态库迁移.md) · [业务配置初始化、016 迁移与回退](deployment/业务配置迁移维护.md) |
+| 排查后台问题 | [进程、租约与恢复](deployment/WEB_WORKER进程隔离升级说明.md) · [连接和队列容量](deployment/PostgreSQL并发与队列容量验证.md) |
 
-## 配置与部署
+## 开发与设计
 
-| 文档 | 内容 |
-| --- | --- |
-| [配置参考](deployment/配置参考.md) | 配置来源、热加载、数据源与运行参数 |
-| [配置系统 PostgreSQL 化迁移设计](design/配置系统PostgreSQL化迁移设计.md) | P1 源码审查、配置字段清单、现有部署迁移与回滚方案 |
-| [Docker部署](../README-DOCKER.md) | 联网构建和Docker基础操作 |
-| [离线Docker部署与更新](deployment/OFFLINE_DOCKER部署说明.md) | 新安装、已有PG更新、镜像与故障核对 |
-| [麒麟原生部署](deployment/KYLIN原生部署说明.md) | 非Docker安装和启动 |
-| [后台进程与恢复](deployment/WEB_WORKER进程隔离升级说明.md) | Web 与 Worker、后台逻辑职责、健康与回退 |
-| [PostgreSQL迁移与备份](deployment/PostgreSQL状态库迁移.md) | 账号、Schema、导入校验及恢复 |
-| [P3 业务配置迁移维护](deployment/P3业务配置迁移维护.md) | 配置封存、隔离迁移和 Schema 016/017 回退边界 |
-| [容量验证](deployment/PostgreSQL并发与队列容量验证.md) | 隔离测试证据与现场容量边界 |
-| [维护脚本](../scripts/README.md) | 打包、诊断与升级脚本选择 |
+- [开发规范](../AGENTS.md) · [环境、测试与构建](project/development.md) · [前端反馈与交互](project/frontend-interactions.md)
+- [系统架构](project/architecture.md) · [仓储与事务](design/PostgreSQL仓储与事务设计.md) · [报表缓存与快照](project/multi-line-report-data.md)
+- [API 契约与迁移](design/API契约与迁移约定.md)
 
 ## 维护约定
 
-- 修改功能时更新对应现行说明，不逐次新增日期命名的更新文档。
-- 进度只保留当前状态与近期结果；已被替代的步骤、测试流水账和临时排查记录删除，源码历史通过Git查阅。
-- 迁移、备份、回退条件及仍有效的统计/权限约束必须保留；文档不把本地验证当作现场验收。
-- 新共享文档同步更新本入口、`.gitignore`白名单及有实际需要的打包清单。内部数据库原稿、厂商PDF/Excel和本机资料继续忽略，不随此次整理删除或发布。
+同一规则只在对应文档维护，其他页面链接引用。进度页只记当前状态和待办。报表原型、邮件演示和设计复审资料保存在源码仓库 `archive/design/`，不随部署包分发。临时产物放本地 `output/`。
+
+新增共享文档时同步检查本页、`.gitignore` 和打包清单。内部原稿、凭据和现场资料不得提交。隔离测试结果不能代替现场验收。

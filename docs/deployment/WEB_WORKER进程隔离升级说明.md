@@ -12,19 +12,11 @@ Worker 无监听端口。Worker 先获取 `scheduler`、`worker:consumer` 和 `a
 
 ## 升级门槛与顺序
 
-从 P5 升级时，先用候选程序和普通应用账号验证精确 017 就绪。停止 P5 的 Web、Scheduler、Consumer 和 Automation，确认租约释放或到期后，按[已有 PostgreSQL 更新](OFFLINE_DOCKER部署说明.md#已有postgresql更新)启动。P5 和 P6 使用同一 017 Schema、普通账号和命名卷。升级无需执行迁移、重新导入配置或调整任务协议。
+从已采用 017 的四进程版本升级时，先用候选程序和普通应用账号验证精确 017 就绪。停止旧版的 Web、Scheduler、Consumer 和 Automation，确认租约释放或到期后，按[已有 PostgreSQL 更新](OFFLINE_DOCKER部署说明.md#已有postgresql更新)启动。新旧版本使用同一 017 Schema、普通账号和命名卷。升级无需执行迁移、重新导入配置或调整任务协议。
 
 从按容器或实例命名租约的版本升级时，先停止全部旧应用进程并停用旧系统服务的自动重启。等待租约释放或 30 秒到期，再按[已有 PostgreSQL 更新](OFFLINE_DOCKER部署说明.md#已有postgresql更新)启动新版。新版发现仍有效的旧 Consumer 租约时会拒绝启动。升级前备份同一时点的 PostgreSQL、配置和报表文件，沿用原命名卷。
 
-仅从旧 `worker` 全局租约协议切换时，停机后由 `cutting_migrator` 执行以下维护操作。已应用 003 迁移且已完成协议切换的部署直接走普通更新。
-
-```bash
-docker compose run --rm migrate python scripts/manage_postgres.py schema
-docker compose run --rm migrate python scripts/manage_postgres.py prepare-consumers
-docker compose up -d --build --remove-orphans --wait --wait-timeout 180 app
-```
-
-003 保持已发布的 001/002 迁移校验和不变，发现有效的旧 Consumer 租约时拒绝升级。`prepare-consumers` 在事务内恢复中断的后台、报表和能耗状态，保留业务 ID 和重试计数，缺来源指纹的产线任务标为 `blocked/SOURCE_UNVERIFIED`，随后移除旧全局租约。恢复操作由维护账号显式执行。普通启动只用无 DDL 权限的 `cutting_app`。
+仅旧 `worker` 全局租约需要停机执行 [Consumer 协议维护](PostgreSQL状态库迁移.md#consumer协议维护)。核对 Schema 和配置后按对应部署路径启动，普通更新不重复转换。
 
 ## Docker 与麒麟原生启动
 
@@ -73,4 +65,4 @@ Consumer 保留 4 个普通任务槽、10 个分析槽和 1 个报表线程。SQ
 
 先停止新应用，再确认旧程序、镜像和 Compose 与当前 PostgreSQL Schema 兼容。保留同一时点的数据库、配置与文件备份，核对未完成任务和未知外部结果。回退到 003 以前的版本需要匹配的数据库备份。保留升级后业务数据时需要单独制定回迁流程。
 
-回退到 P5 时，停止 P6 的 Web 和 Worker 并确认三个后台租约已释放或到期。用已保留的 P5 程序与匹配镜像在原 017 状态库和命名卷上验证就绪并启动。核对 P5 四个进程的健康、配置版本、待恢复任务、报表和邮件状态。该回退保留升级以来写入的业务数据。
+回退到兼容 017 的四进程版本时，停止当前的 Web 和 Worker 并确认三个后台租约已释放或到期。用已保留的旧程序与匹配镜像在原 017 状态库和命名卷上验证就绪并启动。核对旧版四个进程的健康、配置版本、待恢复任务、报表和邮件状态。该回退保留升级以来写入的业务数据。

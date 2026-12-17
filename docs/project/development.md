@@ -16,7 +16,7 @@
 以下命令在项目根目录执行，适用于 macOS/Linux。已有 `.env` 时跳过复制；已有虚拟环境时先确认其归属，uv 同步会移除该环境中未声明的额外依赖。
 
 ```bash
-cp .env.example .env
+test -e .env || (umask 077 && cp docs/deployment/deployment.example .env)
 UV_PROJECT_ENVIRONMENT="$PWD/.venv" uv sync --project backend --locked --no-build --extra sqlserver
 npm install --global pnpm@10.34.9
 cd frontend
@@ -24,9 +24,9 @@ pnpm install --frozen-lockfile
 cd ..
 ```
 
-编辑 `.env`，将 `POSTGRES_HOST/PORT/DATABASE/USER/PASSWORD` 配置为本机可访问的状态库。模板中的 `POSTGRES_HOST=postgres` 是 Compose 服务名，直接在宿主机运行 Python 时应改为实际地址。应用使用 `cutting_app`，结构维护使用 `cutting_migrator`；普通启动不会安装 Schema。
+本地开发在 `.env` 中设置 `APP_ENV=development`，根据本地 HTTP/HTTPS 配置 `AUTH_COOKIE_SECURE`。将 `POSTGRES_HOST/PORT/DATABASE/USER/PASSWORD` 配置为本机可访问的状态库。模板中的 `POSTGRES_HOST=postgres` 是 Compose 服务名，直接在宿主机运行 Python 时应改为实际地址。应用使用 `cutting_app`，结构维护使用 `cutting_migrator`；普通启动不会安装 Schema。
 
-业务配置读取 PostgreSQL 中已核验的记录。部署参数由进程环境和根 `.env` 提供。已有运行数据时参见 [配置来源与生效规则](../deployment/配置参考.md#来源优先级与生效诊断)。
+新建状态库需先[初始化并核验业务配置](../deployment/业务配置迁移维护.md#全新空库)。已有运行数据时参见 [配置来源与生效规则](../deployment/配置参考.md#来源优先级与生效诊断)。
 
 ## 本地启动
 
@@ -76,9 +76,9 @@ KPI 迷你趋势图用 `--kpi-trend-width` 和 `--kpi-trend-height`，图例圆�
 - 紧凑标注、强调正文、引导文字和次级标题依次使用 `--font-caption/emphasis/lead/title`（11/14/18/20px），批量操作计数用 `--font-batch-count`。KPI 图标和列宽共用 `--kpi-icon-size`。列表、图表和骨架切换时，优先让尺寸取自同一变量。局部容器断点可覆盖图标变量，让图标与所在列一起调整。
 - 查询控件用 `--control-height`（40px）和 `--control-radius`，保留 Naive UI 原生尺寸级别。普通卡片和报表面板用 `--card-radius`（8px）、`--report-panel-radius`（10px），复用容器背景、主题边框和 `--theme-shadow`，避免重复嵌套。
 - 匹配已有原生操作控件时，`--control-height-xs/compact/sm/md/lg` 分别为 30/32/34/36/42px。普通分隔线用 `--border-width`，焦点轮廓用 `--focus-ring-width` 和 `--focus-ring-offset`，原生表单的半透明轮廓用 `--focus-outline`。弹窗和长文本浮层以 `--overlay-width-limit`（两侧各 16px）或 `--overlay-width-compact`（两侧各 12px）限制宽度。挂载到 body 的浮层只能依赖它能继承的变量。
-- `AppReportTable` 采用 `--table-row-height`（44px）和 `--table-cell-padding`（6px 14px）。原生内容表沿用 `content-tables.css` 的 47px 行高与测量留白，`contentTable.ts` 写入 `--content-table-min-width`、`--content-extra-pad`，不得固定这两个值。列宽、单行和全文交互见下方表格规范。
+- `AppReportTable` 采用 `--table-row-height`（44px）和 `--table-cell-padding`（6px 14px）。列宽、单行和全文交互见下方表格规范。
 - 图表用 `useReportChartTheme` 或现有 `useThemeVars` 计算选项，轴线、网格、提示框、字体跟随主题，ECharts 数字字号复用 `chartLabelSize`。切换主题时重绘，保留指标色、图例辨识度和绘图参数。独立 HTML、PDF 在 `backend/app/templates/` 各模板域定义变量，静态图表沿用 `modules/reports/charts.py` 的指标常量。工业报告和综合报告的图例、坐标轴从各自模板样式表读取完整颜色值。印刷间距和字级保留 mm 和 pt，页面尺寸与分页规则直接在打印样式维护。邮件保留内联值，均不读取在线根变量。
-- `assets/application.css` 将基础和内容表放在 `legacy` 层。普通未分层规则优先，重要声明的层顺序相反。先核对层、媒体条件、简写和 scoped 选择器，确需 `!important` 时限制范围并说明原因。检查浅色、深色、自定义主色和预设，覆盖加载、空数据、失败、禁用与键盘焦点。
+- `assets/application.css` 将 `style.css` 放在 `legacy` 层，其中保留表格容器的横向滚动规则。普通未分层规则优先，重要声明的层顺序相反。先核对层、媒体条件、简写和 scoped 选择器，确需 `!important` 时限制范围并说明原因。检查浅色、深色、自定义主色和预设，覆盖加载、空数据、失败、禁用与键盘焦点。
 
 ### 文案与排版
 
@@ -114,7 +114,7 @@ KPI 迷你趋势图用 `--kpi-trend-width` 和 `--kpi-trend-height`，图例圆�
 ./.venv/bin/python -m pytest backend/tests/integration/test_operations_logs.py::test_log_instance_filter_applies_before_scan_budget
 ```
 
-涉及真实数据库的测试需要本机回环地址的隔离服务。PostgreSQL 使用 `TEST_POSTGRES_PORT` 和可选的 `TEST_POSTGRES_PASSWORD`，MySQL 使用 `TEST_MYSQL_PORT`。夹具缺少配置或连不上库时直接报错。隔离库、固定测试账号和随机库名由[夹具](../../backend/tests/postgres_fixtures.py)和[测试 Compose](../../scripts/test.compose.yaml)提供。
+涉及真实数据库的测试需要本机回环地址的隔离服务。PostgreSQL 使用 `TEST_POSTGRES_PORT` 和可选的 `TEST_POSTGRES_PASSWORD`，MySQL 使用 `TEST_MYSQL_PORT`。夹具缺少配置或连不上库时直接报错。隔离库与测试账号见源码仓库的 `backend/tests/postgres_fixtures.py` 和 `scripts/test.compose.yaml`。部署包不含测试环境。
 
 ```bash
 # frontend/：单个前端用例

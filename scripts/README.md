@@ -11,7 +11,7 @@
 | `linux/update_offline_docker.sh` | 仅已核验 017：先预检，再停旧应用并备份，复核后启动；不迁移结构 |
 | `linux/install_kylin.sh`、`start_kylin.sh` | 麒麟原生安装及启动四角色进程管理器 |
 | `migrate_production_lines.py` | 一次性转换旧连接/设备配置，保护密码、原子写入；发现旧SQLite库拒绝操作，不连接生产库 |
-| `manage_postgres.py` | PG 结构、状态及停机维护；[P3 配置维护](../docs/deployment/P3业务配置迁移维护.md)只经显式命令，不默认安装 017 |
+| `manage_postgres.py` | PG 结构、状态及停机维护；[业务配置维护](../docs/deployment/业务配置迁移维护.md)只经显式命令，不默认安装 017 |
 | `reconcile_cutting_completion_dates.py` | 按真实结束日校正历史车间日报，默认预览；`--line`限定切割产线，`--apply`停机提交并保留确认及审计。操作见[离线部署](../docs/deployment/OFFLINE_DOCKER部署说明.md#切割任务改按结束日期统计) |
 | `check_energy.py` | 切割能管只读诊断，必须显式指定`--device-id` |
 | `check_welding.py` | 焊接源库只读核验，必须显式指定`--line-id` |
@@ -28,4 +28,4 @@ python3 scripts/build_docker_package.py --name cutting-report-linux-docker-YYYYM
 
 脚本按项目固定pnpm执行类型检查、测试和打包，并收录当前工作区，已有同名包不覆盖。ZIP 以 `0600` 权限创建。不会读取根 `.env.deploy` 或将现场环境文件加入包。当前新装用 `docs/deployment/deployment.example`，现场凭据须另行交接。
 
-普通更新命令见[离线部署](../docs/deployment/OFFLINE_DOCKER部署说明.md)。PG账号、Schema和备份见[迁移说明](../docs/deployment/PostgreSQL状态库迁移.md)，多Consumer与回退见[后台进程说明](../docs/deployment/WEB_WORKER进程隔离升级说明.md)。
+普通更新命令见[离线部署](../docs/deployment/OFFLINE_DOCKER部署说明.md)。PG账号、Schema和备份见[迁移说明](../docs/deployment/PostgreSQL状态库迁移.md)，Worker 租约与回退见[后台进程说明](../docs/deployment/WEB_WORKER进程隔离升级说明.md)。

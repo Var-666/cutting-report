@@ -1,6 +1,6 @@
 # Docker 部署与更新
 
-使用项目根目录的 `compose.yaml` 启动两个常驻服务，应用 `app` 和状态库 `postgres`。应用容器运行独立的 Web、Scheduler、Consumer 和 Automation 进程，每种角色各 1 个进程，沿用原有 data/reports/logs 命名卷。需要 Docker Engine 与 Compose v2。首次源码构建需要联网，构建会安装固定版本的 pnpm。
+项目根目录的 `compose.yaml` 启动 `app` 与 `postgres` 两个常驻服务。`app` 内运行 Web 和 Worker，调度、消费和自动化共用 Worker。保留原 data/reports/logs 命名卷。使用 Docker Engine 与 Compose v2，首次源码构建需要联网。
 
 ## 首先选择现场状态
 
@@ -22,7 +22,7 @@
 
 设置真实连接和三个互不相同的强密码；原生部署把 PG 主机改为实际地址。根 `.env.example` 是旧版演示输入，不是当前新装模板。通过 HTTPS 反向代理提供服务，按实际公开来源核对 CORS 和安全 Cookie。默认 Docker 只监听回环地址 8088。
 
-另行准备当前操作用户拥有的两个普通文件，权限 0600，存于发布目录以外的受控目录（0700）：`business.json` 为现场确认的完整 54 字段业务清单，结构、显式开关和空值见 [P3 配置维护](docs/deployment/P3业务配置迁移维护.md)；`app-password` 是普通角色的实际密码，没有结尾换行。两者都不得写入镜像、程序包、命令行参数或日志。以下命令在 Bash 下运行，`PRIVATE_DIR` 须设为该目录的绝对路径。
+另行准备当前操作用户拥有的两个普通文件，权限 0600，存于发布目录以外的受控目录（0700）：`business.json` 为现场确认的完整业务配置清单，结构、显式开关和空值见 [业务配置维护](docs/deployment/业务配置迁移维护.md)；`app-password` 是普通角色的实际密码，没有结尾换行。两者都不得写入镜像、程序包、命令行参数或日志。以下命令在 Bash 下运行，`PRIVATE_DIR` 须设为该目录的绝对路径。
 
 ```bash
 # 在线二选一：源码构建。此阶段仅启动 PostgreSQL，不启动应用。
@@ -52,9 +52,9 @@ dc=(docker compose)
 
 ## 迁移已有 016
 
-先保持旧实例运行、冻结配置保存。按 [P3 受控捕获与回退](docs/deployment/P3业务配置迁移维护.md#隔离演练与以后现场使用) 在实际 Linux 主机捕获：`config-capture` 需要旧监督器 PID、可信启动交接文件、四角色实际诊断、私有输出路径；Docker 还需要真实旧容器标识。无兼容旧基线、无可信交接或现场状态不一致则停止，不能用当前 shell、模板或新的空库替代。不要把 Docker 套接字、宿主 PID 命名空间或整个私有目录交给应用容器。
+保持旧实例运行并冻结配置保存，按[旧实例封存与迁移](docs/deployment/业务配置迁移维护.md#迁移已有-016)依次完成捕获、预检、停机备份和迁移。没有可信交接或现场状态不一致时停止。不可向应用容器开放 Docker 套接字、宿主 PID 命名空间或整个私有目录。
 
-使用原捕获执行 `config-precheck --legacy-capture FILE`。停旧四角色及自动拉起，等待租约释放，同批备份并验证可恢复的 PG、旧配置、文件卷和程序/镜像。以专用维护账号执行 `schema --include-business-configuration --confirm-stopped`，再 `config-migrate --legacy-capture FILE`。这些是目标现场维护步骤，不是每次更新命令。用普通账号 `readiness` 核验精确 017、权限及已核验配置，再启动。若阻断，保留证据与备份，按 P3 文档恢复；不覆盖新增业务数据。
+迁移后以普通账号执行 `readiness`，确认精确 017、权限和已核验配置后再启动。遇到阻断时保留证据和备份，按[待核验恢复](docs/deployment/业务配置迁移维护.md#待核验记录恢复)或[回退方案](docs/deployment/业务配置迁移维护.md#回退到-016)处理，保留新增业务数据。
 
 ## 更新已有部署
 
@@ -95,7 +95,6 @@ docker compose exec app python -m app.docker_runtime --health
 
 镜像已包含 ODBC Driver 18、Playwright Chromium 和中文字体，HTML/PDF 保存在 reports 卷；文件下载实体保存在 data 卷。凭据、设备仪表映射、采样规则和数据保留统一见 [配置参考](docs/deployment/配置参考.md)，页面操作与接口见 [功能与接口参考](docs/project/功能与接口参考.md)。
 
+当前版本不再支持SQLite升级/导入；旧部署须先用历史版本工具完成迁移，不能按全新安装覆盖原数据。状态库现在是必需服务，保留 postgres_data 卷且不发布5432端口；运行账号为 cutting_app，独立 migrate 服务使用 cutting_migrator。不要执行 down -v 或把演练数据误当作最终数据。
 
-当前版本不再支持SQLite升级/导入；旧部署须先用历史版本工具完成迁移，不能按全新安装覆盖原数据。状态库现在是必需服务，保留 postgres_data 卷且不发布5432端口；运行账号为 cutting_app，独立 migrate 服务使用 cutting_migrator。不要执行 down -v 或把旧 P4 演练数据误当作最终数据。
-
-消费进程探针、原生部署、容量预算和旧协议迁移见[后台部署说明](docs/deployment/WEB_WORKER进程隔离升级说明.md)。
+后台角色探针、原生部署、容量预算和旧协议迁移见[后台部署说明](docs/deployment/WEB_WORKER进程隔离升级说明.md)。
