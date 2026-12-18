@@ -1,10 +1,9 @@
 """Workshop report facts, task details and worker summaries."""
 from __future__ import annotations
 
-from decimal import Decimal
-
 from app.models.domain import WorkshopRecord
 from app.modules.reports.analysis.brief import add_candidates
+from app.modules.reports.analysis.insights import task_insights
 from app.modules.reports.analysis.common import (
     _change,
     _duration,
@@ -13,6 +12,8 @@ from app.modules.reports.analysis.common import (
     _project_distribution,
     _table,
     _work_time_outliers,
+    task_period_totals,
+    task_comparisons,
 )
 from app.modules.cutting.statistics import build_worker_work_summaries
 
@@ -66,18 +67,13 @@ def build_context(
     year_ago_date: str | None = None,
 ) -> dict:
     confirmed = sum(1 for row in records if row.confirmed_by)
-    total_work = sum((row.work_time or Decimal("0") for row in records), Decimal("0"))
-    total_cut = sum((row.cut_length or Decimal("0") for row in records), Decimal("0"))
+    current = task_period_totals(records)
+    previous = task_period_totals(comparison_records) if comparison_records is not None else None
+    total_work = current["work_time_seconds"]
+    total_cut = current["cut_length_m"]
     projects = _project_distribution(records)
     anomalies = _work_time_outliers(records)
-    previous_count = len(comparison_records) if comparison_records is not None else None
-    previous_cut = (
-        sum((row.cut_length or Decimal("0") for row in comparison_records), Decimal("0"))
-        if comparison_records is not None
-        else None
-    )
-    task_change = _change(len(records), previous_count) if previous_count is not None else None
-    cut_change = _change(total_cut, previous_cut) if previous_cut is not None else None
+    comparison = task_comparisons(current, previous)
     year_ago_count = len(year_ago_records) if year_ago_records is not None else None
     year_change = _change(len(records), year_ago_count) if year_ago_count is not None else None
     unconfirmed = len(records) - confirmed
@@ -132,6 +128,9 @@ def build_context(
     ]
     context = {
         "facts": facts,
+        "metric_values": {"F001": len(records), "F002": total_cut, "F003": total_work,
+                          "F004": round(confirmed / len(records) * 100, 1) if records else None,
+                          "F005": unconfirmed if records else None},
         "report_date": report_date,
         "tables": [
             _table("任务明细", _workshop_task_rows(records)),
@@ -143,12 +142,12 @@ def build_context(
         "anomaly_count": len(anomalies),
         "comparisons": {
             "comparison_date": comparison_date,
-            "task_change_percent": round(task_change, 1) if task_change is not None else None,
-            "cut_length_change_percent": round(cut_change, 1) if cut_change is not None else None,
+            **comparison,
             "year_ago_date": year_ago_date,
             "task_yoy_percent": round(year_change, 1) if year_change is not None else None,
         },
         "project_distribution": projects[:10],
         "anomalies": anomalies,
     }
-    return add_candidates(context, 'workshop', records)
+    add_candidates(context, 'workshop', records)
+    return task_insights(context, records, comparison_records)

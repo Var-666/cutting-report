@@ -34,6 +34,8 @@
   <style>{% include 'comprehensive_report.css.j2' %}</style>
 </head>
 <body>
+{% from 'report_analysis.html.j2' import email_summary %}
+{{ email_summary(report.analysis, report.meta.title, demo_mode) }}
 <main class="industrial-document">
   {{ layout.header(report, demo_mode) }}
 
@@ -119,7 +121,7 @@
   <section class="sc-section">
     <h2>AI 智能分析与建议</h2>
     {% set analysis = report.analysis %}
-    {% set brief = analysis.brief if analysis else none %}
+    {% set brief = (analysis.display or analysis.brief) if analysis else none %}
     {% if brief %}
     <div class="sc-card sc-analysis">
       <div class="sc-ai" aria-hidden="true">

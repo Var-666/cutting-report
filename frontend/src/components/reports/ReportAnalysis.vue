@@ -1,29 +1,25 @@
 <script setup lang="ts">
-import type { AnalysisResult, LeadershipReport } from '@/types/reports'
+import type { AnalysisResult } from '@/types/reports'
 import type { WeldingAnalysisReport } from '@/types/welding'
 import { computed } from 'vue'
-import { NAlert, NButton, NCollapse, NCollapseItem } from 'naive-ui'
+import { NAlert, NButton } from 'naive-ui'
 import AppIcon from '@/components/common/AppIcon.vue'
 import CuttingAnalysisBrief from './CuttingAnalysisBrief.vue'
-import MetricSparkline from '@/components/common/MetricSparkline.vue'
-import { compactAnalysisFactLabel, compactAnalysisFactValue } from '@/utils/analysisFactDisplay.ts'
+import { formatChineseDateTime } from '@/utils/dateDisplay'
 import { formatDeviceDisplay } from '@/utils/deviceDisplay.ts'
 import { stripAnalysisFactIds } from '@/utils/analysisReferences.ts'
-import { weldingDailyKpis, weldingMetricSeries } from '@/utils/weldingReport.ts'
 
 const props = withDefaults(defineProps<{
   analysis: AnalysisResult | null
   loading: boolean
   ready: boolean
-  leadershipReport?: LeadershipReport | null
   weldingReport?: WeldingAnalysisReport | null
   reportVersion?: string
   readingLatest?: boolean
   error?: string
   actionLabel?: string
   emptyMessage?: string
-  showMetrics?: boolean
-}>(), { readingLatest: false, error: '', actionLabel: '重新分析', emptyMessage: '报表数据加载后将自动生成分析。', showMetrics: true })
+}>(), { readingLatest: false, error: '', actionLabel: '重新分析', emptyMessage: '报表数据加载后将自动生成分析。' })
 const emit = defineEmits<{ reload: []; retry: [] }>()
 
 function formatAnalysisText(value: unknown) {
@@ -66,12 +62,6 @@ const conclusionText = computed(() => analysisAvailable.value
   ? sectionBody(props.analysis?.overview) : plainAnalysisText(props.analysis?.overview || props.analysis?.features))
 const welding = computed(() => props.weldingReport && !props.analysis?.cache_note && props.analysis?.data_version === props.weldingReport.data_version
   ? props.weldingReport : null)
-const weldingMetrics = computed(() => welding.value ? weldingDailyKpis(welding.value).map((metric, index) => ({
-  ...metric,
-  icon: ['tasks', 'ruler', 'grid', 'clock'][index],
-  values: weldingMetricSeries(welding.value, metric.key),
-  display: typeof metric.value === 'number' ? metric.value.toLocaleString('zh-CN', { maximumFractionDigits: 2 }) : metric.value ?? '—',
-})) : [])
 </script>
 
 <template>
@@ -98,49 +88,37 @@ const weldingMetrics = computed(() => welding.value ? weldingDailyKpis(welding.v
       <span>{{ error }}</span><NButton attr-type="button" @click="emit('retry')">重试</NButton>
     </NAlert>
     <template v-if="analysis">
-      <CuttingAnalysisBrief v-if="analysis.brief && analysisAvailable" :brief="analysis.brief" :facts="analysis.facts" :generated-at="analysis.generated_at" :leadership-report="historical ? null : leadershipReport" />
+      <CuttingAnalysisBrief v-if="analysisAvailable && (analysis.display || analysis.brief)"
+        :brief="analysis.brief" :display="analysis.display" />
       <template v-else>
       <section class="analysis-conclusion" :class="{ 'analysis-conclusion--report': analysisAvailable }" aria-labelledby="analysis-conclusion-title">
         <span class="analysis-conclusion__icon"><AppIcon name="sparkles" :size="31" tone="light" /></span>
         <div class="analysis-conclusion__copy">
           <span>分析结论 <small v-if="analysisAvailable">AI 生成</small></span>
-          <p v-if="welding" class="analysis-scope">{{ welding.query.start }} 至 {{ welding.query.end }}</p>
+          <p v-if="welding && !analysis.features && !analysis.alerts" class="analysis-scope">{{ welding.query.start }} 至 {{ welding.query.end }}</p>
           <h3 id="analysis-conclusion-title">{{ conclusionTitle }}</h3>
           <p>{{ conclusionText }}</p>
         </div>
       </section>
 
       <template v-if="analysisAvailable">
-      <div v-if="showMetrics && weldingMetrics.length" class="analysis-facts analysis-facts--welding" aria-label="关键指标">
-        <article v-for="metric in weldingMetrics" :key="metric.key">
-          <span class="analysis-fact-icon"><AppIcon :name="metric.icon" :size="21" tone="current" /></span>
-          <div><span>{{ metric.title }}</span><strong>{{ metric.display }}<small v-if="typeof metric.value === 'number'"> {{ metric.unit }}</small></strong></div>
-          <MetricSparkline v-if="metric.values.filter(value => value !== null).length > 1" class="analysis-sparkline"
-            :values="metric.values" :label="`${metric.title}每日趋势`" :variant="metric.key === 'job_count' ? 'bar' : 'line'" />
-        </article>
-      </div>
-      <div v-else-if="showMetrics && analysis.facts?.length" class="analysis-facts" aria-label="关键指标">
-        <article v-for="(fact, index) in analysis.facts" :key="fact.id ?? undefined">
-          <span class="analysis-fact-icon"><AppIcon :name="['tasks','ruler','clock','chart','trend','database'][index % 6]" :size="19" tone="current" /></span>
-          <div>
-            <span :title="fact.label">{{ compactAnalysisFactLabel(fact.label, fact.value) }}</span>
-            <strong :title="formatAnalysisText(fact.value)">{{ compactAnalysisFactValue(formatAnalysisText(fact.value)) }}</strong>
-          </div>
-        </article>
-      </div>
-
       <div v-if="analysis.features || analysis.alerts" class="analysis-section-heading"><div><h3>关键发现</h3></div></div>
-      <div class="analysis-grid">
+      <div v-if="analysis.features || analysis.alerts" class="analysis-grid">
         <article v-for="section in [
-          { key: 'features', title: '变化情况', icon: 'trend' },
-          { key: 'alerts', title: '需要关注', icon: 'alert' },
-        ].filter(section => section.key === 'features' ? analysis?.features : analysis?.alerts)" :key="section.key"
-          :class="{ 'analysis-grid-alert': section.key === 'alerts' }">
-          <header><h3><AppIcon :name="section.icon" size="20" tone="current" />{{ section.title }}</h3></header>
+          { title: '变化情况', icon: 'trend', text: analysis.features },
+          { title: '需要关注', icon: 'alert', text: analysis.alerts },
+        ]" :key="section.title" :class="{ 'analysis-grid-alert': section.icon === 'alert' }">
+          <header><h3><AppIcon :name="section.icon" :size="20" tone="current" />{{ section.title }}</h3></header>
           <div class="analysis-card-copy">
-            <h4>{{ sectionLead(section.key === 'features' ? analysis.features : analysis.alerts, section.title) }}</h4>
-            <p>{{ sectionBody(section.key === 'features' ? analysis.features : analysis.alerts) }}</p>
+            <h4>{{ sectionLead(section.text, '暂无相关分析') }}</h4>
+            <p>{{ sectionBody(section.text) }}</p>
           </div>
+        </article>
+        <article>
+          <header><h3><AppIcon name="calendar" :size="20" tone="current" />周期说明</h3></header>
+          <p v-if="welding">{{ welding.query.start }} 至 {{ welding.query.end }}，按作业结束时间统计。</p>
+          <p v-else-if="historical">本次分析对应历史报表，后续更新的记录未计入。</p>
+          <p v-else>本次分析仅覆盖所选周期内的记录。</p>
         </article>
       </div>
       <template v-if="analysis.suggestions">
@@ -150,18 +128,8 @@ const weldingMetrics = computed(() => welding.value ? weldingDailyKpis(welding.v
         </div>
       </template>
       </template>
-      <NCollapse v-if="analysis.facts?.length || welding?.meta.notices.length" class="analysis-evidence"><NCollapseItem name="evidence"><template #header><AppIcon name="database" :size="17" tone="current" />分析依据<span v-if="analysis.facts?.length"> · 查看模型输入数据（{{ analysis.facts.length }} 项）</span></template>
-        <ul v-if="welding?.meta.notices.length" class="analysis-notices"><li v-for="notice in welding.meta.notices" :key="notice">{{ notice }}</li></ul>
-        <div class="evidence-list">
-          <article v-for="fact in analysis.facts" :key="`evidence-${fact.id}`">
-            <strong>{{ fact.id }} · {{ fact.label }}</strong>
-            <span>{{ formatAnalysisText(fact.value) }}<template v-if="fact.unit"> {{ fact.unit }}</template></span>
-            <small>来源：{{ fact.source || (historical ? '原分析输入（来源未记录）' : '当前报表数据') }}</small>
-          </article>
-        </div>
-      </NCollapseItem></NCollapse>
       </template>
-      <p class="analysis-time">生成时间：{{ analysis.generated_at || '--' }}</p>
+      <p class="analysis-time">生成时间：{{ formatChineseDateTime(analysis.generated_at) }}</p>
     </template>
     <div v-else-if="!loading && !error" class="analysis-state">{{ emptyMessage }}</div>
     <slot name="fallback" />
@@ -190,7 +158,7 @@ const weldingMetrics = computed(() => welding.value ? weldingDailyKpis(welding.v
   border-radius:var(--report-panel-radius); background:rgb(var(--container-bg-color));
 }
 .analysis-conclusion--report { background:var(--analysis-summary-bg); }
-.analysis-conclusion__icon,.analysis-fact-icon {
+.analysis-conclusion__icon {
   display:grid; place-items:center; flex:none; width:var(--analysis-icon-size); height:var(--analysis-icon-size); border-radius:var(--analysis-icon-radius);
   color:var(--analysis-blue); background:color-mix(in srgb,var(--analysis-accent) 11%,var(--analysis-surface));
 }
@@ -201,20 +169,12 @@ const weldingMetrics = computed(() => welding.value ? weldingDailyKpis(welding.v
 .analysis-conclusion p { margin:0; color:var(--text-color-2); line-height:1.65; }
 .analysis-section-heading { margin:var(--space-3) var(--space-3) var(--space-2); padding-left:var(--space-2); border-left:var(--analysis-heading-accent) solid var(--analysis-accent); }
 .analysis-section-heading h3 { margin:0; font-size:var(--font-section-title); }
-.analysis-facts,.analysis-grid { display:grid; gap:var(--space-3); padding:0 var(--space-3) var(--space-3); }
-.analysis-facts { grid-template-columns:repeat(3,minmax(0,1fr)); }
-.analysis-facts--welding { grid-template-columns:repeat(4,minmax(0,1fr)); }
-.analysis-facts article,.analysis-grid article,.analysis-evidence {
+.analysis-grid { display:grid; gap:var(--space-3); padding:0 var(--space-3) var(--space-3); }
+.analysis-grid article {
   min-width:0; padding:var(--space-3);
   border-radius:var(--report-panel-radius); background:var(--analysis-surface);
 }
-.analysis-facts article { display:grid; grid-template-columns:var(--analysis-icon-size) minmax(0,1fr); align-items:center; gap:var(--space-2); }
-.analysis-facts article > div { min-width:0; overflow-wrap:anywhere; }
-.analysis-facts article > div > span { font-size:var(--font-auxiliary); color:var(--text-color-2); }
-.analysis-facts strong { display:block; font-size:var(--font-kpi-value); line-height:1.2; font-variant-numeric:tabular-nums; }
-.analysis-facts small { font-size:var(--font-auxiliary); }
-.analysis-sparkline { grid-column:1/-1; width:var(--analysis-spark-width); height:var(--analysis-spark-height); justify-self:end; --kpi-color:var(--analysis-accent); }
-.analysis-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.analysis-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
 .analysis-grid article { border-top:var(--analysis-accent-width) solid var(--analysis-accent); box-shadow:none; }
 .analysis-grid article:only-child,.analysis-followup article { grid-column:1/-1; }
 .analysis-grid .analysis-grid-alert { border-top-color:var(--analysis-warning-accent); }
@@ -224,23 +184,13 @@ const weldingMetrics = computed(() => welding.value ? weldingDailyKpis(welding.v
 .analysis-grid h4 { margin:0 0 var(--space-1); font-size:var(--font-body); overflow-wrap:anywhere; }
 .analysis-grid p { margin:0; color:var(--text-color-2); line-height:1.65; overflow-wrap:anywhere; white-space:pre-wrap; }
 .analysis-grid p:empty { display:none; }
-.analysis-evidence { margin:0 var(--space-3) var(--space-3); }
-.analysis-notices { padding-left:var(--space-5); line-height:1.65; }
-.evidence-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-2) var(--space-4); }
-.evidence-list article { min-width:0; display:grid; gap:var(--space-1); overflow-wrap:anywhere; font-size:var(--font-auxiliary); }
-.evidence-list article small { color:var(--text-color-2); }
 .analysis-time{margin:0;padding:0 var(--space-4) var(--space-4);color:var(--text-color-2);text-align:right;font-size:var(--font-auxiliary)}
 @media(max-width:720px) {
   .analysis-panel-head { align-items:flex-start; flex-direction:column; gap:var(--space-3); }
   .analysis-actions { width:100%; justify-content:space-between; flex-wrap:wrap; }
 }
-@container analysis-panel (max-width:850px) {
-  .analysis-facts { grid-template-columns:repeat(2,minmax(0,1fr)); }
-}
 @container analysis-panel (max-width:540px) {
   .analysis-conclusion h3 { font-size:var(--font-section-title); }
-  .analysis-facts article { --analysis-icon-size:30px; padding:var(--space-2); }
-  .analysis-facts strong { font-size:var(--font-lead); }
-  .analysis-grid,.evidence-list { grid-template-columns:1fr; }
+  .analysis-grid { grid-template-columns:1fr; }
 }
 </style>

@@ -2,7 +2,7 @@
 import { reportAsyncError } from '@/api/browserObservations.ts'
 import { REPORT_ANALYSIS_RESULT_CHECK_INTERVAL, REPORT_ANALYSIS_SOURCE_CHECK_INTERVAL } from '@/api/reportRequests'
 
-import type { AnalysisRequest, AnalysisResult, LeadershipReport } from '@/types/reports'
+import type { AnalysisRequest, AnalysisResult } from '@/types/reports'
 import type { PropType } from 'vue'
 
 import { toError } from '@/utils/errors'
@@ -27,7 +27,6 @@ const props = defineProps({
   workshopScope: { type: Object as PropType<AnalysisRequest['workshopScope']>, default: undefined },
   versionCheckEnabled: { type: Boolean, default: false },
   prefetchLatest: { type: Boolean, default: false },
-  leadershipReport: { type: Object as PropType<LeadershipReport | null>, default: null },
 })
 const emit = defineEmits<{ 'refresh-report': [] }>()
 
@@ -269,5 +268,5 @@ onBeforeUnmount(pauseAnalysis)
 </script>
 
 <template>
-  <ReportAnalysis :analysis="analysis" :report-version="analysisDataVersion" :leadership-report="analysisDataVersion && analysis?.data_version === analysisDataVersion ? leadershipReport : null" :loading="loading" :reading-latest="readingLatest" :error="error" :ready="ready" :empty-message="ready ? (versionCheckEnabled ? '正在等待首份成功分析，完成后将自动展示。' : '暂未生成分析') : '等待报表数据'" @reload="reloadAnalysis" @retry="retryAnalysis" />
+  <ReportAnalysis :analysis="analysis" :report-version="analysisDataVersion" :loading="loading" :reading-latest="readingLatest" :error="error" :ready="ready" :empty-message="ready ? (versionCheckEnabled ? '正在等待首份成功分析，完成后将自动展示。' : '暂未生成分析') : '等待报表数据'" @reload="reloadAnalysis" @retry="retryAnalysis" />
 </template>

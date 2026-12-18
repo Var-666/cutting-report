@@ -13,8 +13,10 @@
   <style>{% include 'industrial_report.css.j2' %}</style>
 </head>
 <body class="industrial-report report-{{ report.meta.report_type }}">
+{% from 'report_analysis.html.j2' import email_summary %}
+{{ email_summary(report.analysis, report.meta.title, demo_mode) }}
 {% set analysis = report.analysis %}
-{% set brief = analysis.brief if analysis else none %}
+{% set brief = (analysis.display or analysis.brief) if analysis else none %}
 {% set summary_shown = brief and not analysis.cache_note and analysis.mode|default('model') == 'model' and analysis.status|default('success') == 'success' %}
 {% if report.meta.report_type == 'leadership' %}
   {% include 'leadership_print.html.j2' %}

@@ -80,8 +80,19 @@ def test_report_context_has_scope_and_valid_candidate_evidence(state_database, t
     service = ReportAnalysisService(settings, MetadataRepository(state_database, device_id=settings.device_id))
     captured = []
     service.llm.analyze_context = lambda kind, context: captured.append(context) or model_analysis(kind, context)
-    getattr(service, f'analyze_{kind}')(*args, **kwargs)
+    result = getattr(service, f'analyze_{kind}')(*args, **kwargs)
     context, = captured
+    display = result.display
+    assert display['profile_id'] == context['profile_id']
+    assert display['scope']['device_id'] == settings.device_id
+    assert all(context['metrics'][card['id']] == card['fact_id'] for card in display['metric_cards'])
+    if kind == 'leadership':
+        assert [m['id'] for m in display['metric_cards']] == ['task_count', 'cut_length', 'work_time', 'groove_length']
+    if case in ('leadership_month', 'leadership_range'):
+        assert '40 项 增至 43 项（+7.5%）' in display['production_comparison']
+        assert '两期切割时长均为 01:00:00' in display['production_comparison']
+    if case == 'equipment_mock':
+        assert display['metric_cards'][-1]['status'] == 'demo'
     assert context['scope']['report_type'] == kind
     assert all(set(c['evidence_ids']) <= {f['id'] for f in context['facts']} for c in context['candidates'])
     assert set(context['_references']) == {c['id'] for c in context['candidates']}

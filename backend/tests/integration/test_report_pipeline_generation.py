@@ -132,10 +132,8 @@ def test_demo_pipeline_generates_offline_report(state_database, demo_pipeline,
     assert '"areaStyle"' in html
     assert "大模型分析" in html
     assert "模拟大模型分析" not in html
-    if report_type == 'leadership':
-        assert "分析边界与待核实事项" in html
+    assert "分析依据" not in html and "模型输入" not in html
     assert "本期生产记录已整理" in html
-    assert "分析依据" in html
     analysis_metric = {"leadership": "坡口长度", "workshop": "工人确认率", "equipment": "仪表电耗"}
     assert analysis_metric[report_type] in html
     assert "2026年08月18日" in html

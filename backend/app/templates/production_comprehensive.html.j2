@@ -49,7 +49,7 @@
   {% endfor %}
 {%- endmacro %}
 {% macro analysis_panel(analysis) -%}
-{% set brief = analysis.brief if analysis else none %}
+{% set brief = (analysis.display or analysis.brief) if analysis else none %}
 <section class="sc-production-analysis">
   <h3>AI 智能分析与建议</h3>
   <div class="sc-card sc-production-analysis-card">
@@ -157,6 +157,8 @@
   <style>{% include 'comprehensive_report.css.j2' %}{% include 'production_comprehensive.css.j2' %}</style>
 </head>
 <body>
+{% from 'report_analysis.html.j2' import email_summary %}
+{{ email_summary(report.analysis, report.meta.title, demo_mode) }}
 <main class="industrial-document production-comprehensive">
   {{ layout.header(report, demo_mode) }}
   <div id="production-overview">

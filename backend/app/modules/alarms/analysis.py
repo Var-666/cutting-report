@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import re
+from collections import defaultdict
+from datetime import datetime
 from typing import Any
 
 import httpx
@@ -18,6 +20,34 @@ def _evidence_ids(value: Any) -> set[str]:
     return set(re.findall(r"E\d{3}", json.dumps(value, ensure_ascii=False)))
 
 
+def incident_patterns(facts: list[dict]) -> list[dict]:
+    """Compare independent incidents, not raw alarm samples."""
+    groups = defaultdict(list)
+    for fact in facts:
+        if fact["alarm_code"] != "未提供":
+            groups[fact["machine_no"], fact["alarm_type"], fact["alarm_code"]].append(fact)
+    patterns = []
+    for group in groups.values():
+        durations, gaps = [], []
+        last_end = None
+        ordered = sorted(group, key=lambda event: event["start_time"])
+        for item in ordered:
+            start = datetime.fromisoformat(item["start_time"])
+            if last_end and start > last_end:
+                gaps.append(int((start - last_end).total_seconds()))
+            last_end = None
+            if item["status"] == "closed" and item["remove_time"]:
+                last_end = datetime.fromisoformat(item["remove_time"])
+                if last_end >= start:
+                    durations.append(int((last_end - start).total_seconds()))
+        span = datetime.fromisoformat(ordered[-1]["start_time"]) - datetime.fromisoformat(ordered[0]["start_time"])
+        patterns.append(dict(evidence_ids=[item["id"] for item in ordered], incidents=len(group),
+                             first_to_last_start_minutes=span.total_seconds() / 60,
+                             unresolved=sum(item["status"] == "open" for item in group),
+                             closed_durations_seconds=durations, recurrence_gaps_seconds=gaps))
+    return patterns
+
+
 class AlarmAnalysisService:
     def __init__(self, settings: Settings, database: PostgresDatabase) -> None:
         self.settings = settings
@@ -27,7 +57,8 @@ class AlarmAnalysisService:
         facts = self._facts(incidents)
         if not self.settings.llm_enabled:
             raise RuntimeError("大模型告警分析未启用")
-        facts_content = json.dumps({"facts": facts}, ensure_ascii=False)
+        patterns = incident_patterns(facts)
+        facts_content = json.dumps({"facts": facts, "patterns": patterns}, ensure_ascii=False)
         if len(facts_content) > self.settings.llm_max_input_chars:
             raise AnalysisInputTooLarge("告警智能分析输入超过配置容量，请缩小告警范围后重试。")
         payload = {
@@ -51,6 +82,13 @@ class AlarmAnalysisService:
         result = json.loads(raw_content)
         self._normalize(result)
         self._validate(result, facts)
+        repeats = {frozenset(p["evidence_ids"]): p for p in patterns if p["incidents"] > 1}
+        for finding in result["findings"]:
+            if pattern := repeats.get(frozenset(finding["evidence_ids"])):
+                text = f'本批同类告警 {pattern["incidents"]} 次，未解除 {pattern["unresolved"]} 次。'
+                if gaps := pattern["recurrence_gaps_seconds"]:
+                    text += f'解除后最短 {min(gaps) / 60:g} 分钟再次出现。'
+                finding["analysis"] = text + finding["analysis"]
         result["facts"] = facts
         return result
 
@@ -181,3 +219,6 @@ class AlarmAnalysisService:
             AlarmAnalysis.model_validate({**result, "facts": facts})
         except ValidationError as exc:
             raise AnalysisOutputValidationError("告警分析字段格式错误") from exc
+        result["findings"].sort(key=lambda item: rank.get(item["severity"], 0), reverse=True)
+        result["actions"].sort(key=lambda item: int(item["priority"])
+                               if str(item["priority"]).isdecimal() else float("inf"))

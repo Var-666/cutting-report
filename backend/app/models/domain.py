@@ -185,6 +185,7 @@ class AnalysisResult:
     cached: bool = False
     brief: dict[str, Any] | None = None
     cache_note: str | None = None
+    display: dict[str, Any] | None = None
 
 
 @dataclass(slots=True)

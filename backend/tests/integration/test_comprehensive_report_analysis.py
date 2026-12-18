@@ -125,6 +125,11 @@ def test_custom_window_drives_comprehensive_rollups_trend_energy_and_anomalies(t
     for line in sources:
         assert (line, START, END) in calls
         assert (line, datetime(2025, 10, 1, tzinfo=ZONE), START) in calls
+    display = report["analysis"]["display"]
+    assert display["profile_id"] == "comprehensive_cutting"
+    assert {item["id"]: item["value"] for item in display["metric_cards"]} == {
+        "task_count": 2, "cut_length": 20, "work_time": 60, "issue_count": 2,
+    }
     assert report["issue_count"] == 2
     assert len(report["issues"]) == 1
     assert [[issue["device_id"] for issue in device["issues"]] for device in cards] == [["Cutter01"], ["Cutter02"]]
@@ -291,6 +296,11 @@ def test_production_layout_reconciles_welding_summary_trend_details_and_analysis
     template = ReportService(cut.settings).environment.get_template("production_comprehensive.html.j2")
     html = template.render(report=report, demo_mode=False, echarts_source="")
     assert html.count("AI 智能分析与建议") == 3
+    assert '<template id="report-email-summary">' in html
+    assert report["welding"][0]["analysis"]["display"]["scope"]["device_id"] == "welding"
+    assert [m["id"] for m in report["analysis"]["display"]["metric_cards"]] == [
+        "task_count", "cut_length", "job_count", "weld_length", "issue_count",
+    ]
     assert 'data-production-device="welding"' in html and "焊接作业明细" in html
     assert html.index("焊接长度同期对比") < html.index("焊接作业明细") < html.rindex("AI 智能分析与建议")
     assert "W102" in html and "流水号无效" in html

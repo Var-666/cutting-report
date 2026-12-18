@@ -95,7 +95,6 @@ watch([latest.data, latest.dataUpdatedAt], ([value]) => {
     :reading-latest="latest.isFetching.value"
     :ready="ready"
     :error="error"
-    :show-metrics="false"
     :action-label="analysis ? '重新分析' : '生成分析'"
     :empty-message="version ? (modelEnabled ? '正在等待首份成功分析，完成后自动展示。' : '点击生成分析，查看当前报表的生产概况与数据关注点。') : '当前条件下暂无可分析的焊接作业。'"
     @reload="generate(!!analysis)"

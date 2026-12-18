@@ -16,7 +16,7 @@
       [('alert','风险等级',attention_badge(severity_labels.get(analysis.overall_risk, analysis.overall_risk), analysis.overall_risk)),
        ('calendar','生成时间',generated_at)],
       [('报告编号',report_id)], demo_mode|default(false)) }}
-    {{ executive('告警分析结论', analysis.summary) }}
+    {{ executive('告警分析结论', analysis.summary|alarm_text) }}
     {% if closing_comparison is defined and closing_comparison is not none %}
     {{ render_closing_comparison(closing_comparison,
       [('incident_count','新增事件（条）','count'), ('critical_count','严重告警（条）','count'), ('high_count','高风险告警（条）','count')]) }}
@@ -36,10 +36,9 @@
     <section class="lp-analysis-group"><h2>关键发现</h2><div class="lp-analysis-body">
       {% for finding in analysis.findings %}
       <article class="lp-finding">
-        <h3>{{ attention_badge(severity_labels.get(finding.severity, finding.severity), finding.severity) }}<span>{{ finding.title }}</span></h3>
-        <p>{{ finding.analysis }}</p>
-        {% if finding.possible_causes %}<p>可能原因：{{ finding.possible_causes|join('；') }} · 置信度 {{ finding.confidence }}</p>{% endif %}
-        {% if finding.evidence_ids %}<p class="lp-references">依据 {{ finding.evidence_ids|join('、') }}</p>{% endif %}
+        <h3>{{ attention_badge(severity_labels.get(finding.severity, finding.severity), finding.severity) }}<span>{{ finding.title|alarm_text }}</span></h3>
+        <p>{{ finding.analysis|alarm_text }}</p>
+        {% if finding.possible_causes %}<p>可能原因：{{ finding.possible_causes|join('；')|alarm_text }} · 置信度 {{ finding.confidence }}</p>{% endif %}
       </article>
       {% endfor %}
     </div></section>
@@ -47,23 +46,28 @@
 
     {% if analysis.actions %}
     <section class="lp-analysis-group lp-actions"><h2>管理关注建议</h2><div class="lp-analysis-body">{% for action in analysis.actions %}
-      <article class="lp-finding"><h3>优先级 {{ action.priority }}</h3><p>{{ action.action }}</p>
-        {% if action.evidence_ids %}<p class="lp-references">依据 {{ action.evidence_ids|join('、') }}</p>{% endif %}
+      <article class="lp-finding"><h3>优先级 {{ action.priority }}</h3><p>{{ action.action|alarm_text }}</p>
       </article>
     {% endfor %}</div></section>
     {% endif %}
 
-    <section class="lp-analysis-group"><h2>数据证据 / 关联告警</h2><div class="lp-analysis-body">
+    {% if analysis.limitations %}
+    <section class="lp-analysis-group lp-quality"><h2>分析边界与待核实事项</h2><div class="lp-analysis-body">
+      <ul>{% for item in analysis.limitations %}<li>{{ item|alarm_text }}</li>{% endfor %}</ul>
+    </div></section>
+    {% endif %}
+  </section>
+  <section class="lp-sheet">
+    <section class="lp-analysis-group"><h2>告警明细</h2><div class="lp-analysis-body">
       <div class="table-wrap">
   <table>
     <thead>
       <tr>
-        <th style="width:7%">证据</th>
         <th style="width:12%">设备</th>
         <th style="width:9%">级别</th>
         <th style="width:10%">编码</th>
         <th style="width:13%">类别</th>
-        <th style="width:25%">描述</th>
+        <th style="width:32%">描述</th>
         <th style="width:14%">开始时间</th>
         <th style="width:10%">状态</th>
       </tr>
@@ -71,7 +75,6 @@
     <tbody>
       {% for fact in analysis.facts %}
       <tr>
-        <td>[{{ fact.id }}]</td>
         <td>{{ fact.machine_no }}</td>
         <td>{{ attention_badge(severity_labels.get(fact.severity, fact.severity), fact.severity) }}</td>
         <td>{{ fact.alarm_code }}</td>
@@ -85,11 +88,6 @@
   </table>
       </div>
     </div></section>
-    {% if analysis.limitations %}
-    <section class="lp-analysis-group lp-quality"><h2>分析边界与待核实事项</h2><div class="lp-analysis-body">
-      <ul>{% for item in analysis.limitations %}<li>{{ item }}</li>{% endfor %}</ul>
-    </div></section>
-    {% endif %}
   </section>
   <p class="lp-end">大模型结论仅用于辅助排查，安全处置以现场规程和授权人员判断为准。 · 报告结束<span>{{ report_id }}</span></p>
 </div>

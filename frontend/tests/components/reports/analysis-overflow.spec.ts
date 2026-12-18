@@ -15,7 +15,7 @@ const modelResult = {
   generated_at: null, cached: false,
 } satisfies Partial<Analysis>
 
-test('model text hides internal references and retains cutting values and evidence', async () => {
+test('model text hides internal references and retains cutting values without an evidence panel', async () => {
   const analysis = {
     ...modelResult, data_version: null,
     overview: 'Cutter01电耗 1,234.567 kWh [F001]。Cutter02电耗 12.345 kWh [F899]',
@@ -36,16 +36,15 @@ test('model text hides internal references and retains cutting values and eviden
   expect(wrapper.text()).not.toContain('内部分析边界')
   expect(wrapper.find('sup').exists()).toBe(false)
   expect(wrapper.find('.evidence-list article').exists()).toBe(false)
-  await wrapper.get('.analysis-evidence .n-collapse-item__header-main').trigger('click')
-  expect(wrapper.findAll('.evidence-list article')).toHaveLength(1)
-  expect(wrapper.text()).toContain('F001 · 实测电耗')
-  expect(wrapper.text()).toContain('来源：电表')
+  expect(wrapper.find('.n-collapse').exists()).toBe(false)
+  expect(wrapper.find('[aria-label="关键指标"]').exists()).toBe(false)
+  expect(wrapper.text()).not.toContain('来源：电表')
 })
 
 test('welding model text preserves thousandths and hides internal fact IDs', () => {
   const wrapper = mount(ReportAnalysis, {
     props: {
-      ready: true, loading: false, showMetrics: false,
+      ready: true, loading: false,
       weldingReport: {
         data_version: 'weld-v2', query: { start: '2026-08-18', end: '2026-08-20' }, today: null, daily: [],
         summary: emptyWeldingSummary,

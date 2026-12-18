@@ -225,6 +225,20 @@ def prepare_report(
             card["issues"].sort(key=lambda item: (len(item["reasons"]), item["time"] or start), reverse=True)
 
     issues.sort(key=lambda item: (len(item["reasons"]), item["time"] or start), reverse=True)
+    welding_summary = {
+        "length": sum(card["length"] for card in welding),
+        "hours": sum(card["hours"] for card in welding),
+        "parts": sum(card["parts"] for card in welding),
+        "waiting": (sum(card["waiting"] for card in welding)
+                    if welding and all(card["waiting"] is not None for card in welding) else None),
+    }
+
+    totals = {}
+    if cards:
+        totals.update(task_count=total_tasks, cut_length=total_cut, work_time=total_work)
+    if welding:
+        totals.update(job_count=sum(card["task_count"] for card in welding),
+                      weld_length=welding_summary["length"], working_hours=welding_summary["hours"])
     kwargs = {
         "business_window": window,
         "cache_filters": {"comprehensive": parameters["comprehensive_devices"]},
@@ -250,28 +264,37 @@ def prepare_report(
                 peak = max(range(len(trend)), key=trend.__getitem__)
                 if trend[peak] > 0:
                     values += f'，焊接长度最多的时段 {labels[peak]}，{trend[peak]:,.2f} 米'
+                own_totals = dict(job_count=device["task_count"], weld_length=device["length"], working_hours=device["hours"])
                 metric = "weld_length_m"
+                entries = [(job["end"], job["length"]) for job in device["jobs"]]
             else:
                 values = f'{device["cut"]:,.2f} 米，{device["task_count"]} 项，工时 {device["work_time"]:,.0f} 秒'
-                for channel, name in (("electricity", "电耗"), ("gas", "气耗")):
+                entries = [(task["end"], task["task"].cut_length) for task in device["tasks"]]
+                for channel, name in (("electricity", "电耗"), ("gas", "气耗")) if device["energy_connected"] else ():
                     coverage = device["energy"][channel + "_record_count"]
                     values += f'，{name}已匹配 {coverage}/{device["task_count"]} 项'
+                own_totals = dict(task_count=device["task_count"], cut_length=device["cut"], work_time=device["work_time"])
                 metric = "cut_length_m"
-            change = device["comparisons"][0]["changes"][metric]
+            day_length = sum((_nonnegative(value) for stamp, value in entries if 7 <= stamp.hour < 17), Decimal(0))
+            comparison = device["comparisons"][0]
+            night_length = Decimal(str(comparison["totals"][metric])) - day_length
+            values += f'，按结束时间白班 {day_length:,.2f} 米，夜班 {night_length:,.2f} 米'
+            change = comparison["changes"][metric]
             if change is not None:
-                values += f'，{device["comparisons"][0]["comparison_label"]}长度 {change}'
+                delta = comparison["comparable_totals"][metric] - comparison["previous_totals"][metric]
+                values += f'，{comparison["comparison_label"]}长度 {change}（{delta:+,.2f} 米）'
             fact = (device["name"], values)
             facts.append(fact)
             own_kwargs = {**kwargs, "cache_filters": {**kwargs["cache_filters"], "device": device["id"]}}
             own = analyze(lambda: analysis_service.analyze_comprehensive(
-                period, device["issues"], production_facts=[fact], production_version=data_version, **own_kwargs,
+                period, device["issues"], production_facts=[fact], totals=own_totals, production_version=data_version, **own_kwargs,
             ))
             device["analysis"] = report_analysis_payload(own, data_version=data_version)
         analysis = analyze(lambda: analysis_service.analyze_comprehensive(
-            period, issues, production_facts=facts, production_version=data_version, **kwargs,
+            period, issues, production_facts=facts, totals=totals, production_version=data_version, **kwargs,
         ))
     else:
-        analysis = analyze(lambda: analysis_service.analyze_comprehensive(period, issues, **kwargs),
+        analysis = analyze(lambda: analysis_service.analyze_comprehensive(period, issues, totals=totals, **kwargs),
                            cached=lambda: analysis_service.cached_analysis("workshop", period, **kwargs))
     ensure_active()
     generated_at = datetime.now(zone)
@@ -287,14 +310,6 @@ def prepare_report(
         {"name": name, "count": counts_by_device[key, name]}
         for key, name in dict.fromkeys(devices_in_report + list(counts_by_device))
     ]
-    welding_summary = {
-        "length": sum(card["length"] for card in welding),
-        "hours": sum(card["hours"] for card in welding),
-        "parts": sum(card["parts"] for card in welding),
-        "waiting": (sum(card["waiting"] for card in welding)
-                    if welding and all(card["waiting"] is not None for card in welding) else None),
-    }
-
     return PreparedReport(
         report={
             "meta": meta, "comprehensive": True, "window": window,

@@ -38,8 +38,11 @@ from app.core.report_deadline import ReportOperationTimeout, ensure_time_remaini
 from app.core.request_cancellation import SqlRequestCancelled
 
 from app.modules.reports.analysis.common import (
-    _fact, _plain_language, _table, generate_data_version, normalize_analysis_context,
+    _duration, _fact, _plain_language, _table, generate_data_version, normalize_analysis_context,
 )
+from app.modules.reports.analysis.display_contract import build_analysis_display
+from app.modules.reports.analysis.insights import comparison_insights
+from app.modules.reports.analysis.profiles import TOTALS, prepare_profile
 from app.modules.reports.analysis.leadership import build_context as build_leadership_context
 from app.modules.reports.analysis.workshop import build_context as build_workshop_context
 from app.modules.reports.analysis.equipment import build_context as build_equipment_context
@@ -291,7 +294,8 @@ class ReportAnalysisService:
             raise AnalysisUnavailableError(
                 "大模型智能分析未启用，请先完成配置。"
             )
-        context['scope'].update(device_id=self.settings.device_id, line_name=self.settings.device_name)
+        context["scope"].setdefault("device_id", self.settings.device_id)
+        context["scope"].setdefault("line_name", self.settings.device_name)
         ongoing_notice = '当前统计周期尚未结束（包含今日实时数据），与上一完整周期的任务量对比仅作进度参考，不代表全天最终产出下降。'
         quality = [item for item in context['data_quality'] if item != ongoing_notice]
         now = datetime.now(self.timezone)
@@ -299,7 +303,10 @@ class ReportAnalysisService:
         if (now < ongoing_until if ongoing_until is not None
                 else context['scope']['period_start'] <= today <= context['scope']['period_end']):
             quality.append(ongoing_notice)
+            context["scope"]["ongoing"] = True
         context['data_quality'] = quality
+        comparison_insights(context)
+        prepare_profile(report_type, context)
         for references in context['_references'].values():
             for reference in references:
                 reference.setdefault("device_id", self.settings.device_id)
@@ -389,6 +396,7 @@ class ReportAnalysisService:
 
             result.facts = primitive_context.get("facts", [])
             _present_analysis(result)
+            result.display = build_analysis_display(result, report_type=report_type, context=context)
             result.data_version = data_version
             result.generated_at = datetime.now(self.timezone).isoformat(timespec="seconds")
             result.cached = False
@@ -497,7 +505,7 @@ class ReportAnalysisService:
     def analyze_comprehensive(
         self, report_date: str, issues: list[dict], *, business_window: Window,
         cache_filters: dict, production_facts: list[tuple[str, str]] | None = None,
-        production_version: str | None = None,
+        production_version: str | None = None, totals: dict | None = None,
         _reuse_key: str | None = None,
     ) -> AnalysisResult:
         scope = period_scope("workshop", report_date)
@@ -506,6 +514,8 @@ class ReportAnalysisService:
                      brief_style="production_columns" if production_facts is not None else "diagnostic",
                      window_start=business_window[0].isoformat(), window_end=business_window[1].isoformat(),
                      comprehensive_device_ids=[line["id"] for line in lines])
+        scope.update(device_id=cache_filters.get("device", self.settings.device_id), line_name=(
+            production_facts[0][0] if cache_filters.get("device") and production_facts else "生产综合报表"))
         counts = Counter(reason for issue in issues for reason in issue["reasons"])
         devices = Counter(issue["device"] for issue in issues)
         breakdown = "，".join(f"{reason} {count} 项" for reason, count in counts.items())
@@ -526,7 +536,7 @@ class ReportAnalysisService:
         ]
         candidate_id = "C_task_quality"
         context = {
-            "scope": scope, "facts": facts,
+            "scope": scope, "facts": facts, "metric_values": {"F020": len(issues)},
             "candidates": [{
                 "id": candidate_id, "category": "data_quality", "title": "本期异常任务",
                 "required": True, "priority": 4, "evidence_ids": [fact["id"] for fact in facts],
@@ -544,6 +554,18 @@ class ReportAnalysisService:
             "_references": {candidate_id: references} if issues else {},
             "data_quality": ["这些是待核查的任务记录，缺少停机、延误时长和现场故障原因的数据。"],
         }
+        for key, metric in TOTALS:
+            if not totals or metric.id not in totals:
+                continue
+            value = totals[metric.id]
+            context["metric_values"][key] = value
+            if metric.id == "work_time":
+                label = _duration(value)
+            elif metric.aggregation == "count":
+                label = f"{value} {metric.unit}"
+            else:
+                label = f"{value:,.2f} {metric.unit}"
+            facts.append(_fact(key, metric.label, label, "本期综合报表汇总"))
         if production_facts:
             figures = [_fact(f"F{100 + index}", name, value, "本期报表汇总")
                        for index, (name, value) in enumerate(production_facts)]
@@ -587,6 +609,7 @@ class ReportAnalysisService:
             _require_current_data_version(expected_data_version, source_data_version)
         context = build_equipment_context(
             report_date, records,
+            energy_connected=self.settings.energy_connected or energy_data_mode in {"metered", "partial", "mock"},
             energy_data_mode=energy_data_mode,
             energy_units=energy_units,
             energy_notice=energy_notice,

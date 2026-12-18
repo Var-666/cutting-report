@@ -54,3 +54,15 @@ def test_alarm_rules_determine_risk_and_normalize_limitations(state_database, mo
         invalid = {**result, "limitations": {"note": "无法确定的结构"}}
         with pytest.raises(ValueError, match="告警分析边界格式错误"):
             AlarmAnalysisService._validate(invalid, result["facts"])
+
+
+def test_alarm_display_orders_risk_and_priority_without_losing_evidence():
+    records = [{**incident(), "severity": level} for level in ("warning", "critical", "high")]
+    facts = AlarmAnalysisService._facts(records)
+    reply = dict(summary="请先处理高风险告警。[E002]", limitations=[],
+                 findings=[dict(title="设备告警", analysis="核查设备", possible_causes=[], confidence=0.9,
+                                evidence_ids=[fact["id"]]) for fact in facts],
+                 actions=[dict(priority=p, action="按规程处理", evidence_ids=["E002"]) for p in ("3", 1, 2)])
+    AlarmAnalysisService._validate(reply, facts)
+    assert [f["evidence_ids"] for f in reply["findings"]] == [["E002"], ["E003"], ["E001"]]
+    assert [a["priority"] for a in reply["actions"]] == [1, 2, "3"]

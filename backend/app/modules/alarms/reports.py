@@ -37,6 +37,10 @@ def alarm_report_error_message(error: str | None) -> str | None:
     return ALARM_REPORT_FAILED
 
 
+def _alarm_text(value: str) -> str:
+    return re.sub(r"\s*(?:(?:根据|依据)\s*\[?E\d{3,}\]?\s*[，,]|（依据\s*\[E\d+\](?:、\[E\d+\])*）|\[E\d+\])", "", value).strip()
+
+
 class AlarmReportService:
     def __init__(self, settings: Settings, pdf_service: PdfService) -> None:
         self.settings = settings
@@ -46,6 +50,7 @@ class AlarmReportService:
             loader=FileSystemLoader(template_dir),
             autoescape=select_autoescape(["html", "xml", "j2"]),
         )
+        self.environment.filters["alarm_text"] = _alarm_text
 
     def render(
         self,

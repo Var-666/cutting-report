@@ -5,6 +5,7 @@ from decimal import Decimal
 
 from app.models.domain import EquipmentRecord
 from app.modules.reports.analysis.brief import add_candidates
+from app.modules.reports.analysis.insights import task_insights, energy_insights
 from app.modules.reports.analysis.common import (
     _change,
     _change_label,
@@ -14,6 +15,8 @@ from app.modules.reports.analysis.common import (
     _project_distribution,
     _table,
     _work_time_outliers,
+    task_period_totals,
+    task_comparisons,
 )
 
 
@@ -93,6 +96,7 @@ def build_context(
     report_date: str,
     records: list[EquipmentRecord],
     *,
+    energy_connected: bool = True,
     energy_data_mode: str = "unavailable",
     energy_units: dict[str, str] | None = None,
     energy_notice: str = "",
@@ -102,7 +106,10 @@ def build_context(
     year_ago_records: list[EquipmentRecord] | None = None,
     year_ago_date: str | None = None,
 ) -> dict:
-    total_work = sum((row.work_time or Decimal("0") for row in records), Decimal("0"))
+    current = task_period_totals(records)
+    previous = task_period_totals(comparison_records) if comparison_records is not None else None
+    total_work = current["work_time_seconds"]
+    total_cut = current["cut_length_m"]
     total_gas = sum((row.gas_consumption or Decimal("0") for row in records), Decimal("0"))
     total_electricity = sum((row.electricity_consumption or Decimal("0") for row in records), Decimal("0"))
     units = energy_units or ({"gas": "Nm³", "electricity": "kWh"} if energy_data_mode == "mock" else {"gas": "单位待确认", "electricity": "单位待确认"})
@@ -135,8 +142,9 @@ def build_context(
         return f"{_number(total)} {unit}"
     projects = _project_distribution(records)
     anomalies = _work_time_outliers(records)
-    previous_count = len(comparison_records) if comparison_records is not None else None
-    task_change = _change(len(records), previous_count) if previous_count is not None else None
+    comparison = task_comparisons(current, previous)
+    previous_count = previous["task_count"] if previous else None
+    task_change = comparison["task_change_percent"]
     year_ago_count = len(year_ago_records) if year_ago_records is not None else None
     year_change = _change(len(records), year_ago_count) if year_ago_count is not None else None
     quality_statuses = sampling_issue_statuses | {"overlap", "invalid_interval", "unconfigured", "unmapped"}
@@ -226,7 +234,15 @@ def build_context(
         _fact('F013', '切割时间较长的任务', f'{len(anomalies)} 项切割时间较长',
               f'按本期切割时间分布筛选；最多展示 5 项：{anomaly_details}'),
     ]
+    has_length = any(r.cut_length is not None for r in records)
+    if has_length and (not energy_connected or not (gas_count or electric_count)):
+        facts.append(_fact("F015", "切割长度", f"{_number(total_cut)} 米", "本期有长度记录的设备任务"))
     context = {
+        "energy_connected": energy_connected,
+        "energy_units": units,
+        "metric_values": {"F001": len(records), "F002": total_work,
+                          "F003": total_gas if gas_count else None, "F004": total_electricity if electric_count else None,
+                          "F015": total_cut if has_length else None},
         "facts": facts,
         "report_date": report_date,
         "tables": [
@@ -247,7 +263,7 @@ def build_context(
         },
         "comparisons": {
             "comparison_date": comparison_date,
-            "task_change_percent": round(task_change, 1) if task_change is not None else None,
+            **comparison,
             "year_ago_date": year_ago_date,
             "task_yoy_percent": round(year_change, 1) if year_change is not None else None,
         },
@@ -260,4 +276,7 @@ def build_context(
         )[:10],
         "anomalies": anomalies,
     }
-    return add_candidates(context, 'equipment', records)
+    add_candidates(context, 'equipment', records)
+    if energy_connected:
+        energy_insights(context, records)
+    return task_insights(context, records, comparison_records)

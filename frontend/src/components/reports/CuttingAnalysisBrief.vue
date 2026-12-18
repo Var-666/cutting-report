@@ -1,256 +1,160 @@
 <script setup lang="ts">
-import { formatSeconds as duration } from '@/utils/dateDisplay'
-import { reportAsyncError } from '@/api/browserObservations.ts'
-
-import type { AnalysisBrief, AnalysisFact, BriefFinding, BusinessReference, LeadershipPeriodRecord, LeadershipReport } from '@/api/generated/types.gen'
-import { computed, shallowRef, watch } from 'vue'
-import { useRouter } from 'vue-router'
-import { NButton, NCollapse, NCollapseItem, NModal } from 'naive-ui'
+import type { AnalysisBrief, AnalysisDisplay } from '@/api/generated/types.gen'
+import { computed } from 'vue'
 import AppIcon from '@/components/common/AppIcon.vue'
-import AppReportTable from '@/components/common/AppReportTable.vue'
-import MetricSparkline from '@/components/common/MetricSparkline.vue'
-import { getDeviceId } from '@/api/deviceContext.ts'
-import { analysisTaskLocation, analysisReferenceLabel, stripAnalysisFactIds } from '@/utils/analysisReferences.ts'
+import { stripAnalysisFactIds } from '@/utils/analysisReferences.ts'
 
 const props = defineProps<{
-  brief: AnalysisBrief
-  facts: AnalysisFact[]
-  generatedAt?: string | null
-  leadershipReport?: LeadershipReport | null
+  brief?: AnalysisBrief | null
+  display?: AnalysisDisplay | null
 }>()
-const router = useRouter()
+const content = computed(() => props.display ?? props.brief)
+const scope = computed(() => content.value?.scope)
 const briefPeriod = computed(() => {
-  const { period_start, period_end } = props.brief.scope
+  const window = props.display?.scope
+  if (window?.window_start && window.window_end) {
+    return [window.window_start, window.window_end].map(time => time.slice(0, 16).replace('T', ' ')).join(' 至 ')
+  }
+  if (!scope.value) return ''
+  const { period_start, period_end } = scope.value
   return period_start === period_end ? period_start : `${period_start} 至 ${period_end}`
 })
-const selected = shallowRef<BriefFinding | null>(null)
-const referencePage = shallowRef(1)
-const visibleReferences = computed(() => selected.value?.references.slice((referencePage.value - 1) * 10, referencePage.value * 10) || [])
-const taskCount = computed(() => selected.value?.references.filter(reference => reference.kind === 'task').length || 0)
-watch(selected, () => { referencePage.value = 1 })
-watch(() => props.brief, () => { selected.value = null })
+const periodNotice = computed(() => props.display?.scope.ongoing || props.display?.notices.includes('周期未结束')
+  || (!props.display && props.brief?.data_quality.some(item => item.includes('当前统计周期尚未结束'))))
 
-const lengthFormat = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
-const leadershipMetrics = {
-  F001: { field: 'task_count', icon: 'tasks' },
-  F002: { field: 'cut_length_m', icon: 'ruler' },
-  F003: { field: 'work_time_seconds', icon: 'clock' },
-  F007: { field: 'groove_length_m', icon: 'ruler' },
-} as const
-const reportMetricIcons = {
-  workshop: { F001: 'tasks', F002: 'ruler', F003: 'clock', F004: 'check' },
-  equipment: { F001: 'tasks', F002: 'clock', F003: 'wind', F004: 'zap' },
-  profile_cutting: {},
-} satisfies Record<string, Record<string, string>>
-
-function metricNote(field: keyof LeadershipPeriodRecord, report: LeadershipReport, sampleDays: number) {
-  const current = report.current_month_total
-  if (field === 'work_time_seconds' && sampleDays) return { label: '有记录日均', value: duration(current.work_time_seconds / sampleDays) }
-  if (field === 'groove_length_m' && sampleDays) return { label: '有记录日均', value: `${lengthFormat.format(current.groove_length_m / sampleDays)} 米` }
-  if (field !== 'task_count' && field !== 'cut_length_m') return null
-  const scope = props.brief.scope
-  const previous = scope.comparison_start === report.comparison_start && scope.comparison_end === report.comparison_end
-    ? report.comparison_total : null
-  if (!scope.comparison_start || !previous || previous[field] <= 0) return null
-  const change = (current[field] / previous[field] - 1) * 100
-  return {
-    label: scope.period_mode === 'month' ? '较上月' : '较对比周期',
-    value: `${change > 0 ? '+' : ''}${change.toFixed(1)}%`,
-    direction: change < 0 ? 'down' : change > 0 ? 'up' : '',
+const categories = computed(() => {
+  switch (props.display?.profile_id ?? scope.value?.report_type) {
+    case 'cutting_workshop':
+    case 'workshop': return ['本期任务量与周期对比', '确认状态']
+    case 'cutting_leadership':
+    case 'leadership': return ['生产规模与周期对比', '生产分布']
+    case 'cutting_energy': return ['本期任务量与周期对比', '能耗记录']
+    case 'welding': return ['焊接生产特点', '作业记录']
+    case 'profile_cutting': return ['套料与完工情况', '设备运行与异常']
+    default: return ['本期任务量与周期对比', '切割作业情况']
   }
-}
-
-const factById = computed(() => new Map(props.facts.map(fact => [fact.id, fact])))
-const metrics = computed(() => {
-  const kind = props.brief.scope.report_type
-  const isLeadership = kind === 'leadership'
-  const primary = Object.keys(isLeadership ? leadershipMetrics : reportMetricIcons[kind])
-  const ids = primary.some(id => factById.value.has(id)) ? primary : props.brief.key_metric_ids
-  const report = isLeadership ? props.leadershipReport : null
-  const rows = report ? [...report.daily_records].sort((a, b) => a.period_start.localeCompare(b.period_start)) : []
-  const sampleDays = rows.filter(row => row.task_count > 0).length
-  const icons: Partial<Record<string, string>> = isLeadership ? {} : reportMetricIcons[kind]
-  return ids.flatMap(id => {
-    const fact = factById.value.get(id)
-    if (!fact) return []
-    const definition = isLeadership ? leadershipMetrics[id as keyof typeof leadershipMetrics] : undefined
-    const note = report && definition ? metricNote(definition.field, report, sampleDays) : null
-    const values = definition ? rows.map(row => row[definition.field]) : []
-    const value = String(fact.value ?? '—')
-    const parts = /^([\d,.]+)\s+(\S+)$/.exec(value.trim())
-    return [{ id, label: fact.label, value: parts?.[1] ?? value, unit: parts?.[2], icon: definition?.icon ?? icons[id] ?? 'chart', values, note }]
-  })
 })
-const summaryLines = computed(() => stripAnalysisFactIds(props.brief.summary).split(/\n+/).map(line => line.trim()).filter(Boolean))
-const periodNotice = computed(() => props.brief.data_quality.find(item => item.includes('当前统计周期尚未结束')))
-const findingStyles: Partial<Record<string, { label: string; icon: string; tone: string }>> = {
-  C_comparison: { label: '生产规模变化', icon: 'trend', tone: 'info' },
-  C_project: { label: '工程任务分布', icon: 'grid', tone: 'info' },
-  C_project_missing: { label: '工程信息缺口', icon: 'alert', tone: 'warning' },
-  C_confirmation: { label: '确认状态', icon: 'tasks', tone: 'warning' },
-  C_energy_quality: { label: '能耗记录', icon: 'zap', tone: 'warning' },
-  C_task_quality: { label: '任务数据核查', icon: 'alert', tone: 'warning' },
-}
-const findings = computed(() => props.brief.findings.map(finding => {
-  const appearance = findingStyles[finding.candidate_id]
-  const decline = props.brief.scope.report_type === 'leadership' && finding.candidate_id === 'C_comparison'
-    && String(factById.value.get('F004')?.value ?? '').startsWith('下降')
-  return {
-    finding,
-    appearance,
-    tone: decline ? 'brief-tone-error' : appearance?.tone === 'warning' ? 'brief-tone-warning' : '',
-    decline,
-  }
-}))
-const linkedFindings = computed(() => findings.value.filter(item => item.finding.references.length))
-const recordCount = computed(() => new Set(linkedFindings.value.flatMap(({ finding }) =>
-  finding.references.map(reference => `${reference.kind}:${reference.id}`))).size)
-const evidenceRows = computed(() => linkedFindings.value.map(({ finding }) => {
-  const first = finding.references.at(0)
-  const project = finding.references.length === 1 && first?.kind === 'project'
-    ? props.leadershipReport?.project_distribution.find(row => row.project_name === first.id) : undefined
-  const tasks = finding.references.filter(reference => reference.kind === 'task').length
-  return {
-    finding,
-    label: [...new Set(finding.references.slice(0, 3).map(analysisReferenceLabel))].join('；')
-      + (finding.reference_count > 3 ? ' 等' : ''),
-    count: project ? `${project.task_count} 项` : tasks ? `${tasks} 项` : '—',
-    totals: project ? `切割长度 ${lengthFormat.format(project.cut_length_m)} 米 · 切割时长 ${duration(project.work_time_seconds)}` : '—',
-    detail: stripAnalysisFactIds(finding.title),
-  }
-}))
-const selectedProject = computed(() => selected.value?.references.length === 1
-  && selected.value.references[0]?.kind === 'project'
-  ? evidenceRows.value.find(row => row.finding === selected.value) : undefined)
-const evidenceColumns = [
-  { key: 'c0', title: '关联对象', align: 'left', ellipsis: false },
-  { key: 'c1', title: '关联记录', align: 'left', ellipsis: false },
-  { key: 'c2', title: '任务数', align: 'right' },
-  { key: 'c3', title: '关键数据', align: 'left' },
-  { key: 'c4', title: '说明', align: 'left' },
-] as const
-const referenceColumns = [
-  { key: 'c0', title: '记录编号', align: 'left' },
-  { key: 'production_date', title: '生产日期', align: 'left' },
-  { key: 'project_code', title: '工程号', align: 'left' },
-  { key: 'program_no', title: '程序号', align: 'left' },
-  { key: 'confirmation', title: '工人确认', align: 'left' },
-  { key: 'energy_status', title: '能耗记录状态', align: 'left' },
-  { key: 'c6', title: '操作', align: 'center', ellipsis: false },
-] as const
 
-function canOpen(reference: BusinessReference) {
-  return Boolean(analysisTaskLocation(reference, getDeviceId()))
-}
+const periodText = computed(() => {
+  if (periodNotice.value) return '当前统计周期尚未结束，与上一完整周期的对比仅供参考，不代表最终产出变化。'
+  const { comparison_start: start, comparison_end: end } = scope.value ?? {}
+  if (start && end) return `本期与 ${start === end ? start : start + ' 至 ' + end} 的生产记录对比。`
+  return '本期没有可比周期，仅分析所选时段内的生产记录。'
+})
 
-function openTask(reference: BusinessReference) {
-  const location = analysisTaskLocation(reference, getDeviceId())
-  if (!location) return
-  selected.value = null
-  router.push(location).catch(reportAsyncError)
-}
+const comparisonText = computed(() => {
+  const display = props.display
+  if (!display) return ''
+  if (display.production_comparison) return display.production_comparison
+  // Older snapshots only retained some of the changes. Never infer a baseline from a rounded rate.
+  if (!display.profile_id.startsWith('cutting_') || !display.findings.length) return ''
+  return ['task_count', 'cut_length', 'work_time'].flatMap(id => {
+    const metric = display.metric_cards.find(item => item.id === id)
+    if (!metric) return []
+    const change = metric.trend == null || periodNotice.value ? ''
+      : metric.trend === 0 ? '，与上期持平'
+        : `，较上期${metric.trend > 0 ? '增加' : '减少'} ${Math.abs(metric.trend).toFixed(1)}%`
+    return [`${metric.label} ${metric.display_value}${change}。`]
+  }).join('\n')
+})
+
+const columns = computed(() => {
+  const report = content.value
+  if (!report || (!report.findings.length && !comparisonText.value)) return []
+  if (props.display?.schema_version === 'analysis-display-v3') {
+    const display = props.display
+    const cards = display.findings.map(finding => ({
+      label: stripAnalysisFactIds(finding.title),
+      lines: [stripAnalysisFactIds(finding.detail)].filter(Boolean),
+      warning: finding.attention,
+    }))
+    const production = display.findings.findIndex(item => ['C_production', 'C_comparison'].includes(item.candidate_id))
+    if (comparisonText.value) {
+      if (production !== -1) cards[production].lines.unshift(comparisonText.value)
+      else if (cards.length < 3) cards.unshift({ label: categories.value[0], lines: [comparisonText.value], warning: false })
+      else cards[0].lines.unshift(comparisonText.value)
+    }
+    if (cards.length < 2 && display.summary && display.summary !== display.headline) {
+      cards.push({ label: '对生产的影响', lines: [display.summary], warning: false })
+    }
+    if (cards.length < 3) cards.push({ label: '统计范围', lines: [periodText.value], warning: Boolean(periodNotice.value) })
+    return cards.map((card, index) => ({ ...card, icon: ['activity', 'tasks', 'calendar'][index] }))
+  }
+  const [first, second] = categories.value
+  const primary = { label: first, icon: 'activity', lines: [] as string[], warning: false }
+  const focus = { label: second, icon: 'tasks', lines: [] as string[], warning: false }
+  if (comparisonText.value) primary.lines.push(comparisonText.value)
+  for (const finding of report.findings) {
+    const production = ['C_production', 'C_comparison', 'production'].includes(finding.candidate_id)
+    const card = production ? primary : focus
+    if (('attention' in finding && finding.attention)
+        || ['C_confirmation', 'C_energy_quality', 'C_project_missing', 'C_task_quality'].includes(finding.candidate_id)) card.warning = true
+    const title = stripAnalysisFactIds(finding.title)
+    const detail = stripAnalysisFactIds(finding.detail)
+    const hasCaption = (production && comparisonText.value)
+      || (detail && props.display && ['C_confirmation', 'production', 'quality'].includes(finding.candidate_id))
+    if (title && !hasCaption && !report.headline.includes(title) && title !== card.label && title !== detail) {
+      card.lines.push(title)
+    }
+    if (detail && detail !== report.headline && !card.lines.includes(detail)) card.lines.push(detail)
+  }
+  const metrics = props.display?.metric_cards ?? []
+  const notices = props.display?.notices.filter(item => item !== '周期未结束') ?? []
+  if (scope.value?.report_type === 'workshop' && !focus.lines.length) {
+    const rate = metrics.find(metric => metric.id === 'confirmation_rate')?.value
+    if (rate === 100) focus.lines.push('本期任务已全部确认，工时已归属到人。')
+  }
+  if (!primary.lines.length && report.summary) primary.lines.push(stripAnalysisFactIds(report.summary))
+  if (!focus.lines.length && !notices.length && report.summary && !comparisonText.value && !primary.lines.includes(report.summary)) {
+    focus.lines.push(stripAnalysisFactIds(report.summary))
+  }
+  focus.lines.push(...notices)
+  if (!primary.lines.length) primary.lines.push('当前记录不足以判断任务量的变化。')
+  if (!focus.lines.length) focus.lines.push('本期分析未列出其他需要跟进的事项。')
+  return [primary, focus, { label: '周期说明', icon: 'calendar', lines: [periodText.value], warning: periodNotice.value }]
+})
 </script>
 
 <template>
-  <div class="cutting-brief">
+  <div v-if="content" class="cutting-brief">
     <section class="brief-conclusion" aria-label="分析结论">
-      <p class="brief-period">{{ brief.scope.line_name }} · {{ briefPeriod }}</p>
-      <h3>{{ stripAnalysisFactIds(brief.headline) }}</h3>
-      <ul class="brief-summary">
-        <li v-for="(line, index) in summaryLines" :key="index">{{ line }}</li>
-      </ul>
+      <p class="brief-period">{{ scope?.line_name }} · {{ briefPeriod }}
+        <template v-if="!columns.length || display?.schema_version === 'analysis-display-v3'">
+          <span v-for="notice in display?.notices" :key="notice" class="brief-notice">{{ notice }}</span>
+        </template>
+      </p>
+      <h3>{{ stripAnalysisFactIds(content.headline) }}</h3>
+      <p v-if="content.summary && content.summary !== content.headline && (!display || !columns.length)" class="brief-summary">
+        {{ stripAnalysisFactIds(content.summary) }}
+      </p>
     </section>
 
-    <dl v-if="metrics.length" class="brief-metrics" aria-label="关键指标">
-      <div v-for="metric in metrics" :key="metric.id" class="brief-metric">
-        <span class="brief-metric-icon"><AppIcon :name="metric.icon" :size="24" tone="current" /></span>
-        <dt>{{ metric.label }}</dt>
-        <dd>{{ metric.value }}<small v-if="metric.unit">{{ metric.unit }}</small></dd>
-        <div v-if="metric.note || metric.values.length > 1" class="brief-metric-foot">
-          <span v-if="metric.note" class="brief-metric-note">
-            {{ metric.note.label }}
-            <strong :class="metric.note.direction">{{ metric.note.value }}</strong>
-          </span>
-          <MetricSparkline v-if="metric.values.length > 1" class="brief-sparkline" :class="{ 'brief-sparkline--groove': metric.id === 'F007' }"
-            :values="metric.values" :label="`${metric.label}每日趋势`" :variant="metric.id === 'F001' ? 'bar' : 'line'" />
-        </div>
-      </div>
-    </dl>
-
-    <section v-if="findings.length || periodNotice" aria-label="关键发现">
+    <section v-if="columns.length" aria-label="关键发现">
       <h3 class="brief-section-title">关键发现</h3>
       <div class="brief-findings">
-        <article v-for="{ finding, appearance, tone, decline } in findings" :key="finding.candidate_id"
-          class="brief-finding" :class="tone">
+        <article v-for="card in columns" :key="card.label" class="brief-finding" :class="{ 'brief-tone-warning': card.warning }">
           <header class="brief-card-heading">
-            <AppIcon :name="appearance?.icon || 'activity'" :size="22" tone="current" />
-            <h4>{{ appearance?.label || stripAnalysisFactIds(finding.title) }}</h4>
-            <span v-if="decline" class="brief-status">任务数下降</span>
+            <AppIcon :name="card.icon" :size="22" tone="current" />
+            <h4>{{ card.label }}</h4>
+            <span v-if="card.icon === 'calendar' && periodNotice && display?.schema_version !== 'analysis-display-v3'" class="brief-status">周期未结束</span>
           </header>
-          <p v-if="appearance" class="brief-finding-title">{{ stripAnalysisFactIds(finding.title) }}</p>
-          <p class="brief-card-copy">{{ stripAnalysisFactIds(finding.detail) }}</p>
-        </article>
-        <article v-if="periodNotice" class="brief-finding brief-tone-warning">
-          <header class="brief-card-heading">
-            <AppIcon name="calendar" :size="22" tone="current" />
-            <h4>周期说明</h4>
-            <span class="brief-status">周期未结束</span>
-          </header>
-          <p class="brief-card-copy">{{ periodNotice }}</p>
+          <p v-for="line in card.lines" :key="line" class="brief-card-copy">{{ line }}</p>
         </article>
       </div>
     </section>
 
-    <section v-if="brief.actions.length" aria-label="建议跟进">
+    <section v-if="content.actions.length" aria-label="建议跟进">
       <h3 class="brief-section-title">建议跟进</h3>
       <div class="brief-followup">
-        <article v-for="(action, index) in brief.actions" :key="`${action.candidate_id}:${index}`" class="brief-action">
+        <article v-for="(action, index) in content.actions" :key="index" class="brief-action">
           <span class="brief-action-icon"><AppIcon name="check" :size="23" tone="current" /></span>
-          <div><h4>{{ stripAnalysisFactIds(action.title) }}</h4><p class="brief-card-copy">{{ stripAnalysisFactIds(action.detail) }}</p></div>
+          <div>
+            <h4>{{ stripAnalysisFactIds(action.title) }}</h4>
+            <p v-if="action.detail !== action.title" class="brief-card-copy">{{ stripAnalysisFactIds(action.detail) }}</p>
+          </div>
         </article>
       </div>
     </section>
-
-    <NCollapse class="brief-evidence">
-      <NCollapseItem v-if="evidenceRows.length" name="records">
-        <template #header>
-          <span class="brief-evidence-title"><AppIcon name="database" :size="17" />分析依据 / 关联记录 <span>（{{ recordCount }} 项）</span></span>
-        </template>
-        <AppReportTable :columns="evidenceColumns" :items="evidenceRows" :paginate="false"
-          :row-key="row => row.finding.candidate_id" aria-label="分析关联记录">
-          <template #c0="{ row }">{{ row.label }}</template>
-          <template #c1="{ row }"><NButton text type="info" @click="selected = row.finding">查看记录（{{ row.finding.reference_count }} 项）</NButton></template>
-          <template #c2="{ row }">{{ row.count }}</template>
-          <template #c3="{ row }">{{ row.totals }}</template>
-          <template #c4="{ row }">{{ row.detail }}</template>
-        </AppReportTable>
-      </NCollapseItem>
-      <NCollapseItem :title="evidenceRows.length ? '模型输入与数据说明' : '分析依据'" name="evidence">
-        <p class="brief-card-copy">统计周期：{{ briefPeriod }}</p>
-        <p v-if="brief.scope.comparison_start" class="brief-card-copy">比较周期：{{ brief.scope.comparison_start }} 至 {{ brief.scope.comparison_end }}</p>
-        <ul class="brief-quality"><li v-for="item in brief.data_quality" :key="item">{{ item }}</li></ul>
-        <dl class="brief-facts">
-          <div v-for="fact in facts" :key="fact.id || fact.label"><dt>{{ fact.label }} · {{ fact.value }}</dt><dd>{{ fact.source }}</dd></div>
-        </dl>
-      </NCollapseItem>
-    </NCollapse>
-
-    <NModal :show="Boolean(selected)" preset="card" title="关联业务记录" class="brief-record-modal"
-      style="width:min(1100px, var(--overlay-width-limit))" @update:show="shown => { if (!shown) selected = null }">
-      <template v-if="selected">
-        <p class="brief-card-copy">分析时记录，共 {{ selected.reference_count }} 项关联<span v-if="taskCount">，其中任务 {{ taskCount }} 项</span>。生成时间：{{ generatedAt || '--' }}。</p>
-        <div v-if="selectedProject" class="brief-project-record">
-          <strong>{{ selectedProject.label }}</strong>
-          <p class="brief-card-copy">{{ stripAnalysisFactIds(selected.detail) }}</p>
-          <p v-if="selectedProject.totals !== '—'" class="brief-card-copy">任务数 {{ selectedProject.count }} · {{ selectedProject.totals }}</p>
-        </div>
-        <AppReportTable v-else :columns="referenceColumns" :items="visibleReferences" :total="selected.references.length" :page="referencePage"
-          @page="referencePage = $event" :row-key="row => `${row.kind}:${row.id}`" :page-size="10">
-          <template #c0="{ row }"><span :title="[row.id, row.device_id, row.production_date].filter(Boolean).join(' · ')">{{ row.id }}</span></template>
-          <template #c6="{ row }"><NButton v-if="canOpen(row)" text type="primary" @click="openTask(row)">查看当前任务</NButton><span v-else>—</span></template>
-        </AppReportTable>
-      </template>
-    </NModal>
   </div>
 </template>
 
@@ -261,10 +165,10 @@ function openTask(reference: BusinessReference) {
   display:grid; gap:var(--space-4); padding:var(--space-3) var(--inset-compact) var(--space-4); min-width:0;
   color:var(--text-color-1); font-size:var(--font-body); overflow-wrap:anywhere;
 }
-.brief-conclusion,.brief-metric,.brief-finding,.brief-action,.brief-evidence {
+.brief-conclusion,.brief-finding,.brief-action {
   min-width:0; border-radius:var(--report-panel-radius);
 }
-.brief-metric,.brief-finding,.brief-action,.brief-evidence { background:var(--analysis-surface); }
+.brief-finding,.brief-action { background:var(--analysis-surface); }
 .brief-conclusion { padding:var(--space-4); background:var(--analysis-summary-bg); }
 .brief-period { margin:0 0 7px; color:var(--text-color-2); font-size:var(--font-auxiliary); }
 .brief-conclusion h3,.brief-section-title { position:relative; margin:0; padding-left:var(--space-3); font-weight:700; }
@@ -273,31 +177,17 @@ function openTask(reference: BusinessReference) {
   content:''; position:absolute; inset-block:.15em; left:0; width:var(--analysis-heading-accent); border-radius:3px; background:var(--brief-accent);
 }
 .brief-summary { margin:var(--space-2) 0 0; padding-left:var(--space-6); line-height:1.65; }
-.brief-summary li::marker { color:var(--brief-accent); }
-.brief-metrics { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%,170px),1fr)); gap:var(--space-3); margin:0; }
-.brief-metric { display:grid; grid-template-columns:var(--brief-icon-size) minmax(0,1fr); column-gap:var(--space-3); align-content:start; padding:var(--inset-compact) var(--space-3); }
-.brief-metric-icon,.brief-action-icon {
+.brief-notice { display:inline-block; margin-left:var(--space-3); font-weight:600; color:var(--text-color-1); }
+.brief-action-icon {
   display:grid; place-items:center; width:var(--brief-icon-size); height:var(--brief-icon-size);
   color:var(--brief-accent);
 }
-.brief-metric-icon { grid-row:1/3; border-radius:var(--analysis-icon-radius); }
-.brief-metric dt { font-size:var(--font-auxiliary); font-weight:600; }
-.brief-metric dd { margin:var(--space-half) 0 0; font-size:var(--font-kpi-value); font-weight:750; line-height:1.16; font-variant-numeric:tabular-nums; }
-.brief-metric dd small { margin-left:5px; font-size:var(--font-auxiliary); font-weight:600; }
-.brief-metric-foot { grid-column:1/-1; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:var(--space-1) var(--space-2); margin-top:var(--gap-content); }
-.brief-metric-note { display:flex; align-items:baseline; flex-wrap:wrap; gap:var(--space-1); padding:3px var(--space-2); border-radius:var(--radius-pill); background:var(--analysis-panel-bg); color:var(--text-color-2); font-size:var(--font-auxiliary); }
-.brief-metric-note strong { color:var(--text-color-1); }
-.brief-metric-note .up { color:color-mix(in srgb, rgb(var(--success-color)) 75%, var(--text-color-1)); }
-.brief-metric-note .down { color:color-mix(in srgb, rgb(var(--error-color)) 75%, var(--text-color-1)); }
-.brief-sparkline { width:var(--analysis-spark-width); height:var(--analysis-spark-height); margin-left:auto; --kpi-color:var(--brief-accent); }
-.brief-sparkline--groove { --kpi-color:rgb(var(--success-color)); }
 .brief-section-title { margin-bottom:var(--space-2); font-size:var(--font-section-title); }
 .brief-findings,.brief-followup { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:var(--space-3); }
-.brief-findings:has(> :nth-child(3)) { grid-template-columns:repeat(3, minmax(0,1fr)); }
-.brief-findings:has(> :only-child),.brief-followup:has(> :only-child) { grid-template-columns:1fr; }
+.brief-findings { grid-template-columns:repeat(3, minmax(0,1fr)); }
+.brief-followup:has(> :only-child) { grid-template-columns:1fr; }
 .brief-finding { display:flex; flex-direction:column; gap:var(--gap-compact); padding:var(--space-3) var(--inset-compact); border-top:var(--analysis-accent-width) solid var(--brief-accent); }
 .brief-tone-warning { --brief-accent:var(--analysis-warning-accent); }
-.brief-tone-error { --brief-accent:var(--analysis-error-accent); }
 .brief-card-heading { display:flex; align-items:center; flex-wrap:wrap; gap:var(--gap-compact) var(--space-2); }
 .brief-card-heading .app-icon { flex:none; color:var(--brief-accent); }
 .brief-card-heading h4,.brief-action h4 { margin:0; color:var(--text-color-1); font-size:var(--font-emphasis); font-weight:700; }
@@ -306,35 +196,18 @@ function openTask(reference: BusinessReference) {
   color:color-mix(in srgb, var(--brief-accent) 68%, var(--text-color-1));
   font-size:var(--font-auxiliary); font-weight:600; white-space:nowrap;
 }
-.brief-tone-error .brief-status { background:var(--brief-accent); color:var(--analysis-error-ink); }
 .brief-tone-warning .brief-status { background:var(--brief-accent); color:var(--analysis-warning-ink); }
-.brief-finding-title { margin:0; font-weight:700; line-height:1.55; }
 .brief-card-copy { margin:0; color:var(--text-color-2); line-height:1.65; white-space:pre-wrap; }
 .brief-action { display:flex; align-items:center; gap:var(--space-3); padding:var(--space-3) var(--inset-compact); border-left:var(--analysis-accent-width) solid var(--brief-accent); }
 .brief-action-icon { flex:none; border-radius:50%; }
 .brief-action > div { min-width:0; flex:1; }
 .brief-action .brief-card-copy { margin-top:var(--space-1); }
-.brief-evidence { padding:var(--gap-content) var(--space-3); }
-.brief-evidence-title { display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-1) var(--gap-action); font-size:var(--font-emphasis); font-weight:700; }
-.brief-evidence-title > span { font-size:var(--font-auxiliary); font-weight:400; }
-.brief-quality { padding-left:var(--space-5); line-height:1.65; }
-.brief-facts { margin-bottom:0; }
-.brief-facts div + div { margin-top:var(--space-2); }
-.brief-facts dt { font-weight:600; }
-.brief-facts dd { margin:3px 0 0; color:var(--text-color-2); }
-.brief-project-record { display:grid; gap:var(--gap-compact); margin-top:var(--space-3); padding:var(--space-3); border-radius:var(--card-radius); background:rgb(var(--info-color) / .07); }
 @container analysis-panel (max-width:850px) {
-  .brief-metrics,.brief-findings:has(> :nth-child(3)) { grid-template-columns:repeat(2, minmax(0,1fr)); }
   .brief-followup { grid-template-columns:1fr; }
 }
 @container analysis-panel (max-width:540px) {
   .brief-conclusion { padding:var(--space-3); }
   .brief-conclusion h3 { font-size:var(--font-section-title); }
-  .brief-findings,.brief-findings:has(> :nth-child(3)) { grid-template-columns:1fr; }
-  .brief-metric { --brief-icon-size:26px; padding:var(--space-2); gap:var(--space-1) var(--gap-action); }
-  .brief-metric-icon { grid-row:1; }
-  .brief-metric-icon .app-icon { width:19px; height:19px; }
-  .brief-metric dt { align-self:center; }
-  .brief-metric dd { grid-column:1/-1; font-size:var(--font-lead); }
+  .brief-findings { grid-template-columns:1fr; }
 }
 </style>

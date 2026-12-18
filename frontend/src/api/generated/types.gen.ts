@@ -456,6 +456,53 @@ export type AnalysisBrief = {
 };
 
 /**
+ * AnalysisDisplay
+ */
+export type AnalysisDisplay = {
+    /**
+     * Schema Version
+     */
+    schema_version?: string;
+    /**
+     * Profile Id
+     */
+    profile_id: string;
+    scope: DisplayScope;
+    /**
+     * Headline
+     */
+    headline: string;
+    /**
+     * Summary
+     */
+    summary: string;
+    /**
+     * Production Comparison
+     */
+    production_comparison?: string;
+    /**
+     * Metric Cards
+     */
+    metric_cards: Array<DisplayMetric>;
+    /**
+     * Findings
+     */
+    findings: Array<DisplayFinding>;
+    /**
+     * Actions
+     */
+    actions: Array<BriefAction>;
+    /**
+     * Data Quality
+     */
+    data_quality: Array<string>;
+    /**
+     * Notices
+     */
+    notices: Array<string>;
+};
+
+/**
  * AnalysisFact
  */
 export type AnalysisFact = {
@@ -3941,6 +3988,148 @@ export type DispatchTrend = {
 };
 
 /**
+ * DisplayFinding
+ */
+export type DisplayFinding = {
+    /**
+     * Candidate Id
+     */
+    candidate_id: string;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Detail
+     */
+    detail: string;
+    /**
+     * Evidence Ids
+     */
+    evidence_ids: Array<string>;
+    /**
+     * Reference Count
+     */
+    reference_count: number;
+    /**
+     * Metric Ids
+     */
+    metric_ids: Array<string>;
+    /**
+     * Priority
+     */
+    priority: number;
+    /**
+     * Attention
+     */
+    attention: boolean;
+};
+
+/**
+ * DisplayMetric
+ */
+export type DisplayMetric = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Fact Id
+     */
+    fact_id: string;
+    /**
+     * Label
+     */
+    label: string;
+    /**
+     * Value
+     */
+    value: number | string;
+    /**
+     * Display Value
+     */
+    display_value: string;
+    /**
+     * Unit
+     */
+    unit: string;
+    /**
+     * Icon
+     */
+    icon: string;
+    /**
+     * Priority
+     */
+    priority: number;
+    /**
+     * Status
+     */
+    status: 'normal' | 'attention' | 'partial' | 'demo';
+    /**
+     * Coverage
+     */
+    coverage?: string | null;
+    /**
+     * Trend
+     */
+    trend?: number | null;
+    /**
+     * Series
+     */
+    series?: Array<number>;
+};
+
+/**
+ * DisplayScope
+ */
+export type DisplayScope = {
+    /**
+     * Report Type
+     */
+    report_type: string;
+    /**
+     * Period Start
+     */
+    period_start: string;
+    /**
+     * Period End
+     */
+    period_end: string;
+    /**
+     * Period Mode
+     */
+    period_mode: string;
+    /**
+     * Line Name
+     */
+    line_name: string;
+    /**
+     * Device Id
+     */
+    device_id: string;
+    /**
+     * Comparison Start
+     */
+    comparison_start?: string | null;
+    /**
+     * Comparison End
+     */
+    comparison_end?: string | null;
+    /**
+     * Window Start
+     */
+    window_start?: string | null;
+    /**
+     * Window End
+     */
+    window_end?: string | null;
+    /**
+     * Ongoing
+     */
+    ongoing?: boolean;
+};
+
+/**
  * DistributionItem
  */
 export type DistributionItem = {
@@ -6529,6 +6718,7 @@ export type ReportAnalysis = {
      */
     error?: string | null;
     brief?: AnalysisBrief | null;
+    display?: AnalysisDisplay | null;
     /**
      * Cache Note
      */

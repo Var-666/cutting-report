@@ -36,6 +36,8 @@ from app.models.domain import to_primitive
 from app.modules.welding.models import ReportType, WeldingQuery, WELD_TYPES
 from app.modules.reports.analysis.prompts import PROMPT_VERSION
 from app.modules.reports.analysis.generation import AnalysisGeneration
+from app.modules.reports.analysis.profiles import prepare_profile
+from app.modules.reports.analysis.display_contract import build_analysis_display
 from app.core.report_deadline import ReportOperationTimeout
 from app.modules.reports.analysis.llm import (
     AnalysisCapacityError, AnalysisInputTooLarge, AnalysisOutputValidationError, LlmService, analysis_error_message, is_background_llm_work,
@@ -178,10 +180,13 @@ class WeldingService:
             query = query.model_copy(update={'part_state': query.part_state if query.part_state is not None else query.state, 'state': None})
         return fingerprint((kind, query.model_dump(mode='json', exclude={'page', 'page_size', 'sort_by', 'descending', 'group_by_project'})))
 
+    def _ongoing(self, query: WeldingQuery) -> bool:
+        return query.start <= datetime.now(ZoneInfo(self.settings.weld_db_timezone)).date() <= query.end
+
     def _analysis_key(self, version: str, kind: ReportType, query: WeldingQuery) -> str:
         source = self.analysis_metadata.analysis_scope if self.analysis_metadata else (self.settings.device_id, self.settings.source_fingerprint)
         return fingerprint((source, self._analysis_scope(kind, query),
-                            self.settings.llm_model, WELDING_PROMPT_VERSION, version))
+                            self.settings.llm_model, WELDING_PROMPT_VERSION, version, self._ongoing(query)))
 
     def cached_analysis(self, version: str, *, kind: ReportType | None = None, query: WeldingQuery | None = None,
                         historical: bool = False):
@@ -246,6 +251,19 @@ class WeldingService:
                 'tables': [{'name': '已应用查询范围', 'rows': [scope]},
                            {'name': '按日汇总', 'rows': report['daily']}, {'name': '设备机器人工位', 'rows': report['equipment']},
                            {'name': '统计口径和数据质量', 'rows': [analysis_meta]}]}
+            types = {"平焊": "flat_length_m", "立焊": "vertical_length_m",
+                     "平焊包角": "flat_wrap_length_m", "立焊包角": "vertical_wrap_length_m"}
+            lengths = [(values[key], label) for label, key in types.items() if values.get(key)]
+            composition = []
+            if lengths and values["weld_length_m"]:
+                meters, label = max(lengths)
+                composition.append(f"{label} {meters:,.1f} 米，占有效焊接长度的 {meters / values['weld_length_m']:.1%}。")
+            if values.get("output_per_hour") is not None:
+                composition.append(f"长度与用时均有效的作业每小时焊接 {values['output_per_hour']:,.1f} 米。")
+            if composition:
+                context["composition"] = "".join(composition)
+                context["facts"].append(dict(label="工艺构成与单位产出", value=context["composition"]))
+            prepare_profile("welding", context)
             cache_key = self._analysis_key(version, kind, query)
             with analysis_operation(self.settings, 'welding', context['report_date'], background=is_background_llm_work()):
                 analysis_prepared()
@@ -275,6 +293,13 @@ class WeldingService:
                     result.facts = [{'id': fact['id'], 'label': fact['display_label'], 'value': fact['value'],
                                      'unit': fact['unit'], 'source': ' · '.join(source)}
                                     for fact in context['facts'] if 'id' in fact]
+                    context["scope"] = dict(report_type=f"welding_{kind}", device_id=self.settings.device_id,
+                        line_name=self.settings.device_name, period_start=query.start.isoformat(), period_end=query.end.isoformat(),
+                        period_mode="day" if query.start == query.end else "range",
+                        ongoing=self._ongoing(query))
+                    context["data_quality"] = analysis_meta.get("notices", [])
+                    context["metric_values"] = {fact["id"]: fact["value"] for fact in result.facts}
+                    result.display = build_analysis_display(result, report_type="welding", context=context)
                     result.generated_at = datetime.now(ZoneInfo(self.settings.weld_db_timezone)).isoformat(timespec='seconds')
                     result.cached = False
                     if self.analysis_metadata is not None:

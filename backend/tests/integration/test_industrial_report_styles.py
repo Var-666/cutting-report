@@ -31,7 +31,7 @@ def test_disconnected_energy_notice_keeps_text_without_a_colored_strip(tmp_path)
 
 def test_all_report_types_keep_business_content_in_generated_html(tmp_path):
     expected = {
-        'leadership': ('领导简报结论', '优先核对工程归属。', '确认后更新汇总。', '工程号与任务较多的日期'),
+        'leadership': ('领导简报结论', '优先核对工程归属。', '确认后更新汇总。', '工程任务分布'),
         'workshop': ('需优先核查', '发现负数数据', '本期实际切割记录', '切割时间较长的任务', '待核查'),
         'equipment': ('未知', '匹配不全', '电耗已匹配 1/1 项'),
         'alarm': ('核心告警指标（本次分析）', '发现需要现场核查的告警记录。', '风险等级', '严重'),
@@ -40,6 +40,9 @@ def test_all_report_types_keep_business_content_in_generated_html(tmp_path):
     for kind in STYLE_KINDS:
         text = report_body_text(style_report_html(kind, tmp_path).read_text())
         markers = expected.get(kind, ('筛选条件：设备：0', '长度无效 1', '用时无效 0'))
+        assert '分析依据' not in text and '工程号与任务较多的日期' not in text
+        if kind == 'alarm':
+            assert '告警明细' in text and 'A001' not in text
         assert BUSINESS_MARKER in text and '报告结束' in text, kind
         assert all(marker in text for marker in markers), (kind, [marker for marker in markers if marker not in text])
 

@@ -42,8 +42,13 @@ def test_ai_uses_only_aggregate_context_and_reuses_verified_version(api, monkeyp
         return dict(overview='概况', features='特点', alerts='数据问题', suggestions='核查')
     stub_welding_model(monkeypatch, analyze)
     body = {'query': query().model_dump(mode='json'), 'data_version': 'a' * 64}
-    assert api.post('/api/v1/welding/analysis', json=body).status_code == 200
-    assert api.post('/api/v1/welding/analysis', json=body).json()['data']['cached'] is True
+    response = api.post('/api/v1/welding/analysis', json=body)
+    assert response.status_code == 200
+    current = response.json()['data']
+    assert current['display']['profile_id'] == 'welding'
+    assert current['display']['headline'] == current['overview']
+    cached = api.post('/api/v1/welding/analysis', json=body).json()['data']
+    assert cached['cached'] and cached['display'] == current['display']
     assert len(calls) == 1
 
 

@@ -7,6 +7,7 @@ from datetime import timedelta
 
 from app.models.domain import LeadershipReportResult, to_primitive
 from app.modules.reports.analysis.brief import add_candidates
+from app.modules.reports.analysis.insights import add_insight
 from app.modules.reports.analysis.common import (
     _change,
     _change_label,
@@ -168,6 +169,8 @@ def build_context(report: LeadershipReportResult, monthly_records: list, task_re
               previous_label if previous else "未取得明确可比周期数据"),
     ])
     context = {
+        "metric_values": {"F001": current.task_count, "F002": current.cut_length_m,
+                          "F003": current.work_time_seconds, "F007": current.groove_length_m},
         "current_task_count": current.task_count,
         "distribution_coverage": {"project_groups": len(report.project_distribution), "shown": len(projects)},
         "data_quality": ["每日分布仅反映有记录的生产日；无记录日期不推断为停机。"],
@@ -181,6 +184,8 @@ def build_context(report: LeadershipReportResult, monthly_records: list, task_re
             ),
         ],
         "comparisons": {
+            "current": to_primitive(current),
+            "previous": to_primitive(previous) if previous else None,
             "comparison_date": f"{comparison_start.isoformat()} 至 {comparison_end.isoformat()}" if comparison_start and comparison_end else None,
             "groove_change_percent": _change(current.groove_length_m, previous.groove_length_m) if previous else None,
             "work_time_change_percent": _change(current.work_time_seconds, previous.work_time_seconds) if previous else None,
@@ -192,4 +197,20 @@ def build_context(report: LeadershipReportResult, monthly_records: list, task_re
         "anomalies": daily_anomalies,
         "daily_sample_count": len(daily_counts),
     }
-    return add_candidates(context, 'leadership', task_records)
+    add_candidates(context, 'leadership', task_records)
+    active = [r for r in report.daily_records if r.task_count]
+    if active:
+        peak = max(active, key=lambda r: r.cut_length_m)
+        mean = sum(r.cut_length_m for r in active) / len(active)
+        add_insight(context, 'C_daily', 'F048', '生产日分布',
+                    f'{len(active)} 天有任务记录，日均切割 {_number(mean)} 米。'
+                    f'{peak.period_start} 切割 {_number(peak.cut_length_m)} 米，为本期最高。')
+    if projects and projects[0]['project_name'] != '未标注工程' and current.task_count and current.cut_length_m > 0:
+        top = projects[0]
+        add_insight(context, 'C_project', 'F049', '工程工作量',
+                    f"{top['project_name']} 占任务数的 {top['task_count'] / current.task_count:.1%}，"
+                    f"占切割长度的 {top['cut_length_m'] / float(current.cut_length_m):.1%}。")
+    if current.task_count and current.groove_length_m:
+        add_insight(context, 'C_groove', 'F050', '坡口工作量',
+                    f'本期坡口长度 {_number(current.groove_length_m)} 米，平均每项任务 {_number(current.groove_length_m / current.task_count)} 米。')
+    return context

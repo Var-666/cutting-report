@@ -86,7 +86,7 @@ def add_candidates(context: dict, kind: str, records: list | None = None) -> dic
                 [ref('date', day) for day in days])
         if records and comparison.get('comparison_date'):
             production = next(candidate for candidate in candidates if candidate['id'] == 'C_production')
-            production['boundary'] = '生产概况与周期变化合并叙述；只比较任务量，不推断效率或能耗改善。'
+            production['boundary'] = '对照任务量、切割长度和时长的变化，不推断效率或能耗改善。'
             if kind == 'workshop':
                 production['evidence_ids'].append('F014')
                 context['facts'].append(_fact('F014', '任务总数的可比周期变化',
@@ -131,13 +131,17 @@ def add_candidates(context: dict, kind: str, records: list | None = None) -> dic
             issues = {'overlap', 'invalid_interval', 'missing', 'gap', 'counter_reset', 'invalid_reading', 'unavailable', 'unconfigured', 'unmapped'}
             affected = [r for r in records if r.gas_consumption is None or r.electricity_consumption is None
                         or {r.gas_data_status, r.electricity_data_status} & issues]
-            if affected:
+            if affected and context['energy_connected']:
                 add('C_energy_quality', 'data_quality', '能耗覆盖及待核对记录', ['F003', 'F004', 'F006', 'F011', 'F012'],
                     [task(r) for r in affected], boundary='先核对仪表关联、采样和任务起止时间，不推断设备故障。', priority=3)
             estimated = [r for r in records if {r.gas_data_status, r.electricity_data_status} & {'interpolated', 'estimated'}]
-            if estimated:
+            if estimated and context['energy_connected']:
                 add('C_energy_estimates', 'estimation', '含按仪表读数估算的能耗', ['F003', 'F004', 'F011', 'F012'],
                     [task(r) for r in estimated], boundary='说明计算方式，不称为模拟数据。')
+            if not context["energy_connected"]:
+                quality.append("本设备未接入能耗计量，跳过能耗分析。")
+            if records and any(f["id"] == "F015" for f in context["facts"]):
+                next(c for c in candidates if c["id"] == "C_production")["evidence_ids"].append("F015")
             if len({r.equipment_id for r in records if r.equipment_id}) > 1:
                 add('C_equipment', 'distribution', '设备任务及切割时长分布', ['F001', 'F002'],
                     [ref('equipment', r.equipment_id) for r in records if r.equipment_id])
@@ -179,6 +183,7 @@ def model_context(context: dict) -> dict:
             selected = rows[:40]
         tables.append(dict(name=table['name'], row_count=len(rows), sample_count=len(selected), rows=selected,
             coverage='完整统计覆盖全部记录；仅发送支持候选的任务样本或前40项汇总，不能把样本当作全部。'))
-    return dict(scope=context['scope'], facts=context['facts'], candidates=candidates, tables=tables,
+    return dict(profile_id=context.get('profile_id'), metrics=context.get('metrics', {}),
+        scope=context['scope'], facts=context['facts'], candidates=candidates, tables=tables,
         data_quality=context['data_quality'],
         distributions={key: context[key] for key in ('comparisons', 'project_distribution', 'equipment_distribution', 'energy_by_project', 'energy_quality', 'energy_estimates', 'daily_distribution', 'distribution_coverage') if key in context})

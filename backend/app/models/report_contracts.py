@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue
 from app.models.domain import LeadershipSnapshotState
 from app.models.report_data import ReportMeta
 from app.models.analysis_brief import AnalysisBrief
+from app.models.analysis_display import AnalysisDisplay
 
 
 class WorkshopAnalysisScope(BaseModel):
@@ -40,6 +41,7 @@ class ReportAnalysis(BaseModel):
     cached: bool
     error: str | None = None
     brief: AnalysisBrief | None = None
+    display: AnalysisDisplay | None = None
     cache_note: str | None = None
 
 

@@ -7,6 +7,8 @@
 .welding-project-table :is(th,td):nth-child(2),.welding-project-table :is(th,td):nth-child(3) { text-align:left; }
 </style></head>
 <body class="industrial-report report-welding">
+{% from 'report_analysis.html.j2' import email_summary %}
+{{ email_summary(analysis, title, filters=filters) }}
 <div class="leadership-print industrial-document">
 {{ report_brand(false) }}
 <section class="lp-sheet lp-overview">

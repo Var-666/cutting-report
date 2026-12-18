@@ -147,3 +147,10 @@ def test_brief_rejects_cross_period_and_cross_line_links():
     reference['production_date'] = '2026-08-19'
     with pytest.raises(ValueError, match='产线或周期'):
         validate_brief(output, context)
+
+
+@pytest.mark.parametrize("available", [(), ("F006",), ("F020",), ("F006", "F020")])
+def test_profile_prompt_only_offers_facts_present_in_the_report(available):
+    prompt = analysis_system_prompt("profile_cutting", fact_ids=available)
+    for key in ("F006", "F020"):
+        assert (key in prompt) == (key in available)

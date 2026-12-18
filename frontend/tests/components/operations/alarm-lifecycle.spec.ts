@@ -44,15 +44,15 @@ function openAlarmCenter(attachTo?: HTMLElement) {
   return mount(AlarmCenterView, { attachTo, global: { stubs: { teleport: true }, components: { NButton, NRadioButton, NRadioGroup } } })
 }
 
-test('completed alarms display their evidence and PDF actions while failed reports have no file link', async () => {
+test('completed alarms hide evidence references and retain PDF actions while failed reports have no file link', async () => {
   const incident = { incident_id: 'incident', machine_no: 'Cutter01', severity: 'warning', status: 'open', alarm_desc: '水冷机报警', pdf_report_id: 'report', report_status: 'completed', report_view_url: '/api/reports/Cutter01/view' }
   const report = {
     report_id: 'report', machine_no: 'Cutter01', incident_ids: ['incident'], status: 'completed', model_status: 'model',
     pdf_filename: 'Cutter01_智能告警报告_20261007.pdf',
     download_url: '/api/reports/Cutter01/download', view_url: '/api/reports/Cutter01/view',
     analysis: {
-      overall_risk: 'warning', summary: 'Cutter01出现水冷机报警 [E001]',
-      findings: [{ title: 'Cutter01水冷机报警', analysis: '检查Cutter01冷却系统', possible_causes: ['Cutter01冷却异常'], confidence: 0.6, evidence_ids: ['E001'] }],
+      overall_risk: 'warning', summary: 'Cutter01出现水冷机报警（依据 [E001]）',
+      findings: [{ title: 'Cutter01水冷机报警', analysis: '检查Cutter01冷却系统 [E001]', possible_causes: ['Cutter01冷却异常'], confidence: 0.6, evidence_ids: ['E001'] }],
       actions: [{ action: '检查Cutter01冷却水', evidence_ids: ['E001'] }],
       facts: [{ id: 'E001', machine_no: 'Cutter01', alarm_desc: '水冷机报警' }], limitations: ['Cutter01缺少维修记录'],
     },
@@ -67,7 +67,9 @@ test('completed alarms display their evidence and PDF actions while failed repor
   expect(text).not.toContain('Cutter01')
   expect(text).toContain('20KW切割机_智能告警报告_20261007.pdf')
   expect(text).toContain('检查20KW切割机冷却系统')
-  expect(text).toContain('[E001]')
+  expect(text).not.toContain('E001')
+  expect(wrapper.find('.alarm-ai-panel dl').exists()).toBe(false)
+  expect(wrapper.find('.alarm-ai-panel .n-collapse').exists()).toBe(false)
   expect(text).toContain('置信度 60%')
   const table = wrapper.get('[aria-label="实体告警报告"]')
   expect(table.find('a[href="/api/reports/Cutter01/download"]').exists()).toBe(true)
@@ -306,4 +308,21 @@ test('delete confirms a completed report on its original cutter, retains failure
   expect(deletes).toHaveLength(2)
   expect(wrapper.findAll('.report-name')).toHaveLength(0)
   expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+})
+
+test('alarm summary expands the remaining findings and actions together', async () => {
+  alarmResponses({ recent: [{
+    report_id: 'more', machine_no: 'Cutter01', status: 'completed', model_status: 'model',
+    analysis: { summary: '风险', overall_risk: 'high', facts: [], limitations: [],
+      findings: [1, 2, 3, 4].map(id => ({ title: String(id), analysis: '记录', evidence_ids: ['E001'] })),
+      actions: [1, 2, 3].map(priority => ({ priority, action: '核对', evidence_ids: ['E001'] })),
+    },
+  }] })
+  const wrapper = openAlarmCenter()
+  await flushPromises()
+  expect(wrapper.findAll('.alarm-ai-finding')).toHaveLength(3)
+  expect(wrapper.findAll('.alarm-ai-actions li')).toHaveLength(2)
+  await wrapper.get('.alarm-ai-panel button[aria-expanded="false"]').trigger('click')
+  expect(wrapper.findAll('.alarm-ai-finding')).toHaveLength(4)
+  expect(wrapper.findAll('.alarm-ai-actions li')).toHaveLength(3)
 })

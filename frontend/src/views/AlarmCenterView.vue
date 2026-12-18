@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { NCollapse, NCollapseItem, NPopconfirm, NSwitch, NTag } from 'naive-ui'
+import { NPopconfirm, NSwitch, NTag } from 'naive-ui'
 import AppReportTable from '@/components/common/AppReportTable.vue'
 import type { AlarmIncident, AlarmIncidentSummary, AlarmReport } from '../types/alarms'
 
@@ -101,26 +101,8 @@ const incidentPageCount = computed(() => incidentSummary.value.page_count || 1)
 const reportPageCount = computed(() => reportSummary.value.page_count || 1)
 const latestAiReport = computed(() => latestModelAlarmReport(reports.value))
 const latestAiAnalysis = computed(() => latestAiReport.value?.analysis || null)
-const analysisCounts = computed(() => {
-  const facts = latestAiAnalysis.value?.facts ?? []
-  return [
-    { title: '关联告警', icon: 'bell', count: facts.length, tone: 'info' },
-    ...['critical', 'high', 'warning'].map(severity => ({
-      title: severityLabels[severity], icon: 'alert',
-      count: facts.filter(fact => fact.severity === severity).length,
-      tone: severity === 'critical' ? 'error' : 'warning',
-    })),
-  ]
-})
-const analysisColumns = [
-  { key: 'id', title: '证据', align: 'left' },
-  { key: 'c1', title: '告警', align: 'left' },
-  { key: 'c2', title: '设备', align: 'left' },
-  { key: 'c3', title: '级别', align: 'center' },
-  { key: 'c4', title: '开始时间', align: 'left' },
-  { key: 'c5', title: '状态', align: 'center' },
-] as const
-
+const expandedAnalysis = ref(false)
+watch(() => latestAiReport.value?.report_id, () => { expandedAnalysis.value = false })
 function formatBytes(value: number | null | undefined) {
   if (!value) return '--'
   return value >= 1024 * 1024 ? `${(value / 1024 / 1024).toFixed(1)} MB` : `${Math.ceil(value / 1024)} KB`
@@ -167,8 +149,8 @@ function incidentReportDisplay(item: AlarmIncident) {
   }
 }
 
-function evidenceLabel(ids: unknown) {
-  return (Array.isArray(ids) ? ids : []).map((id) => `[${id}]`).join('、') || '未提供'
+function alarmText(value: string) {
+  return formatDeviceDisplay(value.replace(/\s*(?:(?:根据|依据)\s*\[?E\d{3,}\]?\s*[，,]|（依据\s*\[E\d+\](?:、\[E\d+\])*）|\[E\d+\])/g, '').trim())
 }
 
 function priorityLabel(value: unknown) {
@@ -334,51 +316,37 @@ const reportTableColumns = [
         <div v-else-if="error && !reports.length" class="alarm-ai-empty" role="status"><strong>模型分析读取失败</strong><span>请重试读取。</span></div>
         <template v-else-if="latestAiAnalysis">
           <div class="alarm-ai-summary">
-            <div><span class="alarm-ai-risk" :class="latestAiAnalysis.overall_risk">{{ severityLabels[latestAiAnalysis.overall_risk] || latestAiAnalysis.overall_risk }}</span><strong>最新模型结论</strong></div>
-            <p>{{ formatDeviceDisplay(latestAiAnalysis.summary) }}</p>
+            <div><span class="alarm-ai-risk" :class="latestAiAnalysis.overall_risk">{{ severityLabels[latestAiAnalysis.overall_risk] || latestAiAnalysis.overall_risk }}</span><strong>最新分析结论</strong></div>
+            <p>{{ alarmText(latestAiAnalysis.summary) }}</p>
             <a v-if="latestAiReport?.view_url" :href="latestAiReport.view_url" target="_blank" rel="noopener">查看完整报告</a>
           </div>
-          <dl class="alarm-ai-metrics" aria-label="关联告警指标">
-            <div v-for="metric in analysisCounts" :key="metric.title" class="alarm-ai-metric" :class="`alarm-ai-metric--${metric.tone}`">
-              <span><AppIcon :name="metric.icon" size="21" tone="current" /></span>
-              <dt>{{ metric.title }}</dt><dd>{{ metric.count }}<small> 条</small></dd>
-            </div>
-          </dl>
-
           <div v-if="latestAiAnalysis.findings.length || latestAiAnalysis.actions.length" class="alarm-ai-columns">
             <section v-if="latestAiAnalysis.findings.length" class="alarm-ai-section" aria-labelledby="alarm-ai-findings-title">
               <h3 id="alarm-ai-findings-title">关键发现</h3>
-              <article v-for="(finding, index) in latestAiAnalysis.findings" :key="`${finding.title}-${index}`" class="alarm-ai-finding" :class="finding.severity">
-                <header><strong>{{ formatDeviceDisplay(finding.title) }}</strong><span v-if="alarmConfidencePercent(finding.confidence) !== null">置信度 {{ alarmConfidencePercent(finding.confidence) }}%</span></header>
-                <p>{{ formatDeviceDisplay(finding.analysis) }}</p>
-                <p v-if="finding.possible_causes?.length" class="alarm-ai-causes"><strong>可能原因</strong>{{ formatDeviceDisplay(finding.possible_causes.join('；')) }}</p>
-                <small>依据 {{ evidenceLabel(finding.evidence_ids) }}</small>
+              <article v-for="(finding, index) in latestAiAnalysis.findings.slice(0, expandedAnalysis ? undefined : 3)" :key="`${finding.title}-${index}`" class="alarm-ai-finding" :class="finding.severity">
+                <header><strong>{{ alarmText(finding.title) }}</strong><span v-if="alarmConfidencePercent(finding.confidence) !== null">置信度 {{ alarmConfidencePercent(finding.confidence) }}%</span></header>
+                <p>{{ alarmText(finding.analysis) }}</p>
+                <p v-if="finding.possible_causes?.length" class="alarm-ai-causes"><strong>可能原因</strong>{{ alarmText(finding.possible_causes.join('；')) }}</p>
               </article>
             </section>
 
             <section v-if="latestAiAnalysis.actions.length" class="alarm-ai-section alarm-ai-actions" aria-labelledby="alarm-ai-actions-title">
               <h3 id="alarm-ai-actions-title">建议跟进</h3>
-              <ol><li v-for="(action, index) in latestAiAnalysis.actions" :key="`${action.priority}-${index}`"><span>{{ priorityLabel(action.priority) }}</span><p>{{ formatDeviceDisplay(action.action) }}</p><small>依据 {{ evidenceLabel(action.evidence_ids) }}</small></li></ol>
+              <ol><li v-for="(action, index) in latestAiAnalysis.actions.slice(0, expandedAnalysis ? undefined : 2)" :key="`${action.priority}-${index}`"><span>{{ priorityLabel(action.priority) }}</span><p>{{ alarmText(action.action) }}</p></li></ol>
             </section>
           </div>
 
-          <NCollapse v-if="latestAiAnalysis.facts.length" class="alarm-ai-evidence" :default-expanded-names="['evidence']"><NCollapseItem name="evidence"><template #header>分析依据 / 关联告警（{{ latestAiAnalysis.facts.length }} 条）</template>
-            <AppReportTable :columns="analysisColumns" :items="latestAiAnalysis.facts" :row-key="fact => fact.id" :paginate="false" aria-label="告警分析依据">
-              <template #c1="{ row }">{{ formatDeviceDisplay(row.alarm_desc || row.alarm_class) }} · {{ row.alarm_code || '无编码' }}</template>
-              <template #c2="{ row }">{{ formatDeviceDisplay(row.machine_no) }}</template>
-              <template #c3="{ row }">{{ severityLabels[row.severity] || row.severity }}</template>
-              <template #c4="{ row }">{{ formatChineseDateTime(row.start_time) }}</template>
-              <template #c5="{ row }">{{ row.status === 'open' ? '未解除' : '已解除' }}</template>
-            </AppReportTable>
-          </NCollapseItem></NCollapse>
-
+          <NButton v-if="latestAiAnalysis.findings.length > 3 || latestAiAnalysis.actions.length > 2"
+            text type="primary" :aria-expanded="expandedAnalysis" @click="expandedAnalysis = !expandedAnalysis">
+            {{ expandedAnalysis ? '收起' : '展开全部' }}（{{ latestAiAnalysis.findings.length }} 项发现，{{ latestAiAnalysis.actions.length }} 项建议）
+          </NButton>
           <section v-if="latestAiAnalysis.limitations.length" class="alarm-ai-limitations" aria-labelledby="alarm-ai-limitations-title">
             <h3 id="alarm-ai-limitations-title">分析边界</h3>
-            <ul><li v-for="item in latestAiAnalysis.limitations" :key="item">{{ formatDeviceDisplay(item) }}</li></ul>
+            <ul><li v-for="item in latestAiAnalysis.limitations" :key="item">{{ alarmText(item) }}</li></ul>
           </section>
           <p class="alarm-ai-disclaimer">模型结论仅用于辅助排查，安全处置以现场规程和授权人员判断为准。</p>
         </template>
-        <div v-else class="alarm-ai-empty" role="status"><span class="empty-icon"><AppIcon name="sparkles" size="22" /></span><strong>暂无可展示的模型分析</strong><span>{{ reports.some((item) => item.status === 'generating') ? '新的告警报告正在生成，完成后会在这里展示。' : reportEnabled === false ? '自动生成已暂停，暂无新的模型分析。' : '发现新告警并成功生成智能报告后，会在这里展示结论、证据和置信度。' }}</span></div>
+        <div v-else class="alarm-ai-empty" role="status"><span class="empty-icon"><AppIcon name="sparkles" size="22" /></span><strong>暂无可展示的模型分析</strong><span>{{ reports.some((item) => item.status === 'generating') ? '新的告警报告正在生成，完成后会在这里展示。' : reportEnabled === false ? '自动生成已暂停，暂无新的模型分析。' : '发现新告警并成功生成智能报告后，会在这里展示关键发现和建议。' }}</span></div>
       </aside>
     </div>
 
@@ -456,20 +424,19 @@ const reportTableColumns = [
 .alarm-ai-columns>.alarm-ai-section:only-child{grid-column:1/-1}
 .alarm-ai-finding>header strong{min-width:0;overflow-wrap:anywhere;color:var(--text-color-1);font-size:var(--font-auxiliary)}
 @media(max-width:760px){.alarm-ai-columns{grid-template-columns:minmax(0,1fr)}}
-.alarm-ai-summary{padding:var(--alarm-section-inset);border-bottom:var(--border-width) solid var(--theme-border-color);background:rgb(var(--container-bg-color))}.alarm-ai-summary>div{display:flex;align-items:center;gap:var(--space-2)}.alarm-ai-summary>div>strong{color:var(--text-color-1);font-size:var(--font-auxiliary)}.alarm-ai-summary>p{margin:9px 0 0;color:var(--text-color-2);font-size:var(--font-auxiliary);line-height:1.7;overflow-wrap:anywhere}.alarm-ai-summary>a{display:inline-flex;margin-top:9px;color:rgb(var(--info-color));font-size:var(--font-auxiliary);font-weight:700;text-decoration:none}.alarm-ai-summary>a:hover{text-decoration:underline}.alarm-ai-risk{display:inline-flex;align-items:center;min-height:23px;padding:0 var(--space-2);border-radius:var(--radius-pill);color:rgb(var(--warning-color));background:rgb(var(--warning-color) / .1);font-size:var(--font-auxiliary);font-weight:700}.alarm-ai-risk.high{color:rgb(var(--warning-color));background:rgb(var(--warning-color) / .1)}.alarm-ai-risk.critical{color:rgb(var(--error-color));background:rgb(var(--error-color) / .1)}.alarm-ai-section{padding:var(--alarm-section-gap) var(--alarm-section-inset) 0}.alarm-ai-section>h3,.alarm-ai-limitations>h3{margin:0 0 var(--space-2);color:var(--text-color-2);font-size:var(--font-auxiliary)}.alarm-ai-finding{margin-top:var(--space-2);padding:var(--alarm-detail-inset) var(--space-3);border:var(--border-width) solid var(--theme-border-color);border-top:var(--analysis-accent-width) solid var(--analysis-accent);border-radius:var(--report-panel-radius);background:var(--analysis-surface)}.alarm-ai-finding.high,.alarm-ai-finding.warning{border-top-color:var(--analysis-warning-accent)}.alarm-ai-finding.critical{border-top-color:var(--analysis-error-accent)}.alarm-ai-finding>header{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--space-2)}.alarm-ai-finding>header span{flex:0 0 auto;color:var(--text-color-2);font-size:var(--font-auxiliary);font-variant-numeric:tabular-nums}.alarm-ai-finding>p{margin:7px 0 0;color:var(--text-color-3);font-size:var(--font-auxiliary);line-height:1.65;overflow-wrap:anywhere}.alarm-ai-finding>.alarm-ai-causes{padding-top:7px;border-top:var(--border-width) dashed var(--theme-border-color)}.alarm-ai-causes>strong{margin-right:var(--gap-compact);color:var(--text-color-2)}.alarm-ai-finding>small,.alarm-ai-actions li>small{display:block;margin-top:var(--gap-compact);color:var(--text-color-3);font-size:var(--font-auxiliary)}.alarm-ai-actions ol{display:grid;gap:var(--gap-action);margin:0;padding:0;list-style:none}.alarm-ai-actions li{padding:var(--gap-content) var(--alarm-detail-inset);border:var(--border-width) solid var(--theme-border-color);border-left:var(--analysis-accent-width) solid var(--analysis-accent);border-radius:var(--report-panel-radius);background:var(--analysis-surface)}.alarm-ai-actions li>span{color:rgb(var(--warning-color));font-size:var(--font-auxiliary);font-weight:700}.alarm-ai-actions li>p{margin:var(--space-1) 0 0;color:var(--text-color-2);font-size:var(--font-auxiliary);line-height:1.6;overflow-wrap:anywhere}.alarm-ai-evidence{margin:var(--alarm-section-gap) var(--alarm-section-inset) 0;border:var(--border-width) solid var(--theme-border-color);border-radius:var(--radius-compact);background:rgb(var(--info-color) / .1)}.alarm-ai-evidence summary{padding:var(--gap-content) var(--alarm-detail-inset);color:var(--text-color-2);font-size:var(--font-auxiliary);font-weight:700;cursor:pointer}.alarm-ai-evidence article{display:grid;gap:3px;padding:9px var(--alarm-detail-inset);border-top:var(--border-width) solid var(--theme-border-color)}.alarm-ai-evidence article strong{color:var(--text-color-2);font-size:var(--font-auxiliary);overflow-wrap:anywhere}.alarm-ai-evidence article span,.alarm-ai-evidence article small{color:var(--text-color-3);font-size:var(--font-auxiliary)}.alarm-ai-limitations{margin:var(--alarm-section-gap) var(--alarm-section-inset) 0;padding:var(--gap-content) var(--alarm-detail-inset);border-radius:var(--radius-compact);background:var(--theme-hover-color)}.alarm-ai-limitations ul{margin:0;padding-left:17px;color:var(--text-color-3);font-size:var(--font-auxiliary);line-height:1.6}.alarm-ai-disclaimer{margin:var(--space-3) var(--alarm-section-inset) var(--inset-compact);color:var(--text-color-3);font-size:var(--font-auxiliary);line-height:1.6}.alarm-ai-empty{padding:var(--space-6) var(--inset-roomy)}.alarm-ai-empty strong{color:var(--text-color-2);font-size:var(--font-auxiliary)}.alarm-ai-empty>span:last-child{max-width:270px;color:var(--text-color-3);font-size:var(--font-auxiliary);line-height:1.6}
-@media(max-width:900px){.alarm-ai-panel{display:block}.alarm-ai-summary,.alarm-ai-section,.alarm-ai-limitations,.alarm-ai-disclaimer,.alarm-ai-evidence{max-width:none}}
+.alarm-ai-summary{padding:var(--alarm-section-inset);border-bottom:var(--border-width) solid var(--theme-border-color);background:rgb(var(--container-bg-color))}.alarm-ai-summary>div{display:flex;align-items:center;gap:var(--space-2)}.alarm-ai-summary>div>strong{color:var(--text-color-1);font-size:var(--font-auxiliary)}.alarm-ai-summary>p{margin:9px 0 0;color:var(--text-color-2);font-size:var(--font-auxiliary);line-height:1.7;overflow-wrap:anywhere}.alarm-ai-summary>a{display:inline-flex;margin-top:9px;color:rgb(var(--info-color));font-size:var(--font-auxiliary);font-weight:700;text-decoration:none}.alarm-ai-summary>a:hover{text-decoration:underline}.alarm-ai-risk{display:inline-flex;align-items:center;min-height:23px;padding:0 var(--space-2);border-radius:var(--radius-pill);color:rgb(var(--warning-color));background:rgb(var(--warning-color) / .1);font-size:var(--font-auxiliary);font-weight:700}.alarm-ai-risk.high{color:rgb(var(--warning-color));background:rgb(var(--warning-color) / .1)}.alarm-ai-risk.critical{color:rgb(var(--error-color));background:rgb(var(--error-color) / .1)}.alarm-ai-section{padding:var(--alarm-section-gap) var(--alarm-section-inset) 0}.alarm-ai-section>h3,.alarm-ai-limitations>h3{margin:0 0 var(--space-2);color:var(--text-color-2);font-size:var(--font-auxiliary)}.alarm-ai-finding{margin-top:var(--space-2);padding:var(--alarm-detail-inset) var(--space-3);border:var(--border-width) solid var(--theme-border-color);border-top:var(--analysis-accent-width) solid var(--analysis-accent);border-radius:var(--report-panel-radius);background:var(--analysis-surface)}.alarm-ai-finding.high,.alarm-ai-finding.warning{border-top-color:var(--analysis-warning-accent)}.alarm-ai-finding.critical{border-top-color:var(--analysis-error-accent)}.alarm-ai-finding>header{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--space-2)}.alarm-ai-finding>header span{flex:0 0 auto;color:var(--text-color-2);font-size:var(--font-auxiliary);font-variant-numeric:tabular-nums}.alarm-ai-finding>p{margin:7px 0 0;color:var(--text-color-3);font-size:var(--font-auxiliary);line-height:1.65;overflow-wrap:anywhere}.alarm-ai-finding>.alarm-ai-causes{padding-top:7px;border-top:var(--border-width) dashed var(--theme-border-color)}.alarm-ai-causes>strong{margin-right:var(--gap-compact);color:var(--text-color-2)}.alarm-ai-finding>small,.alarm-ai-actions li>small{display:block;margin-top:var(--gap-compact);color:var(--text-color-3);font-size:var(--font-auxiliary)}.alarm-ai-actions ol{display:grid;gap:var(--gap-action);margin:0;padding:0;list-style:none}.alarm-ai-actions li{padding:var(--gap-content) var(--alarm-detail-inset);border:var(--border-width) solid var(--theme-border-color);border-left:var(--analysis-accent-width) solid var(--analysis-accent);border-radius:var(--report-panel-radius);background:var(--analysis-surface)}.alarm-ai-actions li>span{color:rgb(var(--warning-color));font-size:var(--font-auxiliary);font-weight:700}.alarm-ai-actions li>p{margin:var(--space-1) 0 0;color:var(--text-color-2);font-size:var(--font-auxiliary);line-height:1.6;overflow-wrap:anywhere}.alarm-ai-limitations{margin:var(--alarm-section-gap) var(--alarm-section-inset) 0;padding:var(--gap-content) var(--alarm-detail-inset);border-radius:var(--radius-compact);background:var(--theme-hover-color)}.alarm-ai-limitations ul{margin:0;padding-left:17px;color:var(--text-color-3);font-size:var(--font-auxiliary);line-height:1.6}.alarm-ai-disclaimer{margin:var(--space-3) var(--alarm-section-inset) var(--inset-compact);color:var(--text-color-3);font-size:var(--font-auxiliary);line-height:1.6}.alarm-ai-empty{padding:var(--space-6) var(--inset-roomy)}.alarm-ai-empty strong{color:var(--text-color-2);font-size:var(--font-auxiliary)}.alarm-ai-empty>span:last-child{max-width:270px;color:var(--text-color-3);font-size:var(--font-auxiliary);line-height:1.6}
+@media(max-width:900px){.alarm-ai-panel{display:block}.alarm-ai-summary,.alarm-ai-section,.alarm-ai-limitations,.alarm-ai-disclaimer{max-width:none}}
 
 /* Keep incident rows on shared table typography; reports and AI use the larger scale. */
 .alarm-page .report-table-wrap th{font-size:var(--font-body)!important}
 .alarm-page .report-table-wrap td{font-size:var(--font-emphasis)!important}
 .alarm-page .report-table-wrap .report-status{font-size:var(--font-auxiliary)}
 .alarm-page .alarm-section-title h2,.alarm-page .alarm-ai-summary>div>strong,.alarm-page .alarm-ai-section>h3,.alarm-page .alarm-ai-limitations>h3,.alarm-page .alarm-ai-finding>header strong{font-size:var(--font-section-title)}
-.alarm-page .alarm-ai-summary>p,.alarm-page .alarm-ai-finding>p,.alarm-page .alarm-ai-actions li>p,.alarm-page .alarm-ai-limitations ul,.alarm-page .alarm-ai-evidence article strong{font-size:var(--font-emphasis);line-height:1.75}
-.alarm-page .alarm-ai-summary>a,.alarm-page .alarm-ai-risk,.alarm-page .alarm-ai-finding>header span,.alarm-page .alarm-ai-finding>small,.alarm-page .alarm-ai-actions li>small,.alarm-page .alarm-ai-actions li>span,.alarm-page .alarm-ai-evidence summary,.alarm-page .alarm-ai-evidence article span,.alarm-page .alarm-ai-evidence article small,.alarm-page .alarm-ai-disclaimer,.alarm-page .alarm-insights>header>span,.alarm-page .report-count,.alarm-page .monitor-card dl div{font-size:var(--font-auxiliary)}
+.alarm-page .alarm-ai-summary>p,.alarm-page .alarm-ai-finding>p,.alarm-page .alarm-ai-actions li>p,.alarm-page .alarm-ai-limitations ul{font-size:var(--font-emphasis);line-height:1.75}
+.alarm-page .alarm-ai-summary>a,.alarm-page .alarm-ai-risk,.alarm-page .alarm-ai-finding>header span,.alarm-page .alarm-ai-finding>small,.alarm-page .alarm-ai-actions li>small,.alarm-page .alarm-ai-actions li>span,.alarm-page .alarm-ai-disclaimer,.alarm-page .alarm-insights>header>span,.alarm-page .report-count,.alarm-page .monitor-card dl div{font-size:var(--font-auxiliary)}
 .alarm-page .alarm-ai-empty strong{font-size:var(--font-section-title)}
 .alarm-page .alarm-ai-empty>span:last-child,.alarm-page .alarm-empty-state>span:not(.spinner):not(.empty-icon){font-size:var(--font-emphasis)}
 .alarm-page .alarm-ai-finding>header,.alarm-page .alarm-insights>header{flex-wrap:wrap}
-.alarm-page .alarm-ai-evidence article{overflow-wrap:anywhere}
 .alarm-ai-panel { container:alarm-analysis / inline-size; background:var(--analysis-panel-bg); }
 .alarm-ai-panel .alarm-ai-summary {
   margin:var(--space-3);
@@ -477,23 +444,7 @@ const reportTableColumns = [
   border-radius:var(--report-panel-radius);
   background:var(--analysis-summary-bg);
 }
-.alarm-ai-metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:var(--space-3); margin:0 var(--space-3); }
-.alarm-ai-metric {
-  --alarm-analysis-accent:var(--info-color);
-  min-width:0; display:grid; grid-template-columns:var(--analysis-icon-size) minmax(0,1fr); gap:var(--space-half) var(--gap-content); padding:var(--space-3);
-  border-radius:var(--report-panel-radius); background:var(--analysis-surface);
-}
-.alarm-ai-metric--error { --alarm-analysis-accent:var(--error-color); }
-.alarm-ai-metric--warning { --alarm-analysis-accent:var(--warning-color); }
-.alarm-ai-metric > span { grid-row:1/3; display:grid; place-items:center; border-radius:var(--card-radius); color:rgb(var(--alarm-analysis-accent)); background:rgb(var(--alarm-analysis-accent) / .1); }
-.alarm-ai-metric dt { font-size:var(--font-auxiliary); color:var(--text-color-2); }
-.alarm-ai-metric dd { margin:0; font-weight:700; font-size:var(--font-kpi-value); line-height:1.2; }
-.alarm-ai-metric dd small { font-size:var(--font-auxiliary); }
 .alarm-ai-section > h3 { border-left:var(--analysis-heading-accent) solid var(--analysis-accent); padding-left:var(--space-2); }
-.alarm-ai-evidence { padding:var(--space-3); }
-@container alarm-analysis (max-width:620px) {
-  .alarm-ai-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
-}
 .alarm-page .alarm-table-wrap:not(.report-table-wrap) :is(.alarm-name,td small,.severity-badge,.incident-state,.report-status){font-size:inherit}
 .alarm-page { container: alarm-page / inline-size; }
 @container alarm-page (max-width:840px) { .alarm-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); } }

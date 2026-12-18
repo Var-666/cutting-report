@@ -27,7 +27,7 @@ LINE_TYPES = {
     'welding': {'type_name': '焊接', 'home_path': '/admin/welding/reports',
                 'capabilities': ['reports', 'analysis', 'settings'], 'api_modules': ('welding', 'reports')},
     'profile_cutting': {'type_name': '型材切割', 'home_path': '/admin/profile-cutting/reports',
-                        'capabilities': ['reports'], 'api_modules': ('profile-cutting',)},
+                        'capabilities': ['reports', 'analysis'], 'api_modules': ('profile-cutting',)},
 }
 
 class ProductionLineService(Protocol):

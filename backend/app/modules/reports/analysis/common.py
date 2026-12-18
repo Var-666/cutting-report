@@ -60,6 +60,84 @@ def _change_label(value: float | None) -> str:
     return "持平 0.0%"
 
 
+def task_period_totals(records: Sequence[WorkshopRecord | EquipmentRecord]) -> dict:
+    """A missing measurement must not look like a drop in output."""
+    return {
+        "task_count": len(records),
+        "cut_length_m": sum((r.cut_length for r in records if r.cut_length is not None), Decimal(0)),
+        "work_time_seconds": sum((r.work_time for r in records if r.work_time is not None), Decimal(0)),
+        "missing_length": sum(r.cut_length is None for r in records),
+        "missing_time": sum(r.work_time is None for r in records),
+    }
+
+
+def task_comparisons(current: dict, previous: dict | None) -> dict:
+    changes = {}
+    for key, field, missing in (
+        ("task_change_percent", "task_count", ""),
+        ("cut_length_change_percent", "cut_length_m", "missing_length"),
+        ("work_time_change_percent", "work_time_seconds", "missing_time"),
+    ):
+        change = (_change(current[field], previous[field])
+                  if previous and previous[field] > 0 and current[field] >= 0
+                  and not current.get(missing) and not previous.get(missing) else None)
+        changes[key] = round(change, 1) if change is not None else None
+    return dict(current=to_primitive(current), previous=to_primitive(previous), **changes)
+
+
+def _production_value(key: str, value: Decimal | int | float) -> str:
+    if key == "work_time_seconds":
+        return _duration(value)
+    if key == "task_count":
+        return f"{value:,} 项"
+    return f"{_number(value)} 米"
+
+
+def production_comparison(current: dict, previous: dict | None, *, ongoing: bool) -> str:
+    """Use the report's own precision, including when deciding whether values differ."""
+    if not current["task_count"]:
+        return ""
+    lines = []
+    for key, label, missing in (
+        ("task_count", "任务量", ""),
+        ("cut_length_m", "切割长度", "missing_length"),
+        ("work_time_seconds", "切割时长", "missing_time"),
+    ):
+        value = current[key]
+        if current.get(missing):
+            lines.append(f"本期有 {current[missing]} 项任务缺少{label}，不比较{label}。")
+            continue
+        if value < 0:
+            lines.append(f"本期{label}合计为负，无法比较。")
+            continue
+        shown = _production_value(key, value)
+        prefix = f"{label} {shown}"
+        if not previous or not previous["task_count"]:
+            lines.append(prefix + "。")
+        elif previous.get(missing):
+            lines.append(f"{prefix}，上期有 {previous[missing]} 项任务缺少记录。")
+        elif previous[key] < 0:
+            lines.append(f"{prefix}，上期合计为负，无法比较。")
+        else:
+            baseline = previous[key]
+            prior = _production_value(key, baseline)
+            if ongoing:
+                lines.append(f"{prefix}，上个完整周期 {prior}。")
+            elif shown == prior:
+                lines.append(f"两期{label}均为 {prior}。")
+            elif (change := _change(value, baseline)) is None:
+                lines.append(f"{prefix}，上期 {prior}。")
+            else:
+                direction = "增至" if change > 0 else "降至"
+                if key == "work_time_seconds":
+                    direction = "延长至" if change > 0 else "缩短至"
+                rate = f"{change:+.1f}%" if round(change, 1) else "变化不足 0.1%"
+                lines.append(f"{label}由 {prior} {direction} {shown}（{rate}）。")
+    if previous and not previous["task_count"]:
+        lines.append("上期无任务记录，无法计算变化率。")
+    return "\n".join(lines)
+
+
 def _fact(identifier: str, label: str, value: str, source: str) -> dict[str, str]:
     return {"id": identifier, "label": label, "value": value, "source": source}
 

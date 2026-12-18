@@ -34,7 +34,7 @@ def test_missing_project_identifiers_are_described_plainly_in_report_analysis(st
             + [str(value) for fact in result.facts for value in fact.values()]
         )
         assert "未标注工程" not in visible_text
-    assert "工程号未填写" in workshop_result.facts[-1]["value"]
+    assert "工程号未填写" in next(f["value"] for f in workshop_result.facts if f["id"] == "F010")
 
 
 def test_three_report_types_use_model_results_with_report_facts(state_database, tmp_path: Path) -> None:

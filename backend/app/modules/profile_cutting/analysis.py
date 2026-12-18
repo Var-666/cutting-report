@@ -13,16 +13,20 @@ from app.modules.reports.analysis.execution import (
     AnalysisDataVersionMismatch, AnalysisUnavailableError, analysis_operation, analysis_prepared,
 )
 from app.modules.reports.analysis.generation import AnalysisGeneration
+from app.modules.reports.analysis.profiles import prepare_profile
+from app.modules.reports.analysis.display_contract import build_analysis_display
 from app.modules.reports.analysis.llm import (
     AnalysisCapacityError, AnalysisInputTooLarge, AnalysisOutputValidationError, LlmService, analysis_error_message,
 )
 from app.modules.reports.analysis.prompts import PROMPT_VERSION
+from app.modules.reports.analysis.insights import add_insight
+from app.modules.reports.analysis.common import _duration
 from app.modules.reports.repository import MetadataRepository
 from app.modules.reports.snapshot_repository import fingerprint
 
 
 SCENE = 'profile_cutting'
-PROFILE_PROMPT_VERSION = f'{PROMPT_VERSION}:profile-cutting-v5'
+PROFILE_PROMPT_VERSION = f'{PROMPT_VERSION}:profile-cutting-v6'
 
 
 def analysis_context(report: ProfileCuttingReport, settings: Settings) -> dict:
@@ -76,8 +80,11 @@ def analysis_context(report: ProfileCuttingReport, settings: Settings) -> dict:
         quality.append(note)
         candidates.append(dict(id='C_quality', category='data_quality', title='套料指标待核对',
                                evidence_ids=['F020'], required=True, priority=2))
-    return {
-        'scope': dict(report_type=SCENE, period_start=start, period_end=end,
+    context = {
+        'metric_values': {'F001': summary.lot_count, 'F002': summary.part_count, 'F003': summary.cut_length_m,
+                          'F007': summary.activity.completed_parts, 'F012': summary.activity.utilization,
+                          'F016': report.exception_count},
+        'scope': dict(device_id=settings.device_id, report_type=SCENE, period_start=start, period_end=end,
                       period_mode='day' if start == end else 'range', line_name=settings.device_name),
         'facts': facts,
         'candidates': candidates,
@@ -87,6 +94,29 @@ def analysis_context(report: ProfileCuttingReport, settings: Settings) -> dict:
                         rows=[{**bucket.model_dump(exclude={'period'}), 'period': bucket.period.strftime(period_format)}
                               for bucket in ranked[:7]])],
     }
+
+    activity = summary.activity
+    if activity.completed_parts:
+        add_insight(context, 'C_production', 'F051', '完工构成',
+                    f'正常完工 {activity.completed_parts} 件，其中 {activity.recovered_parts} 件曾出现异常'
+                    f'（{activity.recovered_parts / activity.completed_parts:.1%}）。')
+    if activity.observed_seconds and activity.utilization is not None:
+        states = [('待机', activity.idle), ('暂停', activity.paused), ('报警', activity.alarm),
+                  ('急停', activity.stopped), ('上电', activity.powered)]
+        label, seconds = max(states, key=lambda item: item[1])
+        text = f'有效采集 {_duration(activity.observed_seconds)}，自动运行占 {activity.utilization:.1f}%。'
+        if seconds:
+            text += f'非运行状态中{label}最长，共 {_duration(seconds)}。'
+        add_insight(context, 'C_running', 'F052', '采集时段运行构成', text)
+    if report.active_count or report.exception_count or activity.unfinished_parts:
+        add_insight(context, 'C_unfinished', 'F053', '期末任务',
+                    f'本期记录异常未完成零件 {activity.unfinished_parts} 件。期末正常在制 {report.active_count} 份'
+                    f'（含结转），异常或待核对任务 {report.exception_count} 份。')
+    if ranked:
+        candidates.append(dict(id='C_peak', category='distribution', title='完工分布',
+                               evidence_ids=['F006'], priority=1, statement='F006'))
+        context['_references']['C_peak'] = []
+    return context
 
 
 class ProfileCuttingAnalysis:
@@ -109,7 +139,8 @@ class ProfileCuttingAnalysis:
         if reason := self.unavailable_reason:
             raise AnalysisUnavailableError(reason)
         report_date = f'{report.start} 至 {report.end}'
-        key = fingerprint((self.metadata.analysis_scope, report_date, expected_version,
+        ongoing = report.start <= datetime.now(ZoneInfo('Asia/Shanghai')).date() <= report.end
+        key = fingerprint((self.metadata.analysis_scope, report_date, expected_version, ongoing,
                            self.settings.llm_model, PROFILE_PROMPT_VERSION))
 
         def cached_report() -> ReportAnalysis | None:
@@ -127,8 +158,11 @@ class ProfileCuttingAnalysis:
                     if (not force or shared) and (cached := cached_report()) is not None:
                         return cached
                     context = analysis_context(report, self.settings)
+                    context['scope']['ongoing'] = ongoing
+                    prepare_profile(SCENE, context)
                     result = LlmService(self.settings, self.metadata.database).analyze_context(SCENE, context)
                     result.facts = context['facts']
+                    result.display = build_analysis_display(result, report_type=SCENE, context=context)
                     result.data_version = expected_version
                     result.generated_at = datetime.now(ZoneInfo('Asia/Shanghai')).isoformat(timespec='seconds')
                     self.metadata.save_analysis(

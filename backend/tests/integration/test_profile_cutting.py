@@ -187,6 +187,9 @@ def test_profile_cutting_counts_first_completion_and_excludes_only_conflicting_m
         response = client.post(analysis_url, json=payload, headers=headers)
         assert response.status_code == 200, response.text
         result = response.json()['data']
+        assert result['display']['profile_id'] == 'profile_cutting'
+        assert result['display']['metric_cards'][0]['value'] == 3
+        assert result['display']['findings'][0]['candidate_id'] == 'C_quality'
         assert result['brief']['headline'] == '23:00 时段有完工记录'
         assert result['brief']['summary'] == '本期完工原料为3 份。'
         assert result['brief']['findings'][0]['evidence_ids'] == ['F020']

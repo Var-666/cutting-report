@@ -2,21 +2,9 @@
 
 {% macro render_analysis(analysis, report, period_start, period_end, summary_shown=false) %}
 {% set available = analysis and analysis.mode|default('model') == 'model' and analysis.status|default('success') == 'success' %}
-{% set brief = analysis.brief if available else none %}
+{% set display = analysis.display if available else none %}
+{% set brief = (display or analysis.brief) if available else none %}
 {% set scope = brief.scope if brief else {} %}
-{% set facts = analysis.facts|default([]) if analysis else [] %}
-{% if brief %}
-{% set used = namespace(ids=[]) %}
-{% for finding in brief.findings %}{% set used.ids = used.ids + finding.evidence_ids|default([]) %}{% endfor %}
-{% set facts = facts|rejectattr('id', 'in', used.ids)|list %}
-{% endif %}
-{% if summary_shown %}
-{% set overview_facts = {'leadership':['F001','F002','F003','F007'],
-                         'workshop':['F001','F002','F003'],
-                         'equipment':['F001','F002','F003','F004']} %}
-{% set facts = facts|rejectattr('id', 'in', overview_facts.get(report.meta.report_type, []))|list %}
-{% endif %}
-{% set quality = brief.data_quality|unique|list if brief else [] %}
 {% set task_quality = report.data_quality|default([]) %}
 {% if brief and brief.findings|selectattr('candidate_id', 'equalto', 'C_task_quality')|list %}
 {% set task_quality = [] %}
@@ -24,6 +12,7 @@
 <section class="lp-sheet lp-analysis" aria-label="智能分析">
   {{ hero('智能分析', analysis_cover()) }}
   <div class="lp-analysis-status"><span>{{ '大模型分析' if available else '未生成分析' }}{{ ' · 已缓存' if analysis and analysis.cached else '' }}</span><span>生成时间：{{ analysis.generated_at or '--' if analysis else '--' }}</span></div>
+  {% if display and display.notices %}<p>{{ display.notices|join(' · ') }}</p>{% endif %}
   {% if not summary_shown %}
   <div class="lp-conclusion"><span>{{ metric_icon('trend') }}AI 核心结论</span>
     <h3>{{ (brief.headline | analysis_text) if brief else '分析结论' if available else '智能分析暂不可用' }}</h3>
@@ -34,8 +23,13 @@
   </div>
   {% endif %}
 
-  {% if (brief and brief.findings) or (not brief and analysis and analysis.features) %}
+  {% if (display and display.production_comparison) or (brief and brief.findings) or (not brief and analysis and analysis.features) %}
   <section class="lp-analysis-group"><h2>关键发现</h2><div class="lp-analysis-body">
+    {% if display and display.production_comparison %}
+    <article class="lp-finding"><h3>本期任务量与周期对比</h3>
+      {% for line in display.production_comparison.splitlines() %}<p>{{ line }}</p>{% endfor %}
+    </article>
+    {% endif %}
     {% set attention_labels = {'C_project_missing':'待核查', 'C_duration':'待核查', 'C_energy_quality':'待核查', 'C_task_quality':'待核查',
                                'C_confirmation':'待确认', 'C_energy_estimates':'含估算'} %}
     {% if brief %}{% for finding in brief.findings %}
@@ -45,18 +39,8 @@
   </div></section>
   {% endif %}
 
-  {% if facts %}
-  {% set primary = facts|selectattr('id', 'in', ['F001', 'F002', 'F003', 'F007'])|list %}
-  <section class="lp-analysis-group"><h2>数据证据 / 分析依据</h2><div class="lp-analysis-body lp-evidence">
-    {% if primary %}<div class="lp-evidence-primary">{% for fact in primary %}<div><span>{{ fact.label }}</span><strong>{{ fact.value }}</strong></div>{% endfor %}</div>{% endif %}
-    {% for fact in facts if fact.id not in ['F001', 'F002', 'F003', 'F007'] %}<div class="lp-evidence-secondary"><span>{{ fact.label }}</span><strong>{{ fact.value }}</strong></div>{% endfor %}
-    {% if scope.comparison_start %}<p>比较周期：{{ scope.comparison_start }} 至 {{ scope.comparison_end }}</p>{% endif %}
-  </div></section>
-  {% endif %}
-
-  {% if quality or task_quality or (not brief and analysis and analysis.alerts) %}
+  {% if task_quality or (not brief and analysis and analysis.alerts) %}
   <section class="lp-analysis-group lp-quality"><h2>分析边界与待核实事项</h2><div class="lp-analysis-body">
-    {% if quality %}<ul>{% for item in quality %}<li>{{ item }}</li>{% endfor %}</ul>{% endif %}
     {% if task_quality %}<ul>{% for group in task_quality|groupby('message') %}<li>{% if group.list|selectattr('level', 'equalto', 'error')|list %}需优先核查：{% endif %}{{ group.list|length }} 项记录：{{ group.grouper }}</li>{% endfor %}</ul>{% endif %}
     {% if not brief and analysis and analysis.alerts %}<p>{{ analysis.alerts | analysis_text }}</p>{% endif %}
   </div></section>
@@ -64,8 +48,50 @@
 
   {% if (brief and brief.actions) or (not brief and analysis and analysis.suggestions) %}
   <section class="lp-analysis-group lp-actions"><h2>管理关注建议</h2><div class="lp-analysis-body">
-    {% if brief %}{% for action in brief.actions %}<article class="lp-finding"><h3>{{ metric_icon('check') }}{{ action.title | analysis_text }}</h3><p>{{ action.detail | analysis_text }}</p></article>{% endfor %}{% else %}<p>{{ analysis.suggestions | analysis_text }}</p>{% endif %}
+    {% if brief %}{% for action in brief.actions %}<article class="lp-finding"><h3>{{ metric_icon('check') }}{{ action.title | analysis_text }}</h3>{% if action.detail != action.title %}<p>{{ action.detail | analysis_text }}</p>{% endif %}</article>{% endfor %}{% else %}<p>{{ analysis.suggestions | analysis_text }}</p>{% endif %}
   </div></section>
   {% endif %}
 </section>
+{% endmacro %}
+
+{% macro email_summary(analysis, title, demo=false, filters=[]) %}
+{% if analysis and analysis.display and analysis.status == 'success' and analysis.mode == 'model' and not analysis.cache_note %}
+{% set display = analysis.display %}
+{% set scope = display.scope %}
+<template id="report-email-summary">
+<title>{{ title }}</title>
+<style>
+body { font:24px/1.5 sans-serif; color:#162b47; background:#fff; }
+main { padding:36px; overflow-wrap:anywhere; border-top:8px solid #365dda; }
+header { color:#455f80; }
+h1 { font-size:34px; margin:16px 0; }
+section { display:flex; gap:14px; margin:22px 0; }
+article { flex:1; padding:18px; border-radius:12px; background:#f0f5ff; }
+strong { display:block; font-size:30px; }
+aside,.attention,.partial,.demo { color:#934700; }
+p { margin:10px 0; }
+</style>
+<main>
+<header>{% if demo %}演示数据 · {% endif %}{{ title }}{% if title != scope.line_name %} · {{ scope.line_name }}{% endif %} · {% if scope.window_start and scope.window_end %}{{ scope.window_start[:16]|replace('T',' ') }} 至 {{ scope.window_end[:16]|replace('T',' ') }}{% else %}{{ scope.period_start }}{% if scope.period_end != scope.period_start %} 至 {{ scope.period_end }}{% endif %}{% endif %}</header>
+{% if filters %}<aside>{{ filters|join(' · ') }}</aside>{% endif %}
+<h1>{{ display.headline|analysis_text }}</h1>
+{% if display.notices %}<aside>{{ display.notices|join(' · ') }}</aside>{% endif %}
+{% if display.metric_cards %}<section>
+{% for metric in display.metric_cards %}<article class="{{ metric.status }}">{{ metric.label }}<strong>{{ metric.display_value }}</strong>{% if metric.coverage %}覆盖 {{ metric.coverage }}{% endif %}</article>{% endfor %}
+</section>{% endif %}
+{% set highlights = display.findings %}
+{% if display.production_comparison %}
+<p>{{ display.production_comparison|replace('\n', ' ') }}</p>
+{% set highlights = display.findings|rejectattr('candidate_id', 'in', ['C_production','C_comparison'])|list %}
+{% endif %}
+{% for finding in highlights[:2] %}
+<p><b>{{ finding.title|analysis_text }}</b>{% if finding.detail %}　{{ finding.detail|analysis_text }}{% endif %}</p>
+{% endfor %}
+{% set shown = highlights[:2]|map(attribute='candidate_id')|list %}
+{% for action in display.actions[:1] if action.candidate_id in shown %}
+<p>建议跟进　{{ (action.detail or action.title)|analysis_text }}</p>
+{% endfor %}
+</main>
+</template>
+{% endif %}
 {% endmacro %}

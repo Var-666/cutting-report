@@ -309,6 +309,8 @@ class LlmService:
         brief_report = report_type in BRIEF_REPORT_TYPES
         model_input = model_context(context) if brief_report else {
                 "report_type": report_type,
+                "profile_id": context.get("profile_id"),
+                "metrics": context.get("metrics", {}),
                 "report_date": context.get("report_date"),
                 "report_month": context.get("report_month"),
                 "facts": context.get("facts", []),
@@ -316,6 +318,8 @@ class LlmService:
             }
         if brief_report:
             schema = BriefInput.model_json_schema()
+            schema["properties"]["findings"]["maxItems"] = 3
+            schema["properties"]["actions"]["maxItems"] = 2
             finding = schema['$defs']['BriefFindingInput']['properties']
             finding.pop('evidence_ids')
             candidate_ids = [item['id'] for item in model_input['candidates']]
@@ -339,6 +343,7 @@ class LlmService:
         prompt = analysis_system_prompt(
             report_type, anomaly_focus=context.get("scope", {}).get("analysis_focus") == "task_anomalies",
             production_focus=production_focus,
+            fact_ids=tuple(fact["id"] for fact in model_input["facts"]) if report_type == "profile_cutting" else (),
         )
         payload = {
             "model": self.settings.llm_model,
@@ -372,8 +377,7 @@ class LlmService:
                     if attempt or not isinstance(raw_content, str):
                         raise
                     fact_instruction = ('正文省略指标数值和事实占位符，每栏写2～3句。' if production_focus else
-                                        '切割简报的业务数字和时长使用{{F001}}形式的事实占位符，'
-                                        '不适合引用的数字请改用不带数字的准确表述。')
+                                        '正文省略指标数值和日期，仅核查分类和型材完工峰值可按系统要求引用占位符。')
                     feedback = ('上次输出未通过校验。只修正以下问题，重新返回符合output_schema的完整JSON；'
                                 f'不要改变权威数据，不要照抄错误数值。{fact_instruction}'
                                 f'省略evidence_ids，由后端绑定。校验原因：{str(exc)[:600]}') if brief_report else (
