@@ -11,6 +11,54 @@ import { cuttingLine, deferred } from '../../fixtures/type-fixtures'
 
 enableAutoUnmount(afterEach)
 
+test('worker waits for the latest date snapshot before loading or synchronizing a report', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+  const day = '2026-09-28'
+  let reads = 0
+  const { calls } = await open('worker', ({ path }) => {
+    if (path.endsWith('/latest-date')) return ++reads === 1
+      ? Response.json({ detail: '准备中' }, { status: 503, headers: { 'X-Report-Error': 'snapshot_refresh_busy' } })
+      : response({ report_date: day })
+    if (path.endsWith('/reports')) return response({ ...report, report_date: day })
+    if (path.endsWith('/tasks')) return response(taskResult('P1'))
+    throw new Error(path)
+  })
+  expect(calls).toHaveLength(1)
+  await vi.advanceTimersByTimeAsync(5000)
+  await flushPromises()
+  expect(reads).toBe(2)
+  expect(calls[2].query.get('report_date')).toBe(day)
+  expect(calls[3].body).toEqual({ report_date: day })
+})
+
+test('a failed date lookup can retry without synchronizing an assumed date', async () => {
+  const { wrapper, calls } = await open('worker', ({ path, query }) => {
+    if (path.endsWith('/latest-date')) return query.get('refresh') === 'true'
+      ? response({ report_date: stamp })
+      : Response.json({ detail: '暂不可用' }, { status: 503, headers: { 'X-Report-Error': 'source_unavailable' } })
+    if (path.endsWith('/reports')) return response(report)
+    if (path.endsWith('/tasks')) return response(taskResult('P1'))
+    throw new Error(path)
+  })
+  expect(calls).toHaveLength(1)
+  await getButton(wrapper, '重新查询').trigger('click')
+  await flushPromises()
+  expect(calls[1].query.get('refresh')).toBe('true')
+  expect(calls[3].body).toEqual({ report_date: stamp })
+})
+
+test('a linked worker date is independent of the latest date snapshot', async () => {
+  const day = '2026-09-18'
+  const { calls } = await open('worker', ({ path }) => {
+    if (path.endsWith('/reports')) return response({ ...report, report_date: day })
+    if (path.endsWith('/tasks')) return response(taskResult('P1'))
+    throw new Error(path)
+  }, { start: day, end: day })
+  expect(calls[0].path).toBe('/api/v1/workshop/tasks')
+  expect(calls[0].query.get('report_date')).toBe(day)
+  expect(calls[1].body).toEqual({ report_date: day })
+})
+
 test('worker synchronizes the selected production day once and automatic polling only reads tasks', async () => {
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')

@@ -1,5 +1,5 @@
 import type { WeldingAnalysis, WeldingQuery, WeldingReport, WeldingReportKind, WeldingReportType } from '../types/welding'
-import type { WeldingDailyWait, WeldingWorkpieceJobs, WeldingWorkpiecesReport } from './generated/types.gen'
+import type { WeldingWorkpieceJobs, WeldingWorkpiecesReport } from './generated/types.gen'
 import { request } from './client.ts'
 import { getDeviceId } from './deviceContext.ts'
 import { recentTwelveMonthStart, reportToday } from './reportDates.ts'
@@ -40,11 +40,9 @@ export function getWeldingWorkpieceJobs(lineId: string, values: WeldingQuery, se
   const query = new URLSearchParams(Object.entries(weldingQuery(filters)).map(([name, value]) => [name, String(value)]))
   return request<WeldingWorkpieceJobs>(`/api/v1/welding/workpieces/jobs?${query}`, { signal, headers: { 'X-Production-Line': lineId } })
 }
-export function getWeldingDailyWait(lineId: string, day: string, signal: AbortSignal) {
+export function weldingDailyWaitSource(lineId: string, day: string) {
   const query = new URLSearchParams({ day })
-  return request<WeldingDailyWait>(`/api/v1/welding/statistics/daily-wait?${query}`, {
-    signal, headers: { 'X-Production-Line': lineId },
-  })
+  return { key: ['welding', 'daily-wait', day], source: `/api/v1/welding/statistics/daily-wait?${query}`, lineId }
 }
 export function weldingMonthsSource(lineId: string, projectNo: string, deviceNo: string) {
   const end = reportToday()

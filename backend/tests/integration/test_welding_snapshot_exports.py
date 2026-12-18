@@ -91,7 +91,7 @@ def test_default_snapshot_queues_analysis_separately_and_uses_visible_version(co
     assert source.calls['jobs'] == 1
 
 
-def test_welding_report_creation_and_worker_archive_are_isolated_by_line(configured, monkeypatch):
+def test_welding_export_download_is_isolated_by_line_and_cleans_up_after_delivery(configured, monkeypatch):
     from fastapi.testclient import TestClient
 
     from app.api.auth import require_admin
@@ -112,6 +112,7 @@ def test_welding_report_creation_and_worker_archive_are_isolated_by_line(configu
     ))
     clone = embedded_app(cfg)
     clone.state.runtime.pdf_service = runtime.pdf_service
+    clone.state.runtime.retention_service = runtime.retention_service
     replace_database_services(clone, lines=context.lines)
     clone.include_router(routes.router)
     clone.include_router(routes.view_router)
@@ -142,17 +143,18 @@ def test_welding_report_creation_and_worker_archive_are_isolated_by_line(configu
             archived = result.json()['data']
             assert archived['ai_status'] == 'success'
             assert archived['period_end'] == body['period_end']
-            assert client.get(archived['view_url']).status_code == 200
-            html = client.get(archived['download_url']).text
+            assert client.get(queued['status_url'].replace('device_id=welding', 'device_id=Cutter01')).status_code == 404
+            assert client.get(url).json()['data']['total'] == 0
+            stored = pipeline.metadata.get_job(queued['report_id'])
+            path = archived_report_path(cfg.reports_dir, stored, verify_hash=True)
+            html = client.get(archived['view_url']).text
             assert '本次焊接分析结果' in html and '等待时长' in html
             assert '项目：P01' in html and '设备：0' in html
             assert '<th>设备号</th>' in html
             pdf = client.get(archived['download_url'] + '&format=pdf')
             assert pdf.status_code == 200 and pdf.headers['content-type'] == 'application/pdf'
             assert pdf.content.startswith(b'%PDF-')
-            assert client.get(url).json()['data']['total'] == 1
-            assert client.get(queued['status_url'].replace('device_id=welding', 'device_id=Cutter01')).status_code == 404
-            stored = pipeline.metadata.get_job(queued['report_id'])
-            assert archived_report_path(cfg.reports_dir, stored, verify_hash=True).exists()
+            assert pipeline.metadata.get_job(queued['report_id']) is None
+            assert not any(path.with_suffix(ext).exists() for ext in ('.html', '.pdf', '.pdf.source'))
         finally:
             worker.stop()

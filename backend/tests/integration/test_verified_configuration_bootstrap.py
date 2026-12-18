@@ -12,6 +12,7 @@ from app.database.business_configuration import (
 )
 from app.database.postgres import PostgresDatabase
 from app.database.postgres_migrations import MigrationError, validate_predecessor_schema
+from tests.postgres_fixtures import restore_016_fixture
 from app.database.source_registry import DatabaseSourceRegistry
 from app.deployment_configuration import read_deployment
 from app.models.business_configuration import BusinessConfiguration, BusinessConfigurationError
@@ -106,8 +107,7 @@ def test_bootstrap_refuses_invalid_state_without_fallback_or_repair(postgres_sta
                 verified(repository, configuration(tmp_path, real=True))
         with owner.connect() as conn:
             if state == 'exact_016':
-                conn.execute('DROP TABLE business_configuration')
-                conn.execute("DELETE FROM _postgres_schema_migrations WHERE version='017_business_configuration'")
+                restore_016_fixture(conn)
                 assert len(validate_predecessor_schema(conn)) == 16
             elif state == 'drift':
                 conn.execute('CREATE TABLE unexpected_fixture (id integer)')

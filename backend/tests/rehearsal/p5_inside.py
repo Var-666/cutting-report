@@ -214,7 +214,7 @@ def prepare(db, fresh, root=OLD):
 
 def ready(db, revision):
     result = cli(NEW, environment(NEW, db, 'cutting_app'), 'readiness')
-    need(result == {'schema': '017_business_configuration', 'revision': revision},
+    need(result == {'schema': '018_remove_system_operations', 'revision': revision},
          'ordinary readiness did not verify expected schema and revision')
 
 
@@ -268,6 +268,7 @@ def exercise(phase):
             write_business(client, 'before')
             cache(client, 203)
             def consistent():
+                # Only the pre-migration 016 server exposes this capture endpoint.
                 report = api(client, 'configuration/diagnostics')
                 return report if report['data']['consistent'] and not report['data']['errors'] else None
             report = wait(consistent, 'legacy diagnostics')
@@ -309,6 +310,19 @@ def exercise(phase):
         need(read_cache(client) == 307, 'rolled-back saved config mismatch')
 
 
+def wait_for_configuration(db):
+    def observed():
+        return db_check(db, """
+            SELECT count(*) = 4 FROM app_state.process_leases
+            WHERE name IN ('web', 'worker:consumer', 'scheduler', 'automation')
+              AND expires_at > EXTRACT(EPOCH FROM statement_timestamp())
+              AND COALESCE(status_json::jsonb->>'draining', 'false') = 'false'
+              AND COALESCE(status_json::jsonb->'stalled_workers', '[]'::jsonb) = '[]'::jsonb
+              AND status_json::jsonb->'configuration' @> '{"load_state":"healthy","processed_revision":3}'
+        """) == (True,)
+    wait(observed, 'worker config revision')
+
+
 def cutover():
     db = DB['upgrade']
     maint = environment(NEW, db, 'cutting_migrator')
@@ -321,6 +335,7 @@ def cutover():
         write_business(client, 'after')
         cache(client, 301)
         cache(client, 307)
+        wait_for_configuration(db)
     ready(db, 3)
     row = db_check(db, 'SELECT revision, verified_at IS NOT NULL FROM app_state.business_configuration')
     need(row == (3, True), 'expected latest verified third revision')
@@ -337,45 +352,73 @@ def expect_stopped(db):
     need(row == (True,), 'previous application sessions or leases are still live')
 
 
-def p6_roundtrip():
-    db = DB['fresh']
-    for directory in VOLUMES:
-        (P5 / directory).symlink_to(NEW / directory, target_is_directory=True)
-    marker = P5 / 'reports/p6-shared-fixture'
-    completed_tasks = """SELECT task_id, status, attempts FROM app_state.background_tasks
-                         WHERE kind='database_monitor' AND status='completed' ORDER BY created_at"""
-    expect_stopped(db)
+COMPLETED_TASKS = """SELECT task_id, status, attempts FROM app_state.background_tasks
+                     WHERE kind='database_monitor' AND status='completed' ORDER BY created_at"""
+
+
+def p5_before():
+    # Use the historical binary to produce its own 017 configuration, before 018 deletes data.
+    db = 'p5_previous'
+    maint = environment(P5, db, 'cutting_migrator')
+    manifest = subprocess.run([PYTHON, '-c',
+        'import json,os,sys; from pathlib import Path; from app.configuration_loader import load_settings; '
+        'from app.models.business_configuration import BusinessConfiguration; '
+        'print(json.dumps(BusinessConfiguration.from_settings(load_settings(Path(sys.argv[1]), os.environ)).to_storage()))',
+        str(OLD)], cwd=P5, env=environment(P5, db, 'cutting_app'), capture_output=True, timeout=20)
+    need(manifest.returncode == 0, 'old saved source loader failed')
+    private(PRIVATE / 'previous-manifest', manifest.stdout.decode())
+    cli(P5, maint, 'schema', '--include-business-configuration', '--confirm-stopped')
+    cli(P5, maint, 'config-init', '--configuration', PRIVATE / 'previous-manifest', '--app-password-file',
+        PRIVATE / 'app-password', '--demo')
     with running(P5, db) as (client, _):
-        login(client)
+        login(client, bootstrap=True)
         write_business(client, 'before')
         cache(client, 203)
-        private(marker, 'before')
-        historical = wait(lambda: db_check(db, completed_tasks), 'P5 completed task')
+        private(P5 / 'reports/p6-shared-fixture', 'before')
+        wait(lambda: db_check(db, COMPLETED_TASKS), 'P5 completed task')
     expect_stopped(db)
     need(cli(P5, environment(P5, db, 'cutting_app'), 'readiness') ==
          {'schema': '017_business_configuration', 'revision': 2}, 'P5/P6 exact 017 readiness mismatch')
+
+
+def p6_roundtrip():
+    # Migrate a restored copy and keep the matched 017 database and files for rollback.
+    db = 'p5_cutover'
+    for directory in VOLUMES:
+        if (NEW / directory).exists():
+            (NEW / directory).rename(PRIVATE / ('previous-run-' + directory))
+        shutil.copytree(P5 / directory, NEW / directory)
+    marker = NEW / 'reports/p6-shared-fixture'
+    historical = db_check('p5_previous', COMPLETED_TASKS)
+    expect_stopped(db)
+    cli(NEW, environment(NEW, db, 'cutting_migrator'), 'schema', '--include-business-configuration', '--confirm-stopped')
+    ready(db, 2)
     with running(NEW, db) as (client, _):
         login(client)
         check_records(client, before_only=True)
-        need(db_check(db, completed_tasks) == historical, 'completed task history mismatch')
+        need(db_check(db, COMPLETED_TASKS) == historical, 'completed task history mismatch')
         need(read_cache(client) == 203, 'migration lost saved config')
         write_business(client, 'after')
         cache(client, 307)
-        def observed():
-            roles = api(client, 'configuration/diagnostics')['data']['processes']
-            return all(roles[role].get('processed_revision') == 3 for role in ('worker', 'scheduler', 'automation'))
-        wait(observed, 'worker config revision')
+        wait_for_configuration(db)
         need(marker.read_text() == 'before', 'cutover business file mismatch')
         private(NEW / 'data/p6-latest', 'after')
     expect_stopped(db)
     ready(db, 3)
-    with running(P5, db) as (client, _):
+    with running(NEW, db) as (client, _):
         login(client)
         check_records(client)
-        need(db_check(db, completed_tasks) == historical, 'completed task history mismatch')
+        need(db_check(db, COMPLETED_TASKS) == historical, 'completed task history mismatch')
         need(read_cache(client) == 307, 'rolled-back saved config mismatch')
-        need((P5 / 'data/p6-latest').read_text() == 'after', 'cutover business file mismatch')
+        need((NEW / 'data/p6-latest').read_text() == 'after', 'cutover business file mismatch')
     expect_stopped(db)
+    with running(P5, 'p5_previous') as (client, _):
+        login(client)
+        check_records(client, before_only=True)
+        need(read_cache(client) == 203, 'pre-upgrade saved config mismatch')
+        need((P5 / 'reports/p6-shared-fixture').read_text() == 'before' and not (P5 / 'data/p6-latest').exists(),
+             'cutover business file mismatch')
+    expect_stopped('p5_previous')
 
 
 if __name__ == '__main__':
@@ -386,6 +429,8 @@ if __name__ == '__main__':
         secrets = json.loads((PRIVATE / 'credentials').read_text())
         if phase == 'cutover':
             cutover()
+        elif phase == 'p5-before':
+            p5_before()
         elif phase == 'p6-roundtrip':
             p6_roundtrip()
         else:

@@ -3,7 +3,6 @@
 
 from tests.admin_configuration_fixtures import observe, role_runtime
 from tests.postgres_fixtures import state_settings
-import json
 import multiprocessing
 import pytest
 from app.core.sql_capacity import SqlCapacity
@@ -90,7 +89,7 @@ def test_legacy_tls_is_opt_in_hot_loaded_and_preserves_existing_client_and_passw
     assert 'password' not in latest.view('quality').model_dump()
 
 
-def test_atomic_save_failure_bad_file_and_diagnostics_keep_published_snapshot(runtime, monkeypatch):
+def test_atomic_save_failure_and_bad_file_keep_published_snapshot(runtime):
     manager = runtime.database_runtime
     runtime.configuration_writer.save_source(source(), create=True, updated_by='test')
     current = observe(runtime)
@@ -102,9 +101,6 @@ def test_atomic_save_failure_bad_file_and_diagnostics_keep_published_snapshot(ru
     assert manager.current_context is current
     write_runtime_env(current.settings.runtime_settings_env_path, {'DATABASE_SOURCES_JSON': '{bad-private-json'})
     assert observe(runtime) is current
-    observed = runtime.configuration_diagnostics.observed()
-    assert 'private' not in json.dumps(observed) and 'digest' not in json.dumps(observed)
-    assert observed['items']['DATABASE_SOURCES_JSON']['value'] == '已配置'
     assert manager.current_context is current
 
 

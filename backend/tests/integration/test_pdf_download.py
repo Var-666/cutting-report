@@ -96,7 +96,7 @@ def test_pdf_cannot_resolve_a_report_outside_the_report_directory(report_client,
     assert calls == []
 
 
-def test_completed_record_with_a_missing_archive_is_unavailable_in_status_and_history(report_client):
+def test_completed_record_with_a_missing_archive_is_unavailable_for_download(report_client):
     client, job, calls, html = report_client
     job.update(report_id="saved", device_id="Cutter01", stage_message="报告生成成功", report_date="2026-08-18",
                project_code=None, ship_no=None, created_at="2026-08-18T09:00:00+08:00", file_size=html.stat().st_size)

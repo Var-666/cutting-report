@@ -174,13 +174,6 @@ def test_model_change_updates_web_and_worker_and_keeps_old_operations_and_caches
             assert client.get("/api/v1/configuration/llm").json()["data"]["active_model"] == "new-model"
         assert not result["restart_required"] and result["active_model"] == "old-model"
         assert runtimes[1].database_runtime.current_context is previous[1]
-        observed = runtimes[1].configuration_diagnostics.observed()
-        assert runtimes[1].database_runtime.current_context is previous[1], "diagnostics must not publish configuration"
-        pending = runtimes[0].configuration_diagnostics.report({
-            "state": "running", "owner": "test-consumer", "configuration": observed,
-        })
-        row = next(row for row in pending["items"] if row["key"] == "LLM_MODEL")
-        assert row["processes"]["worker"]["status"] == "pending" and not row["restart_required"]
         for runtime, retained in zip(runtimes, previous):
             updated = observe(runtime)
             assert updated.settings.llm_model == "new-model"
@@ -204,11 +197,6 @@ def test_model_change_updates_web_and_worker_and_keeps_old_operations_and_caches
         reused = new_welding.cached_analysis('a' * 64, kind='daily', query=selected, historical=True)
         assert reused['overview'] == '旧焊接模型结果' and reused['cache_note']
         assert reused['generated_at'] == '2026-11-11T10:00:00+08:00'
-        effective = runtimes[0].configuration_diagnostics.report({
-            "state": "running", "owner": "test-consumer",
-            "configuration": runtimes[1].configuration_diagnostics.observed(),
-        })
-        assert next(row for row in effective["items"] if row["key"] == "LLM_MODEL")["processes"]["worker"]["matches_saved"]
         current = LlmConfigurationService(fresh.settings, runtimes[0].configuration_writer)
         pending_provider = current.save(LlmConfigurationRequest(
             enabled=True, base_url="https://another.invalid/v1", model="provider-new-model",

@@ -65,8 +65,13 @@ def test_web_and_worker_process_share_state_without_sqlite(postgres_state, monke
             assert job['status'] == 'completed', (job['error_code'], job['stage_message'])
             response = client.get(f'/api/v1/reports/{report_id}/status?device_id=Cutter01')
             assert response.status_code == 200 and response.json()['data']['status'] == 'completed'
-            with database.connect() as connection:
-                assert connection.execute('SELECT relative_path FROM reports WHERE report_id=%s',(report_id,)).fetchone()
+            html = cfg.reports_dir / job['relative_path']
+            expected = html.read_bytes()
+            download = response.json()['data']['download_url']
+            assert client.get(download, headers={'Range': 'bytes=0-3'}).content == expected[:4]
+            assert client.get(download).content == expected
+            assert repository.get_job(report_id) is None
+            assert not html.exists()
             for _ in range(80):
                 health = client.get('/api/v1/health')
                 if health.status_code == 200 and health.json()['data']['workers'].get('consumer_running_count') == 1:

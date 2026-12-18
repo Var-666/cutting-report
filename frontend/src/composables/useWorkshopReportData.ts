@@ -5,6 +5,7 @@ import { generateWorkshopDailyReport, getLatestWorkshopProductionDate, workshopT
 import { getDeviceId } from '../api/deviceContext'
 import { reportToday } from '../api/reportDates'
 import { useReportSeries } from './useReportSeries'
+import type { LatestProductionDate } from '../api/generated/types.gen'
 import type { WorkshopResult, WorkshopTask } from '../types/reports'
 import { toError } from '../utils/errors'
 import { mergeOwnedQuery, queryChoice, queryDateRange, queryText, sameRouteQuery, workshopReportQuery } from '../utils/reportRouteState'
@@ -27,6 +28,7 @@ export function useWorkshopReportData(options: WorkshopReportDataOptions) {
   const appliedRouteState = reactive({ startDate: today, endDate: today, projectName: '', taskId: '', confirmationStatus: 'all', page: 1, defaultView: true })
   const emptyResult = (): WorkshopResult => ({ analysis_source_version: '', report: null, items: [], total: 0, page: 1, page_size: pageSize, project_names: [], confirmed_count: 0, worker_summaries: [], duration_distribution: [], status_distribution: [], top_cut_length_tasks: [] })
   const result = shallowRef(emptyResult())
+  const latestDate = shallowRef<LatestProductionDate>()
   const phase = ref<'reading' | 'background' | 'syncing'>()
   const loading = computed(() => phase.value === 'reading' || phase.value === 'syncing')
   const requestPending = computed(() => phase.value === 'reading' || phase.value === 'background')
@@ -247,32 +249,43 @@ export function useWorkshopReportData(options: WorkshopReportDataOptions) {
     restoringRouteState.value = false
   }
 
-  async function initializeReport({ restoreQuery = false } = {}) {
+  async function initializeReport({ restoreQuery = false, refreshDate = false } = {}) {
     const requested = restoreQuery ? requestedRouteState() : null
     const signal = beginRequest()
     const current = () => !signal.aborted && pageActive.value
     error.value = ''
     try {
       const selectedDate = reportToday()
-      const reportDate = isWorker.value
-        ? (await getLatestWorkshopProductionDate(selectedDate, { signal })).report_date
-        : selectedDate
+      const initialDate = filters.reportDate
+      const latest = isWorker.value && !requested?.range
+        ? await getLatestWorkshopProductionDate(selectedDate, { signal, force: refreshDate })
+        : undefined
       if (!current()) return
-      if (reportDate) {
-        if (!isWorker.value && (filters.startDate !== reportDate || filters.endDate !== reportDate)) clearReport()
-        filters.reportDate = reportDate
-        filters.startDate = reportDate
-        filters.endDate = reportDate
+      if (isWorker.value && initialDate !== filters.reportDate) {
+        phase.value = undefined
+        return
       }
+      const reportDate = latest?.report_date ?? selectedDate
+      if (!isWorker.value && (filters.startDate !== reportDate || filters.endDate !== reportDate)) clearReport()
+      filters.reportDate = reportDate
+      filters.startDate = reportDate
+      filters.endDate = reportDate
       if (!isWorker.value) {
         filters.taskId = ''
         filters.projectName = ''
         filters.confirmationStatus = 'all'
       }
       defaultReportView.value = true
+      latestDate.value = latest
     } catch (caught) {
+      if (!current()) return
+      phase.value = undefined
       const exception = toError(caught)
-      if (exception.name !== 'AbortError' && !signal.aborted) error.value = exception.message
+      if (exception.name !== 'AbortError') {
+        error.value = exception.message
+        retryFailedLoad = () => initializeReport({ restoreQuery, refreshDate: true })
+      }
+      return
     }
     if (!current()) return
     if (requested?.range) {
@@ -359,7 +372,7 @@ export function useWorkshopReportData(options: WorkshopReportDataOptions) {
   }, { deep: true })
 
   return {
-    isWorker, filters, appliedRouteState, result, loading, error, pageActive, chartType, dateQueryDirty,
+    isWorker, filters, appliedRouteState, result, latestDate, loading, error, pageActive, chartType, dateQueryDirty,
     restoringRouteState: readonly(restoringRouteState),
     load, refreshAnalysisReport, applyTaskFilters, clearTaskLocation, retryReport, changePage, changeChartType,
     resetWorkerReport, mountReport, resumeReport, pauseReport: cancelPendingRead,

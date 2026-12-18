@@ -1,7 +1,7 @@
 import { reportPreload, stopReportPreload, generation } from './preloadLifecycle'
 import type { User } from '../types/auth'
 import { getEnergyDay, getEnergyRange, getEnergyMonthlyRange, getTaskEnergyDay } from '../api/energy.ts'
-import { getLeadershipReport, getLeadershipRange, getLatestWorkshopProductionDate, listReports, listWorkshopRangeTasks, listWorkshopTasks } from '../api/cutting.ts'
+import { getLeadershipReport, getLeadershipRange, getLatestWorkshopProductionDate, listWorkshopRangeTasks, listWorkshopTasks } from '../api/cutting.ts'
 import { recentTwelveMonthStart, reportToday } from '../api/reportDates.ts'
 import { getProfileCuttingReport, getProfileCuttingMonthly } from '../api/profileCutting.ts'
 import { profileReportQuery, queryDateRange, workshopReportQuery } from '../utils/reportRouteState.ts'
@@ -50,8 +50,11 @@ export function startReportPreload(
   }
   if (lineType === 'cutting' && user.role === 'worker') {
     jobs.push({ key: 'workshop', label: '车间报表', load: async () => {
-      const reportDate = (await getLatestWorkshopProductionDate(today)).report_date || today
-      if (active()) return listWorkshopTasks({ reportDate, sortMode: 'worker' }, { warmup: true })
+      const { range, projectName, confirmationStatus, page } = workshopReportQuery(routeFilters, lineId)
+      const reportDate = range?.start ?? (await getLatestWorkshopProductionDate(today)).report_date ?? today
+      if (active() && getDeviceId() === lineId) return listWorkshopTasks({
+        reportDate, sortMode: 'worker', projectName, confirmationStatus, page,
+      }, { warmup: true })
     } })
   }
   if (user.role === 'admin' && lineType === 'cutting') {
@@ -70,7 +73,6 @@ export function startReportPreload(
       await Promise.all([getEnergyDay(today), range ? getEnergyRange(range.start, range.end) : getTaskEnergyDay(today)])
       if (active()) return getEnergyMonthlyRange(recentTwelveMonthStart(today), today)
     } })
-    if (home || routePath.startsWith('/admin/reports/center')) jobs.push({ key: 'history', label: '生成与历史', load: () => listReports({ page: 1, pageSize: 10 }) })
   }
   reportPreload.items = jobs.map(({ key, label }) => ({ key, label, status: 'loading' }))
   // Only warm the current page. Run jobs serially so a refresh never creates a

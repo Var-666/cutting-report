@@ -1,12 +1,12 @@
 {
-  "sha256": "ee0aa4dc581430b82db80e456bef3ebc6619a9207395fc2a5d2c01f0feb20d6c",
-  "tables": 52,
-  "indexes": 125,
+  "sha256": "150214e33700e0934389ca128c7ad5f0dd450d75f05823ff3a2e8d067e74ceee",
+  "tables": 50,
+  "indexes": 117,
   "constraints": {
-    "c": 25,
+    "c": 22,
     "f": 17,
-    "n": 393,
-    "p": 52,
+    "n": 378,
+    "p": 50,
     "u": 12
   }
 }

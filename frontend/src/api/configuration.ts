@@ -1,6 +1,6 @@
 import { queryRequest, mutateRequest } from './serverRequests'
 import type { DatabaseConfigurationRequestWritable as DatabaseConfigurationRequest, DatabaseConfiguration as DatabaseConfigurationData, ConnectionTestRequestWritable as ConnectionTestRequest, WeldingConnectionRequestWritable as WeldingConnectionRequest } from './generated/types.gen'
-import type { ConfigurationDiagnostics, ConnectionTestResult, DatabaseStatus, SaveResult } from '../types/configuration'
+import type { ConnectionTestResult, DatabaseStatus, SaveResult } from '../types/configuration'
 import type { ReadOptions } from '../types/api'
 import { reportCache } from './reportCache.ts'
 import { request } from './client.ts'
@@ -48,10 +48,6 @@ export function testWeldingConnection(payload: WeldingConnectionRequest, lineId?
 export function saveWeldingConfiguration(payload: WeldingConnectionRequest, lineId?: string) {
   return mutateRequest<SaveResult>('/api/v1/database/welding/configuration', { method: 'PUT', headers: lineId ? { 'X-Production-Line': lineId } : {}, body: JSON.stringify(payload) })
     .then(clearReportCache)
-}
-
-export function getConfigurationDiagnostics({ signal }: ReadOptions = {}) {
-  return request<ConfigurationDiagnostics>('/api/v1/configuration/diagnostics', { signal })
 }
 
 export function getLlmConfiguration({ signal }: ReadOptions = {}) {

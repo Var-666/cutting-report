@@ -16,12 +16,12 @@ function chartOption(chart: Pick<VueWrapper<InstanceType<typeof ReportChart>>, '
   return chart.props('option') as ChartOption
 }
 
-test('daily waiting KPI sums both devices regardless of report filters and hides incomplete totals', async () => {
+test('daily waiting KPI shows each device and cutoff independently of report filters', async () => {
   const rows = [
     { device_no: 0, data_as_of: '2026-09-02T17:00:00+08:00', power_on_hours: 9, welding_hours: 2.5, waiting_hours: 6.5 },
     { device_no: 1, data_as_of: '2026-09-02T16:59:00+08:00', power_on_hours: 8, welding_hours: 5, waiting_hours: 3 },
   ]
-  getWeldingDailyWait.mockResolvedValueOnce({ rows })
+  getWeldingDailyWait.mockResolvedValueOnce({ rows: [...rows].reverse() })
   getWeldingWorkpieces.mockImplementation(async (_kind, query) => {
     const payload = data(query)
     payload.meta.devices = [0, 1]
@@ -29,29 +29,80 @@ test('daily waiting KPI sums both devices regardless of report filters and hides
   })
   const page = await open({ ...dates, project_no: 'P01' })
   const card = page.wrapper.get('.welding-report-kpis [aria-label="每日等待时长"]')
-  expect(getWeldingDailyWait).toHaveBeenCalledWith('weld-a', dates.end, expect.any(AbortSignal))
-  expect(card.text()).toContain('9.50')
-  expect(card.text()).toContain('2026年09月02日 · 2 台合计')
-  expect(card.text()).toContain('累计截至 16:59:00–17:00:00')
+  expect(getWeldingDailyWait).toHaveBeenCalledWith('weld-a', dates.end, expect.any(AbortSignal), false)
+  const readings = () => card.findAll('[role="group"]').map(group => [
+    group.attributes('aria-label'), group.get('.metric-value').text(), group.find('.metric-note').exists() ? group.get('.metric-note').text() : '',
+  ])
+  const both = [['设备 0', '6.50 h', '截至 17:00:00'], ['设备 1', '3.00 h', '截至 16:59:00']]
+  expect(readings()).toEqual(both)
+  expect(card.text()).toContain('2026年09月02日 · 全部项目')
+  expect(card.text()).not.toContain('9.50')
 
   await page.select('设备', 0)
   await page.submit()
-  expect(card.text()).toContain('9.50')
+  expect(readings()).toEqual(both)
   expect(getWeldingDailyWait).toHaveBeenCalledOnce()
 
   const wait = deferred<unknown>()
   getWeldingDailyWait.mockImplementationOnce(() => wait.promise)
   await page.submit()
   expect(card.attributes('aria-busy')).toBe('true')
+  expect(readings()).toEqual(both)
+  expect(getWeldingDailyWait.mock.lastCall?.[3]).toBe(true)
   wait.resolve({ rows: [rows[0]] })
   await flushPromises()
-  expect(card.text()).toContain('待核实')
-  expect(card.text()).not.toContain('6.50')
+  expect(readings()).toEqual([both[0], ['设备 1', '待核实', '']])
 
+  getWeldingDailyWait.mockResolvedValueOnce({ rows: [{ ...rows[0], waiting_hours: 0 }, { ...rows[1], waiting_hours: null }] })
+  await page.submit()
+  const partial = [['设备 0', '0.00 h', '截至 17:00:00'], ['设备 1', '待核实', '截至 16:59:00']]
+  expect(readings()).toEqual(partial)
   getWeldingDailyWait.mockRejectedValueOnce(new Error('只读权限不足'))
   await page.submit()
-  expect(card.text()).toContain('读取失败')
+  expect(readings()).toEqual(partial)
+  expect(card.get('[role="status"]').text()).toContain('刷新失败')
   expect(page.wrapper.text()).toContain('当前明细')
+})
+
+test('daily wait shows one loading or failure message before the first snapshot', async () => {
+  const wait = deferred<unknown>()
+  getWeldingDailyWait.mockImplementationOnce(() => wait.promise)
+  const page = await open()
+  const card = page.wrapper.get('[aria-label="每日等待时长"]')
+  expect(card.attributes('aria-busy')).toBe('true')
+  expect(card.text()).toContain('读取中')
+  wait.reject(new Error('只读权限不足'))
+  await flushPromises()
+  expect(card.attributes('aria-busy')).toBe('false')
+  expect(card.get('.metric-value').text()).toBe('读取失败')
+  expect(card.get('.metric-value').attributes('title')).toBe('只读权限不足')
+  expect(page.wrapper.text()).toContain('当前明细')
+})
+
+test('daily wait polls a pending refresh without resubmitting and retains each reading on failure', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+  const rows = [0, 1, 2].map(device_no => ({ device_no, waiting_hours: 1, data_as_of: '2026-09-02T12:00:00+08:00' }))
+  const updated = rows.map(row => ({ ...row, waiting_hours: 2, data_as_of: '2026-09-02T13:00:00+08:00' }))
+  getWeldingDailyWait.mockResolvedValueOnce({ rows })
+    .mockResolvedValueOnce({ rows, meta: { report_data: { refreshing: true } } })
+    .mockResolvedValueOnce({ rows: updated })
+    .mockResolvedValueOnce({ rows: updated, meta: { report_data: { refresh_failed: true, stale: true } } })
+  const page = await open()
+  const card = page.wrapper.get('[aria-label="每日等待时长"]')
+  await page.submit()
+  expect(card.attributes('aria-busy')).toBe('true')
+  const values = () => card.findAll('.metric-value').map(value => value.text())
+  expect(values()).toEqual(['1.00 h', '1.00 h', '1.00 h'])
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(card.attributes('aria-busy')).toBe('false')
+  expect(values()).toEqual(['2.00 h', '2.00 h', '2.00 h'])
+  expect(card.text()).toContain('13:00:00')
+  await page.submit()
+  expect(card.get('[role="status"]').text()).toContain('刷新失败')
+  expect(values()).toEqual(['2.00 h', '2.00 h', '2.00 h'])
+  expect(card.text()).toContain('13:00:00')
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(getWeldingDailyWait.mock.calls.map(call => call[3])).toEqual([false, true, false, true])
 })
 
 test('the production page displays all aggregate rows when some workpiece details exceed the snapshot budget', async () => {
@@ -283,8 +334,8 @@ test('quick returns reuse fresh welding data, then recheck live values and expir
     await router.push(report)
     await flushPromises()
   }
-  const snapshots = [getWeeklyReport, getWeldingMonths, getWeldingWorkpieces]
-  const live = [getWeldingDailyWait, getLatestWeldingAnalysis]
+  const snapshots = [getWeeklyReport, getWeldingMonths, getWeldingWorkpieces, getWeldingDailyWait]
+  const live = [getLatestWeldingAnalysis]
   await revisit(500)
   expect([...snapshots, ...live].map(read => read.mock.calls.length)).toEqual([1, 1, 1, 1, 1])
   await revisit(10_000)

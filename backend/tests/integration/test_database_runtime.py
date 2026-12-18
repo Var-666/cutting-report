@@ -137,21 +137,6 @@ def test_retired_http_capacity_key_cannot_change_published_workloads(postgres_st
         assert pool.sql_capacity is runtime.database_runtime.current_context.database_sources.capacity
         write_runtime_env(cfg.runtime_settings_env_path, {'HTTP_QUERY_MAX_CONCURRENT': '4'})
         assert client.get('/probe').json()['capacity'] == pool.limit == cfg.http_query_max_concurrent
-        assert 'HTTP_QUERY_MAX_CONCURRENT' not in str(runtime.configuration_diagnostics.report({'state': 'missing'}))
-
-
-@pytest.mark.parametrize('root_path', ['', '/cutting'])
-def test_diagnostics_authentication_uses_published_context_without_reloading(postgres_state, monkeypatch, root_path):
-    app = create_app(verified_deployment(postgres_state[1]))
-    with TestClient(app, root_path=root_path) as client:
-        state = app.state.runtime
-        observer = state.configuration_runtime
-        before = observer.inspect()
-        state.configuration_writer.repository.update({'smtp_host': 'pending'}, updated_by='fixture')
-        monkeypatch.setattr(observer, '_clock', lambda: float('inf'))
-        assert client.get(f'{root_path}/api/v1/configuration/diagnostics').status_code == 401
-        assert observer.inspect() == before
-        assert observer.poll() == 2
 
 
 def test_welding_save_uses_selected_instance_and_keeps_other_lines_and_password(environment):
@@ -193,7 +178,7 @@ def test_cutting_save_rebuilds_bound_services_preserves_old_request_and_shared_c
     assert 'private' not in str(database.get_database_configuration(line_request(state)))
 
 
-def test_worker_sees_same_published_values_but_diagnostics_does_not_reload(postgres_state, environment):
+def test_worker_sees_same_published_values_after_polling(postgres_state, environment):
     cfg, web = environment
     write_runtime_env(cfg.runtime_settings_env_path, {'PRODUCTION_LINES_JSON': cfg.production_lines_json, 'DATABASE_SOURCES_JSON': cfg.database_sources_json})
     worker = build_runtime(verified_deployment(state_settings(cfg,postgres_state)), role='worker')
@@ -202,13 +187,7 @@ def test_worker_sees_same_published_values_but_diagnostics_does_not_reload(postg
     assert worker.database_runtime.current_context is old
     advance(worker)
     assert database_context(worker).settings.effective_data_source_mode == 'sqlserver'
-    before = web.configuration_runtime.inspect()
-    web.configuration_runtime._clock = lambda: float('inf')
-    observed = worker.configuration_diagnostics.observed()
-    report = web.configuration_diagnostics.report({'state': 'running', 'owner': 'worker-owner', 'configuration': observed})
-    assert web.configuration_runtime.inspect() == before
     assert worker.configuration_runtime.status.hot_revision == 2
-    assert 'private' not in str(report)
     worker.close()
 
 

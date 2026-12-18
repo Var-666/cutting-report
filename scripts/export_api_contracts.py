@@ -18,7 +18,6 @@ from app.modules.energy import routes as energy
 from app.modules.welding import routes as welding
 from app.modules.profile_cutting import routes as profile_cutting
 from app.api.auth import status_router
-from app.api.operations import router as operations_router
 from app.api.database_monitors import router as database_monitors_router
 from app.modules.pdm.routes import router as pdm_statistics_router
 from app.modules.cutting.pdm_routes import router as pdm_integration_router
@@ -28,7 +27,6 @@ def api_schema() -> dict:
     app = FastAPI(title='Cutting report API contracts', version='1')
     app.include_router(status_router, prefix='/api/v1/auth')
     app.include_router(database_monitors_router)
-    app.include_router(operations_router)
     app.include_router(pdm_statistics_router)
     app.include_router(pdm_integration_router)
     app.include_router(profile_cutting.router)

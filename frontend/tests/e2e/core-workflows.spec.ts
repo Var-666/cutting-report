@@ -1,5 +1,4 @@
 import { expect, test } from '@playwright/test'
-import { open } from 'node:fs/promises'
 import { login } from './session-fixture'
 
 test('password login establishes a session across a page reload', async ({ page }) => {
@@ -20,22 +19,6 @@ test('workshop report queries an explicit day and displays its production rows',
   await login(page, '/admin/reports/workshop?start=2026-08-18&end=2026-08-18')
   expect((await response).status()).toBe(200)
   await expect(page.getByRole('table').getByRole('row').filter({ hasText: 'OP-027' })).toHaveCount(1)
-})
-
-test('report history downloads a rendered PDF', async ({ page }) => {
-  await login(page, '/admin/reports/center')
-  const pdf = page.getByRole('button', { name: '下载 PDF', exact: true })
-  await expect(pdf).toHaveCount(1)
-  const [download] = await Promise.all([page.waitForEvent('download'), pdf.click()])
-  expect(download.suggestedFilename()).toBe('browser-report.pdf')
-  const file = await open(await download.path())
-  try {
-    const magic = Buffer.alloc(5)
-    await file.read(magic)
-    expect(magic.toString()).toBe('%PDF-')
-  } finally {
-    await file.close()
-  }
 })
 
 test('file dispatch persists a successful assignment to a configured machine', async ({ page }) => {

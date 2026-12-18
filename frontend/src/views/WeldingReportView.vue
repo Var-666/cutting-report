@@ -49,7 +49,7 @@ const activeQuery = computed(() => report.value?.query)
 const selectedWorkpiece = shallowRef<{ serial: string; lineId: string; query: WeldingQuery; snapshotVersion?: string | null }>()
 const manualRefresh = shallowRef(false)
 const actionError = ref('')
-const { exporting, exportError, exportProgress, retryLabel, exportReport, retryExport } =
+const { exporting, exportError, retryLabel, exportReport, retryExport } =
   useWeldingReportExport(activeQuery)
 const sourceEnabled = computed(() => deviceSelection.items.find(item => item.id === deviceSelection.id)?.enabled !== false)
 let appliedLine = ''
@@ -216,7 +216,6 @@ useReportLifecycle(pageActive, restoreRouteState, () => { selectedWorkpiece.valu
       <ReportPanelState v-else-if="loading && !report" type="loading" class="card-wrapper" title="正在读取焊接数据" />
       <ReportDataStatus v-if="sourceEnabled && !error" status-only :meta="report?.meta" />
       <ReportFeedback v-if="exportError" type="error" title="导出未完成" :message="exportError" :action-label="retryLabel" dismissible @action="retryExport" @dismiss="exportError = ''" />
-      <ReportFeedback v-else-if="exportProgress" title="导出报表" :message="exportProgress" />
       <ReportFeedback v-if="actionError" type="error" title="操作未完成" :message="actionError" dismissible @dismiss="actionError = ''" />
     </template>
     <template #metrics>

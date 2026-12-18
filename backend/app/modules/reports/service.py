@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -11,6 +12,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from app.config import Settings
 from app.database.postgres import execution_owner
+from app.modules.reports.repository import EXPORT_PREFIX
 from app.modules.reports.analysis.display import analysis_cover, analysis_sentences, strip_analysis_fact_ids
 
 
@@ -149,6 +151,9 @@ class ReportService:
         folder = self.settings.reports_dir / f"{generated_at:%Y}" / f"{generated_at:%m}"
         folder.mkdir(parents=True, exist_ok=True)
         owner = execution_owner()
+        # A replay after delivery can reuse the same key while old files await deletion.
+        if report_id.startswith(EXPORT_PREFIX):
+            owner = uuid.uuid4().hex
         internal_filename = f"{report_id}_{owner}.html" if owner else f"{report_id}.html"
         final_path = folder / internal_filename
         temporary_path = folder / f".{internal_filename}.tmp"

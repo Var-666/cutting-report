@@ -3,13 +3,11 @@ from __future__ import annotations
 
 import argparse
 from collections import deque
-from datetime import datetime
 import logging
 import signal
 from typing import Any
 from threading import Event, Lock
 from time import monotonic, time
-from zoneinfo import ZoneInfo
 
 from app.runtime.configuration_operations import process_deployment
 from app.core.sql_capacity import sql_identity
@@ -19,7 +17,7 @@ from app.modules.welding.pipeline import WeldingReportPipeline
 from app.database.postgres import ExecutionLeaseLost, execution_scope
 from psycopg import Error as PostgresError
 
-from app.core.operations_logging import event, operation_context
+from app.core.operations_logging import event, operation_context, prune_logs
 from app.runtime.application import ApplicationRuntime
 from app.runtime.database import database_context
 from app.runtime.production_lines import LineBackgroundLifecycle, TaskSourceUnavailable
@@ -123,7 +121,7 @@ class WorkerProcess:
         status['analysis_capacity'] = self.settings.consumer_analysis_concurrency
         status["device_ids"] = list(context.lines)
         status["sql_resources"] = context.database_sources.capacity.status(context.database_sources.configs())
-        status["configuration"] = self.runtime.configuration_diagnostics.heartbeat()
+        status["configuration"] = self.runtime.configuration_runtime.heartbeat()
         if not self.repository.renew(self.lease_name, owner, ttl=self.LEASE_SECONDS, status=status):
             raise ExecutionLeaseLost("Worker 租约失效，停止提交新任务")
         self._next_heartbeat = monotonic() + 5
@@ -243,13 +241,14 @@ class WorkerProcess:
                     self.runtime.database_monitor.run_once(task['created_at'])
                 return
             if kind == "retention":
+                self.runtime.retention_service.cleanup_abandoned_exports()
                 if self.runtime.retention_worker.enabled:
                     self.runtime.retention_service.cleanup_expired()
                 self.repository.cleanup_completed()
                 try:
-                    self.runtime.operations.cleanup(datetime.now(ZoneInfo(self.settings.timezone)), self.settings.retention_cleanup_batch_size)
-                except (PostgresError, OSError):
-                    event(logger, logging.WARNING, '运维历史清理失败', error_code='OPERATIONS_RETENTION', exc_info=True)
+                    prune_logs(self.settings.logs_dir, self.settings.operations_log_retention_days)
+                except OSError:
+                    event(logger, logging.WARNING, '本地日志清理失败', error_code='LOG_RETENTION', exc_info=True)
                 return
             if kind == "download_cleanup":
                 database_context(self.runtime).file_downloads.cleanup_expired()

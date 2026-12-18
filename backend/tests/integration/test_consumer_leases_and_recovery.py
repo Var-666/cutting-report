@@ -2,7 +2,6 @@
 
 
 from tests.postgres_consumer_fixtures import fixture_process
-from tests.verified_role_fixtures import verified_deployment
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from threading import Barrier
@@ -13,7 +12,7 @@ from app.modules.energy.repository import EnergyReportRepository
 from app.modules.reports.repository import MetadataRepository
 from app.database.postgres import ExecutionLeaseLost
 from app.database.postgres_migrations import MigrationError, prepare_consumers
-from app.services.worker_status import WorkerStatusReader, background_ready, public_status
+from app.services.worker_status import WorkerStatusReader, public_status
 from app.worker import WorkerProcess
 
 
@@ -210,43 +209,6 @@ def test_unverified_source_task_never_uses_current_connection(postgres_state, mo
         assert not reads
     finally:
         process.stop()
-
-
-def test_diagnostics_follow_the_fixed_consumer_heartbeat(postgres_state):
-    from app.models.configuration_contracts import ConfigurationDiagnostics
-    from app.runtime.application import build_runtime
-    database, cfg, _ = postgres_state
-    queue = CoordinationRepository(database)
-    runtime = build_runtime(verified_deployment(cfg), role='web')
-    try:
-        for name in ('scheduler', 'automation', CONSUMER_LEASE):
-            owner = queue.acquire(name, ttl=60)
-            queue.renew(name, owner, ttl=60, status={'report_alive': True, 'scheduler_alive': True,
-                'automation_alive': True, 'email_alive': True, 'queue': {'available': True},
-                'configuration': runtime.configuration_diagnostics.observed()})
-        status = WorkerStatusReader(database).status()
-        assert background_ready(status)
-        report = runtime.configuration_diagnostics.report(status)
-        ConfigurationDiagnostics.model_validate(report)
-        entries = {item['key']: item for item in report['items']}
-        for role in ('web', 'worker', 'scheduler', 'automation'):
-            assert report['processes'][role]['processed_revision'] == report['saved_revision']
-            assert report['processes'][role]['observed_revision'] == report['saved_revision']
-            assert entries['PRODUCTION_LINES_JSON']['processes'][role]['matches_saved']
-        assert entries['POSTGRES_PASSWORD']['processes']['worker']['status'] == 'unknown'
-        assert not report['consistent']  # Masked deployment credentials have no cross-process equality proof.
-        assert set(report['processes']['consumers']) == {'consumer'}
-        assert set(report['items'][0]['processes']['consumers']) == {'consumer'}
-        queue.release(CONSUMER_LEASE, owner)
-        stopped = WorkerStatusReader(database).status()
-        assert stopped['consumer_running_count'] == 0 and not background_ready(stopped)
-        diagnostics = runtime.configuration_diagnostics.report(stopped)
-        assert diagnostics['processes']['consumers'] == {}
-        assert diagnostics['processes']['worker']['state'] == 'unavailable'
-        assert diagnostics['errors'] == ['Consumer运行数量不足：期望1个，当前正常0个，请检查进程与心跳。']
-        assert not diagnostics['consistent']
-    finally:
-        runtime.close()
 
 
 def test_p6_schema_upgrade_keeps_published_migrations_and_rejects_live_consumers(postgres_state):

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, test, vi } from 'vitest'
 import { setDeviceCatalog, resetDeviceContext } from '@/api/deviceContext.ts'
-import { downloadReportPdf, waitForReport } from '@/api/reportExport.ts'
+import { downloadReport, waitForReport } from '@/api/reportExport.ts'
 import { cuttingLine, deferred, weldingLine } from '../../fixtures/type-fixtures'
 
 beforeEach(() => setDeviceCatalog({ default_device_id: 'Cutter01', items: [cuttingLine('Cutter01')] }))
@@ -20,7 +20,7 @@ test('PDF download preserves the Chinese filename and uses an authenticated requ
       'Content-Disposition': `attachment; filename*=utf-8''${encodeURIComponent('领导月报_2026-08.pdf')}`,
     } })
   })
-  await downloadReportPdf('rpt_test')
+  await downloadReport('rpt_test', 'pdf')
   assert.equal(links[0].download, '领导月报_2026-08.pdf')
   assert.equal(links[0].clicked, true)
 })
@@ -28,11 +28,11 @@ test('PDF download preserves the Chinese filename and uses an authenticated requ
 test('PDF downloads reject server failures once and never save HTML or JSON', async () => {
   const env = downloadEnvironment()
   const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ detail: '浏览器未安装' }, { status: 503 }))
-  await assert.rejects(downloadReportPdf('rpt_test'), { status: 503, message: '浏览器未安装' })
+  await assert.rejects(downloadReport('rpt_test', 'pdf'), { status: 503, message: '浏览器未安装' })
   assert.equal(fetch.mock.calls.length, 1)
   for (const response of [new Response('<html>登录</html>', { headers: { 'Content-Type': 'text/html' } }), Response.json({ success: true })]) {
     fetch.mockResolvedValueOnce(response)
-    await assert.rejects(downloadReportPdf('rpt_test'), { message: '服务器未返回 PDF 文件，请重试' })
+    await assert.rejects(downloadReport('rpt_test', 'pdf'), { message: '服务器未返回 PDF 文件，请重试' })
   }
   assert.equal(env.blobs.length, 0)
   assert.equal(env.links.length, 0)
@@ -50,7 +50,7 @@ test('cancelled or timed-out polling does not keep fetching', async (t) => {
   const controller = new AbortController()
   controller.abort()
   await assert.rejects(waitForReport('rpt_test', { signal: controller.signal }), { name: 'AbortError' })
-  await assert.rejects(waitForReport('rpt_test', { timeoutMs: 0 }), { message: '已停止等待进度，可在“生成与历史”查看任务或下载 PDF。' })
+  await assert.rejects(waitForReport('rpt_test', { timeoutMs: 0 }), { message: '等待超时，请稍后继续下载。' })
   assert.equal(fetchMock.mock.calls.length, 0)
 })
 
@@ -97,7 +97,7 @@ test('archived welding PDF respects the selected line and releases its Blob URL 
   })
   const options = { signal: controller.signal, deviceId: 'welding' }
   assert.equal((await waitForReport('report', options)).status, 'completed')
-  await downloadReportPdf('report', options)
+  await downloadReport('report', 'pdf', options)
   assert.equal(env.links[0].download, 'report.pdf')
   assert.equal(env.links[0].clicked, true)
   assert.equal(env.links[0].removed, true)
@@ -113,7 +113,7 @@ test('already cancelled legacy downloads and polling perform no requests or down
   const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => { throw new Error('must not fetch') })
   const controller = legacyController()
   controller.abort(new Error('custom abort reason'))
-  for (const run of [() => downloadReportPdf('cancelled', { signal: controller.signal }), () => waitForReport('cancelled', { signal: controller.signal })]) {
+  for (const run of [() => downloadReport('cancelled', 'pdf', { signal: controller.signal }), () => waitForReport('cancelled', { signal: controller.signal })]) {
     await assert.rejects(run(), { name: 'AbortError' })
   }
   assert.equal(fetchMock.mock.calls.length, 0)
@@ -132,7 +132,7 @@ for (const phase of ['response', 'blob']) {
     if (phase === 'blob') vi.spyOn(response, 'blob').mockReturnValue(heldBlob.promise)
     vi.spyOn(globalThis, 'fetch').mockImplementation(async url => String(url).endsWith('/cancel')
       ? Response.json({ success: true }) : phase === 'response' ? heldResponse.promise : response)
-    const pending = downloadReportPdf('cancelled', { signal: controller.signal })
+    const pending = downloadReport('cancelled', 'pdf', { signal: controller.signal })
     await new Promise(resolve => setImmediate(resolve))
     controller.abort()
     if (phase === 'response') heldResponse.resolve(response)
@@ -142,3 +142,19 @@ for (const phase of ['response', 'blob']) {
     assert.equal(env.links.length, 0)
   })
 }
+
+test('HTML downloads require an attachment and use the archived filename', async () => {
+  const env = downloadEnvironment()
+  const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('<html>登录</html>', {
+    headers: { 'Content-Type': 'text/html' },
+  })).mockResolvedValueOnce(new Response('<html>报表</html>', { headers: {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Content-Disposition': `attachment; filename*=utf-8''${encodeURIComponent('焊接报表.html')}`,
+  } }))
+  await assert.rejects(downloadReport('rpt_test', 'html'), { message: '服务器未返回 HTML 文件，请重试' })
+  assert.equal(env.links.length, 0)
+  await downloadReport('rpt_test', 'html')
+  assert.equal(fetch.mock.calls[1][0], '/api/v1/reports/rpt_test/download?format=html&device_id=Cutter01')
+  assert.equal(env.links[0].download, '焊接报表.html')
+  assert.ok(env.links[0].clicked)
+})

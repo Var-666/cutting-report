@@ -1,21 +1,10 @@
 // @vitest-environment jsdom
 
 import { enableAutoUnmount, mount } from '@vue/test-utils'
-import { afterEach, expect, test, vi } from 'vitest'
-import ReportTable from '@/components/reports/ReportTable.vue'
+import { afterEach, expect, test } from 'vitest'
 import ReportTrendPanel from '@/components/reports/ReportTrendPanel.vue'
 
 enableAutoUnmount(afterEach)
-
-test('history distinguishes loading from a confirmed empty result', async () => {
-  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
-  const wrapper = mount(ReportTable, { props: { loading: true } })
-  expect(wrapper.text()).toContain('正在加载…')
-  expect(wrapper.text()).not.toContain('暂无历史报告')
-  await wrapper.setProps({ loading: false })
-  expect(wrapper.text()).toContain('暂无历史报告')
-  expect(wrapper.text()).not.toContain('正在加载…')
-})
 
 test('trend panels announce loading, empty and failure and provide a retry action', async () => {
   const wrapper = mount(ReportTrendPanel, { props: { title: '生产趋势', loading: true } })

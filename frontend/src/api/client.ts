@@ -1,5 +1,4 @@
 import type { ApiError, ApiResponse, RequestOptions } from '../types/api'
-import { reportApiFailure } from './browserObservations.ts'
 import { deviceUrl, getDeviceId } from './deviceContext.ts'
 import { createRequestCancellation } from './requestCancellation.ts'
 import { notifySessionExpired } from './sessionExpiry.ts'
@@ -30,7 +29,6 @@ export async function request<T = unknown>(url: string, options: RequestOptions 
     })
     const reportCode = response.headers.get('X-Report-Error') || response.headers.get('X-Welding-Error')
       || response.headers.get('X-Workload-Error') || response.headers.get('X-SQL-Resource-Error')
-    if (!response.ok && !(response.status === 503 && reportCode === 'snapshot_refresh_busy')) reportApiFailure(url, response.status, response.headers.get('X-Request-ID') ?? cancellation.requestId)
     if (options.responseType === 'blob' && response.ok) return { blob: await response.blob(), headers: response.headers }
     let payload: ApiResponse<T>
     try {

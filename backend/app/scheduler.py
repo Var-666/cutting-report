@@ -64,7 +64,7 @@ class SchedulerProcess:
         if owner is None:
             raise ExecutionLeaseLost('Scheduler 未持有执行租约')
         status = {'scheduler_alive': True, 'stalled_workers': [], 'draining': self.stop_event.is_set()}
-        status['configuration'] = self.runtime.configuration_diagnostics.heartbeat()
+        status['configuration'] = self.runtime.configuration_runtime.heartbeat()
         if not self.repository.renew('scheduler', owner, ttl=self.LEASE_SECONDS, status=status):
             raise ExecutionLeaseLost('Scheduler 租约失效')
         self._next_heartbeat = monotonic() + 5

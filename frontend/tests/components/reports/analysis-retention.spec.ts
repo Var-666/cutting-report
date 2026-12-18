@@ -7,7 +7,6 @@ import { resetDeviceContext, selectDevice, setDeviceCatalog } from '@/api/device
 import type { ReportAnalysis as Analysis } from '@/api/generated/types.gen'
 import AnalysisPanel from '@/components/reports/AnalysisPanel.vue'
 import ReportAnalysis from '@/components/reports/ReportAnalysis.vue'
-import ReportJobStatus from '@/components/reports/ReportJobStatus.vue'
 import AutomationRunProgress from '@/components/automation/AutomationRunProgress.vue'
 import { cuttingLine, deferred } from '../../fixtures/type-fixtures'
 
@@ -289,12 +288,7 @@ test('same-query updates and failures preserve the visible result but a differen
   expect(page.wrapper.text()).not.toContain('此前结果')
 })
 
-test('waiting report and automation progress are visible without download or mail completion', () => {
-  const job = mount(ReportJobStatus, { props: { job: { report_id: 'waiting', report_type: 'leadership',
-    status: 'pending', stage_message: '等待智能分析完成，系统将自动重试', ai_status: 'waiting' } } })
-  expect(job.text()).toContain('等待智能分析完成')
-  expect(job.find('a').exists()).toBe(false)
-  expect(job.text()).not.toContain('暂不可用')
+test('automation progress is visible while waiting for analysis', () => {
   const run = mount(AutomationRunProgress, { props: { execution: { schedule_id: 'schedule',
     schedule_name: '每日生产报告', status: 'analysis_wait' } } })
   expect(run.text()).toContain('等待智能分析成功，后台将自动重试')

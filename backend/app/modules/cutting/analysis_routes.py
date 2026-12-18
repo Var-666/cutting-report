@@ -18,7 +18,9 @@ from app.models.report_contracts import ReportAnalysis, AnalysisVersion
 from app.modules.cutting.analysis import (
     ANALYSIS_DATA_VERSION_PATTERN, AnalysisRequest, analyze_equipment, analyze_leadership, analyze_workshop,
 )
-from app.modules.cutting.range_reports import validate_report_range
+from app.modules.cutting.range_reports import validate_report_range, validate_task_range
+from app.modules.energy.periods import validate_monthly_range
+from app.modules.cutting.report_reads import SNAPSHOT_ERRORS, snapshot_http_error
 from app.modules.reports.analysis.execution import AnalysisDataVersionMismatch, AnalysisUnavailableError
 from app.core.request_cancellation import SqlRequestCancelled
 from app.modules.reports.analysis.execution import analysis_operation
@@ -99,26 +101,36 @@ def _analyze_report(payload: AnalysisRequest, request: Request) -> dict:
         ):
             raise HTTPException(status_code=422, detail="汇总结束日期不能早于开始日期。")
         if payload.period_start is not None and payload.period_end is not None:
-            validate_report_range(payload.period_start, payload.period_end)
+            validate = validate_task_range if payload.report_type == 'equipment' else validate_report_range
+            validate(payload.period_start, payload.period_end)
+        if payload.report_type == 'equipment':
+            validate_monthly_range(*payload.summary_period())
         runtime = device_state(request)
         service = runtime.report_analysis_service
         workshop_filters = payload.workshop_scope.model_dump(exclude_defaults=True) if payload.workshop_scope else {}
         if workshop_filters and (payload.report_type != 'workshop' or payload.period_start is None or payload.period_end is None):
             raise HTTPException(status_code=422, detail='车间筛选必须与车间报表的起止日期一起提供。')
-        if payload.report_type == "leadership":
-            analysis = analyze_leadership(payload, service, runtime.leadership_report_service, runtime.range_report_service)
+        provider = runtime.report_provider if runtime.report_provider.snapshot_service is not None else None
+        if not runtime.settings.llm_enabled:
+            analysis = service.latest_default_analysis(payload.report_type, payload.report_date) if payload.is_default_view() else None
+            if analysis is None or (payload.data_version and payload.data_version != analysis.data_version):
+                raise AnalysisUnavailableError('大模型智能分析未启用，请先完成配置。')
+        elif payload.report_type == "leadership":
+            analysis = analyze_leadership(payload, service, runtime.leadership_report_service, runtime.range_report_service, provider)
         elif payload.report_type == "workshop":
             analysis = analyze_workshop(
-                payload, service, runtime.workshop, runtime.query_service, runtime.range_report_service, workshop_filters,
+                payload, service, runtime.workshop, runtime.query_service, runtime.range_report_service, workshop_filters, provider,
             )
             if analysis is None:
                 raise HTTPException(status_code=404, detail="当日车间报表尚未生成。")
         else:
             analysis = analyze_equipment(
-                payload, service, runtime.query_service, runtime.energy_period_service, runtime.range_report_service,
+                payload, service, runtime.query_service, runtime.energy_period_service, runtime.range_report_service, provider,
             )
     except (HTTPException, SqlRequestCancelled, SqlCapacityError, ReportOperationTimeout):
         raise
+    except SNAPSHOT_ERRORS as exc:
+        raise snapshot_http_error(exc) from None
     except AnalysisDataVersionMismatch as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except AnalysisUnavailableError as exc:

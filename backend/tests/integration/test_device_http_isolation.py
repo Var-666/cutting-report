@@ -33,7 +33,7 @@ from tests.multi_device_fixtures import workshop_record
 
 @pytest.mark.parametrize('default_device_id', ['Cutter01', 'Cutter02'])
 @pytest.mark.parametrize('device_id', ['Cutter01', 'Cutter02'])
-def test_device_api_validates_selection_and_scopes_history_and_exports(database, tmp_path, default_device_id, device_id):
+def test_device_api_validates_selection_and_scopes_exports(database, tmp_path, default_device_id, device_id):
     from app.modules.alarms import routes as alarms_api
     db, admin = database
     cfg = configuration(tmp_path)
@@ -45,7 +45,7 @@ def test_device_api_validates_selection_and_scopes_history_and_exports(database,
     app.dependency_overrides[require_admin] = lambda: admin
     replace_database_services(app, lines=as_line_services({
         key: make_device_runtime(settings=line_settings(cutting_settings(), key),
-                 metadata=MetadataRepository(db, device_id=key),
+                 metadata=MetadataRepository(db, device_id=key), report_provider=SimpleNamespace(snapshot_service=None),
                  pipeline=make_pipeline_stub(query_service=SimpleNamespace(list_projects=lambda filters, key=key: [key])))
         for key in ('Cutter01', 'Cutter02')
     }))
@@ -67,8 +67,6 @@ def test_device_api_validates_selection_and_scopes_history_and_exports(database,
         assert client.get(created.json()['data']['status_url']).json()['data']['device_id'] == device_id
         other = 'Cutter02' if device_id == 'Cutter01' else 'Cutter01'
         assert client.get(f'/api/v1/reports/{report_id}/status?device_id={other}').status_code == 404
-        assert client.get(f'/api/v1/reports?device_id={other}').json()['data']['total'] == 0
-        assert client.get(f'/api/v1/reports?device_id={device_id}').json()['data']['total'] == 1
         metadata = database_services(app).lines[device_id].service.metadata
         path = cfg.reports_dir / f'{report_id}.html'
         path.parent.mkdir(parents=True)

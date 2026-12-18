@@ -79,38 +79,33 @@ class BackgroundWorker:
 
     def run(self) -> int:
         threads: dict[str, Thread] = {}
-        collector = None
         settings = self.runtime.configuration_runtime.inspect()[0].services.settings
         try:
-            with configured_logging(settings.logs_dir, 'worker', CONSUMER_INSTANCE, settings.operations_log_retention_days) as logs:
-                collector = self.runtime.operations.collect(logs)
-                with collector:
-                    try:
-                        # Reserve all legacy fences before any role may enqueue or claim work.
-                        for role, component in self.components:
-                            if self.stop.is_set():
-                                return 0
-                            with operation_context(role=role if role != CONSUMER_LEASE else 'worker'):
-                                component.acquire()
-                        for role, component in self.components:
-                            if self.stop.is_set():
-                                return 0
-                            thread = Thread(target=self._serve, args=(role, component), name=role, daemon=True)
-                            thread.start()
-                            threads[role] = thread
-                        while not self.stop.wait(0.2):
-                            if self._failed(threads):
-                                event(logger, logging.ERROR, '后台职责停止，退出 Worker',
-                                      error_code='BACKGROUND_WORKER_EXIT', incident=True)
-                                return 1
-                        return 0
-                    except (PostgresError, OSError, RuntimeError, ValueError):
-                        event(logger, logging.ERROR, '后台 Worker 启动失败', error_code='BACKGROUND_START_FAILED',
-                              incident=True, exc_info=True)
-                        return 1
-                    finally:
-                        self._drain(threads)
+            with configured_logging(settings.logs_dir, 'worker', CONSUMER_INSTANCE, settings.operations_log_retention_days):
+                try:
+                    # Reserve all legacy fences before any role may enqueue or claim work.
+                    for role, component in self.components:
+                        if self.stop.is_set():
+                            return 0
+                        with operation_context(role=role if role != CONSUMER_LEASE else 'worker'):
+                            component.acquire()
+                    for role, component in self.components:
+                        if self.stop.is_set():
+                            return 0
+                        thread = Thread(target=self._serve, args=(role, component), name=role, daemon=True)
+                        thread.start()
+                        threads[role] = thread
+                    while not self.stop.wait(0.2):
+                        if self._failed(threads):
+                            event(logger, logging.ERROR, '后台职责停止，退出 Worker',
+                                  error_code='BACKGROUND_WORKER_EXIT', incident=True)
+                            return 1
+                    return 0
+                except (PostgresError, OSError, RuntimeError, ValueError):
+                    event(logger, logging.ERROR, '后台 Worker 启动失败', error_code='BACKGROUND_START_FAILED',
+                          incident=True, exc_info=True)
+                    return 1
+                finally:
+                    self._drain(threads)
         finally:
-            if collector is not None and collector.thread.ident is not None:
-                collector.thread.join()
             self.runtime.close()

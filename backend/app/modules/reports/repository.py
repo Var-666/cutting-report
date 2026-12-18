@@ -7,6 +7,10 @@ from typing import Any, LiteralString
 from app.database.postgres import PostgresDatabase, PostgresRepository, execution_owner, require_role_recovery, ExecutionLeaseLost, recovery_owners, StateConnection
 
 
+# Reserved for one-time downloads created by the HTTP export endpoint.
+EXPORT_PREFIX = "export_"
+
+
 class MetadataRepository(PostgresRepository):
     def __init__(
         self,
@@ -438,8 +442,8 @@ class MetadataRepository(PostgresRepository):
         ship_no: str | None = None,
         report_type: str | None = None,
     ) -> tuple[list[dict[str, Any]], int]:
-        filters: list[LiteralString] = []
-        parameters: list[Any] = []
+        filters: list[LiteralString] = ["NOT starts_with(j.report_id, %s)"]
+        parameters: list[Any] = [EXPORT_PREFIX]
         if self.device_id is not None:
             filters.append("j.device_id = %s")
             parameters.append(self.device_id)
@@ -453,7 +457,7 @@ class MetadataRepository(PostgresRepository):
             if value:
                 filters.append(f"{column} = %s")
                 parameters.append(value)
-        where = f"WHERE {' AND '.join(filters)}" if filters else ""
+        where = f"WHERE {' AND '.join(filters)}"
         with self.connect() as connection:
             total = next(connection.execute(
                 f"SELECT COUNT(*) AS count FROM report_jobs j {where}", parameters

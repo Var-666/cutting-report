@@ -33,12 +33,15 @@ def previous_equal_range(start_date: date, end_date: date) -> tuple[date, date]:
     return previous_end - length + timedelta(days=1), previous_end
 
 
+def comparison_periods(start: date, end: date) -> tuple[tuple[date, date], tuple[date, date]]:
+    return previous_equal_range(start, end), (previous_year_date(start), previous_year_date(end))
+
+
 def comparison_inputs(
     start: date, end: date, load: Callable[[date, date], list | None],
 ) -> dict:
     """Load the preceding period and last year's dates, preserving absent daily reports."""
-    previous = previous_equal_range(start, end)
-    last_year = previous_year_date(start), previous_year_date(end)
+    previous, last_year = comparison_periods(start, end)
     prior_rows = load(*previous)
     year_rows = load(*last_year)
     return {

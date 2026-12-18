@@ -8,57 +8,9 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from app.modules.cutting.report_reads import statistics_page
-from tests.verified_role_fixtures import build_domain_runtime
+from tests.cutting_snapshot_fixtures import configured as configured, forbid_source_reads
 from tests.verified_role_fixtures import current_services
 from app.modules.reports.snapshots import SnapshotRefreshBusy
-from tests.line_fixtures import configuration
-from tests.postgres_fixtures import state_settings
-
-
-@pytest.fixture
-def configured(tmp_path, postgres_state, request, monkeypatch):
-    from tests.energy_fixtures import record, MeterStub
-    from app.modules.energy.client import EnergyApiError
-    from dataclasses import asdict
-
-    outage = getattr(request, 'param', False)
-    settings = configuration(tmp_path, real=True, energy_api_enabled=True,
-        energy_api_base_url='http://energy.test:10091', energy_api_username='test', energy_api_password='fixture')
-    runtime = build_domain_runtime(state_settings(settings, postgres_state), role='web')
-    provider = current_services(runtime).lines['Cutter01'].report_provider
-    client = provider.pipeline.query_service.repository.client
-
-    def read(sql, parameters):
-        if len(parameters) != 7:
-            return []
-        stamp = parameters[1].replace(hour=8)
-        task = record(production_date=stamp.date(), production_time=stamp,
-                      production_end_time=stamp.replace(minute=2))
-        return [dict(asdict(task), groove_length=0, source_updated_at=task.production_end_time)]
-
-    monkeypatch.setattr(client, 'fetch_all', read)
-    monkeypatch.setattr(client, 'fetch_result_sets', lambda *_: [[], []])
-    meter = MeterStub(error=EnergyApiError('source unavailable') if outage else None)
-    provider.pipeline.energy_period_service.client = meter
-    from app.modules.energy.tasks import EquipmentEnergyService
-    from tests.energy_fixtures import ELECTRIC
-    # The direct task meter service requires its own equipment mapping.
-    provider.pipeline.energy_service = EquipmentEnergyService(
-        replace(provider.settings, energy_equipment_ids=('Cutter01',),
-                energy_electricity_parameter_ids=ELECTRIC, energy_gas_unit='Nm³'), meter)
-    try:
-        yield runtime, provider
-    finally:
-        runtime.close()
-
-
-def forbid_source_reads(provider, monkeypatch):
-    def unexpected(*args, **kwargs):
-        pytest.fail('cached page must not reread a source')
-    client = provider.pipeline.query_service.repository.client
-    monkeypatch.setattr(client, 'fetch_all', unexpected)
-    monkeypatch.setattr(client, 'fetch_result_sets', unexpected)
-    monkeypatch.setattr(provider.pipeline.energy_period_service.client, 'fetch_observed', unexpected)
 
 
 @pytest.mark.parametrize('kind', ['leadership', 'leadership-range', 'equipment', 'workshop:source',
@@ -228,3 +180,124 @@ def test_energy_source_outages_do_not_replace_successful_statistics(configured, 
     assert retained['meta']['report_data']['refresh_failed']
     assert retained['meta']['report_data']['data_as_of'] == now.isoformat()
     assert snapshots.get(key).payload == payload
+
+
+@pytest.mark.parametrize('path,kind,rows,expected', [
+    ('options/projects?report_date=', 'options:projects', [{'project_code': 'P1'}], {'items': ['P1']}),
+    ('options/ships?project_code=P1&report_date=', 'options:ships', [{'project_name': 'P1'}], {'items': ['P1']}),
+    ('workshop/latest-date?on_or_before=', 'workshop:latest-date', [{'latest_date': date(2026, 9, 1)}],
+     {'report_date': '2026-09-01'}),
+    ('workshop/latest-date?on_or_before=', 'workshop:latest-date', [], {'report_date': None}),
+])
+def test_cutting_lookup_routes_queue_once_and_reuse_the_exact_scope(configured, monkeypatch, path, kind, rows, expected):
+    from fastapi.testclient import TestClient
+    from app.api.auth import require_admin, require_user
+    from app.modules.cutting import options_routes, workshop_routes
+    from tests.web_fixtures import embedded_app
+
+    runtime, provider = configured
+    app = embedded_app(provider.settings)
+    install_runtime(app, runtime)
+    app.include_router(options_routes.router)
+    app.include_router(workshop_routes.router)
+    app.dependency_overrides[require_admin] = lambda: {'role': 'admin'}
+    app.dependency_overrides[require_user] = lambda: {'role': 'worker'}
+
+    @app.middleware('http')
+    async def identify(request, call_next):
+        request.state.request_id = 'lookup'
+        return await call_next(request)
+
+    reads = []
+    monkeypatch.setattr(provider.pipeline.query_service.repository.client, 'fetch_all',
+                        lambda sql, params: reads.append(params) or rows)
+    endpoint = '/api/v1/' + path + '2026-09-02&device_id=Cutter01'
+    queue = runtime.coordination
+    owner = queue.acquire('worker:lookup', ttl=30)
+    with TestClient(app) as client:
+        for _ in range(2):
+            response = client.get(endpoint)
+            assert response.status_code == 503 and response.headers['X-Report-Error'] == 'snapshot_refresh_busy'
+        assert reads == [] and queue.task_counts() == {'pending': 1}
+        task = queue.claim_task(owner, analysis=False)
+        assert task['payload']['report_type'] == kind
+        provider.refresh_summary(kind, task['payload']['query'], requested_at=task['created_at'])
+        assert queue.finish_task(task, owner)
+        assert len(reads) == 1
+        if kind == 'options:ships':
+            assert reads[0][-2:] == ('P1', 'P1')
+        forbid_source_reads(provider, monkeypatch)
+        for source in ('snapshot', 'cache'):
+            data = client.get(endpoint).json()['data']
+            meta = data.pop('meta')['report_data']
+            assert data == expected
+            assert meta['source'] == source and not meta['refreshing']
+        assert client.get(endpoint + '&refresh=true').json()['data']['meta']['report_data']['refreshing']
+        assert client.get(endpoint.replace('09-02', '09-03')).status_code == 503
+        if kind == 'options:ships':
+            assert client.get(endpoint.replace('P1', 'P2')).status_code == 503
+            assert client.get(endpoint.replace('project_code=P1&', '')).status_code == 503
+
+
+def test_failed_bm_lookup_retains_ship_options_and_does_not_block_projects(configured, monkeypatch):
+    from types import SimpleNamespace
+    from app.database.bm_projects import BmProjectRepository
+    from app.services.ship_name_service import ShipNameService
+
+    runtime, provider = configured
+    service = provider.pipeline.query_service
+    monkeypatch.setattr(service.repository.client, 'fetch_all',
+                        lambda *_: [{'project_name': 'P1', 'project_code': 'P1'}])
+    offline = False
+
+    def read_names(sql, params):
+        if offline:
+            raise ConnectionError('unavailable')
+        return [{'project_number': 'P1', 'ship_name': 'Ship 1'}]
+
+    service.ship_names = ShipNameService(BmProjectRepository(SimpleNamespace(fetch_all=read_names)), cache_seconds=600)
+    query = {'report_date': date(2026, 9, 2)}
+    provider.refresh_summary('options:ships', query)
+    first = provider.page('options:ships', query, force=True)
+    assert first['items'] == ['Ship 1']
+    offline = True
+    queue = runtime.coordination
+    owner = queue.acquire('worker:bm', ttl=30)
+    task = queue.claim_task(owner, analysis=False)
+    with pytest.raises(ConnectionError):
+        provider.refresh_summary('options:ships', task['payload']['query'], requested_at=task['created_at'])
+    assert queue.finish_task(task, owner, error='ConnectionError')
+    retained = provider.page('options:ships', query)
+    assert retained['items'] == first['items']
+    assert retained['meta']['report_data']['refresh_failed']
+    assert retained['meta']['report_data']['refreshed_at'] == first['meta']['report_data']['refreshed_at']
+    provider.refresh_summary('options:projects', query)
+    assert provider.page('options:projects', query)['items'] == ['P1']
+
+
+def test_current_refresh_publishes_latest_date_once_for_workers(configured, monkeypatch):
+    from time import time
+    from datetime import timedelta
+
+    runtime, provider = configured
+    today = datetime.now(ZoneInfo(provider.settings.timezone)).date()
+    latest = today - timedelta(days=1)
+    client = provider.pipeline.query_service.repository.client
+    others = client.fetch_all
+    reads = []
+
+    def read(sql, params):
+        if len(params) == 2:
+            reads.append(params)
+            return [{'latest_date': latest}]
+        return others(sql, params)
+
+    monkeypatch.setattr(client, 'fetch_all', read)
+    worker = current_services(runtime).lines['Cutter01'].cutting().current_report_refresh_worker
+    submitted = time()
+    worker.run_once(today, requested_at=submitted)
+    assert reads == [(provider.settings.report_machine_no, today)]
+    forbid_source_reads(provider, monkeypatch)
+    assert provider.page('workshop:latest-date', {'report_date': today})['report_date'] == latest.isoformat()
+    assert provider.page('workshop:source', {'report_date': latest})['meta']['report_data']['source'] == 'snapshot'
+    provider.refresh_summary('workshop:latest-date', {'report_date': today}, requested_at=submitted)

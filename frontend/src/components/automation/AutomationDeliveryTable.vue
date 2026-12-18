@@ -17,7 +17,7 @@ const deliveryTableColumns = [
   { key: 'c4', title: '状态', width: 112, align: 'center' },
   { key: 'c5', title: '尝试', width: 96, align: 'right' },
   { key: 'c6', title: '结果', minWidth: 240, align: 'left' },
-  { key: 'c7', title: '操作', width: 208, align: 'center', fixed: 'right', ellipsis: false },
+  { key: 'c7', title: '操作', width: 112, align: 'center', fixed: 'right', ellipsis: false },
 ] as const
 </script>
 
@@ -32,7 +32,7 @@ const deliveryTableColumns = [
           <template #c4="{ row: item }"><NTag class="delivery-status" :class="item.status" size="small" :type="item.status === 'sent' ? 'success' : item.status === 'failed' ? 'error' : item.status === 'unknown' ? 'warning' : 'info'">{{ deliveryLabels[item.status] || item.status }}</NTag></template>
           <template #c5="{ row: item }">{{ item.attempt_count }} / {{ item.max_attempts }}</template>
           <template #c6="{ row: item }"><span class="error-cell" :title="item.last_error || ''">{{ item.sent_at ? formatDateTime(item.sent_at) : item.last_error || '—' }}</span></template>
-          <template #c7="{ row: item }"><div class="delivery-actions"><NButton v-if="item.status === 'failed'" attr-type="button" @click="emit('retry', item)">重新发送</NButton><NButton attr-type="button" @click="emit('open', item)">{{ item.status === 'unknown' ? '核对结果' : '核对记录' }}</NButton></div></template>
+          <template #c7="{ row: item }"><div class="delivery-actions"><NButton v-if="item.status === 'failed'" attr-type="button" @click="emit('retry', item)">重新发送</NButton><NButton v-else-if="item.status === 'unknown'" attr-type="button" @click="emit('open', item)">核对结果</NButton><span v-else>—</span></div></template>
           <template #empty>{{ searching ? '未找到匹配的邮件发送记录。' : '尚无邮件发送记录，任务执行后会显示在这里。' }}</template>
         </AppReportTable>
 </template>

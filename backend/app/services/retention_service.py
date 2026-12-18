@@ -57,6 +57,22 @@ class RetentionService:
             parent = parent.parent
         return existed
 
+    def finish_export(self, report_id: str, *, device_id: str, relative_path: str) -> None:
+        current = datetime.now(ZoneInfo(self.settings.timezone)).isoformat(timespec="seconds")
+        paths = self.repository.remove_exports(
+            delivered=(report_id, device_id, relative_path), queued_at=current, batch_size=1,
+        )
+        self._delete_queued_files(paths, current)
+
+    def cleanup_abandoned_exports(self, now: datetime | None = None) -> None:
+        reference = now or datetime.now(ZoneInfo(self.settings.timezone))
+        current = reference.isoformat(timespec="seconds")
+        paths = self.repository.remove_exports(
+            cutoff=(reference - timedelta(hours=1)).isoformat(timespec="seconds"),
+            queued_at=current, batch_size=min(max(1, self.settings.retention_cleanup_batch_size), 500),
+        )
+        self._delete_queued_files(paths, current)
+
     def delete_alarm_report(self, report_id: str, *, machine_no: str) -> bool:
         current = datetime.now(ZoneInfo(self.settings.timezone)).isoformat(timespec="seconds")
         paths = self.repository.delete_alarm_report(report_id, machine_no=machine_no, queued_at=current)

@@ -42,7 +42,7 @@ const emit = defineEmits<{ export: [payload: ReportCreateRequest, format: Export
 const route = useRoute()
 const exportOpen = ref(false)
 const {
-  isWorker, filters, appliedRouteState, result, loading, error, pageActive, chartType, dateQueryDirty,
+  isWorker, filters, appliedRouteState, result, latestDate, loading, error, pageActive, chartType, dateQueryDirty,
   restoringRouteState, load, refreshAnalysisReport, applyTaskFilters, clearTaskLocation, retryReport,
   changePage, changeChartType, resetWorkerReport, mountReport, resumeReport, pauseReport,
 } = useWorkshopReportData({
@@ -229,6 +229,11 @@ const workerTableColumns = [
       />
     </section>
 
+    <div v-if="isWorker && latestDate?.report_date === filters.reportDate &&
+      (latestDate.meta?.report_data.stale || latestDate.meta?.report_data.refresh_failed)" class="workshop-summary">
+      最近生产日期
+      <ReportDataStatus status-only :meta="latestDate.meta" />
+    </div>
     <ReportDataStatus v-if="!isWorker && !error" status-only :meta="result.meta" />
     <ReportFeedback
       v-if="error && result.report"
@@ -260,7 +265,7 @@ const workerTableColumns = [
   >
     <template #actions>
       <NButton v-if="!isWorker" size="small" attr-type="button" aria-haspopup="dialog"
-        :loading="exporting" :disabled="loading || !result.report || exporting" @click="exportOpen = true">导出报表</NButton>
+        :disabled="loading || !result.report || exporting" @click="exportOpen = true">导出报表</NButton>
     </template>
     <template #summary>
       <form class="workshop-filters" :class="{ manager: !isWorker }" @submit.prevent="applyTaskFilters">

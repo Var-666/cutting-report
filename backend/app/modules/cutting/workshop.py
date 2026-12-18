@@ -1,6 +1,8 @@
 """Workshop business workflows; HTTP and persistence are supplied by callers."""
 from collections import defaultdict
+from contextlib import suppress
 from datetime import date, datetime
+from time import time
 from zoneinfo import ZoneInfo
 from typing import Literal
 from app.models.domain import WorkshopRecord, production_day, to_primitive
@@ -11,6 +13,8 @@ from app.models.workshop_requests import (
 from app.modules.cutting.statistics import build_top_cut_length_tasks, build_worker_work_summaries, build_workshop_task_distributions
 from app.modules.reports.analysis.service import workshop_analysis_source_version
 from app.modules.reports.periods import period_label
+from app.modules.reports.snapshots import SnapshotRefreshBusy
+from app.modules.cutting.workshop_errors import DailyReportExistsError
 from app.modules.cutting.workshop_sorting import sort_workshop_by_recency
 from app.modules.cutting.range_reports import filter_workshop_records, validate_report_range
 
@@ -69,7 +73,9 @@ class WorkshopService:
             return None, []
         return report, records
 
-    def latest_production_date(self, on_or_before: date, user: dict):
+    def latest_production_date(self, on_or_before: date, user: dict, *, refresh: bool = False) -> dict:
+        if self.report_provider is not None and self.report_provider.snapshot_service is not None:
+            return self.report_provider.page('workshop:latest-date', {'report_date': on_or_before}, force=refresh)
         if self.query_service is None:
             raise RuntimeError('车间报表查询服务未配置')
         latest = self.query_service.latest_production_date(on_or_before)
@@ -78,17 +84,34 @@ class WorkshopService:
     def generate_daily_report(self, payload: ConfirmTaskRequest, user: dict):
         if self.query_service is None:
             raise RuntimeError('车间报表查询服务未配置')
-        bundle = self.query_service.prepare_workshop_data(payload.report_date)
-        now = datetime.now(ZoneInfo(self.settings.timezone)).isoformat(timespec='seconds')
-        report = self.reports.sync_daily_report(report_date=payload.report_date.isoformat(), source_mode=self.settings.effective_data_source_mode, records=bundle.workshop_records, user=user, now=now, scope_machine_no=self.settings.report_machine_no)
-        return report
+        day = payload.report_date
+        scope = {'report_date': day.isoformat(), 'source_mode': self.settings.effective_data_source_mode,
+                 'scope_machine_no': self.settings.report_machine_no, 'user': user}
+        ttl = min(60, self.settings.report_data_cache_seconds)
+        if (ttl > 0 and self.report_provider is not None and self.report_provider.snapshot_service is not None
+                and self.reports.get_daily_report(day.isoformat()) is None):
+            cached = self.report_provider.cached_workshop(day, since=time() - ttl)
+            if cached is not None and cached.workshop_records:
+                # If another worker created the report meanwhile, fall through to the normal live sync.
+                with suppress(DailyReportExistsError):
+                    return self.reports.create_daily_report(**scope, records=cached.workshop_records,
+                        now=datetime.now(ZoneInfo(self.settings.timezone)).isoformat(timespec='seconds'))
+        bundle = self.query_service.prepare_workshop_data(day)
+        return self.reports.sync_daily_report(**scope, records=bundle.workshop_records,
+            now=datetime.now(ZoneInfo(self.settings.timezone)).isoformat(timespec='seconds'))
 
     def list_tasks(self, report_date: date, project_name: str | None, confirmation_status: Literal['all', 'confirmed', 'unconfirmed'], sort_mode: Literal['manager', 'worker'], page: int, page_size: int, warmup: bool, user: dict):
         report, records = self._records_for_date(report_date)
+        provider = self.report_provider if self.report_provider is not None and self.report_provider.snapshot_service is not None else None
         if warmup and (report is None or not report['item_count']):
-            if self.query_service is None:
+            if provider is not None:
+                # Preload only. Return the saved state while the worker prepares the source.
+                with suppress(SnapshotRefreshBusy):
+                    provider.workshop_source(report_date, report_date)
+            elif self.query_service is None:
                 raise RuntimeError('车间报表查询服务未配置')
-            self.query_service.prepare_workshop_data(report_date)
+            else:
+                self.query_service.prepare_workshop_data(report_date)
         if report is None:
             return {
                 'report': None,
@@ -105,7 +128,10 @@ class WorkshopService:
                 'analysis_source_version': workshop_analysis_source_version(report_date.isoformat(), []),
                 'current_user': user,
             }
-        records = self.query_service.enrich_ship_names(records) if self.query_service else records
+        if provider is not None:
+            records = provider.saved_workshop_rows(report_date, records)
+        elif self.query_service:
+            records = self.query_service.enrich_ship_names(records)
         analysis_source_version = workshop_analysis_source_version(report_date.isoformat(), records)
         project_names = sorted({row.project_code for row in records if row.project_code})
         if project_name:

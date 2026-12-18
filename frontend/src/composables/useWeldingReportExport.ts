@@ -5,7 +5,7 @@ import type { WeldingQuery } from '../types/welding'
 import { useReportExport } from './useReportExport'
 
 export function useWeldingReportExport(activeQuery: Readonly<Ref<WeldingQuery | undefined>>) {
-  const queued = useReportExport('welding-report-history')
+  const queued = useReportExport()
 
   function exportReport(format: ExportFormat) {
     const values = activeQuery.value
@@ -18,7 +18,7 @@ export function useWeldingReportExport(activeQuery: Readonly<Ref<WeldingQuery | 
   }
 
   return {
-    exporting: queued.exporting, exportError: queued.error, exportProgress: queued.progress,
+    exporting: queued.exporting, exportError: queued.error,
     retryLabel: queued.retryLabel, retryExport: queued.retryExport, exportReport,
   }
 }

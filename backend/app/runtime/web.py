@@ -86,7 +86,7 @@ class ConfigurationOperationMiddleware:
         request_id = ensure_request_id(Request(scope))
         try:
             observer = scope['app'].state.runtime.configuration_runtime
-            if scope['path'].removeprefix(scope.get('root_path', '')) not in ('/api/v1/configuration/diagnostics', '/api/v1/health'):
+            if scope['path'].removeprefix(scope.get('root_path', '')) != '/api/v1/health':
                 await to_thread.run_sync(observer.poll)
             lease = observer.reserve()
         except Exception:
@@ -153,6 +153,30 @@ async def _import_pdm_when_ready(runtime: "ApplicationRuntime", stop: Event) -> 
             await stop.wait()
 
 
+async def _web_heartbeat(runtime: "ApplicationRuntime", stop: Event) -> None:
+    owner = None
+    log = logging.getLogger(__name__)
+    try:
+        while not stop.is_set():
+            try:
+                if not owner:
+                    owner = await to_thread.run_sync(partial(runtime.coordination.acquire, 'web', ttl=30))
+                if owner:
+                    status = {'configuration': runtime.configuration_runtime.heartbeat()}
+                    if not await to_thread.run_sync(partial(runtime.coordination.renew, 'web', owner, ttl=30, status=status)):
+                        owner = None
+            except (PostgresError, OSError):
+                event(log, logging.WARNING, 'Web 心跳更新失败', error_code='WEB_HEARTBEAT_FAILED', exc_info=True)
+            with move_on_after(5):
+                await stop.wait()
+    finally:
+        if owner:
+            try:
+                await to_thread.run_sync(runtime.coordination.release, 'web', owner)
+            except (PostgresError, OSError):
+                event(log, logging.WARNING, 'Web 租约释放失败', error_code='WEB_RELEASE_FAILED', exc_info=True)
+
+
 @asynccontextmanager
 async def web_lifespan(app: FastAPI, *, settings: DeploymentConfiguration,
                        initialize_pdm_catalog: bool = False) -> AsyncIterator[None]:
@@ -167,19 +191,19 @@ async def web_lifespan(app: FastAPI, *, settings: DeploymentConfiguration,
         try:
             publication, _ = runtime.configuration_runtime.inspect()
             cfg = publication.services.settings
-            with configured_logging(cfg.logs_dir, 'web', 'web', cfg.operations_log_retention_days) as logs:
+            with configured_logging(cfg.logs_dir, 'web', 'web', cfg.operations_log_retention_days):
                 app.state.runtime = runtime
                 app.state.workloads = build_workloads(cfg, publication.services.database_sources.capacity)
-                with runtime.operations.collect(logs):
-                    stop = Event()
-                    async with create_task_group() as tasks:
-                        tasks.start_soon(_observe_idle_configuration, runtime.configuration_runtime, stop)
-                        if initialize_pdm_catalog:
-                            tasks.start_soon(_import_pdm_when_ready, runtime, stop)
-                        try:
-                            yield
-                        finally:
-                            stop.set()
+                stop = Event()
+                async with create_task_group() as tasks:
+                    tasks.start_soon(_web_heartbeat, runtime, stop)
+                    tasks.start_soon(_observe_idle_configuration, runtime.configuration_runtime, stop)
+                    if initialize_pdm_catalog:
+                        tasks.start_soon(_import_pdm_when_ready, runtime, stop)
+                    try:
+                        yield
+                    finally:
+                        stop.set()
         finally:
             runtime.close(on_closed=lock.release)
     finally:

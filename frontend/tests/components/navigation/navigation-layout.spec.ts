@@ -36,7 +36,7 @@ test('the home overview loads profile cutting this month and opens its report', 
   let finish: ((response: Response) => void) | undefined
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = new URL(String(input), location.origin)
-    if (url.pathname.startsWith('/api/v1/operations/') || url.pathname.endsWith('/cancel')) return Response.json({})
+    if (url.pathname.endsWith('/cancel')) return Response.json({})
     expect(url.pathname).toBe('/api/v1/profile-cutting/monthly')
     calls.push({ line: new Headers(init?.headers).get('X-Production-Line'), refresh: url.searchParams.get('refresh') })
     if (calls.length === 1) return new Promise<Response>(resolve => { finish = resolve })
@@ -84,9 +84,9 @@ test('global search opens the current keyword result when Enter immediately foll
   const field = wrapper.get('input')
   await field.setValue('文件派发')
   await vi.waitFor(() => expect(wrapper.text()).toContain('文件派发'))
-  await field.setValue('配置诊断')
+  await field.setValue('数据库监控')
   await field.trigger('keydown', { key: 'Enter' })
-  await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('configuration-diagnostics'))
+  await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('database-monitors'))
   wrapper.unmount()
   const reopened = mountSearch()
   const reopenedField = reopened.get('input')
@@ -107,7 +107,7 @@ test('the admin menu toggles, switches modes and exposes a skip link to the main
     global: {
       plugins: [pinia, router, { install: setupSoybeanComponents }, { install: setupI18n }],
       components: { AppSelect, AppDatePicker },
-      stubs: { OperationsNotice: true, ThemeDrawer: true, ThemeTabs: true, ThemeSettings: true, ThemeHeaderTools: true },
+      stubs: { ThemeDrawer: true, ThemeTabs: true, ThemeSettings: true, ThemeHeaderTools: true },
     },
   })
   await flushPromises()

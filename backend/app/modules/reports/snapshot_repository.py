@@ -78,19 +78,27 @@ class ReportSnapshotRepository(PostgresRepository):
             return None
 
     def save(self, snapshot: ReportSnapshot) -> None:
-        payload = json.dumps(snapshot.payload, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
-        if fingerprint(snapshot.payload) != snapshot.data_version:
-            raise ValueError('快照内容版本不一致')
+        self.save_many(snapshot)
+
+    def save_many(self, snapshot: ReportSnapshot, *related: ReportSnapshot) -> None:
+        entries = []
+        for item in (snapshot, *related):
+            if item.key.line_id != snapshot.key.line_id:
+                raise ValueError('关联快照必须属于同一产线')
+            payload = json.dumps(item.payload, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
+            if fingerprint(item.payload) != item.data_version:
+                raise ValueError('快照内容版本不一致')
+            entries.append((*item.key.values, item.data_version, item.data_as_of.isoformat(),
+                            item.refreshed_at.isoformat(), item.expires_at.isoformat(), payload, SHIFT_COUNTER))
         with self.connect() as connection:
             lock_key(connection, "report-snapshots:" + snapshot.key.line_id)
-            connection.execute('''INSERT INTO report_snapshots (line_id, report_type, period_start, period_end, query_fingerprint, source_fingerprint, snapshot_schema_version, data_version, data_as_of, refreshed_at, expires_at, payload) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                ON CONFLICT(line_id, report_type, period_start, period_end, query_fingerprint,
-                            source_fingerprint, snapshot_schema_version) DO UPDATE SET
-                data_version=excluded.data_version, data_as_of=excluded.data_as_of,
-                refreshed_at=excluded.refreshed_at, expires_at=excluded.expires_at, payload=excluded.payload
-                WHERE report_snapshots.report_type<>%s''',
-                (*snapshot.key.values, snapshot.data_version, snapshot.data_as_of.isoformat(),
-                 snapshot.refreshed_at.isoformat(), snapshot.expires_at.isoformat(), payload, SHIFT_COUNTER))
+            for entry in entries:
+                connection.execute('''INSERT INTO report_snapshots (line_id, report_type, period_start, period_end, query_fingerprint, source_fingerprint, snapshot_schema_version, data_version, data_as_of, refreshed_at, expires_at, payload) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    ON CONFLICT(line_id, report_type, period_start, period_end, query_fingerprint,
+                                source_fingerprint, snapshot_schema_version) DO UPDATE SET
+                    data_version=excluded.data_version, data_as_of=excluded.data_as_of,
+                    refreshed_at=excluded.refreshed_at, expires_at=excluded.expires_at, payload=excluded.payload
+                    WHERE report_snapshots.report_type<>%s''', entry)
             # Shift counters are irreplaceable and have their own time-based expiry.
             connection.execute('''DELETE FROM report_snapshots WHERE line_id=%s AND report_type<>%s AND insertion_order NOT IN
                 (SELECT insertion_order FROM report_snapshots WHERE line_id=%s AND report_type<>%s

@@ -35,7 +35,6 @@ def test_alarm_contract_export_has_typed_json_responses_and_no_database_side_eff
     assert 'CuttingDispatch' in schema['components']['schemas']
     query = schema['paths']['/api/v1/welding/jobs']['get']['parameters']
     assert {item['name'] for item in query if item.get('required')} == {'start', 'end'}
-    assert not schema['components']['schemas']['ConfigurationDiagnostics']['properties']['items'] == {}
     assert schema['components']['schemas']['LeadershipPeriodRecord']['properties']['cut_length_m']['type'] == 'number'
     download = schema['paths']['/api/v1/welding/export']['get']['responses']['200']['content']
     assert set(download) == {'text/csv', 'text/html', 'application/pdf'}
@@ -142,7 +141,7 @@ def test_delete_completed_alarm_report_is_device_scoped_and_keeps_incidents(cont
 
 def test_configuration_and_automation_documented_responses_match_http_payloads(contract_http):
     from app.models.contracts import Items, Page
-    from app.models.configuration_contracts import DatabaseConfiguration, DatabaseStatus, ConfigurationSaved, ConfigurationDiagnostics, LlmConfiguration
+    from app.models.configuration_contracts import DatabaseConfiguration, DatabaseStatus, ConfigurationSaved, LlmConfiguration
     from app.modules.automation.contracts import AutomationConfiguration, AutomationStatus, AutomationSchedule, EmailDelivery, ScheduledRun
     client = contract_http
     check_contract(client.get('/api/v1/database/status'), DatabaseStatus)
@@ -165,7 +164,6 @@ def test_configuration_and_automation_documented_responses_match_http_payloads(c
     assert check_contract(client.get(f"/api/v1/automation/runs/{run['run_id']}"), ScheduledRun) == run
     assert client.get('/api/v1/automation/runs/missing').status_code == 404
     check_contract(client.get('/api/v1/automation/deliveries?page=1&page_size=5'), Page[EmailDelivery])
-    check_contract(client.get('/api/v1/configuration/diagnostics'), ConfigurationDiagnostics)
     check_contract(client.get('/api/v1/configuration/llm'), LlmConfiguration)
     check_contract(client.put('/api/v1/configuration/llm', json={
         'enabled': False, 'base_url': 'https://maas-api.cmhk.com/v1', 'model': 'configured-model',

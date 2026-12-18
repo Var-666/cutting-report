@@ -339,13 +339,17 @@ class QueryService:
         rows = self.repository.list_projects(filters)
         return [str(row["project_code"]) for row in rows]
 
-    def list_ships(self, filters: ReportFilter) -> list[str]:
+    def list_ships(self, filters: ReportFilter, *, force: bool = False) -> list[str]:
         if self.settings.effective_data_source_mode == "demo":
             names = ["A001", "A002", "B101"]
             return [filters.project_code] if filters.project_code in names else names
         rows = self.repository.list_ships(filters)
         if self.ship_names:
-            names = self.ship_names.names_for([str(row['project_name']) for row in rows]) or {}
+            names = self.ship_names.names_for([str(row['project_name']) for row in rows], force=force)
+            if names is None:
+                if force:
+                    raise ConnectionError('BM 船名查询失败，保留上次筛选结果')
+                return []
             return sorted({name for name in names.values() if name})
         return [str(row["project_name"]) for row in rows]
 

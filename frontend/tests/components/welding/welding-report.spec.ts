@@ -66,7 +66,6 @@ async function setup(initial?: ReportReply, detail?: ReportReply) {
     history: createMemoryHistory(),
     routes: [
       { path: '/report', name: 'welding-report', component: WeldingReportView },
-      { path: '/report/history', name: 'welding-report-history', component: { render: () => null } },
     ],
   })
   await router.push('/report?start=2026-09-01&end=2026-09-02&sort_by=length&descending=false')

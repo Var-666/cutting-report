@@ -8,7 +8,8 @@
 | --- | --- |
 | 全新安装，无历史状态数据 | 本文“全新安装” |
 | 旧版精确 016 | [先捕获再停机迁移](../../README-DOCKER.md#迁移已有-016)；不可运行普通更新 |
-| 精确 017、配置已核验，且已完成实例Consumer切换 | 本文“已有PostgreSQL更新” |
+| 精确 017、配置已核验 | [停机升级至 018](../../README-DOCKER.md#从-017-升级至-018)，使用离线 Compose |
+| 精确 018、配置已核验，且已完成实例Consumer切换 | 本文“已有PostgreSQL更新” |
 | 旧PG全局Worker协议 | [后台进程升级](WEB_WORKER进程隔离升级说明.md#升级门槛与顺序)，停机后显式准备Consumer |
 
 ## 程序包与镜像
@@ -27,7 +28,7 @@
 docker load -i /实际路径/配套镜像.tar.gz
 ```
 
-按[全新安装](../../README-DOCKER.md#全新安装)使用离线 Compose 的替代命令，启动 PG 后执行显式 017 和 config-init，再以普通应用账号验证并运行 `bash scripts/linux/start_offline_docker.sh`。只适用于全新空库，不得用于旧库或待核验数据。不联网拉取或构建。
+按[全新安装](../../README-DOCKER.md#全新安装)使用离线 Compose 的替代命令，启动 PG 后执行显式 018 和 config-init，再以普通应用账号验证并运行 `bash scripts/linux/start_offline_docker.sh`。只适用于全新空库，不得用于旧库或待核验数据。不联网拉取或构建。
 
 ## 已有PostgreSQL更新
 
@@ -39,7 +40,7 @@ bash scripts/linux/update_offline_docker.sh /实际旧部署目录 /data
 
 第二参数是已存在的备份根目录，默认`/data`。脚本虽有旧目录默认值，日常更新应显式提供真实旧目录，避免备份错误版本配置。脚本已内置在程序包中，无需每次额外上传。
 
-脚本在停服前检查项目、真实文件卷/PG卷、应用镜像指纹、包内清单和新旧PG凭据。应用镜像缺失或与新版程序包的依赖指纹不匹配时，升级在预检查阶段退出，旧应用继续运行。预检查通过后，脚本先以候选程序和普通应用角色验证精确 017、权限和配置。失败保留旧服务；通过后才停旧应用并备份 PG、配置及文件，不追加迁移。启动时复用已有 PostgreSQL 容器并等待其健康，PostgreSQL 镜像升级单独安排。新 Compose 启动合并后的 `app` 并清理同项目的旧角色容器，等待 Web 和 Worker 的三个逻辑职责就绪。
+脚本在停服前检查项目、真实文件卷/PG卷、应用镜像指纹、包内清单和新旧PG凭据。应用镜像缺失或与新版程序包的依赖指纹不匹配时，升级在预检查阶段退出，旧应用继续运行。预检查通过后，脚本先以候选程序和普通应用角色验证精确 018、权限和配置。失败保留旧服务；通过后才停旧应用并备份 PG、配置及文件，不追加迁移。启动时复用已有 PostgreSQL 容器并等待其健康，PostgreSQL 镜像升级单独安排。新 Compose 启动合并后的 `app` 并清理同项目的旧角色容器，等待 Web 和 Worker 的三个逻辑职责就绪。
 
 新旧PG连接及密码须保留现场值。已有PG卷不会因修改`.env`自动修改数据库角色密码；正式业务配置现由 PostgreSQL 提供。镜像指纹不匹配时先导入新配套镜像，再运行更新。
 
@@ -69,7 +70,7 @@ docker compose exec app python -m app.docker_runtime --health
 curl --fail http://127.0.0.1:8088/api/v1/health
 ```
 
-Web 和 Worker 共用 `cutting_logs:/app/logs`。运维中心读取卷内的 `operations/`，Docker 仍按原有 `json-file` 配置保存各容器标准输出。升级前应用编号迁移。按角色和实例排查、设置保留期及巡检方式见[配置参考](配置参考.md#系统运维日志与保留)。
+Web 和 Worker 共用 `cutting_logs:/app/logs`。滚动日志写入卷内的 `operations/`，Docker 仍按原有 `json-file` 配置保存各容器标准输出。升级前应用编号迁移。日志保留及巡检方式见[配置参考](配置参考.md#应用日志与巡检)。
 
 容器健康只证明应用/状态库与相应角色可用，生产SQL、HR、PDM、能管、魔盒、模型和邮件须按现场业务核验；不能把开关开启或`SELECT 1`成功等同于联调完成。
 

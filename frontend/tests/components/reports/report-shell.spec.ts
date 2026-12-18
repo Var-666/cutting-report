@@ -36,9 +36,9 @@ test('admin navigation retains the three report pages across other modules and d
     } }, children: [{ path: 'home', component: other }, { path: 'settings', component: RouterView,
       children: [{ path: 'database', component: { setup() { settingsReads++; return () => Vue.h('p', '数据库设置') } } }],
     }, {
-      path: 'reports', component: ReportsLayout, children: [...['leadership', 'workshop', 'equipment'].map(kind => ({
+      path: 'reports', component: ReportsLayout, children: ['leadership', 'workshop', 'equipment'].map(kind => ({
         path: kind, name: kind, component: report(kind), meta: { keepAlive: true },
-      })), { path: 'center', name: 'center', component: report('center') }],
+      })),
     }],
   }] })
   await router.push('/admin/reports/workshop')
@@ -53,16 +53,14 @@ test('admin navigation retains the three report pages across other modules and d
     await router.push(`/admin/reports/${kind}`); await flushPromises()
     assert.equal(mounted.filter(item => item === `Cutter01:${kind}`).length, 1)
   }
-  await router.push('/admin/reports/center'); await flushPromises()
   await router.push('/admin/home'); await flushPromises()
-  assert.ok(destroyed.includes('Cutter01:center'), 'noncached report jobs leave the page and stop their own work')
   await router.push('/admin/settings/database'); await flushPromises()
   assert.equal(settingsReads, 1, 'the inactive reports outlet must not mount a second settings page')
   await router.push('/admin/reports/leadership'); await flushPromises()
   device.value = 'Cutter02'
   await flushPromises()
   assert.deepEqual([...active], ['Cutter02:leadership'])
-  assert.equal(destroyed.filter(item => item.startsWith('Cutter01:') && item !== 'Cutter01:center').length, 3)
+  assert.equal(destroyed.filter(item => item.startsWith('Cutter01:')).length, 3)
   assert.equal(mounted.filter(item => item === 'Cutter02:leadership').length, 1)
 })
 

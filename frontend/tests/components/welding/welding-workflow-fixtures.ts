@@ -26,14 +26,13 @@ type AnalysisRequest = { report_type: string; query: WeldingQuery; data_version:
 
 export const getWeldingWorkpieces = vi.fn<Workpieces>()
 export const getWeeklyReport = vi.fn<Workpieces>()
-export const getWeldingDailyWait = vi.fn<(lineId: string, day: string, signal: Signal) => unknown>()
+export const getWeldingDailyWait = vi.fn<(lineId: string, day: string, signal: Signal, refresh: boolean) => unknown>()
 export const getWeldingMonths = vi.fn<(lineId: string, projectNo: string, deviceNo: string, signal: Signal, refresh: boolean) => unknown>()
 export const getWeldingWorkpieceJobs = vi.fn<(lineId: string, query: WeldingQuery, serial: string, page: number, size: number, signal: Signal, snapshot?: string) => unknown>()
 export const getLatestWeldingAnalysis = vi.fn<(kind: string, query: WeldingQuery, version: string, signal: Signal, lineId: string) => unknown>()
 export const analyzeWelding = vi.fn<(kind: string, query: WeldingQuery, version: string, signal: Signal, lineId: string, force: boolean) => unknown>()
 export const createReport = vi.fn<(body: ReportCreateRequest, deviceId: string) => unknown>()
 export const getReportStatus = vi.fn<(reportId: string, deviceId: string) => Partial<ReportJob>>()
-export const listReports = vi.fn<(page: string | null) => unknown>()
 export const downloadReportPdf = vi.fn<(reportId: string, deviceId: string) => void>()
 export const browserDownload = vi.fn()
 
@@ -68,10 +67,10 @@ function installTransport() {
     const lineId = new Headers(options?.headers).get('X-Production-Line') ?? ''
     const refresh = params.get('refresh') === 'true'
     const path = url.pathname.replace(/^\/api\/v1\//, '')
-    if (path.endsWith('/cancel') || path === 'operations/browser') return Response.json({})
+    if (path.endsWith('/cancel')) return Response.json({})
     if (path === 'welding/workpieces') return jsonResponse(await getWeldingWorkpieces('workpieces', readQuery(params), signal, { lineId, refresh }))
     if (path === 'welding/dashboard') return jsonResponse(await getWeeklyReport('dashboard', readQuery(params, false), signal, { lineId, refresh }))
-    if (path === 'welding/statistics/daily-wait') return jsonResponse(await getWeldingDailyWait(lineId, params.get('day') ?? '', signal))
+    if (path === 'welding/statistics/daily-wait') return jsonResponse(await getWeldingDailyWait(lineId, params.get('day') ?? '', signal, refresh))
     if (path === 'welding/statistics/monthly') {
       return jsonResponse(await getWeldingMonths(lineId, params.get('project_no') ?? '', params.get('device_no') ?? '', signal, refresh))
     }
@@ -89,9 +88,13 @@ function installTransport() {
       return jsonResponse(await analyzeWelding(payload.report_type, payload.query, payload.data_version, signal, lineId, payload.force))
     }
     if (path === 'reports' && options?.method === 'POST') return jsonResponse(await createReport(requestBody<ReportCreateRequest>(options.body), lineId))
-    if (path === 'reports') return jsonResponse(await listReports(params.get('page')))
     const [resource, reportId, action] = path.split('/')
     if (resource === 'reports' && action === 'status') return jsonResponse(getReportStatus(reportId, lineId))
+    if (resource === 'reports' && action === 'download' && params.get('format') === 'html') {
+      return new Response('<html>report</html>', { headers: {
+        'Content-Type': 'text/html; charset=utf-8', 'Content-Disposition': 'attachment; filename="welding-job.html"',
+      } })
+    }
     if (resource === 'reports' && action === 'download' && params.get('format') === 'pdf') {
       downloadReportPdf(reportId, lineId)
       return new Response('%PDF-1.7', { headers: { 'Content-Type': 'application/pdf' } })

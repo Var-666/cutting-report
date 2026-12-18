@@ -12,7 +12,7 @@
 
 `.agents/skills/verify-app/scripts/run welding`
 
-核对 welding/workpieces 的日期和产线。定位 BROWSER-WELD-001 行，确认项目 BROWSER-WELD，按 Enter。要求 jobs 返回 200，工件焊接作业内出现同一序列号。
+核对 welding/workpieces 的日期和产线。确认每日等待时长为 1.50 小时，采集截至 12:00:00。定位 BROWSER-WELD-001 行，确认项目 BROWSER-WELD，按 Enter。要求 jobs 返回 200，工件焊接作业内出现同一序列号。
 
 ## Gotchas
 

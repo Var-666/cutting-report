@@ -179,10 +179,8 @@ class OperationsLogging(logging.Handler):
         self.retention_days = retention_days
         self.instance = safe_id(instance) or role
         self.items: Queue = Queue(1024)
-        self.incidents: Queue = Queue(256)
         self.done = Event()
         self.dropped = 0
-        self.incident_dropped = 0
         self.file = None
         self.lock_file = None
         self._open_file(log_root(logs_dir))
@@ -225,12 +223,6 @@ class OperationsLogging(logging.Handler):
             self.items.put_nowait(item)
         except Full:
             self.dropped += 1
-        quality = 'data_quality' in item
-        if item.get('error_code') and (quality or getattr(record, 'operations_incident', False)):
-            try:
-                self.incidents.put_nowait({**item, 'quality_observation': True} if quality else item)
-            except Full:
-                self.incident_dropped += 1
 
     def _write(self):
         next_prune = 0.0
@@ -286,8 +278,8 @@ class OperationsLogging(logging.Handler):
             logger.propagate = propagate
         self.done.set()
         self.thread.join(3)
-        if self.dropped or self.incident_dropped:
-            print(f'operations: dropped logs={self.dropped} incident samples={self.incident_dropped}', file=sys.stderr)
+        if self.dropped:
+            print(f'operations: dropped logs={self.dropped}', file=sys.stderr)
 
 
 @contextmanager

@@ -173,7 +173,6 @@ class Settings:
     # Unified operational-data retention. A value of 0 disables cleanup for
     # that category without disabling the remaining policies.
     operations_log_retention_days: int = 14
-    operations_incident_retention_days: int = 180
     report_retention_days: int = 365
     analysis_retention_days: int = 90
     alarm_retention_days: int = 30

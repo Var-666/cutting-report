@@ -58,7 +58,7 @@ test('business menus isolate cutting capabilities and flatten the welding layout
     ] },
   ]
   const menus = adminMenus(routes, '/admin', 'welding')
-  assert.deepEqual(menus.filter(menu => String(menu.key).startsWith('welding-')).map(menu => menu.key), ['welding-report', 'welding-report-history'])
+  assert.deepEqual(menus.filter(menu => String(menu.key).startsWith('welding-')).map(menu => menu.key), ['welding-report'])
   const text = JSON.stringify(menus)
   assert.ok(!text.includes('alarms') && !text.includes('automation'))
   assert.ok(JSON.stringify(adminMenus(routes)).includes('alarms'))
@@ -69,6 +69,9 @@ test('business menus isolate cutting capabilities and flatten the welding layout
   await router.push({ path: '/admin/welding/analysis', query })
   assert.equal(router.currentRoute.value.name, 'welding-report')
   assert.deepEqual(router.currentRoute.value.query, query)
+  await router.push('/admin/welding/reports/history?line=welding&job=old')
+  assert.equal(router.currentRoute.value.name, 'welding-report')
+  assert.deepEqual(router.currentRoute.value.query, { line: 'welding' })
 })
 
 test('query parameters retain zero device, robot and process codes; unknown is not zero', () => {

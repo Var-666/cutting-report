@@ -14,7 +14,7 @@
 
 项目包已经包含构建后的前端文件，服务器不需要安装 Node.js。
 
-Web 和 Worker 使用同一个部署账号，确保该账号能在项目 `logs/` 下创建 `operations/`，目录权限 0700、日志段权限 0600。Consumer 使用固定租约。运维中心读取共享日志目录，systemd 可查看整个应用的标准输出。升级前应用编号迁移，保留与巡检方式见[配置参考](配置参考.md#系统运维日志与保留)。
+Web 和 Worker 使用同一个部署账号，确保该账号能在项目 `logs/` 下创建 `operations/`，目录权限 0700、日志段权限 0600。Consumer 使用固定租约。通过 systemd 可查看整个应用的标准输出。升级前应用编号迁移，保留与巡检方式见[配置参考](配置参考.md#应用日志与巡检)。
 
 ## 安装
 
@@ -38,7 +38,7 @@ PYTHON_BIN=python3.11 ./scripts/linux/install_kylin.sh
 
 ## 启动和验证
 
-先按[三条现场路径](../../README-DOCKER.md#首先选择现场状态)区分操作。原生环境以项目 `.venv/bin/python scripts/manage_postgres.py` 执行同名命令，不使用 Compose；仅在维护进程注入 `cutting_migrator` 及对应密码。新装的两个 0600 输入直接用宿主绝对路径，不做容器挂载。更新前在候选程序目录用相同目标与普通 `cutting_app` 执行 readiness，失败不要停止旧服务；不要在运行服务使用的目录原地升级依赖。新版本启动前再核验。保留旧程序、文件与 PG 同批备份。本文没有证明真实麒麟主机的驱动、字体或外部服务已验收。
+先按[现场部署路径](../../README-DOCKER.md#首先选择现场状态)区分操作。原生环境以项目 `.venv/bin/python scripts/manage_postgres.py` 执行同名命令，不使用 Compose；仅在维护进程注入 `cutting_migrator` 及对应密码。新装的两个 0600 输入直接用宿主绝对路径，不做容器挂载。已有 017 先按[停机迁移](../../README-DOCKER.md#从-017-升级至-018)备份并执行同名维护命令，再用普通账号核验。已有 018 的普通更新前在候选程序目录用相同目标与普通 `cutting_app` 执行 readiness，失败不要停止旧服务；不要在运行服务使用的目录原地升级依赖。新版本启动前再核验。保留旧程序、文件与 PG 同批备份。本文没有证明真实麒麟主机的驱动、字体或外部服务已验收。
 
 ```bash
 .venv/bin/python scripts/manage_postgres.py readiness

@@ -86,7 +86,7 @@ async function weldingApi() {
 }
 void [weldingRows, weldingReport, weldingSort, weldingApi]
 
-import { getDatabaseConfiguration, saveDatabaseConfiguration, getConfigurationDiagnostics } from '../../src/api/configuration'
+import { getDatabaseConfiguration, saveDatabaseConfiguration } from '../../src/api/configuration'
 import { getAutomationConfiguration, saveAutomationSchedule } from '../../src/api/automation'
 import { createReport } from '../../src/api/cutting'
 
@@ -104,13 +104,9 @@ async function generatedApiContracts() {
   const interval: number = automation.automation_scan_seconds
   // @ts-expect-error Schedule report types cannot introduce a welding schedule.
   await saveAutomationSchedule({ device_id: 'Cutter01', name: 'test', report_type: 'welding', recipients: ['test@example.com'] })
-  const diagnostics = await getConfigurationDiagnostics()
-  const revision: number = diagnostics.processes.web.hot_revision
-  // @ts-expect-error Runtime revisions are integers, not display strings.
-  const textRevision: string = diagnostics.processes.web.hot_revision
   const accepted = await createReport(report)
   // @ts-expect-error Creation returns an acknowledgement, not a polled job detail.
   accepted.stage_message
-  return [mode, interval, revision, textRevision]
+  return [mode, interval]
 }
 void generatedApiContracts

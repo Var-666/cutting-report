@@ -43,9 +43,10 @@ def test_refresh_plan_warms_each_default_page_with_homepage_first(configured, mo
     assert periods == [((selected - timedelta(days=6)).isoformat(), selected.isoformat()),
                        (month_start.isoformat(), month_end.isoformat()),
                        (selected.isoformat(), selected.isoformat()), (selected.isoformat(), selected.isoformat()),
-                       (date(year, month + 1, 1).isoformat(), selected.isoformat())]
+                       (date(year, month + 1, 1).isoformat(), selected.isoformat()),
+                       (selected.isoformat(), selected.isoformat())]
     assert [payload['report_type'] for payload, _ in plan] == [
-        'dashboard', 'page:daily', 'page:workpieces', 'page:jobs', 'page:monthly']
+        'dashboard', 'page:daily', 'page:workpieces', 'page:jobs', 'page:monthly', 'page:daily-wait']
     assert 'page_size' not in plan[3][0]['query'] and 'page' not in plan[3][0]['query']
     assert all(interval == max(30, cfg.report_background_refresh_seconds) for _, interval in plan)
     owner = queue.acquire('worker:consumer', ttl=30)
@@ -79,6 +80,9 @@ def test_refresh_plan_warms_each_default_page_with_homepage_first(configured, mo
     assert not report['meta']['report_data']['refreshing']
     monthly = restarted.monthly_page(WeldingQuery(start=selected, end=selected))
     assert len(monthly['rows']) == 12 and monthly['meta']['report_data']['source'] == 'snapshot'
+    waiting = restarted.daily_wait(selected, None)
+    assert waiting.production_date == selected and waiting.rows == []
+    assert waiting.meta.report_data.source == 'snapshot' and not waiting.meta.report_data.refreshing
     expire(restarted, snapshots, default_page, 'page:workpieces')
     stale = restarted.workpieces_page(default_page)
     assert stale['meta']['report_data']['stale'] and stale['meta']['report_data']['refreshing']
@@ -116,7 +120,17 @@ def test_worker_uses_registry_dedup_capacity_and_current_database_context(config
                 with process.runtime.configuration_runtime.operation():
                     process._handle(task)
                 queue.finish_task(task, owner)
-        assert current.lines['welding'].service.repository.calls['summary'] == len(tasks), 'homepage also computes today, while monthly reads grouped totals'
+        service = current.lines['welding'].service
+        assert service.repository.calls['summary'] == 4, 'dashboard reads two summaries, daily and the paired views one each'
+        today = datetime.now(ZoneInfo(service.settings.weld_db_timezone)).date()
+        query = WeldingQuery(start=today, end=today, page_size=10)
+        service.repository.down = True
+        jobs = service.page('jobs', query)
+        pieces = service.workpieces_page(query)
+        assert jobs['total'] == 3 and pieces['total'] == 2
+        assert jobs['data_version'] == pieces['data_version']
+        assert jobs['meta']['report_data']['data_as_of'] == pieces['meta']['report_data']['data_as_of']
+        assert 'workpiece_jobs_limited' not in jobs
         assert report_provider(current, 'Cutter01').source_identity()
         # An old task is harmless after hot configuration replaces the service.
         old = tasks[0]
@@ -237,3 +251,34 @@ def test_upgrade_drains_old_aggregate_tasks_before_building_the_new_homepage(con
         assert caplog.text.count('skipping superseded welding statistics refresh') == 3
     finally:
         process.stop()
+
+
+def test_jobs_first_pairs_only_matching_workpieces_and_keeps_drilldown(configured):
+    from app.modules.reports.snapshots import SnapshotRefreshBusy
+    _, _, queue, source, service = configured
+    selected = query(page_size=10)
+    different = query(page_size=10, device_no=7)
+    source.workpiece_rows = [{'serial_number': 'A', 'job_count': 1}]
+    source.workpiece_job_rows = [{'id': 91, 'serial_number': 'A', 'workpiece_serial': 'A'}]
+    with pytest.raises(SnapshotRefreshBusy):
+        service.page('jobs', selected)
+    with pytest.raises(SnapshotRefreshBusy):
+        service.workpieces_page(selected)
+    with pytest.raises(SnapshotRefreshBusy):
+        service.workpieces_page(different)
+    owner = queue.acquire('worker:test-weld-pair', ttl=30)
+    for _ in range(3):
+        task = queue.claim_task(owner, analysis=False)
+        service.refresh_summary(task['payload']['report_type'], task['payload']['query'], requested_at=task['created_at'])
+        assert queue.finish_task(task, owner)
+    assert source.calls['sessions'] == source.calls['summary'] == 2
+    source.down = True
+    report = service.workpieces_page(selected)
+    other = service.workpieces_page(different)
+    assert report['data_version'] != other['data_version']
+    assert 'workpiece_jobs' not in report
+    jobs = service.page('jobs', selected)
+    assert report['data_version'] == jobs['data_version']
+    assert [row['id'] for row in jobs['items']] == [3, 2, 1]
+    detail = service.workpiece_jobs_from_snapshot(selected, 'A', report['workpiece_snapshot_version'], 1, 10)
+    assert [row['id'] for row in detail['items']] == [91]

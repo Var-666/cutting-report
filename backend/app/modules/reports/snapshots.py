@@ -45,6 +45,14 @@ class ReportData(Generic[Payload]):
     meta: dict
 
 
+@dataclass(frozen=True)
+class SnapshotPair:
+    """Two views of one source read, published together with the same timestamps."""
+    primary: dict
+    related_key: ReportKey
+    related: dict
+
+
 def observe_report_snapshot(*, line_id, source_id, report_type, start, end, scope, data_as_of, stale, failed=False):
     if failed:
         state = 'refresh_failed'
@@ -116,6 +124,17 @@ class ReportSnapshotService:
             'refreshing': refreshing, 'refresh_failed': error,
         })
 
+    def peek(self, key: ReportKey, *, since: float = 0) -> dict | None:
+        """Only reuse a fresh local result. Never schedule work or open a source connection."""
+        record, _ = self._get(key)
+        if record is None or record.refreshed_at.timestamp() < since:
+            return None
+        now = datetime.now(timezone.utc)
+        ttl = report_ttl(self.settings, key.period_end or None)
+        if record.expires_at <= now or record.refreshed_at + timedelta(seconds=ttl) <= now:
+            return None
+        return deepcopy(record.payload)
+
     def read_version(self, key: ReportKey, version: str, project: Callable[[dict], dict]) -> ReportData[dict] | None:
         record, source = self._get(key)
         if record is None or record.data_version != version:
@@ -123,7 +142,7 @@ class ReportSnapshotService:
         refreshing, failed = self.coordination.snapshot_refresh_status(key.line_id, self.task_payload(key)) if self.coordination else (False, False)
         return self._result(record, source, refreshing=refreshing, error=failed, project=project)
 
-    def read(self, key: ReportKey, load: Callable[[], dict], *, ttl: int | None = None, force: bool = False,
+    def read(self, key: ReportKey, load: Callable[[], dict | SnapshotPair], *, ttl: int | None = None, force: bool = False,
              requested_at: float | None = None, background: bool = False, background_only: bool = False,
              expire_at_midnight: bool = False, project: Callable[[dict], dict] | None = None) -> ReportData[dict]:
         unified_policy = ttl is None
@@ -192,10 +211,19 @@ class ReportSnapshotService:
                     return self._result(fallback, source, error=True, project=project)
                 raise
             refreshed_at = datetime.now(timezone.utc)
-            snapshot = ReportSnapshot(key, result, fingerprint(result), data_as_of, refreshed_at,
+            primary = result.primary if isinstance(result, SnapshotPair) else result
+            snapshot = ReportSnapshot(key, primary, fingerprint(primary), data_as_of, refreshed_at,
                                       refreshed_at + timedelta(seconds=max(1, ttl)))
             snapshot = effective(snapshot)
-            self.repository.save(snapshot)
+            if isinstance(result, SnapshotPair):
+                other = result.related_key
+                if (other.line_id, other.source_fingerprint, other.period_start, other.period_end, other.access_scope) != (
+                        key.line_id, key.source_fingerprint, key.period_start, key.period_end, key.access_scope):
+                    raise ValueError('关联快照的范围或来源不一致')
+                self.repository.save_many(snapshot, replace(snapshot, key=other, payload=result.related,
+                                                            data_version=fingerprint(result.related)))
+            else:
+                self.repository.save(snapshot)
             self.revision.publish()
             return self._result(snapshot, 'database', project=project)
         finally:

@@ -37,7 +37,7 @@ def _web_probe(root, output):
         threading.Thread.__init__ = observe
         async with app.router.lifespan_context(app):
             threading.Thread.__init__ = original
-            operational_threads = {"operations-log", "operations-collector"}
+            operational_threads = {"operations-log"}
             assert all(name and (name.startswith("pool-") or name in operational_threads) for name in constructed), constructed
             extra = [thread.name for thread in threading.enumerate() if thread.ident not in before]
             current = app.state.runtime.database_runtime.current_context

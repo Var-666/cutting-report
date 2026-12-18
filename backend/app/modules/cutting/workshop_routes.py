@@ -19,9 +19,9 @@ from app.models.workshop_requests import (
     ConfirmTaskRequest, ConfirmSnapshotTaskRequest, ConfirmTasksRequest,
     RevokeTaskRequest, CorrectTaskRequest,
 )
+from app.modules.cutting.report_reads import SNAPSHOT_ERRORS, snapshot_http_error, uses_snapshot_queue
 from app.modules.cutting.workshop import WorkshopService, WorkshopTaskNotFoundError
 from app.modules.cutting.workshop_sorting import sort_workshop_by_recency
-from app.modules.reports.snapshots import SnapshotRefreshBusy, SnapshotRefreshRejected, SnapshotRefreshFailed
 
 router = APIRouter(prefix='/api/v1/workshop', tags=['workshop-confirmation'], dependencies=[Depends(require_user), Depends(device_state)])
 
@@ -41,12 +41,8 @@ def _service(request: Request) -> WorkshopService:
 def _invoke(operation, *, value_error_status=None, **kwargs):
     try:
         return operation(**kwargs)
-    except SnapshotRefreshBusy as exc:
-        raise HTTPException(status_code=503, detail=str(exc), headers={'Retry-After': '5', 'X-Report-Error': 'snapshot_refresh_busy'}) from None
-    except SnapshotRefreshRejected as exc:
-        raise HTTPException(status_code=503, detail=str(exc), headers={'X-Report-Error': 'snapshot_queue_full'}) from None
-    except SnapshotRefreshFailed as exc:
-        raise HTTPException(status_code=503, detail=str(exc), headers={'X-Report-Error': 'source_unavailable'}) from None
+    except SNAPSHOT_ERRORS as exc:
+        raise snapshot_http_error(exc) from None
     except (WorkshopTaskNotFoundError, ConfirmationNotFoundError) as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ConfirmationPermissionError as exc:
@@ -64,9 +60,12 @@ def sort_workshop_records(records: list, sort_mode: Literal['manager', 'worker']
     return sort_workshop_by_recency(records, timezone)
 
 
-@query_requests.route(router.get('/latest-date', response_model=ApiEnvelope[LatestProductionDate], response_model_exclude_unset=True))
-def latest_production_date(request: Request, on_or_before: date, user: dict=Depends(require_user)) -> dict:
-    return _envelope(request, _invoke(_service(request).latest_production_date, on_or_before=on_or_before, user=user))
+@query_requests.route(router.get('/latest-date', response_model=ApiEnvelope[LatestProductionDate],
+                                 response_model_exclude_unset=True), local_when=uses_snapshot_queue)
+def latest_production_date(request: Request, on_or_before: date, refresh: bool = False,
+                           user: dict = Depends(require_user)) -> dict:
+    return _envelope(request, _invoke(_service(request).latest_production_date, value_error_status=422,
+                                      on_or_before=on_or_before, user=user, refresh=refresh))
 
 
 @query_requests.route(router.get('/my-confirmed-tasks', response_model=ApiEnvelope[MyConfirmedTasks]), local_when=lambda request: True)
@@ -81,7 +80,7 @@ def generate_daily_report(payload: ConfirmTaskRequest, request: Request, user: d
     return _envelope(request, _invoke(_service(request).generate_daily_report, payload=payload, user=user))
 
 @query_requests.route(router.get('/tasks', response_model=ApiEnvelope[WorkshopResult], response_model_exclude_unset=True),
-    local_when=lambda request: request.query_params.get('warmup') != 'true')
+    local_when=lambda request: request.query_params.get('warmup') != 'true' or uses_snapshot_queue(request))
 def list_tasks(request: Request, report_date: date, project_name: str | None=Query(default=None, max_length=128), confirmation_status: Literal['all', 'confirmed', 'unconfirmed']='all', sort_mode: Literal['manager', 'worker']='manager', page: int=Query(default=1, ge=1), page_size: int=Query(default=10, ge=10, le=100), warmup: bool=False, user: dict=Depends(require_user)) -> dict:
     return _envelope(request, _invoke(_service(request).list_tasks, report_date=report_date, project_name=project_name, confirmation_status=confirmation_status, sort_mode=sort_mode, page=page, page_size=page_size, warmup=warmup, user=user))
 

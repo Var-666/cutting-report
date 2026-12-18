@@ -116,7 +116,7 @@ export function useMenu() {
     const routeName = (hideInMenu ? activeMenu : name) || name;
     if (routeName === 'welding-report' || routeName === 'profile-cutting-report') return routeStore.primaryKey;
 
-    return ['settings', 'operations'].includes(routeName) ? `/admin/${routeName}` : routeName;
+    return routeName === 'settings' ? `/admin/${routeName}` : routeName;
   });
 
   return {

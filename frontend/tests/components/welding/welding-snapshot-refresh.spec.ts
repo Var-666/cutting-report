@@ -8,7 +8,7 @@ import { useReportSeries } from '@/composables/useReportSeries'
 import type { WeldingQuery } from '@/types/welding'
 import ReportPeriodPicker from '@/components/reports/ReportPeriodPicker.vue'
 import { deferred } from '../../fixtures/type-fixtures'
-import { createReport, data, dates, getWeeklyReport, getWeldingMonths, getWeldingWorkpieces, listReports, open, pendingData } from './welding-workflow-fixtures'
+import { createReport, data, dates, getWeeklyReport, getWeldingMonths, getWeldingWorkpieces, getReportStatus, open, pendingData } from './welding-workflow-fixtures'
 
 test('replaces a retained snapshot in a background read without submitting filter drafts', async () => {
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
@@ -97,7 +97,7 @@ test('draft filters are visible beside the applied query and failures leave the 
   expect(page.wrapper.text()).toContain('设备 1')
   expect(getWeldingWorkpieces.mock.lastCall?.[3]).toMatchObject({ lineId: 'weld-a', refresh: false })
   createReport.mockResolvedValue({ report_id: 'welding-job', status: 'pending' })
-  listReports.mockResolvedValue({ items: [], page: 1, total: 0 })
+  getReportStatus.mockReturnValueOnce({ report_id: 'welding-job', report_type: 'welding', status: 'completed' })
   await page.export('html')
   expect(createReport).toHaveBeenCalledWith({
     report_type: 'welding', report_date: dates.start, period_start: dates.start, period_end: dates.end,

@@ -48,7 +48,6 @@ beforeEach(() => {
     if (url.pathname === alarmIncidents) return json({ items: [], page: 1, severity_counts: {} })
     if (url.pathname === alarmReports) return json({ items: [], page: 1 })
     if (url.pathname === energy) return json({ summary: {} })
-    if (url.pathname === '/api/v1/reports') return json({ items: [], total: 0 })
     if (['/api/v1/alarms/incidents', '/api/v1/alarms/reports'].includes(url.pathname)) return json([])
     if (url.pathname.endsWith('/cancel') && options?.method === 'POST') return json({})
     throw new Error(`Unexpected request: ${url.pathname}`)

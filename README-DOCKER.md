@@ -6,9 +6,10 @@
 
 | 现场 | 唯一适用流程 |
 | --- | --- |
-| 全新空库、无旧业务值和状态 | 以下“全新安装”：显式停机安装 017，随后初始化并核验一份配置 |
+| 全新空库、无旧业务值和状态 | 以下“全新安装”：显式停机安装 018，随后初始化并核验一份配置 |
 | 有历史状态、精确 016 | “迁移已有 016”：必须基于旧运行实例取证，不能使用新装清单 |
-| 已是精确 017 且配置已核验 | “更新已有部署”：普通账号只读核验，绝不执行迁移或初始化 |
+| 精确 017 且配置已核验 | [停机升级至 018](#从-017-升级至-018)，只删除系统运维的事件和采样表 |
+| 已是精确 018 且配置已核验 | “更新已有部署”：普通账号只读核验，绝不执行迁移或初始化 |
 
 缺失配置、待核验、权限不符、结构漂移或无法判断现场状态时停止。不要通过删除卷、覆盖密码或修改版本记录绕过。当前程序不会在启动时创建表、导入旧文件或默认进入演示模式。
 
@@ -54,11 +55,27 @@ dc=(docker compose)
 
 保持旧实例运行并冻结配置保存，按[旧实例封存与迁移](docs/deployment/业务配置迁移维护.md#迁移已有-016)依次完成捕获、预检、停机备份和迁移。没有可信交接或现场状态不一致时停止。不可向应用容器开放 Docker 套接字、宿主 PID 命名空间或整个私有目录。
 
-迁移后以普通账号执行 `readiness`，确认精确 017、权限和已核验配置后再启动。遇到阻断时保留证据和备份，按[待核验恢复](docs/deployment/业务配置迁移维护.md#待核验记录恢复)或[回退方案](docs/deployment/业务配置迁移维护.md#回退到-016)处理，保留新增业务数据。
+迁移后以普通账号执行 `readiness`，确认精确 018、权限和已核验配置后再启动。遇到阻断时保留证据和备份，按[待核验恢复](docs/deployment/业务配置迁移维护.md#待核验记录恢复)或[回退方案](docs/deployment/业务配置迁移维护.md#回退到-016)处理，保留新增业务数据。
+
+## 从 017 升级至 018
+
+**018 会永久删除 `app_state.system_incidents` 和 `app_state.operations_samples` 及其全部记录。** 保留原业务配置、设备告警、数据库端口监控、邮件和进程租约。普通启动及更新脚本不会代为迁移。
+
+1. 在旧部署目录用原版 `readiness` 确认已核验的 017。在新程序目录准备与原项目相同的 PG 目标、凭据和命名卷。在线执行 `dc=(docker compose)` 和 `"${dc[@]}" build app`。离线使用 `dc=(docker compose -f compose.yaml -f compose.offline.yaml)` 和 `bash scripts/linux/start_offline_docker.sh --check-image`。
+2. 在旧部署目录停止全部应用进程和自动重启，保留 PostgreSQL 运行。按[备份与回退](docs/deployment/PostgreSQL状态库迁移.md#备份与回退)保存同一时点的数据库、文件卷、旧程序及部署配置。确认备份可恢复，等待旧连接和租约释放。
+3. 在新程序目录依次执行以下命令。先核对 `status` 末项是 `017_business_configuration`，再执行停机迁移。任一步失败都应停止，不要对现有库执行 `config-init`。
+
+```bash
+"${dc[@]}" run --rm --no-deps -T migrate python scripts/manage_postgres.py status
+"${dc[@]}" run --rm --no-deps -T migrate python scripts/manage_postgres.py schema --include-business-configuration --confirm-stopped
+"${dc[@]}" run --rm --no-deps -T app python scripts/manage_postgres.py readiness
+```
+
+确认返回 `018_remove_system_operations` 且配置修订号未变，再运行在线或离线启动脚本。回退至 017 必须恢复迁移前同一批数据库和文件备份，不能用旧程序直接启动 018。
 
 ## 更新已有部署
 
-仅适用于已核验 017。保留原 Compose 项目名、相同 PG 目标、卷与受保护的现场部署文件，核实近期可恢复备份。在线从新程序目录执行：
+仅适用于已核验 018。保留原 Compose 项目名、相同 PG 目标、卷与受保护的现场部署文件，核实近期可恢复备份。在线从新程序目录执行：
 
 ```bash
 bash scripts/linux/start_docker.sh
@@ -68,7 +85,7 @@ docker compose logs --tail 100 app
 
 脚本构建候选镜像，在旧应用仍工作时用候选镜像中的 `cutting_app` 运行只读 `readiness`，通过才重建应用。操作期间不要并行变更镜像标签、部署参数或卷。离线使用[带停机备份的更新脚本](docs/deployment/OFFLINE_DOCKER部署说明.md#已有postgresql更新)。普通更新不运行 `schema` 或 `config-init`，结构检查 `status` 不能替代 `readiness`。现场 PG 密码不会因修改部署文件而自动轮换。
 
-当前业务配置来自 PG，不读取 `data/settings.env`；部署参数的进程环境优先于项目根文件。热改及待重启字段以“系统设置 → 配置诊断”的各角色实际状态为准。不要用 `down -v`。若需要真实麒麟、外部设备或生产凭据验收，须另在现场验证；本流程不是现场验收证明。
+当前业务配置来自 PG，不读取 `data/settings.env`；部署参数的进程环境优先于项目根文件。通过健康接口和[应用日志](docs/deployment/配置参考.md#应用日志与巡检)检查运行状态。热更新和重启要求见[配置参考](docs/deployment/配置参考.md#来源优先级与生效规则)。不要用 `down -v`。若需要真实麒麟、外部设备或生产凭据验收，须另在现场验证；本流程不是现场验收证明。
 
 ## 离线部署
 

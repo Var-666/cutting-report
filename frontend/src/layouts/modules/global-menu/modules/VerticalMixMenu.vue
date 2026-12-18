@@ -34,7 +34,6 @@ function handleResetActiveMenu() {
 
 const secondaryTitle = computed(() => {
   if (routeStore.section === 'settings') return '系统设置'
-  if (routeStore.section === 'operations') return '系统运维'
   return routeStore.activeLine?.name || '产线功能'
 })
 </script>

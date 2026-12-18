@@ -123,7 +123,6 @@ def test_report_creation_replay_is_atomic_and_scoped_to_admin_line_and_payload(s
     assert results[0] == results[1]
     initial = results[0]['data']['report_id']
     metadata = MetadataRepository(state_database, device_id='Cutter01')
-    assert metadata.list_reports(page=1, page_size=10)[1] == 1
     assert metadata.get_job(initial)['status'] == 'pending'
 
     with pytest.raises(HTTPException) as conflict:

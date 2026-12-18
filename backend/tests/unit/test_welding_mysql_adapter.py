@@ -153,12 +153,10 @@ def test_source_failures_explain_safe_error_category(code, message):
     assert 'private' not in str(error.value)
 
 
-def test_welding_connection_boundary_validates_timezone_without_echoing_secrets():
+def test_welding_connection_boundary_validates_timezone():
     from app.services.database_configuration import WeldingConnectionRequest
     with pytest.raises(ValidationError):
         WeldingConnectionRequest(timezone='invalid')
-    from app.services.configuration_diagnostics import safe_value
-    assert safe_value('private', 'DATABASE_SOURCES_JSON') == '已配置'
 
 
 def test_source_audit_keeps_core_results_when_optional_tables_are_not_authorized():

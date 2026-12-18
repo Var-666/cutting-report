@@ -21,6 +21,7 @@ from app.models.domain import (
     AnalysisResult,
     EquipmentRecord,
     LeadershipReportResult,
+    SummaryBaseRecord,
     WorkshopRecord,
     ReportFilter,
     to_primitive,
@@ -417,6 +418,7 @@ class ReportAnalysisService:
         report: LeadershipReportResult,
         *,
         monthly_records: list | None = None,
+        records: list[SummaryBaseRecord] | None = None,
         expected_data_version: str | None = None,
         force: bool = False,
         publish_latest: bool = False,
@@ -429,8 +431,7 @@ class ReportAnalysisService:
             analysis_table_source_version(summary_rows),
         )
         _require_current_data_version(expected_data_version, source_data_version)
-        records = None
-        if self.query_service is not None:
+        if records is None and self.query_service is not None:
             scope = period_scope('leadership', period_label(report.period_start, report.period_end)
                                  if report.period_start and report.period_end else report.report_month.strftime('%Y-%m'))
             records = self.query_service.fetch_summary_data(ReportFilter(report_date=date.fromisoformat(scope['period_start']),

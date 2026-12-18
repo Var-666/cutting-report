@@ -76,6 +76,7 @@ class WeldingDailyWaitRow(BaseModel):
 class WeldingDailyWait(BaseModel):
     production_date: date
     rows: list[WeldingDailyWaitRow]
+    meta: ReportMeta | None = None
 
 
 class WeldingProjectOutput(BaseModel):

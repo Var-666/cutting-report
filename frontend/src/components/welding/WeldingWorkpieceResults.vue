@@ -1,8 +1,5 @@
 <script setup lang="ts">
-import { NButton } from 'naive-ui'
-import { RouterLink } from 'vue-router'
 import type { WeldingWorkpiecesReport } from '@/api/generated/types.gen'
-import AppIcon from '@/components/common/AppIcon.vue'
 import ReportTrendPanel from '@/components/reports/ReportTrendPanel.vue'
 import WeldingWorkpieceTable from './WeldingWorkpieceTable.vue'
 
@@ -28,16 +25,6 @@ const emit = defineEmits<{ page: [page: number]; open: [serial: string] }>()
     retry-label=""
     fit-table-content
   >
-    <template #actions>
-      <div class="welding-history-actions">
-        <RouterLink v-slot="{ href, navigate }" :to="{ name: 'welding-report-history' }" custom>
-          <NButton tag="a" :href="href" type="primary" secondary size="tiny" class="welding-history-link" @click="navigate">
-            <template #icon><AppIcon name="clock" :size="14" tone="current" /></template>
-            生成与历史
-          </NButton>
-        </RouterLink>
-      </div>
-    </template>
     <template #summary>
       <div class="welding-results-summary">
         <span>{{ appliedLabel }}</span>
@@ -53,8 +40,6 @@ const emit = defineEmits<{ page: [page: number]; open: [serial: string] }>()
 </template>
 
 <style scoped>
-.welding-history-actions { margin-inline-start:auto; justify-content:flex-end; }
-.welding-history-link :deep(.n-button__content) { color:inherit; font:inherit; }
 .welding-results :deep(.report-trend-panel__content.is-obscured) { display:none; }
 .welding-results :deep(.report-panel-state--empty) { margin:0; border:0; text-align:center; }
 .welding-results :deep(.report-panel-state--empty .n-empty__description) { color:var(--text-color-2); font-weight:600; }

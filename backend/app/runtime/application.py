@@ -29,7 +29,6 @@ from app.modules.auth.sso import SsoService
 from app.database.postgres import PostgresDatabase
 from app.services.retention_service import RetentionService
 from app.modules.automation.schedules import AutomationService
-from app.services.configuration_diagnostics import ConfigurationDiagnostics
 from app.modules.automation.email import EmailService
 from app.modules.reports.pdf import PdfService
 from app.workers.retention_worker import RetentionWorker
@@ -37,7 +36,6 @@ from app.workers.download_cleanup_worker import DownloadCleanupWorker
 
 from app.database.coordination import CoordinationRepository
 from app.services.worker_status import WorkerStatusReader
-from app.services.operations_service import OperationsService
 from app.database.sqlserver import SqlServerClient
 from app.database.source_registry import DatabaseSourceRegistry, SourceNotFound
 from app.database.bm_projects import BmProjectRepository
@@ -76,7 +74,6 @@ class ApplicationRuntime:
     configuration_writer: BusinessConfigurationWriter
     automation_runtime: PublishedAutomation
     database_runtime: PublishedDatabase
-    configuration_diagnostics: ConfigurationDiagnostics
     automation_service: AutomationService
     email_service: EmailService
     dispatches: DispatchRepository
@@ -85,7 +82,6 @@ class ApplicationRuntime:
     retention_worker: RetentionWorker
     download_cleanup_worker: DownloadCleanupWorker
     database_monitor: DatabaseMonitorService
-    operations: OperationsService
 
     def close(self, *, on_closed: Callable[[], None] | None = None) -> None:
         def drained() -> None:
@@ -143,7 +139,6 @@ def _assemble(settings: Settings, database: PostgresDatabase, observer: Configur
     automation_service = AutomationService(settings, automation, metadata, email_service, runtime=automation_runtime,
                                           database_runtime=database_runtime)
     monitor = DatabaseMonitorService(DatabaseMonitorRepository(database), settings.timezone)
-    diagnostics = ConfigurationDiagnostics(runtime=observer, repository=writer.repository)
     reader = WorkerStatusReader(database)
     return ApplicationRuntime(
         configuration_runtime=observer, configuration_writer=writer,
@@ -154,11 +149,9 @@ def _assemble(settings: Settings, database: PostgresDatabase, observer: Configur
         sso=SsoService(settings, SsoRequestRepository(database), UserRepository(database)),
         automation=automation, automation_runtime=automation_runtime,
         database_runtime=database_runtime,
-        configuration_diagnostics=diagnostics,
         automation_service=automation_service, email_service=email_service,
         dispatches=dispatches, pdf_service=pdf_service,
         retention_service=retention_service, retention_worker=retention_worker,
         download_cleanup_worker=download_cleanup_worker,
         database_monitor=monitor,
-        operations=OperationsService(settings, database, coordination, reader, monitor, diagnostics, role),
     )

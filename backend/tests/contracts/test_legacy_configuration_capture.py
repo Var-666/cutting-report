@@ -114,7 +114,6 @@ def test_capture_binds_startup_and_diagnostics_to_supervised_deployment(tmp_path
     import time
     from datetime import datetime, timezone
 
-    from app.services.configuration_diagnostics import safe_value, source_label
 
     bundle_path, doc, proc, root = bundle(tmp_path, monkeypatch)
     supervisor, _ = doc['group']['supervisor']
@@ -141,9 +140,9 @@ def test_capture_binds_startup_and_diagnostics_to_supervised_deployment(tmp_path
     for row in diag['data']['items']:
         env_key = row['key']
         name = next(k for k, f in capture.ENV_FIELDS.items() if f.metadata['env'] == env_key)
-        row['saved_value'] = safe_value(getattr(old.settings, name), env_key)
+        row['saved_value'] = capture.safe_value(getattr(old.settings, name), env_key)
         source = old.sources.get(env_key, 'default')
-        row['saved_source'] = source_label(source)
+        row['saved_source'] = capture.source_label(source)
         if source == 'data/settings.env' and env_key in doc['environment']:
             row['saved_source'] += ' · 覆盖进程环境变量'
     for name in capture.ROLES:

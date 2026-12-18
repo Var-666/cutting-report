@@ -125,7 +125,9 @@ def rehearse(args):
     old = checked(['git', '-C', str(args.repository), 'archive', REF, '--', 'backend/app', *LOCK, '.env.example',
                    'scripts/manage_postgres.py', 'scripts/postgres'], 'immutable baseline missing')
     previous = checked(['git', '-C', str(args.repository), 'archive', P5_REF, '--', 'backend/app', *LOCK,
-                        'scripts/manage_postgres.py'], 'immutable P5 baseline missing')
+                        'scripts/manage_postgres.py', 'scripts/configuration_maintenance.py',
+                        'scripts/legacy_configuration_capture.py', 'scripts/postgres/grant_runtime.sql'],
+                       'immutable P5 baseline missing')
     lab = Lab()
     docker = lab.docker
     endpoint = docker('context', 'inspect', 'desktop-linux', '--format', '{{.Endpoints.docker.Host}}').decode().strip()
@@ -152,9 +154,9 @@ def rehearse(args):
             docker('exec', '-i', pg, 'psql', '-X', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres', '-d', db, input=data, stage="bootstrap: provision isolated roles")
         with tarfile.open(fileobj=io.BytesIO(new), mode='r:gz') as tar:
             sql('postgres', tar.extractfile('scripts/postgres/10-roles.sql').read())
-        for name in ('p5_fresh', 'p5_upgrade', 'p5_restore', 'p5_restore_before'):
+        for name in ('p5_fresh', 'p5_upgrade', 'p5_restore', 'p5_restore_before', 'p5_previous', 'p5_cutover'):
             docker('exec', pg, 'createdb', '-U', 'postgres', '-O', 'cutting_migrator',
-                   *(('-T', 'postgres') if name in ('p5_fresh', 'p5_upgrade') else ()), name, stage='bootstrap: create ' + name)
+                   *(('-T', 'postgres') if name in ('p5_fresh', 'p5_upgrade', 'p5_previous') else ()), name, stage='bootstrap: create ' + name)
         for name, content in (('old', old), ('new', new), ('restored-old', old), ('p5', previous)):
             root = BASE + '/' + name
             docker('exec', app, 'mkdir', '-m', '700', '-p', root, stage=name + ': create staging directory')
@@ -173,9 +175,9 @@ def rehearse(args):
                 label = last[len(prefix):].decode('ascii', 'replace') if last.startswith(prefix) else ''
                 raise RehearsalError(name + ': ' + (label if (label in SAFE or re.fullmatch(r'startup frame [a-z_]{1,52}\.py:[0-9]{1,5}', label) or label in {'startup category ' + c for c in ('PermissionError','ModuleNotFoundError','ValueError','FileNotFoundError','OperationalError')}) else 'isolated step failed'))
             print(name + ': passed', flush=True)
-        def dump(label):
+        def dump(label, db='p5_upgrade'):
             dest = '/tmp/' + label + '.dump'
-            docker('exec', pg, 'sh', '-ec', 'umask 077; pg_dump -Fc -U postgres -f ' + dest + ' p5_upgrade', stage=label + ': dump')
+            docker('exec', pg, 'sh', '-ec', 'umask 077; pg_dump -Fc -U postgres -f "$1" "$2"', 'dump', dest, db, stage=label + ': dump')
             docker('exec', pg, 'pg_restore', '-l', dest, stage=label + ': read dump catalog')
             return dest
         phase('fresh')
@@ -196,6 +198,10 @@ def rehearse(args):
         phase('restored')
         print('after: independently restored database verified', flush=True)
         phase('rollback')
+        phase('p5-before')
+        previous_dump = dump('previous', 'p5_previous')
+        docker('exec', pg, 'pg_restore', '--exit-on-error', '--single-transaction', '-U', 'postgres',
+               '-d', 'p5_cutover', previous_dump, stage='restore exact 017 for upgrade')
         phase('p6-roundtrip')
     finally:
         lab.close()

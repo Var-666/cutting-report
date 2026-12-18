@@ -5,6 +5,7 @@ from typing import Any, LiteralString
 
 from app.database.postgres import PostgresDatabase, PostgresRepository, StateConnection
 from app.modules.dispatch.repository import UNRESOLVED_DISPATCH_SQL
+from app.modules.reports.repository import EXPORT_PREFIX
 
 
 REPORT_TERMINAL_STATUSES = ("completed", "failed")
@@ -64,6 +65,41 @@ class RetentionRepository(PostgresRepository):
             """,
             (cleaned, category, queued_at, queued_at),
         )
+
+    def remove_exports(
+        self, *, queued_at: str, batch_size: int, cutoff: str | None = None,
+        delivered: tuple[str, str, str] | None = None,
+    ) -> list[str]:
+        if delivered is not None:
+            selector = "j.report_id = %s AND j.device_id = %s AND r.relative_path = %s AND j.status = 'completed'"
+            values = delivered
+        else:
+            assert cutoff is not None
+            selector = "j.status IN ('completed', 'failed') AND COALESCE(j.finished_at, j.created_at) <= %s"
+            values = (cutoff,)
+        with self.connect() as connection:
+            rows = connection.execute(
+                f"""
+                SELECT j.report_id, r.relative_path FROM report_jobs j
+                LEFT JOIN reports r ON r.report_id = j.report_id
+                WHERE starts_with(j.report_id, %s) AND {selector}
+                  AND NOT EXISTS (SELECT 1 FROM scheduled_report_runs WHERE report_id = j.report_id)
+                  AND NOT EXISTS (SELECT 1 FROM email_deliveries WHERE report_id = j.report_id)
+                ORDER BY j.created_at LIMIT %s FOR UPDATE OF j SKIP LOCKED
+                """, (EXPORT_PREFIX, *values, batch_size),
+            ).fetchall()
+            if not rows:
+                return []
+            paths: list[str] = []
+            for row in rows:
+                if path := row["relative_path"]:
+                    paths.extend((path, PurePosixPath(path).with_suffix(".pdf").as_posix()))
+            for path in paths:
+                self._queue_file(connection, path, category="report", queued_at=queued_at)
+            ids = [row["report_id"] for row in rows]
+            connection.execute("DELETE FROM reports WHERE report_id = ANY(%s)", (ids,))
+            connection.execute("DELETE FROM report_jobs WHERE report_id = ANY(%s)", (ids,))
+            return paths
 
     def delete_alarm_report(self, report_id: str, *, machine_no: str, queued_at: str) -> list[str] | None:
         # Keep the incident's report ID so a later scan cannot emit the deleted report again.

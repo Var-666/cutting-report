@@ -92,7 +92,7 @@ test('automation searches schedules and refreshes the current delivery page afte
   const waiting = deliveries.findAll('tbody tr').find(row => row.text().includes('待生成分析'))!
   expect(waiting.text()).toContain('等待分析生成')
   expect(waiting.text()).toContain('等待重新生成')
-  expect(waiting.findAll('button').map(button => button.text())).toContain('核对记录')
+  expect(waiting.findAll('button')).toHaveLength(0)
   expect(waiting.text()).not.toContain('重新发送')
   const unknown = deliveries.findAll('tbody tr').find(row => row.text().includes('邮件待核对'))!
   expect(unknown.text()).toContain('结果待核对')

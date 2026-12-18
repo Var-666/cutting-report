@@ -81,7 +81,7 @@ class AutomationProcess:
         if owner is None:
             raise ExecutionLeaseLost('Automation 未持有执行租约')
         status = {**self.status(), 'draining': self.stop_event.is_set()}
-        status['configuration'] = self.runtime.configuration_diagnostics.heartbeat()
+        status['configuration'] = self.runtime.configuration_runtime.heartbeat()
         if not self.repository.renew('automation',owner,ttl=self.LEASE_SECONDS,status=status):
             raise ExecutionLeaseLost('Automation 租约失效')
 

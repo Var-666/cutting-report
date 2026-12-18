@@ -33,19 +33,19 @@ test('shared modules keep their navigation selection and their own secondary men
     ['/admin/automation', 'automation', false],
     ['/admin/alarms', 'alarm-center', false],
     ['/admin/settings/database', '/admin/settings', true],
-    ['/admin/operations/logs', '/admin/operations', true],
   ] as const) {
     await router.push(path)
     expect(menus.primaryKey).toBe(key)
     expect(menus.secondaryMenus.length > 0).toBe(secondary)
     expect(getDeviceId()).toBe('weld-a')
   }
-  expect(menus.secondaryMenus.map(menu => menu.key)).toContain('operations-incidents')
+  expect(menus.primaryMenus.map(menu => menu.key)).not.toContain('/admin/operations')
+  expect(router.hasRoute('operations')).toBe(false)
   await router.push('/admin/settings')
   expect(router.currentRoute.value.path).toBe('/admin/settings/database')
   expect(menus.secondaryMenus.map(menu => menu.key)).toContain('database-monitors')
-  expect(menus.secondaryMenus.find(menu => menu.key === 'configuration-diagnostics')?.routePath)
-    .toBe('/admin/settings/configuration-diagnostics')
+  expect(menus.secondaryMenus.map(menu => menu.key)).not.toContain('configuration-diagnostics')
+  expect(router.hasRoute('configuration-diagnostics')).toBe(false)
   expect(menus.secondaryMenus.find(menu => menu.key === 'admin-accounts')?.routePath).toBe('/admin/settings/admins')
   await router.push('/admin/settings/automation?page=2')
   expect(router.currentRoute.value.fullPath).toBe('/admin/automation?page=2')
@@ -167,7 +167,7 @@ test('route guards use registered line identifiers and still enforce the user ro
   await router.push('/admin/welding/reports/daily')
   expect(router.currentRoute.value.path).toBe('/worker/tasks')
   expect(getDeviceId()).toBe('cut-b')
-  await router.push('/admin/settings/configuration-diagnostics')
+  await router.push('/admin/settings/database-monitors')
   expect(router.currentRoute.value.path).toBe('/worker/tasks')
 })
 
@@ -207,4 +207,15 @@ test('a pending device navigation keeps its filters and cannot be overlapped or 
     removeFailingGuard()
     stopErrors()
   }
+})
+
+test('retired history bookmarks retain the production line and open its report without job parameters', async () => {
+  expect(router.hasRoute('report-center')).toBe(false)
+  expect(router.hasRoute('welding-report-history')).toBe(false)
+  await router.push('/admin/reports/center?line=cut-b&job=test&page=2')
+  expect(router.currentRoute.value.name).toBe('leadership-report')
+  expect(router.currentRoute.value.query).toEqual({ line: 'cut-b' })
+  await router.push('/admin/welding/reports/history?line=weld-a&job=test')
+  expect(router.currentRoute.value.name).toBe('welding-report')
+  expect(router.currentRoute.value.query).toEqual({ line: 'weld-a' })
 })

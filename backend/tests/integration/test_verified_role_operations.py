@@ -1,4 +1,4 @@
-"""Formal process boot against the real 017 state; no test-only fallback in a role."""
+"""Formal process boot against the current schema; no test-only fallback in a role."""
 from contextlib import ExitStack, closing
 from threading import Event
 
@@ -15,7 +15,7 @@ from tests.configuration_publication_fixtures import forbid_legacy_configuration
 from tests.verified_role_fixtures import deployment_for_fixture, verified_deployment
 
 
-def test_web_and_worker_reject_uninitialized_017_even_with_valid_legacy_file(postgres_state):
+def test_web_and_worker_reject_uninitialized_schema_even_with_valid_legacy_file(postgres_state):
     _, cfg, _ = postgres_state
     cfg.runtime_settings_env_path.parent.mkdir(exist_ok=True, parents=True)
     cfg.runtime_settings_env_path.write_text('APP_DATA_SOURCE_MODE=demo\n')

@@ -67,7 +67,7 @@ async function open({ component = ModelUsageView, fetchResponse, observe = false
   })
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, options) => {
     const { pathname, searchParams } = new URL(String(input), 'http://localhost')
-    if (pathname.endsWith('/cancel') || pathname === '/api/v1/operations/browser') return Response.json({})
+    if (pathname.endsWith('/cancel')) return Response.json({})
     expect(options?.credentials).toBe('same-origin')
     const call: RequestCall = { pathname, method: options?.method ?? 'GET', params: Object.fromEntries(searchParams), signal: options?.signal,
       body: options?.body ? JSON.parse(String(options.body)) : {} }

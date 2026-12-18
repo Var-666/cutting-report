@@ -70,6 +70,13 @@ class WeldingMySqlFixture:
         )
 
     def rows(self, sql):
+        if 'FROM xirobot.common_para_table_production_data_magnet_server' in sql:
+            return [
+                {'para_station': '设备0-2026.8.18-运行时间', 'para_name': 'dTime', 'para_0': '7200'},
+                {'para_station': '设备0-2026.8.18-更新时间', 'para_name': 'strUpdateTime', 'para_0': '2026-08-18 12:00:00'},
+            ]
+        if 'AS invalid_durations' in sql:
+            return [{'device_no': 0, 'seconds': 1800, 'invalid_durations': 0}]
         metrics = {
             'job_count': 1, 'source_rows': 1, 'weld_length_m': 2, 'working_hours': 1,
             'involved_part_count': 1, **dict.fromkeys(

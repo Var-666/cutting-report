@@ -53,7 +53,7 @@ export async function open({ handlers = {}, query = {} }: {
   const calls: DispatchRead[] = []
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = new URL(String(input), 'http://localhost')
-    if (url.pathname.endsWith('/cancel') || url.pathname === '/api/v1/operations/browser') return Response.json({})
+    if (url.pathname.endsWith('/cancel')) return Response.json({})
     const path = url.pathname.replace(/^\/api\/v1\/cutting\//, '')
     const call = { path, query: url.searchParams, signal: init?.signal, method: init?.method ?? 'GET', body: init?.body }
     calls.push(call)

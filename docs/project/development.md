@@ -26,7 +26,7 @@ cd ..
 
 本地开发在 `.env` 中设置 `APP_ENV=development`，根据本地 HTTP/HTTPS 配置 `AUTH_COOKIE_SECURE`。将 `POSTGRES_HOST/PORT/DATABASE/USER/PASSWORD` 配置为本机可访问的状态库。模板中的 `POSTGRES_HOST=postgres` 是 Compose 服务名，直接在宿主机运行 Python 时应改为实际地址。应用使用 `cutting_app`，结构维护使用 `cutting_migrator`；普通启动不会安装 Schema。
 
-新建状态库需先[初始化并核验业务配置](../deployment/业务配置迁移维护.md#全新空库)。已有运行数据时参见 [配置来源与生效规则](../deployment/配置参考.md#来源优先级与生效诊断)。
+新建状态库需先[初始化并核验业务配置](../deployment/业务配置迁移维护.md#全新空库)。已有运行数据时参见 [配置来源与生效规则](../deployment/配置参考.md#来源优先级与生效规则)。
 
 ## 本地启动
 

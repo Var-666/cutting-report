@@ -9,11 +9,21 @@ from psycopg_pool import ConnectionPool
 from psycopg import sql
 import pytest
 from app.database.postgres import PostgresDatabase
-from app.database.postgres_migrations import apply_migrations
+from app.database.postgres_migrations import DIRECTORY, apply_migrations
 from tests.database_test_config import database_test_port
 from tests.line_fixtures import configuration
 
 RUNTIME_GRANTS = Path(__file__).resolve().parents[2] / 'scripts/postgres/grant_runtime.sql'
+
+
+def restore_016_fixture(connection) -> None:
+    """Reconstruct the historical schema in an empty, isolated fixture."""
+    connection.execute('DROP TABLE business_configuration')
+    for version in ('010_operations', '011_operations_projection', '013_operations_data_quality'):
+        connection.execute((DIRECTORY / f'{version}.sql').read_text(), prepare=False)
+    connection.execute("DELETE FROM _postgres_schema_migrations WHERE version IN "
+                       "('017_business_configuration','018_remove_system_operations')")
+    connection.execute(RUNTIME_GRANTS.read_text().replace('BEGIN;', '').replace('COMMIT;', ''), prepare=False)
 
 
 def postgres_admin_options() -> dict[str, str | int]:

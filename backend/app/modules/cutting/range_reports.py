@@ -56,6 +56,15 @@ def validate_report_range(start_date: date, end_date: date) -> None:
         raise ValueError("日期需在 1900—2100 年之间")
 
 
+def validate_task_range(start_date: date, end_date: date) -> None:
+    validate_report_range(start_date, end_date)
+    if (end_date - start_date).days >= MAX_LIVE_ENERGY_RANGE_DAYS:
+        raise ValueError(
+            f"设备任务能耗查询区间最长为 {MAX_LIVE_ENERGY_RANGE_DAYS} 天；"
+            "近 12 个月趋势请使用默认月度汇总"
+        )
+
+
 def report_filter(
     start_date: date,
     end_date: date,
@@ -159,6 +168,9 @@ class RangeReportService:
         self, start_date: date, end_date: date, *, force: bool = False
     ) -> LeadershipReportResult:
         bundle = self.summary_bundle(start_date, end_date, force=force)
+        return self.leadership_from_bundle(start_date, end_date, bundle)
+
+    def leadership_from_bundle(self, start_date: date, end_date: date, bundle: QueryBundle) -> LeadershipReportResult:
         by_day: dict[date, list[SummaryBaseRecord]] = defaultdict(list)
         by_month: dict[date, list[SummaryBaseRecord]] = defaultdict(list)
         by_project: dict[str, list[SummaryBaseRecord]] = defaultdict(list)
@@ -317,12 +329,7 @@ class RangeReportService:
         self, start_date: date, end_date: date, *, force: bool = False
     ) -> tuple[EquipmentQueryResult, dict]:
         """Share the authoritative task query/calculation with report exports."""
-        validate_report_range(start_date, end_date)
-        if (end_date - start_date).days >= MAX_LIVE_ENERGY_RANGE_DAYS:
-            raise ValueError(
-                f"设备任务能耗查询区间最长为 {MAX_LIVE_ENERGY_RANGE_DAYS} 天；"
-                "近 12 个月趋势请使用默认月度汇总"
-            )
+        validate_task_range(start_date, end_date)
         filters = report_filter(start_date, end_date)
         source = self.query_service.fetch_equipment_data(filters, force=force)
         task_report = self.energy_period_service.get_task_range(

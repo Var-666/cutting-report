@@ -131,7 +131,7 @@ async function remove(item: DatabaseMonitor) {
       <div><h1 class="page-heading__title">数据库监控</h1><p>{{ summary }}</p></div>
       <div class="monitor-toolbar"><NButton :loading="loading" :disabled="busy" @click="load()">刷新</NButton><NButton ref="addButton" type="primary" :disabled="busy" @click="open()">添加监控</NButton></div>
     </header>
-    <details class="monitor-note"><summary>TCP 检测规则</summary><p>每分钟检测一次端口。连续失败 3 次告警，连续成功 2 次恢复。业务查询状态见运行日志和异常事件。</p></details>
+    <details class="monitor-note"><summary>TCP 检测规则</summary><p>每分钟检测一次端口。连续失败 3 次告警，连续成功 2 次恢复。端口可用不代表业务查询一定成功。</p></details>
     <NAlert v-if="error" type="error" role="alert" title="监控数据读取失败">{{ error }}；当前连接状态无法确认。<NButton size="small" :loading="loading" @click="load()">重试</NButton></NAlert>
     <NAlert v-if="operationError" type="error" role="alert" title="监控操作失败">{{ operationError }}</NAlert>
     <DatabaseMonitorTable :items="items" :loading="loading" :busy="busy" :now="now" :timezone="timezone" :unavailable="Boolean(error)" @edit="open" @toggle="toggle" :remove="remove" />

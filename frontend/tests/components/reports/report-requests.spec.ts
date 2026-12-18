@@ -5,6 +5,7 @@ import { afterEach, test, vi } from 'vitest'
 import { readReport, reportLoader, pollReportUpdates, REPORT_POLL_LIMIT } from '@/api/reportRequests.ts'
 import { reportCache } from '@/api/reportCache.ts'
 import { pdmOverviewSource } from '@/api/pdmStatistics.ts'
+import { analyzeReport } from '@/api/cutting.ts'
 import { getEnergyRange } from '@/api/energy.ts'
 import { resetDeviceContext, selectDevice, setDeviceCatalog } from '@/api/deviceContext.ts'
 
@@ -170,4 +171,27 @@ test('report reads wait for temporary HTTP capacity errors and cap retries', asy
   }
   await rejected
   assert.deepEqual(calls, ['true', 'true', 'true'], 'queue rejection has not accepted the refresh')
+})
+
+test('analysis waits only for pending report inputs and stops on model errors or device changes', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  setDeviceCatalog({ default_device_id: 'Cutter01', items: [cuttingLine('Cutter01'), cuttingLine('Cutter02')] })
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+    Response.json({ detail: '准备中' }, { status: 503, headers: { 'X-Report-Error': 'snapshot_refresh_busy' } }))
+  const payload = { reportType: 'workshop', reportDate: '2026-11-03', force: true } as const
+  const pending = analyzeReport(payload)
+  await flush()
+  fetch.mockResolvedValueOnce(Response.json({ success: true, data: { overview: 'ok' } }))
+  await vi.advanceTimersByTimeAsync(5000)
+  assert.equal((await pending).overview, 'ok')
+  assert.equal(fetch.mock.calls.length, 2)
+  assert.equal(fetch.mock.calls[0][1]?.body, fetch.mock.calls[1][1]?.body)
+  fetch.mockResolvedValueOnce(Response.json({ detail: '模型超时' }, { status: 503 }))
+  await assert.rejects(analyzeReport(payload), { status: 503 })
+  const switched = assert.rejects(analyzeReport(payload), { name: 'AbortError' })
+  await flush()
+  selectDevice('Cutter02')
+  await vi.advanceTimersByTimeAsync(5000)
+  await switched
+  assert.equal(fetch.mock.calls.length, 4)
 })

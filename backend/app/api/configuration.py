@@ -8,7 +8,7 @@ from app.modules.dispatch.magic_box import MagicBoxConfigurationError
 from app.api.auth import require_admin
 from app.models.contracts import ApiEnvelope
 from app.models.configuration_contracts import (
-    AlarmReportConfiguration, ConfigurationDiagnostics, LlmCatalogRequest, LlmConfiguration, LlmConfigurationRequest, LlmModelCatalog,
+    AlarmReportConfiguration, LlmCatalogRequest, LlmConfiguration, LlmConfigurationRequest, LlmModelCatalog,
 )
 from app.services.llm_configuration import LlmConfigurationService, ModelCatalogError
 from psycopg import Error as PostgresError
@@ -73,17 +73,6 @@ def list_llm_models(payload: LlmCatalogRequest, request: Request,
         raise HTTPException(status_code=503, detail=str(exc)) from None
     except ValueError:
         raise HTTPException(status_code=422, detail="模型配置无效，请检查接口地址、模型与密钥") from None
-    return {"success": True, "data": data, "request_id": request.state.request_id}
-
-
-@router.get("/diagnostics", response_model=None, responses={200: {"model": ApiEnvelope[ConfigurationDiagnostics]}})
-def configuration_diagnostics(request: Request) -> dict:
-    try:
-        worker = application_state(request).worker_status_reader.status()
-        data = application_state(request).configuration_diagnostics.report(worker)
-    except (OSError, ValueError, RuntimeError, PostgresError):
-        # Do not expose parser exceptions, paths, raw inputs or credentials.
-        raise HTTPException(status_code=503, detail="配置诊断暂不可用，请稍后重试") from None
     return {"success": True, "data": data, "request_id": request.state.request_id}
 
 

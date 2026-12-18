@@ -27,7 +27,7 @@ async function mountExport() {
   const destination = defineComponent({ render: () => null })
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: '/', component: destination }, { path: '/center', name: 'report-center', component: destination }],
+    routes: [{ path: '/', component: destination }],
   })
   await router.push('/')
   let state: ReturnType<typeof useReportExport> | undefined
@@ -64,7 +64,7 @@ test('leaving during report creation prevents late navigation without showing an
   expect(router.currentRoute.value.path).toBe('/')
 })
 
-test('creation retry reuses the same idempotency key and retries only the existing PDF archive', async () => {
+test('creation retry reuses the same idempotency key and retries only the existing PDF download', async () => {
   const creates: Array<{ key: string | null; line: string | null }> = []
   const statuses: string[] = []
   const downloads: string[] = []
@@ -97,7 +97,7 @@ test('creation retry reuses the same idempotency key and retries only the existi
     expect(state.retryLabel.value).toBe('确认创建结果')
     await state.retryExport()
     expect(state.retryLabel.value).toBe('重试下载 PDF')
-    expect(state.error.value).toContain('已归档的 HTML')
+    expect(state.error.value).toBe('Chromium 超时')
     await state.retryExport()
     expect(creates).toHaveLength(2)
     expect(creates[0]).toMatchObject({ key: expect.stringMatching(/^[a-f0-9]{32}$/), line: 'Cutter01' })
@@ -105,7 +105,7 @@ test('creation retry reuses the same idempotency key and retries only the existi
     expect(statuses).toHaveLength(1)
     expect(downloads).toHaveLength(2)
     expect(link).toHaveBeenCalledOnce()
-    expect(state.progress.value).toContain('已交给浏览器下载')
+    expect(state.error.value).toBe('')
   } finally {
     vi.useRealTimers()
     if (createObjectURL) Object.defineProperty(URL, 'createObjectURL', createObjectURL)
@@ -117,12 +117,30 @@ test.each([
   ['leadership', AdminLeadershipView, LeadershipReportView, 'LeadershipReportView'],
   ['workshop', AdminWorkshopView, WorkshopView, 'WorkshopView'],
   ['equipment', AdminEquipmentView, EnergyPeriodReportView, 'EnergyPeriodReportView'],
-] as const)('%s export shows a retry action and opens the successfully created report', async (reportType, shell, reportView, stub) => {
+] as const)('%s export retries and downloads HTML without changing pages or displaying progress', async (reportType, shell, reportView, stub) => {
   const original = session.user
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL = () => 'blob:report'
+    static revokeObjectURL = () => {}
+  })
+  const downloads: string[] = []
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+    downloads.push(this.download)
+  })
   session.user = { user_id: 'admin', username: 'admin', display_name: '管理员', role: 'admin', active: true }
   const requests: Array<{ key: string | null; body: unknown }> = []
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
-    const path = new URL(String(input), 'http://localhost').pathname
+    const url = new URL(String(input), 'http://localhost')
+    const path = url.pathname
+    if (path === '/api/v1/reports/recovered/status') {
+      return Response.json({ success: true, data: { status: 'completed' } })
+    }
+    if (path === '/api/v1/reports/recovered/download') {
+      expect(url.searchParams.get('format')).toBe('html')
+      return new Response('<html>report</html>', { headers: {
+        'Content-Type': 'text/html', 'Content-Disposition': 'attachment; filename="saved.html"',
+      } })
+    }
     expect(path).toBe('/api/v1/reports')
     requests.push({ key: new Headers(init?.headers).get('Idempotency-Key'), body: JSON.parse(String(init?.body)) })
     if (requests.length === 1) throw new Error('提交响应丢失')
@@ -130,7 +148,6 @@ test.each([
   })
   const router = createRouter({ history: createMemoryHistory(), routes: [
     { path: '/', component: shell },
-    { path: '/center', name: 'report-center', component: { render: () => null } },
   ] })
   try {
     await router.push('/')
@@ -147,8 +164,30 @@ test.each([
     expect(requests[0].body).toMatchObject({ report_type: reportType })
     expect(requests[0].key).toMatch(/^[a-f0-9]{32}$/)
     expect(requests[1]).toEqual(requests[0])
-    expect(router.currentRoute.value.query.job).toBe('recovered')
+    expect(downloads).toEqual(['saved.html'])
+    expect(router.currentRoute.value.fullPath).toBe('/')
+    expect(wrapper.find('[role="alert"], [role="status"]').exists()).toBe(false)
   } finally {
+    vi.unstubAllGlobals()
     session.user = original
   }
+})
+
+test.each(['expired', 'failed'])('retry creates a new export when the task has %s', async outcome => {
+  const keys: Array<string | null> = []
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const path = new URL(String(input), 'http://localhost').pathname
+    if (path === '/api/v1/reports') {
+      keys.push(new Headers(init?.headers).get('Idempotency-Key'))
+      return Response.json({ success: true, data: { report_id: 'job-' + keys.length } })
+    }
+    if (outcome === 'expired') return Response.json({ detail: '报告不存在' }, { status: 404 })
+    return Response.json({ success: true, data: { status: 'failed', error: { message: '生成失败' } } })
+  })
+  const { state } = await mountExport()
+  await state.exportReport(form)
+  expect(state.retryLabel.value).toBe('重新生成')
+  await state.retryExport()
+  expect(keys).toHaveLength(2)
+  expect(keys[1]).not.toBe(keys[0])
 })

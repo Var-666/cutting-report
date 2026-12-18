@@ -102,7 +102,7 @@ def test_analysis_api_includes_data_preparation_in_deadline_and_reports_timeout(
     settings = cutting_settings(project_root=tmp_path, llm_queue_timeout_seconds=120, llm_timeout=90)
     from app.modules.cutting.leadership import LeadershipReportService
     from dataclasses import replace
-    settings = replace(settings, data_source_mode='sqlserver')
+    settings = replace(settings, data_source_mode='sqlserver', llm_enabled=True)
 
     def read(sql, parameters):
         assert report_deadline.remaining_seconds() == 210
@@ -110,7 +110,7 @@ def test_analysis_api_includes_data_preparation_in_deadline_and_reports_timeout(
         report_deadline.ensure_time_remaining()
 
     leader = LeadershipReportService(settings, client=SimpleNamespace(fetch_result_sets=read))
-    device = make_device_runtime(settings=settings, report_analysis_service=SimpleNamespace(settings=settings),
+    device = make_device_runtime(report_provider=SimpleNamespace(snapshot_service=None), settings=settings, report_analysis_service=SimpleNamespace(settings=settings),
                                  leadership_report_service=leader, pipeline=make_pipeline_stub())
     payload = analysis_api.AnalysisRequest(report_type="leadership", report_date="2026-10-01")
     with pytest.raises(HTTPException) as error:
@@ -132,7 +132,7 @@ def test_analysis_api_preserves_failure_reason_and_retry_header(monkeypatch, kin
     def fail(*args, **kwargs):
         raise AnalysisUnavailableError(message)
 
-    device = make_device_runtime(settings=cutting_settings(), report_analysis_service=SimpleNamespace(
+    device = make_device_runtime(report_provider=SimpleNamespace(snapshot_service=None), settings=cutting_settings(llm_enabled=True), report_analysis_service=SimpleNamespace(
         analyze_leadership=fail, analyze_workshop=fail, analyze_equipment=fail),
         leadership_report_service=SimpleNamespace(fetch=fail),
         workshop=SimpleNamespace(get_daily_report_records=fail),
@@ -158,7 +158,7 @@ def test_workshop_analysis_filters_each_period_and_does_not_publish_filtered_res
         assert options['publish_latest'] is False
         return AnalysisResult(status='success', overview='已确认任务', features='', alerts='', suggestions='')
 
-    device = make_device_runtime(settings=cutting_settings(),
+    device = make_device_runtime(report_provider=SimpleNamespace(snapshot_service=None), settings=cutting_settings(llm_enabled=True),
         report_analysis_service=SimpleNamespace(analyze_workshop=analyze),
         pipeline=make_pipeline_stub(range_service=SimpleNamespace(workshop_records=lambda *_: (None, rows))))
     payload = analysis_api.AnalysisRequest(report_type='workshop', report_date='2026-11-12',

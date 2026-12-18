@@ -26,19 +26,13 @@ CLASSES={'scheduler':SchedulerProcess,'worker':WorkerProcess,'automation':Automa
 
 
 @pytest.mark.parametrize('role', ['scheduler', 'automation'])
-def test_diagnostic_failure_does_not_block_role_heartbeat(postgres_state, monkeypatch, role):
+def test_role_heartbeat_reports_only_configuration_health_and_revision(postgres_state, role):
     process = fixture_process(CLASSES[role], postgres_state[1])
-    from types import SimpleNamespace
-
-    def unavailable(*args):
-        raise RuntimeError('diagnostics unavailable')
-
-    monkeypatch.setattr('app.services.configuration_diagnostics.re', SimpleNamespace(fullmatch=unavailable))
     try:
         process.start()
         status = process.repository.worker_status(role)
         assert status['state'] == 'running'
-        assert status['configuration'] == {'error': '配置快照暂不可用'}
+        assert status['configuration'] == {'load_state': 'healthy', 'processed_revision': 1}
         assert not background_ready({'report_alive': True, 'state': 'running'})
     finally:
         process.stop()
@@ -164,9 +158,7 @@ def test_consumer_callback_and_automation_reconciliation_share_one_outbox(postgr
     finally:consumer.stop();automation.stop()
 
 
-def test_role_diagnostics_include_all_snapshots_and_public_health_never_leaks_fingerprints(postgres_state):
-    import json
-    from app.models.configuration_contracts import ConfigurationDiagnostics
+def test_public_health_excludes_configuration_and_detects_expired_scheduler(postgres_state):
     database,cfg,_=postgres_state
     runtime=build_runtime(verified_deployment(cfg),role='web')
     try:
@@ -174,21 +166,15 @@ def test_role_diagnostics_include_all_snapshots_and_public_health_never_leaks_fi
         for role in CLASSES:
             owner=queue.acquire('worker:consumer' if role=='worker' else role,ttl=30)
             queue.renew('worker:consumer' if role=='worker' else role,owner,ttl=30,status={'report_alive':True,'scheduler_alive':True,'automation_alive':True,'email_alive':True,
-                'configuration':runtime.configuration_diagnostics.observed()})
+                'configuration':runtime.configuration_runtime.heartbeat()})
         status=WorkerStatusReader(database).status()
         assert background_ready(status)
-        report=runtime.configuration_diagnostics.report(status)
-        ConfigurationDiagnostics.model_validate(report)
-        assert all(report['processes'][role]['available'] for role in CLASSES)
-        assert all(role in report['items'][0]['processes'] for role in CLASSES)
-        assert 'digest' not in json.dumps(report) and cfg.postgres_password not in json.dumps(report)
         assert 'configuration' not in json.dumps(public_status(status))
         with database.connect() as connection:
             connection.execute("UPDATE process_leases SET expires_at=0 WHERE name='scheduler'")
         lost=WorkerStatusReader(database).status()
         assert not background_ready(lost) and lost['background_state']=='degraded'
         assert lost['roles']['worker']['state']=='running'
-        assert not runtime.configuration_diagnostics.report(lost)['processes']['scheduler']['available']
     finally:runtime.close()
 
 

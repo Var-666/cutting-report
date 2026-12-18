@@ -21,10 +21,14 @@ from app.database.business_configuration import (
 )
 from app.database.postgres import PostgresDatabase, StateConnection, validate_application_role
 from app.database.postgres_migrations import (
+    DIRECTORY,
     MIGRATION_LOCK,
+    P2_VERSIONS,
+    P3_MIGRATION,
     VERSIONS,
     MigrationError,
     assert_application_stopped,
+    validate_maintenance_schema,
     validate_predecessor_schema,
     validate_schema,
 )
@@ -98,7 +102,7 @@ def add_commands(commands: argparse._SubParsersAction) -> None:
     for parser in (init, migrate):
         parser.add_argument('--recover-pending-to', type=Path, metavar='NEW_PRIVATE_FILE',
                             help='停机时归档并替换同一初始化流程的未核验首版记录')
-    rollback = commands.add_parser('config-rollback', help='导出最新配置，可显式回退 017')
+    rollback = commands.add_parser('config-rollback', help='导出最新配置，可显式回退至 016')
     rollback.add_argument('--legacy-capture', type=Path, required=True)
     rollback.add_argument('--output', type=Path, required=True)
     rollback.add_argument('--rollback-schema', action='store_true')
@@ -242,10 +246,9 @@ def _precheck(database: PostgresDatabase, configuration: BusinessConfiguration, 
     with database.connect() as conn:
         conn.execute('SET TRANSACTION READ ONLY')
         _require_role(conn, MIGRATOR_ROLE)
-        version = (validate_schema(conn) if conn.execute(
-            'SELECT to_regclass(%s) AS name', ('app_state.business_configuration',)
-        ).fetchone()['name'] else validate_predecessor_schema(conn))[-1]['version']
-        current = conn.execute('SELECT verified_at FROM business_configuration WHERE singleton=1').fetchone() if version == VERSIONS[-1] else None
+        version = validate_maintenance_schema(conn)[-1]['version']
+        current = (conn.execute('SELECT verified_at FROM business_configuration WHERE singleton=1').fetchone()
+                   if version != P2_VERSIONS[-1] else None)
     keys = BUSINESS_KEYS
     other = sources.keys() - keys
     prefixes = ('APP_', 'PRODUCTION_', 'DATABASE_', 'LLM_', 'SMTP_', 'SSO_', 'WORKER_', 'FILE_', 'DISPATCH_', 'AUTOMATION_')
@@ -370,7 +373,13 @@ def _rollback(database: PostgresDatabase, captured: LegacyCapture, args: argpars
             if current.revision != record.revision or not _equivalent(current.configuration, record.configuration):
                 raise MigrationError('导出期间配置已改变；保留 Schema，请重新导出')
             conn.execute('DROP TABLE app_state.business_configuration')
-            conn.execute('DELETE FROM app_state._postgres_schema_migrations WHERE version=%s', (VERSIONS[-1],))
+            # The old 016 binary requires the original empty tables. Never replay the
+            # 012 evidence backfill or overwrite the independent monitor's history.
+            for version in ('010_operations', '011_operations_projection', '013_operations_data_quality'):
+                conn.execute((DIRECTORY / f'{version}.sql').read_text(), prepare=False)
+            conn.execute('GRANT SELECT, INSERT, UPDATE, DELETE ON system_incidents, operations_samples TO cutting_app')
+            conn.execute('DELETE FROM app_state._postgres_schema_migrations WHERE version IN (%s,%s)',
+                         (P3_MIGRATION, VERSIONS[-1]))
             validate_predecessor_schema(conn)
     return {'state': 'rolled_back' if args.rollback_schema else 'exported', 'revision': record.revision}
 

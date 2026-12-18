@@ -118,7 +118,7 @@ def test_fresh_production_init_uses_manifest_mode_and_not_a_business_environment
     assert BusinessConfigurationRepository(db).read().configuration == manifest
     ready = _command(cfg, 'readiness', project_root=install)
     assert ready.returncode == 0, ready.stderr
-    assert json.loads(ready.stdout) == {'schema': '017_business_configuration', 'revision': 1}
+    assert json.loads(ready.stdout) == {'schema': '018_remove_system_operations', 'revision': 1}
     assert cfg.postgres_password not in init.stdout + init.stderr + ready.stdout + ready.stderr
 
 
@@ -251,7 +251,7 @@ def test_export_then_rollback_preserve_newest_values_and_unrelated_history(
                 assert conn.execute("SELECT to_regclass('app_state.business_configuration') AS remaining").fetchone()['remaining'] is None
             else:
                 assert BusinessConfigurationRepository(db, connection=conn).read() == changed
-                assert conn.execute('SELECT count(*) AS n FROM _postgres_schema_migrations').fetchone()['n'] == 17
+                assert conn.execute('SELECT count(*) AS n FROM _postgres_schema_migrations').fetchone()['n'] == 18
     with PostgresDatabase(cfg) as app_db:
         if destructive and not rejected:
             with pytest.raises(MigrationError, match='版本'):
@@ -278,7 +278,7 @@ def test_existing_schema_command_stays_at_16_and_explicit_upgrade_preserves_stat
             assert blocked.returncode == 1 and '运行角色' in blocked.stderr
         consent = _command(maintenance, 'schema', '--include-business-configuration', '--confirm-stopped')
         assert consent.returncode == 0, consent.stderr
-        assert len(json.loads(consent.stdout)['postgres_versions']) == 17
+        assert len(json.loads(consent.stdout)['postgres_versions']) == 18
         with PostgresDatabase(cfg) as app_db, app_db.connect() as conn:
             assert conn.execute('SELECT id FROM llm_usage_totals').fetchall() == [{'id': 1}]
             assert conn.execute('SELECT singleton FROM business_configuration').fetchone() is None
@@ -399,7 +399,7 @@ def test_readiness_requires_app_grants_and_verified_row_and_ignores_legacy_datab
     pending = _prepare(db, candidate, source='install')
     assert ready().returncode == 1
     _finish(db, cfg, pending)
-    assert json.loads(ready().stdout) == {'schema':'017_business_configuration', 'revision':1}
+    assert json.loads(ready().stdout) == {'schema':'018_remove_system_operations', 'revision':1}
     assert _command(maintenance, 'readiness', project_root=install).returncode == 1
     with db.connect() as conn:
         conn.execute('GRANT DELETE ON app_state.business_configuration TO cutting_app')

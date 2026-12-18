@@ -23,6 +23,10 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import ValidationError
 
+if __name__ == "__main__":
+    # Use this script's migration helpers without changing the old program's PYTHONPATH on exec.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
+
 from app.config import ENV_FIELDS, Settings
 from app.configuration.legacy import load_environment, load_settings
 from app.database.source_registry import DatabaseSourceRegistry
@@ -34,10 +38,33 @@ from dotenv.variables import Variable, parse_variables
 
 if TYPE_CHECKING:
     from app.models.business_configuration import BusinessConfiguration
-from app.services.configuration_diagnostics import (
-    safe_value,
-    source_label,
-)
+
+
+# Match the value and source labels produced by the pre-migration 016 application.
+SOURCE_LABELS = {"default": "程序默认值", "process": "进程环境变量", ".env": ".env",
+                 "data/settings.env": "data/settings.env（管理页面保存）", "runtime": "运行时更新",
+                 "postgresql": "PostgreSQL 已核验业务配置", "derived": "运行配置推导"}
+
+
+def source_label(source: str) -> str:
+    return SOURCE_LABELS.get(source, "未知")
+
+
+def safe_value(value, key=""):
+    # Strings may contain URL userinfo, query tokens or authentication material.
+    # Text is status-only except for a small set of non-credential formats.
+    if isinstance(value, (bool, int)) or isinstance(value, float) and math.isfinite(value):
+        return value
+    visible = {
+        "APP_ENV", "APP_TIMEZONE", "APP_DATA_SOURCE_MODE", "APP_EFFECTIVE_DATA_SOURCE_MODE", "WELD_DB_TIMEZONE",
+        "ENERGY_GAS_UNIT", "ENERGY_ELECTRICITY_UNIT", "ENERGY_GAS_FACTOR", "ENERGY_ELECTRICITY_FACTOR",
+        "ENERGY_SAMPLING_CHANGE_AT", "FILE_SOURCE_MODE",
+    }
+    # Only validated, credential-free formats are displayed as text.
+    if key in visible and isinstance(value, str) and re.fullmatch(r"[\w./:+³-]{1,80}", value):
+        return value
+    return "已配置" if value else "未配置"
+
 
 PROC = Path('/proc')
 FILES = ('.env', 'data/settings.env')

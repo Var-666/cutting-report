@@ -8,7 +8,6 @@ from time import monotonic, sleep
 from fastapi.testclient import TestClient
 from psycopg import OperationalError
 
-from app.api.auth import require_admin
 from app.database.business_configuration import BusinessConfigurationRepository
 from app.main import create_app
 from app.models.configuration_contracts import ReportCacheConfiguration
@@ -56,23 +55,22 @@ def test_idle_web_recovers_verified_write_without_requests(postgres_state, monke
             query_seconds=233, refresh_seconds=44), updated_by='independent-editor')
         retained, failed = wait_for_state(observer, lambda _, status: status.error is not None)
         assert retained is initial and retained.revision == failed.hot_revision == 1
+        assert app.state.runtime.configuration_runtime.heartbeat() == {'load_state': 'abnormal', 'processed_revision': 1}
         assert 'private fixture detail' not in failed.error
         offline.clear()
         published, recovered = wait_for_state(observer, lambda p, status: p.revision == 2 and status.error is None)
         assert published.services.settings.report_data_cache_seconds == 233
         assert recovered.target_revision == recovered.hot_revision == 2
+        assert app.state.runtime.configuration_runtime.heartbeat() == {'load_state': 'healthy', 'processed_revision': 2}
 
 
-def test_health_and_diagnostics_do_not_drive_idle_refresh(postgres_state, monkeypatch):
+def test_health_does_not_drive_idle_refresh(postgres_state, monkeypatch):
     app, writer = prepared(postgres_state, monkeypatch, 3600)
-    app.dependency_overrides[require_admin] = lambda: {'role': 'admin', 'user_id': 'fixture-admin'}
     with TestClient(app) as client:
         observer = app.state.runtime.configuration_runtime
         writer.save_report_cache(ReportCacheConfiguration(current_seconds=311, history_seconds=322,
             query_seconds=333, refresh_seconds=44), updated_by='independent-editor')
         assert client.get('/api/v1/health').status_code == 200
-        report = client.get('/api/v1/configuration/diagnostics')
-        assert report.status_code == 200 and report.json()['data']['saved_revision'] == 2
         publication, status = observer.inspect()
         assert publication.revision == status.target_revision == status.hot_revision == 1
 

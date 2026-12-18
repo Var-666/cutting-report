@@ -50,7 +50,7 @@ export async function open(mode: 'worker' | 'manager', fetchResponse: (call: Wor
   const calls: WorkshopRequest[] = []
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = new URL(String(input), 'http://localhost')
-    if (url.pathname.endsWith('/cancel') || url.pathname === '/api/v1/operations/browser') return Response.json({})
+    if (url.pathname.endsWith('/cancel')) return Response.json({})
     const call: WorkshopRequest = { path: url.pathname, query: url.searchParams, method: init?.method ?? 'GET', signal: init?.signal,
       body: init?.body ? JSON.parse(String(init.body)) : {} }
     calls.push(call)

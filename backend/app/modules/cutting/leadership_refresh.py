@@ -4,10 +4,14 @@ import logging
 import threading
 from collections import deque
 from datetime import date, datetime
-from time import monotonic
+from time import monotonic, time
 from zoneinfo import ZoneInfo
 
+from pydantic import TypeAdapter
+
 from app.config import Settings
+from app.models.domain import SummaryBaseRecord
+from app.modules.cutting.analysis import analysis_snapshots, leadership_month
 from app.modules.cutting.leadership import LeadershipReportService
 from app.modules.reports.periods import previous_month
 from app.modules.reports.analysis.service import ReportAnalysisService
@@ -182,9 +186,14 @@ class LeadershipRefreshWorker:
 
     def analyze(self, report_month: date) -> None:
         assert self.analysis_service is not None
-        self.analysis_service.analyze_leadership(
-            self.service.fetch(report_month), force=True, publish_latest=True
-        )
+        if self.report_provider is not None and self.report_provider.snapshot_service is not None:
+            month = leadership_month(report_month)
+            details = ('leadership:source', month[1], month[2])
+            views = analysis_snapshots(self.report_provider, [month, details], requested_at=time())
+            records = TypeAdapter(list[SummaryBaseRecord]).validate_python(views[details]['records'])
+            self.analysis_service.analyze_leadership(views[month], records=records, force=True, publish_latest=True)
+        else:
+            self.analysis_service.analyze_leadership(self.service.fetch(report_month), force=True, publish_latest=True)
 
     def _claim(self) -> tuple[date, bool] | None:
         with self._lock:

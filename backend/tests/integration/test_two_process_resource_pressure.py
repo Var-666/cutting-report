@@ -120,7 +120,8 @@ def test_two_process_pools_recycle_connections_under_http_and_task_load(postgres
         response = client.put('database/report-cache', json={'current_seconds': 216, 'history_seconds': 662,
                                                              'query_seconds': 132, 'refresh_seconds': 38})
         assert response.status_code == 200
-        revision = client.get('configuration/diagnostics').json()['data']['saved_revision']
+        with database.connect() as conn:
+            revision = conn.execute('SELECT revision FROM business_configuration WHERE verified_at IS NOT NULL').fetchone()['revision']
         queued = ['p7-monitor-first', 'p7-monitor-second']
         queue = CoordinationRepository(database)
         for key in queued:
@@ -158,9 +159,11 @@ def test_two_process_pools_recycle_connections_under_http_and_task_load(postgres
         assert max(heartbeat_max.values()) < 15
 
         def propagated():
-            processes_diagnostics = client.get('configuration/diagnostics').json()['data']['processes']
-            return all(processes_diagnostics[role]['processed_revision'] == revision
-                       for role in ('web', 'worker', 'scheduler', 'automation'))
+            roles = queue.worker_statuses(ROLES)
+            return all(row['state'] == 'running'
+                       and row.get('configuration', {}).get('load_state') == 'healthy'
+                       and row['configuration'].get('processed_revision') == revision
+                       for row in roles.values())
 
         wait_for(propagated, processes)
         def work_committed():

@@ -104,3 +104,36 @@ def test_retention_removes_only_expired_device_confirmation_when_task_numbers_ma
     assert ConfirmationRepository(database, scope_machine_no='Cutter01').get_confirmations(['same']) == {}
     assert two.get_daily_report('2026-09-20')['confirmed_count'] == 1
     assert len(ConfirmationRepository(database, scope_machine_no='Cutter02').list_confirmation_audits(task_id='same')) == 1
+
+
+def test_abandoned_exports_expire_without_removing_active_jobs_or_archives(state_database, tmp_path):
+    _, _, metadata, *_, retention, _admin = _repositories(state_database, tmp_path)
+    cfg = replace(settings, project_root=tmp_path, report_retention_days=0)
+    service = RetentionService(cfg, retention)
+    cfg.reports_dir.mkdir(parents=True, exist_ok=True)
+    for key, status, stamp in (
+        ('export_abandoned', 'completed', OLD), ('export_failed', 'failed', OLD),
+        ('export_pending', 'pending', OLD), ('export_running', 'rendering', OLD),
+        ('export_ready', 'completed', NOW.isoformat()),
+        ('rpt_archive', 'completed', OLD),
+    ):
+        metadata.create_job(report_id=key, report_date=stamp[:10], project_code=None,
+                            ship_no=None, request_id=key, created_at=stamp)
+        if status == 'completed':
+            name = f'{key}.html'
+            (cfg.reports_dir / name).write_bytes(b'html')
+            metadata.save_report(report_id=key, filename=name, relative_path=name, file_size=4,
+                                 sha256='0' * 64, task_count=1, generated_at=stamp, system_version='test')
+        metadata.update_status(key, status, status, finished_at=stamp if status in ('completed', 'failed') else None)
+
+    service.finish_export('export_ready', device_id='Cutter02', relative_path='export_ready.html')
+    service.finish_export('export_ready', device_id='Cutter01', relative_path='previous.html')
+    service.cleanup_abandoned_exports(now=NOW)
+    assert metadata.get_job('export_failed') is None
+    assert metadata.get_job('export_abandoned') is None
+    assert not (cfg.reports_dir / 'export_abandoned.html').exists()
+    assert metadata.get_job('export_pending')['status'] == 'pending'
+    assert metadata.get_job('export_running')['status'] == 'rendering'
+    for key in ('export_ready', 'rpt_archive'):
+        assert metadata.get_job(key)['status'] == 'completed'
+        assert (cfg.reports_dir / f'{key}.html').exists()

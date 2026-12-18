@@ -2,7 +2,7 @@
 import { chartLabelSize } from '../theme/reportVariables'
 import { reportAsyncError } from '../api/browserObservations.ts'
 
-import type { LeadershipReport, ReportJob } from '../types/reports'
+import type { LeadershipReport } from '../types/reports'
 import type { EnergyMonthReport } from '../types/energy'
 import type { AlarmIncident, AlarmStatus } from '../types/alarms'
 
@@ -20,14 +20,14 @@ import { RouterLink } from 'vue-router'
 import { NAlert, NButton, NCard, NEmpty, NNumberAnimation, NSkeleton, NSpin, NStatistic, NTag, NText, useThemeVars } from 'naive-ui'
 import { getAlarmStatus, listAlarmIncidents } from '../api/alarms.ts'
 import { getEnergyMonth } from '../api/energy.ts'
-import { getLeadershipReport, listReports } from '../api/cutting.ts'
+import { getLeadershipReport } from '../api/cutting.ts'
 import { cuttingOverviewFreshness } from '../api/productionOverview.ts'
 import { reportToday } from '../api/reportDates.ts'
 import { REPORT_POLL_LIMIT, reportIsRefreshing, waitForReportPoll } from '../api/reportRequests'
 import AppIcon from '@/components/common/AppIcon.vue'
 import HomeKpiCard from '@/components/home/HomeKpiCard.vue'
 import HomeSectionHeader from '@/components/home/HomeSectionHeader.vue'
-import { formatChineseDate, formatChineseDateTime, formatChineseMonth } from '../utils/dateDisplay.ts'
+import { formatChineseDate, formatChineseDateTime } from '../utils/dateDisplay.ts'
 import { formatDeviceDisplay } from '../utils/deviceDisplay.ts'
 import { useAppStore } from '@/store/modules/app'
 import { deviceSelection } from '../state/devices.ts'
@@ -39,16 +39,13 @@ const theme = useThemeVars()
 const reportDate = ref(reportToday())
 const reportMonth = computed(() => reportDate.value.slice(0, 7))
 const overviewLoading = ref(true)
-const historyLoading = ref(true)
 const energyLoading = ref(true)
 const alarmLoading = ref(true)
 const overview = ref<LeadershipReport | null>(null)
 const energy = ref<EnergyMonthReport | null>(null)
 const alarmStatus = ref<AlarmStatus | null>(null)
 const incidents = ref<AlarmIncident[]>([])
-const recentReports = ref<ReportJob[]>([])
-const historyTotal = ref(0)
-const moduleLabels = { production: '生产统计', energy: '能耗', alarms: '最近告警', history: '最近生成报告' }
+const moduleLabels = { production: '生产统计', energy: '能耗', alarms: '最近告警' }
 type Module = keyof typeof moduleLabels
 const moduleErrors = ref<Partial<Record<Module, string>>>({})
 const error = computed(() => (Object.keys(moduleErrors.value) as Module[]).map(key => moduleLabels[key]).join('、'))
@@ -80,8 +77,6 @@ const quickLinks = [
   { to: '/admin/reports/workshop', title: '车间报表', icon: 'factory' },
   { to: '/admin/reports/equipment', title: '设备报表', icon: 'chart' },
 ]
-const reportTypeText = { leadership: '领导报表', workshop: '车间报表', equipment: '设备报表', custom: '自定义报表', welding: '生产统计报表' }
-const statusText = { pending: '等待中', querying: '查询中', calculating: '统计中', analyzing: '分析中', rendering: '渲染中', completed: '已完成', failed: '失败' }
 const severityText: Record<string, string> = { critical: '严重', high: '高', medium: '一般', low: '提示' }
 
 const workSeconds = computed(() => overview.value && Number.isFinite(total.value.work_time_seconds)
@@ -104,11 +99,6 @@ const timeComparison = computed(() => comparisonStatus(total.value.work_time_sec
 const overviewStatus = computed(() => !overview.value ? '' : moduleErrors.value.production ? '刷新失败'
   : overviewLoading.value || overviewFreshness.value.refreshing ? '正在更新' : overview.value.source_mode === 'demo' ? '演示数据'
   : overviewFreshness.value.stale ? '历史结果' : total.value.task_count === 0 ? '本月无生产记录' : '')
-
-function reportPeriod(item: ReportJob | null) {
-  if (!item?.report_date) return '--'
-  return item.report_type === 'leadership' ? formatChineseMonth(item.report_date) : formatChineseDate(item.report_date)
-}
 
 function resizeCharts() { trendChart?.resize(); statusChart?.resize() }
 const chartResizeObserver = new ResizeObserver(resizeCharts)
@@ -209,9 +199,6 @@ async function loadDashboard(retry = false) {
       if (data.meta?.report_data.refresh_failed && !reportIsRefreshing(data)) throw new Error('能耗未更新')
       return reportIsRefreshing(data)
     }))
-  if (shouldRead('history', historyLoading)) pending.push(readModule('history', historyLoading, 'read',
-    signal => listReports({ page: 1, pageSize: 10, signal, force: retry }),
-    data => { recentReports.value = data.items.slice(0, 3); historyTotal.value = data.total }))
   if (shouldRead('alarms', alarmLoading)) pending.push(readModule('alarms', alarmLoading, 'read',
     signal => Promise.all([getAlarmStatus({ signal }), listAlarmIncidents({ limit: 4 }, { signal })]),
     ([status, rows]) => { alarmStatus.value = status; incidents.value = rows }))
@@ -286,7 +273,7 @@ onBeforeUnmount(() => {
           </div>
         </Transition>
       </NCard>
-      <NCard :bordered="false" size="small" class="card-wrapper bg-container xl:max-h-[var(--overview-list-height)]" content-class="min-h-0 overflow-hidden" aria-labelledby="alarm-card-title">
+      <NCard :bordered="false" size="small" class="card-wrapper bg-container xl:col-span-2 xl:max-h-[var(--overview-list-height)]" content-class="min-h-0 overflow-hidden" aria-labelledby="alarm-card-title">
         <template #header><HomeSectionHeader heading-id="alarm-card-title" title="最近告警" icon="bell" to="/admin/alarms" action="查看全部" /></template>
         <Transition name="fade" mode="out-in">
           <div v-if="alarmLoading && !alarmStatus" key="loading" class="h-full min-h-[var(--overview-loading-height)] flex-center" role="status"><NSpin size="small" /></div>
@@ -297,20 +284,6 @@ onBeforeUnmount(() => {
               <NText depth="3" class="truncate text-[length:var(--font-auxiliary)] leading-[var(--overview-note-height)]">{{ severityText[item.severity] || '告警' }} · {{ formatDeviceDisplay(item.machine_no) || '切割设备' }} · {{ item.alarm_class || '运行监控' }}</NText>
               <NText depth="3" class="truncate text-[length:var(--font-auxiliary)] leading-[var(--overview-note-height)]">{{ formatChineseDateTime(item.last_seen_at) }}</NText>
             </RouterLink>
-          </div>
-        </Transition>
-      </NCard>
-      <NCard :bordered="false" size="small" class="card-wrapper bg-container xl:max-h-[var(--overview-list-height)]" content-class="min-h-0 overflow-hidden" aria-labelledby="reports-card-title">
-        <template #header><HomeSectionHeader heading-id="reports-card-title" title="最近生成报告" icon="file" to="/admin/reports/center" :action="`查看全部${historyTotal ? ` ${historyTotal}` : ''}`" /></template>
-        <Transition name="fade" mode="out-in">
-          <div v-if="historyLoading && !recentReports.length" key="loading" class="h-full min-h-[var(--overview-loading-height)] flex-center" role="status"><NSpin size="small" /></div>
-          <NEmpty v-else-if="!recentReports.length" key="empty" class="h-full min-h-[var(--overview-empty-height)] flex-center" :description="moduleErrors.history ? '报告列表读取失败' : '暂无已生成报告'" />
-          <div v-else key="reports" class="flex-col-stretch gap-field">
-            <div v-for="item in recentReports" :key="item.report_id" class="h-[var(--overview-row-height)] min-w-0 flex-y-center justify-between gap-inset">
-              <div class="min-w-0 flex-1 flex-col-stretch gap-tight"><NText class="line-clamp-2 break-words leading-20px">{{ item.report_title || reportTypeText[item.report_type] || '生产报表' }}</NText><NText depth="3" class="truncate text-[length:var(--font-auxiliary)] leading-[var(--overview-note-height)]">{{ reportPeriod(item) }} · {{ item.task_count ?? '--' }} 项 · {{ formatChineseDateTime(item.generated_at || item.created_at) }}</NText></div>
-              <NTag size="small" :bordered="false" :type="item.status === 'completed' ? 'default' : item.status === 'failed' ? 'error' : 'info'">{{ statusText[item.status] || item.status }}</NTag>
-              <NButton v-if="item.view_url" tag="a" :href="item.view_url" target="_blank" rel="noopener" text type="primary">打开</NButton><NText v-else depth="3">—</NText>
-            </div>
           </div>
         </Transition>
       </NCard>

@@ -51,7 +51,6 @@ def configure_web(app: FastAPI, settings: Settings, *, monkeypatch=None) -> None
     runtime = make_application_runtime(
         database_runtime=FixedDatabaseRuntime(context),
         worker_status_reader=SimpleNamespace(status=lambda: {"state": "missing", "report_alive": False}),
-        operations=SimpleNamespace(repeated_http_failure=lambda *_: False),
     )
     if monkeypatch is None:
         install_runtime(app, runtime)

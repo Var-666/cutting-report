@@ -26,12 +26,12 @@ def main(argv=None):
     else:
         parser.add_argument('action', choices=('schema', 'status', 'readiness', 'prepare-consumers'))
         parser.add_argument('--include-business-configuration', action='store_true',
-                            help='仅用于隔离验证或 P4/P5 已批准的停机维护，明确应用 017')
+                            help='停机升级至 018，将永久删除系统运维事件和采样记录')
         parser.add_argument('--confirm-stopped', action='store_true')
     args = parser.parse_args(argv)
     if not config_action and (args.include_business_configuration or args.confirm_stopped):
         if args.action != 'schema' or not (args.include_business_configuration and args.confirm_stopped):
-            parser.error('仅 schema 同时显式指定 --include-business-configuration 和 --confirm-stopped 时应用 017')
+            parser.error('仅 schema 同时显式指定 --include-business-configuration 和 --confirm-stopped 时应用 018')
     try:
         if args.action == 'config-capture':
             print(json.dumps(run(args), ensure_ascii=False))

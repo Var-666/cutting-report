@@ -217,7 +217,7 @@ def test_schema_owner_without_database_create_can_migrate(postgres):
             admin.execute(sql.SQL('DROP ROLE IF EXISTS {}').format(sql.Identifier(role)))
 
 
-def test_explicit_017_refuses_incomplete_history_before_installing_anything(postgres):
+def test_explicit_upgrade_refuses_incomplete_history_before_installing_anything(postgres):
     db, _, _ = postgres
     apply_migrations(db, include_business_configuration=False)
     with db.connect() as conn:
@@ -238,3 +238,48 @@ def test_empty_target_with_unrelated_view_is_not_a_fresh_install(postgres):
     with db.connect() as conn:
         assert conn.execute("SELECT to_regclass('app_state._postgres_schema_migrations') AS t").fetchone()['t'] is None
         assert conn.execute('SELECT n FROM public.unrelated_existing_object').fetchone()['n'] == 1
+
+
+def test_018_drops_only_retired_operations_data_after_shutdown(postgres):
+    from app.database.postgres_migrations import validate_maintenance_schema
+
+    database, _, _ = postgres
+    install_baseline(database, 17, 'ee0aa4dc581430b82db80e456bef3ebc6619a9207395fc2a5d2c01f0feb20d6c')
+    with database.connect() as conn:
+        conn.execute("""
+            INSERT INTO system_incidents(incident_id,fingerprint,error_code,level,component,role,
+                message,context,first_seen_at,last_seen_at,occurrences)
+                VALUES ('i','f','E','ERROR','test','web','test','{}',now(),now(),1);
+            INSERT INTO operations_samples VALUES ('sample',true,1,1,now());
+            INSERT INTO process_leases(name,owner,expires_at,heartbeat_at)
+                VALUES ('web','test',EXTRACT(EPOCH FROM now())+300,123);
+            INSERT INTO business_configuration(singleton,revision,configuration,initialized_by,verified_at,updated_by)
+                VALUES (1,7,'{}','install',now(),'test');
+            INSERT INTO database_monitors(monitor_id,name,ip,port,revision,created_at)
+                VALUES ('m','test','127.0.0.1',1234,'1',0);
+            INSERT INTO database_monitor_incidents(incident_id,monitor_id,name,ip,port,started_at,confirmed_at,last_error,last_failed_at)
+                VALUES ('i','m','test','127.0.0.1',1234,1,2,'failure',3);
+            INSERT INTO alarm_incidents(incident_id,fingerprint,machine_no,alarm_type,alarm_code,alarm_class,
+                alarm_desc,severity,status,first_seen_at,last_seen_at,first_alarm_id,latest_alarm_id)
+                VALUES ('a','f','machine','type','code','class','alarm','high','open','1','2',1,2);
+        """, prepare=False)
+        assert len(validate_maintenance_schema(conn)) == 17
+        with pytest.raises(MigrationError):
+            validate_schema(conn)
+    assert len(apply_migrations(database, include_business_configuration=False)) == 17
+    with pytest.raises(MigrationError, match='运行角色'):
+        apply_migrations(database, require_stopped=True)
+    with database.connect() as conn:
+        assert conn.execute('SELECT incident_id FROM system_incidents').fetchone()['incident_id'] == 'i'
+        assert conn.execute('SELECT sample_key FROM operations_samples').fetchone()['sample_key'] == 'sample'
+        conn.execute('UPDATE process_leases SET expires_at=0')
+    result = apply_migrations(database, require_stopped=True)
+    assert result[-1]['version'] == '018_remove_system_operations'
+    assert apply_migrations(database, require_stopped=True) == result
+    with database.connect() as conn:
+        for table in ('app_state.system_incidents', 'app_state.operations_samples'):
+            assert conn.execute('SELECT to_regclass(%s) AS name', (table,)).fetchone()['name'] is None
+        assert conn.execute('SELECT heartbeat_at FROM process_leases').fetchone()['heartbeat_at'] == 123
+        assert conn.execute('SELECT revision FROM business_configuration WHERE verified_at IS NOT NULL').fetchone()['revision'] == 7
+        assert conn.execute('SELECT last_failed_at FROM database_monitor_incidents').fetchone()['last_failed_at'] == 3
+        assert conn.execute('SELECT incident_id FROM alarm_incidents').fetchone()['incident_id'] == 'a'

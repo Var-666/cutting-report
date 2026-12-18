@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from pydantic import ValidationError
+from starlette.background import BackgroundTask
 from app.runtime.web import run_request_sync as run_in_threadpool
 
 from app.api.runtime import application_state, request_settings
@@ -25,7 +26,7 @@ from app.models.api import ReportCreateRequest
 from app.models.contracts import ApiEnvelope, Page
 from app.models.report_contracts import ReportAccepted, ReportJob, ReportType
 from app.modules.reports.pdf import PdfRenderError
-from app.modules.reports.repository import MetadataRepository
+from app.modules.reports.repository import EXPORT_PREFIX, MetadataRepository
 from app.modules.reports.service import archived_report_path
 from app.modules.welding.models import WeldingQuery
 from app.runtime.production_lines import ProductionLineRuntime
@@ -80,7 +81,7 @@ def _serialize_job(job: dict, reports_dir: Path) -> dict:
         try:
             archived_report_path(reports_dir, job)
         except OSError:
-            message = "归档 HTML 文件缺失或不完整，请重新生成报告。"
+            message = "报表 HTML 文件缺失或不完整，请重新生成报告。"
             result.update(status="failed", stage_message=message, error={"code": "REPORT_FILE_UNAVAILABLE", "message": message})
             return result
         result.update(
@@ -136,10 +137,10 @@ def create_report(payload: ReportCreateRequest, request: Request,
             raise HTTPException(status_code=422, detail='焊接报表筛选条件无效') from exc
         parameters = {**values.model_dump(mode='json', exclude={'start', 'end'}, exclude_defaults=True),
                       'source_fingerprint': welding.service.source_identity()}
-    report_id = f"rpt_{now:%Y%m%d_%H%M%S}_{uuid.uuid4().hex[:6]}"
+    report_id = f"{EXPORT_PREFIX}{uuid.uuid4().hex}"
     if idempotency_key is not None:
         identity = json.dumps([user["user_id"], line_id, idempotency_key.hex])
-        report_id = f"rpt_{sha256(identity.encode()).hexdigest()}"
+        report_id = f"{EXPORT_PREFIX}{sha256(identity.encode()).hexdigest()}"
     explicit_period = bool({"period_start", "period_end"} & payload.model_fields_set)
     fields = {
         "report_date": report_date.isoformat(),
@@ -159,7 +160,7 @@ def create_report(payload: ReportCreateRequest, request: Request,
         if idempotency_key is not None and not created:
             existing = metadata.get_job(report_id)
             if existing is None:
-                raise HTTPException(status_code=409, detail="暂时无法确认任务，请到生成与历史查看")
+                raise HTTPException(status_code=409, detail="暂时无法确认任务，请稍后重试确认创建结果")
     if existing is not None and (
         any(existing[key] != value for key, value in fields.items())
         or json.dumps(json.loads(existing["parameters_json"]), sort_keys=True) != json.dumps(parameters, sort_keys=True)
@@ -229,9 +230,9 @@ def _resolve_report_file(request: Request, report_id: str) -> tuple[dict, Path]:
     try:
         path = archived_report_path(request_settings(request).reports_dir, job, verify_hash=True)
     except OSError as exc:
-        event(logger, logging.WARNING, "归档 HTML 无法下载", error_code="REPORT_FILE_UNAVAILABLE",
+        event(logger, logging.WARNING, "报表 HTML 无法下载", error_code="REPORT_FILE_UNAVAILABLE",
               report_id=report_id, line_id=job.get("device_id"), stage="download", related_kind="reports")
-        raise HTTPException(status_code=404, detail="归档 HTML 文件缺失或不完整，请重新生成报告") from exc
+        raise HTTPException(status_code=404, detail="报表 HTML 文件缺失或不完整，请重新生成报告") from exc
     return job, path
 
 
@@ -253,8 +254,15 @@ async def download_report(
     else:
         filename = job["filename"]
         media_type = "text/html; charset=utf-8"
+    cleanup = None
+    if report_id.startswith(EXPORT_PREFIX) and "range" not in request.headers:
+        cleanup = BackgroundTask(
+            application_state(request).retention_service.finish_export,
+            report_id, device_id=job["device_id"], relative_path=job["relative_path"],
+        )
     return FileResponse(
         path,
+        background=cleanup,
         media_type=media_type,
         filename=filename,
         headers={

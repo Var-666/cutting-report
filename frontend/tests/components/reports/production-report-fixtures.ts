@@ -72,7 +72,7 @@ function installTransport() {
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, options) => {
     const url = new URL(String(input), 'http://localhost')
     const params = url.searchParams
-    if (url.pathname.endsWith('/cancel') || url.pathname === '/api/v1/operations/browser') return Response.json({})
+    if (url.pathname.endsWith('/cancel')) return Response.json({})
     const handle = url.pathname === '/api/v1/leadership-report'
       ? params.has('start_date') ? getLeadershipRange : getLeadershipReport
       : energyPaths[url.pathname]

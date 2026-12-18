@@ -26,7 +26,7 @@ from app.database.coordination import CoordinationRepository
 from app.modules.reports.cache_policy import report_refresh_seconds
 from app.modules.reports.query_cache import QueryCache
 from app.modules.reports.snapshot_repository import ReportKey, ReportSnapshotRepository, fingerprint
-from app.modules.reports.snapshots import ReportData, ReportSnapshotService
+from app.modules.reports.snapshots import ReportData, ReportSnapshotService, SnapshotPair
 from app.database.mysql import MySqlSession
 from app.database.mysql import MySqlUnavailable
 from app.modules.welding.contracts import WeldingDailyWait, WeldingDailyWaitRow
@@ -330,10 +330,17 @@ class WeldingService:
         return self._read_report(kind, query, mode='export', row_limit=row_limit,
                                  include_closing_comparison=include_closing_comparison)
 
-    def daily_wait(self, selected: date, device_no: int | None) -> WeldingDailyWait:
-        timezone = ZoneInfo(self.settings.weld_db_timezone)
-        if selected > datetime.now(timezone).date():
+    def daily_wait(self, selected: date, device_no: int | None, *, force: bool = False) -> WeldingDailyWait:
+        if selected > datetime.now(ZoneInfo(self.settings.weld_db_timezone)).date():
             return WeldingDailyWait(production_date=selected, rows=[])
+        if self.snapshot_service is None:
+            return self._load_daily_wait(selected, device_no)
+        query = WeldingQuery(start=selected, end=selected, device_no=device_no)
+        data = self.fetch_summary('page:daily-wait', query, force=force)
+        return WeldingDailyWait.model_validate({**data.payload, 'meta': {'report_data': data.meta}})
+
+    def _load_daily_wait(self, selected: date, device_no: int | None) -> WeldingDailyWait:
+        timezone = ZoneInfo(self.settings.weld_db_timezone)
         repo = self.repository
         cutoffs: dict[int, str] = {}
         updated_at: dict[int, datetime] = {}
@@ -373,7 +380,7 @@ class WeldingService:
     def _read_report(self, kind: ReportType, query: WeldingQuery, *, mode: Literal['query', 'snapshot', 'export'],
                      row_limit: int | None = None, force: bool = False, dashboard: bool = False,
                      include_closing_comparison: bool = False, include_monthly: bool = False,
-                     workpiece_page: bool = False) -> dict:
+                     workpiece_page: bool = False, shared_session: MySqlSession | None = None) -> dict:
         started = monotonic()
         repo = self.repository
         if kind == 'parts':
@@ -389,7 +396,8 @@ class WeldingService:
             statistics.meta['today_data_as_of'] = today_data.meta['data_as_of']
             statistics.meta['stale'] |= today_data.meta['stale']
             statistics.meta['refreshing'] |= today_data.meta['refreshing']
-        scope = repo.client.snapshot() if statistics is None or grouped or kind in ('jobs', 'parts') else nullcontext(None)
+        needs_session = statistics is None or grouped or kind in ('jobs', 'parts')
+        scope = repo.client.snapshot() if needs_session and shared_session is None else nullcontext(shared_session)
         comparison = None
         workpiece_jobs = None
         with scope as session:
@@ -526,7 +534,7 @@ class WeldingService:
             excluded.update(('page', 'page_size', 'sort_by', 'descending'))
         if not query.group_by_project:
             excluded.add('group_by_project')
-        filters = query.model_dump(mode='json', exclude=excluded)
+        filters = {'device_no': query.device_no} if report_type == 'page:daily-wait' else query.model_dump(mode='json', exclude=excluded)
         schema_version = {'page:jobs': 7, 'dashboard': 4, 'page:daily': 4, 'page:workpieces': 5}.get(report_type, 3)
         return ReportKey(self.settings.device_id, 'statistics' if not page and self.snapshot_eligible(query) else report_type,
                          query.start.isoformat(), query.end.isoformat(), filters, self.source_identity(), schema_version)
@@ -539,10 +547,31 @@ class WeldingService:
             reports = {kind: self._report_statistics(session, kind, query) for kind in kinds}
         return to_primitive({'common': common, 'info': info, 'reports': reports})
 
+    def _load_job_snapshot(self, query: WeldingQuery, *, workpieces: bool, background: bool) -> dict | SnapshotPair:
+        jobs = self._aggregate_query(query)
+        pieces = query if workpieces else jobs.model_copy(update={'page_size': 10})
+        if background and self.coordination is not None:
+            other = self._snapshot_key(jobs, 'page:jobs') if workpieces else self._snapshot_key(pieces, 'page:workpieces')
+            active, failed = self.coordination.snapshot_refresh_status(other.line_id, ReportSnapshotService.task_payload(other))
+            if active and not failed:
+                # Both queued views use the same filters. Keep all rows and totals in one MySQL snapshot.
+                with self.repository.client.snapshot() as session:
+                    page = self._read_report('jobs', pieces, mode='snapshot', include_monthly=True,
+                                             workpiece_page=True, shared_session=session)
+                    rows, total = self.repository.jobs(session, jobs, limit=JOB_SNAPSHOT_LIMIT,
+                                                       total=page['summary']['source_rows'])
+                details = {key: value for key, value in page.items()
+                           if key not in ('workpiece_jobs', 'workpiece_jobs_limited')}
+                details.update(query=jobs.model_dump(mode='json'), total=total,
+                               items=to_primitive([mapped_row(row, 'jobs') for row in rows]))
+                return SnapshotPair(page, other, details) if workpieces else SnapshotPair(details, other, page)
+        return self._read_report('jobs', pieces if workpieces else jobs, mode='snapshot', include_monthly=True,
+                                 workpiece_page=workpieces, row_limit=None if workpieces else JOB_SNAPSHOT_LIMIT)
+
     def fetch_summary(self, report_type: str, query: WeldingQuery | dict[str, Any], *, force: bool = False,
                       requested_at: float | None = None) -> ReportData[dict]:
         page_kind = report_type.removeprefix('page:') if report_type.startswith('page:') else None
-        if report_type not in (*self.report_types, 'statistics') and page_kind not in ('daily', 'jobs', 'parts', 'equipment', 'monthly', 'jobs-overflow', 'workpieces'):
+        if report_type not in (*self.report_types, 'statistics') and page_kind not in ('daily', 'jobs', 'parts', 'equipment', 'monthly', 'jobs-overflow', 'workpieces', 'daily-wait'):
             raise ValueError('焊接报表类型不支持')
         if not isinstance(query, WeldingQuery):
             query = WeldingQuery.model_validate(query)
@@ -555,13 +584,13 @@ class WeldingService:
             load = lambda: self._read_report('jobs', query, mode='snapshot', dashboard=True)
         elif page_kind == 'monthly':
             load = lambda: self._load_monthly_page(query)
-        elif page_kind == 'jobs':
-            load = lambda: self._read_report('jobs', self._aggregate_query(query), mode='snapshot',
-                                             row_limit=JOB_SNAPSHOT_LIMIT, include_monthly=True)
+        elif page_kind == 'daily-wait':
+            load = lambda: self._load_daily_wait(query.end, query.device_no).model_dump(mode='json', exclude_unset=True)
+        elif page_kind in ('jobs', 'workpieces'):
+            load = lambda: self._load_job_snapshot(query, workpieces=page_kind == 'workpieces',
+                                                   background=requested_at is not None)
         elif page_kind == 'jobs-overflow':
             load = lambda: self._read_report('jobs', query, mode='snapshot', include_monthly=True)
-        elif page_kind == 'workpieces':
-            load = lambda: self._read_report('jobs', query, mode='snapshot', include_monthly=True, workpiece_page=True)
         elif shared_aggregate:
             load = lambda: self._read_report('daily', self._aggregate_query(query), mode='snapshot')
         elif page_kind is not None and is_report_type(page_kind):
@@ -656,7 +685,7 @@ class WeldingService:
         today_page = WeldingQuery(start=today, end=today, page_size=10)
         queries = [(homepage, 'dashboard'), (overview, 'page:daily'),
                    (today_page, 'page:workpieces'), (today_page, 'page:jobs'),
-                   (self.monthly_query(today_page), 'page:monthly')]
+                   (self.monthly_query(today_page), 'page:monthly'), (today_page, 'page:daily-wait')]
         return [(self.snapshot_service.task_payload(self._snapshot_key(query, kind)),
                  report_refresh_seconds(self.settings)) for query, kind in queries]
 

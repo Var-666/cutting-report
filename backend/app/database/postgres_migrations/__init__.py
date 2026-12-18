@@ -9,7 +9,8 @@ from app.database.postgres import StateConnection
 DIRECTORY = Path(__file__).parent
 P2_VERSIONS = ('001_initial', '002_runtime', '003_consumer_scaling', '004_legacy_workshop_audits', '005_dispatch_file_location', '006_dispatch_completion', '007_sso_requests', '008_database_monitors', '009_analysis_delivery', '010_operations', '011_operations_projection', '012_database_monitor_evidence', '013_operations_data_quality', '014_pdm_catalog_snapshots', '015_dispatch_uploaded_file_name', '016_automation_report_window')
 P3_MIGRATION = '017_business_configuration'
-VERSIONS = (*P2_VERSIONS, P3_MIGRATION)
+SCHEMA_017 = (*P2_VERSIONS, P3_MIGRATION)
+VERSIONS = (*SCHEMA_017, '018_remove_system_operations')
 # Serializes schema installation and stopped-Consumer maintenance; released by transaction/OS exit.
 MIGRATION_LOCK = 740314001
 
@@ -76,10 +77,12 @@ def validate_predecessor_schema(connection: StateConnection) -> list[dict]:
 
 
 def validate_maintenance_schema(connection: StateConnection) -> list[dict]:
-    """Maintenance accepts exact 016 and 017 catalogs. Startup requires the current schema."""
-    if connection.execute("SELECT 1 FROM _postgres_schema_migrations WHERE version=%s",
-                          (P3_MIGRATION,)).fetchone():
+    """Maintenance recognizes exact historical catalogs. Startup requires the current schema."""
+    latest = connection.execute('SELECT version FROM _postgres_schema_migrations ORDER BY version DESC LIMIT 1').fetchone()
+    if latest and latest['version'] == VERSIONS[-1]:
         return validate_schema(connection)
+    if latest and latest['version'] == P3_MIGRATION:
+        return _validate(connection, SCHEMA_017, 'schema_017.json')
     return validate_predecessor_schema(connection)
 
 
@@ -122,8 +125,8 @@ def apply_migrations(database, *, include_business_configuration: bool = True,
         if present and not any(row['tablename'] == '_postgres_schema_migrations' for row in present):
             raise MigrationError('目标 Schema 包含来源不明的表，拒绝初始化')
         if include_business_configuration and require_stopped:
-            # Only a new empty database or one of the two recognized complete states can
-            # enter this explicit 017 transition. Never fill in missing old migrations.
+            # Only a new empty database or one of the recognized complete states can
+            # enter this explicit schema transition. Never fill in missing old migrations.
             if present:
                 validate_maintenance_schema(connection)
             else:
@@ -144,10 +147,10 @@ def apply_migrations(database, *, include_business_configuration: bool = True,
             raise MigrationError('目标 PostgreSQL Schema 高于当前工具版本')
         if require_stopped and VERSIONS[-1] not in applied:
             assert_application_stopped(connection)
-        # Unchanged deployment commands must not install the transitional P3 table.
-        if not include_business_configuration and VERSIONS[-1] in applied:
-            return validate_schema(connection)
-        versions = VERSIONS if include_business_configuration else VERSIONS[:-1]
+        # The legacy schema command must neither install 017 nor remove existing tables.
+        if not include_business_configuration and P3_MIGRATION in applied:
+            return validate_maintenance_schema(connection)
+        versions = VERSIONS if include_business_configuration else P2_VERSIONS
         for version in versions:
             script = (DIRECTORY / f'{version}.sql').read_bytes()
             checksum = sha256(script).hexdigest()

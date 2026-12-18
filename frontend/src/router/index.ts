@@ -70,12 +70,7 @@ const router = createRouter({
               component: () => import('../views/AdminEquipmentView.vue'),
               meta: { title: '设备报表', icon: 'zap', keepAlive: true },
             },
-            {
-              path: 'center',
-              name: 'report-center',
-              component: () => import('../views/ReportCenterView.vue'),
-              meta: { title: '生成与历史', icon: 'clock' },
-            },
+            { path: 'center', redirect: to => ({ name: 'leadership-report', query: to.query.line ? { line: to.query.line } : {} }) },
           ],
         },
         {
@@ -99,17 +94,6 @@ const router = createRouter({
           meta: { title: '型材切割生产报表', icon: 'report', line: 'profile_cutting' },
         },
         {
-          path: 'operations',
-          component: () => import('../layouts/SettingsLayout.vue'),
-          meta: { title: '系统运维', icon: 'activity' },
-          children: [
-            { path: '', name: 'operations', component: () => import('../views/OperationsOverviewView.vue'), meta: { title: '运维概览', icon: 'activity' } },
-            { path: 'incidents', name: 'operations-incidents', component: () => import('../views/OperationsRecordsView.vue'), props: { mode: 'incidents' }, meta: { title: '异常事件', icon: 'bell' } },
-            { path: 'logs', name: 'operations-logs', component: () => import('../views/OperationsRecordsView.vue'), props: { mode: 'logs' }, meta: { title: '运行日志', icon: 'file' } },
-            { path: 'status', name: 'operations-status', component: () => import('../views/OperationsOverviewView.vue'), props: { statusOnly: true }, meta: { title: '运行状态', icon: 'activity' } },
-          ],
-        },
-        {
           path: 'settings',
           component: () => import('../layouts/SettingsLayout.vue'),
           meta: { title: '系统设置', icon: 'settings' },
@@ -130,12 +114,6 @@ const router = createRouter({
               name: 'database-monitors',
               component: () => import('@/components/database/DatabaseMonitorPanel.vue'),
               meta: { title: '数据库监控', icon: 'activity' },
-            },
-            {
-              path: 'configuration-diagnostics',
-              name: 'configuration-diagnostics',
-              component: () => import('../views/ConfigurationDiagnosticsView.vue'),
-              meta: { title: '配置诊断', icon: 'settings' },
             },
             { path: 'report-design', redirect: '/admin/settings' },
             { path: 'automation', redirect: { name: 'automation' } },

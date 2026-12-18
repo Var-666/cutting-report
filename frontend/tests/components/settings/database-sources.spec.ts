@@ -27,7 +27,7 @@ async function openPage(overrides: {
   stubTableLayout()
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const { pathname } = new URL(String(input), 'http://localhost')
-    if (pathname === '/api/v1/operations/browser' || pathname.endsWith('/cancel')) return Response.json({})
+    if (pathname.endsWith('/cancel')) return Response.json({})
     const method = init?.method ?? 'GET'
     const body: Record<string, unknown> = init?.body ? JSON.parse(String(init.body)) : {}
     requests.push({ pathname, method, body })

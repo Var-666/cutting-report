@@ -75,7 +75,7 @@ onBeforeUnmount(() => controller.abort())
       <span v-if="configuration">当前 Web 模型 <strong>{{ configuration.active_enabled ? configuration.active_model || '未配置' : '未启用' }}</strong></span>
     </header>
     <NAlert v-if="configuration?.restart_required" type="warning" :show-icon="false">
-      接口地址、密钥或启用状态有变更，需重启 Web、Scheduler、全部 Consumer 和 Automation 后连同模型一起生效。各进程状态可在“配置诊断”中查看。
+      接口地址、密钥或启用状态有变更，需重启 Web 和 Worker 后连同模型一起生效。
     </NAlert>
     <NAlert v-if="error" type="error" :show-icon="false">
       {{ error }} <NButton v-if="!configuration" text @click="refetch()" :disabled="busy">重新读取</NButton>

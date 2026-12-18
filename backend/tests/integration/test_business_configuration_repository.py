@@ -14,7 +14,7 @@ from app.database.postgres_migrations import (
     MigrationError, apply_migrations, validate_maintenance_schema, validate_predecessor_schema, validate_schema,
 )
 from app.models.business_configuration import BusinessConfiguration
-from tests.postgres_fixtures import RUNTIME_GRANTS
+from tests.postgres_fixtures import RUNTIME_GRANTS, restore_016_fixture
 
 
 def test_pending_verified_and_idempotent_edits(postgres_state):
@@ -83,12 +83,11 @@ def test_concurrent_disjoint_updates_preserve_both_edits(postgres_state):
     assert final.configuration.smtp_host == 'first.test.invalid' and final.configuration.smtp_port == 2526
 
 
-def test_maintenance_accepts_exact_016_or_017_but_runtime_requires_017(postgres_state):
+def test_maintenance_accepts_exact_016_but_runtime_requires_current_schema(postgres_state):
     db, _, maintenance = postgres_state
     with PostgresDatabase(maintenance) as owner:
         with owner.connect() as c:
-            c.execute("DROP TABLE business_configuration")
-            c.execute("DELETE FROM _postgres_schema_migrations WHERE version='017_business_configuration'")
+            restore_016_fixture(c)
             assert len(validate_predecessor_schema(c)) == 16
             with pytest.raises(MigrationError, match='版本'):
                 validate_schema(c)
@@ -101,13 +100,13 @@ def test_maintenance_accepts_exact_016_or_017_but_runtime_requires_017(postgres_
                 validate_maintenance_schema(c)
         with owner.connect() as c:
             c.execute("DROP TABLE unexpected_test_only")
-        assert len(apply_migrations(owner)) == 17
+        assert len(apply_migrations(owner)) == 18
         with owner.connect() as c:
             c.execute(RUNTIME_GRANTS.read_text().replace('BEGIN;', '').replace('COMMIT;', ''), prepare=False)
         db.check_runtime()
         with owner.connect() as c:
-            assert len(validate_maintenance_schema(c)) == 17
-            assert len(validate_schema(c)) == 17
+            assert len(validate_maintenance_schema(c)) == 18
+            assert len(validate_schema(c)) == 18
             with pytest.raises(MigrationError, match='版本'):
                 validate_predecessor_schema(c)
 

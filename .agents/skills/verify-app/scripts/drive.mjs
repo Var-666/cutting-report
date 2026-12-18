@@ -81,6 +81,9 @@ try {
     await expect(row).toHaveCount(1)
     await expect(row).toBeVisible()
   } else if (feature === 'welding') {
+    const waiting = page.getByLabel('每日等待时长', {exact:true})
+    await expect(waiting).toContainText('1.50')
+    await expect(waiting).toContainText('12:00:00')
     const serial = 'BROWSER-WELD-001'
     const row = page.getByRole('row').filter({has:role('cell',serial)})
     await expect(row.getByRole('cell',{name:'BROWSER-WELD',exact:true})).toBeVisible()

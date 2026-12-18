@@ -101,6 +101,7 @@ class WorkshopResult(Page[WorkshopTask]):
 
 class LatestProductionDate(BaseModel):
     report_date: str | None
+    meta: ReportMeta | None = None
 
 
 class MyConfirmedTask(BaseModel):

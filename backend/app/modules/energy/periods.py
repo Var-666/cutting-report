@@ -31,6 +31,19 @@ LABELS = {**STATUS_TEXT, "partial": "已有数据", "pending": "时段未结束"
 CHANNELS = ("gas", "electricity")
 
 
+def validate_monthly_range(start_date: date, end_date: date) -> None:
+    if end_date < start_date:
+        raise ValueError("结束日期不能早于开始日期")
+    month_count = (
+        (end_date.year - start_date.year) * 12
+        + end_date.month - start_date.month + 1
+    )
+    if month_count > 12:
+        raise ValueError("月度汇总区间最长为 12 个月")
+    if not 1900 <= start_date.year <= 2100 or not 1900 <= end_date.year <= 2100:
+        raise ValueError("日期需在 1900—2100 年之间")
+
+
 def channel_result(value=None, status="missing", **extra):
     return {"value": value, "status": status, "label": LABELS.get(status, status), **extra}
 
@@ -564,17 +577,7 @@ class EnergyPeriodService:
             **self.metadata(), "storage_notice": ""})
 
     def get_monthly_range(self, start_date: date, end_date: date, *, force=False):
-        if end_date < start_date:
-            raise ValueError("结束日期不能早于开始日期")
-        month_count = (
-            (end_date.year - start_date.year) * 12
-            + end_date.month - start_date.month + 1
-        )
-        if month_count > 12:
-            raise ValueError("月度汇总区间最长为 12 个月")
-        if not 1900 <= start_date.year <= 2100 or not 1900 <= end_date.year <= 2100:
-            raise ValueError("日期需在 1900—2100 年之间")
-
+        validate_monthly_range(start_date, end_date)
         metrics = (self.query_service.fetch_equipment_range_metrics(
             start_date, end_date + timedelta(days=1), force=force,
         ) if self.query_service is not None else {})

@@ -19,7 +19,7 @@ function select(event: ChangeEvent) {
   <div class="report-export-menu" :class="{ 'is-disabled': disabled || loading }">
     <AppIcon name="download" size="15" tone="current" />
     <AppSelect class="report-export-menu__select" aria-label="导出报表" :disabled="disabled || loading" value="" @change="select">
-      <option value="" disabled>{{ loading ? '正在导出…' : '导出报表' }}</option>
+      <option value="" disabled>导出报表</option>
       <option value="html">导出 HTML</option>
       <option value="pdf">下载 PDF</option>
     </AppSelect>

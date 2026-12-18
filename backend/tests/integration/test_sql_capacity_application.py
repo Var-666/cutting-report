@@ -148,9 +148,7 @@ def test_source_quota_save_is_cold_and_preserves_clients_and_existing_data_ident
     assert fresh.lines['Cutter01'] is before.lines['Cutter01']
     stat = next(item for item in fresh.database_sources.capacity.status(fresh.database_sources.configs())['items'] if item['resource'] == key)
     assert stat['execution_capacity'] == 6 and stat['configured_capacity'] == 1 and stat['restart_required']
-    report = runtime.configuration_diagnostics.report({'state': 'missing'})
-    row = next(item for item in report['items'] if item['key'] == 'DATABASE_SOURCES_JSON')
-    assert row['restart_required'] and row['processes']['web']['status'] == 'pending'
+    assert 'database_sources_json' in runtime.configuration_runtime.status.restart_required_fields
     restarted = build_runtime(verified_deployment(state_settings(fresh.settings,postgres_state)), role='web')
     assert restarted.database_runtime.current_context.database_sources.capacity.source_limit(key) == 1
     from tests.postgres_fixtures import reject_write

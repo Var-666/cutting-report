@@ -4,7 +4,6 @@ import assert from 'node:assert/strict'
 import { test } from 'vitest'
 import AutomationScheduleCards from '@/components/automation/AutomationScheduleCards.vue'
 import ReportPeriodPicker from '@/components/reports/ReportPeriodPicker.vue'
-import ReportTable from '@/components/reports/ReportTable.vue'
 import { renderComponent } from '../../fixtures/vue-component-helpers.mjs'
 import {
   formatChineseDate,
@@ -55,15 +54,6 @@ test('report period picker displays the selected date or date range in the share
   assert.equal(selection(range), '本月 · 2026年11月01日 至 2026年11月20日')
 })
 
-test('report history renders monthly periods with matching two-digit months', async () => {
-  const html = await renderComponent(ReportTable, {
-    items: ['11', '10', '09', '08'].map(month => ({
-      report_id: `month-${month}`, report_type: 'leadership', report_date: `2026-${month}-01`, status: 'completed',
-    })),
-  })
-  for (const month of ['11', '10', '09', '08']) assert.ok(html.includes(`2026年${month}月`))
-})
-
 test('report periods can be ordered newest first without mutating API rows', () => {
   const rows = [{ report_date: '2026-07' }, { report_date: '2026-09' }, { report_date: '2026-08' }]
   const sorted = sortReportPeriods(rows, 'desc')
@@ -71,11 +61,7 @@ test('report periods can be ordered newest first without mutating API rows', () 
   assert.deepEqual(rows.map((row) => row.report_date), ['2026-07', '2026-09', '2026-08'])
 })
 
-test('daily history and monthly schedule cards render padded dates', async () => {
-  const history = await renderComponent(ReportTable, {
-    items: [{ report_id: 'daily', report_type: 'workshop', report_date: '2026-09-01', status: 'completed' }],
-  })
-  assert.ok(history.includes('2026年09月01日'))
+test('monthly schedule cards render padded dates', async () => {
   const schedules = await renderComponent(AutomationScheduleCards, {
     schedules: [{ schedule_id: 'monthly', name: '月报', frequency: 'monthly', month_day: 1, enabled: true,
       run_time: '08:00', next_run_at: '2026-09-01T08:00:00+08:00', recipients: [], report_type: 'leadership' }],

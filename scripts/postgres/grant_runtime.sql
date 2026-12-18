@@ -28,12 +28,10 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON
   app_state.llm_usage_tracking,
   app_state.llm_waiters,
   app_state.process_leases,
-  app_state.operations_samples,
   app_state.pdm_catalog_snapshots,
   app_state.pdm_catalog_projects,
   app_state.pdm_catalog_directories,
   app_state.pdm_catalog_files,
-  app_state.system_incidents,
   app_state.query_tasks,
   app_state.report_analyses,
   app_state.report_definitions,
@@ -58,6 +56,10 @@ GRANT USAGE, SELECT ON SEQUENCE app_state.llm_usage_calls_id_seq,
     app_state.report_snapshots_insertion_order_seq TO cutting_app;
 DO $$
 BEGIN
+    -- Legacy 016/017 installations still require these grants before cutover.
+    IF to_regclass('app_state.system_incidents') IS NOT NULL THEN
+        GRANT SELECT, INSERT, UPDATE, DELETE ON app_state.system_incidents, app_state.operations_samples TO cutting_app;
+    END IF;
     IF to_regclass('app_state.business_configuration') IS NOT NULL THEN
         GRANT SELECT, UPDATE (configuration, revision, updated_at, updated_by)
             ON app_state.business_configuration TO cutting_app;

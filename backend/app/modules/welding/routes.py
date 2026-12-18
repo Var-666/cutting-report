@@ -14,7 +14,7 @@ from app.api.auth import require_admin
 from app.api.runtime import application_state, runtime_state
 from app.runtime.production_lines import resolve_line_service
 from app.modules.reports.snapshots import SnapshotRefreshBusy, SnapshotRefreshRejected, SnapshotRefreshFailed
-from app.api.workloads import query_requests, snapshot_requests, analysis_requests, pdf_requests
+from app.api.workloads import WorkloadRoute, query_requests, snapshot_requests, analysis_requests, pdf_requests
 from app.models.domain import to_primitive
 from app.modules.welding.models import WeldingAnalysisRequest, WeldingDailyWaitQuery, WeldingQuery, ReportType
 from app.models.contracts import ApiEnvelope
@@ -109,9 +109,13 @@ def health(request: Request):
         return response(request, service(request).health())
 
 
-async def _read_page(instance: WeldingService, kind: str, query: WeldingQuery, request: Request, *, force: bool = False):
+def _page_pool(instance: WeldingService) -> WorkloadRoute:
     snapshots = instance.snapshot_service
-    pool = snapshot_requests if snapshots is not None and snapshots.coordination is not None else query_requests
+    return snapshot_requests if snapshots is not None and snapshots.coordination is not None else query_requests
+
+
+async def _read_page(instance: WeldingService, kind: str, query: WeldingQuery, request: Request, *, force: bool = False):
+    pool = _page_pool(instance)
     if kind == 'dashboard':
         return await pool.run_sync(instance.dashboard, query, **({'force': True} if force else {}), _request=request)
     if kind == 'monthly':
@@ -148,14 +152,16 @@ async def daily(request: Request):
     return await _page_response(request, 'daily')
 
 
-@query_requests.route(router.get('/statistics/daily-wait', response_model=None, responses={200: {'model': ApiEnvelope[WeldingDailyWait]}}))
-def daily_wait(request: Request, reply: Response, query: Annotated[WeldingDailyWaitQuery, Query()]):
+@router.get('/statistics/daily-wait', response_model=None, responses={200: {'model': ApiEnvelope[WeldingDailyWait]}})
+async def daily_wait(request: Request, reply: Response, query: Annotated[WeldingDailyWaitQuery, Query()]):
     if any(len(request.query_params.getlist(key)) != 1 for key in request.query_params):
         raise HTTPException(status_code=422, detail='查询参数不允许重复')
+    instance = service(request)
     with source_errors():
-        result = service(request).daily_wait(query.day, query.device_no)
+        result = await _page_pool(instance).run_sync(instance.daily_wait, query.day, query.device_no,
+                                                     force=query.refresh, _request=request)
     reply.headers['Cache-Control'] = 'no-store'
-    return response(request, result.model_dump(mode='json'))
+    return response(request, result.model_dump(mode='json', exclude_unset=True))
 
 
 @router.get('/parts', response_model=None, responses={200: {'model': ApiEnvelope[WeldingPartsReport]}}, openapi_extra=WELD_REPORT_QUERY)

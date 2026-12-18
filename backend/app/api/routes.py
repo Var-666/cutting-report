@@ -10,7 +10,6 @@ from app.modules.cutting.pdm_routes import router as pdm_integration_router
 from app.api.auth import router as auth_router
 from app.modules.alarms.routes import router as alarms_router
 from app.api.database_monitors import router as database_monitors_router
-from app.api.operations import router as operations_router
 from app.api.llm_usage import router as llm_usage_router
 from app.modules.cutting.equipment_routes import router as equipment_router
 from app.modules.energy.routes import router as energy_router
@@ -38,7 +37,6 @@ def register_routes(app: FastAPI) -> None:
         auth_router,
         alarms_router,
         database_monitors_router,
-        operations_router,
         llm_usage_router,
         options_router,
         database_router,

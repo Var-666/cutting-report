@@ -4,7 +4,6 @@ from dataclasses import replace
 from datetime import date, datetime, timedelta
 from email import policy
 from email.parser import BytesParser
-from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
@@ -25,7 +24,6 @@ from app.models.magic_box import MagicBoxSettings
 from app.database.users import UserRepository
 from app.main import create_app
 from app.models.database_sources import DatabaseSourceConfig
-from app.modules.reports.repository import MetadataRepository
 from app.runtime.application import build_runtime
 from app.worker import WorkerProcess
 from tests.database_test_config import database_test_port
@@ -100,18 +98,6 @@ def seed_browser_state(database, cfg):
     UserRepository(database).create_user(username='browser-admin', password='browser-test-only',
                                         display_name='Browser test', role='admin', now=now)
 
-    # Start the PDF flow from a saved HTML report. The download uses the actual PDF renderer.
-    archive = cfg.reports_dir / 'browser-report.html'
-    content = b'<html><body><h1>Browser PDF fixture</h1><p>14 production tasks</p></body></html>'
-    archive.write_bytes(content)
-    reports = MetadataRepository(database, device_id='Cutter01')
-    reports.create_job(report_id='browser-report', report_date='2026-08-18', project_code=None, ship_no=None,
-                       request_id='browser-fixture', created_at=now)
-    reports.save_report(report_id='browser-report', filename=archive.name, relative_path=archive.name,
-                        file_size=len(content), sha256=sha256(content).hexdigest(), task_count=14,
-                        generated_at=now, system_version=cfg.app_version)
-    reports.update_status('browser-report', 'completed', '报告已生成', finished_at=now)
-
     pdm = MockPdmRepository()
     project = {**pdm.projects[0], 'project_name': 'Browser fixture project'}
     directory = {**pdm.catalogs[2], 'title': 'Browser fixture directory', 'parent_id': None}
@@ -132,6 +118,9 @@ def welding_fixture():
             cleanup.callback(cursor.execute, 'DROP DATABASE xirobot')
             cursor.execute('''CREATE TABLE xirobot.common_para_table_production_data_magnet_server (
                 id INT PRIMARY KEY, para_station TEXT, para_name TEXT, para_0 TEXT)''')
+            cursor.execute("""INSERT INTO xirobot.common_para_table_production_data_magnet_server VALUES
+                (1, '设备0-2026.8.18-运行时间', 'dTime', '7200'),
+                (2, '设备0-2026.8.18-更新时间', 'strUpdateTime', '2026-08-18 12:00:00')""")
             cursor.execute('CREATE DATABASE browser_welding_test')
             try:
                 cursor.execute("CREATE USER 'browser_weld_reader'@'%' IDENTIFIED BY 'browser-weld-test-only'")
@@ -180,6 +169,7 @@ def seed_report_state(worker):
         if task['report_type'] in ('dashboard', 'page:daily', 'page:monthly'):
             welding.refresh_summary(task['report_type'], task['query'])
     welding.refresh_summary('page:workpieces', {'start': day, 'end': day, 'page_size': 10})
+    welding.refresh_summary('page:daily-wait', {'start': day, 'end': day})
 
     started_at = (now - timedelta(minutes=2)).isoformat(timespec='seconds')
     resolved_at = (now - timedelta(minutes=1)).isoformat(timespec='seconds')

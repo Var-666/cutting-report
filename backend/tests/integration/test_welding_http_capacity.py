@@ -3,6 +3,8 @@ from dataclasses import replace
 import pytest
 
 from app.modules.reports.snapshot_repository import ReportSnapshotRepository
+from app.database.mysql import MySqlUnavailable
+from app.modules.welding.contracts import WeldingDailyWait
 from app.modules.reports.snapshots import ReportSnapshotService
 from app.modules.welding.models import WeldingQuery
 from tests.web_fixtures import database_services
@@ -122,6 +124,49 @@ def test_four_http_queries_execute_and_fifth_waits_for_a_slot(api, has_snapshot_
     anyio.run(exercise)
 
 
+def test_daily_wait_queues_once_and_retains_the_last_cutoff_on_source_failure(api):
+    queue = use_snapshot_storage(api)
+    service = database_services(api.app).lines['welding'].service
+    owner = queue.acquire('worker:consumer', ttl=30)
+    endpoint = '/api/v1/welding/statistics/daily-wait?day=2026-08-18'
+    reads = []
+    api.app.state.welding_mysql.before_read = reads.append
+    assert api.get(endpoint + '&day=2026-08-19').status_code == 422
+    for _ in range(2):
+        response = api.get(endpoint)
+        assert response.status_code == 503 and response.headers['X-Report-Error'] == 'snapshot_refresh_busy'
+    assert not reads
+    task = queue.claim_task(owner, analysis=False)
+    assert task['payload']['report_type'] == 'page:daily-wait'
+    assert queue.claim_task(owner, analysis=False) is None
+    service.refresh_summary('page:daily-wait', task['payload']['query'], requested_at=task['created_at'])
+    assert queue.finish_task(task, owner)
+    assert len(reads) == 2
+    response = api.get(endpoint)
+    assert response.status_code == 200 and response.headers['Cache-Control'] == 'no-store'
+    first = WeldingDailyWait.model_validate(response.json()['data'])
+    assert first.meta.report_data.source == 'snapshot'
+    assert first.rows[0].waiting_hours == 1.5
+    assert first.rows[0].data_as_of.isoformat() == '2026-08-18T12:00:00+08:00'
+    assert api.get(endpoint + '&refresh=true').json()['data']['meta']['report_data']['refreshing']
+    assert len(reads) == 2
+    task = queue.claim_task(owner, analysis=False)
+
+    def offline(sql):
+        raise MySqlUnavailable('MySQL unavailable')
+
+    api.app.state.welding_mysql.before_read = offline
+    with pytest.raises(MySqlUnavailable):
+        service.refresh_summary('page:daily-wait', task['payload']['query'], requested_at=task['created_at'])
+    assert queue.finish_task(task, owner, error='MySqlUnavailable')
+    retained = WeldingDailyWait.model_validate(api.get(endpoint).json()['data'])
+    assert retained.rows == first.rows
+    assert retained.meta.report_data.refreshed_at == first.meta.report_data.refreshed_at
+    assert retained.meta.report_data.refresh_failed
+    for other in (endpoint + '&device_no=0', endpoint.replace('08-18', '08-17')):
+        assert api.get(other).headers['X-Report-Error'] == 'snapshot_refresh_busy'
+
+
 def test_ready_snapshots_do_not_wait_for_busy_source_connections(api):
     import asyncio
     from threading import Event, Lock
@@ -136,6 +181,7 @@ def test_ready_snapshots_do_not_wait_for_busy_source_connections(api):
     instance = database_services(api.app).lines['welding'].service
     selected = WeldingQuery(start='2026-10-01', end='2026-10-02')
     instance.refresh_summary('page:jobs', selected.model_dump(mode='json'))
+    instance.refresh_summary('page:daily-wait', {'start': '2026-08-18', 'end': '2026-08-18'})
     version = instance.page('jobs', selected)['data_version']
     endpoint = '/api/v1/welding/jobs?start=2026-10-01&end=2026-10-02'
 
@@ -161,6 +207,8 @@ def test_ready_snapshots_do_not_wait_for_busy_source_connections(api):
                         await anyio.sleep(0.001)
                 with anyio.fail_after(1):
                     response = await client.get(endpoint)
+                    waiting = await client.get('/api/v1/welding/statistics/daily-wait?day=2026-08-18')
+                assert waiting.status_code == 200 and waiting.json()['data']['rows'][0]['waiting_hours'] == 1.5
                 assert response.status_code == 200 and response.json()['data']['data_version'] == version
                 assert not any(task.done() for task in tasks)
             finally:

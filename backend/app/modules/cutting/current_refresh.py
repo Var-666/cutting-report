@@ -13,9 +13,9 @@ from pydantic import TypeAdapter
 from app.config import Settings
 from app.models.domain import EquipmentRecord, ReportFilter
 from app.modules.energy.periods import EnergyPeriodService
-from app.modules.cutting.analysis import equipment_inputs
+from app.modules.cutting.analysis import analysis_snapshots, equipment_inputs
 from app.modules.cutting.service import QueryService
-from app.modules.reports.periods import comparison_inputs, recent_twelve_month_start
+from app.modules.reports.periods import comparison_inputs, comparison_periods, recent_twelve_month_start
 from app.modules.reports.analysis.llm import background_llm_work
 from app.modules.cutting.range_reports import RangeReportService
 from app.modules.reports.analysis.service import ReportAnalysisService
@@ -90,7 +90,13 @@ class CurrentReportRefreshWorker:
 
     @background_llm_work()
     def run_once(self, today: date, *, requested_at: float | None = None) -> None:
-        latest = self.query_service.latest_production_date(today, force=True) or today
+        if self.report_provider is not None and self.report_provider.snapshot_service is not None:
+            result = self.report_provider.fetch_summary('workshop:latest-date', {'report_date': today},
+                force=True, requested_at=requested_at if requested_at is not None else time())
+            selected = result.payload['report_date']
+            latest = date.fromisoformat(selected) if selected else today
+        else:
+            latest = self.query_service.latest_production_date(today, force=True) or today
         for name, refresh in (
             ("workshop", self._refresh_workshop),
             ("equipment", self._refresh_equipment),
@@ -128,7 +134,7 @@ class CurrentReportRefreshWorker:
             query = {'report_date': selected}
             if force:
                 self.report_provider.refresh_summary('energy:tasks', query, requested_at=requested_at)
-            tasks = self.report_provider.fetch_summary('energy:tasks', query).payload
+            tasks = self.report_provider.fetch_summary('energy:tasks', query, requested_at=time()).payload
             return TypeAdapter(list[EquipmentRecord]).validate_python(tasks['records']), tasks
 
         equipment = self.query_service.fetch_equipment_data(ReportFilter(report_date=selected), force=force)
@@ -148,11 +154,20 @@ class CurrentReportRefreshWorker:
         self.analyze_equipment(selected, *self._equipment_tasks(selected))
 
     def analyze_equipment(self, selected: date, source_records: list[EquipmentRecord], task_report: dict) -> None:
-        inputs = equipment_inputs(self.query_service, self.energy_service, source_records, task_report, selected)
+        snapshots = None
+        provider = self.report_provider
+        if provider is not None and provider.snapshot_service is not None:
+            scopes = [('equipment:source', first, last) for first, last in comparison_periods(selected, selected)]
+            snapshots = analysis_snapshots(provider, scopes, requested_at=time())
+        inputs = equipment_inputs(self.query_service, self.energy_service, source_records, task_report, selected,
+                                  snapshots=snapshots)
         try:
-            energy_summary_rows = self.energy_service.get_monthly_range(
-                recent_twelve_month_start(selected), selected
-            )["rows"]
+            start = recent_twelve_month_start(selected)
+            if provider is not None and provider.snapshot_service is not None:
+                energy_summary_rows = provider.fetch_summary('energy:monthly-range',
+                    {'start': start, 'end': selected}, requested_at=time()).payload['rows']
+            else:
+                energy_summary_rows = self.energy_service.get_monthly_range(start, selected)["rows"]
         except Exception:
             logger.exception("equipment monthly summary refresh failed")
             energy_summary_rows = []

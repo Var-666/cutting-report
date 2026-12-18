@@ -37,7 +37,6 @@ const failure = (detail: string) => Response.json({ detail }, { status: 500 })
 const scenario = {
   production: (): Response | Promise<Response> => json({ snapshot, current_month_total: { task_count: 0 }, daily_records: [] }),
   energy: (): Response | Promise<Response> => json({ rows: [], summary: {} }),
-  history: (): Response => json({ items: [], total: 0 }),
 }
 const requests: Array<{ url: URL; signal?: AbortSignal | null }> = []
 const requestsFor = (path: string) => requests.filter(({ url }) => url.pathname === path)
@@ -53,7 +52,6 @@ beforeEach(() => {
     requests.push({ url, signal: options?.signal })
     if (url.pathname === productionPath) return scenario.production()
     if (url.pathname === energyPath) return scenario.energy()
-    if (url.pathname === '/api/v1/reports') return scenario.history()
     if (url.pathname === '/api/v1/alarms/status') return json({ enabled: false })
     if (url.pathname === '/api/v1/alarms/incidents') return json([])
     if (url.pathname.endsWith('/cancel') && options?.method === 'POST') return json({})
@@ -79,7 +77,7 @@ async function open({ reducedMotion = true } = {}) {
   const app = useAppStore(pinia)
   app.reducedMotion = reducedMotion
   const colors = reactive({ primaryColor: '#113399', successColor: '#338811' })
-  const paths = ['/', '/admin/alarms', ...['leadership', 'workshop', 'equipment', 'center'].map(name => `/admin/reports/${name}`)]
+  const paths = ['/', '/admin/alarms', ...['leadership', 'workshop', 'equipment'].map(name => `/admin/reports/${name}`)]
   const router = createRouter({ history: createMemoryHistory(), routes: paths.map(path => ({ path, component: AdminHomeView })) })
   await router.push('/')
   const wrapper = mount({
@@ -138,12 +136,10 @@ test('production renders before the meter reply; theme and reduced motion redraw
   expect(home.wrapper.get('[aria-label="电耗"]').text()).toContain('暂未接入')
 })
 
-test('production failure leaves report history and alarm status visible with real quick links', async () => {
+test('production failure leaves alarm status visible with real quick links', async () => {
   vi.spyOn(scenario, 'production').mockReturnValue(failure('生产数据读取失败'))
-  vi.spyOn(scenario, 'history').mockReturnValue(json({ items: [{ report_id: 'r1', report_title: '已生成的班组周报', status: 'completed' }], total: 1 }))
   const { wrapper, card } = await open()
   expect(wrapper.get('[role="alert"]').text()).toContain('生产统计未能更新')
-  expect(wrapper.text()).toContain('已生成的班组周报')
   expect(wrapper.text()).toContain('告警监控未启用')
   expect(card('本月任务').text()).toContain('暂无数据')
   expect(wrapper.find('[aria-label="正在获取能耗数据"]').exists()).toBe(false)
@@ -235,7 +231,7 @@ test.each(['Cutter02', 'Cutter03'])('%s uses the same home, report links and dev
   expect(wrapper.get('[aria-label="电耗"]').text()).toContain('暂未接入')
   expect(wrapper.get('nav[aria-label="核心报表快速入口"]').findAll('a').map(link => link.attributes('href')))
     .toEqual(['/admin/reports/leadership', '/admin/reports/workshop', '/admin/reports/equipment'])
-  for (const path of [productionPath, energyPath, '/api/v1/reports', '/api/v1/alarms/status']) {
+  for (const path of [productionPath, energyPath, '/api/v1/alarms/status']) {
     expect(requestsFor(path).map(({ url }) => url.searchParams.get('device_id'))).toEqual([id])
   }
 })

@@ -134,6 +134,13 @@ class ConfigurationRuntime:
         with self._lock:
             return self._current.value, self._status
 
+    def heartbeat(self) -> dict[str, str | int]:
+        publication, status = self.inspect()
+        return {
+            'load_state': 'abnormal' if status.error else 'healthy',
+            'processed_revision': publication.revision,
+        }
+
     def bound(self) -> OperationLease | None:
         lease = _bound.get()
         return lease if lease and lease.runtime is self else None

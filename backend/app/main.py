@@ -56,8 +56,6 @@ async def safe_connection_validation(request: Request, exc: RequestValidationErr
         return JSONResponse(status_code=422, content={'detail': errors})
     if request.url.path == '/api/v1/magic-box/callbacks/task-finished':
         event(logger, logging.WARNING, '魔盒完成通知参数校验失败', error_code='CALLBACK_VALIDATION')
-    if request.url.path.startswith('/api/v1/operations'):
-        return JSONResponse(status_code=422, content={'success': False, 'error': {'code': 'VALIDATION_ERROR', 'message': '运维请求参数无效'}})
     if request.url.path.startswith('/api/v1/configuration/llm'):
         return JSONResponse(status_code=422, content={'success': False, 'error': {'code': 'VALIDATION_ERROR', 'message': '模型配置无效，请检查接口地址、模型 ID 和密钥'}})
     if request.url.path.startswith(('/api/v1/configuration/', '/api/v1/production-lines', '/api/v1/automation/configuration',
@@ -76,10 +74,6 @@ def _matched_route(request: Request) -> Route | None:
 
 async def request_id_middleware(request: Request, call_next):
     # A client scope can restrict capabilities, but never grants access or replaces role checks.
-    if request.url.path == '/api/v1/operations/browser' and request.method == 'POST':
-        length = request.headers.get('content-length', '')
-        if request.headers.get('transfer-encoding') or not length.isascii() or not length.isdigit() or len(length) > 3 or int(length) > 512:
-            return JSONResponse(status_code=413, content={'detail': '前端错误摘要超过大小限制'})
     request_id = ensure_request_id(request)
     request.state.operation_timeout_logged = False
     execution_id = sql_request_cancellations.activate(
@@ -90,7 +84,7 @@ async def request_id_middleware(request: Request, call_next):
     started = monotonic()
     sql_line = source_key = None
     try:
-        line_id = None if request.url.path.startswith('/api/v1/operations') else request.headers.get('X-Production-Line')
+        line_id = request.headers.get('X-Production-Line')
         if line_id:
             context = await run_in_threadpool(runtime_state, request)
             if not supports_path(context, line_id, request.url.path, request.method):
@@ -111,18 +105,16 @@ async def request_id_middleware(request: Request, call_next):
             response = await call_next(request)
             route = _matched_route(request)
             if (route is not None and route.name and request.url.path.startswith('/api/v1/')
-                    and not request.url.path.startswith('/api/v1/operations') and request.url.path != '/api/v1/health'
+                    and request.url.path != '/api/v1/health'
                     and not request.state.operation_timeout_logged
                     and 'X-SQL-Resource-Error' not in response.headers):
                 status = response.status_code
                 transient = status in (503, 504)
-                operations = application_state(request).operations
-                repeated = operations.repeated_http_failure(route.name, sql_line, source_key, status)
                 if status >= 500:
                     code = {503: 'HTTP_UNAVAILABLE', 504: 'HTTP_TIMEOUT'}.get(status, 'HTTP_SERVER_ERROR')
                     feature = route.path.removeprefix('/api/v1/').partition('/')[0]
                     event(logger, logging.WARNING if transient else logging.ERROR, 'HTTP 接口返回服务端错误',
-                          error_code=code, resource_id=route.name, stage=feature, incident=repeated or not transient,
+                          error_code=code, resource_id=route.name, stage=feature,
                           duration_ms=(monotonic() - started) * 1000)
         response.headers["X-Request-ID"] = request_id
         return response
