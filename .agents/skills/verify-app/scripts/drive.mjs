@@ -92,7 +92,7 @@ try {
     await shot('before')
     events.push('Enter ' + serial)
     await check('welding/workpieces/jobs', () => row.press('Enter'), 'welding')
-    await expect(page.getByLabel('工件焊接作业',{exact:true}).getByRole('cell',{name:serial,exact:true})).toBeVisible()
+    await expect(page.getByLabel('工件焊接作业',{exact:true}).getByRole('cell',{name:serial,exact:true})).toHaveCount(2)
   } else {
     const mode = page.getByText('生产数据模式',{exact:true})
     await expect(mode).toBeVisible()

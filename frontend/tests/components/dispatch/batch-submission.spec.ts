@@ -1,0 +1,152 @@
+import assert from 'node:assert/strict'
+import { afterEach, test } from 'vitest'
+import { ref } from 'vue'
+import type { CuttingFile, CuttingStatus } from '@/types/cutting'
+import type { DispatchBatchCreateRequest } from '@/api/generated/types.gen'
+import { useCuttingDispatchBatch } from '@/composables/useCuttingDispatchBatch'
+import { reportCache } from '@/api/reportCache'
+
+function cuttingFile(id: string, name: string): CuttingFile {
+  return {
+    document_id: id, version_id: 'v1', version: 'V1', normalized_path: `files/${name}`, document_no: name,
+    pbs_info: null, operator: null, operator_job_no: null, operate_time: null, physical_version_no: null,
+    physical_file_name: name, physical_file_date: null, physical_file_operator: null,
+    physical_file_operator_job_no: null, physical_version_code: null, status: 'ready',
+    status_label: '可派发', path_available: true, path_error: null,
+  }
+}
+
+const dispatchReady: CuttingStatus = {
+  can_push: true, can_download: true, can_query: true, safe_mode: false,
+  pdm: { mode: 'sqlserver', enabled: true, label: 'PDM' },
+  file_source: { mode: 'sqlserver', enabled: true, label: 'PDM', message: '' },
+  file_server: { host: 'files.example.test', physical_root: null },
+  magic_box: { configured: true, implemented: true, machine_ips: ['192.0.2.10', '192.0.2.11'] },
+}
+
+function selectableFile(id: string | number, documentNo = 'S806C080A001.gen'): CuttingFile {
+  return { ...cuttingFile(String(id), documentNo), normalized_path: `files/${id}.gen` }
+}
+
+const originalFetch = globalThis.fetch
+afterEach(() => {
+  globalThis.fetch = originalFetch
+  reportCache.invalidate('cutting')
+})
+
+type BatchEndpoints = {
+  executeCuttingDispatch?: (id: string) => Promise<unknown>
+  getCuttingDispatch?: (id: string) => Promise<unknown>
+}
+
+function batchWorkflow(api: BatchEndpoints = {}) {
+  const calls = { create: [] as DispatchBatchCreateRequest[], execute: [] as string[] }
+  const inputs = {
+    selectedFiles: ref(new Map([['one', selectableFile('one')], ['two', selectableFile('two')]])),
+    dispatchForm: { machineIp: '192.0.2.10' }, systemStatus: ref<CuttingStatus | null>(dispatchReady), operatingId: ref(''),
+    clearSelectedFiles: () => { inputs.selectedFiles.value = new Map() },
+    loadHistory: async () => {  }, refreshVisibleFileStatuses: async () => {  },
+    loadFiles: async () => {}, showNotice() {},
+  }
+  globalThis.fetch = async (input, options) => {
+    const { pathname } = new URL(String(input), 'http://localhost')
+    const path = pathname.replace('/api/v1/cutting/dispatches/', '')
+    if (path === 'batch' && options?.method === 'POST' && typeof options.body === 'string') {
+      const payload = JSON.parse(options.body) as DispatchBatchCreateRequest
+      calls.create.push(payload)
+      const items = payload.items.map((item, index) => ({ ...item, status: 'created', dispatch: { dispatch_id: `d${index + 1}` } }))
+      return Response.json({ success: true, data: { items } })
+    }
+    const [id, action] = path.split('/')
+    if (action === 'execute' && options?.method === 'POST') {
+      calls.execute.push(id)
+      return Response.json({ success: true, data: await api.executeCuttingDispatch?.(id) ?? {} })
+    }
+    if (api.getCuttingDispatch) return Response.json({ success: true, data: await api.getCuttingDispatch(id) })
+    throw new Error('状态不可用')
+  }
+  const state = useCuttingDispatchBatch(inputs)
+  state.openPushBatch()
+  return { ...state, inputs, calls }
+}
+
+const flushDispatch = () => new Promise<void>(resolve => setImmediate(resolve))
+
+test('tank files submit with manual parameters and keep their independent dispatch reference', async () => {
+  const batch = batchWorkflow()
+  batch.closePushBatch()
+  batch.inputs.selectedFiles.value = new Map([['manual', selectableFile('manual', 'GTBB008X7NI901.gen')]])
+  batch.openPushBatch()
+  Object.assign(batch.pushBatch.items[0], { segmentName: '806C', material: 'A0', thickness: 8 })
+  await batch.submitPushBatch()
+  assert.deepEqual(batch.calls.create[0], { machine_ip: '192.0.2.10', items: [{
+    document_id: 'manual', version_id: 'v1', file_path: 'files/manual.gen',
+    material: 'A0', thickness: 8, quantity: 1,
+  }] })
+})
+
+test('changing recognized parameters sends the entered thickness without a separate confirmation', async () => {
+  const batch = batchWorkflow()
+  const item = batch.pushBatch.items[0]
+  item.thickness = 9
+  await batch.submitPushBatch()
+  assert.equal(batch.calls.create[0].items[0].thickness, 9)
+})
+
+test('double submission creates one batch and sends files sequentially', async () => {
+  const pending: { id: string; resolve: (result: unknown) => void }[] = []
+  const batch = batchWorkflow({ executeCuttingDispatch: id => new Promise<unknown>(resolve => pending.push({ id, resolve })) })
+  const run = batch.submitPushBatch()
+  await flushDispatch()
+  assert.equal(batch.pushBatch.saving, true)
+  assert.deepEqual(pending.map(item => item.id), ['d1'])
+  await batch.submitPushBatch()
+  assert.equal(batch.calls.create.length, 1)
+  assert.deepEqual(batch.calls.create[0].items.map(item => item.document_id), ['one', 'two'])
+  pending[0].resolve({})
+  await flushDispatch()
+  assert.deepEqual(pending.map(item => item.id), ['d1', 'd2'])
+  pending[1].resolve({})
+  await run
+  assert.equal(batch.pushBatch.saving, false)
+  assert.equal(batch.pushBatch.resultsReady, true)
+  assert.equal(batch.pushBatch.completed, 2)
+  assert.equal(batch.inputs.selectedFiles.value.size, 0)
+  assert.deepEqual(batch.pushBatch.items.map(item => item.status), ['sent', 'sent'])
+})
+
+test('batch composable validates before creating tasks and preserves an uncertain execution for explicit status checking', async () => {
+  const batch = batchWorkflow({ executeCuttingDispatch: async () => { throw new Error('连接中断') } })
+  batch.pushBatch.items[0].thickness = -1
+  await batch.submitPushBatch()
+  assert.equal(batch.calls.create.length, 0)
+  assert.equal(batch.invalidBatchCount.value, 1)
+  assert.ok(batch.pushBatch.error)
+  batch.pushBatch.items[0].thickness = ''
+  await batch.submitPushBatch()
+  assert.equal(batch.calls.create.length, 1)
+  assert.equal(batch.pushBatch.saving, false)
+  assert.equal(batch.inputs.operatingId.value, '')
+  assert.equal(batch.pushBatch.resultsReady, true)
+  assert.deepEqual(batch.calls.execute, ['d1', 'd2'])
+  assert.ok(batch.pushBatch.items.every(item => item.status === 'failed' && !item.retryable && item.error.includes('不要重复上传')))
+})
+
+test('batch results keep the actual error when status has no stored failure detail', async () => {
+  const detail = '魔盒暂不可用，请检查服务连接'
+  const batch = batchWorkflow({
+    executeCuttingDispatch: async () => { throw new Error(detail) },
+    getCuttingDispatch: async id => ({
+      document_id: id === 'd1' ? 'one' : 'two',
+      version_id: 'v1',
+      relative_path: id === 'd1' ? 'files/one.gen' : 'files/two.gen',
+      machine_ip: '192.0.2.10', material: 'A0', thickness: 8, quantity: 1, status: 'ready', can_execute: true,
+    }),
+  })
+  await batch.submitPushBatch()
+  const item = batch.pushBatch.items[0]
+  assert.equal(item.error, detail)
+  assert.equal(item.retryable, true)
+  await batch.checkBatchItem(item)
+  assert.equal(item.error, detail)
+})
