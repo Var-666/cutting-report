@@ -23,8 +23,7 @@ def test_delivery_search_covers_all_pages_and_matches_snapshot_names_subjects_an
         }
         saved = repository.update_schedule(schedule_id, values, now=STAMP)
         assert saved is not None
-        run = repository.reserve_run(saved, scheduled_for=moment.isoformat(), report_date='2026-09-29',
-                                     trigger_type='manual', now=STAMP)
+        run = service.run_now(schedule_id, moment)
         assert service._create_report_job(run, moment)
         report_id = repository.get_run(run['run_id'])['report_id']
         metadata.save_report(report_id=report_id, filename=f'{report_id}.html', relative_path=f'{report_id}.html',

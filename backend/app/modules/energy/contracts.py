@@ -47,7 +47,7 @@ class EquipmentRecord(BaseModel):
 
 class EquipmentSummary(BaseModel):
     task_count: int
-    total_work_time: float
+    total_work_time: float | None
     total_gas_consumption: float | None
     total_electricity_consumption: float | None
     gas_record_count: int
@@ -60,6 +60,7 @@ class EquipmentSummary(BaseModel):
 
 
 class TaskEnergyReport(BaseModel):
+    energy_coverage_percent: int
     meta: ReportMeta | None = None
     report_date: str
     records: list[EquipmentRecord]
@@ -125,7 +126,7 @@ class EnergyMonthReport(EnergyMetadata):
     rows: list[EnergyCalendarDay]
     summary: EnergySummary
     total_task_count: int
-    total_work_time_seconds: int
+    total_work_time_seconds: int | None
     saved_day_count: int
     elapsed_day_count: int
     calendar_day_count: int
@@ -136,7 +137,7 @@ class EnergyMonthReport(EnergyMetadata):
 class EnergyPeriodRow(EnergySummary):
     report_date: str
     task_count: int
-    work_time_seconds: float
+    work_time_seconds: float | None
     is_future: bool | None = None
     is_today: bool | None = None
     saved: bool | None = None
@@ -149,7 +150,7 @@ class TaskEnergyPeriodReport(BaseModel):
     rows: list[EnergyPeriodRow]
     summary: EnergySummary
     total_task_count: int
-    total_work_time_seconds: float
+    total_work_time_seconds: float | None
     saved_day_count: int
     elapsed_day_count: int
     calendar_day_count: int

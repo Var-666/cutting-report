@@ -1,6 +1,7 @@
 from dataclasses import replace
 from decimal import Decimal
 
+from app.modules.cutting.equipment import summarize_equipment
 from app.models.domain import EquipmentRecord, WorkshopRecord
 from app.modules.alarms.analysis import incident_patterns
 from app.modules.reports.analysis import equipment, workshop
@@ -46,7 +47,7 @@ def test_energy_intensity_matches_length_per_channel_and_preserves_zero():
     a = EquipmentRecord("a", "Cutter01", "P", None, None, Decimal(200), Decimal(300), None, Decimal(6))
     b = replace(a, task_id="b", cut_length=Decimal(100), gas_consumption=Decimal(0), electricity_consumption=None)
     c = replace(a, task_id="c", cut_length=None, electricity_consumption=Decimal(100))
-    text = statements(equipment.build_context("2026-08-18", [a, b, c], energy_data_mode="mock"))
+    text = statements(equipment.build_context("2026-08-18", [a, b, c], equipment_summary=summarize_equipment([a, b, c], "mock")))
     assert "3.00 kWh" in text["C_electricity"] and "200.0 米" in text["C_electricity"]
     assert "0.00 Nm³" in text["C_gas"] and "100.0 米" in text["C_gas"]
 
@@ -59,6 +60,13 @@ def test_alarm_recurrence_requires_an_independent_event_after_clearance_on_same_
     assert patterns[0]["closed_durations_seconds"] == [600]
     assert patterns[0]["recurrence_gaps_seconds"] == [1500]
     assert patterns[0]["unresolved"] == 1 and patterns[1]["recurrence_gaps_seconds"] == []
+    invalid = dict(first, id="E004", start_time="2026-08-18 08:20:00")
+    pattern, = incident_patterns([second, first, invalid])
+    assert pattern["closed_durations_seconds"] == [600]
+    assert pattern["recurrence_gaps_seconds"] == [600]
+    assert pattern["incidents"] == 3
+    missing, = incident_patterns([dict(first, start_time=None)])
+    assert missing["closed_durations_seconds"] == [] and missing["first_to_last_start_minutes"] is None
 
 
 def test_device_names_are_not_filtered_as_unverified_quantities():

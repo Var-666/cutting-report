@@ -18,7 +18,7 @@ import httpx
 from app.core.operations_logging import event
 from app.config import Settings
 from app.database.postgres import PostgresDatabase
-from app.models.domain import AnalysisResult
+from app.models.domain import AnalysisResult, to_primitive
 from app.models.analysis_brief import BriefInput
 from app.modules.reports.analysis.prompts import BRIEF_REPORT_TYPES, analysis_system_prompt
 from app.modules.reports.analysis.brief import model_context
@@ -335,7 +335,7 @@ class LlmService:
             else:
                 schema['properties']['key_metric_ids']['maxItems'] = 0
             model_input['output_schema'] = schema
-        user_content = json.dumps(model_input, ensure_ascii=False)
+        user_content = json.dumps(model_input, ensure_ascii=False, default=to_primitive)
         if len(user_content) > self.settings.llm_max_input_chars:
             raise AnalysisInputTooLarge("智能分析输入超过配置容量，请缩小报表范围后重试。")
         analysis_observation(input_chars=len(user_content))

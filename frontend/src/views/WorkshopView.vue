@@ -319,6 +319,7 @@ const workerTableColumns = [
 
     <WorkshopStructureCharts
       v-if="!isWorker && result.report"
+      :total="result.total"
       :duration-distribution="result.duration_distribution || []"
       :status-distribution="result.status_distribution || []"
       :top-cut-length-tasks="result.top_cut_length_tasks || []"

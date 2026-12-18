@@ -80,7 +80,7 @@
         <td>{{ fact.alarm_code }}</td>
         <td>{{ fact.alarm_class }}</td>
         <td title="{{ fact.alarm_desc }}">{{ fact.alarm_desc }}</td>
-        <td>{{ fact.start_time }}</td>
+        <td>{{ fact.start_time or '—' }}</td>
         <td>{{ "未解除" if fact.status == "open" else "已解除" }}</td>
       </tr>
       {% endfor %}

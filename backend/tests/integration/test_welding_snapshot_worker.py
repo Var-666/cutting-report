@@ -79,6 +79,7 @@ def test_refresh_plan_warms_each_default_page_with_homepage_first(configured, mo
     assert report['meta']['report_data']['source'] == 'snapshot'
     assert not report['meta']['report_data']['refreshing']
     monthly = restarted.monthly_page(WeldingQuery(start=selected, end=selected))
+    assert monthly['totals']['job_count'] == sum(row['job_count'] for row in monthly['rows'])
     assert len(monthly['rows']) == 12 and monthly['meta']['report_data']['source'] == 'snapshot'
     waiting = restarted.daily_wait(selected, None)
     assert waiting.production_date == selected and waiting.rows == []

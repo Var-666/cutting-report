@@ -142,14 +142,14 @@ def test_single_consumer_recovers_a_crashed_task_and_report_after_natural_lease_
         process.start()
         workers.append((process, stopped))
         _, owner, sources = ready.get(timeout=15)
-        return process, owner, sources['Cutter01'][1]
+        return process, owner, sources['Cutter01']
 
     try:
-        failed, owner, source = start()
+        failed, owner, (_, source, report_source) = start()
         queue.enqueue('report_snapshot_refresh', 'Cutter01', {'report_type': 'equipment',
                       'query': {'start': '2025-09-01', 'end': '2025-09-01'},
                       'source_fingerprint': source}, key='crash-task')
-        create_report(metadata, 'crash-report', report_type='equipment')
+        create_report(metadata, 'crash-report', report_type='equipment', source=report_source)
         originals = [events.get(timeout=8), events.get(timeout=8)]
         assert all(event[:2] == ('task', 'start') for event in originals)
         assert metadata.get_job('crash-report')['execution_owner'] == owner

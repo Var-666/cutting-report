@@ -25,7 +25,7 @@ router = APIRouter(prefix="/api/v1/energy-report", tags=["energy-report"], depen
 logger = logging.getLogger('app.api.energy')
 
 
-def _add_analysis_source_version(task_report: dict) -> dict:
+def _task_response(task_report: dict) -> dict:
     task_report.pop("source_failed", None)
     task_report["analysis_source_version"] = equipment_analysis_source_version(
         task_report
@@ -57,14 +57,14 @@ def get_task_energy_day(request: Request, report_date: date | None = None, refre
         raise HTTPException(status_code=422, detail="日期需在 1900—2100 年之间")
     data = statistics_page(request, 'energy:tasks', {'report_date': selected}, refresh=refresh)
     if data is not None:
-        return {'success': True, 'data': _add_analysis_source_version(data), 'request_id': request.state.request_id}
+        return {'success': True, 'data': _task_response(data), 'request_id': request.state.request_id}
     try:
         equipment = device_state(request).query_service.fetch_equipment_data(
             ReportFilter(report_date=selected), force=refresh
         )
-        data = service.get_task_day(selected, equipment.records, force=refresh)
+        data = to_primitive(service.get_task_day(selected, equipment.records, force=refresh))
         data["data_updated_at"] = to_primitive(equipment.data_updated_at)
-        _add_analysis_source_version(data)
+        _task_response(data)
     except (SqlRequestCancelled, SqlCapacityError, ReportOperationTimeout):
         raise
     except SqlServerConfigurationError as exc:
@@ -135,13 +135,13 @@ def get_energy_range(
     if data is not None:
         data['task_report']['meta'] = data['meta']
         data['period_report']['meta'] = data['meta']
-        _add_analysis_source_version(data['task_report'])
+        _task_response(data['task_report'])
         return {'success': True, 'data': data, 'request_id': request.state.request_id}
     try:
-        data = device_state(request).range_report_service.equipment(
+        data = to_primitive(device_state(request).range_report_service.equipment(
             start_date, end_date, force=refresh
-        )
-        _add_analysis_source_version(data["task_report"])
+        ))
+        _task_response(data["task_report"])
     except (SqlRequestCancelled, SqlCapacityError, ReportOperationTimeout):
         raise
     except ValueError as exc:

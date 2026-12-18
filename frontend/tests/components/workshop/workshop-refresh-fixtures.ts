@@ -25,7 +25,7 @@ afterEach(() => {
 
 export const stamp = '2026-09-30'
 export const response = (data: unknown) => Response.json({ success: true, data })
-export const report = { report_date: stamp, period_start: stamp, period_end: stamp, item_count: 1, confirmed_count: 0 }
+export const report = { report_date: stamp, period_start: stamp, period_end: stamp, item_count: 1, confirmed_count: 0, pending_count: 1, confirmation_rate: 0 }
 export const linked = { start: stamp, end: stamp, task_line: 'Cutter01', task: 'task-8', project: '已查询工程', confirmation: 'confirmed', page: '2' }
 export const taskResult = (program_no: string, page = 1) => ({
   report, items: [{ task_id: 'task-8', program_no, project_code: '已查询工程', production_date: stamp }],

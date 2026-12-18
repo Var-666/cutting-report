@@ -53,6 +53,282 @@ export type AlarmAnalysis = {
 };
 
 /**
+ * AlarmCenter
+ */
+export type AlarmCenter = {
+    /**
+     * Monitors
+     */
+    monitors: Array<AlarmCenterMonitor>;
+    incidents: AlarmCenterIncidents;
+    reports: AlarmCenterReports;
+    latest_model_report: AlarmCenterReport | null;
+    /**
+     * Generating
+     */
+    generating: boolean;
+};
+
+/**
+ * AlarmCenterIncident
+ */
+export type AlarmCenterIncident = {
+    /**
+     * Incident Id
+     */
+    incident_id: string;
+    /**
+     * Fingerprint
+     */
+    fingerprint: string;
+    /**
+     * Machine No
+     */
+    machine_no: string;
+    /**
+     * Alarm Type
+     */
+    alarm_type: string;
+    /**
+     * Alarm Code
+     */
+    alarm_code: string;
+    /**
+     * Alarm Class
+     */
+    alarm_class: string;
+    /**
+     * Alarm Desc
+     */
+    alarm_desc: string;
+    /**
+     * Severity
+     */
+    severity: string;
+    /**
+     * Status
+     */
+    status: 'open' | 'closed';
+    /**
+     * First Seen At
+     */
+    first_seen_at: string;
+    /**
+     * Last Seen At
+     */
+    last_seen_at: string;
+    /**
+     * Closed At
+     */
+    closed_at: string | null;
+    /**
+     * First Start Time
+     */
+    first_start_time: string | null;
+    /**
+     * Latest Remove Time
+     */
+    latest_remove_time: string | null;
+    /**
+     * First Alarm Id
+     */
+    first_alarm_id: number;
+    /**
+     * Latest Alarm Id
+     */
+    latest_alarm_id: number;
+    /**
+     * Pdf Report Id
+     */
+    pdf_report_id: string | null;
+    /**
+     * Report Status
+     */
+    report_status?: string | null;
+    /**
+     * Report View Url
+     */
+    report_view_url?: string | null;
+    /**
+     * Report Error Message
+     */
+    report_error_message?: string | null;
+    /**
+     * Device Id
+     */
+    device_id: string;
+    /**
+     * Closed Duration Seconds
+     */
+    closed_duration_seconds: number | null;
+};
+
+/**
+ * AlarmCenterIncidents
+ */
+export type AlarmCenterIncidents = {
+    /**
+     * Total
+     */
+    total: number;
+    /**
+     * All Total
+     */
+    all_total: number;
+    /**
+     * Open Count
+     */
+    open_count: number;
+    /**
+     * Page Count
+     */
+    page_count: number;
+    /**
+     * Severity Counts
+     */
+    severity_counts: {
+        [key: string]: number;
+    };
+    dominant_alarm: DominantAlarm | null;
+    /**
+     * Page
+     */
+    page: number;
+    /**
+     * Page Size
+     */
+    page_size: number;
+    /**
+     * Items
+     */
+    items: Array<AlarmCenterIncident>;
+};
+
+/**
+ * AlarmCenterMonitor
+ */
+export type AlarmCenterMonitor = {
+    /**
+     * Device Id
+     */
+    device_id: string;
+    /**
+     * Name
+     */
+    name: string;
+    status: AlarmStatus | null;
+};
+
+/**
+ * AlarmCenterReport
+ */
+export type AlarmCenterReport = {
+    /**
+     * Report Id
+     */
+    report_id: string;
+    /**
+     * Emission Key
+     */
+    emission_key: string;
+    /**
+     * Status
+     */
+    status: 'generating' | 'completed' | 'failed';
+    /**
+     * Machine No
+     */
+    machine_no: string;
+    /**
+     * Incident Ids
+     */
+    incident_ids: Array<string>;
+    analysis: AlarmAnalysis | null;
+    /**
+     * Html Relative Path
+     */
+    html_relative_path: string | null;
+    /**
+     * Pdf Relative Path
+     */
+    pdf_relative_path: string | null;
+    /**
+     * Pdf Filename
+     */
+    pdf_filename: string | null;
+    /**
+     * File Size
+     */
+    file_size: number | null;
+    /**
+     * Sha256
+     */
+    sha256: string | null;
+    /**
+     * Model Status
+     */
+    model_status: string | null;
+    /**
+     * Error Message
+     */
+    error_message: string | null;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Completed At
+     */
+    completed_at: string | null;
+    /**
+     * Execution Owner
+     */
+    execution_owner?: string | null;
+    /**
+     * Download Url
+     */
+    download_url?: string | null;
+    /**
+     * View Url
+     */
+    view_url?: string | null;
+    /**
+     * Device Id
+     */
+    device_id: string;
+};
+
+/**
+ * AlarmCenterReports
+ */
+export type AlarmCenterReports = {
+    /**
+     * Total
+     */
+    total: number;
+    /**
+     * Page
+     */
+    page: number;
+    /**
+     * Page Size
+     */
+    page_size: number;
+    /**
+     * Completed Count
+     */
+    completed_count: number;
+    /**
+     * Page Count
+     */
+    page_count: number;
+    /**
+     * Items
+     */
+    items: Array<AlarmCenterReport>;
+};
+
+/**
  * AlarmFact
  */
 export type AlarmFact = {
@@ -349,10 +625,6 @@ export type AlarmReportConfiguration = {
  */
 export type AlarmReportPage = {
     /**
-     * Items
-     */
-    items: Array<AlarmReport>;
-    /**
      * Total
      */
     total: number;
@@ -372,6 +644,10 @@ export type AlarmReportPage = {
      * Page Count
      */
     page_count: number;
+    /**
+     * Items
+     */
+    items: Array<AlarmReport>;
 };
 
 /**
@@ -588,6 +864,21 @@ export type AnalysisVersion = {
      * Updated At
      */
     updated_at: string;
+};
+
+/**
+ * ApiEnvelope[AlarmCenter]
+ */
+export type ApiEnvelopeAlarmCenter = {
+    /**
+     * Success
+     */
+    success: true;
+    data: AlarmCenter;
+    /**
+     * Request Id
+     */
+    request_id: string;
 };
 
 /**
@@ -4560,7 +4851,7 @@ export type EnergyMonthReport = {
     /**
      * Total Work Time Seconds
      */
-    total_work_time_seconds: number;
+    total_work_time_seconds: number | null;
     /**
      * Saved Day Count
      */
@@ -4639,7 +4930,7 @@ export type EnergyPeriodReport = {
     /**
      * Total Work Time Seconds
      */
-    total_work_time_seconds: number;
+    total_work_time_seconds: number | null;
     /**
      * Saved Day Count
      */
@@ -4683,7 +4974,7 @@ export type EnergyPeriodRow = {
     /**
      * Work Time Seconds
      */
-    work_time_seconds: number;
+    work_time_seconds: number | null;
     /**
      * Is Future
      */
@@ -4845,7 +5136,7 @@ export type EquipmentSummary = {
     /**
      * Total Work Time
      */
-    total_work_time: number;
+    total_work_time: number | null;
     /**
      * Total Gas Consumption
      */
@@ -5012,6 +5303,28 @@ export type LatestProductionDate = {
 };
 
 /**
+ * LeadershipChanges
+ */
+export type LeadershipChanges = {
+    /**
+     * Task Count
+     */
+    task_count: number | null;
+    /**
+     * Cut Length M
+     */
+    cut_length_m: number | null;
+    /**
+     * Groove Length M
+     */
+    groove_length_m: number | null;
+    /**
+     * Work Time Seconds
+     */
+    work_time_seconds: number | null;
+};
+
+/**
  * LeadershipPeriodRecord
  */
 export type LeadershipPeriodRecord = {
@@ -5026,15 +5339,15 @@ export type LeadershipPeriodRecord = {
     /**
      * Cut Length M
      */
-    cut_length_m: number;
+    cut_length_m: number | null;
     /**
      * Groove Length M
      */
-    groove_length_m: number;
+    groove_length_m: number | null;
     /**
      * Work Time Seconds
      */
-    work_time_seconds: number;
+    work_time_seconds: number | null;
     /**
      * Remark
      */
@@ -5097,6 +5410,11 @@ export type LeadershipReport = {
      * Comparison End
      */
     comparison_end: string | null;
+    comparison_metrics: LeadershipChanges;
+    /**
+     * Active Day Count
+     */
+    active_day_count: number;
     /**
      * Analysis Source Version
      */
@@ -6490,6 +6808,14 @@ export type ProfileTask = {
      * Needs Review
      */
     needs_review: boolean;
+    /**
+     * Remaining Parts
+     */
+    readonly remaining_parts: number | null;
+    /**
+     * Completion Percent
+     */
+    readonly completion_percent: number | null;
 };
 
 /**
@@ -6507,11 +6833,11 @@ export type ProjectDistribution = {
     /**
      * Cut Length M
      */
-    cut_length_m: number;
+    cut_length_m: number | null;
     /**
      * Work Time Seconds
      */
-    work_time_seconds: number;
+    work_time_seconds: number | null;
 };
 
 /**
@@ -7475,7 +7801,7 @@ export type TaskEnergyPeriodReport = {
     /**
      * Total Work Time Seconds
      */
-    total_work_time_seconds: number;
+    total_work_time_seconds: number | null;
     /**
      * Saved Day Count
      */
@@ -7499,6 +7825,10 @@ export type TaskEnergyPeriodReport = {
  * TaskEnergyReport
  */
 export type TaskEnergyReport = {
+    /**
+     * Energy Coverage Percent
+     */
+    energy_coverage_percent: number;
     meta?: ReportMeta | null;
     /**
      * Report Date
@@ -8499,6 +8829,7 @@ export type WeldingMonthlyReport = {
      * Rows
      */
     rows: Array<WeldingMonthlyRow>;
+    totals: WeldingMonthlyTotals;
     meta?: ReportMeta | null;
 };
 
@@ -8542,6 +8873,28 @@ export type WeldingMonthlyRow = {
      * Waiting Time
      */
     waiting_time: null;
+};
+
+/**
+ * WeldingMonthlyTotals
+ */
+export type WeldingMonthlyTotals = {
+    /**
+     * Job Count
+     */
+    job_count: number;
+    /**
+     * Involved Part Count
+     */
+    involved_part_count: number;
+    /**
+     * Weld Length M
+     */
+    weld_length_m: number;
+    /**
+     * Working Hours
+     */
+    working_hours: number;
 };
 
 /**
@@ -9223,11 +9576,11 @@ export type WorkerSummary = {
     /**
      * Total Cut Length
      */
-    total_cut_length: number;
+    total_cut_length: number | null;
     /**
      * Total Work Time Seconds
      */
-    total_work_time_seconds: number;
+    total_work_time_seconds: number | null;
     /**
      * Last Confirmed At
      */
@@ -9235,7 +9588,7 @@ export type WorkerSummary = {
     /**
      * Work Time Share
      */
-    work_time_share: number;
+    work_time_share: number | null;
 };
 
 /**
@@ -9308,6 +9661,14 @@ export type WorkshopReportInfo = {
      * Project Count
      */
     project_count?: number | null;
+    /**
+     * Pending Count
+     */
+    readonly pending_count: number;
+    /**
+     * Confirmation Rate
+     */
+    readonly confirmation_rate: number | null;
 };
 
 /**
@@ -9511,6 +9872,51 @@ export type WorkshopUser = {
      * Created At
      */
     created_at?: string | null;
+};
+
+/**
+ * ApiEnvelope[ProfileCuttingReport]
+ */
+export type ApiEnvelopeProfileCuttingReportWritable = {
+    /**
+     * Success
+     */
+    success: true;
+    data: ProfileCuttingReportWritable;
+    /**
+     * Request Id
+     */
+    request_id: string;
+};
+
+/**
+ * ApiEnvelope[WorkshopReportInfo]
+ */
+export type ApiEnvelopeWorkshopReportInfoWritable = {
+    /**
+     * Success
+     */
+    success: true;
+    data: WorkshopReportInfoWritable;
+    /**
+     * Request Id
+     */
+    request_id: string;
+};
+
+/**
+ * ApiEnvelope[WorkshopResult]
+ */
+export type ApiEnvelopeWorkshopResultWritable = {
+    /**
+     * Success
+     */
+    success: true;
+    data: WorkshopResultWritable;
+    /**
+     * Request Id
+     */
+    request_id: string;
 };
 
 /**
@@ -9780,6 +10186,156 @@ export type MagicBoxUpdateWritable = {
 };
 
 /**
+ * ProfileCuttingReport
+ */
+export type ProfileCuttingReportWritable = {
+    /**
+     * Items
+     */
+    items: Array<ProfileCuttingLot>;
+    /**
+     * Total
+     */
+    total: number;
+    /**
+     * Page
+     */
+    page: number;
+    /**
+     * Page Size
+     */
+    page_size: number;
+    /**
+     * Timeline
+     */
+    timeline: Array<MachineSpan>;
+    /**
+     * Tasks
+     */
+    tasks: Array<ProfileTaskWritable>;
+    /**
+     * Task Total
+     */
+    task_total: number;
+    /**
+     * Active Count
+     */
+    active_count: number;
+    /**
+     * Exception Count
+     */
+    exception_count: number;
+    /**
+     * Task Status
+     */
+    task_status: 'active' | 'completed' | 'exception' | null;
+    /**
+     * Last Sample
+     */
+    last_sample: string | null;
+    /**
+     * Start
+     */
+    start: string;
+    /**
+     * End
+     */
+    end: string;
+    summary: ProfileCuttingSummary;
+    /**
+     * Granularity
+     */
+    granularity: 'hour' | 'day';
+    /**
+     * Trend
+     */
+    trend: Array<ProfileCuttingBucket>;
+    /**
+     * Data Version
+     */
+    data_version: string;
+    /**
+     * Analysis Enabled
+     */
+    analysis_enabled: boolean;
+    /**
+     * Analysis Unavailable Reason
+     */
+    analysis_unavailable_reason?: string | null;
+    meta: ReportMeta;
+};
+
+/**
+ * ProfileTask
+ */
+export type ProfileTaskWritable = {
+    /**
+     * Last Seen
+     */
+    last_seen: string;
+    /**
+     * Carried
+     */
+    carried: boolean;
+    /**
+     * Lot No
+     */
+    lot_no: string;
+    /**
+     * Task Names
+     */
+    task_names: Array<string>;
+    /**
+     * Ship No
+     */
+    ship_no: string | null;
+    /**
+     * Ship Name
+     */
+    ship_name: string | null;
+    /**
+     * Section No
+     */
+    section_no: string | null;
+    /**
+     * Started At
+     */
+    started_at: string | null;
+    /**
+     * Completed At
+     */
+    completed_at: string | null;
+    /**
+     * Part Count
+     */
+    part_count: number | null;
+    /**
+     * Completed Parts
+     */
+    completed_parts: number | null;
+    /**
+     * Cut Length M
+     */
+    cut_length_m: number | null;
+    /**
+     * Hole Count
+     */
+    hole_count: number | null;
+    /**
+     * Period Parts
+     */
+    period_parts: number;
+    /**
+     * Status
+     */
+    status: 'active' | 'completed' | 'exception';
+    /**
+     * Needs Review
+     */
+    needs_review: boolean;
+};
+
+/**
  * SavedConnectionRequest
  */
 export type SavedConnectionRequestWritable = {
@@ -9849,6 +10405,117 @@ export type WeldingConnectionRequestWritable = {
      * Timezone
      */
     timezone?: string;
+};
+
+/**
+ * WorkshopReportInfo
+ */
+export type WorkshopReportInfoWritable = {
+    /**
+     * Report Id
+     */
+    report_id?: string | null;
+    /**
+     * Report Date
+     */
+    report_date: string;
+    /**
+     * Source Mode
+     */
+    source_mode?: string | null;
+    /**
+     * Scope Machine No
+     */
+    scope_machine_no: string | null;
+    /**
+     * Item Count
+     */
+    item_count: number;
+    /**
+     * Confirmed Count
+     */
+    confirmed_count: number;
+    /**
+     * Generated By Id
+     */
+    generated_by_id?: string | null;
+    /**
+     * Generated By Name
+     */
+    generated_by_name?: string | null;
+    /**
+     * Generated At
+     */
+    generated_at: string | null;
+    /**
+     * Period Start
+     */
+    period_start?: string | null;
+    /**
+     * Period End
+     */
+    period_end?: string | null;
+    /**
+     * Project Count
+     */
+    project_count?: number | null;
+};
+
+/**
+ * WorkshopResult
+ */
+export type WorkshopResultWritable = {
+    /**
+     * Items
+     */
+    items: Array<WorkshopTask>;
+    /**
+     * Total
+     */
+    total: number;
+    /**
+     * Page
+     */
+    page: number;
+    /**
+     * Page Size
+     */
+    page_size: number;
+    meta?: ReportMeta | null;
+    report: WorkshopReportInfoWritable | null;
+    /**
+     * Project Names
+     */
+    project_names: Array<string>;
+    /**
+     * Confirmed Count
+     */
+    confirmed_count: number;
+    /**
+     * Worker Summaries
+     */
+    worker_summaries: Array<WorkerSummary>;
+    /**
+     * Duration Distribution
+     */
+    duration_distribution: Array<DistributionItem>;
+    /**
+     * Status Distribution
+     */
+    status_distribution: Array<DistributionItem>;
+    /**
+     * Top Cut Length Tasks
+     */
+    top_cut_length_tasks: Array<TopCutTask>;
+    /**
+     * Analysis Source Version
+     */
+    analysis_source_version: string;
+    /**
+     * Trend
+     */
+    trend?: Array<WorkshopTrend> | null;
+    current_user?: WorkshopUser | null;
 };
 
 export type AuthStatusApiV1AuthStatusGetData = {
@@ -11441,6 +12108,52 @@ export type ViewAlarmReportApiV1AlarmsReportsReportIdViewGetResponses = {
      */
     200: unknown;
 };
+
+export type AlarmCenterApiV1AlarmCenterGetData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Status
+         */
+        status?: 'open' | 'closed' | null;
+        /**
+         * Severity
+         */
+        severity?: 'warning' | 'high' | 'critical' | null;
+        /**
+         * Incident Page
+         */
+        incident_page?: number;
+        /**
+         * Report Page
+         */
+        report_page?: number;
+        /**
+         * Page Size
+         */
+        page_size?: number;
+    };
+    url: '/api/v1/alarm-center';
+};
+
+export type AlarmCenterApiV1AlarmCenterGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AlarmCenterApiV1AlarmCenterGetError = AlarmCenterApiV1AlarmCenterGetErrors[keyof AlarmCenterApiV1AlarmCenterGetErrors];
+
+export type AlarmCenterApiV1AlarmCenterGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: ApiEnvelopeAlarmCenter;
+};
+
+export type AlarmCenterApiV1AlarmCenterGetResponse = AlarmCenterApiV1AlarmCenterGetResponses[keyof AlarmCenterApiV1AlarmCenterGetResponses];
 
 export type GetReportCacheConfigurationApiV1DatabaseReportCacheGetData = {
     body?: never;

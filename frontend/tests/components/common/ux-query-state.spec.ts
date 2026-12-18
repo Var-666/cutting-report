@@ -23,8 +23,11 @@ const status = { enabled: true, worker_running: true, machine_nos: [] }
 const json = (data: unknown) => Response.json({ success: true, data })
 const failure = (detail: string) => Response.json({ detail }, { status: 500 })
 const alarmStatus = '/api/v1/alarms/status'
-const alarmIncidents = '/api/v1/alarms/incidents/page'
-const alarmReports = '/api/v1/alarms/reports/page'
+const alarmCenter = '/api/v1/alarm-center'
+const centerResponse = (incidents: unknown = { items: [], page: 1, severity_counts: {} },
+  reports: unknown = { items: [], page: 1 }, monitor = status) => json({
+  monitors: [{ device_id: 'Cutter01', name: 'Cutter01', status: monitor }], incidents, reports, latest_model_report: null,
+})
 const leadership = '/api/v1/leadership-report'
 const energy = '/api/v1/energy-report/month'
 const files = '/api/v1/cutting/files'
@@ -45,8 +48,7 @@ beforeEach(() => {
     if (override) return override(url.searchParams)
     if (url.pathname === '/api/v1/configuration/alarm-reports') return json({ enabled: true })
     if (url.pathname === alarmStatus) return json(status)
-    if (url.pathname === alarmIncidents) return json({ items: [], page: 1, severity_counts: {} })
-    if (url.pathname === alarmReports) return json({ items: [], page: 1 })
+    if (url.pathname === alarmCenter) return centerResponse()
     if (url.pathname === energy) return json({ summary: {} })
     if (['/api/v1/alarms/incidents', '/api/v1/alarms/reports'].includes(url.pathname)) return json([])
     if (url.pathname.endsWith('/cancel') && options?.method === 'POST') return json({})
@@ -118,14 +120,17 @@ function mountAlarm() {
 
 test('alarm pagination commits new pages only after success and retains results on failure', async () => {
   let fail = false
-  overrides.set(alarmIncidents, query => {
-    const page = Number(query.get('page'))
+  overrides.set(alarmCenter, query => {
+    const page = Number(query.get('incident_page'))
     if (fail) return failure('监控数据暂不可用')
-    return json({ items: [{ incident_id: `i${page}`, alarm_desc: `告警第${page}页`, status: 'open', severity: 'warning' }], page, total: 30, page_count: 3, severity_counts: {} })
-  })
-  overrides.set(alarmReports, query => {
-    const page = Number(query.get('page'))
-    return json({ items: [{ report_id: `r${page}`, pdf_filename: `告警文件第${page}页.pdf`, incident_ids: [], status: 'completed' }], page, total: 20, page_count: 2 })
+    const report = Number(query.get('report_page'))
+    return centerResponse({
+      items: [{ incident_id: `i${page}`, alarm_desc: `告警第${page}页`, status: 'open', severity: 'warning' }],
+      page, total: 30, page_count: 3, severity_counts: {},
+    }, {
+      items: [{ report_id: `r${report}`, pdf_filename: `告警文件第${report}页.pdf`, incident_ids: [], status: 'completed' }],
+      page: report, total: 20, page_count: 2,
+    })
   })
   const wrapper = mountAlarm()
   await flushPromises()
@@ -149,8 +154,23 @@ test('alarm pagination commits new pages only after success and retains results 
   expect(wrapper.find('[role="alert"]').exists()).toBe(false)
 })
 
+test('a failed open-only filter never shows closed rows as current alarms', async () => {
+  overrides.set(alarmCenter, query => query.get('status') === 'open' ? failure('告警读取失败') : centerResponse({
+    items: [{ incident_id: 'closed', alarm_desc: '已恢复告警', status: 'closed', severity: 'warning' }],
+    page: 1, total: 1, page_count: 1, severity_counts: {},
+  }))
+  const wrapper = mountAlarm()
+  await flushPromises()
+  expect(wrapper.findAll('.alarm-name')).toHaveLength(1)
+  await wrapper.get('.alarm-status-filter').trigger('click')
+  await flushPromises()
+  expect(wrapper.get('.alarm-status-filter').attributes('aria-pressed')).toBe('true')
+  expect(wrapper.findAll('.alarm-name')).toHaveLength(0)
+  expect(wrapper.get('[role="alert"]').text()).toContain('告警读取失败')
+})
+
 test('an initial alarm failure shows unknown states and retry shows a successful empty result', async () => {
-  overrides.set(alarmStatus, vi.fn<() => Response>().mockReturnValueOnce(failure('监控源离线')).mockImplementation(() => json(status)))
+  overrides.set(alarmCenter, vi.fn<() => Response>().mockReturnValueOnce(failure('监控源离线')).mockImplementation(() => centerResponse()))
   const wrapper = mountAlarm()
   await flushPromises()
   expect(wrapper.text()).toContain('状态未知')
@@ -167,7 +187,7 @@ test('an initial alarm failure shows unknown states and retry shows a successful
 })
 
 test('an empty alarm list preserves the disabled monitoring status', async () => {
-  overrides.set(alarmStatus, () => json({ enabled: false, worker_running: false, machine_nos: [] }))
+  overrides.set(alarmCenter, () => centerResponse(undefined, undefined, { enabled: false, worker_running: false, machine_nos: [] }))
   const wrapper = mountAlarm()
   await flushPromises()
   expect(wrapper.text()).toContain('未启用')
@@ -178,7 +198,7 @@ test('an empty alarm list preserves the disabled monitoring status', async () =>
 
 test('home overview retries only the failed data and clears its error after recovery', async () => {
   overrides.set(leadership, vi.fn<() => Response>().mockReturnValueOnce(failure('生产源离线')).mockImplementation(() =>
-    json({ current_month_total: { task_count: 7 }, snapshot: {}, daily_records: [] })))
+    json({ current_month_total: { task_count: 7 }, active_day_count: 1, comparison_metrics: {}, snapshot: {}, daily_records: [] })))
   const pinia = createPinia()
   useAppStore(pinia).reducedMotion = true
   const wrapper = mount(AdminHomeView, { global: { plugins: [pinia], stubs: { RouterLink: true } } })
@@ -196,10 +216,10 @@ test('home overview retries only the failed data and clears its error after reco
 })
 
 test('the open incident filter queries the full server scope and returns to page one', async () => {
-  overrides.set(alarmIncidents, query => {
+  overrides.set(alarmCenter, query => {
     const status = query.get('status') ?? ''
-    const page = Number(query.get('page'))
-    return json({
+    const page = Number(query.get('incident_page'))
+    return centerResponse({
       items: [{
         incident_id: `${status}-${page}`, alarm_desc: status === 'open' ? '整线未关闭事件' : `常规查询第${page}页`,
         status: status || 'closed', severity: 'critical',
@@ -218,7 +238,7 @@ test('the open incident filter queries the full server scope and returns to page
   await toggle.trigger('click')
   await flushPromises()
   expect(toggle.attributes('aria-pressed')).toBe('true')
-  expect(reads(alarmIncidents).map(({ url }) => [url.searchParams.get('status'), url.searchParams.get('page')]))
+  expect(reads(alarmCenter).map(({ url }) => [url.searchParams.get('status'), url.searchParams.get('incident_page')]))
     .toEqual([[null, '1'], [null, '2'], ['open', '1']])
   expect(wrapper.text()).toContain('整线未关闭事件')
   expect(wrapper.text()).not.toContain('常规查询第2页')
@@ -229,25 +249,25 @@ test('alarm polling waits for its current result and aborts the batch on leaving
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
   try {
     const pending = deferred<Response>()
-    overrides.set(alarmStatus, vi.fn<() => Response | Promise<Response>>()
-      .mockReturnValueOnce(json(status)).mockReturnValueOnce(pending.promise))
+    overrides.set(alarmCenter, vi.fn<() => Response | Promise<Response>>()
+      .mockReturnValueOnce(centerResponse()).mockReturnValueOnce(pending.promise))
     const wrapper = mountAlarm()
     await flushPromises()
-    expect(reads(alarmStatus)).toHaveLength(1)
+    expect(reads(alarmCenter)).toHaveLength(1)
     await vi.advanceTimersByTimeAsync(60_000)
-    expect(reads(alarmStatus)).toHaveLength(2)
-    const { signal } = reads(alarmStatus)[1]
+    expect(reads(alarmCenter)).toHaveLength(2)
+    const { signal } = reads(alarmCenter)[1]
     const busy = wrapper.get<HTMLButtonElement>('button[aria-busy="true"]')
     expect(busy.element.disabled).toBe(true)
     await busy.trigger('click')
     await vi.advanceTimersByTimeAsync(120_000)
-    expect(reads(alarmStatus)).toHaveLength(2)
+    expect(reads(alarmCenter)).toHaveLength(2)
     wrapper.unmount()
     expect(signal?.aborted).toBe(true)
-    pending.resolve(json(status))
+    pending.resolve(centerResponse())
     await flushPromises()
     await vi.advanceTimersByTimeAsync(120_000)
-    expect(reads(alarmStatus)).toHaveLength(2)
+    expect(reads(alarmCenter)).toHaveLength(2)
   } finally {
     vi.useRealTimers()
   }

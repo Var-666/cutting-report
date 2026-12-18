@@ -4,14 +4,10 @@ from __future__ import annotations
 import hashlib
 import json
 import statistics
-from collections.abc import Sequence
 from decimal import Decimal
-from typing import TypeVar
 
-from app.models.domain import EquipmentRecord, SummaryBaseRecord, WorkshopRecord, to_primitive
-
-
-TaskRecord = TypeVar("TaskRecord", bound=EquipmentRecord | SummaryBaseRecord | WorkshopRecord)
+from app.models.domain import EquipmentRecord, WorkshopRecord, to_primitive
+from app.modules.reports.closing_comparison import complete_sum, production_changes, signed_change
 
 
 PLAIN_LANGUAGE_TERMS = (
@@ -32,27 +28,24 @@ def _plain_language(value: str) -> str:
     return value
 
 
-def _duration(value: Decimal | int | float) -> str:
-    seconds = max(0, int(round(float(value or 0))))
+def _duration(value: Decimal | int | float | None) -> str:
+    if value is None:
+        return "缺失"
+    seconds = max(0, int(round(float(value))))
     hours, remainder = divmod(seconds, 3600)
     minutes, seconds = divmod(remainder, 60)
     return f"{hours:02d}:{minutes:02d}:{seconds:02d}"
 
 
-def _number(value: Decimal | int | float, digits: int = 1) -> str:
-    return f"{float(value or 0):,.{digits}f}"
-
-
-def _change(current: Decimal | int | float | None, previous: Decimal | int | float | None) -> float | None:
-    previous_value = float(previous or 0)
-    if previous_value == 0:
-        return None
-    return (float(current or 0) - previous_value) / previous_value * 100
+def _number(value: Decimal | int | float | None, digits: int = 1) -> str:
+    return "缺失" if value is None else f"{float(value):,.{digits}f}"
 
 
 def _change_label(value: float | None) -> str:
     if value is None:
         return "无法比较"
+    if 0 < abs(value) < 0.1:
+        return "上升不足 0.1%" if value > 0 else "下降不足 0.1%"
     if value > 0:
         return f"上升 {value:.1f}%"
     if value < 0:
@@ -60,29 +53,14 @@ def _change_label(value: float | None) -> str:
     return "持平 0.0%"
 
 
-def task_period_totals(records: Sequence[WorkshopRecord | EquipmentRecord]) -> dict:
-    """A missing measurement must not look like a drop in output."""
-    return {
-        "task_count": len(records),
-        "cut_length_m": sum((r.cut_length for r in records if r.cut_length is not None), Decimal(0)),
-        "work_time_seconds": sum((r.work_time for r in records if r.work_time is not None), Decimal(0)),
-        "missing_length": sum(r.cut_length is None for r in records),
-        "missing_time": sum(r.work_time is None for r in records),
-    }
-
-
 def task_comparisons(current: dict, previous: dict | None) -> dict:
-    changes = {}
-    for key, field, missing in (
-        ("task_change_percent", "task_count", ""),
-        ("cut_length_change_percent", "cut_length_m", "missing_length"),
-        ("work_time_change_percent", "work_time_seconds", "missing_time"),
-    ):
-        change = (_change(current[field], previous[field])
-                  if previous and previous[field] > 0 and current[field] >= 0
-                  and not current.get(missing) and not previous.get(missing) else None)
-        changes[key] = round(change, 1) if change is not None else None
-    return dict(current=to_primitive(current), previous=to_primitive(previous), **changes)
+    changes = production_changes(current, previous)
+    return {
+        "current": current, "previous": previous,
+        "task_change_percent": changes["task_count"],
+        "cut_length_change_percent": changes["cut_length_m"],
+        "work_time_change_percent": changes["work_time_seconds"],
+    }
 
 
 def _production_value(key: str, value: Decimal | int | float) -> str:
@@ -93,21 +71,25 @@ def _production_value(key: str, value: Decimal | int | float) -> str:
     return f"{_number(value)} 米"
 
 
-def production_comparison(current: dict, previous: dict | None, *, ongoing: bool) -> str:
-    """Use the report's own precision, including when deciding whether values differ."""
+def production_comparison(comparison: dict, *, has_previous: bool, ongoing: bool) -> str:
+    current = comparison["current"]
+    previous = comparison["previous"] if has_previous else None
     if not current["task_count"]:
         return ""
     lines = []
-    for key, label, missing in (
-        ("task_count", "任务量", ""),
-        ("cut_length_m", "切割长度", "missing_length"),
-        ("work_time_seconds", "切割时长", "missing_time"),
+    for key, label, missing, rate_key in (
+        ("task_count", "任务量", "", "task_change_percent"),
+        ("cut_length_m", "切割长度", "missing_length", "cut_length_change_percent"),
+        ("work_time_seconds", "切割时长", "missing_time", "work_time_change_percent"),
     ):
         value = current[key]
         if current.get(missing):
             lines.append(f"本期有 {current[missing]} 项任务缺少{label}，不比较{label}。")
             continue
-        if value < 0:
+        if value is None:
+            lines.append(f"本期{label}数据不完整，无法比较。")
+            continue
+        if key == "work_time_seconds" and value < 0:
             lines.append(f"本期{label}合计为负，无法比较。")
             continue
         shown = _production_value(key, value)
@@ -116,23 +98,27 @@ def production_comparison(current: dict, previous: dict | None, *, ongoing: bool
             lines.append(prefix + "。")
         elif previous.get(missing):
             lines.append(f"{prefix}，上期有 {previous[missing]} 项任务缺少记录。")
-        elif previous[key] < 0:
+        elif previous[key] is None:
+            lines.append(f"{prefix}，上期数据不完整，无法比较。")
+        elif key == "work_time_seconds" and previous[key] < 0:
             lines.append(f"{prefix}，上期合计为负，无法比较。")
         else:
             baseline = previous[key]
             prior = _production_value(key, baseline)
             if ongoing:
                 lines.append(f"{prefix}，上个完整周期 {prior}。")
-            elif shown == prior:
+            elif value == baseline:
                 lines.append(f"两期{label}均为 {prior}。")
-            elif (change := _change(value, baseline)) is None:
+            elif (change := comparison[rate_key]) is None:
                 lines.append(f"{prefix}，上期 {prior}。")
             else:
                 direction = "增至" if change > 0 else "降至"
                 if key == "work_time_seconds":
                     direction = "延长至" if change > 0 else "缩短至"
-                rate = f"{change:+.1f}%" if round(change, 1) else "变化不足 0.1%"
-                lines.append(f"{label}由 {prior} {direction} {shown}（{rate}）。")
+                if shown == prior:
+                    lines.append(f"{prefix}，比上期{_change_label(change)}。")
+                else:
+                    lines.append(f"{label}由 {prior} {direction} {shown}（{signed_change(change)}）。")
     if previous and not previous["task_count"]:
         lines.append("上期无任务记录，无法计算变化率。")
     return "\n".join(lines)
@@ -174,35 +160,28 @@ def generate_data_version(context: dict) -> str:
 
 
 def _project_distribution(records: list[WorkshopRecord] | list[EquipmentRecord]) -> list[dict]:
-    buckets: dict[str, dict[str, Decimal | int]] = {}
+    buckets: dict[str, list[WorkshopRecord | EquipmentRecord]] = {}
     for row in records:
         name = row.project_code or row.ship_no or "未标注工程"
-        bucket = buckets.setdefault(
-            name, {"task_count": 0, "cut_length": Decimal("0"), "work_time": Decimal("0")}
-        )
-        bucket["task_count"] = int(bucket["task_count"]) + 1
-        bucket["cut_length"] = Decimal(bucket["cut_length"]) + (row.cut_length or Decimal("0"))
-        bucket["work_time"] = Decimal(bucket["work_time"]) + (row.work_time or Decimal("0"))
+        buckets.setdefault(name, []).append(row)
     return [
         {
             "project_name": name,
-            "task_count": int(values["task_count"]),
-            "cut_length": float(values["cut_length"]),
-            "work_time": float(values["work_time"]),
+            "task_count": len(rows),
+            "cut_length": to_primitive(complete_sum((row.cut_length for row in rows), Decimal(0))),
+            "work_time": to_primitive(complete_sum((row.work_time for row in rows), Decimal(0))),
         }
-        for name, values in sorted(
-            buckets.items(), key=lambda item: (-int(item[1]["task_count"]), item[0])
-        )
+        for name, rows in sorted(buckets.items(), key=lambda item: (-len(item[1]), item[0]))
     ]
 
 
 def _work_time_outliers(
     records: list[WorkshopRecord] | list[EquipmentRecord],
 ) -> list[dict]:
-    valid = [row for row in records if row.work_time is not None and row.work_time > 0]
+    valid = [(float(row.work_time), row) for row in records if row.work_time is not None and row.work_time > 0]
     if len(valid) < 4:
         return []
-    values = [float(row.work_time or 0) for row in valid]
+    values = [seconds for seconds, _ in valid]
     q1, _, q3 = statistics.quantiles(values, n=4, method="inclusive")
     threshold = q3 + 1.5 * (q3 - q1)
     if threshold <= q3:
@@ -212,30 +191,9 @@ def _work_time_outliers(
             "task_id": row.task_id,
             "program_no": row.program_no if isinstance(row, WorkshopRecord) else None,
             "project_name": row.project_code or row.ship_no or "未标注工程",
-            "work_time": float(row.work_time or 0),
+            "work_time": seconds,
             "threshold": round(threshold, 1),
         }
-        for row in sorted(valid, key=lambda item: item.work_time or 0, reverse=True)
-        if float(row.work_time or 0) > threshold
+        for seconds, row in sorted(valid, key=lambda item: item[0], reverse=True)
+        if seconds > threshold
     ]
-
-
-def task_quality_issues(records: Sequence[TaskRecord]) -> list[tuple[TaskRecord, list[str]]]:
-    issues = []
-    for row in records:
-        cut, work = row.cut_length, row.work_time
-        groove = None if isinstance(row, EquipmentRecord) else row.groove_length
-        reasons = []
-        if any(value is not None and value < 0 for value in (cut, groove, work)):
-            reasons.append('长度或用时为负数')
-        if work is not None and work > 0 and cut == 0 and not groove:
-            reasons.append('有用时但切割长度为零')
-        if work is not None and work > 0 and cut is None:
-            reasons.append('有用时但切割长度缺失')
-        if (cut is not None and cut > 0 or groove is not None and groove > 0) and (work is None or work <= 0):
-            reasons.append('有长度但用时缺失或非正')
-        if work is not None and 0 < work < 60:
-            reasons.append('用时不足一分钟，需核对是否试切或短作业')
-        if reasons:
-            issues.append((row, reasons))
-    return issues

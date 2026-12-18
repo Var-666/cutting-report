@@ -188,7 +188,7 @@ class ChartService:
             if monthly:
                 metric = _line("完成任务", [row.task_count for row in rows], CHART_ORANGE)
             else:
-                metric = _line("切割工时", [round(row.work_time_seconds / 3600, 1) for row in rows], _CUT_DURATION_COLOR)
+                metric = _line("切割工时", [round(row.work_time_seconds / 3600, 1) if row.work_time_seconds is not None else None for row in rows], _CUT_DURATION_COLOR)
             date_format = "%Y-%m" if monthly else "%m-%d"
             return self._chart(
                 chart_type, grid={"left": 62, "right": 70, "bottom": 36, "top": 36},

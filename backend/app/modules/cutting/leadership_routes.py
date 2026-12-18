@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
 
+from app.modules.cutting.leadership import leadership_metrics
 from app.core.report_deadline import ReportOperationTimeout
 from app.core.sql_capacity import SqlCapacityError
 from app.api.workloads import query_requests
@@ -58,11 +59,12 @@ def _result_with_refresh_state(device: DeviceRuntime, report_month: date, result
     )
 
 
-def _with_analysis_source_version(data: dict) -> dict:
+def _leadership_response(data: dict) -> dict:
     data["analysis_source_version"] = leadership_analysis_source_version(data)
     data["analysis_summary_source_version"] = analysis_table_source_version(
         data.get("monthly_records") or []
     )
+    data.update(leadership_metrics(data))
     return data
 
 
@@ -92,7 +94,7 @@ def get_leadership_report(
             data.update(period_start=selected_start.isoformat(), period_end=selected_end.isoformat(),
                         aggregation='day' if (selected_end - selected_start).days < 90 else 'month')
         data['snapshot'].update(stale=data['meta']['report_data']['stale'], refreshing=data['meta']['report_data']['refreshing'])
-        return {'success': True, 'data': _with_analysis_source_version(data), 'request_id': request.state.request_id}
+        return {'success': True, 'data': _leadership_response(data), 'request_id': request.state.request_id}
     try:
         if start_date is not None or end_date is not None:
             selected_start = start_date or end_date
@@ -101,7 +103,7 @@ def get_leadership_report(
             result = device_state(request).range_report_service.leadership_with_comparison(
                 selected_start, selected_end
             )
-            data = _with_analysis_source_version(to_primitive(result))
+            data = _leadership_response(to_primitive(result))
             data.update(
                 {
                     "period_start": selected_start.isoformat(),
@@ -139,7 +141,7 @@ def get_leadership_report(
         raise HTTPException(status_code=500, detail="领导报表查询失败。") from exc
     return {
         "success": True,
-        "data": _with_analysis_source_version(to_primitive(result)),
+        "data": _leadership_response(to_primitive(result)),
         "request_id": request.state.request_id,
     }
 
@@ -152,7 +154,7 @@ def refresh_leadership_report(
     data = statistics_page(request, 'leadership', {'report_month': _parse_month(payload.report_month, request_settings(request).timezone)}, refresh=True)
     if data is not None:
         data['snapshot'].update(stale=data['meta']['report_data']['stale'], refreshing=data['meta']['report_data']['refreshing'])
-        return {'success': True, 'data': _with_analysis_source_version(data), 'request_id': request.state.request_id}
+        return {'success': True, 'data': _leadership_response(data), 'request_id': request.state.request_id}
     try:
         month_start = _parse_month(payload.report_month, request_settings(request).timezone)
         device = device_state(request)
@@ -172,6 +174,6 @@ def refresh_leadership_report(
         raise HTTPException(status_code=500, detail="领导报表刷新失败。") from exc
     return {
         "success": True,
-        "data": _with_analysis_source_version(to_primitive(result)),
+        "data": _leadership_response(to_primitive(result)),
         "request_id": request.state.request_id,
     }

@@ -5,6 +5,7 @@ from threading import Event, Lock
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 import httpx
+from app.modules.cutting.equipment import summarize_equipment
 from app.core.process_lock import FileLock
 from app.config import Settings
 from app.database.llm_usage import LlmUsageRepository
@@ -105,7 +106,7 @@ def test_unchanged_overlapping_periodic_rounds_each_send_http_and_record_usage(s
             SimpleNamespace(fetch_equipment_data=lambda *a: SimpleNamespace(records=[])),
             SimpleNamespace(workshop_records=lambda *a: (None, [])),
             SimpleNamespace(filter_task_records=lambda rows: rows, get_monthly_range=lambda *a: {"rows": []}), analysis)
-        args = (TODAY,) if report_type == "workshop" else (TODAY, [], {"summary": {}, "units": {}, "records": []})
+        args = (TODAY,) if report_type == "workshop" else (TODAY, {"records": [], "summary": summarize_equipment([]), "units": {}, "energy_notice": ""})
         schedule = lambda: worker._schedule_analysis(report_type, args)
     worker.analysis_thread.start()
     try:
@@ -202,7 +203,7 @@ def test_current_reports_force_model_analysis_each_round_without_a_browser(daily
             calls.append(("task_energy", selected, force))
             return {
                 "report_date": selected.isoformat(), "records": [],
-                "summary": {} if daily_failure else {"energy_data_mode": "unavailable"}, "units": {},
+                "summary": summarize_equipment([]), "units": {}, "energy_notice": "",
             }
 
         def get_day(self, selected, *, force=False):

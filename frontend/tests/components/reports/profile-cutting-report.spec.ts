@@ -92,7 +92,7 @@ test('queries the selected device and date, pages through lots, and keeps the la
         ship_name: '样例船', ship_no: 'H-01', section_no: page === 1 ? 'B02' : null,
         started_at: `${query.get('start')}T07:50:00`, completed_at: `${query.get('start')}T08:00:00`,
         last_seen: '2026-12-01T08:00:00', carried: page === 2,
-        part_count: 4, completed_parts: 2, period_parts: 1, status: query.get('task_status') || 'active', cut_length_m: 1.5, hole_count: 0, needs_review: true }] : [],
+        part_count: 4, completed_parts: 2, remaining_parts: 2, completion_percent: 50, period_parts: 1, status: query.get('task_status') || 'active', cut_length_m: 1.5, hole_count: 0, needs_review: true }] : [],
     } })
   })
   const router = createRouter({ history: createMemoryHistory(),

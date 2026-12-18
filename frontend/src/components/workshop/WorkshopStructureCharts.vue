@@ -18,6 +18,7 @@ import { useReportChartTheme } from '@/composables/useReportChartTheme.ts'
 use([BarChart, PieChart, GridComponent, TooltipComponent, CanvasRenderer])
 
 const props = defineProps({
+  total: { type: Number, required: true },
   durationDistribution: { type: Array as PropType<DistributionItem[]>, default: () => [] },
   statusDistribution: { type: Array as PropType<DistributionItem[]>, default: () => [] },
   topCutLengthTasks: { type: Array as PropType<TopCutTask[]>, default: () => [] },
@@ -32,10 +33,8 @@ const durationColors = computed(() => [chartTheme.colors.value.primary, chartThe
 const statusColors = computed<Record<string, string>>(() => ({ confirmed: chartTheme.colors.value.secondary, pending: chartTheme.colors.value.accent }))
 const durationItems = computed(() => props.durationDistribution.filter((item) => Number(item.count) > 0))
 const statusItems = computed(() => props.statusDistribution)
-const topItems = computed(() => props.topCutLengthTasks.filter((item) => Number(item.cut_length_m) > 0).slice(0, 5))
-const durationTotal = computed(() => durationItems.value.reduce((sum, item) => sum + Number(item.count), 0))
-const statusTotal = computed(() => statusItems.value.reduce((sum, item) => sum + Number(item.count), 0))
-const hasData = computed(() => durationTotal.value > 0 || statusTotal.value > 0 || topItems.value.length > 0)
+const topItems = computed(() => props.topCutLengthTasks)
+const hasData = computed(() => props.total > 0)
 let durationChart: ECharts | null = null
 let topChart: ECharts | null = null
 const { startResizeListening, stopResizeListening } = useReportChartResize(
@@ -166,25 +165,25 @@ onBeforeUnmount(() => {
     <div v-else-if="!hasData" class="workshop-structure__state">当前筛选范围暂无可统计任务</div>
     <div v-else class="workshop-structure__grid">
       <article>
-        <header><div><AppIcon name="clock" :size="17" tone="current" /><h3>任务时长分布</h3></div><span>{{ durationTotal }} 项</span></header>
+        <header><div><AppIcon name="clock" :size="17" tone="current" /><h3>任务时长分布</h3></div><span>{{ total }} 项</span></header>
         <div class="duration-visual">
           <div class="duration-donut">
-            <div ref="durationElement" class="duration-chart" role="img" :aria-label="`任务时长分布，共 ${durationTotal} 项任务`"></div>
-            <p><strong>{{ durationTotal }}</strong><span>总任务数</span></p>
+            <div ref="durationElement" class="duration-chart" role="img" :aria-label="`任务时长分布，共 ${total} 项任务`"></div>
+            <p><strong>{{ total }}</strong><span>总任务数</span></p>
           </div>
           <ul aria-label="任务时长分布明细">
-            <li v-for="(item, index) in durationItems" :key="item.key"><i :style="{ background: durationColors[index] }"></i><span>{{ item.label }}</span><strong>{{ item.count }}</strong><small>{{ percent(item.count, durationTotal) }}</small></li>
+            <li v-for="(item, index) in durationItems" :key="item.key"><i :style="{ background: durationColors[index] }"></i><span>{{ item.label }}</span><strong>{{ item.count }}</strong><small>{{ percent(item.count, total) }}</small></li>
           </ul>
         </div>
       </article>
       <article>
-        <header><div><AppIcon name="activity" :size="17" tone="current" /><h3>任务确认状态</h3></div><span>{{ statusTotal }} 项</span></header>
-        <div v-if="statusTotal" class="status-visual">
+        <header><div><AppIcon name="activity" :size="17" tone="current" /><h3>任务确认状态</h3></div><span>{{ total }} 项</span></header>
+        <div v-if="total" class="status-visual">
           <div class="status-progress" role="img" :aria-label="`任务确认状态：${statusItems.map((item) => `${item.label} ${item.count} 项`).join('，')}`">
-            <span v-for="item in statusItems" :key="item.key" :style="{ width: percent(item.count, statusTotal), background: statusColors[item.key] || chartTheme.vars.value.primaryColor }"></span>
+            <span v-for="item in statusItems" :key="item.key" :style="{ width: percent(item.count, total), background: statusColors[item.key] || chartTheme.vars.value.primaryColor }"></span>
           </div>
           <ul aria-label="任务确认状态明细">
-            <li v-for="item in statusItems" :key="item.key"><i :style="{ background: statusColors[item.key] || chartTheme.vars.value.primaryColor }"></i><span>{{ item.label }}</span><strong>{{ item.count }} 项</strong><small>{{ percent(item.count, statusTotal) }}</small></li>
+            <li v-for="item in statusItems" :key="item.key"><i :style="{ background: statusColors[item.key] || chartTheme.vars.value.primaryColor }"></i><span>{{ item.label }}</span><strong>{{ item.count }} 项</strong><small>{{ percent(item.count, total) }}</small></li>
           </ul>
         </div>
         <div v-else class="chart-empty">暂无确认状态数据</div>

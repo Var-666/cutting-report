@@ -122,11 +122,6 @@ const metrics = computed(() => {
   ]
 })
 
-function remaining(row: ProfileTask) {
-  if (row.part_count === null || row.completed_parts === null || row.completed_parts > row.part_count) return null
-  return row.part_count - row.completed_parts
-}
-
 const columns: DataTableBaseColumn<ProfileTask>[] = [
   { key: 'ship_name', title: '船名', render: row => row.ship_name ?? '—' },
   { key: 'ship_no', title: '船号', render: row => row.ship_no ?? '—' },
@@ -139,11 +134,9 @@ const columns: DataTableBaseColumn<ProfileTask>[] = [
   { key: 'period_parts', title: '本期完工', align: 'right', render: row => row.period_parts },
   { key: 'part_count', title: '总件数', align: 'right', render: row => row.part_count ?? '—' },
   { key: 'completed_parts', title: '累计完工', align: 'right', render: row => row.completed_parts ?? '—' },
-  { key: 'remaining', title: '剩余件数', align: 'right', render: row => remaining(row) ?? '—' },
-  { key: 'progress', title: '完成率', align: 'right', render: row => {
-    const left = remaining(row)
-    return left === null || !row.part_count ? '—' : `${((1 - left / row.part_count) * 100).toFixed(1)}%`
-  } },
+  { key: 'remaining', title: '剩余件数', align: 'right', render: row => row.remaining_parts ?? '—' },
+  { key: 'progress', title: '完成率', align: 'right', render: row =>
+    row.completion_percent == null ? '—' : `${row.completion_percent.toFixed(1)}%` },
   { key: 'last_seen', title: '最近任务记录', render: row => formatChineseDateTime(row.last_seen) },
   { key: 'started_at', title: '开始时间（北京时间）', render: row => formatChineseDateTime(row.started_at, '—') },
   { key: 'completed_at', title: '结束时间（北京时间）', render: row => formatChineseDateTime(row.completed_at, '—') },

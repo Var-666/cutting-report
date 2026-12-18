@@ -67,7 +67,7 @@ def capture_shift_reading(service: WeldingService, stamp: datetime, *, closing: 
         except ValueError:
             continue
         if updated.date() == day and updated <= local and seconds is not None and 0 <= seconds <= 86400:
-            counters[str(device)] = {'seconds': seconds, 'updated_at': updated.isoformat()}
+            counters[str(device)] = {'seconds': float(seconds), 'updated_at': updated.isoformat()}
     payload = {'counters': counters, 'captured_at': observed.isoformat()}
     persisted_at = observed.astimezone(timezone.utc)
     snapshots.repository.save(ReportSnapshot(key, payload, fingerprint(payload), local, persisted_at,

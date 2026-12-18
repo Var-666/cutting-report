@@ -42,6 +42,10 @@ class SummaryBaseRecord:
     production_date: date | None = None
 
 
+def confirmation_rate(confirmed: int, total: int) -> float | None:
+    return round(confirmed / total * 100, 1) if total else None
+
+
 @dataclass(slots=True)
 class WorkshopRecord:
     task_id: str
@@ -104,9 +108,9 @@ class QueryBundle:
 class LeadershipPeriodRecord:
     period_start: date
     task_count: int
-    cut_length_m: Decimal
-    groove_length_m: Decimal
-    work_time_seconds: int
+    cut_length_m: Decimal | None
+    groove_length_m: Decimal | None
+    work_time_seconds: int | None
     remark: str | None = None
 
 
@@ -114,8 +118,8 @@ class LeadershipPeriodRecord:
 class ProjectDistributionRecord:
     project_name: str
     task_count: int
-    cut_length_m: Decimal
-    work_time_seconds: int
+    cut_length_m: Decimal | None
+    work_time_seconds: int | None
 
 
 @dataclass(slots=True)
@@ -149,9 +153,9 @@ class LeadershipReportResult:
 @dataclass(slots=True)
 class SummaryMetrics:
     task_count: int = 0
-    total_cut_length: Decimal = Decimal("0")
-    total_groove_length: Decimal = Decimal("0")
-    total_work_time: Decimal = Decimal("0")
+    total_cut_length: Decimal | None = Decimal("0")
+    total_groove_length: Decimal | None = Decimal("0")
+    total_work_time: Decimal | None = Decimal("0")
     avg_cut_length: Decimal | None = None
     avg_groove_length: Decimal | None = None
     avg_work_time: Decimal | None = None

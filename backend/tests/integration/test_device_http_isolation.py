@@ -77,7 +77,7 @@ def test_device_api_validates_selection_and_scopes_exports(database, tmp_path, d
                              generated_at=STAMP, system_version='test')
         metadata.update_status(report_id, 'completed', '报告生成成功')
         serialized = client.get(created.json()['data']['status_url']).json()['data']
-        alarm_url = alarms_api._device_url(request_for(app, params={'device_id': device_id}), '/api/v1/alarms/reports/a1/view')
+        alarm_url = alarms_api._device_url(device_id, '/api/v1/alarms/reports/a1/view')
         for url in (serialized['view_url'], serialized['download_url'], alarm_url):
             resolved_device = parse_qs(urlsplit(url).query)['device_id'][0]
             assert resolved_device == device_id, 'report links must resolve to their owner under either default'

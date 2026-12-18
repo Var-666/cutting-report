@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, computed_field, model_validator
 
 from app.models.contracts import Page
 from app.models.report_data import ReportMeta
@@ -71,6 +71,20 @@ class ProfileTask(BaseModel):
     period_parts: int
     status: TaskStatus
     needs_review: bool
+
+    @computed_field
+    @property
+    def remaining_parts(self) -> int | None:
+        if self.part_count is None or self.completed_parts is None:
+            return None
+        return self.part_count - self.completed_parts
+
+    @computed_field
+    @property
+    def completion_percent(self) -> float | None:
+        if not self.part_count or self.completed_parts is None:
+            return None
+        return self.completed_parts / self.part_count * 100
 
 
 class ProfileCuttingSummary(BaseModel):

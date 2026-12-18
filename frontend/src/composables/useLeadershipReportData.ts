@@ -2,6 +2,7 @@ import type { Ref } from 'vue'
 import type { LeadershipPeriodRecord, LeadershipReport } from '../types/reports'
 import { computed } from 'vue'
 import { formatDuration } from '../utils/dateDisplay'
+import { comparisonChange } from '../utils/comparisonMetrics'
 
 type LeadershipTrendRecord = Pick<LeadershipPeriodRecord, 'period_start'> & {
   [Metric in 'task_count' | 'cut_length_m' | 'groove_length_m' | 'work_time_seconds']: number | null
@@ -42,7 +43,6 @@ export function useLeadershipReportData({ report, monthlyReport, appliedPeriodSt
   }
   const total = computed(() => visibleTotal(report.value, 'current_month_total'))
   const monthlyTotal = computed(() => visibleTotal(monthlyReport.value, 'twelve_month_total'))
-  const comparisonTotal = computed(() => report.value?.comparison_total || null)
 
   function roundNumber(value: unknown, digits = 1) {
     if (value == null || value === '' || !Number.isFinite(Number(value))) return null
@@ -55,20 +55,11 @@ export function useLeadershipReportData({ report, monthlyReport, appliedPeriodSt
     return value == null || !Number.isFinite(Number(value)) ? '--' : lengthFormat.format(Number(value))
   }
 
-  function changeRate(current: unknown, previous: unknown) {
-    if ([current, previous].some(value => value == null || value === '' || !Number.isFinite(Number(value)))) return null
-    const currentValue = Number(current)
-    const previousValue = Number(previous)
-    if (!previousValue) return null
-    const percent = ((currentValue - previousValue) / Math.abs(previousValue)) * 100
-    const rate = Math.round(percent)
-    return { significant: Math.abs(percent) >= 20, value: Math.abs(rate), direction: rate > 0 ? 'up' : rate < 0 ? 'down' : 'flat' }
-  }
   const metricChanges = computed(() => ({
-    taskCount: changeRate(total.value.task_count, comparisonTotal.value?.task_count),
-    cutLength: changeRate(total.value.cut_length_m, comparisonTotal.value?.cut_length_m),
-    grooveLength: changeRate(total.value.groove_length_m, comparisonTotal.value?.groove_length_m),
-    workTime: changeRate(total.value.work_time_seconds, comparisonTotal.value?.work_time_seconds),
+    taskCount: comparisonChange(report.value?.comparison_metrics.task_count),
+    cutLength: comparisonChange(report.value?.comparison_metrics.cut_length_m),
+    grooveLength: comparisonChange(report.value?.comparison_metrics.groove_length_m),
+    workTime: comparisonChange(report.value?.comparison_metrics.work_time_seconds),
   }))
 
   const comparisonLabel = computed(() => defaultMonthlyView.value ? '较上月' : '较对比区间')

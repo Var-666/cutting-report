@@ -6,7 +6,7 @@ from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 from app.config import Settings
-from app.models.domain import AnalysisResult, ReportFilter
+from app.models.domain import AnalysisResult, ReportFilter, to_primitive
 from app.modules.reports.charts import ChartService
 from app.modules.energy.periods import EnergyPeriodService
 from app.modules.cutting.analysis import task_energy_inputs
@@ -19,7 +19,6 @@ from app.modules.reports.generation.common import (
     PreparedReport,
     job_chart_type,
     is_range_job,
-    job_parameters,
     job_period,
     recent_twelve_month_period,
     report_meta,
@@ -46,7 +45,7 @@ def prepare_report(
     report_month = None
     if legacy_day:
         report_month = str(
-            job_parameters(job).get("report_month") or period_start.isoformat()[:7]
+            job["parameters"].get("report_month") or period_start.isoformat()[:7]
         )
         try:
             month_date = date.fromisoformat(report_month + "-01")
@@ -56,7 +55,8 @@ def prepare_report(
             raise ValueError("设备报表导出月份无效") from None
 
     update_status("calculating", "正在计算任务与能耗")
-    equipment, task_report = range_service.equipment_tasks(period_start, period_end, force=True)
+    tasks = range_service.equipment_tasks(period_start, period_end, force=True)
+    task_report = to_primitive(tasks)
     closing_comparison = range_service.cutting_closing_comparison(
         period_start, period_end, report_reference_at(job, settings.timezone), include_meter_energy=True,
     )
@@ -74,7 +74,7 @@ def prepare_report(
     update_status("analyzing", "正在生成智能分析")
 
     def analyze_equipment() -> AnalysisResult:
-        inputs = task_energy_inputs(equipment.records, task_report)
+        inputs = task_energy_inputs(tasks)
         comparison_start, comparison_end = previous_equal_range(period_start, period_end)
         comparison_records = query_service.fetch_equipment_data(
             ReportFilter(
@@ -85,8 +85,8 @@ def prepare_report(
         ).records
         year_ago_date = None
         year_ago_records = None
+        comparison_records = energy_period_service.filter_task_records(comparison_records)
         if legacy_day:
-            comparison_records = energy_period_service.filter_task_records(comparison_records)
             year_ago_date = previous_year_date(period_start)
             year_ago_records = energy_period_service.filter_task_records(
                 query_service.fetch_equipment_data(
@@ -124,14 +124,14 @@ def prepare_report(
             job=job,
             report_type="equipment",
             generated_at=generated_at,
-            data_updated_at=equipment.data_updated_at,
+            data_updated_at=tasks.get("data_updated_at"),
         ),
         "filters": filters,
         "units": task_report["units"],
-        "energy_notice": task_report.get("energy_notice") or "",
+        "energy_notice": task_report["energy_notice"],
         "closing_comparison": closing_comparison,
         "equipment_summary": summary,
-        "equipment_records": task_report.get("records") or [],
+        "equipment_records": task_report["records"],
         "energy_month": month_report,
         "charts": charts,
         "visualization": {"chart_type": chart_type},

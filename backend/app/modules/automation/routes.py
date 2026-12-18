@@ -229,7 +229,7 @@ def delete_schedule(schedule_id: str, request: Request) -> dict:
     return _envelope(request, {"deleted": True})
 
 
-@router.post("/schedules/{schedule_id}/run", status_code=202, response_model=None, responses={202: {"model": ApiEnvelope[ScheduledRun]}})
+@router.post("/schedules/{schedule_id}/run", status_code=202, response_model=ApiEnvelope[ScheduledRun])
 def run_schedule(schedule_id: str, request: Request) -> dict:
     run = application_state(request).automation_service.run_now(schedule_id, _now(request))
     if run is None:

@@ -276,6 +276,8 @@ def test_http_generation_and_task_list_accept_changed_production_data(state_data
         assert response.status_code == 200
         assert response.json()['data']['item_count'] == 2
         assert response.json()['data']['confirmed_count'] == 1
+        assert response.json()['data']['pending_count'] == 1
+        assert response.json()['data']['confirmation_rate'] == 50
         repeated = client.post('/api/v1/workshop/reports?device_id=Cutter01', json={'report_date': '2026-09-30'})
         assert repeated.json()['data']['item_count'] == 2
         tasks = client.get('/api/v1/workshop/tasks?device_id=Cutter01&report_date=2026-09-30')

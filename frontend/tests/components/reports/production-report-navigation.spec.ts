@@ -17,7 +17,7 @@ function reportRangeResult(kind: 'equipment' | 'leadership', start: string, end:
       records: [{ task_id: 'manual-range', production_time: `${start}T08:00:00`, electricity_consumption: measurement }],
     } }
   }
-  return { snapshot: { data_as_of: end }, daily_records: [{ period_start: start, cut_length_m: measurement }] }
+  return { snapshot: { data_as_of: end }, comparison_metrics: {}, daily_records: [{ period_start: start, cut_length_m: measurement }] }
 }
 
 test.each([

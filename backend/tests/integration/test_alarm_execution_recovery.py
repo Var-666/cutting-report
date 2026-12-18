@@ -161,7 +161,10 @@ def test_attempt_paths_are_isolated_and_failed_pdf_does_not_leave_html(tmp_path)
             return path
 
     service = AlarmReportService(replace(settings, project_root=tmp_path), PDF())
-    arguments = dict(report_id="rpt", machine_no="Cutter01", analysis={"facts": []}, generated_at=NOW)
+    arguments = dict(report_id="rpt", machine_no="Cutter01", analysis={
+        "summary": "暂无告警分析结论", "overall_risk": "warning", "limitations": [],
+        "facts": [], "findings": [], "actions": [],
+    }, generated_at=NOW)
     first = service.render(**arguments, execution_id="old")
     second = service.render(**arguments, execution_id="new")
     assert first["html_relative_path"] != second["html_relative_path"]

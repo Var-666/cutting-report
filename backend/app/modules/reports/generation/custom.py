@@ -1,7 +1,6 @@
 """Custom report content preparation using the pipeline's existing dependencies."""
 from __future__ import annotations
 
-import json
 from collections.abc import Callable
 from contextlib import closing
 from datetime import date, datetime
@@ -33,7 +32,7 @@ def prepare_report(
     report_date = date.fromisoformat(job["report_date"])
     range_job = is_range_job(job)
     period_start, period_end = job_period(job)
-    parameters = json.loads(job.get("parameters_json") or "{}")
+    parameters = job["parameters"]
     update_status("calculating", "正在查询并计算完整自定义指标")
     with closing(custom_report_service.iter_rows(
         query_task,

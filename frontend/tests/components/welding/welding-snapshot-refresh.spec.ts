@@ -164,7 +164,7 @@ test('the single report update refreshes all three scopes on the current page', 
   let currentQuery: WeldingQuery | undefined
   const meta = { quality: {}, notices: [], pending_metrics: {}, devices: [0, 1, 2],
     report_data: { stale: true, data_as_of: '2026-09-02' } }
-  getWeldingMonths.mockResolvedValueOnce({ rows: [], meta: {
+  getWeldingMonths.mockResolvedValueOnce({ rows: [], totals: { weld_length_m: 0, working_hours: 0, involved_part_count: 0, job_count: 0 }, meta: {
     report_data: { stale: true, refresh_failed: true, data_as_of: '2026-09-02' },
   } })
   getWeldingWorkpieces.mockImplementationOnce((_kind, query) => {

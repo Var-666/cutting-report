@@ -16,6 +16,7 @@ def expire(database, consumer):
         connection.execute('UPDATE process_leases SET expires_at=0 WHERE name=%s', (consumer[0],))
 
 
-def create_report(metadata, report_id, *, report_type='workshop'):
-    metadata.create_job(report_id=report_id, report_date='2026-11-04', project_code=None, ship_no=None,
+def create_report(metadata, report_id, *, report_type='workshop', source=None):
+    metadata.create_job(report_id=report_id, parameters={'source_fingerprint': source} if source else {},
+                        report_date='2026-11-04', project_code=None, ship_no=None,
                         request_id=report_id, created_at='2026-11-04T10:00:00+08:00', device_id='Cutter01', report_type=report_type)

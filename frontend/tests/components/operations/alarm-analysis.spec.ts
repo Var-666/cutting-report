@@ -1,39 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
-import type { AlarmReport } from '@/types/alarms'
 import { formatDeviceDisplay } from '@/utils/deviceDisplay.ts'
-import {
-  alarmConfidencePercent,
-  latestModelAlarmReport,
-} from '@/utils/alarmAnalysis.ts'
-
-function report(overrides: Partial<AlarmReport> = {}): AlarmReport {
-  return {
-    report_id: 'alarm-report',
-    status: 'completed',
-    model_status: 'model',
-    emission_key: 'browser-event',
-    machine_no: 'Cutter01',
-    incident_ids: [],
-    html_relative_path: null,
-    pdf_relative_path: null,
-    pdf_filename: null,
-    file_size: null,
-    sha256: null,
-    error_message: null,
-    created_at: '2026-09-29T08:00:00+08:00',
-    completed_at: '2026-09-29T08:00:00+08:00',
-    analysis: {
-      summary: '模型摘要 [E001]',
-      overall_risk: 'warning',
-      findings: [],
-      actions: [],
-      facts: [],
-      limitations: [],
-    },
-    ...overrides,
-  }
-}
+import { alarmConfidencePercent } from '@/utils/alarmAnalysis.ts'
 
 test('device aliases improve page readability without changing source identifiers or report links', () => {
   const source = {
@@ -48,19 +16,6 @@ test('device aliases improve page readability without changing source identifier
   assert.equal(formatDeviceDisplay('Cutter02、Cutter010、OtherCutter01、Cutter01A'), '30KW切割机、Cutter010、OtherCutter01、Cutter01A')
   assert.equal(formatDeviceDisplay(null), '')
   assert.deepEqual(source, before, 'aliases must never rewrite API data or real filenames and links')
-})
-
-test('alarm center selects the newest completed model result instead of generated or failed reports', () => {
-  const newest = report({ report_id: 'newest', completed_at: '2026-09-29T10:00:00+08:00' })
-  const selected = latestModelAlarmReport([
-    report({ report_id: 'older' }),
-    report({ report_id: 'generating', status: 'generating', completed_at: '2026-09-29T11:00:00+08:00' }),
-    report({ report_id: 'not-model', model_status: 'fallback', completed_at: '2026-09-29T12:00:00+08:00' }),
-    newest,
-  ])
-
-  assert.equal(selected, newest)
-  assert.equal(latestModelAlarmReport([report({ analysis: null })]), null)
 })
 
 test('alarm confidence is shown as a bounded percentage without inventing invalid values', () => {

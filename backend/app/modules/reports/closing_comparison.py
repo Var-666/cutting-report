@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping
 from datetime import date, datetime, time, timedelta, tzinfo
 from decimal import Decimal, ROUND_HALF_UP
-from typing import Literal
+from typing import Literal, TypeVar
 from zoneinfo import ZoneInfo
 
 
@@ -15,6 +15,36 @@ Totals = dict[str, Decimal | int | None]
 ClosingGrouping = Literal["day_week_month", "month_quarter_year"]
 
 
+def change_percent(current: Decimal | int | float | None, previous: Decimal | int | float | None) -> float | None:
+    if current is None or previous is None or previous <= 0:
+        return None
+    baseline = Decimal(str(previous))
+    return float((Decimal(str(current)) - baseline) * 100 / baseline)
+
+
+def production_changes(current: dict, previous: dict | None) -> dict[str, float | None]:
+    changes = {}
+    for field, missing in (("task_count", None), ("cut_length_m", "missing_length"),
+                           ("work_time_seconds", "missing_time"), ("groove_length_m", None)):
+        if field not in current:
+            continue
+        value = current[field]
+        incomplete = missing and (current.get(missing) or previous and previous.get(missing))
+        if incomplete or (field == "work_time_seconds" and value is not None and value < 0):
+            value = None
+        changes[field] = change_percent(value, previous[field] if previous else None)
+    return changes
+
+
+def signed_change(rate: float) -> str:
+    if rate == 0:
+        return "0.0%"
+    if abs(rate) < 0.1:
+        return "↑ <0.1%" if rate > 0 else "↓ <0.1%"
+    delta = Decimal(str(rate)).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+    return f"{delta:+.1f}%"
+
+
 def business_day_window(start: date, end: date, zone: tzinfo) -> Window:
     return datetime.combine(start - DAY, CUTOFF, zone), datetime.combine(end, CUTOFF, zone)
 
@@ -23,10 +53,23 @@ def closing_bucket(stamp: datetime) -> datetime:
     return stamp.replace(hour=17 if stamp.hour >= 17 else 0, minute=0, second=0, microsecond=0)
 
 
-def sum_closing_totals(window: Window, buckets: Mapping[datetime, Mapping[str, Decimal | int]], metrics: Iterable[str]) -> Totals:
+_Amount = TypeVar("_Amount", int, Decimal, int | Decimal)
+
+
+def complete_sum(values: Iterable[_Amount | None], zero: _Amount) -> _Amount | None:
+    """A period total is comparable only when every measurement is present."""
+    total = zero
+    for value in values:
+        if value is None:
+            return None
+        total += value
+    return total
+
+
+def sum_closing_totals(window: Window, buckets: Mapping[datetime, Mapping[str, Decimal | int | None]], metrics: Iterable[str]) -> Totals:
     start, end = window
     included = [values for stamp, values in buckets.items() if start <= stamp < end]
-    return {key: sum(row[key] for row in included) for key in metrics}
+    return {key: complete_sum((row[key] for row in included), 0) for key in metrics}
 
 
 def closing_comparison(
@@ -98,9 +141,8 @@ def comparison_column(label: str, comparison_label: str, current: Window, previo
     for metric, baseline in previous_totals.items():
         value = comparable_totals[metric]
         changes[metric] = None
-        if value is not None and baseline:
-            delta = ((Decimal(value) - baseline) * 100 / baseline).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
-            changes[metric] = f"{delta:+.1f}%" if delta else "0.0%"
+        if (rate := change_percent(value, baseline)) is not None:
+            changes[metric] = signed_change(rate)
     return {
         "label": label, "comparison_label": comparison_label,
         "start": current[0], "end": current[1], "comparable_end": comparable[1],

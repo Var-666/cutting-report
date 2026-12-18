@@ -1,3 +1,4 @@
+from app.modules.reports.generation.common import cutting_report_identity
 from app.modules.cutting.service import QueryService
 import json
 from datetime import datetime
@@ -94,6 +95,7 @@ def test_queued_custom_report_completes_using_saved_definition(state_database, t
             (definition_id, title, json.dumps(visual), now, now),
         )
     metadata.create_job(
+        parameters={"source_fingerprint": cutting_report_identity(settings)},
         report_id="rpt_custom_test",
         report_date="2026-08-18",
         project_code=None,

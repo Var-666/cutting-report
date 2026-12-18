@@ -1,5 +1,6 @@
 """Read-only SQL Server queries for cutting reports."""
 from datetime import date, datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -8,6 +9,12 @@ from app.models.domain import ReportFilter
 
 
 QUERY_DIR = Path(__file__).with_name('queries')
+
+
+def decimal_value(value: object) -> Decimal | None:
+    if value is None or value == "":
+        return None
+    return Decimal(str(value))
 
 
 class CuttingQueryRepository:

@@ -60,8 +60,16 @@ class WeldingMonthlyRow(BaseModel):
     waiting_time: None
 
 
+class WeldingMonthlyTotals(BaseModel):
+    job_count: int
+    involved_part_count: int
+    weld_length_m: float
+    working_hours: float
+
+
 class WeldingMonthlyReport(BaseModel):
     rows: list[WeldingMonthlyRow]
+    totals: WeldingMonthlyTotals
     meta: ReportMeta | None = None
 
 

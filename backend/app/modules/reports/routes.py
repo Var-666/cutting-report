@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import calendar
 import json
 import logging
 import uuid
@@ -25,6 +24,7 @@ from app.core.operations_logging import event, operation_context
 from app.models.api import ReportCreateRequest
 from app.models.contracts import ApiEnvelope, Page
 from app.models.report_contracts import ReportAccepted, ReportJob, ReportType
+from app.modules.reports.generation.common import cutting_report_identity, job_parameters, job_period
 from app.modules.reports.pdf import PdfRenderError
 from app.modules.reports.repository import EXPORT_PREFIX, MetadataRepository
 from app.modules.reports.service import archived_report_path
@@ -48,26 +48,17 @@ def _request_id(request: Request) -> str:
 
 def _serialize_job(job: dict, reports_dir: Path) -> dict:
     report_id = job["report_id"]
-    period_start = job.get("period_start") or job["report_date"]
-    period_end = job.get("period_end") or period_start
-    if (job.get("report_type") or "workshop") == "leadership" and not job.get(
-        "period_start"
-    ):
-        selected = date.fromisoformat(job["report_date"])
-        period_start = selected.replace(day=1).isoformat()
-        period_end = selected.replace(
-            day=calendar.monthrange(selected.year, selected.month)[1]
-        ).isoformat()
+    period_start, period_end = job_period(job)
     result = {
         "report_id": report_id,
         "status": job["status"],
-        "report_type": job.get("report_type") or "workshop",
+        "report_type": job["report_type"],
         "definition_id": job.get("definition_id"),
         "report_title": job.get("report_title"),
         "stage_message": job["stage_message"],
         "report_date": job["report_date"],
-        "period_start": period_start,
-        "period_end": period_end,
+        "period_start": period_start.isoformat(),
+        "period_end": period_end.isoformat(),
         "project_code": job["project_code"],
         "ship_no": job["ship_no"],
         "created_at": job["created_at"],
@@ -127,7 +118,7 @@ def create_report(payload: ReportCreateRequest, request: Request,
     welding = line.welding_pipeline
     if (payload.report_type == 'welding') != (welding is not None):
         raise HTTPException(status_code=403, detail='当前产线不支持该报表类型')
-    parameters = payload.parameters
+    parameters = dict(payload.parameters)
     if welding is not None:
         if payload.project_code or payload.ship_no or not parameters.keys() <= {'project_no', 'device_no', 'anomalies_only', 'sort_by', 'descending'}:
             raise HTTPException(status_code=422, detail='焊接报表筛选条件无效')
@@ -137,6 +128,8 @@ def create_report(payload: ReportCreateRequest, request: Request,
             raise HTTPException(status_code=422, detail='焊接报表筛选条件无效') from exc
         parameters = {**values.model_dump(mode='json', exclude={'start', 'end'}, exclude_defaults=True),
                       'source_fingerprint': welding.service.source_identity()}
+    else:
+        parameters["source_fingerprint"] = cutting_report_identity(line.settings)
     report_id = f"{EXPORT_PREFIX}{uuid.uuid4().hex}"
     if idempotency_key is not None:
         identity = json.dumps([user["user_id"], line_id, idempotency_key.hex])
@@ -163,7 +156,7 @@ def create_report(payload: ReportCreateRequest, request: Request,
                 raise HTTPException(status_code=409, detail="暂时无法确认任务，请稍后重试确认创建结果")
     if existing is not None and (
         any(existing[key] != value for key, value in fields.items())
-        or json.dumps(json.loads(existing["parameters_json"]), sort_keys=True) != json.dumps(parameters, sort_keys=True)
+        or json.dumps(job_parameters(existing), sort_keys=True) != json.dumps(parameters, sort_keys=True)
     ):
         raise HTTPException(status_code=409, detail="此创建请求已用于不同报表条件")
     return {

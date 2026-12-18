@@ -52,17 +52,17 @@ API 和 Service 只按 `ApplicationRuntime`、`DatabaseServices` 和 `DeviceRunt
 
 - `runtime.application.build_runtime(settings, role=...)` 装配各角色共享资源，通过各领域的构建函数装配产线。所有产线实例统一登记在`DatabaseServices.lines`。
 - Web 只挂载 `app.state.runtime`。API 通过 `application_state` 获取共享资源，`runtime_state` 固定请求快照，`device_state` 校验唯一有效的 `device_id`。
-- 普通启动只读取部署参数和已核验 PostgreSQL 业务配置。Web 和 Worker 各自创建一个 `ApplicationRuntime` 和一个 PostgreSQL 连接池，Worker 内的 Scheduler、Consumer、Automation 共用它们。启动要求精确 018、普通角色权限和已核验的合法单行配置。
+- 普通启动只读取部署参数和已核验 PostgreSQL 业务配置。Web 和 Worker 各自创建一个 `ApplicationRuntime` 和一个 PostgreSQL 连接池，Worker 内的 Scheduler、Consumer、Automation 共用它们。启动要求精确 019、普通角色权限和已核验的合法单行配置。
 - 写入由 `BusinessConfigurationWriter` 经同一普通应用池在独立短事务中锁定配置，验证后提交。保存不等于已热生效；保留空凭据的依据是锁内读取的最新记录，写失败不推进版本。
 - 每进程每五秒至多检查一次版本，只在版本升高时校验目标；一个操作固定使用同一代数据库服务和自动化/SMTP 设置。Web 租约覆盖请求和真正执行的同步工作；Scheduler 按调度轮次，Consumer 按后台任务或整份报告，Automation 按扫描或整次邮件投递固定。切换后仍在执行的旧操作继续使用旧资源。关闭时由进程所有者等实际工作退场再关闭其池。
 - 角色心跳仅上报配置加载状态和已处理的修订号。LLM 更换接口、密钥或启用状态时不能把新模型发给旧供应端；已固定的 SQL 并发额度不随连接变更。报表策略采用新操作的新服务与 TTL；业务数据刷新的既有跨进程缓存失效机制保留。
 - Schema、账号和业务配置由维护命令显式初始化，见[业务配置维护](../deployment/业务配置迁移维护.md)。
-- 四个独立运维工具使用普通运行账号读取精确 018 下已核验的业务配置，不再从旧文件选择数据源：`scripts/check_energy.py`、`scripts/check_welding.py`、`scripts/prepare_alarm_monitor.py`、`scripts/reconcile_cutting_completion_dates.py`。前两项是只读诊断；后两项默认预览，仅由操作员核对目标库、产线及预览结果并在停机窗口显式传入 `--apply` 才写入。工具切换不代表现场已经完成验收。
+- 四个独立运维工具使用普通运行账号读取精确 019 下已核验的业务配置，不再从旧文件选择数据源：`scripts/check_energy.py`、`scripts/check_welding.py`、`scripts/prepare_alarm_monitor.py`、`scripts/reconcile_cutting_completion_dates.py`。前两项是只读诊断；后两项默认预览，仅由操作员核对目标库、产线及预览结果并在停机窗口显式传入 `--apply` 才写入。工具切换不代表现场已经完成验收。
 
 ### 启动读取
 
 - `read_deployment(root, process)` 仅读项目根 `.env` 与显式传入的进程环境，进程优先；不打开 `data/settings.env`。部署输入包括环境、时区、版本、CORS、Cookie 安全属性和五项 PostgreSQL 连接参数。根文件支持按顺序插值，但部署与第三方依赖项不能借插值引用旧业务键。代理、证书、数据库驱动和浏览器等外部环境另存为只读映射，不改写当前进程。
-- `read_verified_snapshot(database, deployment)` 借用调用方已经打开的连接池，以同一可重复读事务校验普通角色、完整的 018 基线与配置表权限，只读取已经核验的单条配置，返回同一行的有效设置和版本。缺行、待核验、结构漂移、权限异常或内容无效都报错，不回退文件或演示模式。生产模式和数据源验证针对完整装配后的配置执行；快照不公开明文配置表示，也不保存完整进程环境。
+- `read_verified_snapshot(database, deployment)` 借用调用方已经打开的连接池，以同一可重复读事务校验普通角色、完整的 019 基线与配置表权限，只读取已经核验的单条配置，返回同一行的有效设置和版本。缺行、待核验、结构漂移、权限异常或内容无效都报错，不回退文件或演示模式。生产模式和数据源验证针对完整装配后的配置执行；快照不公开明文配置表示，也不保存完整进程环境。
 
 ### 配置发布与在途操作
 
@@ -144,7 +144,7 @@ Vue 3使用Soybean Admin、Naive UI、Pinia和UnoCSS。主题经现有store与`t
 - 首页、报表推送、智能告警中心、PDM资料管理、系统设置为公共入口；报表推送紧跟首页，默认双栏布局的左栏同时按目录分组列出产线，设置固定底部。右栏展示当前栏目可用的子功能。焊接线在左栏直接打开生产统计报表，其他布局复用同一入口。
 - 型材切割在左侧目录直接打开 `/admin/profile-cutting/reports`。当日和近 12 个月报表使用统一快照、后台刷新和请求容量。[型材切割口径](功能与接口参考.md#型材切割生产报表)
 - `/admin/home` 是登录后的公共生产总览。切割产线入口为 `/admin/cutting/home`，焊接产线入口为 `/admin/welding/reports`。Logo 与固定首页标签返回公共总览。公共页面保留最近选择的产线，点击产线入口后进入对应业务页。
-- 智能告警中心（`/admin/alarms`）汇总目录中已启用的切割机，按各自统计起点读取，事件按发现时间、报告按生成时间倒序分页。产线概览仍只显示本机最近告警。
+- 智能告警中心（`/admin/alarms`）通过管理员接口 `GET /api/v1/alarm-center` 读取已启用切割机。后端按各机来源和监控起点汇总，事件按发现时间、报告按生成时间分别倒序分页。状态和等级筛选仅影响事件列表，概况保留全部可用设备的统计。最新模型分析从各机最近 50 份报告中按完成时间选取。报告操作保留所属设备，产线概览只显示本机告警。
 - 产线概览与报表链接以 `line` 查询参数固定产线。旧链接优先匹配当前同类产线，其次选择目录中可用的同类产线。显式产线失效时返回生产总览并说明原因。全局搜索可通过目录中的可用产线直接进入对应页面。
 - 总览按产线展示当前自然月的生产指标。切割复用月报，焊接复用生产统计，型材切割复用近 12 个月快照中的本月数据，展示切割长度、完工原料和套料零件。请求显式指定产线并隔离缓存，最多并发读取两条产线。停用产线不查询。准备中和后台更新中沿用有界等待和轮询，离开取消，跨月清除旧月结果。
 - 数据库配置页始终展示全部来源与引用，业务配置表单使用页内独立的“配置对象”，默认目录第一条切割线、没有切割线时取第一条产线。读、写及连接测试显式绑定对象，未保存修改切换前确认；来源切换和空密码保留继续由原Runtime完成。

@@ -8,10 +8,10 @@ import { useMutation, useQuery } from '@tanstack/vue-query'
 import { queryClient } from '../api/queryClient'
 import { getDevices } from '../api/deviceContext'
 import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue'
-import { alarmPageSize, readAlarmCenter, type CenterReport } from '../api/alarmCenter'
-import { deleteAlarmReport, getAlarmReportConfiguration, saveAlarmReportConfiguration } from '../api/alarms'
+import type { AlarmCenterIncident, AlarmCenterReport } from '../api/generated/types.gen'
+import { alarmPageSize, readAlarmCenter, deleteAlarmReport, getAlarmReportConfiguration, saveAlarmReportConfiguration } from '../api/alarms'
 import AppIcon from '@/components/common/AppIcon.vue'
-import { alarmConfidencePercent, latestModelAlarmReport } from '../utils/alarmAnalysis.ts'
+import { alarmConfidencePercent } from '../utils/alarmAnalysis.ts'
 import { formatChineseDateTime } from '../utils/dateDisplay.ts'
 import { formatDeviceDisplay } from '../utils/deviceDisplay.ts'
 
@@ -30,7 +30,7 @@ const reportConfigError = computed(() => configError.value ? '开关读取失败
   : saveError.value ? '开关保存失败，' + saveError.value.message : '')
 const centerKey = ['alarm-center', getDevices().filter(line => line.enabled && line.type === 'cutting').map(line => line.id)]
 const { mutateAsync: remove, isPending: deletingReport, error: deleteFailure, reset: resetDelete } = useMutation({
-  mutationFn: ({ report_id, deviceId }: CenterReport) => deleteAlarmReport(report_id, deviceId),
+  mutationFn: ({ report_id, device_id }: AlarmCenterReport) => deleteAlarmReport(report_id, device_id),
   onSuccess: () => queryClient.invalidateQueries({ queryKey: centerKey }),
 }, queryClient)
 const deleteError = computed(() => deleteFailure.value?.message)
@@ -51,9 +51,8 @@ const loading = computed(() => reading.value || deletingReport.value || configLo
 const error = computed(() => failure.value?.message)
 const shown = shallowRef(data.value)
 const monitors = computed(() => shown.value?.monitors ?? [])
-const failedMachines = computed(() => monitors.value.filter(m => !m.status).map(m => formatDeviceDisplay(m.machine.name)))
-const incidents = shallowRef<AlarmIncident[]>([])
-const reports = computed(() => shown.value?.recent ?? [])
+const failedMachines = computed(() => monitors.value.filter(m => !m.status).map(m => formatDeviceDisplay(m.name)))
+const incidents = computed(() => shown.value?.incidents.items ?? [])
 const reportItems = computed(() => shown.value?.reports.items ?? [])
 const incidentPage = computed(() => shown.value?.incidents.page ?? 1)
 const reportPage = computed(() => shown.value?.reports.page ?? 1)
@@ -68,10 +67,13 @@ onUnmounted(() => {
   queryClient.removeQueries({ queryKey: centerKey, type: 'inactive' })
   queryClient.removeQueries({ queryKey: configKey, type: 'inactive' })
 })
+watch([activeSeverity, onlyOpen], () => {
+  shown.value = undefined
+  requestedIncident.value = 1
+}, { flush: 'sync' })
 watch(data, value => {
   if (!value) return
   shown.value = value
-  incidents.value = value.incidents.items
   currentTime.value = new Date()
 }, { immediate: true })
 watch(reading, active => {
@@ -82,12 +84,12 @@ watch(reading, active => {
     return readConfig()
   }
 })
-const openCount = computed(() => incidentSummary.value.open_count || 0)
-const completedCount = computed(() => reportSummary.value.completed_count || 0)
+const openCount = computed(() => incidentSummary.value.open_count)
+const completedCount = computed(() => reportSummary.value.completed_count)
 const severityLabels: Record<string, string> = { warning: '提示', high: '一般', critical: '严重' }
 const reportStatusLabels: Record<string, string> = { generating: '生成中', completed: '已生成', failed: '生成失败' }
 const severityTabs = computed(() => [
-  { value: 'all', label: '全部', count: incidentSummary.value.all_total || 0 },
+  { value: 'all', label: '全部', count: incidentSummary.value.all_total },
   { value: 'critical', label: '严重', count: incidentSummary.value.severity_counts.critical || 0 },
   { value: 'high', label: '一般', count: incidentSummary.value.severity_counts.high || 0 },
   { value: 'warning', label: '提示', count: incidentSummary.value.severity_counts.warning || 0 },
@@ -97,9 +99,9 @@ const filteredIncidents = computed(() => incidents.value.map((item) => ({
   ...item,
   reportDisplay: incidentReportDisplay(item),
 })))
-const incidentPageCount = computed(() => incidentSummary.value.page_count || 1)
-const reportPageCount = computed(() => reportSummary.value.page_count || 1)
-const latestAiReport = computed(() => latestModelAlarmReport(reports.value))
+const incidentPageCount = computed(() => incidentSummary.value.page_count)
+const reportPageCount = computed(() => reportSummary.value.page_count)
+const latestAiReport = computed(() => shown.value?.latest_model_report)
 const latestAiAnalysis = computed(() => latestAiReport.value?.analysis || null)
 const expandedAnalysis = ref(false)
 watch(() => latestAiReport.value?.report_id, () => { expandedAnalysis.value = false })
@@ -108,16 +110,13 @@ function formatBytes(value: number | null | undefined) {
   return value >= 1024 * 1024 ? `${(value / 1024 / 1024).toFixed(1)} MB` : `${Math.ceil(value / 1024)} KB`
 }
 
-function durationLabel(item: AlarmIncident) {
-  const startValue = item.first_start_time
-  if (!startValue) return '--'
-  const start = new Date(startValue).getTime()
-  const endValue = item.status === 'closed' ? item.latest_remove_time : currentTime.value
-  if (!endValue) return '--'
-  const end = endValue instanceof Date ? endValue.getTime() : new Date(endValue).getTime()
-  if (!Number.isFinite(start) || !Number.isFinite(end)) return '--'
-  const minutes = Math.max(0, Math.floor((end - start) / 60_000))
-  if (minutes < 60) return `${minutes || 1} 分钟`
+function durationLabel(item: AlarmCenterIncident) {
+  const seconds = item.status === 'closed' ? item.closed_duration_seconds
+    : item.first_start_time ? (currentTime.value.getTime() - Date.parse(item.first_start_time)) / 1000 : null
+  if (seconds == null || !Number.isFinite(seconds) || seconds < 0) return '--'
+  const minutes = Math.floor(seconds / 60)
+  if (!minutes) return seconds === 0 ? '0 分钟' : '不足 1 分钟'
+  if (minutes < 60) return `${minutes} 分钟`
   const hours = Math.floor(minutes / 60)
   const remain = minutes % 60
   return hours < 24 ? `${hours} 小时 ${remain} 分钟` : `${Math.floor(hours / 24)} 天 ${hours % 24} 小时`
@@ -162,15 +161,11 @@ function priorityLabel(value: unknown) {
 function selectSeverity(value: string) {
   if (loading.value || activeSeverity.value === value) return
   activeSeverity.value = value
-  requestedIncident.value = 1
-  incidents.value = []
 }
 
 function toggleOpenFilter() {
   if (loading.value) return
   onlyOpen.value = !onlyOpen.value
-  requestedIncident.value = 1
-  incidents.value = []
 }
 
 function changeIncidentPage(value: number) {
@@ -187,7 +182,7 @@ function toggleReportGeneration(enabled: boolean) {
   if (!reportConfigBusy.value && reportEnabled.value !== null) saveConfig(enabled)
 }
 
-async function removeReport(item: CenterReport) {
+async function removeReport(item: AlarmCenterReport) {
   if (loading.value) return false
   try {
     await remove(item)
@@ -233,17 +228,17 @@ const reportTableColumns = [
       </div>
       <div v-if="!monitors.length && !error" role="status">正在读取监控状态</div>
       <div v-else-if="monitors.length" class="alarm-monitors">
-        <div v-for="{ machine, status, error: reason } in monitors" :key="machine.id" class="monitor-card" :class="{ ready: status?.enabled && status.worker_running }">
+        <div v-for="{ device_id, name, status } in monitors" :key="device_id" class="monitor-card" :class="{ ready: status?.enabled && status.worker_running }">
           <div class="monitor-card__head">
             <span class="monitor-pulse"><AppIcon :name="status?.enabled && status.worker_running ? 'check' : 'alert'" size="17" /></span>
-            <p><small>{{ formatDeviceDisplay(machine.name) }}</small><strong role="status">{{ !status ? '状态未知' : status.enabled ? (status.worker_running ? '运行中' : '等待启动') : '未启用' }}</strong></p>
+            <p><small>{{ formatDeviceDisplay(name) }}</small><strong role="status">{{ !status ? '状态未知' : status.enabled ? (status.worker_running ? '运行中' : '等待启动') : '未启用' }}</strong></p>
           </div>
           <dl v-if="status">
             <div><dt>统计起点</dt><dd>{{ formatChineseDateTime(status.monitor_start_at) }}</dd></div>
             <div><dt>最近检测</dt><dd>{{ formatChineseDateTime(status.last_success_at) }}</dd></div>
             <div><dt title="ALARM_INFO_ID">同步游标</dt><dd>{{ status.last_alarm_id }}</dd></div>
           </dl>
-          <p v-else>{{ reason }}</p>
+          <p v-else>监控数据读取失败</p>
         </div>
       </div>
     </section>
@@ -312,8 +307,8 @@ const reportTableColumns = [
           <div class="alarm-section-title"><span class="section-icon"><AppIcon name="sparkles" size="18" /></span><h2 id="alarm-insights-title">AI 告警分析</h2></div>
           <span v-if="latestAiReport">{{ formatDeviceDisplay(latestAiReport.machine_no) }} · {{ formatChineseDateTime(latestAiReport.completed_at || latestAiReport.created_at) }}</span>
         </header>
-        <div v-if="loading && !reports.length" class="alarm-ai-empty" role="status"><span class="spinner dark" aria-hidden="true"></span><strong>正在读取模型分析</strong></div>
-        <div v-else-if="error && !reports.length" class="alarm-ai-empty" role="status"><strong>模型分析读取失败</strong><span>请重试读取。</span></div>
+        <div v-if="loading && !latestAiReport" class="alarm-ai-empty" role="status"><span class="spinner dark" aria-hidden="true"></span><strong>正在读取模型分析</strong></div>
+        <div v-else-if="error && !latestAiReport" class="alarm-ai-empty" role="status"><strong>模型分析读取失败</strong><span>请重试读取。</span></div>
         <template v-else-if="latestAiAnalysis">
           <div class="alarm-ai-summary">
             <div><span class="alarm-ai-risk" :class="latestAiAnalysis.overall_risk">{{ severityLabels[latestAiAnalysis.overall_risk] || latestAiAnalysis.overall_risk }}</span><strong>最新分析结论</strong></div>
@@ -346,7 +341,7 @@ const reportTableColumns = [
           </section>
           <p class="alarm-ai-disclaimer">模型结论仅用于辅助排查，安全处置以现场规程和授权人员判断为准。</p>
         </template>
-        <div v-else class="alarm-ai-empty" role="status"><span class="empty-icon"><AppIcon name="sparkles" size="22" /></span><strong>暂无可展示的模型分析</strong><span>{{ reports.some((item) => item.status === 'generating') ? '新的告警报告正在生成，完成后会在这里展示。' : reportEnabled === false ? '自动生成已暂停，暂无新的模型分析。' : '发现新告警并成功生成智能报告后，会在这里展示关键发现和建议。' }}</span></div>
+        <div v-else class="alarm-ai-empty" role="status"><span class="empty-icon"><AppIcon name="sparkles" size="22" /></span><strong>暂无可展示的模型分析</strong><span>{{ shown?.generating ? '新的告警报告正在生成，完成后会在这里展示。' : reportEnabled === false ? '自动生成已暂停，暂无新的模型分析。' : '发现新告警并成功生成智能报告后，会在这里展示关键发现和建议。' }}</span></div>
       </aside>
     </div>
 

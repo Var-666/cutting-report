@@ -13,6 +13,7 @@ from app.core.sql_capacity import sql_identity
 from app.config import Settings
 from app.modules.automation.contracts import PRODUCTION_LAYOUT_RUN
 from app.modules.automation.repository import AutomationRepository
+from app.modules.reports.generation.common import cutting_report_identity
 from app.modules.reports.repository import MetadataRepository
 from app.modules.reports.closing_comparison import Window
 from app.database.unit_of_work import UnitOfWork
@@ -129,6 +130,49 @@ class AutomationService:
                 schedule_id, enabled, next_run_at=next_run, now=now.isoformat(timespec="seconds"),
             )
 
+    def _report_scope(self, schedule: dict) -> dict | None:
+        lines = self.database_runtime.snapshot().lines if self.database_runtime else self.line_services
+        line = lines.get(schedule["device_id"])
+        if line is None or not line.config.enabled or line.pipeline is None:
+            return None
+        window = schedule.get("query_window")
+        if not window:
+            return {"source_fingerprint": cutting_report_identity(line.settings)}
+
+        scope: dict = {
+            "comprehensive_timezone": self.settings.timezone,
+            "comprehensive_devices": [
+                {"id": key, "source": device.settings.source_fingerprint,
+                 "machine": device.settings.report_machine_no, "timezone": device.settings.timezone}
+                for key, device in lines.items()
+                if device.config.enabled and device.config.type == "cutting" and device.pipeline is not None
+            ],
+        }
+        if window.get("layout") == "production":
+            scope["production_layout"] = True
+            scope["comprehensive_welding"] = [
+                {"id": key, "source": provider.source_identity()}
+                for key, device in lines.items()
+                if device.config.enabled and device.config.type == "welding"
+                and (provider := device.report_provider) is not None
+            ]
+        return scope
+
+    def _reserve_run(self, schedule: dict, now: datetime, *, manual: bool) -> dict | None:
+        anchor = now if manual else datetime.fromisoformat(schedule["next_run_at"]).astimezone(ZoneInfo(self.settings.timezone))
+        window = query_window_for(schedule, anchor)
+        return self.repository.reserve_run(
+            schedule,
+            report_scope=self._report_scope(schedule),
+            scheduled_for=now.isoformat(timespec="microseconds") if manual else schedule["next_run_at"],
+            report_date=report_date_for(schedule, anchor, window=window).isoformat(),
+            query_start=window[0].isoformat() if window else None,
+            query_end=window[1].isoformat() if window else None,
+            trigger_type="manual" if manual else "scheduled",
+            now=now.isoformat(timespec="seconds"),
+            next_run_at=None if manual else next_run_at(schedule, anchor).isoformat(timespec="seconds"),
+        )
+
     def process_due_schedules(self, now: datetime) -> int:
         runtime_settings, _ = self.runtime.snapshot()
         if not runtime_settings.automation_enabled:
@@ -136,20 +180,7 @@ class AutomationService:
         count = 0
         for schedule in self.repository.due_schedules(now.isoformat(timespec="seconds")):
             try:
-                scheduled_for = datetime.fromisoformat(schedule["next_run_at"])
-                scheduled_for = scheduled_for.astimezone(ZoneInfo(self.settings.timezone))
-                following = next_run_at(schedule, scheduled_for)
-                window = query_window_for(schedule, scheduled_for)
-                run = self.repository.reserve_run(
-                    schedule,
-                    scheduled_for=schedule["next_run_at"],
-                    report_date=report_date_for(schedule, scheduled_for, window=window).isoformat(),
-                    query_start=window[0].isoformat() if window else None,
-                    query_end=window[1].isoformat() if window else None,
-                    trigger_type="scheduled",
-                    now=now.isoformat(timespec="seconds"),
-                    next_run_at=following.isoformat(timespec="seconds"),
-                )
+                run = self._reserve_run(schedule, now, manual=False)
                 if run and self._create_report_job(run, now):
                     count += 1
             except (PostgresError, OSError, ValueError) as exc:
@@ -162,20 +193,7 @@ class AutomationService:
         schedule = self.repository.get_schedule(schedule_id)
         if schedule is None:
             return None
-        window = query_window_for(schedule, now)
-        run = self.repository.reserve_run(
-            schedule,
-            scheduled_for=now.isoformat(timespec="microseconds"),
-            report_date=report_date_for(schedule, now, window=window).isoformat(),
-            query_start=window[0].isoformat() if window else None,
-            query_end=window[1].isoformat() if window else None,
-            trigger_type="manual",
-            now=now.isoformat(timespec="seconds"),
-        )
-        if run is None:
-            return None
-        # Worker reconciliation prepares the report; HTTP only reserves durable work.
-        return self.repository.get_run(run["run_id"])
+        return self._reserve_run(schedule, now, manual=True)
 
     def run_progress(self, run_id: str) -> dict | None:
         run = self.repository.get_run(run_id)
@@ -204,32 +222,19 @@ class AutomationService:
             if production_layout and not (query_start and query_end):
                 raise ValueError("切割与焊接新版式缺少查询区间")
             period_start = period_end = None
-            scope = {}
+            scope = run["report_scope"]
+            if scope is None:
+                raise ValueError("自动化报表未记录来源，请重新提交")
             if query_start and query_end:
                 window = datetime.fromisoformat(query_start), datetime.fromisoformat(query_end)
                 period_start = window[0].date().isoformat()
                 period_end = (window[1] - timedelta(microseconds=1)).date().isoformat()
-                scope = {
-                    "comprehensive_timezone": self.settings.timezone,
-                    "comprehensive_devices": [
-                        {"id": key, "source": device.settings.source_fingerprint,
-                         "machine": device.settings.report_machine_no, "timezone": device.settings.timezone}
-                        for key, device in lines.items()
-                        if device.config.enabled and device.config.type == "cutting" and device.pipeline is not None
-                    ],
-                }
-                if production_layout:
-                    scope["production_layout"] = True
-                    scope["comprehensive_welding"] = [
-                        {"id": key, "source": provider.source_identity()}
-                        for key, device in lines.items()
-                        if device.config.enabled and device.config.type == "welding"
-                        and (provider := device.report_provider) is not None
-                    ]
-                    if (scope["comprehensive_welding"] and is_shift_window(window)
-                            and timedelta(0) <= now - window[1] <= BOUNDARY_GRACE):
-                        # Keep the reserved run queued while the Consumer reads the ending counter.
-                        return False
+                if (production_layout and scope["comprehensive_welding"] and is_shift_window(window)
+                        and timedelta(0) <= now - window[1] <= BOUNDARY_GRACE):
+                    # Keep the reserved run queued while the Consumer reads the ending counter.
+                    return False
+            elif scope["source_fingerprint"] != cutting_report_identity(line.settings):
+                raise ValueError("自动化报表来源已变化，请重新提交")
             elif run["report_type"] == "workshop":
                 self._ensure_workshop_report(run, now, line.cutting())
             report_id = f"rpt_{now:%Y%m%d_%H%M%S}_{uuid4().hex[:6]}"

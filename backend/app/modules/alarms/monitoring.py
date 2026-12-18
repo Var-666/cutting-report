@@ -16,6 +16,7 @@ import httpx
 from app.config import Settings
 from app.modules.alarms.leases import AlarmLeaseLostError
 from app.modules.alarms.repository import AlarmRepository
+from app.modules.alarms.source import alarm_time
 from app.modules.alarms.analysis import AlarmAnalysisService
 from app.modules.alarms.reports import (
     ALARM_REPORT_FAILED, ALARM_REPORT_RATE_LIMITED, AlarmReportService, alarm_report_error_message,
@@ -135,9 +136,8 @@ class AlarmMonitorService:
             end = max(right for _, right in covered)
             buckets = {}
             for row in self.repository.closing_incidents(machines, start, end):
-                try:
-                    stamp = datetime.fromisoformat(row["first_start_time"])
-                except ValueError:
+                stamp = alarm_time(row["first_start_time"])
+                if stamp is None:
                     continue
                 stamp = stamp.astimezone(zone) if stamp.tzinfo else stamp.replace(tzinfo=zone)
                 if not start <= stamp < end:

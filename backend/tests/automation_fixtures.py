@@ -33,14 +33,12 @@ def workflow(tmp_path, state_database):
         "subject_template": "{report_name} {report_date}", "chart_type": "bar_line",
         "attach_report": False, "max_attempts": 2, "enabled": True, "next_run_at": STAMP,
     }, user=user, now=STAMP)
-    run = repository.reserve_run(schedule, scheduled_for=STAMP, report_date="2026-09-29",
-                                 trigger_type="scheduled", now=STAMP,
-                                 next_run_at="2026-10-01T09:00:00+08:00")
     cfg = cutting_settings(project_root=tmp_path)
     cfg.reports_dir.mkdir(parents=True, exist_ok=True)
     (cfg.reports_dir / "r.html").write_bytes(ARCHIVED_HTML)
     service = AutomationService(cfg, repository, metadata, object(),
         line_services=as_line_services({"Cutter01": make_device_runtime(settings=cfg, pipeline=object())}))
+    run = service._reserve_run(schedule, NOW, manual=False)
     return repository, metadata, service, run
 
 

@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from app.models.domain import ReportFilter
-from app.modules.cutting.equipment import mock_energy, sort_equipment_records
+from app.modules.cutting.equipment import mock_energy, sort_equipment_records, summarize_equipment
 from app.modules.cutting.leadership import LeadershipReportService
 from app.modules.cutting.service import QueryService
 from app.modules.reports.analysis.workshop import (
@@ -58,7 +58,7 @@ def test_three_report_types_use_model_results_with_report_facts(state_database, 
     equipment_analysis = service.analyze_equipment(
         selected_date.isoformat(),
         equipment_records,
-        energy_data_mode="mock",
+        equipment_summary=summarize_equipment(equipment_records, "mock"),
         comparison_records=equipment_records,
         comparison_date="2026-08-17",
         year_ago_records=equipment_records,
@@ -120,20 +120,12 @@ def test_versions_change_when_previously_unwatched_report_values_change(state_da
 
     equipment_records = sort_equipment_records(mock_energy(bundle.equipment_records))
     equipment_before = service.analyze_equipment(
-        selected_date.isoformat(), equipment_records, energy_data_mode="mock"
+        selected_date.isoformat(), equipment_records, equipment_summary=summarize_equipment(equipment_records, "mock")
     )
+    changed = [replace(equipment_records[0], electricity_consumption=(equipment_records[0].electricity_consumption or 0) + 1),
+               *equipment_records[1:]]
     equipment_after = service.analyze_equipment(
-        selected_date.isoformat(),
-        [
-            replace(
-                equipment_records[0],
-                electricity_consumption=(
-                    equipment_records[0].electricity_consumption or 0
-                ) + 1,
-            ),
-            *equipment_records[1:],
-        ],
-        energy_data_mode="mock",
+        selected_date.isoformat(), changed, equipment_summary=summarize_equipment(changed, "mock"),
     )
 
     assert leadership_before.data_version != leadership_after.data_version
@@ -206,7 +198,7 @@ def test_partial_task_energy_facts_keep_actual_meter_source(state_database, tmp_
 
     result = service.analyze_equipment(
         "2026-08-18", [measured, missing],
-        energy_data_mode="partial",
+        equipment_summary=summarize_equipment([measured, missing], "partial"),
         energy_units={"gas": "Nm³", "electricity": "kWh"},
     )
     facts = {fact["id"]: fact for fact in result.facts}
@@ -231,7 +223,7 @@ def test_partial_energy_does_not_claim_a_missing_channel_has_meter_data(state_da
     )
 
     result = service.analyze_equipment(
-        "2026-08-18", [row], energy_data_mode="partial",
+        "2026-08-18", [row], equipment_summary=summarize_equipment([row], "partial"),
         energy_units={"gas": "Nm³", "electricity": "kWh"},
     )
     facts = {fact["id"]: fact for fact in result.facts}
@@ -282,7 +274,7 @@ def test_context_keeps_full_tables_and_facts_before_model_sampling(state_databas
         "equipment": service.analyze_equipment(
             "2026-08-18",
             equipment_records,
-            energy_data_mode="mock",
+            equipment_summary=summarize_equipment(equipment_records, "mock"),
             energy_summary_rows=energy_summary,
         ),
     }

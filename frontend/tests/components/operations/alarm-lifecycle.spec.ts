@@ -10,6 +10,10 @@ import { cuttingLine, deferred, weldingLine } from '../../fixtures/type-fixtures
 
 const status = { enabled: true, worker_running: true, machine_nos: ['Cutter01'] }
 const reportConfig = '/api/v1/configuration/alarm-reports'
+const center = '/api/v1/alarm-center'
+const monitor = (device_id: string, unavailable = false) => ({
+  device_id, name: cuttingLine(device_id).name, status: unavailable ? null : status,
+})
 const endpoint = '/api/v1/alarms'
 const json = (data: unknown) => Response.json({ success: true, data })
 const incidentPage = (items: unknown[]) => ({ items, page: 1, page_size: 15, total: items.length,
@@ -23,18 +27,17 @@ beforeEach(() => {
 })
 afterEach(resetDeviceContext)
 
-function alarmResponses({ incidents = [], recent = [], reports = [], config = () => json({ enabled: true }), readStatus = () => json(status) }: {
-  incidents?: unknown[]; recent?: unknown[]; reports?: unknown[];
+function alarmResponses({ incidents = [], latest = null, reports = [], config = () => json({ enabled: true }), readStatus }: {
+  incidents?: unknown[]; latest?: unknown; reports?: unknown[];
   config?: (init?: RequestInit) => Response | Promise<Response>;
   readStatus?: (signal?: AbortSignal | null) => Response | Promise<Response>;
 } = {}) {
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const { pathname } = new URL(String(input), 'http://localhost')
     if (pathname === reportConfig) return config(init)
-    if (pathname === `${endpoint}/status`) return readStatus(init?.signal)
-    if (pathname === `${endpoint}/incidents/page`) return json(incidentPage(incidents))
-    if (pathname === `${endpoint}/reports`) return json(recent)
-    if (pathname === `${endpoint}/reports/page`) return json(reportPage(reports))
+    if (pathname === center) return readStatus ? readStatus(init?.signal) : json({
+      monitors: [monitor('Cutter01')], incidents: incidentPage(incidents), latest_model_report: latest, reports: reportPage(reports),
+    })
     if (pathname.endsWith('/cancel') && init?.method === 'POST') return json({})
     throw new Error(`Unexpected request: ${pathname}`)
   })
@@ -60,7 +63,7 @@ test('completed alarms hide evidence references and retain PDF actions while fai
   const originalReport = structuredClone(report)
   const failed = { report_id: 'failed', machine_no: 'Cutter01', incident_ids: ['incident'], status: 'failed',
     created_at: '2026-10-08T09:00:00+08:00', error_message: '模型接口限流' }
-  alarmResponses({ incidents: [incident], recent: [report], reports: [report, failed] })
+  alarmResponses({ incidents: [incident], latest: report, reports: [report, failed] })
   const wrapper = openAlarmCenter()
   await flushPromises()
   const text = wrapper.text()
@@ -133,33 +136,26 @@ test('shared alarms merge enabled cutters, paginate globally and identify missin
   ] })
   const reads: string[][] = []
   let offline = false
-  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
     const { pathname, searchParams } = new URL(String(input), 'http://localhost')
     if (pathname === reportConfig) return json({ enabled: true })
-    const id = searchParams.get('device_id') || ''
-    reads.push([id, new Headers(init?.headers).get('X-Production-Line') || ''])
-    if (pathname === `${endpoint}/status`) {
-      if (offline && id === 'Cutter02') return Response.json({ success: false, detail: '离线' })
-      return json({ ...status, machine_nos: [id] })
-    }
-    if (pathname === `${endpoint}/incidents/page`) {
-      const events = Array.from({ length: 4 }, (_, i) => {
-        const n = 12 - 3 * i - ids.indexOf(id)
-        return { incident_id: String(n), machine_no: id, severity: 'high', status: i ? 'closed' : 'open',
-          first_seen_at: new Date(n * 1000).toISOString(), alarm_desc: `event-${n}` }
-      })
-      const items = searchParams.get('status') === 'open' ? events.slice(0, 1) : events
-      return json({ ...incidentPage(items), open_count: 1, all_total: 4, severity_counts: { high: 4 } })
-    }
-    if (pathname === `${endpoint}/reports`) return json([])
-    if (pathname === `${endpoint}/reports/page`) return json(reportPage([{
-      machine_no: id, report_id: id, incident_ids: [], status: 'completed', view_url: `/view?device_id=${id}`,
-    }]))
-    throw new Error(pathname)
+    if (pathname !== center) throw new Error(pathname)
+    reads.push([pathname, searchParams.get('device_id') || ''])
+    const open = searchParams.get('status') === 'open'
+    const page = Number(searchParams.get('incident_page'))
+    const numbers = open ? (offline ? [12, 10] : [12, 11, 10]) : page === 2 ? [2, 1] : Array.from({ length: 10 }, (_, i) => 12 - i)
+    const items = numbers.map(n => ({ incident_id: String(n), severity: 'high', status: n > 9 ? 'open' : 'closed',
+      alarm_desc: `event-${n}` }))
+    return json({
+      monitors: ids.map(id => monitor(id, offline && id === 'Cutter02')), latest_model_report: null,
+      incidents: { ...incidentPage(items), page, total: open ? items.length : 12, page_count: open ? 1 : 2, open_count: offline ? 2 : 3, all_total: offline ? 8 : 12 },
+      reports: reportPage(ids.map(id => ({ device_id: id, machine_no: id, report_id: id, incident_ids: [],
+        status: 'completed', view_url: `/view?device_id=${id}` }))),
+    })
   })
   const wrapper = openAlarmCenter()
   await flushPromises()
-  expect(reads).toEqual(ids.flatMap(id => Array.from({ length: 4 }, () => [id, id])))
+  expect(reads).toEqual([[center, '']])
   expect(wrapper.findAll('.monitor-card')).toHaveLength(3)
   const events = wrapper.get('[aria-label="切割机告警事件"]')
   const labels = () => wrapper.get('[aria-label="切割机告警事件"]').findAll('.alarm-name').map(node => node.text())
@@ -184,26 +180,20 @@ test.each(['incidents', 'reports'])('deep %s page excludes a failed cutter and r
   vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
     const { pathname, searchParams } = new URL(String(input), 'http://localhost')
     if (pathname === reportConfig) return json({ enabled: true })
-    const id = searchParams.get('device_id')
-    if (pathname === `${endpoint}/status`) return json({ ...status, machine_nos: [id] })
-    if (pathname === `${endpoint}/reports`) return json([])
-    const page = Number(searchParams.get('page'))
-    const size = Number(searchParams.get('page_size'))
-    const total = id === 'Cutter01' ? 101 : 3
-    if (offline && id === 'Cutter01' && page === 2 && pathname === `${endpoint}/${kind}/page`) {
-      return Response.json({ success: false, detail: 'offline' })
-    }
-    const items = Array.from({ length: total }, (_, i) => {
-      const time = new Date((total - i) * 1000).toISOString()
-      return { machine_no: id, incident_id: String(i), first_seen_at: time, alarm_desc: `${id}-event-${i}`,
-        report_id: String(i), created_at: time, incident_ids: [], pdf_filename: `${id}-report-${i}` }
-    }).slice((page - 1) * size, page * size)
-    const pagination = { page, total, page_count: Math.ceil(total / size), page_size: size }
-    if (pathname === `${endpoint}/incidents/page`) {
-      return json({ ...incidentPage(items), ...pagination, open_count: total, all_total: total, severity_counts: { high: total } })
-    }
-    if (pathname === `${endpoint}/reports/page`) return json({ ...reportPage(items), ...pagination, completed_count: total })
-    throw new Error(pathname)
+    if (pathname !== center) throw new Error(pathname)
+    const partial = offline && searchParams.get(kind === 'incidents' ? 'incident_page' : 'report_page') === '11'
+    const total = partial ? 3 : 104
+    const id = partial ? 'Cutter02' : 'Cutter01'
+    const items = Array.from({ length: Math.min(total, 10) }, (_, i) => ({
+      device_id: id, machine_no: id, incident_id: String(i), alarm_desc: `${id}-event-${i}`,
+      report_id: String(i), incident_ids: [], pdf_filename: `${id}-report-${i}`,
+    }))
+    const pagination = { page: 1, total, page_count: partial ? 1 : 11, page_size: 10 }
+    return json({
+      monitors: [monitor('Cutter01', partial), monitor('Cutter02')], latest_model_report: null,
+      incidents: { ...incidentPage(items), ...pagination, open_count: total, all_total: total, severity_counts: { high: total } },
+      reports: { ...reportPage(items), ...pagination, completed_count: total },
+    })
   })
   const wrapper = openAlarmCenter()
   await flushPromises()
@@ -271,12 +261,12 @@ test('delete confirms a completed report on its original cutter, retains failure
     const { pathname, searchParams } = new URL(String(input), 'http://localhost')
     const id = searchParams.get('device_id') || ''
     if (pathname === reportConfig) return json({ enabled: false })
-    if (pathname === `${endpoint}/status`) return json(status)
-    if (pathname === `${endpoint}/incidents/page`) return json(incidentPage([]))
-    if (pathname === `${endpoint}/reports`) return json([])
-    if (pathname === `${endpoint}/reports/page`) return json(reportPage(id === 'Cutter02' && !removed ? [
-      { report_id: 'r2', machine_no: id, status: 'completed', incident_ids: [], pdf_filename: 'sample.pdf' },
-    ] : []))
+    if (pathname === center) return json({
+      monitors: [monitor('Cutter01'), monitor('Cutter02')], latest_model_report: null, incidents: incidentPage([]),
+      reports: reportPage(removed ? [] : [
+        { report_id: 'r2', device_id: 'Cutter02', machine_no: 'Cutter02', status: 'completed', incident_ids: [], pdf_filename: 'sample.pdf' },
+      ]),
+    })
     if (init?.method === 'DELETE') {
       deletes.push([pathname, id, new Headers(init.headers).get('X-Production-Line') || ''])
       if (deletes.length === 1) return Response.json({ success: false, detail: 'offline' })
@@ -311,13 +301,13 @@ test('delete confirms a completed report on its original cutter, retains failure
 })
 
 test('alarm summary expands the remaining findings and actions together', async () => {
-  alarmResponses({ recent: [{
+  alarmResponses({ latest: {
     report_id: 'more', machine_no: 'Cutter01', status: 'completed', model_status: 'model',
     analysis: { summary: '风险', overall_risk: 'high', facts: [], limitations: [],
       findings: [1, 2, 3, 4].map(id => ({ title: String(id), analysis: '记录', evidence_ids: ['E001'] })),
       actions: [1, 2, 3].map(priority => ({ priority, action: '核对', evidence_ids: ['E001'] })),
     },
-  }] })
+  } })
   const wrapper = openAlarmCenter()
   await flushPromises()
   expect(wrapper.findAll('.alarm-ai-finding')).toHaveLength(3)

@@ -35,7 +35,9 @@ def test_alarm_contract_export_has_typed_json_responses_and_no_database_side_eff
     assert 'CuttingDispatch' in schema['components']['schemas']
     query = schema['paths']['/api/v1/welding/jobs']['get']['parameters']
     assert {item['name'] for item in query if item.get('required')} == {'start', 'end'}
-    assert schema['components']['schemas']['LeadershipPeriodRecord']['properties']['cut_length_m']['type'] == 'number'
+    period = schema['components']['schemas']['LeadershipPeriodRecord']
+    assert 'cut_length_m' in period['required']
+    assert {choice['type'] for choice in period['properties']['cut_length_m']['anyOf']} == {'number', 'null'}
     download = schema['paths']['/api/v1/welding/export']['get']['responses']['200']['content']
     assert set(download) == {'text/csv', 'text/html', 'application/pdf'}
 

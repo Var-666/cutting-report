@@ -100,13 +100,13 @@ def test_maintenance_accepts_exact_016_but_runtime_requires_current_schema(postg
                 validate_maintenance_schema(c)
         with owner.connect() as c:
             c.execute("DROP TABLE unexpected_test_only")
-        assert len(apply_migrations(owner)) == 18
+        assert len(apply_migrations(owner)) == 19
         with owner.connect() as c:
             c.execute(RUNTIME_GRANTS.read_text().replace('BEGIN;', '').replace('COMMIT;', ''), prepare=False)
         db.check_runtime()
         with owner.connect() as c:
-            assert len(validate_maintenance_schema(c)) == 18
-            assert len(validate_schema(c)) == 18
+            assert len(validate_maintenance_schema(c)) == 19
+            assert len(validate_schema(c)) == 19
             with pytest.raises(MigrationError, match='版本'):
                 validate_predecessor_schema(c)
 

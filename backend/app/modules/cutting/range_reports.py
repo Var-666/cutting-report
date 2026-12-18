@@ -22,16 +22,16 @@ from app.models.domain import (
     ReportFilter,
     SummaryBaseRecord,
     WorkshopRecord,
-    to_primitive,
 )
 from app.modules.energy.periods import (
     channel_result,
-    restore_task_energy_records,
+    TaskEnergyData,
     total_channel,
 )
 from app.modules.cutting.equipment import summarize_equipment
-from app.modules.cutting.service import EquipmentQueryResult, QueryService
-from app.modules.reports.closing_comparison import ClosingGrouping, Totals, Window, closing_comparison, sum_closing_totals
+from app.modules.cutting.service import QueryService
+from app.modules.cutting.statistics import complete_seconds
+from app.modules.reports.closing_comparison import ClosingGrouping, Totals, Window, closing_comparison, complete_sum, sum_closing_totals
 
 
 MAX_REPORT_RANGE_DAYS = 366
@@ -82,10 +82,6 @@ def report_filter(
     )
 
 
-def _number(value: Decimal | None) -> Decimal:
-    return value if value is not None else Decimal("0")
-
-
 def _total(
     period_start: date,
     records: Iterable[SummaryBaseRecord],
@@ -96,14 +92,9 @@ def _total(
     return LeadershipPeriodRecord(
         period_start=period_start,
         task_count=len(rows),
-        cut_length_m=sum((_number(row.cut_length) for row in rows), Decimal("0")),
-        groove_length_m=sum(
-            (_number(row.groove_length) for row in rows),
-            Decimal("0"),
-        ),
-        work_time_seconds=int(
-            sum((_number(row.work_time) for row in rows), Decimal("0"))
-        ),
+        cut_length_m=complete_sum((row.cut_length for row in rows), Decimal(0)),
+        groove_length_m=complete_sum((row.groove_length for row in rows), Decimal(0)),
+        work_time_seconds=complete_seconds(rows),
         remark=remark,
     )
 
@@ -194,12 +185,8 @@ class RangeReportService:
             ProjectDistributionRecord(
                 project_name=name,
                 task_count=len(rows),
-                cut_length_m=sum(
-                    (_number(row.cut_length) for row in rows), Decimal("0")
-                ),
-                work_time_seconds=int(
-                    sum((_number(row.work_time) for row in rows), Decimal("0"))
-                ),
+                cut_length_m=complete_sum((row.cut_length for row in rows), Decimal(0)),
+                work_time_seconds=complete_seconds(rows),
             )
             for name, rows in by_project.items()
         ]
@@ -327,7 +314,7 @@ class RangeReportService:
 
     def equipment_tasks(
         self, start_date: date, end_date: date, *, force: bool = False
-    ) -> tuple[EquipmentQueryResult, dict]:
+    ) -> TaskEnergyData:
         """Share the authoritative task query/calculation with report exports."""
         validate_task_range(start_date, end_date)
         filters = report_filter(start_date, end_date)
@@ -335,11 +322,12 @@ class RangeReportService:
         task_report = self.energy_period_service.get_task_range(
             start_date, end_date, source.records, force=force
         )
-        return source, task_report
+        task_report["data_updated_at"] = source.data_updated_at
+        return task_report
 
     def equipment(self, start_date: date, end_date: date, *, force: bool = False) -> dict:
-        source, task_report = self.equipment_tasks(start_date, end_date, force=force)
-        records = restore_task_energy_records(source.records, task_report)
+        task_report = self.equipment_tasks(start_date, end_date, force=force)
+        records = task_report["records"]
         mode = task_report["summary"]["energy_data_mode"]
         by_day: dict[date, list[EquipmentRecord]] = defaultdict(list)
         for row in records:
@@ -367,13 +355,10 @@ class RangeReportService:
             stamp += timedelta(days=1)
 
         summary = task_report["summary"]
-        task_report.update({
-            "data_updated_at": to_primitive(source.data_updated_at),
-        })
         period_report = {
             "period_start": start_date.isoformat(),
             "period_end": end_date.isoformat(),
-            "rows": to_primitive(daily_rows),
+            "rows": daily_rows,
             "summary": self._energy_channels(records),
             "total_task_count": len(records),
             "total_work_time_seconds": summary["total_work_time"],

@@ -3,6 +3,7 @@ from datetime import date, datetime
 from threading import Event
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
+from app.modules.cutting.equipment import summarize_equipment
 from app.modules.cutting.current_refresh import CurrentReportRefreshWorker
 from app.modules.cutting.leadership_refresh import LeadershipRefreshWorker
 from app.modules.alarms.worker import AlarmWorker
@@ -115,7 +116,7 @@ def test_current_slow_analysis_preserves_every_round_and_its_equipment_inputs(bl
     class Energy:
         def get_task_day(self, day, records, *, force=False):
             assert force
-            return {"records": [{"task_id": records[0].task_id}], "summary": {}, "units": {},
+            return {"records": records, "summary": summarize_equipment(records), "units": {},
                     "energy_notice": records[0].task_id}
         def get_day(self, day, *, force=False):
             assert force
@@ -175,7 +176,7 @@ def test_current_analysis_failure_does_not_skip_other_type_or_later_work():
         SimpleNamespace(get_monthly_range=lambda *_: {"rows": []}, filter_task_records=lambda rows: rows),
         SimpleNamespace(analyze_workshop=workshop, analyze_equipment=lambda *a, **kw: equipment_done.set()))
     worker._schedule_analysis("workshop", (TODAY,))
-    worker._schedule_analysis("equipment", (TODAY, [], {"summary": {}, "units": {}}))
+    worker._schedule_analysis("equipment", (TODAY, {"records": [], "summary": summarize_equipment([]), "units": {}, "energy_notice": ""}))
     worker.analysis_thread.start()
     try:
         assert equipment_done.wait(1)

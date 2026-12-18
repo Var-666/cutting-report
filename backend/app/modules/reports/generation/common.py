@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 
 from app.config import Settings
 from app.modules.reports.periods import recent_twelve_month_start
+from app.modules.reports.snapshot_repository import fingerprint
 from app.models.domain import AnalysisResult, to_primitive
 
 
@@ -38,16 +39,37 @@ REPORT_TITLES = {
 CHART_TYPES = {"bar", "line", "area", "bar_line"}
 
 
+def cutting_report_identity(settings: Settings) -> str:
+    return fingerprint((settings.device_id, settings.source_fingerprint, settings.effective_data_source_mode,
+                        settings.report_machine_no, settings.timezone))
+
+
 def job_parameters(job: dict) -> dict:
-    try:
-        value = json.loads(job.get("parameters_json") or "{}")
-    except (TypeError, ValueError):
-        return {}
-    return value if isinstance(value, dict) else {}
+    value = json.loads(job["parameters_json"])
+    if not isinstance(value, dict):
+        raise ValueError("报表参数必须是对象")
+    if job["report_type"] != "workshop":
+        return value
+
+    production = value.get("production_layout", False)
+    if not isinstance(production, bool) or production != ("comprehensive_welding" in value):
+        raise ValueError("综合报表版式与焊接范围不一致")
+    if production and not isinstance(value["comprehensive_welding"], list):
+        raise ValueError("综合报表焊接范围无效")
+
+    comprehensive = production or "comprehensive_devices" in value or "comprehensive_timezone" in value
+    if comprehensive:
+        devices = value.get("comprehensive_devices")
+        if not isinstance(devices, list) or not devices or not value.get("comprehensive_timezone"):
+            raise ValueError("综合报表缺少设备或时区")
+    has_window = comprehensive or "query_start" in value or "query_end" in value
+    if has_window and not (value.get("query_start") and value.get("query_end")):
+        raise ValueError("报表查询区间不完整")
+    return value
 
 
 def job_chart_type(job: dict) -> str:
-    value = str(job_parameters(job).get("chart_type") or "bar_line")
+    value = str(job["parameters"].get("chart_type") or "bar_line")
     return value if value in CHART_TYPES else "bar_line"
 
 
@@ -71,11 +93,8 @@ def report_reference_at(job: dict, timezone: str) -> datetime:
 
 def recent_twelve_month_period(job: dict, fallback_end: date) -> tuple[date, date]:
     """Return the independent monthly-summary window used by report exports."""
-    raw_end = job_parameters(job).get("summary_period_end")
-    try:
-        end = date.fromisoformat(str(raw_end)) if raw_end else fallback_end
-    except ValueError:
-        end = fallback_end
+    raw_end = job["parameters"].get("summary_period_end")
+    end = date.fromisoformat(raw_end) if raw_end is not None else fallback_end
     return recent_twelve_month_start(end), end
 
 

@@ -1,5 +1,6 @@
 from tests.postgres_fixtures import state_settings
 from tests.line_fixtures import source_client
+from app.modules.reports.generation.common import cutting_report_identity
 from app.database.source_registry import DatabaseSourceRegistry
 from tests.line_fixtures import as_line_services, runtime_line
 """BM enrichment is tested offline; production metrics and confirmations stay unchanged."""
@@ -322,6 +323,7 @@ def test_snapshot_page_and_html_export_share_bm_names_and_filtered_totals(state_
     assert [row['ship_no'] for row in page['items']]==[None,'18600DWT-02']
     assert repo.get_daily_report_records('2026-11-01')[1][0].ship_no=='18600DWT-02'
     metadata.create_job(report_id='bm-report',report_date='2026-11-01',project_code=None,ship_no='18600DWT-02',
+        parameters={'source_fingerprint': cutting_report_identity(cfg)},
         request_id='offline-bm',created_at=now,report_type='workshop')
     job=metadata.claim_next_job(now)
     pipeline.run(job)

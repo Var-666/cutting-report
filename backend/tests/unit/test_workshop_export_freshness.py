@@ -2,7 +2,6 @@
 from dataclasses import asdict, replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
-import json
 import re
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
@@ -88,7 +87,7 @@ def test_new_export_reads_fresh_tasks_in_the_applied_scope(tmp_path, end, filter
         return run()
     prepared = prepare_report(dict(report_id='fresh-export', report_type='workshop', report_date=selected.isoformat(),
         period_start=selected.isoformat(), period_end=end.isoformat(), project_code='P1', ship_no=None,
-        parameters_json=json.dumps({'task_id': task_id, 'confirmation_status': confirmation_status})), 'workshop',
+        parameters={'task_id': task_id, 'confirmation_status': confirmation_status}), 'workshop',
         settings=cfg, workshop_repository=None, range_service=consumer_range, query_service=consumer_query,
         statistics_service=StatisticsService(), chart_service=ChartService(),
         analysis_service=SimpleNamespace(cached_analysis=cached, analyze_workshop=analyze_workshop),
@@ -153,7 +152,7 @@ def test_workshop_export_shares_17h_tasks_across_summary_kpis_comparison_and_det
             brief=dict(headline='本期生产记录', summary=f"本期完成 {facts['F001']}，总切割长度 {facts['F002']}。",
                        findings=[], actions=[], data_quality=[], scope=context['scope']))
 
-    job = dict(report_id='closing-workshop', report_type='workshop', report_date=end.date().isoformat(),
+    job = dict(parameters={}, report_id='closing-workshop', report_type='workshop', report_date=end.date().isoformat(),
                project_code=None, ship_no=None, created_at=end.replace(hour=18, tzinfo=zone).isoformat())
     if explicit_period:
         job.update(period_start=job['report_date'], period_end=job['report_date'])

@@ -6,7 +6,7 @@ import logging
 from types import SimpleNamespace
 import pytest
 from app.models.domain import to_primitive
-from app.modules.energy.periods import EnergyPeriodService, restore_task_energy_records
+from app.modules.energy.periods import EnergyPeriodService, task_energy_snapshot
 from app.modules.cutting.service import QueryService
 from tests.line_fixtures import cutting_settings, source_client
 from app.modules.energy.history import EnergyHistoryWorker
@@ -193,8 +193,8 @@ def test_task_day_uses_report_meter_group_for_cutter01(tmp_path, state_database)
 
     report = energy.get_task_day(DAY, [task])
 
-    assert report["records"][0]["gas_consumption"] == 2
-    assert report["records"][0]["electricity_consumption"] == 18
+    assert report["records"][0].gas_consumption == 2
+    assert report["records"][0].electricity_consumption == 18
     assert report["summary"]["total_gas_consumption"] == 2
     assert report["summary"]["total_electricity_consumption"] == 18
     assert report["summary"]["gas_record_count"] == 1
@@ -221,9 +221,9 @@ def test_task_day_excludes_cutter02_from_rows_totals_and_analysis_restore(tmp_pa
     )
 
     report = energy.get_task_day(DAY, [cutter01, cutter02])
-    restored = restore_task_energy_records([cutter01, cutter02], report)
+    restored = task_energy_snapshot.validate_python(to_primitive(report))["records"]
 
-    assert [row["task_id"] for row in report["records"]] == ["cutter01-task"]
+    assert [row.task_id for row in report["records"]] == ["cutter01-task"]
     assert report["summary"]["task_count"] == 1
     assert report["source_task_count"] == 2
     assert report["excluded_task_count"] == 1
@@ -241,13 +241,13 @@ def test_task_report_can_restore_typed_records_for_analysis(tmp_path, state_data
     )
 
     report = energy.get_task_day(DAY, [source])
-    restored = restore_task_energy_records([source], report)
+    restored = task_energy_snapshot.validate_python(to_primitive(report))["records"]
 
     assert restored[0].gas_consumption == Decimal("2")
     assert restored[0].electricity_consumption == Decimal("18")
     assert restored[0].gas_data_status == "measured"
     assert restored[0].electricity_data_status == "measured"
-    assert restored[0].energy_note == report["records"][0]["energy_note"]
+    assert restored[0].energy_note == report["records"][0].energy_note
 
 
 def test_overlapping_tasks_are_listed_but_not_double_counted(tmp_path, state_database):
@@ -262,7 +262,7 @@ def test_overlapping_tasks_are_listed_but_not_double_counted(tmp_path, state_dat
 
     assert report["summary"]["task_count"] == 2
     assert report["summary"]["total_electricity_consumption"] is None
-    assert all(row["electricity_data_status"] == "overlap" for row in report["records"])
+    assert all(row.electricity_data_status == "overlap" for row in report["records"])
     assert report["energy_notice"] == ""
     assert report["warning"] == "存在时间重叠任务，相关行未计入汇总。"
 

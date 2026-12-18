@@ -6,6 +6,7 @@ import pytest
 from tests.line_fixtures import cutting_settings
 from datetime import datetime, timedelta
 from tests.report_pipeline_fixtures import REPORT_DATE, pipeline_job as create_pipeline_job, rendered_reports
+from app.modules.reports.generation.common import cutting_report_identity
 from app.modules.reports.analysis.execution import AnalysisUnavailableError
 from app.modules.reports.analysis.llm import AnalysisOutputValidationError, LlmRequestTimeout
 from app.modules.cutting.pipeline import ReportPipeline, ReportPipelineCancelled, ReportAnalysisPendingError
@@ -176,6 +177,7 @@ def test_report_reuses_current_analysis_and_omits_it_when_history_changes(state_
     history_calls = intercept_history(pipeline, OSError)
     reports = rendered_reports(pipeline)
     pipeline.metadata.create_job(report_id='cached-report', device_id='Cutter01', report_type=report_type,
+        parameters={"source_fingerprint": cutting_report_identity(pipeline.settings)},
         report_date=job['report_date'], project_code=None, ship_no=None, request_id='cached-report',
         created_at=job['created_at'], period_start=job.get('period_start'), period_end=job.get('period_end'))
     retry = pipeline.metadata.claim_next_job(job['created_at'])

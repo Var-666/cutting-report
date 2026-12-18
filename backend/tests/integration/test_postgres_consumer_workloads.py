@@ -50,7 +50,7 @@ def test_single_consumer_keeps_full_local_concurrency_pool_and_heartbeat(postgre
         _, owner, sources = ready.get(timeout=20)
         assert queue.worker_status(CONSUMER_LEASE)['owner'] == owner
         for i, line in enumerate(('Cutter01', 'Cutter02')):
-            source, snapshot = sources[line]
+            source, snapshot, _ = sources[line]
             queue.enqueue('leadership_refresh', line, {'date': '2025-10-01', 'bootstrap': False,
                           'source_fingerprint': source, 'arrival_delay': i * .03}, key=f'op-{i}')
             queue.enqueue('report_snapshot_refresh', line, {'report_type': 'equipment',
@@ -60,7 +60,7 @@ def test_single_consumer_keeps_full_local_concurrency_pool_and_heartbeat(postgre
             line = ('Cutter01', 'Cutter02')[i % 2]
             queue.enqueue('analysis_workshop', line, {'date': f'2025-08-{i+1:02d}',
                           'source_fingerprint': sources[line][0], 'arrival_delay': (i + 4) * .03}, key=f'ai-{i}')
-        create_report(metadata, 'stress-report', report_type='equipment')
+        create_report(metadata, 'stress-report', report_type='equipment', source=sources['Cutter01'][2])
         started = monotonic()
         go.set()
         deadline = monotonic()+25

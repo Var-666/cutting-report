@@ -12,7 +12,6 @@ from app.models.domain import (
     QueryBundle,
     ReportFilter,
     SummaryBaseRecord,
-    SummaryMetrics,
     WorkshopRecord,
     to_primitive,
 )
@@ -29,12 +28,11 @@ from app.modules.reports.generation.common import (
     PreparedReport,
     job_chart_type,
     is_range_job,
-    job_parameters,
     job_period,
     report_meta,
     report_reference_at,
 )
-from app.modules.cutting.statistics import StatisticsService, build_worker_work_summaries
+from app.modules.cutting.statistics import StatisticsService, task_totals, build_worker_work_summaries
 from app.modules.cutting.workshop_sorting import sort_workshop_by_recency
 
 
@@ -77,7 +75,7 @@ def prepare_report(
         period_start=period_start if range_job else None,
         period_end=period_end if range_job else None,
     )
-    parameters = job_parameters(job)
+    parameters = job["parameters"]
     detail_filters = WorkshopAnalysisScope(
         task_id=parameters.get('task_id'), confirmation_status=parameters.get('confirmation_status', 'all'),
     ).model_dump(exclude_defaults=True) if report_type == 'workshop' and range_job else {}
@@ -123,17 +121,11 @@ def prepare_report(
     update_status("calculating", "正在计算统计指标")
     statistics = statistics_service.calculate(bundle.summary_records)
 
-    def totals_for(summary: SummaryMetrics) -> Totals:
-        return dict(task_count=summary.task_count, cut_length_m=summary.total_cut_length,
-                    groove_length_m=summary.total_groove_length, work_time_seconds=summary.total_work_time)
-
     def business_day_totals(day: date) -> Totals:
-        summary = statistics.summary
+        rows = statistics.valid_summary_records
         if period_start != period_end:
-            summary = statistics_service.calculate(
-                [row for row in statistics.valid_summary_records if row.production_date == day]
-            ).summary
-        return totals_for(summary)
+            rows = [row for row in rows if row.production_date == day]
+        return task_totals(rows)
 
     if query_window is not None:
         days = 2 if query_window[1] - query_window[0] > timedelta(days=1) else 1
@@ -142,7 +134,7 @@ def prepare_report(
         _, prior_window_records = load_window(previous_window)
         previous_stats = statistics_service.calculate(_workshop_bundle(prior_window_records, None).summary_records)
         closing_comparison = [comparison_column("本期时段", "前一日同一时段" if days == 1 else "前两日同一时段",
-            query_window, previous_window, totals_for(statistics.summary), totals_for(previous_stats.summary))]
+            query_window, previous_window, task_totals(statistics.valid_summary_records), task_totals(previous_stats.valid_summary_records))]
     else:
         closing_comparison = [] if detail_filters else range_service.cutting_closing_comparison(
             period_start, period_end, report_reference_at(job, settings.timezone),
@@ -167,14 +159,14 @@ def prepare_report(
             year_window = query_window[0] - year_offset, query_window[1] - year_offset
             _, year_ago_records = load_window(year_window)
             return analysis_service.analyze_workshop(
-                cache_period, bundle.workshop_records, cache_filters=cache_filters,
+                cache_period, bundle.workshop_records, summary=statistics.summary, cache_filters=cache_filters,
                 comparison_records=prior_window_records, comparison_date=window_label(previous_window),
                 year_ago_records=year_ago_records, year_ago_date=window_label(year_window),
                 business_window=query_window,
             )
         if workshop_window is not None:
             return analysis_service.analyze_workshop(
-                cache_period, bundle.workshop_records, cache_filters=cache_filters,
+                cache_period, bundle.workshop_records, summary=statistics.summary, cache_filters=cache_filters,
                 business_window=workshop_window,
                 **comparison_inputs(period_start, period_end, lambda start, end: load_workshop(start, end)[1]),
             )
@@ -185,7 +177,7 @@ def prepare_report(
         year_ago = query_service.fetch_report_data(ReportFilter(report_date=year_ago_date))
         return analysis_service.analyze_equipment(
             filters.report_date.isoformat(), bundle.equipment_records,
-            energy_data_mode=energy_data_mode, energy_units=energy_units, energy_notice=energy_notice,
+            equipment_summary=equipment_summary, energy_units=energy_units, energy_notice=energy_notice,
             comparison_records=previous.equipment_records, comparison_date=comparison_date.isoformat(),
             year_ago_records=year_ago.equipment_records, year_ago_date=year_ago_date.isoformat(),
         )

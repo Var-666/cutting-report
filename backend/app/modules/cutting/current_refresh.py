@@ -8,11 +8,10 @@ from datetime import date, datetime
 from time import monotonic, time
 from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo
-from pydantic import TypeAdapter
 
 from app.config import Settings
-from app.models.domain import EquipmentRecord, ReportFilter
-from app.modules.energy.periods import EnergyPeriodService
+from app.models.domain import ReportFilter
+from app.modules.energy.periods import EnergyPeriodService, TaskEnergyData, task_energy_snapshot
 from app.modules.cutting.analysis import analysis_snapshots, equipment_inputs
 from app.modules.cutting.service import QueryService
 from app.modules.reports.periods import comparison_inputs, comparison_periods, recent_twelve_month_start
@@ -129,13 +128,13 @@ class CurrentReportRefreshWorker:
 
     def _equipment_tasks(
         self, selected: date, *, force: bool = False, requested_at: float | None = None,
-    ) -> tuple[list[EquipmentRecord], dict]:
+    ) -> TaskEnergyData:
         if self.report_provider is not None and self.report_provider.snapshot_service is not None:
             query = {'report_date': selected}
             if force:
                 self.report_provider.refresh_summary('energy:tasks', query, requested_at=requested_at)
             tasks = self.report_provider.fetch_summary('energy:tasks', query, requested_at=time()).payload
-            return TypeAdapter(list[EquipmentRecord]).validate_python(tasks['records']), tasks
+            return task_energy_snapshot.validate_python(tasks)
 
         equipment = self.query_service.fetch_equipment_data(ReportFilter(report_date=selected), force=force)
         tasks = self.energy_service.get_task_day(selected, equipment.records, force=force)
@@ -144,22 +143,22 @@ class CurrentReportRefreshWorker:
                 self.energy_service.get_day(selected, force=True)
             except Exception:
                 logger.exception("equipment daily energy snapshot refresh failed")
-        return equipment.records, tasks
+        return tasks
 
     def _refresh_equipment(self, selected: date, *, requested_at: float | None = None) -> None:
         tasks = self._equipment_tasks(selected, force=True, requested_at=requested_at)
-        self._schedule_analysis("equipment", (selected, *tasks))
+        self._schedule_analysis("equipment", (selected, tasks))
 
     def analyze_current_equipment(self, selected: date) -> None:
-        self.analyze_equipment(selected, *self._equipment_tasks(selected))
+        self.analyze_equipment(selected, self._equipment_tasks(selected))
 
-    def analyze_equipment(self, selected: date, source_records: list[EquipmentRecord], task_report: dict) -> None:
+    def analyze_equipment(self, selected: date, task_report: TaskEnergyData) -> None:
         snapshots = None
         provider = self.report_provider
         if provider is not None and provider.snapshot_service is not None:
             scopes = [('equipment:source', first, last) for first, last in comparison_periods(selected, selected)]
             snapshots = analysis_snapshots(provider, scopes, requested_at=time())
-        inputs = equipment_inputs(self.query_service, self.energy_service, source_records, task_report, selected,
+        inputs = equipment_inputs(self.query_service, self.energy_service, task_report, selected,
                                   snapshots=snapshots)
         try:
             start = recent_twelve_month_start(selected)

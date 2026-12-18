@@ -5,6 +5,7 @@ from decimal import Decimal
 from zlib import crc32
 
 from app.models.domain import EquipmentRecord
+from app.modules.reports.closing_comparison import complete_sum
 
 
 def sort_equipment_records(records: list[EquipmentRecord]) -> list[EquipmentRecord]:
@@ -23,10 +24,8 @@ def mock_energy(records: list[EquipmentRecord]) -> list[EquipmentRecord]:
     mocked: list[EquipmentRecord] = []
     for row in records:
         seed = crc32(str(row.task_id).encode("utf-8"))
-        cut_length = max(row.cut_length or Decimal("0"), Decimal("0"))
-        work_hours = max(row.work_time or Decimal("0"), Decimal("0")) / Decimal(
-            "3600"
-        )
+        cut_length = row.cut_length or Decimal(0)
+        work_hours = (row.work_time or Decimal(0)) / Decimal("3600")
         gas = (
             cut_length * Decimal("0.018")
             + work_hours * Decimal("5.4")
@@ -50,6 +49,13 @@ def mock_energy(records: list[EquipmentRecord]) -> list[EquipmentRecord]:
     return mocked
 
 
+def energy_coverage_percent(summary: dict) -> int:
+    # Each task can match one electricity reading and one gas reading.
+    channels = summary["task_count"] * 2
+    matched = summary["electricity_record_count"] + summary["gas_record_count"]
+    return int(matched * 100 / channels + 0.5) if channels else 0
+
+
 def summarize_equipment(
     records: list[EquipmentRecord], energy_data_mode: str = "unavailable"
 ) -> dict:
@@ -57,10 +63,7 @@ def summarize_equipment(
     electricity_values = [row.electricity_consumption for row in records if row.electricity_consumption is not None]
     return {
         "task_count": len(records),
-        "total_work_time": sum(
-            (row.work_time for row in records if row.work_time is not None),
-            Decimal("0"),
-        ),
+        "total_work_time": complete_sum((row.work_time for row in records), Decimal(0)),
         "total_gas_consumption": sum(gas_values, Decimal("0")) if gas_values else None,
         "total_electricity_consumption": sum(electricity_values, Decimal("0")) if electricity_values else None,
         "gas_record_count": len(gas_values),
@@ -71,10 +74,6 @@ def summarize_equipment(
             row.gas_data_status in {"interpolated", "estimated"} or row.electricity_data_status in {"interpolated", "estimated"}
             for row in records
         ),
-        "has_energy_data": any(
-            row.gas_consumption is not None
-            or row.electricity_consumption is not None
-            for row in records
-        ),
+        "has_energy_data": bool(gas_values or electricity_values),
         "energy_data_mode": energy_data_mode,
     }

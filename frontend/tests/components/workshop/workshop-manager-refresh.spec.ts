@@ -244,7 +244,7 @@ test('the default manager report follows the current day and clears old tasks im
 test('the manager sees confirmed worker totals and task counts from the same period', async () => {
   const { wrapper } = await open('manager', () => response({
     ...taskResult('取样任务', 2),
-    report: { ...report, item_count: 10, confirmed_count: 3, project_count: 2 },
+    report: { ...report, item_count: 10, confirmed_count: 3, pending_count: 7, confirmation_rate: 30, project_count: 2 },
     worker_summaries: [{ worker_id: 'w1', worker_name: '张三', company_no: '10032', confirmed_task_count: 3,
       total_cut_length: 87.53, total_work_time_seconds: 3900, work_time_share: 42.64, last_confirmed_at: '2026-09-30T18:20:00+08:00' }],
   }))

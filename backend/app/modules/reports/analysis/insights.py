@@ -6,7 +6,9 @@ from collections.abc import Sequence
 from decimal import Decimal
 
 from app.models.domain import EquipmentRecord, WorkshopRecord
-from app.modules.reports.analysis.common import _change, _duration, _fact, _number, _project_distribution
+from app.modules.cutting.statistics import average
+from app.modules.reports.closing_comparison import change_percent, signed_change
+from app.modules.reports.analysis.common import _duration, _fact, _number, _project_distribution
 
 
 def add_insight(context: dict, key: str, identifier: str, title: str, text: str) -> None:
@@ -22,13 +24,13 @@ def add_insight(context: dict, key: str, identifier: str, title: str, text: str)
     candidate['statement'] = identifier
 
 
-def task_ratios(rows: Sequence[WorkshopRecord | EquipmentRecord]) -> dict:
-    lengths = [r.cut_length for r in rows if r.cut_length is not None and r.cut_length >= 0]
-    times = [r.work_time for r in rows if r.work_time is not None and r.work_time > 0]
+def task_ratios(rows: Sequence[WorkshopRecord | EquipmentRecord], totals: dict) -> dict:
+    lengths = len(rows) - totals["missing_length"]
+    times = len(rows) - totals["missing_time"]
     pairs = [(r.cut_length, r.work_time) for r in rows
              if r.cut_length is not None and r.cut_length > 0 and r.work_time is not None and r.work_time > 0]
-    return dict(length=float(sum(lengths) / len(lengths)) if lengths else None, lengths=len(lengths),
-                time=float(sum(times) / len(times)) if times else None, times=len(times), tasks=len(rows),
+    return dict(length=average(totals["cut_length_m"], lengths), lengths=lengths,
+                time=average(totals["work_time_seconds"], times), times=times, tasks=len(rows),
                 output=float(sum(x for x, _ in pairs) * 60 / sum(y for _, y in pairs)) if pairs else None,
                 pairs=len(pairs))
 
@@ -45,10 +47,10 @@ def _ratio_line(current: dict, previous: dict | None, field: str, count: str, na
     if not previous or previous[field] is None or coverage or previous[count] != previous['tasks']:
         return f'{name} {show(value)}{coverage}。'
     before = previous[field]
-    if show(value) == show(before):
+    if value == before:
         return f'两期{name}均为 {show(value)}。'
-    rate = _change(value, before)
-    suffix = f'（{rate:+.1f}%）' if rate is not None and round(rate, 1) else ''
+    rate = change_percent(value, before)
+    suffix = f'（{signed_change(rate)}）' if rate is not None else ''
     return f'{name}由 {show(before)} 变为 {show(value)}{suffix}。'
 
 
@@ -81,27 +83,27 @@ def _project_changes(current: list[dict], previous: list[dict]) -> str:
 
 
 def task_insights(context: dict, rows: list[WorkshopRecord] | list[EquipmentRecord],
-                  previous: list[WorkshopRecord] | list[EquipmentRecord] | None) -> dict:
+                  previous: list[WorkshopRecord] | list[EquipmentRecord] | None, current_projects: list[dict]) -> dict:
     if not rows:
         return context
     comparison = context['comparisons']
-    context['task_ratios'] = (task_ratios(rows), task_ratios(previous) if previous else None)
-    if previous and not any(r.cut_length is None or r.cut_length < 0 for group in (rows, previous) for r in group):
-        current_projects = _project_distribution(rows)
+    context['task_ratios'] = (task_ratios(rows, comparison["current"]),
+                              task_ratios(previous, comparison["previous"]) if previous else None)
+    if previous and not comparison["current"]["missing_length"] and not comparison["previous"]["missing_length"]:
         last_projects = _project_distribution(previous)
         if not any(p['project_name'] == '未标注工程' for group in (current_projects, last_projects) for p in group):
             context['project_changes'] = _project_changes(current_projects, last_projects)
     total = comparison['current']['work_time_seconds']
-    complete = total > 0 and all(r.work_time is not None and r.work_time >= 0 for r in rows)
+    complete = not comparison['current']['missing_time'] and total > 0
     if complete and context['anomalies']:
         seconds = sum(row['work_time'] for row in context['anomalies'])
         add_insight(context, 'C_duration', 'F044', '长任务影响',
-                    f"较长的 {len(context['anomalies'])} 项共用时 {_duration(seconds)}，占总用时 {seconds / total:.1%}。")
+                    f"较长的 {len(context['anomalies'])} 项共用时 {_duration(seconds)}，占总用时 {float(seconds) / float(total):.1%}。")
     if complete and context.get('unconfirmed_count'):
         seconds = sum(r.work_time for r in rows if isinstance(r, WorkshopRecord) and not r.confirmed_by and r.work_time is not None)
         add_insight(context, 'C_confirmation', 'F045', '工时归属',
                     f"{len(rows)} 项中 {len(rows) - context['unconfirmed_count']} 项已确认，"
-                    f"{context['unconfirmed_count']} 项待确认，涉及 {_duration(seconds)}，占总用时 {float(seconds) / total:.1%}。")
+                    f"{context['unconfirmed_count']} 项待确认，涉及 {_duration(seconds)}，占总用时 {float(seconds) / float(total):.1%}。")
     return context
 
 
@@ -113,9 +115,9 @@ def comparison_insights(context: dict) -> None:
         previous = totals['previous']
         if previous and previous['task_count'] and totals['current']['task_count']:
             before, now = previous['groove_length_m'], totals['current']['groove_length_m']
-            rate = _change(now, before)
-            if before >= 0 and now >= 0 and _number(now) != _number(before):
-                delta = f'（{rate:+.1f}%）' if rate is not None and round(rate, 1) else ''
+            rate = change_percent(now, before)
+            if now is not None and before is not None and now != before:
+                delta = f'（{signed_change(rate)}）' if rate is not None else ''
                 add_insight(context, 'C_groove', 'F055', '坡口长度变化',
                             f'坡口长度由 {_number(before)} 米变为 {_number(now)} 米{delta}。')
     if 'task_ratios' not in context:

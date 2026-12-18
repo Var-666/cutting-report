@@ -31,13 +31,7 @@ export function useEnergyReportData({ taskDay, monthlyReport, summaryPeriodStart
   const equipmentScopeLabel = computed(() => formatDeviceDisplay(taskDay.value?.equipment_scope.join(' / ') || deviceSelection.id))
   const energyConnected = computed(() => taskDay.value?.energy_connected !== false)
   const configurationError = computed(() => taskDay.value?.configuration_error || '')
-  const energyCoverage = computed(() => {
-    const taskCount = Number(summary.value.task_count || 0)
-    if (!taskCount) return 0
-    const matchedRecords = Number(summary.value.electricity_record_count || 0)
-      + Number(summary.value.gas_record_count || 0)
-    return Math.max(0, Math.min(100, Math.round((matchedRecords / (taskCount * 2)) * 100)))
-  })
+  const energyCoverage = computed(() => taskDay.value?.energy_coverage_percent)
   const deviceMetricSeries = computed(() => {
     const rows = [...taskRows.value].sort((left, right) => String(left.production_time || '').localeCompare(String(right.production_time || '')))
     const countsByDay = new Map<string, number>()

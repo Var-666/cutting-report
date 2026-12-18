@@ -53,7 +53,7 @@ const processes = computed(() => {
   return (report ? weldingProcessRows(report.summary) : []).flatMap((row, index) => row.length !== null && row.length > 0
     ? [{ ...row, length: row.length, color: palette[index] }] : [])
 })
-const processTotal = computed(() => processes.value.reduce((total, row) => total + row.length, 0))
+const processTotal = computed(() => report?.summary.weld_length_m ?? 0)
 const processChart = computed(() => weldingProcessOption(processes.value, processes.value.map(row => row.color)))
 const formatLength = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 }).format
 const formatShare = new Intl.NumberFormat('zh-CN', { style: 'percent', maximumFractionDigits: 1 }).format

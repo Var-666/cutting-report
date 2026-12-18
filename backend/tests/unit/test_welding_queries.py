@@ -34,6 +34,14 @@ def test_parameters_are_bound_and_zero_device_robot_are_preserved():
     assert 'NULLIF' in aggregate and 'COUNT(DISTINCT' in aggregate
 
 
+def test_zero_job_measurements_keep_raw_values_but_do_not_contribute_to_production():
+    row = mapped_row(dict(serial_number='A', weld_lenght=0, used_time=0,
+                          start_time='2026-10-01 00:00:00', end_time='2026-10-01 00:05:00'), 'jobs')
+    assert row['weld_lenght'] == row['used_time'] == 0
+    assert row['weld_length_m'] is row['working_hours'] is None
+    assert row['quality_reasons'] == ['长度为空或非正', '用时未记录或无效']
+
+
 @pytest.mark.parametrize('code,label', [(0, '平焊包角'), (1, '平焊'), (2, '立焊包角'), (3, '立焊'), (8, '未知类型（8）')])
 def test_units_types_unknown_state_and_anomalies(code, label):
     row = mapped_row({'id': 1, 'weld_type': code, 'state': 3, 'serial_number': 'Unknown', 'weld_lenght': 2013.659122,

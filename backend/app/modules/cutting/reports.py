@@ -167,7 +167,7 @@ class CuttingReportProvider:
                 'summary': summarize_equipment(rows, enriched.mode), 'data_updated_at': source.data_updated_at,
                 'energy_notice': enriched.notice, 'units': enriched.units, 'truncated': len(rows) > self.settings.report_max_detail_rows})
         else:
-            result = self.pipeline.energy_period_service.get_task_day(start, source.records, force=True)
+            result = to_primitive(self.pipeline.energy_period_service.get_task_day(start, source.records, force=True))
             if result.get('source_failed'):
                 raise ConnectionError('能耗取数失败，保留原统计结果')
             result['data_updated_at'] = to_primitive(source.data_updated_at)

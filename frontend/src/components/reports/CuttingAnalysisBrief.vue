@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { comparisonChange } from '@/utils/comparisonMetrics'
 import type { AnalysisBrief, AnalysisDisplay } from '@/api/generated/types.gen'
 import { computed } from 'vue'
 import AppIcon from '@/components/common/AppIcon.vue'
@@ -51,9 +52,9 @@ const comparisonText = computed(() => {
   return ['task_count', 'cut_length', 'work_time'].flatMap(id => {
     const metric = display.metric_cards.find(item => item.id === id)
     if (!metric) return []
-    const change = metric.trend == null || periodNotice.value ? ''
-      : metric.trend === 0 ? '，与上期持平'
-        : `，较上期${metric.trend > 0 ? '增加' : '减少'} ${Math.abs(metric.trend).toFixed(1)}%`
+    const trend = periodNotice.value ? null : comparisonChange(metric.trend)
+    const change = !trend ? '' : trend.direction === 'flat' ? '，与上期持平'
+      : `，较上期${trend.direction === 'up' ? '增加' : '减少'} ${trend.value}%`
     return [`${metric.label} ${metric.display_value}${change}。`]
   }).join('\n')
 })

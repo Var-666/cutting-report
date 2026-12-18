@@ -73,9 +73,11 @@ class RetentionService:
         )
         self._delete_queued_files(paths, current)
 
-    def delete_alarm_report(self, report_id: str, *, machine_no: str) -> bool:
+    def delete_alarm_report(self, report_id: str, *, machine_no: str, source_name: str) -> bool:
         current = datetime.now(ZoneInfo(self.settings.timezone)).isoformat(timespec="seconds")
-        paths = self.repository.delete_alarm_report(report_id, machine_no=machine_no, queued_at=current)
+        paths = self.repository.delete_alarm_report(
+            report_id, machine_no=machine_no, source_name=source_name, queued_at=current,
+        )
         if paths is None:
             return False
         self._delete_queued_files(paths, current)

@@ -2,12 +2,13 @@ import logging
 import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from threading import Event, local
 
 import pytest
 
-from app.models.domain import AnalysisResult, ReportFilter
+from app.models.domain import AnalysisResult, ReportFilter, WorkshopRecord, to_primitive
 from app.modules.cutting.leadership import LeadershipReportService
 from app.modules.cutting.service import QueryService
 from app.modules.reports.analysis.execution import (
@@ -19,6 +20,7 @@ from app.modules.reports.analysis.llm import (
 from app.modules.reports.analysis.service import (
     analysis_table_source_version,
     combined_analysis_source_version,
+    equipment_analysis_source_version,
     leadership_analysis_source_version,
     workshop_analysis_source_version,
 )
@@ -69,12 +71,35 @@ def test_task_detail_input_version_excludes_previous_latest_and_cached_analysis(
     assert service.latest_default_analysis('workshop', selected).data_version == generated.data_version
 
 
+def test_source_versions_preserve_measurements_across_snapshots(state_database, tmp_path):
+    def tasks(length):
+        return [WorkshopRecord(str(i), "A", None, None, None, Decimal(length), None, Decimal(90))
+                for i in range(100)]
+
+    day = "2026-08-01"
+    first, changed = tasks("1.01"), tasks("1.04")
+    version = workshop_analysis_source_version(day, first)
+    assert version == workshop_analysis_source_version(day, to_primitive(first[::-1]))
+    assert version != workshop_analysis_source_version(day, changed)
+    assert equipment_analysis_source_version({"records": to_primitive(first)}) != equipment_analysis_source_version(
+        {"records": to_primitive(changed)})
+    assert analysis_table_source_version([{"gas": 1.01}]) != analysis_table_source_version([{"gas": 1.04}])
+    _, service = _services(state_database, tmp_path)
+    with pytest.raises(AnalysisDataVersionMismatch):
+        service.analyze_workshop(day, changed, expected_data_version=combined_analysis_source_version(version))
+
+
 def test_visible_report_version_must_match_analysis_source(state_database, tmp_path: Path, caplog) -> None:
     caplog.set_level(logging.INFO, logger='app.services.analysis_execution')
     settings, service = _services(state_database, tmp_path)
     report = LeadershipReportService(settings, client=source_client(settings)).fetch(date(2026, 8, 1))
     primary_version = leadership_analysis_source_version(report)
     summary_version = analysis_table_source_version(report.monthly_records)
+    snapshot = to_primitive(report)
+    for field in ("daily_records", "monthly_records", "project_distribution"):
+        snapshot[field].reverse()
+    assert leadership_analysis_source_version(snapshot) == primary_version
+    assert analysis_table_source_version(snapshot["monthly_records"]) == summary_version
     visible_version = combined_analysis_source_version(
         primary_version, summary_version
     )

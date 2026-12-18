@@ -12,7 +12,8 @@ from uuid import uuid4
 from app.core.operations_logging import event
 from app.database.postgres import PostgresDatabase, PostgresRepository, lock_key, StateConnection
 from app.modules.alarms.leases import require_alarm_lease
-from app.modules.alarms.report_repository import AlarmReportRepository
+from app.modules.alarms.source import alarm_time
+from app.modules.alarms.report_repository import AlarmReportRepository, AlarmScope, scope_parameters, INCIDENTS
 
 
 logger = logging.getLogger(__name__)
@@ -286,9 +287,8 @@ class AlarmRepository(PostgresRepository):
                 # History rechecks must not recreate expired, resolved events.
                 # Existing open events still need their removal update persisted.
                 if existing is None and remove_time and start_time and expired_before:
-                    try:
-                        started_at = datetime.fromisoformat(start_time)
-                    except ValueError:
+                    started_at = alarm_time(start_time)
+                    if started_at is None:
                         has_invalid_start_time = True
                     else:
                         if started_at.tzinfo is None:
@@ -524,28 +524,12 @@ class AlarmRepository(PostgresRepository):
         *,
         monitor_start_at: str | None = None,
     ) -> list[dict[str, Any]]:
-        conditions: list[LiteralString] = []
-        values: list[Any] = []
-        if self.machine_no is not None:
-            conditions.append("sqlite_nocase(machine_no) = sqlite_nocase(%s)")
-            values.append(self.machine_no)
-        if status:
-            conditions.append("status = %s")
-            values.append(status)
-        if monitor_start_at:
-            conditions.append("first_start_time >= %s")
-            values.append(monitor_start_at)
-        where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
-        values.append(limit)
+        scope = AlarmScope(None, self.machine_no, self.source_name, monitor_start_at)
         with self.connect() as connection:
-            rows = connection.execute(
-                f"""
-                SELECT * FROM alarm_incidents {where}
-                ORDER BY first_seen_at DESC, incident_id DESC LIMIT %s
-                """,
-                tuple(values),
-            ).fetchall()
-        return [dict(row) for row in rows]
+            return connection.execute(f"""
+                SELECT i.* {INCIDENTS} WHERE (%s::text IS NULL OR i.status = %s)
+                ORDER BY i.first_seen_at DESC, i.incident_id DESC LIMIT %s
+            """, (*scope_parameters([scope]), status, status, limit)).fetchall()
 
     def closing_incidents(self, machines: list[str], start: datetime, end: datetime) -> list[dict]:
         # Stored start times may use either a space or T before the time of day.
@@ -569,84 +553,44 @@ class AlarmRepository(PostgresRepository):
         page: int,
         page_size: int,
     ) -> dict[str, Any]:
-        base_condition: LiteralString = "first_start_time >= %s"
-        base_values: list[Any] = [monitor_start_at]
-        if self.machine_no is not None:
-            base_condition += " AND sqlite_nocase(machine_no) = sqlite_nocase(%s)"
-            base_values.append(self.machine_no)
-        filtered_conditions: list[LiteralString] = [base_condition]
-        filtered_values: list[Any] = list(base_values)
-        if status:
-            filtered_conditions.append("status = %s")
-            filtered_values.append(status)
-        if severity:
-            filtered_conditions.append("severity = %s")
-            filtered_values.append(severity)
-        filtered_where = " AND ".join(filtered_conditions)
+        scope = AlarmScope(None, self.machine_no, self.source_name, monitor_start_at)
+        with self.connect(repeatable_read=True) as connection:
+            return incident_page(connection, [scope], status, severity, page, page_size)
 
-        with self.connect() as connection:
-            summary = next(connection.execute(
-                f"""
-                SELECT
-                    COUNT(*) AS all_total,
-                    SUM(CASE WHEN status = 'open' THEN 1 ELSE 0 END) AS open_count,
-                    SUM(CASE WHEN severity = 'critical' THEN 1 ELSE 0 END) AS critical_count,
-                    SUM(CASE WHEN severity = 'high' THEN 1 ELSE 0 END) AS high_count,
-                    SUM(CASE WHEN severity = 'warning' THEN 1 ELSE 0 END) AS warning_count
-                FROM alarm_incidents WHERE {base_condition}
-                """,
-                tuple(base_values),
-            ))
-            total = int(
-                next(connection.execute(
-                    f"SELECT COUNT(*) AS count FROM alarm_incidents WHERE {filtered_where}",
-                    tuple(filtered_values),
-                ))['count']
-            )
-            page_count = max(1, (total + page_size - 1) // page_size)
-            current_page = min(page, page_count)
-            rows = connection.execute(
-                f"""
-                SELECT i.*, r.status AS report_status,
-                       r.error_message AS report_error_message,
-                       CASE WHEN COALESCE(r.html_relative_path, '') != ''
-                            THEN 1 ELSE 0 END AS report_has_html
-                FROM (
-                    SELECT * FROM alarm_incidents WHERE {filtered_where}
-                    ORDER BY first_seen_at DESC, incident_id DESC LIMIT %s OFFSET %s
-                ) i
-                LEFT JOIN alarm_reports r ON r.report_id = i.pdf_report_id
-                ORDER BY i.first_seen_at DESC, i.incident_id DESC
-                """,
-                (*filtered_values, page_size, (current_page - 1) * page_size),
-            ).fetchall()
-            dominant_status = (
-                "AND status = 'open'" if int(summary["open_count"] or 0) else ""
-            )
-            dominant = connection.execute(
-                f"""
-                SELECT COALESCE(NULLIF(alarm_class, ''), NULLIF(alarm_desc, ''), '其他异常') AS label,
-                       COUNT(*) AS count
-                FROM alarm_incidents
-                WHERE {base_condition}
-                  {dominant_status}
-                GROUP BY label ORDER BY count DESC, label LIMIT 1
-                """,
-                tuple(base_values),
-            ).fetchone()
 
-        return {
-            "items": [dict(row) for row in rows],
-            "page": current_page,
-            "page_size": page_size,
-            "page_count": page_count,
-            "total": total,
-            "all_total": int(summary["all_total"] or 0),
-            "open_count": int(summary["open_count"] or 0),
-            "severity_counts": {
-                "critical": int(summary["critical_count"] or 0),
-                "high": int(summary["high_count"] or 0),
-                "warning": int(summary["warning_count"] or 0),
-            },
-            "dominant_alarm": dict(dominant) if dominant else None,
-        }
+def incident_page(connection: StateConnection, scopes: list[AlarmScope], status: str | None,
+                  severity: str | None, page: int, page_size: int) -> dict:
+    values = scope_parameters(scopes)
+    matches: LiteralString = "(%s::text IS NULL OR i.status = %s) AND (%s::text IS NULL OR i.severity = %s)"
+    filters = (status, status, severity, severity)
+    summary = connection.execute(f"""
+        SELECT COUNT(*) AS all_total, COUNT(*) FILTER (WHERE {matches}) AS total,
+               COUNT(*) FILTER (WHERE i.status = 'open') AS open_count,
+               COUNT(*) FILTER (WHERE i.severity = 'critical') AS critical,
+               COUNT(*) FILTER (WHERE i.severity = 'high') AS high,
+               COUNT(*) FILTER (WHERE i.severity = 'warning') AS warning
+        {INCIDENTS}
+    """, (*filters, *values)).fetchone()
+    assert summary is not None
+    total = summary['total']
+    pages = max(1, (total + page_size - 1) // page_size)
+    page = min(page, pages)
+    rows = connection.execute(f"""
+        SELECT (events.incident).*, events.device_id, r.status AS report_status, r.error_message AS report_error_message,
+               COALESCE(r.html_relative_path, '') != '' AS report_has_html
+        FROM (
+            SELECT i AS incident, s.device_id, s.source {INCIDENTS} WHERE {matches}
+            ORDER BY i.first_seen_at DESC, i.incident_id DESC LIMIT %s OFFSET %s
+        ) events LEFT JOIN alarm_reports r ON r.report_id = (events.incident).pdf_report_id AND r.source_name = events.source
+        ORDER BY (events.incident).first_seen_at DESC, (events.incident).incident_id DESC
+    """, (*values, *filters, page_size, (page - 1) * page_size)).fetchall()
+    dominant = connection.execute(f"""
+        SELECT COALESCE(NULLIF(i.alarm_class, ''), NULLIF(i.alarm_desc, ''), '其他异常') AS label,
+               COUNT(*) AS count
+        {INCIDENTS} WHERE (%s OR i.status = 'open')
+        GROUP BY label ORDER BY count DESC, label LIMIT 1
+    """, (*values, not summary['open_count'])).fetchone()
+    return dict(items=rows, page=page, page_size=page_size, page_count=pages, total=total,
+                all_total=summary['all_total'], open_count=summary['open_count'],
+                severity_counts={key: summary[key] for key in ('critical', 'high', 'warning')},
+                dominant_alarm=dominant)

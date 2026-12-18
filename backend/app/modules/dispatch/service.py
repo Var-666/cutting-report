@@ -126,6 +126,29 @@ def magic_box_upload_name(ship_no: str | None, segment: str | None, version: str
         raise CuttingDispatchError(str(exc)) from None
 
 
+def _execution_blocker(item: dict[str, Any]) -> str | None:
+    status = item["status"]
+    if status == "waiting_source":
+        return "文件下载服务尚未可用"
+    if item["is_simulation"]:
+        return "模拟PDM或模拟文件不允许推送到真实魔盒"
+    if status in {"ready", "downloaded", "download_failed"} or dispatch_retry_safe(item):
+        return None
+    if status == "push_failed":
+        if item["stage"] == "upload_unknown":
+            return "上次上传结果未知，请先在魔盒中按任务标识核对，禁止盲目重复上传"
+        return "远端执行结果尚未确认，请先人工核对，禁止盲目重复执行"
+    return f"当前状态“{STATUS_LABELS[status]}”不允许再次推送"
+
+
+def _cancellation_blocker(item: dict[str, Any]) -> str | None:
+    if not item.get("remote_task_id") or item["status"] not in {"sent", "push_failed"}:
+        return "当前任务没有可取消的魔盒指派"
+    if item["stage"] in {"cancel_unknown", "cancel_interrupted"}:
+        return "取消结果未知，请先人工核对，禁止盲目重复取消"
+    return None
+
+
 class CuttingDispatchService:
     def __init__(
         self,
@@ -453,12 +476,11 @@ class CuttingDispatchService:
     @staticmethod
     def _decorate_dispatch(item: dict[str, Any]) -> dict[str, Any]:
         stage = item.get("stage") or "created"
-        remote_id = bool(item.get("remote_task_id"))
         if item.get("processing_finished_at"):
             processing = "completed"
         elif item.get("is_simulation"):
             processing = "simulation"
-        elif remote_id or item["status"] == "sent":
+        elif item.get("remote_task_id") or item["status"] == "sent":
             processing = "waiting"
         else:
             processing = "not_dispatched"
@@ -469,10 +491,8 @@ class CuttingDispatchService:
             "segment_name": item.get("segment_name") or standard_instruction_segment(item["document_no"]),
             "status_label": STATUS_LABELS.get(item["status"], item["status"]),
             "stage_label": STAGE_LABELS.get(stage, stage),
-            "can_execute": item["status"] in {"ready", "downloaded", "download_failed"}
-            or dispatch_retry_safe(item),
-            "can_cancel": remote_id and item["status"] in {"sent", "push_failed"}
-            and stage not in {"cancel_unknown", "cancel_interrupted"},
+            "can_execute": _execution_blocker(item) is None,
+            "can_cancel": _cancellation_blocker(item) is None,
         }
 
     def _sent_period(self, start_date: date | None, end_date: date | None) -> tuple[str | None, str | None]:
@@ -578,16 +598,8 @@ class CuttingDispatchService:
         item = self.dispatches.get(dispatch_id)
         if item is None:
             raise DispatchNotFoundError("派发任务不存在")
-        if item["status"] == "waiting_source":
-            raise DispatchConflictError("文件下载服务尚未可用")
-        if item.get("is_simulation"):
-            raise DispatchConflictError("模拟PDM或模拟文件不允许推送到真实魔盒")
-        if item["status"] in {"sent", "cancelled", "downloading", "pushing"}:
-            raise DispatchConflictError(f"当前状态“{STATUS_LABELS[item['status']]}”不允许再次推送")
-        if item["status"] == "push_failed" and item.get("stage") == "upload_unknown":
-            raise DispatchConflictError("上次上传结果未知，请先在魔盒中按任务标识核对，禁止盲目重复上传")
-        if item["status"] == "push_failed" and not dispatch_retry_safe(item):
-            raise DispatchConflictError("远端执行结果尚未确认，请先人工核对，禁止盲目重复执行")
+        if reason := _execution_blocker(item):
+            raise DispatchConflictError(reason)
         if self.magic_config is None:
             raise MagicBoxError("魔盒客户端未初始化", status_code=503)
         config = self.magic_config.get()
@@ -697,16 +709,14 @@ class CuttingDispatchService:
         item = self.dispatches.get(dispatch_id)
         if item is None:
             raise DispatchNotFoundError("派发任务不存在")
-        if not item.get("remote_task_id") or item["status"] not in {"sent", "push_failed"}:
-            raise DispatchConflictError("当前任务没有可取消的魔盒指派")
-        if item.get("stage") in {"cancel_unknown", "cancel_interrupted"}:
-            raise DispatchConflictError("取消结果未知，请先人工核对，禁止盲目重复取消")
+        if reason := _cancellation_blocker(item):
+            raise DispatchConflictError(reason)
         if self.magic_config is None:
             raise MagicBoxError("魔盒客户端未初始化", status_code=503)
         config = self.magic_config.get()
         client = self.magic_client_factory(config)
         client.sync_time()
-        previous_status, previous_stage = item["status"], item.get("stage")
+        previous_status, previous_stage = item["status"], item["stage"]
         item = self._transition(
             dispatch_id, expected={previous_status}, expected_stage=previous_stage,
             expected_attempt_count=item["attempt_count"], status="pushing",

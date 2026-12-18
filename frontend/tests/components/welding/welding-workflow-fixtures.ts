@@ -133,7 +133,7 @@ beforeEach(() => {
   }))
   getLatestWeldingAnalysis.mockResolvedValue(null)
   getWeldingDailyWait.mockResolvedValue({ rows: [] })
-  getWeldingMonths.mockResolvedValue({ rows: [] })
+  getWeldingMonths.mockResolvedValue({ rows: [], totals: { weld_length_m: 0, working_hours: 0, involved_part_count: 0, job_count: 0 } })
   getWeldingWorkpieceJobs.mockImplementation(async (_line, query) => ({ items: [job(query)], total: 1 }))
 })
 afterEach(() => {

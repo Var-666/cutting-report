@@ -13,15 +13,20 @@ from typing import Callable, Protocol
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+from pydantic import TypeAdapter
+from typing_extensions import NotRequired, TypedDict
+
 from app.core.operations_logging import data_quality
-from app.models.domain import to_primitive
+from app.models.domain import EquipmentRecord, to_primitive
 from app.modules.energy.client import EnergyApiClient, EnergyApiError, EnergyReadingSource
 from app.modules.reports.cache_policy import report_ttl
+from app.modules.reports.closing_comparison import complete_sum
+from app.modules.cutting.service import DailyEquipmentMetrics
 from app.modules.energy.tasks import (
     STATUS_TEXT, observe_task_energy, overlapping_energy_tasks, task_energy_note, task_intervals, task_meter_consumption,
 )
 from app.modules.energy.meter import interval_consumption, local_time, make_series, sampling_policy
-from app.modules.cutting.equipment import sort_equipment_records, summarize_equipment
+from app.modules.cutting.equipment import energy_coverage_percent, sort_equipment_records, summarize_equipment
 
 
 # Persisted operations incident fingerprints include the logger name.
@@ -59,56 +64,36 @@ def total_channel(rows, channel):
                           expected_count=len(rows), estimated_count=estimated_count)
 
 
-def restore_task_energy_records(records, task_report):
-    """Restore typed task records from the API-safe task report payload.
+class TaskEnergyData(TypedDict):
+    energy_coverage_percent: int
+    report_date: str
+    period_start: str
+    period_end: str
+    records: list[EquipmentRecord]
+    summary: dict
+    units: dict[str, str]
+    equipment_scope: list[str]
+    source_task_count: int
+    excluded_task_count: int
+    energy_notice: str
+    warning: str
+    configuration_error: str | None
+    energy_connected: bool
+    source_failed: NotRequired[bool]
+    data_updated_at: NotRequired[datetime | None]
 
-    The task report is serialized for both the device page and HTML export.  The
-    analysis service still works with ``EquipmentRecord`` instances, so keep the
-    conversion in one place to guarantee that all three consumers use the same
-    meter results and data-quality status.
-    """
-    calculated_by_id = {
-        str(row["task_id"]): row for row in task_report.get("records", [])
-    }
-    output = []
-    for source in records:
-        values = calculated_by_id.get(str(source.task_id))
-        # The task report can intentionally exclude tasks belonging to another
-        # machine.  Do not silently re-add those rows to exports or analysis.
-        if values is None:
-            continue
-        output.append(
-            replace(
-                source,
-                gas_consumption=(
-                    Decimal(str(values["gas_consumption"]))
-                    if values.get("gas_consumption") is not None
-                    else None
-                ),
-                electricity_consumption=(
-                    Decimal(str(values["electricity_consumption"]))
-                    if values.get("electricity_consumption") is not None
-                    else None
-                ),
-                gas_data_status=values.get("gas_data_status") or "missing",
-                electricity_data_status=(
-                    values.get("electricity_data_status") or "missing"
-                ),
-                energy_note=values.get("energy_note"),
-                energy_details=values.get("energy_details") or {},
-            )
-        )
-    return output
+
+task_energy_snapshot = TypeAdapter(TaskEnergyData)
 
 
 class EquipmentMetricsSource(Protocol):
     def fetch_equipment_month_metrics(
         self, report_month: date, *, force: bool = False,
-    ) -> dict[str, dict[str, Decimal | int]]: ...
+    ) -> dict[str, DailyEquipmentMetrics]: ...
 
     def fetch_equipment_range_metrics(
         self, start_date: date, end_exclusive: date, *, force: bool = False,
-    ) -> dict[str, dict[str, Decimal | int]]: ...
+    ) -> dict[str, DailyEquipmentMetrics]: ...
 
 
 class EnergyPeriodService:
@@ -398,25 +383,24 @@ class EnergyPeriodService:
             result[window] = channels
         return result
 
-    def get_task_day(self, report_date: date, records, *, force=False):
+    def get_task_day(self, report_date: date, records: list[EquipmentRecord], *, force: bool = False) -> TaskEnergyData:
         return self.get_task_range(report_date, report_date, records, force=force)
 
-    def get_task_range(self, start_date: date, end_date: date, records, *, force=False):
+    def get_task_range(self, start_date: date, end_date: date, records: list[EquipmentRecord], *,
+                       force: bool = False) -> TaskEnergyData:
         report = self._calculate_task_report(start_date, end_date, records, force=force)
-        report["period_start"] = start_date.isoformat()
-        report["period_end"] = end_date.isoformat()
         summary = report["summary"]
         if report["energy_connected"] and (
             summary["electricity_missing_count"] or summary["gas_missing_count"] or report["excluded_task_count"]
         ):
             incomplete = (row for row in report["records"]
-                          if row["electricity_consumption"] is None or row["gas_consumption"] is None)
+                          if row.electricity_consumption is None or row.gas_consumption is None)
             samples = [
                 {
-                    "start": row["production_time"], "end": row["production_end_time"],
-                    "electricity": row["electricity_data_status"], "gas": row["gas_data_status"],
+                    "start": to_primitive(row.production_time), "end": to_primitive(row.production_end_time),
+                    "electricity": row.electricity_data_status, "gas": row.gas_data_status,
                     "electricity_meters": [(meter["status"], meter.get("sample_count")) for meter in
-                                           row["energy_details"].get("electricity", {}).get("meters", [])],
+                                           row.energy_details.get("electricity", {}).get("meters", [])],
                 }
                 for row in islice(incomplete, 5)
             ]
@@ -428,33 +412,38 @@ class EnergyPeriodService:
             )
         return report
 
-    def _calculate_task_report(self, report_date: date, end_date: date, records, *, force=False):
+    def _calculate_task_report(self, report_date: date, end_date: date, records: list[EquipmentRecord], *,
+                               force: bool = False) -> TaskEnergyData:
         """Calculate task consumption only for the configured physical machine."""
-        units = self.metadata()["units"]
-        source_records = list(records)
-        selected_records = self.filter_task_records(source_records)
+        metadata = self.metadata()
+        units = metadata["units"]
+        selected_records = self.filter_task_records(records)
         clean = [replace(row, gas_consumption=None, electricity_consumption=None,
                          gas_data_status="missing", electricity_data_status="missing",
                          energy_note=None, energy_details={}) for row in selected_records]
-        excluded_count = len(source_records) - len(selected_records)
+        excluded_count = len(records) - len(selected_records)
 
-        def result(rows, mode, notice, warning=""):
+        def result(rows: list[EquipmentRecord], mode: str, notice: str, warning: str = "") -> TaskEnergyData:
             ordered = sort_equipment_records(rows)
-            return to_primitive({
+            summary = summarize_equipment(ordered, mode)
+            return {
                 "report_date": report_date.isoformat(),
+                "period_start": report_date.isoformat(),
+                "period_end": end_date.isoformat(),
                 "records": ordered,
-                "summary": summarize_equipment(ordered, mode),
+                "summary": summary,
+                "energy_coverage_percent": energy_coverage_percent(summary),
                 "units": units,
                 "equipment_scope": list(self.equipment_ids),
-                "source_task_count": len(source_records),
+                "source_task_count": len(records),
                 "excluded_task_count": excluded_count,
                 "energy_notice": notice,
                 "warning": warning,
-                "configuration_error": self.configuration_error(),
+                "configuration_error": metadata["configuration_error"],
                 "energy_connected": self.settings.energy_connected,
-            })
+            }
 
-        error = self.configuration_error()
+        error = metadata["configuration_error"]
         if error:
             status = "unavailable" if self.settings.energy_connected else "not_connected"
             unavailable = [replace(row, gas_data_status=status,
@@ -555,13 +544,14 @@ class EnergyPeriodService:
             stamp = date(year, month, number)
             stored = saved.get(stamp.isoformat())
             metrics = month_metrics.get(stamp.isoformat(), {})
+            seconds = metrics.get("work_time_seconds", 0)
             state = "future" if stamp > today else "not_queried"
             row = {"report_date": stamp.isoformat(), "saved": bool(stored),
                    "updated_at": stored["updated_at"] if stored else None,
                    "is_future": stamp > today, "is_today": stamp == today,
                    "needs_resync": stamp.isoformat() in resync_dates,
                    "task_count": (None if stamp > today else int(metrics.get("task_count", 0))),
-                   "work_time_seconds": (None if stamp > today else int(metrics.get("work_time_seconds", 0)))}
+                   "work_time_seconds": (None if stamp > today or seconds is None else int(seconds))}
             for key in CHANNELS:
                 row[key] = stored["summary"][key] if stored else channel_result(status=state,
                     valid_count=0, complete_count=0, expected_count=24, estimated_count=0)
@@ -570,7 +560,7 @@ class EnergyPeriodService:
         return to_primitive({"report_month": report_month, "rows": rows,
             "summary": {key: total_channel(elapsed, key) for key in CHANNELS},
             "total_task_count": sum(row["task_count"] or 0 for row in elapsed),
-            "total_work_time_seconds": sum(row["work_time_seconds"] or 0 for row in elapsed),
+            "total_work_time_seconds": complete_sum((row["work_time_seconds"] for row in elapsed), 0),
             "saved_day_count": sum(row["saved"] for row in rows),
             "elapsed_day_count": len(elapsed), "calendar_day_count": count,
             "resync_dates": resync_dates,
@@ -600,7 +590,7 @@ class EnergyPeriodService:
             monthly_rows.append({
                 "report_date": report_month,
                 "task_count": sum(row["task_count"] or 0 for row in rows),
-                "work_time_seconds": sum(row["work_time_seconds"] or 0 for row in rows),
+                "work_time_seconds": complete_sum((row["work_time_seconds"] for row in rows if not row["is_future"]), 0),
                 "electricity": total_channel(rows, "electricity"),
                 "gas": total_channel(rows, "gas"),
             })
@@ -614,7 +604,7 @@ class EnergyPeriodService:
                 key: total_channel(selected_daily_rows, key) for key in CHANNELS
             },
             "total_task_count": sum(row["task_count"] or 0 for row in selected_daily_rows),
-            "total_work_time_seconds": sum(row["work_time_seconds"] or 0 for row in selected_daily_rows),
+            "total_work_time_seconds": complete_sum((row["work_time_seconds"] for row in selected_daily_rows if not row["is_future"]), 0),
             "saved_day_count": sum(bool(row["saved"]) for row in selected_daily_rows),
             "elapsed_day_count": sum(not row["is_future"] for row in selected_daily_rows),
             "calendar_day_count": len(selected_daily_rows),

@@ -13,7 +13,7 @@ from app.models.domain import (
 from app.modules.reports.snapshots import SnapshotRefreshBusy, SnapshotRefreshFailed
 from app.models.report_contracts import WorkshopAnalysisScope
 from app.modules.cutting.range_reports import filter_workshop_records
-from app.modules.energy.periods import restore_task_energy_records
+from app.modules.energy.periods import TaskEnergyData, task_energy_snapshot
 from app.modules.reports.analysis.service import equipment_analysis_source_version
 from app.modules.reports.periods import comparison_inputs, comparison_periods, period_label, recent_twelve_month_start, summary_filters
 
@@ -182,18 +182,19 @@ def analyze_workshop(
     )
 
 
-def task_energy_inputs(records: list[EquipmentRecord], task_report: dict) -> dict:
+def task_energy_inputs(task_report: TaskEnergyData) -> dict:
     return {
-        "records": restore_task_energy_records(records, task_report),
-        "energy_data_mode": task_report["summary"].get("energy_data_mode") or "unavailable",
+        "records": task_report["records"],
+        "source_data_version": equipment_analysis_source_version(task_report),
+        "equipment_summary": task_report["summary"],
         "energy_units": task_report["units"],
-        "energy_notice": task_report.get("energy_notice") or "",
+        "energy_notice": task_report["energy_notice"],
     }
 
 
 def equipment_inputs(
-    query: QueryService, energy: EnergyPeriodService, records: list[EquipmentRecord],
-    task_report: dict, start: date, end: date | None = None, *,
+    query: QueryService, energy: EnergyPeriodService, task_report: TaskEnergyData,
+    start: date, end: date | None = None, *,
     snapshots: dict[SnapshotScope, Any] | None = None,
 ) -> dict:
     def load(first: date, last: date) -> list[EquipmentRecord]:
@@ -205,9 +206,8 @@ def equipment_inputs(
         return energy.filter_task_records(query.fetch_equipment_data(filters).records)
 
     return {
-        **task_energy_inputs(records, task_report),
+        **task_energy_inputs(task_report),
         **comparison_inputs(start, end or start, load),
-        "source_data_version": equipment_analysis_source_version(task_report),
     }
 
 
@@ -225,15 +225,13 @@ def analyze_equipment(
         monthly = ('energy:monthly-range', *summary)
         scopes = [('equipment:source', first, last) for first, last in comparison_periods(start, end)]
         views = analysis_snapshots(provider, [period, monthly, *scopes], retry_failed=payload.force)
-        tasks = views[period]['task_report'] if payload.period_start else views[period]
-        records = TypeAdapter(list[EquipmentRecord]).validate_python(tasks['records'])
+        tasks = task_energy_snapshot.validate_python(views[period]['task_report'] if payload.period_start else views[period])
     elif payload.period_start and payload.period_end:
-        equipment, tasks = ranges.equipment_tasks(start, end)
-        records = equipment.records
+        tasks = ranges.equipment_tasks(start, end)
     else:
         records = query.fetch_equipment_data(ReportFilter(report_date=start)).records
         tasks = energy.get_task_day(start, records)
-    inputs = equipment_inputs(query, energy, records, tasks, start, payload.period_end, snapshots=views)
+    inputs = equipment_inputs(query, energy, tasks, start, payload.period_end, snapshots=views)
     totals = views['energy:monthly-range', *summary] if views is not None else energy.get_monthly_range(*summary)
     return service.analyze_equipment(
         period_label(start, end), energy_summary_rows=totals["rows"],

@@ -26,7 +26,7 @@ def analysis_arguments():
 
 
 def job(kind, interval):
-    return dict(report_id='fresh-export', report_type=kind, report_date=DAY.isoformat(), project_code=None, ship_no=None,
+    return dict(parameters={}, report_id='fresh-export', report_type=kind, report_date=DAY.isoformat(), project_code=None, ship_no=None,
         created_at='2026-11-16T17:05:00+08:00',
         **(dict(period_start=DAY.isoformat(), period_end=DAY.isoformat()) if interval else {}))
 
@@ -87,7 +87,7 @@ def test_equipment_export_refreshes_task_rows_and_month_counts(tmp_path, interva
     repository = SimpleNamespace(list_month=lambda *a: [])
     energy = EnergyPeriodService(cfg, repository, query_service=query, clock=lambda: datetime(2026, 11, 17, 12))
     ranges = RangeReportService(cfg, query, None, energy)
-    assert ranges.equipment_tasks(DAY, DAY)[1]['summary']['task_count'] == 2
+    assert ranges.equipment_tasks(DAY, DAY)['summary']['task_count'] == 2
     if interval:
         assert energy.get_monthly_range(date(2025, 12, 1), date(2026, 11, 30))['total_task_count'] == 2
     else:

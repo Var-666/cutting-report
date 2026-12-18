@@ -31,6 +31,7 @@ import { formatChineseDate, formatChineseDateTime } from '../utils/dateDisplay.t
 import { formatDeviceDisplay } from '../utils/deviceDisplay.ts'
 import { useAppStore } from '@/store/modules/app'
 import { deviceSelection } from '../state/devices.ts'
+import { monthlyComparisonText } from '../utils/comparisonMetrics'
 
 use([BarChart, LineChart, PieChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer])
 
@@ -58,10 +59,10 @@ let trendChart: ECharts | null = null
 let statusChart: ECharts | null = null
 
 const total = computed(() => overview.value?.current_month_total || { task_count: 0, cut_length_m: 0, work_time_seconds: 0 })
-const previousTotal = computed<Partial<LeadershipReport['current_month_total']>>(() => overview.value?.comparison_total || {})
 const dailyRecords = computed(() => [...(overview.value?.daily_records || [])].sort((left, right) => left.period_start.localeCompare(right.period_start)))
-const activeDays = computed(() => dailyRecords.value.filter((item) => Number(item.task_count) > 0).length)
-const elapsedDays = computed(() => Math.max(activeDays.value, Number(energy.value?.elapsed_day_count || reportDate.value.slice(8))))
+const activeDays = computed(() => overview.value?.active_day_count ?? 0)
+const elapsedDays = computed(() => Number(reportDate.value.slice(8)))
+const idleDays = computed(() => elapsedDays.value - activeDays.value)
 const energySummary = computed<Partial<EnergyMonthReport['summary']>>(() => energy.value?.summary || {})
 const energyConnected = computed(() => energy.value?.energy_connected !== false)
 const electricity = computed(() => energySummary.value.electricity?.value)
@@ -69,7 +70,7 @@ const gas = computed(() => energySummary.value.gas?.value)
 const metricSeries = computed(() => ({
   tasks: dailyRecords.value.map((item) => item.task_count),
   length: dailyRecords.value.map((item) => item.cut_length_m),
-  hours: dailyRecords.value.map((item) => Number.isFinite(item.work_time_seconds) ? item.work_time_seconds / 3600 : null),
+  hours: dailyRecords.value.map((item) => item.work_time_seconds == null ? null : item.work_time_seconds / 3600),
 }))
 
 const quickLinks = [
@@ -79,23 +80,13 @@ const quickLinks = [
 ]
 const severityText: Record<string, string> = { critical: '严重', high: '高', medium: '一般', low: '提示' }
 
-const workSeconds = computed(() => overview.value && Number.isFinite(total.value.work_time_seconds)
-  ? Math.max(0, Math.round(total.value.work_time_seconds)) : null)
+const workSeconds = computed(() => overview.value?.current_month_total.work_time_seconds ?? null)
 const workHours = computed(() => workSeconds.value == null ? null : Math.floor(workSeconds.value / 3600))
 const workUnit = computed(() => workSeconds.value == null ? '' : `小时 ${String(Math.floor((workSeconds.value % 3600) / 60)).padStart(2, '0')}分`)
 
-function comparisonStatus(current: unknown, previous: unknown) {
-  if ([current, previous].some((value) => value == null || value === '' || !Number.isFinite(Number(value))) || Number(previous) <= 0) return { text: '暂无上月对比', direction: 'flat' }
-  const change = (Number(current) - Number(previous)) / Number(previous) * 100
-  if (change === 0) return { text: '与上月持平', direction: 'flat' }
-  const direction = change > 0 ? 'up' : 'down'
-  const percent = Math.abs(change) < 0.1 ? '<0.1' : Number(Math.abs(change).toFixed(1))
-  return { text: `${direction === 'up' ? '↑' : '↓'} ${percent}% 较上月`, direction }
-}
-
-const taskComparison = computed(() => comparisonStatus(total.value.task_count, previousTotal.value.task_count))
-const lengthComparison = computed(() => comparisonStatus(total.value.cut_length_m, previousTotal.value.cut_length_m))
-const timeComparison = computed(() => comparisonStatus(total.value.work_time_seconds, previousTotal.value.work_time_seconds))
+const taskComparison = computed(() => monthlyComparisonText(overview.value?.comparison_metrics.task_count))
+const lengthComparison = computed(() => monthlyComparisonText(overview.value?.comparison_metrics.cut_length_m))
+const timeComparison = computed(() => monthlyComparisonText(overview.value?.comparison_metrics.work_time_seconds))
 const overviewStatus = computed(() => !overview.value ? '' : moduleErrors.value.production ? '刷新失败'
   : overviewLoading.value || overviewFreshness.value.refreshing ? '正在更新' : overview.value.source_mode === 'demo' ? '演示数据'
   : overviewFreshness.value.stale ? '历史结果' : total.value.task_count === 0 ? '本月无生产记录' : '')
@@ -121,21 +112,20 @@ function renderCharts() {
       xAxis: { type: 'category', data: rows.map((item) => item.period_start.slice(5)), axisTick: { show: false }, axisLine: { lineStyle: { color: theme.value.borderColor } }, axisLabel: { color: theme.value.textColor3, fontSize: chartLabelSize } },
       yAxis: [{ type: 'value', splitNumber: 3, splitLine: { lineStyle: { color: theme.value.dividerColor } }, axisLabel: { color: theme.value.textColor3, fontSize: chartLabelSize } }, { type: 'value', splitNumber: 3, splitLine: { show: false }, axisLabel: { show: false } }],
       series: [
-        { name: '切割长度（米）', type: 'bar', barMaxWidth: 28, data: rows.map(item => Number.isFinite(item.cut_length_m) ? item.cut_length_m.toFixed(1) : null), itemStyle: { borderRadius: [2, 2, 0, 0] } },
-        { name: '设备工时（小时）', type: 'line', yAxisIndex: 1, smooth: true, symbolSize: 6, data: rows.map(item => Number.isFinite(item.work_time_seconds) ? (item.work_time_seconds / 3600).toFixed(1) : null), lineStyle: { width: 2 }, areaStyle: { opacity: .06 } },
+        { name: '切割长度（米）', type: 'bar', barMaxWidth: 28, data: metricSeries.value.length.slice(-7).map(value => value?.toFixed(1) ?? null), itemStyle: { borderRadius: [2, 2, 0, 0] } },
+        { name: '设备工时（小时）', type: 'line', yAxisIndex: 1, smooth: true, symbolSize: 6, data: metricSeries.value.hours.slice(-7).map(value => value?.toFixed(1) ?? null), lineStyle: { width: 2 }, areaStyle: { opacity: .06 } },
       ],
     }, true)
   } else if (trendChart) { trendChart.dispose(); trendChart = null }
   if (statusElement.value && overview.value) {
     statusChart ||= init(statusElement.value)
     const active = activeDays.value
-    const idle = Math.max(0, elapsedDays.value - active)
     statusChart.setOption<EChartsOption>({
       animationDuration: app.reducedMotion ? 0 : 300,
       textStyle: { fontFamily: theme.value.fontFamily },
       color: [theme.value.successColor, theme.value.dividerColor],
       tooltip: { backgroundColor: theme.value.popoverColor, borderColor: theme.value.borderColor, textStyle: { color: theme.value.textColor1 }, trigger: 'item', formatter: '{b}：{c} 天' },
-      series: [{ type: 'pie', radius: ['61%', '79%'], center: ['50%', '50%'], label: { show: false }, emphasis: { scaleSize: 3 }, data: [{ name: '生产日', value: active }, { name: '无生产记录', value: idle || 0.001 }] }],
+      series: [{ type: 'pie', radius: ['61%', '79%'], center: ['50%', '50%'], label: { show: false }, emphasis: { scaleSize: 3 }, data: [{ name: '生产日', value: active }, { name: '无生产记录', value: idleDays.value }] }],
     }, true)
   } else if (statusChart) { statusChart.dispose(); statusChart = null }
 }
@@ -269,7 +259,7 @@ onBeforeUnmount(() => {
               <div class="pointer-events-none absolute inset-0 flex-center flex-col" aria-hidden="true"><NNumberAnimation v-if="!app.reducedMotion" :to="activeDays" class="text-[length:var(--overview-days-size)] font-semibold" show-separator /><span v-else class="text-[length:var(--overview-days-size)] font-semibold">{{ activeDays }}</span><NText depth="3" class="text-[length:var(--font-kpi-label)]">生产天数</NText></div>
             </div>
             <div class="flex-y-center justify-between gap-field text-[length:var(--font-auxiliary)]"><span class="text-success">生产日</span><NText>{{ activeDays }} 天</NText><NText depth="3">{{ elapsedDays ? Math.round(activeDays / elapsedDays * 100) : 0 }}%</NText></div>
-            <div class="flex-y-center justify-between gap-field text-[length:var(--font-auxiliary)]"><NText depth="3">无生产记录</NText><NText>{{ Math.max(0, elapsedDays - activeDays) }} 天</NText><NText depth="3">统计周期 {{ elapsedDays }} 天</NText></div>
+            <div class="flex-y-center justify-between gap-field text-[length:var(--font-auxiliary)]"><NText depth="3">无生产记录</NText><NText>{{ idleDays }} 天</NText><NText depth="3">统计周期 {{ elapsedDays }} 天</NText></div>
           </div>
         </Transition>
       </NCard>

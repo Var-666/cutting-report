@@ -21,7 +21,6 @@ from app.modules.welding.pipeline import WeldingReportPipeline
 from app.modules.welding.service import WeldingService
 from app.modules.automation.schedules import AutomationService
 from app.modules.reports.analysis.llm import background_llm_work
-from app.modules.reports.generation.common import job_parameters
 
 
 logger = logging.getLogger(__name__)
@@ -167,15 +166,11 @@ class ReportWorker:
                         pipeline = self.pipeline if pipelines is None else pipelines[job["device_id"]]
                         if pipeline is None:
                             raise ValueError('报表生成服务未配置')
-                        parameters = job_parameters(job)
-                        if parameters.get("comprehensive_devices"):
-                            if parameters.get("production_layout") and self.welding_services is not None:
-                                pipeline.run(job, cancellation_check=self.stop_event.is_set,
-                                             device_pipelines=pipelines, welding_services=self.welding_services())
-                            else:
-                                pipeline.run(job, cancellation_check=self.stop_event.is_set, device_pipelines=pipelines)
-                        else:
+                        if pipelines is None:
                             pipeline.run(job, cancellation_check=self.stop_event.is_set)
+                        else:
+                            pipeline.run(job, cancellation_check=self.stop_event.is_set,
+                                         device_pipelines=pipelines, welding_services=self.welding_services)
             except ReportAnalysisPendingError as exc:
                 while not self.stop_event.is_set():
                     try:
@@ -200,6 +195,8 @@ class ReportWorker:
             except Exception as exc:  # noqa: BLE001
                 stage = getattr(exc, "report_stage", None)
                 code, message = {
+                    "parameters": ("REPORT_PARAMETERS_INVALID", "报表参数无效，请核对任务配置"),
+                    "source": ("REPORT_SOURCE_CHANGED", "报表来源已变化或未记录，请重新提交"),
                     "querying": ("REPORT_QUERY_FAILED", "查询生产数据失败，请联系管理员"),
                     "calculating": ("REPORT_CALCULATION_FAILED", "计算报表指标失败，请联系管理员"),
                     "analyzing": ("REPORT_ANALYSIS_FAILED", "整理智能分析失败，请联系管理员"),

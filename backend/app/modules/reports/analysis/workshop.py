@@ -1,21 +1,20 @@
 """Workshop report facts, task details and worker summaries."""
 from __future__ import annotations
 
-from app.models.domain import WorkshopRecord
+from app.models.domain import SummaryMetrics, WorkshopRecord, confirmation_rate
 from app.modules.reports.analysis.brief import add_candidates
 from app.modules.reports.analysis.insights import task_insights
+from app.modules.reports.closing_comparison import change_percent
 from app.modules.reports.analysis.common import (
-    _change,
     _duration,
     _fact,
     _number,
     _project_distribution,
     _table,
     _work_time_outliers,
-    task_period_totals,
     task_comparisons,
 )
-from app.modules.cutting.statistics import build_worker_work_summaries
+from app.modules.cutting.statistics import build_worker_work_summaries, task_period_totals
 
 
 def _workshop_task_rows(records: list[WorkshopRecord]) -> list[dict]:
@@ -61,13 +60,17 @@ def build_context(
     report_date: str,
     records: list[WorkshopRecord],
     *,
+    summary: SummaryMetrics | None = None,
     comparison_records: list[WorkshopRecord] | None = None,
     comparison_date: str | None = None,
     year_ago_records: list[WorkshopRecord] | None = None,
     year_ago_date: str | None = None,
 ) -> dict:
     confirmed = sum(1 for row in records if row.confirmed_by)
-    current = task_period_totals(records)
+    current = task_period_totals(
+        records, total_cut_length=summary.total_cut_length if summary else None,
+        total_work_time=summary.total_work_time if summary else None,
+    )
     previous = task_period_totals(comparison_records) if comparison_records is not None else None
     total_work = current["work_time_seconds"]
     total_cut = current["cut_length_m"]
@@ -75,7 +78,9 @@ def build_context(
     anomalies = _work_time_outliers(records)
     comparison = task_comparisons(current, previous)
     year_ago_count = len(year_ago_records) if year_ago_records is not None else None
-    year_change = _change(len(records), year_ago_count) if year_ago_count is not None else None
+    year_change = change_percent(len(records), year_ago_count) if year_ago_count is not None else None
+    rate = confirmation_rate(confirmed, len(records))
+    rate_text = f"{rate:.1f}%" if rate is not None else "暂无任务"
     unconfirmed = len(records) - confirmed
     pending_share = f"{unconfirmed / len(records) * 100:.1f}%" if records else None
     pending_label = f"待确认 {unconfirmed} 项" + (f"，占全部任务 {pending_share}" if pending_share is not None else '')
@@ -109,9 +114,9 @@ def build_context(
         _fact(
             "F004",
             "工人确认率",
-            f"{confirmed / len(records) * 100:.1f}%" if records else "暂无任务",
+            rate_text,
             f"已确认 {confirmed} 项；任务总数 {len(records)} 项；确认率 "
-            + (f"{confirmed / len(records) * 100:.1f}%" if records else "暂无任务"),
+            + rate_text,
         ),
         _fact(
             "F005",
@@ -129,7 +134,7 @@ def build_context(
     context = {
         "facts": facts,
         "metric_values": {"F001": len(records), "F002": total_cut, "F003": total_work,
-                          "F004": round(confirmed / len(records) * 100, 1) if records else None,
+                          "F004": rate,
                           "F005": unconfirmed if records else None},
         "report_date": report_date,
         "tables": [
@@ -137,7 +142,7 @@ def build_context(
             _table("工人工时汇总", _worker_summary_rows(records)),
         ],
         "task_count": len(records),
-        "confirmation_rate": round(confirmed / len(records) * 100, 1) if records else 0,
+        "confirmation_rate": rate,
         "unconfirmed_count": unconfirmed,
         "anomaly_count": len(anomalies),
         "comparisons": {
@@ -150,4 +155,4 @@ def build_context(
         "anomalies": anomalies,
     }
     add_candidates(context, 'workshop', records)
-    return task_insights(context, records, comparison_records)
+    return task_insights(context, records, comparison_records, projects)

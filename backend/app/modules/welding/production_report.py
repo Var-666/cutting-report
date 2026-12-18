@@ -5,22 +5,36 @@ from collections import defaultdict
 from datetime import datetime, timedelta
 from decimal import Decimal
 from math import ceil, isclose
+from typing import TypedDict
 from zoneinfo import ZoneInfo
 
 from app.core.sql_capacity import sql_identity
 from app.modules.reports.closing_comparison import Window, comparison_column
 from app.modules.welding.models import WeldingQuery
-from app.modules.welding.service import WeldingService, mapped_row, number
+from app.modules.welding.service import WeldingService, read_welding_row
 from app.modules.welding.shift_readings import shift_running_seconds
 
 
-def _waiting_hours(window: Window, rows: list[dict], running: dict[int, Decimal]) -> Decimal | None:
+class ProductionJob(TypedDict):
+    start: datetime | None
+    end: datetime
+    length: Decimal | None
+    seconds: Decimal | None
+    quality_reasons: list[str]
+    id: int
+    serial_number: str | None
+    project_no: str | None
+    weld_task_serial_number: int | None
+    stations: list[dict]
+
+
+def _waiting_hours(window: Window, rows: list[ProductionJob], running: dict[int, Decimal]) -> Decimal | None:
     intervals: dict[int, list[tuple[datetime, datetime]]] = defaultdict(list)
     used = dict.fromkeys(running, Decimal(0))
     for row in rows:
         start, end = row['start'], row['end']
         seconds = row['seconds']
-        if start is None or seconds is None or not window[0] <= start < end or seconds <= 0:
+        if start is None or seconds is None or not window[0] <= start < end:
             return None
         if seconds > Decimal(str((end - start).total_seconds())):
             return None
@@ -69,36 +83,38 @@ def read_production_welding(
     buckets = ceil((window[1] - window[0]) / step)
     counts = [0] * buckets
     lengths = [Decimal(0)] * buckets
-    jobs, issues = [], []
+    jobs: list[ProductionJob] = []
+    issues = []
     devices = set(repo.device_nos)
     for raw in raw_jobs:
-        row = mapped_row(raw, 'jobs')
-        end = datetime.fromisoformat(raw['end_time']).replace(tzinfo=source_zone).astimezone(zone)
-        start = None
-        if '开始时间无效' not in row['quality_reasons']:
-            start = datetime.fromisoformat(raw['start_time']).replace(tzinfo=source_zone).astimezone(zone)
-        length = Decimal(str(raw['weld_lenght'])) / 1000 if number(raw['weld_lenght']) is not None else None
-        seconds = Decimal(str(raw['used_time'])) if number(raw['used_time']) is not None else None
-        index = (end - window[0]) // step
-        counts[index] += 1
-        if length is not None and length > 0:
-            lengths[index] += length
-        job = {**row, 'start': start, 'end': end, 'length': length, 'seconds': seconds}
+        row = read_welding_row(raw, 'jobs')
+        # The production query selects jobs by valid completion time.
+        assert row.end is not None
+        job = ProductionJob(
+            id=raw['id'], serial_number=raw['serial_number'], project_no=raw['project_no'],
+            weld_task_serial_number=raw['weld_task_serial_number'], stations=raw['stations'],
+            start=row.start.replace(tzinfo=source_zone).astimezone(zone) if row.start is not None else None,
+            end=row.end.replace(tzinfo=source_zone).astimezone(zone),
+            length=row.length, seconds=row.seconds, quality_reasons=row.quality_reasons,
+        )
         jobs.append(job)
-        stations = {station['device_no'] for station in row['stations'] if station['device_no'] is not None}
+        index = (job['end'] - window[0]) // step
+        counts[index] += 1
+        if job['length'] is not None:
+            lengths[index] += job['length']
+        stations = {station['device_no'] for station in job['stations'] if station['device_no'] is not None}
         devices.update(stations)
-        if row['quality_reasons']:
+        if job['quality_reasons']:
             equipment = f'设备 {next(iter(stations))}' if len(stations) == 1 else '协同或未识别工位'
             issues.append({
-                'device_id': cfg.device_id, 'device': f'{cfg.device_name} · {equipment}', 'task_id': str(raw['id']),
-                'program': raw.get('weld_task_serial_number') or str(raw['id']), 'time': end,
-                'reasons': row['quality_reasons'], 'work_time': seconds, 'cut_length': None,
-                'groove_length': None, 'weld_length': length,
+                'device_id': cfg.device_id, 'device': f'{cfg.device_name} · {equipment}', 'task_id': str(job['id']),
+                'program': job['weld_task_serial_number'] or str(job['id']), 'time': job['end'],
+                'reasons': job['quality_reasons'], 'impact': '、'.join(row.impacts),
+                'work_time': job['seconds'], 'cut_length': None,
+                'groove_length': None, 'weld_length': job['length'],
             })
     if not isclose(float(sum(lengths)), float(summary['weld_length_m']), rel_tol=1e-9, abs_tol=1e-7):
         raise ValueError('焊接分时长度与汇总不一致')
-    hours = sum((job['seconds'] for job in jobs if job['seconds'] is not None and job['seconds'] > 0),
-                Decimal(0)) / 3600
     columns = [
         comparison_column(label, baseline, current, prior,
                           {'weld_length_m': Decimal(str(totals[current]['weld_length_m']))},
@@ -109,7 +125,8 @@ def read_production_welding(
     ]
     return {
         'id': cfg.device_id, 'name': cfg.device_name, 'jobs': jobs, 'issues': issues,
-        'length': sum(lengths), 'hours': hours, 'parts': summary['involved_part_count'],
+        'length': Decimal(str(summary['weld_length_m'])), 'hours': Decimal(str(summary['working_hours'])),
+        'parts': summary['involved_part_count'],
         'task_count': summary['job_count'], 'waiting': _waiting_hours(window, jobs, running) if running else None,
         'comparisons': columns, 'trend_counts': counts, 'trend_lengths': [float(value) for value in lengths],
         'equipment': [f'{cfg.device_name} · 设备 {device}' for device in sorted(devices)],

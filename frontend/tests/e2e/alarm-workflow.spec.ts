@@ -4,7 +4,7 @@ import { login } from './session-fixture'
 function alarmsResponse(page: Page, status: string | null) {
   return page.waitForResponse(response => {
     const url = new URL(response.url())
-    return response.request().method() === 'GET' && url.pathname === '/api/v1/alarms/incidents/page'
+    return response.request().method() === 'GET' && url.pathname === '/api/v1/alarm-center'
       && url.searchParams.get('status') === status
   })
 }
@@ -19,6 +19,7 @@ test('alarm center filters persisted incidents to open events', async ({ page })
   const closed = alarms.getByRole('row').filter({ hasText: 'E2E-CLOSED' })
   await expect(open).toBeVisible()
   await expect(closed).toBeVisible()
+  await expect(closed).toContainText('1 分钟')
 
   const filter = page.getByRole('button', { name: '当前异常（1）', exact: true })
   const [filtered] = await Promise.all([alarmsResponse(page, 'open'), filter.click()])

@@ -1,6 +1,5 @@
 from contextlib import closing, contextmanager
 from datetime import date, timedelta
-import json
 from types import SimpleNamespace
 
 import pytest
@@ -37,11 +36,11 @@ def test_custom_report_query_and_display_use_the_same_period(tmp_path, period_ty
                   "query_task_id": "q", "template_id": "t", "period_type": period_type}
     template = {"config": SAVED_CUSTOM_TEMPLATE, "enabled": True, "template_id": "t", "name": "模板", "version": 1}
     start, end = date(2026, 11, 1), date(2026, 11, 3)
-    job = {"report_id": "custom-period", "report_type": "custom", "definition_id": "custom",
+    job = {"parameters": {}, "report_id": "custom-period", "report_type": "custom", "definition_id": "custom",
            "report_date": start.isoformat()}
     if explicit_range:
         job.update(period_start=start.isoformat(), period_end=end.isoformat(),
-                   parameters_json=json.dumps({"period_start": "2025-01-01", "period_end": "2025-01-02"}))
+                   parameters={"period_start": "2025-01-01", "period_end": "2025-01-02"})
     expected_end = end + timedelta(days=1) if explicit_range else date(2026, 12, 1) if period_type == "month" else start + timedelta(days=1)
     source_days = [date(2026, 10, 31), start, date(2026, 11, 2), end, date(2026, 12, 1)]
     calls = []

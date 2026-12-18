@@ -19,6 +19,7 @@ from app.worker import WorkerProcess
 from app.scheduler import SchedulerProcess
 from tests.line_fixtures import cutting_settings
 from tests.energy_fixtures import record
+from app.modules.cutting.service import EquipmentQueryResult
 from tests.energy_period_fixtures import DAY, START, service
 
 
@@ -85,7 +86,7 @@ def test_task_energy_snapshots_save_overlap_warnings_and_preserve_last_result_on
     rows = [record('valid', production_time=start, production_end_time=start + timedelta(minutes=30))]
     query_service = SimpleNamespace(
         ship_names=None,
-        fetch_equipment_data=lambda *args, **kwargs: SimpleNamespace(records=rows, data_updated_at=start),
+        fetch_equipment_data=lambda *args, **kwargs: EquipmentQueryResult(records=rows, data_updated_at=start),
     )
     pipeline = SimpleNamespace(
         query_service=query_service,

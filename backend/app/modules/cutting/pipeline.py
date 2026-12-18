@@ -35,7 +35,7 @@ from app.modules.reports.generation.leadership import prepare_report as prepare_
 from app.modules.reports.generation.workshop import prepare_report as prepare_workshop_report
 from app.modules.reports.generation.equipment import prepare_report as prepare_equipment_report
 from app.modules.reports.generation.custom import prepare_report as prepare_custom_report
-from app.modules.reports.generation.common import job_parameters
+from app.modules.reports.generation.common import cutting_report_identity, job_parameters
 from app.modules.reports.generation.comprehensive import DeviceReportSource, prepare_report as prepare_comprehensive_report
 from app.modules.welding.service import WeldingService
 
@@ -131,13 +131,13 @@ class ReportPipeline:
         *,
         cancellation_check: Callable[[], bool] | None = None,
         device_pipelines: Mapping[str, DeviceReportSource] | None = None,
-        welding_services: Mapping[str, WeldingService] | None = None,
+        welding_services: Callable[[], Mapping[str, WeldingService]] | None = None,
     ) -> None:
         if job.get("device_id") != self.settings.device_id:
             raise ValueError("报表任务与执行设备不一致")
         previous_check = self._cancellation_check
         self._cancellation_check = cancellation_check
-        stage = 'querying'
+        stage = 'parameters'
 
         def update_status(status, message, **kwargs):
             nonlocal stage
@@ -147,14 +147,22 @@ class ReportPipeline:
         try:
             with report_deadline(self.settings.report_operation_timeout_seconds):
                 self._ensure_active()
-                report_type = job.get("report_type") or "workshop"
+                parameters = job_parameters(job)
+                report_type = job["report_type"]
+                comprehensive = report_type == "workshop" and "comprehensive_devices" in parameters
+                if not comprehensive:
+                    stage = "source"
+                    if parameters.pop("source_fingerprint", None) != cutting_report_identity(self.settings):
+                        raise ValueError("切割报告任务来源已变化或未记录")
+                job = {**job, "parameters": parameters}
+                stage = "querying"
                 analyze = partial(self._analyze_or_wait, report_id=job["report_id"], report_type=report_type)
-                if report_type == "workshop" and job_parameters(job).get("comprehensive_devices"):
+                if comprehensive:
                     prepared = prepare_comprehensive_report(
                         job, settings=self.settings, devices=device_pipelines or {self.settings.device_id: self},
                         analysis_service=self.analysis_service, ensure_active=self._ensure_active,
                         update_status=update_status, analyze=analyze,
-                        welding_services=welding_services,
+                        welding_services=welding_services() if parameters.get("production_layout") and welding_services else None,
                     )
                 elif report_type == "custom" and job.get("definition_id"):
                     prepared = prepare_custom_report(

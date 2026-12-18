@@ -119,10 +119,46 @@ class AlarmIncidentPage(AlarmIncidentSummary):
     page_size: int
 
 
-class AlarmReportPage(BaseModel):
-    items: list[AlarmReport]
+class AlarmReportSummary(BaseModel):
     total: int
     page: int
     page_size: int
     completed_count: int
     page_count: int
+
+
+class AlarmReportPage(AlarmReportSummary):
+    items: list[AlarmReport]
+
+
+class AlarmCenterMonitor(BaseModel):
+    device_id: str
+    name: str
+    status: AlarmStatus | None
+
+
+class AlarmCenterReport(AlarmReport):
+    device_id: str
+
+
+class AlarmCenterReports(AlarmReportSummary):
+    items: list[AlarmCenterReport]
+
+
+class AlarmCenterIncident(AlarmIncident):
+    device_id: str
+    closed_duration_seconds: int | None
+
+
+class AlarmCenterIncidents(AlarmIncidentSummary):
+    page: int
+    page_size: int
+    items: list[AlarmCenterIncident]
+
+
+class AlarmCenter(BaseModel):
+    monitors: list[AlarmCenterMonitor]
+    incidents: AlarmCenterIncidents
+    reports: AlarmCenterReports
+    latest_model_report: AlarmCenterReport | None
+    generating: bool

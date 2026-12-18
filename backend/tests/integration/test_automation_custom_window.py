@@ -15,6 +15,7 @@ from app.modules.cutting.range_reports import RangeReportService
 from app.modules.cutting.service import QueryService
 from app.modules.cutting.statistics import StatisticsService
 from app.modules.reports.charts import ChartService
+from app.modules.reports.generation.common import job_parameters
 from app.modules.reports.generation.workshop import prepare_report
 from app.modules.reports.service import ReportService
 from tests.automation_fixtures import complete_report
@@ -63,11 +64,12 @@ def test_run_preserves_window_and_body_across_schedule_edits_and_mail_retry(work
     assert run['query_end'] == '2026-11-24T07:00:00+08:00'
     repository.update_schedule(schedule['schedule_id'], {**schedule, 'message_body': '后来修改',
         'query_window': {**NIGHT, 'end_time': '00:00'}}, now=stamp)
-    assert service._create_report_job(run, now)
+    service.line_services["welding"].report_provider = SimpleNamespace(source_identity=lambda: "replacement")
+    assert service._create_report_job(repository.get_run(run["run_id"]), now)
     report_id = repository.get_run(run['run_id'])['report_id']
     job = metadata.get_job(report_id)
     assert (job['period_start'], job['period_end']) == ('2026-11-23', '2026-11-24')
-    options = json.loads(job['parameters_json'])
+    options = job_parameters(job)
     assert options['query_start'] == run['query_start'] and options['query_end'] == run['query_end']
     assert options['comprehensive_timezone'] == TZ.key
     assert [item['id'] for item in options['comprehensive_devices']] == ['Cutter01']
@@ -75,6 +77,9 @@ def test_run_preserves_window_and_body_across_schedule_edits_and_mail_retry(work
     assert job['report_type'] == 'workshop'
     if layout == 'production':
         assert options['comprehensive_welding'] == [{'id': 'welding', 'source': 'weld-source'}]
+        for invalid in (dict(options, production_layout="false"), {k: v for k, v in options.items() if k != 'production_layout'}):
+            with pytest.raises(ValueError):
+                job_parameters(dict(job, parameters_json=json.dumps(invalid)))
     else:
         assert 'comprehensive_welding' not in options
 
@@ -150,7 +155,7 @@ def test_custom_report_uses_exact_windows_for_data_comparison_and_analysis(tmp_p
     prepared = prepare_report(
         dict(report_id='custom-window', report_type='workshop', report_date='2026-11-25',
              period_start='2026-11-24', period_end='2026-11-25', project_code=None, ship_no=None,
-             parameters_json=json.dumps({'query_start': start.isoformat(), 'query_end': end.isoformat()})),
+             parameters={'query_start': start.isoformat(), 'query_end': end.isoformat()}),
         'workshop', settings=cfg, workshop_repository=None, range_service=range_service, query_service=query,
         statistics_service=StatisticsService(), chart_service=ChartService(),
         analysis_service=SimpleNamespace(analyze_workshop=analyze_workshop),

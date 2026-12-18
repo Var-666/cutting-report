@@ -101,12 +101,15 @@ def test_run_progress_http_requires_admin_and_returns_only_requested_run(workflo
         assert client.get('/api/v1/automation/runs/missing').status_code == 404
         assert client.post('/api/v1/automation/runs/missing/cancel').status_code == 404
         assert client.post(f"/api/v1/automation/runs/{run['run_id']}/cancel").status_code == 409
-        manual = service.run_now(run['schedule_id'], NOW)
+        submitted = client.post(f"/api/v1/automation/schedules/{run['schedule_id']}/run")
+        assert submitted.status_code == 202
+        manual = submitted.json()["data"]
+        assert "report_scope" not in manual
         cancelled = client.post(f"/api/v1/automation/runs/{manual['run_id']}/cancel")
         assert cancelled.status_code == 200 and cancelled.json()['data']['status'] == 'cancelled'
         response = client.get(f"/api/v1/automation/runs/{run['run_id']}")
         assert response.status_code == 200
-        assert response.json()['data'] == run
+        assert response.json()['data'] == {key: value for key, value in run.items() if key != 'report_scope'}
         repository.mark_run(run['run_id'], 'failed', error='report failed', now=STAMP)
         response = client.get(f"/api/v1/automation/runs/{run['run_id']}")
         assert response.json()['data']['status'] == 'failed'

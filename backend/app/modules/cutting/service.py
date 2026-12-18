@@ -13,11 +13,12 @@ from zoneinfo import ZoneInfo
 
 from app.config import Settings
 from app.core.operations_logging import data_quality
-from app.modules.cutting.repository import CuttingQueryRepository
+from app.modules.cutting.statistics import task_totals
+from app.modules.cutting.repository import CuttingQueryRepository, decimal_value
 from app.services.ship_name_service import ShipNameService
 from app.modules.reports.cache_revision import CacheRevision
 from app.modules.reports.query_cache import QueryCache, QueryResults
-from app.modules.reports.closing_comparison import CUTOFF, Window, business_day_window, closing_bucket
+from app.modules.reports.closing_comparison import CUTOFF, Totals, Window, business_day_window, closing_bucket
 from app.database.sqlserver import SqlServerClient
 from app.models.domain import (
     EquipmentRecord,
@@ -47,10 +48,9 @@ def _date(value: object) -> date | None:
     return date.fromisoformat(str(value)[:10])
 
 
-def _decimal(value: object) -> Decimal | None:
-    if value is None or value == "":
-        return None
-    return Decimal(str(value))
+class DailyEquipmentMetrics(TypedDict):
+    task_count: int
+    work_time_seconds: Decimal | None
 
 
 class _TaskFields(TypedDict):
@@ -69,8 +69,8 @@ def _task_fields(row: dict[str, Any]) -> _TaskFields:
         "project_code": row.get("project_code"),
         "ship_no": row.get("ship_no"),
         "segment_name": row.get("segment_name"),
-        "cut_length": _decimal(row.get("cut_length")),
-        "work_time": _decimal(row.get("work_time")),
+        "cut_length": decimal_value(row.get("cut_length")),
+        "work_time": decimal_value(row.get("work_time")),
         "production_time": row.get("production_time"),
     }
 
@@ -87,7 +87,7 @@ class QueryService:
         self.repository = repository or CuttingQueryRepository(client, settings.report_machine_no)
         self._equipment_cache = QueryCache[EquipmentQueryResult]()
         self._bundle_cache = QueryCache[QueryBundle]()
-        self._equipment_metrics_cache = QueryCache[dict[str, dict[str, Decimal | int]]](limit=32)
+        self._equipment_metrics_cache = QueryCache[dict[str, DailyEquipmentMetrics]](limit=32)
         self._latest_date_lock = Lock()
         self._latest_date_cache = QueryResults[date | None]()
         self._workshop_prepare_locks = [Lock() for _ in range(16)]
@@ -218,7 +218,7 @@ class QueryService:
 
     def fetch_equipment_month_metrics(
         self, report_month: date, *, force: bool = False
-    ) -> dict[str, dict[str, Decimal | int]]:
+    ) -> dict[str, DailyEquipmentMetrics]:
         """Return configured-machine task counts and cutting seconds by day."""
         month_start = report_month.replace(day=1)
         month_end = (month_start.replace(day=28) + timedelta(days=4)).replace(day=1)
@@ -226,7 +226,7 @@ class QueryService:
 
     def fetch_equipment_range_metrics(
         self, start_date: date, end_exclusive: date, *, force: bool = False
-    ) -> dict[str, dict[str, Decimal | int]]:
+    ) -> dict[str, DailyEquipmentMetrics]:
         """Return cached daily equipment metrics for a range."""
         if end_exclusive <= start_date:
             return {}
@@ -238,7 +238,7 @@ class QueryService:
 
     def _fetch_equipment_range_metrics_uncached(
         self, start_date: date, end_exclusive: date
-    ) -> dict[str, dict[str, Decimal | int]]:
+    ) -> dict[str, DailyEquipmentMetrics]:
         """Return daily equipment metrics for a range using one source query."""
         allowed = {
             value.strip().casefold()
@@ -249,7 +249,7 @@ class QueryService:
         if not allowed:
             return {}
 
-        totals: dict[str, dict[str, Decimal | int]] = {}
+        totals: dict[str, DailyEquipmentMetrics] = {}
 
         def add(
             report_date: object,
@@ -265,15 +265,16 @@ class QueryService:
                 return
             if stamp is None:
                 return
-            value = _decimal(work_time) or Decimal("0")
-            if value < 0:
+            value = decimal_value(work_time)
+            if value is not None and value < 0:
                 return
             key = stamp.isoformat()
             bucket = totals.setdefault(
                 key, {"work_time_seconds": Decimal("0"), "task_count": 0}
             )
-            bucket["work_time_seconds"] += value
-            bucket["task_count"] += max(0, int(task_count or 0))
+            seconds = bucket["work_time_seconds"]
+            bucket["work_time_seconds"] = seconds + value if seconds is not None and value is not None else None
+            bucket["task_count"] += int(task_count or 0)
 
         if self.settings.effective_data_source_mode == "demo":
             stamp = start_date
@@ -321,8 +322,8 @@ class QueryService:
             EquipmentRecord(
                 **_task_fields(row),
                 equipment_id=row.get("equipment_id"),
-                gas_consumption=_decimal(row.get("gas_consumption")),
-                electricity_consumption=_decimal(row.get("electricity_consumption")),
+                gas_consumption=decimal_value(row.get("gas_consumption")),
+                electricity_consumption=decimal_value(row.get("electricity_consumption")),
                 production_date=_date(row.get("production_date")),
                 production_end_time=row.get("production_end_time"),
                 remark=row.get("remark"),
@@ -377,15 +378,15 @@ class QueryService:
 
     def fetch_cutting_closing_totals(
         self, start: datetime, end: datetime, *, project_code: str | None = None, ship_no: str | None = None,
-    ) -> dict[datetime, dict[str, Decimal | int]]:
+    ) -> dict[datetime, Totals]:
         sqlserver = self.settings.effective_data_source_mode == "sqlserver"
         if sqlserver and not (project_code or ship_no):
             return {
                 datetime.fromisoformat(str(row["bucket_start"])).replace(tzinfo=start.tzinfo): dict(
                     task_count=int(row["task_count"]),
-                    cut_length_m=Decimal(str(row["cut_length_m"])),
-                    groove_length_m=Decimal(str(row["groove_length_m"])),
-                    work_time_seconds=int(row["work_time_seconds"]),
+                    cut_length_m=decimal_value(row["cut_length_m"]),
+                    groove_length_m=decimal_value(row["groove_length_m"]),
+                    work_time_seconds=int(row["work_time_seconds"]) if row["work_time_seconds"] is not None else None,
                 )
                 for row in self.repository.cutting_closing_totals(start, end)
             }
@@ -394,7 +395,7 @@ class QueryService:
             project_code=project_code, ship_no=ship_no,
         )
         bundle = self.fetch_summary_data(filters, force=True)
-        buckets: dict[datetime, dict[str, Decimal | int]] = {}
+        buckets: dict[datetime, list[SummaryBaseRecord]] = {}
         for row in bundle.summary_records:
             if project_code and row.project_code != project_code:
                 continue
@@ -411,13 +412,8 @@ class QueryService:
             stamp = stamp.astimezone(start.tzinfo) if stamp.tzinfo else stamp.replace(tzinfo=start.tzinfo)
             if not start <= stamp < end:
                 continue
-            total = buckets.setdefault(closing_bucket(stamp), dict(task_count=0, cut_length_m=Decimal("0"),
-                groove_length_m=Decimal("0"), work_time_seconds=0))
-            total["task_count"] += 1
-            total["cut_length_m"] += row.cut_length or Decimal("0")
-            total["groove_length_m"] += row.groove_length or Decimal("0")
-            total["work_time_seconds"] += int(row.work_time or 0)
-        return buckets
+            buckets.setdefault(closing_bucket(stamp), []).append(row)
+        return {stamp: task_totals(rows) for stamp, rows in buckets.items()}
 
     def _observe_query_quality(self, kind: str, filters: ReportFilter, rows, records, latest_update):
         seen = set()
@@ -443,7 +439,7 @@ class QueryService:
             SummaryBaseRecord(
                 **_task_fields(row),
                 program_no=row.get("program_no"),
-                groove_length=_decimal(row.get("groove_length")),
+                groove_length=decimal_value(row.get("groove_length")),
                 production_date=_date(row.get("production_date")),
                 source_updated_at=row.get("source_updated_at"),
             )
@@ -464,7 +460,7 @@ class QueryService:
             WorkshopRecord(
                 **_task_fields(row),
                 program_no=row.get("program_no"),
-                groove_length=_decimal(row.get("groove_length")),
+                groove_length=decimal_value(row.get("groove_length")),
                 remark=row.get("remark"),
                 production_date=(self._workshop_business_date(row["source_updated_at"]) if business_days
                                  else _date(row.get("production_date"))),

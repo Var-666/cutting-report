@@ -184,7 +184,8 @@ def test_jobs_reuse_whole_range_snapshot_for_sort_and_paging_and_isolate_filters
     before = source.calls.copy()
     source.down = True
     for changes, expected in (({'page': 2}, [2]), ({'page_size': 20}, [3, 2, 1]),
-                              ({'sort_by': 'length'}, [3]), ({'descending': False}, [1])):
+                              ({'sort_by': 'length'}, [3]), ({'descending': False}, [1]),
+                              ({'sort_by': 'length', 'descending': False}, [2])):
         result = service.page('jobs', query(**({'page_size': 1} | changes)))
         assert [row['id'] for row in result['items']] == expected
         assert result['total'] == 3

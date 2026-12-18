@@ -110,7 +110,7 @@ beforeEach(() => {
   getLeadershipReport.mockResolvedValue({
     snapshot: { data_as_of: '2026-11-07' }, analysis_source_version: 'leadership-default',
     analysis_summary_source_version: 'leadership-twelve-months',
-    daily_records: [production], monthly_records: [{ ...production, period_start: '2026-11-01' }],
+    comparison_metrics: {}, daily_records: [production], monthly_records: [{ ...production, period_start: '2026-11-01' }],
     current_month_total: production, twelve_month_total: production,
   })
   getEnergyDay.mockResolvedValue({})
@@ -143,7 +143,7 @@ export async function openReport(kind: ReportKind = 'equipment', query: Location
     observe(node: Element) { this.observed.push(node) }
   })
   const workshop = { render: () => h(WorkshopStructureCharts, {
-    durationDistribution: [{ key: 'short', label: '短任务', count: 4 }],
+    total: 4, durationDistribution: [{ key: 'short', label: '短任务', count: 4 }],
     statusDistribution: [{ key: 'confirmed', label: '已确认', count: 4 }],
     topCutLengthTasks: [{ task_id: '1', segment_name: 'A001', program_no: 'GEN01', cut_length_m: 12 }],
   }) }

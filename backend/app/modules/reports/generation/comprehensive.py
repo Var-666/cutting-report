@@ -14,12 +14,12 @@ from app.core.sql_capacity import sql_identity
 from app.models.domain import AnalysisResult, EquipmentRecord, QueryBundle, WorkshopRecord, to_primitive
 from app.modules.cutting.service import QueryService
 from app.modules.energy.periods import LABELS, EnergyPeriodService
-from app.modules.reports.analysis.common import task_quality_issues
+from app.modules.cutting.statistics import task_quality_issues
 from app.modules.reports.analysis.service import ReportAnalysisService
-from app.modules.reports.closing_comparison import Window, comparison_column
+from app.modules.reports.closing_comparison import Window, comparison_column, complete_sum
 from app.modules.reports.periods import period_label
 from app.modules.reports.generation.common import (
-    PreparedReport, job_parameters, report_analysis_payload, report_meta,
+    PreparedReport, report_analysis_payload, report_meta,
 )
 from app.modules.reports.snapshot_repository import fingerprint
 from app.modules.welding.production_report import read_production_welding
@@ -77,10 +77,6 @@ def _in_window(tasks: list[CompletedTask], window: Window) -> list[CompletedTask
     return list(unique.values())
 
 
-def _nonnegative(value: Decimal | None) -> Decimal:
-    return max(Decimal(0), value or Decimal(0))
-
-
 def _trend_labels(window: Window, step: timedelta) -> list[str]:
     start, end = window
     label_format = "%m-%d %H:%M" if end - start > timedelta(days=1) else "%H:%M"
@@ -106,7 +102,7 @@ def prepare_report(
     update_status: Callable[[str, str], None], analyze: Callable[..., AnalysisResult],
     welding_services: Mapping[str, WeldingService] | None = None,
 ) -> PreparedReport:
-    parameters = job_parameters(job)
+    parameters = job["parameters"]
     zone = ZoneInfo(parameters["comprehensive_timezone"])
     start = datetime.fromisoformat(parameters["query_start"]).astimezone(zone)
     end = datetime.fromisoformat(parameters["query_end"]).astimezone(zone)
@@ -119,11 +115,10 @@ def prepare_report(
     history_start = min(span[0] for _, _, current, prior, paired in comparisons for span in (current, prior, paired))
     step = timedelta(hours=4 if end - start > timedelta(days=1) else 2)
     labels = _trend_labels(window, step)
-    production = bool(parameters.get("production_layout"))
+    production = parameters.get("production_layout", False)
 
     cards, issues, series, updates = [], [], [], []
     total_tasks = 0
-    total_cut = total_groove = total_work = Decimal(0)
     for index, source in enumerate(sources):
         ensure_active()
         cfg = source.settings
@@ -131,8 +126,8 @@ def prepare_report(
         with sql_identity(cfg.device_id):
             bundle = source.query_service.fetch_workshop_window(window, include_equipment=True)
             tasks = _in_window(_completed_tasks(bundle, source_zone, zone), window)
-            cut = sum((_nonnegative(row.cut_length) for _, row, _ in tasks), Decimal(0))
-            work = sum((_nonnegative(row.work_time) for _, row, _ in tasks), Decimal(0))
+            cut = complete_sum((row.cut_length for _, row, _ in tasks), Decimal(0))
+            work = complete_sum((row.work_time for _, row, _ in tasks), Decimal(0))
             ensure_active()
             historical = source.query_service.fetch_workshop_window((history_start, start), include_equipment=True)
             history = tasks + _completed_tasks(historical, source_zone, zone)
@@ -142,8 +137,8 @@ def prepare_report(
                 for span in (current, prior, paired):
                     if span not in lengths:
                         ensure_active()
-                        lengths[span] = sum((_nonnegative(row.cut_length)
-                                             for _, row, _ in _in_window(history, span)), Decimal(0))
+                        lengths[span] = complete_sum(
+                            (row.cut_length for _, row, _ in _in_window(history, span)), Decimal(0))
                 columns.append(comparison_column(label, baseline, current, prior,
                     {"cut_length_m": lengths[current]}, {"cut_length_m": lengths[prior]},
                     comparable=paired, comparable_totals={"cut_length_m": lengths[paired]}))
@@ -152,7 +147,7 @@ def prepare_report(
             energy = source.energy_period_service.get_task_range(
                 start.astimezone(source_zone).date(), last_day, [record for _, _, record in tasks],
             )
-        energy_by_task = {record["task_id"]: record for record in energy["records"]}
+        energy_by_task = {record.task_id: to_primitive(record) for record in energy["records"]}
         task_details = []
         for stamp, row, _ in sorted(tasks, key=lambda entry: entry[0], reverse=True):
             started = row.production_time
@@ -162,27 +157,24 @@ def prepare_report(
                 "task": row, "start": started, "end": stamp, "energy": energy_by_task.get(row.task_id, {}),
             })
         total_tasks += len(tasks)
-        total_cut += cut
-        total_groove += sum((_nonnegative(row.groove_length) for _, row, _ in tasks), Decimal(0))
-        total_work += work
-
         counts = [0] * len(labels)
         completed_at = {}
         for stamp, row, _ in tasks:
             counts[(stamp - start) // step] += 1
             completed_at[row.task_id] = stamp
         device_issues = []
-        for row, reasons in task_quality_issues([row for _, row, _ in tasks]):
+        for row, reasons, impact in task_quality_issues([row for _, row, _ in tasks]):
             device_issues.append({
                 "device_id": cfg.device_id, "device": cfg.device_name, "task_id": row.task_id,
-                "program": row.program_no, "time": completed_at.get(row.task_id), "reasons": reasons,
+                "program": row.program_no, "time": completed_at.get(row.task_id), "reasons": reasons, "impact": impact,
                 "work_time": row.work_time, "cut_length": row.cut_length, "groove_length": row.groove_length,
             })
         issues.extend(device_issues)
         cards.append({
             "id": cfg.device_id, "name": cfg.device_name, "tasks": task_details,
-            "cut": cut, "work_time": work, "task_count": len(tasks),
-            "energy": energy["summary"], "energy_units": energy["units"], "comparisons": columns,
+            "cut": cut, "groove": complete_sum((row.groove_length for _, row, _ in tasks), Decimal(0)),
+            "work_time": work, "task_count": len(tasks),
+            "energy": to_primitive(energy["summary"]), "energy_units": energy["units"], "comparisons": columns,
             "energy_connected": cfg.energy_connected,
             "issues": device_issues,
         })
@@ -209,18 +201,6 @@ def prepare_report(
                 raise ValueError(f"综合报表焊接产线已停用或来源已变更：{scope['id']}")
             welding.append(read_production_welding(service, window, comparisons, step, settings.report_max_detail_rows))
         issues.extend(item for card in welding for item in card["issues"])
-        for issue in issues:
-            reasons = issue["reasons"]
-            effects = []
-            if any("长度" in reason for reason in reasons):
-                effects.append("焊接长度" if "weld_length" in issue else "切割长度")
-            if any("用时" in reason for reason in reasons):
-                effects.append("焊接用时" if "weld_length" in issue else "切割工时")
-            if any("流水号" in reason for reason in reasons):
-                effects.append("焊接件数")
-            if any("时间" in reason for reason in reasons):
-                effects.append("作业起止记录")
-            issue["impact"] = "、".join(effects) or "任务记录"
         for card in cards + welding:
             card["issues"].sort(key=lambda item: (len(item["reasons"]), item["time"] or start), reverse=True)
 
@@ -233,6 +213,9 @@ def prepare_report(
                     if welding and all(card["waiting"] is not None for card in welding) else None),
     }
 
+    total_cut = complete_sum((card["cut"] for card in cards), Decimal(0))
+    total_groove = complete_sum((card["groove"] for card in cards), Decimal(0))
+    total_work = complete_sum((card["work_time"] for card in cards), Decimal(0))
     totals = {}
     if cards:
         totals.update(task_count=total_tasks, cut_length=total_cut, work_time=total_work)
@@ -268,17 +251,20 @@ def prepare_report(
                 metric = "weld_length_m"
                 entries = [(job["end"], job["length"]) for job in device["jobs"]]
             else:
-                values = f'{device["cut"]:,.2f} 米，{device["task_count"]} 项，工时 {device["work_time"]:,.0f} 秒'
+                length = f'{device["cut"]:,.2f} 米' if device["cut"] is not None else "切割长度不完整"
+                duration = f'{device["work_time"]:,.0f} 秒' if device["work_time"] is not None else "不完整"
+                values = f'{length}，{device["task_count"]} 项，工时 {duration}'
                 entries = [(task["end"], task["task"].cut_length) for task in device["tasks"]]
                 for channel, name in (("electricity", "电耗"), ("gas", "气耗")) if device["energy_connected"] else ():
                     coverage = device["energy"][channel + "_record_count"]
                     values += f'，{name}已匹配 {coverage}/{device["task_count"]} 项'
                 own_totals = dict(task_count=device["task_count"], cut_length=device["cut"], work_time=device["work_time"])
                 metric = "cut_length_m"
-            day_length = sum((_nonnegative(value) for stamp, value in entries if 7 <= stamp.hour < 17), Decimal(0))
             comparison = device["comparisons"][0]
-            night_length = Decimal(str(comparison["totals"][metric])) - day_length
-            values += f'，按结束时间白班 {day_length:,.2f} 米，夜班 {night_length:,.2f} 米'
+            if comparison["totals"][metric] is not None:
+                day_length = sum((value for stamp, value in entries if 7 <= stamp.hour < 17 and value is not None), Decimal(0))
+                night_length = Decimal(str(comparison["totals"][metric])) - day_length
+                values += f'，按结束时间白班 {day_length:,.2f} 米，夜班 {night_length:,.2f} 米'
             change = comparison["changes"][metric]
             if change is not None:
                 delta = comparison["comparable_totals"][metric] - comparison["previous_totals"][metric]

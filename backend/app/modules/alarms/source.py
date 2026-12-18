@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any, Iterable
 
 from app.config import Settings
@@ -16,6 +17,15 @@ ALARM_COLUMNS = """
     ALARM_CLASS AS alarm_class,
     ALARM_TYPE AS alarm_type
 """
+
+
+def alarm_time(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError:
+        return None
 
 
 class SqlServerAlarmSource:

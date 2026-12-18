@@ -21,9 +21,9 @@ SELECT
     source.project_number AS ship_no,
     NULLIF(LTRIM(RTRIM(source.[SEGMENT_NAME])), '') AS segment_name,
     NULLIF(LTRIM(RTRIM(source.[OP_PROGRAM])), '') AS program_no,
-    CONVERT(decimal(18, 3), COALESCE(source.[OP_LENGTH_CUT], 0)) / 1000.0 AS cut_length,
-    CONVERT(decimal(18, 3), COALESCE(source.[OP_LENGTH_GROOVE], 0)) / 1000.0 AS groove_length,
-    CONVERT(decimal(18, 3), COALESCE(source.[WORK_TIME], 0)) AS work_time,
+    CONVERT(decimal(18, 3), source.[OP_LENGTH_CUT]) / 1000.0 AS cut_length,
+    CONVERT(decimal(18, 3), source.[OP_LENGTH_GROOVE]) / 1000.0 AS groove_length,
+    CONVERT(decimal(18, 3), source.[WORK_TIME]) AS work_time,
     NULLIF(LTRIM(RTRIM(source.[REMARK])), '') AS remark,
     source.[START_TIME] AS production_time,
     source.completed_at AS source_updated_at

@@ -6,11 +6,6 @@
 {% macro duration(value) -%}
   {{ (value|duration) if value is not none and value >= 0 else '—' }}
 {%- endmacro %}
-{% macro length_cell(value) -%}
-  {% if value is not none and value < 0 %}
-    <td class="sc-table-num sc-table-missing" title="原始值 {{ decimal(value) }} 米，未计入长度汇总">—</td>
-  {% else %}<td class="sc-table-num">{{ decimal(value) }}</td>{% endif %}
-{%- endmacro %}
 {% macro text_cell(value) -%}
   {% if value %}<td title="{{ value }}">{{ value }}</td>
   {% else %}<td class="sc-table-missing">—</td>{% endif %}
@@ -89,10 +84,10 @@
             {{ timestamp_cell(entry.start) }}
             {{ timestamp_cell(entry.end) }}
             <td class="sc-table-num">{{ duration(task.work_time) }}</td>
-            {{ length_cell(task.cut_length) }}
+            <td class="sc-table-num">{{ decimal(task.cut_length) }}</td>
             {{ energy_cell(entry.energy, 'electricity') }}
             {{ energy_cell(entry.energy, 'gas') }}
-            {{ length_cell(task.groove_length) }}
+            <td class="sc-table-num">{{ decimal(task.groove_length) }}</td>
           </tr>
         {% endfor %}
         </tbody>

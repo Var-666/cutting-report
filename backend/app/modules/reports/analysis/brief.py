@@ -6,7 +6,8 @@ from collections import Counter
 from datetime import date
 
 from app.models.domain import EquipmentRecord, WorkshopRecord, production_day
-from app.modules.reports.analysis.common import _fact, _table, _duration, _number, _change_label, task_quality_issues
+from app.modules.reports.analysis.common import _fact, _table, _duration, _number, _change_label
+from app.modules.cutting.statistics import task_quality_issues
 from app.modules.reports.analysis.display import analysis_reference_label
 
 
@@ -147,12 +148,12 @@ def add_candidates(context: dict, kind: str, records: list | None = None) -> dic
                     [ref('equipment', r.equipment_id) for r in records if r.equipment_id])
     issues = task_quality_issues(records or [])
     if issues:
-        counts = Counter(reason for _, reasons in issues for reason in reasons)
+        counts = Counter(reason for _, reasons, _ in issues for reason in reasons)
         value = f'共 {len(issues)} 项待核查任务；' + '；'.join(f'{reason} {count} 项' for reason, count in counts.items())
         context['facts'].append(_fact('F020', '任务长度与用时待核查', value,
             '按完整任务集合逐项检查；同一任务可命中多条规则，任务总数去重，分类数量不可相加。'))
         references, rows = [], []
-        for row, reasons in issues:
+        for row, reasons, _ in issues:
             reference = task(row)
             reference['label'] += f" · 切割长度 {_number(row.cut_length)} 米" if row.cut_length is not None else ' · 切割长度未记录'
             reference['label'] += f" · 用时 {_duration(row.work_time)}" if row.work_time is not None else ' · 用时未记录'

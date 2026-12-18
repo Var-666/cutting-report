@@ -66,5 +66,5 @@ fi
 mkdir -p data reports logs
 
 echo
-echo "依赖安装完成。请先按部署说明准备并核验 018 及业务配置，再启动："
+echo "依赖安装完成。请先按部署说明准备并核验 019 及业务配置，再启动："
 echo "  ./scripts/linux/start_kylin.sh"

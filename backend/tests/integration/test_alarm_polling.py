@@ -32,7 +32,10 @@ def polling_service(repository, source, tmp_path, *, start="2026-09-29 00:00:00"
                                alarm_monitor_start_at=start, alarm_report_enabled=True,
                                alarm_reopen_debounce_minutes=10)
     analyzer = Mock()
-    analyzer.analyze.return_value = {"facts": [], "overall_risk": "warning"}
+    analyzer.analyze.return_value = {
+        "summary": "暂无告警分析结论", "overall_risk": "warning", "limitations": [],
+        "facts": [], "findings": [], "actions": [],
+    }
     return AlarmMonitorService(settings, repository, source, analyzer, alarm_reporter(tmp_path))
 
 

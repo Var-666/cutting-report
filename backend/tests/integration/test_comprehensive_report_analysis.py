@@ -3,7 +3,6 @@ from contextlib import nullcontext
 from dataclasses import replace
 from datetime import datetime, timedelta
 from decimal import Decimal
-import json
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
@@ -44,7 +43,7 @@ def _device(device_id, tmp_path, cut, completed, calls):
             row("prior-day", "10", START - timedelta(hours=23)),
             row("prior-week", "10", START - timedelta(days=7)),
             row("prior-month", "10", datetime(2025, 10, 24, tzinfo=ZONE)),
-            row("negative-length", "-15", START - timedelta(hours=23)),
+            row("zero-length", "0", START - timedelta(hours=23)),
         ]
 
     def get_task_range(start, end, records):
@@ -55,9 +54,9 @@ def _device(device_id, tmp_path, cut, completed, calls):
         electricity = Decimal(0 if first else 5)
         gas = None if first else Decimal("7.25")
         return {"units": {"electricity": "kWh", "gas": "Nm³"},
-                "records": [{"task_id": records[0].task_id, "electricity_consumption": electricity,
-                             "electricity_data_status": "measured" if first else "estimated",
-                             "gas_consumption": gas, "gas_data_status": "missing" if first else "interpolated"}],
+                "records": [replace(records[0], electricity_consumption=electricity,
+                                    electricity_data_status="measured" if first else "estimated",
+                                    gas_consumption=gas, gas_data_status="missing" if first else "interpolated")],
                 "summary": {"total_electricity_consumption": electricity, "electricity_record_count": 1,
                             "total_gas_consumption": gas, "gas_record_count": int(gas is not None)}}
 
@@ -77,7 +76,7 @@ def test_custom_window_drives_comprehensive_rollups_trend_energy_and_anomalies(t
                   "query_start": START.isoformat(), "query_end": END.isoformat()}
     job = {"report_id": "comprehensive", "report_type": "workshop", "report_date": END.date().isoformat(),
            "period_start": START.date().isoformat(), "period_end": END.date().isoformat(),
-           "parameters_json": json.dumps(parameters)}
+           "parameters": parameters}
 
     service = ReportAnalysisService(replace(first.settings, llm_enabled=True),
                                     MetadataRepository(state_database, device_id="Cutter01"))
@@ -177,11 +176,11 @@ def test_custom_window_drives_comprehensive_rollups_trend_energy_and_anomalies(t
     assert "负荷率" not in rendered and "设备产出对比" not in rendered
     assert 'class="sc-task-pagination"' not in rendered
     first_task = cards[0]["tasks"][0]
-    invalid_length = {**first_task, "task": replace(first_task["task"], groove_length=Decimal("-1.2"))}
+    missing_groove = {**first_task, "task": replace(first_task["task"], groove_length=None)}
     day, week, month = cards[0]["comparisons"]
     neutral_day = {**day, "changes": {"cut_length_m": "-19.9%"}}
     threshold_week = {**week, "changes": {"cut_length_m": "+20.0%"}}
-    multi_page = {**cards[0], "task_count": 11, "tasks": [invalid_length, *cards[0]["tasks"] * 10],
+    multi_page = {**cards[0], "task_count": 11, "tasks": [missing_groove, *cards[0]["tasks"] * 10],
                   "comparisons": [neutral_day, threshold_week, month]}
     rendered = template.render(report={**report, "devices": [multi_page, cards[1]]},
                                demo_mode=False, echarts_source="")
@@ -190,7 +189,7 @@ def test_custom_window_drives_comprehensive_rollups_trend_energy_and_anomalies(t
     assert rendered.count("<tbody hidden>") == 1
     assert 'class="sc-delta">▼ -19.9%</strong>' in rendered
     assert 'class="sc-delta sc-favorable">▲ +20.0%</strong>' in rendered
-    assert 'title="原始值 -1.20 米，未计入长度汇总">—</td>' in rendered
+    assert '<td class="sc-table-num">—</td>' in rendered
     empty_first = {**cards[0], "task_count": 0, "tasks": [], "issues": []}
     rendered = template.render(report={**report, "devices": [empty_first, cards[1]]},
                                demo_mode=False, echarts_source="")
@@ -214,7 +213,7 @@ def test_production_layout_reconciles_welding_summary_trend_details_and_analysis
     }
     job = {"report_id": "production", "report_type": "workshop", "report_date": END.date().isoformat(),
            "period_start": START.date().isoformat(), "period_end": END.date().isoformat(),
-           "parameters_json": json.dumps(parameters)}
+           "parameters": parameters}
     bounds_today = ("2025-11-24 17:00:00", "2025-11-25 07:00:00")
     jobs = [
         {"id": 101, "weld_task_serial_number": "W101", "serial_number": "P101", "project_no": "P",

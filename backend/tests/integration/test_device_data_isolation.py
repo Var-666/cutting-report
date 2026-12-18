@@ -1,4 +1,5 @@
 from tests.runtime_factories import make_device_runtime
+from app.modules.reports.generation.common import cutting_report_identity
 from app.modules.cutting.service import QueryService
 from tests.line_fixtures import source_client
 from tests.line_fixtures import source_client
@@ -167,9 +168,9 @@ def test_disconnected_energy_retains_cutter02_tasks_and_never_calls_meters(tmp_p
     service = EnergyPeriodService(cfg, repo, client=client, clock=lambda: NOW)
     task = record('cutter02-task', equipment_id='Cutter02')
     report = service.get_task_day(NOW.date(), [task, record('wrong-device')])
-    assert [row['task_id'] for row in report['records']] == ['cutter02-task']
+    assert [row.task_id for row in report['records']] == ['cutter02-task']
     assert report['summary']['task_count'] == 1
-    assert report['records'][0]['gas_consumption'] is None
+    assert report['records'][0].gas_consumption is None
     assert report['summary']['total_electricity_consumption'] is None
     assert report['configuration_error'] == '暂未接入' and report['energy_connected'] is False
     assert service.get_day(NOW.date())['summary']['gas']['value'] is None
@@ -200,6 +201,7 @@ def test_cutter02_export_explains_disconnected_energy_even_without_tasks(tmp_pat
 
     pipeline.analysis_service.llm.analyze_context = model_analysis
     metadata.create_job(report_id='cutter02-export', report_date=DAY, project_code=None, ship_no=None,
+                        parameters={'source_fingerprint': cutting_report_identity(cfg)},
                         request_id='export', created_at=STAMP, report_type='equipment')
     pipeline.run(metadata.claim_next_job(STAMP))
     completed = metadata.get_job('cutter02-export')
@@ -217,15 +219,15 @@ def test_schedule_run_and_queue_keep_fixed_device_even_after_schedule_edit(datab
             'subject_template': '{report_name}', 'chart_type': 'bar_line', 'attach_report': True,
             'max_attempts': 3, 'enabled': True, 'next_run_at': STAMP}
     schedule = automation.create_schedule(data, user=admin, now=STAMP)
-    run = automation.reserve_run(schedule, scheduled_for=STAMP, report_date=DAY, trigger_type='manual', now=STAMP)
-    automation.update_schedule(schedule['schedule_id'], {**data, 'device_id': 'Cutter01'}, now=STAMP)
     metadata = MetadataRepository(db)
     service = AutomationService(cutting_settings(), automation, metadata, SimpleNamespace(), line_services={key: runtime_line(make_device_runtime(settings=line_settings(cutting_settings(), key), pipeline=object()), key) for key in ('Cutter01', 'Cutter02')})
+    run = service.run_now(schedule['schedule_id'], NOW)
+    automation.update_schedule(schedule['schedule_id'], {**data, 'device_id': 'Cutter01'}, now=STAMP)
     assert service._create_report_job(run, NOW)
     job = metadata.get_job(automation.get_run(run['run_id'])['report_id'])
     assert job['device_id'] == 'Cutter02'
     executed = []
-    pipelines = {key: SimpleNamespace(run=lambda job, *, cancellation_check=None, key=key: executed.append(key)) for key in ('Cutter01', 'Cutter02')}
+    pipelines = {key: SimpleNamespace(run=lambda job, *, cancellation_check, device_pipelines, welding_services, key=key: executed.append(key)) for key in ('Cutter01', 'Cutter02')}
     worker = ReportWorker(cutting_settings(), metadata, pipelines['Cutter01'], pipelines=pipelines)
     worker._process_report(job, ZoneInfo('Asia/Shanghai'))
     assert executed == ['Cutter02']

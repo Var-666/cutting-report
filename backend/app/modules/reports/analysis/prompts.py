@@ -4,7 +4,7 @@
 from app.models.analysis_display import DISPLAY_VERSION
 from app.modules.reports.analysis.profiles import PROFILE_VERSION
 
-PROMPT_VERSION = f"report-analysis-v36:{PROFILE_VERSION}:{DISPLAY_VERSION}"
+PROMPT_VERSION = f"report-analysis-v37:{PROFILE_VERSION}:{DISPLAY_VERSION}"
 BRIEF_REPORT_TYPES = frozenset({'leadership', 'workshop', 'equipment', 'profile_cutting'})
 
 

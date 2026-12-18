@@ -12,7 +12,7 @@ settings = cutting_settings()
 from app.modules.cutting.confirmations import ConfirmationRepository
 from app.database.users import UserRepository
 from app.modules.cutting.workshop_repository import WorkshopReportRepository
-from app.models.domain import QueryBundle, ReportFilter, SummaryBaseRecord, WorkshopRecord, to_primitive
+from app.models.domain import QueryBundle, ReportFilter, SummaryBaseRecord, WorkshopRecord
 from app.modules.cutting.service import QueryService
 from app.modules.cutting.range_reports import RangeReportService
 from app.modules.reports.analysis.service import workshop_analysis_source_version
@@ -132,7 +132,7 @@ def test_equipment_daily_rows_keep_cross_day_task_in_selected_day():
     query.repository.client = SimpleNamespace(fetch_all=lambda *args: [source_row()])
     source = query.fetch_equipment_data(ReportFilter(report_date=DAY))
     energy = SimpleNamespace(get_task_range=lambda *args, **kwargs: {
-        "records": to_primitive(source.records), "summary": {"energy_data_mode": "missing", "total_work_time": 5400},
+        "records": source.records, "summary": {"energy_data_mode": "missing", "total_work_time": 5400},
         "units": {}, "equipment_scope": ["Cutter01"],
     })
     service = RangeReportService(settings, SimpleNamespace(fetch_equipment_data=lambda *args, **kwargs: source), object(), energy)

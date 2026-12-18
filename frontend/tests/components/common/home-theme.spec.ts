@@ -34,8 +34,9 @@ const energyPath = '/api/v1/energy-report/month'
 const snapshot = { data_as_of: '2026-10-23' }
 const json = (data: unknown) => Response.json({ success: true, data })
 const failure = (detail: string) => Response.json({ detail }, { status: 500 })
+const noComparison = { comparison_metrics: { task_count: null, cut_length_m: null, work_time_seconds: null } }
 const scenario = {
-  production: (): Response | Promise<Response> => json({ snapshot, current_month_total: { task_count: 0 }, daily_records: [] }),
+  production: (): Response | Promise<Response> => json({ ...noComparison, snapshot, current_month_total: { task_count: 0 }, daily_records: [] }),
   energy: (): Response | Promise<Response> => json({ rows: [], summary: {} }),
 }
 const requests: Array<{ url: URL; signal?: AbortSignal | null }> = []
@@ -109,7 +110,7 @@ test('production renders before the meter reply; theme and reduced motion redraw
   expect(home.card('本月任务').props('loading')).toBe(true)
   expect(home.wrapper.get('[aria-label="电耗"]').get('[role="status"]').text()).toBe('')
   const metrics = { task_count: 232, cut_length_m: 9714.2, work_time_seconds: 78390 }
-  production.resolve(json({ snapshot, current_month_total: metrics,
+  production.resolve(json({ ...noComparison, snapshot, active_day_count: 1, current_month_total: metrics,
     daily_records: [{ period_start: '2026-10-01', ...metrics }] }))
   await flushPromises()
   expect(home.card('本月任务').attributes('aria-label')).toBe('本月任务：232 项')
@@ -149,7 +150,7 @@ test('production failure leaves alarm status visible with real quick links', asy
 
 test('retry reloads only the failed meter module and distinguishes measured zero from unknown work time', async () => {
   vi.spyOn(scenario, 'production').mockReturnValue(json({ snapshot,
-    current_month_total: { task_count: 1, cut_length_m: 0, work_time_seconds: null } }))
+    ...noComparison, current_month_total: { task_count: 1, cut_length_m: 0, work_time_seconds: null } }))
   const meter = vi.spyOn(scenario, 'energy').mockReturnValueOnce(failure('能源接口不可用'))
   const { wrapper, card } = await open()
   const retry = wrapper.get('[role="alert"] button')
@@ -169,7 +170,7 @@ test('a cold placeholder remains in preparation and leaving aborts the active pr
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   const poll = deferred<Response>()
   vi.spyOn(scenario, 'production').mockReturnValueOnce(json({
-    current_month_total: { task_count: 0 }, snapshot: { stale: true, refreshing: true, data_as_of: null },
+    ...noComparison, current_month_total: { task_count: 0 }, snapshot: { stale: true, refreshing: true, data_as_of: null },
   })).mockReturnValueOnce(poll.promise)
   const { wrapper, card } = await open()
   expect(card('本月任务').props('loading')).toBe(true)
@@ -181,7 +182,7 @@ test('a cold placeholder remains in preparation and leaving aborts the active pr
   expect(polling[1].url.searchParams.get('refresh')).toBeNull()
   wrapper.unmount()
   expect(polling[1].signal?.aborted).toBe(true)
-  poll.resolve(json({ current_month_total: { task_count: 8 }, snapshot }))
+  poll.resolve(json({ ...noComparison, current_month_total: { task_count: 8 }, snapshot }))
   await flushPromises()
   expect(init).not.toHaveBeenCalled()
 })
@@ -190,6 +191,7 @@ test('daily records keep chronological values and the KPI comparisons use the pr
   vi.spyOn(scenario, 'production').mockReturnValue(json({
     snapshot,
     current_month_total: { task_count: 25, cut_length_m: 50, work_time_seconds: 39600 },
+    comparison_metrics: { task_count: 25, cut_length_m: -50, work_time_seconds: 10 }, active_day_count: 3,
     comparison_total: { task_count: 20, cut_length_m: 100, work_time_seconds: 36000 },
     daily_records: [
       { period_start: '2026-10-03', task_count: 10, cut_length_m: 5, work_time_seconds: 7200 },
@@ -209,14 +211,15 @@ test('daily records keep chronological values and the KPI comparisons use the pr
 })
 
 test.each([
-  [100.01, 100, '↑ <0.1% 较上月'],
-  [99.99, 100, '↓ <0.1% 较上月'],
-  [100, 100, '与上月持平'],
-  [0, 100, '↓ 100% 较上月'],
-  [10, 0, '暂无上月对比'],
-  [10, null, '暂无上月对比'],
-])('cut length %s compared with %s shows %s', async (cut_length_m, previous, expected) => {
+  [100.01, 100, 0.01, '↑ <0.1% 较上月'],
+  [99.99, 100, -0.01, '↓ <0.1% 较上月'],
+  [100, 100, 0, '与上月持平'],
+  [0, 100, -100, '↓ 100% 较上月'],
+  [10, 0, null, '暂无上月对比'],
+  [10, null, null, '暂无上月对比'],
+])('cut length %s compared with %s (%s percent) shows %s', async (cut_length_m, previous, percent, expected) => {
   vi.spyOn(scenario, 'production').mockReturnValue(json({ snapshot,
+    comparison_metrics: { cut_length_m: percent }, active_day_count: 1,
     current_month_total: { task_count: 1, cut_length_m }, comparison_total: { cut_length_m: previous } }))
   const { card } = await open()
   expect(card('切割长度').find(`[aria-label="${expected}"]`).exists()).toBe(true)

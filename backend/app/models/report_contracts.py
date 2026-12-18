@@ -53,17 +53,24 @@ class AnalysisVersion(BaseModel):
 class LeadershipPeriodRecord(BaseModel):
     period_start: date
     task_count: int
-    cut_length_m: float
-    groove_length_m: float
-    work_time_seconds: int
+    cut_length_m: float | None
+    groove_length_m: float | None
+    work_time_seconds: int | None
     remark: str | None
+
+
+class LeadershipChanges(BaseModel):
+    task_count: float | None
+    cut_length_m: float | None
+    groove_length_m: float | None
+    work_time_seconds: float | None
 
 
 class ProjectDistribution(BaseModel):
     project_name: str
     task_count: int
-    cut_length_m: float
-    work_time_seconds: int
+    cut_length_m: float | None
+    work_time_seconds: int | None
 
 
 class LeadershipReport(BaseModel):
@@ -82,6 +89,8 @@ class LeadershipReport(BaseModel):
     comparison_total: LeadershipPeriodRecord | None
     comparison_start: date | None
     comparison_end: date | None
+    comparison_metrics: LeadershipChanges
+    active_day_count: int
     analysis_source_version: str
     analysis_summary_source_version: str
     aggregation: Literal['day', 'month'] | None = None

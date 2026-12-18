@@ -59,13 +59,14 @@ def test_duplicate_task_is_not_counted_twice() -> None:
     assert any("重复任务" in item.message for item in result.data_quality)
 
 
-def test_negative_values_are_excluded_per_field() -> None:
-    result = StatisticsService().calculate([record("1", "-1", "20", "10")])
+def test_missing_length_keeps_task_and_other_measurements() -> None:
+    result = StatisticsService().calculate([record("1", None, "20", "10")])
 
     assert result.summary.task_count == 1
-    assert result.summary.total_cut_length == Decimal("0")
+    assert result.summary.avg_cut_length is None
     assert result.summary.total_groove_length == Decimal("20")
-    assert any("负数数据" in item.message for item in result.data_quality)
+    assert result.summary.total_work_time == Decimal("10")
+    assert any("切割长度缺失" in item.message for item in result.data_quality)
 
 
 def workshop_record(

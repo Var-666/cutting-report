@@ -35,7 +35,7 @@ class WeldingReportPipeline:
                 raise ReportPipelineCancelled('报表生成已因服务停止而取消')
 
         report_id = job['report_id']
-        stage = 'querying'
+        stage = 'parameters'
         try:
             with report_deadline(self.settings.report_operation_timeout_seconds):
                 ensure_active()
@@ -45,6 +45,7 @@ class WeldingReportPipeline:
                     raise ValueError('焊接报告任务来源已变化')
                 start, end = job_period(job)
                 query = WeldingQuery.model_validate({**parameters, 'start': start, 'end': end})
+                stage = "querying"
                 self.metadata.update_status(report_id, stage, '正在读取焊接作业')
                 report = self.exporter.read_report('production', query, 'html')
                 ensure_active()

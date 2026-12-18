@@ -11,6 +11,7 @@ from app.database.coordination import CONSUMER_INSTANCE
 from app.core.sql_capacity import sql_identity
 from app.modules.reports.analysis.llm import llm_capacity
 from app.modules.reports.pdf import PdfService
+from app.modules.reports.generation.common import cutting_report_identity
 from app.runtime.application import build_runtime
 from app.worker import WorkerProcess
 
@@ -186,7 +187,7 @@ def _stress_consumer(cfg, stopped, ready, go, release, events, results):
     try:
         observe_heartbeat(worker.start)
         lines = worker.runtime.database_runtime.current_context.lines
-        sources = {name: (line.settings.source_fingerprint, line.report_provider.source_identity())
+        sources = {name: (line.settings.source_fingerprint, line.report_provider.source_identity(), cutting_report_identity(line.settings))
                    for name, line in lines.items() if line.config.enabled and line.config.type == 'cutting'}
         ready.put((CONSUMER_INSTANCE, worker.owner, sources))
         assert go.wait(20)

@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 from app.config import Settings
 from app.core.operations_logging import data_quality
+from app.modules.reports.closing_comparison import complete_sum, production_changes
 from app.modules.reports.periods import previous_month
 from app.modules.reports.cache_revision import CacheRevision
 from app.modules.reports.query_cache import QueryCache
@@ -20,7 +21,7 @@ from app.modules.cutting.leadership_snapshots import (
     LeadershipMonthSnapshot,
     LeadershipSnapshotRepository,
 )
-from app.modules.cutting.repository import CuttingQueryRepository
+from app.modules.cutting.repository import CuttingQueryRepository, decimal_value
 from app.database.sqlserver import SqlServerClient
 from app.models.domain import (
     LeadershipPeriodRecord,
@@ -36,20 +37,22 @@ METER_PRECISION = Decimal("0.001")
 logger = logging.getLogger('app.services.leadership_report_service')
 
 
-def _decimal(value: object) -> Decimal:
-    if value is None or value == "":
-        return ZERO
-    return Decimal(str(value))
-
-
 def _date(value: object) -> date:
     if isinstance(value, date):
         return value
     return date.fromisoformat(str(value)[:10])
 
 
+def leadership_metrics(report: dict) -> dict:
+    current, previous = report["current_month_total"], report["comparison_total"]
+    return {
+        "comparison_metrics": production_changes(current, previous),
+        "active_day_count": sum(row["task_count"] > 0 for row in report["daily_records"]),
+    }
+
+
 class LeadershipReportService:
-    SNAPSHOT_VERSION = 4
+    SNAPSHOT_VERSION = 5
 
     def __init__(
         self,
@@ -195,9 +198,9 @@ class LeadershipReportService:
                 LeadershipPeriodRecord(
                     period_start=period_start,
                     task_count=int(row.get("task_count") or 0),
-                    cut_length_m=_decimal(row.get("cut_length_m")),
-                    groove_length_m=_decimal(row.get("groove_length_m")),
-                    work_time_seconds=int(_decimal(row.get("work_time_seconds"))),
+                    cut_length_m=decimal_value(row["cut_length_m"]),
+                    groove_length_m=decimal_value(row["groove_length_m"]),
+                    work_time_seconds=int(row["work_time_seconds"]) if row["work_time_seconds"] is not None else None,
                     remark=(
                         f"含 {remark_count} 条任务备注" if remark_count else None
                     ),
@@ -211,8 +214,8 @@ class LeadershipReportService:
                 ProjectDistributionRecord(
                     project_name=str(row.get("project_name") or "未标注工程"),
                     task_count=int(row.get("task_count") or 0),
-                    cut_length_m=_decimal(row.get("cut_length_m")),
-                    work_time_seconds=int(_decimal(row.get("work_time_seconds"))),
+                    cut_length_m=decimal_value(row["cut_length_m"]),
+                    work_time_seconds=int(row["work_time_seconds"]) if row["work_time_seconds"] is not None else None,
                 )
             )
 
@@ -329,11 +332,11 @@ class LeadershipReportService:
         return LeadershipPeriodRecord(
             period_start=month_start,
             task_count=sum(item.task_count for item in daily_records),
-            cut_length_m=sum((item.cut_length_m for item in daily_records), ZERO),
-            groove_length_m=sum(
+            cut_length_m=complete_sum((item.cut_length_m for item in daily_records), ZERO),
+            groove_length_m=complete_sum(
                 (item.groove_length_m for item in daily_records), ZERO
             ),
-            work_time_seconds=sum(item.work_time_seconds for item in daily_records),
+            work_time_seconds=complete_sum((item.work_time_seconds for item in daily_records), 0),
             remark=f"含 {remark_count} 条任务备注" if remark_count else None,
         )
 
@@ -398,6 +401,7 @@ class LeadershipReportService:
             if day <= last_day
         ]
         current_total = self._total(month_start, daily_records)
+        assert current_total.cut_length_m is not None and current_total.work_time_seconds is not None
         monthly_by_period = {month_start: current_total}
         for offset in range(1, 13):
             period_start = previous_month(month_start, offset)

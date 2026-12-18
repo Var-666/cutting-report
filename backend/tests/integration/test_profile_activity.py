@@ -46,6 +46,8 @@ def test_identity_repair_and_daily_monthly_agreement(repository):
     tasks = {row.lot_no: row for row in production.tasks(repository, DAY, DAY, [])}
     assert tasks['A'].carried and tasks['A'].period_parts == 0
     assert tasks['B'].period_parts == tasks['B'].completed_parts == 1 and tasks['B'].status == 'active'
+    assert tasks['B'].remaining_parts == 1 and tasks['B'].completion_percent == 50
+    assert tasks['C'].remaining_parts is tasks['C'].completion_percent is None
     assert tasks['C'].completed_parts is None and tasks['C'].status == 'exception'
     daily = production.summary()
     assert daily.completed_parts == daily.recovered_parts == 1 and daily.part_length_m == 0.2

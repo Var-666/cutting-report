@@ -30,12 +30,7 @@ const metrics = [
   ['job_count', '作业数'],
 ] as const
 
-const totals = computed(() => rows.value.reduce((sum, row) => ({
-  weld_length_m: sum.weld_length_m + row.weld_length_m,
-  welding_time: sum.welding_time + row.welding_time,
-  involved_part_count: sum.involved_part_count + row.involved_part_count,
-  job_count: sum.job_count + row.job_count,
-}), { weld_length_m: 0, welding_time: 0, involved_part_count: 0, job_count: 0 }))
+const totals = computed(() => monthly.value?.totals)
 
 const columns: DataTableBaseColumn<WeldingMonthlyRow>[] = [
   { key: 'c0', title: '序号', width: 56, align: 'center', fixed: 'left', render: (_row, index) => index + 1 },
@@ -61,10 +56,10 @@ const columns: DataTableBaseColumn<WeldingMonthlyRow>[] = [
       <ReportChart v-if="rows.length" :option="trend" :label="chartLabel" aria-hidden="true" />
     </template>
     <template #table>
-      <AppReportTable flex-height :columns="columns" :items="rows" :row-key="row => row.production_month" :paginate="false" :summary="rows.length > 0">
+      <AppReportTable v-if="totals" flex-height :columns="columns" :items="rows" :row-key="row => row.production_month" :paginate="false" :summary="rows.length > 0">
         <template #summary-c0>汇总</template>
         <template #summary-c2>{{ weldingDisplay(totals.weld_length_m, 'weld_length_m') }}</template>
-        <template #summary-c3>{{ weldingDisplay(totals.welding_time, 'welding_time') }}</template>
+        <template #summary-c3>{{ weldingDisplay(totals.working_hours, 'welding_time') }}</template>
         <template #summary-c4><span title="各月焊接件数相加，同一工件跨月可重复计入">{{ weldingDisplay(totals.involved_part_count, 'involved_part_count') }}</span></template>
         <template #summary-c5>{{ weldingDisplay(totals.job_count, 'job_count') }}</template>
       </AppReportTable>

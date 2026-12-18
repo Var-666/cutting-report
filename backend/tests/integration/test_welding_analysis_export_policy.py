@@ -41,7 +41,7 @@ def test_welding_export_keeps_history_for_viewing_and_uses_only_matching_analysi
         payload = json.loads(request.content)
         model_input = json.loads(payload['messages'][1]['content'])
         count = next(fact for fact in model_input['facts'] if fact['label'] == 'job_count')
-        content = dict(overview=f"本次分析{count['value']}项 [{count['id']}]",
+        content = dict(overview=f"焊接作业为{count['value']}次 [{count['id']}]",
                        features='生产范围已统计', alerts='请核对记录', suggestions='按已选周期复核')
         return httpx.Response(200, json={'choices': [{'message': {'content': json.dumps(content)}}]})
 
@@ -50,17 +50,17 @@ def test_welding_export_keeps_history_for_viewing_and_uses_only_matching_analysi
     exporter = WeldingExport(settings, service, None)
     first_report = report_snapshot(query, 2, 'a' * 64)
     first = exporter.prepare_report(kind, query, format, first_report)[0].decode()
-    assert '本次分析2项' in first and len(requests) == 1
+    assert '焊接作业为2次' in first and len(requests) == 1
     exporter.prepare_report(kind, query, format, first_report)
     assert len(requests) == 1
     changed_report = report_snapshot(query, 8, 'b' * 64)
     changed = exporter.prepare_report(kind, query, format, changed_report)[0].decode()
-    assert '本次分析8项' in changed and '本次分析2项' not in changed and len(requests) == 2
+    assert '焊接作业为8次' in changed and '焊接作业为2次' not in changed and len(requests) == 2
     previous = service.cached_analysis(changed_report['data_version'], kind=kind, query=query)
     unavailable = True
     latest_report = report_snapshot(query, 9, 'c' * 64)
     failed = exporter.prepare_report(kind, query, format, latest_report)[0].decode()
-    assert len(requests) == 3 and '本次分析8项' not in failed
+    assert len(requests) == 3 and '焊接作业为8次' not in failed
     assert '历史分析与本次导出统计不匹配' in failed
     historical = service.cached_analysis(latest_report['data_version'], kind=kind, query=query, historical=True)
     assert historical['cache_note']

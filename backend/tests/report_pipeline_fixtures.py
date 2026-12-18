@@ -1,3 +1,4 @@
+from app.modules.reports.generation.common import cutting_report_identity
 from app.modules.cutting.service import QueryService
 from app.database.users import UserRepository
 from app.models.domain import ReportFilter
@@ -120,10 +121,11 @@ def report_flow(state_database, tmp_path, monkeypatch):
 
     pipeline.analysis_service.llm.analyze_context = model
 
-    def run(report_id, report_type, report_date="2024-02-29", **kwargs):
+    def run(report_id, report_type, report_date="2024-02-29", *, parameters=None, **kwargs):
         now = datetime.now(ZoneInfo(settings.timezone)).isoformat(timespec="seconds")
         metadata.create_job(report_id=report_id, report_type=report_type, report_date=report_date,
-                            project_code=None, ship_no=None, request_id=report_id, created_at=now, **kwargs)
+                            project_code=None, ship_no=None, request_id=report_id, created_at=now,
+                            parameters={**(parameters or {}), "source_fingerprint": cutting_report_identity(settings)}, **kwargs)
         job = metadata.claim_next_job(now)
         assert job is not None
         pipeline.run(job)
@@ -160,6 +162,7 @@ def pipeline_job(state_database, tmp_path, report_type, interval, *, llm_enabled
             user=user, now=now, scope_machine_no=settings.report_machine_no,
         )
     metadata.create_job(
+        parameters={"source_fingerprint": cutting_report_identity(settings)},
         report_id="ai-isolation", report_date=REPORT_DATE.isoformat(),
         project_code=None, ship_no=None, request_id="ai-isolation", created_at=now,
         report_type=report_type,

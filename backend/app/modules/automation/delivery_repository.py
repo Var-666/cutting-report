@@ -5,6 +5,7 @@ from typing import Any, LiteralString
 from uuid import uuid4
 
 from app.database.postgres import PostgresRepository, execution_owner, require_role_recovery
+from app.modules.reports.generation.common import job_parameters
 from app.modules.automation.run_state import read_run, update_run
 
 
@@ -164,7 +165,7 @@ class DeliveryRepository(PostgresRepository):
             metadata = MetadataRepository(self.database, connection=connection, device_id=run['device_id'])
             metadata.create_job(report_id=report_id, device_id=run['device_id'], report_date=old['report_date'],
                 report_type=old['report_type'], project_code=old['project_code'], ship_no=old['ship_no'],
-                request_id=old['request_id'], created_at=now, parameters=json.loads(old['parameters_json'] or '{}'),
+                request_id=old['request_id'], created_at=now, parameters=job_parameters(old),
                 period_start=old['period_start'], period_end=old['period_end'])
             connection.execute("UPDATE report_jobs SET ai_status='waiting',stage_message='等待成功分析后重新生成报告' WHERE report_id=%s",
                 (report_id,))

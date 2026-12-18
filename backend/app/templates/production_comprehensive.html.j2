@@ -2,7 +2,7 @@
 {% from 'comprehensive_report_icons.html.j2' import report_icon, tabler_notice %}
 {% from 'closing_comparison.html.j2' import highlight_percent %}
 {% macro decimal(value, places=2) -%}
-{{ '—' if value is none or value < 0 else ('{:,.%df}' % places).format(value) }}
+{{ '—' if value is none else ('{:,.%df}' % places).format(value) }}
 {%- endmacro %}
 {% macro stamp(value) -%}
 {% if value %}<time datetime="{{ value.isoformat() }}" title="{{ value.strftime('%Y-%m-%d %H:%M:%S') }}">{{ value.strftime('%m-%d %H:%M:%S') }}</time>{% else %}—{% endif %}
@@ -96,7 +96,7 @@
       <tbody>{% for item in issues %}
       {% set length = item.weld_length if item.weld_length is defined else item.cut_length %}
       <tr><td>{{ loop.index }}</td><td title="{{ item.device }}">{{ item.device }}</td><td title="{{ item.program or '' }}">{{ item.program or '—' }}</td><td>{{ stamp(item.time) }}</td>
-          <td>{{ item.work_time|duration if item.work_time is not none and item.work_time >= 0 else '—' }} / {{ decimal(length) }}{% if length is not none and length >= 0 %} 米{% endif %}</td>
+          <td>{{ item.work_time|duration if item.work_time is not none and item.work_time >= 0 else '—' }} / {{ decimal(length) }}{% if length is not none %} 米{% endif %}</td>
           <td title="{{ item.reasons|join('、') }}">{{ item.reasons|join('、') }}</td><td title="{{ item.impact }}">{{ item.impact }}</td></tr>
       {% endfor %}</tbody>
     </table>
@@ -128,7 +128,7 @@
             <td title="{{ row.project_no or '' }}">{{ row.project_no or '—' }}</td><td title="{{ row.serial_number or '' }}">{{ row.serial_number or '—' }}</td><td>{{ row.weld_task_serial_number or row.id }}</td>
             {% set stations %}{% for station in row.stations %}{{ station.device_no if station.device_no is not none else '未识别' }}{% if station.robot_no is not none %}/{{ station.robot_no }}{% endif %}{% if not loop.last %}、{% endif %}{% endfor %}{% endset %}
             <td title="{{ stations }}">{{ stations or '—' }}</td><td>{{ stamp(row.start) }}</td><td>{{ stamp(row.end) }}</td>
-            <td class="sc-table-num">{{ row.seconds|duration if row.seconds is not none and row.seconds >= 0 else '—' }}</td><td class="sc-table-num">{{ decimal(row.length) }}</td>
+            <td class="sc-table-num">{{ row.seconds|duration if row.seconds is not none else '—' }}</td><td class="sc-table-num">{{ decimal(row.length) }}</td>
             <td title="{{ row.quality_reasons|join('、') }}">{{ row.quality_reasons|join('、') or '正常' }}</td>
           {% else %}{% set task = row.task %}
             {% for value in [task.project_code, task.ship_no, task.segment_name, task.program_no] %}<td title="{{ value or '' }}">{{ value or '—' }}</td>{% endfor %}

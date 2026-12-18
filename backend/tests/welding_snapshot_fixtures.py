@@ -74,7 +74,11 @@ class Source(Repository):
             ids = range(total, 0, -1) if total < limit else []
         else:
             ids = [query.page]
+        start = datetime.combine(query.start, datetime.min.time())
         return [{'id': job_id, 'serial_number': 'part', 'project_no': 'P01', 'project_name': '演示项目',
+                 'weld_lenght': (2000, 1000, 3000)[(job_id - 1) % 3], 'used_time': 2400,
+                 'start_time': str(start + timedelta(hours=job_id - 1)),
+                 'end_time': str(start + timedelta(hours=job_id - 1, minutes=40)),
                  'project_status': 'linked'} for job_id in ids], total
 
     def parts(self, session, query, *, limit, total):

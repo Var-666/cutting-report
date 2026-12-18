@@ -1,5 +1,6 @@
 from tests.analysis_fakes import model_analysis
 from tests.line_fixtures import cutting_settings
+from app.modules.cutting.equipment import summarize_equipment
 from app.modules.cutting.service import QueryService
 """Pin report model inputs and source versions."""
 from dataclasses import replace
@@ -15,9 +16,44 @@ from app.config import Settings
 from app.modules.reports.repository import MetadataRepository
 from app.models.domain import (
     EquipmentRecord, LeadershipPeriodRecord, LeadershipReportResult,
-    ProjectDistributionRecord, WorkshopRecord,
+    ProjectDistributionRecord, QueryBundle, SummaryBaseRecord, WorkshopRecord,
 )
 from app.modules.reports.analysis.service import ReportAnalysisService, generate_data_version
+
+
+def test_zero_values_count_in_workshop_and_equipment_averages(state_database, tmp_path):
+    from app.modules.reports.analysis import workshop, equipment
+    from tests.range_report_fixtures import _pipeline
+
+    _, _, pipeline = _pipeline(state_database, tmp_path)
+    day = date(2026, 8, 18)
+    tasks = [dict(task_id=str(i), project_code="A", ship_no=None, segment_name=None,
+                  cut_length=Decimal(value), work_time=Decimal(120 * i), production_date=day)
+             for i, value in enumerate(("100", "0"))]
+    rows = [dict(**task, program_no=None, groove_length=Decimal(3)) for task in tasks]
+    summary = [SummaryBaseRecord(**row) for row in rows]
+    workers = [WorkshopRecord(**row) for row in rows]
+    devices = [EquipmentRecord(**task, equipment_id="M", gas_consumption=None, electricity_consumption=None)
+               for task in tasks]
+    stats = pipeline.statistics_service.calculate(summary)
+    report = pipeline.range_service.leadership_from_bundle(day, day, QueryBundle(summary, workers, devices))
+    assert stats.summary.total_cut_length == 100
+    assert stats.summary.avg_work_time == 60 and stats.summary.avg_cut_length == 50
+    assert report.current_month_total.cut_length_m == report.daily_records[0].cut_length_m == 100
+    assert report.project_distribution[0].cut_length_m == 100
+    assert report.current_month_total.groove_length_m == 6
+    for context in (workshop.build_context(day.isoformat(), workers, comparison_records=workers),
+                    equipment.build_context(day.isoformat(), devices, comparison_records=devices)):
+        comparison = context["comparisons"]
+        assert comparison["current"]["task_count"] == 2
+        assert comparison["current"]["work_time_seconds"] == 120
+        assert comparison["current"]["cut_length_m"] == comparison["previous"]["cut_length_m"] == 100
+        assert context["project_distribution"][0]["cut_length"] == 100
+        assert comparison["cut_length_change_percent"] == 0
+        current, previous = context["task_ratios"]
+        assert current == previous
+        assert current["time"] == stats.summary.avg_work_time
+        assert current["length"] == stats.summary.avg_cut_length
 
 
 def analysis_cases():
@@ -48,6 +84,7 @@ def analysis_cases():
         daily_records=[replace(total, period_start=date(2026, 8, day), task_count=count)
                        for day, count in enumerate((1, 3, 4, 5, 30), 1)],
         monthly_records=[previous, total], current_month_total=total, twelve_month_total=total,
+        comparison_total=previous, comparison_start=previous.period_start, comparison_end=date(2026, 7, 31),
         year_ago_total=replace(previous, period_start=date(2025, 8, 1)),
         project_distribution=[ProjectDistributionRecord('未标注工程', 43, Decimal('123.456'), 3600)],
     )
@@ -60,15 +97,15 @@ def analysis_cases():
             comparison_start=date(2026, 7, 14), comparison_end=date(2026, 7, 31))], {'monthly_records': [total]}),
         'leadership_empty': ('leadership', [replace(report, daily_records=[], monthly_records=[],
             current_month_total=replace(total, task_count=0, cut_length_m=Decimal('0'), work_time_seconds=0),
-            year_ago_total=None, project_distribution=[])], {}),
+            comparison_total=None, comparison_start=None, comparison_end=None, year_ago_total=None, project_distribution=[])], {}),
         'workshop': ('workshop', ['2026-08-18', workshop], comparisons),
         'workshop_empty': ('workshop', ['2026-08-18', []], {}),
         'equipment_partial': ('equipment', ['2026-08-18', equipment], {
-            'energy_data_mode': 'partial', 'energy_units': {'gas': 'Nm³', 'electricity': 'kWh'},
+            'equipment_summary': summarize_equipment(equipment, 'partial'), 'energy_units': {'gas': 'Nm³', 'electricity': 'kWh'},
             'energy_notice': '待核对', 'energy_summary_rows': [{'month': '2026-08', 'value': 12.345}],
             'comparison_records': equipment[:2], 'comparison_date': '2026-08-17',
             'year_ago_records': [], 'year_ago_date': '2025-08-18', 'source_data_version': 'source-v1'}),
-        'equipment_mock': ('equipment', ['2026-08-18', equipment], {'energy_data_mode': 'mock'}),
+        'equipment_mock': ('equipment', ['2026-08-18', equipment], {'equipment_summary': summarize_equipment(equipment, 'mock')}),
         'equipment_empty': ('equipment', ['2026-08-18', []], {}),
     }
 
@@ -161,12 +198,13 @@ def test_leadership_requires_real_comparison_dates_for_custom_ranges():
     assert month['scope'] | {} == dict(report_type='leadership', period_start='2026-08-01', period_end='2026-08-31',
         period_mode='month', comparison_start='2026-07-01', comparison_end='2026-07-31')
     for end in [date(2026, 8, 1), date(2026, 8, 18)]:
-        custom = build_context(replace(report, period_start=date(2026, 8, 1), period_end=end), report.monthly_records)
+        custom = build_context(replace(report, period_start=date(2026, 8, 1), period_end=end,
+                                       comparison_total=None, comparison_start=None, comparison_end=None), report.monthly_records)
         assert custom['scope']['period_end'] == end.isoformat()
         assert 'comparison_start' not in custom['scope']
         assert custom['comparisons']['task_yoy_percent'] is None
         assert all(c['id'] != 'C_comparison' for c in custom['candidates'])
-    stale = replace(report, monthly_records=[replace(report.monthly_records[0], period_start=date(2026, 6, 1))])
+    stale = replace(report, comparison_total=None, comparison_start=None, comparison_end=None, monthly_records=[replace(report.monthly_records[0], period_start=date(2026, 6, 1))])
     assert 'comparison_start' not in build_context(stale, stale.monthly_records)['scope']
 
 
@@ -238,12 +276,13 @@ def test_energy_coverage_estimates_and_unavailable_are_separate_candidates():
     original = analysis_cases()['equipment_partial'][1][1][0]
     complete = replace(original, gas_consumption=Decimal('1'), electricity_consumption=Decimal('2'),
         gas_data_status='metered', electricity_data_status='metered')
-    context = build_context('2026-08-18', [complete], energy_data_mode='metered')
+    context = build_context('2026-08-18', [complete], equipment_summary=summarize_equipment([complete], 'metered'))
     assert 'C_energy_quality' not in context['_references']
     assert next(f['value'] for f in context['facts'] if f['id'] == 'F011') == '100.0%'
-    estimated = build_context('2026-08-18', [replace(complete, gas_data_status='estimated')], energy_data_mode='partial')
+    rows = [replace(complete, gas_data_status='estimated')]
+    estimated = build_context('2026-08-18', rows, equipment_summary=summarize_equipment(rows, 'partial'))
     assert len(estimated['_references']['C_energy_estimates']) == 1
-    missing = build_context('2026-08-18', [original], energy_data_mode='unavailable')
+    missing = build_context('2026-08-18', [original])
     assert len(missing['_references']['C_energy_quality']) == 1
     assert next(f['value'] for f in missing['facts'] if f['id'] == 'F003') == '缺失'
     assert any('不等于零' in item for item in missing['data_quality'])
@@ -294,3 +333,33 @@ def test_leadership_analysis_reads_its_own_task_period(state_database, tmp_path)
     service.analyze_leadership(report)
     assert calls == [(datetime(2026, 11, 18), datetime(2026, 11, 19))]
     assert any(item['id'] == 'C_task_quality' for item in captured[0]['candidates'])
+
+
+def test_range_measurements_keep_zero_missing_and_small_changes_distinct(state_database, tmp_path):
+    from app.models.domain import to_primitive
+    from app.modules.cutting.leadership import leadership_metrics
+    from app.modules.reports.analysis.common import production_comparison
+    from app.modules.reports.analysis.leadership import build_context
+    from tests.range_report_fixtures import _pipeline
+
+    _, _, pipeline = _pipeline(state_database, tmp_path)
+    day = date(2026, 8, 18)
+
+    def measured(stamp, length):
+        task = SummaryBaseRecord("1", "A", None, None, None, length, Decimal(3), Decimal(60), production_date=stamp)
+        return pipeline.range_service.leadership_from_bundle(stamp, stamp, QueryBundle([task], [], []))
+
+    baseline = measured(date(2026, 8, 17), Decimal(100))
+    for value, expected, text in [
+        (None, None, "切割长度数据不完整"),
+        (Decimal(0), -100, "降至 0.0 米"),
+        (Decimal("100.01"), 0.01, "上升不足 0.1%"),
+    ]:
+        report = replace(measured(day, value), comparison_total=baseline.current_month_total,
+                         comparison_start=baseline.period_start, comparison_end=baseline.period_end)
+        assert report.daily_records[0].cut_length_m == report.current_month_total.cut_length_m == value
+        assert report.current_month_total.groove_length_m == Decimal(3)
+        page = leadership_metrics(to_primitive(report))
+        comparison = build_context(report, report.monthly_records)["comparisons"]
+        assert page["comparison_metrics"]["cut_length_m"] == comparison["cut_length_change_percent"] == expected
+        assert text in production_comparison(comparison, has_previous=True, ongoing=False)

@@ -6,13 +6,15 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse
+from psycopg import Error as PostgresError
 
-from app.api.runtime import application_state, request_settings
+from app.api.runtime import application_state, request_settings, runtime_state
 from app.api.devices import device_state, device_settings
 from app.api.auth import require_admin
 from app.models.contracts import ApiEnvelope
+from app.modules.alarms.center import AlarmCenterUnavailable, monitor_status, read_center
 from app.modules.alarms.contracts import (
-    AlarmStatus, AlarmIncident, AlarmIncidentPage, AlarmReport, AlarmReportPage,
+    AlarmStatus, AlarmIncident, AlarmIncidentPage, AlarmReport, AlarmReportPage, AlarmCenter,
 )
 from app.modules.alarms.reports import alarm_report_error_message
 
@@ -20,40 +22,67 @@ from app.modules.alarms.reports import alarm_report_error_message
 router = APIRouter(
     prefix="/api/v1/alarms",
     tags=["alarms"],
-    dependencies=[Depends(require_admin)],
+    dependencies=[Depends(require_admin), Depends(device_state)],
 )
 
 
-router.dependencies.append(Depends(device_state))
+center_router = APIRouter(tags=["alarms"], dependencies=[Depends(require_admin)])
 
 
-def _device_url(request: Request, url: str) -> str:
-    cfg = device_settings(request)
-    device_id = cfg.device_id
+def _device_url(device_id: str, url: str) -> str:
     return url + '?' + urlencode({'device_id': device_id})
+
+
+def _incident_links(items: list[dict], device_id: str | None = None) -> None:
+    for item in items:
+        has_html = item.pop("report_has_html")
+        item["report_error_message"] = alarm_report_error_message(item["report_error_message"])
+        item["report_view_url"] = (
+            _device_url(device_id or item["device_id"], f"/api/v1/alarms/reports/{item['pdf_report_id']}/view")
+            if item["report_status"] == "completed" and has_html else None
+        )
+
+
+def _report_links(items: list[dict], device_id: str | None = None) -> None:
+    for report in items:
+        report["error_message"] = alarm_report_error_message(report["error_message"])
+        if report["status"] == "completed":
+            owner = device_id or report["device_id"]
+            path = f"/api/v1/alarms/reports/{report['report_id']}"
+            report["download_url"] = _device_url(owner, f"{path}/pdf")
+            report["view_url"] = _device_url(owner, f"{path}/view")
+
+
+@center_router.get('/api/v1/alarm-center', response_model=ApiEnvelope[AlarmCenter], response_model_exclude_unset=True)
+def alarm_center(
+    request: Request,
+    status: Literal['open', 'closed'] | None = None,
+    severity: Literal['warning', 'high', 'critical'] | None = None,
+    incident_page: int = Query(1, ge=1),
+    report_page: int = Query(1, ge=1),
+    page_size: int = Query(10, ge=1, le=100),
+) -> dict:
+    devices = [line.cutting() for line in runtime_state(request).lines.values()
+               if line.config.enabled and line.config.type == 'cutting']
+    try:
+        runtime = application_state(request)
+        data = read_center(runtime.database, devices, runtime.worker_status_reader.status,
+                           status, severity, incident_page, report_page, page_size)
+    except (AlarmCenterUnavailable, PostgresError) as exc:
+        raise HTTPException(status_code=503, detail="告警中心数据暂不可用") from exc
+    _incident_links(data["incidents"]["items"])
+    _report_links(data["reports"]["items"])
+    if latest := data["latest_model_report"]:
+        _report_links([latest])
+    return {"success": True, "data": data, "request_id": request.state.request_id}
 
 
 @router.get("/status", response_model=ApiEnvelope[AlarmStatus], response_model_exclude_unset=True)
 def alarm_status(request: Request) -> dict:
-    repository = device_state(request).alarm_repository
-    worker = device_state(request).alarm_worker
-    thread = worker.thread
+    device = device_state(request)
     return {
         "success": True,
-        "data": {
-            **repository.get_sync_state(),
-            "enabled": device_settings(request).alarm_monitor_enabled,
-            "machine_nos": list(device_settings(request).alarm_monitor_machine_nos),
-            "monitor_start_at": device_settings(request).alarm_monitor_start_at,
-            "interval_seconds": device_settings(request).alarm_monitor_interval_seconds,
-            "reopen_debounce_minutes": device_settings(request).alarm_reopen_debounce_minutes,
-            "worker_running": (
-                worker.enabled
-                and application_state(request).worker_status_reader.status().get("state") in {"running", "stalled"}
-                if thread is None
-                else thread.is_alive()
-            ),
-        },
+        "data": monitor_status(device, application_state(request).worker_status_reader.status),
         "request_id": request.state.request_id,
     }
 
@@ -90,15 +119,7 @@ def page_alarm_incidents(
         page=page,
         page_size=page_size,
     )
-    for incident in result["items"]:
-        has_html = incident.pop("report_has_html", False)
-        if incident.get("report_error_message"):
-            incident["report_error_message"] = alarm_report_error_message(incident["report_error_message"])
-        incident["report_view_url"] = (
-            _device_url(request, f"/api/v1/alarms/reports/{incident['pdf_report_id']}/view")
-            if incident["report_status"] == "completed" and has_html
-            else None
-        )
+    _incident_links(result["items"], device_settings(request).device_id)
     return {
         "success": True,
         "data": result,
@@ -113,12 +134,7 @@ def list_alarm_reports(
     reports = device_state(request).alarm_repository.reports.list_reports(
         limit, monitor_start_at=device_settings(request).alarm_monitor_start_at
     )
-    for report in reports:
-        if report.get("error_message"):
-            report["error_message"] = alarm_report_error_message(report["error_message"])
-        if report["status"] == "completed":
-            report["download_url"] = _device_url(request, f"/api/v1/alarms/reports/{report['report_id']}/pdf")
-            report["view_url"] = _device_url(request, f"/api/v1/alarms/reports/{report['report_id']}/view")
+    _report_links(reports, device_settings(request).device_id)
     return {
         "success": True,
         "data": reports,
@@ -137,12 +153,7 @@ def page_alarm_reports(
         page=page,
         page_size=page_size,
     )
-    for report in result["items"]:
-        if report.get("error_message"):
-            report["error_message"] = alarm_report_error_message(report["error_message"])
-        if report["status"] == "completed":
-            report["download_url"] = _device_url(request, f"/api/v1/alarms/reports/{report['report_id']}/pdf")
-            report["view_url"] = _device_url(request, f"/api/v1/alarms/reports/{report['report_id']}/view")
+    _report_links(result["items"], device_settings(request).device_id)
     return {
         "success": True,
         "data": result,
@@ -154,6 +165,7 @@ def page_alarm_reports(
 def delete_alarm_report(report_id: str, request: Request) -> dict:
     deleted = application_state(request).retention_service.delete_alarm_report(
         report_id, machine_no=device_settings(request).report_machine_no,
+        source_name=device_state(request).alarm_repository.source_name,
     )
     if not deleted:
         raise HTTPException(status_code=404, detail="未找到可删除的已生成告警报告")

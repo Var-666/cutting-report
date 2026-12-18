@@ -1,6 +1,7 @@
 """Workshop response models shared with generated frontend types."""
 from datetime import date
-from pydantic import BaseModel
+from pydantic import BaseModel, computed_field
+from app.models.domain import confirmation_rate
 from app.models.contracts import Page
 from app.models.report_data import ReportMeta
 
@@ -38,6 +39,16 @@ class WorkshopReportInfo(BaseModel):
     period_end: str | None = None
     project_count: int | None = None
 
+    @computed_field
+    @property
+    def pending_count(self) -> int:
+        return self.item_count - self.confirmed_count
+
+    @computed_field
+    @property
+    def confirmation_rate(self) -> float | None:
+        return confirmation_rate(self.confirmed_count, self.item_count)
+
 
 class DistributionItem(BaseModel):
     key: str
@@ -57,10 +68,10 @@ class WorkerSummary(BaseModel):
     company_no: str | None
     worker_name: str
     confirmed_task_count: int
-    total_cut_length: float
-    total_work_time_seconds: float
+    total_cut_length: float | None
+    total_work_time_seconds: float | None
     last_confirmed_at: str | None
-    work_time_share: float
+    work_time_share: float | None
 
 
 class WorkshopTrend(BaseModel):

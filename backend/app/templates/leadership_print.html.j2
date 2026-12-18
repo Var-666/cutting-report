@@ -56,10 +56,10 @@
     {% if chronological %}<div>{{ chronological[0].period_start|chinese_month }} 至 {{ chronological[-1].period_start|chinese_month }}</div>{% endif %}
     <div class="lp-chart-panel lp-monthly-panel">{% if months %}<div id="lp-monthly-chart" class="chart lp-chart"></div>{% else %}<div class="lp-empty">{{ metric_icon('chart') }}<strong>近 12 个月暂无月度趋势数据</strong></div>{% endif %}</div>
     {% if months %}
-    {% set length_peak = months|sort(attribute='cut_length_m')|last %}
+    {% set length_peak = months|rejectattr('cut_length_m','none')|sort(attribute='cut_length_m')|last %}
     {% set task_peak = months|sort(attribute='task_count')|last %}
     <div class="lp-month-insights">
-      <div>{{ metric_icon('trend') }}<b>切割长度峰值</b><span>{{ length_peak.period_start|chinese_month }}<strong>{{ length_peak.cut_length_m|number }} 米</strong></span></div>
+      <div>{{ metric_icon('trend') }}<b>切割长度峰值</b><span>{% if length_peak %}{{ length_peak.period_start|chinese_month }}<strong>{{ length_peak.cut_length_m|number }} 米</strong>{% else %}--{% endif %}</span></div>
       <div>{{ metric_icon('tasks') }}<b>任务数峰值</b><span>{{ task_peak.period_start|chinese_month }}<strong>{{ task_peak.task_count }} 项</strong></span></div>
     </div>
     {% endif %}

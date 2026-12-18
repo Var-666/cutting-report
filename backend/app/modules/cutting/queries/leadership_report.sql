@@ -12,9 +12,9 @@ DECLARE @range_end date = CAST(? AS date);
 SELECT
     calculated.production_date,
     COALESCE(NULLIF(LTRIM(RTRIM(t.[PROJECT_NAME])), ''), NULLIF(LTRIM(RTRIM(t.[PROJECT_CODE])), ''), N'未标注工程') AS project_name,
-    CONVERT(decimal(38, 3), COALESCE(t.[OP_LENGTH_CUT], 0)) AS cut_length_mm,
-    CONVERT(decimal(38, 3), COALESCE(t.[OP_LENGTH_GROOVE], 0)) AS groove_length_mm,
-    CONVERT(decimal(38, 0), COALESCE(t.[WORK_TIME], 0)) AS work_time_seconds,
+    CONVERT(decimal(38, 3), t.[OP_LENGTH_CUT]) AS cut_length_mm,
+    CONVERT(decimal(38, 3), t.[OP_LENGTH_GROOVE]) AS groove_length_mm,
+    CONVERT(decimal(38, 0), t.[WORK_TIME]) AS work_time_seconds,
     CASE WHEN NULLIF(LTRIM(RTRIM(t.[REMARK])), '') IS NULL THEN 0 ELSE 1 END AS has_remark
 INTO #filtered_tasks
 FROM [dbo].[task] AS t
@@ -30,9 +30,9 @@ WHERE t.[STATUS] = 2
 SELECT
     production_date AS period_start,
     COUNT_BIG(*) AS task_count,
-    SUM(cut_length_mm) / CONVERT(decimal(38, 3), 1000) AS cut_length_m,
-    SUM(groove_length_mm) / CONVERT(decimal(38, 3), 1000) AS groove_length_m,
-    SUM(work_time_seconds) AS work_time_seconds,
+    CASE WHEN COUNT_BIG(cut_length_mm) = COUNT_BIG(*) THEN SUM(cut_length_mm) / CONVERT(decimal(38, 3), 1000) END AS cut_length_m,
+    CASE WHEN COUNT_BIG(groove_length_mm) = COUNT_BIG(*) THEN SUM(groove_length_mm) / CONVERT(decimal(38, 3), 1000) END AS groove_length_m,
+    CASE WHEN COUNT_BIG(work_time_seconds) = COUNT_BIG(*) THEN SUM(work_time_seconds) END AS work_time_seconds,
     SUM(has_remark) AS remark_count
 FROM #filtered_tasks
 GROUP BY production_date
@@ -42,8 +42,8 @@ SELECT
     DATEFROMPARTS(YEAR(production_date), MONTH(production_date), 1) AS period_start,
     project_name,
     COUNT_BIG(*) AS task_count,
-    SUM(cut_length_mm) / CONVERT(decimal(38, 3), 1000) AS cut_length_m,
-    SUM(work_time_seconds) AS work_time_seconds
+    CASE WHEN COUNT_BIG(cut_length_mm) = COUNT_BIG(*) THEN SUM(cut_length_mm) / CONVERT(decimal(38, 3), 1000) END AS cut_length_m,
+    CASE WHEN COUNT_BIG(work_time_seconds) = COUNT_BIG(*) THEN SUM(work_time_seconds) END AS work_time_seconds
 FROM #filtered_tasks
 GROUP BY
     DATEFROMPARTS(YEAR(production_date), MONTH(production_date), 1),

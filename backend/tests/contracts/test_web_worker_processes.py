@@ -6,6 +6,7 @@ from time import monotonic, sleep
 
 import pytest
 
+from app.modules.reports.generation.common import cutting_report_identity
 from app.runtime.application import build_runtime
 from tests.web_worker_fixtures import (
     _cleanup_after_push, _config_increment, _configuration_observer,
@@ -23,7 +24,9 @@ def test_web_restarts_do_not_reset_worker_and_crashed_worker_report_recovers(tmp
     runtime = build_runtime(verified_deployment(cfg), role="worker")
     runtime.users.bootstrap_admin(username="process-admin", display_name="进程测试", password="test-password",
                                     now="2026-10-24T10:00:00+08:00")
-    runtime.database_runtime.current_context.lines["Cutter01"].service.metadata.create_job(report_id="restart-test", report_type="equipment", report_date="2026-08-18",
+    line = runtime.database_runtime.current_context.lines["Cutter01"]
+    line.service.metadata.create_job(parameters={"source_fingerprint": cutting_report_identity(line.settings)},
+        report_id="restart-test", report_type="equipment", report_date="2026-08-18",
         project_code=None, ship_no=None, request_id="test", created_at="2026-10-24T10:00:00+08:00")
     stop, entered, release = context.Event(), context.Event(), context.Event()
     worker = context.Process(target=_worker, args=(configuration(tmp_path, postgres_state), stop, entered, release))

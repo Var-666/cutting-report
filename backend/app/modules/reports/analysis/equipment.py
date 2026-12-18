@@ -1,13 +1,13 @@
 """Equipment report facts, task energy, coverage and quality context."""
 from __future__ import annotations
 
-from decimal import Decimal
-
-from app.models.domain import EquipmentRecord
+from app.models.domain import EquipmentRecord, to_primitive
+from app.modules.cutting.equipment import summarize_equipment
+from app.modules.cutting.statistics import task_period_totals
 from app.modules.reports.analysis.brief import add_candidates
 from app.modules.reports.analysis.insights import task_insights, energy_insights
+from app.modules.reports.closing_comparison import change_percent
 from app.modules.reports.analysis.common import (
-    _change,
     _change_label,
     _duration,
     _fact,
@@ -15,7 +15,6 @@ from app.modules.reports.analysis.common import (
     _project_distribution,
     _table,
     _work_time_outliers,
-    task_period_totals,
     task_comparisons,
 )
 
@@ -46,50 +45,25 @@ def _equipment_breakdown(
     *,
     dimension: str,
 ) -> list[dict]:
-    buckets: dict[str, dict[str, Decimal | int]] = {}
+    buckets: dict[str, list[EquipmentRecord]] = {}
     for row in records:
-        if dimension == "equipment":
-            name = row.equipment_id or "未标注设备"
-        else:
-            name = row.project_code or row.ship_no or "未标注工程"
-        bucket = buckets.setdefault(
-            name,
-            {
-                "task_count": 0,
-                "work_time": Decimal("0"),
-                "gas": Decimal("0"),
-                "electricity": Decimal("0"),
-                "gas_count": 0,
-                "electricity_count": 0,
-            },
+        name = (row.equipment_id or "未标注设备") if dimension == "equipment" else (
+            row.project_code or row.ship_no or "未标注工程"
         )
-        bucket["task_count"] = int(bucket["task_count"]) + 1
-        bucket["work_time"] = Decimal(bucket["work_time"]) + (
-            row.work_time or Decimal("0")
-        )
-        if row.gas_consumption is not None:
-            bucket["gas"] = Decimal(bucket["gas"]) + row.gas_consumption
-            bucket["gas_count"] = int(bucket["gas_count"]) + 1
-        if row.electricity_consumption is not None:
-            bucket["electricity"] = (
-                Decimal(bucket["electricity"]) + row.electricity_consumption
-            )
-            bucket["electricity_count"] = int(bucket["electricity_count"]) + 1
-    return [
-        {
+        buckets.setdefault(name, []).append(row)
+    result = []
+    for name, rows in sorted(buckets.items(), key=lambda item: (-len(item[1]), item[0])):
+        summary = summarize_equipment(rows)
+        result.append({
             f"{dimension}_name": name,
-            "task_count": int(values["task_count"]),
-            "work_time": float(values["work_time"]),
-            "gas_consumption": float(values["gas"]),
-            "electricity_consumption": float(values["electricity"]),
-            "gas_record_count": int(values["gas_count"]),
-            "electricity_record_count": int(values["electricity_count"]),
-        }
-        for name, values in sorted(
-            buckets.items(),
-            key=lambda item: (-int(item[1]["task_count"]), item[0]),
-        )
-    ]
+            "task_count": summary["task_count"],
+            "work_time": summary["total_work_time"],
+            "gas_consumption": summary["total_gas_consumption"],
+            "electricity_consumption": summary["total_electricity_consumption"],
+            "gas_record_count": summary["gas_record_count"],
+            "electricity_record_count": summary["electricity_record_count"],
+        })
+    return to_primitive(result)
 
 
 def build_context(
@@ -97,7 +71,7 @@ def build_context(
     records: list[EquipmentRecord],
     *,
     energy_connected: bool = True,
-    energy_data_mode: str = "unavailable",
+    equipment_summary: dict | None = None,
     energy_units: dict[str, str] | None = None,
     energy_notice: str = "",
     energy_summary_rows: list[dict] | None = None,
@@ -106,15 +80,19 @@ def build_context(
     year_ago_records: list[EquipmentRecord] | None = None,
     year_ago_date: str | None = None,
 ) -> dict:
-    current = task_period_totals(records)
+    if equipment_summary is None:
+        equipment_summary = summarize_equipment(records)
+    energy_data_mode = equipment_summary["energy_data_mode"]
+    energy_connected = energy_connected or energy_data_mode in {"metered", "partial", "mock"}
+    current = task_period_totals(records, total_work_time=equipment_summary["total_work_time"])
     previous = task_period_totals(comparison_records) if comparison_records is not None else None
-    total_work = current["work_time_seconds"]
+    total_work = equipment_summary["total_work_time"]
     total_cut = current["cut_length_m"]
-    total_gas = sum((row.gas_consumption or Decimal("0") for row in records), Decimal("0"))
-    total_electricity = sum((row.electricity_consumption or Decimal("0") for row in records), Decimal("0"))
+    total_gas = equipment_summary["total_gas_consumption"]
+    total_electricity = equipment_summary["total_electricity_consumption"]
     units = energy_units or ({"gas": "Nm³", "electricity": "kWh"} if energy_data_mode == "mock" else {"gas": "单位待确认", "electricity": "单位待确认"})
-    gas_count = sum(row.gas_consumption is not None for row in records)
-    electric_count = sum(row.electricity_consumption is not None for row in records)
+    gas_count = equipment_summary["gas_record_count"]
+    electric_count = equipment_summary["electricity_record_count"]
     gas_estimates = sum(row.gas_data_status in {"interpolated", "estimated"} for row in records)
     electric_estimates = sum(row.electricity_data_status in {"interpolated", "estimated"} for row in records)
     overlap_count = sum(
@@ -146,7 +124,7 @@ def build_context(
     previous_count = previous["task_count"] if previous else None
     task_change = comparison["task_change_percent"]
     year_ago_count = len(year_ago_records) if year_ago_records is not None else None
-    year_change = _change(len(records), year_ago_count) if year_ago_count is not None else None
+    year_change = change_percent(len(records), year_ago_count) if year_ago_count is not None else None
     quality_statuses = sampling_issue_statuses | {"overlap", "invalid_interval", "unconfigured", "unmapped"}
     quality_count = sum(
         row.gas_consumption is None
@@ -234,14 +212,14 @@ def build_context(
         _fact('F013', '切割时间较长的任务', f'{len(anomalies)} 项切割时间较长',
               f'按本期切割时间分布筛选；最多展示 5 项：{anomaly_details}'),
     ]
-    has_length = any(r.cut_length is not None for r in records)
+    has_length = current["missing_length"] < len(records)
     if has_length and (not energy_connected or not (gas_count or electric_count)):
         facts.append(_fact("F015", "切割长度", f"{_number(total_cut)} 米", "本期有长度记录的设备任务"))
     context = {
         "energy_connected": energy_connected,
         "energy_units": units,
         "metric_values": {"F001": len(records), "F002": total_work,
-                          "F003": total_gas if gas_count else None, "F004": total_electricity if electric_count else None,
+                          "F003": total_gas, "F004": total_electricity,
                           "F015": total_cut if has_length else None},
         "facts": facts,
         "report_date": report_date,
@@ -279,4 +257,4 @@ def build_context(
     add_candidates(context, 'equipment', records)
     if energy_connected:
         energy_insights(context, records)
-    return task_insights(context, records, comparison_records)
+    return task_insights(context, records, comparison_records, projects)

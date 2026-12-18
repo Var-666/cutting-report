@@ -155,6 +155,7 @@ class AutomationRepository(PostgresRepository):
         report_date: str,
         trigger_type: str,
         now: str,
+        report_scope: dict | None = None,
         next_run_at: str | None = None,
         query_start: str | None = None,
         query_end: str | None = None,
@@ -168,8 +169,8 @@ class AutomationRepository(PostgresRepository):
                 ).fetchone()
                 if current is None or (trigger_type == "scheduled" and not current["enabled"]):
                     return None
-                if (current["report_period"], current["query_window"]) != (
-                    schedule["report_period"], schedule.get("query_window")
+                if (current["device_id"], current["report_period"], current["query_window"]) != (
+                    schedule["device_id"], schedule["report_period"], schedule.get("query_window")
                 ):
                     return None
                 snapshot = self._decode_schedule(current)
@@ -202,8 +203,8 @@ class AutomationRepository(PostgresRepository):
                         run_id, schedule_id, schedule_name, report_type, report_date,
                         scheduled_for, trigger_type, status, recipients_json,
                         subject_template, chart_type, attach_report, max_attempts, created_by_id,
-                        created_by_name, created_at, updated_at, device_id, query_start, query_end, message_body
-                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, 'queued', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        created_by_name, created_at, updated_at, device_id, query_start, query_end, message_body, report_scope
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, 'queued', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     """,
                     (
                         run_id, snapshot["schedule_id"], snapshot["name"],
@@ -213,7 +214,7 @@ class AutomationRepository(PostgresRepository):
                         int(snapshot["attach_report"]),
                         snapshot["max_attempts"], snapshot["created_by_id"],
                         snapshot["created_by_name"], now, now, snapshot["device_id"], query_start, query_end,
-                        snapshot["message_body"],
+                        snapshot["message_body"], Jsonb(report_scope) if report_scope is not None else None,
                     ),
                 )
         except UniqueViolation:

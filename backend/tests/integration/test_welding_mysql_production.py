@@ -6,7 +6,8 @@ Run with TEST_MYSQL_PORT=<local-test-port> pytest backend/tests/integration/test
 
 from tests.web_fixtures import embedded_app
 from tests.postgres_fixtures import state_settings
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 import pytest
 from dataclasses import replace
 from tests.verified_role_fixtures import build_domain_runtime
@@ -14,6 +15,7 @@ from app.database.mysql import MySqlUnavailable
 from app.modules.welding.contracts import WeldingJobRow, WeldingJobsReport, WeldingMonthlyReport, WeldingWorkpieceJobs, WeldingWorkpiecesReport
 from app.modules.welding.export import WeldingExport
 from app.modules.welding.models import WeldingQuery
+from app.modules.welding.production_report import read_production_welding
 
 
 from tests.welding_mysql_integration_fixtures import collaborative_weld_mysql as collaborative_weld_mysql
@@ -45,6 +47,25 @@ def test_real_mysql_metrics_boundaries_and_invalid_dates(weld_mysql):
     assert month['summary']['invalid_time_rows'] == 2
     february = weld_mysql.report('daily', WeldingQuery(start=date(2026, 2, 1), end=date(2026, 2, 28)))
     assert february['summary']['job_count'] == 0 and february['summary']['invalid_time_rows'] == 1
+
+
+def test_production_shift_and_job_details_keep_independent_length_and_duration(weld_mysql):
+    start = datetime(2026, 10, 1, tzinfo=ZoneInfo(weld_mysql.settings.weld_db_timezone))
+    report = read_production_welding(weld_mysql, (start, start + timedelta(days=1)), [], timedelta(hours=1), 100)
+    details = {row['id']: row for row in weld_mysql.page('jobs', period())['items']}
+    jobs = {row['id']: row for row in report['jobs']}
+    assert 5 in details and 5 not in jobs
+    assert (report['length'], report['hours']) == (10, 4)
+    assert (jobs[4]['length'], jobs[4]['seconds']) == (3, None)
+    assert (jobs[7]['length'], jobs[7]['seconds']) == (None, 1800)
+    impacts = {item['task_id']: item['impact'] for item in report['issues']}
+    assert impacts['4'] == '焊接用时、焊接件数、作业起止记录'
+    assert impacts['7'] == '焊接长度、作业起止记录'
+    for key, job in jobs.items():
+        row = details[key]
+        assert job['length'] == row['weld_length_m']
+        assert (job['seconds'] / 3600 if job['seconds'] is not None else None) == row['working_hours']
+        assert job['quality_reasons'] == row['quality_reasons']
 
 
 def test_real_mysql_production_report_groups_by_project_without_double_counting(weld_mysql):
@@ -142,7 +163,9 @@ def test_real_mysql_recent_months_ignore_detail_dates_and_page(weld_mysql, monke
 
     monkeypatch.setattr('app.modules.welding.service.datetime', LocalDateTime)
     detail = WeldingQuery(start=date(2026, 10, 2), end=date(2026, 10, 2), project_no='P1', page=2)
-    monthly = WeldingMonthlyReport.model_validate(weld_mysql.monthly_page(detail)).rows
+    report = WeldingMonthlyReport.model_validate(weld_mysql.monthly_page(detail))
+    assert report.totals.model_dump() == dict(weld_length_m=10, involved_part_count=3, working_hours=4.5, job_count=5)
+    monthly = report.rows
     assert len(monthly) == 12
     assert (monthly[0].production_month, monthly[0].period_end, monthly[-1].production_month) == (
         '2026-10', date(2026, 10, 15), '2025-11',
@@ -151,8 +174,9 @@ def test_real_mysql_recent_months_ignore_detail_dates_and_page(weld_mysql, monke
         (7, 2, 3.5, 4), (3, 1, 1, 1),
     ]
     assert monthly[-1].weld_length_m == monthly[-1].involved_part_count == 0
-    filtered = weld_mysql.monthly_page(detail.model_copy(update={'device_no': 0}))['rows']
-    assert [row['involved_part_count'] for row in filtered[:2]] == [1, 0]
+    filtered = weld_mysql.monthly_page(detail.model_copy(update={'device_no': 0}))
+    assert filtered['totals']['involved_part_count'] == 1
+    assert [row['involved_part_count'] for row in filtered['rows'][:2]] == [1, 0]
 
 
 def test_real_mysql_collaborative_welding_is_one_task_before_filtering_paging_and_export(collaborative_weld_mysql):

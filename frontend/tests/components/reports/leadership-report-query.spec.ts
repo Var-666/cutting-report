@@ -39,7 +39,7 @@ afterEach(() => {
 
 const date = '2026-10-27'
 const report = (version: string, refreshing = false) => ({
-  analysis_source_version: version, snapshot: { data_as_of: date, refreshing }, daily_records: [], monthly_records: [],
+  analysis_source_version: version, snapshot: { data_as_of: date, refreshing }, comparison_metrics: {}, daily_records: [], monthly_records: [],
 })
 const response = (data: ReturnType<typeof report>) => Response.json({ success: true, data })
 const tick = () => vi.advanceTimersByTimeAsync(REPORT_POLL_INTERVAL)

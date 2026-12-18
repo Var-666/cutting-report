@@ -274,7 +274,7 @@ def test_018_drops_only_retired_operations_data_after_shutdown(postgres):
         assert conn.execute('SELECT sample_key FROM operations_samples').fetchone()['sample_key'] == 'sample'
         conn.execute('UPDATE process_leases SET expires_at=0')
     result = apply_migrations(database, require_stopped=True)
-    assert result[-1]['version'] == '018_remove_system_operations'
+    assert result[17]['version'] == '018_remove_system_operations'
     assert apply_migrations(database, require_stopped=True) == result
     with database.connect() as conn:
         for table in ('app_state.system_incidents', 'app_state.operations_samples'):
@@ -283,3 +283,27 @@ def test_018_drops_only_retired_operations_data_after_shutdown(postgres):
         assert conn.execute('SELECT revision FROM business_configuration WHERE verified_at IS NOT NULL').fetchone()['revision'] == 7
         assert conn.execute('SELECT last_failed_at FROM database_monitor_incidents').fetchone()['last_failed_at'] == 3
         assert conn.execute('SELECT incident_id FROM alarm_incidents').fetchone()['incident_id'] == 'a'
+
+
+def test_019_recovers_report_source_only_from_unambiguous_history(postgres):
+    database, _, _ = postgres
+    install_baseline(database, 18, '150214e33700e0934389ca128c7ad5f0dd450d75f05823ff3a2e8d067e74ceee')
+    with database.connect() as conn:
+        conn.execute("""
+            INSERT INTO alarm_incidents(incident_id,fingerprint,machine_no,alarm_type,alarm_code,alarm_class,
+                alarm_desc,severity,status,first_seen_at,last_seen_at,first_alarm_id,latest_alarm_id)
+                SELECT id,id,'m','type','alarm','class','alarm','high','open','1','2',1,2
+                FROM (VALUES ('a'),('b')) t(id);
+            INSERT INTO alarm_source_events(source_name,source_alarm_id,incident_id,source_hash,
+                is_open,first_seen_at,last_seen_at)
+                VALUES ('old',1,'a','x',1,'1','2'),('new',1,'b','x',1,'1','2');
+            INSERT INTO alarm_reports(report_id,emission_key,status,machine_no,incident_ids_json,created_at)
+                VALUES ('failed','1','failed','m','["a"]','1'), ('done','2','completed','m','["b"]','2'),
+                       ('mixed','3','completed','m','["a","b"]','3'), ('unknown','4','failed','m','["x"]','4');
+        """, prepare=False)
+    assert apply_migrations(database, require_stopped=True)[-1]['version'] == '019_report_sources'
+    with database.connect() as conn:
+        history = conn.execute('SELECT report_id, source_name FROM alarm_reports')
+        assert {row['report_id']: row['source_name'] for row in history} == {
+            'failed': 'old', 'done': 'new', 'mixed': None, 'unknown': None,
+        }

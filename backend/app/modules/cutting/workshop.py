@@ -5,7 +5,7 @@ from datetime import date, datetime
 from time import time
 from zoneinfo import ZoneInfo
 from typing import Literal
-from app.models.domain import WorkshopRecord, production_day, to_primitive
+from app.models.domain import WorkshopRecord, confirmation_rate, production_day, to_primitive
 from app.models.workshop_requests import (
     ConfirmTaskRequest, ConfirmSnapshotTaskRequest, ConfirmTasksRequest,
     RevokeTaskRequest, CorrectTaskRequest,
@@ -43,9 +43,7 @@ def _workshop_trend(records: list[WorkshopRecord]) -> list[dict]:
                 "pending_count": task_count - confirmed_count,
                 "confirmed_count": confirmed_count,
                 "project_count": project_count,
-                "confirmation_rate": (
-                    round(confirmed_count / task_count * 100, 1) if task_count else 0
-                ),
+                "confirmation_rate": confirmation_rate(confirmed_count, task_count),
             }
         )
     return result
@@ -179,19 +177,26 @@ class WorkshopService:
         distributions = build_workshop_task_distributions(records)
         top_cut_length_tasks = build_top_cut_length_tasks(records)
         trend = _workshop_trend(records)
+        confirmed_count = sum(bool(row.confirmed_by) for row in records)
         records = sort_workshop_by_recency(records, self.settings.timezone)
         total = len(records)
         start = (page - 1) * page_size
         visible = records[start:start + page_size]
         return {
             **({'meta': {'report_data': metadata}} if metadata else {}),
-            'report': {'report_date': start_date.isoformat(), 'period_start': start_date.isoformat(), 'period_end': end_date.isoformat(), 'scope_machine_no': self.settings.report_machine_no, 'item_count': total, 'confirmed_count': sum((bool(row.confirmed_by) for row in records)), 'project_count': len({row.project_code for row in records if row.project_code}), 'generated_at': to_primitive(bundle.data_updated_at)},
+            'report': {
+                'report_date': start_date.isoformat(), 'period_start': start_date.isoformat(),
+                'period_end': end_date.isoformat(), 'scope_machine_no': self.settings.report_machine_no,
+                'item_count': total, 'confirmed_count': confirmed_count,
+                'project_count': len({row.project_code for row in records if row.project_code}),
+                'generated_at': to_primitive(bundle.data_updated_at),
+            },
             'items': to_primitive(visible),
             'total': total,
             'page': page,
             'page_size': page_size,
             'project_names': project_names,
-            'confirmed_count': sum((bool(row.confirmed_by) for row in records)),
+            'confirmed_count': confirmed_count,
             'trend': trend,
             'worker_summaries': to_primitive(worker_summaries),
             **distributions,

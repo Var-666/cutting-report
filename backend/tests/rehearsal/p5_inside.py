@@ -214,7 +214,7 @@ def prepare(db, fresh, root=OLD):
 
 def ready(db, revision):
     result = cli(NEW, environment(NEW, db, 'cutting_app'), 'readiness')
-    need(result == {'schema': '018_remove_system_operations', 'revision': revision},
+    need(result == {'schema': '019_report_sources', 'revision': revision},
          'ordinary readiness did not verify expected schema and revision')
 
 

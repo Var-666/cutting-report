@@ -270,7 +270,7 @@ test('monthly chart and table share the same totals below the details and stay i
     { production_month: '2026-09', period_start: '2026-09-30', period_end: '2026-09-30',
       weld_length_m: 5, involved_part_count: 1, working_hours: 0.5, job_count: 2, welding_time: 0.5, waiting_time: null },
   ]
-  getWeldingMonths.mockResolvedValue({ rows: monthly })
+  getWeldingMonths.mockResolvedValue({ rows: monthly, totals: { weld_length_m: 20, working_hours: 2, involved_part_count: 4, job_count: 12 } })
   getWeldingWorkpieces.mockImplementation(async (_kind, query) => data(query, `作业第 ${query.page} 页`))
   const page = await open({ start: '2026-09-30', end: '2026-10-02' })
   const panel = page.wrapper.get('.report-trend-panel--summary-rows')

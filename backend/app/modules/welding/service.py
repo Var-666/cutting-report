@@ -12,8 +12,8 @@ from collections import OrderedDict
 from threading import Lock
 from time import monotonic, time
 from datetime import date, datetime, timedelta
-from decimal import Decimal
-from typing import Any, Callable, Literal, TypeGuard
+from decimal import Decimal, InvalidOperation
+from typing import Any, Callable, Literal, NamedTuple, TypeGuard
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -36,7 +36,7 @@ from app.models.domain import to_primitive
 from app.modules.welding.models import ReportType, WeldingQuery, WELD_TYPES
 from app.modules.reports.analysis.prompts import PROMPT_VERSION
 from app.modules.reports.analysis.generation import AnalysisGeneration
-from app.modules.reports.analysis.profiles import prepare_profile
+from app.modules.reports.analysis.profiles import PROFILES, prepare_profile
 from app.modules.reports.analysis.display_contract import build_analysis_display
 from app.core.report_deadline import ReportOperationTimeout
 from app.modules.reports.analysis.llm import (
@@ -53,23 +53,21 @@ logger = logging.getLogger('app.services.welding_service')
 JOB_SNAPSHOT_LIMIT = 100_001
 WORKPIECE_PAGE_JOB_BUDGET = 5_000
 REPORT_TYPES: tuple[ReportType, ...] = ('daily', 'jobs', 'parts', 'equipment')
-WELDING_PROMPT_VERSION = f'{PROMPT_VERSION}:scoped-evidence-v5'
+WELDING_PROMPT_VERSION = f'{PROMPT_VERSION}:scoped-evidence-v7'
 
 
 class WorkpieceSnapshotChanged(RuntimeError):
     pass
 
 WELDING_EVIDENCE = {
-    'job_count': ('可归属生产日的作业', '次'),
-    'weld_length_m': ('有效焊接长度', 'm'),
-    'involved_part_count': ('去重参与工件', '件'),
-    'working_hours': ('有效作业用时', 'h'),
-    'invalid_time_rows': ('时间异常候选', '条'),
-    'invalid_length_rows': ('长度异常候选', '条'),
-    'invalid_duration_rows': ('用时异常候选', '条'),
-    'invalid_serial_rows': ('无效流水号候选', '条'),
-    'unverified_state_rows': ('状态含义待核实', '条'),
-    'invalid_part_rows': ('工件记录异常候选', '条'),
+    **{metric.series_field: (fact_id, metric.label, metric.unit)
+       for fact_id, metric in PROFILES["welding"].metrics},
+    'invalid_time_rows': ('F005', '时间异常候选', '条'),
+    'invalid_length_rows': ('F006', '长度异常候选', '条'),
+    'invalid_duration_rows': ('F007', '用时异常候选', '条'),
+    'invalid_serial_rows': ('F008', '无效流水号候选', '条'),
+    'unverified_state_rows': ('F009', '状态含义待核实', '条'),
+    'invalid_part_rows': ('F010', '工件记录异常候选', '条'),
 }
 
 
@@ -81,66 +79,106 @@ PENDING_METRICS = {
 }
 
 
-def number(value: Any) -> float | None:
-    if value is None:
-        return None
-    try:
-        result = float(value)
-    except (TypeError, ValueError):
-        return None
-    return result if math.isfinite(result) else None
-
-
 def is_report_type(kind: str) -> TypeGuard[ReportType]:
     return kind in REPORT_TYPES
 
 
-def mapped_row(row: dict, kind: str) -> dict:
-    result = to_primitive(row)
-    for source, target in [('weld_lenght', 'weld_length_m'), ('theory_lenght', 'theoretical_length_m'),
-                           ('reality_lenght', 'actual_length_m'), ('wrap_angle_lenght', 'additional_wrap_length_m')]:
+class WeldingRow(NamedTuple):
+    start: datetime | None
+    end: datetime | None
+    length: Decimal | None
+    seconds: Decimal | None
+    quality_reasons: list[str]
+    impacts: list[str]
+    other_lengths: dict[str, Decimal | None]
+
+
+def number(value: Any) -> Decimal | None:
+    if value is None:
+        return None
+    try:
+        result = Decimal(str(value))
+    except InvalidOperation:
+        return None
+    return result if result.is_finite() else None
+
+
+def source_time(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.strptime(value, '%Y-%m-%d %H:%M:%S')
+    except ValueError:
+        return None
+    return parsed if parsed.strftime('%Y-%m-%d %H:%M:%S') == value else None
+
+
+def read_welding_row(row: dict, kind: str) -> WeldingRow:
+    reasons: list[str] = []
+    impacts: list[str] = []
+    serial = str(row.get('serial_number') or '').strip()
+    invalid_serial = not serial or serial.lower() in ('unknown', 'null')
+    if invalid_serial:
+        reasons.append('流水号无效')
+
+    length = number(row.get('weld_lenght'))
+    if kind == 'jobs' and (length is None or length <= 0):
+        reasons.append('长度为空或非正')
+        impacts.append('焊接长度')
+        length = None
+    duration = number(row.get('used_time'))
+    seconds = duration
+    if duration is None or duration < 0 or kind == 'jobs' and duration == 0:
+        reasons.append('用时未记录或无效')
+        impacts.append('焊接用时')
+        seconds = None
+    elif duration > 86400:
+        reasons.append('用时超过24小时，需核查')
+        impacts.append('焊接用时')
+    if invalid_serial:
+        impacts.append('焊接件数')
+
+    other_lengths: dict[str, Decimal | None] = {}
+    for source, target in [('theory_lenght', 'theoretical_length_m'), ('reality_lenght', 'actual_length_m'),
+                           ('wrap_angle_lenght', 'additional_wrap_length_m')]:
         if source in row:
             value = number(row[source])
-            result[target] = value / 1000 if value is not None and value >= 0 else None
-    if 'used_time' in row:
-        duration = number(row['used_time'])
-        result['working_hours'] = duration / 3600 if duration is not None and duration >= 0 else None
+            if value is not None and value < 0:
+                if source != 'wrap_angle_lenght':
+                    reasons.append('理论或实际长度为负')
+                value = None
+            other_lengths[target] = value / 1000 if value is not None else None
+    rates = (number(row.get(key)) for key in ('weld_rate', 'arc_rate'))
+    if any(rate is not None and not 0 <= rate <= 1 for rate in rates):
+        reasons.append('源表比率超出0至1，需核查')
+    weld_duration = number(row.get('weld_used_time'))
+    if weld_duration is not None and (weld_duration < 0 or duration is not None and weld_duration > duration):
+        reasons.append('焊接用时与总用时关系异常')
+
+    start = source_time(row.get('start_time'))
+    end = source_time(row.get('end_time'))
+    if start is None:
+        reasons.append('开始时间无效')
+    if end is None:
+        reasons.append('结束时间无效')
+    if start is None or end is None:
+        impacts.append('作业起止记录')
+    return WeldingRow(start=start, end=end, length=length / 1000 if length is not None else None,
+                      seconds=seconds, quality_reasons=reasons, impacts=impacts, other_lengths=other_lengths)
+
+
+def mapped_row(row: dict, kind: str) -> dict:
+    values = read_welding_row(row, kind)
+    result = {**row, **values.other_lengths, 'quality_reasons': values.quality_reasons}
     result['state_label'] = f'待确认（{row["state"]}）' if row.get('state') is not None else '待确认（空值）'
+    if 'used_time' in row:
+        result['working_hours'] = values.seconds / 3600 if values.seconds is not None else None
     if kind == 'jobs':
         code = row.get('weld_type')
         unknown_label = f'未知类型（{code}）'
         result['weld_type_label'] = WELD_TYPES.get(code, unknown_label) if code is not None else unknown_label
-    result['quality_reasons'] = []
-    serial = str(row.get('serial_number') or '').strip()
-    if not serial or serial.lower() in ('unknown', 'null'):
-        result['quality_reasons'].append('流水号无效')
-    weld_length = number(row.get('weld_lenght'))
-    if 'weld_lenght' in row and (weld_length is None or weld_length <= 0):
-        result['quality_reasons'].append('长度为空或非正')
-    duration = number(row.get('used_time'))
-    if duration is None or duration < 0 or kind == 'jobs' and duration == 0:
-        result['quality_reasons'].append('用时未记录或无效')
-    elif duration > 86400:
-        result['quality_reasons'].append('用时超过24小时，需核查')
-    for key in ('theory_lenght', 'reality_lenght'):
-        length = number(row.get(key))
-        if length is not None and length < 0:
-            result['quality_reasons'].append('理论或实际长度为负')
-    rates = (number(row.get(key)) for key in ('weld_rate', 'arc_rate'))
-    if any(rate is not None and not 0 <= rate <= 1 for rate in rates):
-        result['quality_reasons'].append('源表比率超出0至1，需核查')
-    weld_duration = number(row.get('weld_used_time'))
-    if weld_duration is not None and (weld_duration < 0 or duration is not None and weld_duration > duration):
-        result['quality_reasons'].append('焊接用时与总用时关系异常')
-    for name in ('start_time', 'end_time'):
-        value = row.get(name)
-        try:
-            parsed = datetime.strptime(str(value), '%Y-%m-%d %H:%M:%S')
-            if parsed.strftime('%Y-%m-%d %H:%M:%S') != value:
-                raise ValueError
-        except (ValueError, TypeError):
-            result['quality_reasons'].append(f'{"开始" if name == "start_time" else "结束"}时间无效')
-    return result
+        result['weld_length_m'] = values.length
+    return to_primitive(result)
 
 
 def summary_values(row: dict) -> dict:
@@ -237,8 +275,8 @@ class WeldingService:
                 value = values[key]
                 if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
                     values[key] = None
-            evidence = {key: {'id': f'F{index:03d}', 'display_label': label, 'unit': unit}
-                        for index, (key, (label, unit)) in enumerate(WELDING_EVIDENCE.items(), 1)
+            evidence = {key: {'id': fact_id, 'display_label': label, 'unit': unit}
+                        for key, (fact_id, label, unit) in WELDING_EVIDENCE.items()
                         if values.get(key) is not None}
             scope = query.model_dump(mode='json', exclude={'page', 'page_size', 'sort_by', 'descending'})
             if kind == 'parts':
@@ -392,14 +430,14 @@ class WeldingService:
             if device in cutoffs:
                 total = totals.get(device)
                 if total is None:
-                    welding = 0.0
+                    welding = Decimal(0)
                 elif not total['invalid_durations']:
                     welding = number(total['seconds'])
             waiting = power - welding if power is not None and welding is not None and power >= welding else None
             rows.append(WeldingDailyWaitRow(device_no=device, data_as_of=updated_at.get(device),
-                power_on_hours=power / 3600 if power is not None else None,
-                welding_hours=welding / 3600 if welding is not None else None,
-                waiting_hours=waiting / 3600 if waiting is not None else None))
+                power_on_hours=float(power / 3600) if power is not None else None,
+                welding_hours=float(welding / 3600) if welding is not None else None,
+                waiting_hours=float(waiting / 3600) if waiting is not None else None))
         return WeldingDailyWait(production_date=selected, rows=rows)
 
     def _read_report(self, kind: ReportType, query: WeldingQuery, *, mode: Literal['query', 'snapshot', 'export'],
@@ -478,7 +516,8 @@ class WeldingService:
                 raw, total = repo.daily_by_project(session, query, limit=row_limit)
             else:
                 raw, total = self._aggregate_rows(kind, query, daily, equipment, row_limit)
-            rows = [mapped_row(row, kind) for row in raw] if kind in ('parts', 'jobs') and not workpiece_page else raw
+            rows = ([mapped_row(row, kind) for row in raw] if kind in ('parts', 'jobs') and not workpiece_page
+                    else to_primitive(raw))
             monthly = None
             project_output = None
             if include_monthly:
@@ -516,7 +555,8 @@ class WeldingService:
                                 'daily': daily, 'equipment': equipment, 'device_distribution': devices,
                                 'today': today_summary, 'projects': projects[:100],
                                 'projects_truncated': len(projects) > 100, 'speed_distribution': speeds,
-                                'items': rows, 'total': total, 'meta': meta})
+                                'total': total, 'meta': meta})
+        payload['items'] = rows
         payload['data_version'] = self.version(payload)
         if workpiece_jobs is not None:
             payload['workpiece_jobs'] = workpiece_jobs
@@ -588,7 +628,7 @@ class WeldingService:
                 details = {key: value for key, value in page.items()
                            if key not in ('workpiece_jobs', 'workpiece_jobs_limited')}
                 details.update(query=jobs.model_dump(mode='json'), total=total,
-                               items=to_primitive([mapped_row(row, 'jobs') for row in rows]))
+                               items=[mapped_row(row, 'jobs') for row in rows])
                 return SnapshotPair(page, other, details) if workpieces else SnapshotPair(details, other, page)
         return self._read_report('jobs', pieces if workpieces else jobs, mode='snapshot', include_monthly=True,
                                  workpiece_page=workpieces, row_limit=None if workpieces else JOB_SNAPSHOT_LIMIT)
@@ -648,7 +688,7 @@ class WeldingService:
         if query.sort_by != 'time' or not query.descending:
             column = {'time': 'end_time', 'length': 'weld_lenght', 'id': 'id'}[query.sort_by]
             def sort_key(row: dict) -> tuple:
-                value = number(row.get(column)) if query.sort_by == 'length' else row.get(column)
+                value = row[column]
                 return value is not None, value, row['id']
             rows = sorted(rows, key=sort_key, reverse=query.descending)
         offset = (query.page - 1) * query.page_size
@@ -883,7 +923,7 @@ class WeldingService:
             raise ValueError('请选择工件流水号')
         with self.repository.client.snapshot() as session:
             rows, total = self.repository.jobs(session, query, workpiece_only=True)
-        return to_primitive({'items': [mapped_row(row, 'jobs') for row in rows], 'total': total})
+        return {'items': [mapped_row(row, 'jobs') for row in rows], 'total': total}
 
     def _load_monthly_page(self, query: WeldingQuery) -> dict:
         with self.repository.client.snapshot() as session:
@@ -893,9 +933,13 @@ class WeldingService:
     def monthly_page(self, query: WeldingQuery, *, force: bool = False) -> dict:
         query = self.monthly_query(query)
         if self.snapshot_service is None:
-            return self._load_monthly_page(query)
-        data = self.fetch_summary('page:monthly', query, force=force)
-        return {**data.payload, 'meta': {'report_data': data.meta}}
+            page = self._load_monthly_page(query)
+        else:
+            data = self.fetch_summary('page:monthly', query, force=force)
+            page = {**data.payload, 'meta': {'report_data': data.meta}}
+        # Parts are distinct within each month, then counted once per participating month.
+        page['totals'] = {key: sum(row[key] for row in page['rows']) for key in MONTHLY_JOB_METRICS}
+        return page
 
     def part(self, part_id: int, page: int = 1, page_size: int = 20) -> dict | None:
         repo = self.repository

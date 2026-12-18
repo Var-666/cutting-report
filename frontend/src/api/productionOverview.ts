@@ -44,7 +44,7 @@ export async function getProductionOverview(line: ProductionLine, month: string,
       metrics: [
         { title: '任务数', value: preparing ? null : total.task_count, unit: '项', precision: 0 },
         { title: '切割长度', value: preparing ? null : total.cut_length_m, unit: '米', precision: 2 },
-        { title: '加工工时', value: preparing ? null : total.work_time_seconds / 3600, unit: '小时', precision: 2 },
+        { title: '加工工时', value: preparing || total.work_time_seconds == null ? null : total.work_time_seconds / 3600, unit: '小时', precision: 2 },
       ],
       ...freshness, timezone: null, empty: !preparing && total.task_count === 0,
       demo: report.source_mode === 'demo',

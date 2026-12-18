@@ -277,6 +277,8 @@ def test_profile_cutting_counts_first_completion_and_excludes_only_conflicting_m
         assert client.get(url, headers=headers, params={**active, 'task_status': 'unknown'}).status_code == 422
         task = report['tasks'][0]
         assert task['completed_parts'] == 2 and task['period_parts'] == 1 and task['completed_at'] is None
+        assert task['remaining_parts'] == 1
+        assert round(task['completion_percent'], 1) == 66.7
         metrics = report['summary']['activity']
         assert metrics['completed_parts'] == 1 and metrics['part_length_m'] == 0.32
         assert metrics['running'] == 20 and metrics['utilization'] == 50

@@ -24,7 +24,6 @@ from app.database.postgres_migrations import (
     DIRECTORY,
     MIGRATION_LOCK,
     P2_VERSIONS,
-    P3_MIGRATION,
     VERSIONS,
     MigrationError,
     assert_application_stopped,
@@ -372,14 +371,16 @@ def _rollback(database: PostgresDatabase, captured: LegacyCapture, args: argpars
             current = BusinessConfigurationRepository(database, connection=conn, deployment=old).read()
             if current.revision != record.revision or not _equivalent(current.configuration, record.configuration):
                 raise MigrationError('导出期间配置已改变；保留 Schema，请重新导出')
+            conn.execute('ALTER TABLE alarm_reports DROP COLUMN source_name')
+            conn.execute('ALTER TABLE scheduled_report_runs DROP COLUMN report_scope')
             conn.execute('DROP TABLE app_state.business_configuration')
             # The old 016 binary requires the original empty tables. Never replay the
             # 012 evidence backfill or overwrite the independent monitor's history.
             for version in ('010_operations', '011_operations_projection', '013_operations_data_quality'):
                 conn.execute((DIRECTORY / f'{version}.sql').read_text(), prepare=False)
             conn.execute('GRANT SELECT, INSERT, UPDATE, DELETE ON system_incidents, operations_samples TO cutting_app')
-            conn.execute('DELETE FROM app_state._postgres_schema_migrations WHERE version IN (%s,%s)',
-                         (P3_MIGRATION, VERSIONS[-1]))
+            conn.execute('DELETE FROM app_state._postgres_schema_migrations WHERE version = ANY(%s)',
+                         (list(VERSIONS[len(P2_VERSIONS):]),))
             validate_predecessor_schema(conn)
     return {'state': 'rolled_back' if args.rollback_schema else 'exported', 'revision': record.revision}
 

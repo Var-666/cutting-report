@@ -10,6 +10,17 @@ from tests.dispatch_fixtures import DOCUMENT_ID, RecordingMagicClient, create_di
 from tests.dispatch_fixtures import push_service as _push_service
 
 
+def test_simulated_file_cannot_be_executed_or_offered_for_retry(state_database, tmp_path):
+    client = RecordingMagicClient()
+    service, _, admin = _push_service(state_database, tmp_path, client)
+    service.pdm.mode = "mock"
+    draft = create_dispatch(service, admin, DOCUMENT_ID)
+    assert draft["is_simulation"] and not draft["can_execute"]
+    with pytest.raises(DispatchConflictError, match="模拟"):
+        service.execute_dispatch(draft["dispatch_id"], user=admin)
+    assert not client.uploads
+
+
 def test_assign_retry_does_not_upload_file_twice(state_database, tmp_path: Path):
     client = RecordingMagicClient(fail_assign=True)
     service, dispatches, admin = _push_service(state_database, tmp_path, client)

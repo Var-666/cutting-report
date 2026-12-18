@@ -1,3 +1,4 @@
+from app.modules.reports.generation.common import cutting_report_identity
 from app.modules.cutting.service import QueryService
 from datetime import date, datetime
 from pathlib import Path
@@ -12,6 +13,7 @@ from app.models.domain import ReportFilter
 from app.modules.cutting.pipeline import ReportPipeline, ReportAnalysisPendingError
 from tests.analysis_fakes import model_analysis
 from tests.report_pipeline_fixtures import pipeline_job
+from app.workers.report_worker import ReportWorker
 
 
 @pytest.mark.parametrize(("filter_name", "value", "expected"), [
@@ -106,7 +108,7 @@ def test_demo_pipeline_generates_offline_report(state_database, demo_pipeline,
         request_id="req_test",
         created_at=now,
         report_type=report_type,
-        parameters={"chart_type": "area"},
+        parameters={"chart_type": "area", "source_fingerprint": cutting_report_identity(test_settings)},
     )
     job = metadata.claim_next_job(now)
     assert job is not None
@@ -165,6 +167,17 @@ def test_demo_pipeline_generates_offline_report(state_database, demo_pipeline,
     assert completed["task_count"] > 0
 
 
+@pytest.mark.parametrize("raw", ["{", "[]", "", '{"comprehensive_devices":[]}', '{"query_start":"2026-01-01"}'])
+def test_invalid_parameters_fail_before_report_selection(state_database, tmp_path, raw):
+    pipeline, job = pipeline_job(state_database, tmp_path, "workshop", False)
+    worker = ReportWorker(pipeline.settings, pipeline.metadata, pipeline=pipeline)
+    worker._process_report({**job, "parameters_json": raw}, ZoneInfo(pipeline.settings.timezone))
+    result = pipeline.metadata.get_job(job["report_id"])
+    assert result["status"] == "failed"
+    assert result["relative_path"] is None
+    assert "参数" in result["error_message"]
+
+
 def test_pipeline_waits_without_publishing_when_no_analysis_cache_exists(state_database, tmp_path: Path) -> None:
     pipeline, job = pipeline_job(state_database, tmp_path, "leadership", False, llm_enabled=False)
     metadata = pipeline.metadata
@@ -195,6 +208,7 @@ def test_range_export_keeps_the_recent_twelve_month_summary(demo_pipeline, repor
         created_at=now,
         report_type=report_type,
         parameters={
+            "source_fingerprint": cutting_report_identity(test_settings),
             "chart_type": "bar_line",
             "summary_period_start": "2025-09-01",
             "summary_period_end": "2026-08-18",

@@ -101,15 +101,15 @@ class RetentionRepository(PostgresRepository):
             connection.execute("DELETE FROM report_jobs WHERE report_id = ANY(%s)", (ids,))
             return paths
 
-    def delete_alarm_report(self, report_id: str, *, machine_no: str, queued_at: str) -> list[str] | None:
+    def delete_alarm_report(self, report_id: str, *, machine_no: str, source_name: str, queued_at: str) -> list[str] | None:
         # Keep the incident's report ID so a later scan cannot emit the deleted report again.
         with self.connect() as connection:
             row = connection.execute(
                 """DELETE FROM alarm_reports
-                   WHERE report_id = %s AND sqlite_nocase(machine_no) = sqlite_nocase(%s)
+                   WHERE report_id = %s AND source_name = %s AND sqlite_nocase(machine_no) = sqlite_nocase(%s)
                      AND status = 'completed'
                    RETURNING html_relative_path, pdf_relative_path""",
-                (report_id, machine_no),
+                (report_id, source_name, machine_no),
             ).fetchone()
             if row is None:
                 return None

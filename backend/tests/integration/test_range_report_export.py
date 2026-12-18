@@ -3,7 +3,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 import pytest
 
-
+from app.modules.reports.generation.common import cutting_report_identity
 from tests.range_report_fixtures import _pipeline
 
 
@@ -34,7 +34,7 @@ def test_pipeline_exports_the_selected_range(state_database,
         request_id="req_range",
         created_at=now,
         report_type=report_type,
-        parameters={"chart_type": "bar_line"},
+        parameters={"chart_type": "bar_line", "source_fingerprint": cutting_report_identity(settings)},
     )
 
     job = metadata.claim_next_job(now)
@@ -65,6 +65,7 @@ def test_archive_is_removed_only_after_confirmed_rollback(state_database, tmp_pa
     settings, metadata, pipeline = _pipeline(state_database, tmp_path)
     now = datetime.now(ZoneInfo(settings.timezone))
     metadata.create_job(report_id='archive-commit', report_type='leadership', report_date=now.date().isoformat(),
+                        parameters={"source_fingerprint": cutting_report_identity(settings)},
                         project_code=None, ship_no=None, request_id='archive', created_at=now.isoformat())
     job = metadata.claim_next_job(now.isoformat())
     archive = settings.reports_dir / f'{now:%Y}/{now:%m}/archive-commit.html'
@@ -124,7 +125,8 @@ def test_html_export_displays_dynamic_brief_and_keeps_backend_evidence(state_dat
     now = datetime.now(ZoneInfo(settings.timezone)).isoformat(timespec='seconds')
     metadata.create_job(report_id='brief-export', report_type=kind, report_date='2026-08-18',
         period_start='2026-08-18', period_end='2026-08-20', project_code=None, ship_no=None,
-        request_id='brief-export-test', created_at=now, parameters={'chart_type': 'bar_line'})
+        request_id='brief-export-test', created_at=now,
+        parameters={'chart_type': 'bar_line', 'source_fingerprint': cutting_report_identity(settings)})
     pipeline.run(metadata.claim_next_job(now))
     saved = metadata.get_job('brief-export')
     assert saved['status'] == 'completed', saved

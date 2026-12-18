@@ -18,11 +18,13 @@ RUNTIME_GRANTS = Path(__file__).resolve().parents[2] / 'scripts/postgres/grant_r
 
 def restore_016_fixture(connection) -> None:
     """Reconstruct the historical schema in an empty, isolated fixture."""
+    connection.execute('ALTER TABLE alarm_reports DROP COLUMN source_name')
+    connection.execute('ALTER TABLE scheduled_report_runs DROP COLUMN report_scope')
     connection.execute('DROP TABLE business_configuration')
     for version in ('010_operations', '011_operations_projection', '013_operations_data_quality'):
         connection.execute((DIRECTORY / f'{version}.sql').read_text(), prepare=False)
     connection.execute("DELETE FROM _postgres_schema_migrations WHERE version IN "
-                       "('017_business_configuration','018_remove_system_operations')")
+                       "('017_business_configuration','018_remove_system_operations','019_report_sources')")
     connection.execute(RUNTIME_GRANTS.read_text().replace('BEGIN;', '').replace('COMMIT;', ''), prepare=False)
 
 

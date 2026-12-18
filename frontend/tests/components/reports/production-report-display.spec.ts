@@ -88,7 +88,7 @@ test.each([
         records: [{ ...day.records[0], production_time: `${start}T09:00:00`, electricity_consumption: 42 }] } }
     }
     return { snapshot: { data_as_of: end }, analysis_source_version: 'applied-detail',
-      daily_records: [{ period_start: start, task_count: 3, cut_length_m: 42, groove_length_m: 0, work_time_seconds: 900 }] }
+      comparison_metrics: {}, daily_records: [{ period_start: start, task_count: 3, cut_length_m: 42, groove_length_m: 0, work_time_seconds: 900 }] }
   })
   const area = (label: string) => wrapper.get(`[role="img"][aria-label="${label}"]`).element.closest('section')?.textContent
   expect(area(summaryLabel)).toContain('2025年12月01日 至 2026年11月07日')

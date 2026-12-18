@@ -1,82 +1,108 @@
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Sequence
 from decimal import Decimal
-from typing import Any
+from typing import Any, TypeVar
 
+from app.modules.reports.closing_comparison import Totals, complete_sum
 from app.models.domain import (
     AttentionItem,
+    EquipmentRecord,
     StatisticsResult,
     SummaryBaseRecord,
     SummaryMetrics,
     WorkshopRecord,
 )
-from app.modules.reports.analysis.common import task_quality_issues
+
+TaskRecord = TypeVar("TaskRecord", bound=EquipmentRecord | SummaryBaseRecord | WorkshopRecord)
+ZERO = Decimal(0)
 
 
-def _valid_values(values: Iterable[Decimal | None]) -> list[Decimal]:
-    return [value for value in values if value is not None and value >= 0]
+def measurement_total(values: Sequence[Decimal], task_count: int) -> Decimal | None:
+    """Recorded subtotal. No tasks means zero production, no readings means unknown."""
+    return sum(values, ZERO) if values or not task_count else None
 
 
-def _average(values: list[Decimal]) -> Decimal | None:
-    if not values:
-        return None
-    return sum(values, Decimal("0")) / Decimal(len(values))
+def complete_seconds(rows: Sequence[SummaryBaseRecord]) -> int | None:
+    seconds = complete_sum((row.work_time for row in rows), ZERO)
+    return int(seconds) if seconds is not None else None
+
+
+def average(total: Decimal | None, count: int) -> Decimal | None:
+    return total / count if count and total is not None else None
+
+
+def task_totals(rows: Sequence[SummaryBaseRecord]) -> Totals:
+    return {
+        "task_count": len(rows),
+        "cut_length_m": complete_sum((row.cut_length for row in rows), ZERO),
+        "groove_length_m": complete_sum((row.groove_length for row in rows), ZERO),
+        "work_time_seconds": complete_seconds(rows),
+    }
+
+
+def task_period_totals(
+    records: Sequence[WorkshopRecord | EquipmentRecord], *,
+    total_cut_length: Decimal | None = None, total_work_time: Decimal | None = None,
+) -> dict:
+    lengths = [r.cut_length for r in records if r.cut_length is not None]
+    times = [r.work_time for r in records if r.work_time is not None]
+    return {
+        "task_count": len(records),
+        "cut_length_m": total_cut_length if total_cut_length is not None else measurement_total(lengths, len(records)),
+        "work_time_seconds": total_work_time if total_work_time is not None else measurement_total(times, len(records)),
+        "missing_length": len(records) - len(lengths),
+        "missing_time": len(records) - len(times),
+    }
+
+
+def task_quality_issues(records: Sequence[TaskRecord]) -> list[tuple[TaskRecord, list[str], str]]:
+    issues = []
+    for row in records:
+        cut, work = row.cut_length, row.work_time
+        groove = None if isinstance(row, EquipmentRecord) else row.groove_length
+        reasons = []
+        if work is not None and work > 0 and cut == 0 and not groove:
+            reasons.append('有用时但切割长度为零')
+        if work is not None and work > 0 and cut is None:
+            reasons.append('有用时但切割长度缺失')
+        if (cut is not None and cut > 0 or groove is not None and groove > 0) and (work is None or work <= 0):
+            reasons.append('有长度但用时缺失或非正')
+        impact = "切割长度、切割工时" if reasons else "切割工时"
+        if work is not None and 0 < work < 60:
+            reasons.append('用时不足一分钟，需核对是否试切或短作业')
+        if reasons:
+            issues.append((row, reasons, impact))
+    return issues
 
 
 def build_worker_work_summaries(
     records: list[WorkshopRecord],
 ) -> list[dict[str, Any]]:
     """Aggregate confirmed production tasks by their current worker assignment."""
-    buckets: dict[str, dict[str, Any]] = {}
-    for record in records:
-        if not record.confirmed_by_id:
-            continue
-        bucket = buckets.setdefault(
-            record.confirmed_by_id,
-            {
-                "worker_id": record.confirmed_by_id,
-                "company_no": record.confirmed_by_company_no,
-                "worker_name": record.confirmed_by or "--",
-                "confirmed_task_count": 0,
-                "total_cut_length": Decimal("0"),
-                "total_work_time_seconds": Decimal("0"),
-                "last_confirmed_at": None,
-            },
-        )
-        if not bucket["company_no"] and record.confirmed_by_company_no:
-            bucket["company_no"] = record.confirmed_by_company_no
-        bucket["confirmed_task_count"] += 1
-        if record.cut_length is not None and record.cut_length >= 0:
-            bucket["total_cut_length"] += record.cut_length
-        if record.work_time is not None and record.work_time >= 0:
-            bucket["total_work_time_seconds"] += record.work_time
-        if record.confirmed_at and (
-            bucket["last_confirmed_at"] is None
-            or record.confirmed_at > bucket["last_confirmed_at"]
-        ):
-            bucket["last_confirmed_at"] = record.confirmed_at
+    workers: dict[str, list[WorkshopRecord]] = {}
+    for row in records:
+        if row.confirmed_by_id:
+            workers.setdefault(row.confirmed_by_id, []).append(row)
 
-    total_work_time = sum(
-        (item["total_work_time_seconds"] for item in buckets.values()),
-        Decimal("0"),
-    )
+    total = complete_sum((r.work_time for rows in workers.values() for r in rows), ZERO)
     summaries = []
-    for item in buckets.values():
-        share = (
-            round(float(item["total_work_time_seconds"] / total_work_time * 100), 1)
-            if total_work_time > 0
-            else 0.0
-        )
-        summaries.append({**item, "work_time_share": share})
-    return sorted(
-        summaries,
-        key=lambda item: (
-            -item["total_work_time_seconds"],
-            item["company_no"] or "",
-            item["worker_name"],
-        ),
-    )
+    for worker_id, rows in workers.items():
+        work = complete_sum((r.work_time for r in rows), ZERO)
+        summaries.append({
+            "worker_id": worker_id,
+            "company_no": next((r.confirmed_by_company_no for r in rows if r.confirmed_by_company_no), None),
+            "worker_name": rows[0].confirmed_by or "--",
+            "confirmed_task_count": len(rows),
+            "total_cut_length": complete_sum((r.cut_length for r in rows), ZERO),
+            "total_work_time_seconds": work,
+            "last_confirmed_at": max((r.confirmed_at for r in rows if r.confirmed_at), default=None),
+            "work_time_share": round(float(work / total * 100), 1) if total and work is not None else None,
+        })
+    return sorted(summaries, key=lambda row: (
+        row["total_work_time_seconds"] is None, -(row["total_work_time_seconds"] or ZERO),
+        row["company_no"] or "", row["worker_name"],
+    ))
 
 
 def build_workshop_task_distributions(
@@ -163,42 +189,25 @@ class StatisticsService:
                     )
                 )
                 continue
-            invalid_fields = [
-                field
-                for field, value in (
-                    ("cut_length", record.cut_length),
-                    ("groove_length", record.groove_length),
-                    ("work_time", record.work_time),
-                )
-                if value is not None and value < 0
-            ]
-            if invalid_fields:
-                quality.append(
-                    AttentionItem(
-                        "error",
-                        "data_quality",
-                        record.task_id,
-                        f"发现负数数据：{', '.join(invalid_fields)}；对应字段不计入统计",
-                    )
-                )
             unique_records[record.task_id] = record
 
         valid_records = list(unique_records.values())
-        for record, reasons in task_quality_issues(valid_records):
-            reasons = [reason for reason in reasons if reason != '长度或用时为负数']
-            if reasons:
-                quality.append(AttentionItem('warning', 'task_quality', record.task_id, '；'.join(reasons)))
-        cut_values = _valid_values(record.cut_length for record in valid_records)
-        groove_values = _valid_values(record.groove_length for record in valid_records)
-        work_values = _valid_values(record.work_time for record in valid_records)
+        for record, reasons, _ in task_quality_issues(valid_records):
+            quality.append(AttentionItem('warning', 'task_quality', record.task_id, '；'.join(reasons)))
+        cut_values = [r.cut_length for r in valid_records if r.cut_length is not None]
+        groove_values = [r.groove_length for r in valid_records if r.groove_length is not None]
+        work_values = [r.work_time for r in valid_records if r.work_time is not None]
+        cut = measurement_total(cut_values, len(valid_records))
+        groove = measurement_total(groove_values, len(valid_records))
+        work = measurement_total(work_values, len(valid_records))
         summary = SummaryMetrics(
             task_count=len(valid_records),
-            total_cut_length=sum(cut_values, Decimal("0")),
-            total_groove_length=sum(groove_values, Decimal("0")),
-            total_work_time=sum(work_values, Decimal("0")),
-            avg_cut_length=_average(cut_values),
-            avg_groove_length=_average(groove_values),
-            avg_work_time=_average(work_values),
+            total_cut_length=cut,
+            total_groove_length=groove,
+            total_work_time=work,
+            avg_cut_length=average(cut, len(cut_values)),
+            avg_groove_length=average(groove, len(groove_values)),
+            avg_work_time=average(work, len(work_values)),
             max_cut_length=max(cut_values, default=None),
             min_cut_length=min(cut_values, default=None),
             max_groove_length=max(groove_values, default=None),

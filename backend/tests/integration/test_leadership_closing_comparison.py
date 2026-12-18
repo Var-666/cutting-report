@@ -171,7 +171,7 @@ def test_generated_leadership_html_shows_its_month_quarter_year_ranges():
     ranges = RangeReportService(cfg, query, None, None)
     analysis = AnalysisResult(status="success", overview="演示分析", features="", alerts="", suggestions="")
     prepared = prepare_report(
-        dict(report_id="closing-comparison", report_type="leadership", report_date="2026-03-01",
+        dict(parameters={}, report_id="closing-comparison", report_type="leadership", report_date="2026-03-01",
              created_at="2026-03-31T17:05:00+08:00"),
         settings=cfg, leadership_service=LeadershipReportService(cfg), range_service=ranges,
         chart_service=ChartService(), analysis_service=SimpleNamespace(),
@@ -322,7 +322,7 @@ def test_generated_cutting_export_renders_its_own_comparison(kind, own_metrics, 
     ranges = RangeReportService(cfg, metrics if kind == 'equipment' else query,
                                 SimpleNamespace(get_confirmations=lambda ids: {}), energy)
     analysis = AnalysisResult(status="success", overview="演示分析", features="", alerts="", suggestions="")
-    job = dict(report_id="closing", report_type=kind, report_date="2026-11-17",
+    job = dict(parameters={}, report_id="closing", report_type=kind, report_date="2026-11-17",
                period_start="2026-11-17", period_end="2026-11-17",
                project_code=None, ship_no=None, created_at="2026-11-17T17:05:00+08:00")
     arguments = dict(settings=cfg, range_service=ranges, query_service=query, chart_service=ChartService(),
@@ -360,3 +360,15 @@ def test_generated_cutting_export_renders_its_own_comparison(kind, own_metrics, 
         assert '<strong>14</strong>' in render({**prepared.report, 'closing_comparison': []})
         assert "仪表电耗" not in table
     assert "统计区间含起点" not in html and "涨跌达到" not in html
+
+
+def test_leadership_metrics_keep_small_changes_and_distinguish_zero_from_missing():
+    from app.modules.cutting.leadership import leadership_metrics
+
+    result = leadership_metrics({
+        'current_month_total': dict(task_count=0, cut_length_m=100.01, groove_length_m=0, work_time_seconds=5),
+        'comparison_total': dict(task_count=1, cut_length_m=100, groove_length_m=0, work_time_seconds=None),
+        'daily_records': [],
+    })
+    assert result['comparison_metrics'] == dict(task_count=-100, cut_length_m=0.01, groove_length_m=None, work_time_seconds=None)
+    assert result['active_day_count'] == 0

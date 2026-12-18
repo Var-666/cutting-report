@@ -1,6 +1,7 @@
 from dataclasses import replace
 from decimal import Decimal
 
+from app.modules.cutting.equipment import summarize_equipment
 from app.models.domain import AnalysisResult, EquipmentRecord, WorkshopRecord
 from app.modules.reports.analysis import equipment, workshop
 from app.modules.reports.analysis.brief_validation import validate_brief
@@ -58,7 +59,7 @@ def test_equipment_distinguishes_unbound_partial_missing_and_real_zero():
     assert [m["id"] for m in standard["metric_cards"]] == ["task_count", "work_time", "cut_length"]
     assert standard["metric_cards"][-1]["display_value"] == "11.2 米"
     second = replace(first, task_id="b", gas_consumption=Decimal("0"), gas_data_status="estimated")
-    partial = present(equipment.build_context(DAY, [first, second], energy_data_mode="partial",
+    partial = present(equipment.build_context(DAY, [first, second], equipment_summary=summarize_equipment([first, second], "partial"),
                                              energy_units={"gas": "Nm³", "electricity": "kWh"}))
     assert partial["profile_id"] == "cutting_energy"
     assert [m["id"] for m in partial["metric_cards"]] == ["task_count", "work_time", "gas_consumption"]
@@ -69,7 +70,9 @@ def test_equipment_distinguishes_unbound_partial_missing_and_real_zero():
 
 
 def test_no_tasks_has_no_inferred_rate_or_followup():
-    display = present(workshop.build_context(DAY, []))
+    context = workshop.build_context(DAY, [])
+    assert context["confirmation_rate"] is context["metric_values"]["F004"] is None
+    display = present(context)
     assert [m["id"] for m in display["metric_cards"]] == ["task_count", "cut_length", "work_time"]
     assert display["findings"] == display["actions"] == []
 
@@ -91,7 +94,7 @@ def test_welding_summary_requires_the_matching_value_and_unit_and_keeps_zero():
 
 def test_welding_does_not_confuse_signs_units_or_quality_categories():
     facts = [
-        dict(id="F002", value=5, unit="m", label="有效焊接长度"),
+        dict(id="F002", value=5.0, unit="m", label="有效焊接长度"),
         dict(id="F004", value=2, unit="h", label="有效作业用时"),
         dict(id="F005", value=5, unit="条", label="时间异常候选"),
         dict(id="F006", value=0, unit="条", label="长度异常候选"),
@@ -99,11 +102,13 @@ def test_welding_does_not_confuse_signs_units_or_quality_categories():
     context = dict(scope=dict(report_type="welding_daily", period_start=DAY, period_end=DAY, period_mode="day",
                               line_name="焊接线", device_id="welding"),
                    metric_values={fact["id"]: fact["value"] for fact in facts}, tables=[{}, {"rows": []}])
-    result = AnalysisResult(status="success", overview="焊接长度为5mm。速度为5 m/h。焊接长度为5米。",
+    result = AnalysisResult(status="success", overview="返工长度为五米。返工长度为5.0米。焊接长度为5mm。速度为5 m/h。有效焊接长度达到5米。",
                             features="用时为-2小时。长度为−5米。有效作业用时为2小时。",
-                            alerts="长度异常候选5条。", suggestions="请核对时间记录。", facts=facts)
+                            alerts="长度异常候选5条。", suggestions="请核对时间记录是否一致。", facts=facts)
     display = build_analysis_display(result, report_type="welding", context=context)
-    assert display["headline"] == "焊接长度为5米。"
+    assert display["headline"] == "有效焊接长度为5米。"
+    assert display["actions"][0]["detail"] == "请核对时间记录是否一致。"
+    assert "返工长度" not in str(display) and "返工长度" in result.overview
     assert display["summary"] == ""
     assert [row["detail"] for row in display["findings"]] == ["时间异常候选 5 条", "有效作业用时为2小时。"]
 

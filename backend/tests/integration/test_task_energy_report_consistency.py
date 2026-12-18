@@ -3,6 +3,7 @@ from tests.report_pipeline_fixtures import rendered_reports
 from tests.runtime_factories import make_device_runtime
 from tests.web_fixtures import embedded_app, replace_database_services, request_for
 from tests.energy_fixtures import GAS, ELECTRIC, START, END, configured, record, MeterStub
+from app.modules.reports.generation.common import cutting_report_identity
 from app.modules.cutting.service import QueryService
 from tests.line_fixtures import source_client
 from tests.line_fixtures import as_line_services
@@ -60,8 +61,8 @@ def test_task_energy_logs_which_electric_meter_lacks_samples_without_fabricating
     with caplog.at_level("INFO", logger="app.services.energy_period_service"):
         result = service.get_task_day(start.date(), [record(production_time=start, production_end_time=end)])
 
-    assert result["records"][0]["electricity_consumption"] is None
-    assert result["records"][0]["gas_consumption"] == 13.4
+    assert result["records"][0].electricity_consumption is None
+    assert result["records"][0].gas_consumption == Decimal("13.4")
     assert result["warning"] == ""
     assert "task_energy_incomplete" in caplog.text and "electricity_missing=1 gas_missing=0" in caplog.text
     assert "'electricity_meters': [('estimated', 2), ('estimated', 2), ('missing', 1)]" in caplog.text
@@ -111,6 +112,7 @@ def test_unified_device_page_export_and_analysis_share_meter_values(state_databa
     request = request_for(app, params={'device_id': 'Cutter01'})
 
     page = get_task_energy_day(request=request, report_date=START.date(), refresh=True)["data"]
+    assert page["energy_coverage_percent"] == 100
     assert page["summary"]["energy_data_mode"] == "metered"
     assert page["summary"]["total_gas_consumption"] == 2
     assert page["summary"]["total_electricity_consumption"] == 18
@@ -149,9 +151,15 @@ def test_unified_device_page_export_and_analysis_share_meter_values(state_databa
     rendered = rendered_reports(pipeline)
     now = datetime.now().isoformat()
     metadata.create_job(report_id="energy_test", report_date=START.date().isoformat(),
+        parameters={"source_fingerprint": cutting_report_identity(pipeline.settings)},
         project_code=None, ship_no=None, request_id="test", created_at=now, report_type="equipment")
     pipeline.run(metadata.claim_next_job(now))
     report = rendered[0]
+    assert report["analysis"]["data_version"] == combined_analysis_source_version(
+        page["analysis_source_version"], analysis_table_source_version(report["energy_month"]["rows"]))
+    assert metadata.get_analysis_source_version(
+        report_type="equipment", report_date=START.date().isoformat()
+    )["data_version"] == visible_version
     assert report["equipment_summary"] == page["summary"]
     assert report["equipment_records"] == page["records"]
     assert report["charts"]["equipment_detail"]["series"][0]["data"] == [18]
@@ -170,7 +178,7 @@ def test_unified_device_page_export_and_analysis_share_meter_values(state_databa
     assert "≈" not in html
     analysis = pipeline.analysis_service.analyze_equipment(START.date().isoformat(),
         [replace(rows[0], gas_consumption=Decimal("2"), electricity_consumption=Decimal("18"))],
-        energy_data_mode="metered", energy_units=page["units"])
+        equipment_summary=page["summary"], energy_units=page["units"])
     facts = {fact["id"]: fact["value"] for fact in analysis.facts}
     assert Decimal(facts["F003"].split()[0]) == 2
     assert "Nm³" in facts["F003"]
@@ -215,8 +223,8 @@ def test_same_day_range_reuses_task_meter_scope_and_interpolation(state_database
     assert task_report["equipment_scope"] == daily["equipment_scope"] == ["Cutter01"]
     assert task_report["source_task_count"] == 2
     assert task_report["excluded_task_count"] == 1
-    assert task_report["records"][0]["gas_data_status"] == "interpolated"
-    assert task_report["records"][0]["electricity_data_status"] == "interpolated"
+    assert task_report["records"][0].gas_data_status == "interpolated"
+    assert task_report["records"][0].electricity_data_status == "interpolated"
     assert period_report["summary"]["gas"]["status"] == "interpolated"
     assert period_report["summary"]["electricity"]["estimated_count"] == 1
     assert [call[0] for call in meter.calls] == [(GAS, *ELECTRIC)] * 2
@@ -230,7 +238,7 @@ def test_analysis_does_not_report_missing_energy_as_zero(state_database, tmp_pat
     metadata = MetadataRepository(state_database, device_id='Cutter01')
     service = ReportAnalysisService(cfg, metadata)
     service.llm.analyze_context = model_analysis
-    analysis = service.analyze_equipment(START.date().isoformat(), [record()], energy_data_mode="unavailable")
+    analysis = service.analyze_equipment(START.date().isoformat(), [record()])
     facts = {fact["id"]: fact["value"] for fact in analysis.facts}
     assert facts["F003"] == "缺失"
     assert facts["F004"] == "缺失"

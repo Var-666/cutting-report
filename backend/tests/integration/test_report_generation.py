@@ -1,4 +1,4 @@
-"""Protect deterministic report payloads and task transitions across P03."""
+"""Protect deterministic report payloads and task transitions."""
 from app.database.postgres import PostgresDatabase
 from datetime import date
 
@@ -11,12 +11,12 @@ from tests.analysis_fakes import model_analysis
 from tests.report_pipeline_fixtures import pipeline_job, rendered_reports
 
 
-EXPECTED_REPORTS = {('leadership', False): 'aebde5a1165b21a18401b4d67fe21c96ea4470b53ccdf55ccb83aa0c1e1d031d',
- ('leadership', True): '4c12649bb3291777d11e2246671a847620ded5b84550494f094a0acd3c5c3ed7',
- ('workshop', False): '9662574de5a01189400f8731d25c502d1e4fae59eebebc1b3885498f170ed6bb',
- ('workshop', True): '6d7624f744d91466378c26c1eca955bd2ae44540a72c9fb3cc1f6b1cd1a48179',
- ('equipment', False): '56d1523a0a492d856eef552a59e94bf02cbdd58f4c4cf10e03fb091b31dc6f8d',
- ('equipment', True): 'ead5f38215683bc062b492f67ab387c24f5a4d35b77db1b7bfe5be989196957a'}
+EXPECTED_REPORTS = {('leadership', False): '907c41587b55b786a349b3a03b4272902e543d2ebd1810f09513207905363466',
+ ('leadership', True): '1f77b798ac0f646959c75585b397dbe2c9b0be782109fa07f2b00b586c89ccfb',
+ ('workshop', False): '7eebc8eda82d0b835bc4037c116b02e8021c25ba936726244b9d806cc647aebd',
+ ('workshop', True): '9f9e14c9db0f567c287fb76ae438ed481ea56c842c162c0f36aa96af2bce3276',
+ ('equipment', False): 'db442425eb8bde8692c917c9573278162b304bb994c2ba4893aff4c61d575807',
+ ('equipment', True): '8cc1b2444f9af7d4fd067019bd7678e5fe770863e816ebaef1682d489876b221'}
 
 
 def business_payload(value):
@@ -74,7 +74,7 @@ def test_persisted_job_without_template_compares_raw_equipment_counts_on_calenda
         return model_analysis(kind, context)
 
     pipeline.analysis_service.llm.analyze_context = model
-    job = {**job, 'report_date': '2024-02-29', 'created_at': '2024-02-29T18:00:00+08:00'}
+    job = {**job, 'parameters': {}, 'report_date': '2024-02-29', 'created_at': '2024-02-29T18:00:00+08:00'}
     prepared = prepare_report(
         job, 'custom', settings=pipeline.settings, workshop_repository=pipeline.workshop_repository,
         range_service=pipeline.range_service, query_service=pipeline.query_service,

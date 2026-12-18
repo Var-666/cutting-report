@@ -79,7 +79,7 @@ assert not changed, '请保留现场PG配置：' + ','.join(changed)
 PY
 
 # Refuse an unprepared or incompatible target while the old app is still serving.
-stage='使用新版本普通账号只读核验 018 和业务配置'
+stage='使用新版本普通账号只读核验 019 和业务配置'
 "${compose[@]}" run --rm --no-deps -T app python scripts/manage_postgres.py readiness
 
 backup_dir="$(mktemp -d "$BACKUP_ROOT/cutting-before-update-XXXXXXXX")"

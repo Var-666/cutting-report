@@ -14,7 +14,7 @@ from app.api.auth import require_admin
 from app.modules.energy.routes import router
 from app.models.domain import to_primitive
 from app.modules.energy.client import EnergyApiError
-from app.modules.energy.periods import EnergyPeriodService, restore_task_energy_records
+from app.modules.energy.periods import EnergyPeriodService, task_energy_snapshot
 from tests.energy_fixtures import record, GAS, ELECTRIC, sparse_november_readings
 
 
@@ -150,13 +150,13 @@ def test_unified_tasks_apply_transition_by_actual_task_time(tmp_path, state_data
     task = record(production_time=start + timedelta(seconds=30),
                   production_end_time=start + timedelta(minutes=3, seconds=30))
     result = energy.get_task_day(date(2026, 9, 4), [task])
-    assert result["records"][0]["gas_consumption"] == 3
-    assert result["records"][0]["gas_data_status"] == "interpolated"
+    assert result["records"][0].gas_consumption == 3
+    assert result["records"][0].gas_data_status == "interpolated"
     client.rows = [row for row in client.rows
                    if not start < datetime.fromisoformat(row["Mt"]) < start + timedelta(minutes=4)]
     result = energy.get_task_day(date(2026, 9, 4), [task])
-    assert result["records"][0]["gas_consumption"] == 3
-    assert result["records"][0]["gas_data_status"] == "estimated"
+    assert result["records"][0].gas_consumption == 3
+    assert result["records"][0].gas_data_status == "estimated"
 
 
 def test_task_sparse_estimates_survive_api_serialization_restore_summary_and_analysis(tmp_path, state_database):
@@ -166,7 +166,7 @@ def test_task_sparse_estimates_survive_api_serialization_restore_summary_and_ana
         energy_sampling_change_at="2026-09-04")
     task = record(production_time=datetime(2026, 11, 7, 1, 14, 31),
                   production_end_time=datetime(2026, 11, 7, 1, 41, 4))
-    report = energy.get_task_day(date(2026, 11, 7), [task])
+    report = to_primitive(energy.get_task_day(date(2026, 11, 7), [task]))
     assert TaskEnergyReport.model_validate(report).records[0].gas_data_status == "estimated"
     row = report["records"][0]
     assert row["gas_consumption"] == 7.975
@@ -174,11 +174,11 @@ def test_task_sparse_estimates_survive_api_serialization_restore_summary_and_ana
     assert row["energy_details"]["gas"]["covered_start"] == "2026-11-07T01:15:00"
     assert report["summary"]["total_gas_consumption"] == 7.975
     assert report["summary"]["estimated_record_count"] == 1
-    restored = restore_task_energy_records([task], report)
+    restored = task_energy_snapshot.validate_python(report)["records"]
     assert restored[0].gas_consumption == Decimal("7.975")
     assert restored[0].energy_details == row["energy_details"]
     assert "2026-11-07 01:15:00～2026-11-07 01:41:00" in row["energy_note"]
-    context = build_context("2026-11-07", restored, energy_data_mode="partial", energy_units=report["units"])
+    context = build_context("2026-11-07", restored, equipment_summary=report["summary"], energy_units=report["units"])
     gas_fact = next(fact for fact in context["facts"] if fact["id"] == "F003")
     assert "估算 1 项" in gas_fact["source"]
     assert context["tables"][0]["rows"][0]["energy_note"] == row["energy_note"]
@@ -191,7 +191,7 @@ def test_sparse_task_electricity_sums_estimates_only_when_all_meters_exist(tmp_p
     energy, _ = service(tmp_path, state_database, rows=rows, energy_sampling_change_at="2026-09-04")
     task = record(production_time=datetime(2026, 11, 7, 1, 14, 31),
                   production_end_time=datetime(2026, 11, 7, 1, 41, 4))
-    report = energy.get_task_day(date(2026, 11, 7), [task])
+    report = to_primitive(energy.get_task_day(date(2026, 11, 7), [task]))
     row = report["records"][0]
     assert row["gas_consumption"] == 7.975
     assert row["electricity_consumption"] == (None if missing_meter else 23.925)

@@ -2,19 +2,18 @@
 from __future__ import annotations
 
 import statistics
-from calendar import monthrange
-from datetime import timedelta
 
 from app.models.domain import LeadershipReportResult, to_primitive
 from app.modules.reports.analysis.brief import add_candidates
 from app.modules.reports.analysis.insights import add_insight
+from app.modules.reports.closing_comparison import change_percent
 from app.modules.reports.analysis.common import (
-    _change,
     _change_label,
     _duration,
     _fact,
     _number,
     _table,
+    task_comparisons,
 )
 
 
@@ -23,20 +22,8 @@ def build_context(report: LeadershipReportResult, monthly_records: list, task_re
     current = report.current_month_total
     period_start, period_end = report.period_start, report.period_end
     range_mode = period_start is not None and period_end is not None
-    previous_month = (report.report_month.replace(day=1) - timedelta(days=1)).replace(day=1)
-    previous = None
-    comparison_start = comparison_end = None
-    if period_start is not None and period_end is not None:
-        if (report.comparison_total is not None and report.comparison_start and report.comparison_end
-            and report.comparison_end == period_start - timedelta(days=1)
-            and report.comparison_end - report.comparison_start == period_end - period_start):
-            previous = report.comparison_total
-            comparison_start, comparison_end = report.comparison_start, report.comparison_end
-    else:
-        previous = next((r for r in report.monthly_records if r.period_start == previous_month), None)
-        if previous is not None:
-            comparison_start = previous_month
-            comparison_end = previous_month.replace(day=monthrange(previous_month.year, previous_month.month)[1])
+    previous = report.comparison_total
+    comparison_start, comparison_end = report.comparison_start, report.comparison_end
     year_ago = report.year_ago_total if (not range_mode and report.year_ago_total
         and report.year_ago_total.period_start == report.report_month.replace(year=report.report_month.year - 1)) else None
     period_label = (
@@ -45,24 +32,15 @@ def build_context(report: LeadershipReportResult, monthly_records: list, task_re
         else report.report_month.isoformat()[:7]
     )
     period_name = "区间" if range_mode else "当月"
-    month_change = _change(current.task_count, previous.task_count) if previous else None
+    comparison = task_comparisons(to_primitive(current), to_primitive(previous))
+    month_change = comparison["task_change_percent"]
     year_change = (
-        _change(current.task_count, year_ago.task_count)
+        change_percent(current.task_count, year_ago.task_count)
         if year_ago
         else None
     )
-    length_month_change = (
-        _change(current.cut_length_m, previous.cut_length_m) if previous else None
-    )
-    projects = [
-        {
-            "project_name": item.project_name,
-            "task_count": item.task_count,
-            "cut_length_m": float(item.cut_length_m),
-            "work_time_seconds": item.work_time_seconds,
-        }
-        for item in report.project_distribution[:10]
-    ]
+    length_month_change = comparison["cut_length_change_percent"]
+    projects = to_primitive(report.project_distribution[:10])
     daily_counts = [item.task_count for item in report.daily_records]
     daily_anomalies: list[dict] = []
     daily_threshold: float | None = None
@@ -184,13 +162,8 @@ def build_context(report: LeadershipReportResult, monthly_records: list, task_re
             ),
         ],
         "comparisons": {
-            "current": to_primitive(current),
-            "previous": to_primitive(previous) if previous else None,
+            **comparison,
             "comparison_date": f"{comparison_start.isoformat()} 至 {comparison_end.isoformat()}" if comparison_start and comparison_end else None,
-            "groove_change_percent": _change(current.groove_length_m, previous.groove_length_m) if previous else None,
-            "work_time_change_percent": _change(current.work_time_seconds, previous.work_time_seconds) if previous else None,
-            "task_mom_percent": round(month_change, 1) if month_change is not None else None,
-            "cut_length_mom_percent": round(length_month_change, 1) if length_month_change is not None else None,
             "task_yoy_percent": round(year_change, 1) if year_change is not None else None,
         },
         "project_distribution": projects,
@@ -199,13 +172,14 @@ def build_context(report: LeadershipReportResult, monthly_records: list, task_re
     }
     add_candidates(context, 'leadership', task_records)
     active = [r for r in report.daily_records if r.task_count]
-    if active:
-        peak = max(active, key=lambda r: r.cut_length_m)
-        mean = sum(r.cut_length_m for r in active) / len(active)
+    lengths = [(r.cut_length_m, r.period_start) for r in active if r.cut_length_m is not None]
+    if lengths and len(lengths) == len(active):
+        peak, peak_date = max(lengths, key=lambda item: item[0])
+        mean = sum(length for length, _ in lengths) / len(lengths)
         add_insight(context, 'C_daily', 'F048', '生产日分布',
                     f'{len(active)} 天有任务记录，日均切割 {_number(mean)} 米。'
-                    f'{peak.period_start} 切割 {_number(peak.cut_length_m)} 米，为本期最高。')
-    if projects and projects[0]['project_name'] != '未标注工程' and current.task_count and current.cut_length_m > 0:
+                    f'{peak_date} 切割 {_number(peak)} 米，为本期最高。')
+    if projects and projects[0]['project_name'] != '未标注工程' and current.task_count and current.cut_length_m:
         top = projects[0]
         add_insight(context, 'C_project', 'F049', '工程工作量',
                     f"{top['project_name']} 占任务数的 {top['task_count'] / current.task_count:.1%}，"

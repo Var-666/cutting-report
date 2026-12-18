@@ -1,8 +1,12 @@
 from __future__ import annotations
 
 from datetime import datetime
+from types import SimpleNamespace
+
+from fastapi.testclient import TestClient
 
 from app.modules.alarms.repository import AlarmRepository
+from app.modules.alarms import routes as alarm_api
 from tests.alarm_fixtures import TZ, alarm
 from tests.line_fixtures import as_line_services, cutting_settings
 from tests.runtime_factories import make_device_runtime
@@ -65,6 +69,77 @@ def test_incident_page_excludes_alarms_before_start_and_keeps_full_counts(state_
     assert critical_page["all_total"] == 17
 
 
+def test_alarm_center_aggregates_enabled_cutting_lines_on_the_backend(state_database) -> None:
+    cutoff = "2026-09-29 00:00:00"
+    repositories = []
+    for index in (1, 2):
+        repository = AlarmRepository(state_database, machine_no="20kw切割机", source_name=f"center-{index}")
+        repository.initialize()
+        repository.ingest([alarm(index, start_time=f"2026-09-29 09:0{index}:00", description="急停" if index == 1 else "切割头高度异常")],
+                           now=datetime(2026, 9, 29, 10, index, tzinfo=TZ), cursor=index,
+                           debounce_minutes=10, monitor_start_at=cutoff)
+        incident, = repository.list_incidents(None)
+        report_id = f"center-{index}"
+        stamp = f"2026-09-29T11:0{index}:00+08:00"
+        repository.reports.reserve_report(proposed_report_id=report_id, emission_key=report_id,
+            machine_no="20kw切割机", incident_ids=[incident["incident_id"]], now=stamp)
+        repository.reports.complete_report(report_id, analysis=dict(summary="test", overall_risk="high", limitations=[], facts=[], findings=[], actions=[]), html_relative_path="alarm.html",
+            pdf_relative_path="alarm.pdf", pdf_filename="alarm.pdf", file_size=1,
+            sha256="hash", model_status="model" if index == 1 else "fallback", completed_at=stamp)
+        repositories.append(repository)
+    settings = cutting_settings(alarm_monitor_start_at=cutoff)
+    app = embedded_app(settings)
+    lines = {
+        f"Cutter0{index}": make_device_runtime(alarm_repository=repository,
+                                                  alarm_worker=SimpleNamespace(enabled=False, thread=None),
+                                                  settings=cutting_settings(device_id=f"Cutter0{index}", alarm_monitor_start_at=cutoff))
+        for index, repository in zip((1, 2), repositories, strict=True)
+    }
+    replace_database_services(app, lines=as_line_services(lines))
+    app.state.runtime.database = state_database
+    app.include_router(alarm_api.center_router)
+    app.dependency_overrides[alarm_api.require_admin] = lambda: None
+
+    @app.middleware("http")
+    async def request_id(request, call_next):
+        request.state.request_id = "center"
+        return await call_next(request)
+
+    with TestClient(app) as client:
+        result = client.get("/api/v1/alarm-center").json()["data"]
+        page = client.get("/api/v1/alarm-center?severity=critical&page_size=1&incident_page=8&report_page=2").json()["data"]
+        repositories[0].ingest(
+            [alarm(1, start_time="2026-09-29 09:01:00", remove_time="2026-09-29 09:06:00", description="急停")],
+            now=datetime(2026, 9, 29, 12, tzinfo=TZ), cursor=1, debounce_minutes=10, monitor_start_at=cutoff,
+        )
+        closed = client.get("/api/v1/alarm-center?status=closed").json()["data"]["incidents"]
+        repositories[1].ingest(
+            [alarm(2, start_time="2026-09-29 09:02:00", remove_time="invalid")],
+            now=datetime(2026, 9, 29, 12, tzinfo=TZ), cursor=2, debounce_minutes=10, monitor_start_at=cutoff,
+        )
+        records = client.get("/api/v1/alarm-center?status=closed").json()["data"]["incidents"]["items"]
+        assert {item["device_id"]: item["closed_duration_seconds"] for item in records} == {
+            "Cutter01": 300, "Cutter02": None,
+        }
+    assert closed["items"][0]["closed_duration_seconds"] == 300
+    assert closed["open_count"] == closed["total"] == 1
+    assert closed["all_total"] == 2
+    assert page["incidents"]["page"] == 1
+    assert page["incidents"]["total"] == 1
+    assert page["incidents"]["all_total"] == page["incidents"]["open_count"] == 2
+    assert page["incidents"]["items"][0]["device_id"] == "Cutter01"
+    assert page["reports"]["completed_count"] == 2
+    assert page["reports"]["items"][0]["view_url"] == "/api/v1/alarms/reports/center-1/view?device_id=Cutter01"
+    assert result["incidents"]["items"][0]["device_id"] == "Cutter02"
+    assert result["latest_model_report"]["report_id"] == "center-1"
+    assert result["latest_model_report"]["device_id"] == "Cutter01"
+    assert page["latest_model_report"] == result["latest_model_report"]
+    assert result["incidents"]["all_total"] == 2
+    assert result["incidents"]["total"] == 2
+    assert len(result["incidents"]["items"]) == 2
+    assert len(result["monitors"]) == 2
+
+
 def test_incident_page_exposes_report_state_without_a_recent_report_limit(state_database, tmp_path) -> None:
     from app.modules.alarms import routes as alarm_api
 
@@ -94,10 +169,15 @@ def test_incident_page_exposes_report_state_without_a_recent_report_limit(state_
                            ("Client error '429 Too Many Requests' for url 'https://provider.invalid/chat/completions'",))
         connection.execute("UPDATE alarm_reports SET status = 'completed' WHERE report_id = 'no-file'")
         connection.execute("UPDATE alarm_incidents SET pdf_report_id = 'missing' WHERE incident_id = %s", (incidents["5"]["incident_id"],))
+    repository.ingest(
+        [alarm(i, start_time="2026-09-01 00:00:00", alarm_code=i) for i in range(7, 58)],
+        now=now, cursor=57, debounce_minutes=10,
+    )
+    older = {item["first_alarm_id"]: item["incident_id"] for item in repository.list_incidents(None)}
     for index in range(51):
         repository.reports.reserve_report(
             proposed_report_id=f"new-{index}", emission_key=f"new-{index}", machine_no="Cutter01",
-            incident_ids=[f"other-{index}"], now=f"2026-10-07T08:{index:02d}:00+08:00",
+            incident_ids=[older[index + 7]], now=f"2026-10-07T08:{index:02d}:00+08:00",
         )
     assert "old-completed" not in {item["report_id"] for item in repository.reports.list_reports(50)}
     settings = cutting_settings(alarm_monitor_start_at=cutoff)
@@ -130,6 +210,9 @@ def test_incident_page_exposes_report_state_without_a_recent_report_limit(state_
 def test_alarm_report_page_returns_ten_items_and_full_counts(state_database, tmp_path) -> None:
     repository = AlarmRepository(state_database, source_name="production")
     repository.initialize()
+    repository.ingest([alarm(i, alarm_code=i) for i in range(1, 24)],
+                      now=datetime(2026, 10, 6, 9, tzinfo=TZ), cursor=23, debounce_minutes=10)
+    incidents = repository.list_incidents(None)
     for index in range(23):
         report_id = f"report-{index:02d}"
         created_at = f"2026-10-06T08:{index:02d}:00+08:00"
@@ -137,7 +220,7 @@ def test_alarm_report_page_returns_ten_items_and_full_counts(state_database, tmp
             proposed_report_id=report_id,
             emission_key=f"emission-{index:02d}",
             machine_no="Cutter01",
-            incident_ids=[f"incident-{index:02d}"],
+            incident_ids=[incidents[index]["incident_id"]],
             now=created_at,
         )
         if index % 2 == 0:

@@ -14,8 +14,8 @@ test('leadership chart choices retain daily work hours and monthly completion to
   ]
   const original = structuredClone(rows)
   const monthly = rows.map((row, index) => ({ ...row, period_start: index ? '2026-09-01' : '2026-10-01' }))
-  getLeadershipReport.mockResolvedValue({ snapshot: {}, daily_records: rows, monthly_records: monthly })
-  getLeadershipRange.mockResolvedValue({ snapshot: {}, daily_records: rows })
+  getLeadershipReport.mockResolvedValue({ snapshot: {}, comparison_metrics: {}, daily_records: rows, monthly_records: monthly })
+  getLeadershipRange.mockResolvedValue({ snapshot: {}, comparison_metrics: {}, daily_records: rows })
   const { wrapper, router } = await openReport('leadership')
   await router.push('/leadership?start=2026-10-22&end=2026-10-23')
   await flushPromises()
@@ -44,6 +44,7 @@ test('leadership marks large output changes while keeping small changes and dura
   getLeadershipRange.mockResolvedValue({
     snapshot: { data_as_of: '2026-10-01' }, daily_records: [],
     current_month_total: { task_count: 120, cut_length_m: 80, groove_length_m: 119, work_time_seconds: 160 },
+    comparison_metrics: { task_count: 20, cut_length_m: -20, groove_length_m: 19, work_time_seconds: 60 },
     comparison_total: { task_count: 100, cut_length_m: 100, groove_length_m: 100, work_time_seconds: 100 },
   })
   const { wrapper } = await openReport('leadership', { start: '2026-10-01', end: '2026-10-01' })
@@ -57,7 +58,7 @@ test('leadership charts pad missing calendar dates without treating them as veri
     { period_start: '2026-10-01', task_count: 3, cut_length_m: 30, groove_length_m: 0, work_time_seconds: 3600 },
     { period_start: '2026-10-03', task_count: 4, cut_length_m: 40, groove_length_m: 2, work_time_seconds: 7200 },
   ]
-  getLeadershipRange.mockResolvedValue({ snapshot: {}, daily_records: rows })
+  getLeadershipRange.mockResolvedValue({ snapshot: {}, comparison_metrics: {}, daily_records: rows })
   const { wrapper, router } = await openReport('leadership')
   await router.push('/leadership?start=2026-10-01&end=2026-10-28')
   await flushPromises()

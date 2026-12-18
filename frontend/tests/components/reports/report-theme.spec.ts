@@ -38,7 +38,7 @@ test('energy data module preserves missing-meter values, production-day counts a
   const units = { electricity: 'kWh', gas: 'Nm³' }
   const taskDay = Vue.ref<TaskEnergyReport>({
     records, units, report_date: '2026-10-02', equipment_scope: ['Cutter01'], source_task_count: 52,
-    excluded_task_count: 0, energy_notice: '', warning: '', configuration_error: null, energy_connected: false,
+    energy_coverage_percent: 75, excluded_task_count: 0, energy_notice: '', warning: '', configuration_error: null, energy_connected: false,
     summary: {
       task_count: 4, electricity_record_count: 2, gas_record_count: 4, total_work_time: 240,
       total_gas_consumption: 4, total_electricity_consumption: 0, gas_missing_count: 0,

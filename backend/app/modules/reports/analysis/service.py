@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from contextlib import nullcontext
 from datetime import date, datetime
 from functools import wraps
@@ -17,11 +17,13 @@ from app.modules.reports.periods import period_label
 from app.modules.reports.analysis.prompts import PROMPT_VERSION
 from app.modules.reports.analysis.generation import AnalysisGeneration
 from app.modules.reports.repository import MetadataRepository
+from app.modules.reports.snapshot_repository import fingerprint
 from app.models.domain import (
     AnalysisResult,
     EquipmentRecord,
     LeadershipReportResult,
     SummaryBaseRecord,
+    SummaryMetrics,
     WorkshopRecord,
     ReportFilter,
     to_primitive,
@@ -89,22 +91,18 @@ def leadership_analysis_source_version(report: LeadershipReportResult | dict) ->
             "project_distribution",
         )
     }
-    return generate_data_version(relevant)
+    for field in ("daily_records", "monthly_records"):
+        relevant[field].sort(key=lambda row: row["period_start"])
+    relevant["project_distribution"].sort(key=lambda row: row["project_name"])
+    return fingerprint(relevant)
 
 
 def workshop_analysis_source_version(report_date: str, records: Sequence[WorkshopRecord | dict]) -> str:
-    def task_id(row: WorkshopRecord | dict) -> str:
-        if isinstance(row, dict):
-            return str(row.get("task_id") or "")
-        return str(row.task_id)
-
-    ordered = sorted(records, key=task_id)
-    return generate_data_version(
-        {"report_date": report_date, "records": to_primitive(ordered)}
-    )
+    rows = sorted(to_primitive(records), key=lambda row: row["task_id"])
+    return fingerprint({"report_date": report_date, "records": rows})
 
 
-def equipment_analysis_source_version(task_report: dict) -> str:
+def equipment_analysis_source_version(task_report: Mapping) -> str:
     relevant = {
         key: task_report.get(key)
         for key in (
@@ -118,17 +116,15 @@ def equipment_analysis_source_version(task_report: dict) -> str:
             "energy_notice",
         )
     }
-    relevant["records"] = sorted(
-        task_report.get("records") or [],
-        key=lambda row: str(row.get("task_id") or ""),
-    )
-    relevant["equipment_scope"] = sorted(task_report.get("equipment_scope") or [])
-    return generate_data_version(relevant)
+    data = to_primitive(relevant)
+    data["records"] = sorted(data["records"], key=lambda row: row["task_id"])
+    data["equipment_scope"] = sorted(data["equipment_scope"] or [])
+    return fingerprint(data)
 
 
 def analysis_table_source_version(rows: list) -> str:
     """Return a stable version for one complete analysis table."""
-    return generate_data_version({"rows": to_primitive(rows)})
+    return fingerprint({"rows": sorted(to_primitive(rows), key=fingerprint)})
 
 
 def combined_analysis_source_version(primary: str, secondary: str | None = None) -> str:
@@ -187,6 +183,10 @@ class ReportAnalysisService:
         end = date.fromisoformat(scope['period_end'])
         end_month = end.year * 12 + end.month - 1
         default_months = [f'{month // 12:04d}-{month % 12 + 1:02d}' for month in range(end_month - 11, end_month + 1)]
+        rows = options.get('monthly_records' if report_type == 'leadership' else 'energy_summary_rows')
+        summary_rows = value.monthly_records if report_type == 'leadership' and rows is None else rows
+        row_months = sorted({str(stamp)[:7] for row in to_primitive(summary_rows or [])
+                             if (stamp := row.get('period_start') or row.get('month') or row.get('report_date'))})
         months = []
         if report_type != 'workshop':
             first, last = filters.pop('summary_period_start', None), filters.pop('summary_period_end', None)
@@ -195,21 +195,8 @@ class ReportAnalysisService:
                 last_month = int(str(last)[:4]) * 12 + int(str(last)[5:7]) - 1
                 months = [f'{month // 12:04d}-{month % 12 + 1:02d}' for month in range(start_month, last_month + 1)]
             else:
-                rows = options.get('monthly_records') if report_type == 'leadership' else options.get('energy_summary_rows')
-                if rows is not None:
-                    months = sorted({str(row.get('period_start') or row.get('month') or row.get('report_date'))[:7]
-                                     for row in to_primitive(rows) if row.get('period_start') or row.get('month') or row.get('report_date')})
-                else:
-                    months = default_months
+                months = default_months if rows is None else row_months
         units = (options.get('energy_units') or {}) if report_type == 'equipment' else {}
-        summary_rows = options.get('energy_summary_rows') or []
-        if report_type == 'leadership':
-            summary_rows = options.get('monthly_records')
-            if summary_rows is None:
-                summary_rows = value.monthly_records
-        row_months = sorted({str(row.get('period_start') or row.get('month') or row.get('report_date'))[:7]
-                             for row in to_primitive(summary_rows)
-                             if row.get('period_start') or row.get('month') or row.get('report_date')})
         identity = dict(scope=scope, filters=filters, summary_months=months, units=units, date_basis='end_time',
                         machine_no=self.settings.report_machine_no, summary_row_months=row_months)
         business_window = options.get('business_window')
@@ -452,6 +439,7 @@ class ReportAnalysisService:
             force=force,
             source_data_version=source_data_version,
             publish_latest=publish_latest,
+            record_source_version=publish_latest or not cache_filters,
             reuse_key=_reuse_key,
         )
 
@@ -461,6 +449,7 @@ class ReportAnalysisService:
         report_date: str,
         records: list[WorkshopRecord],
         *,
+        summary: SummaryMetrics | None = None,
         comparison_records: list[WorkshopRecord] | None = None,
         comparison_date: str | None = None,
         year_ago_records: list[WorkshopRecord] | None = None,
@@ -477,7 +466,7 @@ class ReportAnalysisService:
         )
         _require_current_data_version(expected_data_version, source_data_version)
         context = build_workshop_context(
-            report_date, records,
+            report_date, records, summary=summary,
             comparison_records=comparison_records,
             comparison_date=comparison_date,
             year_ago_records=year_ago_records,
@@ -555,7 +544,7 @@ class ReportAnalysisService:
             "data_quality": ["这些是待核查的任务记录，缺少停机、延误时长和现场故障原因的数据。"],
         }
         for key, metric in TOTALS:
-            if not totals or metric.id not in totals:
+            if not totals or totals.get(metric.id) is None:
                 continue
             value = totals[metric.id]
             context["metric_values"][key] = value
@@ -586,7 +575,7 @@ class ReportAnalysisService:
         report_date: str,
         records: list[EquipmentRecord],
         *,
-        energy_data_mode: str = "unavailable",
+        equipment_summary: dict | None = None,
         energy_units: dict[str, str] | None = None,
         energy_notice: str = "",
         energy_summary_rows: list[dict] | None = None,
@@ -609,8 +598,8 @@ class ReportAnalysisService:
             _require_current_data_version(expected_data_version, source_data_version)
         context = build_equipment_context(
             report_date, records,
-            energy_connected=self.settings.energy_connected or energy_data_mode in {"metered", "partial", "mock"},
-            energy_data_mode=energy_data_mode,
+            equipment_summary=equipment_summary,
+            energy_connected=self.settings.energy_connected,
             energy_units=energy_units,
             energy_notice=energy_notice,
             energy_summary_rows=energy_summary_rows,
@@ -626,5 +615,6 @@ class ReportAnalysisService:
             force=force,
             source_data_version=source_data_version,
             publish_latest=publish_latest,
+            record_source_version=publish_latest or not cache_filters,
             reuse_key=_reuse_key,
         )

@@ -73,7 +73,8 @@ def test_leadership_comparison_can_reference_previous_period_and_year():
     previous = replace(current, period_start=date(2026, 10, 1), task_count=1051)
     year_ago = replace(current, period_start=date(2025, 11, 1), task_count=300)
     report = LeadershipReportResult(current.period_start, 'demo', [], [current, previous], current, current,
-                                    year_ago_total=year_ago)
+                                    year_ago_total=year_ago, comparison_total=previous,
+                                    comparison_start=previous.period_start, comparison_end=date(2026, 10, 31))
     context = leadership_context(report, report.monthly_records)
     finding = dict(candidate_id='C_comparison', title='可比周期生产规模', detail='结合上一周期和去年同期记录核对变化。',
                    evidence_ids=['F001', 'F002', 'F004', 'F005'])

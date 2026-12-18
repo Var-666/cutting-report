@@ -30,7 +30,7 @@ def api_schema() -> dict:
     app.include_router(pdm_statistics_router)
     app.include_router(pdm_integration_router)
     app.include_router(profile_cutting.router)
-    for router in (production_lines.router, devices.router, workshop.router, cutting.router, cutting.callback_router, alarms.router, database.router, automation.router, configuration.router, welding.router, leadership.router, equipment.router, analysis.router, energy.router, reports.router, options.router):
+    for router in (production_lines.router, devices.router, workshop.router, cutting.router, cutting.callback_router, alarms.router, alarms.center_router, database.router, automation.router, configuration.router, welding.router, leadership.router, equipment.router, analysis.router, energy.router, reports.router, options.router):
         app.include_router(router)
     return app.openapi()
 

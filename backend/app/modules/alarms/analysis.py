@@ -12,12 +12,19 @@ from pydantic import ValidationError
 from app.config import Settings
 from app.database.postgres import PostgresDatabase
 from app.modules.alarms.contracts import AlarmAnalysis
+from app.modules.alarms.source import alarm_time
 from app.modules.reports.analysis.prompts import ALARM_SYSTEM_PROMPT
 from app.modules.reports.analysis.llm import AnalysisInputTooLarge, AnalysisOutputValidationError, request_llm_json
 
 
 def _evidence_ids(value: Any) -> set[str]:
     return set(re.findall(r"E\d{3}", json.dumps(value, ensure_ascii=False)))
+
+
+def incident_duration(start: datetime | None, end: datetime | None) -> int | None:
+    if start is None or end is None or end < start:
+        return None
+    return int((end - start).total_seconds())
 
 
 def incident_patterns(facts: list[dict]) -> list[dict]:
@@ -30,19 +37,24 @@ def incident_patterns(facts: list[dict]) -> list[dict]:
     for group in groups.values():
         durations, gaps = [], []
         last_end = None
-        ordered = sorted(group, key=lambda event: event["start_time"])
+        starts = []
+        ordered = sorted(group, key=lambda event: event["start_time"] or "")
         for item in ordered:
-            start = datetime.fromisoformat(item["start_time"])
+            start = alarm_time(item["start_time"])
+            if start is None:
+                continue
+            starts.append(start)
             if last_end and start > last_end:
                 gaps.append(int((start - last_end).total_seconds()))
             last_end = None
-            if item["status"] == "closed" and item["remove_time"]:
-                last_end = datetime.fromisoformat(item["remove_time"])
-                if last_end >= start:
-                    durations.append(int((last_end - start).total_seconds()))
-        span = datetime.fromisoformat(ordered[-1]["start_time"]) - datetime.fromisoformat(ordered[0]["start_time"])
+            if item["status"] == "closed":
+                end = alarm_time(item["remove_time"])
+                if (duration := incident_duration(start, end)) is not None:
+                    last_end = end
+                    durations.append(duration)
+        span = (starts[-1] - starts[0]).total_seconds() / 60 if len(starts) == len(group) else None
         patterns.append(dict(evidence_ids=[item["id"] for item in ordered], incidents=len(group),
-                             first_to_last_start_minutes=span.total_seconds() / 60,
+                             first_to_last_start_minutes=span,
                              unresolved=sum(item["status"] == "open" for item in group),
                              closed_durations_seconds=durations, recurrence_gaps_seconds=gaps))
     return patterns
@@ -105,7 +117,7 @@ class AlarmAnalysisService:
                 "alarm_desc": incident["alarm_desc"] or "未提供",
                 "severity": incident["severity"],
                 "status": incident["status"],
-                "start_time": incident["first_start_time"] or incident["first_seen_at"],
+                "start_time": incident["first_start_time"],
                 "remove_time": incident["latest_remove_time"],
             }
             for index, incident in enumerate(incidents, 1)
