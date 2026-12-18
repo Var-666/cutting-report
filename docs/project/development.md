@@ -1,58 +1,82 @@
 # 开发指南
 
-本页说明源码开发环境、常用命令和依赖维护。部署操作从 [文档目录](../README.md) 选择对应流程，业务边界与测试要求见 [开发规范](../../AGENTS.md)。
+本指南适用于 macOS 和 Linux 源码开发。完成配置后，可在本机运行 Web、Worker 和前端开发服务器。生产环境按[部署指南](../README.md#部署与维护)安装。
 
 ## 环境准备
 
-- Python：默认版本见 [`backend/.python-version`](../../backend/.python-version)，当前为 3.12.14。
-- uv：0.13.6，与 `backend/pyproject.toml` 的 `required-version` 一致；安装方式见 [uv 官方说明](https://docs.astral.sh/uv/getting-started/installation/)。
-- Node.js：至少 22.18；pnpm 版本由 `frontend/package.json` 的 `packageManager` 固定，当前为 10.34.9。
-- PostgreSQL：准备可从本机访问的 PostgreSQL 18，按 [状态库维护说明](../deployment/PostgreSQL状态库迁移.md) 创建账号并安装 Schema。
+| 依赖 | 版本 | 版本来源或安装说明 |
+| --- | --- | --- |
+| Python | 3.12.14 | [`backend/.python-version`](../../backend/.python-version) |
+| uv | 0.13.6 | [`required-version`](../../backend/pyproject.toml)、[安装 uv](https://docs.astral.sh/uv/getting-started/installation/) |
+| Node.js | 22.18 或更高 | [`engines`](../../frontend/package.json) |
+| pnpm | 10.34.9 | [`packageManager`](../../frontend/package.json) |
+| PostgreSQL | 18 | [配置账号和安装数据库结构](../deployment/PostgreSQL状态库迁移.md) |
 
 演示模式使用模拟生产数据，仍需 PostgreSQL 保存账号、会话、快照和任务记录。
 
 ## 安装与配置
 
-以下命令在项目根目录执行，适用于 macOS/Linux。已有 `.env` 时跳过复制；已有虚拟环境时先确认其归属，uv 同步会移除该环境中未声明的额外依赖。
+在项目根目录执行以下步骤。已有 `.venv` 时，先确认它属于本项目。`uv sync` 会移除环境中未声明的额外依赖。
 
-```bash
-test -e .env || (umask 077 && cp docs/deployment/deployment.example .env)
-UV_PROJECT_ENVIRONMENT="$PWD/.venv" uv sync --project backend --locked --no-build --extra sqlserver
-npm install --global pnpm@10.34.9
-cd frontend
-pnpm install --frozen-lockfile
-cd ..
-```
+1. 安装后端依赖。保留 `--extra sqlserver`，以便 Pyright 检查 `pyodbc` 类型。
 
-本地开发在 `.env` 中设置 `APP_ENV=development`，根据本地 HTTP/HTTPS 配置 `AUTH_COOKIE_SECURE`。将 `POSTGRES_HOST/PORT/DATABASE/USER/PASSWORD` 配置为本机可访问的状态库。模板中的 `POSTGRES_HOST=postgres` 是 Compose 服务名，直接在宿主机运行 Python 时应改为实际地址。应用使用 `cutting_app`，结构维护使用 `cutting_migrator`；普通启动不会安装 Schema。
+   ```bash
+   UV_PROJECT_ENVIRONMENT="$PWD/.venv" uv sync --project backend --locked --no-build --extra sqlserver
+   ```
 
-新建状态库需先[初始化并核验业务配置](../deployment/业务配置迁移维护.md#全新空库)。已有运行数据时参见 [配置来源与生效规则](../deployment/配置参考.md#来源优先级与生效规则)。
+2. 安装指定版本的 pnpm 和前端依赖。
+
+   ```bash
+   npm install --global pnpm@10.34.9
+   pnpm --dir frontend install --frozen-lockfile
+   ```
+
+3. 如果没有 `.env`，从部署模板创建本地配置文件。
+
+   ```bash
+   test -e .env || (umask 077 && cp docs/deployment/deployment.example .env)
+   ```
+
+4. 编辑 `.env`，将 `APP_ENV` 设为 `development`，根据 HTTP 或 HTTPS 环境设置 `AUTH_COOKIE_SECURE`。配置 `POSTGRES_HOST`、`POSTGRES_PORT`、`POSTGRES_DATABASE`、`POSTGRES_USER` 和 `POSTGRES_PASSWORD`。在宿主机运行时，将 Compose 服务名 `postgres` 替换为宿主机能访问的数据库地址。
+
+5. 使用 `cutting_app` 运行应用。新库先用 `cutting_migrator` [初始化并核验业务配置](../deployment/业务配置迁移维护.md#全新空库)。已有数据库按[配置来源与生效规则](../deployment/配置参考.md#来源优先级与生效规则)检查配置。
 
 ## 本地启动
 
-分别在独立终端启动下列进程。后端命令均从项目根目录执行，各进程使用同一份配置与状态库。
+在三个终端中分别进入项目根目录。Web 与 Worker 必须使用同一份配置和状态库。
+
+1. 启动 Web API。
+
+   ```bash
+   .venv/bin/python -m uvicorn app.main:app --factory --app-dir backend --reload --port 8000
+   ```
+
+2. 启动 Worker。报表刷新、任务处理和邮件发送由该进程执行。
+
+   ```bash
+   PYTHONPATH=backend .venv/bin/python -m app.worker
+   ```
+
+3. 启动前端开发服务器。
+
+   ```bash
+   pnpm --dir frontend run dev
+   ```
+
+4. 打开 [Vite 显示的本地地址](http://127.0.0.1:5173)。默认端口为 `5173`，Vite 将 `/api` 和 `/reports` 代理到 `8000` 端口。
+
+### 检查本地服务
 
 ```bash
-# Web API
-./.venv/bin/python -m uvicorn app.main:app --factory --app-dir backend --reload --port 8000
+curl -sS -i http://127.0.0.1:8000/api/v1/health
 ```
 
-```bash
-# 后台 Worker，包含周期调度、任务消费、自动化及邮件
-PYTHONPATH=backend ./.venv/bin/python -m app.worker
-```
+确认 HTTP 状态码为 `200` 且 `data.background_ready` 为 `true`。其他响应见[运行状态说明](../../README.md#检查运行状态)。
 
-```bash
-# 前端
-cd frontend
-pnpm run dev
-```
+### 可选依赖
 
-访问 [http://127.0.0.1:5173](http://127.0.0.1:5173)，Vite 将 `/api` 和 `/reports` 请求代理到本机 8000 端口。
-
-开发环境通过 `--extra sqlserver` 安装 Pyright 检查所需的 `pyodbc`，后续 uv 同步时保留该参数。连接真实 SQL Server 还需安装 Microsoft ODBC Driver 18，见 [SQL Server 配置](../deployment/配置参考.md#切换-sql-server)。macOS 驱动安装参阅 [Microsoft 官方说明](https://learn.microsoft.com/en-us/sql/connect/odbc/linux-mac/install-microsoft-odbc-driver-sql-server-macos)，可通过 `./.venv/bin/python -c "import pyodbc; print(pyodbc.drivers())"` 检查加载结果。
-
-生成 PDF 需要 Playwright Chromium 和中文字体，安装步骤见 [PDF 运行环境](../deployment/配置参考.md#pdf-运行环境)。
+- 连接真实 SQL Server 还需安装 Microsoft ODBC Driver 18，见 [SQL Server 配置](../deployment/配置参考.md#切换-sql-server)。macOS 驱动安装参阅 [Microsoft 官方说明](https://learn.microsoft.com/en-us/sql/connect/odbc/linux-mac/install-microsoft-odbc-driver-sql-server-macos)，可通过 `./.venv/bin/python -c "import pyodbc; print(pyodbc.drivers())"` 检查加载结果。
+- 生成 PDF 需要 Playwright Chromium 和中文字体，安装步骤见 [PDF 运行环境](../deployment/配置参考.md#pdf-运行环境)。
 
 ## 前端开发
 
@@ -99,8 +123,6 @@ KPI 迷你趋势图用 `--kpi-trend-width` 和 `--kpi-trend-height`，图例圆�
 - 普通页面复用 `page-heading`、`page-heading__title` 和 `page-heading__actions`。生产报表采用 `production-report` 的 16px 区块间距，页头统一使用 `report-hero--query`，标题和筛选分别放在 `report-hero-copy` 和 `report-hero-query`，沿用桌面 28px 标题及 40px 查询控件。指标卡放在 `report-kpi-grid`，五项指标用 `report-kpi-grid--five`。页面负责指标内容、可用筛选和趋势，已有头图沿用共享样式。
 - `StandardReportQuery` 按查询容器宽度排列 40px 控件；`ReportTrendPanel` 在窄屏保留时间范围和更新提示。`HomeKpiCard` 区分真实零值、加载骨架和无数据，失败和快照状态由页面反馈说明。`AppReportTable` 允许分页换行，表头、数据和汇总仍保持单行。
 
-- 首页保持现有布局。门户按产线独立读取月累计，统计截止与统计生成时间分开显示，不跨工艺合计；切割概览按模块保留成功结果并重试失败项。焊接入口见[公共导航与产线范围](architecture.md#公共导航与产线范围)。
-
 报表复杂筛选与标题组成同一查询区域，按报表容器的实际宽度切换并排或堆叠。筛选展开、布局和主题切换不得重新提交已应用条件或触发额外请求。
 
 ### 表格
@@ -111,32 +133,23 @@ KPI 迷你趋势图用 `--kpi-trend-width` 和 `--kpi-trend-height`，图例圆�
 
 ## 测试与构建
 
-日常修改按影响范围执行定向测试；下列路径替换为实际受影响的测试文件或用例。
+从[业务规则](../README.md#使用与业务)选取需要验证的行为。先确定具体输入、预期结果和出错后果，再选择能观察该结果的最小用例。覆盖率用于发现遗漏，不设补齐行数的目标。范围与交付门禁见[开发规范](../../AGENTS.md#测试与交付)。
+
+- 用业务结果命名。任务被两名工人同时认领时，检查最终归属和审计记录。参阅 [Google 行为测试指南](https://testing.googleblog.com/2014/04/testing-on-toilet-test-behaviors-not.html)。
+- 同一规则的边界输入使用具名参数。不同业务结果分别写用例，预期值从需求和原始数据推算。参阅 [Apple 参数化测试指南](https://developer.apple.com/documentation/testing/parameterizedtesting)。
+- 在外部协议边界提供受控响应。对照 [OpenAI Python SDK](https://github.com/openai/openai-python/blob/main/tests/test_client.py) 和 [Anthropic Python SDK](https://github.com/anthropics/anthropic-sdk-python/blob/main/tests/test_client.py) 的示例，验证请求参数、响应状态和错误类型。涉及写入时再核对持久化结果。
+
+以下示例均从项目根目录执行。后端可在文件路径后追加 `::用例名`，前端可用 `-t` 筛选用例。
 
 ```bash
-# 项目根目录：单个后端用例
-./.venv/bin/python -m pytest backend/tests/integration/test_operations_logs.py::test_log_instance_filter_applies_before_scan_budget
+.venv/bin/python -m pytest backend/tests/unit/test_production_reports.py
+pnpm --dir frontend test tests/components/reports/period.spec.ts
+pnpm --dir frontend run typecheck:tests
 ```
 
-涉及真实数据库的测试需要本机回环地址的隔离服务。PostgreSQL 使用 `TEST_POSTGRES_PORT` 和可选的 `TEST_POSTGRES_PASSWORD`，MySQL 使用 `TEST_MYSQL_PORT`。夹具缺少配置或连不上库时直接报错。隔离库与测试账号见源码仓库的 `backend/tests/postgres_fixtures.py` 和 `scripts/test.compose.yaml`。部署包不含测试环境。
+涉及真实数据库的测试需要本机回环地址的隔离服务。PostgreSQL 使用 `TEST_POSTGRES_PORT` 和可选的 `TEST_POSTGRES_PASSWORD`，MySQL 使用 `TEST_MYSQL_PORT`。夹具缺少配置或连不上库时直接报错。隔离库与测试账号见源码仓库的 `backend/tests/site.py`、`backend/tests/welding_source.py` 和 `scripts/test.compose.yaml`。部署包不含测试环境。
 
-```bash
-# frontend/：单个前端用例
-pnpm test tests/components/operations/operations-browser.spec.ts -t 'incident log links'
-
-# frontend/：类型检查
-pnpm run typecheck
-pnpm run typecheck:tests
-
-# frontend/：正式构建，包含完整前端测试
-pnpm run build
-```
-
-`pnpm run build` 依次执行类型检查、前端测试、ECharts 资源同步和 Vite 打包，失败即停止。Frontend CI 运行 ESLint、类型检查、Vitest 覆盖率和打包，并用同一隔离脚本运行 Chromium 浏览器回归。Backend Tests 在隔离 PostgreSQL 18 和 MySQL 8.4 上运行完整后端测试。事务、租约、并发等用例及断言应保留。若将耗时压力测试分层，须保留独立的自动化检查。API contracts CI 另检查隔离 PostgreSQL 响应契约和生成类型漂移，执行要求见[契约检查](../design/API契约与迁移约定.md#契约检查)。
-
-修改接口模型后按 [API 契约说明](../design/API契约与迁移约定.md#生成类型) 更新生成类型并验证受影响的响应及调用。
-
-API contracts CI 对整个 `backend/app` 运行 Pyright，统一使用 `basic` 检查参数、返回值和可空类型。
+`pnpm --dir frontend run build` 包含类型检查、前端测试、ECharts 资源同步和 Vite 打包。Frontend CI 另跑 ESLint、覆盖率和 Chromium 回归。Backend Tests 使用隔离 PostgreSQL 18 和 MySQL 8.4。契约、生成类型与后端静态检查见[契约检查](../design/API契约与迁移约定.md#契约检查)。
 
 ### 测试分层
 
@@ -162,7 +175,7 @@ pnpm --dir frontend exec playwright install chromium
 
 脚本为每次运行启动独立的 PostgreSQL 与 MySQL 容器，动态分配本机端口，退出时清理测试容器与专属卷。`backend` 参数只跑后端，`e2e` 参数只跑浏览器回归及其类型检查。浏览器用例连接隔离的 PostgreSQL 状态库和 MySQL 焊接数据源。使用其他已同步的 Python 环境时可传绝对路径 `TEST_PYTHON`。覆盖率只收集和上传，测试失败仍返回非零退出码。后端报告在 `tmp/test-results/`，前端覆盖率在 `frontend/coverage/`，浏览器失败跟踪在 `frontend/test-results/`。
 
-后端使用 `pytest-xdist` 并行。Backend Tests 将完整后端套件分为四组，在独立 runner 和数据库中运行。`backend` 合并检查汇总各组的 JUnit 和覆盖率，要求关键集成用例执行且零跳过。复现单组可运行 `scripts/test_local.sh backend --test-shard 1/4`。
+Backend Tests 在一个任务中运行后端回归，`pytest-xdist` 最多使用 4 个进程。每个站点使用独立的 PostgreSQL 库，焊接测试另建只读账号及隔离的 MySQL 源库。CI 检查 JUnit 报告，关键集成模块缺失、测试跳过、失败或出错均会阻止通过。
 
 ## 依赖维护
 

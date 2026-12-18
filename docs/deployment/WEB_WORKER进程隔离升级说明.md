@@ -2,17 +2,11 @@
 
 仅支持同一主机的本地文件卷。Docker 使用一个应用容器运行 Web 和 Worker 两个应用进程，PostgreSQL 使用独立容器。麒麟原生部署由一个系统服务通过同一个管理入口启动两个应用进程。
 
-| 角色 | 入口 | 职责 |
-| --- | --- | --- |
-| Web | `app.main:app --factory`，Uvicorn workers=1 | HTTP、鉴权、查询、任务提交及下载和派发恢复 |
-| Worker | `python -m app.worker` | Scheduler 负责周期入队，Consumer 执行后台任务和报表，Automation 负责计划、补偿与 SMTP |
-| PostgreSQL | PostgreSQL 18.6 | 状态库、任务队列、所有权、租约与心跳 |
-
-Worker 无监听端口。Worker 先获取 `scheduler`、`worker:consumer` 和 `automation` 三个租约，再启动各自的后台循环。自动化计划创建并关联 `report_jobs`，Consumer 完成回调与 Automation 补偿通过原 outbox 唯一约束衔接。SMTP 结果未知时保留 `unknown`，等待人工核查。
+应用入口为 `app.main:app --factory`（单个 Uvicorn worker）和 `python -m app.worker`。Worker 无监听端口，取得 `scheduler`、`worker:consumer` 和 `automation` 三个租约后启动各自循环。[角色职责](../project/architecture.md#后台角色队列与恢复)说明各进程处理哪些任务。
 
 ## 升级门槛与顺序
 
-从 017 或 018 升级时，停止旧版的全部应用角色，确认租约释放或到期后，按[停机升级至 019](../../README-DOCKER.md#停机升级至-019)备份、迁移并核验。已有 019 的普通更新只检查就绪状态。
+先按[现场状态](../../README-DOCKER.md#首先选择现场状态)确定安装、迁移或更新路径。旧版还需核对租约协议。
 
 从按容器或实例命名租约的版本升级时，先停止全部旧应用进程并停用旧系统服务的自动重启。等待租约释放或 30 秒到期，再按[已有 PostgreSQL 更新](OFFLINE_DOCKER部署说明.md#已有postgresql更新)启动新版。新版发现仍有效的旧 Consumer 租约时会拒绝启动。升级前备份同一时点的 PostgreSQL、配置和报表文件，沿用原命名卷。
 
@@ -34,7 +28,7 @@ docker compose logs --tail 100 app
 
 ## 所有权、恢复与停机
 
-三个后台角色均沿用30秒租约/5秒心跳，Consumer 使用固定的 `worker:consumer` 租约进入 `execution_scope`。事务进入和提交用PG数据库时钟及租约共享锁校验；过期owner不能续约或提交。后台任务原子SKIP LOCKED领取，完成同时核对running、owner、claim_token及attempts代际；同产线同类普通任务部分唯一索引保留，不同产线可并行。领取量受本进程可用执行槽限制，没有预取大批任务。
+三个后台角色的租约为 30 秒，心跳间隔 5 秒。Consumer 按可用执行槽领取任务，同产线同类普通任务受唯一索引限制，不同产线可并行。事务如何拒绝失效持有者的提交见[并发与租约](../project/architecture.md#并发与租约)。
 
 Consumer启动及每5秒恢复只选择没有有效owner租约的运行任务。先锁候选行，对owner租约取不等待共享锁；续约/接管未提交的owner跳过，其余失效owner继续恢复，再以新语句快照复核并条件更新；并发领取、续约和恢复保留有效 owner 的任务。报表状态与文件元数据验证execution_owner；失败状态写入短暂失败时只重试该写入，不重跑报表或提前发失败回调，能耗保留claim_token与owner，初始化依赖既有唯一约束幂等。来源切换不改历史任务ID；告警/能耗等新任务都带来源指纹，缺失/不匹配被blocked，当前有效来源由正常调度/刷新提交新轮次；blocked不占活动容量，已确认来源的同键计划可重新入队，缺指纹旧键继续隔离。快照复用任务ID时，每次领取生成新token，旧轮次完成不能覆盖新轮次。
 
@@ -57,9 +51,22 @@ docker compose exec app python -m app.automation_worker --health
 
 ## 容量与连接预算
 
-Consumer 保留 4 个普通任务槽、10 个分析槽和 1 个报表线程。SQL、模型和 PDF 沿用各自的共享限额。Web 和 Worker 各有一个默认上限为 4 的 PostgreSQL 连接池，应用合计上限为 8，另为探针和维护操作预留连接。生产 SQL、模型、SMTP 和 PDF 等外部等待位于状态库事务外。
+Web 和 Worker 默认各使用 0 到 4 个 PostgreSQL 连接。Worker 内的三个角色共用连接池。除应用的 8 个连接外，还要为探针和维护操作预留连接。
 
-验证与容量观测见[并发与队列容量验证](PostgreSQL并发与队列容量验证.md)。快照活动上限 64 与后台队列 pending 阈值 256 沿用现有值。
+| 上限 | 计入范围 | 达到上限后的行为 |
+| --- | --- | --- |
+| 64 个活动快照刷新任务 | 所有处于 `pending`、`running` 或 `deferred` 的 `report_snapshot_refresh` 任务 | 拒绝新申请，不写入任务。页面可重试，Scheduler 保留到期状态 |
+| 256 个待执行任务 | 所有处于 `pending` 的后台任务 | 新接受的任务以 `deferred` 状态保存。系统根据 `next_attempt` 和空位重新准入 |
+
+两个限制同时生效。能耗补录使用独立队列。保留期限到期不会删除未完成任务。
+
+### 排查任务积压
+
+1. 检查 Consumer 是否就绪，查看[可用执行槽](配置参考.md#consumer-容量)。
+2. 核对最早任务的等待时间、执行耗时、重试和去重情况。按[刷新规则](../project/multi-line-report-data.md#后台刷新与前端)检查提交频率和查询范围。
+3. 检查外部数据库延迟、[共享资源限制](配置参考.md#sql-与-http-资源容量)、PostgreSQL 连接占用和锁等待。
+
+隔离环境可验证超限拒绝、释放名额后的重新准入和失效持有者无法提交。生产容量需根据现场峰值、排队时间和拒绝率评估。
 
 ## 回退
 

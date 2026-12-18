@@ -1,8 +1,34 @@
-# PDM 增量对接接口
+# PDM 文件清单与加工状态接口
 
 ## 概述
 
-[首次导入清单](PDM对接接口.md)后，通过文件接口批量新增或换版。查询加工状态时传完整派发文件名。以下示例使用占位域名，调用时替换为实际服务地址。
+系统首次从 PDM SQL Server 导入文件清单。清单发布后，使用[文件接口](#2-新增文件与更新版本)批量新增文件或更新版本。使用[加工状态接口](#1-查询文件加工状态)按完整派发文件名查询结果。调用示例中的域名需替换为实际服务地址。
+
+### 首次导入清单
+
+启用 PDM SQL Server 且 PostgreSQL 尚无生效清单时，Web 在 Scheduler、Consumer 和 Automation 就绪后启动后台导入。导入期间，文件派发继续查询 PDM SQL Server。
+
+| 数据 | 来源表 |
+| --- | --- |
+| 项目、船号、状态 | `dbo.BasicConfig_ProjectInfo` |
+| 项目目录、父级、分类、排序 | `dbo.PDM_NCDocumentCatalog` |
+| 文件名、目录、当前版本 | `dbo.PDM_DesignDocumentInfo` |
+| 版本显示值 | `dbo.JDDR_PDM_NCDocumentVersion_Data` |
+| 当前版本的 FO 相对路径和物理文件信息 | `dbo.PDM_DocumentFileInfo` |
+
+导入要求文件具有文档名、当前版本 ID 和 FO 路径记录。物理文件按文档 ID 和版本 ID 匹配。同一版本有多条记录时，按 `VersionNo` 降序、`FilePath` 升序、`ID` 升序排序，取第一条。
+
+路径格式异常的文件仍保留清单记录，不影响其他文件导入。系统只保存目录、版本和文件元数据，派发时才从 FO 获取文件内容。
+
+### 检查导入结果
+
+系统逐行写入文件清单，在同一事务中发布项目、目录和文件。通过[应用日志](../deployment/配置参考.md#应用日志与巡检)确认导入状态。
+
+| 日志事件 | 结果 |
+| --- | --- |
+| `PDM_CATALOG_IMPORT_STARTED` | 导入开始，派发仍使用原数据源 |
+| `PDM_CATALOG_IMPORT_COMPLETED` | 清单已发布，新请求使用 PostgreSQL。后续启动复用该清单 |
+| `PDM_CATALOG_IMPORT_FAILED` | 导入失败。若导入期间配置修订号变化，事务回滚，后续 Web 启动时可再次尝试 |
 
 ## 1. 查询文件加工状态
 

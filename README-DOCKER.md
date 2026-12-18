@@ -1,59 +1,117 @@
 # Docker 部署与更新
 
-项目根目录的 `compose.yaml` 启动 `app` 与 `postgres` 两个常驻服务。`app` 内运行 Web 和 Worker，调度、消费和自动化共用 Worker。保留原 data/reports/logs 命名卷。使用 Docker Engine 与 Compose v2，首次源码构建需要联网。
+使用 Docker Engine 和 Compose v2 在同一台主机上运行 `app` 与 `postgres`。`app` 容器包含 Web 和 Worker 两个进程。首次从源码构建需要联网。离线环境先[准备配套镜像](#离线部署)。
 
 ## 首先选择现场状态
 
-| 现场 | 唯一适用流程 |
-| --- | --- |
-| 全新空库、无旧业务值和状态 | 以下“全新安装”：显式停机安装 019，随后初始化并核验一份配置 |
-| 有历史状态、精确 016 | “迁移已有 016”：必须基于旧运行实例取证，不能使用新装清单 |
-| 精确 017 或 018 且配置已核验 | [停机升级至 019](#停机升级至-019)，升级前先处理待生成任务 |
-| 已是精确 019 且配置已核验 | “更新已有部署”：普通账号只读核验，绝不执行迁移或初始化 |
+在更改数据库或停止旧实例前，先确定当前数据库结构版本和业务配置的核验状态。
 
-缺失配置、待核验、权限不符、结构漂移或无法判断现场状态时停止。不要通过删除卷、覆盖密码或修改版本记录绕过。当前程序不会在启动时创建表、导入旧文件或默认进入演示模式。
+| 当前状态 | 操作 |
+| --- | --- |
+| 空库，无历史配置或运行数据 | [全新安装](#全新安装) |
+| 016，有历史数据 | [迁移已有 016](#迁移已有-016)。先保留旧实例的运行证据 |
+| 017 或 018，配置已核验 | [停机升级至 019](#停机升级至-019) |
+| 019，配置已核验 | [更新已有部署](#更新已有部署)。只检查就绪状态 |
+
+> [!WARNING]
+> 如果无法确认版本、权限或配置状态，或实际结构与版本不符，请停止操作。不要删除卷、覆盖密码或修改迁移记录。旧 SQLite 部署需先用对应历史版本的工具完成迁移。
 
 ## 全新安装
 
-在项目根目录操作。仅全新现场在当前操作用户控制的项目目录创建部署文件（独占创建，已有文件或符号链接均会失败，不覆盖）：
+仅对全新空库执行以下步骤。所有命令都在项目根目录的同一个 Bash 会话中运行。任一步失败时先排查原因，再继续操作。
+
+### 1. 准备部署配置
+
+在当前用户控制的项目目录创建 `.env`。命令遇到已有文件或符号链接时退出，不会覆盖原文件。
 
 ```bash
 (umask 077; python3 -c 'from pathlib import Path; f=Path(".env").open("xb"); f.write(Path("docs/deployment/deployment.example").read_bytes()); f.close()')
 ```
 
-设置真实连接和三个互不相同的强密码；原生部署把 PG 主机改为实际地址。根 `.env.example` 是旧版演示输入，不是当前新装模板。通过 HTTPS 反向代理提供服务，按实际公开来源核对 CORS 和安全 Cookie。默认 Docker 只监听回环地址 8088。
+编辑 `.env`，填写实际连接参数，为数据库管理员、维护账号和应用账号分别设置不同的强密码。新装模板是 `docs/deployment/deployment.example`，不要使用旧演示模板 `.env.example`。
 
-另行准备当前操作用户拥有的两个普通文件，权限 0600，存于发布目录以外的受控目录（0700）：`business.json` 为现场确认的完整业务配置清单，结构、显式开关和空值见 [业务配置维护](docs/deployment/业务配置迁移维护.md)；`app-password` 是普通角色的实际密码，没有结尾换行。两者都不得写入镜像、程序包、命令行参数或日志。以下命令在 Bash 下运行，`PRIVATE_DIR` 须设为该目录的绝对路径。
+应用默认只监听宿主机回环地址的 `8088` 端口。通过 HTTPS 反向代理提供服务时，按对外地址配置 CORS 和安全 Cookie。
+
+### 2. 准备初始化文件
+
+将 `PRIVATE_DIR` 设为发布目录之外的受控目录绝对路径。目录权限设为 `0700`。以下文件须由当前用户拥有，权限为 `0600`，不能是符号链接。
+
+| 文件 | 内容 |
+| --- | --- |
+| `business.json` | [完整业务配置清单](docs/deployment/业务配置迁移维护.md#全新空库) |
+| `app-password` | `cutting_app` 的实际密码，末尾不加换行 |
+
+仅为这两个文件使用 SELinux 私有标签。启用用户命名空间时，确认容器内实际 UID 与文件属主一致，不要放宽文件权限。不要将文件内容写入程序包、镜像、命令行或日志。
+
+### 3. 启动 PostgreSQL
+
+根据网络环境选择一组命令。此时只启动数据库。
+
+**在线构建**
 
 ```bash
-# 在线二选一：源码构建。此阶段仅启动 PostgreSQL，不启动应用。
 dc=(docker compose)
 "${dc[@]}" build app
 "${dc[@]}" up -d --wait postgres
-
-# 离线替代上述三行：导入匹配镜像后，仅使用离线 Compose
-# dc=(docker compose -f compose.yaml -f compose.offline.yaml)
-# bash scripts/linux/start_offline_docker.sh --check-image
-# "${dc[@]}" up -d --no-build --pull never --wait postgres
 ```
 
-确认处于批准的维护窗口，所有应用角色及自动拉起均已停止。以下两个命令都必须成功；仅在清单明确为演示配置且现场要求演示时，给第二条命令附加 `--demo`。
+**离线安装**
+
+导入[配套镜像](docs/deployment/OFFLINE_DOCKER部署说明.md#全新安装)后运行以下命令。
+
+```bash
+dc=(docker compose -f compose.yaml -f compose.offline.yaml)
+bash scripts/linux/start_offline_docker.sh --check-image
+"${dc[@]}" up -d --no-build --pull never --wait postgres
+```
+
+### 4. 安装数据库结构并初始化业务配置
+
+> [!IMPORTANT]
+> 确认已进入获准的维护窗口，所有应用进程及自动重启机制均已停止。已有业务数据的数据库禁止执行 `config-init`。
+
+使用维护账号安装 019。
 
 ```bash
 "${dc[@]}" run --rm --no-deps -T migrate python scripts/manage_postgres.py schema --include-business-configuration --confirm-stopped
+```
+
+确认上一步成功后导入业务配置。仅当现场要求演示且清单明确为演示模式时，才在命令末尾追加 `--demo`。
+
+```bash
 "${dc[@]}" run --rm --no-deps -T --user "$(id -u):$(id -g)" \
   -v "${PRIVATE_DIR:?}/business.json:/run/cutting-business.json:ro,Z" \
   -v "${PRIVATE_DIR:?}/app-password:/run/cutting-app-password:ro,Z" \
   migrate python scripts/manage_postgres.py config-init \
   --configuration /run/cutting-business.json --app-password-file /run/cutting-app-password
+```
+
+### 5. 验证配置并启动应用
+
+用普通运行账号检查数据库版本、权限和配置。
+
+```bash
 "${dc[@]}" run --rm --no-deps -T app python scripts/manage_postgres.py readiness
 ```
 
-挂载前确认两个文件已存在、不是符号链接；仅对这两个专用输入应用 SELinux 私有标签。若使用用户命名空间，容器内实际 UID 必须等于所见文件属主，不能以放宽权限代替。最后在线运行 `bash scripts/linux/start_docker.sh`，离线运行 `bash scripts/linux/start_offline_docker.sh`。两者均在启动前再次用普通角色执行 readiness；成功才重建应用。首次打开页面创建本地管理员。
+命令成功时返回 `schema` 和 `revision`。例如，配置修订号为 1 的新库会返回以下结果。
+
+```json
+{"schema": "019_report_sources", "revision": 1}
+```
+
+确认 `schema` 为 `019_report_sources`，再按部署方式选择一个启动脚本。脚本再次检查就绪状态，通过后才重建应用。
+
+| 部署方式 | 命令 |
+| --- | --- |
+| 在线 | `bash scripts/linux/start_docker.sh` |
+| 离线 | `bash scripts/linux/start_offline_docker.sh` |
+
+启动后[检查运行状态](#健康检查与运行依赖)，再[创建首个本地管理员](README.md#登录系统)。
 
 ## 迁移已有 016
 
-保持旧实例运行并冻结配置保存，按[旧实例封存与迁移](docs/deployment/业务配置迁移维护.md#迁移已有-016)依次完成捕获、预检、停机备份和迁移。没有可信交接或现场状态不一致时停止。不可向应用容器开放 Docker 套接字、宿主 PID 命名空间或整个私有目录。
+保持旧实例运行，冻结配置保存。按[迁移 016 业务配置](docs/deployment/业务配置迁移维护.md#迁移已有-016)完成取证、预检、停机备份和迁移。禁止向应用容器开放 Docker 套接字、宿主 PID 命名空间或整个私有目录。
 
 迁移后以普通账号执行 `readiness`，确认精确 019、权限和已核验配置后再启动。遇到阻断时保留证据和备份，按[待核验恢复](docs/deployment/业务配置迁移维护.md#待核验记录恢复)或[回退方案](docs/deployment/业务配置迁移维护.md#回退到-016)处理，保留新增业务数据。
 
@@ -63,48 +121,66 @@ dc=(docker compose)
 
 历史告警报告仅在所有原事件都能追溯到同一来源时自动归属。无法归属的报告保留在库中，不对任何设备开放。
 
-**仅从 017 或更早版本升级时，018 会永久删除 `app_state.system_incidents` 和 `app_state.operations_samples` 及其全部记录。** 保留原业务配置、设备告警、数据库端口监控、邮件和进程租约。普通启动及更新脚本不会代为迁移。
+> [!WARNING]
+> 从 017 或更早版本升级时，018 会永久删除 `app_state.system_incidents` 和 `app_state.operations_samples` 的全部记录。业务配置、设备告警、数据库端口监控、邮件和租约保留。
 
-1. 在旧部署目录用原版 `readiness` 确认已核验的 017 或 018。在新程序目录准备与原项目相同的 PG 目标、凭据和命名卷。在线执行 `dc=(docker compose)` 和 `"${dc[@]}" build app`。离线使用 `dc=(docker compose -f compose.yaml -f compose.offline.yaml)` 和 `bash scripts/linux/start_offline_docker.sh --check-image`。
-2. 在旧部署目录停止全部应用进程和自动重启，保留 PostgreSQL 运行。按[备份与回退](docs/deployment/PostgreSQL状态库迁移.md#备份与回退)保存同一时点的数据库、文件卷、旧程序及部署配置。确认备份可恢复，等待旧连接和租约释放。
-3. 在新程序目录依次执行以下命令。先核对 `status` 末项是 `017_business_configuration` 或 `018_remove_system_operations`，再执行停机迁移。任一步失败都应停止，不要对现有库执行 `config-init`。
+### 准备升级
+
+1. 在旧部署目录运行原版 `readiness`。确认结构为 017 或 018，配置已核验。记录当前 `revision`。
+2. 在新目录沿用原 Compose 项目名、数据库、凭据和命名卷。在线环境运行 `dc=(docker compose)` 和 `"${dc[@]}" build app`。离线环境运行 `dc=(docker compose -f compose.yaml -f compose.offline.yaml)` 和 `bash scripts/linux/start_offline_docker.sh --check-image`。
+3. 停止旧应用和自动重启机制，保持 PostgreSQL 运行。等待旧连接和租约释放。
+4. [备份数据库、卷、旧程序及部署文件](docs/deployment/PostgreSQL状态库迁移.md#备份与回退)。确认同一时点的备份可以恢复。
+
+### 检查并迁移数据库
+
+在新程序目录使用准备升级时的 Bash 会话检查结构。
 
 ```bash
 "${dc[@]}" run --rm --no-deps -T migrate python scripts/manage_postgres.py status
+```
+
+只有 `postgres_versions` 末项为 `017_business_configuration` 或 `018_remove_system_operations` 时，才执行以下命令。
+
+```bash
 "${dc[@]}" run --rm --no-deps -T migrate python scripts/manage_postgres.py schema --include-business-configuration --confirm-stopped
+```
+
+确认迁移成功后检查就绪状态。不要运行 `config-init`。
+
+```bash
 "${dc[@]}" run --rm --no-deps -T app python scripts/manage_postgres.py readiness
 ```
 
-确认返回 `019_report_sources` 且配置修订号未变，再运行在线或离线启动脚本。回退至 017 或 018 必须恢复迁移前同一批数据库和文件备份，不能用旧程序直接启动 019。
+确认 `schema` 为 `019_report_sources` 且 `revision` 与升级前一致，再运行[对应启动脚本](#5-验证配置并启动应用)。回退到 017 或 018 时，恢复同一批数据库和文件备份。旧程序不能直接使用 019。
 
 ## 更新已有部署
 
-仅适用于已核验 019。保留原 Compose 项目名、相同 PG 目标、卷与受保护的现场部署文件，核实近期可恢复备份。在线从新程序目录执行：
+仅适用于已核验的 019。保留原 Compose 项目名、数据库地址、命名卷和现场部署文件。确认有可恢复的备份。离线环境使用[离线更新脚本](docs/deployment/OFFLINE_DOCKER部署说明.md#已有postgresql更新)。
+
+在线环境从新程序目录启动更新。更新期间不要并行修改镜像标签、部署参数或卷。
 
 ```bash
 bash scripts/linux/start_docker.sh
-docker compose ps
-docker compose logs --tail 100 app
 ```
 
-脚本构建候选镜像，在旧应用仍工作时用候选镜像中的 `cutting_app` 运行只读 `readiness`，通过才重建应用。操作期间不要并行变更镜像标签、部署参数或卷。离线使用[带停机备份的更新脚本](docs/deployment/OFFLINE_DOCKER部署说明.md#已有postgresql更新)。普通更新不运行 `schema` 或 `config-init`，结构检查 `status` 不能替代 `readiness`。现场 PG 密码不会因修改部署文件而自动轮换。
+脚本在旧应用运行期间构建候选镜像，并以 `cutting_app` 执行只读 `readiness`。检查通过才重建应用。`status` 只检查结构，不能替代 `readiness`。普通更新不执行 `schema` 或 `config-init`。
 
-当前业务配置来自 PG，不读取 `data/settings.env`；部署参数的进程环境优先于项目根文件。通过健康接口和[应用日志](docs/deployment/配置参考.md#应用日志与巡检)检查运行状态。热更新和重启要求见[配置参考](docs/deployment/配置参考.md#来源优先级与生效规则)。不要用 `down -v`。若需要真实麒麟、外部设备或生产凭据验收，须另在现场验证；本流程不是现场验收证明。
+部署文件的修改不会自动轮换数据库密码。重启和热加载规则见[配置参考](docs/deployment/配置参考.md#来源优先级与生效规则)。
 
 ## 离线部署
 
-在可联网机器上准备与目标服务器架构匹配的镜像。以下为 AMD64 示例：
+在联网机器上为目标架构构建并导出应用镜像。以下命令适用于 AMD64。
 
 ```bash
 docker buildx build --platform linux/amd64 -t cutting-report:local --load .
 docker save -o cutting-report-image-amd64.tar cutting-report:local
 ```
 
-将镜像与程序包带入内网。导入镜像后，按 [麒麟离线 Docker 部署](docs/deployment/OFFLINE_DOCKER部署说明.md) 使用 `compose.offline.yaml` 和 Linux 启动脚本；该方式挂载当前程序文件，普通功能更新不必重新导入运行环境镜像。Python 依赖统一在构建阶段通过固定版本 uv 执行 `uv sync --locked --no-dev --extra sqlserver --no-build` 安装。运行镜像必须包含与源码包相同的 `pyproject.toml`、`uv.lock`、`.python-version` 指纹；启动脚本会预检，镜像入口也会检查。上述文件变化或旧镜像没有新格式指纹时，必须重建并重新导入配套镜像；不会静默复用旧依赖。
+将应用镜像、匹配的 PostgreSQL 镜像和程序包带入内网。根据[离线部署说明](docs/deployment/OFFLINE_DOCKER部署说明.md)核对架构及依赖指纹，再导入镜像。
 
 ## 健康检查与运行依赖
 
-`app` 的容器健康探针要求 Web、PostgreSQL 和后台角色全部就绪。HTTP 健康接口仍用 `background_ready` 单独表示后台状态。Web 或 Worker 意外退出时，应用退出，由 Docker 重启整个应用容器：
+在项目根目录检查容器状态、最近的应用日志和进程探针。
 
 ```bash
 docker compose ps
@@ -112,10 +188,12 @@ docker compose logs --tail 100 app
 docker compose exec app python -m app.docker_runtime --health
 ```
 
-容器 healthy 不代表生产 SQL、HR、PDM、能管、模型或 SMTP 已联调成功，需核对容器到内网服务的连通性。不要分享 `.env` 或 `docker compose config` 的完整输出。
+`app` 显示 `healthy` 且探针成功时，Web、PostgreSQL 和后台角色均已就绪。HTTP 接口将后台状态单独放在 `data.background_ready` 中。见[健康响应示例](README.md#检查运行状态)。
+
+Web 或 Worker 意外退出时，Docker 会重启整个应用容器。排查故障时不要分享 `.env` 或 `docker compose config` 的完整输出。
 
 镜像已包含 ODBC Driver 18、Playwright Chromium 和中文字体，HTML/PDF 保存在 reports 卷；文件下载实体保存在 data 卷。凭据、设备仪表映射、采样规则和数据保留统一见 [配置参考](docs/deployment/配置参考.md)，页面操作与接口见 [功能与接口参考](docs/project/功能与接口参考.md)。
 
-当前版本不再支持SQLite升级/导入；旧部署须先用历史版本工具完成迁移，不能按全新安装覆盖原数据。状态库现在是必需服务，保留 postgres_data 卷且不发布5432端口；运行账号为 cutting_app，独立 migrate 服务使用 cutting_migrator。不要执行 down -v 或把演练数据误当作最终数据。
+保留 `postgres_data` 和 `data`、`reports`、`logs` 命名卷。不要运行 `docker compose down -v`。PostgreSQL 默认不向宿主机发布 `5432` 端口。
 
 后台角色探针、原生部署、容量预算和旧协议迁移见[后台部署说明](docs/deployment/WEB_WORKER进程隔离升级说明.md)。
