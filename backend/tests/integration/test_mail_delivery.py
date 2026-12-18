@@ -1,0 +1,120 @@
+import pytest
+
+from app.modules.automation.delivery_repository import DeliveryRepository
+from app.modules.automation.repository import AutomationRepository
+from app.modules.reports.repository import MetadataRepository
+from tests.site import Site
+
+NOW = "2026-10-09T08:00:00+08:00"
+LATER = "2026-10-09T08:10:00+08:00"
+DAY = "2026-10-08"
+RECIPIENTS = ["accepted@example.org", "busy@example.org", "invalid@example.org"]
+
+
+@pytest.fixture
+def outbox(site: Site) -> DeliveryRepository:
+    schedules = AutomationRepository(site.db)
+    schedule = schedules.create_schedule(
+        dict(
+            name="早班日报",
+            report_type="workshop",
+            frequency="daily",
+            run_time="08:00",
+            report_period="yesterday",
+            recipients=RECIPIENTS,
+            subject_template="日报",
+            chart_type="bar",
+            attach_report=True,
+            max_attempts=3,
+            enabled=True,
+            next_run_at=NOW,
+            device_id="Cutter01",
+        ),
+        user=site.account("scheduler", "admin"),
+        now=NOW,
+    )
+    run = schedules.reserve_run(
+        schedule,
+        scheduled_for=NOW,
+        report_date=DAY,
+        trigger_type="scheduled",
+        now=NOW,
+        next_run_at="2026-10-10T08:00:00+08:00",
+    )
+    reports = MetadataRepository(site.db, device_id="Cutter01")
+    reports.create_job(
+        report_id="daily",
+        report_date=DAY,
+        project_code=None,
+        ship_no=None,
+        request_id="request",
+        created_at=NOW,
+    )
+    schedules.attach_report(run["run_id"], "daily", now=NOW)
+    reports.save_report(
+        report_id="daily",
+        filename="daily.pdf",
+        relative_path="daily.pdf",
+        file_size=128,
+        sha256="a" * 64,
+        task_count=3,
+        generated_at=NOW,
+        system_version="1",
+    )
+    schedules.deliveries.enqueue_delivery("daily", subject="日报", now=NOW)
+    return schedules.deliveries
+
+
+def test_only_temporary_refusals_retry_with_original_message_id(outbox: DeliveryRepository) -> None:
+    first = outbox.claim_delivery(NOW)
+    refused = {"busy@example.org": (450, b"busy"), "invalid@example.org": (550, b"no mailbox")}
+    outbox.mark_delivery_refused(
+        first, refused, message_id=first["message_id"], next_attempt_at=LATER, now=NOW
+    )
+    assert outbox.claim_delivery(NOW) is None
+    retry = outbox.claim_delivery(LATER)
+    assert retry["recipients"] == ["busy@example.org"]
+    assert retry["message_id"] == first["message_id"]
+    outbox.mark_delivery_sent(retry, message_id=retry["message_id"], now=LATER)
+    saved = outbox.delivery_for_report("daily")
+    assert saved["recipient_results"] == {
+        "accepted@example.org": {"status": "accepted"},
+        "busy@example.org": {"status": "accepted"},
+        "invalid@example.org": {"status": "refused", "code": 550},
+    }
+    assert outbox.claim_delivery(LATER) is None
+
+
+def test_unknown_acceptance_requires_per_recipient_evidence_before_manual_retry(
+    site: Site,
+    outbox: DeliveryRepository,
+) -> None:
+    attempt = outbox.claim_delivery(NOW)
+    outbox.mark_delivery_unknown(attempt, now=NOW)
+    key = attempt["delivery_id"]
+    assert outbox.claim_delivery(LATER) is None
+    assert not outbox.retry_delivery(key, now=LATER)
+    reviewer = site.account("reviewer", "admin")
+    decisions = [
+        dict(recipient=address, outcome="accepted" if index < 2 else "not_accepted")
+        for index, address in enumerate(RECIPIENTS)
+    ]
+
+    def resolve(outcomes: list[dict]) -> bool:
+        return outbox.resolve_unknown_delivery(
+            key,
+            message_id=attempt["message_id"],
+            outcomes=outcomes,
+            evidence_note="核对服务器日志 108",
+            user=reviewer,
+            now=LATER,
+        )
+
+    with pytest.raises(ValueError):
+        resolve(decisions[:-1])
+    assert outbox.delivery_state(key) == "unknown"
+    assert resolve(decisions)
+    assert len(outbox.delivery_resolutions(key)) == 1
+    assert outbox.claim_delivery(LATER) is None
+    assert outbox.retry_delivery(key, now=LATER)
+    assert outbox.claim_delivery(LATER)["recipients"] == ["invalid@example.org"]

@@ -10,17 +10,12 @@ permissions:
   contents: read
 
 jobs:
-  backend-shard:
+  backend:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4]
     env:
       UV_PROJECT_ENVIRONMENT: ${{ github.workspace }}/.venv
       UV_PYTHON_DOWNLOADS: never
-      COVERAGE_FILE: ${{ github.workspace }}/tmp/test-results/coverage.${{ matrix.shard }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
@@ -36,82 +31,21 @@ jobs:
         run: |
           .venv/bin/python -m playwright install --with-deps chromium
           sudo apt-get install -y --no-install-recommends fonts-noto-cjk
-      - name: Run backend regression shard
-        run: scripts/test_local.sh backend --test-shard '${{ matrix.shard }}/4'
-      - name: Upload backend shard results
-        if: ${{ always() }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: backend-shard-${{ matrix.shard }}
-          path: |
-            tmp/test-results/backend.xml
-            tmp/test-results/coverage.${{ matrix.shard }}
-
-  backend:
-    needs: backend-shard
-    if: ${{ always() }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-python@v6
-        with:
-          python-version-file: backend/.python-version
-      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
-        with:
-          version: '0.13.6'
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: backend-shard-*
-          path: tmp/backend-shards
-      - name: Summarize results and verify database integration tests ran
-        env:
-          SHARD_RESULT: ${{ needs.backend-shard.result }}
+      - name: Run backend regressions on isolated PostgreSQL and MySQL
+        run: scripts/test_local.sh backend
+      - name: Require database, PDF and recovery tests without skips
         run: |
           python - <<'PY'
-          import os
-          from pathlib import Path
           import xml.etree.ElementTree as ET
 
-          paths = sorted(Path('tmp/backend-shards').glob('backend-shard-*/backend.xml'))
-          assert len(paths) == 4, f'Expected four backend JUnit reports, found {len(paths)}'
-          suites = [ET.parse(path).getroot().find('testsuite') for path in paths]
-          assert all(suite is not None and suite.findall('testcase') for suite in suites), 'Empty test shard'
-          cases = [case for suite in suites for case in suite.findall('testcase')]
-          identities = {(case.attrib['classname'], case.attrib['name']) for case in cases}
-          assert len(identities) == len(cases), 'Tests executed in multiple shards'
-          counts = {key: sum(int(suite.attrib[key]) for suite in suites)
-                    for key in ('failures', 'errors', 'skipped')}
-          duration = max(float(suite.attrib['time']) for suite in suites)
-          attrs = {'name': 'pytest', 'tests': str(len(cases)), 'time': str(duration),
-                   **{key: str(value) for key, value in counts.items()}}
-          root = ET.Element('testsuites')
-          ET.SubElement(root, 'testsuite', attrs).extend(cases)
-          output = Path('tmp/test-results/backend.xml')
-          output.parent.mkdir(parents=True, exist_ok=True)
-          ET.ElementTree(root).write(output, encoding='utf-8', xml_declaration=True)
-          print(f'Backend Tests: collected={len(cases)}, passed={len(cases) - sum(counts.values())}, '
-                f'failures={counts["failures"]}, errors={counts["errors"]}, skipped={counts["skipped"]}, '
-                f'longest_shard={duration:.3f}s')
-          for module in ('test_postgres_migration', 'test_postgres_state_transactions',
-                         'test_postgres_worker_lifecycle', 'test_unit_of_work',
-                         'test_consumer_leases_and_recovery', 'test_consumer_rollout_and_capacity',
-                         'test_postgres_consumer_workloads', 'test_postgres_consumer_recovery',
-                         'test_welding_mysql_production', 'test_welding_mysql_source_contract'):
-              selected = [case for case in cases if case.attrib['classname'].split('.')[-1] == module]
-              assert selected, f'{module} was not collected'
-              assert all(case.find('skipped') is None for case in selected), f'{module} contains skipped integration tests'
-          assert not any(counts.values()), 'Backend regression must complete without failures or skips'
-          assert os.environ['SHARD_RESULT'] == 'success', 'A backend shard failed'
+          cases = ET.parse('tmp/test-results/backend.xml').findall('.//testcase')
+          required = {'test_workshop_ownership', 'test_consumer_recovery', 'test_welding_output',
+                      'test_shift_readings', 'test_export_download', 'test_dispatch', 'test_mail_delivery'}
+          missing = required - {case.attrib['classname'].split('.')[-1] for case in cases}
+          assert not missing, f'Missing backend tests: {missing}'
+          assert not any(case.find(tag) is not None for case in cases for tag in ('skipped', 'failure', 'error'))
+          print(f'Backend tests passed: {len(cases)}')
           PY
-      - name: Combine backend coverage
-        env:
-          COVERAGE_FILE: tmp/test-results/coverage
-          UV_PROJECT_ENVIRONMENT: ${{ github.workspace }}/.venv
-        run: |
-          uv sync --project backend --locked --no-build --python python
-          .venv/bin/python -m coverage combine tmp/backend-shards/backend-shard-*/coverage.*
-          .venv/bin/python -m coverage xml -o tmp/test-results/backend-coverage.xml
       - name: Upload backend JUnit report
         if: ${{ always() }}
         uses: actions/upload-artifact@v7
