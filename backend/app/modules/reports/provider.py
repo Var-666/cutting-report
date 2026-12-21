@@ -6,10 +6,26 @@ from typing import TYPE_CHECKING, Any, Iterator, Protocol, TypeVar
 from app.modules.reports.snapshots import ReportData
 
 if TYPE_CHECKING:
+    from app.models.api import ReportCreateRequest
+    from app.modules.reports.repository import MetadataRepository
     from app.runtime.database import DatabaseServices
 
 
 Query = TypeVar('Query', contravariant=True)
+
+
+class InvalidExportParameters(ValueError):
+    """A supported export was requested with invalid line-specific filters."""
+
+
+class ReportExportTarget(Protocol):
+    @property
+    def metadata(self) -> MetadataRepository: ...
+
+    @property
+    def export_types(self) -> tuple[str, ...]: ...
+
+    def normalize_export_parameters(self, payload: ReportCreateRequest) -> dict: ...
 
 
 class ProductionReportProvider(Protocol[Query]):

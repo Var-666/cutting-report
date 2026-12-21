@@ -11,7 +11,7 @@ from app.core.sql_capacity import SqlCapacityError
 from app.api.workloads import query_requests
 from app.api.devices import device_state, device_settings
 from app.api.runtime import request_settings
-from app.modules.cutting.report_reads import statistics_page
+from app.modules.reports.reads import statistics_page
 from app.api.auth import require_admin
 from app.database.sqlserver import SqlServerConfigurationError
 from app.models.domain import ReportFilter, to_primitive
@@ -41,7 +41,7 @@ def get_equipment_report(
 ) -> dict:
     configuration = request_settings(request)
     selected = report_date or datetime.now(ZoneInfo(device_settings(request).timezone)).date()
-    data = statistics_page(request, 'equipment', {'report_date': selected}, refresh=refresh)
+    data = statistics_page(device_state(request).report_provider, 'equipment', {'report_date': selected}, refresh=refresh)
     if data is not None:
         return {'success': True, 'data': data, 'request_id': request.state.request_id}
     try:

@@ -11,7 +11,7 @@ from app.device_config import ProductionLineCatalog, ProductionLineInstance
 
 if TYPE_CHECKING:
     from app.runtime.database import DatabaseServices
-    from app.modules.reports.provider import ProductionReportProvider
+    from app.modules.reports.provider import ProductionReportProvider, ReportExportTarget
     from app.modules.cutting.runtime import DeviceRuntime
     from app.modules.cutting.pipeline import ReportPipeline
     from app.modules.welding.pipeline import WeldingReportPipeline
@@ -75,6 +75,10 @@ class ProductionLineRuntime:
     @property
     def report_provider(self) -> ProductionReportProvider[Any] | None:
         return self.service.report_provider
+
+    @property
+    def export_target(self) -> ReportExportTarget | None:
+        return self.welding_pipeline or self.pipeline
 
     def cutting(self) -> DeviceRuntime:
         if self.config.type != "cutting":

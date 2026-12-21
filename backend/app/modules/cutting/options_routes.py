@@ -5,12 +5,12 @@ from datetime import date
 from fastapi import APIRouter, Depends, Query, Request
 
 from app.api.workloads import query_requests
-from app.api.devices import device_state
+from app.api.devices import device_state, uses_snapshot_queue
 from app.api.auth import require_admin
 from app.models.domain import ReportFilter
 from app.models.contracts import ApiEnvelope, Items
 from app.models.report_data import ReportMeta
-from app.modules.cutting.report_reads import statistics_page, uses_snapshot_queue
+from app.modules.reports.reads import statistics_page
 
 
 class CuttingFilterOptions(Items[str]):
@@ -29,7 +29,7 @@ router.dependencies.append(Depends(device_state))
 
 @query_requests.route(router.get("/projects", response_model_exclude_unset=True), local_when=uses_snapshot_queue)
 def list_projects(report_date: date, request: Request, refresh: bool = False) -> ApiEnvelope[CuttingFilterOptions]:
-    data = statistics_page(request, 'options:projects', {'report_date': report_date}, refresh=refresh)
+    data = statistics_page(device_state(request).report_provider, 'options:projects', {'report_date': report_date}, refresh=refresh)
     if data is None:
         data = {'items': device_state(request).query_service.list_projects(ReportFilter(report_date=report_date))}
     return ApiEnvelope(success=True, data=CuttingFilterOptions.model_validate(data), request_id=request.state.request_id)
@@ -45,7 +45,7 @@ def list_ships(
     query: dict = {'report_date': report_date}
     if project_code is not None:
         query['project_code'] = project_code
-    data = statistics_page(request, 'options:ships', query, refresh=refresh)
+    data = statistics_page(device_state(request).report_provider, 'options:ships', query, refresh=refresh)
     if data is None:
         filters = ReportFilter(report_date=report_date, project_code=project_code)
         data = {'items': device_state(request).query_service.list_ships(filters)}

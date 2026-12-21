@@ -3,7 +3,7 @@ from datetime import date
 from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from app.api.workloads import query_requests
-from app.api.devices import device_state
+from app.api.devices import device_state, uses_snapshot_queue
 from app.api.auth import require_admin, require_user, require_worker
 from app.database.sqlserver import SqlServerConfigurationError
 from app.modules.cutting.workshop_errors import (
@@ -19,7 +19,7 @@ from app.models.workshop_requests import (
     ConfirmTaskRequest, ConfirmSnapshotTaskRequest, ConfirmTasksRequest,
     RevokeTaskRequest, CorrectTaskRequest,
 )
-from app.modules.cutting.report_reads import SNAPSHOT_ERRORS, snapshot_http_error, uses_snapshot_queue
+from app.modules.reports.reads import SNAPSHOT_ERRORS, snapshot_http_error
 from app.modules.cutting.workshop import WorkshopService, WorkshopTaskNotFoundError
 from app.modules.cutting.workshop_sorting import sort_workshop_by_recency
 

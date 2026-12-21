@@ -1,9 +1,10 @@
 """HTTP adaptation for shared statistics reads; business providers own the payload."""
-from fastapi import HTTPException, Request
+from typing import Protocol
 
-from app.api.devices import device_state
+from fastapi import HTTPException
+
 from app.database.sqlserver import SqlServerConfigurationError
-from app.modules.reports.snapshots import SnapshotRefreshBusy, SnapshotRefreshRejected, SnapshotRefreshFailed
+from app.modules.reports.snapshots import ReportSnapshotService, SnapshotRefreshBusy, SnapshotRefreshRejected, SnapshotRefreshFailed
 
 
 SNAPSHOT_ERRORS = (SnapshotRefreshBusy, SnapshotRefreshRejected, SnapshotRefreshFailed)
@@ -19,13 +20,14 @@ def snapshot_http_error(exc: SnapshotRefreshBusy | SnapshotRefreshRejected | Sna
     return HTTPException(status_code=503, detail=str(exc), headers=headers)
 
 
-def uses_snapshot_queue(request: Request) -> bool:
-    snapshots = device_state(request).report_provider.snapshot_service
-    return snapshots is not None and snapshots.coordination is not None
+class StatisticsPageProvider(Protocol):
+    @property
+    def snapshot_service(self) -> ReportSnapshotService | None: ...
+
+    def page(self, report_type: str, query: dict, *, force: bool = False) -> dict: ...
 
 
-def statistics_page(request: Request, report_type: str, query: dict, *, refresh: bool = False) -> dict | None:
-    provider = device_state(request).report_provider
+def statistics_page(provider: StatisticsPageProvider, report_type: str, query: dict, *, refresh: bool = False) -> dict | None:
     if provider.snapshot_service is None:
         return None
     try:

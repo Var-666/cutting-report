@@ -9,7 +9,6 @@ from zoneinfo import ZoneInfo
 
 from app.config import Settings
 from app.modules.reports.periods import recent_twelve_month_start
-from app.modules.reports.snapshot_repository import fingerprint
 from app.models.domain import AnalysisResult, to_primitive
 
 
@@ -37,11 +36,6 @@ REPORT_TITLES = {
 
 
 CHART_TYPES = {"bar", "line", "area", "bar_line"}
-
-
-def cutting_report_identity(settings: Settings) -> str:
-    return fingerprint((settings.device_id, settings.source_fingerprint, settings.effective_data_source_mode,
-                        settings.report_machine_no, settings.timezone))
 
 
 def job_parameters(job: dict) -> dict:

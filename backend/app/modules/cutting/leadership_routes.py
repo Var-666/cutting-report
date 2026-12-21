@@ -25,7 +25,7 @@ from app.modules.reports.analysis.service import (
 )
 from app.core.request_cancellation import SqlRequestCancelled
 from app.modules.cutting.runtime import DeviceRuntime
-from app.modules.cutting.report_reads import statistics_page
+from app.modules.reports.reads import statistics_page
 
 
 # Persisted operations incident fingerprints include the logger name.
@@ -87,7 +87,7 @@ def get_leadership_report(
     selected_start = start_date or end_date
     selected_end = end_date or start_date
     query = {'start': selected_start, 'end': selected_end} if selected_start else {'report_month': _parse_month(report_month, request_settings(request).timezone)}
-    data = statistics_page(request, 'leadership-range' if selected_start else 'leadership', query, refresh=refresh)
+    data = statistics_page(device_state(request).report_provider, 'leadership-range' if selected_start else 'leadership', query, refresh=refresh)
     if data is not None:
         if selected_start:
             assert selected_end is not None
@@ -151,7 +151,7 @@ def refresh_leadership_report(
     payload: LeadershipRefreshRequest,
     request: Request,
 ) -> dict:
-    data = statistics_page(request, 'leadership', {'report_month': _parse_month(payload.report_month, request_settings(request).timezone)}, refresh=True)
+    data = statistics_page(device_state(request).report_provider, 'leadership', {'report_month': _parse_month(payload.report_month, request_settings(request).timezone)}, refresh=True)
     if data is not None:
         data['snapshot'].update(stale=data['meta']['report_data']['stale'], refreshing=data['meta']['report_data']['refreshing'])
         return {'success': True, 'data': _leadership_response(data), 'request_id': request.state.request_id}

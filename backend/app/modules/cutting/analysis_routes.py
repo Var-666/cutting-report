@@ -20,7 +20,7 @@ from app.modules.cutting.analysis import (
 )
 from app.modules.cutting.range_reports import validate_report_range, validate_task_range
 from app.modules.energy.periods import validate_monthly_range
-from app.modules.cutting.report_reads import SNAPSHOT_ERRORS, snapshot_http_error
+from app.modules.reports.reads import SNAPSHOT_ERRORS, snapshot_http_error
 from app.modules.reports.analysis.execution import AnalysisDataVersionMismatch, AnalysisUnavailableError
 from app.core.request_cancellation import SqlRequestCancelled
 from app.modules.reports.analysis.execution import analysis_operation

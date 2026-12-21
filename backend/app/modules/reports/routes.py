@@ -12,7 +12,6 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse
-from pydantic import ValidationError
 from starlette.background import BackgroundTask
 from app.runtime.web import run_request_sync as run_in_threadpool
 
@@ -24,11 +23,11 @@ from app.core.operations_logging import event, operation_context
 from app.models.api import ReportCreateRequest
 from app.models.contracts import ApiEnvelope, Page
 from app.models.report_contracts import ReportAccepted, ReportJob, ReportType
-from app.modules.reports.generation.common import cutting_report_identity, job_parameters, job_period
+from app.modules.reports.generation.common import job_parameters, job_period
 from app.modules.reports.pdf import PdfRenderError
-from app.modules.reports.repository import EXPORT_PREFIX, MetadataRepository
+from app.modules.reports.repository import EXPORT_PREFIX
 from app.modules.reports.service import archived_report_path
-from app.modules.welding.models import WeldingQuery
+from app.modules.reports.provider import InvalidExportParameters, ReportExportTarget
 from app.runtime.production_lines import ProductionLineRuntime
 
 
@@ -100,10 +99,11 @@ router.dependencies.append(Depends(line_state))
 view_router.dependencies.append(Depends(line_state))
 
 
-def _metadata(line: ProductionLineRuntime) -> MetadataRepository:
-    if line.welding_pipeline is not None:
-        return line.welding_pipeline.metadata
-    return line.cutting().metadata
+def _export_target(line: ProductionLineRuntime) -> ReportExportTarget:
+    target = line.export_target
+    if target is None:
+        raise HTTPException(status_code=403, detail='当前产线不支持该报表类型')
+    return target
 
 
 @router.post("", status_code=202, response_model=None, responses={202: {"model": ApiEnvelope[ReportAccepted]}})
@@ -115,21 +115,13 @@ def create_report(payload: ReportCreateRequest, request: Request,
     assert report_date is not None and start is not None and end is not None
     line = line_state(request)
     line_id = line.config.id
-    welding = line.welding_pipeline
-    if (payload.report_type == 'welding') != (welding is not None):
+    target = _export_target(line)
+    if payload.report_type not in target.export_types:
         raise HTTPException(status_code=403, detail='当前产线不支持该报表类型')
-    parameters = dict(payload.parameters)
-    if welding is not None:
-        if payload.project_code or payload.ship_no or not parameters.keys() <= {'project_no', 'device_no', 'anomalies_only', 'sort_by', 'descending'}:
-            raise HTTPException(status_code=422, detail='焊接报表筛选条件无效')
-        try:
-            values = WeldingQuery.model_validate({**parameters, 'start': start, 'end': end})
-        except ValidationError as exc:
-            raise HTTPException(status_code=422, detail='焊接报表筛选条件无效') from exc
-        parameters = {**values.model_dump(mode='json', exclude={'start', 'end'}, exclude_defaults=True),
-                      'source_fingerprint': welding.service.source_identity()}
-    else:
-        parameters["source_fingerprint"] = cutting_report_identity(line.settings)
+    try:
+        parameters = target.normalize_export_parameters(payload)
+    except InvalidExportParameters as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     report_id = f"{EXPORT_PREFIX}{uuid.uuid4().hex}"
     if idempotency_key is not None:
         identity = json.dumps([user["user_id"], line_id, idempotency_key.hex])
@@ -142,7 +134,7 @@ def create_report(payload: ReportCreateRequest, request: Request,
         "period_start": start.isoformat() if explicit_period else None,
         "period_end": end.isoformat() if explicit_period else None,
     }
-    metadata = _metadata(line)
+    metadata = target.metadata
     existing = metadata.get_job(report_id) if idempotency_key is not None else None
     if existing is None:
         created = metadata.create_job(
@@ -172,7 +164,7 @@ def create_report(payload: ReportCreateRequest, request: Request,
 
 @router.get("/{report_id}/status", response_model=None, responses={200: {"model": ApiEnvelope[ReportJob]}})
 def get_report_status(report_id: str, request: Request) -> dict:
-    job = _metadata(line_state(request)).get_job(report_id)
+    job = _export_target(line_state(request)).metadata.get_job(report_id)
     if job is None:
         raise HTTPException(status_code=404, detail="报告不存在")
     return {
@@ -192,7 +184,7 @@ def list_reports(
     ship_no: str | None = Query(None, max_length=128),
     report_type: ReportType | None = None,
 ) -> dict:
-    items, total = _metadata(line_state(request)).list_reports(
+    items, total = _export_target(line_state(request)).metadata.list_reports(
         page=page,
         page_size=page_size,
         report_date=report_date.isoformat() if report_date else None,
@@ -214,7 +206,7 @@ def list_reports(
 
 
 def _resolve_report_file(request: Request, report_id: str) -> tuple[dict, Path]:
-    job = _metadata(line_state(request)).get_job(report_id)
+    job = _export_target(line_state(request)).metadata.get_job(report_id)
     if job is None:
         raise HTTPException(status_code=404, detail="报告不存在")
     relative_path = job.get("relative_path")

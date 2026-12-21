@@ -5,6 +5,10 @@ from collections.abc import Callable
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+from pydantic import ValidationError
+
+from app.models.api import ReportCreateRequest
+from app.modules.reports.provider import InvalidExportParameters
 from app.core.report_deadline import ReportOperationTimeout, ensure_time_remaining, report_deadline
 from app.database.postgres import ExecutionLeaseLost
 from app.modules.reports.analysis.execution import AnalysisUnavailableError
@@ -21,12 +25,27 @@ logger = logging.getLogger(__name__)
 
 
 class WeldingReportPipeline:
+    export_types = ("welding",)
+
     def __init__(self, service: WeldingService, metadata: MetadataRepository) -> None:
         self.service = service
         self.settings = service.settings
         self.metadata = metadata
         self.exporter = WeldingExport(self.settings, service)
         self.report_service = ReportService(self.settings)
+
+    def normalize_export_parameters(self, payload: ReportCreateRequest) -> dict:
+        allowed = {'project_no', 'device_no', 'anomalies_only', 'sort_by', 'descending'}
+        if payload.project_code or payload.ship_no or not payload.parameters.keys() <= allowed:
+            raise InvalidExportParameters('焊接报表筛选条件无效')
+        try:
+            query = WeldingQuery.model_validate({
+                **payload.parameters, 'start': payload.period_start, 'end': payload.period_end,
+            })
+        except ValidationError as exc:
+            raise InvalidExportParameters('焊接报表筛选条件无效') from exc
+        return {**query.model_dump(mode='json', exclude={'start', 'end'}, exclude_defaults=True),
+                'source_fingerprint': self.service.source_identity()}
 
     def run(self, job: dict, *, cancellation_check: Callable[[], bool]) -> None:
         def ensure_active() -> None:

@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from app.api.workloads import query_requests
 from app.api.devices import device_state
-from app.modules.cutting.report_reads import statistics_page
+from app.modules.reports.reads import statistics_page
 from app.api.auth import require_admin
 from app.database.sqlserver import SqlServerConfigurationError
 from app.models.domain import ReportFilter, to_primitive
@@ -42,7 +42,7 @@ def get_energy_day(request: Request, report_date: date | None = None, refresh: b
     selected = report_date or service.now().date()
     if not 1900 <= selected.year <= 2100:
         raise HTTPException(status_code=422, detail="日期需在 1900—2100 年之间")
-    data = statistics_page(request, 'energy:day', {'report_date': selected}, refresh=refresh)
+    data = statistics_page(device_state(request).report_provider, 'energy:day', {'report_date': selected}, refresh=refresh)
     if data is not None:
         return {'success': True, 'data': data, 'request_id': request.state.request_id}
     data = service.get_day(selected, force=refresh)
@@ -55,7 +55,7 @@ def get_task_energy_day(request: Request, report_date: date | None = None, refre
     selected = report_date or service.now().date()
     if not 1900 <= selected.year <= 2100:
         raise HTTPException(status_code=422, detail="日期需在 1900—2100 年之间")
-    data = statistics_page(request, 'energy:tasks', {'report_date': selected}, refresh=refresh)
+    data = statistics_page(device_state(request).report_provider, 'energy:tasks', {'report_date': selected}, refresh=refresh)
     if data is not None:
         return {'success': True, 'data': _task_response(data), 'request_id': request.state.request_id}
     try:
@@ -83,7 +83,7 @@ def get_energy_month(request: Request, report_month: str = Query(pattern=r"^\d{4
             raise ValueError()
     except ValueError:
         raise HTTPException(status_code=422, detail="月份无效") from None
-    data = statistics_page(request, 'energy:month', {'report_month': report_month}, refresh=refresh)
+    data = statistics_page(device_state(request).report_provider, 'energy:month', {'report_month': report_month}, refresh=refresh)
     if data is None:
         data = device_state(request).energy_period_service.get_month(report_month)
     return {"success": True, "data": data, "request_id": request.state.request_id}
@@ -91,7 +91,7 @@ def get_energy_month(request: Request, report_month: str = Query(pattern=r"^\d{4
 
 @query_requests.route(router.get("/monthly-range", response_model=None, responses={200: {"model": ApiEnvelope[EnergyPeriodReport]}}))
 def get_energy_monthly_range(request: Request, start_date: date, end_date: date, refresh: bool = False):
-    data = statistics_page(request, 'energy:monthly-range', {'start': start_date, 'end': end_date}, refresh=refresh)
+    data = statistics_page(device_state(request).report_provider, 'energy:monthly-range', {'start': start_date, 'end': end_date}, refresh=refresh)
     if data is not None:
         worker = device_state(request).energy_history_worker
         if data.get('missing_day_count', 0):
@@ -131,7 +131,7 @@ def get_energy_range(
     end_date: date,
     refresh: bool = False,
 ):
-    data = statistics_page(request, 'energy:range', {'start': start_date, 'end': end_date}, refresh=refresh)
+    data = statistics_page(device_state(request).report_provider, 'energy:range', {'start': start_date, 'end': end_date}, refresh=refresh)
     if data is not None:
         data['task_report']['meta'] = data['meta']
         data['period_report']['meta'] = data['meta']

@@ -1,5 +1,6 @@
 from collections.abc import Iterator
 from datetime import date
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -8,7 +9,8 @@ from app.database.business_configuration import BusinessConfigurationRepository
 from app.main import create_app
 from app.models.domain import WorkshopRecord
 from app.modules.cutting.workshop_repository import WorkshopReportRepository
-from tests.site import PASSWORD, Site
+from tests.site import PASSWORD, Site, isolated_site
+from tests.welding_source import welding_source
 
 LOGIN = "/api/v1/auth/login"
 LOGOUT = "/api/v1/auth/logout"
@@ -134,6 +136,52 @@ def test_report_replay_is_scoped_to_admin_line_and_original_filters(site: Site, 
     client.post(LOGOUT)
     login(client, "planner")
     assert create("Cutter01").json()["data"]["report_id"] != job["report_id"]
+
+
+def test_welding_export_normalizes_filters_before_replaying_the_request(tmp_path: Path) -> None:
+    with welding_source() as source, isolated_site(tmp_path, source) as site:
+        site.account("manager", "admin")
+        with TestClient(create_app(site.deployment)) as client:
+            login(client, "manager")
+
+            def create(line="welding", report_type="welding", **filters):
+                return client.post(
+                    "/api/v1/reports", params={"device_id": line},
+                    headers={"Idempotency-Key": "71acd902-4400-41f4-9a94-642f7ee1faa5"},
+                    json={"report_type": report_type, "report_date": DAY, "parameters": filters},
+                )
+
+            assert create(line="Cutter01").status_code == 403
+            assert create(report_type="workshop").status_code == 403
+            assert create(page=1).status_code == 422
+            assert create(device_no=-1).status_code == 422
+            first = create(project_no=" P1 ", device_no="0", descending=True)
+            assert first.status_code == 202
+            job = first.json()["data"]
+            assert create(project_no="P1", device_no=0).json()["data"]["report_id"] == job["report_id"]
+            assert create(project_no="P2", device_no=0).status_code == 409
+            assert client.get(job["status_url"]).json()["data"]["status"] == "pending"
+
+
+def test_statistics_use_the_requested_device_snapshot(site: Site, client: TestClient) -> None:
+    site.account("manager", "admin")
+    login(client, "manager")
+    runtime = client.app.state.runtime
+    with runtime.configuration_runtime.operation():
+        provider = runtime.database_runtime.current_context.lines["Cutter01"].report_provider
+        provider.refresh_summary("options:projects", {"report_date": DAY})
+        provider.refresh_summary("energy:tasks", {"report_date": DAY})
+    for path, kind in (("options/projects", "options:projects"), ("energy-report/tasks", "energy:tasks")):
+        response = client.get(f"/api/v1/{path}", params={**DEVICE, "report_date": DAY})
+        response.raise_for_status()
+        data = response.json()["data"]
+        meta = data["meta"]["report_data"]
+        assert (meta["line_id"], meta["report_type"]) == ("Cutter01", kind)
+        if kind == "energy:tasks":
+            assert data["analysis_source_version"]
+    mismatch = client.get("/api/v1/energy-report/tasks", params={**DEVICE, "report_date": DAY},
+                          headers={"X-Production-Line": "Cutter02"})
+    assert mismatch.status_code == 403
 
 
 def test_editing_mail_settings_does_not_return_or_erase_the_saved_password(

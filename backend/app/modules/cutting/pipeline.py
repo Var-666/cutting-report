@@ -11,6 +11,7 @@ from app.modules.reports.repository import MetadataRepository
 from app.database.definitions import DefinitionRepository
 from app.modules.cutting.workshop_repository import WorkshopReportRepository
 from app.modules.cutting.confirmations import ConfirmationRepository
+from app.models.api import ReportCreateRequest
 from app.models.domain import AnalysisResult, ReportFilter
 from app.modules.reports.charts import ChartService
 from app.modules.reports.custom import CustomReportService
@@ -26,10 +27,13 @@ from app.modules.reports.generation.leadership import prepare_report as prepare_
 from app.modules.reports.generation.workshop import prepare_report as prepare_workshop_report
 from app.modules.reports.generation.equipment import prepare_report as prepare_equipment_report
 from app.modules.reports.generation.custom import prepare_report as prepare_custom_report
-from app.modules.reports.generation.common import PreparedReport, cutting_report_identity
+from app.modules.reports.generation.common import PreparedReport
+from app.modules.reports.snapshot_repository import fingerprint
 
 
 class ReportPipeline:
+    export_types = ("leadership", "workshop", "equipment")
+
     def __init__(
         self,
         settings: Settings,
@@ -69,7 +73,12 @@ class ReportPipeline:
         )
 
     def source_identity(self) -> str:
-        return cutting_report_identity(self.settings)
+        settings = self.settings
+        return fingerprint((settings.device_id, settings.source_fingerprint, settings.effective_data_source_mode,
+                            settings.report_machine_no, settings.timezone))
+
+    def normalize_export_parameters(self, payload: ReportCreateRequest) -> dict:
+        return {**payload.parameters, "source_fingerprint": self.source_identity()}
 
     def sync_scheduled_workshop(self, report_date: date, user: dict, now: datetime) -> None:
         with sql_identity(self.settings.device_id):
