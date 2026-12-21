@@ -8,7 +8,7 @@ export const cuttingRoutes: RouteRecordRaw = {
       path: '',
       name: 'cutting-dispatch',
       component: () => import('../views/CuttingDispatchView.vue'),
-      meta: { title: '文件派发', icon: 'send' },
+      meta: { title: '文件派发', icon: 'file-output' },
     },
     {
       path: 'push',

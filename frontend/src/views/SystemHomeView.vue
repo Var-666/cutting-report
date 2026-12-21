@@ -37,7 +37,7 @@ const visibleGroups = computed(() => groups.value.filter(group => activeGroup.va
 const canRefresh = computed(() => rows.value.some(row => row.line.enabled && !row.loading))
 const overviewHeading = ref<HTMLElement | null>(null)
 const shortcuts = [
-  { route: 'pdm-statistics', icon: 'file', label: 'CSS资料统计' },
+  { route: 'pdm-statistics', icon: 'report', label: 'CSS资料统计' },
   { route: 'settings', icon: 'settings', label: '系统设置' },
 ]
 

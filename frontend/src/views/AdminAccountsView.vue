@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { RefreshCw, Search, Users, X } from '@lucide/vue'
+import { RefreshCw, Search, ShieldUser, X } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import ActionInput from '@/components/common/ActionInput.vue'
 import AppDialog from '@/components/common/AppDialog.vue'
@@ -107,7 +107,7 @@ const adminTableColumns = [
 
 <template>
   <div class="admin-accounts-page management-page">
-    <ManagementPageHero title="管理员管理" :icon="Users">
+    <ManagementPageHero title="管理员管理" :icon="ShieldUser">
       <template #actions>
         <Button size="sm" variant="outline" :loading="loading" @click="loadAdmins()"><RefreshCw v-if="!loading" />{{ loading ? '刷新中' : '刷新' }}</Button>
       </template>

@@ -319,7 +319,7 @@ const fileTableColumns = [
     <div v-if="historyError" class="global-error" role="alert"><span>派发记录读取失败：{{ historyError }}</span><Button variant="outline" type="button" :disabled="historyLoading" @click="loadHistory()">重试</Button></div>
     <div v-if="historyLoading && !histories.length" class="dispatch-empty-history" role="status"><LoaderCircle class="size-4 animate-spin" aria-hidden="true" /><strong>正在读取派发记录</strong></div>
     <div v-else-if="histories.length" class="dispatch-table-wrap"><DispatchHistoryTable :histories="histories" :history-total="historyTotal" :history-page="historyPage" :history-page-size="historyPageSize" :project-options="projectOptions" :machine-name="machineName" :timezone="trend?.timezone" :loading="historyLoading || !!operatingId || pushBatch.saving" @page="changeHistoryPage" /></div>
-    <div v-else-if="!historyError" class="dispatch-empty-history"><i><AppIcon name="send" size="20" /></i><strong>暂无派发记录</strong></div>
+    <div v-else-if="!historyError" class="dispatch-empty-history"><i><AppIcon name="file-output" size="20" /></i><strong>暂无派发记录</strong></div>
 
   </section>
 
@@ -327,7 +327,7 @@ const fileTableColumns = [
   <aside v-if="selectedFileCount && !pushBatch.visible" class="mobile-selection-bar" aria-label="已选文件操作">
     <span><small>已选</small><strong>{{ selectedFileCount }}</strong><small>/ 100 项</small></span>
     <Button variant="outline" type="button" :disabled="pushBatch.saving" @click="clearSelectedFiles">清空</Button>
-    <Button type="button" aria-label="批量设置参数并派发已选文件" :disabled="fileSelectionBlocked" @click="openPushBatch"><AppIcon name="send" size="16" tone="light" />设置参数并派发</Button>
+    <Button type="button" aria-label="批量设置参数并派发已选文件" :disabled="fileSelectionBlocked" @click="openPushBatch"><AppIcon name="file-output" size="16" tone="light" />设置参数并派发</Button>
   </aside>
 
     <DispatchBatchDialog

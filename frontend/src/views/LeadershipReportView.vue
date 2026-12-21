@@ -51,9 +51,9 @@ const { dailyPanel, monthlyPanel, renderCharts, disposeCharts, startResizeListen
 
 useDeviceSwitchQuery('leadership-report', routeStateQuery)
 const metrics = computed(() => [
-  { key: 'taskCount', title: '完成任务', value: total.value.task_count ?? '--', unit: '项', icon: 'tasks', color: 'info' },
+  { key: 'taskCount', title: '完成任务', value: total.value.task_count ?? '--', unit: '项', icon: 'completed-tasks', color: 'info' },
   { key: 'cutLength', title: '切割长度', value: formatLength(total.value.cut_length_m), unit: '米', icon: 'ruler', color: 'length' },
-  { key: 'grooveLength', title: '坡口长度', value: formatLength(total.value.groove_length_m), unit: '米', icon: 'grid', color: 'warning' },
+  { key: 'grooveLength', title: '坡口长度', value: formatLength(total.value.groove_length_m), unit: '米', icon: 'angle', color: 'warning' },
   { key: 'workTime', title: '切割时长', value: formatDuration(total.value.work_time_seconds), unit: 'HH:mm:ss', icon: 'clock', color: 'duration' },
 ] as const)
 const analysisReady = computed(() => Boolean(

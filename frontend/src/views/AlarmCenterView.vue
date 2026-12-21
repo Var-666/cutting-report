@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import ManagementPageHero from '@/components/common/ManagementPageHero.vue'
-import { ArrowDown, Bell, LoaderCircle, RefreshCw } from '@lucide/vue'
+import { ArrowDown, LoaderCircle, RefreshCw, Siren } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -238,7 +238,7 @@ const reportTableColumns = [
 
 <template>
   <div class="alarm-page">
-    <ManagementPageHero title="智能告警中心" :icon="Bell">
+    <ManagementPageHero title="智能告警中心" :icon="Siren">
       <template #actions>
         <Button variant="outline" size="sm" @click="reportSection?.focus()"><ArrowDown />查看实体告警报告</Button>
         <Button size="sm" :loading="loading" @click="loadData()">
@@ -295,7 +295,7 @@ const reportTableColumns = [
     <div class="alarm-content-grid">
       <section class="panel alarm-list">
         <div class="alarm-section-head">
-          <div class="alarm-section-title"><span class="section-icon danger"><AppIcon name="bell" size="18" /></span><h2>告警事件</h2></div>
+          <div class="alarm-section-title"><span class="section-icon danger"><AppIcon name="alarm" size="18" /></span><h2>告警事件</h2></div>
           <Tabs class="alarm-tabs" :model-value="activeSeverity" @update:model-value="selectSeverity($event as string)" :inert="loading"><TabsList aria-label="按告警级别筛选">
             <TabsTrigger v-for="tab in severityTabs" :key="tab.value" :value="tab.value">{{ tab.label }}（{{ tab.count }}）</TabsTrigger>
           </TabsList></Tabs>

@@ -4,7 +4,7 @@ import type { RouteLocationNormalized } from 'vue-router'
 const lineTypes: Partial<Record<string, { name: string; home: string; icon: string }>> = {
   cutting: { name: '切割', home: '/admin/cutting/home', icon: 'laser-cutter' },
   welding: { name: '焊接', home: '/admin/welding/reports', icon: 'welding-torch' },
-  profile_cutting: { name: '型材切割', home: '/admin/profile-cutting/reports', icon: 'laser-cutter' },
+  profile_cutting: { name: '型材切割', home: '/admin/profile-cutting/reports', icon: 'profile-cutter' },
 }
 
 export function productionLineIcon(type: string) {

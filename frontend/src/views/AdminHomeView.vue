@@ -81,9 +81,9 @@ const metricSeries = computed(() => ({
 }))
 
 const quickLinks = [
-  { to: '/admin/reports/leadership', title: '领导报表', icon: 'briefcase' },
+  { to: '/admin/reports/leadership', title: '领导报表', icon: 'leadership' },
   { to: '/admin/reports/workshop', title: '车间报表', icon: 'factory' },
-  { to: '/admin/reports/equipment', title: '设备报表', icon: 'chart' },
+  { to: '/admin/reports/equipment', title: '设备报表', icon: 'equipment' },
 ]
 const severityText: Record<string, string> = { critical: '严重', high: '高', medium: '一般', low: '提示' }
 
@@ -271,7 +271,7 @@ onBeforeUnmount(() => {
         </Transition>
       </Card>
       <Card class="gap-4 p-4 xl:col-span-2 xl:max-h-[var(--overview-list-height)]" aria-labelledby="alarm-card-title">
-        <HomeSectionHeader heading-id="alarm-card-title" title="最近告警" icon="bell" to="/admin/alarms" action="查看全部" />
+        <HomeSectionHeader heading-id="alarm-card-title" title="最近告警" icon="alarm" to="/admin/alarms" action="查看全部" />
         <Transition name="fade" mode="out-in">
           <div v-if="alarmLoading && !alarmStatus" key="loading" class="h-full min-h-[var(--overview-loading-height)] flex items-center justify-center" role="status"><LoaderCircle class="size-4 animate-spin" /></div>
           <div v-else-if="!incidents.length" key="empty" class="text-sm text-muted-foreground h-full min-h-[var(--overview-empty-height)] flex items-center justify-center">{{ moduleErrors.alarms && !alarmStatus ? '告警读取失败' : alarmStatus?.enabled ? '当前暂无告警' : '告警监控未启用' }}</div>
