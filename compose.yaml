@@ -64,7 +64,7 @@ services:
   app:
     <<: *app-common
     container_name: cutting-report
-    command: ["python", "-m", "app.docker_runtime"]
+    command: ["python", "-m", "app.docker_runtime", "--host", "0.0.0.0"]
     depends_on:
       postgres:
         condition: service_healthy

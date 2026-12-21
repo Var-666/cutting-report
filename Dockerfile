@@ -95,4 +95,4 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
 
 ENTRYPOINT ["/usr/local/bin/cutting-entrypoint"]
 
-CMD ["python", "-m", "app.docker_runtime"]
+CMD ["python", "-m", "app.docker_runtime", "--host", "0.0.0.0"]

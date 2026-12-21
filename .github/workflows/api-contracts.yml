@@ -71,7 +71,7 @@ jobs:
           import xml.etree.ElementTree as ET
           cases = ET.parse('api-contract-results.xml').getroot().findall('.//testcase')
           required = {'test_access', 'test_configuration', 'test_module_boundaries', 'test_route_policy',
-                      'test_sso_login', 'test_release_isolation'}
+                      'test_sso_login', 'test_release_isolation', 'test_deployment_scripts'}
           missing = required - {case.attrib['classname'].split('.')[-1] for case in cases}
           assert not missing, f'Missing contract tests: {missing}'
           counts = {tag: sum(case.find(tag) is not None for case in cases) for tag in ('skipped', 'failure', 'error')}

@@ -1,6 +1,7 @@
 """Offline P2 migration evidence. Never inspect another process's environment."""
 from __future__ import annotations
 
+import ast
 import functools
 import hashlib
 import io
@@ -261,6 +262,45 @@ def code_identity(backend: Path) -> dict[str, str]:
     return found
 
 
+ADDRESS_KEYS = {'ENERGY_API_BASE_URL', 'FILE_HTTP_BASE_URL', 'FILE_SERVER_HOST'}
+
+
+def address_defaults(path: Path) -> dict[str, str]:
+    """Read only literal address defaults from the pinned P2 module, without importing it."""
+    source = path.read_bytes()
+    require(hashlib.sha256(source).hexdigest() in P2['config'], '无法核验旧版配置默认值')
+    tree = ast.parse(source)
+    constants = {node.targets[0].id: node.value for node in tree.body
+                 if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)}
+    defaults = {}
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name) or node.func.id != 'configuration_field':
+            continue
+        key, default = node.args[:2]
+        if isinstance(key, ast.Constant) and key.value in ADDRESS_KEYS:
+            value = constants[default.id] if isinstance(default, ast.Name) else default
+            defaults[key.value] = ast.literal_eval(value)
+    require(defaults.keys() == ADDRESS_KEYS, '旧版地址默认值不完整')
+    return defaults
+
+
+def previous_defaults(doc: dict) -> dict[str, str]:
+    """Captures made before address defaults were archived still need their original P2 code."""
+    container = doc['docker']
+    if not container:
+        return address_defaults(Path(doc['root']) / 'backend/app/config.py')
+    if container['backend']:
+        return address_defaults(Path(container['backend']) / 'app/config.py')
+    # An image-only installation has no host bind mount after shutdown.
+    require(re.fullmatch(r'[0-9a-f]{64}', container['id']), '无法核验旧容器标识')
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / 'config.py'
+        subprocess.run(['docker', '--host', 'unix:///var/run/docker.sock', 'cp',
+                        container['id'] + ':/app/backend/app/config.py', str(path)],
+                       check=True, timeout=10, stderr=subprocess.DEVNULL)
+        return address_defaults(path)
+
+
 def check_report(report):
     require(report['success'] is True, '缺少成功的管理员配置诊断')
     data = report['data']
@@ -302,7 +342,10 @@ def model(doc):
                 (root / key).write_text(files[key], encoding='utf8')
         values, _, errors = load_environment(root, process)
         require(not errors, '旧配置文件解析失败')
-        settings = load_settings(root, process)
+        defaults = doc['address_defaults']
+        require(isinstance(defaults, dict) and defaults.keys() == ADDRESS_KEYS
+                and all(isinstance(value, str) for value in defaults.values()), '旧版地址默认值不完整')
+        settings = load_settings(root, process, address_defaults=defaults)
         require(not validate_values(settings, values), '旧配置校验失败')
         config = BusinessConfiguration.from_settings(settings)
     return replace(settings, project_root=Path(doc['root'])), config
@@ -393,6 +436,8 @@ def read_capture(path: Path) -> LegacyCapture:
     require(doc['version'] == 1 and doc['boot'] == boot(), '封存版本或所在主机不匹配')
     require(set(doc['group']) == ROLES | {'supervisor'}, '缺少已核验角色')
     require(set(doc['code']) == P2.keys() and all(digest in P2[name] for name, digest in doc['code'].items()), '无法核验旧代码')
+    if 'address_defaults' not in doc:
+        doc['address_defaults'] = previous_defaults(doc)
     settings, config = model(doc)
     return LegacyCapture(config, settings, settings.origin.sources, doc)
 
@@ -434,7 +479,8 @@ def capture(supervisor_pid: int, destination: Path, diagnostics: Path, *,
         require(process_start(roles[name][1]) - 2 <= loaded <= modified + 1, '诊断不属于当前运行批次')
     doc = {'version': 1, 'boot': boot(), 'group': roles, 'root': str(cwd.resolve()),
            'root_id': [cwd.stat().st_dev, cwd.stat().st_ino], 'docker': docker,
-           'environment': start['environment'], 'files': files, 'code': found}
+           'environment': start['environment'], 'files': files, 'code': found,
+           'address_defaults': address_defaults(cwd / 'backend/app/config.py')}
     settings, _ = model(doc)
     rows = {row['key']: row for row in report['data']['items']}
     for name, item in ENV_FIELDS.items():

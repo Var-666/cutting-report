@@ -54,9 +54,13 @@ def load_environment(root: Path, process: Mapping[str, str]) -> tuple[dict[str, 
     return values, sources, errors
 
 
-def load_settings(root: Path, process: Mapping[str, str]) -> Settings:
+def load_settings(root: Path, process: Mapping[str, str], *,
+                  address_defaults: Mapping[str, str] | None = None) -> Settings:
     """Replay legacy settings from the supplied deployment without modifying its environment."""
     values, sources, _ = load_environment(root, process)
+    # Missing legacy fields inherit the verified old release's defaults. Explicit blanks stay blank.
+    if address_defaults:
+        values = {**address_defaults, **values}
     values, sources = resolve_external_settings(values, sources)
     origin = ConfigurationOrigin(dict(process), sources, frozenset(key for key, value in values.items() if value == ''))
     return replace(

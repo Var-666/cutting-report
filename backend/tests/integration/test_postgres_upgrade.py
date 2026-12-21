@@ -138,6 +138,9 @@ def test_stopped_legacy_import_and_rollback_export_verified_settings(target, tmp
     assert exported.stat().st_mode & 0o777 == 0o600
     assert not (old / "data/settings.env").exists()
     recorded = capture.read_capture(path)
+    assert recorded.settings.energy_api_base_url
+    assert recorded.settings.file_http_base_url
+    assert recorded.settings.file_server_host
     assert recorded.replay_export(exported.read_text()) == recorded.configuration
     with database.connect() as conn:
         validate_predecessor_schema(conn)

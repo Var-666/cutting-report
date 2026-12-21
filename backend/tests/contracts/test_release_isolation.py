@@ -9,8 +9,32 @@ from pathlib import Path
 import pytest
 
 from scripts import build_docker_package as packager
+from app.models.business_configuration import BusinessConfiguration
+from app.services.file_source import build_file_source
+from tests.site import configuration
 
 ROOT = Path(__file__).resolve().parents[3]
+
+
+def test_new_deployment_requires_explicit_external_addresses(tmp_path):
+    settings = configuration(tmp_path)
+    assert settings.energy_api_base_url == settings.file_http_base_url == settings.file_server_host == ""
+    config = BusinessConfiguration.from_settings(settings).with_changes({
+        "energy_api_username": "meter", "energy_api_password": "test-only", "file_source_mode": "http",
+    })
+    missing = config.to_settings(settings)
+    assert not missing.energy_api_enabled
+    assert not build_file_source(missing).status()["enabled"]
+
+    stored = config.with_changes({
+        "energy_api_base_url": "https://meter.example.com",
+        "file_http_base_url": "https://files.example.com",
+        "file_server_host": "storage.example.com",
+    }).to_storage()
+    loaded = BusinessConfiguration.from_storage(stored).to_settings(settings)
+    assert loaded.energy_api_enabled
+    assert build_file_source(loaded).status()["enabled"]
+    assert loaded.file_server_host == "storage.example.com"
 
 
 def compose_config(*, offline=False, tools=False):
@@ -53,7 +77,7 @@ def test_application_roles_use_the_supervisor_and_tools_are_opt_in(deployment_mo
     assert set(online) == {"app", "postgres"}
     assert set(offline) == {"app", "postgres", "migrate"}
     app = online["app"]
-    assert app["command"] == ["python", "-m", "app.docker_runtime"]
+    assert app["command"] == ["python", "-m", "app.docker_runtime", "--host", "0.0.0.0"]
     assert app["init"] is True
     assert app["healthcheck"]["test"] == ["CMD", "python", "-m", "app.docker_runtime", "--health"]
     assert offline["app"]["command"] == app["command"]
@@ -164,3 +188,37 @@ def test_archive_excludes_private_environment_even_if_present(package_root):
             key not in manifest["files"]
             for key in (".env", ".env.deploy", "backend/app/site.env", "frontend/dist/.env.production")
         )
+
+
+def test_legacy_capture_preserves_explicit_addresses_and_blanks(tmp_path, monkeypatch):
+    from scripts import legacy_configuration_capture as capture
+
+    proc = tmp_path / "proc"
+    boot = proc / "sys/kernel/random/boot_id"
+    boot.parent.mkdir(parents=True)
+    boot.write_text("test-boot")
+    monkeypatch.setattr(capture, "PROC", proc)
+    settings = configuration(tmp_path)
+    fixture = ROOT / "backend/tests/fixtures/p2/config.py.fixture"
+    defaults = capture.address_defaults(fixture)
+    path = tmp_path / "capture.json"
+    capture.private_output(path, {
+        "version": 1, "boot": "test-boot", "root": str(tmp_path),
+        "group": {role: [pid, 999] for pid, role in enumerate(sorted(capture.ROLES | {"supervisor"}), 300)},
+        "environment": {
+            "APP_DATA_SOURCE_MODE": "demo", "PRODUCTION_LINES_JSON": settings.production_lines_json,
+            "DATABASE_SOURCES_JSON": settings.database_sources_json,
+            "ENERGY_API_USERNAME": "meter", "ENERGY_API_PASSWORD": "test-only",
+            "FILE_HTTP_BASE_URL": "https://files.example.com",
+        },
+        "files": {".env": None, "data/settings.env": "FILE_SERVER_HOST=\n"},
+        "code": {key: sorted(digests)[0] for key, digests in capture.P2.items()},
+        "address_defaults": defaults,
+    })
+    recorded = capture.read_capture(path)
+    assert recorded.settings.energy_api_enabled
+    assert recorded.settings.energy_api_base_url == defaults["ENERGY_API_BASE_URL"]
+    assert recorded.settings.file_http_base_url == "https://files.example.com"
+    assert recorded.settings.file_server_host == ""
+    replay = recorded.replay_export("POSTGRES_HOST=localhost\nENERGY_API_BASE_URL=\n")
+    assert not replay.to_settings(recorded.settings).energy_api_enabled

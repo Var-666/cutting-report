@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from pydantic import ValidationError
 
-from app.config import DEFAULT_ENERGY_API_URL
 from app.models.database_sources import SOURCE_CONFIGS
 
 
@@ -24,8 +23,7 @@ def resolve_external_settings(values: dict[str, str], sources: dict[str, str]) -
 
     connected = configured_sql_sources(values.get('DATABASE_SOURCES_JSON', '[]'))
     derived = {
-        'ENERGY_API_ENABLED': bool(values.get('ENERGY_API_BASE_URL', DEFAULT_ENERGY_API_URL).strip())
-        and filled('ENERGY_API_USERNAME', 'ENERGY_API_PASSWORD'),
+        'ENERGY_API_ENABLED': filled('ENERGY_API_BASE_URL', 'ENERGY_API_USERNAME', 'ENERGY_API_PASSWORD'),
         'SSO_ENABLED': filled('SSO_ISSUER', 'SSO_CLIENT_ID', 'SSO_CLIENT_SECRET', 'SSO_REDIRECT_URI'),
         'LLM_ENABLED': filled('LLM_BASE_URL', 'LLM_API_KEY', 'LLM_MODEL'),
         'SMTP_ENABLED': filled('SMTP_HOST', 'SMTP_FROM_EMAIL'),

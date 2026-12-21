@@ -12,7 +12,6 @@ from app.models.sso import account_bindings, http_url
 
 
 PROJECT_ROOT = Path(__file__).parents[2]
-DEFAULT_ENERGY_API_URL = 'http://10.147.0.38:10091'
 
 
 T = TypeVar('T')
@@ -101,7 +100,7 @@ class Settings:
 
     # 能管平台只读接入。仪表绑定、计量边界和单位必须由现场确认。
     energy_api_enabled: bool = configuration_field('ENERGY_API_ENABLED', False, parse=_as_bool)
-    energy_api_base_url: str = configuration_field('ENERGY_API_BASE_URL', DEFAULT_ENERGY_API_URL)
+    energy_api_base_url: str = configuration_field('ENERGY_API_BASE_URL', '')
     energy_api_username: str = configuration_field('ENERGY_API_USERNAME', '', parse=str.strip)
     energy_api_password: str = configuration_field('ENERGY_API_PASSWORD', '', hidden=True)
     energy_api_timeout: float = 10.0
@@ -134,7 +133,7 @@ class Settings:
     file_status_failed_value: str = configuration_field('FILE_STATUS_FAILED_VALUE', '派发失败', parse=str.strip)
     file_source_mode: str = configuration_field('FILE_SOURCE_MODE', 'disabled', parse=_as_lower)
     file_source_local_root: str = configuration_field('FILE_SOURCE_LOCAL_ROOT', '', parse=str.strip)
-    file_http_base_url: str = configuration_field('FILE_HTTP_BASE_URL', 'http://10.147.0.17:8800', parse=str.strip)
+    file_http_base_url: str = configuration_field('FILE_HTTP_BASE_URL', '', parse=str.strip)
     file_http_authorization: str = configuration_field('FILE_HTTP_AUTHORIZATION', '', hidden=True)
     file_http_cookie: str = configuration_field('FILE_HTTP_COOKIE', '', hidden=True)
     file_download_timeout: float = 60.0
@@ -142,7 +141,7 @@ class Settings:
     # Successful downloads are kept on disk for this many days. Set to 0 to
     # disable automatic physical-file cleanup while retaining all audit rows.
     file_download_retention_days: int = 7
-    file_server_host: str = configuration_field('FILE_SERVER_HOST', '10.147.0.33', parse=str.strip)
+    file_server_host: str = configuration_field('FILE_SERVER_HOST', '', parse=str.strip)
     file_server_physical_root: str = configuration_field('FILE_SERVER_PHYSICAL_ROOT', 'D:\\File', parse=str.strip)
     magic_box_enabled: bool = configuration_field('MAGIC_BOX_ENABLED', False, parse=_as_bool)
     magic_box_callback_enabled: bool = configuration_field('MAGIC_BOX_CALLBACK_ENABLED', False, parse=_as_bool)

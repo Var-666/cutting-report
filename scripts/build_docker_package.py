@@ -43,7 +43,7 @@ FILES = (
     "docs/design/API契约与迁移约定.md",
     "docs/design/生产综合报表新版式设计.md",
     "docs/design/PDM增量对接接口.md",
-    "scripts/build_docker_package.py", "scripts/prepare_alarm_monitor.py",
+    "scripts/build_docker_package.py",
     "scripts/export_api_contracts.py", "scripts/migrate_production_lines.py",
     "scripts/linux/install_kylin.sh", "scripts/linux/docker_entrypoint.sh",
     "scripts/linux/start_docker.sh", "scripts/linux/start_kylin.sh", "scripts/linux/start_offline_docker.sh",

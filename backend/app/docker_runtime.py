@@ -5,7 +5,6 @@ import argparse
 from contextlib import suppress
 import json
 import os
-from pathlib import Path
 import signal
 import subprocess
 import sys
@@ -81,12 +80,12 @@ def health() -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--health', action='store_true')
-    if parser.parse_args().health:
+    parser.add_argument('--host', choices=('127.0.0.1', '0.0.0.0'), default='127.0.0.1')
+    args = parser.parse_args()
+    if args.health:
         return health()
 
-    environment = dict(os.environ)
-    host = '0.0.0.0' if Path('/.dockerenv').is_file() else '127.0.0.1'
-    return supervise(role_commands(host), environment)
+    return supervise(role_commands(args.host), dict(os.environ))
 
 
 if __name__ == '__main__':
