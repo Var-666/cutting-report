@@ -10,7 +10,9 @@ from zoneinfo import ZoneInfo
 
 from app.core.operations_logging import event
 from app.config import Settings
-from app.modules.dispatch.repository import DispatchRepository, dispatch_retry_safe
+from app.modules.dispatch.repository import (
+    DispatchChange, DispatchDownload, DispatchGuard, DispatchRepository, DispatchUpload, dispatch_retry_safe,
+)
 from app.modules.dispatch.contracts import PdmProcessingStatusItem
 from app.modules.dispatch.processing_status import query_processing_status
 from app.modules.pdm.repository import PdmRepository
@@ -552,8 +554,8 @@ class CuttingDispatchService:
             })
         return {"items": items, "time": time_status}
 
-    def _transition(self, dispatch_id: str, **kwargs) -> dict[str, Any]:
-        item = self.dispatches.transition(dispatch_id, **kwargs)
+    def _transition(self, dispatch_id: str, guard: DispatchGuard, change: DispatchChange) -> dict[str, Any]:
+        item = self.dispatches.transition(dispatch_id, guard, change, now=self._now())
         if item is None:
             raise DispatchConflictError("派发状态已变化，请刷新记录后重试")
         return item
@@ -568,10 +570,10 @@ class CuttingDispatchService:
             except DownloadError:
                 logger.debug("local dispatch file unavailable; preparing a new copy")
         item = self._transition(
-            item["dispatch_id"], expected={item["status"]},
-            expected_stage=item.get("stage"), expected_attempt_count=item["attempt_count"],
-            status="downloading", stage="downloading", increment_attempt=True,
-            claim_exclusive=True, now=self._now(),
+            item["dispatch_id"],
+            DispatchGuard(statuses=(item["status"],), stage=item.get("stage"),
+                attempt_count=item["attempt_count"], claim_exclusive=True),
+            DispatchChange(status="downloading", stage="downloading", increment_attempt=True),
         )
         try:
             downloaded, path = self.downloads.get_or_download(
@@ -581,12 +583,18 @@ class CuttingDispatchService:
                 user=user,
             )
         except DownloadError as exc:
-            self._transition(item["dispatch_id"], expected={"downloading"}, status="download_failed", stage="download_failed", last_error=str(exc), now=self._now())
+            self._transition(
+                item["dispatch_id"],
+                DispatchGuard(statuses=("downloading",)),
+                DispatchChange(status="download_failed", stage="download_failed", last_error=str(exc)),
+            )
             raise CuttingDispatchError(str(exc)) from None
         item = self._transition(
-            item["dispatch_id"], expected={"downloading"}, status="downloaded", stage="file_ready",
-            download_id=downloaded["download_id"], file_size=int(downloaded["size"]),
-            file_sha256=downloaded["sha256"], now=self._now(),
+            item["dispatch_id"],
+            DispatchGuard(statuses=("downloading",)),
+            DispatchChange(status="downloaded", stage="file_ready",
+                download=DispatchDownload(download_id=downloaded["download_id"],
+                file_size=int(downloaded["size"]), file_sha256=downloaded["sha256"])),
         )
         return item, path
 
@@ -644,14 +652,14 @@ class CuttingDispatchService:
         client.sync_time()
         if not item.get("remote_task_id"):
             item = self._transition(
-                dispatch_id, expected={item["status"]},
-                expected_stage=item.get("stage"), expected_attempt_count=item["attempt_count"],
-                status="pushing", stage="uploading",
-                ship_no=ship_no, segment_name=segment_name,
-                uploaded_file_name=uploaded_file_name,
-                increment_attempt=item["attempt_count"] == initial_attempt_count,
-                require_catalog_version=self.pdm.mode == "postgres",
-                claim_exclusive=True, now=self._now(),
+                dispatch_id,
+                DispatchGuard(statuses=(item["status"],), stage=item.get("stage"),
+                    attempt_count=item["attempt_count"], claim_exclusive=True,
+                    require_catalog_version=self.pdm.mode == "postgres"),
+                DispatchChange(status="pushing", stage="uploading",
+                    increment_attempt=item["attempt_count"] == initial_attempt_count,
+                    upload=DispatchUpload(ship_no=ship_no, segment_name=segment_name,
+                    uploaded_file_name=uploaded_file_name)),
             )
             try:
                 assert local_path is not None
@@ -666,31 +674,62 @@ class CuttingDispatchService:
             except MagicBoxError as exc:
                 event(logger, logging.ERROR, '切割文件上传失败或结果待核对', error_code='DISPATCH_UPLOAD',
                       resource_id=dispatch_id, related_kind='dispatch', stage='upload', incident=True, exc_info=True)
-                self._transition(dispatch_id, expected={"pushing"}, status="push_failed", stage="upload_unknown" if exc.outcome_unknown else "upload_failed", last_error=str(exc), now=self._now())
+                self._transition(
+                    dispatch_id,
+                    DispatchGuard(statuses=("pushing",)),
+                    DispatchChange(status="push_failed",
+                        stage="upload_unknown" if exc.outcome_unknown else "upload_failed",
+                        last_error=str(exc)),
+                )
                 raise
             except Exception:
-                self._transition(dispatch_id, expected={"pushing"}, status="push_failed", stage="upload_unknown", last_error="上传过程中异常退出，远端结果未知", now=self._now())
+                self._transition(
+                    dispatch_id,
+                    DispatchGuard(statuses=("pushing",)),
+                    DispatchChange(status="push_failed", stage="upload_unknown",
+                        last_error="上传过程中异常退出，远端结果未知"),
+                )
                 raise
-            item = self._transition(dispatch_id, expected={"pushing"}, status="pushing", stage="uploaded", remote_task_id=remote_id, now=self._now())
+            item = self._transition(
+                dispatch_id,
+                DispatchGuard(statuses=("pushing",)),
+                DispatchChange(status="pushing", stage="uploaded", remote_task_id=remote_id),
+            )
 
         item = self._transition(
-            dispatch_id, expected={item["status"]},
-            expected_stage=item.get("stage"), expected_attempt_count=item["attempt_count"],
-            status="pushing", stage="assigning",
-            require_catalog_version=self.pdm.mode == "postgres",
-            increment_attempt=item["status"] == "push_failed", claim_exclusive=True, now=self._now(),
+            dispatch_id,
+            DispatchGuard(statuses=(item["status"],), stage=item.get("stage"),
+                attempt_count=item["attempt_count"], claim_exclusive=True,
+                require_catalog_version=self.pdm.mode == "postgres"),
+            DispatchChange(status="pushing", stage="assigning",
+                increment_attempt=item["status"] == "push_failed"),
         )
         try:
             client.assign_task(task_identifier=item["task_identifier"], machine_ip=item["machine_ip"])
         except MagicBoxError as exc:
             event(logger, logging.ERROR, '派发指派失败或结果待核对', error_code='DISPATCH_ASSIGN',
                   resource_id=dispatch_id, related_kind='dispatch', stage='assign', incident=True, exc_info=True)
-            self._transition(dispatch_id, expected={"pushing"}, status="push_failed", stage="assign_unknown" if exc.outcome_unknown else "assign_failed", last_error=str(exc), now=self._now())
+            self._transition(
+                dispatch_id,
+                DispatchGuard(statuses=("pushing",)),
+                DispatchChange(status="push_failed",
+                    stage="assign_unknown" if exc.outcome_unknown else "assign_failed",
+                    last_error=str(exc)),
+            )
             raise
         except Exception:
-            self._transition(dispatch_id, expected={"pushing"}, status="push_failed", stage="assign_unknown", last_error="指派过程中异常退出，远端结果未知", now=self._now())
+            self._transition(
+                dispatch_id,
+                DispatchGuard(statuses=("pushing",)),
+                DispatchChange(status="push_failed", stage="assign_unknown",
+                    last_error="指派过程中异常退出，远端结果未知"),
+            )
             raise
-        item = self._transition(dispatch_id, expected={"pushing"}, status="sent", stage="complete", now=self._now())
+        item = self._transition(
+            dispatch_id,
+            DispatchGuard(statuses=("pushing",)),
+            DispatchChange(status="sent", stage="complete"),
+        )
         event(logger, logging.INFO, '切割文件派发完成', error_code='DISPATCH_SENT',
               resource_id=dispatch_id, related_kind='dispatch', stage='complete')
         result = self._decorate_dispatch(item)
@@ -718,21 +757,33 @@ class CuttingDispatchService:
         client.sync_time()
         previous_status, previous_stage = item["status"], item["stage"]
         item = self._transition(
-            dispatch_id, expected={previous_status}, expected_stage=previous_stage,
-            expected_attempt_count=item["attempt_count"], status="pushing",
-            stage="cancelling", increment_attempt=True, now=self._now(),
+            dispatch_id,
+            DispatchGuard(statuses=(previous_status,), stage=previous_stage,
+                attempt_count=item["attempt_count"]),
+            DispatchChange(status="pushing", stage="cancelling", increment_attempt=True),
         )
         try:
             client.cancel_assignment(task_identifier=item["task_identifier"])
         except MagicBoxError as exc:
-            self._transition(dispatch_id, expected={"pushing"},
-                status="push_failed" if exc.outcome_unknown else previous_status,
-                stage="cancel_unknown" if exc.outcome_unknown else previous_stage,
-                last_error=str(exc), now=self._now())
+            self._transition(
+                dispatch_id,
+                DispatchGuard(statuses=("pushing",)),
+                DispatchChange(status="push_failed" if exc.outcome_unknown else previous_status,
+                    stage="cancel_unknown" if exc.outcome_unknown else previous_stage,
+                    last_error=str(exc)),
+            )
             raise
         except Exception:
-            self._transition(dispatch_id, expected={"pushing"}, status="push_failed",
-                stage="cancel_unknown", last_error="取消过程中异常退出，远端结果未知", now=self._now())
+            self._transition(
+                dispatch_id,
+                DispatchGuard(statuses=("pushing",)),
+                DispatchChange(status="push_failed", stage="cancel_unknown",
+                    last_error="取消过程中异常退出，远端结果未知"),
+            )
             raise
-        item = self._transition(dispatch_id, expected={"pushing"}, status="cancelled", stage="cancelled", now=self._now())
+        item = self._transition(
+            dispatch_id,
+            DispatchGuard(statuses=("pushing",)),
+            DispatchChange(status="cancelled", stage="cancelled"),
+        )
         return self._decorate_dispatch(item)

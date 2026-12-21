@@ -13,7 +13,7 @@ from app.core.operations_logging import event
 from app.config import Settings
 from app.modules.automation.contracts import PRODUCTION_LAYOUT_RUN
 from app.modules.automation.repository import AutomationRepository
-from app.modules.reports.repository import MetadataRepository
+from app.modules.reports.repository import MetadataRepository, ReportJobSpec
 from app.modules.reports.closing_comparison import Window
 from app.database.unit_of_work import UnitOfWork
 from app.modules.automation.delivery import DeliveryService
@@ -256,21 +256,23 @@ class AutomationService:
                 if current is None or current["report_id"] or current["status"] != "queued":
                     return False
                 unit.metadata.create_job(
+                    ReportJobSpec(
+                        report_date=run["report_date"],
+                        project_code=None,
+                        ship_no=None,
+                        report_type="workshop" if production_layout else run["report_type"],
+                        period_start=period_start,
+                        period_end=period_end,
+                        parameters={
+                            "chart_type": run["chart_type"],
+                            "automation_run_id": run["run_id"],
+                            **({"query_start": query_start, "query_end": query_end} if period_start else {}),
+                            **scope,
+                        },
+                    ),
                     report_id=report_id,
-                    report_date=run["report_date"],
-                    project_code=None,
-                    ship_no=None,
                     request_id=f"automation:{run['run_id']}",
                     created_at=now.isoformat(timespec="seconds"),
-                    report_type="workshop" if production_layout else run["report_type"],
-                    period_start=period_start,
-                    period_end=period_end,
-                    parameters={
-                        "chart_type": run["chart_type"],
-                        "automation_run_id": run["run_id"],
-                        **({"query_start": query_start, "query_end": query_end} if period_start else {}),
-                        **scope,
-                    },
                 )
                 unit.automation.attach_report(
                     run["run_id"], report_id, now=now.isoformat(timespec="seconds")

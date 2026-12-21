@@ -15,7 +15,7 @@ from app.config import Settings
 from app.modules.reports.periods import period_label
 from app.modules.reports.analysis.prompts import PROMPT_VERSION
 from app.modules.reports.analysis.generation import AnalysisGeneration
-from app.modules.reports.repository import MetadataRepository
+from app.modules.reports.repository import MetadataRepository, AnalysisIdentity
 from app.models.domain import AnalysisResult, to_primitive
 from app.modules.reports.analysis.llm import (
     AnalysisCapacityError, AnalysisInputTooLarge, AnalysisOutputValidationError,
@@ -309,19 +309,21 @@ class AnalysisEngine:
             analysis_observation(cache="generated")
             payload = to_primitive(result)
             self.metadata.save_analysis(
-                cache_key=cache_key,
-                report_type=report_type,
-                report_date=report_date,
-                input_hash=input_hash,
-                data_version=data_version,
+                AnalysisIdentity(
+                    cache_key=cache_key,
+                    report_type=report_type,
+                    report_date=report_date,
+                    input_hash=input_hash,
+                    data_version=data_version,
+                    model_name=self.settings.llm_model,
+                    prompt_version=PROMPT_VERSION,
+                    reuse_key=reuse_key,
+                ),
                 status=result.status,
                 mode="model",
-                model_name=self.settings.llm_model,
-                prompt_version=PROMPT_VERSION,
                 result=payload,
                 generated_at=result.generated_at,
                 publish_latest=publish_latest,
-                reuse_key=reuse_key,
             )
             observe_quality(verified=True)
             return result

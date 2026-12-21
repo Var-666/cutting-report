@@ -11,7 +11,7 @@ from pydantic import TypeAdapter
 
 from app.config import Settings
 from app.models.domain import SummaryBaseRecord
-from app.modules.cutting.analysis.inputs import analysis_snapshots, leadership_month
+from app.modules.cutting.analysis.inputs import AnalysisOptions, analysis_snapshots, leadership_month
 from app.modules.cutting.leadership import LeadershipReportService
 from app.modules.reports.periods import previous_month
 from app.modules.cutting.analysis.service import ReportAnalysisService
@@ -191,9 +191,9 @@ class LeadershipRefreshWorker:
             details = ('leadership:source', month[1], month[2])
             views = analysis_snapshots(self.report_provider, [month, details], requested_at=time())
             records = TypeAdapter(list[SummaryBaseRecord]).validate_python(views[details]['records'])
-            self.analysis_service.analyze_leadership(views[month], records=records, force=True, publish_latest=True)
+            self.analysis_service.analyze_leadership(views[month], records=records, options=AnalysisOptions(force=True, publish_latest=True))
         else:
-            self.analysis_service.analyze_leadership(self.service.fetch(report_month), force=True, publish_latest=True)
+            self.analysis_service.analyze_leadership(self.service.fetch(report_month), options=AnalysisOptions(force=True, publish_latest=True))
 
     def _claim(self) -> tuple[date, bool] | None:
         with self._lock:

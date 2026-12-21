@@ -146,261 +146,286 @@ class RetentionRepository(PostgresRepository):
         }
         with self.connect() as connection:
             if report_cutoff is not None:
-                # Lock the parent before considering file removal. A concurrent retry takes
-                # the delivery first, then the run. Skip either while it is being changed.
-                candidates = connection.execute(
-                    """
-                    SELECT j.report_id, run.run_id, delivery.delivery_id
-                    FROM report_jobs j
-                    LEFT JOIN scheduled_report_runs run ON run.report_id = j.report_id
-                    LEFT JOIN email_deliveries delivery ON delivery.report_id = j.report_id
-                    WHERE j.status = ANY(%s) AND COALESCE(j.finished_at, j.created_at) <= %s
-                      AND (run.run_id IS NULL OR run.status = ANY(%s))
-                      AND (delivery.delivery_id IS NULL OR delivery.status = ANY(%s))
-                    ORDER BY COALESCE(j.finished_at, j.created_at), j.report_id
-                    LIMIT %s FOR UPDATE OF j SKIP LOCKED
-                    """,
-                    (list(REPORT_TERMINAL_STATUSES), report_cutoff, list(AUTOMATION_TERMINAL_STATUSES),
-                     list(AUTOMATION_TERMINAL_STATUSES), batch_size),
-                ).fetchall()
-                if candidates:
-                    ids = [row["report_id"] for row in candidates]
-                    # Fresh statements recheck terminal states after the initial snapshot.
-                    params = (ids, list(AUTOMATION_TERMINAL_STATUSES))
-                    deliveries = {row["delivery_id"] for row in connection.execute(
-                        """SELECT delivery_id FROM email_deliveries
-                           WHERE report_id = ANY(%s) AND status = ANY(%s) FOR UPDATE SKIP LOCKED""", params)}
-                    runs = {row["run_id"] for row in connection.execute(
-                        """SELECT run_id FROM scheduled_report_runs
-                           WHERE report_id = ANY(%s) AND status = ANY(%s) FOR UPDATE SKIP LOCKED""", params)}
-                    expired = [row["report_id"] for row in candidates
-                               if (row["delivery_id"] is None or row["delivery_id"] in deliveries)
-                               and (row["run_id"] is None or row["run_id"] in runs)]
-                    connection.execute("DELETE FROM email_deliveries WHERE report_id = ANY(%s)", (expired,))
-                    connection.execute("DELETE FROM scheduled_report_runs WHERE report_id = ANY(%s)", (expired,))
-                    removed = connection.execute(
-                        "DELETE FROM reports WHERE report_id = ANY(%s) RETURNING relative_path", (expired,)
-                    ).fetchall()
-                    counts["reports"] = connection.execute(
-                        "DELETE FROM report_jobs WHERE report_id = ANY(%s)", (expired,)
-                    ).rowcount
-                    for row in removed:
-                        path = row["relative_path"]
-                        if path:
-                            self._queue_file(connection, path, category="report", queued_at=queued_at)
-                            self._queue_file(connection, PurePosixPath(path).with_suffix(".pdf").as_posix(),
-                                             category="report", queued_at=queued_at)
-                orphan_runs = connection.execute(
-                    f"""
-                    DELETE FROM scheduled_report_runs
-                    WHERE run_id IN (
-                        SELECT run_id FROM scheduled_report_runs
-                        WHERE report_id IS NULL
-                          AND status IN ({self._placeholders(list(AUTOMATION_TERMINAL_STATUSES))})
-                          AND updated_at <= %s
-                        ORDER BY updated_at, run_id
-                        LIMIT %s FOR UPDATE SKIP LOCKED
-                    )
-                    """,
-                    (*AUTOMATION_TERMINAL_STATUSES, report_cutoff, batch_size),
-                )
-                counts["automation_runs"] = orphan_runs.rowcount
-
-                workshop_report_rows = connection.execute(
-                    """
-                    SELECT report_id FROM workshop_reports
-                    WHERE generated_at <= %s
-                    ORDER BY generated_at, report_id
-                    LIMIT %s
-                    """,
-                    (report_cutoff, batch_size),
-                ).fetchall()
-                workshop_report_ids = [
-                    str(row["report_id"]) for row in workshop_report_rows
-                ]
-                if workshop_report_ids:
-                    placeholders = self._placeholders(workshop_report_ids)
-                    counts["workshop_items"] = int(
-                        next(connection.execute(
-                            f"""
-                            SELECT COUNT(*) AS count FROM workshop_report_items
-                            WHERE report_id IN ({placeholders})
-                            """,
-                            workshop_report_ids,
-                        ))['count']
-                    )
-                    counts["workshop_reports"] = connection.execute(
-                        f"""
-                        DELETE FROM workshop_reports
-                        WHERE report_id IN ({placeholders})
-                        """,
-                        workshop_report_ids,
-                    ).rowcount
-                counts["workshop_confirmations"] = connection.execute(
-                    """
-                    DELETE FROM workshop_confirmations
-                    WHERE (scope_machine_no, task_id) IN (
-                        SELECT confirmation.scope_machine_no, confirmation.task_id
-                        FROM workshop_confirmations AS confirmation
-                        WHERE confirmation.updated_at <= %s
-                          AND NOT EXISTS (
-                              SELECT 1 FROM workshop_report_items AS item
-                              JOIN workshop_reports AS report ON report.report_id=item.report_id
-                              WHERE item.task_id = confirmation.task_id
-                                AND sqlite_nocase(report.scope_machine_no) = sqlite_nocase(confirmation.scope_machine_no)
-                          )
-                        ORDER BY confirmation.updated_at, confirmation.task_id
-                        LIMIT %s
-                    )
-                    """,
-                    (report_cutoff, batch_size),
-                ).rowcount
-
+                self._cleanup_reports(connection, report_cutoff, batch_size, counts, queued_at)
+                self._cleanup_workshop(connection, report_cutoff, batch_size, counts)
             if analysis_cutoff is not None:
-                counts["analyses"] = connection.execute(
-                    """
-                    DELETE FROM report_analyses
-                    WHERE cache_key IN (
-                        SELECT cache_key FROM report_analyses
-                        WHERE generated_at <= %s
-                        ORDER BY generated_at, cache_key
-                        LIMIT %s
-                    )
-                    """,
-                    (analysis_cutoff, batch_size),
-                ).rowcount
-
+                self._cleanup_analyses(connection, analysis_cutoff, batch_size, counts)
             if alarm_cutoff is not None:
-                # Ingest and report reservation use the same transaction locks. Take
-                # them in stable order, then read closures and report links afresh.
-                for source in connection.execute("SELECT source_name FROM alarm_sync_state ORDER BY source_name"):
-                    lock_key(connection, "alarm-source:" + source["source_name"])
-                alarm_time_cutoff = alarm_cutoff[:19].replace("T", " ")
-                alarm_reports = connection.execute(
-                    f"""
-                    SELECT report_id, html_relative_path, pdf_relative_path
-                    FROM alarm_reports AS report
-                    WHERE report.status IN ('completed', 'failed')
-                      AND (
-                          COALESCE(report.completed_at, report.created_at) < %s
-                          OR EXISTS (
-                              SELECT 1 FROM alarm_incidents AS incident
-                              WHERE {ALARM_REPORT_LINK_SQL}
-                          )
-                      )
-                      AND NOT EXISTS (
-                          SELECT 1 FROM alarm_incidents AS incident
-                          WHERE {ALARM_REPORT_LINK_SQL}
-                            AND (
-                                incident.status <> 'closed'
-                                OR {ALARM_OCCURRED_AT_SQL} >= %s
-                            )
-                      )
-                    ORDER BY COALESCE(report.completed_at, report.created_at), report.report_id
-                    LIMIT %s FOR UPDATE OF report SKIP LOCKED
-                    """,
-                    (alarm_cutoff, alarm_time_cutoff, batch_size),
-                ).fetchall()
-                alarm_report_ids = [str(row["report_id"]) for row in alarm_reports]
-                for row in alarm_reports:
-                    self._queue_file(
-                        connection,
-                        row["html_relative_path"],
-                        category="alarm_report",
-                        queued_at=queued_at,
-                    )
-                    self._queue_file(
-                        connection,
-                        row["pdf_relative_path"],
-                        category="alarm_report",
-                        queued_at=queued_at,
-                    )
-                old_incidents = connection.execute(
-                    f"""
-                    SELECT incident_id FROM alarm_incidents AS incident
-                    WHERE status = 'closed'
-                      AND {ALARM_OCCURRED_AT_SQL} < %s
-                    ORDER BY {ALARM_OCCURRED_AT_SQL}, incident_id
-                    LIMIT %s FOR UPDATE OF incident SKIP LOCKED
-                    """,
-                    (alarm_time_cutoff, batch_size),
-                ).fetchall()
-                incident_ids = [str(row["incident_id"]) for row in old_incidents]
-                if incident_ids:
-                    placeholders = self._placeholders(incident_ids)
-                    counts["alarm_events"] = connection.execute(
-                        f"DELETE FROM alarm_source_events WHERE incident_id IN ({placeholders})",
-                        incident_ids,
-                    ).rowcount
-                    counts["alarm_incidents"] = connection.execute(
-                        f"DELETE FROM alarm_incidents WHERE status = 'closed' AND incident_id IN ({placeholders})",
-                        incident_ids,
-                    ).rowcount
-                if alarm_report_ids:
-                    placeholders = self._placeholders(alarm_report_ids)
-                    counts["alarm_reports"] = connection.execute(
-                        f"DELETE FROM alarm_reports WHERE report_id IN ({placeholders})",
-                        alarm_report_ids,
-                    ).rowcount
-
+                self._cleanup_alarms(connection, alarm_cutoff, batch_size, counts, queued_at)
             if dispatch_cutoff is not None:
-                counts["dispatches"] = connection.execute(
-                    f"""
-                    DELETE FROM cutting_dispatches
-                    WHERE dispatch_id IN (
-                        SELECT dispatch_id FROM cutting_dispatches
-                        WHERE status IN ({self._placeholders(list(DISPATCH_TERMINAL_STATUSES))})
-                          AND NOT {UNRESOLVED_DISPATCH_SQL}
-                          AND updated_at <= %s
-                        ORDER BY updated_at, dispatch_id
-                        LIMIT %s
-                    )
-                    """,
-                    (*DISPATCH_TERMINAL_STATUSES, dispatch_cutoff, batch_size),
-                ).rowcount
-                counts["download_records"] = connection.execute(
-                    """
-                    DELETE FROM cutting_downloads
-                    WHERE download_id IN (
-                        SELECT download_id FROM cutting_downloads
-                        WHERE updated_at <= %s
-                          AND (
-                              status = 'failed'
-                              OR payload LIKE '%%"file_deleted_at"%%'
-                          )
-                        ORDER BY updated_at, download_id
-                        LIMIT %s
-                    )
-                    """,
-                    (dispatch_cutoff, batch_size),
-                ).rowcount
-
+                self._cleanup_dispatches(connection, dispatch_cutoff, batch_size, counts)
             if audit_cutoff is not None:
-                counts["confirmation_audits"] = connection.execute(
-                    """
-                    DELETE FROM workshop_confirmation_audits
-                    WHERE audit_id IN (
-                        SELECT audit_id FROM workshop_confirmation_audits
-                        WHERE operated_at <= %s
-                        ORDER BY operated_at, audit_id
-                        LIMIT %s
-                    )
-                    """,
-                    (audit_cutoff, batch_size),
-                ).rowcount
-                counts["admin_audits"] = connection.execute(
-                    """
-                    DELETE FROM admin_role_audits
-                    WHERE audit_id IN (
-                        SELECT audit_id FROM admin_role_audits
-                        WHERE operated_at <= %s
-                        ORDER BY operated_at, audit_id
-                        LIMIT %s
-                    )
-                    """,
-                    (audit_cutoff, batch_size),
-                ).rowcount
+                self._cleanup_audits(connection, audit_cutoff, batch_size, counts)
         return counts
+
+    def _cleanup_reports(
+        self, connection: StateConnection, report_cutoff: str, batch_size: int, counts: dict[str, int], queued_at: str,
+    ) -> None:
+        # Lock the parent before considering file removal. A concurrent retry takes
+        # the delivery first, then the run. Skip either while it is being changed.
+        candidates = connection.execute(
+            """
+            SELECT j.report_id, run.run_id, delivery.delivery_id
+            FROM report_jobs j
+            LEFT JOIN scheduled_report_runs run ON run.report_id = j.report_id
+            LEFT JOIN email_deliveries delivery ON delivery.report_id = j.report_id
+            WHERE j.status = ANY(%s) AND COALESCE(j.finished_at, j.created_at) <= %s
+              AND (run.run_id IS NULL OR run.status = ANY(%s))
+              AND (delivery.delivery_id IS NULL OR delivery.status = ANY(%s))
+            ORDER BY COALESCE(j.finished_at, j.created_at), j.report_id
+            LIMIT %s FOR UPDATE OF j SKIP LOCKED
+            """,
+            (list(REPORT_TERMINAL_STATUSES), report_cutoff, list(AUTOMATION_TERMINAL_STATUSES),
+             list(AUTOMATION_TERMINAL_STATUSES), batch_size),
+        ).fetchall()
+        if candidates:
+            ids = [row["report_id"] for row in candidates]
+            # Fresh statements recheck terminal states after the initial snapshot.
+            params = (ids, list(AUTOMATION_TERMINAL_STATUSES))
+            deliveries = {row["delivery_id"] for row in connection.execute(
+                """SELECT delivery_id FROM email_deliveries
+                   WHERE report_id = ANY(%s) AND status = ANY(%s) FOR UPDATE SKIP LOCKED""", params)}
+            runs = {row["run_id"] for row in connection.execute(
+                """SELECT run_id FROM scheduled_report_runs
+                   WHERE report_id = ANY(%s) AND status = ANY(%s) FOR UPDATE SKIP LOCKED""", params)}
+            expired = [row["report_id"] for row in candidates
+                       if (row["delivery_id"] is None or row["delivery_id"] in deliveries)
+                       and (row["run_id"] is None or row["run_id"] in runs)]
+            connection.execute("DELETE FROM email_deliveries WHERE report_id = ANY(%s)", (expired,))
+            connection.execute("DELETE FROM scheduled_report_runs WHERE report_id = ANY(%s)", (expired,))
+            removed = connection.execute(
+                "DELETE FROM reports WHERE report_id = ANY(%s) RETURNING relative_path", (expired,)
+            ).fetchall()
+            counts["reports"] = connection.execute(
+                "DELETE FROM report_jobs WHERE report_id = ANY(%s)", (expired,)
+            ).rowcount
+            for row in removed:
+                path = row["relative_path"]
+                if path:
+                    self._queue_file(connection, path, category="report", queued_at=queued_at)
+                    self._queue_file(connection, PurePosixPath(path).with_suffix(".pdf").as_posix(),
+                                     category="report", queued_at=queued_at)
+        orphan_runs = connection.execute(
+            f"""
+            DELETE FROM scheduled_report_runs
+            WHERE run_id IN (
+                SELECT run_id FROM scheduled_report_runs
+                WHERE report_id IS NULL
+                  AND status IN ({self._placeholders(list(AUTOMATION_TERMINAL_STATUSES))})
+                  AND updated_at <= %s
+                ORDER BY updated_at, run_id
+                LIMIT %s FOR UPDATE SKIP LOCKED
+            )
+            """,
+            (*AUTOMATION_TERMINAL_STATUSES, report_cutoff, batch_size),
+        )
+        counts["automation_runs"] = orphan_runs.rowcount
+
+    def _cleanup_workshop(
+        self, connection: StateConnection, report_cutoff: str, batch_size: int, counts: dict[str, int],
+    ) -> None:
+        workshop_report_rows = connection.execute(
+            """
+            SELECT report_id FROM workshop_reports
+            WHERE generated_at <= %s
+            ORDER BY generated_at, report_id
+            LIMIT %s
+            """,
+            (report_cutoff, batch_size),
+        ).fetchall()
+        workshop_report_ids = [
+            str(row["report_id"]) for row in workshop_report_rows
+        ]
+        if workshop_report_ids:
+            placeholders = self._placeholders(workshop_report_ids)
+            counts["workshop_items"] = int(
+                next(connection.execute(
+                    f"""
+                    SELECT COUNT(*) AS count FROM workshop_report_items
+                    WHERE report_id IN ({placeholders})
+                    """,
+                    workshop_report_ids,
+                ))['count']
+            )
+            counts["workshop_reports"] = connection.execute(
+                f"""
+                DELETE FROM workshop_reports
+                WHERE report_id IN ({placeholders})
+                """,
+                workshop_report_ids,
+            ).rowcount
+        counts["workshop_confirmations"] = connection.execute(
+            """
+            DELETE FROM workshop_confirmations
+            WHERE (scope_machine_no, task_id) IN (
+                SELECT confirmation.scope_machine_no, confirmation.task_id
+                FROM workshop_confirmations AS confirmation
+                WHERE confirmation.updated_at <= %s
+                  AND NOT EXISTS (
+                      SELECT 1 FROM workshop_report_items AS item
+                      JOIN workshop_reports AS report ON report.report_id=item.report_id
+                      WHERE item.task_id = confirmation.task_id
+                        AND sqlite_nocase(report.scope_machine_no) = sqlite_nocase(confirmation.scope_machine_no)
+                  )
+                ORDER BY confirmation.updated_at, confirmation.task_id
+                LIMIT %s
+            )
+            """,
+            (report_cutoff, batch_size),
+        ).rowcount
+
+    def _cleanup_analyses(
+        self, connection: StateConnection, analysis_cutoff: str, batch_size: int, counts: dict[str, int],
+    ) -> None:
+        counts["analyses"] = connection.execute(
+            """
+            DELETE FROM report_analyses
+            WHERE cache_key IN (
+                SELECT cache_key FROM report_analyses
+                WHERE generated_at <= %s
+                ORDER BY generated_at, cache_key
+                LIMIT %s
+            )
+            """,
+            (analysis_cutoff, batch_size),
+        ).rowcount
+
+    def _cleanup_alarms(
+        self, connection: StateConnection, alarm_cutoff: str, batch_size: int, counts: dict[str, int], queued_at: str,
+    ) -> None:
+        # Ingest and report reservation use the same transaction locks. Take
+        # them in stable order, then read closures and report links afresh.
+        for source in connection.execute("SELECT source_name FROM alarm_sync_state ORDER BY source_name"):
+            lock_key(connection, "alarm-source:" + source["source_name"])
+        alarm_time_cutoff = alarm_cutoff[:19].replace("T", " ")
+        alarm_reports = connection.execute(
+            f"""
+            SELECT report_id, html_relative_path, pdf_relative_path
+            FROM alarm_reports AS report
+            WHERE report.status IN ('completed', 'failed')
+              AND (
+                  COALESCE(report.completed_at, report.created_at) < %s
+                  OR EXISTS (
+                      SELECT 1 FROM alarm_incidents AS incident
+                      WHERE {ALARM_REPORT_LINK_SQL}
+                  )
+              )
+              AND NOT EXISTS (
+                  SELECT 1 FROM alarm_incidents AS incident
+                  WHERE {ALARM_REPORT_LINK_SQL}
+                    AND (
+                        incident.status <> 'closed'
+                        OR {ALARM_OCCURRED_AT_SQL} >= %s
+                    )
+              )
+            ORDER BY COALESCE(report.completed_at, report.created_at), report.report_id
+            LIMIT %s FOR UPDATE OF report SKIP LOCKED
+            """,
+            (alarm_cutoff, alarm_time_cutoff, batch_size),
+        ).fetchall()
+        alarm_report_ids = [str(row["report_id"]) for row in alarm_reports]
+        for row in alarm_reports:
+            self._queue_file(
+                connection,
+                row["html_relative_path"],
+                category="alarm_report",
+                queued_at=queued_at,
+            )
+            self._queue_file(
+                connection,
+                row["pdf_relative_path"],
+                category="alarm_report",
+                queued_at=queued_at,
+            )
+        old_incidents = connection.execute(
+            f"""
+            SELECT incident_id FROM alarm_incidents AS incident
+            WHERE status = 'closed'
+              AND {ALARM_OCCURRED_AT_SQL} < %s
+            ORDER BY {ALARM_OCCURRED_AT_SQL}, incident_id
+            LIMIT %s FOR UPDATE OF incident SKIP LOCKED
+            """,
+            (alarm_time_cutoff, batch_size),
+        ).fetchall()
+        incident_ids = [str(row["incident_id"]) for row in old_incidents]
+        if incident_ids:
+            placeholders = self._placeholders(incident_ids)
+            counts["alarm_events"] = connection.execute(
+                f"DELETE FROM alarm_source_events WHERE incident_id IN ({placeholders})",
+                incident_ids,
+            ).rowcount
+            counts["alarm_incidents"] = connection.execute(
+                f"DELETE FROM alarm_incidents WHERE status = 'closed' AND incident_id IN ({placeholders})",
+                incident_ids,
+            ).rowcount
+        if alarm_report_ids:
+            placeholders = self._placeholders(alarm_report_ids)
+            counts["alarm_reports"] = connection.execute(
+                f"DELETE FROM alarm_reports WHERE report_id IN ({placeholders})",
+                alarm_report_ids,
+            ).rowcount
+
+    def _cleanup_dispatches(
+        self, connection: StateConnection, dispatch_cutoff: str, batch_size: int, counts: dict[str, int],
+    ) -> None:
+        counts["dispatches"] = connection.execute(
+            f"""
+            DELETE FROM cutting_dispatches
+            WHERE dispatch_id IN (
+                SELECT dispatch_id FROM cutting_dispatches
+                WHERE status IN ({self._placeholders(list(DISPATCH_TERMINAL_STATUSES))})
+                  AND NOT {UNRESOLVED_DISPATCH_SQL}
+                  AND updated_at <= %s
+                ORDER BY updated_at, dispatch_id
+                LIMIT %s
+            )
+            """,
+            (*DISPATCH_TERMINAL_STATUSES, dispatch_cutoff, batch_size),
+        ).rowcount
+        counts["download_records"] = connection.execute(
+            """
+            DELETE FROM cutting_downloads
+            WHERE download_id IN (
+                SELECT download_id FROM cutting_downloads
+                WHERE updated_at <= %s
+                  AND (
+                      status = 'failed'
+                      OR payload LIKE '%%"file_deleted_at"%%'
+                  )
+                ORDER BY updated_at, download_id
+                LIMIT %s
+            )
+            """,
+            (dispatch_cutoff, batch_size),
+        ).rowcount
+
+    def _cleanup_audits(
+        self, connection: StateConnection, audit_cutoff: str, batch_size: int, counts: dict[str, int],
+    ) -> None:
+        counts["confirmation_audits"] = connection.execute(
+            """
+            DELETE FROM workshop_confirmation_audits
+            WHERE audit_id IN (
+                SELECT audit_id FROM workshop_confirmation_audits
+                WHERE operated_at <= %s
+                ORDER BY operated_at, audit_id
+                LIMIT %s
+            )
+            """,
+            (audit_cutoff, batch_size),
+        ).rowcount
+        counts["admin_audits"] = connection.execute(
+            """
+            DELETE FROM admin_role_audits
+            WHERE audit_id IN (
+                SELECT audit_id FROM admin_role_audits
+                WHERE operated_at <= %s
+                ORDER BY operated_at, audit_id
+                LIMIT %s
+            )
+            """,
+            (audit_cutoff, batch_size),
+        ).rowcount
 
     def list_file_deletions(self, limit: int) -> list[dict[str, Any]]:
         with self.connect() as connection:

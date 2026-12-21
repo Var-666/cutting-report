@@ -26,7 +26,7 @@ from app.models.contracts import ApiEnvelope, Page
 from app.models.report_contracts import ReportAccepted, ReportJob, ReportType
 from app.modules.reports.generation.common import job_parameters, job_period
 from app.modules.reports.pdf import PdfRenderError
-from app.modules.reports.repository import EXPORT_PREFIX
+from app.modules.reports.repository import EXPORT_PREFIX, ReportJobSpec
 from app.modules.reports.service import archived_report_path
 from app.modules.reports.provider import InvalidExportParameters, ReportExportTarget
 from app.runtime.production_lines import ProductionLineRuntime
@@ -144,8 +144,7 @@ def create_report(payload: ReportCreateRequest, request: Request,
     if existing is None:
         created = metadata.create_job(
             report_id=report_id, request_id=_request_id(request), created_at=now.isoformat(timespec="seconds"),
-            parameters=parameters,
-            **({"allow_existing": True} if idempotency_key is not None else {}), **fields,
+            spec=ReportJobSpec(parameters=parameters, **fields), allow_existing=idempotency_key is not None,
         )
         if idempotency_key is not None and not created:
             existing = metadata.get_job(report_id)

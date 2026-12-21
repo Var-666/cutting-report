@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-
+from dataclasses import dataclass
 
 from typing import Any, Iterable, LiteralString
 from uuid import uuid4
@@ -45,6 +45,40 @@ def dispatch_retry_safe(item: dict[str, Any]) -> bool:
     return item.get("stage") in (
         {"assign_failed", "uploaded"} if item.get("remote_task_id") else {"upload_failed"}
     )
+
+
+@dataclass(frozen=True)
+class DispatchGuard:
+    statuses: tuple[str, ...]
+    stage: str | None = None
+    attempt_count: int | None = None
+    claim_exclusive: bool = False
+    require_catalog_version: bool = False
+
+
+@dataclass(frozen=True)
+class DispatchDownload:
+    download_id: str
+    file_size: int
+    file_sha256: str
+
+
+@dataclass(frozen=True)
+class DispatchUpload:
+    ship_no: str | None
+    segment_name: str | None
+    uploaded_file_name: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class DispatchChange:
+    status: str
+    stage: str | None = None
+    last_error: str | None = None
+    remote_task_id: str | None = None
+    increment_attempt: bool = False
+    download: DispatchDownload | None = None
+    upload: DispatchUpload | None = None
 
 
 class DispatchRepository(PostgresRepository):
@@ -341,37 +375,20 @@ class DispatchRepository(PostgresRepository):
         return {(row["document_id"], row["version_id"]): dict(row) for row in rows}
 
     def transition(
-        self,
-        dispatch_id: str,
-        *,
-        expected: Iterable[str],
-        status: str,
-        now: str,
-        last_error: str | None = None,
-        remote_task_id: str | None = None,
-        stage: str | None = None,
-        download_id: str | None = None,
-        file_size: int | None = None,
-        file_sha256: str | None = None,
-        ship_no: str | None = None,
-        segment_name: str | None = None,
-        uploaded_file_name: str | None = None,
-        increment_attempt: bool = False,
-        expected_stage: str | None = None,
-        expected_attempt_count: int | None = None,
-        claim_exclusive: bool = False,
-        require_catalog_version: bool = False,
+        self, dispatch_id: str, guard: DispatchGuard, change: DispatchChange, *, now: str,
     ) -> dict[str, Any] | None:
+        status = change.status
+        download, upload = change.download, change.upload
         if status not in DISPATCH_STATUSES:
             raise ValueError("不支持的派发状态")
-        expected_statuses = sorted(set(expected))
+        expected_statuses = sorted(set(guard.statuses))
         if not expected_statuses:
             raise ValueError("必须指定允许迁移的原状态")
         placeholders = ", ".join("%s" for _ in expected_statuses)
         downloaded_at = now if status == "downloaded" else None
         sent_at = now if status == "sent" else None
         with self.connect() as connection:
-            if require_catalog_version:
+            if guard.require_catalog_version:
                 lock_key(connection, CATALOG_PUBLICATION_LOCK)
                 current = connection.execute('''SELECT 1 FROM cutting_dispatches d
                     JOIN pdm_catalog_files f ON f.document_id=d.document_id AND f.version_id=d.version_id
@@ -379,7 +396,7 @@ class DispatchRepository(PostgresRepository):
                     WHERE d.dispatch_id=%s''', (dispatch_id,)).fetchone()
                 if current is None:
                     return None
-            if claim_exclusive:
+            if guard.claim_exclusive:
                 item = connection.execute(
                     "SELECT * FROM cutting_dispatches WHERE dispatch_id = %s", (dispatch_id,)
                 ).fetchone()
@@ -411,28 +428,28 @@ class DispatchRepository(PostgresRepository):
                 (
                     status,
                     now,
-                    last_error,
-                    remote_task_id,
-                    stage,
-                    download_id,
-                    file_size,
-                    file_sha256,
-                    ship_no,
-                    uploaded_file_name,
-                    segment_name,
-                    segment_name,
-                    uploaded_file_name,
-                    int(increment_attempt),
-                    int(increment_attempt),
+                    change.last_error,
+                    change.remote_task_id,
+                    change.stage,
+                    download.download_id if download else None,
+                    download.file_size if download else None,
+                    download.file_sha256 if download else None,
+                    upload.ship_no if upload else None,
+                    upload.uploaded_file_name if upload else None,
+                    upload.segment_name if upload else None,
+                    upload.segment_name if upload else None,
+                    upload.uploaded_file_name if upload else None,
+                    int(change.increment_attempt),
+                    int(change.increment_attempt),
                     now,
                     downloaded_at,
                     sent_at,
                     dispatch_id,
                     *expected_statuses,
-                    expected_stage,
-                    expected_stage,
-                    expected_attempt_count,
-                    expected_attempt_count,
+                    guard.stage,
+                    guard.stage,
+                    guard.attempt_count,
+                    guard.attempt_count,
                 ),
             )
             if cursor.rowcount != 1:

@@ -9,6 +9,7 @@ from app.models.domain import (
     AnalysisResult, EquipmentRecord, LeadershipReportResult, ReportFilter,
     SummaryBaseRecord, SummaryMetrics, WorkshopRecord, to_primitive,
 )
+from app.modules.cutting.analysis.inputs import AnalysisOptions, EquipmentInputs
 from app.modules.cutting.analysis.equipment import build_context as build_equipment_context
 from app.modules.cutting.analysis.insights import comparison_insights
 from app.modules.cutting.analysis.leadership import build_context as build_leadership_context
@@ -19,7 +20,7 @@ from app.modules.reports.analysis.engine import AnalysisEngine, report_analysis_
 from app.modules.reports.analysis.execution import AnalysisDataVersionMismatch
 from app.modules.reports.analysis.source_versions import analysis_table_source_version, combined_analysis_source_version
 from app.modules.reports.closing_comparison import Window
-from app.modules.reports.periods import period_label
+from app.modules.reports.periods import ComparisonInputs, period_label
 from app.modules.reports.repository import MetadataRepository
 from app.modules.reports.snapshot_repository import fingerprint
 
@@ -72,9 +73,7 @@ class ReportAnalysisService(AnalysisEngine):
         *,
         monthly_records: list | None = None,
         records: list[SummaryBaseRecord] | None = None,
-        expected_data_version: str | None = None,
-        force: bool = False,
-        publish_latest: bool = False,
+        options: AnalysisOptions = AnalysisOptions(),
         cache_filters: dict | None = None,
         _reuse_key: str | None = None,
     ) -> AnalysisResult:
@@ -83,22 +82,22 @@ class ReportAnalysisService(AnalysisEngine):
             leadership_analysis_source_version(report),
             analysis_table_source_version(summary_rows),
         )
-        _require_current_data_version(expected_data_version, source_data_version)
+        _require_current_data_version(options.expected_data_version, source_data_version)
         if records is None and self.query_service is not None:
             scope = period_scope('leadership', period_label(report.period_start, report.period_end)
                                  if report.period_start and report.period_end else report.report_month.strftime('%Y-%m'))
             records = self.query_service.fetch_summary_data(ReportFilter(report_date=date.fromisoformat(scope['period_start']),
-                period_start=date.fromisoformat(scope['period_start']), period_end=date.fromisoformat(scope['period_end'])), force=force).summary_records
+                period_start=date.fromisoformat(scope['period_start']), period_end=date.fromisoformat(scope['period_end'])), force=options.force).summary_records
         context = build_leadership_context(report, summary_rows, records)
         return self.analyze_context(
             finalize=comparison_insights,
             report_type="leadership",
             report_date=context["report_month"],
             context=context,
-            force=force,
+            force=options.force,
             source_data_version=source_data_version,
-            publish_latest=publish_latest,
-            record_source_version=publish_latest or not cache_filters,
+            publish_latest=options.publish_latest,
+            record_source_version=options.publish_latest or not cache_filters,
             reuse_key=_reuse_key,
         )
 
@@ -109,13 +108,8 @@ class ReportAnalysisService(AnalysisEngine):
         records: list[WorkshopRecord],
         *,
         summary: SummaryMetrics | None = None,
-        comparison_records: list[WorkshopRecord] | None = None,
-        comparison_date: str | None = None,
-        year_ago_records: list[WorkshopRecord] | None = None,
-        year_ago_date: str | None = None,
-        expected_data_version: str | None = None,
-        force: bool = False,
-        publish_latest: bool = False,
+        comparison: ComparisonInputs[WorkshopRecord],
+        options: AnalysisOptions = AnalysisOptions(),
         cache_filters: dict | None = None,
         business_window: Window | None = None,
         _reuse_key: str | None = None,
@@ -123,13 +117,10 @@ class ReportAnalysisService(AnalysisEngine):
         source_data_version = combined_analysis_source_version(
             workshop_analysis_source_version(report_date, records)
         )
-        _require_current_data_version(expected_data_version, source_data_version)
+        _require_current_data_version(options.expected_data_version, source_data_version)
         context = build_workshop_context(
             report_date, records, summary=summary,
-            comparison_records=comparison_records,
-            comparison_date=comparison_date,
-            year_ago_records=year_ago_records,
-            year_ago_date=year_ago_date,
+            **comparison,
         )
         if business_window is not None:
             start, end = business_window
@@ -139,9 +130,9 @@ class ReportAnalysisService(AnalysisEngine):
             report_type="workshop",
             report_date=report_date,
             context=context,
-            force=force,
+            force=options.force,
             source_data_version=source_data_version,
-            publish_latest=publish_latest,
+            publish_latest=options.publish_latest,
             reuse_key=_reuse_key,
             record_source_version=business_window is None and not any(
                 value and (key != 'confirmation_status' or value != 'all')
@@ -154,49 +145,39 @@ class ReportAnalysisService(AnalysisEngine):
     def analyze_equipment(
         self,
         report_date: str,
-        records: list[EquipmentRecord],
+        equipment: EquipmentInputs,
         *,
-        equipment_summary: dict | None = None,
-        energy_units: dict[str, str] | None = None,
-        energy_notice: str = "",
+        energy_units: dict[str, str],
         energy_summary_rows: list[dict] | None = None,
-        comparison_records: list[EquipmentRecord] | None = None,
-        comparison_date: str | None = None,
-        year_ago_records: list[EquipmentRecord] | None = None,
-        year_ago_date: str | None = None,
-        source_data_version: str | None = None,
-        expected_data_version: str | None = None,
-        force: bool = False,
-        publish_latest: bool = False,
+        comparison: ComparisonInputs[EquipmentRecord],
+        options: AnalysisOptions = AnalysisOptions(),
         cache_filters: dict | None = None,
         _reuse_key: str | None = None,
     ) -> AnalysisResult:
+        source_data_version = equipment.source_version
         if source_data_version is not None:
             source_data_version = combined_analysis_source_version(
                 source_data_version,
                 analysis_table_source_version(energy_summary_rows or []),
             )
-            _require_current_data_version(expected_data_version, source_data_version)
+            _require_current_data_version(options.expected_data_version, source_data_version)
         context = build_equipment_context(
-            report_date, records,
-            equipment_summary=equipment_summary,
+            report_date, equipment.records,
+            equipment_summary=equipment.summary,
             energy_connected=self.settings.energy_connected,
             energy_units=energy_units,
-            energy_notice=energy_notice,
+            energy_notice=equipment.notice,
             energy_summary_rows=energy_summary_rows,
-            comparison_records=comparison_records,
-            comparison_date=comparison_date,
-            year_ago_records=year_ago_records,
-            year_ago_date=year_ago_date,
+            **comparison,
         )
         return self.analyze_context(
             finalize=comparison_insights,
             report_type="equipment",
             report_date=report_date,
             context=context,
-            force=force,
+            force=options.force,
             source_data_version=source_data_version,
-            publish_latest=publish_latest,
-            record_source_version=publish_latest or not cache_filters,
+            publish_latest=options.publish_latest,
+            record_source_version=options.publish_latest or not cache_filters,
             reuse_key=_reuse_key,
         )

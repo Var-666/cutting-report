@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import re
+from typing import TypedDict
 from decimal import Decimal
 
-from app.models.analysis_display import AnalysisDisplay, DisplayScope
+from app.models.analysis_brief import BriefAction
+from app.models.analysis_display import AnalysisDisplay, DisplayFinding, DisplayScope
 from app.models.domain import AnalysisResult
 from app.modules.reports.analysis.common import production_comparison
 from app.modules.reports.analysis.display import analysis_sentences
@@ -92,54 +94,53 @@ def _welding_brief(result: AnalysisResult, cards: list[dict]) -> dict:
     return dict(headline=headline, summary="", findings=findings, actions=actions)
 
 
-def build_analysis_display(result: AnalysisResult, *, report_type: str, context: dict) -> dict:
-    profile = resolve_analysis_profile(report_type, context)
-    scope = DisplayScope.model_validate(context["scope"])
-    facts = {fact["id"]: fact for fact in result.facts if fact.get("id")}
-    cards = _cards(profile, context, facts, scope)
-    brief = _welding_brief(result, cards) if report_type == "welding" else result.brief or {}
-    candidates = {c["id"]: c for c in context.get("candidates", [])}
-    metrics = {key: metric.id for key, metric in profile.metrics if key in facts}
+class _FindingEvidence(TypedDict):
+    candidate_id: str
+    evidence_ids: list[str]
+    reference_count: int
+    title: str
+    detail: str
 
-    def order(item: dict) -> tuple[bool, int]:
-        candidate = candidates.get(item["candidate_id"], {})
-        # Keep the model's reading order within the three available slots.
-        return not candidate.get("required"), -candidate.get("priority", 1) if len(brief["findings"]) > 3 else 0
 
-    business_names = {scope.line_name}
-    if profile.id == "comprehensive_production":
-        business_names.update(facts[key]["label"] for key in candidates.get("C_production", {}).get("evidence_ids", []))
-    if profile.id == "cutting_energy":
-        business_names.update(f'{row["project_name"]}{row["task_count"]}项任务'
-                              for row in context["energy_by_project"])
-    pending_count = context.get("unconfirmed_count") if profile.id == "cutting_workshop" else None
-    pending_phrase = re.compile(
-        rf"(?<![\d.,+＋负−-]){pending_count}\s*项(?:待确认任务|未确认任务|任务(?:工时)?(?:尚未|未|待)确认)"
-    ) if pending_count else None
+class _DisplayCopy:
+    def __init__(self, report_type: str, profile: AnalysisProfile, scope: DisplayScope,
+                 context: dict, facts: dict, candidates: dict) -> None:
+        self.welding = report_type == "welding"
+        self.profile = profile
+        self.facts = facts
+        self.context = context
+        self.business_names = {scope.line_name}
+        if profile.id == "comprehensive_production":
+            self.business_names.update(facts[key]["label"] for key in candidates.get("C_production", {}).get("evidence_ids", []))
+        if profile.id == "cutting_energy":
+            self.business_names.update(f'{row["project_name"]}{row["task_count"]}项任务'
+                                  for row in context["energy_by_project"])
+        pending_count = context.get("unconfirmed_count") if profile.id == "cutting_workshop" else None
+        self.pending_phrase = re.compile(
+            rf"(?<![\d.,+＋负−-]){pending_count}\s*项(?:待确认任务|未确认任务|任务(?:工时)?(?:尚未|未|待)确认)"
+        ) if pending_count else None
 
-    def display_text(text: str, evidence: list[str]) -> str:
-        if report_type == "welding":
+    def text(self, text: str, evidence: list[str]) -> str:
+        if self.welding:
             return text
         kept = []
         for sentence in analysis_sentences(text):
-            plain = pending_phrase.sub("", sentence) if pending_phrase else sentence
-            for name in business_names:
+            plain = self.pending_phrase.sub("", sentence) if self.pending_phrase else sentence
+            for name in self.business_names:
                 plain = plain.replace(name, "")
             for key in evidence:
-                if key == "F020" or (key == "F006" and profile.id == "profile_cutting"):
-                    plain = plain.replace(str(facts[key]["value"]), "")
+                if key == "F020" or (key == "F006" and self.profile.id == "profile_cutting"):
+                    plain = plain.replace(str(self.facts[key]["value"]), "")
             if not any(char.isdecimal() for char in plain):
                 kept.append(sentence)
         return "".join(kept)
 
-    findings = []
-    seen = set()
-    for item in sorted(brief.get("findings", []), key=order):
+    def finding(self, item: _FindingEvidence, candidate: dict) -> tuple[str, str]:
+        context, profile, facts = self.context, self.profile, self.facts
         key = item["candidate_id"]
-        candidate = candidates.get(key, {})
         ids = item["evidence_ids"]
-        title = display_text(item["title"], ids) or candidate.get("title", "")
-        detail = display_text(item["detail"], ids)
+        title = self.text(item["title"], ids) or candidate.get("title", "")
+        detail = self.text(item["detail"], ids)
         if statement := candidate.get("statement"):
             detail = facts[statement]["value"].rstrip("。") + "。" + detail
         elif key == "C_confirmation" and profile.id == "cutting_workshop":
@@ -147,7 +148,7 @@ def build_analysis_display(result: AnalysisResult, *, report_type: str, context:
             count = context["task_count"]
             if not detail:
                 detail = "待确认任务已计入产量，暂未计入工人工时。"
-            if not pending_phrase or not pending_phrase.search(detail):
+            if not self.pending_phrase or not self.pending_phrase.search(detail):
                 detail = f"{count} 项任务中，{count - pending} 项已确认，{pending} 项待确认。" + detail
         if key == "C_energy_quality" and profile.id == "cutting_energy":
             counts = context["energy_coverage"]
@@ -160,32 +161,59 @@ def build_analysis_display(result: AnalysisResult, *, report_type: str, context:
             title = candidate["title"]
         if candidate.get("required") and "F020" in ids and not detail:
             detail = facts["F020"]["value"]
+        return title, detail
+
+
+def _findings(brief: dict, candidates: dict, copy: _DisplayCopy) -> list[DisplayFinding]:
+    profile, facts, context = copy.profile, copy.facts, copy.context
+    metrics = {key: metric.id for key, metric in profile.metrics if key in facts}
+
+    def order(item: _FindingEvidence) -> tuple[bool, int]:
+        candidate = candidates.get(item["candidate_id"], {})
+        # Keep the model's reading order within the three available slots.
+        return not candidate.get("required"), -candidate.get("priority", 1) if len(brief["findings"]) > 3 else 0
+
+    findings: list[DisplayFinding] = []
+    seen = set()
+    for item in sorted(brief.get("findings", []), key=order):
+        key = item["candidate_id"]
+        candidate = candidates.get(key, {})
+        ids = item["evidence_ids"]
+        title, detail = copy.finding(item, candidate)
         if (title, detail) in seen and not candidate.get("required"):
             continue
         seen.add((title, detail))
-        findings.append(dict(candidate_id=key, title=title, detail=detail if title != detail else "",
+        findings.append(DisplayFinding(candidate_id=key, title=title, detail=detail if title != detail else "",
                              priority=len(findings) + 1, reference_count=item["reference_count"],
                              attention=candidate.get("category") in ("confirmation", "data_quality") or
                              (key == "quality" and bool(ids)), evidence_ids=ids,
                              metric_ids=[metrics[i] for i in ids if i in metrics]))
         if len(findings) == 3:
             break
-    if report_type == "welding" and context.get("composition"):
-        findings.insert(0, dict(candidate_id="composition", title="工艺构成与单位产出",
+    if copy.welding and context.get("composition"):
+        findings.insert(0, DisplayFinding(candidate_id="composition", title="工艺构成与单位产出",
                                 detail=context["composition"], priority=1, reference_count=0, attention=False,
                                 evidence_ids=[], metric_ids=[]))
         for idx, finding in enumerate(findings, 1):
-            finding["priority"] = idx
-    ranked = {item["candidate_id"]: item["priority"] for item in findings}
-    actions = []
+            finding.priority = idx
+    return findings
+
+
+def _actions(brief: dict, ranked: dict[str, int], copy: _DisplayCopy) -> list[BriefAction]:
+    actions: list[BriefAction] = []
     for action in brief.get("actions", []):
         target = action["candidate_id"]
         if target not in ranked:
             continue
-        title, detail = display_text(action["title"], []), display_text(action["detail"], [])
-        if detail or (title and report_type != "welding"):
-            actions.append(dict(candidate_id=target, title=title or "核对记录", detail=detail or title))
-    actions.sort(key=lambda item: ranked[item["candidate_id"]])
+        title, detail = copy.text(action["title"], []), copy.text(action["detail"], [])
+        if detail or (title and not copy.welding):
+            actions.append(BriefAction(candidate_id=target, title=title or "核对记录", detail=detail or title))
+    actions.sort(key=lambda item: ranked[item.candidate_id])
+    return actions[:2]
+
+
+def _notices(scope: DisplayScope, profile: AnalysisProfile, context: dict, facts: dict,
+             candidates: dict, ranked: dict[str, int]) -> list[str]:
     notices = []
     if scope.ongoing:
         notices.append("周期未结束")
@@ -204,10 +232,25 @@ def build_analysis_display(result: AnalysisResult, *, report_type: str, context:
     for key, candidate in candidates.items():
         if candidate.get("required") and key not in ranked:
             notices.append(facts[candidate["evidence_ids"][0]]["value"])
-    sentences = analysis_sentences(display_text(brief.get("headline", result.overview), []))
-    summary = "".join(sentences[1:]) or display_text(brief.get("summary", ""), [])
+    return notices
+
+
+def build_analysis_display(result: AnalysisResult, *, report_type: str, context: dict) -> dict:
+    profile = resolve_analysis_profile(report_type, context)
+    scope = DisplayScope.model_validate(context["scope"])
+    facts = {fact["id"]: fact for fact in result.facts if fact.get("id")}
+    cards = _cards(profile, context, facts, scope)
+    brief = _welding_brief(result, cards) if report_type == "welding" else result.brief or {}
+    candidates = {c["id"]: c for c in context.get("candidates", [])}
+    copy = _DisplayCopy(report_type, profile, scope, context, facts, candidates)
+    findings = _findings(brief, candidates, copy)
+    ranked = {item.candidate_id: item.priority for item in findings}
+    actions = _actions(brief, ranked, copy)
+    notices = _notices(scope, profile, context, facts, candidates, ranked)
+    sentences = analysis_sentences(copy.text(brief.get("headline", result.overview), []))
+    summary = "".join(sentences[1:]) or copy.text(brief.get("summary", ""), [])
     headline = next((line for line in [
-        *sentences[:1], *analysis_sentences(summary)[:1], *(item["title"] for item in findings),
+        *sentences[:1], *analysis_sentences(summary)[:1], *(item.title for item in findings),
     ] if len(line) <= 64), "暂无可用的分析结论")
     comparison = context.get("comparisons", {})
     production_text = ""
@@ -219,6 +262,6 @@ def build_analysis_display(result: AnalysisResult, *, report_type: str, context:
         production_comparison=production_text,
         profile_id=profile.id, scope=scope, headline=headline,
         summary=summary if summary and summary != headline else "",
-        metric_cards=cards, findings=findings, actions=actions[:2], notices=notices,
+        metric_cards=cards, findings=findings, actions=actions, notices=notices,
         data_quality=list(dict.fromkeys(context.get("data_quality", []))),
     )).model_dump(mode="json")

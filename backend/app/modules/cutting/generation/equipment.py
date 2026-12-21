@@ -95,13 +95,15 @@ def prepare_report(
             )
         return analysis_service.analyze_equipment(
             period_label(period_start, period_end),
-            **inputs,
+            inputs, energy_units=tasks["units"],
             energy_summary_rows=month_report["rows"],
             cache_filters=cache_filters,
-            comparison_records=comparison_records,
-            comparison_date=period_label(comparison_start, comparison_end),
-            year_ago_records=year_ago_records,
-            year_ago_date=year_ago_date.isoformat() if year_ago_date else None,
+            comparison={
+                "comparison_records": comparison_records,
+                "comparison_date": period_label(comparison_start, comparison_end),
+                "year_ago_records": year_ago_records,
+                "year_ago_date": year_ago_date.isoformat() if year_ago_date else None,
+            },
         )
 
     analysis = analyze(analyze_equipment, cached=lambda: analysis_service.cached_analysis('equipment',

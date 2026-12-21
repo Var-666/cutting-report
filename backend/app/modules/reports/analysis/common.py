@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 from decimal import Decimal
+from typing import TypedDict
 
 from app.models.domain import to_primitive
 from app.modules.reports.closing_comparison import production_changes, signed_change
@@ -123,7 +124,14 @@ def production_comparison(comparison: dict, *, has_previous: bool, ongoing: bool
     return "\n".join(lines)
 
 
-def analysis_fact(identifier: str, label: str, value: str, source: str) -> dict[str, str]:
+class AnalysisFact(TypedDict):
+    id: str
+    label: str
+    value: str
+    source: str
+
+
+def analysis_fact(identifier: str, label: str, value: str, source: str) -> AnalysisFact:
     return {"id": identifier, "label": label, "value": value, "source": source}
 
 

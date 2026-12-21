@@ -20,6 +20,7 @@ from app.modules.reports.charts import ChartService
 from app.modules.energy.equipment import summarize_equipment
 from app.modules.cutting.service import QueryService
 from app.modules.cutting.range_reports import RangeReportService, filter_workshop_records
+from app.modules.cutting.analysis.inputs import EquipmentInputs
 from app.modules.cutting.analysis.service import ReportAnalysisService
 from app.modules.reports.closing_comparison import Totals, Window, business_day_window, comparison_column
 from app.modules.reports.periods import comparison_inputs, period_label, previous_year_date
@@ -160,15 +161,17 @@ def prepare_report(
             _, year_ago_records = load_window(year_window)
             return analysis_service.analyze_workshop(
                 cache_period, bundle.workshop_records, summary=statistics.summary, cache_filters=cache_filters,
-                comparison_records=prior_window_records, comparison_date=window_label(previous_window),
-                year_ago_records=year_ago_records, year_ago_date=window_label(year_window),
+                comparison={
+                    "comparison_records": prior_window_records, "comparison_date": window_label(previous_window),
+                    "year_ago_records": year_ago_records, "year_ago_date": window_label(year_window),
+                },
                 business_window=query_window,
             )
         if workshop_window is not None:
             return analysis_service.analyze_workshop(
                 cache_period, bundle.workshop_records, summary=statistics.summary, cache_filters=cache_filters,
                 business_window=workshop_window,
-                **comparison_inputs(period_start, period_end, lambda start, end: load_workshop(start, end)[1]),
+                comparison=comparison_inputs(period_start, period_end, lambda start, end: load_workshop(start, end)[1]),
             )
         # Persisted jobs without a built-in template still compare raw equipment task counts.
         comparison_date = filters.report_date - timedelta(days=1)
@@ -176,10 +179,11 @@ def prepare_report(
         previous = query_service.fetch_report_data(ReportFilter(report_date=comparison_date))
         year_ago = query_service.fetch_report_data(ReportFilter(report_date=year_ago_date))
         return analysis_service.analyze_equipment(
-            filters.report_date.isoformat(), bundle.equipment_records,
-            equipment_summary=equipment_summary, energy_units=energy_units, energy_notice=energy_notice,
-            comparison_records=previous.equipment_records, comparison_date=comparison_date.isoformat(),
-            year_ago_records=year_ago.equipment_records, year_ago_date=year_ago_date.isoformat(),
+            filters.report_date.isoformat(), EquipmentInputs(bundle.equipment_records, equipment_summary, energy_notice),
+            energy_units=energy_units, comparison={
+                "comparison_records": previous.equipment_records, "comparison_date": comparison_date.isoformat(),
+                "year_ago_records": year_ago.equipment_records, "year_ago_date": year_ago_date.isoformat(),
+            },
         )
 
     cache_kind = 'workshop' if workshop_window is not None else 'equipment'

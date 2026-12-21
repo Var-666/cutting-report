@@ -1,10 +1,14 @@
+from contextlib import closing
 from dataclasses import replace
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
 from app.database.coordination import CONSUMER_LEASE, CoordinationRepository
 from app.database.postgres import ExecutionLeaseLost, execution_scope
+from app.modules.reports.analysis.execution import AnalysisUnavailableError
+from app.modules.reports.periods import recent_twelve_month_start
+from app.runtime.application import build_runtime
 from app.modules.reports.snapshot_repository import (
     ReportKey,
     ReportSnapshot,
@@ -29,6 +33,25 @@ def record(**changes):
         ReportSnapshot(key(), payload, fingerprint(payload), now, now, now + timedelta(seconds=300)),
         **changes,
     )
+
+
+# A valid empty summary reaches model execution, which is disabled on this site.
+@pytest.mark.parametrize(("payload", "error"), [({}, KeyError), ({"rows": []}, AnalysisUnavailableError)])
+def test_equipment_analysis_distinguishes_missing_monthly_summary_from_empty_rows(
+    site: Site, payload: dict, error: type[Exception],
+) -> None:
+    selected = date(2026, 10, 27)
+    query = {"start": recent_twelve_month_start(selected).isoformat(), "end": selected.isoformat()}
+    with closing(build_runtime(site.deployment, role="worker")) as runtime, runtime.configuration_runtime.operation():
+        device = runtime.database_runtime.current_context.lines["Cutter01"].cutting()
+        monthly = ReportKey(
+            "Cutter01", "energy:monthly-range", query["start"], query["end"],
+            {"payload": query}, device.report_provider.source_identity(),
+        )
+        snapshots = ReportSnapshotRepository(site.db)
+        snapshots.save(record(key=monthly, payload=payload, data_version=fingerprint(payload)))
+        with pytest.raises(error, match="rows" if error is KeyError else None):
+            device.handle_background("analysis_equipment", {"date": query["end"]})
 
 
 def test_snapshot_key_isolates_every_data_boundary(site: Site) -> None:

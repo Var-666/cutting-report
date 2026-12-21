@@ -3,7 +3,9 @@ from fastapi.testclient import TestClient
 
 from app.database.business_configuration import BusinessConfigurationRepository
 from app.main import create_app
-from app.modules.dispatch.repository import DispatchRepository, dispatch_retry_safe
+from app.modules.dispatch.repository import (
+    DispatchChange, DispatchDownload, DispatchGuard, DispatchRepository, DispatchUpload, dispatch_retry_safe,
+)
 from tests.site import Site
 
 SENT = "2026-10-08T23:59:00+08:00"
@@ -20,6 +22,31 @@ ORDER = dict(
     status="pushing",
     stage="uploading",
 )
+
+
+def test_dispatch_rejects_stale_claims_and_preserves_download_and_upload_metadata(site: Site) -> None:
+    orders = DispatchRepository(site.db)
+    order = orders.create({**ORDER, "status": "downloading", "stage": "downloading"},
+                          user=site.account("operator", "admin"), now=SENT)
+    key = order["dispatch_id"]
+    ready = orders.transition(
+        key, DispatchGuard(("downloading",)),
+        DispatchChange(status="downloaded", stage="file_ready", download=DispatchDownload("local", 123, "a" * 64)),
+        now=SENT,
+    )
+    assert ready is not None
+    attempt = ready["attempt_count"]
+    upload = DispatchChange(status="pushing", stage="uploading", increment_attempt=True,
+                            upload=DispatchUpload("ship", "block", "ship-block.GEN"))
+    for stage, count in (("downloading", attempt), ("file_ready", attempt + 1)):
+        guard = DispatchGuard(("downloaded",), stage, count)
+        assert orders.transition(key, guard, upload, now=SENT) is None
+    guard = DispatchGuard(("downloaded",), "file_ready", attempt, claim_exclusive=True)
+    claimed = orders.transition(key, guard, upload, now=SENT)
+    assert claimed is not None and claimed["attempt_count"] == attempt + 1
+    assert (claimed["download_id"], claimed["file_size"], claimed["file_sha256"]) == ("local", 123, "a" * 64)
+    assert (claimed["ship_no"], claimed["segment_name"], claimed["uploaded_file_name"]) == ("ship", "block", "ship-block.GEN")
+    assert orders.transition(key, guard, upload, now=SENT) is None
 
 
 @pytest.mark.parametrize(
@@ -42,10 +69,8 @@ def test_restart_never_creates_a_second_upload_for_unresolved_order(
     order = orders.create({**ORDER, "status": "downloaded"}, user=operator, now=SENT)
     orders.transition(
         order["dispatch_id"],
-        expected=["downloaded"],
-        status="pushing",
-        stage=stage,
-        remote_task_id=remote,
+        DispatchGuard(statuses=("downloaded",)),
+        DispatchChange(status="pushing", stage=stage, remote_task_id=remote),
         now=SENT,
     )
     orders.recover_interrupted(FINISHED)
@@ -74,10 +99,8 @@ def test_first_real_completion_survives_duplicate_callback_and_counts_once_on_fi
     assert not complete(SENT, "192.0.2.10")
     orders.transition(
         order["dispatch_id"],
-        expected=["pushing"],
-        status="sent",
-        remote_task_id="123",
-        stage="sent",
+        DispatchGuard(statuses=("pushing",)),
+        DispatchChange(status="sent", remote_task_id="123", stage="sent"),
         now=SENT,
     )
     assert complete(FINISHED, "192.0.2.11")
@@ -113,7 +136,12 @@ def test_only_allowed_peer_can_report_completion_and_malformed_callbacks_leave_o
     orders = DispatchRepository(site.db)
     order = orders.create(ORDER, user=site.account("operator", "admin"), now=SENT)
     key = order["dispatch_id"]
-    orders.transition(key, expected=["pushing"], status="sent", remote_task_id="42", now=SENT)
+    orders.transition(
+        key,
+        DispatchGuard(statuses=("pushing",)),
+        DispatchChange(status="sent", remote_task_id="42"),
+        now=SENT,
+    )
     payload = dict(
         taskIdentifier=order["task_identifier"],
         FinishBy="实际机床(192.0.2.11)",

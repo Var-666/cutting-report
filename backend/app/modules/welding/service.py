@@ -31,7 +31,7 @@ from app.database.mysql import MySqlSession
 from app.database.mysql import MySqlUnavailable
 from app.modules.welding.contracts import WeldingDailyWait, WeldingDailyWaitRow
 from app.modules.welding.repository import CLOSING_JOB_METRICS, MONTHLY_JOB_METRICS, WeldingRepository, aggregate_sort_key
-from app.modules.reports.repository import MetadataRepository
+from app.modules.reports.repository import MetadataRepository, AnalysisIdentity
 from app.models.domain import to_primitive
 from app.modules.welding.models import ReportType, WeldingQuery, WELD_TYPES
 from app.modules.reports.analysis.prompts import PROMPT_VERSION
@@ -341,10 +341,22 @@ class WeldingService:
                     result.generated_at = datetime.now(ZoneInfo(self.settings.weld_db_timezone)).isoformat(timespec='seconds')
                     result.cached = False
                     if self.analysis_metadata is not None:
-                        self.analysis_metadata.save_analysis(cache_key=cache_key, report_type=f'welding_{kind}',
-                            report_date=context['report_date'], input_hash=fingerprint(context), data_version=version, status='success', mode='model',
-                            model_name=self.settings.llm_model, prompt_version=WELDING_PROMPT_VERSION, result=to_primitive(result), generated_at=result.generated_at,
-                            reuse_key=self._analysis_scope(kind, query))
+                        self.analysis_metadata.save_analysis(
+                            AnalysisIdentity(
+                                cache_key=cache_key,
+                                report_type=f'welding_{kind}',
+                                report_date=context['report_date'],
+                                input_hash=fingerprint(context),
+                                data_version=version,
+                                model_name=self.settings.llm_model,
+                                prompt_version=WELDING_PROMPT_VERSION,
+                                reuse_key=self._analysis_scope(kind, query),
+                            ),
+                            status='success',
+                            mode='model',
+                            result=to_primitive(result),
+                            generated_at=result.generated_at,
+                        )
                     else:
                         self.remember_analysis(cache_key, {**to_primitive(result), 'cached': True})
                     observe_quality(verified=True, analysis_id=analysis_id)

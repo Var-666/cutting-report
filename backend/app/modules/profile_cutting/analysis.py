@@ -21,7 +21,7 @@ from app.modules.reports.analysis.llm import (
 from app.modules.reports.analysis.prompts import PROMPT_VERSION
 from app.modules.reports.analysis.insights import add_insight
 from app.modules.reports.analysis.common import format_duration
-from app.modules.reports.repository import MetadataRepository
+from app.modules.reports.repository import MetadataRepository, AnalysisIdentity
 from app.modules.reports.snapshot_repository import fingerprint
 
 
@@ -166,9 +166,19 @@ class ProfileCuttingAnalysis:
                     result.data_version = expected_version
                     result.generated_at = datetime.now(ZoneInfo('Asia/Shanghai')).isoformat(timespec='seconds')
                     self.metadata.save_analysis(
-                        cache_key=key, report_type=SCENE, report_date=report_date, input_hash=fingerprint(context),
-                        data_version=expected_version, status='success', mode='model', model_name=self.settings.llm_model,
-                        prompt_version=PROFILE_PROMPT_VERSION, result=to_primitive(result), generated_at=result.generated_at,
+                        AnalysisIdentity(
+                            cache_key=key,
+                            report_type=SCENE,
+                            report_date=report_date,
+                            input_hash=fingerprint(context),
+                            data_version=expected_version,
+                            model_name=self.settings.llm_model,
+                            prompt_version=PROFILE_PROMPT_VERSION,
+                        ),
+                        status='success',
+                        mode='model',
+                        result=to_primitive(result),
+                        generated_at=result.generated_at,
                     )
                     return ReportAnalysis.model_validate(to_primitive(result))
         except (AnalysisOutputValidationError, AnalysisInputTooLarge, AnalysisCapacityError, ReportOperationTimeout,

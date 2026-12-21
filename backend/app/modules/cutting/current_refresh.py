@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 from app.config import Settings
 from app.models.domain import ReportFilter
 from app.modules.energy.periods import EnergyPeriodService, TaskEnergyData, task_energy_snapshot
-from app.modules.cutting.analysis.inputs import analysis_snapshots, equipment_inputs
+from app.modules.cutting.analysis.inputs import AnalysisOptions, analysis_snapshots, equipment_comparisons, task_energy_inputs
 from app.modules.cutting.service import QueryService
 from app.modules.reports.periods import comparison_inputs, comparison_periods, recent_twelve_month_start
 from app.modules.reports.analysis.llm import background_llm_work
@@ -123,7 +123,7 @@ class CurrentReportRefreshWorker:
 
         self.analysis_service.analyze_workshop(
             selected.isoformat(), records_for(selected, selected),
-            **comparison_inputs(selected, selected, records_for), force=True, publish_latest=True,
+            comparison=comparison_inputs(selected, selected, records_for), options=AnalysisOptions(force=True, publish_latest=True),
         )
 
     def _equipment_tasks(
@@ -158,20 +158,17 @@ class CurrentReportRefreshWorker:
         if provider is not None and provider.snapshot_service is not None:
             scopes = [('equipment:source', first, last) for first, last in comparison_periods(selected, selected)]
             snapshots = analysis_snapshots(provider, scopes, requested_at=time())
-        inputs = equipment_inputs(self.query_service, self.energy_service, task_report, selected,
-                                  snapshots=snapshots)
-        try:
-            start = recent_twelve_month_start(selected)
-            if provider is not None and provider.snapshot_service is not None:
-                energy_summary_rows = provider.fetch_summary('energy:monthly-range',
-                    {'start': start, 'end': selected}, requested_at=time()).payload['rows']
-            else:
-                energy_summary_rows = self.energy_service.get_monthly_range(start, selected)["rows"]
-        except Exception:
-            logger.exception("equipment monthly summary refresh failed")
-            energy_summary_rows = []
+        comparison = equipment_comparisons(self.query_service, self.energy_service, selected, snapshots=snapshots)
+        start = recent_twelve_month_start(selected)
+        if provider is not None and provider.snapshot_service is not None:
+            energy_summary_rows = provider.fetch_summary('energy:monthly-range',
+                {'start': start, 'end': selected}, requested_at=time()).payload['rows']
+        else:
+            energy_summary_rows = self.energy_service.get_monthly_range(start, selected)["rows"]
         self.analysis_service.analyze_equipment(
-            selected.isoformat(), **inputs, energy_summary_rows=energy_summary_rows, force=True, publish_latest=True,
+            selected.isoformat(), task_energy_inputs(task_report), energy_units=task_report["units"],
+            comparison=comparison, energy_summary_rows=energy_summary_rows,
+            options=AnalysisOptions(force=True, publish_latest=True),
         )
 
     def _schedule_analysis(self, report_type: str, args: tuple) -> None:

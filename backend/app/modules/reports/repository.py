@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 
 from typing import Any, LiteralString
 
@@ -9,6 +10,32 @@ from app.database.postgres import PostgresDatabase, PostgresRepository, executio
 
 # Reserved for one-time downloads created by the HTTP export endpoint.
 EXPORT_PREFIX = "export_"
+
+
+@dataclass(frozen=True, kw_only=True)
+class ReportJobSpec:
+    report_date: str
+    project_code: str | None
+    ship_no: str | None
+    report_type: str = "workshop"
+    definition_id: str | None = None
+    report_title: str | None = None
+    parameters: dict[str, Any] | None = None
+    period_start: str | None = None
+    period_end: str | None = None
+    device_id: str | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class AnalysisIdentity:
+    cache_key: str
+    report_type: str
+    report_date: str
+    input_hash: str
+    data_version: str
+    model_name: str | None
+    prompt_version: str
+    reuse_key: str | None = None
 
 
 class MetadataRepository(PostgresRepository):
@@ -89,22 +116,7 @@ class MetadataRepository(PostgresRepository):
             return cursor.rowcount
 
     def create_job(
-        self,
-        *,
-        report_id: str,
-        report_date: str,
-        project_code: str | None,
-        ship_no: str | None,
-        request_id: str,
-        created_at: str,
-        report_type: str = "workshop",
-        definition_id: str | None = None,
-        report_title: str | None = None,
-        parameters: dict[str, Any] | None = None,
-        period_start: str | None = None,
-        period_end: str | None = None,
-        device_id: str | None = None,
-        allow_existing: bool = False,
+        self, spec: ReportJobSpec, *, report_id: str, request_id: str, created_at: str, allow_existing: bool = False,
     ) -> bool:
         with self.connect() as connection:
             inserted = connection.execute(
@@ -117,18 +129,18 @@ class MetadataRepository(PostgresRepository):
                 """ + (" ON CONFLICT (report_id) DO NOTHING" if allow_existing else ""),
                 (
                     report_id,
-                    report_type,
-                    report_date,
-                    project_code,
-                    ship_no,
+                    spec.report_type,
+                    spec.report_date,
+                    spec.project_code,
+                    spec.ship_no,
                     created_at,
                     request_id,
-                    definition_id,
-                    report_title,
-                    json.dumps(parameters or {}, ensure_ascii=False),
-                    period_start,
-                    period_end,
-                    self.require_device_id(device_id),
+                    spec.definition_id,
+                    spec.report_title,
+                    json.dumps(spec.parameters or {}, ensure_ascii=False),
+                    spec.period_start,
+                    spec.period_end,
+                    self.require_device_id(spec.device_id),
                 ),
             )
             return inserted.rowcount == 1
@@ -377,21 +389,8 @@ class MetadataRepository(PostgresRepository):
             )
 
     def save_analysis(
-        self,
-        *,
-        cache_key: str,
-        report_type: str,
-        report_date: str,
-        input_hash: str,
-        data_version: str,
-        status: str,
-        mode: str,
-        model_name: str | None,
-        prompt_version: str,
-        result: dict[str, Any],
-        generated_at: str,
-        publish_latest: bool = False,
-        reuse_key: str | None = None,
+        self, identity: AnalysisIdentity, *, status: str, mode: str, result: dict[str, Any],
+        generated_at: str, publish_latest: bool = False,
     ) -> None:
         with self.connect() as connection:
             connection.execute(
@@ -415,20 +414,20 @@ class MetadataRepository(PostgresRepository):
                 WHERE excluded.generated_at >= report_analyses.generated_at
                 """,
                 (
-                    cache_key,
-                    report_type,
-                    report_date,
-                    input_hash,
-                    data_version,
+                    identity.cache_key,
+                    identity.report_type,
+                    identity.report_date,
+                    identity.input_hash,
+                    identity.data_version,
                     status,
                     mode,
-                    model_name,
-                    prompt_version,
+                    identity.model_name,
+                    identity.prompt_version,
                     json.dumps(result, ensure_ascii=False),
                     generated_at,
                     self.analysis_scope if publish_latest else None,
-                    self.analysis_scope if reuse_key else None,
-                    reuse_key,
+                    self.analysis_scope if identity.reuse_key else None,
+                    identity.reuse_key,
                 ),
             )
 

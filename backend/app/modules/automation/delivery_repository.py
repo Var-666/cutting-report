@@ -139,7 +139,7 @@ class DeliveryRepository(PostgresRepository):
             return self._decode_delivery(item)
 
     def rebuild_unanalyzed_delivery(self, delivery: dict, *, now: str) -> None:
-        from app.modules.reports.repository import MetadataRepository
+        from app.modules.reports.repository import MetadataRepository, ReportJobSpec
         with self.connect() as connection:
             row = connection.execute("SELECT * FROM email_deliveries WHERE delivery_id=%s AND status='sending' FOR UPDATE",
                 (delivery['delivery_id'],)).fetchone()
@@ -163,10 +163,21 @@ class DeliveryRepository(PostgresRepository):
                 raise LookupError('原报告任务不存在，拒绝重新生成')
             report_id = f'rpt_{uuid4().hex}'
             metadata = MetadataRepository(self.database, connection=connection, device_id=run['device_id'])
-            metadata.create_job(report_id=report_id, device_id=run['device_id'], report_date=old['report_date'],
-                report_type=old['report_type'], project_code=old['project_code'], ship_no=old['ship_no'],
-                request_id=old['request_id'], created_at=now, parameters=job_parameters(old),
-                period_start=old['period_start'], period_end=old['period_end'])
+            metadata.create_job(
+                ReportJobSpec(
+                    device_id=run['device_id'],
+                    report_date=old['report_date'],
+                    report_type=old['report_type'],
+                    project_code=old['project_code'],
+                    ship_no=old['ship_no'],
+                    parameters=job_parameters(old),
+                    period_start=old['period_start'],
+                    period_end=old['period_end'],
+                ),
+                report_id=report_id,
+                request_id=old['request_id'],
+                created_at=now,
+            )
             connection.execute("UPDATE report_jobs SET ai_status='waiting',stage_message='等待成功分析后重新生成报告' WHERE report_id=%s",
                 (report_id,))
             connection.execute("""UPDATE scheduled_report_runs SET report_id=%s,status='generating',last_error=NULL,updated_at=%s

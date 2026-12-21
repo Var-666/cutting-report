@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from calendar import monthrange
+from dataclasses import dataclass
 from datetime import date
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -15,7 +16,7 @@ from app.models.report_contracts import WorkshopAnalysisScope
 from app.modules.cutting.range_reports import filter_workshop_records
 from app.modules.energy.periods import TaskEnergyData, task_energy_snapshot
 from app.modules.energy.equipment import equipment_analysis_source_version
-from app.modules.reports.periods import comparison_inputs, comparison_periods, period_label, recent_twelve_month_start, summary_filters
+from app.modules.reports.periods import ComparisonInputs, comparison_inputs, comparison_periods, period_label, recent_twelve_month_start, summary_filters
 
 if TYPE_CHECKING:
     from app.modules.cutting.leadership import LeadershipReportService
@@ -27,6 +28,21 @@ if TYPE_CHECKING:
     from app.modules.cutting.analysis.service import ReportAnalysisService
 
 ANALYSIS_DATA_VERSION_PATTERN = r"^[0-9a-f]{64}\.[0-9a-f]{64}$"
+
+
+@dataclass(frozen=True, kw_only=True)
+class AnalysisOptions:
+    expected_data_version: str | None = None
+    force: bool = False
+    publish_latest: bool = False
+
+
+@dataclass(frozen=True)
+class EquipmentInputs:
+    records: list[EquipmentRecord]
+    summary: dict
+    notice: str
+    source_version: str | None = None
 
 
 class AnalysisRequest(BaseModel):
@@ -60,12 +76,8 @@ class AnalysisRequest(BaseModel):
             return summary_end.replace(day=1) == self.report_date.replace(day=1)
         return summary_end == self.report_date
 
-    def analysis_options(self) -> dict:
-        return {
-            "expected_data_version": self.data_version,
-            "force": self.force,
-            "publish_latest": self.is_default_view(),
-        }
+    def analysis_options(self) -> AnalysisOptions:
+        return AnalysisOptions(expected_data_version=self.data_version, force=self.force, publish_latest=self.is_default_view())
 
 
 SnapshotScope = tuple[str, date, date]
@@ -135,7 +147,7 @@ def analyze_leadership(
     return service.analyze_leadership(
         report, records=records,
         monthly_records=[row for row in monthly_report.monthly_records if first_month <= row.period_start <= end],
-        cache_filters=summary_filters(start, end), **payload.analysis_options(),
+        cache_filters=summary_filters(start, end), options=payload.analysis_options(),
     )
 
 
@@ -159,7 +171,7 @@ def analyze_workshop(
 
         return service.analyze_workshop(
             period_label(start, end), load(start, end), cache_filters=filters,
-            **comparison_inputs(start, end, load), **payload.analysis_options(),
+            comparison=comparison_inputs(start, end, load), options=payload.analysis_options(),
         )
 
     day = payload.report_date
@@ -178,25 +190,21 @@ def analyze_workshop(
 
     return service.analyze_workshop(
         day.isoformat(), saved(day, rows),
-        **comparison_inputs(day, day, history), **payload.analysis_options(),
+        comparison=comparison_inputs(day, day, history), options=payload.analysis_options(),
     )
 
 
-def task_energy_inputs(task_report: TaskEnergyData) -> dict:
-    return {
-        "records": task_report["records"],
-        "source_data_version": equipment_analysis_source_version(task_report),
-        "equipment_summary": task_report["summary"],
-        "energy_units": task_report["units"],
-        "energy_notice": task_report["energy_notice"],
-    }
+def task_energy_inputs(task_report: TaskEnergyData) -> EquipmentInputs:
+    return EquipmentInputs(
+        records=task_report["records"], summary=task_report["summary"],
+        notice=task_report["energy_notice"], source_version=equipment_analysis_source_version(task_report),
+    )
 
 
-def equipment_inputs(
-    query: QueryService, energy: EnergyPeriodService, task_report: TaskEnergyData,
-    start: date, end: date | None = None, *,
+def equipment_comparisons(
+    query: QueryService, energy: EnergyPeriodService, start: date, end: date | None = None, *,
     snapshots: dict[SnapshotScope, Any] | None = None,
-) -> dict:
+) -> ComparisonInputs[EquipmentRecord]:
     def load(first: date, last: date) -> list[EquipmentRecord]:
         if snapshots is not None:
             rows = snapshots['equipment:source', first, last]['records']
@@ -205,10 +213,7 @@ def equipment_inputs(
                    if end is not None else ReportFilter(report_date=first))
         return energy.filter_task_records(query.fetch_equipment_data(filters).records)
 
-    return {
-        **task_energy_inputs(task_report),
-        **comparison_inputs(start, end or start, load),
-    }
+    return comparison_inputs(start, end or start, load)
 
 
 def analyze_equipment(
@@ -231,9 +236,10 @@ def analyze_equipment(
     else:
         records = query.fetch_equipment_data(ReportFilter(report_date=start)).records
         tasks = energy.get_task_day(start, records)
-    inputs = equipment_inputs(query, energy, tasks, start, payload.period_end, snapshots=views)
+    comparison = equipment_comparisons(query, energy, start, payload.period_end, snapshots=views)
     totals = views['energy:monthly-range', *summary] if views is not None else energy.get_monthly_range(*summary)
     return service.analyze_equipment(
-        period_label(start, end), energy_summary_rows=totals["rows"],
-        cache_filters=summary_filters(*summary), **inputs, **payload.analysis_options(),
+        period_label(start, end), task_energy_inputs(tasks), energy_units=tasks["units"],
+        comparison=comparison, energy_summary_rows=totals["rows"],
+        cache_filters=summary_filters(*summary), options=payload.analysis_options(),
     )

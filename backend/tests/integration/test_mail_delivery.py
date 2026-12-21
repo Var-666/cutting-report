@@ -3,7 +3,7 @@ import pytest
 from app.database.retention import RetentionRepository
 from app.modules.automation.delivery_repository import DeliveryRepository
 from app.modules.automation.repository import AutomationRepository
-from app.modules.reports.repository import MetadataRepository
+from app.modules.reports.repository import MetadataRepository, ReportJobSpec
 from tests.site import Site
 
 NOW = "2026-10-09T08:00:00+08:00"
@@ -44,10 +44,12 @@ def outbox(site: Site) -> DeliveryRepository:
     )
     reports = MetadataRepository(site.db, device_id="Cutter01")
     reports.create_job(
+        ReportJobSpec(
+            report_date=DAY,
+            project_code=None,
+            ship_no=None,
+        ),
         report_id="daily",
-        report_date=DAY,
-        project_code=None,
-        ship_no=None,
         request_id="request",
         created_at=NOW,
     )

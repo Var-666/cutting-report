@@ -4,6 +4,7 @@ import hashlib
 import json
 import logging
 import unicodedata
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from typing import Any, Iterable, LiteralString
@@ -58,6 +59,18 @@ def _source_hash(record: dict[str, Any]) -> str:
         "utf-8"
     )
     return hashlib.sha256(encoded).hexdigest()
+
+
+@dataclass
+class _AlarmBatch:
+    source_name: str
+    now_text: str
+    debounce_cutoff: str
+    monitor_start_at: str | None
+    expired_before: datetime | None
+    affected: set[str] = field(default_factory=set)
+    created: int = 0
+    invalid_start: bool = False
 
 
 class AlarmRepository(PostgresRepository):
@@ -261,237 +274,15 @@ class AlarmRepository(PostgresRepository):
             (dict(item) for item in records if self.machine_no is None or _text(item.get("machine_no")).casefold() == self.machine_no.casefold()),
             key=lambda item: int(item["alarm_info_id"]),
         )
-        affected_incidents: set[str] = set()
-        created_incidents = 0
-        has_invalid_start_time = False
+        batch = _AlarmBatch(source_name, now_text, debounce_cutoff, monitor_start_at, expired_before)
 
         with self.connect() as connection:
             lock_key(connection, "alarm-source:" + source_name)
             if lease_owner is not None:
                 require_alarm_lease(connection, lease_owner, lease_now or now, source_name)
             for record in normalized:
-                source_alarm_id = int(record["alarm_info_id"])
-                remove_time = _text(record.get("remove_time")) or None
-                start_time = _text(record.get("start_time")) or None
-                is_open = 0 if remove_time else 1
-                source_hash = _source_hash(record)
-                existing = connection.execute(
-                    """
-                    SELECT e.incident_id, e.source_hash, i.first_start_time
-                    FROM alarm_source_events e
-                    JOIN alarm_incidents i ON i.incident_id = e.incident_id
-                    WHERE e.source_alarm_id = %s AND e.source_name = %s
-                    """,
-                    (source_alarm_id, source_name),
-                ).fetchone()
-                # History rechecks must not recreate expired, resolved events.
-                # Existing open events still need their removal update persisted.
-                if existing is None and remove_time and start_time and expired_before:
-                    started_at = alarm_time(start_time)
-                    if started_at is None:
-                        has_invalid_start_time = True
-                    else:
-                        if started_at.tzinfo is None:
-                            started_at = started_at.replace(tzinfo=expired_before.tzinfo)
-                        if started_at < expired_before:
-                            continue
-                if (
-                    existing
-                    and monitor_start_at
-                    and start_time
-                    and start_time >= monitor_start_at
-                    and (
-                        not existing["first_start_time"]
-                        or existing["first_start_time"] < monitor_start_at
-                    )
-                ):
-                    affected_incidents.add(str(existing["incident_id"]))
-                    connection.execute(
-                        "DELETE FROM alarm_source_events WHERE source_alarm_id = %s AND source_name = %s",
-                        (source_alarm_id, source_name),
-                    )
-                    existing = None
-                if existing:
-                    incident_id = str(existing["incident_id"])
-                    record_changed = existing["source_hash"] != source_hash
-                    if record_changed:
-                        connection.execute(
-                            """
-                            UPDATE alarm_source_events
-                            SET source_hash = %s, start_time = %s, remove_time = %s,
-                                is_open = %s, last_seen_at = %s
-                            WHERE source_alarm_id = %s AND source_name = %s
-                            """,
-                            (
-                                source_hash,
-                                start_time,
-                                remove_time,
-                                is_open,
-                                now_text,
-                                source_alarm_id,
-                                source_name,
-                            ),
-                        )
-                else:
-                    record_changed = True
-                    base_fingerprint = scoped_fingerprint(source_name, _fingerprint(record))
-                    fingerprint = _window_fingerprint(
-                        _fingerprint(record), monitor_start_at
-                    )
-                    fingerprint = scoped_fingerprint(source_name, fingerprint)
-                    fingerprints = (
-                        (base_fingerprint, fingerprint)
-                        if fingerprint != base_fingerprint
-                        else (fingerprint,)
-                    )
-                    placeholders = ",".join("%s" for _ in fingerprints)
-                    incident_where = (
-                        f"fingerprint IN ({placeholders}) AND status = 'open'"
-                    )
-                    incident_parameters: tuple[Any, ...] = fingerprints
-                    if monitor_start_at:
-                        incident_where += " AND first_start_time >= %s"
-                        incident_parameters = (*fingerprints, monitor_start_at)
-                    incident = connection.execute(
-                        f"""
-                        SELECT incident_id FROM alarm_incidents
-                        WHERE {incident_where}
-                        """,
-                        incident_parameters,
-                    ).fetchone()
-                    if incident is None:
-                        closed_where = (
-                            f"fingerprint IN ({placeholders}) "
-                            "AND status = 'closed' AND closed_at >= %s"
-                        )
-                        closed_parameters: tuple[Any, ...] = (
-                            *fingerprints,
-                            debounce_cutoff,
-                        )
-                        if monitor_start_at:
-                            closed_where += " AND first_start_time >= %s"
-                            closed_parameters = (
-                                *fingerprints,
-                                debounce_cutoff,
-                                monitor_start_at,
-                            )
-                        incident = connection.execute(
-                            f"""
-                            SELECT incident_id FROM alarm_incidents
-                            WHERE {closed_where}
-                            ORDER BY closed_at DESC LIMIT 1
-                            """,
-                            closed_parameters,
-                        ).fetchone()
-                        if incident is not None:
-                            connection.execute(
-                                """
-                                UPDATE alarm_incidents
-                                SET status = 'open', closed_at = NULL, last_seen_at = %s
-                                WHERE incident_id = %s
-                                """,
-                                (now_text, incident["incident_id"]),
-                            )
-                    if incident is None:
-                        incident_id = f"alm_{uuid4().hex[:16]}"
-                        connection.execute(
-                            """
-                            INSERT INTO alarm_incidents (
-                                incident_id, fingerprint, machine_no, alarm_type,
-                                alarm_code, alarm_class, alarm_desc, severity, status,
-                                first_seen_at, last_seen_at, first_start_time,
-                                latest_remove_time, first_alarm_id, latest_alarm_id
-                            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'open', %s, %s, %s, %s, %s, %s)
-                            """,
-                            (
-                                incident_id,
-                                fingerprint,
-                                _text(record.get("machine_no")),
-                                _text(record.get("alarm_type")),
-                                _text(record.get("alarm_code")),
-                                _text(record.get("alarm_class")),
-                                _text(record.get("alarm_desc")),
-                                self.severity_for(record),
-                                now_text,
-                                now_text,
-                                start_time,
-                                remove_time,
-                                source_alarm_id,
-                                source_alarm_id,
-                            ),
-                        )
-                        created_incidents += 1
-                    else:
-                        incident_id = str(incident["incident_id"])
-                    connection.execute(
-                        """
-                        INSERT INTO alarm_source_events (
-                            source_name, source_alarm_id, incident_id, source_hash, start_time,
-                            remove_time, is_open, first_seen_at, last_seen_at
-                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-                        """,
-                        (
-                            source_name,
-                            source_alarm_id,
-                            incident_id,
-                            source_hash,
-                            start_time,
-                            remove_time,
-                            is_open,
-                            now_text,
-                            now_text,
-                        ),
-                    )
-                if record_changed:
-                    affected_incidents.add(incident_id)
-                    connection.execute(
-                        """
-                        UPDATE alarm_incidents
-                        SET last_seen_at = %s, latest_alarm_id = GREATEST(latest_alarm_id, %s),
-                            latest_remove_time = COALESCE(%s, latest_remove_time),
-                            first_start_time = CASE
-                                WHEN %s::text IS NULL THEN first_start_time
-                                WHEN first_start_time IS NULL OR %s < first_start_time THEN %s
-                                ELSE first_start_time
-                            END
-                        WHERE incident_id = %s
-                        """,
-                        (
-                            now_text,
-                            source_alarm_id,
-                            remove_time,
-                            start_time,
-                            start_time,
-                            start_time,
-                            incident_id,
-                        ),
-                    )
-
-            for incident_id in affected_incidents:
-                open_count = next(connection.execute(
-                    """
-                    SELECT COUNT(*) AS count FROM alarm_source_events
-                    WHERE incident_id = %s AND is_open = 1
-                    """,
-                    (incident_id,),
-                ))['count']
-                if open_count:
-                    connection.execute(
-                        """
-                        UPDATE alarm_incidents SET status = 'open', closed_at = NULL
-                        WHERE incident_id = %s
-                        """,
-                        (incident_id,),
-                    )
-                else:
-                    connection.execute(
-                        """
-                        UPDATE alarm_incidents
-                        SET status = 'closed', closed_at = COALESCE(closed_at, %s)
-                        WHERE incident_id = %s
-                        """,
-                        (now_text, incident_id),
-                    )
+                self._ingest_event(connection, batch, record)
+            self._refresh_incidents(connection, batch)
 
             connection.execute(
                 """
@@ -508,14 +299,263 @@ class AlarmRepository(PostgresRepository):
                 (source_name,),
             ))['last_alarm_id'])
 
-        if has_invalid_start_time:
+        if batch.invalid_start:
             event(logger, logging.WARNING, '告警开始时间格式无效，无法判断是否过期',
                   error_code='ALARM_INVALID_START_TIME', source_id=source_name, stage='ingest')
         return {
             "records": len(normalized),
-            "created_incidents": created_incidents,
+            "created_incidents": batch.created,
             "last_alarm_id": committed_cursor,
         }
+
+    def _ingest_event(self, connection: StateConnection, batch: _AlarmBatch, record: dict[str, Any]) -> None:
+        source_name, now_text = batch.source_name, batch.now_text
+        monitor_start_at, expired_before = batch.monitor_start_at, batch.expired_before
+        source_alarm_id = int(record["alarm_info_id"])
+        remove_time = _text(record.get("remove_time")) or None
+        start_time = _text(record.get("start_time")) or None
+        is_open = 0 if remove_time else 1
+        source_hash = _source_hash(record)
+        existing = connection.execute(
+            """
+            SELECT e.incident_id, e.source_hash, i.first_start_time
+            FROM alarm_source_events e
+            JOIN alarm_incidents i ON i.incident_id = e.incident_id
+            WHERE e.source_alarm_id = %s AND e.source_name = %s
+            """,
+            (source_alarm_id, source_name),
+        ).fetchone()
+        # History rechecks must not recreate expired, resolved events.
+        # Existing open events still need their removal update persisted.
+        if existing is None and remove_time and start_time and expired_before:
+            started_at = alarm_time(start_time)
+            if started_at is None:
+                batch.invalid_start = True
+            else:
+                if started_at.tzinfo is None:
+                    started_at = started_at.replace(tzinfo=expired_before.tzinfo)
+                if started_at < expired_before:
+                    return
+        if (
+            existing
+            and monitor_start_at
+            and start_time
+            and start_time >= monitor_start_at
+            and (
+                not existing["first_start_time"]
+                or existing["first_start_time"] < monitor_start_at
+            )
+        ):
+            batch.affected.add(str(existing["incident_id"]))
+            connection.execute(
+                "DELETE FROM alarm_source_events WHERE source_alarm_id = %s AND source_name = %s",
+                (source_alarm_id, source_name),
+            )
+            existing = None
+        if existing:
+            incident_id = str(existing["incident_id"])
+            record_changed = existing["source_hash"] != source_hash
+            if record_changed:
+                connection.execute(
+                    """
+                    UPDATE alarm_source_events
+                    SET source_hash = %s, start_time = %s, remove_time = %s,
+                        is_open = %s, last_seen_at = %s
+                    WHERE source_alarm_id = %s AND source_name = %s
+                    """,
+                    (
+                        source_hash,
+                        start_time,
+                        remove_time,
+                        is_open,
+                        now_text,
+                        source_alarm_id,
+                        source_name,
+                    ),
+                )
+        else:
+            record_changed = True
+            incident_id = self._incident_for_event(connection, batch, record, start_time, remove_time, source_alarm_id)
+            connection.execute(
+                """
+                INSERT INTO alarm_source_events (
+                    source_name, source_alarm_id, incident_id, source_hash, start_time,
+                    remove_time, is_open, first_seen_at, last_seen_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    source_name,
+                    source_alarm_id,
+                    incident_id,
+                    source_hash,
+                    start_time,
+                    remove_time,
+                    is_open,
+                    now_text,
+                    now_text,
+                ),
+            )
+        if record_changed:
+            batch.affected.add(incident_id)
+            self._update_incident(connection, incident_id, now_text, source_alarm_id, start_time, remove_time)
+
+    def _incident_for_event(
+        self, connection: StateConnection, batch: _AlarmBatch, record: dict[str, Any],
+        start_time: str | None, remove_time: str | None, source_alarm_id: int,
+    ) -> str:
+        source_name, now_text = batch.source_name, batch.now_text
+        monitor_start_at = batch.monitor_start_at
+        base_fingerprint = scoped_fingerprint(source_name, _fingerprint(record))
+        fingerprint = _window_fingerprint(
+            _fingerprint(record), monitor_start_at
+        )
+        fingerprint = scoped_fingerprint(source_name, fingerprint)
+        fingerprints = (
+            (base_fingerprint, fingerprint)
+            if fingerprint != base_fingerprint
+            else (fingerprint,)
+        )
+        matched = self._match_incident(connection, batch, fingerprints)
+        if matched is not None:
+            return matched
+        incident_id = f"alm_{uuid4().hex[:16]}"
+        connection.execute(
+            """
+            INSERT INTO alarm_incidents (
+                incident_id, fingerprint, machine_no, alarm_type,
+                alarm_code, alarm_class, alarm_desc, severity, status,
+                first_seen_at, last_seen_at, first_start_time,
+                latest_remove_time, first_alarm_id, latest_alarm_id
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'open', %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                incident_id,
+                fingerprint,
+                _text(record.get("machine_no")),
+                _text(record.get("alarm_type")),
+                _text(record.get("alarm_code")),
+                _text(record.get("alarm_class")),
+                _text(record.get("alarm_desc")),
+                self.severity_for(record),
+                now_text,
+                now_text,
+                start_time,
+                remove_time,
+                source_alarm_id,
+                source_alarm_id,
+            ),
+        )
+        batch.created += 1
+        return incident_id
+
+    @staticmethod
+    def _match_incident(connection: StateConnection, batch: _AlarmBatch, fingerprints: tuple[str, ...]) -> str | None:
+        monitor_start_at, debounce_cutoff, now_text = batch.monitor_start_at, batch.debounce_cutoff, batch.now_text
+        placeholders = ",".join("%s" for _ in fingerprints)
+        incident_where = (
+            f"fingerprint IN ({placeholders}) AND status = 'open'"
+        )
+        incident_parameters: tuple[Any, ...] = fingerprints
+        if monitor_start_at:
+            incident_where += " AND first_start_time >= %s"
+            incident_parameters = (*fingerprints, monitor_start_at)
+        incident = connection.execute(
+            f"""
+            SELECT incident_id FROM alarm_incidents
+            WHERE {incident_where}
+            """,
+            incident_parameters,
+        ).fetchone()
+        if incident is None:
+            closed_where = (
+                f"fingerprint IN ({placeholders}) "
+                "AND status = 'closed' AND closed_at >= %s"
+            )
+            closed_parameters: tuple[Any, ...] = (
+                *fingerprints,
+                debounce_cutoff,
+            )
+            if monitor_start_at:
+                closed_where += " AND first_start_time >= %s"
+                closed_parameters = (
+                    *fingerprints,
+                    debounce_cutoff,
+                    monitor_start_at,
+                )
+            incident = connection.execute(
+                f"""
+                SELECT incident_id FROM alarm_incidents
+                WHERE {closed_where}
+                ORDER BY closed_at DESC LIMIT 1
+                """,
+                closed_parameters,
+            ).fetchone()
+            if incident is not None:
+                connection.execute(
+                    """
+                    UPDATE alarm_incidents
+                    SET status = 'open', closed_at = NULL, last_seen_at = %s
+                    WHERE incident_id = %s
+                    """,
+                    (now_text, incident["incident_id"]),
+                )
+        return str(incident["incident_id"]) if incident is not None else None
+
+    @staticmethod
+    def _update_incident(
+        connection: StateConnection, incident_id: str, now_text: str, source_alarm_id: int,
+        start_time: str | None, remove_time: str | None,
+    ) -> None:
+        connection.execute(
+            """
+            UPDATE alarm_incidents
+            SET last_seen_at = %s, latest_alarm_id = GREATEST(latest_alarm_id, %s),
+                latest_remove_time = COALESCE(%s, latest_remove_time),
+                first_start_time = CASE
+                    WHEN %s::text IS NULL THEN first_start_time
+                    WHEN first_start_time IS NULL OR %s < first_start_time THEN %s
+                    ELSE first_start_time
+                END
+            WHERE incident_id = %s
+            """,
+            (
+                now_text,
+                source_alarm_id,
+                remove_time,
+                start_time,
+                start_time,
+                start_time,
+                incident_id,
+            ),
+        )
+
+    @staticmethod
+    def _refresh_incidents(connection: StateConnection, batch: _AlarmBatch) -> None:
+        for incident_id in batch.affected:
+            open_count = next(connection.execute(
+                """
+                SELECT COUNT(*) AS count FROM alarm_source_events
+                WHERE incident_id = %s AND is_open = 1
+                """,
+                (incident_id,),
+            ))['count']
+            if open_count:
+                connection.execute(
+                    """
+                    UPDATE alarm_incidents SET status = 'open', closed_at = NULL
+                    WHERE incident_id = %s
+                    """,
+                    (incident_id,),
+                )
+            else:
+                connection.execute(
+                    """
+                    UPDATE alarm_incidents
+                    SET status = 'closed', closed_at = COALESCE(closed_at, %s)
+                    WHERE incident_id = %s
+                    """,
+                    (batch.now_text, incident_id),
+                )
 
     def list_incidents(
         self,

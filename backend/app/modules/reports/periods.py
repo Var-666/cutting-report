@@ -1,6 +1,7 @@
 """Calendar periods shared by report queries, analysis, refresh and export."""
 from collections.abc import Callable
 from datetime import date, timedelta
+from typing import Generic, TypedDict, TypeVar
 
 
 MAX_REPORT_RANGE_DAYS = 366
@@ -62,9 +63,19 @@ def comparison_periods(start: date, end: date) -> tuple[tuple[date, date], tuple
     return previous_equal_range(start, end), (previous_year_date(start), previous_year_date(end))
 
 
+Record = TypeVar("Record")
+
+
+class ComparisonInputs(TypedDict, Generic[Record]):
+    comparison_records: list[Record] | None
+    comparison_date: str | None
+    year_ago_records: list[Record] | None
+    year_ago_date: str | None
+
+
 def comparison_inputs(
-    start: date, end: date, load: Callable[[date, date], list | None],
-) -> dict:
+    start: date, end: date, load: Callable[[date, date], list[Record] | None],
+) -> ComparisonInputs[Record]:
     """Load the preceding period and last year's dates, preserving absent daily reports."""
     previous, last_year = comparison_periods(start, end)
     prior_rows = load(*previous)

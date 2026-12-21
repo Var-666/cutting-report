@@ -53,6 +53,35 @@ class SnapshotPair:
     related: dict
 
 
+@dataclass(frozen=True)
+class _SnapshotPolicy:
+    ttl: int
+    unified: bool
+    midnight_zone: str | None
+    force: bool
+    background: bool
+    background_only: bool
+    requested_at: float
+
+    def effective(self, record: ReportSnapshot) -> ReportSnapshot:
+        if self.unified and record.expires_at >= record.refreshed_at:
+            record = replace(record, expires_at=record.refreshed_at + timedelta(seconds=max(1, self.ttl)))
+        if self.midnight_zone is not None:
+            local = record.refreshed_at.astimezone(ZoneInfo(self.midnight_zone))
+            if record.key.period_end >= local.date().isoformat():
+                midnight = (local + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+                record = replace(record, expires_at=min(record.expires_at, midnight))
+        return record
+
+    def reusable(self, record: ReportSnapshot, now: datetime, *, after_lock: bool = False) -> bool:
+        if record.expires_at <= now:
+            return False
+        if not self.force or (self.background and not self.background_only):
+            return True
+        # Forced foreground reads may join a refresh only after acquiring the lock.
+        return (after_lock or self.background) and record.refreshed_at.timestamp() >= self.requested_at
+
+
 def observe_report_snapshot(*, line_id, source_id, report_type, start, end, scope, data_as_of, stale, failed=False):
     if failed:
         state = 'refresh_failed'
@@ -145,38 +174,21 @@ class ReportSnapshotService:
     def read(self, key: ReportKey, load: Callable[[], dict | SnapshotPair], *, ttl: int | None = None, force: bool = False,
              requested_at: float | None = None, background: bool = False, background_only: bool = False,
              expire_at_midnight: bool = False, project: Callable[[dict], dict] | None = None) -> ReportData[dict]:
-        unified_policy = ttl is None
-        ttl = report_ttl(self.settings, key.period_end or None) if ttl is None else ttl
-        def effective(record: ReportSnapshot) -> ReportSnapshot:
-            if unified_policy and record.expires_at >= record.refreshed_at:
-                record = replace(record, expires_at=record.refreshed_at + timedelta(seconds=max(1, ttl)))
-            if expire_at_midnight:
-                local = record.refreshed_at.astimezone(ZoneInfo(self.settings.timezone))
-                if key.period_end >= local.date().isoformat():
-                    midnight = (local + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
-                    record = replace(record, expires_at=min(record.expires_at, midnight))
-            return record
-        requested_at = time() if requested_at is None else requested_at
+        policy = _SnapshotPolicy(
+            ttl=report_ttl(self.settings, key.period_end or None) if ttl is None else ttl,
+            unified=ttl is None, midnight_zone=self.settings.timezone if expire_at_midnight else None,
+            force=force, background=background, background_only=background_only,
+            requested_at=time() if requested_at is None else requested_at,
+        )
         record, source = self._get(key)
         if record is not None:
-            record = effective(record)
+            record = policy.effective(record)
         now = datetime.now(timezone.utc)
+        if background_only and not background and self.coordination:
+            return self._queued_read(key, record, source, force, now, project)
         payload = self.task_payload(key)
         refreshing, failed = self.coordination.snapshot_refresh_status(key.line_id, payload) if self.coordination else (False, False)
-        if background_only and not background and self.coordination:
-            if failed and not refreshing and not force:
-                if record:
-                    return self._result(record, source, refreshing=refreshing, error=True, project=project)
-                raise SnapshotRefreshFailed('统计刷新失败，请手动重试')
-            if (not refreshing or force and failed) and (force or record is None or record.expires_at <= now):
-                self.coordination.request_snapshot_refresh(key.line_id, payload, **({'retry_failed': True} if force else {}))
-                refreshing, failed = self.coordination.snapshot_refresh_status(key.line_id, payload)
-            if record:
-                return self._result(record, source, refreshing=refreshing, error=failed or (force or record.expires_at <= now) and not refreshing, project=project)
-            if not refreshing:
-                raise SnapshotRefreshRejected('后台刷新队列已满，请稍后重试')
-            raise SnapshotRefreshBusy('报表数据正在后台准备，完成后自动显示')
-        if record and record.expires_at > now and (not force or background and (not background_only or record.refreshed_at.timestamp() >= requested_at)):
+        if record and policy.reusable(record, now):
             return self._result(record, source, refreshing=refreshing, error=failed, project=project)
         # Stale statistics are read-only; detail queries and all writes keep their own live validation.
         fallback = record if record and now - record.expires_at <= timedelta(seconds=max(1, self.settings.leadership_report_history_cache_seconds)) else None
@@ -184,47 +196,86 @@ class ReportSnapshotService:
             self.coordination.request_snapshot_refresh(key.line_id, payload)
             refreshing, failed = self.coordination.snapshot_refresh_status(key.line_id, payload)
             return self._result(fallback, source, refreshing=refreshing, error=failed, project=project)
-        lock = FileLock(self.lock_path)
+        return self._refresh(key, load, policy, None if background else fallback, source, project)
+
+    def _queued_read(
+        self, key: ReportKey, record: ReportSnapshot | None, source: str, force: bool,
+        now: datetime, project: Callable[[dict], dict] | None,
+    ) -> ReportData[dict]:
+        assert self.coordination is not None
+        payload = self.task_payload(key)
+        refreshing, failed = self.coordination.snapshot_refresh_status(key.line_id, payload)
+        if failed and not refreshing and not force:
+            if record:
+                return self._result(record, source, refreshing=refreshing, error=True, project=project)
+            raise SnapshotRefreshFailed('统计刷新失败，请手动重试')
+        if (not refreshing or force and failed) and (force or record is None or record.expires_at <= now):
+            self.coordination.request_snapshot_refresh(key.line_id, payload, **({'retry_failed': True} if force else {}))
+            refreshing, failed = self.coordination.snapshot_refresh_status(key.line_id, payload)
+        if record:
+            return self._result(record, source, refreshing=refreshing, error=failed or (force or record.expires_at <= now) and not refreshing, project=project)
+        if not refreshing:
+            raise SnapshotRefreshRejected('后台刷新队列已满，请稍后重试')
+        raise SnapshotRefreshBusy('报表数据正在后台准备，完成后自动显示')
+
+    @staticmethod
+    def _acquire(lock: FileLock, *, can_fallback: bool) -> bool:
         started = monotonic()
         while not lock.acquire(blocking=False):
             ensure_time_remaining()
             if sql_request_cancellations.is_cancelled(current_request_id.get()):
                 raise SqlRequestCancelled('报表查询已取消')
-            if fallback and not background:
-                return self._result(fallback, source, refreshing=True, project=project)
+            if can_fallback:
+                return False
             if monotonic() - started >= 5:
                 raise SnapshotRefreshBusy('统计正在生成，请稍后重试')
             sleep(0.05)
+        return True
+
+    def _refresh(
+        self, key: ReportKey, load: Callable[[], dict | SnapshotPair], policy: _SnapshotPolicy,
+        fallback: ReportSnapshot | None, source: str, project: Callable[[dict], dict] | None,
+    ) -> ReportData[dict]:
+        lock = FileLock(self.lock_path)
+        if not self._acquire(lock, can_fallback=fallback is not None):
+            assert fallback is not None
+            return self._result(fallback, source, refreshing=True, project=project)
         try:
             # Re-read after the OS lock: Web and Worker share the same singleflight.
             latest = self.repository.get(key)
             if latest is not None:
-                latest = effective(latest)
+                latest = policy.effective(latest)
             now = datetime.now(timezone.utc)
-            if latest and latest.expires_at > now and (not force or background and not background_only or latest.refreshed_at.timestamp() >= requested_at):
+            if latest and policy.reusable(latest, now, after_lock=True):
                 return self._result(latest, 'snapshot', project=project)
             data_as_of = now
             try:
                 result = load()
             except self.unavailable_errors:
-                if fallback and not background:
+                if fallback:
                     return self._result(fallback, source, error=True, project=project)
                 raise
-            refreshed_at = datetime.now(timezone.utc)
-            primary = result.primary if isinstance(result, SnapshotPair) else result
-            snapshot = ReportSnapshot(key, primary, fingerprint(primary), data_as_of, refreshed_at,
-                                      refreshed_at + timedelta(seconds=max(1, ttl)))
-            snapshot = effective(snapshot)
-            if isinstance(result, SnapshotPair):
-                other = result.related_key
-                if (other.line_id, other.source_fingerprint, other.period_start, other.period_end, other.access_scope) != (
-                        key.line_id, key.source_fingerprint, key.period_start, key.period_end, key.access_scope):
-                    raise ValueError('关联快照的范围或来源不一致')
-                self.repository.save_many(snapshot, replace(snapshot, key=other, payload=result.related,
-                                                            data_version=fingerprint(result.related)))
-            else:
-                self.repository.save(snapshot)
-            self.revision.publish()
+            snapshot = self._publish(key, result, data_as_of, policy)
             return self._result(snapshot, 'database', project=project)
         finally:
             lock.release()
+
+    def _publish(
+        self, key: ReportKey, result: dict | SnapshotPair, data_as_of: datetime, policy: _SnapshotPolicy,
+    ) -> ReportSnapshot:
+        refreshed_at = datetime.now(timezone.utc)
+        primary = result.primary if isinstance(result, SnapshotPair) else result
+        snapshot = ReportSnapshot(key, primary, fingerprint(primary), data_as_of, refreshed_at,
+                                  refreshed_at + timedelta(seconds=max(1, policy.ttl)))
+        snapshot = policy.effective(snapshot)
+        if isinstance(result, SnapshotPair):
+            other = result.related_key
+            if (other.line_id, other.source_fingerprint, other.period_start, other.period_end, other.access_scope) != (
+                    key.line_id, key.source_fingerprint, key.period_start, key.period_end, key.access_scope):
+                raise ValueError('关联快照的范围或来源不一致')
+            self.repository.save_many(snapshot, replace(snapshot, key=other, payload=result.related,
+                                                        data_version=fingerprint(result.related)))
+        else:
+            self.repository.save(snapshot)
+        self.revision.publish()
+        return snapshot
