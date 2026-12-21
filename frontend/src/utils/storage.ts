@@ -75,4 +75,3 @@ export function createStorage<T extends object>(type: StorageType, storagePrefix
 
 const storagePrefix = "cutting:";
 export const localStg = createStorage<StorageType.Local>("local", storagePrefix);
-export const sessionStg = createStorage<StorageType.Session>("session", storagePrefix);

@@ -7,54 +7,43 @@ import StatusBadge from '@/components/common/StatusBadge.vue'
 import NumberField from '@/components/common/NumberField.vue'
 import ActionInput from '@/components/common/ActionInput.vue'
 import AppSheet from '@/components/common/AppSheet.vue'
-import { useQuery } from '@tanstack/vue-query'
-import { queryClient } from '../api/queryClient'
-
-import type { ConnectionTestResult, DatabaseConfiguration, DatabaseSource, SaveResult, SqlConnection, WeldingConnection } from '../types/configuration'
-
 import { toError } from '../utils/errors'
 import { getProductionLines, saveProductionLines } from '../api/devices'
-import { getContextGeneration, getDeviceId, setDeviceCatalog } from '../state/deviceContext'
+import { getContextGeneration, setDeviceCatalog } from '../state/deviceContext'
 import { useConfirm } from '../composables/useConfirm'
 import { selectedLineType } from '../utils/productionLines.ts'
-import { computed, onMounted, reactive, ref, toRaw, useTemplateRef, watch } from 'vue'
-import { getDatabaseConfiguration, getDatabaseStatus, saveDatabaseConfiguration, testDatabaseConnection, testWeldingConnection, saveWeldingConfiguration } from '../api/configuration.ts'
+import { computed, onMounted, ref, useTemplateRef } from 'vue'
+import { useDatabaseStatus } from '../composables/useDatabaseStatus'
+import { useConnectionTest } from '../composables/useConnectionTest'
+import { useDatabaseConfiguration } from '../composables/useDatabaseConfiguration'
 import { deviceSelection, loadDevices } from '../state/devices.ts'
-import { formatChineseDateTime, formatTableDateValue } from '../utils/dateDisplay.ts'
+import { formatTableDateValue } from '../utils/dateDisplay.ts'
 import ManagementPageHero from '@/components/common/ManagementPageHero.vue'
 import AppReportTable from '@/components/common/AppReportTable.vue'
 import DatabaseSourcesPanel from '@/components/database/DatabaseSourcesPanel.vue'
 import ReportCacheSettings from '@/components/settings/ReportCacheSettings.vue'
 import MagicBoxSettings from '@/components/settings/MagicBoxSettings.vue'
-import { useUnsavedChanges } from '../composables/useUnsavedChanges.ts'
 
 const statusSection = useTemplateRef<HTMLElement>('statusSection')
-const databaseConfiguration = ref<DatabaseConfiguration | null>(null)
-const configurationSaving = ref(false)
-const configurationError = ref('')
-const configurationResult = ref<SaveResult | null>(null)
-const testing = ref(false)
-const testResult = ref<ConnectionTestResult | null>(null)
-const testError = ref('')
 const configurationLine = ref('')
-const statusKey = ['database-status', getDeviceId()]
-const { data: checked, isPending: statusPending, isFetching: checking, error: statusFailure, refetch: readStatus, dataUpdatedAt } = useQuery({
-  queryKey: statusKey, enabled: false,
-  queryFn: async ({ signal }) => {
-    const revision = testRevision
-    return { revision, status: await getDatabaseStatus(signal) }
-  },
-}, queryClient)
-const status = computed(() => checked.value?.status)
-const statusLoading = computed(() => statusPending.value || checking.value)
-const statusError = computed(() => statusFailure.value?.message)
-const statusReadAt = computed(() => formatChineseDateTime(new Date(dataUpdatedAt.value), '--', 'Asia/Shanghai'))
-const { data: published, isFetching: configurationLoading, error: configurationFailure, refetch: loadConfiguration } = useQuery({
-  queryKey: ['database-configuration', configurationLine], enabled: computed(() => !!configurationLine.value),
-  queryFn: ({ signal }) => getDatabaseConfiguration(configurationLine.value, signal),
-}, queryClient)
 const testSection = ref<HTMLElement | null>(null)
 const configurationLines = computed(() => deviceSelection.items.filter(line => line.type !== 'profile_cutting'))
+const weldingScope = computed(() => selectedLineType(deviceSelection.items, configurationLine.value) === 'welding')
+
+const {
+  testing, testResult, testError, testSource, testIsWelding, connection, weldingConnection,
+  activeTestConnection, runConnectionTest, readRevision, applyStatus, applyWelding,
+} = useConnectionTest(configurationLine, weldingScope)
+const {
+  status, statusLoading, statusError, statusReadAt, dataSources, unknownStatus,
+  sourceName, sourceDescription, loadStatus,
+} = useDatabaseStatus(readRevision, applyStatus)
+const {
+  databaseConfiguration, configurationSaving, configurationError, configurationResult, configurationLoading,
+  hasUnsavedChanges, editor, editorTitle, editorDirty, canDiscard, savedConnections,
+  editConnection, closeEditor, saveEditor, saveConfiguration,
+} = useDatabaseConfiguration(configurationLine, weldingScope, loadStatus, applyWelding)
+
 const canAddCutter03 = computed(() => configurationLines.value.some(line =>
   line.type === 'cutting' && line.id === 'Cutter02' && line.enabled) &&
   !deviceSelection.items.some(line => line.id.toLowerCase() === 'cutter03' || line.machine_no?.toLowerCase() === 'cutter03'))
@@ -98,11 +87,6 @@ async function addCutter03() {
   }
 }
 
-const weldingScope = computed(() => selectedLineType(deviceSelection.items, configurationLine.value) === 'welding')
-const testSource = ref('sqlserver')
-const testIsWelding = computed(() => testSource.value === 'welding')
-const dataSources = computed(() => status.value?.data_sources || [])
-const unknownStatus = computed(() => statusLoading.value ? '正在检查' : '状态未知')
 const connectionStatus = computed(() => {
   if (weldingScope.value) {
     if (!databaseConfiguration.value) return configurationLoading.value ? '正在检查' : '状态未知'
@@ -111,29 +95,6 @@ const connectionStatus = computed(() => {
   if (statusError.value) return '状态读取失败'
   if (!status.value) return unknownStatus.value
   return status.value.connection_configured ? '只读连接已配置' : '等待配置'
-})
-const hasUnsavedChanges = ref(false)
-type ConnectionEditor = { key: DatabaseSource; profile: SqlConnection } | { key: 'welding'; profile: WeldingConnection }
-const editor = ref<ConnectionEditor | null>(null)
-const editorDirty = ref(false)
-const canDiscard = useUnsavedChanges(
-  computed(() => hasUnsavedChanges.value || editorDirty.value),
-  '离开将丢弃未保存的数据库连接参数。',
-  configurationSaving,
-)
-
-const configurationSources: { key: DatabaseSource; label: string; description: string }[] = [
-  { key: 'production', label: '生产报表库', description: '当前切割产线绑定的数据源 · dbo.task 等生产数据' },
-  { key: 'worker', label: '工人 HR 库', description: 'WORKER_SOURCE_KEY · dbo.HRbase_userInfo' },
-  { key: 'file', label: '切割文件库', description: 'FILE_SOURCE_KEY · PDM 文件索引/内容' },
-]
-const savedConnections = computed(() => {
-  const configuration = databaseConfiguration.value
-  if (!configuration) return []
-  return [
-    ...(!weldingScope.value ? configurationSources.map(source => ({ ...source, engine: 'SQL Server', profile: configuration[source.key] })) : []),
-    ...(configuration.welding ? [{ key: 'welding' as const, label: '小组立焊接线', description: '焊接生产数据 · 独立只读连接', engine: 'MySQL', profile: configuration.welding }] : []),
-  ]
 })
 const connectionColumns = [
   { key: 'c1', title: '业务用途', align: 'left' },
@@ -144,193 +105,17 @@ const connectionColumns = [
   { key: 'c6', title: '密码', align: 'center' },
   { key: 'c7', title: '操作', align: 'center' },
 ] as const
-const editorTitle = computed(() => `编辑${savedConnections.value.find(source => source.key === editor.value?.key)?.label || '连接参数'}`)
 
-const connection = reactive({
-  host: '',
-  port: 1433,
-  database: '',
-  username: '',
-  password: '',
-  driver: 'ODBC Driver 18 for SQL Server',
-  encrypt: true,
-  trust_server_certificate: true,
-})
-const weldingConnection = reactive({ host: '', port: 3306, database: 'weld_production_data', username: '', password: '', timezone: 'Asia/Shanghai' })
-const activeTestConnection = computed(() => testIsWelding.value ? weldingConnection : connection)
-watch(configurationLine, async () => {
-  editor.value = null
-  editorDirty.value = false
-  hasUnsavedChanges.value = false
-  databaseConfiguration.value = null
-  configurationResult.value = null
-  testResult.value = null
-  testError.value = ''
-  testSource.value = weldingScope.value ? 'welding' : 'sqlserver'
-  configurationError.value = ''
-  await loadStatus()
-})
-let testRevision = 0
-watch(() => ({ ...activeTestConnection.value }), () => {
-  testRevision += 1
-  testResult.value = null
-  testError.value = ''
-}, { flush: 'sync' })
-
-const sourceLabels: Record<string, string> = { demo: '演示数据', sqlserver: 'SQL Server' }
-const sourceName = computed(() => status.value ? sourceLabels[status.value.mode] || '状态未知' : unknownStatus.value)
-const sourceDescription = computed(() => {
-  if (status.value?.mode === 'sqlserver') return '生产查询模式'
-  return '尚未连接生产库'
-})
 function formatCell(value: unknown) {
   if (value === null || value === undefined || value === '') return '--'
   if (typeof value === 'number') return new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 }).format(value)
   return formatTableDateValue(value)
 }
 
-watch(checked, result => {
-  if (!result || result.revision !== testRevision) return
-  connection.driver = result.status.driver
-  connection.host = result.status.configured_host || ''
-  connection.database = result.status.configured_database || ''
-})
-
-async function loadStatus() {
-  if (checking.value) await queryClient.cancelQueries({ queryKey: statusKey, exact: true })
-  return readStatus()
-}
-
 async function retryStatus() {
   if (statusLoading.value) return
   await loadStatus()
   if (!statusError.value) statusSection.value?.focus()
-}
-
-watch(configurationFailure, failure => { if (failure) configurationError.value = failure.message })
-watch(published, result => {
-  if (!result) return
-  // Credentials entered in the editor must never mutate a query cache entry.
-  const draft: DatabaseConfiguration = structuredClone(toRaw(result))
-  for (const source of configurationSources) draft[source.key].password = ''
-  if (draft.welding) {
-    draft.welding.password = ''
-    for (const key of Object.keys(weldingConnection)) Object.assign(weldingConnection, { [key]: draft.welding[key as keyof WeldingConnection] })
-  }
-  databaseConfiguration.value = draft
-  hasUnsavedChanges.value = false
-})
-
-function editConnection(key: DatabaseSource | 'welding') {
-  const configuration = databaseConfiguration.value
-  if (!configuration || configurationSaving.value || editor.value) return
-  if (key === 'welding') {
-    if (!configuration.welding) return
-    editor.value = { key, profile: { ...configuration.welding, password: '' } }
-  } else editor.value = { key, profile: { ...configuration[key], password: '' } }
-  editorDirty.value = false
-  configurationError.value = ''
-}
-
-async function closeEditor() {
-  if (!editor.value || !await canDiscard('关闭将丢弃未保存的连接参数。', editorDirty.value)) return
-  editor.value = null
-  editorDirty.value = false
-}
-
-async function saveEditor() {
-  if (!editor.value || configurationSaving.value) return
-  if (await saveConfiguration(editor.value.key === 'welding', editor.value)) {
-    editor.value = null
-    editorDirty.value = false
-  }
-}
-
-async function saveConfiguration(weldingOnly = false, edited: ConnectionEditor | null = null) {
-  if (configurationSaving.value) return false
-  const line = configurationLine.value
-  const keepSharedDraft = weldingOnly && !weldingScope.value && hasUnsavedChanges.value
-  configurationSaving.value = true
-  configurationError.value = ''
-  configurationResult.value = null
-  const currentConfiguration = () => databaseConfiguration.value
-  try {
-    const settings = currentConfiguration()
-    if (!settings) return false
-    const weldingProfile = edited?.key === 'welding' ? edited.profile : settings.welding
-    const payload: DatabaseConfiguration = {
-      production: settings.production, worker: settings.worker, file: settings.file,
-      data_source_mode: settings.data_source_mode,
-      worker_database_auth_enabled: settings.worker_database_auth_enabled,
-      file_database_enabled: settings.file_database_enabled,
-      welding: weldingProfile ? { ...weldingProfile, password: weldingProfile.password || null } : null,
-    }
-    for (const source of configurationSources) {
-      const value = edited && edited.key === source.key ? edited.profile : settings[source.key]
-      payload[source.key] = {
-        host: value.host,
-        port: value.port,
-        database: value.database,
-        username: value.username,
-        password: value.password || null,
-        driver: value.driver,
-        encrypt: value.encrypt,
-        trust_server_certificate: value.trust_server_certificate,
-      }
-    }
-    const result = weldingOnly && payload.welding ? await saveWeldingConfiguration(payload.welding, line) : await saveDatabaseConfiguration(payload, line)
-    const saved = currentConfiguration()
-    if (!saved || line !== configurationLine.value) return false
-    configurationResult.value = result
-    for (const source of configurationSources) {
-      const value = saved[source.key]
-      if (value.password) value.password_configured = true
-      value.password = ''
-    }
-    hasUnsavedChanges.value = false
-    await Promise.all([loadStatus(), loadConfiguration()])
-    const reloaded = currentConfiguration()
-    if (keepSharedDraft && reloaded && line === configurationLine.value) {
-      Object.assign(reloaded, {
-        data_source_mode: payload.data_source_mode,
-        worker_database_auth_enabled: payload.worker_database_auth_enabled,
-        file_database_enabled: payload.file_database_enabled,
-      })
-      hasUnsavedChanges.value = true
-    }
-    await loadDevices({ force: true })
-    return true
-  } catch (caught) {
-    const exception = toError(caught)
-    if (line === configurationLine.value) configurationError.value = exception.message
-    return false
-  } finally {
-    configurationSaving.value = false
-  }
-}
-
-async function runConnectionTest() {
-  if (testing.value) return
-  const line = configurationLine.value
-  const welding = testIsWelding.value
-  const revision = testRevision
-  const isCurrent = () => line === configurationLine.value && welding === testIsWelding.value && revision === testRevision
-  const weldingProfile = { ...weldingConnection }
-  const sqlProfile = { ...connection }
-  testing.value = true
-  testResult.value = null
-  testError.value = ''
-  try {
-    const result = welding
-      ? { ...await testWeldingConnection({ ...weldingProfile, password: weldingProfile.password || null }, line), database: weldingProfile.database }
-      : await testDatabaseConnection(sqlProfile, line)
-    if (isCurrent()) testResult.value = result
-  } catch (caught) {
-    const exception = toError(caught)
-    if (isCurrent()) testError.value = exception.message
-  } finally {
-    testing.value = false
-  }
 }
 
 onMounted(async () => {

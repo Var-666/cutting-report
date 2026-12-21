@@ -7,91 +7,25 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 import ConfirmDelete from '@/components/common/ConfirmDelete.vue'
 import AppReportTable from '@/components/common/AppReportTable.vue'
-import type { AlarmIncident, AlarmIncidentSummary, AlarmReport } from '../types/alarms'
-
-import { useIntervalFn } from '@vueuse/core'
-import { useMutation, useQuery } from '@tanstack/vue-query'
-import { queryClient } from '../api/queryClient'
-import { getDevices } from '../state/deviceContext'
-import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue'
+import type { AlarmIncident, AlarmReport } from '../types/alarms'
+import { computed, nextTick, ref, watch } from 'vue'
+import { useAlarmCenter } from '../composables/useAlarmCenter'
+import { alarmPageSize } from '../api/alarms'
 import type { AlarmCenterIncident, AlarmCenterReport } from '../api/generated/types.gen'
-import { alarmPageSize, readAlarmCenter, deleteAlarmReport, getAlarmReportConfiguration, saveAlarmReportConfiguration } from '../api/alarms'
 import AppIcon from '@/components/common/AppIcon.vue'
 import { alarmConfidencePercent } from '../utils/alarmAnalysis.ts'
 import { formatChineseDateTime } from '../utils/dateDisplay.ts'
 import { formatDeviceDisplay } from '../utils/deviceDisplay.ts'
 
 const reportSection = ref<HTMLElement | null>(null)
-const configKey = ['settings', 'alarm-reports']
-const { mutate: saveConfig, isPending: saving, error: saveError, reset: resetConfig } = useMutation({
-  mutationFn: (enabled: boolean) => saveAlarmReportConfiguration({ enabled }),
-  onSuccess: value => { queryClient.setQueryData(configKey, value) },
-}, queryClient)
-const { data: config, isFetching: configLoading, error: configError, refetch: readConfig } = useQuery({
-  queryKey: configKey, queryFn: ({ signal }) => getAlarmReportConfiguration(signal),
-}, queryClient)
-const reportEnabled = computed(() => configError.value ? null : config.value?.enabled ?? null)
-const reportConfigBusy = computed(() => configLoading.value || saving.value)
-const reportConfigError = computed(() => configError.value ? '开关读取失败，请刷新重试'
-  : saveError.value ? '开关保存失败，' + saveError.value.message : '')
-const centerKey = ['alarm-center', getDevices().filter(line => line.enabled && line.type === 'cutting').map(line => line.id)]
-const { mutateAsync: remove, isPending: deletingReport, error: deleteFailure, reset: resetDelete } = useMutation({
-  mutationFn: ({ report_id, device_id }: AlarmCenterReport) => deleteAlarmReport(report_id, device_id),
-  onSuccess: () => queryClient.invalidateQueries({ queryKey: centerKey }),
-}, queryClient)
-const deleteError = computed(() => deleteFailure.value?.message)
-const activeSeverity = ref('all')
-const onlyOpen = ref(false)
-const requestedIncident = ref(1)
-const requestedReport = ref(1)
-const { data, isFetching: reading, error: failure, refetch: loadData } = useQuery({
-  queryKey: [...centerKey, activeSeverity, onlyOpen, requestedIncident, requestedReport],
-  queryFn: ({ signal }) => readAlarmCenter({
-    status: onlyOpen.value ? 'open' : '',
-    severity: activeSeverity.value === 'all' ? '' : activeSeverity.value,
-  }, requestedIncident.value, requestedReport.value, signal),
-  refetchInterval: () => deletingReport.value ? false : 60_000,
-  refetchIntervalInBackground: true,
-}, queryClient)
-const loading = computed(() => reading.value || deletingReport.value || configLoading.value)
-const error = computed(() => failure.value?.message)
-const shown = shallowRef(data.value)
-const changingFilter = ref(false)
-const monitors = computed(() => shown.value?.monitors ?? [])
+const {
+  reportEnabled, reportConfigBusy, reportConfigError, toggleReportGeneration,
+  shown, loading, error, loadData, monitors, incidents, reportItems, currentTime,
+  activeSeverity, onlyOpen, selectSeverity, resetFilters, toggleOpenFilter,
+  incidentPage, reportPage, incidentSummary, reportSummary, changeIncidentPage, changeReportPage,
+  deletingReport, deleteError, deleteReport,
+} = useAlarmCenter()
 const failedMachines = computed(() => monitors.value.filter(m => !m.status).map(m => formatDeviceDisplay(m.name)))
-const incidents = computed(() => changingFilter.value ? [] : shown.value?.incidents.items ?? [])
-const reportItems = computed(() => shown.value?.reports.items ?? [])
-const incidentPage = computed(() => shown.value?.incidents.page ?? 1)
-const reportPage = computed(() => shown.value?.reports.page ?? 1)
-const reportSummary = computed(() => shown.value?.reports ?? { total: 0, completed_count: 0, page_count: 1 })
-const incidentSummary = computed<Omit<AlarmIncidentSummary, 'dominant_alarm'>>(() => shown.value?.incidents ?? {
-  total: 0, all_total: 0, open_count: 0, page_count: 1,
-  severity_counts: { critical: 0, high: 0, warning: 0 },
-})
-const currentTime = ref(new Date())
-useIntervalFn(() => { currentTime.value = new Date() }, 30_000)
-onUnmounted(() => {
-  queryClient.removeQueries({ queryKey: centerKey, type: 'inactive' })
-  queryClient.removeQueries({ queryKey: configKey, type: 'inactive' })
-})
-watch([activeSeverity, onlyOpen], () => {
-  changingFilter.value = true
-  requestedIncident.value = 1
-}, { flush: 'sync' })
-watch(data, value => {
-  if (!value) return
-  changingFilter.value = false
-  shown.value = value
-  currentTime.value = new Date()
-}, { immediate: true })
-watch(reading, active => {
-  if (!active) return
-  if (!deletingReport.value) resetDelete()
-  if (!reportConfigBusy.value) {
-    resetConfig()
-    return readConfig()
-  }
-})
 const openCount = computed(() => incidentSummary.value.open_count)
 const completedCount = computed(() => reportSummary.value.completed_count)
 const severityLabels: Record<string, string> = { warning: '提示', high: '一般', critical: '严重' }
@@ -107,8 +41,6 @@ const filteredIncidents = computed(() => incidents.value.map((item) => ({
   ...item,
   reportDisplay: incidentReportDisplay(item),
 })))
-const incidentPageCount = computed(() => incidentSummary.value.page_count)
-const reportPageCount = computed(() => reportSummary.value.page_count)
 const latestAiReport = computed(() => shown.value?.latest_model_report)
 const latestAiAnalysis = computed(() => latestAiReport.value?.analysis || null)
 const expandedAnalysis = ref(false)
@@ -166,47 +98,12 @@ function priorityLabel(value: unknown) {
 }
 
 
-function selectSeverity(value: string) {
-  if (loading.value || activeSeverity.value === value) return
-  activeSeverity.value = value
-}
-
-function resetFilters() {
-  activeSeverity.value = 'all'
-  onlyOpen.value = false
-}
-
 function incidentTime(value: string | null | undefined) {
   return formatChineseDateTime(value).replace('年', '-').replace('月', '-').replace('日', '')
 }
 
-function toggleOpenFilter() {
-  if (loading.value) return
-  onlyOpen.value = !onlyOpen.value
-}
-
-function changeIncidentPage(value: number) {
-  if (loading.value || value < 1 || value > incidentPageCount.value) return
-  requestedIncident.value = value
-}
-
-function changeReportPage(value: number) {
-  if (loading.value || value < 1 || value > reportPageCount.value) return
-  requestedReport.value = value
-}
-
-function toggleReportGeneration(enabled: boolean) {
-  if (!reportConfigBusy.value && reportEnabled.value !== null) saveConfig(enabled)
-}
-
 async function removeReport(item: AlarmCenterReport) {
-  if (loading.value) return false
-  try {
-    await remove(item)
-  } catch {
-    // The mutation error remains visible alongside the report.
-    return false
-  }
+  if (!await deleteReport(item)) return false
   await nextTick()
   reportSection.value?.querySelector<HTMLElement>('button:not([disabled]), [role="switch"][tabindex="0"]')?.focus()
   return true

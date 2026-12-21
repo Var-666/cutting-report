@@ -20,26 +20,3 @@ export function setupI18n(app: App) {
 }
 
 export const $t = i18n.global.t as App.I18n.$T;
-
-export function setLocale(locale: App.I18n.LangType) {
-  language.value = locale;
-  i18n.global.locale.value = locale;
-
-  document.querySelector('html')?.setAttribute('lang', locale);
-}
-
-export function getLocale(): App.I18n.LangType {
-  return i18n.global.locale.value as App.I18n.LangType;
-}
-
-/**
- * Translate options
- *
- * @param options
- */
-export function translateOptions(options: CommonType.Option<string, App.I18n.I18nKey>[]) {
-  return options.map(option => ({
-    ...option,
-    label: $t(option.label)
-  }));
-}
