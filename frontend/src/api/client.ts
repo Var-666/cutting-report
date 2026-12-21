@@ -1,5 +1,5 @@
 import type { ApiError, ApiResponse, RequestOptions } from '../types/api'
-import { deviceUrl, getDeviceId } from './deviceContext.ts'
+import { getDeviceId } from './deviceContext.ts'
 import { createRequestCancellation } from './requestCancellation.ts'
 import { notifySessionExpired } from './sessionExpiry.ts'
 
@@ -9,6 +9,17 @@ const expiredRequests = new WeakMap<AbortSignal, ApiError>()
 export const sessionError = (signal: AbortSignal) => expiredRequests.get(signal)
 
 const DEFAULT_HEADERS = { 'Content-Type': 'application/json' }
+
+function deviceUrl(url: string, deviceId: string) {
+  if (!/^\/api\/v1\/(workshop|leadership-report|equipment-report|energy-report|analysis|options|projects|ships|reports|alarms)(?:[/?]|$)|^\/api\/v1\/database\/preview(?:[?]|$)/.test(url)) return url
+  const [path, query = ''] = url.split('?')
+  const values = new URLSearchParams(query)
+  if (!values.has('device_id')) {
+    if (!deviceId) throw new Error('设备目录尚未加载，请稍后重试')
+    values.set('device_id', deviceId)
+  }
+  return `${path}?${values}`
+}
 
 export function request(url: string, options: RequestOptions & { responseType: 'blob' }): Promise<{ blob: Blob; headers: Headers }>
 export function request<T = unknown>(url: string, options?: RequestOptions): Promise<T>

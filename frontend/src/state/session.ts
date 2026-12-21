@@ -1,6 +1,7 @@
 import { reportAsyncError } from '../api/browserObservations.ts'
 import type { User } from '../types/auth'
 import type { SystemHealth } from '../types/system'
+import { resetDeviceSwitches } from '../router/deviceSwitch'
 import { resetDeviceContext } from '../api/deviceContext.ts'
 import { reactive } from 'vue'
 import { getAuthStatus, logoutAccount } from '../api/auth.ts'
@@ -87,6 +88,7 @@ export async function completeAuthentication(user: User) {
 
 export function expireSession() {
   resetDeviceContext()
+  resetDeviceSwitches()
   sessionGeneration += 1
   loadingPromise = null
   stopReportPreload()
@@ -98,6 +100,7 @@ export function expireSession() {
 
 export async function endSession() {
   resetDeviceContext()
+  resetDeviceSwitches()
   const generation = ++sessionGeneration
   loadingPromise = null
   stopReportPreload()

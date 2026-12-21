@@ -31,7 +31,7 @@ import StandardReportQuery from '@/components/reports/StandardReportQuery.vue'
 import { taskProductionDate } from '../api/reportDates.ts'
 import { formatChineseDate, formatChineseDateTime as time, formatSeconds } from '../utils/dateDisplay.ts'
 import { useUnsavedChanges } from '../composables/useUnsavedChanges'
-import { registerDeviceSwitchGuard } from '../api/deviceContext.ts'
+import { registerDeviceSwitchGuard } from '../router/deviceSwitch'
 import { useWorkshopReportData } from '../composables/useWorkshopReportData'
 import { queryDateRange } from '../utils/reportRouteState'
 

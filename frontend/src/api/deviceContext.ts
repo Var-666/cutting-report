@@ -1,5 +1,4 @@
 import { ref, shallowRef } from 'vue'
-import type { LocationQueryRaw, RouteRecordName } from 'vue-router'
 import type { DeviceCatalog, ProductionLine } from '../types/devices'
 // Only device identifiers and public labels live here; production data stays in reportCache.
 const storageKey = 'cutting-report.device-id'
@@ -26,7 +25,6 @@ let contextGeneration = 0
 export const getContextGeneration = () => contextGeneration
 const selectedId = ref(storedDeviceId())
 const catalog = shallowRef<ProductionLine[]>([])
-const switchQueries = new Map<RouteRecordName | null | undefined, () => LocationQueryRaw>()
 export const getDeviceId = () => selectedId.value
 export const getDevices = () => catalog.value
 
@@ -47,29 +45,4 @@ export function resetDeviceContext() {
   rememberDevice(null)
   selectedId.value = ''
   catalog.value = []
-  switchQueries.clear()
-  switchGuards.clear()
 }
-export function deviceUrl(url: string, deviceId = getDeviceId()) {
-  if (!/^\/api\/v1\/(workshop|leadership-report|equipment-report|energy-report|analysis|options|projects|ships|reports|alarms)(?:[/?]|$)|^\/api\/v1\/database\/preview(?:[?]|$)/.test(url)) return url
-  const [path, query = ''] = url.split('?')
-  const values = new URLSearchParams(query)
-  if (!values.has('device_id')) {
-    if (!deviceId) throw new Error('设备目录尚未加载，请稍后重试')
-    values.set('device_id', deviceId)
-  }
-  return `${path}?${values}`
-}
-
-export function registerDeviceSwitchQuery(routeName: RouteRecordName | null | undefined, reader: () => LocationQueryRaw) {
-  switchQueries.set(routeName, reader)
-  return () => { if (switchQueries.get(routeName) === reader) switchQueries.delete(routeName) }
-}
-export function deviceSwitchQuery(routeName: RouteRecordName | null | undefined) { return switchQueries.get(routeName)?.() }
-
-const switchGuards = new Map<RouteRecordName | null | undefined, () => boolean | Promise<boolean>>()
-export function registerDeviceSwitchGuard(routeName: RouteRecordName | null | undefined, guard: () => boolean | Promise<boolean>) {
-  switchGuards.set(routeName, guard)
-  return () => { if (switchGuards.get(routeName) === guard) switchGuards.delete(routeName) }
-}
-export async function allowDeviceSwitch(routeName: RouteRecordName | null | undefined) { return await switchGuards.get(routeName)?.() ?? true }

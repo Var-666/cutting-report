@@ -3,7 +3,7 @@ import { lineHome, routeLineType, selectedLineType } from '../utils/productionLi
 import { navigationSection } from '../router/menus.ts'
 import { onMounted, ref } from 'vue'
 import { isNavigationFailure, NavigationFailureType, useRoute, useRouter } from 'vue-router'
-import { allowDeviceSwitch, deviceSwitchQuery } from '../api/deviceContext.ts'
+import { allowDeviceSwitch, deviceSwitchQuery } from '../router/deviceSwitch'
 import { changeDevice, deviceSelection, loadDevices } from '../state/devices.ts'
 
 export function useDeviceSelection() {

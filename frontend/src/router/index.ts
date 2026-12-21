@@ -1,6 +1,6 @@
 import { routeLineType } from '../utils/productionLines.ts'
 import { queryText } from '../utils/reportRouteState.ts'
-import { allowDeviceSwitch } from '../api/deviceContext.ts'
+import { allowDeviceSwitch } from './deviceSwitch'
 import { createRouter, createWebHistory } from 'vue-router'
 import { endSession, loadSession, roleHome, session } from '../state/session'
 import { installSessionExpiryRedirect } from '../state/sessionExpiry.ts'
