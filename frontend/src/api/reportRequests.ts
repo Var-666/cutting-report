@@ -5,7 +5,7 @@ import type { ApiError } from '../types/api'
 import { throwIfAborted, waitWithSignal } from '../utils/abort'
 import { toError } from '../utils/errors'
 import { reportCache, REPORT_VIEW_CACHE_TTL, snapshotKey, snapshotLifetime, type Snapshot, type ReportKey } from './reportCache'
-import { getDeviceId } from './deviceContext'
+import { getDeviceId } from '../state/deviceContext'
 
 export type ReportReadMode = 'read' | 'reload' | 'refresh' | 'poll'
 export interface ReportReadOptions {

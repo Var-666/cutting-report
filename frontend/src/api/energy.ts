@@ -1,4 +1,4 @@
-import { getDeviceId } from './deviceContext'
+import { getDeviceId } from '../state/deviceContext'
 import type { EnergyDayReport, EnergyMonthReport, EnergyPeriodReport, EnergyRangeReport, TaskEnergyReport } from '../types/energy'
 import type { ReadOptions } from '../types/api'
 import { reportCache } from './reportCache.ts'

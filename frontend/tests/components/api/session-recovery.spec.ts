@@ -7,7 +7,8 @@ import { getDatabaseStatus } from '@/api/configuration.ts'
 import {
   setSessionExpiredHandler,
 } from '@/api/sessionExpiry.ts'
-import { resetDeviceContext, setDeviceCatalog } from '@/api/deviceContext.ts'
+import { resetAppState } from '../../fixtures/appState'
+import { setDeviceCatalog } from '@/state/deviceContext.ts'
 import { reportCache } from '@/api/reportCache.ts'
 import { session } from '@/state/session.ts'
 import { installSessionExpiryRedirect } from '@/state/sessionExpiry.ts'
@@ -30,15 +31,10 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  resetDeviceContext()
+  resetAppState()
   restoreHandler()
   restoreHandler = () => {}
   globalThis.fetch = originalFetch
-  reportCache.clear()
-  session.user = null
-  session.systemInfo = null
-  session.error = ''
-  session.ready = true
 })
 
 test('concurrent expired-session responses trigger one global recovery', async () => {

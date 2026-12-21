@@ -1,6 +1,6 @@
 import type { RequestOptions } from '../types/api'
 import { request } from './client'
-import { getContextGeneration, getDeviceId } from './deviceContext'
+import { getContextGeneration, getDeviceId } from '../state/deviceContext'
 import { queryClient } from './queryClient'
 import { reportCache } from './reportCache'
 

@@ -4,7 +4,8 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { defineComponent } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import { resetDeviceContext, setDeviceCatalog } from '@/api/deviceContext'
+import { resetAppState } from '../../fixtures/appState'
+import { setDeviceCatalog } from '@/state/deviceContext'
 import { useReportExport } from '@/composables/useReportExport'
 
 const form = { report_type: 'workshop' as const, report_date: '2026-11-20' }
@@ -14,7 +15,7 @@ beforeEach(() => setDeviceCatalog({ default_device_id: 'Cutter01', items: [{
   id: 'Cutter01', type: 'cutting', name: '切割线', type_name: '切割', source_key: 'production',
   enabled: true, capabilities: [], home_path: '/admin/cutting/home',
 }] }))
-afterEach(resetDeviceContext)
+afterEach(resetAppState)
 
 async function mountExport() {
   const destination = defineComponent({ render: () => null })

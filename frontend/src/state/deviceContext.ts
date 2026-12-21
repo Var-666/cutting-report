@@ -1,4 +1,4 @@
-import { ref, shallowRef } from 'vue'
+import { reactive, ref, shallowRef } from 'vue'
 import type { DeviceCatalog, ProductionLine } from '../types/devices'
 // Only device identifiers and public labels live here; production data stays in reportCache.
 const storageKey = 'cutting-report.device-id'
@@ -28,12 +28,19 @@ const catalog = shallowRef<ProductionLine[]>([])
 export const getDeviceId = () => selectedId.value
 export const getDevices = () => catalog.value
 
+export const deviceSelection = reactive({
+  get id() { return getDeviceId() },
+  get items() { return getDevices() },
+  ready: false, loading: false, error: '',
+})
+
 export function setDeviceCatalog({ items, default_device_id }: DeviceCatalog) {
   catalog.value = items
   if (!items.some(item => item.id === selectedId.value)) {
     selectedId.value = items.some(item => item.id === default_device_id) ? default_device_id : ''
   }
   rememberDevice(selectedId.value)
+  deviceSelection.ready = true
 }
 export function selectDevice(id: string) {
   if (!catalog.value.some(item => item.id === id)) throw new Error('设备不存在或尚未接入')
@@ -45,4 +52,7 @@ export function resetDeviceContext() {
   rememberDevice(null)
   selectedId.value = ''
   catalog.value = []
+  deviceSelection.ready = false
+  deviceSelection.loading = false
+  deviceSelection.error = ''
 }

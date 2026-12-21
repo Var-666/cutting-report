@@ -2,7 +2,8 @@
 
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, expect, test, vi } from 'vitest'
-import { resetDeviceContext, setDeviceCatalog } from '@/api/deviceContext'
+import { resetAppState } from '../../fixtures/appState'
+import { setDeviceCatalog } from '@/state/deviceContext'
 import AppDatePicker from '@/components/common/AppDatePicker.vue'
 import MyConfirmedTasksPanel from '@/components/workshop/MyConfirmedTasksPanel.vue'
 import { deferred } from '../../fixtures/requests'
@@ -10,7 +11,7 @@ import { deferred } from '../../fixtures/requests'
 enableAutoUnmount(afterEach)
 afterEach(() => {
   vi.useRealTimers()
-  resetDeviceContext()
+  resetAppState()
 })
 
 async function choose(label: string) {

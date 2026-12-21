@@ -12,7 +12,7 @@ import { analyzeReport, getAnalysisVersion, getLatestAnalysis } from '@/api/cutt
 import { useQuery } from '@tanstack/vue-query'
 import { queryClient } from '@/api/queryClient'
 import ReportAnalysis from './ReportAnalysis.vue'
-import { getDeviceId } from '@/api/deviceContext.ts'
+import { getDeviceId } from '@/state/deviceContext.ts'
 
 const props = defineProps({
   reportType: { type: String as PropType<AnalysisRequest['reportType']>, required: true },

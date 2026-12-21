@@ -5,14 +5,15 @@ import { h } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { Toaster } from 'vue-sonner'
 import SystemHomeView from '@/views/SystemHomeView.vue'
-import { deviceSelection } from '@/state/devices'
+import { resetAppState } from '../../fixtures/appState'
+import { setDeviceCatalog } from '@/state/deviceContext'
 import appRouter from '@/router'
 
 enableAutoUnmount(afterEach)
-afterEach(() => { deviceSelection.ready = false })
+afterEach(resetAppState)
 
 test('失效的产线链接仅弹出一次通知，保留首页的其他参数和定位', async () => {
-  deviceSelection.ready = true
+  setDeviceCatalog({ default_device_id: '', items: [] })
   const router = createRouter({ history: createMemoryHistory(), routes: appRouter.options.routes })
   await router.push('/admin/home?report_line_unavailable=1&view=all#production-overview')
   const view = mount({ render: () => h('div', [h(SystemHomeView), h(Toaster)]) }, {

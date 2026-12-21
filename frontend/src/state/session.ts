@@ -2,12 +2,11 @@ import { reportAsyncError } from '../api/browserObservations.ts'
 import type { User } from '../types/auth'
 import type { SystemHealth } from '../types/system'
 import { resetDeviceSwitches } from '../router/deviceSwitch'
-import { resetDeviceContext } from '../api/deviceContext.ts'
 import { reactive } from 'vue'
 import { getAuthStatus, logoutAccount } from '../api/auth.ts'
 import { getSystemHealth } from '../api/system.ts'
 import { stopReportPreload, generation as preloadGeneration } from './preloadLifecycle'
-import { deviceSelection, loadDevices } from './devices.ts'
+import { deviceSelection, loadDevices, resetDevices } from './devices.ts'
 
 export const session = reactive({
   ready: false,
@@ -86,26 +85,25 @@ export async function completeAuthentication(user: User) {
   refreshSystemInfo(generation)
 }
 
-export function expireSession() {
-  resetDeviceContext()
-  resetDeviceSwitches()
+function clearSession() {
   sessionGeneration += 1
   loadingPromise = null
   stopReportPreload()
+  resetDevices()
+  resetDeviceSwitches()
   session.user = null
   session.systemInfo = null
+}
+
+export function expireSession() {
+  clearSession()
   session.error = ''
   session.ready = true
 }
 
 export async function endSession() {
-  resetDeviceContext()
-  resetDeviceSwitches()
-  const generation = ++sessionGeneration
-  loadingPromise = null
-  stopReportPreload()
-  session.user = null
-  session.systemInfo = null
+  clearSession()
+  const generation = sessionGeneration
   try {
     await logoutAccount()
   } finally {

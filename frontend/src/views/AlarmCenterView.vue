@@ -12,7 +12,7 @@ import type { AlarmIncident, AlarmIncidentSummary, AlarmReport } from '../types/
 import { useIntervalFn } from '@vueuse/core'
 import { useMutation, useQuery } from '@tanstack/vue-query'
 import { queryClient } from '../api/queryClient'
-import { getDevices } from '../api/deviceContext'
+import { getDevices } from '../state/deviceContext'
 import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue'
 import type { AlarmCenterIncident, AlarmCenterReport } from '../api/generated/types.gen'
 import { alarmPageSize, readAlarmCenter, deleteAlarmReport, getAlarmReportConfiguration, saveAlarmReportConfiguration } from '../api/alarms'

@@ -6,7 +6,7 @@ import type { Items, ReadOptions } from '../types/api'
 import { reportCache, REPORT_VIEW_CACHE_TTL } from './reportCache.ts'
 import { readReport, REPORT_POLL_LIMIT, waitForReportPoll } from './reportRequests.ts'
 import { request } from './client.ts'
-import { getContextGeneration, getDeviceId } from './deviceContext.ts'
+import { getContextGeneration, getDeviceId } from '../state/deviceContext.ts'
 
 
 export type MyConfirmedTasksQuery = NonNullable<MyConfirmedTasksApiV1WorkshopMyConfirmedTasksGetData['query']>

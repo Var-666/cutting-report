@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/vue-query'
 import { queryClient } from '../api/queryClient'
-import { getDeviceId } from '../api/deviceContext'
+import { getDeviceId } from '../state/deviceContext'
 import { reportAsyncError } from '../api/browserObservations'
 import type { Ref } from 'vue'
 import type { User } from '../types/auth'

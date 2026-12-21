@@ -1,42 +1,33 @@
-import { reactive, watch } from 'vue'
 import { getDeviceCatalog, getProductionLines } from '../api/devices.ts'
-import { getDeviceId, getDevices, selectDevice, setDeviceCatalog } from '../api/deviceContext.ts'
+import { deviceSelection, getContextGeneration, resetDeviceContext, selectDevice, setDeviceCatalog } from './deviceContext'
 import { stopReportPreload } from './preloadLifecycle'
 
-export const deviceSelection = reactive({
-  get id() { return getDeviceId() },
-  get items() { return getDevices() },
-  ready: false, loading: false, error: '',
-})
+export { deviceSelection }
+
 let loading: Promise<void> | null = null
-let generation = 0
 let includesLines = false
-watch(getDevices, items => {
-  if (!items.length) {
-    generation += 1
-    loading = null
-    deviceSelection.ready = false
-    deviceSelection.loading = false
-    deviceSelection.error = ''
-    includesLines = false
-  }
-}, { flush: 'sync' })
+
+export function resetDevices() {
+  loading = null
+  includesLines = false
+  resetDeviceContext()
+}
+
 export async function loadDevices({ force = false, includeLines = includesLines } = {}) {
   if (deviceSelection.ready && !force && (!includeLines || includesLines)) return
   if (loading) return loading
   deviceSelection.loading = true
   deviceSelection.error = ''
-  const run = generation
+  const run = getContextGeneration()
   loading = (includeLines ? getProductionLines() : getDeviceCatalog()).then((data) => {
-    if (run !== generation) return
+    if (run !== getContextGeneration()) return
     setDeviceCatalog(data)
     includesLines = includeLines
-    deviceSelection.ready = true
   }).catch((error) => {
-    if (run !== generation) return
+    if (run !== getContextGeneration()) return
     deviceSelection.error = error.message
   }).finally(() => {
-    if (run === generation) { deviceSelection.loading = false; loading = null }
+    if (run === getContextGeneration()) { deviceSelection.loading = false; loading = null }
   })
   return loading
 }

@@ -1,13 +1,12 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import { getLeadershipRange } from '@/api/cutting'
-import { resetDeviceContext, setDeviceCatalog } from '@/api/deviceContext'
+import { resetAppState } from '../../fixtures/appState'
+import { setDeviceCatalog } from '@/state/deviceContext'
 import { getPdmReport } from '@/api/pdmStatistics'
-import { reportCache } from '@/api/reportCache'
 import { createPdmFilters } from '@/utils/pdmFilters'
 
 afterEach(() => {
-  reportCache.clear()
-  resetDeviceContext()
+  resetAppState()
   vi.unstubAllGlobals()
   vi.useRealTimers()
 })

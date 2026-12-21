@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/vue-query'
 import { queryClient } from '../api/queryClient'
-import { getDeviceId } from '../api/deviceContext'
+import { getDeviceId } from '../state/deviceContext'
 import { reportAsyncError } from '../api/browserObservations.ts'
 import { computed, onScopeDispose, ref, watch } from 'vue'
 import { listMyConfirmedTasks } from '../api/cutting'

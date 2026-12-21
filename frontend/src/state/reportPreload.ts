@@ -6,7 +6,7 @@ import { recentTwelveMonthStart, reportToday } from '../api/reportDates.ts'
 import { getProfileCuttingReport, getProfileCuttingMonthly } from '../api/profileCutting.ts'
 import { profileReportQuery, queryDateRange, workshopReportQuery } from '../utils/reportRouteState.ts'
 import { getWeldingReport } from '../api/welding.ts'
-import { getDeviceId, getDevices } from '../api/deviceContext.ts'
+import { getDeviceId, getDevices } from './deviceContext.ts'
 import { selectedLineType } from '../utils/productionLines.ts'
 import { weldingProductionQuery } from '../utils/weldingRouteState.ts'
 

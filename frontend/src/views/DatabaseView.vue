@@ -14,7 +14,7 @@ import type { ConnectionTestResult, DatabaseConfiguration, DatabaseSource, SaveR
 
 import { toError } from '../utils/errors'
 import { getProductionLines, saveProductionLines } from '../api/devices'
-import { getDeviceId, setDeviceCatalog } from '../api/deviceContext'
+import { getContextGeneration, getDeviceId, setDeviceCatalog } from '../state/deviceContext'
 import { useConfirm } from '../composables/useConfirm'
 import { selectedLineType } from '../utils/productionLines.ts'
 import { computed, onMounted, reactive, ref, toRaw, useTemplateRef, watch } from 'vue'
@@ -64,10 +64,12 @@ const registrationError = ref('')
 
 async function addCutter03() {
   if (configurationSaving.value || !canAddCutter03.value) return
+  const context = getContextGeneration()
   configurationSaving.value = true
   registrationMessage.value = registrationError.value = ''
   try {
     const { catalog, revision } = await getProductionLines()
+    if (context !== getContextGeneration()) return
     const index = catalog.lines.findIndex(line => line.id === 'Cutter02' && line.type === 'cutting' && line.enabled)
     if (index < 0 || catalog.lines.some(line => line.id === 'Cutter03')) {
       await loadDevices({ force: true, includeLines: true })
@@ -79,12 +81,15 @@ async function addCutter03() {
       content: `Cutter03 将与 ${source.name} 共用数据源 ${source.source_key}，独立统计生产数据。告警从 2026-10-12 零时开始，暂不绑定能耗仪表。`,
       positiveText: '确认接入',
     })) return
+    if (context !== getContextGeneration()) return
     catalog.lines.splice(index + 1, 0, {
       id: 'Cutter03', name: '40KW切割机', type: 'cutting', enabled: true, source_key: source.source_key,
       device_id: 'Cutter03', machine_no: 'Cutter03', production_line_id: 'Cutter03', timezone: source.timezone,
       alarm: { start_at: '2026-10-12 00:00:00' }, energy: null,
     })
-    setDeviceCatalog(await saveProductionLines(catalog, revision))
+    const updated = await saveProductionLines(catalog, revision)
+    if (context !== getContextGeneration()) return
+    setDeviceCatalog(updated)
     registrationMessage.value = '40KW切割机已加入目录，配置生效后可从切割菜单进入。'
   } catch (caught) {
     registrationError.value = toError(caught).message

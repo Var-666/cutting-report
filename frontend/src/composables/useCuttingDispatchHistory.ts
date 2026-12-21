@@ -7,7 +7,7 @@ import { computed, onScopeDispose, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { reportAsyncError } from '../api/browserObservations'
 import { queryClient } from '../api/queryClient'
-import { getDeviceId } from '../api/deviceContext'
+import { getDeviceId } from '../state/deviceContext'
 import { listCuttingDispatches, getCuttingDispatchTrend } from '../api/dispatch'
 
 export function useCuttingDispatchHistory({ pageActive, isBusy }: { pageActive: Ref<boolean>; isBusy: () => boolean }) {

@@ -8,7 +8,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { getMagicBox, importMagicBox, saveMagicBox } from '@/api/configuration'
 import { useMutation, useQuery } from '@tanstack/vue-query'
 import { queryClient } from '@/api/queryClient'
-import { getDeviceId } from '@/api/deviceContext'
+import { getDeviceId } from '@/state/deviceContext'
 import { useUnsavedChanges } from '@/composables/useUnsavedChanges'
 import { toError } from '@/utils/errors'
 

@@ -4,7 +4,7 @@ import { hashKey, isCancelledError, QueryObserver } from '@tanstack/vue-query'
 import { reportAsyncError } from './browserObservations'
 import { sessionError } from './client'
 import { createQueryClient, queryClient } from './queryClient'
-import { getDeviceId } from './deviceContext.ts'
+import { getDeviceId } from '../state/deviceContext.ts'
 export const REPORT_VIEW_CACHE_TTL = 5 * 60 * 1000
 
 interface CacheOptions<T> { onCached?: (data: T) => void; ttl?: number; force?: boolean; signal?: AbortSignal; cacheScope?: string; onPreparing?: () => void }

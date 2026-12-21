@@ -1,5 +1,5 @@
 import type { ApiError, ApiResponse, RequestOptions } from '../types/api'
-import { getDeviceId } from './deviceContext.ts'
+import { getDeviceId } from '../state/deviceContext.ts'
 import { createRequestCancellation } from './requestCancellation.ts'
 import { notifySessionExpired } from './sessionExpiry.ts'
 

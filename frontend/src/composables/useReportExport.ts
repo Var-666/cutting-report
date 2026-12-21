@@ -4,7 +4,7 @@ import type { ExportFormat } from '../types/api'
 import type { ReportCreateRequest } from '../types/reports'
 import { computed, onBeforeUnmount, onDeactivated, ref, shallowRef } from 'vue'
 import { createReport, createReportKey, downloadReport, ReportGenerationError, waitForReport } from '../api/reportExport.ts'
-import { getDeviceId } from '../api/deviceContext.ts'
+import { getDeviceId } from '../state/deviceContext.ts'
 
 type ExportRequest = { payload: ReportCreateRequest; format: ExportFormat; deviceId: string; idempotencyKey: string;
   reportId?: string; htmlReady?: boolean }

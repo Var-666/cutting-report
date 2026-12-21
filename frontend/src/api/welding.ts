@@ -1,7 +1,7 @@
 import type { WeldingAnalysis, WeldingQuery, WeldingReport, WeldingReportKind, WeldingReportType } from '../types/welding'
 import type { WeldingWorkpieceJobs, WeldingWorkpiecesReport } from './generated/types.gen'
 import { request } from './client.ts'
-import { getDeviceId } from './deviceContext.ts'
+import { getDeviceId } from '../state/deviceContext.ts'
 import { recentTwelveMonthStart, reportToday } from './reportDates.ts'
 import { readReport, type ReportReadMode } from './reportRequests.ts'
 import { waitWithSignal } from '../utils/abort.ts'

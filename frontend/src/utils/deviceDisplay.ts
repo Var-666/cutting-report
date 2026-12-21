@@ -1,4 +1,4 @@
-import { getDevices } from '../api/deviceContext.ts'
+import { getDevices } from '../state/deviceContext.ts'
 
 // Display labels come from the catalog; identifiers and download paths stay unchanged.
 export function formatDeviceDisplay(value: unknown) {
