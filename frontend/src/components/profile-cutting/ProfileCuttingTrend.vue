@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { useChartPalette } from '@/theme/reportVariables'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { computed, shallowRef } from 'vue'
-import { NRadioButton, NRadioGroup, useThemeVars } from 'naive-ui'
 import type { ProfileCuttingBucket } from '@/api/generated/types.gen'
 import { metricValue, profileCuttingChartOption, profileCuttingMetrics as definitions, type ProfileCuttingMetric } from '@/utils/profileCuttingChart.ts'
 import AppSelect from '@/components/common/AppSelect.vue'
@@ -8,7 +9,7 @@ import ReportTrendPanel from '@/components/reports/ReportTrendPanel.vue'
 import ReportChart from '@/components/reports/AsyncReportChart'
 
 const props = defineProps<{ kind: 'production' | 'processing'; rows: ProfileCuttingBucket[]; hourly: boolean; busy: boolean }>()
-const theme = useThemeVars()
+const theme = useChartPalette()
 const choices: ProfileCuttingMetric[] = props.kind === 'production' ? ['completed_parts', 'lot_count', 'part_length_m', 'part_count', 'cut_length_m', 'hole_count'] : ['running', 'idle', 'utilization']
 const selected = shallowRef<ProfileCuttingMetric>(choices[0])
 const metric = computed(() => definitions[selected.value])
@@ -26,9 +27,9 @@ const option = computed(() => profileCuttingChartOption(props.rows, selected.val
       <AppSelect v-if="kind === 'production'" v-model="selected" class="metric-choice" size="small" aria-label="生产趋势指标">
         <option v-for="choice in choices" :key="choice" :value="choice">{{ definitions[choice].name }}</option>
       </AppSelect>
-      <NRadioGroup v-else v-model:value="selected" :aria-label="`${title}指标`" size="small">
-        <NRadioButton v-for="choice in choices" :key="choice" :value="choice">{{ definitions[choice].name }}</NRadioButton>
-      </NRadioGroup>
+      <Tabs v-else v-model="selected" :aria-label="`${title}指标`"><TabsList>
+        <TabsTrigger v-for="choice in choices" :key="choice" :value="choice">{{ definitions[choice].name }}</TabsTrigger>
+      </TabsList></Tabs>
     </template>
     <template #chart><ReportChart v-if="hasChartData" :option="option" :label="metric.name" aria-hidden="true" /></template>
   </ReportTrendPanel>

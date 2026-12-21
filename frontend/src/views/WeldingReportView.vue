@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import { Input } from '@/components/ui/input'
+import NumberField from '@/components/common/NumberField.vue'
 import { useReportLifecycle } from '../composables/useReportLifecycle'
 import type { WeldingWorkpiecesReport } from '../api/generated/types.gen'
 import type { WeldingQuery } from '../types/welding'
 import { computed, defineAsyncComponent, reactive, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NInput, NInputNumber } from 'naive-ui'
 import { reportAsyncError } from '../api/browserObservations.ts'
 import { reportToday } from '../api/reportDates.ts'
 import { REPORT_ANALYSIS_SOURCE_CHECK_INTERVAL } from '../api/reportRequests'
@@ -33,9 +34,13 @@ import { weldingProductionQuery, weldingRouteQuery } from '../utils/weldingRoute
 import { weldingDisplay } from '../utils/weldingReport'
 
 const kpis = [
-  { key: 'involved_part_count', title: '焊接件数', unit: '件', icon: 'grid', color: 'info' },
-  { key: 'weld_length_m', title: '焊接长度', unit: 'm', icon: 'ruler', color: 'primary' },
-  { key: 'working_hours', title: '焊接时间', unit: 'h', icon: 'clock', color: 'warning' },
+  { key: 'involved_part_count', title: '焊接件数', unit: '件', icon: 'grid', color: 'info',
+    detail: (summary: WeldingWorkpiecesReport['summary']) => `焊接作业 ${weldingDisplay(summary.job_count, 'job_count')} 条` },
+  { key: 'weld_length_m', title: '焊接长度', unit: 'm', icon: 'ruler', color: 'length',
+    detail: (summary: WeldingWorkpiecesReport['summary']) => summary.output_per_hour == null
+      ? '单位工时产出未记录' : `单位工时产出 ${weldingDisplay(summary.output_per_hour, 'output_per_hour', 1)} m/h` },
+  { key: 'working_hours', title: '焊接时间', unit: 'h', icon: 'clock', color: 'duration',
+    detail: (summary: WeldingWorkpiecesReport['summary']) => `参与设备 ${weldingDisplay(summary.device_count, 'device_count')} 台` },
 ] as const
 
 const WeldingWorkpieceJobsDrawer = defineAsyncComponent(() => import('@/components/welding/WeldingWorkpieceJobsDrawer.vue'))
@@ -193,7 +198,7 @@ useReportLifecycle(pageActive, restoreRouteState, () => { selectedWorkpiece.valu
         <template #filters>
           <label class="standard-report-query__field">
             <span><AppIcon name="factory" size="13" tone="current" />设备</span>
-            <NInputNumber v-if="report?.meta.pending_metrics?.device_directory" :value="draft.device_no === '' ? null : Number(draft.device_no)" :min="0" :step="1" aria-label="设备编号" @update:value="draft.device_no = $event ?? ''" />
+            <NumberField v-if="report?.meta.pending_metrics?.device_directory" :model-value="draft.device_no === '' ? null : Number(draft.device_no)" :min="0" :step="1" aria-label="设备编号" @update:model-value="draft.device_no = $event ?? ''" />
             <AppSelect v-else v-model="draft.device_no" aria-label="设备">
               <option value="">全部设备</option>
               <option v-for="device in report?.meta.devices || []" :key="device" :value="device">设备 {{ device }}</option>
@@ -201,7 +206,7 @@ useReportLifecycle(pageActive, restoreRouteState, () => { selectedWorkpiece.valu
           </label>
           <label class="standard-report-query__field">
             <span><AppIcon name="briefcase" size="13" tone="current" />项目号</span>
-            <NInput v-model:value.trim="draft.project_no" :maxlength="255" placeholder="全部项目" :input-props="{ 'aria-label': '项目号' }" />
+            <Input v-model.trim="draft.project_no" :maxlength="255" placeholder="全部项目" aria-label="项目号" />
           </label>
         </template>
         <template #pending>{{ report ? `筛选条件已修改，仍显示上次结果（${appliedLabel}）` : '所选筛选条件尚未应用' }}</template>
@@ -213,14 +218,15 @@ useReportLifecycle(pageActive, restoreRouteState, () => { selectedWorkpiece.valu
     <template #feedback>
       <ReportFeedback v-if="!sourceEnabled" title="焊接数据库尚未启用" message="请先保存数据库连接参数并启用小组立焊接线。" action-label="配置数据库" @action="router.push('/admin/settings/database')" />
       <ReportFeedback v-else-if="error" type="error" title="焊接数据读取失败" :message="error" action-label="重试" @action="retryReport" />
-      <ReportPanelState v-else-if="loading && !report" type="loading" class="card-wrapper" title="正在读取焊接数据" />
+      <ReportPanelState v-else-if="loading && !report" type="loading" class="rounded-xl border bg-card shadow-sm" title="正在读取焊接数据" />
       <ReportDataStatus v-if="sourceEnabled && !error" status-only :meta="report?.meta" />
       <ReportFeedback v-if="exportError" type="error" title="导出未完成" :message="exportError" :action-label="retryLabel" dismissible @action="retryExport" @dismiss="exportError = ''" />
       <ReportFeedback v-if="actionError" type="error" title="操作未完成" :message="actionError" dismissible @dismiss="actionError = ''" />
     </template>
     <template #metrics>
       <section v-if="report && activeQuery" class="report-kpi-grid welding-report-kpis" :aria-label="`焊接生产指标，${appliedLabel}`">
-        <HomeKpiCard v-for="card in kpis" :key="card.key" variant="report" trend-label=""
+        <HomeKpiCard v-for="card in kpis" :key="card.key" variant="report" :trend-label="card.detail(report.summary)"
+          :series="report.daily.map(day => day[card.key])"
           :title="card.title" :icon="card.icon" :color="`rgb(var(--${card.color}-color))`"
           :value="weldingDisplay(report.summary[card.key], card.key, card.key === 'involved_part_count' ? 0 : 1)" :unit="card.unit" />
         <WeldingDailyWaitCard v-if="auxiliary" :line-id="appliedLine" :day="activeQuery.end" :devices="report.meta.devices"

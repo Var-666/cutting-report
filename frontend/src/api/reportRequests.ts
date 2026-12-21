@@ -22,6 +22,8 @@ export const REPORT_ANALYSIS_SOURCE_CHECK_INTERVAL = 300_000
 export const REPORT_ANALYSIS_RESULT_CHECK_INTERVAL = 10_000
 export const REPORT_POLL_INTERVAL = 5000
 export const REPORT_POLL_LIMIT = 75
+// Give quick cold queries two chances to finish within the first two worker ticks.
+const PREPARATION_DELAYS = [1000, 1000, 2000, 4000]
 const RETRYABLE_CAPACITY_ERRORS = new Set(['queue_full', 'queue_timeout', 'snapshot_queue_full'])
 
 export function reportIsRefreshing(value: unknown): boolean {
@@ -113,10 +115,12 @@ export function reportLoader<T>(source: Source<T>, scope: string, refresh = fals
           error.message = '报表读取超时，请重试。'
           throw error
         }
+        const backoff = PREPARATION_DELAYS[preparationChecks] ?? REPORT_POLL_INTERVAL
+        const delay = Math.min(REPORT_POLL_INTERVAL, Math.max(backoff, error.retryAfterMs ?? REPORT_POLL_INTERVAL))
         preparationChecks++
         refresh = false
         markPreparing?.()
-        await waitForReportPoll(sharedSignal)
+        await waitForReportPoll(sharedSignal, delay)
       }
     }
   }

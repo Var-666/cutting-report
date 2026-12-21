@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import type { DataTableBaseColumn } from 'naive-ui'
+import { useChartPalette } from '@/theme/reportVariables'
+import type { ReportColumn } from '@/types/reportTable'
 import type { WeldingMonthlyRow } from '@/types/welding'
 import type { WeldingMonthlyReport } from '@/api/generated/types.gen'
 import { computed, h } from 'vue'
-import { useThemeVars } from 'naive-ui'
 import { useReportSeries } from '@/composables/useReportSeries'
 import { weldingMonthsSource } from '@/api/welding'
 import AppReportTable from '@/components/common/AppReportTable.vue'
@@ -19,7 +19,7 @@ const props = defineProps<{ lineId: string; projectNo: string; deviceNo: string;
 const { data: monthly, loading, error, retry } = useReportSeries<WeldingMonthlyReport>(
   () => weldingMonthsSource(props.lineId, props.projectNo, props.deviceNo), () => props.refresh, () => props.active)
 const rows = computed(() => monthly.value?.rows ?? [])
-const theme = useThemeVars()
+const theme = useChartPalette()
 const trend = computed(() => weldingMonthlyTrendOption(rows.value, theme.value))
 const chartLabel = '近 12 个月焊接长度和焊接件数趋势'
 
@@ -32,10 +32,10 @@ const metrics = [
 
 const totals = computed(() => monthly.value?.totals)
 
-const columns: DataTableBaseColumn<WeldingMonthlyRow>[] = [
+const columns: ReportColumn<WeldingMonthlyRow>[] = [
   { key: 'c0', title: '序号', width: 56, align: 'center', fixed: 'left', render: (_row, index) => index + 1 },
   { key: 'c1', title: '生产月份', width: 120, render: row => formatChineseMonth(row.production_month) },
-  ...metrics.map(([key, title], index): DataTableBaseColumn<WeldingMonthlyRow> => ({
+  ...metrics.map(([key, title], index): ReportColumn<WeldingMonthlyRow> => ({
     key: `c${index + 2}`, title, ...weldingColumnLayout[key],
     render: row => {
       const value = weldingDisplay(row[key], key)

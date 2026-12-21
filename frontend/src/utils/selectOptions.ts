@@ -7,7 +7,7 @@ function textContent(value: unknown): string {
   return typeof value === 'object' ? textContent('children' in value ? value.children : null) : ''
 }
 
-// Keep existing option slots and value types while Naive UI owns the dropdown.
+// Keep existing option slots and value types.
 export function selectOptions(nodes: readonly unknown[], group = '', output: SelectSlotOption[] = []): SelectSlotOption[] {
   for (const node of nodes) {
     if (!node || typeof node !== 'object') continue

@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover'
 import { onDeactivated, ref, useId } from 'vue'
-import { NPopover } from 'naive-ui'
 
 defineProps<{ label: string; value: string; evidence?: string | null }>()
 const open = ref(false)
@@ -21,14 +21,15 @@ onDeactivated(() => { open.value = false })
 </script>
 
 <template>
-  <NPopover v-if="evidence" v-model:show="open" trigger="click">
-    <template #trigger>
+  <Popover v-if="evidence" v-model:open="open">
+    <PopoverTrigger as-child>
       <button type="button" class="energy-reading" :aria-label="`${label} ${value}，查看读数依据`"
         :aria-description="evidence" :aria-expanded="open" :aria-controls="open ? evidenceId : undefined"
         @blur="closeOnBlur" @keydown.esc="closeOnEscape">{{ value }}</button>
-    </template>
+    </PopoverTrigger>
+    <PopoverContent @open-auto-focus.prevent>
     <div :id="evidenceId" class="energy-reading__evidence">{{ evidence }}</div>
-  </NPopover>
+  </PopoverContent></Popover>
   <span v-else>{{ value }}</span>
 </template>
 

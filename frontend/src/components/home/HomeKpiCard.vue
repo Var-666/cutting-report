@@ -1,10 +1,10 @@
 <script setup lang="ts">
+import { Skeleton } from '@/components/ui/skeleton'
+import StatusBadge from '@/components/common/StatusBadge.vue'
 import type { PropType } from 'vue'
 import { computed } from 'vue'
-import { NBadge, NNumberAnimation, NSkeleton, NStatistic, NTag, NText } from 'naive-ui'
 import MetricSparkline from '@/components/common/MetricSparkline.vue'
 import AppIcon from '@/components/common/AppIcon.vue'
-import { useAppStore } from '@/store/modules/app'
 
 const props = defineProps({
   title: { type: String, required: true },
@@ -20,27 +20,26 @@ const props = defineProps({
   trendLabel: { type: String, default: '近期每日趋势' },
   variant: { type: String as PropType<'home' | 'report'>, default: 'home' },
 })
-const app = useAppStore()
 const numericValue = computed(() => typeof props.value === 'number' && Number.isFinite(props.value) ? props.value : null)
 const formattedValue = computed(() => numericValue.value === null ? props.value ?? '暂无数据' : numericValue.value.toLocaleString('zh-CN', { minimumFractionDigits: props.precision, maximumFractionDigits: props.precision }))
 const visibleUnit = computed(() => !props.loading && props.value !== null ? props.unit : '')
 </script>
 
 <template>
-  <div class="home-kpi min-w-0 min-h-176px flex-col-stretch justify-between gap-panel p-panel" :class="{ 'home-kpi--report': variant === 'report' }" :style="{ '--kpi-color': color }" :aria-label="`${title}：${loading ? '正在加载' : [formattedValue, visibleUnit].filter(Boolean).join(' ')}`">
-    <div class="flex-y-center flex-wrap justify-between gap-field">
-      <div class="home-kpi__title flex-y-center gap-field"><span v-if="icon" class="home-kpi__icon"><AppIcon :name="icon" :size="variant === 'report' ? 22 : 18" tone="current" :style="{ color }" /></span><NBadge v-else dot :color="color" :processing="!loading && numericValue !== null && !app.reducedMotion" aria-hidden="true" /><NText depth="2" class="text-auxiliary">{{ title }}</NText></div>
-      <NTag v-if="!loading && status" size="small" :bordered="false" :type="direction === 'up' ? 'success' : direction === 'down' ? 'error' : 'default'" :aria-label="status">{{ status.replace(' 较上月', '') }}</NTag>
+  <div class="home-kpi min-w-0 flex flex-col items-stretch justify-between gap-4 p-4" :class="variant === 'report' ? 'home-kpi--report' : 'min-h-[132px]'" :style="{ '--kpi-color': color }" :aria-label="`${title}：${loading ? '正在加载' : [formattedValue, visibleUnit].filter(Boolean).join(' ')}`">
+    <div class="flex items-center flex-wrap justify-between gap-2">
+      <div class="home-kpi__title flex items-center gap-2"><span v-if="icon" class="home-kpi__icon"><AppIcon :name="icon" :size="18" tone="current" :style="{ color }" /></span><span v-else class="size-2 rounded-full" :style="{ backgroundColor: color }" aria-hidden="true" /><span class="text-muted-foreground text-xs">{{ title }}</span></div>
+      <StatusBadge v-if="!loading && status" :severity="direction === 'up' ? 'success' : direction === 'down' ? 'error' : 'default'" :aria-label="status">{{ status.replace(' 较上月', '') }}</StatusBadge>
     </div>
-    <slot name="value"><NStatistic tabular-nums :value="loading || (numericValue !== null && !app.reducedMotion) ? undefined : formattedValue" :theme-overrides="{ valueFontSize: !loading && value === null ? 'var(--font-body)' : 'var(--font-home-kpi-value)', valueFontWeight: '600' }">
-      <NSkeleton v-if="loading" height="36px" width="60%" aria-label="正在获取生产数据" role="status" />
-      <NNumberAnimation v-else-if="numericValue !== null && !app.reducedMotion" :from="0" :to="numericValue" :precision="precision" show-separator />
-      <template #suffix><NText v-if="visibleUnit" depth="2" class="text-auxiliary">{{ visibleUnit }}</NText></template>
-    </NStatistic></slot>
+    <slot name="value"><div class="font-semibold tabular-nums" :class="!loading && value === null ? 'text-sm' : 'text-[length:var(--font-home-kpi-value)]'">
+      <Skeleton style="width:60%;height:36px" v-if="loading" aria-label="正在获取生产数据" role="status" />
+      <span v-else>{{ formattedValue }}</span>
+      <span v-if="visibleUnit" class="ml-1 text-xs font-normal text-muted-foreground">{{ visibleUnit }}</span>
+    </div></slot>
     <slot name="footer">
-      <div v-if="trendLabel || series.length" class="home-kpi__trend flex-y-center justify-between gap-field">
-        <NText v-if="trendLabel" depth="2" class="text-auxiliary">{{ trendLabel }}</NText>
-        <NSkeleton v-if="loading" height="var(--home-trend-height)" width="var(--kpi-sparkline-width)" />
+      <div v-if="trendLabel || series.length > 1" class="home-kpi__trend flex items-center justify-between gap-2">
+        <span v-if="trendLabel" class="text-muted-foreground text-xs">{{ trendLabel }}</span>
+        <Skeleton style="width:var(--kpi-sparkline-width);height:var(--home-trend-height)" v-if="loading" />
         <MetricSparkline v-else-if="series.length" class="h-[var(--home-trend-height)] w-[var(--kpi-sparkline-width)] shrink-0" :variant="variant === 'report' ? 'line' : 'bar'" :values="series" :label="`${title}趋势`" />
       </div>
     </slot>
@@ -50,10 +49,8 @@ const visibleUnit = computed(() => !props.loading && props.value !== null ? prop
 <style scoped>
 .home-kpi { --home-trend-height:28px; }
 .home-kpi__icon { display:inline-flex; flex-shrink:0; }
-.home-kpi--report { --font-home-kpi-value:var(--font-kpi-value); display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(var(--kpi-icon-size),auto) auto 1fr; min-height:168px; padding:var(--space-3); gap:var(--space-2); border:var(--panel-border); border-radius:var(--report-panel-radius); background:rgb(var(--container-bg-color)); }
-.home-kpi--report .home-kpi__title { min-width:0; gap:var(--space-3); }
-.home-kpi--report .home-kpi__title :deep(.n-text) { color:var(--text-color-1); font-weight:700; }
-.home-kpi--report .home-kpi__icon { width:var(--kpi-icon-size); height:var(--kpi-icon-size); display:grid; place-items:center; border-radius:50%; background:color-mix(in srgb,var(--kpi-color) 10%,transparent); }
+.home-kpi--report { --font-home-kpi-value:var(--font-kpi-value); display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(var(--kpi-icon-size),auto) auto; min-height:92px; padding:var(--space-3); gap:var(--space-2); border:var(--panel-border); border-radius:var(--report-panel-radius); background:rgb(var(--container-bg-color)); }
+.home-kpi--report .home-kpi__title { min-width:0; color:var(--text-color-2); font-weight:500; }
 .home-kpi--report .home-kpi__trend { flex-wrap:wrap; align-content:end; align-items:end; }
 .home-kpi--report .home-kpi__trend :deep(.data-sparkline) { width:var(--kpi-trend-width); height:var(--kpi-trend-height); margin-left:auto; opacity:.78; }
 </style>

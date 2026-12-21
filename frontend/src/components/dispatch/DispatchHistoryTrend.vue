@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import { useChartPalette } from '@/theme/reportVariables'
+import { Button } from '@/components/ui/button'
 import type { DispatchTrend } from '../../api/generated/types.gen'
 import type { DispatchTrendFilters } from '../../api/dispatch'
 import type { EChartsType } from 'echarts/core'
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
-import { NButton, useThemeVars } from 'naive-ui'
 import { init, use } from 'echarts/core'
 import { BarChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent, LegendComponent } from 'echarts/components'
@@ -30,7 +31,7 @@ const emit = defineEmits<{
   retry: []
 }>()
 use([BarChart, GridComponent, TooltipComponent, LegendComponent, SVGRenderer])
-const theme = useThemeVars()
+const theme = useChartPalette()
 const element = ref<HTMLElement | null>(null)
 const validationError = ref('')
 const isEmpty = computed(() => props.trend?.items.every(item => item.sent_count === 0 && item.completed_count === 0))
@@ -118,11 +119,11 @@ onBeforeUnmount(dispose)
     <div class="dispatch-trend__filters" aria-label="派发统计筛选">
       <ReportPeriodPicker :start-date="filters.start_date" :end-date="filters.end_date" :disabled="disabled" @apply="applyPeriod" @validation-error="validationError = $event" />
       <label><span>机床</span><AppSelect aria-label="派发记录机床" :model-value="filters.machine_ip || ''" :disabled="disabled" @update:model-value="selectMachine"><option value="">全部机床</option><option v-for="ip in machineIps" :key="ip" :value="ip">{{ machineName(ip) }} · {{ ip }}</option></AppSelect></label>
-      <NButton :disabled="disabled" @click="emit('clear')">清除筛选 / 全部记录</NButton>
+      <Button variant="outline" :disabled="disabled" @click="emit('clear')">清除筛选 / 全部记录</Button>
     </div>
     <details class="dispatch-trend__note"><summary>统计口径</summary><p>派发按首次成功时间、完成按魔盒完成时间统计。同一任务的重试和重复回调只计一次，撤销保留原成功次数。{{ trend?.timezone ? `时区 ${trend.timezone}。` : '' }}</p></details>
     <p v-if="validationError" class="dispatch-trend__error" role="alert">{{ validationError }}</p>
-    <div v-if="error && trend" class="dispatch-trend__error" role="alert">趋势更新失败：{{ error }}<NButton text :disabled="loading" @click="emit('retry')">重试</NButton></div>
+    <div v-if="error && trend" class="dispatch-trend__error" role="alert">趋势更新失败：{{ error }}<Button variant="link" :disabled="loading" @click="emit('retry')">重试</Button></div>
     <ReportPanelState v-if="!trend" :type="error ? 'error' : 'loading'" :title="error ? '趋势读取失败' : '正在读取派发趋势'" :message="error" :action-label="error ? '重试' : ''" @action="emit('retry')" />
     <div v-show="trend" ref="element" class="dispatch-trend__chart" role="img" aria-label="每日派发和加工完成任务数柱状图，可通过下方日期选择查看对应明细"></div>
     <p v-if="trend && isEmpty" class="dispatch-trend__note" role="status">所选区间暂无派发或完成记录。</p>
@@ -138,9 +139,7 @@ onBeforeUnmount(dispose)
 .dispatch-trend__heading > span,.dispatch-trend__note { color:var(--text-color-3); font-size:var(--font-auxiliary); }
 .dispatch-trend__filters label,.dispatch-trend__day { display:flex; align-items:center; gap:var(--space-2); min-width:0; color:var(--text-color-2); font-size:var(--font-auxiliary); }
 .dispatch-trend__filters .app-select { width:240px; }
-.dispatch-trend__filters :deep(.n-button),.dispatch-trend__filters :deep(.n-base-selection) { min-height:var(--control-height); }
-/* Naive's inline height also controls the inner label's vertical alignment. */
-.dispatch-trend__filters :deep(.n-base-selection) { --n-height:var(--control-height)!important; }
+.dispatch-trend__filters :deep([data-slot="button"]),.dispatch-trend__filters :deep([data-slot="select-trigger"]) { min-height:var(--control-height); }
 .dispatch-trend__day { margin-top:var(--space-3); }
 .dispatch-trend__day .app-select { width:260px; }
 .dispatch-trend__note { margin:var(--space-3) 0 0; line-height:1.6; }

@@ -31,24 +31,23 @@ export function useLeadershipReportCharts({ report, monthlyReport, dailyChartRec
     const rows = monthly
       ? [...monthlyRecords.value].sort((a, b) => a.period_start.localeCompare(b.period_start))
       : dailyChartRecords.value
-    const { primary, secondary, accent } = theme.colors.value
-    const { dividerColor } = theme.vars.value
+    const { lengthColor, durationColor, warningColor, infoColor, dividerColor } = theme.vars.value
     const yAxis: YAXisComponentOption[] = [
       { type: 'value', name: '长度（米）', splitLine: { lineStyle: { color: dividerColor } } },
       { type: 'value', name: monthly ? '任务数' : '工时（小时）', splitLine: { show: false } },
     ]
     const series: TrendSeries[] = [
-      { name: '切割长度', type: 'bar', data: rows.map(row => roundNumber(row.cut_length_m)), tooltip: { valueFormatter: value => `${formatLength(value)} 米` }, itemStyle: { color: primary } },
-      { name: '坡口长度', type: 'bar', data: rows.map(row => roundNumber(row.groove_length_m)), tooltip: { valueFormatter: value => `${formatLength(value)} 米` }, itemStyle: { color: secondary } },
+      { name: '切割长度', type: 'bar', data: rows.map(row => roundNumber(row.cut_length_m)), tooltip: { valueFormatter: value => `${formatLength(value)} 米` }, itemStyle: { color: lengthColor } },
+      { name: '坡口长度', type: 'bar', data: rows.map(row => roundNumber(row.groove_length_m)), tooltip: { valueFormatter: value => `${formatLength(value)} 米` }, itemStyle: { color: warningColor } },
     ]
     if (monthly) {
       series.push({
-        name: '完成任务', type: 'line', yAxisIndex: 1, smooth: true, itemStyle: { color: accent },
+        name: '完成任务', type: 'line', yAxisIndex: 1, smooth: true, itemStyle: { color: infoColor },
         data: rows.map(row => row.task_count),
       })
     } else {
       series.push({
-        name: '切割工时', type: 'line', yAxisIndex: 1, smooth: true, itemStyle: { color: accent },
+        name: '切割工时', type: 'line', yAxisIndex: 1, smooth: true, itemStyle: { color: durationColor },
         data: rows.map(({ work_time_seconds }) => work_time_seconds == null ? null : roundNumber(work_time_seconds / 3600)),
         tooltip: { valueFormatter: value => `${formatLength(value)} 小时` },
       })

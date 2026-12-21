@@ -1,5 +1,16 @@
 <script setup lang="ts">
-import { NAlert, NDrawer, NDrawerContent, NTag, NTimePicker } from 'naive-ui'
+import ManagementPageHero from '@/components/common/ManagementPageHero.vue'
+import { Plus, Search } from '@lucide/vue'
+import reportDelivery from '@/assets/report-delivery.webp'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
+import { Checkbox } from '@/components/ui/checkbox'
+import FeedbackAlert from '@/components/common/FeedbackAlert.vue'
+import StatusBadge from '@/components/common/StatusBadge.vue'
+import NumberField from '@/components/common/NumberField.vue'
+import ActionInput from '@/components/common/ActionInput.vue'
+import AppSheet from '@/components/common/AppSheet.vue'
 import { useConfirm } from '../composables/useConfirm.ts'
 import { useAutomationConfiguration } from '../composables/useAutomationConfiguration'
 import { useAutomationSchedules } from '../composables/useAutomationSchedules'
@@ -135,7 +146,7 @@ const smtp = computed(() => {
 const metrics = computed(() => {
   const summary = status.value?.summary
   return [
-    { title: '已启用计划', value: summary?.schedule_enabled, icon: 'calendar', color: 'rgb(var(--primary-color))' },
+    { title: '已启用计划', value: summary?.schedule_enabled, icon: 'calendar', color: 'rgb(var(--info-color))' },
     { title: '等待 / 重试', value: summary?.delivery_pending, icon: 'clock', color: 'rgb(var(--warning-color))' },
     { title: 'SMTP 已接收', value: summary?.delivery_sent, icon: 'send', color: 'rgb(var(--success-color))' },
     { title: '失败 / 待核对', value: summary && `${summary.delivery_failed} / ${summary.delivery_unknown}`, icon: 'alert', color: 'rgb(var(--error-color))' },
@@ -166,43 +177,39 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="automation-page management-page">
-    <header class="page-heading automation-header">
-      <div class="automation-heading">
-        <span class="automation-heading-icon"><AppIcon name="send" :size="24" tone="current" /></span>
-        <div>
-          <h1 class="page-heading__title">报表推送</h1>
-          <div class="automation-status">
-            <NTag size="small" :bordered="false" :type="smtp.type">SMTP {{ smtp.label }}</NTag>
-            <span v-if="status?.smtp?.configured" class="smtp-address">{{ status.smtp.host }}:{{ status.smtp.port }}</span>
-            <NTag v-if="status && !status.automation_enabled" size="small" type="warning" :bordered="false">自动化已暂停</NTag>
-          </div>
-        </div>
-      </div>
-      <div class="page-heading__actions automation-toolbar">
-        <NButton size="large" aria-haspopup="dialog" @click="openConfigurationEditor">
-          <template #icon><AppIcon name="settings" tone="current" /></template>运行与邮件参数
-        </NButton>
-        <NButton size="large" type="primary" aria-haspopup="dialog" @click="openScheduleEditor()">
-          <template #icon><AppIcon name="calendar" tone="current" /></template>新建定时任务
-        </NButton>
-      </div>
-    </header>
+    <ManagementPageHero title="报表推送">
+      <template #illustration>
+        <img :src="reportDelivery" alt="" width="320" height="160" class="w-20 shrink-0 object-contain max-sm:hidden" />
+      </template>
+      <template #status>
+        <StatusBadge :severity="smtp.type">SMTP {{ smtp.label }}</StatusBadge>
+        <span v-if="status?.smtp?.configured" class="smtp-address">{{ status.smtp.host }}:{{ status.smtp.port }}</span>
+        <StatusBadge v-if="status && !status.automation_enabled" severity="warning">自动化已暂停</StatusBadge>
+      </template>
+      <template #actions>
+        <Button size="sm" variant="outline" aria-haspopup="dialog" @click="openConfigurationEditor">
+          <AppIcon name="settings" tone="current" />运行与邮件参数
+        </Button>
+        <Button size="sm" aria-haspopup="dialog" @click="openScheduleEditor()">
+          <Plus />新建定时任务
+        </Button>
+      </template>
+    </ManagementPageHero>
 
-    <section class="automation-overview" aria-label="报表推送概况" :aria-busy="loading">
-      <HomeKpiCard v-for="metric in metrics" :key="metric.title" v-bind="metric" class="automation-metric"
+    <section class="report-kpi-grid automation-overview" aria-label="报表推送概况" :aria-busy="loading">
+      <HomeKpiCard v-for="metric in metrics" :key="metric.title" v-bind="metric" variant="report"
         :value="metric.value ?? null" :loading="loading && !status" trend-label="" />
     </section>
 
-    <NAlert v-if="message" type="success" role="status">{{ message }}</NAlert>
-    <NAlert v-if="error" type="error" role="alert">{{ error }}</NAlert>
+    <FeedbackAlert v-if="message" severity="success" role="status">{{ message }}</FeedbackAlert>
+    <FeedbackAlert v-if="error" severity="error" role="alert">{{ error }}</FeedbackAlert>
 
-    <NDrawer :show="activePanel === 'configuration'" width="var(--automation-drawer-width)" aria-label="运行与邮件参数" :mask-closable="false" :close-on-esc="!configurationSaving"
-      @update:show="shown => { if (!shown) closePanel() }">
-      <NDrawerContent title="运行与邮件参数" :closable="!configurationSaving" :body-content-style="{ padding: 'var(--space-4)' }">
+    <AppSheet :model-value="activePanel === 'configuration'" width="var(--automation-drawer-width)" :dismiss-outside="false" :dismiss-escape="!configurationSaving"
+      @update:model-value="shown => { if (!shown) closePanel() }" title="运行与邮件参数" :closable="!configurationSaving">
         <div v-if="configurationLoading" class="automation-empty" role="status">正在读取自动化配置…</div>
         <div v-else-if="!configurationLoaded" class="configuration-load-error" role="alert">
           <span>{{ configurationError || '自动化配置读取失败' }}</span>
-          <NButton attr-type="button" @click="loadConfiguration">重新读取</NButton>
+          <Button variant="outline" type="button" @click="loadConfiguration">重新读取</Button>
         </div>
         <form v-else id="automation-configuration-form" class="configuration-form" :inert="configurationSaving" @submit.prevent="submitConfiguration" @input.capture="configurationDirty = true" @change.capture="configurationDirty = true">
           <div class="configuration-notice">
@@ -213,29 +220,29 @@ onBeforeUnmount(() => {
           <div class="configuration-grid">
             <fieldset class="configuration-card">
               <legend>任务引擎</legend>
-              <NCheckbox v-model:checked="configuration.automation_enabled" name="automation_enabled" @update:checked="configurationDirty = true"  class="setting-switch"><span><strong>启用报表自动化</strong><small>关闭后保留计划，暂停自动执行</small></span></NCheckbox>
+              <label class="setting-switch flex items-center gap-2"><Checkbox v-model="configuration.automation_enabled" name="automation_enabled" @update:model-value="configurationDirty = true"  /><span><strong>启用报表自动化</strong><small>关闭后保留计划，暂停自动执行</small></span></label>
               <div class="setting-fields two-columns">
-                <label><span>计划扫描间隔（秒）</span><NInputNumber v-model:value="configuration.automation_scan_seconds" name="automation_scan_seconds" inputmode="numeric" autocomplete="off" :min="1" :max="3600" :step="1" required @update:value="configurationDirty = true" :input-props="{ 'name': 'automation_scan_seconds', 'inputmode': 'numeric', 'autocomplete': 'off', 'required': true }" :precision="0" /><small>建议 15 秒，范围 1–3600 秒</small></label>
-                <label><span>重试基准间隔（秒）</span><NInputNumber v-model:value="configuration.email_retry_base_seconds" name="email_retry_base_seconds" inputmode="numeric" autocomplete="off" :min="1" :max="86400" :step="1" required @update:value="configurationDirty = true" :input-props="{ 'name': 'email_retry_base_seconds', 'inputmode': 'numeric', 'autocomplete': 'off', 'required': true }" :precision="0" /><small>后续重试间隔逐次延长</small></label>
+                <label><span>计划扫描间隔（秒）</span><NumberField v-model="configuration.automation_scan_seconds" name="automation_scan_seconds" inputmode="numeric" autocomplete="off" :min="1" :max="3600" :step="1" required @update:model-value="configurationDirty = true" /><small>建议 15 秒，范围 1–3600 秒</small></label>
+                <label><span>重试基准间隔（秒）</span><NumberField v-model="configuration.email_retry_base_seconds" name="email_retry_base_seconds" inputmode="numeric" autocomplete="off" :min="1" :max="86400" :step="1" required @update:model-value="configurationDirty = true" /><small>后续重试间隔逐次延长</small></label>
               </div>
             </fieldset>
 
             <fieldset class="configuration-card smtp-configuration-card">
               <legend>SMTP 邮件服务</legend>
-              <NCheckbox v-model:checked="configuration.smtp_enabled" name="smtp_enabled" @update:checked="configurationDirty = true"  class="setting-switch"><span><strong>启用 SMTP 发送</strong><small>关闭时仍可编辑并保存参数</small></span></NCheckbox>
+              <label class="setting-switch flex items-center gap-2"><Checkbox v-model="configuration.smtp_enabled" name="smtp_enabled" @update:model-value="configurationDirty = true"  /><span><strong>启用 SMTP 发送</strong><small>关闭时仍可编辑并保存参数</small></span></label>
               <div class="setting-fields smtp-fields">
-                <label class="span-two"><span>SMTP 服务器</span><NInput v-model:value.trim="configuration.smtp_host" name="smtp_host" autocomplete="off" spellcheck="false" :required="configuration.smtp_enabled" :maxlength="255" placeholder="例如：mail.example.com" aria-describedby="smtp-host-hint" :input-props="{ 'name': 'smtp_host', 'autocomplete': 'off', 'spellcheck': false, 'required': configuration.smtp_enabled, 'aria-describedby': 'smtp-host-hint' }" /><small id="smtp-host-hint">填写服务器域名或 IP，不填 https:// 或网页路径。</small></label>
-                <label><span>端口</span><NInputNumber v-model:value="configuration.smtp_port" name="smtp_port" inputmode="numeric" autocomplete="off" :min="1" :max="65535" required @update:value="configurationDirty = true" :input-props="{ 'name': 'smtp_port', 'inputmode': 'numeric', 'autocomplete': 'off', 'required': true }" :precision="0" /></label>
-                <label><span>超时（秒）</span><NInputNumber v-model:value="configuration.smtp_timeout_seconds" name="smtp_timeout_seconds" inputmode="numeric" autocomplete="off" :min="1" :max="300" :step="1" required @update:value="configurationDirty = true" :input-props="{ 'name': 'smtp_timeout_seconds', 'inputmode': 'numeric', 'autocomplete': 'off', 'required': true }" :precision="0" /></label>
-                <label><span>登录账号</span><NInput v-model:value.trim="configuration.smtp_username" name="smtp_username" :maxlength="255" autocomplete="username" spellcheck="false" placeholder="填写邮箱账号，免认证时可留空" :input-props="{ 'name': 'smtp_username', 'autocomplete': 'username', 'spellcheck': false }" /></label>
-                <label><span>登录密码</span><NInput v-model:value="configuration.smtp_password" name="smtp_password" type="password" show-password-on="click" :maxlength="256" autocomplete="new-password" :placeholder="configuration.smtp_password_configured ? '已配置，留空保留原密码' : '邮箱密码或客户端专用密码'" :input-props="{ 'name': 'smtp_password', 'autocomplete': 'new-password' }" /></label>
-                <label><span>发件人邮箱</span><NInput v-model:value.trim="configuration.smtp_from_email" name="smtp_from_email" inputmode="email" spellcheck="false" autocomplete="off" :required="configuration.smtp_enabled" :maxlength="320" placeholder="例如：reports@example.com" :input-props="{ 'name': 'smtp_from_email', type: 'email', 'inputmode': 'email', 'spellcheck': false, 'autocomplete': 'off', 'required': configuration.smtp_enabled }" /></label>
-                <label><span>发件人名称</span><NInput v-model:value.trim="configuration.smtp_from_name" name="smtp_from_name" autocomplete="off" :maxlength="100" placeholder="例如：切割生产智能产报系统" :input-props="{ 'name': 'smtp_from_name', 'autocomplete': 'off' }" /></label>
+                <label class="span-two"><span>SMTP 服务器</span><Input v-model.trim="configuration.smtp_host" name="smtp_host" autocomplete="off" spellcheck="false" :required="configuration.smtp_enabled" :maxlength="255" placeholder="例如：mail.example.com" aria-describedby="smtp-host-hint" /><small id="smtp-host-hint">填写服务器域名或 IP，不填 https:// 或网页路径。</small></label>
+                <label><span>端口</span><NumberField v-model="configuration.smtp_port" name="smtp_port" inputmode="numeric" autocomplete="off" :min="1" :max="65535" required @update:model-value="configurationDirty = true" /></label>
+                <label><span>超时（秒）</span><NumberField v-model="configuration.smtp_timeout_seconds" name="smtp_timeout_seconds" inputmode="numeric" autocomplete="off" :min="1" :max="300" :step="1" required @update:model-value="configurationDirty = true" /></label>
+                <label><span>登录账号</span><Input v-model.trim="configuration.smtp_username" name="smtp_username" :maxlength="255" autocomplete="username" spellcheck="false" placeholder="填写邮箱账号，免认证时可留空" /></label>
+                <label><span>登录密码</span><ActionInput v-model="configuration.smtp_password" name="smtp_password" type="password" :maxlength="256" autocomplete="new-password" :placeholder="configuration.smtp_password_configured ? '已配置，留空保留原密码' : '邮箱密码或客户端专用密码'" /></label>
+                <label><span>发件人邮箱</span><Input v-model.trim="configuration.smtp_from_email" name="smtp_from_email" inputmode="email" spellcheck="false" autocomplete="off" :required="configuration.smtp_enabled" :maxlength="320" placeholder="例如：reports@example.com" type="email" /></label>
+                <label><span>发件人名称</span><Input v-model.trim="configuration.smtp_from_name" name="smtp_from_name" autocomplete="off" :maxlength="100" placeholder="例如：切割生产智能产报系统" /></label>
               </div>
               <div class="security-options">
                 <span>连接安全</span>
-                <NCheckbox v-model:checked="configuration.smtp_use_tls" name="smtp_use_tls" @update:checked="selectTls(); configurationDirty = true" >STARTTLS</NCheckbox>
-                <NCheckbox v-model:checked="configuration.smtp_use_ssl" name="smtp_use_ssl" @update:checked="selectSsl(); configurationDirty = true" >SSL/TLS</NCheckbox>
+                <label class="flex items-center gap-2"><Checkbox v-model="configuration.smtp_use_tls" name="smtp_use_tls" @update:model-value="selectTls(); configurationDirty = true"  />STARTTLS</label>
+                <label class="flex items-center gap-2"><Checkbox v-model="configuration.smtp_use_ssl" name="smtp_use_ssl" @update:model-value="selectSsl(); configurationDirty = true"  />SSL/TLS</label>
                 <small>按邮箱管理员提供的方式选择；两项互斥，也可都不选。</small>
               </div>
             </fieldset>
@@ -244,24 +251,23 @@ onBeforeUnmount(() => {
         </form>
         <template v-if="configurationLoaded && !configurationLoading" #footer>
           <div class="drawer-footer">
-            <NAlert v-if="configurationError" type="error" role="alert">{{ configurationError }}</NAlert>
-            <NAlert v-if="configurationMessage && !configurationDirty" type="success" role="status">{{ configurationMessage }}</NAlert>
+            <FeedbackAlert v-if="configurationError" severity="error" role="alert">{{ configurationError }}</FeedbackAlert>
+            <FeedbackAlert v-if="configurationMessage && !configurationDirty" severity="success" role="status">{{ configurationMessage }}</FeedbackAlert>
             <div class="drawer-actions">
               <span>密码留空会保留已保存的密码。</span>
-              <NButton :disabled="configurationSaving" @click="closePanel">取消</NButton>
-              <NButton attr-type="submit" form="automation-configuration-form" type="primary" :disabled="configurationSaving" :loading="configurationSaving">保存自动化参数</NButton>
+              <Button variant="outline" :disabled="configurationSaving" @click="closePanel">取消</Button>
+              <Button type="submit" form="automation-configuration-form" :disabled="configurationSaving" :loading="configurationSaving">保存自动化参数</Button>
             </div>
           </div>
         </template>
-      </NDrawerContent>
-    </NDrawer>
 
-    <NDrawer :show="activePanel === 'schedule'" width="var(--automation-drawer-width)" :aria-label="editingId ? '编辑定时任务' : '新建定时任务'" :mask-closable="false" :close-on-esc="!saving"
-      @update:show="shown => { if (!shown) closePanel() }">
-      <NDrawerContent :title="editingId ? '编辑定时任务' : '新建定时任务'" :closable="!saving" :body-content-style="{ padding: 'var(--space-4)' }">
+    </AppSheet>
+
+    <AppSheet :model-value="activePanel === 'schedule'" width="var(--automation-drawer-width)" :dismiss-outside="false" :dismiss-escape="!saving"
+      @update:model-value="shown => { if (!shown) closePanel() }" :title="editingId ? '编辑定时任务' : '新建定时任务'" :closable="!saving">
         <form id="automation-schedule-form" class="automation-form" :inert="saving" @submit.prevent="submit" @input.capture="scheduleDirty = true" @change.capture="scheduleDirty = true">
           <div class="automation-fields">
-            <label class="wide"><span>任务名称</span><NInput v-model:value.trim="form.name" name="schedule_name" autocomplete="off" required :maxlength="80" :input-props="{ 'name': 'schedule_name', 'autocomplete': 'off', 'required': true }" /></label>
+            <label class="wide"><span>任务名称</span><Input v-model.trim="form.name" name="schedule_name" autocomplete="off" required :maxlength="80" /></label>
             <label><span>{{ isComprehensive ? '归档设备' : '设备' }}</span><AppSelect v-model="form.device_id" name="schedule_device" required @change="scheduleDirty = true"><option v-for="item in deviceSelection.items.filter(item => !item.type || item.type === 'cutting')" :key="item.id" :value="item.id">{{ item.name }}</option></AppSelect><small v-if="isComprehensive">{{ form.query_window.layout === 'production' ? '综合报表统计已启用的切割设备与小组立焊接线。' : '综合报表统计所有已启用的切割设备。' }}</small><small v-else>计划固定使用此设备。</small></label>
             <label><span>报表类型</span><AppSelect v-model="reportType" name="report_type"><option v-for="(label,key) in reportLabels" :key="key" :value="key">{{ label }}</option></AppSelect></label>
             <label v-if="!isComprehensive"><span>报表期间</span><AppSelect v-model="form.report_period" name="report_period" @change="scheduleDirty = true"><template v-if="form.report_type === 'leadership'"><option value="previous_month">上月</option><option value="current_month">本月</option></template><template v-else><option value="previous_day">前一日</option><option value="current_day">当日</option></template></AppSelect></label>
@@ -269,60 +275,68 @@ onBeforeUnmount(() => {
               <label><span>报表版式</span><AppSelect v-model="form.query_window.layout" name="query_layout"><option value="standard">原版式</option><option value="production">切割与焊接新版式</option></AppSelect></label>
               <small class="wide">当日和前一日均相对于计划执行日。</small>
               <label><span>查询开始日</span><AppSelect v-model.number="form.query_window.start_day" name="query_start_day"><option :value="0">当日</option><option :value="-1">前一日</option></AppSelect></label>
-              <label><span>查询开始时间</span><NTimePicker v-model:formatted-value="form.query_window.start_time" name="query_start_time" @update:formatted-value="scheduleDirty = true" format="HH:mm" value-format="HH:mm" :clearable="false" input-readonly /></label>
+              <label><span>查询开始时间</span><Input type="time" v-model="form.query_window.start_time" name="query_start_time" @update:model-value="scheduleDirty = true" /></label>
               <label><span>查询结束日</span><AppSelect v-model.number="form.query_window.end_day" name="query_end_day"><option :value="0">当日</option><option :value="-1">前一日</option></AppSelect></label>
-              <label><span>查询结束时间</span><NTimePicker v-model:formatted-value="form.query_window.end_time" name="query_end_time" @update:formatted-value="scheduleDirty = true" format="HH:mm" value-format="HH:mm" :clearable="false" input-readonly /></label>
+              <label><span>查询结束时间</span><Input type="time" v-model="form.query_window.end_time" name="query_end_time" @update:model-value="scheduleDirty = true" /></label>
             </template>
             <label><span>执行频率</span><AppSelect v-model="form.frequency" name="frequency" @change="scheduleDirty = true"><option value="daily">每日</option><option value="weekly">每周</option><option value="monthly">每月</option></AppSelect></label>
-            <label><span>执行时间</span><NTimePicker v-model:formatted-value="form.run_time" name="run_time" autocomplete="off" required @update:formatted-value="scheduleDirty = true" format="HH:mm" value-format="HH:mm" :clearable="false" input-readonly /></label>
+            <label><span>执行时间</span><Input type="time" v-model="form.run_time" name="run_time" autocomplete="off" required @update:model-value="scheduleDirty = true" /></label>
             <label v-if="form.frequency === 'weekly'" class="wide"><span>星期</span><AppSelect v-model.number="form.weekday" name="weekday" @change="scheduleDirty = true"><option v-for="(day,index) in ['一','二','三','四','五','六','日']" :key="day" :value="index + 1">星期{{ day }}</option></AppSelect></label>
-            <label v-if="form.frequency === 'monthly'" class="wide"><span>每月执行日</span><NInputNumber v-model:value="form.month_day" name="month_day" inputmode="numeric" autocomplete="off" :min="1" :max="28" @update:value="scheduleDirty = true" :input-props="{ 'name': 'month_day', 'inputmode': 'numeric', 'autocomplete': 'off' }" :precision="0" /></label>
+            <label v-if="form.frequency === 'monthly'" class="wide"><span>每月执行日</span><NumberField v-model="form.month_day" name="month_day" inputmode="numeric" autocomplete="off" :min="1" :max="28" @update:model-value="scheduleDirty = true" /></label>
             <label v-if="!isComprehensive"><span>图表类型</span><AppSelect v-model="form.chart_type" name="chart_type" @change="scheduleDirty = true"><option value="bar_line">柱线组合</option><option value="bar">柱状图</option><option value="line">折线图</option><option value="area">面积图</option></AppSelect></label>
-            <label><span>最大尝试次数</span><NInputNumber v-model:value="form.max_attempts" name="max_attempts" inputmode="numeric" autocomplete="off" :min="1" :max="10" @update:value="scheduleDirty = true" :input-props="{ 'name': 'max_attempts', 'inputmode': 'numeric', 'autocomplete': 'off' }" :precision="0" /></label>
+            <label><span>最大尝试次数</span><NumberField v-model="form.max_attempts" name="max_attempts" inputmode="numeric" autocomplete="off" :min="1" :max="10" @update:model-value="scheduleDirty = true" /></label>
             <div class="recipient-field wide" role="group" aria-labelledby="recipient-label">
               <div id="recipient-label" class="recipient-heading">收件人 <span>{{ form.recipients.length }} / 20</span></div>
               <div class="recipient-tags">
-                <NTag v-for="address in form.recipients" :key="address" closable :disabled="saving" :title="address" @close="removeRecipient(address)"><span class="recipient-address">{{ address }}</span></NTag>
-                <NButton v-if="!recipientInputVisible" attr-type="button" dashed size="small" :disabled="saving || form.recipients.length >= 20" @click="recipientInputVisible = true">＋ 添加邮箱</NButton>
+                <StatusBadge v-for="address in form.recipients" :key="address" closable :disabled="saving" :title="address" @close="removeRecipient(address)"><span class="recipient-address">{{ address }}</span></StatusBadge>
+                <Button size="sm" variant="outline" v-if="!recipientInputVisible" type="button" :disabled="saving || form.recipients.length >= 20" @click="recipientInputVisible = true"><Plus />添加邮箱</Button>
               </div>
               <div v-if="recipientInputVisible" class="recipient-entry">
-                <NInput v-model:value="recipientDraft" autofocus :disabled="saving" :status="recipientError ? 'error' : undefined" placeholder="例如：manager@example.com" :input-props="{ name: 'recipient', inputmode: 'email', autocomplete: 'off', spellcheck: false, 'aria-label': '收件人邮箱', 'aria-invalid': !!recipientError, 'aria-describedby': recipientError ? 'recipient-error' : undefined }" @update:value="recipientError = ''" @keydown.enter.prevent="!$event.isComposing && addRecipient()" @keydown.esc.stop.prevent="cancelRecipientInput" />
-                <NButton attr-type="button" :disabled="saving" @click="addRecipient">添加</NButton>
-                <NButton attr-type="button" :disabled="saving" @click="cancelRecipientInput">取消</NButton>
+                <Input v-model="recipientDraft" autofocus :disabled="saving" :aria-invalid="!!recipientError" placeholder="例如：manager@example.com" name="recipient" inputmode="email" autocomplete="off" :spellcheck="false" aria-label="收件人邮箱" :aria-describedby="recipientError ? 'recipient-error' : undefined" @update:model-value="recipientError = ''" @keydown.enter.prevent="!$event.isComposing && addRecipient()" @keydown.esc.stop.prevent="cancelRecipientInput" />
+                <Button variant="outline" type="button" :disabled="saving" @click="addRecipient">添加</Button>
+                <Button variant="outline" type="button" :disabled="saving" @click="cancelRecipientInput">取消</Button>
               </div>
               <p v-if="recipientError" id="recipient-error" class="recipient-error" role="alert">{{ recipientError }}</p>
             </div>
-            <label class="wide"><span>邮件主题</span><NInput v-model:value.trim="form.subject_template" name="subject_template" autocomplete="off" required :input-props="{ 'name': 'subject_template', 'autocomplete': 'off', 'required': true }" /><small>可用：{report_name}、{report_type}、{report_date}</small></label>
+            <label class="wide"><span>邮件主题</span><Input v-model.trim="form.subject_template" name="subject_template" autocomplete="off" required /><small>可用：{report_name}、{report_type}、{report_date}</small></label>
             <label class="wide">
               <span>邮件正文</span>
-              <NInput v-model:value="form.message_body" type="textarea" :input-props="{ name: 'message_body' }" :maxlength="4000" :autosize="{ minRows: 3, maxRows: 8 }" />
+              <Textarea v-model="form.message_body" name="message_body" :maxlength="4000" />
               <small>可选，填写的文字显示在报表前面。</small>
             </label>
             <div class="automation-switches wide">
-              <NCheckbox v-model:checked="form.attach_report" name="attach_report" @update:checked="scheduleDirty = true" >附加 HTML 报表</NCheckbox>
-              <NCheckbox v-model:checked="form.enabled" name="schedule_enabled" @update:checked="scheduleDirty = true" >启用定时任务</NCheckbox>
+              <label class="flex items-center gap-2"><Checkbox v-model="form.attach_report" name="attach_report" @update:model-value="scheduleDirty = true"  />附加 HTML 报表</label>
+              <label class="flex items-center gap-2"><Checkbox v-model="form.enabled" name="schedule_enabled" @update:model-value="scheduleDirty = true"  />启用定时任务</label>
             </div>
           </div>
         </form>
         <template #footer>
           <div class="drawer-footer">
-            <NAlert v-if="scheduleError" type="error" role="alert">{{ scheduleError }}</NAlert>
+            <FeedbackAlert v-if="scheduleError" severity="error" role="alert">{{ scheduleError }}</FeedbackAlert>
             <div class="drawer-actions">
               <span>邮件发送失败时会单独重试。</span>
               <div>
-                <NButton :disabled="saving" @click="closePanel">取消</NButton>
-                <NButton attr-type="submit" form="automation-schedule-form" type="primary" :disabled="saving" :loading="saving">{{ editingId ? '保存修改' : '创建任务' }}</NButton>
+                <Button variant="outline" :disabled="saving" @click="closePanel">取消</Button>
+                <Button type="submit" form="automation-schedule-form" :disabled="saving" :loading="saving">{{ editingId ? '保存修改' : '创建任务' }}</Button>
               </div>
             </div>
           </div>
         </template>
-      </NDrawerContent>
-    </NDrawer>
+
+    </AppSheet>
 
     <section class="panel automation-list" aria-labelledby="automation-schedules-title">
-      <div class="panel-title"><div><span><AppIcon name="tasks" tone="muted" :size="17" /></span><h2 id="automation-schedules-title">定时任务</h2></div><div class="automation-list-tools"><form class="automation-search" role="search" aria-label="定时任务检索" @submit.prevent="searchSchedules"><NInput v-model:value="scheduleSearch" clearable size="small" :maxlength="200" placeholder="检索任务名称" :input-props="{ 'aria-label': '任务名称关键词' }" @clear="clearScheduleSearch" /><NButton attr-type="submit" size="small">检索</NButton></form><p>{{ status ? `${visibleSchedules.length}${appliedScheduleSearch ? ` / ${schedules.length}` : ''} 个计划` : loading ? '正在读取' : '暂不可用' }}</p></div></div>
+      <header class="panel-title">
+        <div><AppIcon name="tasks" :size="17" class="text-primary" /><h2 id="automation-schedules-title">定时任务</h2><p>{{ status ? `${visibleSchedules.length}${appliedScheduleSearch ? ` / ${schedules.length}` : ''} 个计划` : loading ? '正在读取' : '暂不可用' }}</p></div>
+        <form class="automation-search" role="search" aria-label="定时任务检索" @submit.prevent="searchSchedules">
+          <ActionInput v-model="scheduleSearch" :maxlength="200" placeholder="检索任务名称" aria-label="任务名称关键词" @clear="clearScheduleSearch" />
+          <Button size="sm" :variant="scheduleSearch.trim() === appliedScheduleSearch ? 'outline' : 'default'" type="submit">
+            <Search />检索
+          </Button>
+        </form>
+      </header>
       <div v-if="loading && !schedules.length" class="empty" role="status">正在读取定时任务…</div>
-      <div v-else-if="!status && error" class="configuration-load-error" role="alert"><span>定时任务暂时无法读取。</span><NButton attr-type="button" @click="loadAll">重新读取</NButton></div>
+      <div v-else-if="!status && error" class="configuration-load-error" role="alert"><span>定时任务暂时无法读取。</span><Button variant="outline" type="button" @click="loadAll">重新读取</Button></div>
       <div v-else class="automation-table-wrap">
         <AutomationScheduleCards :schedules="visibleSchedules" :searching="!!appliedScheduleSearch" :executions="executions"
           :running-schedule-ids="runningScheduleIds" :cancellable-schedule-ids="cancellableScheduleIds" :report-labels="reportLabels" :schedule-labels="scheduleLabels"
@@ -331,11 +345,19 @@ onBeforeUnmount(() => {
     </section>
 
     <section class="panel automation-list" aria-labelledby="automation-deliveries-title">
-      <div class="panel-title"><div><span><AppIcon name="send" tone="muted" :size="17" /></span><h2 id="automation-deliveries-title">邮件发送记录</h2></div><div class="automation-list-tools"><form class="automation-search" role="search" aria-label="邮件发送记录检索" @submit.prevent="searchDeliveries"><NInput v-model:value="deliverySearch" clearable size="small" :maxlength="200" placeholder="任务名、邮件主题或收件人" :input-props="{ 'aria-label': '邮件记录关键词' }" @clear="clearDeliverySearch" /><NButton attr-type="submit" size="small" :loading="deliveryLoading">检索</NButton></form></div></div>
+      <header class="panel-title">
+        <div><AppIcon name="send" :size="17" class="text-primary" /><h2 id="automation-deliveries-title">邮件发送记录</h2></div>
+        <form class="automation-search" role="search" aria-label="邮件发送记录检索" @submit.prevent="searchDeliveries">
+          <ActionInput v-model="deliverySearch" :maxlength="200" placeholder="任务名、邮件主题或收件人" aria-label="邮件记录关键词" @clear="clearDeliverySearch" />
+          <Button size="sm" :variant="deliverySearch.trim() === appliedDeliverySearch ? 'outline' : 'default'" type="submit" :loading="deliveryLoading">
+            <Search v-if="!deliveryLoading" />检索
+          </Button>
+        </form>
+      </header>
       <div v-if="deliveryLoading && !deliveries.length" class="empty" role="status">正在读取邮件发送记录…</div>
-      <div v-else-if="error && !deliveries.length" class="configuration-load-error" role="alert"><span>邮件发送记录暂时无法读取。</span><NButton attr-type="button" @click="loadAll">重新读取</NButton></div>
+      <div v-else-if="error && !deliveries.length" class="configuration-load-error" role="alert"><span>邮件发送记录暂时无法读取。</span><Button variant="outline" type="button" @click="loadAll">重新读取</Button></div>
       <div v-else class="automation-table-wrap delivery-table-wrap">
-        <AutomationDeliveryTable :deliveries="deliveries" :searching="!!appliedDeliverySearch" :delivery-total="deliveryTotal" :delivery-page="deliveryPage" :delivery-loading="deliveryLoading" :paginate="!!status" :delivery-labels="deliveryLabels" @page="changeDeliveryPage" @retry="retry" @open="openDelivery" />
+        <AutomationDeliveryTable :deliveries="deliveries" :searching="!!appliedDeliverySearch" :delivery-total="deliveryTotal" :delivery-page="deliveryPage" :delivery-loading="deliveryLoading" :paginate="!!status && deliveryTotal > 0" :delivery-labels="deliveryLabels" @page="changeDeliveryPage" @retry="retry" @open="openDelivery" />
       </div>
     </section>
     <EmailDeliveryResolution v-if="selectedDelivery" :key="selectedDelivery.delivery_id" :delivery="selectedDelivery" @dirty="resolutionDirty = $event" @saving="resolutionSaving = $event" @resolved="deliveryResolved" @close="selectedDelivery = null; resolutionDirty = false" />
@@ -343,35 +365,16 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.automation-page.management-page { gap: var(--space-4); }
-.automation-header {
-  padding:var(--space-4); border:var(--border-width) solid var(--theme-border-color); border-radius:var(--report-panel-radius);
-  background:linear-gradient(100deg, rgb(var(--primary-color) / .07), transparent 45%), rgb(var(--container-bg-color));
-  box-shadow:var(--theme-shadow);
-}
-.automation-heading { display:flex; align-items:flex-start; gap:var(--space-3); min-width:0; }
-.automation-heading > div { min-width:0; }
-.automation-heading-icon {
-  flex:0 0 auto; display:grid; place-items:center; width:44px; height:44px;
-  border-radius:var(--card-radius); color:rgb(var(--primary-color)); background:rgb(var(--primary-color) / .12);
-}
-.automation-status { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-2); margin-top:var(--space-2); }
 .smtp-address { color:var(--text-color-3); font-size:var(--font-auxiliary); overflow-wrap:anywhere; }
-.automation-overview { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:var(--space-3); }
-.automation-overview :deep(.automation-metric) {
-  min-height:104px; justify-content:start; gap:var(--space-2); border-radius:var(--card-radius);
-  border:var(--border-width) solid var(--theme-border-color); background:rgb(var(--container-bg-color)); box-shadow:var(--theme-shadow);
-}
-.automation-page .panel-title { gap:var(--space-3); padding:var(--space-3) var(--space-4); background:transparent; }
+.automation-page .panel-title { gap:var(--space-3); padding:var(--space-2) var(--space-4); }
 .automation-page .panel-title h2 { font-size:var(--font-section-title); }
 .automation-page .panel-title p { margin:0; font-size:var(--font-auxiliary); line-height:1.5; text-align:right; }
 .automation-list, .automation-table-wrap { min-width:0; }
-.automation-table-wrap { padding:var(--space-2) var(--space-4) var(--space-4); }
+.automation-table-wrap { padding:var(--space-4); }
 .automation-table-wrap :deep(.app-report-pagination) { padding:var(--space-4) 0 0; }
-.automation-list-tools, .automation-search { display:flex; align-items:center; gap:var(--space-2); min-width:0; }
-.automation-search :deep(.n-input) { width:260px; max-width:100%; min-width:0; }
-.automation-search :deep(.n-button) { flex-shrink:0; }
-/* Keep panel-title typography out of Naive search controls. */
+.automation-search { display:flex; align-items:center; gap:var(--space-2); min-width:0; }
+.automation-search :deep([data-slot="input"]) { width:260px; max-width:100%; min-width:0; height:32px; font-size:13px; }
+.automation-search :deep([data-slot="button"]) { flex-shrink:0; }
 .automation-search :deep(span) { font-size:inherit; font-weight:inherit; color:inherit; }
 
 .configuration-form, .automation-form, .configuration-grid { display:grid; gap:var(--space-4); }
@@ -410,17 +413,16 @@ onBeforeUnmount(() => {
 .drawer-actions, .drawer-actions > div { display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-2); }
 .drawer-actions { justify-content:space-between; }
 .drawer-actions > span { flex:1 1 180px; }
-.drawer-actions .n-button { min-height:var(--control-height-md); }
-.drawer-actions > .n-button, .drawer-actions > div { margin-inline-start:auto; }
+.drawer-actions [data-slot="button"] { min-height:var(--control-height-md); }
+.drawer-actions > [data-slot="button"], .drawer-actions > div { margin-inline-start:auto; }
 .recipient-field { min-width:0; }
 .recipient-heading { display:flex; justify-content:space-between; margin-bottom:var(--space-2); }
 .recipient-heading > span { color:var(--text-color-3); font-weight:400; }
 .recipient-tags { display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-2); max-height:160px; overflow-y:auto; padding:var(--space-1); }
-.recipient-tags :deep(.n-tag) { max-width:100%; }
-.recipient-tags :deep(.n-tag__content) { min-width:0; }
+.recipient-tags :deep([data-slot="badge"]) { max-width:100%; }
 .recipient-address { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .recipient-entry { display:flex; flex-wrap:wrap; gap:var(--space-2); margin-top:var(--space-2); }
-.recipient-entry :deep(.n-input) { flex:1 1 200px; min-width:0; }
+.recipient-entry :deep([data-slot="input"]) { flex:1 1 200px; min-width:0; }
 .recipient-error { margin:var(--space-2) 0 0; color:rgb(var(--error-color)); font-size:var(--font-auxiliary); }
 .automation-switches { flex-wrap:wrap; gap:var(--space-3); }
 .configuration-load-error {
@@ -429,17 +431,13 @@ onBeforeUnmount(() => {
 }
 .automation-empty, .automation-page .empty { padding:var(--space-6) var(--space-4); color:var(--text-color-3); font-size:var(--font-auxiliary); text-align:center; }
 @media (max-width: 760px) {
-  .automation-header { padding:var(--space-4); }
   .automation-overview { grid-template-columns:repeat(2,minmax(0,1fr)); }
-  .automation-list-tools, .automation-search { width:100%; }
-  .automation-list-tools { flex-wrap:wrap; }
-  .automation-search :deep(.n-input) { flex:1; width:auto; }
+  .automation-search { width:100%; }
+  .automation-search :deep([data-slot="input"]) { flex:1; width:auto; }
   .automation-page .panel-title { align-items:flex-start; flex-direction:column; }
   .automation-page .panel-title p { text-align:left; }
 }
 @media (max-width: 500px) {
-  .automation-toolbar { width:100%; }
-  .automation-toolbar > * { flex:1; }
   .setting-fields, .automation-fields { grid-template-columns:minmax(0,1fr); }
   .drawer-actions > span { flex-basis:100%; }
 }

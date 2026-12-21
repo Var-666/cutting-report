@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { NModal } from 'naive-ui'
+import AppDialog from '@/components/common/AppDialog.vue'
 
 defineProps<{ title: string; inline?: boolean }>()
 const show = defineModel<boolean>('show', { required: true })
@@ -7,8 +7,8 @@ const show = defineModel<boolean>('show', { required: true })
 
 <template>
   <slot v-if="inline" />
-  <NModal v-else v-model:show="show" preset="card" :title="title" :aria-label="title"
+  <AppDialog v-else v-model="show" :title="title"
     style="width:min(760px, var(--overlay-width-limit))" :content-style="{ maxHeight: 'var(--dialog-body-limit)', overflowY: 'auto' }">
     <slot />
-  </NModal>
+  </AppDialog>
 </template>

@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import FeedbackAlert from '@/components/common/FeedbackAlert.vue'
+import StatusBadge from '@/components/common/StatusBadge.vue'
 import { useReportLifecycle } from '../composables/useReportLifecycle'
 import { computed, h, reactive, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NAlert, NRadioButton, NRadioGroup, NTag } from 'naive-ui'
-import type { DataTableBaseColumn } from 'naive-ui'
+import type { ReportColumn } from '@/types/reportTable'
 import type { ProfileTask, ProfileCuttingReport } from '../api/generated/types.gen'
 import { profileReportSource } from '../api/profileCutting.ts'
 import { reportToday } from '../api/reportDates.ts'
@@ -115,21 +117,21 @@ const metrics = computed(() => {
   const observed = activity.utilization !== null
   const sampled = Boolean(report.value.last_sample || observed || lot_count || activity.completed_parts)
   return [
-    { title: '完工零件', value: sampled ? activity.completed_parts : null, unit: '件', icon: 'grid', trendLabel: activity.recovered_parts ? `其中返工完成 ${activity.recovered_parts} 件` : '按套料号和零件号去重' },
-    { title: '完工原料', value: sampled ? lot_count : null, unit: '份', icon: 'tasks', trendLabel: `期末在制 ${report.value.active_count} 份` },
-    { title: '零件切割长度', value: sampled ? activity.part_length_m : null, unit: '米', precision: 3, icon: 'ruler', trendLabel: sampled ? `完工原料开孔 ${hole_count ?? '—'} 个` : '无采集记录' },
-    { title: '运行时长', value: observed ? machineTime(activity.running) : null, icon: 'clock', trendLabel: observed ? `待机 ${machineTime(activity.idle)}` : '无有效采集区间' },
+    { title: '完工零件', value: sampled ? activity.completed_parts : null, unit: '件', icon: 'grid', color: 'rgb(var(--info-color))', trendLabel: activity.recovered_parts ? `其中返工完成 ${activity.recovered_parts} 件` : '按套料号和零件号去重' },
+    { title: '完工原料', value: sampled ? lot_count : null, unit: '份', icon: 'tasks', color: 'rgb(var(--success-color))', trendLabel: `期末在制 ${report.value.active_count} 份` },
+    { title: '零件切割长度', value: sampled ? activity.part_length_m : null, unit: '米', precision: 3, icon: 'ruler', color: 'rgb(var(--length-color))', trendLabel: sampled ? `完工原料开孔 ${hole_count ?? '—'} 个` : '无采集记录' },
+    { title: '运行时长', value: observed ? machineTime(activity.running) : null, icon: 'clock', color: 'rgb(var(--duration-color))', trendLabel: observed ? `待机 ${machineTime(activity.idle)}` : '无有效采集区间' },
   ]
 })
 
-const columns: DataTableBaseColumn<ProfileTask>[] = [
+const columns: ReportColumn<ProfileTask>[] = [
   { key: 'ship_name', title: '船名', render: row => row.ship_name ?? '—' },
   { key: 'ship_no', title: '船号', render: row => row.ship_no ?? '—' },
   { key: 'section_no', title: '分段号', render: row => row.section_no ?? '—' },
   { key: 'task_names', title: '任务名称', render: row => row.task_names.join('、') || '—' },
   { key: 'lot_no', title: '套料号', render: row => row.lot_no },
   { key: 'status', title: '状态', render: row => row.status === 'exception'
-    ? h(NTag, { type: 'warning', size: 'small', bordered: false }, () => row.needs_review ? '待核对' : '异常')
+    ? h(StatusBadge, { severity: 'warning' }, () => row.needs_review ? '待核对' : '异常')
     : row.carried ? '结转在制' : statusLabels[row.status] },
   { key: 'period_parts', title: '本期完工', align: 'right', render: row => row.period_parts },
   { key: 'part_count', title: '总件数', align: 'right', render: row => row.part_count ?? '—' },
@@ -153,7 +155,8 @@ const columns: DataTableBaseColumn<ProfileTask>[] = [
         :show-loading="!report" :has-data="Boolean(report)" :date-dirty="datesChanged" :applied-range="appliedPeriod" period-only @submit="submit" />
     </template>
     <template #feedback>
-      <ReportPanelState v-if="!activeLine?.enabled" title="型材切割产线不可用" message="请在数据库配置中核对型材切割数据源是否已启用。" />
+      <ReportPanelState v-if="!activeLine?.enabled" title="型材切割数据源未连接" message="接入数据源后，这里会自动显示生产数据。"
+        action-label="数据库配置" @action="router.push({ name: 'database' })" />
       <template v-else>
         <ReportPanelState v-if="error" type="error" title="读取型材切割报表失败" :message="error"
           action-label="重试" @action="reload" />
@@ -167,12 +170,12 @@ const columns: DataTableBaseColumn<ProfileTask>[] = [
       <section class="report-kpi-grid" aria-label="型材切割汇总">
         <HomeKpiCard v-for="metric in metrics" :key="metric.title" v-bind="metric" variant="report" />
       </section>
-      <NAlert v-if="report.summary.activity.unidentified_samples" type="warning" :bordered="false">
+      <FeedbackAlert v-if="report.summary.activity.unidentified_samples" severity="warning">
         {{ report.summary.activity.unidentified_samples }} 条零件状态记录缺少套料号或零件号，未计入件数和切割长度。请核对采集标识。
-      </NAlert>
-      <NAlert v-if="report.summary.review_count" type="warning" :bordered="false">
+      </FeedbackAlert>
+      <FeedbackAlert v-if="report.summary.review_count" severity="warning">
         {{ report.summary.review_count }} 份原料有待核对指标，对应数值暂缓计入汇总。
-      </NAlert>
+      </FeedbackAlert>
     </template>
     <template v-if="activeLine?.enabled && report" #trends>
       <div class="report-chart-pair">
@@ -186,11 +189,11 @@ const columns: DataTableBaseColumn<ProfileTask>[] = [
         :height="report.tasks.length ? 0 : 128" :has-data="report.tasks.length > 0"
         :empty="!report.tasks.length" :empty-title="report.task_status ? '没有符合筛选条件的任务' : '所选日期内暂无套料任务'" retry-label="">
         <template #actions>
-          <NRadioGroup aria-label="任务状态" size="small" :value="report.task_status ?? 'all'" :disabled="loading"
-            @update:value="value => changePage(1, value === 'all' ? null : value as TaskFilter)">
-            <NRadioButton value="all">全部</NRadioButton>
-            <NRadioButton v-for="(label, key) in statusLabels" :key="key" :value="key">{{ label }}{{ key === 'exception' && report.exception_count ? ' ' + report.exception_count : '' }}</NRadioButton>
-          </NRadioGroup>
+          <Tabs aria-label="任务状态" :model-value="report.task_status ?? 'all'"
+            @update:model-value="value => changePage(1, value === 'all' ? null : value as TaskFilter)" :inert="loading"><TabsList>
+            <TabsTrigger value="all">全部</TabsTrigger>
+            <TabsTrigger v-for="(label, key) in statusLabels" :key="key" :value="key">{{ label }}{{ key === 'exception' && report.exception_count ? ' ' + report.exception_count : '' }}</TabsTrigger>
+          </TabsList></Tabs>
         </template>
         <template #table>
           <AppReportTable :items="report.tasks" :columns="columns" :row-key="row => row.lot_no" :max-height="null"

@@ -1,7 +1,7 @@
 <script setup lang="ts">
+import { Button } from '@/components/ui/button'
 import type { ReportDataMeta } from '@/api/generated/types.gen'
 import { computed } from 'vue'
-import { NButton } from 'naive-ui'
 import { formatChineseDateTime } from '@/utils/dateDisplay'
 
 type SnapshotState = Partial<Pick<ReportDataMeta, 'stale' | 'refreshing' | 'refresh_failed'>> & {
@@ -28,10 +28,10 @@ const visible = computed(() => {
       <span v-if="status.refresh_failed || status.stale">{{ status.refresh_failed ? '刷新失败' : '显示上次数据' }}</span>
       <span v-if="status.data_as_of"><template v-if="status.refresh_failed || status.stale"> · </template>数据截至 {{ formatChineseDateTime(status.data_as_of, '未知', 'Asia/Shanghai') }}</span>
     </template>
-    <NButton v-else size="tiny" quaternary :type="status.stale || status.refresh_failed ? 'warning' : 'default'"
+    <Button size="xs" variant="ghost" v-else
       :loading="busy" :disabled="busy" @click="$emit('refresh')">
       {{ status.refresh_failed && !status.refreshing ? '重试刷新' : '刷新' }}
-    </NButton>
+    </Button>
   </div>
 </template>
 

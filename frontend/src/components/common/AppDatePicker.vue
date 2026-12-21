@@ -1,57 +1,54 @@
 <script setup lang="ts">
-import type { ChangeEvent } from '@/types/api'
-
-import type { PropType } from 'vue'
-import type { DatePickerInst } from 'naive-ui'
-
 import { computed, onDeactivated, ref, watch } from 'vue'
-import { NDatePicker } from 'naive-ui'
+import { parseDate } from '@internationalized/date'
+import { CalendarDays } from '@lucide/vue'
+import type { ChangeEvent } from '@/types/api'
+import { Calendar } from '@/components/ui/calendar'
+import { Button } from '@/components/ui/button'
+import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover'
+import { Input } from '@/components/ui/input'
+import { formatChineseDate } from '@/utils/dateDisplay'
 
 defineOptions({ inheritAttrs: false })
-const props = defineProps({
-  modelValue: { type: String, default: '' },
-  mode: { type: String as PropType<'date' | 'month'>, default: 'date', validator: (value: unknown) => ['date', 'month'].includes(String(value)) },
-  disabled: Boolean,
-  required: Boolean,
-  id: { type: String, default: undefined },
-  min: { type: String, default: '' },
-  max: { type: String, default: '' },
-  to: { type: String, default: undefined },
-})
+const props = withDefaults(defineProps<{
+  modelValue?: string; mode?: 'date' | 'month'; disabled?: boolean; required?: boolean
+  id?: string; name?: string; min?: string; max?: string
+}>(), { mode: 'date', modelValue: '' })
 const emit = defineEmits<{ 'update:modelValue': [value: string]; change: [event: ChangeEvent] }>()
-const control = ref<DatePickerInst | null>(null)
 const open = defineModel<boolean>('open', { default: false })
+const control = ref<InstanceType<typeof Button>>()
 const invalid = ref(false)
-const valueFormat = computed(() => props.mode === 'month' ? 'yyyy-MM' : 'yyyy-MM-dd')
-
-function isOutsideBounds(timestamp: number) {
-  const date = new Date(timestamp)
-  const value = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}${props.mode === 'month' ? '' : `-${String(date.getDate()).padStart(2, '0')}`}`
-  return Boolean((props.min && value < props.min) || (props.max && value > props.max))
-}
-
-function commit(value: string | null) {
+const date = computed(() => props.modelValue ? parseDate(props.modelValue) : undefined)
+function commit(value: string) {
+  open.value = false
   invalid.value = false
-  const next = value || ''
-  emit('update:modelValue', next)
-  emit('change', { target: { value: next }, value: next })
+  emit('update:modelValue', value)
+  emit('change', { target: { value }, value })
 }
-
-function handleInvalid() {
-  invalid.value = true
-  control.value?.focus()
-}
-
-defineExpose({ focus: () => control.value?.focus() })
-
+function focus() { control.value?.$el.focus() }
+defineExpose({ focus })
 watch(() => props.modelValue, () => { invalid.value = false })
-watch(() => props.disabled, (disabled) => { if (disabled) open.value = false })
+watch(() => props.disabled, disabled => { if (disabled) open.value = false })
 onDeactivated(() => { open.value = false })
 </script>
-
 <template>
-  <div class="app-date-picker" :class="[$attrs.class, { 'is-invalid': invalid }]" :style="$attrs.style">
-    <NDatePicker :id="id" ref="control" v-model:show="open" :to="to" :type="mode" :formatted-value="modelValue || null" :value-format="valueFormat" :format="mode === 'month' ? 'yyyy年MM月' : 'yyyy年MM月dd日'" :disabled="disabled" :status="invalid ? 'error' : undefined" :is-date-disabled="isOutsideBounds" :input-readonly="true" :clearable="!required" :aria-label="($attrs['aria-label'] as string | undefined) || (mode === 'month' ? '选择月份' : '选择日期')" @update:formatted-value="commit" />
-    <input class="app-control-native" :type="mode" :name="$attrs.name as string | undefined" :value="modelValue" :required="required" :disabled="disabled" :min="min" :max="max" tabindex="-1" aria-hidden="true" @invalid.prevent="handleInvalid" />
+  <div class="app-date-picker" :class="$attrs.class" :style="$attrs.style">
+    <Input v-if="mode === 'month'" v-bind="$attrs" :id="id" type="month" :model-value="modelValue" :name="name"
+      :required="required" :disabled="disabled" :min="min" :max="max" @update:model-value="commit(String($event))" />
+    <template v-else>
+      <Popover v-model:open="open">
+        <PopoverTrigger as-child>
+          <Button ref="control" :id="id" variant="outline" class="w-full justify-start font-normal" :disabled="disabled"
+            :aria-label="$attrs['aria-label'] as string" :aria-invalid="invalid"><CalendarDays />{{ modelValue ? formatChineseDate(modelValue) : '选择日期' }}</Button>
+        </PopoverTrigger>
+        <PopoverContent class="w-auto p-0" align="start">
+          <Calendar :model-value="date" :default-placeholder="date"
+            :min-value="min ? parseDate(min) : undefined" :max-value="max ? parseDate(max) : undefined"
+            initial-focus prevent-deselect layout="month-and-year" @update:model-value="value => { if (value && !Array.isArray(value)) commit(value.toString()) }" />
+          <Button v-if="!required" variant="ghost" class="w-full" @click="commit('')">清空</Button>
+        </PopoverContent>
+      </Popover>
+      <input class="app-control-native" type="date" :name="name" :value="modelValue" :required="required" :disabled="disabled" :min="min" :max="max" tabindex="-1" aria-hidden="true" @invalid.prevent="invalid = true; focus()" />
+    </template>
   </div>
 </template>

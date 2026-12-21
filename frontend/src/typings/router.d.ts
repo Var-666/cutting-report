@@ -7,7 +7,6 @@ declare module 'vue-router' {
     icon?: string
     line?: import('../types/devices').ProductionLine['type']
     keepAlive?: boolean
-    multiTab?: boolean
     hideInMenu?: boolean
     activeMenu?: string
     i18nKey?: App.I18n.I18nKey

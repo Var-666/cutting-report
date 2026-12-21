@@ -5,7 +5,7 @@
 ## 总体结构
 
 ```text
-Vue 3 / Soybean Admin / Naive UI
+Vue 3 / shadcn-vue / Tailwind CSS
   ↓ 同源HTTP、Cookie会话、明确的设备/产线上下文
 FastAPI API → Service → Repository / 外部客户端
                         ├─ PostgreSQL：应用状态、任务、快照、确认与审计
@@ -123,11 +123,11 @@ Consumer 负责恢复失效执行，能耗结果仍由持有该任务的 Consume
 
 ## 前端与文件生命周期
 
-Vue 3使用Soybean Admin、Naive UI、Pinia和UnoCSS。主题经现有store与`theme/reportVariables.ts`桥接，切换主题不触发业务查询。业务API复用同源Cookie、设备/产线、请求取消、缓存和会话恢复；生成类型统一来自OpenAPI。
+Vue 3 使用 shadcn-vue、Tailwind CSS、Lucide 和 Pinia。主题使用 Neutral 明暗配色，图表通过 `theme/reportVariables.ts` 读取色值，切换主题不触发业务查询。业务API复用同源Cookie、设备/产线、请求取消、缓存和会话恢复；生成类型统一来自OpenAPI。
 
 ### 公共导航与产线范围
 
-- 首页、报表推送、智能告警中心、PDM资料管理、系统设置为公共入口；报表推送紧跟首页，默认双栏布局的左栏同时按目录分组列出产线，设置固定底部。右栏展示当前栏目可用的子功能。焊接线在左栏直接打开生产统计报表，其他布局复用同一入口。
+- 首页、报表推送、智能告警中心、PDM资料管理、系统设置为公共入口；报表推送紧跟首页，双栏布局的左栏同时按目录分组列出产线，设置固定底部。右栏展示当前栏目可用的子功能。焊接线在左栏直接打开生产统计报表。
 - 型材切割在左侧目录直接打开 `/admin/profile-cutting/reports`。当日和近 12 个月报表使用统一快照、后台刷新和请求容量。[型材切割口径](功能与接口参考.md#型材切割生产报表)
 - `/admin/home` 是登录后的公共生产总览。切割产线入口为 `/admin/cutting/home`，焊接产线入口为 `/admin/welding/reports`。Logo 与固定首页标签返回公共总览。公共页面保留最近选择的产线，点击产线入口后进入对应业务页。
 

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { LoaderCircle } from '@lucide/vue'
 import { computed, ref, useId } from 'vue'
 import ReportPanelState from './ReportPanelState.vue'
 
@@ -48,7 +49,7 @@ defineExpose({ getChartElement: () => chartElement.value })
     :style="{ '--report-trend-height': panelHeight }" :aria-labelledby="titleId">
     <header class="panel-title report-trend-panel__heading">
       <div><h2 :id="titleId">{{ title }}</h2><small v-if="subtitle">{{ subtitle }}</small></div>
-      <p v-if="loading && hasData" class="report-trend-panel__activity" role="status"><span class="spinner dark" aria-hidden="true"></span>正在更新</p>
+      <p v-if="loading && hasData" class="report-trend-panel__activity" role="status"><LoaderCircle class="size-4 animate-spin" aria-hidden="true" />正在更新</p>
       <p v-else-if="note">{{ note }}</p>
       <slot name="actions" />
     </header>
@@ -74,14 +75,14 @@ defineExpose({ getChartElement: () => chartElement.value })
 </template>
 
 <style scoped>
-.report-trend-panel { --report-panel-padding:var(--space-4); border-radius:var(--report-panel-radius); margin-bottom:var(--space-4); overflow:hidden; container:report-panel / inline-size; }
+.report-trend-panel { --report-panel-padding:var(--space-4); border-radius:var(--report-panel-radius); margin-bottom:var(--report-panel-margin,var(--space-4)); overflow:hidden; container:report-panel / inline-size; }
 .report-trend-panel > :slotted(.report-data-status--summary) { padding:0 var(--report-panel-padding) var(--space-3); }
 .report-trend-panel__heading { min-height:var(--panel-heading-height); gap:var(--space-2) var(--space-4); padding:var(--space-2) var(--report-panel-padding); flex-wrap:wrap; }
 .report-trend-panel__heading > div { min-width:0; flex-wrap:wrap; gap:var(--space-1) var(--space-2); }
 .report-trend-panel__heading h2 { min-width:0; overflow-wrap:anywhere; line-height:1.4; }
-.report-trend-panel__heading small { color:var(--muted); font-size:var(--font-auxiliary); }
+.report-trend-panel__heading small { color:var(--muted-foreground); font-size:var(--font-auxiliary); }
 .report-trend-panel__heading > p { display:block; margin:0; }
-.report-trend-panel__heading > .report-trend-panel__activity{display:flex;align-items:center;gap:var(--space-2);color:rgb(var(--info-color))!important;font-weight:700}.report-trend-panel__activity .spinner{--spinner-size:13px}
+.report-trend-panel__heading > .report-trend-panel__activity{display:flex;align-items:center;gap:var(--space-2);color:rgb(var(--info-color))!important;font-weight:700}
 .report-trend-panel__body{display:grid;min-height:var(--report-trend-height)}
 .report-trend-panel__content { grid-area:1/1; display:grid; grid-template-columns:minmax(0,2fr) minmax(0,3fr); gap:var(--space-4); align-items:stretch; padding:var(--report-panel-padding); }
 .report-trend-panel__content.is-obscured{visibility:hidden;pointer-events:none}
@@ -91,7 +92,7 @@ defineExpose({ getChartElement: () => chartElement.value })
 .report-trend-panel__chart { width:100%; border:0; }
 .report-trend-panel__table { border:var(--border-width) solid var(--theme-border-color); max-height:var(--report-trend-height); overflow:auto; scrollbar-gutter:stable; }
 .report-trend-panel--summary-rows { --report-summary-header-height:34px; }
-.report-trend-panel--summary-rows .report-trend-panel__table :deep(.n-data-table-th) { height:var(--report-summary-header-height); }
+.report-trend-panel--summary-rows .report-trend-panel__table :deep([data-slot="table-head"]) { height:var(--report-summary-header-height); }
 .report-trend-panel__content--fit-table .report-trend-panel__table { height:auto; max-height:none; overflow-x:auto; overflow-y:visible; scrollbar-gutter:auto; }
 @media (min-width:901px) and (max-height:900px) {
   .report-trend-panel__body:has(.report-trend-panel__content--chart-only) { --report-trend-height:var(--chart-height); }

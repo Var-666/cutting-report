@@ -1,4 +1,4 @@
-import { computed, onScopeDispose, shallowRef, watch } from 'vue'
+import { computed, shallowRef, watch } from 'vue'
 import type { Ref } from 'vue'
 import { getPdmOptions, pdmOptionsSource } from '../api/pdmStatistics'
 import type { PdmBranchOptions } from '../api/generated/types.gen'
@@ -12,7 +12,6 @@ export function usePdmFilterOptions(draft: Ref<PdmFilters>, visible: Ref<boolean
   const error = shallowRef('')
   const busy = shallowRef(false)
   const revision = shallowRef(0)
-  let previousScope: string | undefined
   let previousRevision = 0
   const scope = () => {
     const branch = draft.value[kind]
@@ -21,20 +20,7 @@ export function usePdmFilterOptions(draft: Ref<PdmFilters>, visible: Ref<boolean
   const options = computed<PdmFilterOptions>(() => lastOptions.value?.scope === scope()
     ? { [kind]: lastOptions.value.value } : {})
   const projects = computed(() => lastOptions.value?.value.projects)
-  let preload: AbortController | undefined
-  async function prepare() {
-    preload?.abort()
-    const controller = new AbortController()
-    preload = controller
-    try {
-      await getPdmOptions(kind, clonePdmFilters(draft.value)[kind], controller.signal)
-    } catch (caught) {
-      if (!controller.signal.aborted) error.value = caught instanceof Error ? caught.message : String(caught)
-    } finally {
-      if (preload === controller) preload = undefined
-    }
-  }
-  onScopeDispose(() => preload?.abort())
+  let previousScope: string | undefined = scope()
   watch(() => JSON.stringify([visible.value, scope(), revision.value]), async (_, __, onCleanup) => {
     if (!visible.value) { previousScope = undefined; return }
     const controller = new AbortController()
@@ -82,5 +68,5 @@ export function usePdmFilterOptions(draft: Ref<PdmFilters>, visible: Ref<boolean
       finishLoading()
     }
   }, { immediate: true })
-  return { options, projects, status, busy, error, prepare, retry: () => { revision.value++ } }
+  return { options, projects, status, busy, error, retry: () => { revision.value++ } }
 }

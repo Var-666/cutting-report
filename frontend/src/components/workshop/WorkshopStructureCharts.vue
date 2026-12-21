@@ -29,7 +29,7 @@ const chartTheme = useReportChartTheme(() => { disposeCharts(); renderCharts() }
 const pageActive = ref(true)
 const durationElement = ref<HTMLElement | null>(null)
 const topElement = ref<HTMLElement | null>(null)
-const durationColors = computed(() => [chartTheme.colors.value.primary, chartTheme.vars.value.infoColor, chartTheme.colors.value.accent, chartTheme.colors.value.secondary, chartTheme.vars.value.textColor3])
+const durationColors = computed(() => [chartTheme.vars.value.durationColor, chartTheme.vars.value.infoColor, chartTheme.colors.value.accent, chartTheme.colors.value.secondary, chartTheme.vars.value.textColor3])
 const statusColors = computed<Record<string, string>>(() => ({ confirmed: chartTheme.colors.value.secondary, pending: chartTheme.colors.value.accent }))
 const durationItems = computed(() => props.durationDistribution.filter((item) => Number(item.count) > 0))
 const statusItems = computed(() => props.statusDistribution)
@@ -81,7 +81,7 @@ function renderCharts() {
       series: [{
         name: '任务时长',
         type: 'pie',
-        radius: ['58%', '82%'],
+        radius: ['63%', '82%'],
         center: ['50%', '50%'],
         avoidLabelOverlap: true,
         label: { show: false },
@@ -112,12 +112,12 @@ function renderCharts() {
           return `${item.program_no || item.task_id}\n任务 ${item.task_id}\n切割长度 ${length(item.cut_length_m)} 米`
         },
       },
-      grid: { left: 110, right: 60, top: 14, bottom: 24 },
+      grid: { left: 96, right: 54, top: 14, bottom: 24 },
       xAxis: {
         type: 'value',
         splitNumber: 3,
         axisLabel: { color: chartTheme.vars.value.textColor3, fontSize: chartLabelSize, hideOverlap: true },
-        splitLine: { lineStyle: { color: chartTheme.vars.value.dividerColor } },
+        splitLine: { lineStyle: { type: 'dashed', color: chartTheme.vars.value.dividerColor } },
       },
       yAxis: {
         type: 'category',
@@ -125,14 +125,14 @@ function renderCharts() {
         data: topItems.value.map((item, index) => `${index + 1}. ${item.program_no || item.task_id}`),
         axisTick: { show: false },
         axisLine: { show: false },
-        axisLabel: { color: chartTheme.vars.value.textColor3, fontSize: chartLabelSize, width: 96, overflow: 'truncate' },
+        axisLabel: { color: chartTheme.vars.value.textColor3, fontSize: chartLabelSize, width: 80, overflow: 'truncate' },
       },
       series: [{
         name: '切割长度',
         type: 'bar',
-        barMaxWidth: 18,
+        barMaxWidth: 13,
         data: topItems.value.map((item) => Number(item.cut_length_m)),
-        itemStyle: { color: chartTheme.vars.value.primaryColor, borderRadius: [0, 4, 4, 0] },
+        itemStyle: { color: chartTheme.vars.value.lengthColor, borderRadius: [0, 4, 4, 0] },
         label: { show: true, position: 'right', color: chartTheme.vars.value.textColor1, fontSize: chartLabelSize, formatter: ({ value }) => length(value) },
       }],
     }, true)
@@ -158,14 +158,12 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="workshop-structure" aria-labelledby="workshop-structure-title">
-    <header class="workshop-structure__head">
-      <div><span><AppIcon name="chart" :size="17" tone="current" /></span><h2 id="workshop-structure-title">任务结构概览</h2></div>
-    </header>
+    <h2 id="workshop-structure-title" class="sr-only">任务结构概览</h2>
     <div v-if="loading && !hasData" class="workshop-structure__state" role="status">正在统计任务结构…</div>
     <div v-else-if="!hasData" class="workshop-structure__state">当前筛选范围暂无可统计任务</div>
     <div v-else class="workshop-structure__grid">
       <article>
-        <header><div><AppIcon name="clock" :size="17" tone="current" /><h3>任务时长分布</h3></div><span>{{ total }} 项</span></header>
+        <header><div><AppIcon class="text-[rgb(var(--duration-color))]" name="clock" :size="17" tone="current" /><h3>任务时长分布</h3></div><span>{{ total }} 项</span></header>
         <div class="duration-visual">
           <div class="duration-donut">
             <div ref="durationElement" class="duration-chart" role="img" :aria-label="`任务时长分布，共 ${total} 项任务`"></div>
@@ -177,7 +175,7 @@ onBeforeUnmount(() => {
         </div>
       </article>
       <article>
-        <header><div><AppIcon name="activity" :size="17" tone="current" /><h3>任务确认状态</h3></div><span>{{ total }} 项</span></header>
+        <header><div><AppIcon class="text-[rgb(var(--info-color))]" name="activity" :size="17" tone="current" /><h3>任务确认状态</h3></div><span>{{ total }} 项</span></header>
         <div v-if="total" class="status-visual">
           <div class="status-progress" role="img" :aria-label="`任务确认状态：${statusItems.map((item) => `${item.label} ${item.count} 项`).join('，')}`">
             <span v-for="item in statusItems" :key="item.key" :style="{ width: percent(item.count, total), background: statusColors[item.key] || chartTheme.vars.value.primaryColor }"></span>
@@ -189,7 +187,7 @@ onBeforeUnmount(() => {
         <div v-else class="chart-empty">暂无确认状态数据</div>
       </article>
       <article>
-        <header><div><AppIcon name="ruler" :size="17" tone="current" /><h3>切割长度前五名</h3></div><span>单位：米</span></header>
+        <header><div><AppIcon class="text-[rgb(var(--length-color))]" name="ruler" :size="17" tone="current" /><h3>切割长度前五名</h3></div><span>单位：米</span></header>
         <div v-if="topItems.length" ref="topElement" class="top-chart" role="img" :aria-label="`切割长度前五名：${topItems.map((item) => `${item.program_no || item.task_id} ${length(item.cut_length_m)} 米`).join('，')}`"></div>
         <div v-else class="chart-empty">当前任务暂无有效切割长度</div>
       </article>
@@ -198,11 +196,17 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.workshop-structure{--structure-chart-height:190px;--structure-inset:13px;overflow:hidden;margin:0 0 var(--gap-content);border:var(--border-width) solid var(--theme-border-color);border-radius:var(--report-panel-radius);background:rgb(var(--container-bg-color))}
-.workshop-structure__head{min-height:47px;display:flex;align-items:center;justify-content:space-between;gap:var(--space-4);padding:0 var(--inset-compact);border-bottom:var(--border-width) solid var(--theme-border-color);background:var(--panel-heading-bg)}.workshop-structure__head>div,.workshop-structure article header>div{display:flex;align-items:center;gap:var(--space-2)}.workshop-structure__head>div>span{width:var(--panel-icon-width);height:var(--panel-icon-height);display:grid;place-items:center;color:rgb(var(--info-color));border-radius:var(--radius-compact);background:rgb(var(--info-color) / .1)}.workshop-structure__head h2{margin:0;color:var(--text-color-1);font-size:var(--font-emphasis)}.workshop-structure__head p{margin:0;color:var(--text-color-3);font-size:var(--font-auxiliary)}
-.workshop-structure__grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--gap-content);padding:11px var(--structure-inset) var(--structure-inset)}.workshop-structure article{min-width:0;overflow:hidden;border:var(--border-width) solid var(--theme-border-color);border-radius:var(--card-radius);background:rgb(var(--container-bg-color))}.workshop-structure article header{min-height:42px;display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);padding:0 var(--structure-inset);border-bottom:var(--border-width) solid var(--theme-border-color);background:rgb(var(--container-bg-color))}.workshop-structure article h3{margin:0;color:var(--text-color-1);font-size:var(--font-auxiliary)}.workshop-structure article header .app-icon{color:rgb(var(--info-color))}.workshop-structure article header>span{color:var(--muted);font-size:var(--font-auxiliary)}
-.duration-visual{min-height:var(--structure-chart-height);display:grid;grid-template-columns:minmax(125px,.8fr) minmax(0,1fr);align-items:center;gap:var(--gap-compact);padding:var(--gap-compact) var(--gap-content) var(--gap-content)}.duration-donut{position:relative;min-width:0;height:174px}.duration-chart{width:100%;height:100%}.duration-donut>p{position:absolute;inset:50% auto auto 50%;display:flex;align-items:center;flex-direction:column;margin:0;pointer-events:none;transform:translate(-50%,-50%)}.duration-donut strong{color:var(--text-color-1);font-size:var(--font-kpi-value);line-height:1}.duration-donut span{margin-top:5px;color:var(--muted);font-size:var(--font-auxiliary)}.duration-visual ul{display:grid;gap:9px;min-width:0;margin:0;padding:0;list-style:none}.duration-visual li{display:grid;grid-template-columns:var(--legend-dot-size) minmax(0,1fr) 20px 35px;align-items:center;gap:var(--gap-icon);color:var(--text-color-3);font-size:var(--font-auxiliary)}.duration-visual li i{width:var(--legend-dot-size);height:var(--legend-dot-size);border-radius:50%}.duration-visual li span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.duration-visual li strong{color:var(--text-color-1);text-align:right;font-size:var(--font-auxiliary)}.duration-visual li small{color:var(--text-color-3);text-align:right;font-size:var(--font-auxiliary)}.status-visual{min-height:var(--structure-chart-height);display:flex;flex-direction:column;justify-content:center;gap:var(--panel-stack-gap);padding:var(--panel-stack-gap) var(--inset-roomy)}.status-progress{height:26px;display:flex;overflow:hidden;border-radius:var(--radius-compact);background:rgb(var(--info-color) / .1)}.status-progress span{height:100%}.status-visual ul{display:grid;gap:var(--space-3);margin:0;padding:0;list-style:none}.status-visual li{display:grid;grid-template-columns:var(--legend-dot-large) minmax(0,1fr) auto 47px;align-items:center;gap:var(--space-2);color:var(--text-color-3);font-size:var(--font-auxiliary)}.status-visual li i{width:var(--legend-dot-large);height:var(--legend-dot-large);border-radius:50%}.status-visual li strong{color:var(--text-color-1);font-size:var(--font-auxiliary)}.status-visual li small{text-align:right;color:var(--muted);font-size:var(--font-auxiliary)}.top-chart{width:100%;height:var(--structure-chart-height)}.chart-empty{min-height:var(--structure-chart-height);display:grid;place-items:center;padding:var(--space-5);color:var(--muted);font-size:var(--font-auxiliary);text-align:center}.workshop-structure__state{min-height:150px;display:grid;place-items:center;color:var(--muted);font-size:var(--font-auxiliary)}
+.workshop-structure { --structure-chart-height:160px; --structure-inset:var(--space-4); min-width:0; }
+.workshop-structure__grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--space-3); }
+.workshop-structure article, .workshop-structure__state {
+  min-width:0; overflow:hidden; border:var(--panel-border);
+  border-radius:var(--report-panel-radius); background:var(--card);
+}
+.workshop-structure article { font-variant-numeric:tabular-nums; }
+.workshop-structure article header>div { display:flex; align-items:center; gap:var(--space-2); }
+.workshop-structure article header{min-height:42px;display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);padding:0 var(--structure-inset);border-bottom:var(--border-width) solid var(--theme-border-color);background:rgb(var(--container-bg-color))}.workshop-structure article h3{margin:0;color:var(--text-color-1);font-size:var(--font-emphasis);font-weight:500}.workshop-structure article header>span{color:var(--muted-foreground);font-size:var(--font-auxiliary)}
+.duration-visual{min-height:var(--structure-chart-height);display:grid;grid-template-columns:minmax(125px,.8fr) minmax(0,1fr);align-items:center;gap:var(--gap-compact);padding:var(--gap-compact) var(--gap-content) var(--gap-content)}.duration-donut{position:relative;min-width:0;height:calc(var(--structure-chart-height) - var(--space-4))}.duration-chart{width:100%;height:100%}.duration-donut>p{position:absolute;inset:50% auto auto 50%;display:flex;align-items:center;flex-direction:column;margin:0;pointer-events:none;transform:translate(-50%,-50%)}.duration-donut strong{color:var(--text-color-1);font-size:var(--font-kpi-value);line-height:1}.duration-donut span{margin-top:5px;color:var(--muted-foreground);font-size:var(--font-auxiliary)}.duration-visual ul{display:grid;gap:9px;min-width:0;margin:0;padding:0;list-style:none}.duration-visual li{display:grid;grid-template-columns:var(--legend-dot-size) minmax(0,1fr) 20px 35px;align-items:center;gap:var(--gap-icon);color:var(--text-color-3);font-size:var(--font-auxiliary)}.duration-visual li i{width:var(--legend-dot-size);height:var(--legend-dot-size);border-radius:50%}.duration-visual li span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.duration-visual li strong{color:var(--text-color-1);text-align:right;font-size:var(--font-auxiliary)}.duration-visual li small{color:var(--text-color-3);text-align:right;font-size:var(--font-auxiliary)}.status-visual{min-height:var(--structure-chart-height);display:flex;flex-direction:column;justify-content:center;gap:var(--panel-stack-gap);padding:var(--panel-stack-gap) var(--inset-roomy)}.status-progress{height:10px;display:flex;overflow:hidden;border-radius:999px;background:var(--muted)}.status-progress span{height:100%}.status-visual ul{display:grid;gap:var(--space-3);margin:0;padding:0;list-style:none}.status-visual li{display:grid;grid-template-columns:var(--legend-dot-large) minmax(0,1fr) auto 47px;align-items:center;gap:var(--space-2);color:var(--text-color-3);font-size:var(--font-auxiliary)}.status-visual li i{width:var(--legend-dot-large);height:var(--legend-dot-large);border-radius:50%}.status-visual li strong{color:var(--text-color-1);font-size:var(--font-auxiliary)}.status-visual li small{text-align:right;color:var(--muted-foreground);font-size:var(--font-auxiliary)}.top-chart{width:100%;height:var(--structure-chart-height)}.chart-empty{min-height:var(--structure-chart-height);display:grid;place-items:center;padding:var(--space-5);color:var(--muted-foreground);font-size:var(--font-auxiliary);text-align:center}.workshop-structure__state{min-height:150px;display:grid;place-items:center;color:var(--muted-foreground);font-size:var(--font-auxiliary)}
 @media(max-width:1100px){.workshop-structure__grid{grid-template-columns:repeat(2,minmax(0,1fr))}.workshop-structure article:last-child{grid-column:1/-1}.top-chart{max-width:650px;margin:0 auto}}
 @media(max-width:760px){.workshop-structure__grid{grid-template-columns:1fr}.workshop-structure article:last-child{grid-column:auto}}
-@media(max-width:560px){.workshop-structure__head{align-items:flex-start;flex-direction:column;padding:var(--gap-content) var(--space-3)}.duration-visual{grid-template-columns:1fr}.duration-donut{height:160px}.duration-visual ul{padding:0 var(--space-2) var(--gap-compact)}}
+@media(max-width:560px){.duration-visual{grid-template-columns:1fr}.duration-donut{height:160px}.duration-visual ul{padding:0 var(--space-2) var(--gap-compact)}}
 </style>

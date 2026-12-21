@@ -8,15 +8,13 @@ import AppIcon from '@/components/common/AppIcon.vue'
 import { deviceSelection } from '../../../state/devices.ts'
 import { lineHome, productionGroups, productionLineIcon, routeLineType, selectedLineType } from '../../../utils/productionLines.ts'
 
-export const useRouteStore = defineStore('theme-route-adapter', () => {
+export const useRouteStore = defineStore('navigation', () => {
   const menus = computed(() => {
     function convert(items: AdminMenu[]): App.Global.Menu[] {
       return items.map(item => ({
         ...item,
         key: String(item.key),
-        routeKey: String(item.key),
         routePath: router.resolve(item.routeName ? { name: item.routeName } : item.children ? String(item.key) : { name: item.key }).path,
-        onClick: item.routeName ? () => router.push({ name: item.routeName }) : undefined,
         icon: () => h(AppIcon, { name: item.icon || '', size: 20, tone: 'current' }),
         children: item.children ? convert(item.children) : undefined,
       }))
@@ -38,39 +36,18 @@ export const useRouteStore = defineStore('theme-route-adapter', () => {
     if (section.value === 'settings') return '/admin/settings'
     return String(router.currentRoute.value.name)
   })
-  function lineGroups(expandCurrent: boolean): App.Global.Menu[] {
-    return productionGroups(deviceSelection.items).flatMap(group => {
+  const lineGroups = computed<App.Global.Menu[]>(() => {
+    return productionGroups(deviceSelection.items).flatMap<App.Global.Menu>(group => {
       const icon = () => h(AppIcon, { name: productionLineIcon(group.id), size: 20, tone: 'current' })
       const children = group.items.map(line => ({
-        key: `line:${line.id}`, routeKey: `line:${line.id}`, routePath: lineHome(deviceSelection.items, line.id), label: line.name,
-        icon,
-        ...(expandCurrent && section.value === 'line' && line.id === deviceSelection.id && secondaryMenus.value.length ? {
-          children: secondaryMenus.value,
-          onClick: () => router.push(lineHome(deviceSelection.items, line.id)),
-        } : {}),
+        key: `line:${line.id}`, routePath: lineHome(deviceSelection.items, line.id), label: line.name,
+        icon: group.id === 'profile_cutting' ? icon : undefined,
       }))
       if (group.id === 'profile_cutting') return children
-      return [{ key: `type:${group.id}`, routeKey: `type:${group.id}`, routePath: '', label: group.name, icon, children }]
+      return [{ key: `type:${group.id}`, routePath: '', label: group.name, icon, children }]
     })
-  }
-  function primaryNavigation(expandCurrent: boolean) {
-    return [
-      ...sharedMenus.value.filter(menu => menu.key === 'admin-home' || menu.key === 'automation' || menu.key === 'alarm-center'),
-      ...lineGroups(expandCurrent),
-      ...sharedMenus.value.filter(menu => menu.key === 'pdm-statistics'),
-    ]
-  }
-  const primaryMenus = computed(() => primaryNavigation(false))
-  const navigationMenus = computed(() => [...primaryNavigation(true), ...(settingsMenu.value ? [settingsMenu.value] : [])])
-  function getSelectedMenuKeyPath(key: RouteRecordName, items = menus.value, parents: string[] = []): string[] {
-    for (const item of items) {
-      const path = [...parents, item.key]
-      if (item.key === key || item.routeName === key) return path
-      const found = item.children && getSelectedMenuKeyPath(key, item.children, path)
-      if (found?.length) return found
-    }
-    return []
-  }
+  })
+  const primaryMenus = computed(() => sharedMenus.value.filter(menu => menu.key !== '/admin/settings'))
   function findMenu(key: RouteRecordName, items = menus.value): App.Global.Menu | undefined {
     for (const item of items) {
       if (item.key === key || item.routeName === key) return item
@@ -94,7 +71,7 @@ export const useRouteStore = defineStore('theme-route-adapter', () => {
       if (paths.has(path)) continue
       const title = target.meta.title
       pages.push({
-        key: `line:${line.id}`, routeKey: `line:${line.id}`, routePath: path,
+        key: `line:${line.id}`, routePath: path,
         label: title && title !== line.name ? `${line.name} · ${title}` : line.name,
         icon: () => h(AppIcon, { name: productionLineIcon(line.type), size: 20, tone: 'current' }),
       })
@@ -102,5 +79,5 @@ export const useRouteStore = defineStore('theme-route-adapter', () => {
     }
     return pages
   })
-  return { menus, searchMenus, getSelectedMenuKeyPath, findMenu, section, primaryKey, primaryMenus, navigationMenus, secondaryMenus, settingsMenu, activeLine }
+  return { searchMenus, findMenu, section, primaryKey, primaryMenus, lineGroups, secondaryMenus, settingsMenu, activeLine }
 })

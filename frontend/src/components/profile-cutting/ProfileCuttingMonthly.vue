@@ -1,7 +1,7 @@
 <script setup lang="ts">
+import { useChartPalette } from '@/theme/reportVariables'
 import { computed } from 'vue'
-import type { DataTableBaseColumn } from 'naive-ui'
-import { useThemeVars } from 'naive-ui'
+import type { ReportColumn } from '@/types/reportTable'
 import { profileMonthsSource } from '@/api/profileCutting.ts'
 import type { ProfileCuttingBucket, ProfileCuttingMonthlyReport } from '@/api/generated/types.gen'
 import { useReportSeries } from '@/composables/useReportSeries'
@@ -15,11 +15,11 @@ import ReportChart from '@/components/reports/AsyncReportChart'
 const props = defineProps<{ lineId: string; today: string; revision: number; active: boolean }>()
 const { data: monthly, loading, error, retry } = useReportSeries<ProfileCuttingMonthlyReport>(
   () => profileMonthsSource(props.lineId, props.today), () => props.revision, () => props.active)
-const theme = useThemeVars()
+const theme = useChartPalette()
 const rows = computed(() => monthly.value?.rows ?? [])
 const option = computed(() => profileCuttingChartOption([...rows.value].reverse(), 'cut_length_m', 'month', theme.value))
 
-const columns: DataTableBaseColumn<ProfileCuttingBucket>[] = [
+const columns: ReportColumn<ProfileCuttingBucket>[] = [
   { key: 'c0', title: '生产月份', render: row => formatChineseMonth(row.period) },
   { key: 'c6', title: '完工零件（件）', align: 'right', render: row => row.activity.completed_parts },
   { key: 'c7', title: '零件切割（米）', align: 'right', render: row => row.activity.part_length_m?.toFixed(3) ?? '—' },

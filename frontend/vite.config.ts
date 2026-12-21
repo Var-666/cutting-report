@@ -1,11 +1,11 @@
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
-import UnoCSS from 'unocss/vite'
+import tailwindcss from '@tailwindcss/vite'
 import { fileURLToPath, URL } from 'node:url'
 import { compilerOptions } from './tsconfig.json'
 
 export default defineConfig({
-  plugins: [UnoCSS(), vue()],
+  plugins: [tailwindcss(), vue()],
   define: { BUILD_TIME: JSON.stringify(new Date().toISOString()) },
   resolve: {
     alias: Object.fromEntries(Object.entries(compilerOptions.paths).map(([key, [path]]) => [

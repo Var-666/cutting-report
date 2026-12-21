@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { X } from '@lucide/vue'
+import { Button } from '@/components/ui/button'
+import AppDialog from '@/components/common/AppDialog.vue'
 import { computed } from 'vue'
 import { formatChineseDateTime as time } from '../../utils/dateDisplay'
 import type { User } from '../../types/auth'
@@ -21,9 +24,9 @@ const batchTableColumns = [
 </script>
 
 <template>
-  <NModal :show="batchDialogOpen" :mask-closable="!batchConfirmation.saving" :close-on-esc="!batchConfirmation.saving" @update:show="visible => { if (!visible) emit('close') }">
-      <div class="confirmation-dialog batch-confirmation-dialog" role="dialog" aria-modal="true" aria-labelledby="batch-confirmation-dialog-title" tabindex="-1">
-        <header><div><h2 id="batch-confirmation-dialog-title">确认以下任务由我完成</h2></div><NButton attr-type="button" aria-label="关闭" :disabled="batchConfirmation.saving" @click="emit('close')">×</NButton></header>
+  <AppDialog label="批量确认" :model-value="batchDialogOpen" :dismiss-outside="!batchConfirmation.saving" :dismiss-escape="!batchConfirmation.saving" @update:model-value="visible => { if (!visible) emit('close') }">
+      <div class="confirmation-dialog batch-confirmation-dialog" aria-labelledby="batch-confirmation-dialog-title" tabindex="-1">
+        <header><div><h2 id="batch-confirmation-dialog-title">确认以下任务由我完成</h2></div><Button variant="ghost" size="icon-sm" type="button" aria-label="关闭" :disabled="batchConfirmation.saving" @click="emit('close')"><X /></Button></header>
         <p class="batch-confirmation-intro">请核对以下 {{ batchConfirmation.tasks.length }} 项任务。确认后，任务将登记到当前工人“{{ user.display_name }}”名下。</p>
         <div class="batch-confirmation-list">
           <AppReportTable :columns="batchTableColumns" :items="batchConfirmation.tasks" :row-key="row => row.task_id" :paginate="false">
@@ -35,7 +38,7 @@ const batchTableColumns = [
       </AppReportTable>
         </div>
         <p v-if="batchConfirmation.error" class="confirmation-dialog-error" role="alert">{{ batchConfirmation.error }}</p>
-        <footer><NButton attr-type="button" :disabled="batchConfirmation.saving" @click="emit('close')">返回检查</NButton><NButton class="primary" attr-type="button" :disabled="batchConfirmation.saving" @click="emit('submit')" type="primary" :loading="batchConfirmation.saving">{{ batchConfirmation.saving ? '确认中…' : `确认这 ${batchConfirmation.tasks.length} 项任务` }}</NButton></footer>
+        <footer><Button variant="outline" type="button" :disabled="batchConfirmation.saving" @click="emit('close')">返回检查</Button><Button type="button" :disabled="batchConfirmation.saving" @click="emit('submit')" :loading="batchConfirmation.saving">{{ batchConfirmation.saving ? '确认中…' : `确认这 ${batchConfirmation.tasks.length} 项任务` }}</Button></footer>
       </div>
-    </NModal>
+    </AppDialog>
 </template>

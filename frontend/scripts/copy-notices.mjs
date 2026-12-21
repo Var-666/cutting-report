@@ -13,8 +13,8 @@ const indirect = {
   zrender: dirname(echartsRequire.resolve('zrender/package.json')),
   tslib: dirname(echartsRequire.resolve('tslib')),
 }
-for (const name of [...Object.keys(dependencies), ...Object.keys(indirect), 'soybean-admin']) {
-  const source = indirect[name] || resolve(root, name === 'soybean-admin' ? 'src/vendor/soybean-admin' : `node_modules/${name}`)
+for (const name of [...Object.keys(dependencies), ...Object.keys(indirect), 'shadcn-vue']) {
+  const source = indirect[name] || resolve(root, name === 'shadcn-vue' ? 'src/components/ui' : `node_modules/${name}`)
   const notices = (await readdir(source)).filter((file) => /^(LICENSE|COPYING|NOTICE)/i.test(file))
   assert.ok(notices.length, `Missing third-party notice: ${name}`)
   const destination = resolve(root, 'dist/licenses', name)

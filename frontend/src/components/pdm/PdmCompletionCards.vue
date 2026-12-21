@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import { Skeleton } from '@/components/ui/skeleton'
 import { computed } from 'vue'
-import { NSkeleton } from 'naive-ui'
 import HomeKpiCard from '@/components/home/HomeKpiCard.vue'
 import type { PdmReportSummaries } from '../../api/generated/types.gen'
 import { pdmDocumentKinds } from '../../utils/pdmFilters'
@@ -29,7 +29,7 @@ const cards = computed(() => pdmDocumentKinds.map(kind => {
         <dl class="pdm-completion-cards__rates">
           <div v-for="rate in card.rates" :key="rate.label" class="pdm-completion-cards__rate" :class="`pdm-completion-cards__rate--${rate.tone}`">
             <dt>{{ rate.label }}</dt>
-            <dd><NSkeleton v-if="loading" height="30px" width="80%" :aria-label="`${card.label}${rate.label}正在加载`" role="status" /><span v-else :class="{ 'pdm-completion-cards__missing': rate.value === null }">{{ rate.value === null ? '—' : rate.value.toFixed(2) }}<small v-if="rate.value !== null">%</small></span></dd>
+            <dd><Skeleton style="width:80%;height:30px" v-if="loading" :aria-label="`${card.label}${rate.label}正在加载`" role="status" /><span v-else :class="{ 'pdm-completion-cards__missing': rate.value === null }">{{ rate.value === null ? '—' : rate.value.toFixed(2) }}<small v-if="rate.value !== null">%</small></span></dd>
           </div>
         </dl>
       </template>
@@ -39,9 +39,10 @@ const cards = computed(() => pdmDocumentKinds.map(kind => {
 
 <style scoped>
 .pdm-completion-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:var(--space-4)}
-.pdm-completion-cards :deep(.home-kpi--report){min-height:180px;padding:var(--space-6)}
-.pdm-completion-cards__choice{cursor:pointer}
-.pdm-completion-cards__choice.is-active{outline:var(--focus-ring-width) solid rgb(var(--primary-color));outline-offset:var(--focus-ring-offset)}
+.pdm-completion-cards :deep(.home-kpi--report){min-height:0;padding:var(--space-4);--kpi-icon-size:26px;box-shadow:var(--surface-shadow);border-color:var(--surface-edge)}
+.pdm-completion-cards__choice{cursor:pointer;transition:background-color 120ms,border-color 120ms}
+.pdm-completion-cards__choice:hover{background:var(--muted)}
+.pdm-completion-cards .pdm-completion-cards__choice.is-active{border-color:var(--ring);background:color-mix(in srgb,var(--ring) 6%,var(--card))}
 .pdm-completion-cards__choice:focus-visible{outline:var(--focus-ring-width) solid rgb(var(--primary-color));outline-offset:var(--focus-offset-wide)}
 .pdm-completion-cards__rates{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-4);margin:0}
 .pdm-completion-cards__rate dt{margin-bottom:var(--space-2);color:var(--text-color-2);font-size:var(--font-auxiliary)}

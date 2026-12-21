@@ -1,4 +1,4 @@
-import type { DataTableBaseColumn } from 'naive-ui'
+import type { ReportColumn } from '@/types/reportTable'
 import { formatChineseDate, formatChineseDateTime } from './dateDisplay'
 import type { WeldingJobRow, WeldingReport, WeldingMetrics } from '../types/welding'
 
@@ -29,7 +29,7 @@ export const weldingColumnLayout = {
   project_no: { width: 120, align: 'left' },
   project_name: { minWidth: 180, align: 'left' },
   start_time: { width: 184, align: 'left' },
-} satisfies Record<string, Pick<DataTableBaseColumn, 'width' | 'minWidth' | 'align'>>
+} satisfies Record<string, Pick<ReportColumn, 'width' | 'minWidth' | 'align'>>
 
 export function weldingDisplay(value: unknown, key = '', fractionDigits?: number) {
   if (value === null || value === undefined || value === '') return ['completed_part_count', 'arc_rate', 'waiting_time'].includes(key) ? '待核实' : '未记录'

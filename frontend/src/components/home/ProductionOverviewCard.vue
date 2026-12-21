@@ -1,10 +1,13 @@
 <script setup lang="ts">
+import { Card } from '@/components/ui/card'
+import { Button } from '@/components/ui/button'
+import FeedbackAlert from '@/components/common/FeedbackAlert.vue'
+import StatusBadge from '@/components/common/StatusBadge.vue'
 import type { OverviewRow } from '@/composables/useProductionOverview.ts'
 import { computed } from 'vue'
-import { NAlert, NButton, NTag } from 'naive-ui'
 import AppIcon from '@/components/common/AppIcon.vue'
 import HomeKpiCard from './HomeKpiCard.vue'
-import ReportPanelState from '@/components/reports/ReportPanelState.vue'
+import { Skeleton } from '@/components/ui/skeleton'
 import { productionLineIcon } from '@/utils/productionLines.ts'
 import { formatChineseDateTime } from '@/utils/dateDisplay.ts'
 
@@ -12,6 +15,8 @@ const props = defineProps<{ row: OverviewRow; switching?: boolean }>()
 defineEmits<{ enter: []; retry: [] }>()
 
 const result = computed(() => props.row.data?.preparing ? null : props.row.data)
+const pending = computed(() => props.row.line.enabled && !result.value && !props.row.error
+  && (props.row.loading || props.row.preparing || props.row.data?.preparing))
 const metricIcons = computed(() => ['tasks', 'ruler', props.row.line.type === 'profile_cutting' ? 'grid' : 'clock'])
 const status = computed(() => {
   const { row } = props
@@ -26,16 +31,16 @@ const status = computed(() => {
 </script>
 
 <template>
-  <article class="overview-card" :aria-label="row.line.name">
+  <Card class="overview-card min-w-0 gap-0 py-0" :aria-busy="row.loading || !!pending" role="article" :aria-label="row.line.name">
     <header class="overview-line">
       <span class="overview-line-icon">
-        <AppIcon :name="productionLineIcon(row.line.type)" :size="20" tone="current" />
+        <AppIcon :name="productionLineIcon(row.line.type)" :size="16" tone="current" />
       </span>
       <h4 class="overview-card-title">{{ row.line.name }}</h4>
-      <NButton class="overview-enter" size="small" quaternary
+      <Button size="sm" variant="ghost" class="overview-enter px-1"
         :disabled="switching" :aria-label="`进入产线：${row.line.name}`" @click="$emit('enter')">
         进入产线<AppIcon name="chevron-right" :size="14" tone="current" />
-      </NButton>
+      </Button>
     </header>
     <div class="overview-card-body">
       <div v-if="row.line.enabled && result" class="overview-metrics">
@@ -43,70 +48,78 @@ const status = computed(() => {
           :class="{ 'overview-output': index === 1 }" :title="metric.title" :value="metric.value"
           :unit="metric.unit" :precision="metric.precision" color="rgb(var(--overview-accent))"
           :icon="metricIcons[index]" trend-label="" />
+        <StatusBadge v-if="result.demo" class="overview-demo" severity="warning">演示数据</StatusBadge>
       </div>
       <p v-else-if="!row.line.enabled" class="overview-line-state" role="status">
-        <NTag size="small" :bordered="false">产线未启用</NTag>
+        <StatusBadge>{{ row.line.type === 'profile_cutting' ? '数据源未连接' : '产线未启用' }}</StatusBadge>
       </p>
-      <NAlert v-else-if="row.error" type="error" role="alert" title="生产数据读取失败">
-        <div class="overview-error"><span>当前无可用结果</span><NButton size="small" :aria-label="`重试读取：${row.line.name}`" @click="$emit('retry')">重试</NButton></div>
-      </NAlert>
-      <ReportPanelState v-else-if="row.loading || row.preparing || row.data?.preparing" class="overview-line-state" type="loading"
-        :title="row.preparing || row.data?.preparing ? '生产数据准备中…' : '正在读取本月生产数据…'" />
+      <FeedbackAlert v-else-if="row.error" severity="error" role="alert" title="生产数据读取失败">
+        <div class="overview-error"><span>当前无可用结果</span><Button size="sm" variant="outline" :aria-label="`重试读取：${row.line.name}`" @click="$emit('retry')">重试</Button></div>
+      </FeedbackAlert>
+      <div v-else-if="pending" class="overview-metrics" role="status">
+        <span class="sr-only">{{ row.preparing || row.data?.preparing ? '生产数据准备中…' : '正在读取本月生产数据…' }}</span>
+        <div v-for="i in 3" :key="i" class="home-kpi flex flex-col" :class="{ 'overview-output': i === 2 }" aria-hidden="true">
+          <Skeleton class="h-[18px] w-20" />
+          <Skeleton :class="i === 2 ? 'h-10 w-2/5' : 'h-[30px] w-1/2'" />
+        </div>
+      </div>
       <p v-else class="overview-line-state" role="status">尚未读取生产数据</p>
     </div>
     <footer v-if="row.line.enabled && result" class="overview-details" role="status">
       <span class="overview-as-of">数据截至 {{ formatChineseDateTime(result.dataAsOf, '未知', 'Asia/Shanghai') }}
         <template v-if="result.calculatedAt"> · 统计生成 {{ formatChineseDateTime(result.calculatedAt, '--', 'Asia/Shanghai') }}</template>
       </span>
-      <NTag v-if="result.demo" size="small" type="warning" :bordered="false">演示数据</NTag>
-      <NTag v-if="status" size="small" :type="status.type" :bordered="false">{{ status.text }}</NTag>
-      <NButton v-if="!row.loading && (row.error || result.refreshFailed)" size="tiny" :aria-label="`重试读取：${row.line.name}`" @click="$emit('retry')">重试</NButton>
+      <StatusBadge v-if="status" :severity="status.type">{{ status.text }}</StatusBadge>
+      <Button size="xs" variant="outline" v-if="!row.loading && (row.error || result.refreshFailed)" :aria-label="`重试读取：${row.line.name}`" @click="$emit('retry')">重试</Button>
     </footer>
-  </article>
+    <footer v-else-if="pending" class="overview-details" aria-hidden="true"><Skeleton class="h-5 w-2/3" /></footer>
+  </Card>
 </template>
 
 <style scoped>
+.overview-card { --font-home-kpi-value:26px; --font-kpi-value:20px; --overview-accent:var(--line-accent, var(--primary-color)); }
 .overview-card {
-  --overview-accent:var(--line-accent, var(--primary-color));
-  display:flex; flex-direction:column; min-width:0;
-  border:var(--border-width) solid var(--theme-border-color);
-  border-radius:var(--card-radius); background:rgb(var(--container-bg-color)); box-shadow:var(--theme-shadow);
+  position:relative;
+  transition:box-shadow 180ms ease, border-color 180ms ease;
 }
-.overview-card:focus-within { border-color:rgb(var(--overview-accent) / .55); }
+.overview-card:has(.overview-enter:is(:hover, :focus-visible)) {
+  border-color:rgb(var(--overview-accent) / .36);
+  box-shadow:var(--surface-raised);
+}
 .overview-line {
-  --overview-icon-size:36px;
+  --overview-icon-size:28px;
   display:grid; grid-template-columns:var(--overview-icon-size) minmax(0,1fr) auto;
-  align-items:center; gap:var(--space-2); min-height:68px; padding:var(--space-3) var(--space-4);
+  align-items:center; gap:var(--space-2); min-height:52px; padding:var(--space-3) var(--space-4);
 }
 .overview-line-icon {
   display:grid; place-items:center; width:var(--overview-icon-size); height:var(--overview-icon-size);
-  border-radius:var(--card-radius); background:rgb(var(--overview-accent) / .11); color:rgb(var(--overview-accent));
+  border-radius:var(--radius-md); background:rgb(var(--overview-accent) / .11); color:rgb(var(--overview-accent));
 }
-.overview-card-title { min-width:0; margin:0; overflow-wrap:anywhere; font-size:var(--font-section-title); font-weight:650; line-height:1.4; }
-.overview-enter { justify-self:end; background:rgb(var(--overview-accent) / .08); }
-.overview-enter .app-icon { margin-inline-start:var(--space-1); }
+.overview-card-title { min-width:0; margin:0; overflow-wrap:anywhere; font-size:var(--font-section-title); font-weight:600; line-height:1.4; }
+.overview-enter { justify-self:end; color:var(--text-color-2); font-size:var(--font-auxiliary); }
+.overview-enter::after { content:""; position:absolute; inset:0; border-radius:var(--report-panel-radius); }
+.overview-enter:is(:hover,:focus-visible) { color:rgb(var(--overview-accent)); background:transparent; }
+.overview-enter .app-icon { margin-inline-start:var(--space-1); transition:translate 160ms ease; }
+.overview-enter:is(:hover,:focus-visible) .app-icon { translate:2px 0; }
+.overview-card :deep(button:not(.overview-enter)) { position:relative; }
+
 .overview-card-body { flex:1; display:grid; align-content:start; gap:var(--space-3); min-width:0; padding:0 var(--space-4) var(--space-4); }
-.overview-metrics { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-3) 0; }
+.overview-demo { grid-area:1 / 1 / 2 / -1; align-self:start; justify-self:end; margin:var(--space-2); }
+.overview-metrics { display:grid; grid-template-columns:minmax(0, .92fr) minmax(0, 1.08fr); gap:var(--space-3) 0; }
 .overview-metrics :deep(.home-kpi) { min-height:0; padding:0 var(--space-2); gap:var(--space-1); }
 .overview-metrics :deep(.home-kpi:not(.overview-output)) { --font-home-kpi-value:var(--font-kpi-value); justify-content:start; }
-.overview-metrics :deep(.home-kpi:last-child) { padding-inline-start:var(--space-3); border-inline-start:var(--border-width) solid var(--theme-divider-color); }
+.overview-metrics :deep(.home-kpi:nth-child(3)) { padding-inline:var(--space-3) 0; border-inline-start:var(--border-width) solid var(--theme-divider-color); }
 .overview-metrics :deep(.overview-output) {
-  position:relative; isolation:isolate; grid-area:1 / 1 / 2 / -1; padding:var(--space-3);
-  border:var(--border-width) solid rgb(var(--overview-accent) / .12); border-radius:var(--card-radius);
-  background:linear-gradient(100deg, rgb(var(--overview-accent) / .1), rgb(var(--overview-accent) / .035));
+  grid-area:1 / 1 / 2 / -1; padding:var(--space-3);
+  border-radius:var(--radius-lg);
+  background:linear-gradient(110deg,rgb(var(--overview-accent) / .11),rgb(var(--overview-accent) / .04));
 }
-.overview-metrics :deep(.overview-output)::before {
-  content:""; position:absolute; z-index:-1; inset:0 0 0 60%; pointer-events:none;
-  border-radius:inherit;
-  background:repeating-linear-gradient(135deg, transparent 0 9px, rgb(var(--overview-accent) / .16) 9px 10px);
-  mask-image:linear-gradient(90deg, transparent, black);
-}
-.overview-metrics :deep(.n-statistic-value) { display:flex; align-items:baseline; flex-wrap:wrap; line-height:1.24; }
-.overview-metrics :deep(.n-statistic-value__content) { min-width:0; overflow-wrap:anywhere; }
+.overview-metrics :deep(.home-kpi__title) { gap:var(--space-1); }
+.overview-metrics :deep(.home-kpi:not(.overview-output) .home-kpi__icon) { filter:saturate(.45); }
 .overview-metrics :deep(.home-kpi__trend) { display:none; }
 .overview-line-state { margin:0; padding:0; }
-.overview-details { gap:var(--space-1); padding:var(--space-2) var(--space-4); border-top:var(--border-width) solid var(--theme-divider-color); }
+.overview-details { min-height:39px; gap:var(--space-1); padding:var(--space-2) var(--space-4); border-top:var(--border-width) solid var(--surface-edge); }
 .overview-details,.overview-error { display:flex; align-items:center; flex-wrap:wrap; }
-.overview-as-of { color:var(--text-color-2); font-size:var(--font-auxiliary); font-variant-numeric:tabular-nums; }
+.overview-as-of { color:var(--text-color-3); font-size:var(--font-auxiliary); font-variant-numeric:tabular-nums; }
 .overview-error { justify-content:space-between; gap:var(--space-2); overflow-wrap:anywhere; }
 </style>

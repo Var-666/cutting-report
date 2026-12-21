@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import { Button } from '@/components/ui/button'
 import { RouterLink } from 'vue-router'
-import { NButton, NText } from 'naive-ui'
 import AppIcon from '@/components/common/AppIcon.vue'
 
 defineProps({
@@ -13,12 +13,12 @@ defineProps({
 </script>
 
 <template>
-  <header class="flex-y-center justify-between gap-inset">
-    <h2 :id="headingId" class="m-0 min-w-0 flex-y-center gap-field text-[length:var(--font-section-title)] font-medium">
-      <AppIcon :name="icon" :size="18" tone="current" class="text-primary" /><NText>{{ title }}</NText>
+  <header class="flex items-center justify-between gap-3">
+    <h2 :id="headingId" class="m-0 min-w-0 flex items-center gap-2 text-[length:var(--font-section-title)] font-medium">
+      <AppIcon :name="icon" :size="18" tone="current" class="text-primary" /><span>{{ title }}</span>
     </h2>
     <RouterLink v-if="to" v-slot="{ href, navigate }" :to="to" custom>
-      <NButton text type="primary" tag="a" :href="href" class="shrink-0 transition-all-300" @click="navigate">{{ action }}<AppIcon name="chevron-right" :size="14" tone="current" /></NButton>
+      <Button variant="link" as="a" :href="href" class="shrink-0 transition-colors" @click="navigate">{{ action }}<AppIcon name="chevron-right" :size="14" tone="current" /></Button>
     </RouterLink>
   </header>
 </template>

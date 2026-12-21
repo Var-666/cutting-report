@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import { Button } from '@/components/ui/button'
+import { ArrowDownLeft, ArrowUpRight, Layers, Activity, ChartNoAxesCombined } from '@lucide/vue'
+import { Card } from '@/components/ui/card'
+import FeedbackAlert from '@/components/common/FeedbackAlert.vue'
 import { useResizeObserver } from '@vueuse/core'
 import { hashKey, useQuery } from '@tanstack/vue-query'
 import { reportAsyncError } from '../api/browserObservations'
@@ -8,7 +12,6 @@ import type { EChartsType as ECharts } from 'echarts/core'
 import type { EChartsOption } from 'echarts'
 import type { UsageReport } from '../types/usage'
 
-import { NAlert, NButton, NCard, NStatistic } from 'naive-ui'
 import { computed, watch, onBeforeUnmount, shallowRef, reactive, ref } from 'vue'
 import { BarChart, LineChart } from 'echarts/charts'
 import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
@@ -29,6 +32,8 @@ use([BarChart, LineChart, GridComponent, LegendComponent, TooltipComponent, Canv
 const today = reportToday()
 const draft = reactive({ startDate: `${today.slice(0, 7)}-01`, endDate: today, scene: '', granularity: 'day' })
 const applied = ref({ ...draft })
+const filtersDirty = computed(() => draft.startDate !== applied.value.startDate || draft.endDate !== applied.value.endDate
+  || draft.scene !== applied.value.scene || draft.granularity !== applied.value.granularity)
 const report = shallowRef<UsageReport>()
 const validation = ref('')
 const { data, isFetching: loading, error: failure, refetch } = useQuery({
@@ -66,16 +71,18 @@ function sceneName(value: string) {
   return scenes[value] || '其他调用'
 }
 
-function preset(value: string) {
-  draft.endDate = today
-  if (value === 'month') draft.startDate = `${today.slice(0, 7)}-01`
-  if (value === 'year') draft.startDate = `${today.slice(0, 4)}-01-01`
-  if (value === 'twelve') { draft.startDate = recentTwelveMonthStart(today); draft.granularity = 'month' }
-  if (value === 'previous') {
-    const last = offsetReportDate(`${today.slice(0, 7)}-01`, -1)
-    draft.startDate = `${last.slice(0, 7)}-01`
-    draft.endDate = last
-  }
+const previousEnd = offsetReportDate(draft.startDate, -1)
+const presets = [
+  { label: '本月', start: draft.startDate, end: today },
+  { label: '上月', start: `${previousEnd.slice(0, 7)}-01`, end: previousEnd },
+  { label: '今年', start: `${today.slice(0, 4)}-01-01`, end: today },
+  { label: '近 12 个月', start: recentTwelveMonthStart(today), end: today, monthly: true },
+]
+function preset(range: typeof presets[number]) {
+  draft.startDate = range.start
+  draft.endDate = range.end
+  if (range.monthly) draft.granularity = 'month'
+  validation.value = ''
 }
 
 function drawChart() {
@@ -86,7 +93,7 @@ function drawChart() {
   chart.setOption<EChartsOption>({
     animation: false,
     backgroundColor: 'transparent',
-    color: [chartTheme.colors.value.primary, chartTheme.colors.value.secondary, chartTheme.colors.value.accent],
+    color: [chartTheme.vars.value.infoColor, chartTheme.vars.value.lengthColor, chartTheme.vars.value.durationColor],
     textStyle: { fontFamily: chartTheme.vars.value.fontFamily, color: chartTheme.vars.value.textColor2 },
     tooltip: { trigger: 'axis', renderMode: 'richText', confine: true, backgroundColor: chartTheme.vars.value.popoverColor, borderColor: chartTheme.vars.value.borderColor, textStyle: { color: chartTheme.vars.value.textColor1 } },
     legend: { top: 8, data: ['总 token', '输入 token', '输出 token'] },
@@ -147,37 +154,63 @@ const breakdownTableColumns = [
 
 <template>
   <div class="model-usage-page management-page" :aria-busy="loading">
-    <ManagementPageHero title="模型用量" />
+    <ManagementPageHero title="模型用量" :icon="ChartNoAxesCombined" />
 
     <ModelConfiguration />
 
-    <NCard class="usage-filter-panel" :bordered="false" aria-label="用量查询条件">
+    <Card class="gap-3 p-4" aria-label="用量查询条件">
       <form class="usage-filters" @submit.prevent="query">
         <label><span>开始日期</span><AppDatePicker v-model="draft.startDate" aria-label="开始日期" required /></label>
         <label><span>结束日期</span><AppDatePicker v-model="draft.endDate" aria-label="结束日期" required /></label>
         <label><span>业务场景</span><AppSelect v-model="draft.scene" aria-label="业务场景"><option value="">全部场景</option><option v-for="(label, value) in scenes" :key="value" :value="value">{{ label }}</option></AppSelect></label>
-        <NButton attr-type="submit" type="primary" :loading="loading" :disabled="loading">{{ loading ? '正在查询…' : '查询用量' }}</NButton>
+        <Button type="submit" :loading="loading" :disabled="loading">{{ filtersDirty ? '应用筛选' : '查询用量' }}</Button>
       </form>
-      <div class="usage-presets" role="group" aria-label="快捷区间"><NButton @click="preset('month')">本月</NButton><NButton @click="preset('previous')">上月</NButton><NButton @click="preset('year')">今年</NButton><NButton @click="preset('twelve')">近 12 个月</NButton></div>
-    </NCard>
+      <div class="usage-presets" role="group" aria-label="快捷区间">
+        <Button v-for="range in presets" :key="range.label" variant="ghost" size="xs"
+          class="aria-pressed:bg-secondary aria-pressed:text-secondary-foreground"
+          :aria-pressed="draft.startDate === range.start && draft.endDate === range.end"
+          @click="preset(range)">{{ range.label }}</Button>
+        <span v-if="filtersDirty && report" class="ml-auto text-xs text-amber-700 dark:text-amber-300" role="status">筛选尚未应用</span>
+      </div>
+    </Card>
 
-    <NAlert v-if="error" type="error" class="usage-message error" role="alert">{{ error }}<span v-if="report">，以下保留上次成功查询的数据。</span><NButton :disabled="loading" @click="load()">重试</NButton></NAlert>
+    <FeedbackAlert v-if="error" severity="error" class="usage-message error" role="alert">{{ error }}<span v-if="report">，以下保留上次成功查询的数据。</span><Button variant="outline" :disabled="loading" @click="load()">重试</Button></FeedbackAlert>
     <p v-if="loading" class="usage-message" role="status">{{ report ? '正在更新用量，暂保留已显示的数据…' : '正在读取模型用量…' }}</p>
 
     <template v-if="report && summary">
       <div class="usage-range"><strong>{{ formatChineseDate(report.start_date) }} 至 {{ formatChineseDate(report.end_date) }}</strong><span>{{ report.scene ? sceneName(report.scene) : '全部场景' }} · {{ report.timezone }}</span>
-        <details class="usage-method"><summary>统计口径</summary><p>按请求开始时间归属日期，使用供应商实际返回的用量。缓存命中不新增调用，缺失用量不估算。</p></details>
+        <details class="usage-method"><summary class="cursor-pointer text-xs text-muted-foreground hover:text-foreground">统计口径</summary><p>按请求开始时间归属日期，使用供应商实际返回的用量。缓存命中不新增调用，缺失用量不估算。</p></details>
       </div>
-      <section class="usage-kpis" aria-label="区间用量概览">
-        <NCard class="usage-total" :bordered="false"><NStatistic label="已记录总 token" :value="number(summary.total_tokens)" /><small>{{ number(summary.metered_count) }} / {{ number(summary.call_count) }} 次请求返回总用量</small></NCard>
-        <NCard :bordered="false"><NStatistic label="输入 token" :value="number(summary.input_tokens)" /><small>{{ number(summary.input_metered_count) }} 次返回输入分项</small></NCard>
-        <NCard :bordered="false"><NStatistic label="输出 token" :value="number(summary.output_tokens)" /><small>{{ number(summary.output_metered_count) }} 次返回输出分项</small></NCard>
-        <NCard :bordered="false"><NStatistic label="实际请求次数" :value="number(summary.call_count)" /><small>{{ number(summary.failed_count) }} 次请求失败 · 平均 {{ seconds(summary.average_duration_ms) }}</small></NCard>
+      <section class="report-kpi-grid usage-kpis" aria-label="区间用量概览">
+        <article class="report-kpi-card">
+          <span class="report-kpi-card__icon"><Layers aria-hidden="true" /></span>
+          <span class="report-kpi-card__label">已记录总 token</span>
+          <p><strong>{{ number(summary.total_tokens) }}</strong></p>
+          <small>{{ number(summary.metered_count) }} / {{ number(summary.call_count) }} 次请求返回总用量</small>
+        </article>
+        <article class="report-kpi-card kpi-teal">
+          <span class="report-kpi-card__icon"><ArrowDownLeft aria-hidden="true" /></span>
+          <span class="report-kpi-card__label">输入 token</span>
+          <p><strong>{{ number(summary.input_tokens) }}</strong></p>
+          <small>{{ number(summary.input_metered_count) }} 次返回输入分项</small>
+        </article>
+        <article class="report-kpi-card kpi-duration">
+          <span class="report-kpi-card__icon"><ArrowUpRight aria-hidden="true" /></span>
+          <span class="report-kpi-card__label">输出 token</span>
+          <p><strong>{{ number(summary.output_tokens) }}</strong></p>
+          <small>{{ number(summary.output_metered_count) }} 次返回输出分项</small>
+        </article>
+        <article class="report-kpi-card kpi-amber">
+          <span class="report-kpi-card__icon"><Activity aria-hidden="true" /></span>
+          <span class="report-kpi-card__label">实际请求次数</span>
+          <p><strong>{{ number(summary.call_count) }}</strong></p>
+          <small>{{ number(summary.failed_count) }} 次请求失败 · 平均耗时 {{ seconds(summary.average_duration_ms) }}</small>
+        </article>
       </section>
-      <NAlert v-if="missingCount" type="warning" class="usage-message warning" role="status">{{ number(missingCount) }} 次请求未返回总 token，用量合计可能不完整；“—”表示未返回，不代表零。</NAlert>
+      <FeedbackAlert v-if="missingCount" severity="warning" class="usage-message warning" role="status">{{ number(missingCount) }} 次请求未返回总 token，用量合计可能不完整；“—”表示未返回，不代表零。</FeedbackAlert>
 
-      <NCard :bordered="false" aria-label="用量趋势与周期汇总">
-        <header class="usage-panel-title"><div><h2>消耗趋势与周期汇总</h2></div><div class="usage-tabs" aria-label="统计粒度"><NButton :aria-pressed="report.granularity === 'day'" :class="{ active: report.granularity === 'day' }" :disabled="loading" @click="changeGranularity('day')">每日</NButton><NButton :aria-pressed="report.granularity === 'month'" :class="{ active: report.granularity === 'month' }" :disabled="loading" @click="changeGranularity('month')">每月</NButton></div></header>
+      <Card class="gap-3 p-4" aria-label="用量趋势与周期汇总">
+        <header class="usage-panel-title"><h2>消耗趋势与周期汇总</h2><div class="usage-tabs" role="group" aria-label="统计粒度"><Button size="xs" variant="ghost" :aria-pressed="report.granularity === 'day'" :disabled="loading" @click="changeGranularity('day')">每日</Button><Button size="xs" variant="ghost" :aria-pressed="report.granularity === 'month'" :disabled="loading" @click="changeGranularity('month')">每月</Button></div></header>
         <div v-show="series.length" ref="chartElement" class="usage-chart" role="img" aria-label="总 token、输入 token 和输出 token 趋势，完整数值见下方周期汇总表"></div>
         <p v-if="!series.length" class="usage-empty" role="status">当前区间暂无用量记录。</p>
         <div v-if="series.length" class="history-wrap usage-periods">
@@ -191,9 +224,9 @@ const breakdownTableColumns = [
             <template #c6="{ row }">{{ number(row.failed_count) }}</template>
           </AppReportTable>
         </div>
-      </NCard>
+      </Card>
 
-      <NCard :bordered="false" aria-label="业务场景与模型消耗">
+      <Card class="gap-3 p-4" aria-label="业务场景与模型消耗">
         <header class="usage-panel-title"><div><h2>场景与模型分布</h2></div></header>
         <div class="history-wrap">
           <AppReportTable :columns="breakdownTableColumns" :items="report.breakdown" :row-key="row => JSON.stringify([row.scene, row.model])" :paginate="false" :loading="loading" aria-label="业务场景与模型用量明细">
@@ -207,14 +240,14 @@ const breakdownTableColumns = [
             <template #empty>暂无场景用量</template>
           </AppReportTable>
         </div>
-      </NCard>
+      </Card>
 
     </template>
   </div>
 </template>
 
 <style scoped>
-.model-usage-page{display:grid;gap:var(--space-4);min-width:0}.usage-filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto;align-items:end;gap:var(--space-4)}.usage-filters label{display:block;min-width:0}.usage-filters label>span{display:block;margin-bottom:var(--form-label-gap);color:var(--text-color-3);font-size:var(--font-body)}.usage-presets{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);margin-top:var(--space-4);font-size:var(--font-control);color:var(--text-color-3)}.usage-range{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-2) var(--space-5);font-size:var(--font-body)}.usage-range span,.usage-kpis small{color:var(--text-color-3);font-size:var(--font-auxiliary);line-height:1.7}.usage-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--space-4)}.usage-kpis>.n-card{min-width:0}.usage-kpis small{display:block;margin-top:var(--space-2)}.usage-kpis :deep(.n-statistic-value){overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.usage-message{margin:0}.usage-message .n-button{margin-left:var(--space-3)}.usage-tabs{display:flex;gap:var(--gap-compact)}.usage-tabs .active{color:rgb(var(--primary-color))}.usage-chart{height:280px;margin-top:var(--space-3)}.usage-empty{padding:var(--space-5);text-align:center;color:var(--text-color-3)}.usage-panel-title{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-3);margin-bottom:var(--space-3)}.usage-panel-title h2{margin:0;font-size:var(--font-section-title);font-weight:600}
+.model-usage-page{display:grid;gap:var(--space-4);min-width:0}.usage-filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto;align-items:end;gap:var(--space-4)}.usage-filters label{display:block;min-width:0}.usage-filters label>span{display:block;margin-bottom:var(--form-label-gap);color:var(--text-color-3);font-size:var(--font-auxiliary)}.usage-presets{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-1);font-size:var(--font-auxiliary);color:var(--text-color-3)}.usage-range{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-2) var(--space-5);font-size:var(--font-body)}.usage-range span,.usage-kpis small{color:var(--text-color-3);font-size:var(--font-auxiliary);line-height:1.7}.usage-kpis small{grid-column:1/-1}.usage-kpis .report-kpi-card{row-gap:var(--space-1)}.usage-kpis :deep(strong){overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.usage-message{margin:0}.usage-message [data-slot="button"]{margin-left:var(--space-3)}.usage-tabs{display:flex;gap:var(--space-half);padding:var(--space-half);background:var(--muted);border-radius:var(--radius-lg)}.usage-tabs [aria-pressed="true"]{background:var(--card);box-shadow:var(--shadow-xs)}.usage-chart{height:240px}.usage-empty{padding:var(--space-5);text-align:center;color:var(--text-color-3)}.usage-panel-title{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-3)}.usage-panel-title h2{margin:0;font-size:var(--font-section-title);font-weight:600}
 @media(max-width:1100px){.usage-kpis,.usage-filters{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:560px){.usage-filters{grid-template-columns:1fr}.usage-kpis{gap:var(--space-3)}.usage-chart{height:var(--chart-height)}.usage-range{align-items:flex-start;flex-direction:column}.usage-kpis :deep(.n-card__content){padding:var(--space-3)}.usage-kpis :deep(.n-statistic-value__content){font-size:22px}}
+@media(max-width:560px){.usage-filters{grid-template-columns:1fr}.usage-kpis{gap:var(--space-3)}.usage-chart{height:var(--chart-height)}.usage-range{align-items:flex-start;flex-direction:column}.usage-kpis :deep([data-slot="card-content"]){padding:var(--space-3)}.usage-kpis :deep(strong){font-size:22px}}
 </style>

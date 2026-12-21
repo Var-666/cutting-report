@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { RouterView, useRoute } from 'vue-router'
 
-defineProps<{ ready: boolean; deviceId: string; devicePage: boolean; transitionName: string }>()
+defineProps<{ ready: boolean; deviceId: string; devicePage: boolean }>()
 const route = useRoute()
 const isReport = computed(() => route.matched[1]?.path === '/admin/reports'
   || route.name === 'profile-cutting-report' || route.name === 'welding-report')
@@ -14,9 +14,7 @@ const isReport = computed(() => route.matched[1]?.path === '/admin/reports'
       <KeepAlive :key="deviceId" :max="1">
         <component v-if="isReport" :is="Component" />
       </KeepAlive>
-      <Transition :name="isReport ? '' : transitionName" mode="out-in">
-        <div v-if="!isReport" :key="`${route.matched[1]?.path}:${devicePage ? deviceId : ''}`" class="min-w-0"><component :is="Component" /></div>
-      </Transition>
+      <div v-if="!isReport" :key="`${route.matched[1]?.path}:${devicePage ? deviceId : ''}`" class="min-w-0"><component :is="Component" /></div>
     </div>
   </RouterView>
 </template>

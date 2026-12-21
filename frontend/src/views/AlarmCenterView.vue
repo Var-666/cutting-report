@@ -1,5 +1,11 @@
 <script setup lang="ts">
-import { NPopconfirm, NSwitch, NTag } from 'naive-ui'
+import ManagementPageHero from '@/components/common/ManagementPageHero.vue'
+import { ArrowDown, Bell, LoaderCircle, RefreshCw } from '@lucide/vue'
+import { Button } from '@/components/ui/button'
+import { Switch } from '@/components/ui/switch'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import StatusBadge from '@/components/common/StatusBadge.vue'
+import ConfirmDelete from '@/components/common/ConfirmDelete.vue'
 import AppReportTable from '@/components/common/AppReportTable.vue'
 import type { AlarmIncident, AlarmIncidentSummary, AlarmReport } from '../types/alarms'
 
@@ -50,9 +56,10 @@ const { data, isFetching: reading, error: failure, refetch: loadData } = useQuer
 const loading = computed(() => reading.value || deletingReport.value || configLoading.value)
 const error = computed(() => failure.value?.message)
 const shown = shallowRef(data.value)
+const changingFilter = ref(false)
 const monitors = computed(() => shown.value?.monitors ?? [])
 const failedMachines = computed(() => monitors.value.filter(m => !m.status).map(m => formatDeviceDisplay(m.name)))
-const incidents = computed(() => shown.value?.incidents.items ?? [])
+const incidents = computed(() => changingFilter.value ? [] : shown.value?.incidents.items ?? [])
 const reportItems = computed(() => shown.value?.reports.items ?? [])
 const incidentPage = computed(() => shown.value?.incidents.page ?? 1)
 const reportPage = computed(() => shown.value?.reports.page ?? 1)
@@ -68,11 +75,12 @@ onUnmounted(() => {
   queryClient.removeQueries({ queryKey: configKey, type: 'inactive' })
 })
 watch([activeSeverity, onlyOpen], () => {
-  shown.value = undefined
+  changingFilter.value = true
   requestedIncident.value = 1
 }, { flush: 'sync' })
 watch(data, value => {
   if (!value) return
+  changingFilter.value = false
   shown.value = value
   currentTime.value = new Date()
 }, { immediate: true })
@@ -163,6 +171,15 @@ function selectSeverity(value: string) {
   activeSeverity.value = value
 }
 
+function resetFilters() {
+  activeSeverity.value = 'all'
+  onlyOpen.value = false
+}
+
+function incidentTime(value: string | null | undefined) {
+  return formatChineseDateTime(value).replace('年', '-').replace('月', '-').replace('日', '')
+}
+
 function toggleOpenFilter() {
   if (loading.value) return
   onlyOpen.value = !onlyOpen.value
@@ -205,7 +222,7 @@ const incidentTableColumns = [
   { key: 'c6', title: "当前状态", width: 88, align: 'center' },
   { key: 'c7', title: "可能原因", minWidth: 200, align: 'left' },
   { key: 'c8', title: "处理状态", width: 96, align: 'center' },
-  { key: 'c9', title: "操作", width: 104, align: 'center', fixed: 'right', ellipsis: false }
+  { key: 'c9', title: "操作", width: 104, align: 'center', fixed: 'right' }
 ] as const
 
 const reportTableColumns = [
@@ -215,54 +232,63 @@ const reportTableColumns = [
   { key: 'c2', title: "生成时间", width: 184, align: 'left' },
   { key: 'c3', title: "文件大小", width: 104, align: 'right' },
   { key: 'c4', title: "状态", width: 104, align: 'center' },
-  { key: 'c5', title: "操作", width: 180, align: 'center', fixed: 'right', ellipsis: false }
+  { key: 'c5', title: "操作", width: 180, align: 'center', fixed: 'right' }
 ] as const
 </script>
 
 <template>
   <div class="alarm-page">
-    <section class="page-hero report-hero alarm-hero">
-      <div class="alarm-hero__copy">
-        <h1>智能告警中心</h1>
-        <NButton text type="primary" @click="reportSection?.focus()">查看实体告警报告</NButton>
-      </div>
+    <ManagementPageHero title="智能告警中心" :icon="Bell">
+      <template #actions>
+        <Button variant="outline" size="sm" @click="reportSection?.focus()"><ArrowDown />查看实体告警报告</Button>
+        <Button size="sm" :loading="loading" @click="loadData()">
+          <RefreshCw v-if="!loading" />{{ loading ? '刷新中' : '刷新数据' }}
+        </Button>
+      </template>
+    </ManagementPageHero>
+    <section aria-label="设备监控状态">
       <div v-if="!monitors.length && !error" role="status">正在读取监控状态</div>
       <div v-else-if="monitors.length" class="alarm-monitors">
-        <div v-for="{ device_id, name, status } in monitors" :key="device_id" class="monitor-card" :class="{ ready: status?.enabled && status.worker_running }">
-          <div class="monitor-card__head">
-            <span class="monitor-pulse"><AppIcon :name="status?.enabled && status.worker_running ? 'check' : 'alert'" size="17" /></span>
-            <p><small>{{ formatDeviceDisplay(name) }}</small><strong role="status">{{ !status ? '状态未知' : status.enabled ? (status.worker_running ? '运行中' : '等待启动') : '未启用' }}</strong></p>
-          </div>
+        <article v-for="{ device_id, name, status } in monitors" :key="device_id" class="monitor-card panel">
+          <header class="flex items-center gap-2">
+            <AppIcon name="laser-cutter" :size="17" class="text-primary" />
+            <h2 class="min-w-0 flex-1 text-sm font-semibold">{{ formatDeviceDisplay(name) }}</h2>
+            <StatusBadge role="status" :severity="!status ? 'error' : !status.enabled ? 'default' : status.worker_running ? 'success' : 'warning'">
+              {{ !status ? '状态未知' : status.enabled ? (status.worker_running ? '运行中' : '等待启动') : '未启用' }}
+            </StatusBadge>
+          </header>
           <dl v-if="status">
             <div><dt>统计起点</dt><dd>{{ formatChineseDateTime(status.monitor_start_at) }}</dd></div>
             <div><dt>最近检测</dt><dd>{{ formatChineseDateTime(status.last_success_at) }}</dd></div>
             <div><dt title="ALARM_INFO_ID">同步游标</dt><dd>{{ status.last_alarm_id }}</dd></div>
           </dl>
           <p v-else>监控数据读取失败</p>
-        </div>
+        </article>
       </div>
     </section>
 
-    <div v-if="error" class="global-error" role="alert"><strong>告警数据读取失败</strong><span>{{ error }}{{ monitors.length ? '；当前显示上次成功读取的数据。' : '；当前告警状态未知。' }}</span><NButton @click="loadData()">重试</NButton></div>
-    <div v-else-if="failedMachines.length" class="alarm-notice" role="alert">{{ failedMachines.join('、') }} 读取失败，以下统计和列表仅包含读取成功的设备。<NButton @click="loadData()">重试</NButton></div>
-    <div v-if="monitors.some(m => m.status && !m.status.enabled)" class="alarm-notice"><AppIcon name="alert" size="18" />部分设备监控未启用，请检查部署配置。</div>
+    <div v-if="error" class="global-error" role="alert"><strong>告警数据读取失败</strong><span>{{ error }}{{ monitors.length ? '；当前显示上次成功读取的数据。' : '；当前告警状态未知。' }}</span><Button variant="outline" @click="loadData()">重试</Button></div>
+    <div v-else-if="failedMachines.length" class="alarm-notice" role="alert">{{ failedMachines.join('、') }} 读取失败，以下统计和列表仅包含读取成功的设备。<Button variant="outline" @click="loadData()">重试</Button></div>
+    <div v-if="monitors.some(m => m.status && !m.status.enabled)" class="alarm-notice">
+      <AppIcon name="alert" size="16" />{{ monitors.every(m => m.status && !m.status.enabled) ? '全部设备' : '部分设备' }}监控未启用，请检查部署配置。
+    </div>
 
-    <section v-if="monitors.length" class="leadership-kpis alarm-kpis" aria-label="告警监控概况">
-      <article class="alarm-kpi">
-        <span class="alarm-kpi__icon"><AppIcon name="factory" size="22" tone="muted" /></span>
-        <div><span>监控设备</span><p><strong>{{ monitors.length - failedMachines.length }}</strong> 台</p></div>
+    <section v-if="monitors.length" class="report-kpi-grid alarm-kpis" aria-label="告警监控概况">
+      <article class="report-kpi-card">
+        <span class="report-kpi-card__icon"><AppIcon name="factory" size="18" /></span>
+        <div><span class="report-kpi-card__label">监控设备</span><p><strong>{{ monitors.length - failedMachines.length }}</strong> 台</p></div>
       </article>
-      <article class="alarm-kpi" :class="{ 'kpi-red': openCount > 0 }">
-        <span class="alarm-kpi__icon"><AppIcon name="alert" size="22" /></span>
-        <div><span>未解除告警</span><p><strong>{{ openCount }}</strong> 项</p></div>
+      <article class="report-kpi-card" :class="{ 'kpi-red': openCount > 0 }">
+        <span class="report-kpi-card__icon"><AppIcon name="alert" size="18" /></span>
+        <div><span class="report-kpi-card__label">未解除告警</span><p><strong>{{ openCount }}</strong> 项</p></div>
       </article>
-      <article class="alarm-kpi">
-        <span class="alarm-kpi__icon"><AppIcon name="database" size="22" tone="muted" /></span>
-        <div><span>告警总数</span><p><strong>{{ incidentSummary.all_total }}</strong> 项</p></div>
+      <article class="report-kpi-card">
+        <span class="report-kpi-card__icon" style="--kpi-color:rgb(var(--duration-color))"><AppIcon name="database" size="18" /></span>
+        <div><span class="report-kpi-card__label">告警总数</span><p><strong>{{ incidentSummary.all_total }}</strong> 项</p></div>
       </article>
-      <article class="alarm-kpi">
-        <span class="alarm-kpi__icon"><AppIcon name="file" size="22" tone="muted" /></span>
-        <div><span>已生成报告</span><p><strong>{{ completedCount }}</strong> 份</p></div>
+      <article class="report-kpi-card kpi-complete">
+        <span class="report-kpi-card__icon"><AppIcon name="file" size="18" /></span>
+        <div><span class="report-kpi-card__label">已生成报告</span><p><strong>{{ completedCount }}</strong> 份</p></div>
       </article>
     </section>
 
@@ -270,32 +296,31 @@ const reportTableColumns = [
       <section class="panel alarm-list">
         <div class="alarm-section-head">
           <div class="alarm-section-title"><span class="section-icon danger"><AppIcon name="bell" size="18" /></span><h2>告警事件</h2></div>
-          <NRadioGroup class="alarm-tabs" name="alarm-severity" :value="activeSeverity" :disabled="loading" role="radiogroup" aria-label="按告警级别筛选" @update:value="selectSeverity($event as string)">
-            <NRadioButton v-for="tab in severityTabs" :key="tab.value" :value="tab.value">{{ tab.label }}（{{ tab.count }}）</NRadioButton>
-          </NRadioGroup>
-          <NButton class="alarm-status-filter" :class="{ active: onlyOpen }" attr-type="button" :aria-pressed="onlyOpen" :disabled="loading" @click="toggleOpenFilter"><AppIcon name="alert" size="14" />当前异常（{{ openCount }}）</NButton>
-          <NButton class="alarm-refresh-button" attr-type="button" :disabled="loading" :aria-busy="loading" @click="loadData()" :loading="loading">
-            <AppIcon v-if="!loading" name="activity" size="15" />{{ loading ? '刷新中' : '刷新数据' }}
-          </NButton>
+          <Tabs class="alarm-tabs" :model-value="activeSeverity" @update:model-value="selectSeverity($event as string)" :inert="loading"><TabsList aria-label="按告警级别筛选">
+            <TabsTrigger v-for="tab in severityTabs" :key="tab.value" :value="tab.value">{{ tab.label }}（{{ tab.count }}）</TabsTrigger>
+          </TabsList></Tabs>
+          <Button variant="outline" size="sm" class="alarm-status-filter" type="button" :aria-pressed="onlyOpen" :disabled="loading" @click="toggleOpenFilter"><AppIcon name="alert" size="14" />当前异常（{{ openCount }}）</Button>
+          <Button size="sm" variant="ghost" class="text-primary disabled:text-muted-foreground"
+            :disabled="loading || (!onlyOpen && activeSeverity === 'all')" @click="resetFilters">清除筛选</Button>
         </div>
         <div v-if="loading && !incidents.length" class="alarm-empty-state" role="status">
-          <span class="spinner dark" aria-hidden="true"></span><strong>正在读取告警事件</strong>
+          <LoaderCircle class="size-4 animate-spin" aria-hidden="true" /><strong>正在读取告警事件</strong>
         </div>
         <div v-else-if="error && !incidents.length" class="alarm-empty-state" role="status"><strong>告警事件读取失败</strong><span>当前告警状态未知，请重试读取。</span></div>
         <div v-else-if="!filteredIncidents.length" class="alarm-empty-state" role="status">
-          <span class="empty-icon"><AppIcon name="check" size="24" /></span><strong>当前筛选下暂无告警</strong><span>{{ onlyOpen ? '当前没有状态异常的告警。' : activeSeverity === 'all' ? '暂无告警记录。' : '当前级别暂无告警。' }}监控服务状态见页头。</span>
+          <span class="empty-icon"><AppIcon name="check" size="24" /></span><strong>当前筛选下暂无告警</strong><span>{{ onlyOpen || activeSeverity !== 'all' ? '可清除筛选查看全部告警。' : '监控服务状态见页头。' }}</span>
         </div>
         <div v-else class="alarm-table-wrap">
           <AppReportTable :columns="incidentTableColumns" :items="filteredIncidents" :total="incidentSummary.total" :page="incidentPage" :page-size="alarmPageSize" :max-height="null" @page="changeIncidentPage" :row-key="item => item.incident_id" aria-label="切割机告警事件" :loading="loading">
-        <template #c0="{ row: item }"><NTag class="severity-badge" :bordered="false" :class="item.severity" size="small" :type="item.severity === 'critical' ? 'error' : item.severity === 'high' ? 'warning' : 'default'">{{ severityLabels[item.severity] || item.severity }}</NTag></template>
+        <template #c0="{ row: item }"><StatusBadge class="severity-badge" :class="item.severity" :severity="item.severity === 'critical' ? 'error' : item.severity === 'high' ? 'warning' : 'default'">{{ severityLabels[item.severity] || item.severity }}</StatusBadge></template>
         <template #c1="{ row: item }">{{ formatDeviceDisplay(item.machine_no) || '--' }}</template>
-        <template #c2="{ row: item }"><strong class="alarm-name">{{ item.alarm_desc || '--' }}</strong><small>{{ item.alarm_code || item.alarm_type || '--' }}</small></template>
-        <template #c3="{ row: item }">{{ formatChineseDateTime(item.first_start_time) }}</template>
-        <template #c4="{ row: item }">{{ formatChineseDateTime(item.first_seen_at) }}</template>
+        <template #c2="{ row: item }"><strong class="alarm-name">{{ item.alarm_desc || '--' }}</strong> <small class="ml-1 text-muted-foreground">{{ item.alarm_code || item.alarm_type || '--' }}</small></template>
+        <template #c3="{ row: item }">{{ incidentTime(item.first_start_time) }}</template>
+        <template #c4="{ row: item }">{{ incidentTime(item.first_seen_at) }}</template>
         <template #c5="{ row: item }">{{ durationLabel(item) }}</template>
-        <template #c6="{ row: item }"><NTag :bordered="false" class="live-state" :class="item.status" size="small" :type="item.status === 'open' ? 'error' : 'default'">{{ item.status === 'open' ? '异常' : '正常' }}</NTag></template>
+        <template #c6="{ row: item }"><StatusBadge class="live-state" :class="item.status" :severity="item.status === 'open' ? 'error' : 'success'">{{ item.status === 'open' ? '异常' : '正常' }}</StatusBadge></template>
         <template #c7="{ row: item }"><div class="cause-cell">{{ possibleCause(item) }}</div></template>
-        <template #c8="{ row: item }"><NTag :bordered="false" class="incident-state" :class="item.status" size="small" :type="item.status === 'open' ? 'warning' : 'default'">{{ item.status === 'open' ? '待处理' : '已处理' }}</NTag></template>
+        <template #c8="{ row: item }"><StatusBadge class="incident-state" :class="item.status" :severity="item.status === 'open' ? 'warning' : 'default'">{{ item.status === 'open' ? '待处理' : '已处理' }}</StatusBadge></template>
         <template #c9="{ row: item }"><div class="report-actions"><a v-if="item.reportDisplay.url" :href="item.reportDisplay.url" :title="item.reportDisplay.title" target="_blank" rel="noopener">{{ item.reportDisplay.label }}</a><span v-else class="report-status" :class="item.reportDisplay.state" :title="item.reportDisplay.title">{{ item.reportDisplay.label }}</span></div></template>
       </AppReportTable>
         </div>
@@ -307,7 +332,7 @@ const reportTableColumns = [
           <div class="alarm-section-title"><span class="section-icon"><AppIcon name="sparkles" size="18" /></span><h2 id="alarm-insights-title">AI 告警分析</h2></div>
           <span v-if="latestAiReport">{{ formatDeviceDisplay(latestAiReport.machine_no) }} · {{ formatChineseDateTime(latestAiReport.completed_at || latestAiReport.created_at) }}</span>
         </header>
-        <div v-if="loading && !latestAiReport" class="alarm-ai-empty" role="status"><span class="spinner dark" aria-hidden="true"></span><strong>正在读取模型分析</strong></div>
+        <div v-if="loading && !latestAiReport" class="alarm-ai-empty" role="status"><LoaderCircle class="size-4 animate-spin" aria-hidden="true" /><strong>正在读取模型分析</strong></div>
         <div v-else-if="error && !latestAiReport" class="alarm-ai-empty" role="status"><strong>模型分析读取失败</strong><span>请重试读取。</span></div>
         <template v-else-if="latestAiAnalysis">
           <div class="alarm-ai-summary">
@@ -331,10 +356,10 @@ const reportTableColumns = [
             </section>
           </div>
 
-          <NButton v-if="latestAiAnalysis.findings.length > 3 || latestAiAnalysis.actions.length > 2"
-            text type="primary" :aria-expanded="expandedAnalysis" @click="expandedAnalysis = !expandedAnalysis">
+          <Button variant="link" v-if="latestAiAnalysis.findings.length > 3 || latestAiAnalysis.actions.length > 2"
+            :aria-expanded="expandedAnalysis" @click="expandedAnalysis = !expandedAnalysis">
             {{ expandedAnalysis ? '收起' : '展开全部' }}（{{ latestAiAnalysis.findings.length }} 项发现，{{ latestAiAnalysis.actions.length }} 项建议）
-          </NButton>
+          </Button>
           <section v-if="latestAiAnalysis.limitations.length" class="alarm-ai-limitations" aria-labelledby="alarm-ai-limitations-title">
             <h3 id="alarm-ai-limitations-title">分析边界</h3>
             <ul><li v-for="item in latestAiAnalysis.limitations" :key="item">{{ alarmText(item) }}</li></ul>
@@ -354,14 +379,14 @@ const reportTableColumns = [
           <span v-if="reportConfigError" role="alert">{{ reportConfigError }}</span>
           <span v-else-if="reportEnabled === false" role="status">告警仍在采集，开启后将补生成待处理报告</span>
           <span>所有切割机自动生成</span>
-          <NSwitch aria-label="自动生成所有切割机的实体告警报告" :value="reportEnabled === true"
-            :disabled="reportConfigBusy || reportEnabled === null" :loading="reportConfigBusy"
-            @update:value="toggleReportGeneration" />
+          <Switch aria-label="自动生成所有切割机的实体告警报告" :model-value="reportEnabled === true"
+            :disabled="reportConfigBusy || reportEnabled === null" :aria-busy="reportConfigBusy"
+            @update:model-value="toggleReportGeneration" />
         </div>
       </div>
       <div v-if="deleteError" class="global-error" role="alert">删除报告失败，{{ deleteError }}</div>
       <div v-if="loading && !reportItems.length" class="alarm-empty-state" role="status">
-        <span class="spinner dark" aria-hidden="true"></span><strong>正在读取实体告警报告</strong>
+        <LoaderCircle class="size-4 animate-spin" aria-hidden="true" /><strong>正在读取实体告警报告</strong>
       </div>
       <div v-else-if="error && !reportItems.length" class="alarm-empty-state" role="status"><strong>告警报告读取失败</strong><span>请重试读取。</span></div>
       <div v-else-if="!reportItems.length" class="alarm-empty-state" role="status">
@@ -382,14 +407,14 @@ const reportTableColumns = [
           <div v-if="item.status === 'completed'" class="report-actions">
             <a v-if="item.download_url" :href="item.download_url">下载</a>
             <a v-if="item.view_url" :href="item.view_url" target="_blank" rel="noopener">预览</a>
-            <NPopconfirm internal-trap-focus positive-text="删除报告" negative-text="取消"
-              :positive-button-props="{ type: 'error', disabled: loading, loading: deletingReport }"
-              :on-positive-click="() => removeReport(item)">
+            <ConfirmDelete action="删除报告"
+
+              @confirm="() => removeReport(item)" :disabled="loading || deletingReport">
               <template #trigger>
-                <NButton text type="error" :disabled="loading" :aria-label="`删除报告 ${reportName(item)}`">删除</NButton>
+                <Button variant="link" class="text-destructive" :disabled="loading" :aria-label="`删除报告 ${reportName(item)}`">删除</Button>
               </template>
               确认删除“{{ reportName(item) }}”？报告文件和分析将被删除，告警事件会保留。
-            </NPopconfirm>
+            </ConfirmDelete>
           </div>
           <span v-else>—</span>
         </template>
@@ -406,12 +431,26 @@ const reportTableColumns = [
 .report-toggle [role="alert"] { color:rgb(var(--error-color)); }
 .alarm-content-grid>.panel{margin-bottom:0}
 .alarm-status-filter{min-height:var(--control-height-compact);display:inline-flex;align-items:center;gap:var(--gap-icon);padding:0 var(--gap-content)}
-.alarm-page{--alarm-section-inset:15px;--alarm-section-gap:13px;--alarm-detail-inset:11px;display:grid;gap:var(--space-4);padding-bottom:var(--space-half);color:var(--text-color-1)}.alarm-page>.panel{margin-bottom:0}.alarm-page>.global-error{margin-bottom:0}.alarm-hero{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-4);min-height:0;overflow:hidden;padding:var(--space-4);border:var(--panel-border);border-radius:var(--radius-large);background:rgb(var(--container-bg-color))}.alarm-hero::after{content:"";position:absolute;inset:0;pointer-events:none;background:transparent}.alarm-hero__copy,.monitor-card{position:relative;z-index:1}.alarm-hero__copy{flex:1 1 320px;min-width:0}.alarm-hero h1{margin:var(--gap-compact) 0;color:var(--text-color-1);font-size:var(--font-page-title);line-height:1.1;letter-spacing:var(--hero-title-tracking)}.monitor-card{flex:1 1 260px;min-width:0;max-width:320px;padding:var(--space-3);border-radius:var(--panel-radius);background:var(--theme-table-header-color)}.monitor-card__head{display:flex;align-items:center;gap:var(--gap-content);padding-bottom:9px;border-bottom:var(--border-width) solid var(--theme-border-color)}.monitor-card__head p{min-width:0;margin:0;overflow-wrap:anywhere}.monitor-card__head small,.monitor-card__head strong{display:block}.monitor-card__head small{color:var(--text-color-3);font-size:var(--font-auxiliary)}.monitor-card__head strong{margin-top:var(--space-half);color:var(--text-color-2);font-size:var(--font-emphasis)}.monitor-card.ready .monitor-card__head strong,.monitor-card.ready .monitor-pulse{color:var(--text-color-2)}.monitor-pulse{flex-shrink:0;width:32px;height:32px;display:grid;place-items:center;color:rgb(var(--error-color));border-radius:50%;background:rgb(var(--error-color) / .1)}.monitor-card.ready .monitor-pulse{background:var(--theme-hover-color)}.monitor-card dl{margin:var(--gap-compact) 0 0}.monitor-card dl div{display:grid;grid-template-columns:55px minmax(0,1fr);gap:var(--gap-compact);padding-top:var(--gap-compact);font-size:var(--font-auxiliary)}.monitor-card dt{color:var(--text-color-3)}.monitor-card dd{min-width:0;margin:0;color:var(--text-color-2);white-space:normal;overflow-wrap:anywhere}.alarm-notice{display:flex;align-items:center;gap:var(--action-row-gap);padding:var(--space-1) 0;color:var(--text-color-1);font-size:var(--font-auxiliary)}.alarm-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--space-4);margin:0}.alarm-kpi{--kpi-color:var(--text-color-2);--kpi-soft:var(--theme-hover-color);position:relative;min-width:0;min-height:96px;padding:var(--space-3);border:var(--panel-border);border-radius:var(--panel-radius);background:rgb(var(--container-bg-color));display:grid;grid-template-columns:var(--kpi-icon-size) minmax(0,1fr);align-items:center;gap:var(--space-2) var(--space-3)}.kpi-red{--kpi-color:rgb(var(--error-color));--kpi-soft:rgb(var(--error-color) / .1)}.alarm-kpi__icon{position:relative;z-index:1;--alarm-icon-size:34px;width:var(--alarm-icon-size);height:var(--alarm-icon-size);display:grid;place-items:center;flex:0 0 auto;color:var(--kpi-color);border-radius:50%;background:var(--kpi-soft)}.alarm-kpi>div{display:contents}.alarm-kpi>div>span{display:block;color:var(--text-color-1);font-size:var(--font-kpi-label);font-weight:700;white-space:normal;overflow-wrap:anywhere;grid-column:2}.alarm-kpi p{margin:0;color:var(--text-color-1);font-size:var(--font-auxiliary);grid-column:1/-1;min-width:0;overflow-wrap:anywhere}.alarm-kpi.kpi-red strong{color:rgb(var(--error-color))}.alarm-kpi p strong{font-size:var(--font-kpi-value);font-variant-numeric:tabular-nums}.alarm-content-grid{display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:var(--space-4)}.alarm-list,.alarm-insights{min-width:0;overflow:hidden;border:var(--panel-border);border-radius:var(--panel-radius);background:rgb(var(--container-bg-color))}.alarm-section-head,.alarm-insights>header{min-height:52px;display:flex;align-items:center;gap:var(--space-4);padding:7px var(--alarm-section-inset);border-bottom:var(--border-width) solid var(--theme-border-color);background:var(--panel-heading-bg)}.alarm-section-title{display:flex;align-items:center;gap:var(--space-2);flex:0 0 auto}.alarm-section-title h2{margin:0;color:var(--text-color-1);font-size:var(--font-section-title)}.section-icon{width:28px;height:28px;display:grid;place-items:center;color:rgb(var(--info-color));border-radius:var(--card-radius);background:rgb(var(--info-color) / .1)}.section-icon.danger{color:rgb(var(--error-color));background:rgb(var(--error-color) / .1)}.alarm-tabs{display:flex;align-items:center;gap:0;margin-left:var(--space-1);min-width:0;max-width:100%;height:auto;overflow:visible}.alarm-tabs :deep(.n-radio-button){flex:1;min-width:0;text-align:center;padding-inline:var(--space-2)}.alarm-refresh-button{min-height:var(--control-height-compact);display:inline-flex;align-items:center;gap:var(--gap-icon);margin-left:auto;padding:0 var(--gap-content)}.alarm-empty-state,.alarm-ai-empty{min-height:116px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:var(--gap-action);text-align:center}
-.alarm-empty-state{padding:var(--panel-inset);background:rgb(var(--container-bg-color))}.alarm-empty-state strong{color:var(--text-color-2);font-size:var(--font-emphasis)}.alarm-empty-state>span:not(.spinner):not(.empty-icon){color:var(--text-color-3);font-size:var(--font-auxiliary);line-height:1.6}.empty-icon{width:var(--empty-icon-size);height:var(--empty-icon-size);display:grid;place-items:center;color:rgb(var(--success-color));border-radius:50%;background:rgb(var(--success-color) / .1)}.alarm-table-wrap{min-width:0;padding:var(--space-4);overflow-x:auto}.alarm-table-wrap table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}.alarm-table-wrap th,.alarm-table-wrap td{height:45px;padding:var(--space-2) var(--gap-content);border-bottom:var(--border-width) solid var(--theme-border-color);text-align:left;vertical-align:middle;white-space:nowrap}.alarm-table-wrap th{color:var(--text-color-1);background:var(--theme-table-header-color);font-size:var(--font-table-head);font-weight:600;letter-spacing:.2px}.alarm-table-wrap tbody tr{transition:background .15s ease}.alarm-table-wrap tbody tr:hover{background:rgb(var(--layout-bg-color))}.alarm-table-wrap td{color:var(--muted);font-size:var(--font-auxiliary)}.alarm-table-wrap td small{color:var(--muted);white-space:nowrap}.alarm-name{color:var(--text-color-2);font-size:var(--font-auxiliary)}.severity-badge,.incident-state,.report-status{display:inline-flex;align-items:center;gap:var(--gap-icon);padding:var(--space-1) var(--space-2)}.live-state{display:inline-flex;align-items:center;gap:var(--gap-compact)}.report-status.generating{color:rgb(var(--warning-color));background:rgb(var(--warning-color) / .1)}.report-status.failed{color:rgb(var(--error-color));background:rgb(var(--error-color) / .1)}.cause-cell{max-width:100%;overflow:hidden;text-overflow:ellipsis}.report-actions{white-space:nowrap}.report-actions a{margin-right:var(--space-3);color:rgb(var(--info-color));text-decoration:none;font-weight:600}.report-actions a:hover{text-decoration:underline}.report-actions>span{display:inline-block;max-width:100%;overflow:hidden;color:var(--text-color-3);text-overflow:ellipsis;vertical-align:middle}.alarm-insights{padding-bottom:var(--gap-content)}.alarm-insights>header{justify-content:space-between}.alarm-insights>header>span{color:rgb(var(--info-color));font-size:var(--font-auxiliary)}.report-head{justify-content:space-between;flex-wrap:wrap}.report-count{color:rgb(var(--info-color));font-size:var(--font-auxiliary)}.report-table-wrap th,.report-table-wrap td{height:39px}.report-table-wrap th{background:var(--theme-table-header-color)}.report-name{display:inline-flex;align-items:center;gap:var(--space-2);color:var(--text-color-2)}.report-status{border-radius:var(--radius-pill)}.global-error{border-radius:9px}
-.alarm-content-grid .alarm-table-wrap th:last-child,.alarm-content-grid .alarm-table-wrap td:last-child{position:sticky;right:0;background:var(--theme-table-header-color);box-shadow:var(--theme-shadow)}.alarm-content-grid .alarm-table-wrap td:last-child{z-index:1}.alarm-content-grid .alarm-table-wrap th:last-child{z-index:2}.alarm-content-grid .alarm-table-wrap tbody tr:hover td:last-child{background:rgb(var(--layout-bg-color))}
-@media(max-width:1180px){.alarm-kpi{padding:var(--space-3);display:grid;grid-template-columns:var(--kpi-icon-size) minmax(0,1fr);align-items:center;gap:var(--space-2) var(--space-3)}.alarm-kpi__icon{--alarm-icon-size:30px}.alarm-section-head{flex-wrap:wrap}.alarm-tabs{order:3;width:100%;margin:0}.alarm-refresh-button{margin-left:auto}.alarm-table-wrap table{min-width:960px}}
-@media(max-width:900px){.alarm-page,.alarm-content-grid{gap:var(--space-3)}.alarm-hero{padding:var(--space-4)}.alarm-insights{display:grid;grid-template-columns:repeat(3,1fr);padding-bottom:var(--gap-content)}.alarm-insights>header{grid-column:1/-1}}
-@media(max-width:620px){.alarm-hero{padding:22px var(--inset-roomy);background:rgb(var(--container-bg-color))}.alarm-hero h1{font-size:var(--font-page-title-mobile)}.monitor-card{width:100%;max-width:none;box-sizing:border-box}.alarm-section-head{position:relative;align-items:flex-start}.alarm-section-title{width:100%}.alarm-refresh-button{position:absolute;right:14px}.alarm-insights{display:block}.alarm-empty-state{min-height:104px;padding:22px var(--space-4)}}
+.alarm-page{--alarm-section-inset:var(--space-4);--alarm-section-gap:var(--space-3);--alarm-detail-inset:var(--space-3);display:grid;gap:var(--space-4);padding-bottom:var(--space-half);color:var(--text-color-1)}.alarm-page>.panel{margin-bottom:0}.alarm-page>.global-error{margin-bottom:0}
+.kpi-red { --kpi-color:rgb(var(--error-color)); }
+.kpi-red strong { color:var(--kpi-color); }
+.alarm-status-filter[aria-pressed="true"] { background:rgb(var(--error-color) / .10); color:light-dark(#b91c1c,#fca5a5); border-color:rgb(var(--error-color) / .35); }
+.alarm-monitors { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr)); gap:var(--space-3); }
+.monitor-card.panel { min-width:0; margin:0; padding:var(--space-3) var(--space-4); }
+.monitor-card dl { margin:var(--space-2) 0 0; font-size:var(--font-auxiliary); }
+.monitor-card dl div { display:flex; align-items:baseline; justify-content:space-between; gap:var(--space-2); line-height:1.8; }
+.monitor-card dt { color:var(--muted-foreground); flex-shrink:0; }
+.monitor-card dd { font-variant-numeric:tabular-nums; text-align:right; margin:0; color:var(--text-color-2); }
+.alarm-notice { display:flex; align-items:center; gap:var(--space-2); color:rgb(var(--warning-color)); font-size:var(--font-auxiliary); }
+.alarm-table-wrap:not(.report-table-wrap) { --table-cell-padding:5px 7px; }
+.alarm-tabs { margin-inline-start:auto; min-width:0; }
+.alarm-tabs :deep([data-slot="tabs-trigger"]) { font-size:13px; color:var(--muted-foreground); }
+.alarm-tabs :deep([data-slot="tabs-trigger"][data-state="active"]) { color:var(--secondary-foreground); background:var(--card); }
+.alarm-content-grid{display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:var(--space-4)}.alarm-list,.alarm-insights{margin-bottom:0;min-width:0;overflow:hidden;border:var(--panel-border);border-radius:var(--panel-radius);background:rgb(var(--container-bg-color))}.alarm-section-head,.alarm-insights>header{flex-wrap:wrap;min-height:var(--panel-heading-height);display:flex;align-items:center;gap:var(--space-3);padding:var(--space-2) var(--space-4);border-bottom:var(--border-width) solid var(--theme-border-color);background:var(--panel-heading-bg)}.alarm-section-title{display:flex;align-items:center;gap:var(--space-2);flex:0 0 auto}.alarm-section-title h2{margin:0;font-weight:600;color:var(--text-color-1);font-size:var(--font-section-title)}.section-icon{color:rgb(var(--info-color))}.section-icon.danger{color:rgb(var(--error-color))}.alarm-tabs :deep([data-slot="tabs-trigger"]){flex:1;min-width:0;text-align:center;padding-inline:var(--space-2)}.alarm-empty-state,.alarm-ai-empty{min-height:116px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:var(--gap-action);text-align:center}
+.alarm-empty-state{padding:var(--panel-inset);background:rgb(var(--container-bg-color))}.alarm-empty-state strong{color:var(--text-color-2);font-size:var(--font-emphasis)}.alarm-empty-state>span:not(.empty-icon){color:var(--text-color-3);font-size:var(--font-auxiliary);line-height:1.6}.empty-icon{width:var(--empty-icon-size);height:var(--empty-icon-size);display:grid;place-items:center;color:rgb(var(--success-color));border-radius:50%;background:rgb(var(--success-color) / .1)}.alarm-table-wrap{min-width:0;padding:var(--space-4);overflow-x:auto}.alarm-table-wrap table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}.alarm-table-wrap th,.alarm-table-wrap td{height:45px;padding:var(--space-2) var(--gap-content);border-bottom:var(--border-width) solid var(--theme-border-color);text-align:left;vertical-align:middle;white-space:nowrap}.alarm-table-wrap th{color:var(--text-color-1);background:var(--theme-table-header-color);font-size:var(--font-table-head);font-weight:600;letter-spacing:.2px}.alarm-table-wrap tbody tr{transition:background .15s ease}.alarm-table-wrap tbody tr:hover{background:rgb(var(--layout-bg-color))}.alarm-table-wrap td{color:var(--muted-foreground);font-size:var(--font-auxiliary)}.alarm-table-wrap td small{color:var(--muted-foreground);white-space:nowrap}.alarm-name{color:var(--text-color-2);font-size:var(--font-auxiliary)}.live-state{display:inline-flex;align-items:center;gap:var(--gap-compact)}.report-status.generating{color:rgb(var(--warning-color));background:rgb(var(--warning-color) / .1)}.report-status.failed{color:rgb(var(--error-color));background:rgb(var(--error-color) / .1)}.cause-cell{max-width:100%;overflow:hidden;text-overflow:ellipsis}.report-actions{white-space:nowrap}.report-actions a{margin-right:var(--space-3);color:rgb(var(--info-color));text-decoration:none;font-weight:600}.report-actions a:hover{text-decoration:underline}.report-actions>span{display:inline-block;max-width:100%;overflow:hidden;color:var(--text-color-3);text-overflow:ellipsis;vertical-align:middle}.alarm-insights{padding-bottom:var(--gap-content)}.alarm-insights>header{justify-content:space-between}.alarm-insights>header>span{color:rgb(var(--info-color));font-size:var(--font-auxiliary)}.report-head{justify-content:space-between;flex-wrap:wrap}.report-count{color:rgb(var(--info-color));font-size:var(--font-auxiliary)}.report-table-wrap th,.report-table-wrap td{height:39px}.report-table-wrap th{background:var(--theme-table-header-color)}.report-name{display:inline-flex;align-items:center;gap:var(--space-2);color:var(--text-color-2)}.report-status{border-radius:var(--radius-pill)}.global-error{border-radius:9px}
+@media(max-width:1180px){.alarm-section-head{flex-wrap:wrap}.alarm-tabs{order:3;width:100%;margin:0;overflow:auto}.alarm-table-wrap table{min-width:960px}}
+@media(max-width:900px){.alarm-page,.alarm-content-grid{gap:var(--space-3)}.alarm-insights{display:grid;grid-template-columns:repeat(3,1fr);padding-bottom:var(--gap-content)}.alarm-insights>header{grid-column:1/-1}}
+@media(max-width:620px){.monitor-card{width:100%;max-width:none;box-sizing:border-box}.alarm-section-head{position:relative;align-items:flex-start}.alarm-section-title{width:100%}.alarm-insights{display:block}.alarm-empty-state{min-height:104px;padding:22px var(--space-4)}}
 .alarm-ai-panel{display:block;padding-bottom:0}
 .report-failure-reason { color:var(--text-color-2); }
 .alarm-ai-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:var(--space-4);padding:var(--alarm-section-gap) var(--alarm-section-inset) 0}
@@ -430,7 +469,7 @@ const reportTableColumns = [
 .alarm-page .alarm-ai-summary>p,.alarm-page .alarm-ai-finding>p,.alarm-page .alarm-ai-actions li>p,.alarm-page .alarm-ai-limitations ul{font-size:var(--font-emphasis);line-height:1.75}
 .alarm-page .alarm-ai-summary>a,.alarm-page .alarm-ai-risk,.alarm-page .alarm-ai-finding>header span,.alarm-page .alarm-ai-finding>small,.alarm-page .alarm-ai-actions li>small,.alarm-page .alarm-ai-actions li>span,.alarm-page .alarm-ai-disclaimer,.alarm-page .alarm-insights>header>span,.alarm-page .report-count,.alarm-page .monitor-card dl div{font-size:var(--font-auxiliary)}
 .alarm-page .alarm-ai-empty strong{font-size:var(--font-section-title)}
-.alarm-page .alarm-ai-empty>span:last-child,.alarm-page .alarm-empty-state>span:not(.spinner):not(.empty-icon){font-size:var(--font-emphasis)}
+.alarm-page .alarm-ai-empty>span:last-child,.alarm-page .alarm-empty-state>span:not(.empty-icon){font-size:var(--font-emphasis)}
 .alarm-page .alarm-ai-finding>header,.alarm-page .alarm-insights>header{flex-wrap:wrap}
 .alarm-ai-panel { container:alarm-analysis / inline-size; background:var(--analysis-panel-bg); }
 .alarm-ai-panel .alarm-ai-summary {
@@ -445,8 +484,4 @@ const reportTableColumns = [
 @container alarm-page (max-width:840px) { .alarm-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @container alarm-page (max-width:480px) { .alarm-kpis { grid-template-columns:minmax(0,1fr); } }
 @media (max-width:560px){.alarm-table-wrap{padding:var(--space-3)}}
-.alarm-monitors{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:var(--space-3);flex:3 1 700px;min-width:0}
-.alarm-monitors .monitor-card{max-width:none;margin:0;box-sizing:border-box}
-.alarm-monitors .monitor-card__head p{display:flex;align-items:center;justify-content:space-between;gap:var(--gap-compact);flex:1}
-.alarm-monitors .monitor-card__head small{font-size:var(--font-emphasis);color:var(--text-color-1)}
 </style>

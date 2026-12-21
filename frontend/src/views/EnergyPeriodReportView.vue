@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ReportHeading from '@/components/reports/ReportHeading.vue'
 import { useEnergyReportQuery } from '../composables/useEnergyReportQuery'
 import { useEnergyReportData } from '../composables/useEnergyReportData'
 import { useEnergyReportCharts } from '../composables/useEnergyReportCharts'
@@ -102,9 +103,7 @@ const summaryTableColumns = [
 <template>
   <div class="production-report">
     <section class="report-hero report-hero--query report-hero--illustrated">
-      <div class="report-hero-copy">
-        <h1>设备报表</h1>
-      </div>
+      <ReportHeading kind="cutting">设备报表</ReportHeading>
       <StandardReportQuery
         v-model:start-date="periodStart"
         v-model:end-date="periodEnd"
@@ -130,31 +129,29 @@ const summaryTableColumns = [
 
     <ReportFeedback v-if="error && (taskDay || monthlyReport)" type="error" title="设备报表更新失败" :message="error" action-label="重新查询" dismissible @action="retryReport" @dismiss="error = ''" />
     <ReportDataStatus v-else status-only :meta="taskDay?.meta" />
-    <ReportFeedback v-if="!energyConnected" type="info" title="能耗暂未接入" message="当前设备暂未接入电表和气表，生产任务与工时正常统计。" />
-    <ReportFeedback v-else-if="configurationError" type="warning" title="能管数据提示" :message="`${configurationError}。缺失值显示 --，不按零计算。`" />
 
     <section class="report-kpi-grid report-kpi-grid--five" aria-label="设备区间汇总" :aria-busy="loading">
-      <article class="device-kpi report-kpi-card kpi-red">
+      <article class="device-kpi report-kpi-card">
         <span class="report-kpi-card__icon"><AppIcon name="zap" size="22" tone="current" /></span>
         <div><span class="report-kpi-card__label">电耗</span><p><strong>{{ format(summary.total_electricity_consumption) }}</strong> <small>{{ units.electricity }}</small></p></div>
         <MetricSparkline class="report-kpi-card__trend" variant="bar" :values="deviceMetricSeries.electricity" label="任务电耗趋势" />
       </article>
-      <article class="device-kpi report-kpi-card kpi-blue">
+      <article class="device-kpi report-kpi-card kpi-amber">
         <span class="report-kpi-card__icon"><AppIcon name="wind" size="22" tone="current" /></span>
         <div><span class="report-kpi-card__label">气耗</span><p><strong>{{ format(summary.total_gas_consumption) }}</strong> <small>{{ units.gas }}</small></p></div>
         <MetricSparkline class="report-kpi-card__trend" variant="bar" :values="deviceMetricSeries.gas" label="任务气耗趋势" />
       </article>
-      <article class="device-kpi report-kpi-card kpi-teal">
+      <article class="device-kpi report-kpi-card kpi-complete">
         <span class="report-kpi-card__icon"><AppIcon name="activity" size="22" tone="current" /></span>
-        <div><span class="report-kpi-card__label">能耗覆盖率</span><p><strong>{{ taskDay ? energyCoverage : '--' }}</strong> <small>%</small></p><em>电 / 气数据匹配</em></div>
+        <div><span class="report-kpi-card__label">能耗覆盖率</span><p><strong>{{ taskDay ? energyCoverage : '--' }}</strong> <small>%</small></p><em>{{ !energyConnected ? '能耗暂未接入' : configurationError ? '能管数据暂不可用' : '电 / 气数据匹配' }}</em></div>
         <MetricSparkline class="report-kpi-card__trend" variant="bar" :values="deviceMetricSeries.coverage" label="单项任务能耗覆盖率趋势" />
       </article>
-      <article class="device-kpi report-kpi-card kpi-violet">
+      <article class="device-kpi report-kpi-card">
         <span class="report-kpi-card__icon"><AppIcon name="tasks" size="22" tone="current" /></span>
         <div><span class="report-kpi-card__label">任务数量</span><p><strong>{{ taskDay ? (summary.task_count ?? '--') : '--' }}</strong> <small>项</small></p><em>{{ equipmentScopeLabel }}</em></div>
         <MetricSparkline class="report-kpi-card__trend" variant="bar" :values="deviceMetricSeries.tasks" label="每日任务数量趋势" />
       </article>
-      <article class="device-kpi report-kpi-card kpi-cyan">
+      <article class="device-kpi report-kpi-card kpi-duration">
         <span class="report-kpi-card__icon"><AppIcon name="clock" size="22" tone="current" /></span>
         <div><span class="report-kpi-card__label">累计切割时长</span><p class="report-kpi-card__duration"><strong>{{ duration(summary.total_work_time) }}</strong></p></div>
         <MetricSparkline class="report-kpi-card__trend" variant="bar" :values="deviceMetricSeries.workTime" label="单项任务切割时长趋势" />
@@ -183,8 +180,8 @@ const summaryTableColumns = [
         <template #c3="{ row }">{{ row.segment_name?.trim() || '--' }}</template>
         <template #c4="{ row }">{{ formatChineseDateTime(row.production_time) }}</template>
         <template #c5="{ row }">{{ duration(row.work_time) }}</template>
-        <template #c6="{ row }"><EnergyReading :label="`电耗（${units.electricity}）`" :value="format(row.electricity_consumption)" :evidence="row.energy_note" /></template>
-        <template #c7="{ row }"><EnergyReading :label="`气耗（${units.gas}）`" :value="format(row.gas_consumption)" :evidence="row.energy_note" /></template>
+        <template #c6="{ row }"><EnergyReading :label="`电耗（${units.electricity}）`" :value="format(row.electricity_consumption)" :evidence="row.energy_note || configurationError" /></template>
+        <template #c7="{ row }"><EnergyReading :label="`气耗（${units.gas}）`" :value="format(row.gas_consumption)" :evidence="row.energy_note || configurationError" /></template>
         <template #summary-c0>汇总</template>
         <template #summary-c1></template>
         <template #summary-c2></template>
@@ -250,13 +247,7 @@ const summaryTableColumns = [
 </template>
 
 <style scoped>
-.device-kpi {
-  --kpi-color:rgb(var(--info-color)); --kpi-soft:rgb(var(--info-color) / .1);
-}
-.device-kpi.kpi-red { --kpi-color:var(--text-color-3); }
-.device-kpi.kpi-violet { --kpi-color:rgb(var(--primary-color)); --kpi-soft:rgb(var(--primary-color) / .1); }
-.device-kpi em { color:var(--muted); overflow-wrap:anywhere; }
-.device-kpi .report-kpi-card__trend { opacity:.72; align-self:end; }
+.device-kpi em { color:var(--muted-foreground); overflow-wrap:anywhere; }
 :deep(.report-trend-panel__chart),:deep(.report-trend-panel__table) { border-color:var(--theme-border-color); border-radius:6px; }
 :deep(.report-trend-panel__chart) { height:var(--report-trend-height); overflow:hidden; }
 @media (max-width:900px) {

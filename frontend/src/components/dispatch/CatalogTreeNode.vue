@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ChevronRight, Folder } from '@lucide/vue'
 import type { PropType } from 'vue'
 import type { CuttingCatalog } from '@/types/cutting'
 
@@ -18,10 +19,10 @@ const hasChildren = () => Boolean(props.node.children?.length)
   <li class="catalog-node" role="treeitem" :aria-expanded="hasChildren() ? expandedIds.has(String(node.catalog_id)) : undefined">
     <div class="catalog-node-row" :class="{ selected: String(node.catalog_id) === selectedId }">
       <button v-if="hasChildren()" class="catalog-toggle" type="button" :aria-label="`${expandedIds.has(String(node.catalog_id)) ? '收起' : '展开'}${node.title}`" @click="emit('toggle', node)">
-        <span :class="{ expanded: expandedIds.has(String(node.catalog_id)) }">›</span>
+        <ChevronRight class="size-4 transition-transform" :class="{ 'rotate-90': expandedIds.has(String(node.catalog_id)) }" />
       </button>
       <span v-else class="catalog-toggle-spacer" aria-hidden="true"></span>
-      <span class="dispatch-folder catalog-folder" aria-hidden="true"></span>
+      <Folder class="mr-2 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       <button class="catalog-label" type="button" :title="node.title" @click="emit('select', node)">{{ node.title }}</button>
     </div>
     <ul v-if="hasChildren() && expandedIds.has(String(node.catalog_id))" class="catalog-children" role="group">
@@ -46,10 +47,6 @@ const hasChildren = () => Boolean(props.node.children?.length)
 .catalog-node-row.selected { background:rgb(var(--info-color) / .1); box-shadow:var(--dispatch-selection-shadow); }
 .catalog-toggle,.catalog-toggle-spacer { width:24px; height:28px; flex:none; }
 .catalog-toggle { display:grid; place-items:center; padding:0; border:0; color:var(--text-color-2); background:transparent; cursor:pointer; }
-.catalog-toggle span { display:block; font-size:20px; line-height:1; transform:rotate(0); transition:transform .15s ease; }
-.catalog-toggle span.expanded { transform:rotate(90deg); }
-.catalog-folder { width:17px; height:12px; margin-right:var(--gap-action); }
-.catalog-folder::before { width:8px; }
 .catalog-label { min-width:0; overflow:hidden; padding:var(--gap-compact) var(--space-half); border:0; color:var(--text-color-1); background:transparent; text-align:left; text-overflow:ellipsis; white-space:nowrap; cursor:pointer; font-size:var(--font-control); }
 .catalog-node-row.selected .catalog-label { color:var(--text-color-1); font-weight:700; }
 </style>

@@ -8,8 +8,6 @@
   "include": [
     "vite.config.ts",
     "vitest.config.ts",
-    "uno.config.ts",
-    "src/typings/app.d.ts",
-    "src/typings/union-key.d.ts"
+    "src/typings/app.d.ts"
   ]
 }

@@ -82,7 +82,7 @@ curl -sS -i http://127.0.0.1:8000/api/v1/health
 
 `frontend/src/components/` 按业务域归类。通用控件放 `common/`，跨产线报表组件放 `reports/`。Pinia 状态放 `store/modules/`，会话、设备和预加载生命周期由 `state/` 管理。组合函数放 `composables/`。Vue 组件文件名与组件名统一使用 PascalCase，目录入口保留 `index.vue`。
 
-主题默认值和选项分别放在 `theme/settings.ts` 和 `theme/options.ts`。菜单容器标识在 `layouts/menuIds.ts` 维护。路径别名在 `frontend/tsconfig.json` 的 `compilerOptions.paths` 维护，Vite 和 Vitest 复用同一份映射。
+界面使用 shadcn-vue 的 New York 组件、Neutral 配色、Tailwind CSS 4 和 Lucide 图标，配置见 `frontend/components.json`。优先复用 `components/ui/` 的默认样式和尺寸，业务交互放在 `components/common/` 或业务域。路径别名由 `frontend/tsconfig.json` 统一配置，Vite 和 Vitest 复用同一份映射。
 
 ### Design Token 维护规范
 
@@ -94,23 +94,23 @@ KPI 迷你趋势图用 `--kpi-trend-width` 和 `--kpi-trend-height`，图例圆�
 
 | 来源 | 职责与用法 |
 | --- | --- |
-| `frontend/src/theme/settings.ts`、`preset/`、`store/modules/theme/` | 默认值、预设和当前主题。通过 `shared.ts` 生成明暗色阶和 Naive UI overrides，保留 Info 跟随主色、圆角和辅助模式。组件优先用尺寸 props，个别差异用局部 `theme-overrides`。 |
-| `theme/vars.ts`、`App.vue`、`theme/reportVariables.ts` | Soybean 颜色为 RGB 通道，写成 `rgb(var(--container-bg-color))` 或 `rgb(var(--info-color) / .1)`。App 从 Naive UI 桥接的文字、边框、悬停色是完整值，直接写 `var(--text-color-1)`、`var(--theme-border-color)`、`var(--theme-hover-color)`。状态、涨跌、品牌和多序列颜色按业务含义区分。 |
-| `assets/style.css`、`frontend/uno.config.ts` | `--space-1/2/3/4/6` 分别为 4/8/12/16/24px。半档用 `--space-half`（2px），较大留白可选 `--space-5/7/8/10`（20/28/32/40px）。Uno 间距后缀 `tight/field/inset/panel` 对应前四档，如 `gap-field`、`px-panel`。已有紧凑组合与内容组可用 `--gap-compact`（6px）与 `--gap-content`（10px）。表单标签与控件间用 `--form-label-gap`（6px）。优先用标准刻度，避免就近取整。 |
+| `assets/application.css`、`store/modules/theme/` | 明暗配色使用 shadcn-vue 语义变量。主题状态保存在浏览器中，根元素的 `dark` 类驱动页面和浮层。 |
+| `theme/reportVariables.ts` | 为 ECharts 提供可用于画布和渐变计算的明暗色值。状态、涨跌和多序列颜色按业务含义区分。 |
+| `assets/style.css` | 业务几何尺寸使用 4px 间距刻度。新组件直接用 Tailwind 的 `gap-2`、`p-4` 等标准类，已有业务样式可用对应的 `--space-2`、`--space-4`。 |
 | `assets/production-report.css`、组件 scoped 样式 | 报表布局和 KPI 局部覆盖。图表高度、视口扣减、SVG、焦点热区、固定列和图片遮罩可保留专用值。不要用全局覆盖处理单个页面的几何约束。 |
 
 - 相邻图标、操作项、表单组可分别使用 `--gap-icon/action/form`（5/7/15px）。原有紧凑和宽松内边距分别使用 `--inset-compact/roomy`（14/18px）。新增组件优先采用基础刻度。仅在同类元素需要同步调整时扩充语义变量。
-- 页面标题、区块标题、正文分别用 `--font-page-title`（28px）、`--font-section-title`（16px）、`--font-body`（13px）。说明、控件、表头、指标标签分别用 `--font-auxiliary`、`--font-control`、`--font-table-head`、`--font-kpi-label`（均为 12px）。Uno 的 `text-auxiliary`、`text-section` 还会设置行高，替换前核对计算样式。需保留原行高时只指定字号，如 `text-[length:var(--font-auxiliary)]`。普通 KPI 用 `--font-kpi-value`（24px），主报表局部设为 28px，首页用 `--font-home-kpi-value`（30px）。
+- 页面标题、区块标题、正文分别用 `--font-page-title`、`--font-section-title`、`--font-body`。管理端为 22/15/14px，其他页面默认为 28/16/14px。标准控件字号为 14px。辅助说明和指标标签使用 12px。
 - 紧凑标注、强调正文、引导文字和次级标题依次使用 `--font-caption/emphasis/lead/title`（11/14/18/20px），批量操作计数用 `--font-batch-count`。KPI 图标和列宽共用 `--kpi-icon-size`。列表、图表和骨架切换时，优先让尺寸取自同一变量。局部容器断点可覆盖图标变量，让图标与所在列一起调整。
-- 查询控件用 `--control-height`（40px）和 `--control-radius`，保留 Naive UI 原生尺寸级别。普通卡片和报表面板用 `--card-radius`（8px）、`--report-panel-radius`（10px），复用容器背景、主题边框和 `--theme-shadow`，避免重复嵌套。
+- 查询控件默认高度为 36px，圆角使用 `rounded-md`。普通卡片和报表面板使用 `rounded-xl`，避免重复嵌套。
 - 匹配已有原生操作控件时，`--control-height-xs/compact/sm/md/lg` 分别为 30/32/34/36/42px。普通分隔线用 `--border-width`，焦点轮廓用 `--focus-ring-width` 和 `--focus-ring-offset`，原生表单的半透明轮廓用 `--focus-outline`。弹窗和长文本浮层以 `--overlay-width-limit`（两侧各 16px）或 `--overlay-width-compact`（两侧各 12px）限制宽度。挂载到 body 的浮层只能依赖它能继承的变量。
-- `AppReportTable` 采用 `--table-row-height`（44px）和 `--table-cell-padding`（6px 14px）。列宽、单行和全文交互见下方表格规范。
-- 图表用 `useReportChartTheme` 或现有 `useThemeVars` 计算选项，轴线、网格、提示框、字体跟随主题，ECharts 数字字号复用 `chartLabelSize`。切换主题时重绘，保留指标色、图例辨识度和绘图参数。独立 HTML、PDF 在 `backend/app/templates/` 各模板域定义变量，静态图表沿用 `modules/reports/charts.py` 的指标常量。工业报告和综合报告的图例、坐标轴从各自模板样式表读取完整颜色值。印刷间距和字级保留 mm 和 pt，页面尺寸与分页规则直接在打印样式维护。邮件保留内联值，均不读取在线根变量。
-- `assets/application.css` 将 `style.css` 放在 `legacy` 层，其中保留表格容器的横向滚动规则。普通未分层规则优先，重要声明的层顺序相反。先核对层、媒体条件、简写和 scoped 选择器，确需 `!important` 时限制范围并说明原因。检查浅色、深色、自定义主色和预设，覆盖加载、空数据、失败、禁用与键盘焦点。
+- `AppReportTable` 采用 `--table-row-height` 和 `--table-cell-padding`。表格与弹层内的表格统一使用 38px 行高、5px 12px 内边距。列宽、单行和全文交互见下方表格规范。
+- 图表用 `useReportChartTheme` 或`useChartPalette` 计算选项，轴线、网格、提示框、字体跟随主题，ECharts 数字字号复用 `chartLabelSize`。切换主题时重绘，保留指标色、图例辨识度和绘图参数。独立 HTML、PDF 在 `backend/app/templates/` 各模板域定义变量，静态图表沿用 `modules/reports/charts.py` 的指标常量。工业报告和综合报告的图例、坐标轴从各自模板样式表读取完整颜色值。印刷间距和字级保留 mm 和 pt，页面尺寸与分页规则直接在打印样式维护。邮件保留内联值，均不读取在线根变量。
+- `assets/application.css` 将 `style.css` 放在 `business` 层，其中保留表格容器的横向滚动规则。普通未分层规则优先，重要声明的层顺序相反。先核对层、媒体条件、简写和 scoped 选择器，确需 `!important` 时限制范围并说明原因。检查浅色和深色模式，覆盖加载、空数据、失败、禁用与键盘焦点。
 
 ### 文案与排版
 
-- 界面采用 Apple 式的简洁与克制。用对齐、留白和字重区分层级。按钮用短动词，删除重复标题、装饰标签和能从当前界面看懂的辅助说明。保留完成操作或理解异常所需的提示。
+- 界面沿用 shadcn-vue 组件。管理端参考 Linear，侧栏、工作区和卡片使用相邻中性色，选中项通过底色和字重区分。用对齐、留白和字重区分层级。按钮用短动词，删除重复标题、装饰标签和能从当前界面看懂的辅助说明。保留完成操作或理解异常所需的提示。
 - 全中文界面禁止添加英文装饰小标题、眉题和标签。业务缩写、型号与技术名称按实际含义保留。
 - 标题、正文和操作控件统一沿用现有无衬线字体栈。禁止衬线体与黑体混排。
 - 页面级更新已经覆盖的区域，统一从该入口更新。
@@ -120,8 +120,8 @@ KPI 迷你趋势图用 `--kpi-trend-width` 和 `--kpi-trend-height`，图例圆�
 - 用布局、层级和操作位置表达含义，保留必要的错误状态和数据依据。必要依据可在详情或悬停内容中查看，涉及操作的内容支持键盘和触屏。通用反馈及表单行为见[前端交互规范](frontend-interactions.md)。
 - 表格、查询、日期、指标和趋势分别优先复用 `AppReportTable`、`StandardReportQuery`、`ReportPeriodPicker`、`HomeKpiCard` 和 `ReportTrendPanel`。
 
-- 普通页面复用 `page-heading`、`page-heading__title` 和 `page-heading__actions`。生产报表采用 `production-report` 的 16px 区块间距，页头统一使用 `report-hero--query`，标题和筛选分别放在 `report-hero-copy` 和 `report-hero-query`，沿用桌面 28px 标题及 40px 查询控件。指标卡放在 `report-kpi-grid`，五项指标用 `report-kpi-grid--five`。页面负责指标内容、可用筛选和趋势，已有头图沿用共享样式。
-- `StandardReportQuery` 按查询容器宽度排列 40px 控件；`ReportTrendPanel` 在窄屏保留时间范围和更新提示。`HomeKpiCard` 区分真实零值、加载骨架和无数据，失败和快照状态由页面反馈说明。`AppReportTable` 允许分页换行，表头、数据和汇总仍保持单行。
+- 普通页面复用 `page-heading`、`page-heading__title` 和 `page-heading__actions`。生产报表采用 `production-report` 的 16px 区块间距，页头统一使用 `report-hero--query`，标题使用 `ReportHeading`，按业务选择切割机、焊接臂或图纸插图。筛选放在 `report-hero-query`。指标卡放在 `report-kpi-grid`，五项指标用 `report-kpi-grid--five`。同一指标在卡片与趋势图中使用一致颜色，数量用蓝色、长度用青色、作业时长用紫色、等待用琥珀色，保留名称和单位。
+- `StandardReportQuery` 按查询容器宽度排列控件，报表页头采用 32px 控件；`ReportTrendPanel` 在窄屏保留时间范围和更新提示。`HomeKpiCard` 区分真实零值、加载骨架和无数据，失败和快照状态由页面反馈说明。`AppReportTable` 允许分页换行，表头、数据和汇总仍保持单行。
 
 报表复杂筛选与标题组成同一查询区域，按报表容器的实际宽度切换并排或堆叠。筛选展开、布局和主题切换不得重新提交已应用条件或触发额外请求。
 
@@ -129,6 +129,7 @@ KPI 迷你趋势图用 `--kpi-trend-width` 和 `--kpi-trend-height`，图例圆�
 
 - 所有页面表格，包括管理页、弹窗与图表附属表格，表头、数据与汇总单元格均保留单行。名称与编号、状态与阶段等信息横向展示，需要时拆列。操作按钮、选择控件保留完整可用宽度，窄屏由表内横向滚动承载。
 - 默认按当前页表头、数据、汇总的最长实际显示内容测量列宽。表格铺满容器，剩余宽度按内容宽度比例分配。文本自动宽度连同单元格留白最多 360px，超出后省略并在悬停时展示全文。操作和选择列按实际控件宽度计算。
+- 列表页优先复用统一业务表格 `AppReportTable`，新需求先抽取共用行为。页面负责查询、列定义和业务插槽，表格统一处理加载、空态、列宽、固定列、汇总与分页。PDM 合并表头和跨行分组由 `PdmSummaryTable` 维护。
 - 使用 `AppReportTable` 的列边界拖动调宽，键盘可聚焦列边界并用左右方向键调宽。分页、数据或可见性变化后重新测量，保留手动宽度。避免内层固定宽度和重复截断影响拖动与全文悬停。改表格时覆盖长文本、多状态、错误提示及窄屏。
 
 ## 测试与构建

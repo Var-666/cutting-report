@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Button } from '@/components/ui/button'
 import { computed } from 'vue'
 import AppSelect from './AppSelect.vue'
 import AppIcon from './AppIcon.vue'
@@ -19,7 +20,7 @@ const groups = computed(() => productionGroups(deviceSelection.items))
     </label>
     <span v-else-if="deviceSelection.loading" class="device-switcher__loading" role="status"><AppIcon name="factory" :size="16" tone="current" />正在读取设备…</span>
     <div v-else-if="deviceSelection.error" class="device-switcher__error" role="alert" :title="deviceSelection.error">
-      <span>设备读取失败</span><NButton attr-type="button" @click="loadDevices()">重试</NButton>
+      <span>设备读取失败</span><Button variant="outline" type="button" @click="loadDevices()">重试</Button>
     </div>
   </section>
 </template>

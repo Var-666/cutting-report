@@ -1,6 +1,6 @@
 import { chartLabelSize } from '../theme/reportVariables'
 import type { EChartsOption, LineSeriesOption } from 'echarts'
-import type { GlobalTheme } from 'naive-ui'
+import type { ChartPalette } from '@/theme/reportVariables'
 import { colord } from 'colord'
 import type { WeldingDailyRow, WeldingMonthlyRow } from '../types/welding'
 import { formatChineseMonth } from './dateDisplay'
@@ -8,14 +8,13 @@ import type { weldingProcessRows } from './weldingReport'
 
 export type WeldingProductionMetric = 'weld_length_m' | 'involved_part_count'
 
-export function weldingMonthlyTrendOption(rows: WeldingMonthlyRow[], theme: NonNullable<GlobalTheme['common']>): EChartsOption {
+export function weldingMonthlyTrendOption(rows: WeldingMonthlyRow[], theme: ChartPalette): EChartsOption {
   const months = [...rows].sort((left, right) => left.production_month.localeCompare(right.production_month))
   return weldingProductionTrendOption(months.map(row => ({ ...row, production_date: row.production_month })), theme, 'weld_length_m', true)
 }
 
-export function weldingProductionTrendOption(rows: Pick<WeldingDailyRow, 'production_date' | WeldingProductionMetric>[], theme: NonNullable<GlobalTheme['common']>, metric: WeldingProductionMetric, monthly = false): EChartsOption {
-  const { primaryColor, successColor, warningColor, dividerColor, textColor2, textColor3, cardColor } = theme
-  const countColor = primaryColor === successColor ? warningColor : successColor
+export function weldingProductionTrendOption(rows: Pick<WeldingDailyRow, 'production_date' | WeldingProductionMetric>[], theme: ChartPalette, metric: WeldingProductionMetric, monthly = false): EChartsOption {
+  const { lengthColor, infoColor: countColor, dividerColor, textColor2, textColor3, cardColor } = theme
   const showLength = metric === 'weld_length_m'
   const showLabels = rows.length <= 14
   const zoom = rows.length > 31
@@ -30,7 +29,7 @@ export function weldingProductionTrendOption(rows: Pick<WeldingDailyRow, 'produc
     }
   }
   function line(length: boolean): LineSeriesOption {
-    const color = length ? primaryColor : countColor
+    const color = length ? lengthColor : countColor
     return {
       name: length ? '焊接长度' : '焊接件数', type: 'line', xAxisIndex: length ? 0 : 1, yAxisIndex: length ? 0 : 1,
       data: rows.map(row => length ? row.weld_length_m : row.involved_part_count),
@@ -48,7 +47,7 @@ export function weldingProductionTrendOption(rows: Pick<WeldingDailyRow, 'produc
     axisLabel: { ...axisLabel, margin: 12, showMaxLabel: true, formatter: (value: string) => monthly ? `${Number(value.slice(5))}月` : value.slice(5) },
   }
   return {
-    color: monthly ? [primaryColor, countColor] : [primaryColor],
+    color: monthly ? [lengthColor, countColor] : [showLength ? lengthColor : countColor],
     grid: monthly ? [
       { left: 66, right: 18, top: 36, height: '34%' },
       { left: 66, right: 18, top: '58%', bottom: 27 },
@@ -73,7 +72,7 @@ export function weldingProductionTrendOption(rows: Pick<WeldingDailyRow, 'produc
     dataZoom: zoom ? [{ type: 'slider', xAxisIndex: 0, bottom: 8, height: 14, showDataShadow: false, showDetail: false, borderColor: dividerColor }] : [],
     series: monthly ? [line(true), line(false)] : showLength ? [line(true)] : [{
         name: '焊接件数', type: 'bar', data: rows.map(row => row.involved_part_count),
-        barMaxWidth: 24, itemStyle: { color: colord(primaryColor).alpha(0.78).toRgbString(), borderRadius: [5, 5, 0, 0] },
+        barMaxWidth: 24, itemStyle: { color: colord(countColor).alpha(0.78).toRgbString(), borderRadius: [5, 5, 0, 0] },
         label: { show: showLabels, position: 'top', color: textColor2, fontSize: chartLabelSize, distance: 6 },
       }],
   }

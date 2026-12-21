@@ -1,5 +1,5 @@
 import type { EChartsOption } from 'echarts'
-import type { GlobalTheme } from 'naive-ui'
+import type { ChartPalette } from '@/theme/reportVariables'
 import type { ProfileCuttingBucket } from '../api/generated/types.gen'
 
 export const profileCuttingMetrics = {
@@ -45,16 +45,20 @@ export function formatProfileCuttingMetric(value: number | null) {
 
 export function profileCuttingChartOption(
   rows: ProfileCuttingBucket[], metricKey: ProfileCuttingMetric, granularity: 'hour' | 'day' | 'month',
-  theme: NonNullable<GlobalTheme['common']>,
+  theme: ChartPalette,
 ): EChartsOption {
-  const { primaryColor, textColor2, dividerColor } = theme
+  const { textColor2, dividerColor } = theme
+  const colors: Partial<Record<ProfileCuttingMetric, string>> = {
+    part_length_m: theme.lengthColor, cut_length_m: theme.lengthColor, running: theme.durationColor,
+    idle: theme.warningColor, lot_count: theme.successColor,
+  }
   const metric = profileCuttingMetrics[metricKey]
   const zoom = rows.length > 31
   const data = rows.map(row => metricValue(row, metricKey))
   const labels = rows.map(row => granularity === 'hour' ? row.period.slice(11, 16)
     : row.period.slice(0, granularity === 'month' ? 7 : 10))
   return {
-    color: [primaryColor],
+    color: [colors[metricKey] ?? theme.infoColor],
     tooltip: {
       trigger: 'axis', confine: true, renderMode: 'richText',
       valueFormatter: value => typeof value === 'number' ? `${formatProfileCuttingMetric(value)} ${metric.unit}` : formatProfileCuttingMetric(null),

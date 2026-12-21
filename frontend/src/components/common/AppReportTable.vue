@@ -1,10 +1,11 @@
 <script setup lang="ts" generic="T extends object">
 import type { PropType, VNode } from 'vue'
-import type { DataTableBaseColumn, DataTableColumns, DataTableCreateRowProps, DataTableCreateSummary } from 'naive-ui'
-
-import { computed, h, onMounted, ref, shallowRef, watch } from 'vue'
+import type { ReportColumn, ReportRowProps } from '@/types/reportTable'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { LoaderCircle } from '@lucide/vue'
+import AppPagination from './AppPagination.vue'
+import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import { useMutationObserver, useResizeObserver } from '@vueuse/core'
-import { NButton, NDataTable, NPagination } from 'naive-ui'
 
 const props = defineProps({
   items: { type: Array as PropType<T[]>, default: () => [] },
@@ -14,10 +15,10 @@ const props = defineProps({
   loading: Boolean,
   autoFit: { type: Boolean, default: true },
   paginate: { type: Boolean, default: true },
-  columns: { type: Array as PropType<readonly DataTableBaseColumn<T>[]>, required: true },
+  columns: { type: Array as PropType<readonly ReportColumn<T>[]>, required: true },
   rowKey: { type: Function as PropType<(row: T) => string | number>, required: true },
   rowClassName: { type: Function as PropType<(row: T, index: number) => string> },
-  rowProps: { type: Function as PropType<DataTableCreateRowProps<T>> },
+  rowProps: { type: Function as PropType<ReportRowProps<T>> },
   summary: Boolean,
   flexHeight: Boolean,
   maxHeight: { type: Number as PropType<number | null>, default: 540 },
@@ -33,9 +34,6 @@ const fittedWidths = shallowRef<Partial<Record<string, number>>>({})
 const controlWidths = shallowRef<Partial<Record<string, number>>>({})
 const resizedWidths = shallowRef<Partial<Record<string, number>>>({})
 const containerWidth = ref(0)
-const rowRevision = ref(0)
-// Naive's opened tooltip can retain its old trigger slot when a row is replaced.
-watch(() => props.items, () => { rowRevision.value += 1 })
 function updateContainerWidth() {
   const width = root.value?.clientWidth
   if (width && !props.loading) containerWidth.value = Math.max(0, width - 2)
@@ -50,8 +48,7 @@ function fitColumns() {
   for (const content of contents) {
     const interactive = content.querySelector('button, a[href], input, select, textarea, [role="checkbox"], [role="combobox"]')
     if (interactive) controls.add(content)
-    if (!content.classList.contains('app-report-table-cell--controls')) continue
-    content.classList.toggle('app-report-table-cell--text', !interactive)
+    content.classList.toggle('app-report-table-cell--controls', Boolean(interactive))
     const title = interactive ? '' : content.textContent.trim()
     if (content.title !== title) content.title = title
   }
@@ -64,7 +61,7 @@ function fitColumns() {
     const style = getComputedStyle(cell)
     const key = content.dataset.fitColumn!
     const hasControls = controls.has(content)
-    const width = Math.ceil(content.getBoundingClientRect().width + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + 2)
+    const width = Math.ceil(Math.max(content.scrollWidth, content.getBoundingClientRect().width) + (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0) + 2)
     widths[key] = Math.max(widths[key] || 0, hasControls ? width : Math.min(360, width))
     if (hasControls) minimums[key] = Math.max(minimums[key] || 0, width)
   }
@@ -83,7 +80,7 @@ function changesCell(record: MutationRecord) {
 onMounted(() => {
   fitColumns()
   if (!props.autoFit || !root.value) return
-  useResizeObserver(root.value, updateContainerWidth)
+  useResizeObserver(root.value, fitColumns)
   useMutationObserver(root.value, records => {
     if (records.some(changesCell)) fitColumns()
   }, { childList: true, characterData: true, subtree: true })
@@ -93,67 +90,37 @@ watch(() => props.loading, loading => {
   if (pendingFit) fitColumns()
   else updateContainerWidth()
 }, { flush: 'post' })
-function rememberColumnWidth(_width: number, width: number, column: DataTableBaseColumn) {
+function rememberColumnWidth(width: number, column: ReportColumn<T>) {
   if (props.autoFit) resizedWidths.value = { ...resizedWidths.value, [column.key]: width }
 }
-function resizeFromKeyboard(event: KeyboardEvent, column: DataTableBaseColumn, width: number) {
+function resizeFromKeyboard(event: KeyboardEvent, column: ReportColumn<T>, width: number) {
   if (props.loading || event.altKey || event.ctrlKey || event.metaKey) return
   if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
   event.preventDefault()
   event.stopPropagation()
   const delta = event.key === 'ArrowLeft' ? -16 : 16
   const next = Math.max(Number(column.minWidth ?? 40), width + delta)
-  if (next !== width) rememberColumnWidth(width, next, column)
+  if (next !== width) rememberColumnWidth(next, column)
 }
 
-const columns = computed<DataTableColumns<T>>(() => {
-  const fitted = props.columns.map(column => {
-    const ellipsis = typeof column.ellipsis === 'object' ? column.ellipsis : {}
-    const header = slots[`header-${column.key}` as `header-c${number}`]
-    const cell = slots[column.key as `c${number}`]
-    return {
-      resizable: true,
-      ellipsisComponent: 'performant-ellipsis' as const,
-      ...column,
-      className: [column.className, resizedWidths.value[column.key] ? 'app-report-table-column--resized' : ''].filter(Boolean).join(' '),
-      ellipsis: column.ellipsis === false || column.ellipsis === true ? column.ellipsis : {
-        ...ellipsis,
-        tooltip: ellipsis.tooltip === false ? false : {
-          key: rowRevision.value,
-          style: { maxWidth: 'min(640px, var(--overlay-width-limit))', whiteSpace: 'normal', overflowWrap: 'anywhere' },
-          ...(typeof ellipsis.tooltip === 'object' ? ellipsis.tooltip : {}),
-        },
-      },
-      ...(props.autoFit ? {
-        width: Math.max(resizedWidths.value[column.key] ?? fittedWidths.value[column.key] ?? 80, controlWidths.value[column.key] || 0),
-        minWidth: controlWidths.value[column.key] || 40,
-        maxWidth: undefined,
-      } : {}),
-      titleAlign: column.align || 'left',
-      title: props.autoFit ? (titleColumn: DataTableBaseColumn) => {
-        const label = header?.() ?? (typeof column.title === 'function' ? column.title(titleColumn) : column.title)
-        const content = h('span', { 'data-fit-column': column.key }, label ?? undefined)
-        if (column.resizable === false) return content
-        const width = Math.round(Number(titleColumn.width))
-        return [content, h('span', {
-          class: 'app-report-resize-keyboard',
-          role: 'separator',
-          tabindex: props.loading ? -1 : 0,
-          'aria-label': typeof column.title === 'string' ? `调整${column.title}列宽` : '调整列宽',
-          'aria-orientation': 'vertical',
-          'aria-valuemin': Number(titleColumn.minWidth ?? 40),
-          'aria-valuemax': Math.max(width, containerWidth.value, 360),
-          'aria-valuenow': width,
-          'aria-valuetext': `${width} 像素`,
-          onKeydown: (event: KeyboardEvent) => resizeFromKeyboard(event, titleColumn, width),
-        })]
-      } : header ? () => header() : column.title,
-      render: cell || column.render ? (row: T, index: number) => h('span', {
-        class: ['app-report-table-cell', { 'app-report-table-cell--controls': column.ellipsis === false }],
-        'data-fit-column': props.autoFit ? column.key : undefined,
-      }, cell?.({ row, index }) ?? column.render?.(row, index) ?? undefined) : column.render,
-    }
-  })
+function startResize(event: PointerEvent, column: ReportColumn<T>, width: number) {
+  if (props.loading || event.button !== 0) return
+  const handle = event.currentTarget as HTMLElement
+  handle.setPointerCapture(event.pointerId)
+  handle.onpointermove = move => {
+    rememberColumnWidth(Math.max(column.minWidth ?? 40, Math.round(width + move.clientX - event.clientX)), column)
+  }
+  handle.onlostpointercapture = () => { handle.onpointermove = null }
+}
+
+const columns = computed(() => {
+  const fitted = props.columns.map(column => ({
+    ...column,
+    width: props.autoFit
+      ? Math.max(resizedWidths.value[column.key] ?? fittedWidths.value[column.key] ?? 80, controlWidths.value[column.key] || 40)
+      : column.width ?? column.minWidth ?? 128,
+    minWidth: controlWidths.value[column.key] || 40,
+  }))
   if (!props.autoFit) return fitted
   const total = fitted.reduce((sum, column) => sum + Number(column.width), 0)
   const remaining = Math.max(0, containerWidth.value - total)
@@ -163,34 +130,77 @@ const columns = computed<DataTableColumns<T>>(() => {
     width: Number(column.width) + (resizedWidths.value[column.key] || !automaticWidth ? 0 : remaining * Number(column.width) / automaticWidth),
   }))
 })
-const tableWidth = computed(() => columns.value.reduce((sum, column) => sum + Number(column.width ?? column.minWidth ?? 128), 0))
-const createSummary: DataTableCreateSummary<T> = () => [Object.fromEntries(columns.value.map(column => {
-  const key = 'key' in column ? column.key : ''
-  return [key, { value: h('span', { class: 'app-report-table-cell', 'data-fit-column': props.autoFit ? key : undefined }, slots[`summary-${key}` as `summary-c${number}`]?.()) }]
-}))]
+const tableWidth = computed(() => columns.value.reduce((sum, column) => sum + column.width, 0))
+function RenderCell({ column, row, index }: { column: ReportColumn<T>; row: T; index: number }) {
+  const slot = slots[column.key as `c${number}`]
+  return slot ? slot({ row, index }) : column.render?.(row, index)
+}
 </script>
+
 <template>
-  <div ref="root" role="group" class="app-report-table" :class="{ 'app-report-table--flex': flexHeight, 'app-report-table--auto-fit': autoFit }" :aria-busy="loading">
-    <NDataTable table-layout="fixed" remote size="small" :columns="columns" :data="items" :row-key="rowKey" :row-class-name="rowClassName" :row-props="rowProps" :summary="summary ? createSummary : undefined" :loading="loading" :scroll-x="tableWidth" :max-height="flexHeight ? undefined : maxHeight ?? undefined" :flex-height="flexHeight" :single-line="false" :pagination="false" @unstable-column-resize="rememberColumnWidth"><template #empty><slot name="empty">暂无数据</slot></template></NDataTable>
-    <div v-if="paginate" class="app-report-pagination"><span>共 {{ total }} 条</span><NPagination :page="page" :page-size="pageSize" :item-count="total" :page-slot="5" :disabled="loading" @update:page="emit('page', $event)">
-      <template #prev><NButton class="pagination-control" text attr-type="button" aria-label="上一页" :disabled="loading || page <= 1">‹</NButton></template>
-      <template #next><NButton class="pagination-control" text attr-type="button" aria-label="下一页" :disabled="loading || page >= Math.max(1, Math.ceil(total / pageSize))">›</NButton></template>
-      <template #label="{ type, node, active }"><NButton class="pagination-control" text attr-type="button" :aria-label="type === 'page' ? `第 ${node} 页` : type === 'fast-forward' ? '向后翻页' : '向前翻页'" :aria-current="type === 'page' && active ? 'page' : undefined" :disabled="loading">{{ type === 'page' ? node : '…' }}</NButton></template>
-    </NPagination></div>
+  <div ref="root" role="group" class="app-report-table relative min-w-0" :class="{ 'flex h-full flex-col': flexHeight }"
+    :style="{ '--table-height': flexHeight || !maxHeight ? 'none' : maxHeight + 'px', '--table-width': tableWidth + 'px' }" :aria-busy="loading">
+    <Table class="table-fixed text-[13px] tabular-nums">
+      <colgroup><col v-for="col in columns" :key="col.key" :style="{ width: col.width + 'px' }" /></colgroup>
+      <TableHeader>
+        <TableRow>
+          <TableHead v-for="col in columns" :key="col.key" scope="col" :class="col.className" :data-fixed="col.fixed" :style="{ textAlign: col.align }">
+            <span class="app-report-table-cell" :data-fit-column="col.key"><slot :name="`header-${col.key}` as `header-c${number}`">{{ col.title }}</slot></span>
+            <span v-if="autoFit && col.resizable !== false" role="separator" :tabindex="loading ? -1 : 0" aria-orientation="vertical"
+              :aria-label="`调整${col.title}列宽`" :aria-valuenow="Math.round(col.width)" :aria-valuemin="col.minWidth"
+              :aria-valuemax="Math.max(Math.round(col.width), containerWidth, 360)"
+              class="absolute inset-y-1 right-0 w-1.5 touch-none cursor-col-resize rounded-sm hover:bg-border focus-visible:bg-ring"
+              @keydown="resizeFromKeyboard($event, col, Math.round(col.width))" @pointerdown.prevent="startResize($event, col, col.width)" />
+          </TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        <TableRow v-for="(row, index) in items" :key="rowKey(row)" :class="rowClassName?.(row, index)" v-bind="rowProps?.(row, index)">
+          <TableCell v-for="col in columns" :key="col.key" :class="col.className" :data-fixed="col.fixed" :style="{ textAlign: col.align }">
+            <span class="app-report-table-cell" :data-fit-column="col.key"><RenderCell :column="col" :row="row" :index="index" /></span>
+          </TableCell>
+        </TableRow>
+        <TableRow v-if="!items.length">
+          <TableCell :colspan="columns.length" class="h-24 text-center text-muted-foreground">
+            <span v-if="loading" role="status">正在加载…</span><slot v-else name="empty">暂无数据</slot>
+          </TableCell>
+        </TableRow>
+      </TableBody>
+      <tfoot v-if="summary">
+        <TableRow>
+          <TableCell v-for="col in columns" :key="col.key" :data-fixed="col.fixed" :style="{ textAlign: col.align }">
+            <span class="app-report-table-cell" :data-fit-column="col.key"><slot :name="`summary-${col.key}` as `summary-c${number}`" /></span>
+          </TableCell>
+        </TableRow>
+      </tfoot>
+    </Table>
+    <div v-if="loading && items.length" role="status" aria-label="正在加载" class="absolute inset-0 z-10 grid place-items-center bg-background/60"><LoaderCircle class="animate-spin" /></div>
+    <div v-if="paginate" class="app-report-pagination flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm text-muted-foreground">
+      <span>共 {{ total }} 条</span><AppPagination :page="page" :total="total" :page-size="pageSize" :disabled="loading" @page="emit('page', $event)" />
+    </div>
   </div>
 </template>
+
 <style scoped>
-:deep(.n-data-table-td),:deep(.n-data-table-th){white-space:nowrap}
-:deep(.app-report-table-cell){display:inline-flex;align-items:center;gap:var(--space-2);vertical-align:middle;white-space:nowrap}
-:deep(.app-report-table-cell--controls){max-width:100%}
-.app-report-table--auto-fit :deep([data-fit-column]){display:inline-flex;width:max-content;max-width:none}
-.app-report-table--auto-fit :deep(.app-report-table-cell--text){display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis}
-.app-report-table--auto-fit :deep(td:not(.app-report-table-column--resized) .app-report-table-cell--text),
-.app-report-table--auto-fit :deep(td:not(.app-report-table-column--resized) .n-ellipsis){max-width:min(100%,330px)}
-.app-report-table{width:100%;min-width:0}.app-report-table--flex{height:100%;display:flex;flex-direction:column}.app-report-table--flex :deep(.n-data-table){flex:1;min-height:0}.pagination-control{width:100%;height:100%;min-width:0;padding:0}.pagination-control:focus-visible{outline:var(--focus-ring-width) solid rgb(var(--primary-color));outline-offset:var(--focus-ring-offset)}:deep(.n-data-table-tr.selected .n-data-table-td){background:color-mix(in srgb, rgb(var(--primary-color)) 8%, var(--n-td-color))}:deep(.n-data-table-tr.invalid .n-data-table-td){background:color-mix(in srgb, rgb(var(--error-color)) 8%, var(--n-td-color))}
-.app-report-pagination{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2) var(--space-3);min-height:48px;padding:var(--space-2) var(--space-4);flex-wrap:wrap;color:var(--text-color-2);font-size:var(--font-auxiliary)}
-.app-report-pagination :deep(.n-pagination){min-width:0;flex-wrap:wrap}
-:deep(.app-report-resize-keyboard){position:absolute;inset-block:var(--space-1);inset-inline-end:var(--space-1);width:6px;border-radius:var(--focus-radius);opacity:0;pointer-events:none}
-:deep(.app-report-resize-keyboard:focus-visible){opacity:1;outline:var(--focus-ring-width) solid rgb(var(--primary-color));background:rgb(var(--primary-color) / .18)}
-:deep(.n-data-table-td){height:var(--table-row-height);font-size:var(--font-auxiliary);font-variant-numeric:tabular-nums;vertical-align:middle;padding:var(--table-cell-padding);border-right-color:color-mix(in srgb, var(--n-merged-border-color) 35%, transparent);}:deep(.n-data-table-th){font-size:var(--font-table-head);vertical-align:middle;padding:var(--table-cell-padding);border-right-color:color-mix(in srgb, var(--n-merged-border-color) 35%, transparent);}:deep(.n-data-table-td--summary){position:sticky;bottom:0;z-index:2;background:var(--n-td-color);font-weight:600}:deep(.n-data-table-td--summary.n-data-table-td--fixed-left){z-index:3}@media(max-width:600px){.app-report-table.welding-table-wrap :deep(.n-data-table-td--fixed-left),.app-report-table.welding-table-wrap :deep(.n-data-table-th--fixed-left){position:static!important}.app-report-table :deep(.n-data-table-td--fixed-right),.app-report-table :deep(.n-data-table-th--fixed-right){position:static!important}}
+.app-report-table :deep([data-slot="table-container"]) { min-height:0; max-height:var(--table-height); border-radius:var(--radius-md); border:1px solid var(--border); }
+.app-report-table :deep(table) { min-width:var(--table-width); border-collapse:separate; border-spacing:0; }
+.app-report-table :deep(:is(th,td)) { height:var(--table-row-height); padding:var(--table-cell-padding); white-space:nowrap; border-bottom:1px solid var(--border); }
+.app-report-table :deep(td[colspan]) { height:80px; white-space:normal; }
+.app-report-table :deep(th),.app-report-table :deep(tfoot td) { position:sticky; top:0; z-index:2; background:var(--card); }
+.app-report-table :deep(th) { color:var(--text-color-2); background:var(--muted); font-size:var(--font-table-head); }
+.app-report-table :deep(tfoot td) { top:auto; bottom:0; background:var(--muted); font-weight:500; }
+.app-report-table :deep(tbody tr) { background:var(--card); transition:background-color 120ms; }
+.app-report-table :deep(tbody tr:hover) { background:var(--muted); }
+.app-report-table :deep(tbody tr:is(.selected,[aria-selected=true],:focus-visible)) {
+  background:color-mix(in srgb,var(--ring) 13%,var(--card));
+}
+.app-report-table :deep(tbody tr:focus-visible) { outline:2px solid var(--ring); outline-offset:-2px; }
+.app-report-table :deep(tr.invalid) { background:color-mix(in srgb,var(--destructive) 8%,var(--card)); }
+.app-report-table :deep(tbody td[data-fixed]) { position:sticky; z-index:1; background:inherit; }
+.app-report-table :deep(th[data-fixed]),.app-report-table :deep(tfoot td[data-fixed]) { z-index:3; }
+.app-report-table :deep([data-fixed="left"]) { left:0; }
+.app-report-table :deep([data-fixed="right"]) { right:0; }
+.app-report-table-cell { display:inline-block; max-width:100%; vertical-align:middle; overflow:hidden; text-overflow:ellipsis; }
+.app-report-table-cell--controls { display:inline-flex; align-items:center; gap:var(--space-2); overflow:visible; max-width:none; }
+@media(max-width:600px) { .app-report-table :deep(tbody td[data-fixed]) { position:static; } }
 </style>

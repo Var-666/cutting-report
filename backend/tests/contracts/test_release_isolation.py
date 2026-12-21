@@ -84,7 +84,7 @@ def package_root(tmp_path):
         "backend/app/automation_worker.py",
         "frontend/dist/index.html",
         "vendor/echarts.min.js",
-        "frontend/dist/licenses/soybean-admin/LICENSE",
+        "frontend/dist/licenses/shadcn-vue/LICENSE",
         "backend/app/modules/energy/routes.py",
         "backend/app/modules/energy/repository.py",
         "backend/app/modules/energy/periods.py",
@@ -96,7 +96,7 @@ def package_root(tmp_path):
         "backend/app/modules/welding/repository.py",
         "backend/app/modules/welding/service.py",
         "frontend/src/views/WeldingReportView.vue",
-        "frontend/src/vendor/soybean-admin/LICENSE",
+        "frontend/src/components/ui/LICENSE",
     )
     for name in (*packager.FILES, *required):
         path = tmp_path / name
@@ -105,7 +105,7 @@ def package_root(tmp_path):
             shutil.copyfile(ROOT / name, path)
         else:
             path.write_bytes(b"fixture")
-    for name in ("vue", "vue-router", "echarts", "zrender", "tslib", "naive-ui", "pinia"):
+    for name in ("vue", "vue-router", "echarts", "zrender", "tslib", "reka-ui", "@lucide/vue", "pinia"):
         path = tmp_path / "frontend/dist/licenses" / name / "LICENSE"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(f"{name} license".encode())

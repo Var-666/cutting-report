@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { Button } from '@/components/ui/button'
+import FeedbackAlert from '@/components/common/FeedbackAlert.vue'
+import NumberField from '@/components/common/NumberField.vue'
 import type { ReportCacheConfiguration } from '@/api/generated/types.gen'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useMutation, useQuery } from '@tanstack/vue-query'
 import { queryClient } from '@/api/queryClient'
-import { NAlert, NButton, NInputNumber } from 'naive-ui'
 import { getReportCacheConfiguration, saveReportCacheConfiguration } from '@/api/configuration'
 import { useUnsavedChanges } from '@/composables/useUnsavedChanges'
 
@@ -54,17 +56,17 @@ onBeforeUnmount(() => controller.abort())
       <div class="report-cache-fields">
         <label v-for="field in fields" :key="field.key">
           <span>{{ field.label }}</span>
-          <NInputNumber :value="draft[field.key]" :disabled="saving" :min="field.min" :max="2147483647"
-            :precision="0" :input-props="{ 'aria-label': field.label }" @update:value="value => update(field.key, value)" />
+          <NumberField :model-value="draft[field.key]" :disabled="saving" :min="field.min" :max="2147483647"
+            :aria-label="field.label" @update:model-value="value => update(field.key, value)" />
         </label>
       </div>
       <p>当期、历史有效期填 0 时分别沿用 300 秒、86400 秒；查询缓存填 0 表示关闭。页面缓存统一为 5 分钟，并受结果有效期限制。</p>
       <div class="report-cache-actions"><span>保存后新操作自动采用新规则，在途操作使用原配置。</span>
-        <NButton attr-type="submit" type="primary" :loading="saving" :disabled="!dirty || saving">保存全局配置</NButton>
+        <Button type="submit" :loading="saving" :disabled="!dirty || saving">保存全局配置</Button>
       </div>
     </form>
-    <NAlert v-if="error" type="error" title="统计缓存配置操作失败" role="alert">{{ error }}<NButton v-if="loadError" size="small" :loading="loading" @click="refetch()">重试</NButton></NAlert>
-    <NAlert v-if="message" type="success" role="status">{{ message }}</NAlert>
+    <FeedbackAlert v-if="error" severity="error" title="统计缓存配置操作失败" role="alert">{{ error }}<Button size="sm" variant="outline" v-if="loadError" :loading="loading" @click="refetch()">重试</Button></FeedbackAlert>
+    <FeedbackAlert v-if="message" severity="success" role="status">{{ message }}</FeedbackAlert>
   </section>
 </template>
 

@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover'
+import { Button } from '@/components/ui/button'
+import StatusBadge from '@/components/common/StatusBadge.vue'
 import { computed } from 'vue'
-import { NButton, NPopover, NTag } from 'naive-ui'
 import type { EmailDelivery } from '../../types/automation'
 
 const props = defineProps<{ delivery: Pick<EmailDelivery, 'recipients' | 'recipient_results'>; compact?: boolean }>()
@@ -18,15 +20,15 @@ const recipients = computed(() => [...new Set([...props.delivery.recipients, ...
 
 <template>
   <div class="recipient-list" :class="{ 'recipient-list--compact': compact }" aria-label="收件人">
-    <NTag v-for="item in (compact ? recipients.slice(0, 1) : recipients)" :key="item.address" size="small" :type="item.type"
+    <StatusBadge v-for="item in (compact ? recipients.slice(0, 1) : recipients)" :key="item.address" :severity="item.type"
       :title="item.title" :aria-label="item.accessibleLabel">
       <span class="recipient-address">{{ item.address }}</span><span v-if="!compact && item.detail" class="recipient-result">{{ item.detail }}</span>
-    </NTag>
-    <NPopover v-if="compact && recipients.length > 1" trigger="click" placement="bottom-start"
-      style="width:min(520px, var(--overlay-width-limit)); max-height:50vh; overflow:auto">
-      <template #trigger><NButton size="tiny" quaternary :aria-label="`查看全部 ${recipients.length} 位收件人`">+{{ recipients.length - 1 }}</NButton></template>
+    </StatusBadge>
+    <Popover v-if="compact && recipients.length > 1">
+      <PopoverTrigger as-child><Button size="xs" variant="ghost" :aria-label="`查看全部 ${recipients.length} 位收件人`">+{{ recipients.length - 1 }}</Button></PopoverTrigger>
+      <PopoverContent align="start" class="max-h-[50vh] w-[min(520px,95vw)] overflow-auto">
       <AutomationRecipientTags :delivery="delivery" />
-    </NPopover>
+    </PopoverContent></Popover>
     <span v-if="!recipients.length">—</span>
   </div>
 </template>
@@ -34,8 +36,7 @@ const recipients = computed(() => [...new Set([...props.delivery.recipients, ...
 <style scoped>
 .recipient-list { display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-1); min-width:0; }
 .recipient-list--compact { flex-wrap:nowrap; white-space:nowrap; }
-.recipient-list :deep(.n-tag) { min-width:0; max-width:100%; }
-.recipient-list :deep(.n-tag__content) { display:flex; gap:var(--space-1); min-width:0; }
+.recipient-list :deep([data-slot="badge"]) { min-width:0; max-width:100%; }
 .recipient-address { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .recipient-result { flex:none; font-size:var(--font-auxiliary); }
 .recipient-list > button { flex:none; }

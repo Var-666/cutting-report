@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import { useChartPalette } from '@/theme/reportVariables'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import type { WeldingReport } from '@/types/welding'
 import { computed, shallowRef, useId } from 'vue'
-import { NRadioButton, NRadioGroup, useThemeVars } from 'naive-ui'
 import { useReportSeries } from '@/composables/useReportSeries'
 import { offsetReportDate } from '@/api/reportDates'
 import { weldingReportSource } from '@/api/welding'
@@ -18,15 +19,10 @@ const { report, today, lineId, projectNo, deviceNo, refresh, active } = definePr
   appliedLabel: string
   today: string; lineId: string; projectNo: string; deviceNo: string; refresh: number; active: boolean
 }>()
-const vars = useThemeVars()
+const vars = useChartPalette()
 const id = useId()
 const metric = shallowRef<WeldingProductionMetric>('weld_length_m')
 const chartLabel = computed(() => metric.value === 'weld_length_m' ? '每日焊接长度' : '每日焊接件数')
-const metricTheme = {
-  buttonBorderColor: 'transparent', buttonBorderColorActive: 'transparent',
-  buttonColor: 'transparent', buttonColorActive: 'rgb(var(--primary-color) / .12)',
-}
-const countColor = computed(() => vars.value.primaryColor === vars.value.successColor ? vars.value.textColor2 : vars.value.successColor)
 const weekDates = computed(() => Array.from({ length: 7 }, (_, index) => offsetReportDate(today, index - 6)))
 const { data: week, loading: weekLoading, error: weekError, retry: retryWeek } = useReportSeries<WeldingReport<'jobs'>>(
   () => weldingReportSource('dashboard', {
@@ -48,8 +44,8 @@ const projectOutput = computed(() => (report?.project_output ?? []).slice(0, pro
 })))
 const maxProjectLength = computed(() => projectOutput.value[0]?.weld_length_m || 1)
 const processes = computed(() => {
-  const { primaryColor, errorColor, warningColor, textColor3 } = vars.value
-  const palette = [primaryColor, countColor.value, warningColor, errorColor, textColor3]
+  const { lengthColor, durationColor, infoColor, warningColor, textColor3 } = vars.value
+  const palette = [lengthColor, infoColor, warningColor, durationColor, textColor3]
   return (report ? weldingProcessRows(report.summary) : []).flatMap((row, index) => row.length !== null && row.length > 0
     ? [{ ...row, length: row.length, color: palette[index] }] : [])
 })
@@ -62,14 +58,14 @@ const processTotalLabel = computed(() => formatLength(processTotal.value))
 
 <template>
   <div class="production-charts report-chart-pair">
-    <ReportTrendPanel class="production-trend" title="每日焊接趋势" :subtitle="`最近 7 天 · ${weekDates[0]} 至 ${today}`" :chart-label="chartLabel"
+    <ReportTrendPanel class="production-trend" :height="196" title="每日焊接趋势" :subtitle="`最近 7 天 · ${weekDates[0]} 至 ${today}`" :chart-label="chartLabel"
       :has-data="trendRows.length > 0" :loading="weekLoading && !week" :error="weekError" :show-table="false"
       loading-title="正在读取最近 7 天焊接数据" error-title="最近 7 天焊接趋势读取失败" @retry="retryWeek()">
       <template #actions>
-        <NRadioGroup v-if="trendSummary" v-model:value="metric" :theme-overrides="metricTheme" class="metric-selector" size="small" aria-label="每日趋势指标">
-          <NRadioButton value="weld_length_m"><span class="metric-choice">近七天焊接长度 <strong>{{ formatLength(trendSummary.weld_length_m) }} <small>m</small></strong></span></NRadioButton>
-          <NRadioButton value="involved_part_count"><span class="metric-choice">近七天焊接件数 <strong>{{ trendSummary.involved_part_count }} <small>件</small></strong></span></NRadioButton>
-        </NRadioGroup>
+        <Tabs v-if="trendSummary" v-model="metric" class="metric-selector" aria-label="每日趋势指标"><TabsList>
+          <TabsTrigger value="weld_length_m"><span class="metric-choice">近七天焊接长度 <strong>{{ formatLength(trendSummary.weld_length_m) }} <small>m</small></strong></span></TabsTrigger>
+          <TabsTrigger value="involved_part_count"><span class="metric-choice">近七天焊接件数 <strong>{{ trendSummary.involved_part_count }} <small>件</small></strong></span></TabsTrigger>
+        </TabsList></Tabs>
       </template>
       <template #chart><ReportChart v-if="trendRows.length" :option="trend" :label="chartLabel" aria-hidden="true" /></template>
       <template #footer>
@@ -122,8 +118,8 @@ const processTotalLabel = computed(() => formatLength(processTotal.value))
 
 <style scoped>
 .production-charts > .panel { min-width:0; margin:0; border:var(--border-width) solid var(--theme-border-color); border-radius:var(--report-panel-radius); overflow:hidden; }
-.production-trend { grid-column:1 / -1; }
-.metric-selector { padding:var(--space-half); border-radius:var(--theme-border-radius); background:rgb(var(--primary-color) / .04); }
+.production-trend { grid-column:1 / -1; --chart-height:196px; }
+
 .metric-choice { display:inline-flex; align-items:baseline; gap:var(--space-2); font-size:var(--font-auxiliary); font-weight:500; }
 .metric-choice strong,.project-bars strong,.process-list strong,.process-total strong { color:var(--text-color-1); font-variant-numeric:tabular-nums; font-weight:650; white-space:nowrap; }
 .production-charts small { color:var(--text-color-3); font-size:var(--font-auxiliary); font-weight:400; }
@@ -131,13 +127,13 @@ const processTotalLabel = computed(() => formatLength(processTotal.value))
 .breakdown > .panel-title { min-height:var(--panel-heading-height); flex-wrap:wrap; gap:var(--space-2); padding:var(--space-2) var(--space-4); }
 .project-bars,.process-list { display:grid; align-content:center; gap:var(--space-2); margin:0; list-style:none; }
 .project-bars { flex:1; padding:var(--space-4); }
-.project-bars li { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1.5fr) minmax(92px,max-content); align-items:center; gap:var(--space-3); font-variant-numeric:tabular-nums; }
+.project-bars li { display:grid; grid-template-columns:minmax(0, 1.5fr) minmax(0, 1fr) minmax(92px,max-content); align-items:center; gap:var(--space-3); font-variant-numeric:tabular-nums; }
 .project-label { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .project-values { display:grid; justify-items:end; gap:var(--space-half); white-space:nowrap; }
 .process-list strong,.process-list li > span:last-child { text-align:right; }
 .bar-track { height:8px; border-radius:var(--radius-small); background:rgb(var(--primary-color) / .09); overflow:hidden; }
-.bar-track > span { display:block; height:100%; border-radius:inherit; background:rgb(var(--primary-color)); }
-.process-breakdown { --process-donut-size:144px; flex:1; display:grid; grid-template-columns:var(--process-donut-size) minmax(0,max-content); align-items:center; justify-content:center; gap:var(--space-6); padding:var(--space-4); min-height:170px; }
+.bar-track > span { display:block; height:100%; border-radius:inherit; background:rgb(var(--length-color)); }
+.process-breakdown { --process-donut-size:126px; flex:1; display:grid; grid-template-columns:var(--process-donut-size) minmax(0,max-content); align-items:center; justify-content:center; gap:var(--space-6); padding:var(--space-4); min-height:170px; }
 .process-donut { position:relative; height:var(--process-donut-size); }
 .process-donut :deep(.report-chart) { min-height:0; }
 .process-total { position:absolute; inset:0; display:grid; align-content:center; grid-template-columns:minmax(0,1fr); width:96px; margin-inline:auto; gap:var(--space-1); text-align:center; pointer-events:none; }

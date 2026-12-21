@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import AppPagination from '@/components/common/AppPagination.vue'
+import { Button } from '@/components/ui/button'
 import { onMounted, onActivated, onDeactivated, onBeforeUnmount } from 'vue'
-import { NButton, NPagination } from 'naive-ui'
 import AppIcon from '@/components/common/AppIcon.vue'
 import ReportPeriodPicker from '@/components/reports/ReportPeriodPicker.vue'
 import ReportPanelState from '@/components/reports/ReportPanelState.vue'
@@ -18,7 +19,7 @@ defineExpose({ refresh: () => load(undefined, { silent: true }) })
 
 <template>
   <aside class="panel my-confirmed-tasks" aria-labelledby="my-confirmed-title" :aria-busy="loading">
-    <header class="my-confirmed-tasks__heading"><h2 id="my-confirmed-title"><AppIcon name="check" size="18" />我的已确认任务</h2><NButton text :disabled="loading" @click="load()">刷新</NButton></header>
+    <header class="my-confirmed-tasks__heading"><h2 id="my-confirmed-title"><AppIcon name="check" size="18" />我的已确认任务</h2><Button variant="link" :disabled="loading" @click="load()">刷新</Button></header>
     <div class="my-confirmed-tasks__query">
       <ReportPeriodPicker :start-date="period.startDate" :end-date="period.endDate" :anchor-date="reportToday()" :disabled="foregroundLoading" @apply="applyPeriod" @validation-error="error = $event" />
       <p>按生产日期统计，仅显示当前设备下仍归属于我的确认任务。</p>
@@ -36,11 +37,7 @@ defineExpose({ refresh: () => load(undefined, { silent: true }) })
         <dl><div><dt>生产日期</dt><dd>{{ formatChineseDate(item.production_date) }}</dd></div><div><dt>确认时间</dt><dd>{{ formatChineseDateTime(item.confirmed_at) }}</dd></div></dl>
       </li>
     </ul>
-    <footer v-if="result && result.total > result.page_size" class="my-confirmed-tasks__pagination"><NPagination :page="result.page" :page-size="result.page_size" :item-count="result.total" :page-slot="3" :disabled="loading" @update:page="load($event)">
-      <template #prev><NButton text aria-label="我的确认记录上一页" :disabled="loading || result.page <= 1">‹</NButton></template>
-      <template #next><NButton text aria-label="我的确认记录下一页" :disabled="loading || result.page >= Math.ceil(result.total / result.page_size)">›</NButton></template>
-      <template #label="{ type, node, active }"><NButton text :aria-label="type === 'page' ? `我的确认记录第 ${node} 页` : type === 'fast-forward' ? '我的确认记录向后翻页' : '我的确认记录向前翻页'" :aria-current="type === 'page' && active ? 'page' : undefined" :disabled="loading">{{ type === 'page' ? node : '…' }}</NButton></template>
-    </NPagination></footer>
+    <footer v-if="result && result.total > result.page_size" class="my-confirmed-tasks__pagination"><AppPagination label="我的确认记录" :page="result.page" :page-size="result.page_size" :total="result.total" :disabled="loading" @page="load" /></footer>
   </aside>
 </template>
 
@@ -64,6 +61,4 @@ defineExpose({ refresh: () => load(undefined, { silent: true }) })
 .my-confirmed-tasks__list dl > div { display:flex; flex-wrap:wrap; gap:var(--space-1) var(--space-3); margin-top:var(--space-1); }
 .my-confirmed-tasks__list dt { flex:0 0 auto; }.my-confirmed-tasks__list dd { margin:0; overflow-wrap:anywhere; }
 .my-confirmed-tasks__pagination { padding:var(--space-3) var(--space-4); display:flex; justify-content:flex-end; }
-.my-confirmed-tasks__pagination :deep(.n-button) { width:100%; height:100%; padding:0; }
-.my-confirmed-tasks__pagination :deep(.n-button:focus-visible) { outline:var(--focus-ring-width) solid rgb(var(--primary-color)); outline-offset:var(--focus-ring-offset); }
 </style>

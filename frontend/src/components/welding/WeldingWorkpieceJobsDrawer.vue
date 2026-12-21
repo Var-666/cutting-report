@@ -1,8 +1,8 @@
 <script setup lang="ts">
+import AppSheet from '@/components/common/AppSheet.vue'
 import type { WeldingWorkpieceJobs } from '@/api/generated/types.gen'
 import type { WeldingQuery } from '@/types/welding'
 import { computed, ref, shallowRef, watch } from 'vue'
-import { NDrawer, NDrawerContent } from 'naive-ui'
 import { getWeldingWorkpieceJobs } from '@/api/welding'
 import { useQuery } from '@tanstack/vue-query'
 import { queryClient } from '@/api/queryClient'
@@ -43,8 +43,7 @@ function resolveError() {
 </script>
 
 <template>
-  <NDrawer :show="true" width="min(1120px, 100vw)" aria-label="工件焊接作业" @update:show="value => { if (!value) emit('close') }">
-    <NDrawerContent title="工件焊接作业" :native-scrollbar="false" closable>
+  <AppSheet :model-value="true" width="min(1120px, 100vw)" @update:model-value="value => { if (!value) emit('close') }" title="工件焊接作业" closable>
       <p class="workpiece-serial">工件流水号 {{ serial }}</p>
       <ReportDataStatus class="workpiece-serial" status-only show-data-time :meta="{ report_data: result?.report_data }" />
       <ReportPanelState v-if="error" type="error" title="读取作业失败"
@@ -55,8 +54,8 @@ function resolveError() {
       <ReportPanelState v-else-if="!error && result && !result.items.length" title="当前条件下暂无焊接作业" />
       <WeldingTable v-if="result?.items.length" :items="result.items" :total="result.total"
         :page="shownPage" :page-size="pageSize" :loading="loading" @page="page = $event" />
-    </NDrawerContent>
-  </NDrawer>
+
+  </AppSheet>
 </template>
 
 <style scoped>

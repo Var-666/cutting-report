@@ -52,9 +52,9 @@ const { dailyPanel, monthlyPanel, renderCharts, disposeCharts, startResizeListen
 useDeviceSwitchQuery('leadership-report', routeStateQuery)
 const metrics = computed(() => [
   { key: 'taskCount', title: '完成任务', value: total.value.task_count ?? '--', unit: '项', icon: 'tasks', color: 'info' },
-  { key: 'cutLength', title: '切割长度', value: formatLength(total.value.cut_length_m), unit: '米', icon: 'ruler', color: 'primary' },
-  { key: 'grooveLength', title: '坡口长度', value: formatLength(total.value.groove_length_m), unit: '米', icon: 'grid', color: 'success' },
-  { key: 'workTime', title: '切割时长', value: formatDuration(total.value.work_time_seconds), unit: 'HH:mm:ss', icon: 'clock', color: 'warning' },
+  { key: 'cutLength', title: '切割长度', value: formatLength(total.value.cut_length_m), unit: '米', icon: 'ruler', color: 'length' },
+  { key: 'grooveLength', title: '坡口长度', value: formatLength(total.value.groove_length_m), unit: '米', icon: 'grid', color: 'warning' },
+  { key: 'workTime', title: '切割时长', value: formatDuration(total.value.work_time_seconds), unit: 'HH:mm:ss', icon: 'clock', color: 'duration' },
 ] as const)
 const analysisReady = computed(() => Boolean(
   pageActive.value
@@ -193,18 +193,14 @@ const monthlyTableColumns = [
       </section>
     </template>
     <template #trends>
-      <ReportTrendPanel ref="dailyPanel" title="生产趋势" :show-table="false" chart-label="区间每日趋势图"
-        :subtitle="snapshot.data_as_of ? `${formatChineseDate(appliedPeriodStart)} 至 ${formatChineseDate(appliedPeriodEnd)}` : '按生产日统计'"
-        :loading="(loading || refreshLoading) && !dailyRecords.length" :has-data="dailyRecords.length > 0"
+      <ReportTrendPanel ref="dailyPanel" :summary-table-rows="5" title="生产趋势" chart-label="区间每日趋势图"
+        :subtitle="dailyRecords.length ? `每日生产明细 · 共 ${dailyRecords.length} 天` : ''"
+        :note="snapshot.data_as_of ? `${formatChineseDate(appliedPeriodStart)} 至 ${formatChineseDate(appliedPeriodEnd)}` : '按生产日统计'"
+        :loading="loading || refreshLoading" :has-data="dailyRecords.length > 0"
         :empty="Boolean(snapshot.data_as_of) && !dailyRecords.length" :error="!snapshot.data_as_of ? error : ''"
-        loading-title="正在读取区间生产数据" empty-title="所选区间暂无已完成任务" @retry="retryReport" />
-    </template>
-    <template #details>
-      <ReportTrendPanel v-if="snapshot.data_as_of || dailyRecords.length" title="每日生产明细" :show-chart="false"
-        :summary-table-rows="Math.min(5, dailyRecords.length)" :subtitle="`共 ${dailyRecords.length} 天`" :has-data="dailyRecords.length > 0"
-        :empty="!dailyRecords.length" empty-title="所选区间暂无已完成任务" retry-label="">
+        loading-title="正在读取区间生产数据" empty-title="所选区间暂无已完成任务" @retry="retryReport">
         <template #table>
-            <AppReportTable aria-label="每日生产明细" flex-height :columns="dailyTableColumns" :items="dailyRecords" :row-key="row => row.period_start" :paginate="false" summary>
+          <AppReportTable aria-label="每日生产明细" flex-height :columns="dailyTableColumns" :items="dailyRecords" :row-key="row => row.period_start" :paginate="false" summary>
             <template #c0="{ row, index: rowIndex }">{{ rowIndex + 1 }}</template>
             <template #c1="{ row }">{{ formatChineseDate(row.period_start) }}</template>
             <template #c2="{ row }">{{ row.task_count }}</template>
@@ -271,6 +267,6 @@ const monthlyTableColumns = [
 .metric-comparison > span { display:flex; align-items:center; gap:var(--space-1); }
 .metric-comparison .up { color:rgb(var(--error-color)); }
 .metric-comparison .down { color:rgb(var(--success-color)); }
-.metric-comparison .flat { color:var(--muted); }
+.metric-comparison .flat { color:var(--muted-foreground); }
 .metric-comparison .data-sparkline { width:var(--kpi-trend-width); height:var(--kpi-trend-height); margin-left:auto; }
 </style>

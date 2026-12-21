@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import StatusBadge from '@/components/common/StatusBadge.vue'
 import type { CuttingDispatch, CuttingProject } from '../../types/cutting'
-import { NTag } from 'naive-ui'
 import AppReportTable from '@/components/common/AppReportTable.vue'
 import { parseCuttingInstructionFilename } from '../../utils/cuttingInstructionName'
 import { formatChineseDateTime as formatTime } from '../../utils/dateDisplay'
@@ -47,7 +47,7 @@ const historyTableColumns = [
         <template #c12="{ row: item }"><span :title="item.file_location || '未记录'">{{ item.file_location || '未记录' }}</span></template>
         <template #c3="{ row: item }">{{ item.quantity }}</template>
         <template #c4="{ row: item }">{{ machineName(item.machine_ip) }}</template>
-        <template #c5="{ row: item }"><NTag class="dispatch-status" :class="item.status" size="small" :type="item.status === 'failed' ? 'error' : 'info'">{{ item.status_label }}</NTag><NTag v-if="item.processing_status === 'completed'" type="success" size="small" :title="`加工完成时间：${formatHistoryTime(item.processing_finished_at)}；完成机床：${item.processing_finish_by || '--'}`">已完成</NTag></template>
+        <template #c5="{ row: item }"><StatusBadge class="dispatch-status" :class="item.status" :severity="item.status === 'failed' ? 'error' : 'info'">{{ item.status_label }}</StatusBadge><StatusBadge v-if="item.processing_status === 'completed'" severity="success" :title="`加工完成时间：${formatHistoryTime(item.processing_finished_at)}；完成机床：${item.processing_finish_by || '--'}`">已完成</StatusBadge></template>
         <template #c7="{ row: item }">{{ item.task_identifier || item.dispatch_id }}</template>
         <template #c8="{ row: item }">{{ item.remote_task_id || '--' }}</template>
         <template #c9="{ row: item }"><span class="history-error">{{ item.last_error || '--' }}</span></template>

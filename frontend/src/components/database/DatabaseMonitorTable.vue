@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import { Button } from '@/components/ui/button'
+import StatusBadge from '@/components/common/StatusBadge.vue'
+import ConfirmDelete from '@/components/common/ConfirmDelete.vue'
 import { computed } from 'vue'
-import { NButton, NPopconfirm, NTag } from 'naive-ui'
 import AppReportTable from '@/components/common/AppReportTable.vue'
 import type { DatabaseMonitor } from '@/api/generated/types.gen'
 import { formatUnixSeconds } from '@/utils/dateDisplay'
@@ -15,7 +17,7 @@ const columns = [
   { key: 'c2', title: '端口', align: 'left' }, { key: 'c3', title: '状态', align: 'center' },
   { key: 'c4', title: '最近检测', align: 'left' }, { key: 'c5', title: '故障开始', align: 'left' },
   { key: 'c6', title: '持续时长', align: 'right' }, { key: 'c7', title: '最近失败原因', align: 'left' },
-  { key: 'c8', title: '操作', align: 'center', width: 200, fixed: 'right', ellipsis: false },
+  { key: 'c8', title: '操作', align: 'center', width: 200, fixed: 'right' },
 ] as const
 function duration(value: number | null) {
   if (value === null) return '—'
@@ -29,18 +31,18 @@ function duration(value: number | null) {
     <template #c0="{ row }">{{ row.name }}</template>
     <template #c1="{ row }">{{ row.ip }}</template>
     <template #c2="{ row }">{{ row.port }}</template>
-    <template #c3="{ row }"><NTag size="small" :type="row.state === 'healthy' ? 'success' : row.state === 'down' ? 'error' : ['suspect', 'recovering'].includes(row.state) ? 'warning' : 'default'">{{ labels[row.state] }}</NTag></template>
+    <template #c3="{ row }"><StatusBadge :severity="row.state === 'healthy' ? 'success' : row.state === 'down' ? 'error' : ['suspect', 'recovering'].includes(row.state) ? 'warning' : 'default'">{{ labels[row.state] }}</StatusBadge></template>
     <template #c4="{ row }">{{ formatUnixSeconds(row.last_checked_at, timezone) }}</template>
     <template #c5="{ row }">{{ formatUnixSeconds(row.failure_started_at, timezone) }}</template>
     <template #c6="{ row }">{{ duration(row.failure_started_at) }}</template>
     <template #c7="{ row }">{{ row.last_error || '—' }}</template>
     <template #c8="{ row }"><span class="monitor-actions">
-      <NButton size="small" :disabled="busy" @click="$emit('edit', row)">编辑</NButton>
-      <NButton size="small" :disabled="busy" @click="$emit('toggle', row)">{{ row.enabled ? '暂停' : '启用' }}</NButton>
-      <NPopconfirm internal-trap-focus positive-text="删除监控" negative-text="取消" :positive-button-props="{ type: 'error', disabled: busy, loading: busy }" :on-positive-click="() => remove(row)">
-        <template #trigger><NButton size="small" type="error" secondary :disabled="busy" :aria-label="`删除监控 ${row.name}`">删除</NButton></template>
+      <Button size="sm" variant="outline" :disabled="busy" @click="$emit('edit', row)">编辑</Button>
+      <Button size="sm" variant="outline" :disabled="busy" @click="$emit('toggle', row)">{{ row.enabled ? '暂停' : '启用' }}</Button>
+      <ConfirmDelete action="删除监控" @confirm="() => remove(row)" :disabled="busy">
+        <template #trigger><Button size="sm" variant="secondary" :disabled="busy" :aria-label="`删除监控 ${row.name}`">删除</Button></template>
         删除“{{ row.name }}”后将停止检测，故障历史会保留。
-      </NPopconfirm>
+      </ConfirmDelete>
     </span></template>
     <template #empty>暂无监控目标，点击“添加监控”开始。</template>
   </AppReportTable>

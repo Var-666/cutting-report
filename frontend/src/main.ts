@@ -5,26 +5,21 @@ import { loadRouteLocation } from 'vue-router'
 import { createPinia } from 'pinia'
 import App from './App.vue'
 import router from './router'
-import 'virtual:uno.css'
 import './assets/application.css'
-import { resetSetupStore } from './store/plugins/index.ts'
 
 const app = createApp(App)
 const pinia = createPinia()
-pinia.use(resetSetupStore)
 // Login and session recovery do not need the authenticated workspace controls.
 const unregister = router.beforeEach(async to => {
   if (to.meta.public) return
-  const [{ setupI18n }, { setupSoybeanComponents }, { default: AppSelect }] = await Promise.all([
+  const [{ setupI18n }, { default: AppSelect }] = await Promise.all([
     import('./locales'),
-    import('./vendor/soybean-admin/components'),
     import('@/components/common/AppSelect.vue'),
     import('./layouts/WorkspaceProviders.vue'),
     loadRouteLocation(to),
   ])
   setupI18n(app)
   app.component('AppSelect', AppSelect)
-  setupSoybeanComponents(app)
   unregister()
 })
 app

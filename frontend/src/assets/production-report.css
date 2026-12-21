@@ -1,46 +1,42 @@
-.production-report { display:grid; gap:var(--space-4); min-width:0; container:production-report / inline-size; }
+.production-report { --report-panel-margin:0; display:grid; gap:var(--space-4); min-width:0; container:production-report / inline-size; }
 .production-report > :is(section.panel, .report-feedback, .workshop-structure) { min-width:0; margin:0; }
 .report-hero.report-hero--query {
-  --report-hero-copy-width: 296px;
-  position:relative; display:grid; min-height:96px; grid-template-columns:minmax(0,1fr);
-  align-items:center; justify-content:stretch; gap:var(--space-2) var(--space-6);
-  padding:var(--space-4); overflow:hidden; border:var(--panel-border);
-  border-radius:var(--report-panel-radius); background:rgb(var(--container-bg-color));
+  --report-hero-copy-width: 176px;
+  --control-height: 32px;
+  display:grid; min-height:64px; grid-template-columns:minmax(0,1fr);
+  align-items:center; gap:var(--space-3) var(--space-4);
 }
-.report-hero.report-hero--illustrated {
-  background:linear-gradient(90deg,rgb(var(--container-bg-color) / .98) 0%,rgb(var(--container-bg-color) / .91) 39%,rgb(var(--container-bg-color) / .68) 85%),url('./home-laser-cutting.webp') center 48%/cover no-repeat;
+.report-hero.report-hero--illustrated .report-hero-copy img {
+  background:radial-gradient(ellipse, color-mix(in srgb,var(--background) 93%,transparent), var(--background) 72%),
+    url('./home-laser-cutting.webp') center/cover;
 }
-.report-hero.report-hero--query > .report-hero-copy { display:grid; min-width:0; align-content:center; }
-.report-hero-copy > h1 {
-  min-height:var(--control-height); display:flex; flex-wrap:wrap; align-items:center; margin:0; color:var(--text-color-1);
-  font-size:var(--report-title-size,var(--font-page-title)); line-height:1.2; letter-spacing:var(--hero-title-tracking);
-  font-weight:600; overflow-wrap:anywhere;
-}
-.report-hero--query > .report-hero-query {
-  min-width:0; width:100%;
-}
-.report-hero--illustrated > .report-hero-query {
-  padding:var(--space-2);
-  border-radius:var(--report-panel-radius); background:rgb(var(--container-bg-color));
-}
-.report-kpi-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:var(--space-4); }
+.report-hero--query > .report-hero-query { min-width:0; width:100%; justify-self:end; }
+.report-kpi-grid { --kpi-icon-size:26px; }
+.report-kpi-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:var(--space-3); }
 .report-kpi-grid--five { grid-template-columns:repeat(5,minmax(0,1fr)); }
-.production-report .report-kpi-grid > :is(.report-kpi-card, .home-kpi--report) {
-  align-content:start; min-width:0; min-height:124px; row-gap:var(--space-1);
+.report-kpi-grid > :is(.report-kpi-card, .home-kpi--report) {
+  align-content:start; min-width:0; min-height:92px; row-gap:var(--space-2);
 }
 .report-kpi-card {
-  display:grid; grid-template-columns:var(--kpi-icon-size) minmax(0,1fr); grid-template-rows:var(--kpi-icon-size) auto 1fr auto;
-  align-items:center; column-gap:var(--space-3); padding:var(--space-3);
+  --kpi-color:rgb(var(--info-color));
+  display:grid; grid-template-columns:var(--kpi-icon-size) minmax(0,1fr); grid-template-rows:minmax(var(--kpi-icon-size),auto) auto;
+  align-items:center; column-gap:var(--space-2); padding:var(--space-4);
   border:var(--panel-border);
   border-radius:var(--report-panel-radius); background:rgb(var(--container-bg-color));
 }
-.report-kpi-card__icon {
-  width:var(--kpi-icon-size); height:var(--kpi-icon-size); display:grid; place-items:center; color:var(--kpi-color);
-  border-radius:50%; background:var(--kpi-soft);
+.report-kpi-card.kpi-amber { --kpi-color:rgb(var(--warning-color)); }
+.report-kpi-card.kpi-complete { --kpi-color:rgb(var(--success-color)); }
+.report-kpi-card.kpi-duration { --kpi-color:rgb(var(--duration-color)); }
+.report-kpi-card.kpi-teal { --kpi-color:rgb(var(--length-color)); }
+:is(.report-kpi-card__icon, .home-kpi--report .home-kpi__icon) {
+  display:grid; place-items:center; width:var(--kpi-icon-size); height:var(--kpi-icon-size);
+  border-radius:var(--radius-lg); color:var(--kpi-color);
+  background:color-mix(in srgb, var(--kpi-color) 10%, transparent);
 }
+:is(.report-kpi-card__icon, .home-kpi--report .home-kpi__icon) svg { width:16px; height:16px; }
 .report-kpi-card > div { display:contents; }
 .report-kpi-card__label {
-  color:var(--text-color-1); font-size:var(--font-kpi-label); font-weight:700;
+  color:var(--text-color-2); font-size:var(--font-kpi-label); font-weight:500;
   overflow-wrap:anywhere; grid-column:2;
 }
 .report-kpi-card p {
@@ -51,36 +47,29 @@
 .report-kpi-card .report-kpi-card__duration strong { font-size:var(--font-lead); }
 .report-kpi-card p small { color:var(--text-color-3); font-size:var(--font-auxiliary); }
 .report-kpi-card em { grid-column:1/-1; font-size:var(--font-auxiliary); font-style:normal; line-height:1.4; }
-.report-kpi-card__trend { width:var(--kpi-sparkline-width); max-width:100%; height:24px; grid-column:1/-1; grid-row:4; justify-self:end; }
-/* Leave enough room for the query controls before adding the title column. */
-@container production-report (min-width:960px) {
+.report-kpi-card__trend { opacity:.8; align-self:end; width:var(--kpi-sparkline-width); max-width:100%; height:24px; grid-column:1/-1; justify-self:end; }
+/* Title and gap take 192px alongside the chart or welding filters. */
+@container production-report (min-width:920px) {
   .report-hero--query:not(.report-hero--extended-query) { grid-template-columns:var(--report-hero-copy-width) minmax(0,1fr); }
 }
-@container production-report (min-width:1140px) {
+@container production-report (min-width:1034px) {
   .report-hero--query.report-hero--extended-query { grid-template-columns:var(--report-hero-copy-width) minmax(0,1fr); }
 }
 @media (max-width:1180px) {
   .report-kpi-grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr)); }
 }
-@media (max-width:720px) {
-  .report-hero.report-hero--query { min-height:0; padding:var(--space-4); }
-  .report-hero.report-hero--illustrated {
-    background:linear-gradient(90deg,rgb(var(--container-bg-color) / .97),rgb(var(--container-bg-color) / .89)),url('./home-laser-cutting.webp') center/cover;
-  }
-}
 
 /* Main production reports share the same reading order and card geometry. */
 .production-main {
-  --report-title-size: var(--font-page-title);
-  --font-kpi-value: 28px;
-
+  --font-kpi-value: 24px;
   grid-template-columns: minmax(0, 1fr);
 }
 .production-main .report-kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@container production-report (min-width: 881px) {
+  .production-main .welding-report-kpis { grid-template-columns: repeat(3,minmax(0,1fr)) minmax(306px,1.5fr); }
+}
 .production-main .report-kpi-grid > .home-kpi--report {
-  padding: var(--space-3);
-  border-radius: var(--card-radius);
-  grid-template-rows: minmax(var(--kpi-icon-size), auto) auto 1fr;
+  padding: var(--space-3) var(--space-4);
   font-variant-numeric: tabular-nums;
 }
 .production-main .metric-value {
@@ -99,7 +88,7 @@
   font-size: var(--font-auxiliary);
   font-weight: 400;
 }
-.production-main .metric-value--duration { font-size: 22px; }
+.production-main .metric-value--duration { font-size: 18px; }
 .production-main .report-trend-panel, .production-main .analysis-panel {
   min-width: 0;
   margin: 0;

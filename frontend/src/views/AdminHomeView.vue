@@ -1,4 +1,12 @@
 <script setup lang="ts">
+import ReportHeading from '@/components/reports/ReportHeading.vue'
+import { useChartPalette } from '@/theme/reportVariables'
+import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
+import { Skeleton } from '@/components/ui/skeleton'
+import { LoaderCircle } from '@lucide/vue'
+import FeedbackAlert from '@/components/common/FeedbackAlert.vue'
+import StatusBadge from '@/components/common/StatusBadge.vue'
 import { chartLabelSize } from '../theme/reportVariables'
 import { reportAsyncError } from '../api/browserObservations.ts'
 
@@ -17,7 +25,6 @@ import { init, use } from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { NAlert, NButton, NCard, NEmpty, NNumberAnimation, NSkeleton, NSpin, NStatistic, NTag, NText, useThemeVars } from 'naive-ui'
 import { getAlarmStatus, listAlarmIncidents } from '../api/alarms.ts'
 import { getEnergyMonth } from '../api/energy.ts'
 import { getLeadershipReport } from '../api/cutting.ts'
@@ -36,7 +43,7 @@ import { monthlyComparisonText } from '../utils/comparisonMetrics'
 use([BarChart, LineChart, PieChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer])
 
 const app = useAppStore()
-const theme = useThemeVars()
+const theme = useChartPalette()
 const reportDate = ref(reportToday())
 const reportMonth = computed(() => reportDate.value.slice(0, 7))
 const overviewLoading = ref(true)
@@ -105,7 +112,7 @@ function renderCharts() {
     trendChart.setOption<EChartsOption>({
       animationDuration: app.reducedMotion ? 0 : 300,
       textStyle: { fontFamily: theme.value.fontFamily },
-      color: [theme.value.primaryColor, theme.value.successColor],
+      color: [theme.value.lengthColor, theme.value.durationColor],
       tooltip: { trigger: 'axis', borderWidth: 0, backgroundColor: theme.value.popoverColor, textStyle: { color: theme.value.textColor1, fontSize: chartLabelSize } },
       legend: { top: 4, right: 8, itemWidth: 11, itemHeight: 7, textStyle: { color: theme.value.textColor3, fontSize: chartLabelSize } },
       grid: { left: 48, right: 44, top: 38, bottom: 31 },
@@ -209,82 +216,82 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="overview-page min-h-500px flex-col-stretch gap-panel overflow-hidden bg-layout lt-sm:overflow-auto">
+  <div class="overview-page min-h-[500px] flex flex-col items-stretch gap-4 overflow-hidden max-sm:overflow-auto">
     <header class="page-heading">
-      <h1 class="page-heading__title">产线概览</h1>
+      <ReportHeading kind="cutting">产线概览</ReportHeading>
       <time :datetime="reportDate">{{ formatChineseDate(reportDate) }}</time>
     </header>
 
-    <NAlert v-if="error" title="部分概览数据读取失败" type="error" role="alert">
-      <div class="flex-y-center flex-wrap gap-inset"><span>{{ error }}未能更新</span><NButton size="small" @click="loadDashboard(true)">重试失败项目</NButton></div>
-    </NAlert>
+    <FeedbackAlert v-if="error" title="部分概览数据读取失败" severity="error" role="alert">
+      <div class="flex items-center flex-wrap gap-3"><span>{{ error }}未能更新</span><Button size="sm" variant="outline" @click="loadDashboard(true)">重试失败项目</Button></div>
+    </FeedbackAlert>
 
-    <NCard :bordered="false" class="card-wrapper bg-container" content-style="padding: 0">
+    <Card class="px-6" >
       <section class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4" aria-label="本月生产概况">
-        <HomeKpiCard class="border-0 border-b border-solid border-[var(--theme-divider-color)] sm:border-r xl:border-b-0" title="本月任务" :value="overview ? total.task_count : null" unit="项" :status="overviewStatus || (overview ? taskComparison.text : '')" :direction="overviewStatus ? 'flat' : taskComparison.direction" :series="metricSeries.tasks" :loading="(overviewLoading || overviewPreparing) && !overview" />
-        <HomeKpiCard class="border-0 border-b border-solid border-[var(--theme-divider-color)] xl:border-r xl:border-b-0" title="切割长度" color="rgb(var(--success-color))" :value="overview ? total.cut_length_m : null" :precision="1" unit="米" :status="overview ? lengthComparison.text : ''" :direction="lengthComparison.direction" :series="metricSeries.length" :loading="(overviewLoading || overviewPreparing) && !overview" />
-        <HomeKpiCard class="border-0 border-b border-solid border-[var(--theme-divider-color)] sm:border-b-0 sm:border-r" title="设备工时" color="rgb(var(--info-color))" :value="workHours" :unit="workUnit" :status="overview ? timeComparison.text : ''" :direction="timeComparison.direction" :series="metricSeries.hours" :loading="(overviewLoading || overviewPreparing) && !overview" />
-        <div class="min-w-0 flex-col-stretch justify-center gap-field p-panel" aria-label="生产天数与能耗">
-          <div class="flex-y-center justify-between gap-field border-0 border-solid border-b border-[var(--theme-divider-color)] px-inset py-field">
-            <div class="flex-col-stretch gap-tight"><NText depth="3" class="text-[length:var(--font-kpi-label)]">生产天数</NText><NSkeleton v-if="(overviewLoading || overviewPreparing) && !overview" height="24px" width="48px" /><NText v-else class="text-[length:var(--font-lead)] font-medium">{{ overview ? activeDays : '暂无数据' }} <NText v-if="overview" depth="3" class="text-[length:var(--font-auxiliary)]">天</NText></NText></div>
+        <HomeKpiCard class="border-0 border-b border-solid border-[var(--theme-divider-color)] sm:border-r xl:border-b-0" title="本月任务" color="rgb(var(--info-color))" :value="overview ? total.task_count : null" unit="项" :status="overviewStatus || (overview ? taskComparison.text : '')" :direction="overviewStatus ? 'flat' : taskComparison.direction" :series="metricSeries.tasks" :loading="(overviewLoading || overviewPreparing) && !overview" />
+        <HomeKpiCard class="border-0 border-b border-solid border-[var(--theme-divider-color)] xl:border-r xl:border-b-0" title="切割长度" color="rgb(var(--length-color))" :value="overview ? total.cut_length_m : null" :precision="1" unit="米" :status="overview ? lengthComparison.text : ''" :direction="lengthComparison.direction" :series="metricSeries.length" :loading="(overviewLoading || overviewPreparing) && !overview" />
+        <HomeKpiCard class="border-0 border-b border-solid border-[var(--theme-divider-color)] sm:border-b-0 sm:border-r" title="设备工时" color="rgb(var(--duration-color))" :value="workHours" :unit="workUnit" :status="overview ? timeComparison.text : ''" :direction="timeComparison.direction" :series="metricSeries.hours" :loading="(overviewLoading || overviewPreparing) && !overview" />
+        <div class="min-w-0 flex flex-col items-stretch justify-center gap-2 p-4" aria-label="生产天数与能耗">
+          <div class="flex items-center justify-between gap-2 border-0 border-solid border-b border-[var(--theme-divider-color)] px-3 py-2">
+            <div class="flex flex-col items-stretch gap-1"><span class="text-muted-foreground text-[length:var(--font-kpi-label)]">生产天数</span><Skeleton style="width:48px;height:24px" v-if="(overviewLoading || overviewPreparing) && !overview" /><span v-else class="text-[length:var(--font-lead)] font-medium">{{ overview ? activeDays : '暂无数据' }} <span v-if="overview" class="text-muted-foreground text-[length:var(--font-auxiliary)]">天</span></span></div>
           </div>
-          <div class="grid grid-cols-2 gap-field">
-            <div v-for="item in [{ label: '电耗', value: electricity, unit: energy?.units?.electricity || 'kWh' }, { label: '气耗', value: gas, unit: energy?.units?.gas || 'Nm³' }]" :key="item.label" class="min-w-0 px-inset py-field" :aria-label="item.label">
-              <div class="mb-tight flex-y-center gap-tight"><NText depth="3" class="text-[length:var(--font-kpi-label)]">{{ item.label }}</NText></div>
-              <NSkeleton v-if="energyLoading && !energy" height="22px" width="80%" aria-label="正在获取能耗数据" role="status" />
-              <NStatistic v-else tabular-nums :value="!energyConnected ? '暂未接入' : item.value == null ? moduleErrors.energy && !energy ? '读取失败' : '暂无数据' : item.value.toLocaleString('zh-CN', { minimumFractionDigits: 1, maximumFractionDigits: 1 })" :theme-overrides="{ valueFontSize: '14px' }" class="break-words"><template #suffix><NText v-if="energyConnected && item.value != null" depth="3" class="text-[length:var(--font-auxiliary)]">{{ item.unit }}</NText></template></NStatistic>
+          <div class="grid grid-cols-2 gap-2">
+            <div v-for="item in [{ label: '电耗', value: electricity, unit: energy?.units?.electricity || 'kWh' }, { label: '气耗', value: gas, unit: energy?.units?.gas || 'Nm³' }]" :key="item.label" class="min-w-0 px-3 py-2" :aria-label="item.label">
+              <div class="mb-1 flex items-center gap-1"><span class="text-muted-foreground text-[length:var(--font-kpi-label)]">{{ item.label }}</span></div>
+              <Skeleton style="width:80%;height:22px" v-if="energyLoading && !energy" aria-label="正在获取能耗数据" role="status" />
+              <span v-else class="break-words tabular-nums">{{ !energyConnected ? '暂未接入' : item.value == null ? moduleErrors.energy && !energy ? '读取失败' : '暂无数据' : item.value.toLocaleString('zh-CN', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) }} <span v-if="energyConnected && item.value != null" class="text-muted-foreground text-[length:var(--font-auxiliary)]">{{ item.unit }}</span></span>
             </div>
           </div>
         </div>
       </section>
-    </NCard>
+    </Card>
 
-    <section class="grid grid-cols-1 gap-panel xl:grid-cols-3" aria-label="生产看板">
-      <NCard :bordered="false" size="small" class="card-wrapper bg-container xl:col-span-2" aria-labelledby="trend-card-title">
-        <template #header><HomeSectionHeader heading-id="trend-card-title" title="生产趋势" icon="trend" to="/admin/reports/leadership" action="近7天" /></template>
+    <section class="grid grid-cols-1 gap-4 xl:grid-cols-3" aria-label="生产看板">
+      <Card class="gap-4 p-4 xl:col-span-2" aria-labelledby="trend-card-title">
+        <HomeSectionHeader heading-id="trend-card-title" title="生产趋势" icon="trend" to="/admin/reports/leadership" action="近7天" />
         <Transition name="fade-slide" mode="out-in">
-          <div v-if="(overviewLoading || overviewPreparing) && !overview" key="loading" class="h-[var(--chart-height)] flex-center" role="status"><NSpin size="small" /><NText depth="3" class="ml-inset">{{ overviewPreparing ? '正在准备生产统计…' : '正在获取生产数据…' }}</NText></div>
-          <NEmpty v-else-if="!overview || !dailyRecords.length" key="empty" class="h-[var(--chart-height)] flex-center" :description="moduleErrors.production && !overview ? '生产统计读取失败' : '暂无趋势数据'" />
+          <div v-if="(overviewLoading || overviewPreparing) && !overview" key="loading" class="h-[var(--chart-height)] flex items-center justify-center" role="status"><LoaderCircle class="size-4 animate-spin" /><span class="text-muted-foreground ml-3">{{ overviewPreparing ? '正在准备生产统计…' : '正在获取生产数据…' }}</span></div>
+          <div v-else-if="!overview || !dailyRecords.length" key="empty" class="text-sm text-muted-foreground h-[var(--chart-height)] flex items-center justify-center">{{ moduleErrors.production && !overview ? '生产统计读取失败' : '暂无趋势数据' }}</div>
           <div v-else key="chart" ref="trendElement" class="h-[var(--chart-height)] w-full" role="img" aria-label="近七天切割长度与设备工时趋势图"></div>
         </Transition>
-      </NCard>
-      <NCard :bordered="false" size="small" class="card-wrapper bg-container" aria-labelledby="status-card-title">
-        <template #header><HomeSectionHeader heading-id="status-card-title" title="生产状态" icon="activity" to="/admin/reports/workshop" action="查看全部" /></template>
+      </Card>
+      <Card class="gap-4 p-4"  aria-labelledby="status-card-title">
+        <HomeSectionHeader heading-id="status-card-title" title="生产状态" icon="activity" to="/admin/reports/workshop" action="查看全部" />
         <Transition name="fade-slide" mode="out-in">
-          <div v-if="(overviewLoading || overviewPreparing) && !overview" key="loading" class="h-[var(--chart-height)] flex-center" role="status"><NSpin size="small" /></div>
-          <NEmpty v-else-if="!overview" key="empty" class="h-[var(--chart-height)] flex-center" :description="moduleErrors.production ? '生产状态读取失败' : '暂无生产状态'" />
-          <div v-else key="status" class="flex-col-stretch gap-inset">
-            <div class="relative mx-auto h-150px w-180px">
+          <div v-if="(overviewLoading || overviewPreparing) && !overview" key="loading" class="h-[var(--chart-height)] flex items-center justify-center" role="status"><LoaderCircle class="size-4 animate-spin" /></div>
+          <div v-else-if="!overview" key="empty" class="text-sm text-muted-foreground h-[var(--chart-height)] flex items-center justify-center">{{ moduleErrors.production ? '生产状态读取失败' : '暂无生产状态' }}</div>
+          <div v-else key="status" class="flex flex-col items-stretch gap-3">
+            <div class="relative mx-auto h-[150px] w-[180px]">
               <div ref="statusElement" class="h-full w-full" role="img" aria-label="本月生产日状态图"></div>
-              <div class="pointer-events-none absolute inset-0 flex-center flex-col" aria-hidden="true"><NNumberAnimation v-if="!app.reducedMotion" :to="activeDays" class="text-[length:var(--overview-days-size)] font-semibold" show-separator /><span v-else class="text-[length:var(--overview-days-size)] font-semibold">{{ activeDays }}</span><NText depth="3" class="text-[length:var(--font-kpi-label)]">生产天数</NText></div>
+              <div class="pointer-events-none absolute inset-0 flex items-center justify-center flex-col" aria-hidden="true"><span class="text-[length:var(--overview-days-size)] font-semibold">{{ activeDays }}</span><span class="text-muted-foreground text-[length:var(--font-kpi-label)]">生产天数</span></div>
             </div>
-            <div class="flex-y-center justify-between gap-field text-[length:var(--font-auxiliary)]"><span class="text-success">生产日</span><NText>{{ activeDays }} 天</NText><NText depth="3">{{ elapsedDays ? Math.round(activeDays / elapsedDays * 100) : 0 }}%</NText></div>
-            <div class="flex-y-center justify-between gap-field text-[length:var(--font-auxiliary)]"><NText depth="3">无生产记录</NText><NText>{{ idleDays }} 天</NText><NText depth="3">统计周期 {{ elapsedDays }} 天</NText></div>
+            <div class="flex items-center justify-between gap-2 text-[length:var(--font-auxiliary)]"><span class="text-emerald-600 dark:text-emerald-400">生产日</span><span>{{ activeDays }} 天</span><span class="text-muted-foreground">{{ elapsedDays ? Math.round(activeDays / elapsedDays * 100) : 0 }}%</span></div>
+            <div class="flex items-center justify-between gap-2 text-[length:var(--font-auxiliary)]"><span class="text-muted-foreground">无生产记录</span><span>{{ idleDays }} 天</span><span class="text-muted-foreground">统计周期 {{ elapsedDays }} 天</span></div>
           </div>
         </Transition>
-      </NCard>
-      <NCard :bordered="false" size="small" class="card-wrapper bg-container xl:col-span-2 xl:max-h-[var(--overview-list-height)]" content-class="min-h-0 overflow-hidden" aria-labelledby="alarm-card-title">
-        <template #header><HomeSectionHeader heading-id="alarm-card-title" title="最近告警" icon="bell" to="/admin/alarms" action="查看全部" /></template>
+      </Card>
+      <Card class="gap-4 p-4 xl:col-span-2 xl:max-h-[var(--overview-list-height)]" aria-labelledby="alarm-card-title">
+        <HomeSectionHeader heading-id="alarm-card-title" title="最近告警" icon="bell" to="/admin/alarms" action="查看全部" />
         <Transition name="fade" mode="out-in">
-          <div v-if="alarmLoading && !alarmStatus" key="loading" class="h-full min-h-[var(--overview-loading-height)] flex-center" role="status"><NSpin size="small" /></div>
-          <NEmpty v-else-if="!incidents.length" key="empty" class="h-full min-h-[var(--overview-empty-height)] flex-center" :description="moduleErrors.alarms && !alarmStatus ? '告警读取失败' : alarmStatus?.enabled ? '当前暂无告警' : '告警监控未启用'" />
-          <div v-else key="alarms" class="flex-col-stretch gap-field">
-            <RouterLink v-for="item in incidents.slice(0, 3)" :key="item.incident_id" to="/admin/alarms" class="h-[var(--overview-row-height)] min-w-0 flex-col-stretch gap-tight rd-[var(--card-radius)] p-tight no-underline transition-all-300 hover:bg-primary/10">
-              <div class="flex-y-center justify-between gap-field"><NText class="min-w-0 flex-1 truncate">{{ item.alarm_desc || item.alarm_code || '设备告警' }}</NText><NTag size="small" :bordered="false" :type="item.status === 'open' ? 'error' : 'default'">{{ item.status === 'open' ? '未解除' : '已解除' }}</NTag></div>
-              <NText depth="3" class="truncate text-[length:var(--font-auxiliary)] leading-[var(--overview-note-height)]">{{ severityText[item.severity] || '告警' }} · {{ formatDeviceDisplay(item.machine_no) || '切割设备' }} · {{ item.alarm_class || '运行监控' }}</NText>
-              <NText depth="3" class="truncate text-[length:var(--font-auxiliary)] leading-[var(--overview-note-height)]">{{ formatChineseDateTime(item.last_seen_at) }}</NText>
+          <div v-if="alarmLoading && !alarmStatus" key="loading" class="h-full min-h-[var(--overview-loading-height)] flex items-center justify-center" role="status"><LoaderCircle class="size-4 animate-spin" /></div>
+          <div v-else-if="!incidents.length" key="empty" class="text-sm text-muted-foreground h-full min-h-[var(--overview-empty-height)] flex items-center justify-center">{{ moduleErrors.alarms && !alarmStatus ? '告警读取失败' : alarmStatus?.enabled ? '当前暂无告警' : '告警监控未启用' }}</div>
+          <div v-else key="alarms" class="flex flex-col items-stretch gap-2">
+            <RouterLink v-for="item in incidents.slice(0, 3)" :key="item.incident_id" to="/admin/alarms" class="h-[var(--overview-row-height)] min-w-0 flex flex-col items-stretch gap-1 rounded-md p-1 no-underline transition-colors hover:bg-primary/10">
+              <div class="flex items-center justify-between gap-2"><span class="min-w-0 flex-1 truncate">{{ item.alarm_desc || item.alarm_code || '设备告警' }}</span><StatusBadge :severity="item.status === 'open' ? 'error' : 'default'">{{ item.status === 'open' ? '未解除' : '已解除' }}</StatusBadge></div>
+              <span class="text-muted-foreground truncate text-[length:var(--font-auxiliary)] leading-[var(--overview-note-height)]">{{ severityText[item.severity] || '告警' }} · {{ formatDeviceDisplay(item.machine_no) || '切割设备' }} · {{ item.alarm_class || '运行监控' }}</span>
+              <span class="text-muted-foreground truncate text-[length:var(--font-auxiliary)] leading-[var(--overview-note-height)]">{{ formatChineseDateTime(item.last_seen_at) }}</span>
             </RouterLink>
           </div>
         </Transition>
-      </NCard>
-      <NCard :bordered="false" size="small" class="card-wrapper bg-container" aria-labelledby="quick-card-title">
-        <template #header><HomeSectionHeader heading-id="quick-card-title" title="快捷入口" icon="grid" /></template>
-        <nav class="grid grid-cols-1 gap-panel" aria-label="核心报表快速入口">
-          <RouterLink v-for="item in quickLinks" :key="item.to" :to="item.to" class="flex-y-center gap-inset rd-[var(--card-radius)] p-inset text-base-text no-underline transition-all-300 hover:bg-primary/10 focus-visible:outline-primary">
-            <span class="h-36px w-36px flex-center shrink-0 rd-[var(--card-radius)] bg-primary/10 text-primary"><AppIcon :name="item.icon" :size="20" tone="current" /></span><NText class="flex-1">{{ item.title }}</NText><AppIcon name="chevron-right" :size="16" tone="current" class="text-primary" />
+      </Card>
+      <Card class="gap-4 p-4"  aria-labelledby="quick-card-title">
+        <HomeSectionHeader heading-id="quick-card-title" title="快捷入口" icon="grid" />
+        <nav class="grid grid-cols-1 gap-4" aria-label="核心报表快速入口">
+          <RouterLink v-for="item in quickLinks" :key="item.to" :to="item.to" class="flex items-center gap-3 rounded-md p-3 text-foreground no-underline transition-colors hover:bg-primary/10 focus-visible:outline-primary">
+            <span class="h-[36px] w-[36px] flex items-center justify-center shrink-0 rounded-md bg-primary/10 text-primary"><AppIcon :name="item.icon" :size="20" tone="current" /></span><span class="flex-1">{{ item.title }}</span><AppIcon name="chevron-right" :size="16" tone="current" class="text-primary" />
           </RouterLink>
         </nav>
-      </NCard>
+      </Card>
     </section>
   </div>
 </template>

@@ -15,7 +15,7 @@ const accessibleLabel = computed(() => `${props.label}，基于最近 ${geometry
 
 <template>
   <svg
-    v-if="geometry.count"
+    v-if="geometry.count > 1"
     class="data-sparkline"
     :class="`is-${geometry.direction}`"
     viewBox="0 0 76 28"

@@ -1,14 +1,17 @@
 <script setup lang="ts">
+import { useChartPalette } from '@/theme/reportVariables'
 import { computed } from 'vue'
-import { useThemeVars } from 'naive-ui'
+import { use } from 'echarts/core'
+import { LabelLayout } from 'echarts/features'
 import ReportChart from '@/components/reports/ReportChart.vue'
 import ReportPanelState from '@/components/reports/ReportPanelState.vue'
 import type { PdmSummaryTable } from '../../api/generated/types.gen'
 import { pdmChartRows, pdmCompletionChartOption } from '../../utils/pdmReport'
 
+use([LabelLayout])
 const props = defineProps<{ table: PdmSummaryTable; detail?: boolean; opensDetails?: boolean }>()
 const emit = defineEmits<{ openDetails: [] }>()
-const theme = useThemeVars()
+const theme = useChartPalette()
 const rows = computed(() => pdmChartRows(props.table, props.detail))
 const hasData = computed(() => rows.value.some(row => row.total > 0))
 const option = computed(() => pdmCompletionChartOption(props.table, {

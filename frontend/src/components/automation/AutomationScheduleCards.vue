@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import { Trash2 } from '@lucide/vue'
+import { Button } from '@/components/ui/button'
+import StatusBadge from '@/components/common/StatusBadge.vue'
 import { computed } from 'vue'
-import { NButton, NEmpty, NTag } from 'naive-ui'
 import AppIcon from '@/components/common/AppIcon.vue'
 import AutomationRunProgress from './AutomationRunProgress.vue'
 import { formatChineseDateTime as formatDateTime } from '../../utils/dateDisplay'
@@ -32,7 +34,7 @@ function scheduleText(item: AutomationSchedule) {
 </script>
 
 <template>
-  <NEmpty v-if="!schedules.length" class="schedule-empty" :description="searching ? '未找到匹配的定时任务' : '尚未创建定时任务'" />
+  <div v-if="!schedules.length" class="flex min-h-20 items-center justify-center gap-2 text-sm text-muted-foreground" role="status"><AppIcon name="calendar" :size="17" />{{ searching ? '未找到匹配的定时任务' : '尚未创建定时任务' }}</div>
   <div v-else class="schedule-grid" aria-label="定时任务列表">
     <article v-for="{ item, execution, scopeLabel } in cards" :key="item.schedule_id" class="schedule-card" :class="{ 'schedule-card--disabled': !item.enabled }" :aria-label="item.name">
       <header class="card-heading">
@@ -41,11 +43,11 @@ function scheduleText(item: AutomationSchedule) {
           <h3 :title="item.name">{{ item.name }}</h3>
           <p :title="scopeLabel">{{ scopeLabel }}</p>
         </div>
-        <NTag size="small" class="card-state" :bordered="false" :type="item.enabled ? 'success' : 'default'">{{ item.enabled ? '启用' : '暂停' }}</NTag>
-        <NButton size="small" type="error" secondary class="card-remove"
+        <StatusBadge class="card-state" :severity="item.enabled ? 'success' : 'default'">{{ item.enabled ? '启用' : '暂停' }}</StatusBadge>
+        <Button size="icon-xs" variant="ghost" class="text-destructive"
           :aria-label="`删除 ${item.name}`" :disabled="updatingScheduleIds?.has(item.schedule_id)" @click="emit('remove', item)">
-          <span aria-hidden="true">×</span>
-        </NButton>
+          <Trash2 />
+        </Button>
       </header>
       <dl class="card-details">
         <div class="card-next">
@@ -61,11 +63,11 @@ function scheduleText(item: AutomationSchedule) {
         :cancellable="cancellableScheduleIds?.includes(item.schedule_id)" @cancel="emit('cancel', execution)" />
       <p v-else class="last-status">{{ scheduleLabels[item.last_status || ''] || item.last_status || '尚未执行' }}</p>
       <footer class="card-actions">
-        <NButton type="primary" :disabled="runningScheduleIds?.includes(item.schedule_id)" @click="emit('run', item)">
+        <Button :disabled="runningScheduleIds?.includes(item.schedule_id)" @click="emit('run', item)">
           {{ runningScheduleIds?.includes(item.schedule_id) ? '执行中' : '立即执行' }}
-        </NButton>
-        <NButton :disabled="updatingScheduleIds?.has(item.schedule_id)" @click="emit('edit', item)">编辑</NButton>
-        <NButton secondary :loading="updatingScheduleIds?.has(item.schedule_id)" :disabled="updatingScheduleIds?.has(item.schedule_id)" @click="emit('toggle', item)">{{ item.enabled ? '暂停' : '恢复' }}</NButton>
+        </Button>
+        <Button variant="outline" :disabled="updatingScheduleIds?.has(item.schedule_id)" @click="emit('edit', item)">编辑</Button>
+        <Button variant="secondary" :loading="updatingScheduleIds?.has(item.schedule_id)" :disabled="updatingScheduleIds?.has(item.schedule_id)" @click="emit('toggle', item)">{{ item.enabled ? '暂停' : '恢复' }}</Button>
       </footer>
     </article>
   </div>
@@ -77,9 +79,7 @@ function scheduleText(item: AutomationSchedule) {
 .schedule-card--disabled { --schedule-accent:var(--text-color-3); }
 .schedule-card:focus-within { border-color:color-mix(in srgb,var(--schedule-accent) 55%,var(--theme-border-color)); }
 .card-heading, .card-actions { display:flex; align-items:center; gap:var(--space-2); }
-.card-state, .card-remove { flex:none; justify-content:center; width:var(--schedule-icon-size); height:var(--space-6); padding:0; border-radius:var(--control-radius); }
-.card-remove { border:var(--border-width) solid rgb(var(--error-color) / .24); }
-.card-remove span { font-size:18px; line-height:1; }
+.card-state { flex:none; justify-content:center; width:var(--schedule-icon-size); height:var(--space-6); padding:0; border-radius:var(--control-radius); }
 .card-icon { display:grid; place-items:center; width:var(--schedule-icon-size); height:var(--schedule-icon-size); flex:none; color:var(--schedule-accent); background:color-mix(in srgb,var(--schedule-accent) 11%,transparent); border-radius:var(--card-radius); }
 .card-title { flex:1; min-width:0; }
 .card-title h3, .card-title p { margin:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -98,5 +98,5 @@ function scheduleText(item: AutomationSchedule) {
 .last-status { margin:0; }
 .card-actions { justify-content:flex-end; flex-wrap:wrap; margin-top:auto; padding:var(--space-3) 0 0; border-top:var(--border-width) solid var(--theme-divider-color); }
 .card-actions > :first-child { margin-right:auto; }
-.schedule-empty { padding:var(--space-6); }
+
 </style>

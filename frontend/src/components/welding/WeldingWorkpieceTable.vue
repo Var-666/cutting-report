@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { DataTableBaseColumn, DataTableCreateRowProps } from 'naive-ui'
+import type { ReportColumn, ReportRowProps } from '@/types/reportTable'
 import type { WeldingWorkpieceRow } from '@/api/generated/types.gen'
 import AppReportTable from '@/components/common/AppReportTable.vue'
 import { weldingColumnLayout, weldingDisplay } from '@/utils/weldingReport'
@@ -7,7 +7,7 @@ import { weldingColumnLayout, weldingDisplay } from '@/utils/weldingReport'
 withDefaults(defineProps<{ items: WeldingWorkpieceRow[]; total: number; page?: number; pageSize?: number }>(), { page: 1, pageSize: 10 })
 const emit = defineEmits<{ page: [page: number]; open: [row: WeldingWorkpieceRow] }>()
 
-const columns: DataTableBaseColumn<WeldingWorkpieceRow>[] = [
+const columns: ReportColumn<WeldingWorkpieceRow>[] = [
   { key: 'project_no', title: '项目号', ...weldingColumnLayout.project_no,
     render: row => row.project_no ?? (row.project_status === 'ambiguous' ? '归属待核实' : '未归属项目') },
   { key: 'project_name', title: '项目名称', ...weldingColumnLayout.project_name, render: row => row.project_name ?? '—' },
@@ -18,7 +18,7 @@ const columns: DataTableBaseColumn<WeldingWorkpieceRow>[] = [
   { key: 'job_count', title: '作业数', ...weldingColumnLayout.job_count, render: row => weldingDisplay(row.job_count, 'job_count') },
 ]
 
-const rowProps: DataTableCreateRowProps<WeldingWorkpieceRow> = row => ({
+const rowProps: ReportRowProps<WeldingWorkpieceRow> = row => ({
   class: 'welding-workpiece-row',
   tabindex: 0,
   title: `查看 ${row.serial_number} 的焊接作业`,

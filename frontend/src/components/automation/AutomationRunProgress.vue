@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { Button } from '@/components/ui/button'
+import { Progress } from '@/components/ui/progress'
 import { computed } from 'vue'
-import { NButton, NProgress } from 'naive-ui'
 import type { AutomationExecution } from '../../types/automation'
 
 const props = defineProps<{ execution: AutomationExecution; cancellable?: boolean }>()
@@ -30,10 +31,10 @@ const processing = computed(() => !['sent', 'failed', 'unknown', 'cancelled', 's
   <section class="execution-progress" :aria-label="`${execution.schedule_name}执行进度`" :aria-busy="processing">
     <div class="execution-heading">
       <strong role="status" aria-live="polite">{{ stage.label }}</strong>
-      <NButton v-if="cancellable" size="tiny" :loading="execution.cancelling" :disabled="execution.cancelling" @click="emit('cancel')">取消发送</NButton>
+      <Button size="xs" variant="outline" v-if="cancellable" :loading="execution.cancelling" :disabled="execution.cancelling" @click="emit('cancel')">取消发送</Button>
     </div>
     <template v-if="processing">
-      <NProgress type="line" :percentage="stage.completed / 3 * 100" :show-indicator="false" :processing="processing" :status="progressStatus" :height="6" aria-label="任务阶段进度" :aria-valuetext="stage.label" />
+      <Progress :model-value="stage.completed / 3 * 100" :aria-busy="processing" :data-status="progressStatus" aria-label="任务阶段进度" :aria-valuetext="stage.label" />
       <div class="execution-steps"><span>提交任务</span><span>生成报表</span><span>发送邮件</span></div>
     </template>
     <p v-if="execution.last_error" class="execution-error" role="alert">{{ execution.last_error }}</p>

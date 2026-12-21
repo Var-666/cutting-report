@@ -34,8 +34,8 @@ export function useEnergyReportCharts({ taskDay, monthlyReport, taskChartRows, s
           { type: 'value', name: `气耗\n${units.value.gas}`, splitLine: { show: false } },
         ],
         series: [
-          { name: '电耗', type: line ? 'line' : 'bar', smooth: line, yAxisIndex: 0, data: rows.map((row) => chartValue(row.electricity)), tooltip: { valueFormatter: (value) => format(value) }, itemStyle: { color: chartTheme.colors.value.primary } },
-          { name: '气耗', type: chartType.value === 'bar' ? 'bar' : 'line', smooth: chartType.value !== 'bar', yAxisIndex: 1, data: rows.map((row) => chartValue(row.gas)), tooltip: { valueFormatter: (value) => format(value) }, itemStyle: { color: chartType.value === 'bar_line' ? chartTheme.colors.value.accent : chartTheme.colors.value.secondary } },
+          { name: '电耗', type: line ? 'line' : 'bar', smooth: line, yAxisIndex: 0, data: rows.map((row) => chartValue(row.electricity)), tooltip: { valueFormatter: (value) => format(value) }, itemStyle: { color: chartTheme.vars.value.infoColor } },
+          { name: '气耗', type: chartType.value === 'bar' ? 'bar' : 'line', smooth: chartType.value !== 'bar', yAxisIndex: 1, data: rows.map((row) => chartValue(row.gas)), tooltip: { valueFormatter: (value) => format(value) }, itemStyle: { color: chartTheme.vars.value.warningColor } },
         ],
       }
     })

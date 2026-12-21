@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { DataTableBaseColumn } from 'naive-ui'
+import type { ReportColumn } from '@/types/reportTable'
 import type { WeldingJobRow } from '@/types/welding'
 import AppReportTable from '@/components/common/AppReportTable.vue'
 import { weldingColumnLayout, weldingDisplay, weldingJobDeviceDisplay } from '@/utils/weldingReport'
@@ -22,13 +22,11 @@ const fields = [
   ['weld_type_label', '焊接类型'],
 ] as const
 
-const columns = fields.map(([key, title], index): DataTableBaseColumn<WeldingJobRow> => ({
+const columns = fields.map(([key, title], index): ReportColumn<WeldingJobRow> => ({
   key,
   title,
   ...weldingColumnLayout[key],
   fixed: index === 0 ? 'left' : undefined,
-  titleAlign: weldingColumnLayout[key].align,
-  ellipsis: { tooltip: true },
   render: row => {
     const value = row[key]
     if ('project_status' in row && !value) {

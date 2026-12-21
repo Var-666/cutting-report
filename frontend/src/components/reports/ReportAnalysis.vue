@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { Button } from '@/components/ui/button'
+import FeedbackAlert from '@/components/common/FeedbackAlert.vue'
 import type { AnalysisResult } from '@/types/reports'
 import type { WeldingAnalysisReport } from '@/types/welding'
 import { computed } from 'vue'
-import { NAlert, NButton } from 'naive-ui'
 import AppIcon from '@/components/common/AppIcon.vue'
 import CuttingAnalysisBrief from './CuttingAnalysisBrief.vue'
 import { formatChineseDateTime } from '@/utils/dateDisplay'
@@ -76,17 +77,17 @@ const welding = computed(() => props.weldingReport && !props.analysis?.cache_not
       <div class="analysis-actions">
         <span v-if="analysis && (!analysisAvailable || historical || analysis.cached)" class="analysis-mode" :class="{ unavailable: !analysisAvailable }"
           :title="historical ? analysis.cache_note || '分析依据为原生成时的数据，不代表当前报表' : undefined">{{ historical ? '历史统计' : !analysisAvailable ? '智能分析暂不可用' : '已缓存' }}</span>
-        <NButton attr-type="button" class="analysis-reload" :disabled="loading || !ready" @click="emit('reload')" :loading="loading && !analysis">
+        <Button variant="outline" type="button" class="analysis-reload" :disabled="loading || !ready" @click="emit('reload')" :loading="loading && !analysis">
           <AppIcon v-if="!loading || analysis" name="activity" :size="14" tone="current" />
           {{ loading && !analysis ? (readingLatest ? '读取中' : '分析中') : actionLabel }}
-        </NButton>
+        </Button>
       </div>
     </div>
 
     <div v-if="loading && !analysis" class="analysis-state">{{ readingLatest ? '正在读取最近一次已完成的分析…' : '正在整理报表指标并生成分析…' }}</div>
-    <NAlert v-else-if="error" :type="analysis || error.includes('正在等待成功') ? 'warning' : 'error'" class="analysis-error" role="alert">
-      <span>{{ error }}</span><NButton attr-type="button" @click="emit('retry')">重试</NButton>
-    </NAlert>
+    <FeedbackAlert v-else-if="error" :severity="analysis || error.includes('正在等待成功') ? 'warning' : 'error'" class="analysis-error" role="alert">
+      <span>{{ error }}</span><Button variant="outline" type="button" @click="emit('retry')">重试</Button>
+    </FeedbackAlert>
     <template v-if="analysis">
       <CuttingAnalysisBrief v-if="analysisAvailable && (analysis.display || analysis.brief)"
         :brief="analysis.brief" :display="analysis.display" />
@@ -150,7 +151,6 @@ const welding = computed(() => props.weldingReport && !props.analysis?.cache_not
 .analysis-actions{display:flex;align-items:center;gap:var(--space-2);flex-shrink:0}.analysis-actions button,.analysis-error button{min-height:var(--control-height-sm)!important;padding:0 var(--space-3)!important}
 .analysis-mode{color:var(--text-color-2);font-size:var(--font-auxiliary);overflow-wrap:anywhere}
 .analysis-mode.unavailable{padding:var(--space-1) var(--space-2);border-radius:var(--card-radius);color:rgb(var(--warning-color));background:rgb(var(--warning-color) / .1)}
-.analysis-reload :deep(.n-button__content) { gap:var(--gap-compact); }
 .analysis-state{padding:var(--space-10) var(--space-6);color:var(--text-color-2);text-align:center;background:rgb(var(--container-bg-color))}.analysis-error{display:flex;align-items:center;justify-content:center;gap:var(--space-4);margin:var(--space-6);padding:var(--space-1) 0;color:rgb(var(--error-color));}
 .analysis-conclusion {
   display:flex; align-items:flex-start; gap:var(--space-3);

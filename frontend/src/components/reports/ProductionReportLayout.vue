@@ -1,15 +1,16 @@
 <script setup lang="ts">
+import ReportHeading from '@/components/reports/ReportHeading.vue'
 import { computed } from 'vue'
 import { deviceSelection } from '@/state/devices'
 
 defineProps<{ extendedQuery?: boolean }>()
-const lineName = computed(() => deviceSelection.items.find(line => line.id === deviceSelection.id)?.name)
+const line = computed(() => deviceSelection.items.find(item => item.id === deviceSelection.id))
 </script>
 
 <template>
   <div class="production-report production-main">
     <header class="report-hero report-hero--query" :class="{ 'report-hero--extended-query': extendedQuery }">
-      <div class="report-hero-copy"><h1><span>{{ lineName }}</span><span>生产报表</span></h1></div>
+      <ReportHeading :kind="line?.type === 'welding' ? 'welding' : 'cutting'" :line-name="line?.name">生产报表</ReportHeading>
       <slot name="header" />
     </header>
     <slot name="feedback" />

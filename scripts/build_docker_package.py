@@ -25,7 +25,7 @@ FILES = (
     "docs/project/frontend-interactions.md",
     "backend/pyproject.toml", "backend/uv.lock", "backend/.python-version",
     "frontend/package.json", "frontend/pnpm-lock.yaml", "frontend/pnpm-workspace.yaml", "frontend/index.html",
-    "frontend/vite.config.ts", "frontend/uno.config.ts",
+    "frontend/vite.config.ts", "frontend/components.json",
     "frontend/tsconfig.json", "frontend/tsconfig.node.json",
     "docs/deployment/KYLIN原生部署说明.md", "docs/deployment/deployment.example",
     "docs/deployment/OFFLINE_DOCKER部署说明.md",
@@ -83,7 +83,7 @@ def collect_files(root: Path) -> dict[str, bytes]:
         "backend/app/docker_runtime.py", "backend/app/worker.py", "backend/app/database/coordination.py",
         "backend/app/api/workloads.py",
         "frontend/dist/index.html", "vendor/echarts.min.js",
-        "frontend/dist/licenses/soybean-admin/LICENSE",
+        "frontend/dist/licenses/shadcn-vue/LICENSE",
         "backend/app/modules/energy/routes.py", "backend/app/modules/energy/repository.py",
         "backend/app/modules/energy/periods.py",
         "frontend/src/views/EnergyPeriodReportView.vue",
@@ -97,7 +97,7 @@ def collect_files(root: Path) -> dict[str, bytes]:
         if name not in payload:
             raise ValueError(f"Missing required build/feature file: {name}")
     # Retain notices for the browser runtime libraries already included in the build.
-    for package in ("vue", "vue-router", "echarts", "zrender", "tslib", "naive-ui", "pinia"):
+    for package in ("vue", "vue-router", "echarts", "zrender", "tslib", "reka-ui", "@lucide/vue", "pinia"):
         package_root = root / "frontend" / "dist" / "licenses" / package
         notices = [path for path in package_root.glob("*")
                    if path.is_file() and path.name.upper().startswith(("LICENSE", "COPYING", "NOTICE"))]

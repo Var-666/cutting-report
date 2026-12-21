@@ -33,7 +33,7 @@ const tracks = computed(() => {
 
 <template>
   <section class="panel machine" aria-label="设备运行时间分布">
-    <header class="flex-y-center justify-between flex-wrap gap-field">
+    <header class="flex items-center justify-between flex-wrap gap-2">
       <h2>{{ report.start === report.end ? '设备运行时间轴' : '设备状态时长' }}</h2>
       <span v-if="report.last_sample">区间最后采集 {{ formatChineseDateTime(report.last_sample) }}</span>
     </header>
@@ -51,7 +51,7 @@ const tracks = computed(() => {
           <i v-for="span in spans" :key="span.start" :title="span.label" :class="{ striped: span.striped }"
             :style="{ left: span.start / 864000 + '%', width: (span.end - span.start) / 864000 + '%', backgroundColor: 'rgb(var(--' + span.color + '-color))' }" />
         </div>
-        <div class="flex-y-center justify-between"><span v-for="hour in [0, 4, 8, 12, 16, 20, 24]" :key="hour">{{ hour }}:00</span></div>
+        <div class="flex items-center justify-between"><span v-for="hour in [0, 4, 8, 12, 16, 20, 24]" :key="hour">{{ hour }}:00</span></div>
       </div>
       <p>有效采集 {{ machineTime(totals.observed_seconds) }} · 已过日历时长 {{ machineTime(totals.expected_seconds) }}
         <template v-if="totals.expected_seconds > totals.observed_seconds"> · 未覆盖 {{ machineTime(totals.expected_seconds - totals.observed_seconds) }}，缺口不计入待机或稼动率。</template>

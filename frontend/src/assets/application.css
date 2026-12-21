@@ -1,6 +1,231 @@
-/* Keep legacy business styles below the component library's own styles. */
-@import './style.css' layer(legacy);
-@import './soybean.css';
-@import './production-report.css';
+@layer theme, base, business, components, utilities;
+@import "tailwindcss" source("../");
+@import "tw-animate-css";
+@import "./style.css" layer(business);
+@import "./production-report.css" layer(business);
 
-@import '../vendor/soybean-admin/transition.css';
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  color-scheme: light;
+  --background: #f6f7f9;
+  --foreground: #202228;
+  --card: oklch(1 0 0);
+  --card-foreground: var(--foreground);
+  --popover: oklch(1 0 0);
+  --popover-foreground: var(--foreground);
+  --primary: #385bd4;
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: #eaf0ff;
+  --secondary-foreground: #2f4fb7;
+  --muted: #f5f6f8;
+  --muted-foreground: #656b76;
+  --accent: #edeff2;
+  --accent-foreground: var(--foreground);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: #e5e7eb;
+  --input: #d7dae0;
+  --ring: #6683e5;
+  --chart-1: oklch(0.646 0.222 41.116);
+  --chart-2: oklch(0.6 0.118 184.704);
+  --chart-3: oklch(0.398 0.07 227.392);
+  --chart-4: oklch(0.828 0.189 84.429);
+  --chart-5: oklch(0.769 0.188 70.08);
+  --radius: 0.5rem;
+  --surface-edge: rgb(22 28 42 / .09);
+  --surface-shadow: 0 1px 2px rgb(22 28 42 / .045), 0 4px 10px -5px rgb(22 28 42 / .08);
+  --surface-raised: 0 2px 4px rgb(22 28 42 / .05), 0 12px 24px -10px rgb(22 28 42 / .18);
+  --sidebar: #fafafb;
+  --sidebar-foreground: #505561;
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: #e7edfc;
+  --sidebar-accent-foreground: #284bad;
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+}
+
+.dark {
+  color-scheme: dark;
+  --background: #161719;
+  --surface-edge: rgb(255 255 255 / .11);
+  --surface-shadow: inset 0 1px rgb(255 255 255 / .025), 0 3px 8px -3px rgb(0 0 0 / .24);
+  --surface-raised: inset 0 1px rgb(255 255 255 / .04), 0 10px 24px -8px rgb(0 0 0 / .42);
+  --foreground: #f0f1f3;
+  --card: #202124;
+  --card-foreground: var(--foreground);
+  --popover: #27282c;
+  --popover-foreground: var(--foreground);
+  --primary: #9bb7ff;
+  --primary-foreground: #132343;
+  --secondary: #273655;
+  --secondary-foreground: var(--foreground);
+  --muted: #28292d;
+  --muted-foreground: #a4a8b1;
+  --accent: #303237;
+  --accent-foreground: var(--foreground);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: #35373c;
+  --input: #454850;
+  --ring: #84a4ff;
+  --chart-1: oklch(0.488 0.243 264.376);
+  --chart-2: oklch(0.696 0.17 162.48);
+  --chart-3: oklch(0.769 0.188 70.08);
+  --chart-4: oklch(0.627 0.265 303.9);
+  --chart-5: oklch(0.645 0.246 16.439);
+  --sidebar: #121315;
+  --sidebar-foreground: #bfc2cb;
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: #263452;
+  --sidebar-accent-foreground: #bfd1ff;
+  --sidebar-border: #2b2c30;
+  --sidebar-ring: var(--ring);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+@layer base {
+  * { @apply border-border outline-ring/50; }
+  body { @apply bg-background text-foreground; }
+  button:enabled { cursor: pointer; }
+  @media (prefers-reduced-motion:reduce) {
+    *, *::before, *::after { transition-duration:0s; animation-duration:0s; }
+  }
+}
+
+.management-page { grid-template-columns:minmax(0,1fr); }
+.app-select, .app-date-picker { position:relative; min-width:0; width:100%; }
+.app-control-native { position:absolute; width:1px; height:1px; padding:0; margin:0; border:0; opacity:0; pointer-events:none; clip-path:inset(50%); }
+
+/* Report layouts share the Neutral surfaces and retain semantic status colours. */
+:root {
+  --table-row-height: 38px;
+  --table-cell-padding: 5px 12px;
+  --font-ui: ui-sans-serif,system-ui,"PingFang SC","Microsoft YaHei",sans-serif;
+  --primary-color: 56 91 212;
+  --base-text-color: 32 34 40;
+  --layout-bg-color: 246 247 249;
+  --container-bg-color: 255 255 255;
+  --inverted-bg-color: 41 42 48;
+  --info-color: 64 114 217;
+  --length-color: 22 142 137;
+  --duration-color: 129 101 214;
+  --success-color: 24 137 99;
+  --warning-color: 172 89 14;
+  --error-color: 220 38 38;
+  --text-color-1: var(--foreground);
+  --text-color-2: light-dark(#464b55,#cbced5);
+  --text-color-3: var(--muted-foreground);
+  --theme-border-color: var(--border);
+  --theme-border-radius: var(--radius-md);
+  --theme-divider-color: var(--border);
+  --theme-hover-color: var(--accent);
+  --theme-input-color: var(--background);
+  --theme-code-color: var(--muted);
+  --theme-popover-color: var(--popover);
+  --theme-table-header-color: var(--muted);
+  --theme-disabled-color: var(--muted);
+  --theme-on-primary-color: var(--primary-foreground);
+  --theme-primary-hover: color-mix(in srgb,var(--primary) 90%,var(--background));
+  --theme-primary-pressed: var(--primary);
+  --theme-shadow: var(--shadow-sm);
+  --theme-popover-shadow: var(--shadow-md);
+  --analysis-surface: var(--card);
+  --analysis-panel-bg: var(--muted);
+  --analysis-accent: var(--primary);
+  --analysis-summary-bg: var(--muted);
+  --analysis-error-accent: var(--destructive);
+  --analysis-error-ink: var(--background);
+  --analysis-warning-accent: rgb(var(--warning-color));
+  --analysis-warning-ink: var(--background);
+}
+.dark {
+  --primary-color: 155 183 255;
+  --base-text-color: 240 241 243;
+  --layout-bg-color: 22 23 25;
+  --container-bg-color: 32 33 36;
+  --info-color: 130 171 255;
+  --length-color: 83 202 187;
+  --duration-color: 182 162 250;
+  --success-color: 83 201 151;
+  --warning-color: 245 185 98;
+  --error-color: 248 113 113;
+}
+
+[data-slot="command-input-wrapper"] { height: 52px; padding-inline: 16px; }
+.admin-shell [data-sidebar="menu-button"] {
+  height: 34px;
+  gap: 10px;
+  transition: background-color 120ms, color 120ms;
+  font-size: 13px;
+  border-radius: var(--radius-md);
+}
+.admin-shell [data-sidebar="menu-button"] > svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.75;
+  color: var(--muted-foreground);
+}
+.admin-shell [data-sidebar="menu-button"][data-active="true"] > svg {
+  color: var(--primary);
+}
+.admin-shell [data-sidebar="menu-button"]:not([data-active="true"]):hover {
+  background: var(--accent);
+  color: var(--foreground);
+}
+.admin-main {
+  --panel-heading-bg: var(--card);
+  --panel-heading-height: 44px;
+  --font-page-title: 22px;
+  --font-section-title: 15px;
+  scrollbar-gutter: stable;
+}
+
+
+.admin-main :is([data-slot="card"], .panel, .report-kpi-grid > *, .workshop-structure__grid > article) {
+  border-color:var(--surface-edge);
+  box-shadow:var(--surface-shadow);
+}
+.admin-main .report-hero-query :is([data-slot="input"], [data-slot="select-trigger"]) {
+  background-color:var(--card);
+}
+.admin-main .report-hero-query :is([data-slot="input"], [data-slot="select-trigger"]):hover {
+  border-color:color-mix(in srgb, var(--primary) 35%, var(--input));
+}

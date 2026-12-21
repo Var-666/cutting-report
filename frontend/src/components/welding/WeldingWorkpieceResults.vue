@@ -42,8 +42,6 @@ const emit = defineEmits<{ page: [page: number]; open: [serial: string] }>()
 <style scoped>
 .welding-results :deep(.report-trend-panel__content.is-obscured) { display:none; }
 .welding-results :deep(.report-panel-state--empty) { margin:0; border:0; text-align:center; }
-.welding-results :deep(.report-panel-state--empty .n-empty__description) { color:var(--text-color-2); font-weight:600; }
-.welding-results :deep(.report-panel-state--empty .n-empty__extra) { color:var(--text-color-3); font-size:var(--font-auxiliary); }
 .welding-results-summary { display:flex; flex-wrap:wrap; justify-content:space-between; gap:var(--space-2) var(--space-4); }
 .welding-results-summary { margin:0; padding:var(--space-3) var(--space-4) 0; color:var(--text-color-2); font-size:var(--font-auxiliary); }
 </style>

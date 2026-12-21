@@ -1,177 +1,90 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { NBreadcrumb, NBreadcrumbItem, NButton, NWatermark } from 'naive-ui'
-import SoybeanAdminLayout from '../vendor/soybean-admin/index.vue'
-import type { LayoutMode } from '../vendor/soybean-admin/types'
-import AppIcon from '@/components/common/AppIcon.vue'
-import DeviceSwitcher from '@/components/common/DeviceSwitcher.vue'
-import ThemeSettings from '@/components/settings/ThemeSettings.vue'
-import { useDialogFocus } from '../composables/useDialogFocus.ts'
-import { useAppStore } from '@/store/modules/app'
-import { useThemeStore } from '../store/modules/theme'
-import { useRouteStore } from '../store/modules/route'
-import { deviceSelection } from '../state/devices.ts'
-import { selectedLineType } from '../utils/productionLines.ts'
-import { logout } from '../router'
-import { GLOBAL_HEADER_MENU_ID } from '@/layouts/menuIds'
-import { provideMixMenuContext } from './modules/global-menu/context'
-import GlobalSider from './modules/global-sider/index.vue'
-import GlobalLogo from './modules/global-logo/index.vue'
-import ThemeDrawer from './modules/theme-drawer/index.vue'
+import { LogOut, Pin, PinOff, Settings } from '@lucide/vue'
+import { SidebarProvider, Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarInset, SidebarMenuButton, SidebarTrigger } from '@/components/ui/sidebar'
+import { SIDEBAR_COOKIE_NAME } from '@/components/ui/sidebar/utils'
+import { Button } from '@/components/ui/button'
+import { useRouteStore } from '@/store/modules/route'
+import { useDeviceSelection } from '@/composables/useDeviceSelection'
+import { selectedLineType } from '@/utils/productionLines'
+import { logout } from '@/router'
+import projectLogo from '@/assets/project-logo.png'
 import ThemeHeaderTools from './modules/ThemeHeaderTools.vue'
-import ThemeTabs from './modules/ThemeTabs.vue'
+import AdminBreadcrumb from './modules/AdminBreadcrumb.vue'
+import NavigationMenu from './modules/NavigationMenu.vue'
 import AdminPageView from './AdminPageView.vue'
 
-const appStore = useAppStore()
-const GlobalMenu = defineAsyncComponent(() => import('./modules/global-menu/index.vue'))
-const themeStore = useThemeStore()
-const routeStore = useRouteStore()
+const routes = useRouteStore()
 const route = useRoute()
-const sider = ref(null)
-const { childLevelMenus, isActiveFirstLevelMenuHasChildren } = provideMixMenuContext()
-const devicePage = computed(() => routeStore.section === 'line' && route.name !== 'cutting-dispatch')
+const pinned = ref(true)
+const savedSidebar = document.cookie.split('; ').find(cookie => cookie.startsWith(`${SIDEBAR_COOKIE_NAME}=`))
+const navigationPreference = ref(savedSidebar ? savedSidebar.endsWith('=true') : undefined)
+const pdm = computed(() => routes.section === 'pdm')
+const hasSecondary = computed(() => pdm.value || routes.secondaryMenus.length > 0)
+const navigationOpen = computed(() => navigationPreference.value ?? !hasSecondary.value)
+const { deviceSelection, switching, loadDevices } = useDeviceSelection()
+const devicePage = computed(() => routes.section === 'line' && route.name !== 'cutting-dispatch')
 const pageReady = computed(() => !devicePage.value || (deviceSelection.ready
   && (!route.meta.line || route.meta.line === selectedLineType(deviceSelection.items, deviceSelection.id))))
-const mobileMenuOpen = computed(() => appStore.isMobile && !appStore.siderCollapse)
-const breadcrumbs = computed(() => route.matched.filter((record, index, records) => record.meta.title && record.path !== records[index + 1]?.path))
-const transitionName = computed(() => !appStore.reducedMotion && themeStore.page.animate ? themeStore.page.animateMode : '')
-watch(() => route.fullPath, () => { if (appStore.isMobile) appStore.siderCollapse = true })
-useDialogFocus(mobileMenuOpen, sider, () => { appStore.siderCollapse = true })
-const layoutMode = computed(() => {
-  const vertical: LayoutMode = 'vertical';
-  const horizontal: LayoutMode = 'horizontal';
-  return themeStore.layout.mode.includes(vertical) ? vertical : horizontal;
-});
-
-const headerProps = computed(() => {
-  const { mode } = themeStore.layout;
-
-  const headerPropsConfig: Record<UnionKey.ThemeLayoutMode, App.Global.HeaderProps> = {
-    vertical: {
-      showLogo: false,
-      showMenu: false,
-      showMenuToggler: true
-    },
-    'vertical-mix': {
-      showLogo: false,
-      showMenu: false,
-      showMenuToggler: true
-    },
-    'vertical-hybrid-header-first': {
-      showLogo: !isActiveFirstLevelMenuHasChildren.value,
-      showMenu: true,
-      showMenuToggler: false
-    },
-    horizontal: {
-      showLogo: true,
-      showMenu: true,
-      showMenuToggler: false
-    },
-    'top-hybrid-sidebar-first': {
-      showLogo: true,
-      showMenu: true,
-      showMenuToggler: false
-    },
-    'top-hybrid-header-first': {
-      showLogo: true,
-      showMenu: true,
-      showMenuToggler: isActiveFirstLevelMenuHasChildren.value
-    }
-  };
-
-  return headerPropsConfig[mode];
-});
-
-const siderVisible = computed(() => themeStore.layout.mode !== 'horizontal');
-
-const isVerticalMix = computed(() => themeStore.layout.mode === 'vertical-mix');
-
-const isVerticalHybridHeaderFirst = computed(() => themeStore.layout.mode === 'vertical-hybrid-header-first');
-
-const isTopHybridSidebarFirst = computed(() => themeStore.layout.mode === 'top-hybrid-sidebar-first');
-
-const isTopHybridHeaderFirst = computed(() => themeStore.layout.mode === 'top-hybrid-header-first');
-
-const siderWidth = computed(() => getSiderAndCollapsedWidth(false));
-
-const siderCollapsedWidth = computed(() => getSiderAndCollapsedWidth(true));
-
-function getSiderAndCollapsedWidth(isCollapsed: boolean) {
-  const {
-    mixChildMenuWidth,
-    collapsedWidth,
-    width: themeWidth,
-    mixCollapsedWidth,
-    mixWidth: themeMixWidth
-  } = themeStore.sider;
-
-  const width = isCollapsed ? collapsedWidth : themeWidth;
-  const mixWidth = isCollapsed ? mixCollapsedWidth : themeMixWidth;
-
-  if (appStore.isMobile) return width;
-
-  if (isTopHybridHeaderFirst.value) {
-    return isActiveFirstLevelMenuHasChildren.value ? width : 0;
-  }
-
-  if (isVerticalHybridHeaderFirst.value && !isActiveFirstLevelMenuHasChildren.value) {
-    return 0;
-  }
-
-  const isMixMode = isVerticalMix.value || isTopHybridSidebarFirst.value || isVerticalHybridHeaderFirst.value;
-  let finalWidth = isVerticalMix.value && !isCollapsed ? Math.max(themeMixWidth, mixChildMenuWidth) : isMixMode ? mixWidth : width;
-
-  if (isVerticalMix.value && appStore.mixSiderFixed && routeStore.secondaryMenus.length) {
-    finalWidth += mixChildMenuWidth;
-  }
-
-  if (isVerticalHybridHeaderFirst.value && appStore.mixSiderFixed && childLevelMenus.value.length) {
-    finalWidth += mixChildMenuWidth;
-  }
-
-  return finalWidth;
-}
+const activeKey = computed(() => routes.findMenu(route.meta.activeMenu || route.name || '')?.key || '')
 </script>
+
 <template>
-  <div class="app-shell soybean-shell">
+  <SidebarProvider
+    class="admin-shell h-dvh overflow-hidden bg-sidebar"
+    :style="{ '--sidebar-width': '12rem', '--sidebar-width-icon': '3.5rem' }"
+    :open="navigationOpen"
+    @update:open="navigationPreference = $event"
+  >
     <a class="skip-link" href="#admin-main">跳到主要内容</a>
-    <SoybeanAdminLayout v-model:sider-collapse="appStore.siderCollapse" class="soybean-layout" scroll-el-id="admin-main"
-      :mode="appStore.isMobile ? 'vertical' : layoutMode" :scroll-mode="themeStore.layout.scrollMode"
-      :is-mobile="appStore.isMobile" :fixed-top="themeStore.fixedHeaderAndTab"
-      :header-height="appStore.isMobile ? Math.max(104, themeStore.header.height) : themeStore.header.height"
-      :tab-visible="themeStore.tab.visible" :tab-height="themeStore.tab.height"
-      :sider-visible="siderVisible" :sider-width="siderWidth" :sider-collapsed-width="siderCollapsedWidth"
-      :footer-visible="false" content-class="min-w-0">
-      <template #header>
-        <div class="soybean-header">
-          <GlobalLogo v-if="headerProps.showLogo && !appStore.isMobile" :show-title="false" />
-          <MenuToggler v-if="headerProps.showMenuToggler || appStore.isMobile" :collapsed="appStore.siderCollapse" :aria-label="isVerticalMix && !appStore.isMobile ? (appStore.siderCollapse ? '展开主导航' : '收起主导航') : (appStore.siderCollapse ? '展开菜单' : '收起菜单')" :aria-expanded="!appStore.siderCollapse" :aria-controls="isVerticalMix && !appStore.isMobile ? 'admin-device-rail' : 'admin-navigation'" @click="appStore.toggleSiderCollapse" />
-          <div v-if="headerProps.showMenu" :id="GLOBAL_HEADER_MENU_ID" class="h-full flex-y-center flex-1-hidden" />
-          <NBreadcrumb v-else-if="themeStore.header.breadcrumb.visible" class="soybean-breadcrumb" aria-label="当前位置">
-            <NBreadcrumbItem v-if="routeStore.section === 'line'">{{ routeStore.activeLine?.name }}</NBreadcrumbItem>
-            <NBreadcrumbItem v-for="item in breadcrumbs" :key="item.path">
-              <span class="flex-y-center gap-[var(--gap-compact)]"><AppIcon v-if="themeStore.header.breadcrumb.showIcon && item.meta.icon" :name="item.meta.icon" :size="18" tone="current" />{{ item.meta.title }}</span>
-            </NBreadcrumbItem>
-          </NBreadcrumb>
-          <div class="soybean-header-actions">
-            <ThemeHeaderTools />
-            <ThemeSettings />
-            <DeviceSwitcher v-if="routeStore.section === 'line' && (!isVerticalMix || appStore.isMobile)" />
-            <NButton quaternary class="soybean-logout" aria-label="退出登录" @click="logout"><template #icon><AppIcon name="logout" :size="20" tone="current" /></template><span class="lt-sm:hidden">退出登录</span></NButton>
+    <Sidebar collapsible="icon" class="border-sidebar-border" aria-label="管理员导航">
+      <SidebarHeader class="p-3">
+        <RouterLink to="/admin/home" aria-label="生产管理" class="flex h-9 items-center gap-2.5 overflow-hidden px-1 whitespace-nowrap font-semibold text-foreground">
+          <img :src="projectLogo" alt="" class="size-6 shrink-0" /><span class="group-data-[collapsible=icon]:hidden">生产管理</span>
+        </RouterLink>
+      </SidebarHeader>
+      <SidebarContent class="px-3 group-data-[collapsible=icon]:overflow-y-auto">
+        <nav aria-label="公共功能与生产产线" :aria-busy="switching || deviceSelection.loading">
+          <NavigationMenu :items="routes.primaryMenus" :active="routes.primaryKey" primary />
+          <div v-if="routes.lineGroups.length" class="mt-4 border-t border-sidebar-border pt-4">
+            <NavigationMenu :items="routes.lineGroups" :active="routes.primaryKey" primary />
           </div>
-        </div>
-      </template>
-      <template #sider>
-        <div id="admin-navigation" ref="sider" class="h-full" :inert="appStore.isMobile && appStore.siderCollapse" :aria-hidden="appStore.isMobile && appStore.siderCollapse || undefined" :role="mobileMenuOpen ? 'dialog' : undefined" :aria-modal="mobileMenuOpen ? true : undefined" aria-label="管理员导航" tabindex="-1"><GlobalSider /></div>
-      </template>
-      <template #tab><ThemeTabs /></template>
-      <div class="admin-main soybean-page">
-        <AdminPageView :ready="pageReady" :device-id="deviceSelection.id" :device-page="devicePage" :transition-name="transitionName" />
+          <span v-if="deviceSelection.loading" role="status">加载中…</span>
+          <div v-else-if="deviceSelection.error" role="alert" :title="deviceSelection.error">加载失败<Button variant="outline" @click="loadDevices()">重试</Button></div>
+          <span v-else-if="deviceSelection.ready && !deviceSelection.items.length" role="status">暂无设备</span>
+        </nav>
+      </SidebarContent>
+      <SidebarFooter v-if="routes.settingsMenu" class="p-3">
+        <SidebarMenuButton tooltip="系统设置" :is-active="routes.section === 'settings'" as-child>
+          <RouterLink :to="routes.settingsMenu.routePath"><Settings /><span>系统设置</span></RouterLink>
+        </SidebarMenuButton>
+      </SidebarFooter>
+    </Sidebar>
+    <aside v-if="hasSecondary" class="group/secondary relative shrink-0" :class="pinned ? 'w-44 max-md:w-40' : 'w-10'">
+      <div class="absolute inset-y-0 left-0 z-20 flex flex-col bg-sidebar text-sidebar-foreground" :class="pinned ? 'w-full' : 'w-10 transition-[width,box-shadow] duration-150 ease-out hover:w-44 hover:shadow-lg focus-within:w-44 focus-within:shadow-lg'">
+        <header class="flex h-15 shrink-0 items-center justify-between gap-1" :class="pinned ? 'px-3' : 'px-1 group-hover/secondary:px-3 group-focus-within/secondary:px-3'">
+          <strong class="truncate px-2 text-sm font-semibold text-foreground" :title="routes.section === 'line' ? routes.activeLine?.name : undefined" :class="!pinned && 'hidden group-hover/secondary:block group-focus-within/secondary:block'">{{ pdm ? 'CSS资料统计' : routes.section === 'settings' ? '系统设置' : routes.activeLine?.name }}</strong>
+          <Button variant="ghost" size="icon-sm" class="shrink-0 text-muted-foreground" :aria-label="pinned ? '取消固定菜单' : '固定菜单'" @click="pinned = !pinned"><PinOff v-if="pinned" /><Pin v-else /></Button>
+        </header>
+        <nav class="overflow-auto px-3" :class="!pinned && 'hidden group-hover/secondary:block group-focus-within/secondary:block'" aria-label="功能菜单">
+          <div v-if="pdm" id="pdm-navigation" />
+          <NavigationMenu v-else :items="routes.secondaryMenus" :active="activeKey" />
+        </nav>
       </div>
-      <GlobalMenu />
-      <ThemeDrawer />
-    </SoybeanAdminLayout>
-    <NWatermark v-if="themeStore.watermark.visible" :content="themeStore.watermarkContent" cross fullscreen :font-size="16" :line-height="16" :width="384" :height="384" :x-offset="12" :y-offset="60" :rotate="-15" />
-  </div>
+    </aside>
+    <SidebarInset class="m-0 min-w-0 overflow-hidden border-border md:my-2 md:mr-2 md:rounded-xl md:border">
+      <header class="flex min-h-12 flex-wrap items-center gap-2 border-b bg-card px-3 text-muted-foreground">
+        <SidebarTrigger aria-label="展开或收起主导航" />
+        <AdminBreadcrumb :lines="deviceSelection.items" />
+        <div class="ml-auto flex items-center gap-1">
+          <ThemeHeaderTools />
+          <Button variant="ghost" size="icon-sm" title="退出登录" aria-label="退出登录" @click="logout"><LogOut /><span class="sr-only">退出登录</span></Button>
+        </div>
+      </header>
+      <div id="admin-main" tabindex="-1" class="admin-main min-h-0 flex-1 overflow-auto p-5 outline-none">
+        <AdminPageView :ready="pageReady" :device-id="deviceSelection.id" :device-page="devicePage" />
+      </div>
+    </SidebarInset>
+  </SidebarProvider>
 </template>

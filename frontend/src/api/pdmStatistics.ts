@@ -1,5 +1,5 @@
 import { request } from './client'
-import type { PdmBranchFilters, PdmBranchOptions, PdmOverviewReport, PdmStatisticsQuery, PdmStatisticsReport } from './generated/types.gen'
+import type { PdmBranchFilters, PdmBranchOptions, PdmOverviewReport, PdmProjectPreference, PdmStatisticsQuery, PdmStatisticsReport } from './generated/types.gen'
 import { readReport, type ReportReadOptions } from './reportRequests'
 import type { PdmBranchFilters as FilterBranch, PdmDocumentKind, PdmFilters } from '../utils/pdmFilters'
 
@@ -52,4 +52,14 @@ export function pdmOverviewSource() {
     lineId: '@pdm-statistics', key: ['pdm', 'overview'],
     source: (signal: AbortSignal, refresh: boolean) => request<PdmOverviewReport>(`/api/v1/pdm-statistics/overview${refresh ? '?refresh=true' : ''}`, { signal }),
   }
+}
+
+const projectPreferenceUrl = '/api/v1/pdm-statistics/project-preference'
+
+export function getPdmProjectPreference(signal: AbortSignal) {
+  return request<PdmProjectPreference>(projectPreferenceUrl, { signal })
+}
+
+export function savePdmProjectPreference(projects: string[]) {
+  return request<PdmProjectPreference>(projectPreferenceUrl, { method: 'PUT', body: JSON.stringify({ projects }) })
 }

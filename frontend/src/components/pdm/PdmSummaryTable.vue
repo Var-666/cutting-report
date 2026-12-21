@@ -3,15 +3,12 @@ import { computed, onBeforeUnmount, ref } from 'vue'
 import type { PdmSummaryTable } from '../../api/generated/types.gen'
 import { formatPdmRate, unassignedPdmRows } from '../../utils/pdmReport'
 
-const props = defineProps<{ table: PdmSummaryTable; startDate: string; endDate: string; queried: boolean; selectedProjects?: ReadonlySet<string> }>()
-const emit = defineEmits<{ select: [id: string] }>()
+const props = defineProps<{ table: PdmSummaryTable; startDate: string; endDate: string; queried: boolean }>()
 const element = ref<HTMLTableElement | null>(null)
 const widths = ref<number[]>([])
 let stopResize: (() => void) | undefined
 const labelColumns = computed(() => props.table.group_label ? 2 : 1)
-const selectProject = computed(() => Boolean(props.selectedProjects))
-const selectionColumns = computed(() => Number(selectProject.value))
-const columnCount = computed(() => selectionColumns.value + labelColumns.value + 5)
+const columnCount = computed(() => labelColumns.value + 5)
 const unassignedTotal = computed(() => unassignedPdmRows(props.table))
 const rows = computed(() => {
   const spans = new Map<string, number>()
@@ -49,26 +46,21 @@ onBeforeUnmount(() => stopResize?.())
   <div class="pdm-summary-wrap" :class="{ 'pdm-summary-wrap--projects': table.group_label === '项目' }"
     role="region" :aria-label="`${table.scope_label}表格滚动区域`" tabindex="0">
     <table ref="element" class="pdm-summary" :aria-label="`${table.title} · ${table.scope_label}`" :style="widths.length ? { width: `${widths.reduce((sum, width) => sum + width, 0)}px` } : undefined">
-      <colgroup><col v-for="index in columnCount" :key="index" :class="{ 'pdm-summary__category': index === 1, 'pdm-summary__selection': selectProject && index === 2, 'pdm-summary__group': index === selectionColumns + 2 && table.group_label }" :style="widths[index - 1] ? { width: `${widths[index - 1]}px` } : undefined"></colgroup>
+      <colgroup><col v-for="index in columnCount" :key="index" :class="{ 'pdm-summary__category': index === 1, 'pdm-summary__group': index === 2 && table.group_label }" :style="widths[index - 1] ? { width: `${widths[index - 1]}px` } : undefined"></colgroup>
       <thead>
-        <tr class="pdm-summary__title"><th :colspan="selectionColumns + labelColumns + 2">{{ table.title }}</th><th colspan="2">{{ period }}</th><th>{{ table.scope_label }}</th></tr>
+        <tr class="pdm-summary__title"><th :colspan="labelColumns + 2">{{ table.title }}</th><th colspan="2">{{ period }}</th><th>{{ table.scope_label }}</th></tr>
         <tr>
           <th rowspan="2" scope="col">资料类型<span class="pdm-summary__resize" role="separator" tabindex="0" aria-orientation="vertical" aria-label="调整资料类型列宽度" @pointerdown="resize($event, 0)" @keydown="resizeKey($event, 0)" /></th>
-          <th v-if="selectProject" rowspan="2" scope="col" class="pdm-summary__select">选择</th>
-          <th v-if="table.group_label" rowspan="2" scope="col">{{ table.group_label }}<span class="pdm-summary__resize" role="separator" tabindex="0" aria-orientation="vertical" :aria-label="`调整${table.group_label}列宽度`" @pointerdown="resize($event, 1 + selectionColumns)" @keydown="resizeKey($event, 1 + selectionColumns)" /></th>
-          <th v-for="(label, index) in ['图纸总数', '已完成数', '按计划完成数']" :key="label" rowspan="2" scope="col">{{ label }}<span class="pdm-summary__resize" role="separator" tabindex="0" aria-orientation="vertical" :aria-label="`调整${label}列宽度`" @pointerdown="resize($event, selectionColumns + labelColumns + index)" @keydown="resizeKey($event, selectionColumns + labelColumns + index)" /></th>
+          <th v-if="table.group_label" rowspan="2" scope="col">{{ table.group_label }}<span class="pdm-summary__resize" role="separator" tabindex="0" aria-orientation="vertical" :aria-label="`调整${table.group_label}列宽度`" @pointerdown="resize($event, 1)" @keydown="resizeKey($event, 1)" /></th>
+          <th v-for="(label, index) in ['图纸总数', '已完成数', '按计划完成数']" :key="label" rowspan="2" scope="col">{{ label }}<span class="pdm-summary__resize" role="separator" tabindex="0" aria-orientation="vertical" :aria-label="`调整${label}列宽度`" @pointerdown="resize($event, labelColumns + index)" @keydown="resizeKey($event, labelColumns + index)" /></th>
           <th colspan="2" scope="colgroup">完成率</th>
         </tr>
-        <tr><th v-for="(label, index) in ['按时完成率', '总完成率']" :key="label" scope="col">{{ label }}<span class="pdm-summary__resize" role="separator" tabindex="0" aria-orientation="vertical" :aria-label="`调整${label}列宽度`" @pointerdown="resize($event, selectionColumns + labelColumns + 3 + index)" @keydown="resizeKey($event, selectionColumns + labelColumns + 3 + index)" /></th></tr>
+        <tr><th v-for="(label, index) in ['按时完成率', '总完成率']" :key="label" scope="col">{{ label }}<span class="pdm-summary__resize" role="separator" tabindex="0" aria-orientation="vertical" :aria-label="`调整${label}列宽度`" @pointerdown="resize($event, labelColumns + 3 + index)" @keydown="resizeKey($event, labelColumns + 3 + index)" /></th></tr>
       </thead>
       <tbody>
         <tr v-for="({ row, firstInCategory, categorySpan }, index) in rows" :key="`${row.category}-${row.group_id}-${index}`"
-          :class="{ 'pdm-summary__subtotal': row.subtotal, 'pdm-summary__selected': selectedProjects?.has(row.group_id ?? '') }">
+          :class="{ 'pdm-summary__subtotal': row.subtotal }">
           <th v-if="firstInCategory" :rowspan="categorySpan" scope="rowgroup" :data-category="row.category" class="pdm-summary__type"><span>{{ row.category }}</span></th>
-          <td v-if="selectProject" class="pdm-summary__select">
-            <input v-if="!row.subtotal && row.group_id" type="checkbox" :checked="selectedProjects?.has(row.group_id ?? '')"
-              :aria-label="`选择${row.group_name}（${row.category}）`" @change="emit('select', row.group_id)" />
-          </td>
           <th v-if="table.group_label" scope="row" class="pdm-summary__name"><span :title="row.group_name">{{ row.group_name }}</span></th>
           <td>{{ row.total }}</td><td>{{ row.completed }}</td><td>{{ row.on_time }}</td><td>{{ formatPdmRate(row.on_time_rate) }}</td><td>{{ formatPdmRate(row.total_rate) }}</td>
         </tr>
@@ -98,10 +90,6 @@ onBeforeUnmount(() => stopResize?.())
 .pdm-summary th,.pdm-summary td{height:36px;padding:var(--space-2) var(--space-3);border:var(--border-width) solid var(--theme-border-color);text-align:center;font-weight:400;vertical-align:middle}
 .pdm-summary thead th{position:relative;background:var(--theme-table-header-color);font-weight:500}
 .pdm-summary__title th{height:var(--panel-heading-height);background:rgb(var(--container-bg-color));font-size:var(--font-body)}
-.pdm-summary__selection{width:40px}
-.pdm-summary .pdm-summary__select{padding:var(--space-1)}
-.pdm-summary__select input{width:var(--checkbox-size);height:var(--checkbox-size);vertical-align:middle;accent-color:rgb(var(--primary-color))}
-.pdm-summary__selected{background:rgb(var(--primary-color) / .08)}
 .pdm-summary__category{width:16%}.pdm-summary__group{width:20%}
 .pdm-summary__type{overflow-wrap:anywhere;white-space:normal}
 .pdm-summary__name span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

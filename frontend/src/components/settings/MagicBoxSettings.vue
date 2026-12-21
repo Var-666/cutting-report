@@ -1,6 +1,10 @@
 <script setup lang="ts">
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
+import FeedbackAlert from '@/components/common/FeedbackAlert.vue'
+import ActionInput from '@/components/common/ActionInput.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { NAlert, NButton, NInput } from 'naive-ui'
 import { getMagicBox, importMagicBox, saveMagicBox } from '@/api/configuration'
 import { useMutation, useQuery } from '@tanstack/vue-query'
 import { queryClient } from '@/api/queryClient'
@@ -69,39 +73,39 @@ onBeforeUnmount(() => controller.abort())
   <section class="panel magic-box" aria-labelledby="magic-box-title" :aria-busy="busy">
     <header>
       <h3 id="magic-box-title">魔盒派发</h3>
-      <NButton size="small" :disabled="busy" @click="submit('load')">重新读取</NButton>
+      <Button size="sm" variant="outline" :disabled="busy" @click="submit('load')">重新读取</Button>
     </header>
     <p v-if="!saved && busy" role="status">正在读取魔盒配置…</p>
     <form v-if="saved" @submit.prevent="submit('save')" @input="message = ''">
       <div v-if="saved.can_import" class="import">
         <span>从原派发数据源一次导入网关、凭据和机床列表。导入后只使用 PostgreSQL 中的配置。</span>
-        <NButton :disabled="busy || dirty" @click="submit('import')">导入并保存旧配置</NButton>
+        <Button variant="outline" :disabled="busy || dirty" @click="submit('import')">导入并保存旧配置</Button>
       </div>
       <div class="fields">
         <label>魔盒网关
-          <NInput v-model:value="gateway" :disabled="busy" :input-props="{ name: 'box_gateway', autocomplete: 'off' }" placeholder="http://主机地址:端口" />
+          <Input v-model="gateway" :disabled="busy" name="box_gateway" autocomplete="off" placeholder="http://主机地址:端口" />
         </label>
         <label>Token
-          <NInput v-model:value="token" :disabled="busy" type="password" :input-props="{ name: 'box_token', autocomplete: 'new-password' }"
+          <ActionInput v-model="token" :disabled="busy" type="password" name="box_token" autocomplete="new-password"
             :placeholder="needsKeys ? '请输入 Token' : '留空保留原值'" />
         </label>
         <label>Secret
-          <NInput v-model:value="secret" :disabled="busy" type="password" :input-props="{ name: 'box_secret', autocomplete: 'new-password' }"
+          <ActionInput v-model="secret" :disabled="busy" type="password" name="box_secret" autocomplete="new-password"
             :placeholder="needsKeys ? '请输入 Secret' : '留空保留原值'" />
         </label>
         <label class="machines">派发机床 IP（每行一个 IPv4 地址）
-          <NInput v-model:value="addresses" :disabled="busy" type="textarea" :input-props="{ name: 'box_ips', autocomplete: 'off' }" :rows="3"
+          <Textarea v-model="addresses" :disabled="busy" name="box_ips" autocomplete="off" :rows="3"
             placeholder="尚未添加机床" />
         </label>
       </div>
       <footer>
         <span v-if="invalidIps" role="alert">请检查 IP 格式并移除重复地址。</span>
         <span v-else>{{ ips.length ? '首行机床为默认派发目标。' : '白名单为空，无法派发任务。' }}</span>
-        <NButton attr-type="submit" type="primary" :loading="busy" :disabled="busy || !canSave">保存魔盒配置</NButton>
+        <Button type="submit" :loading="busy" :disabled="busy || !canSave">保存魔盒配置</Button>
       </footer>
     </form>
-    <NAlert v-if="error" type="error" role="alert">{{ error }}</NAlert>
-    <NAlert v-if="message" type="success" role="status">{{ message }}</NAlert>
+    <FeedbackAlert v-if="error" severity="error" role="alert">{{ error }}</FeedbackAlert>
+    <FeedbackAlert v-if="message" severity="success" role="status">{{ message }}</FeedbackAlert>
   </section>
 </template>
 
@@ -112,7 +116,7 @@ h3 { margin: 0; font-size: var(--font-section-title); }
 .fields { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: var(--space-3); }
 label { display: grid; gap: var(--gap-compact); min-width: 0; }
 .machines { grid-column: 1 / -1; }
-.fields, footer, .import, .n-alert { margin-top: var(--space-3); }
+.fields, footer, .import, [data-slot="alert"] { margin-top: var(--space-3); }
 span { color: var(--text-color-3); }
 span[role="alert"] { color: rgb(var(--error-color)); }
 </style>

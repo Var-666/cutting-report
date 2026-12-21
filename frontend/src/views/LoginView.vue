@@ -1,11 +1,13 @@
 <script setup lang="ts">
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import ActionInput from '@/components/common/ActionInput.vue'
 import type { User } from '../types/auth'
 
 import { toError } from '../utils/errors'
 import { computed, nextTick, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { completeAuthentication, roleHome, session } from '../state/session'
-import { NButton, NInput } from 'naive-ui'
 import { bootstrapAccount, loginAccount } from '../api/auth.ts'
 import loginIllustration from '../assets/login-illustration.png'
 import projectLogo from '../assets/project-logo.png'
@@ -76,12 +78,12 @@ async function submit() {
     <section class="login-card">
       <h1>{{ session.setupRequired ? '初始化管理员' : '系统登录' }}</h1>
       <form @submit.prevent="submit">
-        <label><span>{{ !session.setupRequired && session.workerDatabaseAuthEnabled ? '集团工号 / 管理员账号' : '管理员账号' }}</span><NInput v-model:value="form.username" name="username" :input-props="{ name: 'username', minlength: session.setupRequired ? 2 : 1, autocomplete: 'username', spellcheck: false, required: true }" :maxlength="64" /></label>
-        <label v-if="session.setupRequired"><span>显示姓名</span><NInput v-model:value="form.display_name" :input-props="{ name: 'display_name', autocomplete: 'name', required: true }" :maxlength="64" /></label>
-        <label><span>{{ session.setupRequired ? '密码（至少 8 位）' : '密码' }}</span><NInput v-model:value="form.password" type="password" show-password-on="click" :input-props="{ name: 'password', minlength: session.setupRequired ? 8 : 1, autocomplete: session.setupRequired ? 'new-password' : 'current-password', required: true }" :maxlength="128" /></label>
+        <label><span>{{ !session.setupRequired && session.workerDatabaseAuthEnabled ? '集团工号 / 管理员账号' : '管理员账号' }}</span><Input v-model="form.username" name="username" :minlength="session.setupRequired ? 2 : 1" autocomplete="username" :spellcheck="false" required :maxlength="64" /></label>
+        <label v-if="session.setupRequired"><span>显示姓名</span><Input v-model="form.display_name" name="display_name" autocomplete="name" required :maxlength="64" /></label>
+        <label><span>{{ session.setupRequired ? '密码（至少 8 位）' : '密码' }}</span><ActionInput v-model="form.password" type="password" name="password" :minlength="session.setupRequired ? 8 : 1" :autocomplete="session.setupRequired ? 'new-password' : 'current-password'" required :maxlength="128" /></label>
         <div v-if="error" ref="errorElement" class="login-error" role="alert" tabindex="-1">{{ error }}，请检查账号和密码后重试。</div>
         <div v-if="ssoError && !session.setupRequired" class="login-error" role="alert">{{ ssoError }}</div>
-        <NButton type="primary" attr-type="submit" :loading="loading" :disabled="loading" block>{{ loading ? '正在提交' : session.setupRequired ? '创建并登录' : '登录' }}</NButton>
+        <Button class="w-full" type="submit" :loading="loading" :disabled="loading">{{ loading ? '正在提交' : session.setupRequired ? '创建并登录' : '登录' }}</Button>
       </form>
     </section>
   </main>

@@ -1,14 +1,29 @@
 <script setup lang="ts">
-import { defineComponent, onUnmounted } from 'vue'
-import { NDialogProvider, NMessageProvider, useMessage } from 'naive-ui'
+import { provide, shallowRef } from 'vue'
+import { Toaster } from 'vue-sonner'
+import 'vue-sonner/style.css'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Button } from '@/components/ui/button'
+import { useThemeStore } from '@/store/modules/theme'
+import { confirmationKey, type Confirmation } from '@/composables/useConfirm'
 
-const Messages = defineComponent({ setup() {
-  window.$message = useMessage()
-  onUnmounted(() => { delete window.$message })
-  return () => null
-} })
+const pending = shallowRef<Confirmation>()
+provide(confirmationKey, pending)
+const theme = useThemeStore()
 </script>
-
 <template>
-  <NDialogProvider><NMessageProvider><Messages /><slot /></NMessageProvider></NDialogProvider>
+  <slot />
+  <Toaster :theme="theme.darkMode ? 'dark' : 'light'" />
+  <Dialog v-if="pending" open @update:open="!$event && pending?.finish(false)">
+    <DialogContent :show-close-button="pending.closable !== false" @interact-outside="!pending?.maskClosable && $event.preventDefault()">
+      <DialogHeader>
+        <DialogTitle>{{ pending.title || '请确认操作' }}</DialogTitle>
+        <DialogDescription>{{ pending.content }}</DialogDescription>
+      </DialogHeader>
+      <DialogFooter>
+        <Button variant="outline" @click="pending.finish(false)">{{ pending.negativeText || '取消' }}</Button>
+        <Button :variant="pending.type === 'error' ? 'destructive' : 'default'" @click="pending.finish(true)">{{ pending.positiveText || '确认' }}</Button>
+      </DialogFooter>
+    </DialogContent>
+  </Dialog>
 </template>
