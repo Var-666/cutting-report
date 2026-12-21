@@ -38,6 +38,7 @@ FastAPI API → Service → Repository / 外部客户端
 - `models/`保存领域与HTTP契约，`core/`保存共享取消注册表、执行期限、进程锁和SQL容量，不放业务字段或服务定位器。
 - `runtime/application.py` 装配进程共享资源，各产线的 `runtime.py` 构建对应实例。Web 通过 `runtime/web.py` 管理锁、运行时与连接清理。`api/routes.py` 注册领域和共享 API 导出的路由。`services/frontend_static.py` 负责 Web 静态资源。
 
+- [领域依赖契约](../../backend/tests/contracts/test_module_boundaries.py) 分别检查运行时导入图和包含类型引用的导入图。领域之间不得形成环，`reports` 不直接导入其他领域，`alarms` 和 `automation` 不直接导入具体产线或能耗模块。`production_reports` 的外部装配与调用入口位于 `runtime/`、`api/`、`workers/` 或 `worker.py`。
 - 确认归属、派发唯一性、告警归并和游标推进、报告认领和事件关联、邮件投递和计划运行状态更新各自保留同一事务。告警与自动化分别使用专属报告和投递仓储，绑定已有连接时沿用原事务。
 
 车间查询、日报和确认由 `modules/cutting` 编排。工人身份来自账号与会话仓储，确认、撤销和改派在同一事务内核对设备范围、任务版本与当前归属。业务条件见[账号与车间确认](功能与接口参考.md#账号与车间确认)。
@@ -120,8 +121,10 @@ Consumer 负责恢复失效执行，能耗结果仍由持有该任务的 Consume
 ## 报表、缓存与智能分析
 
 - 页面查询和后台刷新共用按产线、来源及查询条件隔离的快照。领导月报与能耗保留专属快照。见[缓存与刷新](multi-line-report-data.md)。
-- `modules/reports/analysis/` 将统计值映射为事实和候选项，校验模型引用并绑定业务记录。`metrics.py` 定义单位、汇总方式和趋势字段，`profiles.py` 按报表与设备能力选择指标。指标和展示版本参与缓存隔离。见[智能分析依据](功能与接口参考.md#智能分析依据)。
-- `modules/production_reports/` 按任务冻结的范围编排综合报表，单设备任务交给 `cutting` 调用 `reports/generation/` 准备内容。执行时校验设备、来源、取消、期限和分析交付条件，渲染后以同一事务保存报告及完成状态。见[导出](功能与接口参考.md#html--pdf-导出)与[邮件推送](功能与接口参考.md#报表邮件推送)。
+- 统计路由从已授权设备获取 Provider，交给 `reports/reads.py` 读取快照并映射 HTTP 错误。导出通过 `ReportExportTarget` 选择产线支持的报表类型、规范化筛选条件并绑定来源，公共路由按规范化后的参数判断请求重放。
+- `cutting/analysis/` 组装切割分析输入、事实和候选项，`production_reports/analysis.py` 组装跨产线事实与证据。设备任务版本由 `energy/equipment.py` 计算，共享表格版本和组合版本由 `reports/analysis/source_versions.py` 计算。
+- `modules/reports/analysis/` 负责共享分析执行、缓存、校验模型引用和绑定业务记录。`metrics.py` 定义单位、汇总方式和趋势字段，`profiles.py` 按报表与设备能力选择指标。指标和展示版本参与缓存隔离。见[智能分析依据](功能与接口参考.md#智能分析依据)。
+- `modules/production_reports/` 按任务冻结的范围编排综合报表，切割车间、领导和设备报表由 `cutting/generation/` 准备内容。执行时校验设备、来源、取消、期限和分析交付条件，渲染后以同一事务保存报告及完成状态。见[导出](功能与接口参考.md#html--pdf-导出)与[邮件推送](功能与接口参考.md#报表邮件推送)。
 
 ## 前端与文件生命周期
 
