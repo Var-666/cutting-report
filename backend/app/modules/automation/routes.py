@@ -8,6 +8,8 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from app.api.route_policy import endpoint_policy, scoped_route
+from app.api.validation import Validation
 from app.api.runtime import application_state, request_automation_settings, request_settings, runtime_state
 from app.api.auth import require_admin
 from app.modules.automation.configuration import AutomationConfigurationRequest, automation_configuration_data
@@ -21,6 +23,7 @@ from app.modules.automation.contracts import ReportPeriod, ScheduleQueryWindow
 # Persisted operations incident fingerprints include the logger name.
 logger = logging.getLogger('app.api.automation')
 router = APIRouter(
+    route_class=scoped_route('none', line_types=('cutting',)),
     prefix="/api/v1/automation",
     tags=["report-automation"],
     dependencies=[Depends(require_admin)],
@@ -136,11 +139,13 @@ def _envelope(request: Request, data: object) -> dict:
 
 
 @router.get("/configuration", response_model=None, responses={200: {"model": ApiEnvelope[AutomationConfiguration]}})
+@endpoint_policy(validation=Validation.CONFIGURATION)
 def get_automation_configuration(request: Request) -> dict:
     return _envelope(request, automation_configuration_data(saved_settings(request)))
 
 
 @router.put("/configuration", response_model=None, responses={200: {"model": ApiEnvelope[ConfigurationSaved]}})
+@endpoint_policy(validation=Validation.CONFIGURATION)
 def save_automation_configuration(
     payload: AutomationConfigurationRequest, request: Request, admin: dict = Depends(require_admin)
 ) -> dict:

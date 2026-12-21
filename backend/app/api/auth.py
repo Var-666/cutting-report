@@ -8,6 +8,7 @@ from urllib.parse import urlencode
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field, SecretStr, field_validator
+from app.api.route_policy import scoped_route
 from app.runtime.web import run_request_sync as run_in_threadpool
 from starlette.responses import RedirectResponse
 
@@ -29,7 +30,10 @@ logger = logging.getLogger(__name__)
 
 SESSION_COOKIE = "cutting_session"
 SESSION_EXPIRED_HEADER = {"X-Session-Expired": "1"}
-router = APIRouter(prefix="/api/v1/auth", tags=["authentication"])
+router = APIRouter(
+    prefix="/api/v1/auth", tags=["authentication"],
+    route_class=scoped_route('none'),
+)
 status_router = APIRouter(tags=['authentication'])
 SSO_BROWSER_COOKIE = 'cutting_sso_browser'
 

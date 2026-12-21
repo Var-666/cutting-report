@@ -2,6 +2,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
+from app.api.route_policy import allows_history, scoped_route
 from app.api.auth import require_user
 from app.config import Settings
 from app.device_config import PublicLineCatalog
@@ -9,9 +10,12 @@ from app.models.contracts import ApiEnvelope
 from app.api.runtime import runtime_state
 from app.runtime.database import DatabaseServices
 from app.modules.cutting.runtime import DeviceRuntime
-from app.runtime.production_lines import ProductionLineRuntime, historical_path
+from app.runtime.production_lines import ProductionLineRuntime
 
-router = APIRouter(prefix='/api/v1/devices', tags=['devices'], dependencies=[Depends(require_user)])
+router = APIRouter(
+    prefix='/api/v1/devices', tags=['devices'], dependencies=[Depends(require_user)],
+    route_class=scoped_route('none'),
+)
 
 
 def line_state(request: Request) -> ProductionLineRuntime:
@@ -24,7 +28,7 @@ def line_state(request: Request) -> ProductionLineRuntime:
     runtime = runtimes.get(device_id)
     if runtime is None:
         raise HTTPException(status_code=422, detail='设备不存在或尚未接入')
-    if not runtime.config.enabled and not (request.method == 'GET' and historical_path(request.url.path)):
+    if not runtime.config.enabled and not allows_history(request):
         raise HTTPException(status_code=503, detail='产线已停用')
     selected = request.headers.get('X-Production-Line')
     if selected and selected != device_id:

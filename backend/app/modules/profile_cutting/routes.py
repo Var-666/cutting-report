@@ -4,6 +4,8 @@ from typing import Annotated, cast
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 
+from app.api.route_policy import scoped_route
+from app.api.validation import Validation
 from app.api.auth import require_admin
 from app.api.runtime import runtime_state
 from app.api.workloads import analysis_requests, snapshot_requests
@@ -19,7 +21,10 @@ from app.modules.reports.snapshots import SnapshotRefreshBusy, SnapshotRefreshFa
 from app.runtime.database import DatabaseServices
 
 
-router = APIRouter(prefix='/api/v1/profile-cutting', tags=['profile-cutting'], dependencies=[Depends(require_admin)])
+router = APIRouter(
+    prefix='/api/v1/profile-cutting', tags=['profile-cutting'], dependencies=[Depends(require_admin)],
+    route_class=scoped_route('line', line_types=('profile_cutting',), validation=Validation.PARAMETERS),
+)
 
 
 def report_service(

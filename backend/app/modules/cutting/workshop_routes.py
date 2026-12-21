@@ -2,6 +2,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from app.api.route_policy import scoped_route
 from app.api.workloads import query_requests
 from app.api.devices import device_state, uses_snapshot_queue
 from app.api.auth import require_admin, require_user, require_worker
@@ -23,7 +24,10 @@ from app.modules.reports.reads import SNAPSHOT_ERRORS, snapshot_http_error
 from app.modules.cutting.workshop import WorkshopService, WorkshopTaskNotFoundError
 from app.modules.cutting.workshop_sorting import sort_workshop_by_recency
 
-router = APIRouter(prefix='/api/v1/workshop', tags=['workshop-confirmation'], dependencies=[Depends(require_user), Depends(device_state)])
+router = APIRouter(
+    prefix='/api/v1/workshop', tags=['workshop-confirmation'], dependencies=[Depends(require_user), Depends(device_state)],
+    route_class=scoped_route('line', line_types=('cutting',)),
+)
 
 
 def _envelope(request: Request, data: object) -> dict:

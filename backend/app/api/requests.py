@@ -4,13 +4,17 @@ import re
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
+from app.api.route_policy import scoped_route
 from app.api.auth import SESSION_COOKIE, require_user
 from app.core.request_cancellation import (
     cancellation_owner, cancellation_session_scope, sql_request_cancellations,
 )
 
 
-router = APIRouter(prefix="/api/v1/requests", tags=["requests"])
+router = APIRouter(
+    prefix="/api/v1/requests", tags=["requests"],
+    route_class=scoped_route('none'),
+)
 REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9._:-]{1,96}$")
 
 

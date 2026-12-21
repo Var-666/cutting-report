@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
 
+from app.api.route_policy import scoped_route
 from app.modules.cutting.leadership import leadership_metrics
 from app.core.report_deadline import ReportOperationTimeout
 from app.core.sql_capacity import SqlCapacityError
@@ -29,6 +30,7 @@ from app.modules.reports.reads import statistics_page
 # Persisted operations incident fingerprints include the logger name.
 logger = logging.getLogger('app.api.leadership')
 router = APIRouter(
+    route_class=scoped_route('line', line_types=('cutting',)),
     prefix="/api/v1/leadership-report",
     tags=["leadership-report"],
     dependencies=[Depends(require_admin)],

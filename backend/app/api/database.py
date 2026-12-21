@@ -9,6 +9,8 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, SecretStr, field_validator
 
+from app.api.route_policy import endpoint_policy, scoped_route
+from app.api.validation import Validation
 from app.core.report_deadline import ReportOperationTimeout
 from app.core.sql_capacity import SqlCapacityError
 from app.api.workloads import query_requests, request_workloads
@@ -37,6 +39,7 @@ from app.core.request_cancellation import SqlRequestCancelled, cancellable_curso
 
 logger = logging.getLogger(__name__)
 router = APIRouter(
+    route_class=scoped_route('none', validation=Validation.PARAMETERS),
     prefix="/api/v1/database",
     tags=["database"],
     dependencies=[Depends(require_admin)],
@@ -44,6 +47,7 @@ router = APIRouter(
 
 
 @router.get('/report-cache', response_model=ApiEnvelope[ReportCacheConfiguration])
+@endpoint_policy(validation=Validation.CONFIGURATION)
 def get_report_cache_configuration(request: Request):
     cfg = saved_settings(request)
     data = {field: getattr(cfg, name) for field, name in REPORT_CACHE_FIELDS.items()}
@@ -52,6 +56,7 @@ def get_report_cache_configuration(request: Request):
 
 
 @router.put('/report-cache', response_model=ApiEnvelope[ConfigurationSaved])
+@endpoint_policy(validation=Validation.CONFIGURATION)
 def save_report_cache_configuration(payload: ReportCacheConfiguration, request: Request, admin: dict = Depends(require_admin)):
     try:
         with available_configuration():
@@ -62,6 +67,7 @@ def save_report_cache_configuration(payload: ReportCacheConfiguration, request: 
 
 
 @router.get('/resources', response_model=ApiEnvelope[ResourceReport])
+@endpoint_policy(validation=Validation.SAFE_DETAIL)
 def resource_status(request: Request) -> dict:
     context = runtime_state(request)
     worker = application_state(request).worker_status_reader.status()
@@ -203,6 +209,7 @@ def test_welding_connection(payload: WeldingConnectionRequest, request: Request)
 
 
 @router.get("/status", response_model=None, responses={200: {"model": ApiEnvelope[DatabaseStatus]}})
+@endpoint_policy(validation=Validation.SAFE_DETAIL)
 def database_status(request: Request) -> dict:
     settings = request_settings(request)
     mappings = _query_mapping_status()
@@ -226,6 +233,7 @@ def database_status(request: Request) -> dict:
 
 
 @query_requests.route(router.post("/test-connection", response_model=None, responses={200: {"model": ApiEnvelope[ConnectionTestResult]}}))
+@endpoint_policy(validation=Validation.CONFIGURATION)
 def test_connection(payload: ConnectionTestRequest, request: Request) -> dict:
     temporary_config = DatabaseSourceConfig(id="connection-test", name="连接测试", engine="sqlserver",
         **payload.model_dump())
@@ -261,6 +269,7 @@ def test_connection(payload: ConnectionTestRequest, request: Request) -> dict:
 
 
 @query_requests.route(router.post("/preview", dependencies=[Depends(device_state)], response_model=None, responses={200: {"model": ApiEnvelope[DatabasePreview]}}))
+@endpoint_policy(sql_scope='line', validation=Validation.SAFE_DETAIL)
 def preview_dataset(payload: DatabasePreviewRequest, request: Request) -> dict:
     filters = ReportFilter(
         report_date=payload.report_date,

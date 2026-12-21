@@ -10,6 +10,8 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import ValidationError
 
+from app.api.route_policy import scoped_route
+from app.api.validation import Validation
 from app.api.auth import require_admin
 from app.api.runtime import application_state, runtime_state
 from app.runtime.production_lines import resolve_line_service
@@ -33,7 +35,10 @@ from app.modules.welding.service import WeldingService, WorkpieceSnapshotChanged
 logger = logging.getLogger('app.api.welding')
 
 
-router = APIRouter(prefix='/api/v1/welding', tags=['welding'], dependencies=[Depends(require_admin)])
+router = APIRouter(
+    prefix='/api/v1/welding', tags=['welding'], dependencies=[Depends(require_admin)],
+    route_class=scoped_route('line', line_types=('welding',), validation=Validation.PARAMETERS),
+)
 
 # Keep parse_query's duplicate/unknown-key checks; describe its existing model without a second parser.
 _query_schema = WeldingQuery.model_json_schema()

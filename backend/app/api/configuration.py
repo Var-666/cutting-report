@@ -1,5 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
 
+from app.api.route_policy import endpoint_policy, scoped_route
+from app.api.validation import Validation
 from app.api.runtime import application_state, request_settings, runtime_state
 from app.api.configuration_management import available_configuration, writer
 from app.database.business_configuration import ConfigurationRecord, ConfigurationRevisionConflict
@@ -15,7 +17,10 @@ from psycopg import Error as PostgresError
 from app.database.business_configuration import ConfigurationNotInitialized, ConfigurationNotVerified
 
 
-router = APIRouter(prefix="/api/v1/configuration", tags=["configuration"], dependencies=[Depends(require_admin)])
+router = APIRouter(
+    prefix="/api/v1/configuration", tags=["configuration"], dependencies=[Depends(require_admin)],
+    route_class=scoped_route('none', validation=Validation.CONFIGURATION),
+)
 
 
 @router.get("/alarm-reports", response_model=ApiEnvelope[AlarmReportConfiguration])
@@ -40,6 +45,7 @@ def llm_configuration_service(request: Request) -> LlmConfigurationService:
 
 
 @router.get("/llm", response_model=ApiEnvelope[LlmConfiguration])
+@endpoint_policy(validation=Validation.LLM)
 def get_llm_configuration(request: Request, service: LlmConfigurationService = Depends(llm_configuration_service)) -> dict:
     try:
         data = service.configuration()
@@ -51,6 +57,7 @@ def get_llm_configuration(request: Request, service: LlmConfigurationService = D
 
 
 @router.put("/llm", response_model=ApiEnvelope[LlmConfiguration])
+@endpoint_policy(validation=Validation.LLM)
 def save_llm_configuration(payload: LlmConfigurationRequest, request: Request, admin: dict = Depends(require_admin),
                            service: LlmConfigurationService = Depends(llm_configuration_service)) -> dict:
     try:
@@ -63,6 +70,7 @@ def save_llm_configuration(payload: LlmConfigurationRequest, request: Request, a
 
 
 @router.post("/llm/models", response_model=ApiEnvelope[LlmModelCatalog])
+@endpoint_policy(validation=Validation.LLM)
 def list_llm_models(payload: LlmCatalogRequest, request: Request,
                     service: LlmConfigurationService = Depends(llm_configuration_service)) -> dict:
     try:

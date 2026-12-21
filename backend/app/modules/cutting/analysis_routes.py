@@ -7,6 +7,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
+from app.api.route_policy import scoped_route
 from app.core.sql_capacity import SqlCapacityError
 from app.api.workloads import analysis_requests
 from app.api.devices import device_state
@@ -31,6 +32,7 @@ from app.core.report_deadline import ReportOperationTimeout
 # Persisted operations incident fingerprints include the logger name.
 logger = logging.getLogger('app.api.analysis')
 router = APIRouter(
+    route_class=scoped_route('line', line_types=('cutting',)),
     prefix="/api/v1/analysis",
     tags=["report-analysis"],
     dependencies=[Depends(require_admin), Depends(device_state)],

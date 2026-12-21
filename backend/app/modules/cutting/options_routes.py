@@ -4,6 +4,7 @@ from datetime import date
 
 from fastapi import APIRouter, Depends, Query, Request
 
+from app.api.route_policy import scoped_route
 from app.api.workloads import query_requests
 from app.api.devices import device_state, uses_snapshot_queue
 from app.api.auth import require_admin
@@ -18,6 +19,7 @@ class CuttingFilterOptions(Items[str]):
 
 
 router = APIRouter(
+    route_class=scoped_route('line', line_types=('cutting',)),
     prefix="/api/v1/options",
     tags=["options"],
     dependencies=[Depends(require_admin)],

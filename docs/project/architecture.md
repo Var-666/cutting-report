@@ -35,6 +35,8 @@ FastAPI API → Service → Repository / 外部客户端
 | `dispatch` | 文件派发、魔盒回调、加工状态查询及派发状态仓储 |
 
 - 领域路由负责 HTTP 输入、角色权限、请求容量和状态映射。默认调用方向为 `Routes → Service → Repository`，跨领域调用使用公开接口。登录和共享角色校验入口位于 `api/auth.py`，SSO 和 HR 服务位于 `modules/auth/`。PDM 统计接口和查询仓储位于 `modules/pdm/`，配置入口继续使用现有目录。
+- API 路由通过 `APIRouter(route_class=scoped_route(...))` 声明 SQL 身份范围（`line`、`file_source` 或 `none`）、产线类型和校验策略。路由匹配后、执行依赖和请求排队前绑定身份。产线头只能缩小权限，角色和设备仍由依赖校验。单个端点的 `@endpoint_policy(...)` 紧贴函数定义，停用产线的历史读取仅对标记了 `historical=True` 的 GET 开放。
+- 默认 422 的 `detail` 仅保留 `loc`、`msg`、`type`，校验器抛出的异常使用固定提示。配置等接口通过 `Validation` 选择固定错误文案和响应结构。[路由契约测试](../../backend/tests/contracts/test_route_policy.py) 遍历实际注册的 API 并验证策略和请求行为。
 - `models/`保存领域与HTTP契约，`core/`保存共享取消注册表、执行期限、进程锁和SQL容量，不放业务字段或服务定位器。
 - `runtime/application.py` 装配进程共享资源，各产线的 `runtime.py` 构建对应实例。Web 通过 `runtime/web.py` 管理锁、运行时与连接清理。`api/routes.py` 注册领域和共享 API 导出的路由。`services/frontend_static.py` 负责 Web 静态资源。
 

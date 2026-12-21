@@ -1,5 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
+from app.api.route_policy import scoped_route
+from app.api.validation import Validation
 from app.api.auth import require_admin
 from app.api.configuration_management import available_configuration, writer
 from app.database.business_configuration import ConfigurationRecord, ConfigurationRevisionConflict
@@ -9,7 +11,10 @@ from app.runtime.database import admin_line_catalog
 from app.runtime.production_lines import catalog_items
 
 
-router = APIRouter(prefix='/api/v1/production-lines', tags=['production-lines'], dependencies=[Depends(require_admin)])
+router = APIRouter(
+    prefix='/api/v1/production-lines', tags=['production-lines'], dependencies=[Depends(require_admin)],
+    route_class=scoped_route('none', validation=Validation.CONFIGURATION),
+)
 
 
 class EditableLineCatalog(PublicLineCatalog):

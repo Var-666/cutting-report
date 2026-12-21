@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from psycopg import Error as PostgresError
 
+from app.api.route_policy import endpoint_policy, scoped_route
 from app.api.runtime import application_state, request_settings, runtime_state
 from app.api.devices import device_state, device_settings
 from app.api.auth import require_admin
@@ -20,13 +21,17 @@ from app.modules.alarms.reports import alarm_report_error_message
 
 
 router = APIRouter(
+    route_class=scoped_route('none', line_types=('cutting',)),
     prefix="/api/v1/alarms",
     tags=["alarms"],
     dependencies=[Depends(require_admin), Depends(device_state)],
 )
 
 
-center_router = APIRouter(tags=["alarms"], dependencies=[Depends(require_admin)])
+center_router = APIRouter(
+    tags=["alarms"], dependencies=[Depends(require_admin)],
+    route_class=scoped_route('none'),
+)
 
 
 def _device_url(device_id: str, url: str) -> str:
@@ -88,6 +93,7 @@ def alarm_status(request: Request) -> dict:
 
 
 @router.get("/incidents", response_model=ApiEnvelope[list[AlarmIncident]], response_model_exclude_unset=True)
+@endpoint_policy(historical=True)
 def list_alarm_incidents(
     request: Request,
     status: Literal["open", "closed"] | None = None,
@@ -105,6 +111,7 @@ def list_alarm_incidents(
 
 
 @router.get("/incidents/page", response_model=ApiEnvelope[AlarmIncidentPage], response_model_exclude_unset=True)
+@endpoint_policy(historical=True)
 def page_alarm_incidents(
     request: Request,
     status: Literal["open", "closed"] | None = None,
@@ -128,6 +135,7 @@ def page_alarm_incidents(
 
 
 @router.get("/reports", response_model=ApiEnvelope[list[AlarmReport]], response_model_exclude_unset=True)
+@endpoint_policy(historical=True)
 def list_alarm_reports(
     request: Request, limit: int = Query(50, ge=1, le=200)
 ) -> dict:
@@ -143,6 +151,7 @@ def list_alarm_reports(
 
 
 @router.get("/reports/page", response_model=ApiEnvelope[AlarmReportPage], response_model_exclude_unset=True)
+@endpoint_policy(historical=True)
 def page_alarm_reports(
     request: Request,
     page: int = Query(1, ge=1),
@@ -187,6 +196,7 @@ def _report_path(request: Request, report_id: str, field: str) -> tuple[dict, Pa
 
 
 @router.get("/reports/{report_id}/pdf")
+@endpoint_policy(historical=True)
 def download_alarm_report(report_id: str, request: Request) -> FileResponse:
     report, path = _report_path(request, report_id, "pdf_relative_path")
     return FileResponse(
@@ -198,6 +208,7 @@ def download_alarm_report(report_id: str, request: Request) -> FileResponse:
 
 
 @router.get("/reports/{report_id}/view")
+@endpoint_policy(historical=True)
 def view_alarm_report(report_id: str, request: Request) -> FileResponse:
     _, path = _report_path(request, report_id, "html_relative_path")
     return FileResponse(

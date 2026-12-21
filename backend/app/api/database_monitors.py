@@ -1,6 +1,8 @@
 """Global monitoring targets, independent of the selected production line."""
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
+from app.api.route_policy import scoped_route
+from app.api.validation import Validation
 from app.api.auth import require_admin
 from app.api.runtime import application_state
 from app.database.database_monitors import DuplicateMonitor, MonitorNotFound
@@ -9,7 +11,10 @@ from app.models.database_monitor import (
     DatabaseMonitorList, DatabaseMonitorIncident, DatabaseMonitorInput, DatabaseMonitorSaved, DatabaseMonitorDeleted,
 )
 
-router = APIRouter(prefix='/api/v1/database-monitors', tags=['database-monitors'], dependencies=[Depends(require_admin)])
+router = APIRouter(
+    prefix='/api/v1/database-monitors', tags=['database-monitors'], dependencies=[Depends(require_admin)],
+    route_class=scoped_route('none', validation=Validation.DATABASE_MONITOR),
+)
 
 
 @router.get('', response_model=ApiEnvelope[DatabaseMonitorList])

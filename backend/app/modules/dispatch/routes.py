@@ -7,6 +7,8 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from app.api.route_policy import endpoint_policy, scoped_route
+from app.api.validation import Validation
 from app.api.workloads import query_requests
 from app.api.runtime import runtime_state, request_settings
 from app.api.auth import require_admin
@@ -28,13 +30,17 @@ from app.modules.dispatch.contracts import (
 )
 
 router = APIRouter(
+    route_class=scoped_route('file_source', line_types=('cutting',)),
     prefix="/api/v1/cutting",
     tags=["cutting-dispatch"],
     dependencies=[Depends(require_admin)],
 )
 
 
-callback_router = APIRouter(prefix="/api/v1/magic-box/callbacks", tags=["magic-box-callback"])
+callback_router = APIRouter(
+    prefix="/api/v1/magic-box/callbacks", tags=["magic-box-callback"],
+    route_class=scoped_route('none', validation=Validation.CALLBACK),
+)
 
 
 def require_callback_source(request: Request) -> None:
@@ -173,6 +179,7 @@ class DispatchBatchCreateRequest(BaseModel):
 
 
 @query_requests.route(router.get("/status", response_model=ApiEnvelope[CuttingStatus], response_model_exclude_unset=True))
+@endpoint_policy(sql_scope='none')
 def cutting_status(
     request: Request,
     scope: str = Query(default="push", pattern=r"^(download|push)$"),
@@ -184,6 +191,7 @@ def cutting_status(
 
 
 @query_requests.route(router.get("/machines", response_model=ApiEnvelope[MachineResult], response_model_exclude_unset=True))
+@endpoint_policy(sql_scope='none')
 def list_machines(request: Request) -> dict:
     try:
         data = runtime_state(request).cutting_dispatch.list_machines()

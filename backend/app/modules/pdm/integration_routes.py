@@ -4,6 +4,7 @@ from fastapi.exceptions import HTTPException
 from fastapi.routing import APIRouter
 from starlette.requests import Request
 
+from app.api.route_policy import scoped_route
 from app.api.runtime import application_state, request_settings
 from app.api.workloads import query_requests
 from app.database.pdm_catalog import CatalogSnapshotConflict, PostgresPdmCatalogRepository
@@ -12,7 +13,10 @@ from app.modules.pdm.catalog import PdmCatalogValidationError, update_catalog_fi
 from app.modules.pdm.catalog_contracts import PdmCatalogFilesReceipt, PdmCatalogFilesRequest
 
 
-router = APIRouter(prefix='/api/v1/integrations/pdm', tags=['pdm-integration'])
+router = APIRouter(
+    prefix='/api/v1/integrations/pdm', tags=['pdm-integration'],
+    route_class=scoped_route('none'),
+)
 
 
 @query_requests.route(router.patch(

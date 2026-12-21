@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
+from app.api.route_policy import scoped_route
 from app.core.report_deadline import ReportOperationTimeout
 from app.core.sql_capacity import SqlCapacityError
 from app.api.workloads import query_requests
@@ -24,6 +25,7 @@ from app.core.request_cancellation import SqlRequestCancelled
 # Persisted operations incident fingerprints include the logger name.
 logger = logging.getLogger('app.api.equipment')
 router = APIRouter(
+    route_class=scoped_route('line', line_types=('cutting',)),
     prefix="/api/v1/equipment-report",
     tags=["equipment-report"],
     dependencies=[Depends(require_admin)],

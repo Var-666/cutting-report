@@ -3,6 +3,7 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
+from app.api.route_policy import scoped_route
 from app.api.workloads import query_requests
 from app.api.devices import device_state
 from app.modules.reports.reads import statistics_page
@@ -18,7 +19,10 @@ from app.core.sql_capacity import SqlCapacityError
 from app.core.report_deadline import ReportOperationTimeout
 
 
-router = APIRouter(prefix="/api/v1/energy-report", tags=["energy-report"], dependencies=[Depends(require_admin)])
+router = APIRouter(
+    prefix="/api/v1/energy-report", tags=["energy-report"], dependencies=[Depends(require_admin)],
+    route_class=scoped_route('line', line_types=('cutting',)),
+)
 # Persisted operations incident fingerprints include the logger name.
 logger = logging.getLogger('app.api.energy')
 

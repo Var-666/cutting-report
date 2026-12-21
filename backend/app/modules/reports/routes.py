@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
+from app.api.route_policy import endpoint_policy, scoped_route
 from app.runtime.web import run_request_sync as run_in_threadpool
 
 from app.api.runtime import application_state, request_settings
@@ -32,11 +33,15 @@ from app.runtime.production_lines import ProductionLineRuntime
 
 
 router = APIRouter(
+    route_class=scoped_route('line', line_types=('cutting', 'welding')),
     prefix="/api/v1/reports",
     tags=["reports"],
     dependencies=[Depends(require_admin)],
 )
-view_router = APIRouter(tags=["reports"], dependencies=[Depends(require_admin)])
+view_router = APIRouter(
+    tags=["reports"], dependencies=[Depends(require_admin)],
+    route_class=scoped_route('none'),
+)
 # Persisted operations incident fingerprints include the logger name.
 logger = logging.getLogger('app.api.reports')
 
@@ -163,6 +168,7 @@ def create_report(payload: ReportCreateRequest, request: Request,
 
 
 @router.get("/{report_id}/status", response_model=None, responses={200: {"model": ApiEnvelope[ReportJob]}})
+@endpoint_policy(historical=True)
 def get_report_status(report_id: str, request: Request) -> dict:
     job = _export_target(line_state(request)).metadata.get_job(report_id)
     if job is None:
@@ -175,6 +181,7 @@ def get_report_status(report_id: str, request: Request) -> dict:
 
 
 @router.get("", response_model=None, responses={200: {"model": ApiEnvelope[Page[ReportJob]]}})
+@endpoint_policy(historical=True)
 def list_reports(
     request: Request,
     page: int = Query(1, ge=1),
@@ -222,6 +229,7 @@ def _resolve_report_file(request: Request, report_id: str) -> tuple[dict, Path]:
 
 
 @router.get("/{report_id}/download", response_class=FileResponse, responses={200: {"content": {media: {"schema": {"type": "string", "format": "binary"}} for media in ("text/html", "application/pdf")}}})
+@endpoint_policy(historical=True)
 async def download_report(
     report_id: str,
     request: Request,
@@ -258,6 +266,7 @@ async def download_report(
 
 
 @view_router.get("/reports/{report_id}/view")
+@endpoint_policy(historical=True)
 def view_report(report_id: str, request: Request) -> FileResponse:
     _, path = _resolve_report_file(request, report_id)
     return FileResponse(

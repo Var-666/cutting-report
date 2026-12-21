@@ -20,14 +20,11 @@ if TYPE_CHECKING:
 
 LINE_TYPES = {
     'cutting': {'type_name': '切割', 'home_path': '/admin/cutting/home',
-                'capabilities': ['reports', 'alarms', 'dispatch', 'settings'],
-                'api_modules': ('cutting', 'alarms', 'automation', 'workshop',
-                                'leadership-report', 'equipment-report', 'energy-report', 'analysis',
-                                'reports', 'options', 'projects', 'ships')},
+                'capabilities': ['reports', 'alarms', 'dispatch', 'settings']},
     'welding': {'type_name': '焊接', 'home_path': '/admin/welding/reports',
-                'capabilities': ['reports', 'analysis', 'settings'], 'api_modules': ('welding', 'reports')},
+                'capabilities': ['reports', 'analysis', 'settings']},
     'profile_cutting': {'type_name': '型材切割', 'home_path': '/admin/profile-cutting/reports',
-                        'capabilities': ['reports', 'analysis'], 'api_modules': ('profile-cutting',)},
+                        'capabilities': ['reports', 'analysis']},
 }
 
 class ProductionLineService(Protocol):
@@ -98,26 +95,8 @@ def catalog_items(catalog: ProductionLineCatalog) -> list[dict]:
             "source_key": line.source_key, "device_id": line.device_id,
             "production_line_id": line.production_line_id, "machine_no": line.machine_no,
             "energy_connected": line.energy is not None, "alarm_start_at": line.alarm.start_at if line.alarm else None,
-            **{key: value for key, value in definition.items() if key != "api_modules"}})
+            **definition})
     return items
-
-
-def historical_path(path: str) -> bool:
-    return (path == '/api/v1/reports' or path.startswith(('/api/v1/reports/', '/reports/'))
-            or path == '/api/v1/alarms/reports' or path.startswith('/api/v1/alarms/reports/')
-            or path == '/api/v1/alarms/incidents' or path.startswith('/api/v1/alarms/incidents/'))
-
-
-def supports_path(context: DatabaseServices, line_id: str, path: str, method: str = "GET") -> bool:
-    module = path.removeprefix('/api/v1/').split('/')[0]
-    business_modules = {module for definition in LINE_TYPES.values() for module in definition['api_modules']}
-    if not path.startswith('/api/v1/') or module not in business_modules:
-        return True
-    try:
-        line = context.catalog.get(line_id)
-    except ValueError:
-        return False
-    return (line.enabled or method == 'GET' and historical_path(path)) and module in LINE_TYPES[line.type]['api_modules']
 
 
 def resolve_line_service(context: DatabaseServices, line_id: str) -> ProductionLineService:

@@ -6,13 +6,17 @@ from fastapi.routing import APIRouter
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 from starlette.requests import Request
 
+from app.api.route_policy import scoped_route
 from app.api.runtime import runtime_state
 from app.api.workloads import query_requests
 from app.models.contracts import ApiEnvelope
 from app.modules.dispatch.contracts import PdmProcessingStatusItem
 
 
-router = APIRouter(prefix='/api/v1/integrations/pdm', tags=['pdm-integration'])
+router = APIRouter(
+    prefix='/api/v1/integrations/pdm', tags=['pdm-integration'],
+    route_class=scoped_route('none'),
+)
 
 
 class ProcessingStatusRequest(BaseModel):

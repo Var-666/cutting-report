@@ -5,11 +5,13 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
+from app.api.route_policy import scoped_route
 from app.api.runtime import application_state, request_settings
 from app.api.auth import require_admin
 
 
 router = APIRouter(
+    route_class=scoped_route('none'),
     prefix="/api/v1/llm-usage",
     tags=["llm-usage"],
     dependencies=[Depends(require_admin)],

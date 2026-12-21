@@ -3,6 +3,7 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException, Request
 from psycopg import Error as PostgresError
 
+from app.api.route_policy import scoped_route
 from app.api.auth import require_admin
 from app.api.runtime import application_state, runtime_state, request_settings
 from app.api.workloads import snapshot_requests
@@ -16,7 +17,10 @@ from app.modules.pdm.project_preferences import PdmProjectPreferences
 from app.modules.pdm.statistics import PdmStatisticsService, PDM_STATISTICS_SCOPE
 from app.modules.reports.snapshots import SnapshotRefreshBusy, SnapshotRefreshRejected, SnapshotRefreshFailed
 
-router = APIRouter(prefix='/api/v1/pdm-statistics', tags=['pdm-statistics'], dependencies=[Depends(require_admin)])
+router = APIRouter(
+    prefix='/api/v1/pdm-statistics', tags=['pdm-statistics'], dependencies=[Depends(require_admin)],
+    route_class=scoped_route('file_source'),
+)
 # Keep the component identifier used by existing operations events.
 logger = logging.getLogger('app.api.pdm_statistics')
 QUERY_ERRORS = (PostgresError, OSError, RuntimeError)
