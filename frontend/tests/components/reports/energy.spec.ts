@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { expect, test } from 'vitest'
 import EnergyReading from '@/components/reports/EnergyReading.vue'
 
@@ -11,6 +11,7 @@ test('实测零耗量可用键盘核对读数，切换到缺测记录时不显�
   })
   const button = reading.get('button')
   await button.trigger('click')
+  await flushPromises()
   const id = button.attributes('aria-controls')
   if (!id) throw new Error("读数按钮未关联到依据弹窗")
   expect(document.getElementById(id)?.textContent).toBe(evidence)

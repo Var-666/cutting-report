@@ -12,7 +12,7 @@
 
 `.agents/skills/verify-app/scripts/run alarms`
 
-在「切割机告警事件」分组确认 E2E-OPEN 和 E2E-CLOSED 均可见。点击「当前异常（1）」，核对 incidents/page 从无 status 到 status=open，均返回 200。按钮 aria-pressed 为 true，开放事件可见，已恢复行数为零。
+在「切割机告警事件」分组确认 E2E-OPEN 和 E2E-CLOSED 均可见。点击「当前异常（1）」，核对 alarm-center 从无 status 到 status=open，均返回 200。按钮 aria-pressed 为 true，开放事件可见，已恢复行数为零。
 
 ## Gotchas
 

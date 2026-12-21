@@ -1,10 +1,15 @@
 """Serve a temporary production build with snapshots published by a real worker."""
 
+import json
 import subprocess
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager, nullcontext
 from datetime import date, datetime, timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Thread
 
 import uvicorn
 
@@ -32,6 +37,7 @@ def publish_shift(site: Site) -> None:
             cutter = lines["Cutter01"].cutting()
             for day in {now.date(), DAY, DAY - timedelta(days=1), DAY.replace(year=2025)}:
                 cutter.report_provider.refresh_summary("workshop:source", {"start": day, "end": day})
+            cutter.report_provider.refresh_summary("workshop:source", {"start": DAY - timedelta(days=1), "end": DAY})
             for kind in ("leadership-range", "energy:range"):
                 cutter.report_provider.refresh_summary(kind, {"start": DAY, "end": DAY})
 
@@ -69,7 +75,39 @@ def publish_shift(site: Site) -> None:
             runtime.close()
 
 
-def serve(port: int) -> None:
+class WorkshopModel(BaseHTTPRequestHandler):
+    def do_POST(self) -> None:
+        if self.path != "/chat/completions":
+            self.send_error(404)
+            return
+        self.rfile.read(int(self.headers["Content-Length"]))
+        brief = dict(
+            headline="车间任务核对",
+            summary="请按工程号核对车间任务明细。",
+            key_metric_ids=[], findings=[], actions=[],
+        )
+        message = {"content": json.dumps(brief)}
+        body = json.dumps({"choices": [{"message": message}]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+@contextmanager
+def workshop_model() -> Iterator[int]:
+    with ThreadingHTTPServer(("127.0.0.1", 0), WorkshopModel) as server:
+        thread = Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            yield server.server_port
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+def serve(port: int, feature: str = "") -> None:
     with TemporaryDirectory(prefix="cutting-web-") as directory:
         root = Path(directory)
         subprocess.run(
@@ -85,11 +123,15 @@ def serve(port: int) -> None:
             ],
             check=True,
         )
-        with welding_source(counters=True) as source, isolated_site(root, source) as site:
+        with (
+            welding_source(counters=True) as source,
+            (workshop_model() if feature == "cutting" else nullcontext()) as model_port,
+            isolated_site(root, source, model_port=model_port) as site,
+        ):
             site.account("browser-admin", "admin")
             publish_shift(site)
             uvicorn.run(create_app(site.deployment), host="127.0.0.1", port=port)
 
 
 if __name__ == "__main__":
-    serve(int(sys.argv[1]))
+    serve(int(sys.argv[1]), *sys.argv[2:])

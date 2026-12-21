@@ -1,0 +1,66 @@
+import { afterEach, expect, test, vi } from 'vitest'
+import { getLeadershipRange } from '@/api/cutting'
+import { resetDeviceContext, setDeviceCatalog } from '@/api/deviceContext'
+import { getPdmReport } from '@/api/pdmStatistics'
+import { reportCache } from '@/api/reportCache'
+import { createPdmFilters } from '@/utils/pdmFilters'
+
+afterEach(() => {
+  reportCache.clear()
+  resetDeviceContext()
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
+
+function preparing(retryAfter?: string) {
+  const headers = new Headers({ 'X-Report-Error': 'snapshot_refresh_busy' })
+  if (retryAfter) headers.set('Retry-After', retryAfter)
+  return Response.json({ detail: '准备中' }, { status: 503, headers })
+}
+
+test('CSS 自定义筛选尽早取回结果，长任务逐步降低查询频率且不重复强制刷新', async () => {
+  vi.useFakeTimers()
+  const requests: { url: string; body: unknown; at: number }[] = []
+  const start = Date.now()
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    requests.push({ url, body: JSON.parse(String(init.body)), at: Date.now() - start })
+    return requests.length < 6 ? preparing('1') : Response.json({ success: true, data: { tables: [] } })
+  })
+  const filters = createPdmFilters()
+  filters.startDate = '2026-10-12'
+  filters.endDate = '2026-11-13'
+  filters.equipment.levels = ['A']
+  filters.equipment.responsiblePeople = []
+  const result = getPdmReport(filters, new AbortController().signal, { mode: 'refresh' })
+  await vi.advanceTimersByTimeAsync(13000)
+  expect(requests.map(r => r.at)).toEqual([0, 1000, 2000, 4000, 8000, 13000])
+  expect(requests[0].url).toContain('refresh=true')
+  expect(requests[0].body).toMatchObject({
+    start_date: filters.startDate, end_date: filters.endDate, equipment: { levels: ['A'], responsible_people: [] },
+  })
+  for (const request of requests.slice(1)) {
+    expect(request.url).toBe('/api/v1/pdm-statistics/report')
+    expect(request.body).toEqual(requests[0].body)
+  }
+  await expect(result).resolves.toEqual({ tables: [] })
+})
+
+test.each([undefined, '5'])('其他报表保持五秒等待，离开后停止检查，Retry-After=%s', async retryAfter => {
+  setDeviceCatalog({ default_device_id: 'Cutter01', items: [{
+    id: 'Cutter01', type: 'cutting', name: '切割线', type_name: '切割', source_key: 'production',
+    enabled: true, capabilities: [], home_path: '/admin/cutting/home',
+  }] })
+  vi.useFakeTimers()
+  const fetch = vi.fn(async () => preparing(retryAfter))
+  vi.stubGlobal('fetch', fetch)
+  const controller = new AbortController()
+  const result = getLeadershipRange('2026-10-01', '2026-10-15', { signal: controller.signal })
+  await vi.advanceTimersByTimeAsync(4999)
+  expect(fetch).toHaveBeenCalledTimes(1)
+  await vi.advanceTimersByTimeAsync(1)
+  expect(fetch).toHaveBeenCalledTimes(2)
+  controller.abort()
+  await expect(result).rejects.toMatchObject({ name: 'AbortError' })
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(fetch).toHaveBeenCalledTimes(2)
+})

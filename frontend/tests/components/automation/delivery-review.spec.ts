@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
 
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import { NDialogProvider } from 'naive-ui'
+import WorkspaceProviders from '@/layouts/WorkspaceProviders.vue'
+import { createPinia } from 'pinia'
 import { afterEach, expect, test, vi } from 'vitest'
 import { h } from 'vue'
 import type { DeliveryResolutionRequest, EmailDelivery, RecipientOutcome } from '@/types/automation'
 import { deferred } from '../../fixtures/requests'
 import AppSelect from '@/components/common/AppSelect.vue'
 import EmailDeliveryResolution from '@/components/automation/EmailDeliveryResolution.vue'
-import { setupSoybeanComponents } from '@/vendor/soybean-admin/components'
 
 const addresses = ['a@example.com', 'b@example.com']
 const timestamp = '2026-10-01T08:00:00+08:00'
@@ -44,12 +44,12 @@ function mountResolution({ send = () => Response.json({ success: true, data: {} 
     throw new Error(`Unexpected request ${url}`)
   })
   const wrapper = mount({
-    render: () => h(NDialogProvider, {}, { default: () => h(EmailDeliveryResolution, {
+    render: () => h(WorkspaceProviders, {}, { default: () => h(EmailDeliveryResolution, {
       delivery: { ...delivery, recipient_results: recipientResults },
     }) }),
   }, {
     attachTo: document.body,
-    global: { plugins: [{ install: setupSoybeanComponents }], components: { AppSelect } },
+    global: { plugins: [createPinia()], components: { AppSelect } },
   })
   const panel = wrapper.getComponent(EmailDeliveryResolution)
   const field = () => panel.get<HTMLTextAreaElement>('textarea[name="verification_evidence"]')

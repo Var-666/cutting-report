@@ -12,7 +12,7 @@
 
 `.agents/skills/verify-app/scripts/run cutting`
 
-等待 workshop/range 的 start_date 和 end_date 均为 2026-08-18、产线头为 Cutter01、状态 200。看到 OP-027 后刷新，核对相同请求和唯一可见的 OP-027 行。
+等待 workshop/range 的 start_date 和 end_date 均为 2026-08-18、产线头为 Cutter01、状态 200。看到 OP-027 后点击切割图标，核对机台列表，按 Escape 关闭并检查焦点。收起并展开生产报表分组，展开主导航并刷新，核对导航展开状态、相同请求和唯一可见的 OP-027 行。按 Ctrl+B 收起主导航，检查车间报表入口仍可见并切换深色模式。
 
 ## Gotchas
 

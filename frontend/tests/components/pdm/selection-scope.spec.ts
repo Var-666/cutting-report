@@ -103,7 +103,7 @@ test('popup retains valid selected professions and clears only unavailable ones 
   } finally { scope.stop(); globalThis.fetch = original }
 })
 
-test('every popup opening selects all owners while cancelling leaves applied conditions unchanged', async () => {
+test('内联筛选恢复已应用的负责人，改变范围后重置草稿且不影响已应用条件', async () => {
   const original = globalThis.fetch
   globalThis.fetch = async () => new Response(JSON.stringify({ success: true, data: {
     projects: [], professions: [], responsible_people: ['甲', '乙'].map(value => ({ value, label: value })),
@@ -114,8 +114,7 @@ test('every popup opening selects all owners while cancelling leaves applied con
   scope.run(() => usePdmFilterOptions(draft, visible, 'equipment'))
   try {
     await flush()
-    assert.equal(draft.value.equipment.responsiblePeople, null)
-    draft.value.equipment.responsiblePeople = ['甲']
+    assert.deepEqual(draft.value.equipment.responsiblePeople, ['甲'])
     draft.value.equipment.types = ['设备技术协议-按设备统计']; await flush()
     assert.equal(draft.value.equipment.responsiblePeople, null)
     visible.value = false; await flush()

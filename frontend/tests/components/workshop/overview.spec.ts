@@ -31,3 +31,13 @@ test('切换机床保留日期和工程，清除仅属于原机床的任务号',
     range: { start: day, end: day }, taskId: '', projectName: 'P08',
   })
 })
+
+test('单日报表保留数值，至少两天才展示趋势', async () => {
+  const today = { report_date: day, task_count: 15, pending_count: 10, confirmed_count: 5, project_count: 2, confirmation_rate: 33.333 }
+  const view = mount(WorkshopMetrics, { props: { result: { ...result, trend: [today] }, loading: false } })
+  expect(view.get('strong').text()).toBe('15')
+  expect(view.find('[role="img"][aria-label^="每日任务数量趋势"]').exists()).toBe(false)
+  const yesterday = { ...today, report_date: '2026-10-07', task_count: 12 }
+  await view.setProps({ result: { ...result, trend: [yesterday, today] } })
+  expect(view.get('[role="img"][aria-label^="每日任务数量趋势"]').findAll('rect')).toHaveLength(2)
+})

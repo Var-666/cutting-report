@@ -14,6 +14,7 @@ afterEach(() => {
 })
 
 async function choose(label: string) {
+  await flushPromises()
   const buttons = document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')
   const target = Array.from(buttons).find(button => button.textContent?.trim() === label)
   if (!target) throw new Error(`找不到区间操作 ${label}`)

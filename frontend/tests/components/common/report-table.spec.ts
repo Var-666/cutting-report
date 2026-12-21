@@ -1,0 +1,59 @@
+// @vitest-environment jsdom
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { afterEach, expect, test, vi } from 'vitest'
+import { defineComponent, ref } from 'vue'
+import AppReportTable from '@/components/common/AppReportTable.vue'
+
+enableAutoUnmount(afterEach)
+
+function table() {
+  const open = vi.fn()
+  const rows = ref([{ id: 7, name: '焊接工件一', length: 0 }])
+  const busy = ref(false)
+  const page = ref(1)
+  const wrapper = mount(defineComponent({
+    components: { AppReportTable },
+    setup: () => ({ rows, busy, page, open }),
+    template: `<AppReportTable :items="rows" :total="23" :page="page" :page-size="10"
+      :loading="busy" :row-key="item => item.id" summary
+      :columns="[{ key: 'c0', title: '工件', fixed: 'left' }, { key: 'c1', title: '长度', render: row => row.length }, { key: 'c2', title: '操作', fixed: 'right' }]"
+      @page="page = $event">
+      <template #c0="{ row }">{{ row.name }}</template>
+      <template #c2="{ row }"><button @click="open(row.id)">详情</button></template>
+      <template #summary-c0>总计</template>
+      <template #summary-c1>{{ rows.reduce((sum, row) => sum + row.length, 0) }}</template>
+      <template #empty>没有工件</template>
+    </AppReportTable>`,
+  }), { attachTo: document.body })
+  return { wrapper, rows, busy, open, page }
+}
+
+test('汇总和全文随行数据更新，点击操作使用当前记录，零值按原值显示', async () => {
+  const { wrapper, rows, open } = table()
+  expect(wrapper.findAll('tbody td').map(cell => cell.text())).toEqual(['焊接工件一', '0', '详情'])
+  expect(wrapper.get('tfoot').text()).toBe('总计0')
+  rows.value = [{ id: 8, name: '另一项很长的工件名称', length: 4.5 }]
+  await flushPromises()
+  expect(wrapper.get('tbody td span').attributes('title')).toBe(rows.value[0].name)
+  expect(wrapper.get('tfoot').text()).toBe('总计4.5')
+  await wrapper.get('tbody button').trigger('click')
+  expect(open).toHaveBeenCalledWith(8)
+  rows.value = []
+  await flushPromises()
+  expect(wrapper.get('tbody').text()).toBe('没有工件')
+})
+
+test('键盘可调整列宽，分页保留调整，加载期间禁止翻页', async () => {
+  const { wrapper, busy, page } = table()
+  const handle = wrapper.get('[aria-label="调整工件列宽"]')
+  const width = Number(handle.attributes('aria-valuenow'))
+  await handle.trigger('keydown', { key: 'ArrowRight' })
+  expect(Number(handle.attributes('aria-valuenow'))).toBe(width + 16)
+  await wrapper.get('button[aria-label="下一页"]').trigger('click')
+  expect(page.value).toBe(2)
+  expect(Number(handle.attributes('aria-valuenow'))).toBe(width + 16)
+  busy.value = true
+  await flushPromises()
+  expect(wrapper.get('button[aria-label="下一页"]').attributes('disabled')).toBeDefined()
+  expect(wrapper.get('[role="status"]').attributes('aria-label')).toBe('正在加载')
+})
