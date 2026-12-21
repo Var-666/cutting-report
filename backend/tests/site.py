@@ -137,6 +137,26 @@ def isolated_site(
             llm_model="browser-fixture",
         )
     settings.ensure_runtime_dirs()
+    with temporary_database(name, port):
+        owner = replace(
+            settings, postgres_user="cutting_migrator", postgres_password="p5-migrator-test-only"
+        )
+        with PostgresDatabase(owner) as maintenance:
+            with maintenance.connect() as connection:
+                apply_migrations(connection)
+                grants = (ROOT / "scripts/postgres/grant_runtime.sql").read_text()
+                connection.execute(grants.replace("BEGIN;", "").replace("COMMIT;", ""), prepare=False)
+            repo = BusinessConfigurationRepository(maintenance, deployment=deployment)
+            config = BusinessConfiguration.from_settings(settings)
+            pending = repo.initialize(config, initialized_by="install", updated_by="isolated-site")
+            repo.mark_verified(expected_configuration=config, expected_revision=pending.revision)
+        with PostgresDatabase(deployment) as db:
+            db.check_runtime()
+            yield Site(db, deployment, settings)
+
+
+@contextmanager
+def temporary_database(name: str, port: int) -> Iterator[None]:
     with psycopg.connect(
         host="127.0.0.1",
         port=port,
@@ -149,20 +169,6 @@ def isolated_site(
         ident = sql.Identifier(name)
         admin.execute(sql.SQL("CREATE DATABASE {} OWNER cutting_migrator").format(ident))
         try:
-            owner = replace(
-                settings, postgres_user="cutting_migrator", postgres_password="p5-migrator-test-only"
-            )
-            with PostgresDatabase(owner) as maintenance:
-                apply_migrations(maintenance)
-                with maintenance.connect() as connection:
-                    grants = (ROOT / "scripts/postgres/grant_runtime.sql").read_text()
-                    connection.execute(grants.replace("BEGIN;", "").replace("COMMIT;", ""), prepare=False)
-                repo = BusinessConfigurationRepository(maintenance, deployment=deployment)
-                config = BusinessConfiguration.from_settings(settings)
-                pending = repo.initialize(config, initialized_by="install", updated_by="isolated-site")
-                repo.mark_verified(expected_configuration=config, expected_revision=pending.revision)
-            with PostgresDatabase(deployment) as db:
-                db.check_runtime()
-                yield Site(db, deployment, settings)
+            yield
         finally:
             admin.execute(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(ident))

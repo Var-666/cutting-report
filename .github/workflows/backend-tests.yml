@@ -40,7 +40,8 @@ jobs:
 
           cases = ET.parse('tmp/test-results/backend.xml').findall('.//testcase')
           required = {'test_workshop_ownership', 'test_consumer_recovery', 'test_welding_output',
-                      'test_shift_readings', 'test_export_download', 'test_dispatch', 'test_mail_delivery'}
+                      'test_shift_readings', 'test_export_download', 'test_dispatch', 'test_mail_delivery',
+                      'test_state_maintenance', 'test_postgres_upgrade', 'test_alarm_recurrence'}
           missing = required - {case.attrib['classname'].split('.')[-1] for case in cases}
           assert not missing, f'Missing backend tests: {missing}'
           assert not any(case.find(tag) is not None for case in cases for tag in ('skipped', 'failure', 'error'))

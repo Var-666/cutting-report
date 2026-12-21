@@ -56,7 +56,7 @@ done <<< "$old_services"
 [[ ${#old_app_services[@]} -gt 0 ]] || fail '旧部署缺少应用服务定义。'
 
 # Verify the extracted package and existing PG credentials before stopping services.
-docker run --rm --user 0:0 --network none \
+docker run --pull never --rm --user 0:0 --network none \
   -v "$OLD_DIR/.env:/old.env:ro,z" -v "$PROJECT_ROOT:/release:ro,z" \
   -i "$image" python - <<'PY'
 import hashlib, json
@@ -80,7 +80,7 @@ PY
 
 # Refuse an unprepared or incompatible target while the old app is still serving.
 stage='使用新版本普通账号只读核验 020 和业务配置'
-"${compose[@]}" run --rm --no-deps -T app python scripts/manage_postgres.py readiness
+"${compose[@]}" run --pull never --rm --no-deps -T app python scripts/manage_postgres.py readiness
 
 backup_dir="$(mktemp -d "$BACKUP_ROOT/cutting-before-update-XXXXXXXX")"
 echo "备份：$backup_dir"
@@ -90,7 +90,7 @@ stage='停止应用并备份'
 "${old[@]}" stop "${old_app_services[@]}"
 "${old[@]}" exec -T postgres sh -ec 'pg_dump -U postgres -d "$POSTGRES_DB" -Fc' > "$backup_dir/postgres.dump"
 [[ -s "$backup_dir/postgres.dump" ]] || fail 'PG备份为空。'
-docker run --rm --user 0:0 --network none \
+docker run --pull never --rm --user 0:0 --network none \
   -v cutting-report_cutting_data:/app/data:ro \
   -v cutting-report_cutting_reports:/app/reports:ro \
   -v cutting-report_cutting_logs:/app/logs:ro \

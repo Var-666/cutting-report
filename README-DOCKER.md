@@ -28,7 +28,7 @@
 (umask 077; python3 -c 'from pathlib import Path; f=Path(".env").open("xb"); f.write(Path("docs/deployment/deployment.example").read_bytes()); f.close()')
 ```
 
-编辑 `.env`，填写实际连接参数，为数据库管理员、维护账号和应用账号分别设置不同的强密码。新装模板是 `docs/deployment/deployment.example`，不要使用旧演示模板 `.env.example`。
+编辑 `.env`，填写实际连接参数，为数据库管理员、维护账号和应用账号分别设置不同的强密码。新装使用 `docs/deployment/deployment.example`，根目录的 `.env.example` 提供相同的部署参数。
 
 应用默认只监听宿主机回环地址的 `8088` 端口。通过 HTTPS 反向代理提供服务时，按对外地址配置 CORS 和安全 Cookie。
 
@@ -141,7 +141,7 @@ bash scripts/linux/start_offline_docker.sh --check-image
 "${dc[@]}" run --rm --no-deps -T migrate python scripts/manage_postgres.py status
 ```
 
-只有 `postgres_versions` 末项为 `017_business_configuration` 或 `018_remove_system_operations` 时，才执行以下命令。
+只有 `postgres_versions` 末项为 `017_business_configuration`、`018_remove_system_operations` 或 `019_report_sources` 时，才执行以下命令。
 
 ```bash
 "${dc[@]}" run --rm --no-deps -T migrate python scripts/manage_postgres.py schema --include-business-configuration --confirm-stopped

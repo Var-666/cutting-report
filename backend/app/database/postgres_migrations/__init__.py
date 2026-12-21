@@ -118,52 +118,52 @@ def assert_application_stopped(connection: StateConnection) -> None:
         raise MigrationError('检测到运行角色的有效租约或数据库会话，请停止全部应用并等待退出')
 
 
-def apply_migrations(database, *, include_business_configuration: bool = True,
+def apply_migrations(connection: StateConnection, *, include_business_configuration: bool = True,
                      require_stopped: bool = False) -> list[dict]:
-    with database.connect() as connection:
-        connection.execute('SELECT pg_advisory_xact_lock(%s)', (MIGRATION_LOCK,))
-        if connection.execute("SELECT 1 FROM pg_tables WHERE schemaname NOT IN ('app_state','information_schema') AND schemaname NOT LIKE 'pg_%' LIMIT 1").fetchone():
-            raise MigrationError('目标数据库包含其他业务表，拒绝初始化')
-        # Even IF NOT EXISTS requires database CREATE privilege on PostgreSQL.
-        if not connection.execute("SELECT 1 FROM pg_namespace WHERE nspname='app_state'").fetchone():
-            connection.execute('CREATE SCHEMA app_state')
-        present = connection.execute("SELECT tablename FROM pg_tables WHERE schemaname='app_state'").fetchall()
-        if present and not any(row['tablename'] == '_postgres_schema_migrations' for row in present):
-            raise MigrationError('目标 Schema 包含来源不明的表，拒绝初始化')
-        if include_business_configuration and require_stopped:
-            # Only a new empty database or one of the recognized complete states can
-            # enter this explicit schema transition. Never fill in missing old migrations.
-            if present:
-                validate_maintenance_schema(connection)
-            else:
-                occupied = connection.execute("""
-                    SELECT 1 FROM pg_namespace n
-                    WHERE n.nspname NOT IN ('information_schema') AND n.nspname !~ '^pg_'
-                      AND (EXISTS (SELECT 1 FROM pg_class c WHERE c.relnamespace=n.oid)
-                        OR EXISTS (SELECT 1 FROM pg_proc p WHERE p.pronamespace=n.oid)
-                        OR EXISTS (SELECT 1 FROM pg_type t WHERE t.typnamespace=n.oid))
-                    LIMIT 1
-                """).fetchone()
-                if occupied:
-                    raise MigrationError('目标不是空数据库，拒绝全新安装')
-        connection.execute('''CREATE TABLE IF NOT EXISTS _postgres_schema_migrations (
-            version text PRIMARY KEY, checksum text NOT NULL, applied_at text NOT NULL)''')
-        applied = {r['version']: r['checksum'] for r in connection.execute('SELECT version,checksum FROM _postgres_schema_migrations')}
-        if set(applied) - set(VERSIONS):
-            raise MigrationError('目标 PostgreSQL Schema 高于当前工具版本')
-        if require_stopped and VERSIONS[-1] not in applied:
-            assert_application_stopped(connection)
-        # The legacy schema command must neither install 017 nor remove existing tables.
-        if not include_business_configuration and P3_MIGRATION in applied:
-            return validate_maintenance_schema(connection)
-        versions = VERSIONS if include_business_configuration else P2_VERSIONS
-        for version in versions:
-            script = (DIRECTORY / f'{version}.sql').read_bytes()
-            checksum = sha256(script).hexdigest()
-            if version in applied:
-                if applied[version] != checksum:
-                    raise MigrationError('已发布的 PostgreSQL 迁移脚本被修改')
-                continue
-            connection.execute(script.decode(), prepare=False)
-            connection.execute('INSERT INTO _postgres_schema_migrations VALUES (%s,%s,CURRENT_TIMESTAMP::text)', (version, checksum))
-        return validate_schema(connection) if include_business_configuration else validate_predecessor_schema(connection)
+    """Caller owns the transaction so runtime grants commit with the schema."""
+    connection.execute('SELECT pg_advisory_xact_lock(%s)', (MIGRATION_LOCK,))
+    if connection.execute("SELECT 1 FROM pg_tables WHERE schemaname NOT IN ('app_state','information_schema') AND schemaname NOT LIKE 'pg_%' LIMIT 1").fetchone():
+        raise MigrationError('目标数据库包含其他业务表，拒绝初始化')
+    # Even IF NOT EXISTS requires database CREATE privilege on PostgreSQL.
+    if not connection.execute("SELECT 1 FROM pg_namespace WHERE nspname='app_state'").fetchone():
+        connection.execute('CREATE SCHEMA app_state')
+    present = connection.execute("SELECT tablename FROM pg_tables WHERE schemaname='app_state'").fetchall()
+    if present and not any(row['tablename'] == '_postgres_schema_migrations' for row in present):
+        raise MigrationError('目标 Schema 包含来源不明的表，拒绝初始化')
+    if include_business_configuration and require_stopped:
+        # Only a new empty database or one of the recognized complete states can
+        # enter this explicit schema transition. Never fill in missing old migrations.
+        if present:
+            validate_maintenance_schema(connection)
+        else:
+            occupied = connection.execute("""
+                SELECT 1 FROM pg_namespace n
+                WHERE n.nspname NOT IN ('information_schema') AND n.nspname !~ '^pg_'
+                  AND (EXISTS (SELECT 1 FROM pg_class c WHERE c.relnamespace=n.oid)
+                    OR EXISTS (SELECT 1 FROM pg_proc p WHERE p.pronamespace=n.oid)
+                    OR EXISTS (SELECT 1 FROM pg_type t WHERE t.typnamespace=n.oid))
+                LIMIT 1
+            """).fetchone()
+            if occupied:
+                raise MigrationError('目标不是空数据库，拒绝全新安装')
+    connection.execute('''CREATE TABLE IF NOT EXISTS _postgres_schema_migrations (
+        version text PRIMARY KEY, checksum text NOT NULL, applied_at text NOT NULL)''')
+    applied = {r['version']: r['checksum'] for r in connection.execute('SELECT version,checksum FROM _postgres_schema_migrations')}
+    if set(applied) - set(VERSIONS):
+        raise MigrationError('目标 PostgreSQL Schema 高于当前工具版本')
+    if require_stopped and VERSIONS[-1] not in applied:
+        assert_application_stopped(connection)
+    # The legacy schema command must neither install 017 nor remove existing tables.
+    if not include_business_configuration and P3_MIGRATION in applied:
+        return validate_maintenance_schema(connection)
+    versions = VERSIONS if include_business_configuration else P2_VERSIONS
+    for version in versions:
+        script = (DIRECTORY / f'{version}.sql').read_bytes()
+        checksum = sha256(script).hexdigest()
+        if version in applied:
+            if applied[version] != checksum:
+                raise MigrationError('已发布的 PostgreSQL 迁移脚本被修改')
+            continue
+        connection.execute(script, prepare=False)
+        connection.execute('INSERT INTO _postgres_schema_migrations VALUES (%s,%s,CURRENT_TIMESTAMP::text)', (version, checksum))
+    return validate_schema(connection) if include_business_configuration else validate_predecessor_schema(connection)

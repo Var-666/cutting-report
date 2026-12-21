@@ -51,10 +51,10 @@ def main(argv=None):
                 print(json.dumps({'consumer_cutover': prepare_consumers(database)}, ensure_ascii=False))
             else:
                 if args.action == 'schema':
-                    result = apply_migrations(database, include_business_configuration=args.include_business_configuration,
-                                              require_stopped=args.include_business_configuration)
+                    grants = (ROOT / 'scripts/postgres/grant_runtime.sql').read_text()
                     with database.connect() as connection:
-                        grants = (ROOT / 'scripts/postgres/grant_runtime.sql').read_text()
+                        result = apply_migrations(connection, include_business_configuration=args.include_business_configuration,
+                                                  require_stopped=args.include_business_configuration)
                         connection.execute(grants.replace('BEGIN;', '').replace('COMMIT;', ''), prepare=False)
                 else:
                     with database.connect() as connection:

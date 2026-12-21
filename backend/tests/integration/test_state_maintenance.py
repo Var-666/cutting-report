@@ -40,8 +40,8 @@ def test_missing_migration_is_not_silently_reinstalled_during_upgrade(maintenanc
             ).rowcount
             == 1
         )
-    with pytest.raises(MigrationError):
-        apply_migrations(maintenance, require_stopped=True)
+    with pytest.raises(MigrationError), maintenance.connect() as connection:
+        apply_migrations(connection, require_stopped=True)
     with maintenance.connect() as connection:
         assert (
             connection.execute(

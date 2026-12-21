@@ -58,6 +58,13 @@ def test_application_roles_use_the_supervisor_and_tools_are_opt_in(deployment_mo
     assert app["healthcheck"]["test"] == ["CMD", "python", "-m", "app.docker_runtime", "--health"]
     assert offline["app"]["command"] == app["command"]
     assert offline["migrate"]["profiles"] == ["tools"]
+    env = offline["migrate"]["environment"]
+    for key in ("APP_ENV", "TZ", "PYTHONPATH"):
+        assert env[key] == app["environment"][key]
+    assert env["POSTGRES_USER"] == "cutting_migrator"
+    assert app["environment"]["POSTGRES_USER"] == "cutting_app"
+    for key in ("POSTGRES_BOOTSTRAP_PASSWORD", "POSTGRES_APP_PASSWORD", "POSTGRES_MIGRATOR_PASSWORD"):
+        assert env[key] == app["environment"][key] == ""
 
 
 def test_offline_application_mounts_runtime_assets_read_only(deployment_models):
