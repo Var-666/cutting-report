@@ -221,12 +221,12 @@ class PdfService:
     @staticmethod
     def _render_email_with_pdf(html_path: Path, output: Path) -> None:
         pdf_path = output.with_suffix(".pdf")
-        PdfService._render_with_playwright(html_path, pdf_path, email=True)
+        PdfService._render_with_playwright(html_path, pdf_path)
         _check_pdf(pdf_path)
         render_email_report(pdf_path, output)
 
     @staticmethod
-    def _render_with_playwright(html_path: Path, temporary_path: Path, *, email: bool = False) -> None:
+    def _render_with_playwright(html_path: Path, temporary_path: Path) -> None:
         try:
             from playwright.sync_api import sync_playwright
         except ImportError as exc:
@@ -241,14 +241,6 @@ class PdfService:
                 page.route("**/*", lambda route: route.abort())
                 page.emulate_media(media="print")
                 html = html_path.read_text(encoding="utf-8")
-                if email:
-                    # Only new archives include an inert, self-contained email view.
-                    _, marker, tail = html.partition('<template id="report-email-summary">')
-                    if marker:
-                        content, end, _ = tail.partition("</template>")
-                        if not end or not content.strip():
-                            raise PdfRenderError("归档邮件摘要不完整。")
-                        html = '<!doctype html><html lang="zh-CN"><meta charset="utf-8">' + content + '</html>'
                 page.set_content(html, wait_until="load", timeout=30_000)
                 page.add_style_tag(content="""
                     @media print {

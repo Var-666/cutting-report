@@ -41,10 +41,11 @@ def render_email_report(pdf_path: Path, output_path: Path) -> None:
                     ):
                         image.save(content, format="PNG")
                         images[cid] = base64.b64encode(content.getvalue()).decode("ascii")
+                    # Some mail clients keep HTML width attributes but discard inline styles.
                     rows.append(
                         '<tr><td style="padding:0;border:0;font-size:0;line-height:0;">'
                         f'<img src="cid:{cid}" alt="{title}，连续内容 {len(images)}" '
-                        'width="1120" style="display:block;width:100%;max-width:1120px;height:auto;border:0;margin:0;">'
+                        'width="100%" style="display:block;width:100%;max-width:1120px;height:auto;border:0;margin:0;">'
                         '</td></tr>'
                     )
     html = (
@@ -53,7 +54,7 @@ def render_email_report(pdf_path: Path, output_path: Path) -> None:
         f'<title>{title}</title></head>'
         '<body style="margin:0;padding:0;background:#ffffff;">'
         '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" '
-        'style="width:100%;max-width:1120px;margin:0 auto;border-collapse:collapse;">'
+        'style="width:100%;max-width:1120px;table-layout:fixed;margin:0 auto;border-collapse:collapse;">'
         f'<tbody>{"".join(rows)}</tbody></table></body></html>'
     )
     output_path.write_text(json.dumps({"html": html, "images": images}), encoding="utf-8")
