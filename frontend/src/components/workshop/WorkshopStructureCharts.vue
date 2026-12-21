@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Empty } from '@/components/ui/empty'
 import { chartLabelSize } from '@/theme/reportVariables'
 import { useReportChartResize } from '@/composables/useReportChartResize'
 
@@ -185,12 +186,12 @@ onBeforeUnmount(() => {
             </li>
           </ul>
         </div>
-        <div v-else class="chart-empty">暂无确认状态数据</div>
+        <Empty v-else class="gap-0 p-0 md:p-0 chart-empty">暂无确认状态数据</Empty>
       </article>
       <article>
         <header><div><AppIcon class="text-[rgb(var(--length-color))]" name="ruler" :size="17" tone="current" /><h3>切割长度前五名</h3></div><span>单位：米</span></header>
         <div v-if="topItems.length" ref="topElement" class="top-chart" role="img" :aria-label="`切割长度前五名：${topItems.map((item) => `${item.program_no || item.task_id} ${length(item.cut_length_m)} 米`).join('，')}`"></div>
-        <div v-else class="chart-empty">当前任务暂无有效切割长度</div>
+        <Empty v-else class="gap-0 p-0 md:p-0 chart-empty">当前任务暂无有效切割长度</Empty>
       </article>
     </div>
   </section>

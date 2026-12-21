@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Button } from '@/components/ui/button'
 import FeedbackAlert from '@/components/common/FeedbackAlert.vue'
 import NumberField from '@/components/common/NumberField.vue'
@@ -53,13 +54,13 @@ onBeforeUnmount(() => controller.abort())
     <header><h3 id="report-cache-heading">统计缓存与刷新</h3><span>切割、焊接、能耗、PDM 共用</span></header>
     <p v-if="loading" role="status">正在读取全局配置…</p>
     <form v-if="draft" @submit.prevent="save">
-      <div class="report-cache-fields">
-        <label v-for="field in fields" :key="field.key">
-          <span>{{ field.label }}</span>
-          <NumberField :model-value="draft[field.key]" :disabled="saving" :min="field.min" :max="2147483647"
+      <FieldGroup class="report-cache-fields">
+        <Field v-for="field in fields" :key="field.key" v-slot="{ controlId }">
+          <FieldLabel :for="controlId">{{ field.label }}</FieldLabel>
+          <NumberField :id="controlId" :model-value="draft[field.key]" :disabled="saving" :min="field.min" :max="2147483647"
             :aria-label="field.label" @update:model-value="value => update(field.key, value)" />
-        </label>
-      </div>
+        </Field>
+      </FieldGroup>
       <p>当期、历史有效期填 0 时分别沿用 300 秒、86400 秒；查询缓存填 0 表示关闭。页面缓存统一为 5 分钟，并受结果有效期限制。</p>
       <div class="report-cache-actions"><span>保存后新操作自动采用新规则，在途操作使用原配置。</span>
         <Button type="submit" :loading="saving" :disabled="!dirty || saving">保存全局配置</Button>
@@ -77,7 +78,7 @@ h3 { margin:0; font-size:var(--font-section-title); }
 header > span, p, .report-cache-actions > span { margin:0; color:var(--text-color-3); font-size:var(--font-auxiliary); }
 form { display:grid; gap:var(--space-4); }
 .report-cache-fields { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:var(--space-4); }
-label { display:grid; gap:var(--space-2); font-size:var(--font-control); }
+[data-slot="field"] { display:grid; gap:var(--space-2); font-size:var(--font-control); }
 @media (max-width:900px) { .report-cache-fields { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media (max-width:540px) { .report-cache-settings { padding:var(--space-4); } .report-cache-fields { grid-template-columns:minmax(0,1fr); } }
 </style>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -81,23 +82,27 @@ onBeforeUnmount(() => controller.abort())
         <span>从原派发数据源一次导入网关、凭据和机床列表。导入后只使用 PostgreSQL 中的配置。</span>
         <Button variant="outline" :disabled="busy || dirty" @click="submit('import')">导入并保存旧配置</Button>
       </div>
-      <div class="fields">
-        <label>魔盒网关
-          <Input v-model="gateway" :disabled="busy" name="box_gateway" autocomplete="off" placeholder="http://主机地址:端口" />
-        </label>
-        <label>Token
-          <ActionInput v-model="token" :disabled="busy" type="password" name="box_token" autocomplete="new-password"
+      <FieldGroup class="fields">
+        <Field v-slot="{ controlId }">
+          <FieldLabel :for="controlId">魔盒网关</FieldLabel>
+          <Input :id="controlId" v-model="gateway" :disabled="busy" name="box_gateway" autocomplete="off" placeholder="http://主机地址:端口" />
+        </Field>
+        <Field v-slot="{ controlId }">
+          <FieldLabel :for="controlId">Token</FieldLabel>
+          <ActionInput :id="controlId" v-model="token" :disabled="busy" type="password" name="box_token" autocomplete="new-password"
             :placeholder="needsKeys ? '请输入 Token' : '留空保留原值'" />
-        </label>
-        <label>Secret
-          <ActionInput v-model="secret" :disabled="busy" type="password" name="box_secret" autocomplete="new-password"
+        </Field>
+        <Field v-slot="{ controlId }">
+          <FieldLabel :for="controlId">Secret</FieldLabel>
+          <ActionInput :id="controlId" v-model="secret" :disabled="busy" type="password" name="box_secret" autocomplete="new-password"
             :placeholder="needsKeys ? '请输入 Secret' : '留空保留原值'" />
-        </label>
-        <label class="machines">派发机床 IP（每行一个 IPv4 地址）
-          <Textarea v-model="addresses" :disabled="busy" name="box_ips" autocomplete="off" :rows="3"
+        </Field>
+        <Field class="machines" v-slot="{ controlId }">
+          <FieldLabel :for="controlId">派发机床 IP（每行一个 IPv4 地址）</FieldLabel>
+          <Textarea :id="controlId" v-model="addresses" :disabled="busy" name="box_ips" autocomplete="off" :rows="3"
             placeholder="尚未添加机床" />
-        </label>
-      </div>
+        </Field>
+      </FieldGroup>
       <footer>
         <span v-if="invalidIps" role="alert">请检查 IP 格式并移除重复地址。</span>
         <span v-else>{{ ips.length ? '首行机床为默认派发目标。' : '白名单为空，无法派发任务。' }}</span>
@@ -114,7 +119,7 @@ onBeforeUnmount(() => controller.abort())
 header, footer, .import { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
 h3 { margin: 0; font-size: var(--font-section-title); }
 .fields { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: var(--space-3); }
-label { display: grid; gap: var(--gap-compact); min-width: 0; }
+[data-slot="field"] { display: grid; gap: var(--gap-compact); min-width: 0; }
 .machines { grid-column: 1 / -1; }
 .fields, footer, .import, [data-slot="alert"] { margin-top: var(--space-3); }
 span { color: var(--text-color-3); }

@@ -1,35 +1,23 @@
 <script setup lang="ts">
+import { ChevronDown, Download } from '@lucide/vue'
+import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import type { ExportFormat } from '@/types/api'
 
-import type { ChangeEvent } from '@/types/api'
-
-import AppIcon from '@/components/common/AppIcon.vue'
-
-defineProps({ disabled: Boolean, loading: Boolean })
-const emit = defineEmits<{ select: [format: ExportFormat] }>()
-
-function select(event: ChangeEvent) {
-  const format = event.target.value
-  event.target.value = ''
-  if (format === 'html' || format === 'pdf') emit('select', format)
-}
+defineProps<{ disabled?: boolean; loading?: boolean }>()
+defineEmits<{ select: [format: ExportFormat] }>()
 </script>
 
 <template>
-  <div class="report-export-menu" :class="{ 'is-disabled': disabled || loading }">
-    <AppIcon name="download" size="15" tone="current" />
-    <AppSelect class="report-export-menu__select" aria-label="导出报表" :disabled="disabled || loading" value="" @change="select">
-      <option value="" disabled>导出报表</option>
-      <option value="html">导出 HTML</option>
-      <option value="pdf">下载 PDF</option>
-    </AppSelect>
-  </div>
+  <DropdownMenu>
+    <DropdownMenuTrigger as-child :disabled="disabled || loading">
+      <Button variant="outline" class="h-(--control-height) w-full justify-between gap-1 px-3" :loading="loading" :disabled="disabled || loading">
+        <Download v-if="!loading" />导出报表<ChevronDown class="text-muted-foreground" />
+      </Button>
+    </DropdownMenuTrigger>
+    <DropdownMenuContent align="end" class="min-w-(--reka-dropdown-menu-trigger-width)">
+      <DropdownMenuItem @select="$emit('select', 'html')">导出 HTML</DropdownMenuItem>
+      <DropdownMenuItem @select="$emit('select', 'pdf')">下载 PDF</DropdownMenuItem>
+    </DropdownMenuContent>
+  </DropdownMenu>
 </template>
-
-<style scoped>
-.report-export-menu { position:relative; width:100%; min-width:0; height:var(--control-height); }
-.report-export-menu > .app-icon { position:absolute; top:50%; left:var(--space-3); z-index:2; pointer-events:none; transform:translateY(-50%); }
-.report-export-menu__select { width:100%; height:100%; }
-.report-export-menu :deep([data-slot="select-trigger"]) { padding-left:var(--space-8); border-radius:var(--control-radius); font-weight:500; }
-.report-export-menu.is-disabled { cursor:wait; opacity:.6; }
-</style>

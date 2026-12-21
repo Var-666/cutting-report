@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import { Field, FieldLabel } from '@/components/ui/field'
+import { Spinner } from '@/components/ui/spinner'
 import ReportHeading from '@/components/reports/ReportHeading.vue'
-import { Check, CircleAlert, CircleCheck, LoaderCircle, X } from '@lucide/vue'
+import { Check, CircleAlert, CircleCheck, X } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import StatusBadge from '@/components/common/StatusBadge.vue'
@@ -197,7 +199,7 @@ const workerTableColumns = [
 <template>
   <Transition name="action-toast">
     <aside v-if="confirmationFeedback.visible" class="confirmation-feedback" :class="confirmationFeedback.type" role="status" aria-live="polite">
-      <LoaderCircle v-if="confirmationFeedback.type === 'pending'" class="size-4 animate-spin" aria-hidden="true" />
+      <Spinner v-if="confirmationFeedback.type === 'pending'" aria-hidden="true" />
       <CircleCheck v-else-if="confirmationFeedback.type === 'success'" aria-hidden="true" />
       <CircleAlert v-else aria-hidden="true" />
       <div><strong>{{ confirmationFeedback.title }}</strong><p>{{ confirmationFeedback.message }}</p></div>
@@ -283,9 +285,18 @@ const workerTableColumns = [
   >
     <template #summary>
       <form class="workshop-filters" :class="{ manager: !isWorker }" @submit.prevent="applyTaskFilters">
-        <label v-if="isWorker"><span>生产日期</span><AppDatePicker v-model="filters.reportDate" required /></label>
-        <label><span>工程号</span><AppSelect v-model="filters.projectName" :consistent-menu-width="isWorker" :disabled="!result.report || (!isWorker && loading)"><option value="">全部</option><option v-for="name in result.project_names" :key="name" :value="name">{{ name }}</option></AppSelect></label>
-        <label><span>确认状态</span><AppSelect v-model="filters.confirmationStatus" :disabled="!result.report || (!isWorker && loading)"><option value="all">全部</option><option value="unconfirmed">未确认</option><option value="confirmed">已确认</option></AppSelect></label>
+        <Field v-if="isWorker" :orientation="isWorker ? 'vertical' : 'horizontal'" v-slot="{ controlId }">
+          <FieldLabel :for="controlId">生产日期</FieldLabel>
+          <AppDatePicker :id="controlId" v-model="filters.reportDate" required />
+        </Field>
+        <Field :orientation="isWorker ? 'vertical' : 'horizontal'" v-slot="{ controlId }">
+          <FieldLabel :for="controlId">工程号</FieldLabel>
+          <AppSelect :id="controlId" v-model="filters.projectName" :consistent-menu-width="isWorker" :disabled="!result.report || (!isWorker && loading)"><option value="">全部</option><option v-for="name in result.project_names" :key="name" :value="name">{{ name }}</option></AppSelect>
+        </Field>
+        <Field :orientation="isWorker ? 'vertical' : 'horizontal'" v-slot="{ controlId }">
+          <FieldLabel :for="controlId">确认状态</FieldLabel>
+          <AppSelect :id="controlId" v-model="filters.confirmationStatus" :disabled="!result.report || (!isWorker && loading)"><option value="all">全部</option><option value="unconfirmed">未确认</option><option value="confirmed">已确认</option></AppSelect>
+        </Field>
         <Button variant="outline" type="submit" :disabled="loading || (isWorker ? !filters.reportDate : !result.report)"><AppIcon name="search" size="14" tone="current" />{{ loading ? '筛选中' : '筛选明细' }}</Button>
       </form>
       <div v-if="result.report" class="workshop-report-state"><strong>{{ reportPeriod }} 车间报表</strong><span>{{ isWorker ? `生成人：${result.report.generated_by_name || '--'} · 生成时间：${time(result.report.generated_at)} · ` : '' }}总任务 {{ result.report.item_count }} 项 · 已确认 {{ result.report.confirmed_count }} 项</span></div>
@@ -365,11 +376,11 @@ const workerTableColumns = [
 .workshop-dashboard--worker .workshop-heading h1 { margin:0; font-size:var(--font-title); font-weight:600; }
 .workshop-heading span { color:var(--text-color-3); font-size:var(--font-auxiliary); }
 .production-report > .workshop-panel,.production-report > .worker-time-summary{margin-bottom:0;border:var(--panel-border);border-radius:var(--report-panel-radius)}.workshop-filters{grid-template-columns:1.2fr 1fr auto;gap:var(--space-4);padding:var(--space-4);border-bottom:var(--border-width) solid var(--theme-border-color)}.workshop-dashboard--worker .workshop-filters{grid-template-columns:1fr 1fr 1fr auto}.workshop-filters.manager{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-3);padding:var(--space-3) var(--space-4)}
-.workshop-filters.manager>label{display:flex;align-items:center;gap:var(--space-2);flex:0 1 12rem;min-width:0}
-.workshop-filters.manager>label>span{flex:none;margin:0;color:var(--muted-foreground);font-weight:500}
+.workshop-filters.manager>[data-slot="field"]{display:flex;align-items:center;gap:var(--space-2);flex:0 1 12rem;min-width:0}
+.workshop-filters.manager [data-slot="field-label"]{flex:none;margin:0;color:var(--muted-foreground);font-weight:500}
 .workshop-filters.manager :deep([data-slot="select-trigger"]),.workshop-filters.manager>button{height:var(--control-height-compact);min-height:var(--control-height-compact);font-size:13px}
 .workshop-filters.manager + .workshop-report-state{margin-bottom:0;padding:var(--space-3) 0 0}
-.workshop-filters.manager>label:nth-child(2){flex-basis:11rem}.workshop-filters label>span{margin-bottom:5px;font-size:var(--font-auxiliary)}.workshop-filters>button{min-height:var(--control-height-action);display:flex;align-items:center;justify-content:center;gap:var(--gap-compact);padding:0 15px}.workshop-report-state,.workshop-empty-report{margin:0 var(--space-4) var(--space-2);padding:var(--space-2) 0;border:0;font-size:var(--font-auxiliary)}.workshop-report-state strong,.workshop-empty-report strong{font-size:var(--font-auxiliary)}.workshop-summary{padding:0 var(--space-4) var(--space-4);font-size:var(--font-auxiliary)}:deep(.workshop-panel .report-trend-panel__table),:deep(.worker-time-summary .report-trend-panel__table){overflow-x:hidden;overflow-y:auto;border-color:var(--theme-border-color);border-radius:var(--radius-compact)}.pending-confirmation{display:inline-flex;align-items:center;justify-content:center;min-height:22px;padding:0 9px;border-radius:var(--radius-pill);background:rgb(var(--warning-color) / .1);color:rgb(var(--warning-color));font-weight:500}.confirm-cell{white-space:nowrap}.confirmation-person{display:inline-flex;align-items:center;gap:var(--space-2);width:auto}.confirmed-mark{display:inline-flex;flex-direction:row;white-space:nowrap;color:rgb(var(--success-color))}.confirmed-mark small{margin:0 0 0 var(--space-2)}.workshop-batch-actions{margin:0 var(--inset-compact) 9px;border:var(--border-width) solid var(--theme-border-color);border-radius:var(--radius-compact)}
+.workshop-filters.manager>[data-slot="field"]:nth-child(2){flex-basis:11rem}.workshop-filters>button{min-height:var(--control-height-action);display:flex;align-items:center;justify-content:center;gap:var(--gap-compact);padding:0 15px}.workshop-report-state,.workshop-empty-report{margin:0 var(--space-4) var(--space-2);padding:var(--space-2) 0;border:0;font-size:var(--font-auxiliary)}.workshop-report-state strong,.workshop-empty-report strong{font-size:var(--font-auxiliary)}.workshop-summary{padding:0 var(--space-4) var(--space-4);font-size:var(--font-auxiliary)}:deep(.workshop-panel .report-trend-panel__table),:deep(.worker-time-summary .report-trend-panel__table){overflow-x:hidden;overflow-y:auto;border-color:var(--theme-border-color);border-radius:var(--radius-compact)}.pending-confirmation{display:inline-flex;align-items:center;justify-content:center;min-height:22px;padding:0 9px;border-radius:var(--radius-pill);background:rgb(var(--warning-color) / .1);color:rgb(var(--warning-color));font-weight:500}.confirm-cell{white-space:nowrap}.confirmation-person{display:inline-flex;align-items:center;gap:var(--space-2);width:auto}.confirmed-mark{display:inline-flex;flex-direction:row;white-space:nowrap;color:rgb(var(--success-color))}.confirmed-mark small{margin:0 0 0 var(--space-2)}.workshop-batch-actions{margin:0 var(--inset-compact) 9px;border:var(--border-width) solid var(--theme-border-color);border-radius:var(--radius-compact)}
 @media(max-width:900px){.workshop-filters,.workshop-dashboard--worker .workshop-filters{grid-template-columns:1fr 1fr}}
 @media(max-width:560px){.workshop-filters,.workshop-dashboard--worker .workshop-filters{grid-template-columns:1fr}.workshop-report-state,.workshop-empty-report{align-items:flex-start;flex-direction:column;margin:0 var(--space-4) var(--space-2);padding:var(--space-2) var(--space-3)}}
 /* Match the table and panel density used by the other management reports. */

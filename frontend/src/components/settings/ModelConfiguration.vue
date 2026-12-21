@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Field, FieldLabel } from '@/components/ui/field'
 import { toast } from 'vue-sonner'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -88,20 +89,23 @@ onBeforeUnmount(() => controller.abort())
     </FeedbackAlert>
     <FeedbackAlert v-if="message" severity="success">{{ message }}</FeedbackAlert>
     <form v-if="configuration" class="model-configuration-form" @submit.prevent="save">
-      <label class="model-endpoint"><span>接口地址</span>
-        <Input :model-value="draft.base_url" @update:model-value="changeBaseUrl(String($event))" :disabled="busy" placeholder="https://maas-api.cmhk.com/v1" aria-label="模型接口地址" />
-      </label>
-      <label><span>接口密钥</span>
-        <ActionInput v-model="draft.api_key" type="password" :disabled="busy" autocomplete="new-password"
+      <Field class="model-endpoint" v-slot="{ controlId }">
+        <FieldLabel :for="controlId">接口地址</FieldLabel>
+        <Input :id="controlId" :model-value="draft.base_url" @update:model-value="changeBaseUrl(String($event))" :disabled="busy" placeholder="https://maas-api.cmhk.com/v1" aria-label="模型接口地址" />
+      </Field>
+      <Field v-slot="{ controlId }">
+        <FieldLabel :for="controlId">接口密钥</FieldLabel>
+        <ActionInput :id="controlId" v-model="draft.api_key" type="password" :disabled="busy" autocomplete="new-password"
           :placeholder="configuration.api_key_configured ? '已配置，留空保留原密钥' : '输入对应接口密钥'" aria-label="模型接口密钥" />
-      </label>
-      <label><span>分析模型</span>
-        <Input v-model="draft.model" list="model-options" :disabled="busy"
+      </Field>
+      <Field v-slot="{ controlId }">
+        <FieldLabel :for="controlId">分析模型</FieldLabel>
+        <Input :id="controlId" v-model="draft.model" list="model-options" :disabled="busy"
           placeholder="选择或输入模型 ID" aria-label="分析模型" />
         <datalist id="model-options"><option v-for="option in options" :key="option.value" :value="option.value" /></datalist>
-      </label>
+      </Field>
       <div class="model-configuration-actions">
-        <label class="model-enabled"><Switch v-model="draft.enabled" :disabled="busy" aria-label="启用智能分析" /><span>启用智能分析</span></label>
+        <FieldLabel class="model-enabled"><Switch v-model="draft.enabled" :disabled="busy" aria-label="启用智能分析" /><span>启用智能分析</span></FieldLabel>
         <Button variant="outline" size="sm" type="button" @click="readModels()" :loading="catalogLoading" :disabled="busy || !draft.base_url">刷新模型列表</Button>
         <Button size="sm" type="submit" :loading="saving" :disabled="busy">保存配置</Button>
       </div>
@@ -116,8 +120,7 @@ onBeforeUnmount(() => controller.abort())
 .model-configuration-heading > span { color:var(--text-color-2); font-size:var(--font-auxiliary); }
 .model-configuration-heading strong { margin-left:var(--space-2); color:var(--text-color-1); overflow-wrap:anywhere; }
 .model-configuration-form { display:grid; grid-template-columns:minmax(260px,1.3fr) repeat(2,minmax(var(--settings-field-min-width),1fr)); align-items:end; gap:var(--space-3); }
-.model-configuration-form > label { min-width:0; }
-.model-configuration-form > label > span { display:block; margin-bottom:var(--form-label-gap); font-size:var(--font-auxiliary); }
+.model-configuration-form > [data-slot="field"] { min-width:0; }
 .model-configuration-form .model-enabled { margin-right:auto; display:flex; align-items:center; gap:var(--space-2); }
 .model-configuration-form .model-enabled > span { margin:0; }
 .model-configuration-actions { grid-column:1/-1; display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:var(--space-2); }

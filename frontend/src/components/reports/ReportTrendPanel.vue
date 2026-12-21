@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { LoaderCircle } from '@lucide/vue'
+import { Spinner } from '@/components/ui/spinner'
 import { computed, ref, useId } from 'vue'
 import ReportPanelState from './ReportPanelState.vue'
 
@@ -49,7 +49,7 @@ defineExpose({ getChartElement: () => chartElement.value })
     :style="{ '--report-trend-height': panelHeight }" :aria-labelledby="titleId">
     <header class="panel-title report-trend-panel__heading">
       <div><h2 :id="titleId">{{ title }}</h2><small v-if="subtitle">{{ subtitle }}</small></div>
-      <p v-if="loading && hasData" class="report-trend-panel__activity" role="status"><LoaderCircle class="size-4 animate-spin" aria-hidden="true" />正在更新</p>
+      <p v-if="loading && hasData" class="report-trend-panel__activity" role="status"><Spinner aria-hidden="true" />正在更新</p>
       <p v-else-if="note">{{ note }}</p>
       <slot name="actions" />
     </header>

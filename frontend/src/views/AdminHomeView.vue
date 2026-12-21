@@ -1,10 +1,10 @@
 <script setup lang="ts">
+import { Spinner } from '@/components/ui/spinner'
 import ReportHeading from '@/components/reports/ReportHeading.vue'
 import { useChartPalette } from '@/theme/reportVariables'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
-import { LoaderCircle } from '@lucide/vue'
 import FeedbackAlert from '@/components/common/FeedbackAlert.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 import { chartLabelSize } from '../theme/reportVariables'
@@ -250,7 +250,7 @@ onBeforeUnmount(() => {
       <Card class="gap-4 p-4 xl:col-span-2" aria-labelledby="trend-card-title">
         <HomeSectionHeader heading-id="trend-card-title" title="生产趋势" icon="trend" to="/admin/reports/leadership" action="近7天" />
         <Transition name="fade-slide" mode="out-in">
-          <div v-if="(overviewLoading || overviewPreparing) && !overview" key="loading" class="h-[var(--chart-height)] flex items-center justify-center" role="status"><LoaderCircle class="size-4 animate-spin" /><span class="text-muted-foreground ml-3">{{ overviewPreparing ? '正在准备生产统计…' : '正在获取生产数据…' }}</span></div>
+          <div v-if="(overviewLoading || overviewPreparing) && !overview" key="loading" class="h-[var(--chart-height)] flex items-center justify-center" role="status"><Spinner /><span class="text-muted-foreground ml-3">{{ overviewPreparing ? '正在准备生产统计…' : '正在获取生产数据…' }}</span></div>
           <div v-else-if="!overview || !dailyRecords.length" key="empty" class="text-sm text-muted-foreground h-[var(--chart-height)] flex items-center justify-center">{{ moduleErrors.production && !overview ? '生产统计读取失败' : '暂无趋势数据' }}</div>
           <div v-else key="chart" ref="trendElement" class="h-[var(--chart-height)] w-full" role="img" aria-label="近七天切割长度与设备工时趋势图"></div>
         </Transition>
@@ -258,7 +258,7 @@ onBeforeUnmount(() => {
       <Card class="gap-4 p-4"  aria-labelledby="status-card-title">
         <HomeSectionHeader heading-id="status-card-title" title="生产状态" icon="activity" to="/admin/reports/workshop" action="查看全部" />
         <Transition name="fade-slide" mode="out-in">
-          <div v-if="(overviewLoading || overviewPreparing) && !overview" key="loading" class="h-[var(--chart-height)] flex items-center justify-center" role="status"><LoaderCircle class="size-4 animate-spin" /></div>
+          <div v-if="(overviewLoading || overviewPreparing) && !overview" key="loading" class="h-[var(--chart-height)] flex items-center justify-center" role="status"><Spinner /></div>
           <div v-else-if="!overview" key="empty" class="text-sm text-muted-foreground h-[var(--chart-height)] flex items-center justify-center">{{ moduleErrors.production ? '生产状态读取失败' : '暂无生产状态' }}</div>
           <div v-else key="status" class="flex flex-col items-stretch gap-3">
             <div class="relative mx-auto h-[150px] w-[180px]">
@@ -273,7 +273,7 @@ onBeforeUnmount(() => {
       <Card class="gap-4 p-4 xl:col-span-2 xl:max-h-[var(--overview-list-height)]" aria-labelledby="alarm-card-title">
         <HomeSectionHeader heading-id="alarm-card-title" title="最近告警" icon="alarm" to="/admin/alarms" action="查看全部" />
         <Transition name="fade" mode="out-in">
-          <div v-if="alarmLoading && !alarmStatus" key="loading" class="h-full min-h-[var(--overview-loading-height)] flex items-center justify-center" role="status"><LoaderCircle class="size-4 animate-spin" /></div>
+          <div v-if="alarmLoading && !alarmStatus" key="loading" class="h-full min-h-[var(--overview-loading-height)] flex items-center justify-center" role="status"><Spinner /></div>
           <div v-else-if="!incidents.length" key="empty" class="text-sm text-muted-foreground h-full min-h-[var(--overview-empty-height)] flex items-center justify-center">{{ moduleErrors.alarms && !alarmStatus ? '告警读取失败' : alarmStatus?.enabled ? '当前暂无告警' : '告警监控未启用' }}</div>
           <div v-else key="alarms" class="flex flex-col items-stretch gap-2">
             <RouterLink v-for="item in incidents.slice(0, 3)" :key="item.incident_id" to="/admin/alarms" class="h-[var(--overview-row-height)] min-w-0 flex flex-col items-stretch gap-1 rounded-md p-1 no-underline transition-colors hover:bg-primary/10">

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Field, FieldLabel, FieldSet } from '@/components/ui/field'
 import { ArrowDown, Database } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -143,7 +144,7 @@ async function selectConfigurationLine(id: string) {
   </ManagementPageHero>
 
   <section class="panel saved-database-config">
-    <div class="configuration-target"><label for="configuration-line">配置对象</label>
+    <div class="configuration-target"><FieldLabel for="configuration-line">配置对象</FieldLabel>
       <AppSelect id="configuration-line" :model-value="configurationLine" :disabled="configurationSaving || testing" aria-label="配置对象" @update:model-value="selectConfigurationLine">
         <option v-for="line in configurationLines" :key="line.id" :value="line.id">{{ line.name }}</option>
       </AppSelect>
@@ -158,11 +159,14 @@ async function selectConfigurationLine(id: string) {
     <form v-else-if="databaseConfiguration" :inert="configurationSaving" @submit.prevent="saveConfiguration(weldingScope)" @input.capture="hasUnsavedChanges = true" @change.capture="hasUnsavedChanges = true">
       <div class="configuration-switches">
         <template v-if="!weldingScope">
-        <label><span>生产数据模式</span><AppSelect v-model="databaseConfiguration.data_source_mode" name="data_source_mode" @change="hasUnsavedChanges = true"><option value="demo">演示数据</option><option value="sqlserver">SQL Server</option></AppSelect></label>
-        <label class="check-label flex items-center gap-2"><Checkbox v-model="databaseConfiguration.worker_database_auth_enabled" name="worker_database_auth_enabled" @update:model-value="hasUnsavedChanges = true" /><span>启用工人 HR 库登录</span></label>
-        <label class="check-label flex items-center gap-2"><Checkbox v-model="databaseConfiguration.file_database_enabled" name="file_database_enabled" @update:model-value="hasUnsavedChanges = true" /><span>启用切割文件库</span></label>
+        <Field v-slot="{ controlId }">
+          <FieldLabel :for="controlId">生产数据模式</FieldLabel>
+          <AppSelect :id="controlId" v-model="databaseConfiguration.data_source_mode" name="data_source_mode" @change="hasUnsavedChanges = true"><option value="demo">演示数据</option><option value="sqlserver">SQL Server</option></AppSelect>
+        </Field>
+        <FieldLabel class="check-label flex items-center gap-2"><Checkbox v-model="databaseConfiguration.worker_database_auth_enabled" name="worker_database_auth_enabled" @update:model-value="hasUnsavedChanges = true" /><span>启用工人 HR 库登录</span></FieldLabel>
+        <FieldLabel class="check-label flex items-center gap-2"><Checkbox v-model="databaseConfiguration.file_database_enabled" name="file_database_enabled" @update:model-value="hasUnsavedChanges = true" /><span>启用切割文件库</span></FieldLabel>
         </template>
-        <label class="check-label flex items-center gap-2" v-if="databaseConfiguration.welding"><Checkbox v-model="databaseConfiguration.welding.enabled" name="weld_enabled" @update:model-value="hasUnsavedChanges = true" /><span>启用焊接产线</span></label>
+        <FieldLabel class="check-label flex items-center gap-2" v-if="databaseConfiguration.welding"><Checkbox v-model="databaseConfiguration.welding.enabled" name="weld_enabled" @update:model-value="hasUnsavedChanges = true" /><span>启用焊接产线</span></FieldLabel>
       </div>
       <div class="saved-connection-table">
         <AppReportTable :items="savedConnections" :columns="connectionColumns" :row-key="row => row.key" :paginate="false" aria-label="业务连接参数">
@@ -186,23 +190,59 @@ async function selectConfigurationLine(id: string) {
 
   <AppSheet :model-value="Boolean(editor)" width="var(--database-drawer-width)" :dismiss-outside="false" :dismiss-escape="!configurationSaving" @update:model-value="shown => { if (!shown) closeEditor() }" :title="editorTitle" :closable="!configurationSaving">
     <form v-if="editor" id="database-connection-form" @submit.prevent="saveEditor" @input.capture="editorDirty = true" @change.capture="editorDirty = true">
-      <fieldset v-if="editor.key !== 'welding'" class="connection-editor-fields">
-          <label><span>服务器地址</span><Input class="system-code" :disabled="configurationSaving" v-model.trim="editor.profile.host" :name="`${editor.key}_host`" autocomplete="off" spellcheck="false" placeholder="例如：10.0.0.20…" /></label>
-          <label><span>端口</span><NumberField class="system-code" :disabled="configurationSaving" v-model="editor.profile.port" :name="`${editor.key}_port`" inputmode="numeric" autocomplete="off" :min="1" :max="65535" @update:model-value="editorDirty = true" /></label>
-          <label><span>数据库名称</span><Input :disabled="configurationSaving" v-model.trim="editor.profile.database" :name="`${editor.key}_database`" autocomplete="off" spellcheck="false" /></label>
-          <label><span>只读账号</span><Input :disabled="configurationSaving" v-model.trim="editor.profile.username" :name="`${editor.key}_username`" autocomplete="off" spellcheck="false" /></label>
-          <label><span>密码</span><ActionInput :disabled="configurationSaving" v-model="editor.profile.password" :name="`${editor.key}_password`" type="password" autocomplete="new-password" :placeholder="editor.profile.password_configured ? '连接未变可留空，变更后请重填' : '请输入只读密码…'" /></label>
-          <label><span>ODBC 驱动</span><Input :disabled="configurationSaving" v-model.trim="editor.profile.driver" :name="`${editor.key}_driver`" autocomplete="off" spellcheck="false" /></label>
-          <div class="saved-connection-options"><label class="check-label flex items-center gap-2"><Checkbox :disabled="configurationSaving" v-model="editor.profile.encrypt" :name="`${editor.key}_encrypt`" @update:model-value="editorDirty = true" /><span>加密连接</span></label><label class="check-label flex items-center gap-2"><Checkbox :disabled="configurationSaving" v-model="editor.profile.trust_server_certificate" :name="`${editor.key}_trust_certificate`" @update:model-value="editorDirty = true" /><span>信任服务器证书</span></label></div>
-      </fieldset>
-      <fieldset v-else class="connection-editor-fields">
-          <label><span>服务器地址</span><Input class="system-code" :disabled="configurationSaving" v-model.trim="editor.profile.host" name="weld_host" autocomplete="off" :required="editor.profile.enabled" placeholder="请输入地址，例如 10.147.1.21" /></label>
-          <label><span>实际端口</span><NumberField class="system-code" :disabled="configurationSaving" v-model="editor.profile.port" name="weld_port" :min="1" :max="65535" @update:model-value="editorDirty = true" /></label>
-          <label><span>数据库</span><Input :disabled="configurationSaving" v-model.trim="editor.profile.database" name="weld_database" :required="editor.profile.enabled" autocomplete="off" /></label>
-          <label><span>只读账号</span><Input :disabled="configurationSaving" v-model.trim="editor.profile.username" name="weld_username" :required="editor.profile.enabled" autocomplete="off" /></label>
-          <label><span>密码</span><ActionInput :disabled="configurationSaving" v-model="editor.profile.password" name="weld_password" type="password" :required="editor.profile.enabled && !editor.profile.password_configured" autocomplete="new-password" :placeholder="editor.profile.password_configured ? '连接未变可留空，变更后请重填' : '请输入只读密码'" /></label>
-          <label><span>生产时区</span><Input :disabled="configurationSaving" v-model.trim="editor.profile.timezone" name="weld_timezone" autocomplete="off" /></label>
-      </fieldset>
+      <FieldSet v-if="editor.key !== 'welding'" class="connection-editor-fields">
+          <Field v-slot="{ controlId }">
+            <FieldLabel :for="controlId">服务器地址</FieldLabel>
+            <Input :id="controlId" class="system-code" :disabled="configurationSaving" v-model.trim="editor.profile.host" :name="`${editor.key}_host`" autocomplete="off" spellcheck="false" placeholder="例如：10.0.0.20…" />
+          </Field>
+          <Field v-slot="{ controlId }">
+            <FieldLabel :for="controlId">端口</FieldLabel>
+            <NumberField :id="controlId" class="system-code" :disabled="configurationSaving" v-model="editor.profile.port" :name="`${editor.key}_port`" inputmode="numeric" autocomplete="off" :min="1" :max="65535" @update:model-value="editorDirty = true" />
+          </Field>
+          <Field v-slot="{ controlId }">
+            <FieldLabel :for="controlId">数据库名称</FieldLabel>
+            <Input :id="controlId" :disabled="configurationSaving" v-model.trim="editor.profile.database" :name="`${editor.key}_database`" autocomplete="off" spellcheck="false" />
+          </Field>
+          <Field v-slot="{ controlId }">
+            <FieldLabel :for="controlId">只读账号</FieldLabel>
+            <Input :id="controlId" :disabled="configurationSaving" v-model.trim="editor.profile.username" :name="`${editor.key}_username`" autocomplete="off" spellcheck="false" />
+          </Field>
+          <Field v-slot="{ controlId }">
+            <FieldLabel :for="controlId">密码</FieldLabel>
+            <ActionInput :id="controlId" :disabled="configurationSaving" v-model="editor.profile.password" :name="`${editor.key}_password`" type="password" autocomplete="new-password" :placeholder="editor.profile.password_configured ? '连接未变可留空，变更后请重填' : '请输入只读密码…'" />
+          </Field>
+          <Field v-slot="{ controlId }">
+            <FieldLabel :for="controlId">ODBC 驱动</FieldLabel>
+            <Input :id="controlId" :disabled="configurationSaving" v-model.trim="editor.profile.driver" :name="`${editor.key}_driver`" autocomplete="off" spellcheck="false" />
+          </Field>
+          <div class="saved-connection-options"><FieldLabel class="check-label flex items-center gap-2"><Checkbox :disabled="configurationSaving" v-model="editor.profile.encrypt" :name="`${editor.key}_encrypt`" @update:model-value="editorDirty = true" /><span>加密连接</span></FieldLabel><FieldLabel class="check-label flex items-center gap-2"><Checkbox :disabled="configurationSaving" v-model="editor.profile.trust_server_certificate" :name="`${editor.key}_trust_certificate`" @update:model-value="editorDirty = true" /><span>信任服务器证书</span></FieldLabel></div>
+      </FieldSet>
+      <FieldSet v-else class="connection-editor-fields">
+          <Field v-slot="{ controlId }">
+            <FieldLabel :for="controlId">服务器地址</FieldLabel>
+            <Input :id="controlId" class="system-code" :disabled="configurationSaving" v-model.trim="editor.profile.host" name="weld_host" autocomplete="off" :required="editor.profile.enabled" placeholder="请输入地址，例如 10.147.1.21" />
+          </Field>
+          <Field v-slot="{ controlId }">
+            <FieldLabel :for="controlId">实际端口</FieldLabel>
+            <NumberField :id="controlId" class="system-code" :disabled="configurationSaving" v-model="editor.profile.port" name="weld_port" :min="1" :max="65535" @update:model-value="editorDirty = true" />
+          </Field>
+          <Field v-slot="{ controlId }">
+            <FieldLabel :for="controlId">数据库</FieldLabel>
+            <Input :id="controlId" :disabled="configurationSaving" v-model.trim="editor.profile.database" name="weld_database" :required="editor.profile.enabled" autocomplete="off" />
+          </Field>
+          <Field v-slot="{ controlId }">
+            <FieldLabel :for="controlId">只读账号</FieldLabel>
+            <Input :id="controlId" :disabled="configurationSaving" v-model.trim="editor.profile.username" name="weld_username" :required="editor.profile.enabled" autocomplete="off" />
+          </Field>
+          <Field v-slot="{ controlId }">
+            <FieldLabel :for="controlId">密码</FieldLabel>
+            <ActionInput :id="controlId" :disabled="configurationSaving" v-model="editor.profile.password" name="weld_password" type="password" :required="editor.profile.enabled && !editor.profile.password_configured" autocomplete="new-password" :placeholder="editor.profile.password_configured ? '连接未变可留空，变更后请重填' : '请输入只读密码'" />
+          </Field>
+          <Field v-slot="{ controlId }">
+            <FieldLabel :for="controlId">生产时区</FieldLabel>
+            <Input :id="controlId" :disabled="configurationSaving" v-model.trim="editor.profile.timezone" name="weld_timezone" autocomplete="off" />
+          </Field>
+      </FieldSet>
       <p v-if="configurationError" class="connection-editor-error" role="alert">{{ configurationError }}</p>
     </form>
     <template #footer>
@@ -256,18 +296,42 @@ async function selectConfigurationLine(id: string) {
 
   <section ref="testSection" tabindex="-1" class="panel db-panel">
     <div class="panel-title"><div><h2>连接测试</h2><small>{{ configurationLines.find(line => line.id === configurationLine)?.name }}</small></div><p>只读连接测试 · 凭据仅用于本次测试</p></div>
-    <div class="connection-test-source"><label><span>数据库类型</span><AppSelect v-model="testSource" :disabled="testing" name="test_source"><option value="sqlserver">SQL Server</option><option value="welding">小组立焊接线 · MySQL</option></AppSelect></label></div>
+    <div class="connection-test-source"><Field v-slot="{ controlId }">
+  <FieldLabel :for="controlId">数据库类型</FieldLabel>
+  <AppSelect :id="controlId" v-model="testSource" :disabled="testing" name="test_source"><option value="sqlserver">SQL Server</option><option value="welding">小组立焊接线 · MySQL</option></AppSelect>
+</Field></div>
     <form class="connection-form" @submit.prevent="runConnectionTest">
-      <label><span>服务器地址</span><Input class="system-code" v-model="activeTestConnection.host" :disabled="testing" name="test_host" required placeholder="例如：192.168.1.20…" autocomplete="off" spellcheck="false" /></label>
-      <label><span>端口</span><NumberField class="system-code" v-model="activeTestConnection.port" :disabled="testing" name="test_port" inputmode="numeric" autocomplete="off" :min="1" :max="65535" required /></label>
-      <label><span>数据库名称</span><Input v-model="activeTestConnection.database" :disabled="testing" name="test_database" required autocomplete="off" spellcheck="false" /></label>
-      <label><span>只读账号</span><Input v-model="activeTestConnection.username" :disabled="testing" name="test_username" required autocomplete="username" spellcheck="false" /></label>
-      <label><span>密码</span><ActionInput v-model="activeTestConnection.password" :disabled="testing" name="test_password" type="password" :required="!testIsWelding || !databaseConfiguration?.welding?.password_configured" :placeholder="testIsWelding && databaseConfiguration?.welding?.password_configured ? '连接未变可留空，变更后请重填' : ''" autocomplete="current-password" /></label>
-      <label v-if="testIsWelding" class="driver-field"><span>生产时区</span><Input v-model.trim="weldingConnection.timezone" :disabled="testing" name="test_timezone" required autocomplete="off" spellcheck="false" /></label>
-      <label v-else class="driver-field"><span>ODBC 驱动</span><Input v-model="connection.driver" :disabled="testing" name="test_driver" required autocomplete="off" spellcheck="false" /></label>
+      <Field v-slot="{ controlId }">
+        <FieldLabel :for="controlId">服务器地址</FieldLabel>
+        <Input :id="controlId" class="system-code" v-model="activeTestConnection.host" :disabled="testing" name="test_host" required placeholder="例如：192.168.1.20…" autocomplete="off" spellcheck="false" />
+      </Field>
+      <Field v-slot="{ controlId }">
+        <FieldLabel :for="controlId">端口</FieldLabel>
+        <NumberField :id="controlId" class="system-code" v-model="activeTestConnection.port" :disabled="testing" name="test_port" inputmode="numeric" autocomplete="off" :min="1" :max="65535" required />
+      </Field>
+      <Field v-slot="{ controlId }">
+        <FieldLabel :for="controlId">数据库名称</FieldLabel>
+        <Input :id="controlId" v-model="activeTestConnection.database" :disabled="testing" name="test_database" required autocomplete="off" spellcheck="false" />
+      </Field>
+      <Field v-slot="{ controlId }">
+        <FieldLabel :for="controlId">只读账号</FieldLabel>
+        <Input :id="controlId" v-model="activeTestConnection.username" :disabled="testing" name="test_username" required autocomplete="username" spellcheck="false" />
+      </Field>
+      <Field v-slot="{ controlId }">
+        <FieldLabel :for="controlId">密码</FieldLabel>
+        <ActionInput :id="controlId" v-model="activeTestConnection.password" :disabled="testing" name="test_password" type="password" :required="!testIsWelding || !databaseConfiguration?.welding?.password_configured" :placeholder="testIsWelding && databaseConfiguration?.welding?.password_configured ? '连接未变可留空，变更后请重填' : ''" autocomplete="current-password" />
+      </Field>
+      <Field v-if="testIsWelding" class="driver-field" v-slot="{ controlId }">
+        <FieldLabel :for="controlId">生产时区</FieldLabel>
+        <Input :id="controlId" v-model.trim="weldingConnection.timezone" :disabled="testing" name="test_timezone" required autocomplete="off" spellcheck="false" />
+      </Field>
+      <Field v-else class="driver-field" v-slot="{ controlId }">
+        <FieldLabel :for="controlId">ODBC 驱动</FieldLabel>
+        <Input :id="controlId" v-model="connection.driver" :disabled="testing" name="test_driver" required autocomplete="off" spellcheck="false" />
+      </Field>
       <div v-if="!testIsWelding" class="connection-options">
-        <label class="check-label flex items-center gap-2"><Checkbox v-model="connection.encrypt" :disabled="testing" name="test_encrypt" /><span>加密连接</span></label>
-        <label class="check-label flex items-center gap-2"><Checkbox v-model="connection.trust_server_certificate" :disabled="testing" name="test_trust_certificate" /><span>信任服务器证书</span></label>
+        <FieldLabel class="check-label flex items-center gap-2"><Checkbox v-model="connection.encrypt" :disabled="testing" name="test_encrypt" /><span>加密连接</span></FieldLabel>
+        <FieldLabel class="check-label flex items-center gap-2"><Checkbox v-model="connection.trust_server_certificate" :disabled="testing" name="test_trust_certificate" /><span>信任服务器证书</span></FieldLabel>
       </div>
       <Button class="primary test-button" type="submit" :disabled="testing" :loading="testing">
         {{ testing ? '正在测试' : '测试连接' }}
@@ -289,12 +353,12 @@ async function selectConfigurationLine(id: string) {
 .database-page > .global-error { margin-bottom:0; }
 .configuration-loading { padding:34px var(--space-6); color:var(--muted-foreground); }
 .configuration-switches { display:flex; flex-wrap:wrap; align-items:flex-end; gap:var(--panel-stack-gap); padding:var(--space-3) var(--space-4); border-bottom:var(--border-width) solid var(--line); }
-.configuration-switches > label:first-child { min-width:190px; }.configuration-switches label > span,.connection-editor-fields label > span { display:block; margin-bottom:var(--form-label-gap); color:var(--muted-foreground); font-size:var(--font-auxiliary); font-weight:500; }
+.configuration-switches > [data-slot="field"]:first-child { min-width:190px; }
 .configuration-switches .check-label,.saved-connection-options .check-label { display:flex; align-items:center; gap:var(--gap-action); }.configuration-switches .check-label span,.saved-connection-options .check-label span { margin:0; }
 .saved-connection-table { padding:var(--space-3) var(--space-4); }
 .connection-editor-fields { min-width:0; display:grid; grid-template-columns:minmax(0,1fr) 100px; gap:var(--space-4); margin:0; padding:0; border:0; }
-.connection-editor-fields > label { min-width:0; }
-.connection-editor-fields > label:nth-of-type(n+3),.saved-connection-options { grid-column:1/-1; }
+.connection-editor-fields > [data-slot="field"] { min-width:0; }
+.connection-editor-fields > [data-slot="field"]:nth-of-type(n+3),.saved-connection-options { grid-column:1/-1; }
 .saved-connection-options { display:flex; flex-wrap:wrap; gap:var(--space-3); padding-top:var(--space-1); }
 .connection-editor-actions { display:flex; justify-content:flex-end; gap:var(--space-2); margin-top:var(--space-6); }
 .connection-editor-error { color:rgb(var(--error-color)); font-size:var(--font-auxiliary); }
@@ -303,8 +367,8 @@ async function selectConfigurationLine(id: string) {
 .database-source-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--inset-compact); padding:var(--space-4); }
 .database-source-list--welding { grid-template-columns:1fr; }
 .connection-test-source { padding:var(--space-5) var(--space-6) 0; }
-.connection-test-source label { display:block; max-width:320px; }
-.connection-test-source label > span { display:block; margin-bottom:var(--form-label-gap); color:var(--muted-foreground); font-size:var(--font-auxiliary); font-weight:500; }
+.connection-test-source [data-slot="field"] { display:block; max-width:320px; }
+.connection-test-source [data-slot="field-label"] { display:block; margin-bottom:var(--form-label-gap); color:var(--muted-foreground); font-size:var(--font-auxiliary); font-weight:500; }
 .connection-test-note { margin:0 var(--space-6) var(--space-4); color:var(--text-color-3); font-size:var(--font-auxiliary); line-height:1.6; }
 .database-source-list article { min-width:0; padding:var(--space-3); border-radius:var(--radius-lg); background:var(--theme-table-header-color); }
 .database-source-list article > div { display:flex; align-items:center; justify-content:space-between; gap:var(--gap-content); }

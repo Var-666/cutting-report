@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { FieldLabel } from '@/components/ui/field'
 import { Button } from '@/components/ui/button'
 import { computed } from 'vue'
 import AppSelect from './AppSelect.vue'
@@ -12,12 +13,12 @@ const groups = computed(() => productionGroups(deviceSelection.items))
 
 <template>
   <section class="device-switcher" aria-label="当前设备">
-    <label v-if="deviceSelection.ready" class="device-switcher__field">
+    <FieldLabel v-if="deviceSelection.ready" class="device-switcher__field">
       <AppIcon class="device-switcher__icon" name="factory" :size="16" tone="current" />
       <AppSelect :model-value="deviceSelection.id" aria-label="按设备类型选择产线或设备" :disabled="switching" @update:model-value="switchDevice">
         <optgroup v-for="group in groups" :key="group.id" :label="group.name"><option v-for="item in group.items" :key="item.id" :value="item.id">{{ item.name }}</option></optgroup>
       </AppSelect>
-    </label>
+    </FieldLabel>
     <span v-else-if="deviceSelection.loading" class="device-switcher__loading" role="status"><AppIcon name="factory" :size="16" tone="current" />正在读取设备…</span>
     <div v-else-if="deviceSelection.error" class="device-switcher__error" role="alert" :title="deviceSelection.error">
       <span>设备读取失败</span><Button variant="outline" type="button" @click="loadDevices()">重试</Button>

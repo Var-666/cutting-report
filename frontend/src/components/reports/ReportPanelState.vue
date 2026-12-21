@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import { Spinner } from '@/components/ui/spinner'
 import { Button } from '@/components/ui/button'
-import { Inbox, LoaderCircle } from '@lucide/vue'
+import { Empty, EmptyDescription, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
+import { Inbox } from '@lucide/vue'
 import FeedbackAlert from '@/components/common/FeedbackAlert.vue'
 import type { PropType } from 'vue'
 
@@ -17,13 +19,17 @@ defineEmits<{ action: [] }>()
 </script>
 
 <template>
-  <div class="report-panel-state" :class="`report-panel-state--${type}`" :role="type === 'error' ? undefined : 'status'">
-    <LoaderCircle class="size-4 animate-spin" v-if="type === 'loading'" />
+  <Empty v-if="type === 'empty'" class="report-panel-state report-panel-state--empty flex-row rounded-none" role="status">
+    <EmptyMedia class="mb-0"><Inbox class="size-5" aria-hidden="true" /></EmptyMedia>
+    <div>
+      <EmptyTitle class="text-sm">{{ title }}</EmptyTitle>
+      <EmptyDescription v-if="message">{{ message }}</EmptyDescription>
+    </div>
+    <Button v-if="actionLabel" size="sm" variant="outline" @click="$emit('action')">{{ actionLabel }}</Button>
+  </Empty>
+  <div v-else class="report-panel-state" :class="`report-panel-state--${type}`" :role="type === 'error' ? undefined : 'status'">
+    <Spinner v-if="type === 'loading'" />
     <FeedbackAlert v-if="type === 'error'" severity="error" :title="title">{{ message }}</FeedbackAlert>
-    <template v-else-if="type === 'empty'">
-      <Inbox class="size-5 shrink-0" aria-hidden="true" />
-      <div><strong>{{ title }}</strong><p v-if="message">{{ message }}</p></div>
-    </template>
     <div v-else><strong>{{ title }}</strong><p v-if="message">{{ message }}</p></div>
     <Button size="sm" variant="outline" v-if="actionLabel" @click="$emit('action')">{{ actionLabel }}</Button>
   </div>

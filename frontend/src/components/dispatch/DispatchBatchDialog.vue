@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Field, FieldLabel } from '@/components/ui/field'
 import { X } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -79,8 +80,14 @@ const batchTableColumns = computed(() => [
         <div class="push-batch-content">
           <p v-if="scopeLabel" class="push-batch-scope"><span>文件范围</span>{{ scopeLabel }}</p>
           <div class="push-batch-common">
-            <label><span>目标机床</span><AppSelect class="system-code" v-model="machineIp" :disabled="pushBatch.saving || pushBatch.resultsReady"><option value="" disabled>请选择目标机床</option><option v-for="machine in machines" :key="machine.machine_ip" :value="machine.machine_ip">{{ machineName(machine.machine_ip) }} · {{ machine.machine_ip }}（{{ machine.online ? '在线' : '未从列表确认在线' }}）</option></AppSelect></label>
-            <label v-if="pushBatch.items.length > 1 && !showResults"><span>统一加工数量</span><div><NumberField v-model="bulkQuantity" aria-label="统一加工数量" name="bulk_quantity" :min="1" :max="10000" :step="1" autocomplete="off" :disabled="pushBatch.saving || pushBatch.resultsReady" /><Button variant="outline" type="button" :disabled="pushBatch.saving || pushBatch.resultsReady" @click="emit('applyQuantity')">应用到全部</Button></div></label>
+            <Field v-slot="{ controlId }">
+              <FieldLabel :for="controlId">目标机床</FieldLabel>
+              <AppSelect :id="controlId" class="system-code" v-model="machineIp" :disabled="pushBatch.saving || pushBatch.resultsReady"><option value="" disabled>请选择目标机床</option><option v-for="machine in machines" :key="machine.machine_ip" :value="machine.machine_ip">{{ machineName(machine.machine_ip) }} · {{ machine.machine_ip }}（{{ machine.online ? '在线' : '未从列表确认在线' }}）</option></AppSelect>
+            </Field>
+            <Field v-if="pushBatch.items.length > 1 && !showResults" v-slot="{ controlId }">
+              <FieldLabel :for="controlId">统一加工数量</FieldLabel>
+              <div><NumberField :id="controlId" v-model="bulkQuantity" aria-label="统一加工数量" name="bulk_quantity" :min="1" :max="10000" :step="1" autocomplete="off" :disabled="pushBatch.saving || pushBatch.resultsReady" /><Button variant="outline" type="button" :disabled="pushBatch.saving || pushBatch.resultsReady" @click="emit('applyQuantity')">应用到全部</Button></div>
+            </Field>
           </div>
 
           <div class="push-batch-summary">
@@ -157,9 +164,9 @@ const batchTableColumns = computed(() => [
 .push-batch-scope { margin:0 0 var(--space-4); color:var(--text-color-2); overflow-wrap:anywhere; }
 .push-batch-scope span { flex:none; }
 .push-batch-common { display:flex; align-items:end; gap:var(--space-6); flex-wrap:wrap; margin-bottom:var(--space-4); }
-.push-batch-common label:first-child { flex:1 1 360px; min-width:0; max-width:560px; }
-.push-batch-common label > span { display:block; margin-bottom:var(--space-1); font-size:var(--font-auxiliary); font-weight:500; line-height:18px; color:var(--muted-foreground); }
-.push-batch-common label > div { display:flex; gap:var(--space-2); }
+.push-batch-common [data-slot="field"]:first-child { flex:1 1 360px; min-width:0; max-width:560px; }
+.push-batch-common [data-slot="field-label"] { font-size:var(--font-auxiliary); font-weight:500; line-height:18px; color:var(--muted-foreground); }
+.push-batch-common [data-slot="field"] > div { display:flex; gap:var(--space-2); }
 .push-batch-common .number-field { width:140px; }
 .push-batch-summary { min-height:var(--control-height-compact); margin-bottom:var(--space-2); justify-content:space-between; }
 .push-batch-summary strong { flex:none; font-size:var(--font-batch-count); }
@@ -172,7 +179,7 @@ const batchTableColumns = computed(() => [
 .push-batch-table { --table-cell-padding:var(--space-2); }
 .push-batch-table :deep(td .app-report-table-cell:has(input)) { width:100%; overflow:visible; }
 .push-batch-table :deep(input) { height:var(--control-height-sm); padding-inline:var(--space-2); background:var(--card); }
-.push-batch-table :deep(.number-field) { text-align:right; font-variant-numeric:tabular-nums; }
+.push-batch-table :deep(.number-field input) { text-align:right; font-variant-numeric:tabular-nums; }
 .push-batch-table :deep(tr.invalid) { scroll-margin-block:var(--table-row-height); }
 .push-batch-file { font-weight:600; }
 .push-batch-review { display:flex; align-items:center; gap:var(--space-2); min-width:0; }

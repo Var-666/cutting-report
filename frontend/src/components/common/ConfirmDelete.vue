@@ -1,18 +1,26 @@
 <script setup lang="ts">
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger, DialogFooter, DialogClose } from '@/components/ui/dialog'
-import { Button } from '@/components/ui/button'
-defineProps<{ action: string; disabled?: boolean }>()
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
+} from '@/components/ui/alert-dialog'
+
+defineProps<{ action: string; disabled?: boolean; title?: string; cancelText?: string }>()
 defineEmits<{ confirm: [] }>()
 </script>
+
 <template>
-  <Dialog>
-    <DialogTrigger as-child><slot name="trigger" /></DialogTrigger>
-    <DialogContent>
-      <DialogHeader><DialogTitle>{{ action }}</DialogTitle><DialogDescription><slot /></DialogDescription></DialogHeader>
-      <DialogFooter>
-        <DialogClose as-child><Button variant="outline">取消</Button></DialogClose>
-        <DialogClose as-child><Button variant="destructive" :disabled="disabled" @click="$emit('confirm')">{{ action }}</Button></DialogClose>
-      </DialogFooter>
-    </DialogContent>
-  </Dialog>
+  <AlertDialog>
+    <AlertDialogTrigger v-if="$slots.trigger" as-child><slot name="trigger" /></AlertDialogTrigger>
+    <AlertDialogContent>
+      <AlertDialogHeader>
+        <AlertDialogTitle>{{ title || action }}</AlertDialogTitle>
+        <AlertDialogDescription><slot /></AlertDialogDescription>
+      </AlertDialogHeader>
+      <AlertDialogFooter>
+        <AlertDialogCancel>{{ cancelText || '取消' }}</AlertDialogCancel>
+        <AlertDialogAction :disabled="disabled" class="bg-destructive text-white hover:bg-destructive/90"
+          @click.capture="$emit('confirm')">{{ action }}</AlertDialogAction>
+      </AlertDialogFooter>
+    </AlertDialogContent>
+  </AlertDialog>
 </template>

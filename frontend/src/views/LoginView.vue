@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Field, FieldLabel } from '@/components/ui/field'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import ActionInput from '@/components/common/ActionInput.vue'
@@ -79,9 +80,18 @@ async function submit() {
     <section class="login-card">
       <h1>{{ session.setupRequired ? '初始化管理员' : '系统登录' }}</h1>
       <form :aria-busy="loading" @submit.prevent="submit">
-        <label><span>{{ !session.setupRequired && session.workerDatabaseAuthEnabled ? '集团工号 / 管理员账号' : '管理员账号' }}</span><Input v-model="form.username" name="username" autocapitalize="none" :readonly="loading" :minlength="session.setupRequired ? 2 : 1" autocomplete="username" :spellcheck="false" required :maxlength="64" /></label>
-        <label v-if="session.setupRequired"><span>显示姓名</span><Input v-model="form.display_name" name="display_name" autocomplete="name" required :maxlength="64" /></label>
-        <label><span>{{ session.setupRequired ? '密码（至少 8 位）' : '密码' }}</span><ActionInput v-model="form.password" type="password" name="password" :readonly="loading" :minlength="session.setupRequired ? 8 : 1" :autocomplete="session.setupRequired ? 'new-password' : 'current-password'" required :maxlength="128" /></label>
+        <Field v-slot="{ controlId }">
+          <FieldLabel :for="controlId">{{ !session.setupRequired && session.workerDatabaseAuthEnabled ? '集团工号 / 管理员账号' : '管理员账号' }}</FieldLabel>
+          <Input :id="controlId" v-model="form.username" name="username" autocapitalize="none" :readonly="loading" :minlength="session.setupRequired ? 2 : 1" autocomplete="username" :spellcheck="false" required :maxlength="64" />
+        </Field>
+        <Field v-if="session.setupRequired" v-slot="{ controlId }">
+          <FieldLabel :for="controlId">显示姓名</FieldLabel>
+          <Input :id="controlId" v-model="form.display_name" name="display_name" autocomplete="name" required :maxlength="64" />
+        </Field>
+        <Field v-slot="{ controlId }">
+          <FieldLabel :for="controlId">{{ session.setupRequired ? '密码（至少 8 位）' : '密码' }}</FieldLabel>
+          <ActionInput :id="controlId" v-model="form.password" type="password" name="password" :readonly="loading" :minlength="session.setupRequired ? 8 : 1" :autocomplete="session.setupRequired ? 'new-password' : 'current-password'" required :maxlength="128" />
+        </Field>
         <div v-if="error" ref="errorElement" class="login-error" role="alert" tabindex="-1">{{ error }}，请检查账号和密码后重试。</div>
         <div v-if="ssoError && !session.setupRequired" class="login-error" role="alert">{{ ssoError }}</div>
         <Button class="w-full" type="submit" :loading="loading" :disabled="loading">{{ loading ? '正在提交' : session.setupRequired ? '创建并登录' : '登录' }}</Button>

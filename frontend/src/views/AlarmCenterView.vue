@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import { Empty } from '@/components/ui/empty'
+import { Spinner } from '@/components/ui/spinner'
 import ManagementPageHero from '@/components/common/ManagementPageHero.vue'
-import { ArrowDown, LoaderCircle, RefreshCw, Siren } from '@lucide/vue'
+import { ArrowDown, RefreshCw, Siren } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -201,12 +203,12 @@ const reportTableColumns = [
             :disabled="loading || (!onlyOpen && activeSeverity === 'all')" @click="resetFilters">清除筛选</Button>
         </div>
         <div v-if="loading && !incidents.length" class="alarm-empty-state" role="status">
-          <LoaderCircle class="size-4 animate-spin" aria-hidden="true" /><strong>正在读取告警事件</strong>
+          <Spinner aria-hidden="true" /><strong>正在读取告警事件</strong>
         </div>
         <div v-else-if="error && !incidents.length" class="alarm-empty-state" role="status"><strong>告警事件读取失败</strong><span>当前告警状态未知，请重试读取。</span></div>
-        <div v-else-if="!filteredIncidents.length" class="alarm-empty-state" role="status">
+        <Empty v-else-if="!filteredIncidents.length" class="gap-0 p-0 md:p-0 alarm-empty-state" role="status">
           <span class="empty-icon"><AppIcon name="check" size="24" /></span><strong>当前筛选下暂无告警</strong><span>{{ onlyOpen || activeSeverity !== 'all' ? '可清除筛选查看全部告警。' : '监控服务状态见页头。' }}</span>
-        </div>
+        </Empty>
         <div v-else class="alarm-table-wrap">
           <AppReportTable :columns="incidentTableColumns" :items="filteredIncidents" :total="incidentSummary.total" :page="incidentPage" :page-size="alarmPageSize" :max-height="null" @page="changeIncidentPage" :row-key="item => item.incident_id" aria-label="切割机告警事件" :loading="loading">
         <template #c0="{ row: item }"><StatusBadge class="severity-badge" :class="item.severity" :severity="item.severity === 'critical' ? 'error' : item.severity === 'high' ? 'warning' : 'default'">{{ severityLabels[item.severity] || item.severity }}</StatusBadge></template>
@@ -229,7 +231,7 @@ const reportTableColumns = [
           <div class="alarm-section-title"><span class="section-icon"><AppIcon name="sparkles" size="18" /></span><h2 id="alarm-insights-title">AI 告警分析</h2></div>
           <span v-if="latestAiReport">{{ formatDeviceDisplay(latestAiReport.machine_no) }} · {{ formatChineseDateTime(latestAiReport.completed_at || latestAiReport.created_at) }}</span>
         </header>
-        <div v-if="loading && !latestAiReport" class="alarm-ai-empty" role="status"><LoaderCircle class="size-4 animate-spin" aria-hidden="true" /><strong>正在读取模型分析</strong></div>
+        <div v-if="loading && !latestAiReport" class="alarm-ai-empty" role="status"><Spinner aria-hidden="true" /><strong>正在读取模型分析</strong></div>
         <div v-else-if="error && !latestAiReport" class="alarm-ai-empty" role="status"><strong>模型分析读取失败</strong><span>请重试读取。</span></div>
         <template v-else-if="latestAiAnalysis">
           <div class="alarm-ai-summary">
@@ -263,7 +265,7 @@ const reportTableColumns = [
           </section>
           <p class="alarm-ai-disclaimer">模型结论仅用于辅助排查，安全处置以现场规程和授权人员判断为准。</p>
         </template>
-        <div v-else class="alarm-ai-empty" role="status"><span class="empty-icon"><AppIcon name="sparkles" size="22" /></span><strong>暂无可展示的模型分析</strong><span>{{ shown?.generating ? '新的告警报告正在生成，完成后会在这里展示。' : reportEnabled === false ? '自动生成已暂停，暂无新的模型分析。' : '发现新告警并成功生成智能报告后，会在这里展示关键发现和建议。' }}</span></div>
+        <Empty v-else class="gap-0 p-0 md:p-0 alarm-ai-empty" role="status"><span class="empty-icon"><AppIcon name="sparkles" size="22" /></span><strong>暂无可展示的模型分析</strong><span>{{ shown?.generating ? '新的告警报告正在生成，完成后会在这里展示。' : reportEnabled === false ? '自动生成已暂停，暂无新的模型分析。' : '发现新告警并成功生成智能报告后，会在这里展示关键发现和建议。' }}</span></Empty>
       </aside>
     </div>
 
@@ -283,12 +285,12 @@ const reportTableColumns = [
       </div>
       <div v-if="deleteError" class="global-error" role="alert">删除报告失败，{{ deleteError }}</div>
       <div v-if="loading && !reportItems.length" class="alarm-empty-state" role="status">
-        <LoaderCircle class="size-4 animate-spin" aria-hidden="true" /><strong>正在读取实体告警报告</strong>
+        <Spinner aria-hidden="true" /><strong>正在读取实体告警报告</strong>
       </div>
       <div v-else-if="error && !reportItems.length" class="alarm-empty-state" role="status"><strong>告警报告读取失败</strong><span>请重试读取。</span></div>
-      <div v-else-if="!reportItems.length" class="alarm-empty-state" role="status">
+      <Empty v-else-if="!reportItems.length" class="gap-0 p-0 md:p-0 alarm-empty-state" role="status">
         <span class="empty-icon"><AppIcon name="file" size="24" /></span><strong>暂无实体告警报告</strong><span v-if="reportEnabled">发现新的告警问题后，系统将在这里生成对应的 PDF 报告。</span>
-      </div>
+      </Empty>
       <div v-else class="alarm-table-wrap report-table-wrap">
         <AppReportTable :columns="reportTableColumns" :items="reportItems" :total="reportSummary.total" :page="reportPage" :page-size="alarmPageSize" @page="changeReportPage" :row-key="item => item.report_id" aria-label="实体告警报告" :loading="loading">
         <template #c6="{ row }">{{ formatDeviceDisplay(row.machine_no) }}</template>

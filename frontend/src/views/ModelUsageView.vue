@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { Field, FieldLabel } from '@/components/ui/field'
+import { Empty } from '@/components/ui/empty'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { Button } from '@/components/ui/button'
 import { ArrowDownLeft, ArrowUpRight, Layers, Activity, ChartNoAxesCombined } from '@lucide/vue'
 import { Card } from '@/components/ui/card'
@@ -78,6 +81,7 @@ const presets = [
   { label: '今年', start: `${today.slice(0, 4)}-01-01`, end: today },
   { label: '近 12 个月', start: recentTwelveMonthStart(today), end: today, monthly: true },
 ]
+const activePreset = computed(() => presets.find(range => draft.startDate === range.start && draft.endDate === range.end)?.label ?? '')
 function preset(range: typeof presets[number]) {
   draft.startDate = range.start
   draft.endDate = range.end
@@ -160,16 +164,25 @@ const breakdownTableColumns = [
 
     <Card class="gap-3 p-4" aria-label="用量查询条件">
       <form class="usage-filters" @submit.prevent="query">
-        <label><span>开始日期</span><AppDatePicker v-model="draft.startDate" aria-label="开始日期" required /></label>
-        <label><span>结束日期</span><AppDatePicker v-model="draft.endDate" aria-label="结束日期" required /></label>
-        <label><span>业务场景</span><AppSelect v-model="draft.scene" aria-label="业务场景"><option value="">全部场景</option><option v-for="(label, value) in scenes" :key="value" :value="value">{{ label }}</option></AppSelect></label>
+        <Field v-slot="{ controlId }">
+          <FieldLabel :for="controlId">开始日期</FieldLabel>
+          <AppDatePicker :id="controlId" v-model="draft.startDate" aria-label="开始日期" required />
+        </Field>
+        <Field v-slot="{ controlId }">
+          <FieldLabel :for="controlId">结束日期</FieldLabel>
+          <AppDatePicker :id="controlId" v-model="draft.endDate" aria-label="结束日期" required />
+        </Field>
+        <Field v-slot="{ controlId }">
+          <FieldLabel :for="controlId">业务场景</FieldLabel>
+          <AppSelect :id="controlId" v-model="draft.scene" aria-label="业务场景"><option value="">全部场景</option><option v-for="(label, value) in scenes" :key="value" :value="value">{{ label }}</option></AppSelect>
+        </Field>
         <Button type="submit" :loading="loading" :disabled="loading">{{ filtersDirty ? '应用筛选' : '查询用量' }}</Button>
       </form>
-      <div class="usage-presets" role="group" aria-label="快捷区间">
-        <Button v-for="range in presets" :key="range.label" variant="ghost" size="xs"
-          class="aria-pressed:bg-secondary aria-pressed:text-secondary-foreground"
-          :aria-pressed="draft.startDate === range.start && draft.endDate === range.end"
-          @click="preset(range)">{{ range.label }}</Button>
+      <div class="usage-presets">
+        <ToggleGroup type="single" :model-value="activePreset" :spacing="1" class="flex-wrap" aria-label="快捷区间">
+          <ToggleGroupItem v-for="range in presets" :key="range.label" :value="range.label" class="h-6 px-2 text-xs"
+            @click="preset(range)">{{ range.label }}</ToggleGroupItem>
+        </ToggleGroup>
         <span v-if="filtersDirty && report" class="ml-auto text-xs text-amber-700 dark:text-amber-300" role="status">筛选尚未应用</span>
       </div>
     </Card>
@@ -210,9 +223,14 @@ const breakdownTableColumns = [
       <FeedbackAlert v-if="missingCount" severity="warning" class="usage-message warning" role="status">{{ number(missingCount) }} 次请求未返回总 token，用量合计可能不完整；“—”表示未返回，不代表零。</FeedbackAlert>
 
       <Card class="gap-3 p-4" aria-label="用量趋势与周期汇总">
-        <header class="usage-panel-title"><h2>消耗趋势与周期汇总</h2><div class="usage-tabs" role="group" aria-label="统计粒度"><Button size="xs" variant="ghost" :aria-pressed="report.granularity === 'day'" :disabled="loading" @click="changeGranularity('day')">每日</Button><Button size="xs" variant="ghost" :aria-pressed="report.granularity === 'month'" :disabled="loading" @click="changeGranularity('month')">每月</Button></div></header>
+        <header class="usage-panel-title"><h2>消耗趋势与周期汇总</h2>
+          <ToggleGroup type="single" :model-value="report.granularity" :disabled="loading" :spacing="0.5" class="usage-tabs" aria-label="统计粒度">
+            <ToggleGroupItem value="day" class="h-6 px-2 text-xs" @click="changeGranularity('day')">每日</ToggleGroupItem>
+            <ToggleGroupItem value="month" class="h-6 px-2 text-xs" @click="changeGranularity('month')">每月</ToggleGroupItem>
+          </ToggleGroup>
+        </header>
         <div v-show="series.length" ref="chartElement" class="usage-chart" role="img" aria-label="总 token、输入 token 和输出 token 趋势，完整数值见下方周期汇总表"></div>
-        <p v-if="!series.length" class="usage-empty" role="status">当前区间暂无用量记录。</p>
+        <Empty v-if="!series.length" class="usage-empty" role="status">当前区间暂无用量记录。</Empty>
         <div v-if="series.length" class="history-wrap usage-periods">
           <AppReportTable :columns="periodTableColumns" :items="periods" :row-key="row => row.period" :paginate="false" :max-height="330" :loading="loading" aria-label="每日或每月 token 汇总">
             <template #c0="{ row }">{{ report.granularity === 'day' ? formatChineseDate(row.period) : formatChineseMonth(row.period) }}</template>
@@ -247,7 +265,7 @@ const breakdownTableColumns = [
 </template>
 
 <style scoped>
-.model-usage-page{display:grid;gap:var(--space-4);min-width:0}.usage-filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto;align-items:end;gap:var(--space-4)}.usage-filters label{display:block;min-width:0}.usage-filters label>span{display:block;margin-bottom:var(--form-label-gap);color:var(--text-color-3);font-size:var(--font-auxiliary)}.usage-presets{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-1);font-size:var(--font-auxiliary);color:var(--text-color-3)}.usage-range{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-2) var(--space-5);font-size:var(--font-body)}.usage-range span,.usage-kpis small{color:var(--text-color-3);font-size:var(--font-auxiliary);line-height:1.7}.usage-kpis small{grid-column:1/-1}.usage-kpis .report-kpi-card{row-gap:var(--space-1)}.usage-kpis :deep(strong){overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.usage-message{margin:0}.usage-message [data-slot="button"]{margin-left:var(--space-3)}.usage-tabs{display:flex;gap:var(--space-half);padding:var(--space-half);background:var(--muted);border-radius:var(--radius-lg)}.usage-tabs [aria-pressed="true"]{background:var(--card);box-shadow:var(--shadow-xs)}.usage-chart{height:240px}.usage-empty{padding:var(--space-5);text-align:center;color:var(--text-color-3)}.usage-panel-title{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-3)}.usage-panel-title h2{margin:0;font-size:var(--font-section-title);font-weight:600}
+.model-usage-page{display:grid;gap:var(--space-4);min-width:0}.usage-filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto;align-items:end;gap:var(--space-4)}.usage-filters [data-slot="field"]{display:block;min-width:0}.usage-filters [data-slot="field-label"]{display:block;margin-bottom:var(--form-label-gap);color:var(--text-color-3);font-size:var(--font-auxiliary)}.usage-presets{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-1);font-size:var(--font-auxiliary);color:var(--text-color-3)}.usage-range{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-2) var(--space-5);font-size:var(--font-body)}.usage-range span,.usage-kpis small{color:var(--text-color-3);font-size:var(--font-auxiliary);line-height:1.7}.usage-kpis small{grid-column:1/-1}.usage-kpis .report-kpi-card{row-gap:var(--space-1)}.usage-kpis :deep(strong){overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.usage-message{margin:0}.usage-message [data-slot="button"]{margin-left:var(--space-3)}.usage-tabs{display:flex;gap:var(--space-half);padding:var(--space-half);background:var(--muted);border-radius:var(--radius-lg)}.usage-tabs :deep([data-state="on"]){background:var(--card);box-shadow:var(--shadow-xs)}.usage-chart{height:240px}.usage-empty{padding:var(--space-5);text-align:center;color:var(--text-color-3)}.usage-panel-title{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-3)}.usage-panel-title h2{margin:0;font-size:var(--font-section-title);font-weight:600}
 @media(max-width:1100px){.usage-kpis,.usage-filters{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.usage-filters{grid-template-columns:1fr}.usage-kpis{gap:var(--space-3)}.usage-chart{height:var(--chart-height)}.usage-range{align-items:flex-start;flex-direction:column}.usage-kpis :deep([data-slot="card-content"]){padding:var(--space-3)}}
 </style>

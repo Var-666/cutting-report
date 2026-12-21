@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Field, FieldLabel } from '@/components/ui/field'
 import { Activity, Plus, RefreshCw } from '@lucide/vue'
 import ManagementPageHero from '@/components/common/ManagementPageHero.vue'
 import { toast } from 'vue-sonner'
@@ -166,9 +167,9 @@ async function remove(item: DatabaseMonitor) {
     </section>
     <AppDialog :model-value="showEditor" :title="editingId ? '编辑监控' : '添加监控'" style="width:min(var(--dialog-width-small), var(--overlay-width-limit))" :dismiss-outside="false" :dismiss-escape="!busy" :closable="!busy" @update:model-value="shown => { if (!shown) close() }">
       <form class="grid gap-4" @submit.prevent="save">
-        <div class="grid gap-2"><label for="monitor-name">名称</label><Input v-model="draft.name" id="monitor-name" :maxlength="80" :disabled="busy" placeholder="例如：切割生产数据库" @update:model-value="dirty = true" /></div>
-        <div class="grid gap-2"><label for="monitor-ip">IP 地址</label><Input class="system-code" v-model="draft.ip" id="monitor-ip" :disabled="busy" placeholder="例如：192.168.1.10" @update:model-value="dirty = true" /></div>
-        <div class="grid gap-2"><label for="monitor-port">数据库端口</label><NumberField class="system-code" v-model="draft.port" style="width:100%" id="monitor-port" :min="1" :max="65535" :disabled="busy" placeholder="填写实际端口" @update:model-value="dirty = true" /></div>
+        <Field><FieldLabel for="monitor-name">名称</FieldLabel><Input v-model="draft.name" id="monitor-name" :maxlength="80" :disabled="busy" placeholder="例如：切割生产数据库" @update:model-value="dirty = true" /></Field>
+        <Field><FieldLabel for="monitor-ip">IP 地址</FieldLabel><Input class="system-code" v-model="draft.ip" id="monitor-ip" :disabled="busy" placeholder="例如：192.168.1.10" @update:model-value="dirty = true" /></Field>
+        <Field><FieldLabel for="monitor-port">数据库端口</FieldLabel><NumberField class="system-code" v-model="draft.port" style="width:100%" id="monitor-port" :min="1" :max="65535" :disabled="busy" placeholder="填写实际端口" @update:model-value="dirty = true" /></Field>
         <FeedbackAlert v-if="editorError" severity="error" role="alert">{{ editorError }}</FeedbackAlert>
         <footer class="monitor-toolbar"><Button variant="outline" :disabled="busy" @click="close">取消</Button><Button type="submit" :disabled="busy" :loading="busy">保存监控</Button></footer>
       </form>

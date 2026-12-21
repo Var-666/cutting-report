@@ -1,8 +1,9 @@
 <script setup lang="ts" generic="T extends object">
+import { Empty } from '@/components/ui/empty'
+import { Spinner } from '@/components/ui/spinner'
 import type { PropType, VNode } from 'vue'
 import type { ReportColumn, ReportRowProps } from '@/types/reportTable'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { LoaderCircle } from '@lucide/vue'
 import AppPagination from './AppPagination.vue'
 import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import { useMutationObserver, useResizeObserver } from '@vueuse/core'
@@ -187,7 +188,7 @@ function RenderCell({ column, row, index }: { column: ReportColumn<T>; row: T; i
         </TableRow>
         <TableRow v-if="!items.length">
           <TableCell :colspan="columns.length" class="h-24 text-center text-muted-foreground">
-            <span v-if="loading" role="status">正在加载…</span><slot v-else name="empty">暂无数据</slot>
+            <span v-if="loading" role="status">正在加载…</span><Empty v-else class="gap-2 rounded-none p-0 md:p-0"><slot name="empty">暂无数据</slot></Empty>
           </TableCell>
         </TableRow>
       </TableBody>
@@ -201,7 +202,7 @@ function RenderCell({ column, row, index }: { column: ReportColumn<T>; row: T; i
     </Table>
     <div v-if="loading && items.length" role="status" aria-label="正在加载" class="absolute inset-0 z-10 grid place-items-center bg-background/45">
       <span class="inline-flex items-center gap-2 rounded-md border bg-card px-3 py-2 text-sm text-muted-foreground shadow-sm">
-        <LoaderCircle class="size-4 animate-spin text-primary" />正在加载…
+        <Spinner class="text-primary" />正在加载…
       </span>
     </div>
     <div v-if="paginate" class="app-report-pagination flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-xs text-muted-foreground">

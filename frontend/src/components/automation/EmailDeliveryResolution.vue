@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Field, FieldError, FieldLabel, FieldLegend, FieldSet } from '@/components/ui/field'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { useMutation, useQuery } from '@tanstack/vue-query'
@@ -98,17 +99,20 @@ onUnmounted(() => { mounted = false; emit('dirty', false); emit('saving', false)
     <p class="message-id">Message-ID：{{ delivery.message_id || '无历史 Message-ID，无法核对提交' }}</p>
     <form v-if="delivery.status === 'unknown' && !resolved" @submit.prevent="submit">
       <p>请先按 Message-ID 核对邮件服务器记录，再选择每位收件人的结果。保存核对不会发送邮件；确认未接收后仍需单独手动重试。</p>
-      <fieldset :disabled="saving || !delivery.message_id">
-        <legend>逐一确认服务器接收结果</legend>
-        <label v-for="address in pendingRecipients" :key="address" class="recipient-choice">
-          <span>{{ address }}</span>
-          <AppSelect v-model="outcomes[address]" required :disabled="saving || !delivery.message_id" :aria-label="`${address} 接收结果`">
+      <FieldSet :disabled="saving || !delivery.message_id">
+        <FieldLegend>逐一确认服务器接收结果</FieldLegend>
+        <Field v-for="address in pendingRecipients" :key="address" class="recipient-choice" v-slot="{ controlId }">
+          <FieldLabel :for="controlId">{{ address }}</FieldLabel>
+          <AppSelect :id="controlId" v-model="outcomes[address]" required :disabled="saving || !delivery.message_id" :aria-label="`${address} 接收结果`">
             <option value="" disabled>请选择核对结果</option><option value="accepted">服务器已接收</option><option value="not_accepted">服务器未接收</option>
           </AppSelect>
-        </label>
-        <label class="evidence-label"><span>核对依据（例如服务器日志时间与记录编号）</span><Textarea v-model="evidence" :disabled="saving || !delivery.message_id" name="verification_evidence" required :maxlength="1000" /></label>
-      </fieldset>
-      <p v-if="error" role="alert" class="resolution-error">{{ error }}。填写内容已保留；状态冲突时请关闭并刷新发送记录。</p>
+        </Field>
+        <Field class="evidence-label" v-slot="{ controlId }">
+          <FieldLabel :for="controlId">核对依据（例如服务器日志时间与记录编号）</FieldLabel>
+          <Textarea :id="controlId" v-model="evidence" :disabled="saving || !delivery.message_id" name="verification_evidence" required :maxlength="1000" />
+        </Field>
+      </FieldSet>
+      <FieldError v-if="error" class="resolution-error">{{ error }}。填写内容已保留；状态冲突时请关闭并刷新发送记录。</FieldError>
       <Button variant="outline" type="submit" :disabled="saving || !canSubmit">{{ saving ? '正在保存核对…' : '保存核对结果' }}</Button>
     </form>
     <p v-if="resolved" role="status">核对已保存。确认未接收的收件人仍需在发送记录中手动重试。</p>
@@ -125,5 +129,5 @@ onUnmounted(() => { mounted = false; emit('dirty', false); emit('saving', false)
 </template>
 
 <style scoped>
-.resolution-panel{padding:var(--space-5);margin-top:var(--space-4);color:var(--ink)}header{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3)}h2{font-size:var(--font-section-title);margin:0}h3{font-size:var(--font-emphasis);margin-top:var(--space-6)}.message-id,p,li{font-size:var(--font-auxiliary);line-height:1.7;overflow-wrap:anywhere}fieldset{border:var(--border-width) solid var(--line);padding:var(--inset-compact);margin:var(--inset-compact) 0}legend{font-size:var(--font-control)}.recipient-choice{display:grid;grid-template-columns:minmax(0,1fr) minmax(var(--settings-field-min-width),1fr);align-items:center;gap:var(--space-3);margin-bottom:var(--space-3)}.recipient-choice span{overflow-wrap:anywhere;font-size:var(--font-control)}select,textarea{width:100%;box-sizing:border-box;min-height:var(--control-height);border:var(--border-width) solid var(--theme-border-color);background:rgb(var(--container-bg-color));color:var(--ink);padding:var(--space-2)}textarea{resize:vertical}.evidence-label span{display:block;font-size:var(--font-control);margin:var(--space-3) 0 var(--gap-compact)}.resolution-error{color:rgb(var(--error-color))}.resolution-audit{border-top:var(--border-width) solid var(--line);padding:var(--space-3) 0}.resolution-audit strong{font-size:var(--font-auxiliary)}.resolution-audit ul{padding-left:var(--space-5)}button{min-height:var(--control-height-md)}@media(max-width:560px){.resolution-panel{padding:var(--inset-compact)}.recipient-choice{grid-template-columns:1fr;gap:var(--gap-icon)}header{align-items:flex-start}}
+.resolution-panel{padding:var(--space-5);margin-top:var(--space-4);color:var(--ink)}header{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3)}h2{font-size:var(--font-section-title);margin:0}h3{font-size:var(--font-emphasis);margin-top:var(--space-6)}.message-id,p,li{font-size:var(--font-auxiliary);line-height:1.7;overflow-wrap:anywhere}fieldset{border:var(--border-width) solid var(--line);padding:var(--inset-compact);margin:var(--inset-compact) 0}legend{font-size:var(--font-control)}.recipient-choice{display:grid;grid-template-columns:minmax(0,1fr) minmax(var(--settings-field-min-width),1fr);align-items:center;gap:var(--space-3);margin-bottom:var(--space-3)}.recipient-choice [data-slot="field-label"]{overflow-wrap:anywhere;font-size:var(--font-control)}select,textarea{width:100%;box-sizing:border-box;min-height:var(--control-height);border:var(--border-width) solid var(--theme-border-color);background:rgb(var(--container-bg-color));color:var(--ink);padding:var(--space-2)}textarea{resize:vertical}.evidence-label [data-slot="field-label"]{display:block;font-size:var(--font-control);margin:var(--space-3) 0 var(--gap-compact)}.resolution-error{color:rgb(var(--error-color))}.resolution-audit{border-top:var(--border-width) solid var(--line);padding:var(--space-3) 0}.resolution-audit strong{font-size:var(--font-auxiliary)}.resolution-audit ul{padding-left:var(--space-5)}button{min-height:var(--control-height-md)}@media(max-width:560px){.resolution-panel{padding:var(--inset-compact)}.recipient-choice{grid-template-columns:1fr;gap:var(--gap-icon)}header{align-items:flex-start}}
 </style>

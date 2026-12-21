@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { Field, FieldLabel } from '@/components/ui/field'
+import { Empty } from '@/components/ui/empty'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { computed, nextTick, ref } from 'vue'
 import { useMutation, useQuery } from '@tanstack/vue-query'
 import { ClipboardCheck, Pencil, Plus, RefreshCw, Trash2 } from '@lucide/vue'
@@ -136,9 +139,10 @@ function initials(name: string) {
         {{ error.message }}<Button size="sm" variant="outline" :disabled="isFetching" @click="refetch()">重试</Button>
       </FeedbackAlert>
       <form v-if="draft" ref="editor" class="grid gap-3 rounded-lg border bg-muted/30 p-3" @submit.prevent="save">
-        <label class="grid gap-1.5 text-xs font-medium leading-[18px] text-muted-foreground">{{ draft.original ? '编辑问题' : '新增问题' }}
-          <Input v-model="draft.title" name="issue-title" required maxlength="160" placeholder="填写需要解决的问题" :disabled="saving" />
-        </label>
+        <Field class="grid gap-1.5 text-xs font-medium leading-[18px] text-muted-foreground" v-slot="{ controlId }">
+          <FieldLabel :for="controlId">{{ draft.original ? '编辑问题' : '新增问题' }}</FieldLabel>
+          <Input :id="controlId" v-model="draft.title" name="issue-title" required maxlength="160" placeholder="填写需要解决的问题" :disabled="saving" />
+        </Field>
         <Textarea v-model="draft.notes" name="issue-notes" aria-label="问题说明和处理进展" :disabled="saving"
           maxlength="2000" rows="3" placeholder="补充问题说明或处理进展（选填）" />
         <FeedbackAlert v-if="conflict" severity="warning" :title="latest ? '其他人已修改这条问题' : '这条问题已被删除'">
@@ -155,15 +159,14 @@ function initials(name: string) {
         </div>
       </form>
       <FeedbackAlert v-if="saveError && !conflict" severity="error">{{ saveError.message }}</FeedbackAlert>
-      <div class="flex gap-1 border-b pb-2" role="group" aria-label="按完成情况筛选">
-        <Button v-for="item in filters" :key="item.id" size="sm" :aria-pressed="filter === item.id"
-          :variant="filter === item.id ? 'secondary' : 'ghost'" @click="filter = item.id">{{ item.label }}</Button>
-      </div>
+      <ToggleGroup type="single" :model-value="filter" size="sm" :spacing="1" class="w-full border-b pb-2" aria-label="按完成情况筛选">
+        <ToggleGroupItem v-for="item in filters" :key="item.id" :value="item.id" @click="filter = item.id">{{ item.label }}</ToggleGroupItem>
+      </ToggleGroup>
       <p v-if="!data && isFetching" role="status">正在读取清单…</p>
-      <div v-else-if="data && !visible.length" class="grid justify-items-center gap-2 py-12 text-sm text-muted-foreground">
+      <Empty v-else-if="data && !visible.length" class="grid justify-items-center gap-2 py-12 text-sm text-muted-foreground">
         <ClipboardCheck class="size-8 text-primary" />
         <p>{{ !issues.length ? '还没有问题，点击“添加问题”开始记录' : filter === 'open' ? '所有问题已完成' : '暂无已完成的问题' }}</p>
-      </div>
+      </Empty>
       <ul v-else class="divide-y">
         <li v-for="issue in visible" :key="issue.issue_id" class="flex items-start gap-3 py-4 first:pt-0">
           <Checkbox class="mt-2" :model-value="!!issue.completed_at" :disabled="saving || !!draft"

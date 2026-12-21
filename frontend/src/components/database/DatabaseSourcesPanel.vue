@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Field, FieldLabel, FieldSet } from '@/components/ui/field'
 import { toast } from 'vue-sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -191,31 +192,70 @@ async function remove(source: DatabaseSourceView) {
     </AppReportTable>
     <AppSheet :model-value="showEditor" width="var(--database-drawer-width)" :dismiss-outside="false" :dismiss-escape="!busy" @update:model-value="value => { if (!value) close() }" :title="title" :closable="!busy">
       <form id="database-source-form" class="source-form" @submit.prevent="save" @input.capture="dirty = true; result = null" @change.capture="dirty = true; result = null">
-        <fieldset :disabled="busy" class="source-fields">
-          <label><span>数据源 ID</span><Input v-model="draft.id" :disabled="editing || busy" aria-label="数据源 ID" required pattern="[a-z][a-z0-9_-]{0,63}" placeholder="例如 quality" /></label>
-          <label><span>名称</span><Input :disabled="busy" v-model="draft.name" :maxlength="128" aria-label="名称" required /></label>
-          <label><span>数据库类型</span><AppSelect aria-label="数据库类型" :disabled="busy" :model-value="draft.engine" @update:model-value="changeEngine"><option value="sqlserver">SQL Server</option><option value="mysql">MySQL</option></AppSelect></label>
-          <label class="source-checkbox"><label class="flex items-center gap-2"><Checkbox :disabled="busy" v-model="draft.enabled" @update:model-value="dirty = true"  />启用数据源</label></label>
-          <label><span>服务器地址</span><Input class="system-code" :disabled="busy" v-model="draft.host" aria-label="服务器地址" required autocomplete="off" /></label>
-          <label><span>端口</span><NumberField class="system-code" :disabled="busy" v-model="draft.port" aria-label="端口" :min="1" :max="65535" @update:model-value="dirty = true" /></label>
-          <label><span>数据库名称</span><Input :disabled="busy" v-model="draft.database" aria-label="数据库名称" required /></label>
-          <label><span>只读账号</span><Input :disabled="busy" v-model="draft.username" aria-label="只读账号" required autocomplete="off" /></label>
-          <label class="source-full"><span>密码</span><ActionInput :disabled="busy" v-model="draft.password" type="password" autocomplete="new-password" :placeholder="passwordConfigured ? '连接未变可留空，变更后请重填' : '请输入密码'" aria-label="密码" :required="draft.enabled && !passwordConfigured" /></label>
-          <label><span>连接超时（秒）</span><NumberField :disabled="busy" v-model="draft.connect_timeout" aria-label="连接超时（秒）" :min="1" :max="60" @update:model-value="dirty = true" /></label>
-          <label><span>查询超时（秒）</span><NumberField :disabled="busy" v-model="draft.query_timeout" aria-label="查询超时（秒）" :min="1" :max="300" @update:model-value="dirty = true" /></label>
+        <FieldSet :disabled="busy" class="source-fields">
+          <Field v-slot="{ controlId }">
+            <FieldLabel :for="controlId">数据源 ID</FieldLabel>
+            <Input :id="controlId" v-model="draft.id" :disabled="editing || busy" aria-label="数据源 ID" required pattern="[a-z][a-z0-9_-]{0,63}" placeholder="例如 quality" />
+          </Field>
+          <Field v-slot="{ controlId }">
+            <FieldLabel :for="controlId">名称</FieldLabel>
+            <Input :id="controlId" :disabled="busy" v-model="draft.name" :maxlength="128" aria-label="名称" required />
+          </Field>
+          <Field v-slot="{ controlId }">
+            <FieldLabel :for="controlId">数据库类型</FieldLabel>
+            <AppSelect :id="controlId" aria-label="数据库类型" :disabled="busy" :model-value="draft.engine" @update:model-value="changeEngine"><option value="sqlserver">SQL Server</option><option value="mysql">MySQL</option></AppSelect>
+          </Field>
+          <FieldLabel class="source-checkbox"><Checkbox :disabled="busy" v-model="draft.enabled" @update:model-value="dirty = true"  />启用数据源</FieldLabel>
+          <Field v-slot="{ controlId }">
+            <FieldLabel :for="controlId">服务器地址</FieldLabel>
+            <Input :id="controlId" class="system-code" :disabled="busy" v-model="draft.host" aria-label="服务器地址" required autocomplete="off" />
+          </Field>
+          <Field v-slot="{ controlId }">
+            <FieldLabel :for="controlId">端口</FieldLabel>
+            <NumberField :id="controlId" class="system-code" :disabled="busy" v-model="draft.port" aria-label="端口" :min="1" :max="65535" @update:model-value="dirty = true" />
+          </Field>
+          <Field v-slot="{ controlId }">
+            <FieldLabel :for="controlId">数据库名称</FieldLabel>
+            <Input :id="controlId" :disabled="busy" v-model="draft.database" aria-label="数据库名称" required />
+          </Field>
+          <Field v-slot="{ controlId }">
+            <FieldLabel :for="controlId">只读账号</FieldLabel>
+            <Input :id="controlId" :disabled="busy" v-model="draft.username" aria-label="只读账号" required autocomplete="off" />
+          </Field>
+          <Field class="source-full" v-slot="{ controlId }">
+            <FieldLabel :for="controlId">密码</FieldLabel>
+            <ActionInput :id="controlId" :disabled="busy" v-model="draft.password" type="password" autocomplete="new-password" :placeholder="passwordConfigured ? '连接未变可留空，变更后请重填' : '请输入密码'" aria-label="密码" :required="draft.enabled && !passwordConfigured" />
+          </Field>
+          <Field v-slot="{ controlId }">
+            <FieldLabel :for="controlId">连接超时（秒）</FieldLabel>
+            <NumberField :id="controlId" :disabled="busy" v-model="draft.connect_timeout" aria-label="连接超时（秒）" :min="1" :max="60" @update:model-value="dirty = true" />
+          </Field>
+          <Field v-slot="{ controlId }">
+            <FieldLabel :for="controlId">查询超时（秒）</FieldLabel>
+            <NumberField :id="controlId" :disabled="busy" v-model="draft.query_timeout" aria-label="查询超时（秒）" :min="1" :max="300" @update:model-value="dirty = true" />
+          </Field>
           <template v-if="draft.engine === 'sqlserver'">
-            <label class="source-full"><span>ODBC 驱动</span><Input :disabled="busy" v-model="draft.driver" aria-label="ODBC 驱动" required /></label>
-            <label class="source-checkbox"><label class="flex items-center gap-2"><Checkbox :disabled="busy" v-model="draft.encrypt" @update:model-value="dirty = true"  />加密连接</label></label>
-            <label class="source-checkbox"><label class="flex items-center gap-2"><Checkbox :disabled="busy" v-model="draft.trust_server_certificate" @update:model-value="dirty = true"  />信任服务器证书</label></label>
-            <label class="source-full source-checkbox"><label class="flex items-center gap-2"><Checkbox :disabled="busy" v-model="draft.legacy_tls" @update:model-value="dirty = true" />兼容旧版 SQL Server TLS</label></label>
+            <Field class="source-full" v-slot="{ controlId }">
+              <FieldLabel :for="controlId">ODBC 驱动</FieldLabel>
+              <Input :id="controlId" :disabled="busy" v-model="draft.driver" aria-label="ODBC 驱动" required />
+            </Field>
+            <FieldLabel class="source-checkbox"><Checkbox :disabled="busy" v-model="draft.encrypt" @update:model-value="dirty = true"  />加密连接</FieldLabel>
+            <FieldLabel class="source-checkbox"><Checkbox :disabled="busy" v-model="draft.trust_server_certificate" @update:model-value="dirty = true"  />信任服务器证书</FieldLabel>
+            <FieldLabel class="source-full source-checkbox"><Checkbox :disabled="busy" v-model="draft.legacy_tls" @update:model-value="dirty = true" />兼容旧版 SQL Server TLS</FieldLabel>
             <p v-if="draft.legacy_tls" class="source-full source-note">仅此数据源的批量只读查询允许旧 TLS 和弱签名算法，在隔离进程中执行；不改变其他连接。仅在无法更新旧服务器时启用。</p>
           </template>
           <template v-else>
-            <label><span>连接池大小</span><NumberField :disabled="busy" v-model="draft.pool_size" aria-label="连接池大小" :min="1" :max="4" @update:model-value="dirty = true" /></label>
-            <label><span>字符集</span><Input :disabled="busy" v-model="draft.charset" aria-label="字符集" required pattern="[a-zA-Z0-9_]{1,32}" /></label>
+            <Field v-slot="{ controlId }">
+              <FieldLabel :for="controlId">连接池大小</FieldLabel>
+              <NumberField :id="controlId" :disabled="busy" v-model="draft.pool_size" aria-label="连接池大小" :min="1" :max="4" @update:model-value="dirty = true" />
+            </Field>
+            <Field v-slot="{ controlId }">
+              <FieldLabel :for="controlId">字符集</FieldLabel>
+              <Input :id="controlId" :disabled="busy" v-model="draft.charset" aria-label="字符集" required pattern="[a-zA-Z0-9_]{1,32}" />
+            </Field>
             <p class="source-full source-note">使用只读事务和 REPEATABLE READ 一致性快照。</p>
           </template>
-        </fieldset>
+        </FieldSet>
         <p v-if="editorError" class="source-message error" role="alert">{{ editorError }}</p>
         <p v-if="result" class="source-message" role="status">{{ result.elapsed_ms }} ms · {{ result.message }}</p>
       </form>
@@ -236,8 +276,8 @@ async function remove(source: DatabaseSourceView) {
 .source-actions { flex-wrap:nowrap; }
 .source-footer { flex-wrap:wrap; }
 .source-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-4); min-width:0; margin:0; padding:0; border:0; }
-.source-fields label { min-width:0; }
-.source-fields label > span { display:block; margin-bottom:var(--space-2); color:var(--text-color-2); font-size:var(--font-auxiliary); }
+.source-fields [data-slot="field"] { min-width:0; }
+.source-fields [data-slot="field"] > [data-slot="field-label"] { color:var(--text-color-2); }
 .source-checkbox { display:flex; align-items:center; gap:var(--space-2); }
 .source-full { grid-column:1/-1; }
 .source-footer { justify-content:flex-end; margin-top:var(--space-6); }
