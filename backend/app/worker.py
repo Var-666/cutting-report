@@ -5,7 +5,7 @@ import argparse
 from collections import deque
 import logging
 import signal
-from typing import Any
+from typing import Any, TypedDict
 from threading import Event, Lock
 from time import monotonic, time
 
@@ -29,6 +29,13 @@ from app.workers.report_worker import ReportWorker
 
 
 logger = logging.getLogger(__name__)
+
+
+class _TaskContext(TypedDict):
+    task_id: str
+    line_id: str
+    resource_id: str
+    related_kind: str
 
 
 class WorkerProcess:
@@ -161,16 +168,17 @@ class WorkerProcess:
                             self._completed.append((task, "EXECUTOR_ADMISSION"))
                         break
 
-    @background_llm_work()
     def _execute(self, task: dict) -> None:
-        with self.runtime.configuration_runtime.operation(fresh=True), operation_context(task_id=task['task_id'], line_id=task['device_id'],
-                               resource_id=task['task_id'], related_kind='background'):
-            error = None
-            started = monotonic()
-            snapshot = task['kind'] == 'report_snapshot_refresh'
-            report_type = None
-            stage = task['kind']
-            try:
+        error = None
+        started = monotonic()
+        snapshot = task['kind'] == 'report_snapshot_refresh'
+        report_type = None
+        stage = task['kind']
+        context = _TaskContext(task_id=task['task_id'], line_id=task['device_id'],
+                               resource_id=task['task_id'], related_kind='background')
+        try:
+            with (operation_context(**context), self.runtime.configuration_runtime.operation(fresh=True),
+                  background_llm_work()):
                 if snapshot:
                     report_type = task['payload'].get('report_type')
                     stage = report_type or stage
@@ -187,20 +195,21 @@ class WorkerProcess:
                         self._handle(task)
                 else:
                     self._handle(task)
-            # Every claimed job failure must be recorded for its persisted retry policy.
-            except Exception as exc:  # noqa: BLE001
-                error = 'SOURCE_UNVERIFIED' if isinstance(exc, TaskSourceUnavailable) else type(exc).__name__
-                event(logger, logging.ERROR, '后台任务执行失败', error_code='TASK_ATTEMPT_FAILED',
-                      stage=stage, exc_info=True, duration_ms=(monotonic() - started) * 1000)
-            finally:
-                if snapshot:
-                    logger.info('report snapshot refresh finished: task=%s device=%s report_type=%s outcome=%s elapsed_ms=%s',
-                                task['task_id'], task['device_id'], report_type,
-                                'failed' if error else 'completed', round((monotonic() - started) * 1000))
-                if not error:
-                    event(logger, logging.INFO, '后台任务完成', stage=stage, duration_ms=(monotonic() - started) * 1000)
-                with self._lock:
-                    self._completed.append((task, error))
+        # Admission has already claimed the job, including when entering its contexts fails.
+        except Exception as exc:  # noqa: BLE001
+            error = 'SOURCE_UNVERIFIED' if isinstance(exc, TaskSourceUnavailable) else type(exc).__name__
+            event(logger, logging.ERROR, '后台任务执行失败', error_code='TASK_ATTEMPT_FAILED',
+                  stage=stage, exc_info=True, duration_ms=(monotonic() - started) * 1000, **context)
+        finally:
+            with self._lock:
+                self._completed.append((task, error))
+            if snapshot:
+                logger.info('report snapshot refresh finished: task=%s device=%s report_type=%s outcome=%s elapsed_ms=%s',
+                            task['task_id'], task['device_id'], report_type,
+                            'failed' if error else 'completed', round((monotonic() - started) * 1000))
+        if not error:
+            event(logger, logging.INFO, '后台任务完成', stage=stage,
+                  duration_ms=(monotonic() - started) * 1000, **context)
 
     def _flush_completions(self) -> int:
         completed = 0

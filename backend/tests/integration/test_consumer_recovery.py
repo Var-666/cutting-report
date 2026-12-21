@@ -2,6 +2,8 @@ import pytest
 
 from app.database.coordination import CONSUMER_LEASE, CoordinationRepository
 from app.database.postgres import ExecutionLeaseLost
+from app.runtime.application import build_runtime
+from app.worker import WorkerProcess
 from tests.site import Site
 
 
@@ -58,3 +60,19 @@ def test_capacity_defers_work_without_losing_or_duplicating_it(site: Site) -> No
     assert [first["device_id"], second["device_id"]] == ["Cutter01", "Cutter02"]
     queue.finish_task(second, owner)
     assert queue.task_counts() == {"completed": 2}
+
+
+def test_claimed_task_returns_to_queue_if_configuration_closes_before_execution(site: Site) -> None:
+    runtime = build_runtime(site.deployment, role="worker")
+    worker = WorkerProcess(runtime)
+    with runtime.configuration_runtime.operation():
+        try:
+            owner = worker.acquire()
+            worker.repository.request_refresh("Cutter01", "2026-09", source_fingerprint="source-a")
+            task = worker.repository.claim_task(owner, analysis=False)
+            runtime.close()
+            worker._execute(task)
+        finally:
+            worker.stop()
+            runtime.close()
+    assert CoordinationRepository(site.db).task_counts() == {"deferred": 1}

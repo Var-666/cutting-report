@@ -1,5 +1,6 @@
 import pytest
 
+from app.database.retention import RetentionRepository
 from app.modules.automation.delivery_repository import DeliveryRepository
 from app.modules.automation.repository import AutomationRepository
 from app.modules.reports.repository import MetadataRepository
@@ -153,3 +154,29 @@ def test_smtp_rejects_untrusted_peers_before_authentication(site: Site, monkeypa
         EmailService(settings).send(dict(recipients=RECIPIENTS, subject="日报", schedule_name="日报",
                                          report_date=DAY), None)
     assert isinstance(failure.value.__cause__, ssl.SSLCertVerificationError)
+
+
+def test_cleanup_skips_uncommitted_retry_and_only_queues_completed_delivery(site: Site, outbox: DeliveryRepository):
+    MetadataRepository(site.db, device_id="Cutter01").update_status("daily", "completed", "done", finished_at=NOW)
+    for _ in range(3):
+        item = outbox.claim_delivery(NOW)
+        outbox.mark_delivery_failed(item, error="offline", now=NOW, next_attempt_at=NOW)
+
+    def cleanup():
+        with site.db.connect() as conn:
+            conn.execute("SET LOCAL lock_timeout = '2s'")
+            return RetentionRepository(site.db, connection=conn).cleanup_expired_records(
+                report_cutoff=LATER, alarm_cutoff=None, analysis_cutoff=None, dispatch_cutoff=None,
+                audit_cutoff=None, queued_at=LATER, batch_size=10,
+            )["reports"]
+
+    retention = RetentionRepository(site.db)
+    with site.db.connect() as writer:
+        assert DeliveryRepository(site.db, connection=writer).retry_delivery(item["delivery_id"], now=LATER)
+        assert cleanup() == 0
+    assert not retention.has_pending_file_deletions()
+    delivery = outbox.claim_delivery(LATER)
+    assert delivery["delivery_id"] == item["delivery_id"]
+    assert outbox.mark_delivery_sent(delivery, message_id=delivery["message_id"], now=LATER)
+    assert cleanup() == 1
+    assert [row["relative_path"] for row in retention.list_file_deletions(10)] == ["daily.pdf"]

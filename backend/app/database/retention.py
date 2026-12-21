@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import PurePosixPath
 from typing import Any, LiteralString
 
-from app.database.postgres import PostgresDatabase, PostgresRepository, StateConnection
+from app.database.postgres import PostgresDatabase, PostgresRepository, StateConnection, lock_key
 from app.modules.dispatch.repository import UNRESOLVED_DISPATCH_SQL
 from app.modules.reports.repository import EXPORT_PREFIX
 
@@ -146,73 +146,50 @@ class RetentionRepository(PostgresRepository):
         }
         with self.connect() as connection:
             if report_cutoff is not None:
-                report_rows = connection.execute(
-                    f"""
-                    SELECT j.report_id, r.relative_path
-                    FROM report_jobs AS j
-                    LEFT JOIN reports AS r ON r.report_id = j.report_id
-                    WHERE j.status IN ({self._placeholders(list(REPORT_TERMINAL_STATUSES))})
-                      AND COALESCE(j.finished_at, j.created_at) <= %s
-                      AND NOT EXISTS (
-                          SELECT 1 FROM scheduled_report_runs AS run
-                          WHERE run.report_id = j.report_id
-                            AND run.status NOT IN (
-                                {self._placeholders(list(AUTOMATION_TERMINAL_STATUSES))}
-                            )
-                      )
-                      AND NOT EXISTS (
-                          SELECT 1 FROM email_deliveries AS delivery
-                          WHERE delivery.report_id = j.report_id
-                            AND delivery.status IN ('pending', 'sending', 'retry_wait', 'unknown', 'analysis_wait')
-                      )
+                # Lock the parent before considering file removal. A concurrent retry takes
+                # the delivery first, then the run. Skip either while it is being changed.
+                candidates = connection.execute(
+                    """
+                    SELECT j.report_id, run.run_id, delivery.delivery_id
+                    FROM report_jobs j
+                    LEFT JOIN scheduled_report_runs run ON run.report_id = j.report_id
+                    LEFT JOIN email_deliveries delivery ON delivery.report_id = j.report_id
+                    WHERE j.status = ANY(%s) AND COALESCE(j.finished_at, j.created_at) <= %s
+                      AND (run.run_id IS NULL OR run.status = ANY(%s))
+                      AND (delivery.delivery_id IS NULL OR delivery.status = ANY(%s))
                     ORDER BY COALESCE(j.finished_at, j.created_at), j.report_id
-                    LIMIT %s
+                    LIMIT %s FOR UPDATE OF j SKIP LOCKED
                     """,
-                    (
-                        *REPORT_TERMINAL_STATUSES,
-                        report_cutoff,
-                        *AUTOMATION_TERMINAL_STATUSES,
-                        batch_size,
-                    ),
+                    (list(REPORT_TERMINAL_STATUSES), report_cutoff, list(AUTOMATION_TERMINAL_STATUSES),
+                     list(AUTOMATION_TERMINAL_STATUSES), batch_size),
                 ).fetchall()
-                report_ids = [str(row["report_id"]) for row in report_rows]
-                for row in report_rows:
-                    relative_path = str(row["relative_path"] or "")
-                    self._queue_file(
-                        connection,
-                        relative_path,
-                        category="report",
-                        queued_at=queued_at,
-                    )
-                    if relative_path:
-                        pdf_path = (
-                            PurePosixPath(relative_path).with_suffix(".pdf").as_posix()
-                        )
-                        self._queue_file(
-                            connection,
-                            pdf_path,
-                            category="report",
-                            queued_at=queued_at,
-                        )
-                if report_ids:
-                    placeholders = self._placeholders(report_ids)
-                    connection.execute(
-                        f"DELETE FROM email_deliveries WHERE report_id IN ({placeholders})",
-                        report_ids,
-                    )
-                    connection.execute(
-                        f"DELETE FROM scheduled_report_runs WHERE report_id IN ({placeholders})",
-                        report_ids,
-                    )
-                    connection.execute(
-                        f"DELETE FROM reports WHERE report_id IN ({placeholders})",
-                        report_ids,
-                    )
-                    deleted = connection.execute(
-                        f"DELETE FROM report_jobs WHERE report_id IN ({placeholders})",
-                        report_ids,
-                    )
-                    counts["reports"] = deleted.rowcount
+                if candidates:
+                    ids = [row["report_id"] for row in candidates]
+                    # Fresh statements recheck terminal states after the initial snapshot.
+                    params = (ids, list(AUTOMATION_TERMINAL_STATUSES))
+                    deliveries = {row["delivery_id"] for row in connection.execute(
+                        """SELECT delivery_id FROM email_deliveries
+                           WHERE report_id = ANY(%s) AND status = ANY(%s) FOR UPDATE SKIP LOCKED""", params)}
+                    runs = {row["run_id"] for row in connection.execute(
+                        """SELECT run_id FROM scheduled_report_runs
+                           WHERE report_id = ANY(%s) AND status = ANY(%s) FOR UPDATE SKIP LOCKED""", params)}
+                    expired = [row["report_id"] for row in candidates
+                               if (row["delivery_id"] is None or row["delivery_id"] in deliveries)
+                               and (row["run_id"] is None or row["run_id"] in runs)]
+                    connection.execute("DELETE FROM email_deliveries WHERE report_id = ANY(%s)", (expired,))
+                    connection.execute("DELETE FROM scheduled_report_runs WHERE report_id = ANY(%s)", (expired,))
+                    removed = connection.execute(
+                        "DELETE FROM reports WHERE report_id = ANY(%s) RETURNING relative_path", (expired,)
+                    ).fetchall()
+                    counts["reports"] = connection.execute(
+                        "DELETE FROM report_jobs WHERE report_id = ANY(%s)", (expired,)
+                    ).rowcount
+                    for row in removed:
+                        path = row["relative_path"]
+                        if path:
+                            self._queue_file(connection, path, category="report", queued_at=queued_at)
+                            self._queue_file(connection, PurePosixPath(path).with_suffix(".pdf").as_posix(),
+                                             category="report", queued_at=queued_at)
                 orphan_runs = connection.execute(
                     f"""
                     DELETE FROM scheduled_report_runs
@@ -222,7 +199,7 @@ class RetentionRepository(PostgresRepository):
                           AND status IN ({self._placeholders(list(AUTOMATION_TERMINAL_STATUSES))})
                           AND updated_at <= %s
                         ORDER BY updated_at, run_id
-                        LIMIT %s
+                        LIMIT %s FOR UPDATE SKIP LOCKED
                     )
                     """,
                     (*AUTOMATION_TERMINAL_STATUSES, report_cutoff, batch_size),
@@ -294,6 +271,10 @@ class RetentionRepository(PostgresRepository):
                 ).rowcount
 
             if alarm_cutoff is not None:
+                # Ingest and report reservation use the same transaction locks. Take
+                # them in stable order, then read closures and report links afresh.
+                for source in connection.execute("SELECT source_name FROM alarm_sync_state ORDER BY source_name"):
+                    lock_key(connection, "alarm-source:" + source["source_name"])
                 alarm_time_cutoff = alarm_cutoff[:19].replace("T", " ")
                 alarm_reports = connection.execute(
                     f"""
@@ -316,7 +297,7 @@ class RetentionRepository(PostgresRepository):
                             )
                       )
                     ORDER BY COALESCE(report.completed_at, report.created_at), report.report_id
-                    LIMIT %s
+                    LIMIT %s FOR UPDATE OF report SKIP LOCKED
                     """,
                     (alarm_cutoff, alarm_time_cutoff, batch_size),
                 ).fetchall()
@@ -340,7 +321,7 @@ class RetentionRepository(PostgresRepository):
                     WHERE status = 'closed'
                       AND {ALARM_OCCURRED_AT_SQL} < %s
                     ORDER BY {ALARM_OCCURRED_AT_SQL}, incident_id
-                    LIMIT %s
+                    LIMIT %s FOR UPDATE OF incident SKIP LOCKED
                     """,
                     (alarm_time_cutoff, batch_size),
                 ).fetchall()
@@ -352,7 +333,7 @@ class RetentionRepository(PostgresRepository):
                         incident_ids,
                     ).rowcount
                     counts["alarm_incidents"] = connection.execute(
-                        f"DELETE FROM alarm_incidents WHERE incident_id IN ({placeholders})",
+                        f"DELETE FROM alarm_incidents WHERE status = 'closed' AND incident_id IN ({placeholders})",
                         incident_ids,
                     ).rowcount
                 if alarm_report_ids:

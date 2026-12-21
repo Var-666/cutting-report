@@ -1,4 +1,7 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
+from queue import Queue
+from time import monotonic, sleep
 
 import pytest
 from fastapi.testclient import TestClient
@@ -113,3 +116,40 @@ def test_report_lifecycle_stays_with_its_original_source(site: Site) -> None:
         "one.html",
         "one.pdf",
     ]
+
+
+def test_cleanup_preserves_concurrently_reopened_incident(site: Site) -> None:
+    scope = dict(source_name="line-1", machine_no="Cutter01")
+    alarms = AlarmRepository(site.db, **scope)
+    alarms.initialize()
+    closed = dict(record(), start_time=(NOW - timedelta(days=32)).isoformat(), remove_time=STAMP)
+    alarms.ingest([closed], now=NOW, cursor=1, debounce_minutes=10)
+    (initial,) = alarms.list_incidents("closed")
+    pids = Queue()
+
+    def cleanup():
+        with site.db.connect() as conn:
+            pids.put(conn.info.backend_pid)
+            return RetentionRepository(site.db, connection=conn).cleanup_expired_records(
+                report_cutoff=None, alarm_cutoff=(NOW - timedelta(days=30)).isoformat(), analysis_cutoff=None,
+                dispatch_cutoff=None, audit_cutoff=None, queued_at=STAMP, batch_size=10,
+            )
+
+    with ThreadPoolExecutor(1) as pool:
+        with site.db.connect() as writer:
+            repeat = NOW + timedelta(seconds=30)
+            AlarmRepository(site.db, connection=writer, **scope).ingest(
+                [dict(record(), alarm_info_id=2, start_time=repeat.isoformat())],
+                now=repeat, cursor=2, debounce_minutes=10,
+            )
+            result = pool.submit(cleanup)
+            pid = pids.get(timeout=5)
+            deadline = monotonic() + 5
+            while not result.done():
+                if writer.execute("SELECT pg_backend_pid() = ANY(pg_blocking_pids(%s)) AS blocked", (pid,)).fetchone()["blocked"]:
+                    break
+                assert monotonic() < deadline
+                sleep(0.01)
+        assert result.result()["alarm_incidents"] == 0
+    (active,) = alarms.list_incidents("open")
+    assert active["incident_id"] == initial["incident_id"]
