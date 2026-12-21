@@ -1,11 +1,26 @@
 from datetime import datetime, timedelta
 
 import pytest
+from fastapi.testclient import TestClient
 
 from app.database.retention import RetentionRepository
 from app.modules.alarms.leases import AlarmLeaseLostError
 from app.modules.alarms.repository import AlarmRepository
-from tests.site import SHANGHAI, Site
+from app.main import create_app
+from tests.site import PASSWORD, SHANGHAI, Site
+
+
+def test_center_shows_the_same_monitor_state_as_the_device(site: Site) -> None:
+    site.account("manager", "admin")
+    with TestClient(create_app(site.deployment)) as client:
+        client.post("/api/v1/auth/login", json={"username": "manager", "password": PASSWORD}).raise_for_status()
+        center = client.get("/api/v1/alarm-center")
+        center.raise_for_status()
+        status = client.get("/api/v1/alarms/status?device_id=Cutter01")
+        status.raise_for_status()
+        monitor = next(m for m in center.json()["data"]["monitors"] if m["device_id"] == "Cutter01")
+        assert monitor["status"] == status.json()["data"]
+        assert monitor["status"]["worker_running"] is False
 
 
 @pytest.mark.parametrize(

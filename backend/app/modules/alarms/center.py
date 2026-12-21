@@ -1,23 +1,35 @@
-from collections.abc import Callable
-from typing import TYPE_CHECKING
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from typing import Protocol
 
 from psycopg import Error as PostgresError
 
+from app.config import Settings
 from app.database.postgres import PostgresDatabase
 from app.modules.alarms.analysis import incident_duration
 from app.modules.alarms.report_repository import AlarmScope, report_activity, report_page
-from app.modules.alarms.repository import incident_page
+from app.modules.alarms.repository import AlarmRepository, incident_page
 from app.modules.alarms.source import alarm_time
+from app.modules.alarms.worker import AlarmWorker
 
-if TYPE_CHECKING:
-    from app.modules.cutting.runtime import DeviceRuntime
+
+class AlarmRuntimeTarget(Protocol):
+    @property
+    def settings(self) -> Settings: ...
+
+    @property
+    def alarm_repository(self) -> AlarmRepository: ...
+
+    @property
+    def alarm_worker(self) -> AlarmWorker: ...
 
 
 class AlarmCenterUnavailable(RuntimeError):
     pass
 
 
-def monitor_status(device: "DeviceRuntime", worker_status: Callable[[], dict]) -> dict:
+def monitor_status(device: AlarmRuntimeTarget, worker_status: Callable[[], dict]) -> dict:
     worker = device.alarm_worker
     thread = worker.thread
     settings = device.settings
@@ -35,7 +47,7 @@ def monitor_status(device: "DeviceRuntime", worker_status: Callable[[], dict]) -
 
 def read_center(
     database: PostgresDatabase,
-    devices: list["DeviceRuntime"],
+    devices: Sequence[AlarmRuntimeTarget],
     worker_status: Callable[[], dict],
     status: str | None,
     severity: str | None,

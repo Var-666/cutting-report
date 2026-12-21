@@ -1,31 +1,27 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from datetime import date, datetime, time, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from psycopg import Error as PostgresError
 
 from app.core.operations_logging import event
-from app.core.sql_capacity import sql_identity
 from app.config import Settings
 from app.modules.automation.contracts import PRODUCTION_LAYOUT_RUN
 from app.modules.automation.repository import AutomationRepository
-from app.modules.reports.generation.common import cutting_report_identity
 from app.modules.reports.repository import MetadataRepository
 from app.modules.reports.closing_comparison import Window
 from app.database.unit_of_work import UnitOfWork
-from app.models.domain import ReportFilter
 from app.modules.automation.delivery import DeliveryService
 from app.modules.automation.email import EmailService
 from app.modules.automation.runtime import StaticAutomationSettings
-from app.modules.welding.shift_readings import BOUNDARY_GRACE, is_shift_window
 
 if TYPE_CHECKING:
     from app.runtime.configuration_operations import AutomationSnapshots, DatabaseSnapshots
-    from app.modules.cutting.runtime import DeviceRuntime
     from app.runtime.production_lines import ProductionLineRuntime
 
 
@@ -92,6 +88,18 @@ def report_date_for(schedule: dict, scheduled_for: datetime, *, window: Window |
     return previous_last.replace(day=1)
 
 
+class ReportScheduleTarget(Protocol):
+    @property
+    def settings(self) -> Settings: ...
+
+    def source_identity(self) -> str: ...
+    def sync_scheduled_workshop(self, report_date: date, user: dict, now: datetime) -> None: ...
+
+
+def _schedule_target(line: ProductionLineRuntime | None) -> ReportScheduleTarget | None:
+    return line.pipeline if line is not None and line.config.enabled else None
+
+
 class AutomationService:
     def __init__(
         self,
@@ -101,6 +109,7 @@ class AutomationService:
         email_service: EmailService,
         runtime: AutomationSnapshots | None = None,
         *,
+        waiting_for_shift_reading: Callable[[Window, datetime], bool],
         line_services: dict[str, ProductionLineRuntime] | None = None,
         database_runtime: DatabaseSnapshots | None = None,
     ) -> None:
@@ -114,6 +123,7 @@ class AutomationService:
         self.database = metadata.database
         self.line_services = line_services if line_services is not None else {}
         self.database_runtime = database_runtime
+        self.waiting_for_shift_reading = waiting_for_shift_reading
 
     def enrich_schedule(self, data: dict[str, Any], now: datetime) -> dict[str, Any]:
         value = dict(data)
@@ -132,12 +142,12 @@ class AutomationService:
 
     def _report_scope(self, schedule: dict) -> dict | None:
         lines = self.database_runtime.snapshot().lines if self.database_runtime else self.line_services
-        line = lines.get(schedule["device_id"])
-        if line is None or not line.config.enabled or line.pipeline is None:
+        target = _schedule_target(lines.get(schedule["device_id"]))
+        if target is None:
             return None
         window = schedule.get("query_window")
         if not window:
-            return {"source_fingerprint": cutting_report_identity(line.settings)}
+            return {"source_fingerprint": target.source_identity()}
 
         scope: dict = {
             "comprehensive_timezone": self.settings.timezone,
@@ -145,7 +155,7 @@ class AutomationService:
                 {"id": key, "source": device.settings.source_fingerprint,
                  "machine": device.settings.report_machine_no, "timezone": device.settings.timezone}
                 for key, device in lines.items()
-                if device.config.enabled and device.config.type == "cutting" and device.pipeline is not None
+                if device.config.type == "cutting" and _schedule_target(device) is not None
             ],
         }
         if window.get("layout") == "production":
@@ -214,8 +224,8 @@ class AutomationService:
     def _create_report_job(self, run: dict, now: datetime) -> bool:
         try:
             lines = self.database_runtime.snapshot().lines if self.database_runtime else self.line_services
-            line = lines.get(run["device_id"])
-            if line is None or not line.config.enabled or line.pipeline is None:
+            target = _schedule_target(lines.get(run["device_id"]))
+            if target is None:
                 raise ValueError("计划产线未启用或不支持自动化报表")
             query_start, query_end = run.get("query_start"), run.get("query_end")
             production_layout = run["report_type"] == PRODUCTION_LAYOUT_RUN
@@ -229,16 +239,19 @@ class AutomationService:
                 window = datetime.fromisoformat(query_start), datetime.fromisoformat(query_end)
                 period_start = window[0].date().isoformat()
                 period_end = (window[1] - timedelta(microseconds=1)).date().isoformat()
-                if (production_layout and scope["comprehensive_welding"] and is_shift_window(window)
-                        and timedelta(0) <= now - window[1] <= BOUNDARY_GRACE):
+                if production_layout and scope["comprehensive_welding"] and self.waiting_for_shift_reading(window, now):
                     # Keep the reserved run queued while the Consumer reads the ending counter.
                     return False
-            elif scope["source_fingerprint"] != cutting_report_identity(line.settings):
+            elif scope["source_fingerprint"] != target.source_identity():
                 raise ValueError("自动化报表来源已变化，请重新提交")
             elif run["report_type"] == "workshop":
-                self._ensure_workshop_report(run, now, line.cutting())
+                target.sync_scheduled_workshop(
+                    date.fromisoformat(run["report_date"]),
+                    {"user_id": run["created_by_id"], "display_name": run["created_by_name"]},
+                    now,
+                )
             report_id = f"rpt_{now:%Y%m%d_%H%M%S}_{uuid4().hex[:6]}"
-            with UnitOfWork(self.database, self.settings.timezone, device_id=run["device_id"], scope_machine_no=line.settings.report_machine_no) as unit:
+            with UnitOfWork(self.database, self.settings.timezone, device_id=run["device_id"], scope_machine_no=target.settings.report_machine_no) as unit:
                 current = unit.automation.get_run(run["run_id"], for_update=True)
                 if current is None or current["report_id"] or current["status"] != "queued":
                     return False
@@ -293,27 +306,8 @@ class AutomationService:
                       run_id=item['run_id'], report_id=item['report_id'], stage='recovery', error_type=type(exc).__name__)
         return recovered
 
-    def _ensure_workshop_report(self, run: dict, now: datetime, device: DeviceRuntime) -> None:
-        report_date = run["report_date"]
-        cfg = device.settings
-        query = device.query_service
-        workshop = device.workshop
-        with sql_identity(device.settings.device_id):
-            bundle = query.fetch_workshop_data(
-                ReportFilter(report_date=date.fromisoformat(report_date))
-            )
-        user = {
-            "user_id": run["created_by_id"],
-            "display_name": run["created_by_name"],
-        }
-        workshop.sync_daily_report(
-            report_date=report_date,
-            source_mode=cfg.effective_data_source_mode,
-            records=bundle.workshop_records,
-            user=user,
-            now=now.isoformat(timespec="seconds"),
-            scope_machine_no=cfg.report_machine_no,
-        )
+    def requires_current_analysis(self, report_id: str) -> bool:
+        return self.repository.get_run_for_report(report_id) is not None
 
     def report_completed(self, report_id: str, now: datetime) -> None:
         run = self.repository.deliveries.delivery_for_report(report_id)

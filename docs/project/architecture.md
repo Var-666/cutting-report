@@ -29,8 +29,9 @@ FastAPI API → Service → Repository / 外部客户端
 | `alarms` | 告警源、监测、事件归并、分析及报告生成与持久化 |
 | `automation` | 配置热加载、计划认领与执行、SMTP 投递与结果核对 |
 | `reports` | Provider 契约、快照和缓存、AI 分析、报告归档及 HTML/PDF 渲染 |
+| `production_reports` | 切割单设备与跨产线综合报表的执行、分析等待和归档编排 |
 | `auth` | SSO 认证流程、HR 登录和会话身份复核 |
-| `pdm` | 文件库查询、生产统计接口及对应的只读仓储 |
+| `pdm` | 文件库查询、生产统计、文件清单首次导入和增量更新 |
 | `dispatch` | 文件派发、魔盒回调、加工状态查询及派发状态仓储 |
 
 - 领域路由负责 HTTP 输入、角色权限、请求容量和状态映射。默认调用方向为 `Routes → Service → Repository`，跨领域调用使用公开接口。登录和共享角色校验入口位于 `api/auth.py`，SSO 和 HR 服务位于 `modules/auth/`。PDM 统计接口和查询仓储位于 `modules/pdm/`，配置入口继续使用现有目录。
@@ -67,6 +68,7 @@ Web 和 Worker 分别装配 `ApplicationRuntime`，各自持有一个 PostgreSQL
 - `settings_for_line` 派生实例配置。同类型新实例通过配置接入并验证绑定与隔离。新类型在 `runtime/application.py` 登记构建函数。各领域的 `runtime.py` 在 `ProductionLineRuntime` 注册任务调度、执行和可选的恢复流程。切割保留月报初始化及分析调度，焊接注册换班采集和分析。报告 Provider 通过 `refresh_plan` 和 `report_snapshot_refresh` 共用快照队列。
 - 数据源连接使用 `models/database_sources.py` 的配置模型与现有 SQL Server/MySQL 客户端。共享用途在 `runtime.database.source_bindings` 显式登记。装配时将当前来源客户端交给 Repository，再注入 Service。
 - 切割API必须显式提供唯一有效的`device_id`，焊接API明确提供`X-Production-Line`。产线头只限制能力，不能代替管理员/工人授权；前后端权限一致。
+- 告警中心通过 `AlarmRuntimeTarget` 读取监测状态。自动化通过 `ReportScheduleTarget` 校验单设备来源并触发车间日报同步，焊接班次边界等待规则由运行时注入。
 - 任务确认以`(scope_machine_no, task_id)`隔离；日报按设备和日期保存，队列、导出、缓存、告警和分析继续保留设备/来源身份。不得凭当前默认设备猜历史归属。
 - BM 船名通过可选 `bm` 数据源批量关联，匹配规则见[配置参考](../deployment/配置参考.md#bm-工程与船名关联)。工程统计键不变，确认/撤销不依赖 BM 可用性；PDM/派发船号保留原语义。
 - SQL Server旧TLS只对显式启用`legacy_tls`的数据源批量只读查询使用一次性子进程；凭据走私有管道，取消/期限继续回收资源，不更改其他连接的TLS策略，不支持直接连接和流式接口。
@@ -119,7 +121,7 @@ Consumer 负责恢复失效执行，能耗结果仍由持有该任务的 Consume
 
 - 页面查询和后台刷新共用按产线、来源及查询条件隔离的快照。领导月报与能耗保留专属快照。见[缓存与刷新](multi-line-report-data.md)。
 - `modules/reports/analysis/` 将统计值映射为事实和候选项，校验模型引用并绑定业务记录。`metrics.py` 定义单位、汇总方式和趋势字段，`profiles.py` 按报表与设备能力选择指标。指标和展示版本参与缓存隔离。见[智能分析依据](功能与接口参考.md#智能分析依据)。
-- `modules/reports/generation/` 准备报表内容。生成流程校验设备、取消、期限和分析交付条件，渲染后以同一事务保存报告及完成状态。见[导出](功能与接口参考.md#html--pdf-导出)与[邮件推送](功能与接口参考.md#报表邮件推送)。
+- `modules/production_reports/` 按任务冻结的范围编排综合报表，单设备任务交给 `cutting` 调用 `reports/generation/` 准备内容。执行时校验设备、来源、取消、期限和分析交付条件，渲染后以同一事务保存报告及完成状态。见[导出](功能与接口参考.md#html--pdf-导出)与[邮件推送](功能与接口参考.md#报表邮件推送)。
 
 ## 前端与文件生命周期
 

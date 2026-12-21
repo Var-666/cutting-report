@@ -1,19 +1,26 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
-from datetime import datetime
+from datetime import datetime, timedelta
+from pathlib import Path
+from shutil import copyfile
+
+import pytest
 
 from app.modules.automation.repository import AutomationRepository
 from app.modules.automation.routes import SchedulePayload
 from app.modules.reports.repository import MetadataRepository
 from app.runtime.application import build_runtime
-from tests.site import SHANGHAI, Site
+from app.workers.report_worker import ReportWorker
+from tests.e2e_server import workshop_model
+from tests.site import ROOT, SHANGHAI, Site, isolated_site
+from tests.welding_source import welding_source
 
 FIRST = "2024-02-29T07:10:00+08:00"
 NEXT = "2024-03-01T07:10:00+08:00"
 NOW = datetime(2024, 3, 1, 8, tzinfo=SHANGHAI)
 
 
-def night_schedule(site: Site):
+def night_schedule(site: Site, *, layout: str = "standard"):
     data = SchedulePayload.model_validate(
         dict(
             device_id="Cutter01",
@@ -22,7 +29,7 @@ def night_schedule(site: Site):
             report_type="workshop",
             frequency="daily",
             run_time="07:10",
-            query_window=dict(start_day=-1, start_time="17:00", end_day=0, end_time="07:00"),
+            query_window=dict(start_day=-1, start_time="17:00", end_day=0, end_time="07:00", layout=layout),
             recipients=["shift@example.com"],
             message_body="夜班原始正文",
             enabled=True,
@@ -91,3 +98,99 @@ def test_concurrent_scans_reserve_only_one_run_and_later_edits_do_not_redirect_i
     assert run["recipients"] == ["shift@example.com"]
     assert run["message_body"] == "夜班原始正文"
     assert run["query_end"] == "2024-02-29T07:00:00+08:00"
+
+
+def test_scheduled_daily_report_syncs_the_selected_machine_and_preserves_its_creator(site: Site):
+    payload = SchedulePayload.model_validate(dict(
+        device_id="Cutter01", name="车间日报", report_type="workshop",
+        report_period="previous_day", recipients=["manager@example.com"],
+    )).model_dump()
+    user = site.account("planner", "admin")
+    with (
+        closing(build_runtime(site.deployment, role="automation")) as runtime,
+        runtime.configuration_runtime.operation(),
+    ):
+        schedule = runtime.automation.create_schedule({**payload, "next_run_at": NEXT}, user=user, now=FIRST)
+        service = runtime.automation_service
+        run = service.run_now(schedule["schedule_id"], NOW)
+        assert service.reconcile_runs(NOW) == 1
+        device = runtime.database_runtime.current_context.lines["Cutter01"].cutting()
+        daily = device.workshop.get_daily_report("2024-02-29")
+        assert daily["scope_machine_no"] == device.settings.report_machine_no
+        assert daily["generated_by_id"] == user["user_id"]
+        assert daily["item_count"] > 0
+        report_id = runtime.automation.get_run(run["run_id"])["report_id"]
+        assert service.requires_current_analysis(report_id)
+        assert not service.requires_current_analysis("unrelated")
+
+
+def test_production_report_waits_for_shift_counter_then_defers_when_model_is_disabled(tmp_path: Path):
+    end = NOW.replace(hour=7)
+    with (
+        welding_source() as source,
+        isolated_site(tmp_path, source) as site,
+        closing(build_runtime(site.deployment, role="worker")) as runtime,
+        runtime.configuration_runtime.operation(),
+    ):
+        schedule = night_schedule(site, layout="production")
+        service = runtime.automation_service
+        run = service.run_now(schedule["schedule_id"], end)
+        assert service.reconcile_runs(end + timedelta(seconds=10)) == 0
+        assert runtime.automation.get_run(run["run_id"])["report_id"] is None
+        assert service.reconcile_runs(end + timedelta(seconds=11)) == 1
+        job = runtime.metadata.claim_next_job(NOW.isoformat())
+        assert job["report_id"] == runtime.automation.get_run(run["run_id"])["report_id"]
+        lines = runtime.database_runtime.current_context.lines
+        worker = ReportWorker(
+            site.settings, runtime.metadata, automation_service=service,
+            pipelines={k: line.pipeline for k, line in lines.items() if line.pipeline is not None},
+            welding_services=lambda: {"welding": lines["welding"].service},
+        )
+        worker._process_report(job, SHANGHAI)
+        saved = runtime.metadata.get_job(job["report_id"])
+        assert (saved["status"], saved["ai_status"], saved["error_code"]) == (
+            "pending", "waiting", "ANALYSIS_WAITING"
+        )
+        assert saved["relative_path"] is None
+        assert runtime.automation.deliveries.delivery_for_report(job["report_id"]) is None
+
+
+@pytest.mark.parametrize("comprehensive", [False, True], ids=["single-device", "multi-device"])
+def test_scheduled_report_archives_html_before_queueing_delivery(tmp_path: Path, comprehensive: bool):
+    with (
+        workshop_model() as port,
+        isolated_site(tmp_path, model_port=port) as site,
+        closing(build_runtime(site.deployment, role="worker")) as runtime,
+        runtime.configuration_runtime.operation(),
+    ):
+        site.settings.echarts_vendor_path.parent.mkdir(exist_ok=True)
+        copyfile(ROOT / "vendor/echarts.min.js", site.settings.echarts_vendor_path)
+        if comprehensive:
+            schedule = night_schedule(site)
+        else:
+            payload = SchedulePayload.model_validate(dict(
+                device_id="Cutter01", name="车间日报", report_type="workshop",
+                report_period="previous_day", recipients=["manager@example.com"],
+            )).model_dump()
+            schedule = runtime.automation.create_schedule(
+                {**payload, "next_run_at": NEXT}, user=site.account("planner", "admin"), now=FIRST
+            )
+        service = runtime.automation_service
+        run = service.run_now(schedule["schedule_id"], NOW)
+        assert service.reconcile_runs(NOW) == 1
+        job = runtime.metadata.claim_next_job(NOW.isoformat())
+        assert runtime.automation.deliveries.delivery_for_report(job["report_id"]) is None
+        lines = runtime.database_runtime.current_context.lines
+        worker = ReportWorker(
+            site.settings, runtime.metadata, automation_service=service,
+            pipelines={k: line.pipeline for k, line in lines.items() if line.pipeline is not None},
+        )
+        worker._process_report(job, SHANGHAI)
+        saved = runtime.metadata.get_job(job["report_id"])
+        assert saved["status"] == "completed", saved["error_message"]
+        assert saved["ai_status"] == "success"
+        html = site.settings.reports_dir / saved["relative_path"]
+        assert html.stat().st_size == saved["file_size"] > 0
+        assert ("生产综合报表" in html.read_text()) is comprehensive
+        delivery = runtime.automation.deliveries.delivery_for_report(job["report_id"])
+        assert delivery["run_id"] == run["run_id"]

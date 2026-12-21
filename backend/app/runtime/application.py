@@ -29,6 +29,7 @@ from app.modules.auth.sso import SsoService
 from app.database.postgres import PostgresDatabase
 from app.services.retention_service import RetentionService
 from app.modules.automation.schedules import AutomationService
+from app.modules.welding.shift_readings import waiting_for_shift_reading
 from app.modules.automation.email import EmailService
 from app.modules.reports.pdf import PdfService
 from app.workers.retention_worker import RetentionWorker
@@ -137,7 +138,7 @@ def _assemble(settings: Settings, database: PostgresDatabase, observer: Configur
     retention_service = RetentionService(settings, RetentionRepository(database))
     retention_worker = RetentionWorker(settings, retention_service, managed=True)
     automation_service = AutomationService(settings, automation, metadata, email_service, runtime=automation_runtime,
-                                          database_runtime=database_runtime)
+                                          database_runtime=database_runtime, waiting_for_shift_reading=waiting_for_shift_reading)
     monitor = DatabaseMonitorService(DatabaseMonitorRepository(database), settings.timezone)
     reader = WorkerStatusReader(database)
     return ApplicationRuntime(

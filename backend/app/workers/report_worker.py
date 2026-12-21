@@ -16,6 +16,7 @@ from app.config import Settings
 from app.modules.reports.repository import MetadataRepository
 from app.database.postgres import ExecutionLeaseLost
 from app.modules.cutting.pipeline import ReportPipeline
+from app.modules.production_reports.pipeline import ReportExecution
 from app.modules.reports.execution import ReportPipelineCancelled, ReportAnalysisPendingError
 from app.modules.welding.pipeline import WeldingReportPipeline
 from app.modules.welding.service import WeldingService
@@ -32,7 +33,8 @@ class ReportWorker:
         settings: Settings,
         metadata: MetadataRepository,
         pipeline: ReportPipeline | None = None,
-        automation_service: AutomationService | None = None,
+        *,
+        automation_service: AutomationService,
         pipelines: dict[str, ReportPipeline] | Callable[[], dict[str, ReportPipeline]] | None = None,
         execution_context=None,
         operation_context=None,
@@ -166,11 +168,11 @@ class ReportWorker:
                         pipeline = self.pipeline if pipelines is None else pipelines[job["device_id"]]
                         if pipeline is None:
                             raise ValueError('报表生成服务未配置')
-                        if pipelines is None:
-                            pipeline.run(job, cancellation_check=self.stop_event.is_set)
-                        else:
-                            pipeline.run(job, cancellation_check=self.stop_event.is_set,
-                                         device_pipelines=pipelines, welding_services=self.welding_services)
+                        execution = ReportExecution(
+                            pipeline, requires_current_analysis=self.automation_service.requires_current_analysis,
+                            cancellation_check=self.stop_event.is_set,
+                        )
+                        execution.run(job, device_pipelines=pipelines, welding_services=self.welding_services)
             except ReportAnalysisPendingError as exc:
                 while not self.stop_event.is_set():
                     try:
@@ -217,20 +219,18 @@ class ReportWorker:
                         self.stop_event.wait(self.settings.worker_poll_seconds)
                 else:
                     return
-                if self.automation_service is not None:
-                    try:
-                        self.automation_service.report_failed(
-                            report_id, message, datetime.now(timezone)
-                        )
-                    except Exception:
-                        logger.exception("automation failure callback failed", extra={"report_id": report_id})
+                try:
+                    self.automation_service.report_failed(
+                        report_id, message, datetime.now(timezone)
+                    )
+                except Exception:
+                    logger.exception("automation failure callback failed", extra={"report_id": report_id})
                 return
 
             # The pipeline already committed the completed artifact. Delivery failure
             # must not rewrite it as failed; reconciliation will retry the outbox.
-            if self.automation_service is not None:
-                try:
-                    self.automation_service.report_completed(report_id, datetime.now(timezone))
-                except Exception:
-                    logger.exception("automation completion callback failed", extra={"report_id": report_id})
+            try:
+                self.automation_service.report_completed(report_id, datetime.now(timezone))
+            except Exception:
+                logger.exception("automation completion callback failed", extra={"report_id": report_id})
             event(logger, logging.INFO, "报表生成完成", duration_ms=(monotonic() - started) * 1000)

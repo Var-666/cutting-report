@@ -81,6 +81,11 @@ def is_shift_window(window: Window) -> bool:
     }
 
 
+def waiting_for_shift_reading(window: Window, now: datetime) -> bool:
+    """Allow the Consumer to capture the ending counter before a production report starts."""
+    return is_shift_window(window) and timedelta(0) <= now - window[1] <= BOUNDARY_GRACE
+
+
 def shift_running_seconds(service: WeldingService, window: Window) -> dict[int, Decimal] | None:
     snapshots = service.snapshot_service
     start, end = window

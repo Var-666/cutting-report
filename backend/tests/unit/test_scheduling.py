@@ -6,7 +6,7 @@ from pydantic import ValidationError
 
 from app.modules.automation.routes import SchedulePayload
 from app.modules.automation.schedules import query_window_for, report_date_for
-from app.modules.reports.generation.comprehensive import comparison_windows
+from app.modules.production_reports.comprehensive import comparison_windows
 
 ZONE = ZoneInfo("Asia/Shanghai")
 NIGHT = dict(start_day=-1, start_time="17:00", end_day=0, end_time="07:00")

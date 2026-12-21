@@ -1,1 +1,1 @@
-"""Report content preparation; ReportPipeline owns execution and publication."""
+"""Report content preparation; production_reports owns execution and publication."""
