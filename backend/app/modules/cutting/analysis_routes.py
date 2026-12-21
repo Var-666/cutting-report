@@ -15,7 +15,7 @@ from app.database.sqlserver import SqlServerConfigurationError
 from app.models.domain import to_primitive
 from app.models.contracts import ApiEnvelope
 from app.models.report_contracts import ReportAnalysis, AnalysisVersion
-from app.modules.cutting.analysis import (
+from app.modules.cutting.analysis.inputs import (
     ANALYSIS_DATA_VERSION_PATTERN, AnalysisRequest, analyze_equipment, analyze_leadership, analyze_workshop,
 )
 from app.modules.cutting.range_reports import validate_task_range

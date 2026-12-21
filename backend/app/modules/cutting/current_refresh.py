@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 from app.config import Settings
 from app.models.domain import ReportFilter
 from app.modules.energy.periods import EnergyPeriodService, TaskEnergyData, task_energy_snapshot
-from app.modules.cutting.analysis import analysis_snapshots, equipment_inputs
+from app.modules.cutting.analysis.inputs import analysis_snapshots, equipment_inputs
 from app.modules.cutting.service import QueryService
 from app.modules.reports.periods import comparison_inputs, comparison_periods, recent_twelve_month_start
 from app.modules.reports.analysis.llm import background_llm_work

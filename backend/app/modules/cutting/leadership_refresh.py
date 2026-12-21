@@ -11,7 +11,7 @@ from pydantic import TypeAdapter
 
 from app.config import Settings
 from app.models.domain import SummaryBaseRecord
-from app.modules.cutting.analysis import analysis_snapshots, leadership_month
+from app.modules.cutting.analysis.inputs import analysis_snapshots, leadership_month
 from app.modules.cutting.leadership import LeadershipReportService
 from app.modules.reports.periods import previous_month
 from app.modules.reports.analysis.service import ReportAnalysisService

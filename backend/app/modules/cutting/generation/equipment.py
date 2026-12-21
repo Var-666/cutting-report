@@ -9,7 +9,7 @@ from app.config import Settings
 from app.models.domain import AnalysisResult, ReportFilter, to_primitive
 from app.modules.reports.charts import ChartService
 from app.modules.energy.periods import EnergyPeriodService
-from app.modules.cutting.analysis import task_energy_inputs
+from app.modules.cutting.analysis.inputs import task_energy_inputs
 from app.modules.cutting.service import QueryService
 from app.modules.cutting.range_reports import RangeReportService
 from app.modules.reports.analysis.service import ReportAnalysisService
