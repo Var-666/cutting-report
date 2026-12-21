@@ -5,7 +5,7 @@ from app.api.configuration_management import available_configuration, writer
 from app.database.business_configuration import ConfigurationRecord, ConfigurationRevisionConflict
 from app.device_config import PublicLineCatalog, ProductionLineCatalog
 from app.models.contracts import ApiEnvelope
-from app.runtime.database import configured_line_catalog
+from app.runtime.database import admin_line_catalog
 from app.runtime.production_lines import catalog_items
 
 
@@ -19,7 +19,7 @@ class EditableLineCatalog(PublicLineCatalog):
 
 def _result(request: Request, record: ConfigurationRecord):
     # Compatibility listing includes inferred lines; editable catalog only contains saved definitions.
-    public = configured_line_catalog(record.configuration.to_settings(writer(request).repository.deployment))
+    public = admin_line_catalog(record.configuration.to_settings(writer(request).repository.deployment))
     return {'success': True, 'data': {'default_device_id': public.default_line_id or '',
             'items': catalog_items(public), 'catalog': record.configuration.production_lines, 'revision': record.revision},
             'request_id': getattr(request.state, 'request_id', '')}

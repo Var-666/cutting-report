@@ -37,20 +37,35 @@ DATABASE_FIELDS = {'data_source_mode', 'worker_database_auth_enabled', 'file_dat
 DATABASE_FIELDS.update(REPORT_CACHE_FIELDS.values())
 
 
+PROFILE_LINE = ProductionLineInstance(
+    id='profile-cutting', name='型材切割', type='profile_cutting',
+    source_key='profile-cutting-production', enabled=False,
+)
+
+
 def configured_line_catalog(settings: Settings) -> ProductionLineCatalog:
     catalog = load_line_catalog(settings.production_lines_json)
-    line_id = 'profile-cutting'
-    source_key = 'profile-cutting-production'
-    if any(line.id.casefold() == line_id or (line.type == 'profile_cutting' and line.source_key == source_key)
-           for line in catalog.lines):
+    sources = {item.id: item for item in SOURCE_CONFIGS.validate_json(settings.database_sources_json)}
+    # 型材报表随绑定的数据源接入，无需单独启用产线。保留现场已有的产线标识。
+    lines = tuple(
+        line.model_copy(update={'enabled': sources[line.source_key].enabled})
+        if line.type == 'profile_cutting' and line.source_key in sources else line
+        for line in catalog.lines
+    )
+    source = sources.get(PROFILE_LINE.source_key)
+    if (source and source.engine == 'sqlserver' and source.database.casefold() == 'sc_ods_xingcai'
+            and not any(line.id.casefold() == PROFILE_LINE.id or
+                        (line.type == 'profile_cutting' and line.source_key == source.id) for line in lines)):
+        lines = (*lines, PROFILE_LINE.model_copy(update={'enabled': source.enabled}))
+    return catalog.model_copy(update={'lines': lines})
+
+
+def admin_line_catalog(settings: Settings) -> ProductionLineCatalog:
+    catalog = configured_line_catalog(settings)
+    if any(line.type == 'profile_cutting' or line.id.casefold() == PROFILE_LINE.id for line in catalog.lines):
         return catalog
-    source = next((item for item in SOURCE_CONFIGS.validate_json(settings.database_sources_json)
-                   if item.id == source_key and item.engine == 'sqlserver' and item.database.casefold() == 'sc_ods_xingcai'), None)
-    if source is None:
-        return catalog
-    line = ProductionLineInstance(id=line_id, name='型材切割', type='profile_cutting',
-                                  source_key=source.id, enabled=source.enabled)
-    return catalog.model_copy(update={'lines': (*catalog.lines, line)})
+    # 未接入时仅提供导航，不向后台任务和数据库绑定发布虚构产线。
+    return catalog.model_copy(update={'lines': (*catalog.lines, PROFILE_LINE)})
 
 
 def source_bindings(settings: Settings, catalog: ProductionLineCatalog) -> dict[str, tuple[str, ...]]:
