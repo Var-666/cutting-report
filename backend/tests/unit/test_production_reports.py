@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from app.models.domain import SummaryBaseRecord, WorkshopRecord
+from app.modules.cutting.range_reports import validate_task_range
 from app.modules.cutting.statistics import (
     task_period_totals,
     task_quality_issues,
@@ -16,6 +17,7 @@ from app.modules.cutting.statistics import (
 from app.modules.energy.meter import interval_consumption, make_series
 from app.modules.pdm.statistics import counts
 from app.modules.profile_cutting.activity import activity, monthly_activity
+from app.modules.reports.periods import validate_monthly_range, validate_report_range
 from app.modules.reports.closing_comparison import (
     business_day_window,
     change_percent,
@@ -189,3 +191,19 @@ def test_estimation_respects_interpolation_disabled_and_applies_factor_once():
         series, start, end, max_gap_seconds=180, interpolate=True, estimate=True, factor=Decimal("2")
     )
     assert estimated["value"] == Decimal("8")
+
+
+@pytest.mark.parametrize(
+    "validate,start,last",
+    [
+        pytest.param(validate_report_range, date(2024, 1, 1), date(2024, 12, 31), id="366-days"),
+        pytest.param(validate_monthly_range, date(2024, 2, 29), date(2025, 1, 31), id="12-calendar-months"),
+        pytest.param(validate_task_range, date(2024, 2, 15), date(2024, 3, 16), id="31-energy-days"),
+    ],
+)
+def test_report_limits_include_both_endpoints(validate, start: date, last: date) -> None:
+    validate(start, last)
+    with pytest.raises(ValueError):
+        validate(start, last + timedelta(days=1))
+    with pytest.raises(ValueError):
+        validate(last, start)

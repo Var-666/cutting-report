@@ -3,6 +3,31 @@ from collections.abc import Callable
 from datetime import date, timedelta
 
 
+MAX_REPORT_RANGE_DAYS = 366
+
+
+def validate_report_range(start_date: date, end_date: date) -> None:
+    if end_date < start_date:
+        raise ValueError("结束日期不能早于开始日期")
+    if (end_date - start_date).days >= MAX_REPORT_RANGE_DAYS:
+        raise ValueError(f"查询区间最长为 {MAX_REPORT_RANGE_DAYS} 天")
+    if not 1900 <= start_date.year <= 2100 or not 1900 <= end_date.year <= 2100:
+        raise ValueError("日期需在 1900—2100 年之间")
+
+
+def validate_monthly_range(start_date: date, end_date: date) -> None:
+    if end_date < start_date:
+        raise ValueError("结束日期不能早于开始日期")
+    month_count = (
+        (end_date.year - start_date.year) * 12
+        + end_date.month - start_date.month + 1
+    )
+    if month_count > 12:
+        raise ValueError("月度汇总区间最长为 12 个月")
+    if not 1900 <= start_date.year <= 2100 or not 1900 <= end_date.year <= 2100:
+        raise ValueError("日期需在 1900—2100 年之间")
+
+
 def previous_month(value: date, months: int) -> date:
     year, month = divmod(value.year * 12 + value.month - 1 - months, 12)
     return date(year, month + 1, 1)

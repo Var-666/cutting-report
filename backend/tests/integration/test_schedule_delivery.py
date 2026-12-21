@@ -155,8 +155,8 @@ def test_production_report_waits_for_shift_counter_then_defers_when_model_is_dis
         assert runtime.automation.deliveries.delivery_for_report(job["report_id"]) is None
 
 
-@pytest.mark.parametrize("comprehensive", [False, True], ids=["single-device", "multi-device"])
-def test_scheduled_report_archives_html_before_queueing_delivery(tmp_path: Path, comprehensive: bool):
+@pytest.mark.parametrize("kind", ["workshop", "leadership", "equipment", "comprehensive"])
+def test_scheduled_report_archives_html_before_queueing_delivery(tmp_path: Path, kind: str):
     with (
         workshop_model() as port,
         isolated_site(tmp_path, model_port=port) as site,
@@ -165,12 +165,13 @@ def test_scheduled_report_archives_html_before_queueing_delivery(tmp_path: Path,
     ):
         site.settings.echarts_vendor_path.parent.mkdir(exist_ok=True)
         copyfile(ROOT / "vendor/echarts.min.js", site.settings.echarts_vendor_path)
-        if comprehensive:
+        if kind == "comprehensive":
             schedule = night_schedule(site)
         else:
             payload = SchedulePayload.model_validate(dict(
-                device_id="Cutter01", name="车间日报", report_type="workshop",
-                report_period="previous_day", recipients=["manager@example.com"],
+                device_id="Cutter01", name="生产报表", report_type=kind,
+                report_period="previous_month" if kind == "leadership" else "previous_day",
+                recipients=["manager@example.com"],
             )).model_dump()
             schedule = runtime.automation.create_schedule(
                 {**payload, "next_run_at": NEXT}, user=site.account("planner", "admin"), now=FIRST
@@ -191,6 +192,7 @@ def test_scheduled_report_archives_html_before_queueing_delivery(tmp_path: Path,
         assert saved["ai_status"] == "success"
         html = site.settings.reports_dir / saved["relative_path"]
         assert html.stat().st_size == saved["file_size"] > 0
-        assert ("生产综合报表" in html.read_text()) is comprehensive
+        assert saved["report_type"] == ("workshop" if kind == "comprehensive" else kind)
+        assert ("生产综合报表" in html.read_text()) is (kind == "comprehensive")
         delivery = runtime.automation.deliveries.delivery_for_report(job["report_id"])
         assert delivery["run_id"] == run["run_id"]

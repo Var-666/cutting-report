@@ -23,9 +23,9 @@ from app.modules.cutting.range_reports import RangeReportService
 from app.modules.reports.analysis.service import ReportAnalysisService
 from app.modules.reports.service import ReportService
 from app.modules.cutting.statistics import StatisticsService
-from app.modules.reports.generation.leadership import prepare_report as prepare_leadership_report
-from app.modules.reports.generation.workshop import prepare_report as prepare_workshop_report
-from app.modules.reports.generation.equipment import prepare_report as prepare_equipment_report
+from app.modules.cutting.generation.leadership import prepare_report as prepare_leadership_report
+from app.modules.cutting.generation.workshop import prepare_report as prepare_workshop_report
+from app.modules.cutting.generation.equipment import prepare_report as prepare_equipment_report
 from app.modules.reports.generation.custom import prepare_report as prepare_custom_report
 from app.modules.reports.generation.common import PreparedReport
 from app.modules.reports.snapshot_repository import fingerprint

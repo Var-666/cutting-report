@@ -20,6 +20,7 @@ from app.core.operations_logging import data_quality
 from app.models.domain import DailyEquipmentMetrics, EquipmentRecord, to_primitive
 from app.modules.energy.client import EnergyApiClient, EnergyApiError, EnergyReadingSource
 from app.modules.reports.cache_policy import report_ttl
+from app.modules.reports.periods import validate_monthly_range
 from app.modules.reports.closing_comparison import complete_sum
 from app.modules.energy.tasks import (
     STATUS_TEXT, observe_task_energy, overlapping_energy_tasks, task_energy_note, task_intervals, task_meter_consumption,
@@ -33,19 +34,6 @@ logger = logging.getLogger('app.services.energy_period_service')
 LABELS = {**STATUS_TEXT, "partial": "已有数据", "pending": "时段未结束",
           "future": "日期未到", "not_queried": "尚未查询", "missing": "缺少有效边界读数"}
 CHANNELS = ("gas", "electricity")
-
-
-def validate_monthly_range(start_date: date, end_date: date) -> None:
-    if end_date < start_date:
-        raise ValueError("结束日期不能早于开始日期")
-    month_count = (
-        (end_date.year - start_date.year) * 12
-        + end_date.month - start_date.month + 1
-    )
-    if month_count > 12:
-        raise ValueError("月度汇总区间最长为 12 个月")
-    if not 1900 <= start_date.year <= 2100 or not 1900 <= end_date.year <= 2100:
-        raise ValueError("日期需在 1900—2100 年之间")
 
 
 def channel_result(value=None, status="missing", **extra):

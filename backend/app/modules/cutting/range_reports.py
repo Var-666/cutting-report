@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 
 from app.config import Settings
 from app.modules.cutting.confirmations import ConfirmationRepository
-from app.modules.reports.periods import previous_equal_range
+from app.modules.reports.periods import previous_equal_range, validate_report_range
 from app.models.domain import (
     EquipmentRecord,
     production_day,
@@ -34,7 +34,6 @@ from app.modules.cutting.statistics import complete_seconds
 from app.modules.reports.closing_comparison import ClosingGrouping, Totals, Window, closing_comparison, complete_sum, sum_closing_totals
 
 
-MAX_REPORT_RANGE_DAYS = 366
 MAX_LIVE_ENERGY_RANGE_DAYS = 31
 
 
@@ -45,15 +44,6 @@ def filter_workshop_records(records: list[WorkshopRecord], *, project_code: str 
             and (not task_id or row.task_id == task_id)
             and (not ship_no or row.ship_no == ship_no)
             and (confirmation_status == 'all' or bool(row.confirmed_by) == (confirmation_status == 'confirmed'))]
-
-
-def validate_report_range(start_date: date, end_date: date) -> None:
-    if end_date < start_date:
-        raise ValueError("结束日期不能早于开始日期")
-    if (end_date - start_date).days >= MAX_REPORT_RANGE_DAYS:
-        raise ValueError(f"查询区间最长为 {MAX_REPORT_RANGE_DAYS} 天")
-    if not 1900 <= start_date.year <= 2100 or not 1900 <= end_date.year <= 2100:
-        raise ValueError("日期需在 1900—2100 年之间")
 
 
 def validate_task_range(start_date: date, end_date: date) -> None:

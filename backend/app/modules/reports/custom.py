@@ -12,7 +12,7 @@ from app.config import Settings
 from app.database.sqlserver import SqlServerClient, SqlServerConfigurationError
 from app.modules.reports.charts import CHART_ORANGE, CHART_STEEL_BLUE
 from app.modules.reports.custom_sql import validate_readonly_sql
-from app.modules.cutting.range_reports import validate_report_range
+from app.modules.reports.periods import validate_report_range
 from app.core.report_deadline import ensure_time_remaining
 
 

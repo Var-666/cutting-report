@@ -12,11 +12,11 @@ from app.models.workshop_requests import (
 )
 from app.modules.cutting.statistics import build_top_cut_length_tasks, build_worker_work_summaries, build_workshop_task_distributions
 from app.modules.reports.analysis.service import workshop_analysis_source_version
-from app.modules.reports.periods import period_label
+from app.modules.reports.periods import period_label, validate_report_range
 from app.modules.reports.snapshots import SnapshotRefreshBusy
 from app.modules.cutting.workshop_errors import DailyReportExistsError
 from app.modules.cutting.workshop_sorting import sort_workshop_by_recency
-from app.modules.cutting.range_reports import filter_workshop_records, validate_report_range
+from app.modules.cutting.range_reports import filter_workshop_records
 
 
 class WorkshopTaskNotFoundError(ValueError):

@@ -11,10 +11,10 @@ from pydantic import TypeAdapter
 
 from app.models.domain import LeadershipReportResult, QueryBundle, ReportFilter, SummaryBaseRecord, WorkshopRecord, to_primitive
 from app.modules.reports.snapshot_repository import ReportKey, fingerprint
-from app.modules.energy.periods import validate_monthly_range
+from app.modules.reports.periods import validate_monthly_range, validate_report_range
 from app.modules.energy.equipment import summarize_equipment
 from app.modules.cutting.leadership import LeadershipReportService
-from app.modules.cutting.range_reports import validate_report_range, validate_task_range
+from app.modules.cutting.range_reports import validate_task_range
 from app.modules.cutting.service import EquipmentQueryResult
 from app.modules.reports.snapshots import ReportData, ReportSnapshotService, SnapshotPair
 from app.modules.reports.cache_policy import report_refresh_seconds
