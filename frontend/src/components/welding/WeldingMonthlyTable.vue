@@ -33,7 +33,7 @@ const metrics = [
 const totals = computed(() => monthly.value?.totals)
 
 const columns: ReportColumn<WeldingMonthlyRow>[] = [
-  { key: 'c0', title: '序号', width: 56, align: 'center', fixed: 'left', render: (_row, index) => index + 1 },
+  { key: 'c0', title: '序号', width: 56, align: 'right', fixed: 'left', render: (_row, index) => index + 1 },
   { key: 'c1', title: '生产月份', width: 120, render: row => formatChineseMonth(row.production_month) },
   ...metrics.map(([key, title], index): ReportColumn<WeldingMonthlyRow> => ({
     key: `c${index + 2}`, title, ...weldingColumnLayout[key],

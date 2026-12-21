@@ -199,14 +199,14 @@ useReportLifecycle(pageActive, restoreRouteState, () => { selectedWorkpiece.valu
           <label class="standard-report-query__field">
             <span><AppIcon name="factory" size="13" tone="current" />设备</span>
             <NumberField v-if="report?.meta.pending_metrics?.device_directory" :model-value="draft.device_no === '' ? null : Number(draft.device_no)" :min="0" :step="1" aria-label="设备编号" @update:model-value="draft.device_no = $event ?? ''" />
-            <AppSelect v-else v-model="draft.device_no" aria-label="设备">
+            <AppSelect class="system-code" v-else v-model="draft.device_no" aria-label="设备">
               <option value="">全部设备</option>
               <option v-for="device in report?.meta.devices || []" :key="device" :value="device">设备 {{ device }}</option>
             </AppSelect>
           </label>
           <label class="standard-report-query__field">
             <span><AppIcon name="briefcase" size="13" tone="current" />项目号</span>
-            <Input v-model.trim="draft.project_no" :maxlength="255" placeholder="全部项目" aria-label="项目号" />
+            <Input class="system-code" v-model.trim="draft.project_no" :maxlength="255" placeholder="全部项目" aria-label="项目号" />
           </label>
         </template>
         <template #pending>{{ report ? `筛选条件已修改，仍显示上次结果（${appliedLabel}）` : '所选筛选条件尚未应用' }}</template>

@@ -147,7 +147,7 @@ const welding = computed(() => props.weldingReport && !props.analysis?.cache_not
 .analysis-panel-head{min-height:76px;display:flex;align-items:center;justify-content:space-between;gap:var(--space-6);padding:var(--space-4);border-bottom:var(--panel-border)}
 .analysis-panel-title{display:flex;align-items:center;gap:var(--space-3)}
 .analysis-panel-icon{width:var(--analysis-icon-size);height:var(--analysis-icon-size);display:grid;place-items:center;flex:none;color:var(--analysis-blue);border-radius:var(--report-panel-radius);background:color-mix(in srgb,var(--analysis-accent) 12%,var(--analysis-surface))}
-.analysis-panel-head h2{margin:var(--space-half) 0 0;color:var(--text-color-1);font-size:var(--font-emphasis)}
+.analysis-panel-head h2{margin:var(--space-half) 0 0;color:var(--text-color-1);font-size:var(--font-section-title)}
 .analysis-actions{display:flex;align-items:center;gap:var(--space-2);flex-shrink:0}.analysis-actions button,.analysis-error button{min-height:var(--control-height-sm)!important;padding:0 var(--space-3)!important}
 .analysis-mode{color:var(--text-color-2);font-size:var(--font-auxiliary);overflow-wrap:anywhere}
 .analysis-mode.unavailable{padding:var(--space-1) var(--space-2);border-radius:var(--card-radius);color:rgb(var(--warning-color));background:rgb(var(--warning-color) / .1)}
@@ -165,7 +165,7 @@ const welding = computed(() => props.weldingReport && !props.analysis?.cache_not
 .analysis-conclusion__copy { min-width:0; overflow-wrap:anywhere; }
 .analysis-conclusion__copy > span,.analysis-scope { color:var(--text-color-2); font-size:var(--font-auxiliary); }
 .analysis-conclusion__copy > span small { margin-left:var(--gap-compact); color:var(--analysis-blue); font-size:inherit; }
-.analysis-conclusion h3 { margin:var(--space-1) 0; font-size:var(--font-title); line-height:1.4; }
+.analysis-conclusion h3 { margin:var(--space-1) 0; font-size:var(--font-section-title); line-height:24px; }
 .analysis-conclusion p { margin:0; color:var(--text-color-2); line-height:1.65; }
 .analysis-section-heading { margin:var(--space-3) var(--space-3) var(--space-2); padding-left:var(--space-2); border-left:var(--analysis-heading-accent) solid var(--analysis-accent); }
 .analysis-section-heading h3 { margin:0; font-size:var(--font-section-title); }

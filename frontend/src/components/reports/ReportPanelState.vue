@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Button } from '@/components/ui/button'
-import { LoaderCircle } from '@lucide/vue'
+import { Inbox, LoaderCircle } from '@lucide/vue'
 import FeedbackAlert from '@/components/common/FeedbackAlert.vue'
 import type { PropType } from 'vue'
 
@@ -17,10 +17,13 @@ defineEmits<{ action: [] }>()
 </script>
 
 <template>
-  <div class="report-panel-state" :class="`report-panel-state--${type}`" :role="type === 'error' ? 'alert' : 'status'" aria-live="polite">
+  <div class="report-panel-state" :class="`report-panel-state--${type}`" :role="type === 'error' ? undefined : 'status'">
     <LoaderCircle class="size-4 animate-spin" v-if="type === 'loading'" />
     <FeedbackAlert v-if="type === 'error'" severity="error" :title="title">{{ message }}</FeedbackAlert>
-    <div class="text-sm text-muted-foreground" v-else-if="type === 'empty'">{{ title }} {{ message }}</div>
+    <template v-else-if="type === 'empty'">
+      <Inbox class="size-5 shrink-0" aria-hidden="true" />
+      <div><strong>{{ title }}</strong><p v-if="message">{{ message }}</p></div>
+    </template>
     <div v-else><strong>{{ title }}</strong><p v-if="message">{{ message }}</p></div>
     <Button size="sm" variant="outline" v-if="actionLabel" @click="$emit('action')">{{ actionLabel }}</Button>
   </div>

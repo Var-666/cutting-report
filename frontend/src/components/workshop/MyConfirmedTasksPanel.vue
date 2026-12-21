@@ -31,9 +31,9 @@ defineExpose({ refresh: () => load(undefined, { silent: true }) })
     <ReportPanelState v-else-if="result && !result.total" type="empty" title="所选日期暂无已确认任务" message="可以选择其他生产日期查询以往记录。" />
     <ul v-if="result?.items.length" class="my-confirmed-tasks__list">
       <li v-for="item in result.items" :key="item.task_id">
-        <strong>{{ item.program_no || '--' }}</strong>
-        <span>{{ item.project_code?.trim() || '--' }} · {{ item.segment_name?.trim() || '--' }}</span>
-        <span>{{ item.ship_no?.trim() || '--' }}</span>
+        <strong class="system-code" :title="item.program_no || undefined">{{ item.program_no || '--' }}</strong>
+        <span class="system-code">{{ item.project_code?.trim() || '--' }} · {{ item.segment_name?.trim() || '--' }}</span>
+        <span class="system-code">{{ item.ship_no?.trim() || '--' }}</span>
         <dl><div><dt>生产日期</dt><dd>{{ formatChineseDate(item.production_date) }}</dd></div><div><dt>确认时间</dt><dd>{{ formatChineseDateTime(item.confirmed_at) }}</dd></div></dl>
       </li>
     </ul>
@@ -51,8 +51,8 @@ defineExpose({ refresh: () => load(undefined, { silent: true }) })
 .my-confirmed-tasks__query :deep(.report-period-picker__trigger) { white-space:normal; height:auto; min-height:var(--control-height); }
 .my-confirmed-tasks__query :deep(.report-period-picker__value) { white-space:normal; overflow-wrap:anywhere; text-align:left; }
 .my-confirmed-tasks__count { display:flex; align-items:center; justify-content:space-between; gap:var(--space-3); margin-top:var(--space-4); color:var(--text-color-2); font-size:var(--font-auxiliary); }
-.my-confirmed-tasks__count strong { color:rgb(var(--primary-color)); font-size:var(--font-kpi-value); font-variant-numeric:tabular-nums; }
-.my-confirmed-tasks__count small { margin-left:var(--space-2); color:var(--text-color-3); font-size:var(--font-auxiliary); font-weight:400; }
+.my-confirmed-tasks__count strong { color:var(--foreground); font-size:var(--font-kpi-value); letter-spacing:-.025em; line-height:1.2; font-variant-numeric:tabular-nums; }
+.my-confirmed-tasks__count small { margin-left:var(--space-1); letter-spacing:normal; color:var(--text-color-3); font-size:var(--font-auxiliary); font-weight:400; }
 .my-confirmed-tasks__list { max-height:620px; overflow:auto; list-style:none; padding:0; margin:0; }
 .my-confirmed-tasks__list li { padding:var(--space-4); border-bottom:var(--border-width) solid var(--theme-border-color); }
 .my-confirmed-tasks__list li > strong { display:block; color:var(--text-color-1); font-size:var(--font-body); overflow-wrap:anywhere; }

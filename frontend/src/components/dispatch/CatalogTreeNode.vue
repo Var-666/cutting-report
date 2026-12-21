@@ -48,5 +48,5 @@ const hasChildren = () => Boolean(props.node.children?.length)
 .catalog-toggle,.catalog-toggle-spacer { width:24px; height:28px; flex:none; }
 .catalog-toggle { display:grid; place-items:center; padding:0; border:0; color:var(--text-color-2); background:transparent; cursor:pointer; }
 .catalog-label { min-width:0; overflow:hidden; padding:var(--gap-compact) var(--space-half); border:0; color:var(--text-color-1); background:transparent; text-align:left; text-overflow:ellipsis; white-space:nowrap; cursor:pointer; font-size:var(--font-control); }
-.catalog-node-row.selected .catalog-label { color:var(--text-color-1); font-weight:700; }
+.catalog-node-row.selected .catalog-label { color:var(--text-color-1); font-weight:500; }
 </style>

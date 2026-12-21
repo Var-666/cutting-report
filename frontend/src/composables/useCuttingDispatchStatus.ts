@@ -1,6 +1,5 @@
 import { reactive, ref, type Ref } from 'vue'
 import { getCuttingStatus, listCuttingMachines } from '../api/dispatch'
-import type { ReadOptions } from '../types/api'
 import type { CuttingMachine, CuttingStatus } from '../types/cutting'
 import { toError } from '../utils/errors'
 
@@ -27,7 +26,7 @@ export function useCuttingDispatchStatus({ pageActive, showNotice }: {
     return names[machineIp] || machines.value.find((machine) => machine.machine_ip === machineIp)?.server_name || '未命名机床'
   }
 
-  async function loadMachines({ signal }: ReadOptions = {}) {
+  async function loadMachines(signal: AbortSignal) {
     if (!systemStatus.value?.magic_box.configured) {
       machines.value = []
       dispatchForm.machineIp = ''
@@ -35,20 +34,19 @@ export function useCuttingDispatchStatus({ pageActive, showNotice }: {
     }
     try {
       const data = await listCuttingMachines({ signal })
-      if (signal?.aborted || !pageActive.value) return
+      if (signal.aborted || !pageActive.value) return
       machines.value = data.items
     } catch (caught) {
       const error = toError(caught)
-      if (signal?.aborted || !pageActive.value || error.name === 'AbortError') return
+      if (statusController?.signal !== signal || !pageActive.value) return
       machines.value = systemStatus.value.magic_box.machine_ips.map((machineIp) => ({
         machine_ip: machineIp,
         online: false,
         configured: true,
       }))
-      showNotice(`机床在线状态读取失败：${error.message}。仍可选择派发白名单中的机床。`, 'error')
+      showNotice(`机床在线状态读取失败：${signal.aborted ? '检查超时' : error.message}。仍可选择派发白名单中的机床。`, 'error')
     }
-    if (!dispatchForm.machineIp) dispatchForm.machineIp = machines.value[0]?.machine_ip ?? ''
-    else if (!machines.value.some(machine => machine.machine_ip === dispatchForm.machineIp)) dispatchForm.machineIp = ''
+    dispatchForm.machineIp = machines.value.length === 1 ? machines.value[0].machine_ip : ''
   }
 
   async function loadRuntimeStatus() {
@@ -64,9 +62,7 @@ export function useCuttingDispatchStatus({ pageActive, showNotice }: {
       const data = await getCuttingStatus('push', { signal: controller.signal, force: true })
       if (controller.signal.aborted || !isCurrent()) return
       systemStatus.value = data
-      window.clearTimeout(timer)
-      statusLoading.value = false
-      await loadMachines({ signal: controller.signal })
+      await loadMachines(controller.signal)
     } catch (caught) {
       const error = toError(caught)
       if (!isCurrent()) return

@@ -74,13 +74,13 @@ export function useCuttingDispatchBatch({ selectedFiles, clearSelectedFiles, dis
 
 
 
-  function openPushBatch() {
+  function openPushBatch(files = [...selectedFiles.value.values()]) {
     if (pushBatch.visible || pushBatch.saving || operatingId.value) return
-    if (!selectedFiles.value.size) {
+    if (!files.length) {
       showNotice('请先选择要推送的文件。', 'error')
       return
     }
-    pushBatch.items = [...selectedFiles.value.values()].map(createPushBatchItem)
+    pushBatch.items = files.map(createPushBatchItem)
     pushBatch.completed = 0
     pushBatch.total = pushBatch.items.length
     pushBatch.currentFilename = ''
@@ -93,16 +93,13 @@ export function useCuttingDispatchBatch({ selectedFiles, clearSelectedFiles, dis
 
   function closePushBatch() {
     if (!pushBatch.visible || pushBatch.saving) return
-    if (!pushBatch.resultsReady) dispatchForm.machineIp = originalMachine.value
+    dispatchForm.machineIp = originalMachine.value
     pushBatch.visible = false
   }
 
   function removePushBatchItem(item: PushBatchItem) {
     if (pushBatch.saving || pushBatch.resultsReady) return
     pushBatch.items = pushBatch.items.filter((candidate) => candidate.referenceKey !== item.referenceKey)
-    const next = new Map(selectedFiles.value)
-    next.delete(item.referenceKey)
-    selectedFiles.value = next
     pushBatch.total = pushBatch.items.length
     if (!pushBatch.items.length) closePushBatch()
   }
@@ -144,6 +141,11 @@ export function useCuttingDispatchBatch({ selectedFiles, clearSelectedFiles, dis
   }
 
 
+  function markSent(item: PushBatchItem) {
+    item.status = 'sent'
+    selectedFiles.value.delete(item.referenceKey)
+  }
+
   async function syncBatchItem(item: PushBatchItem, executionError = '') {
     const current = await getCuttingDispatch(item.dispatchId)
     const matching = matchesDispatchParameters(current, item, dispatchForm.machineIp)
@@ -153,7 +155,7 @@ export function useCuttingDispatchBatch({ selectedFiles, clearSelectedFiles, dis
     if (!matching) {
       item.error = '已有任务的文件版本、机床或加工参数不一致，请在派发记录中核对，不要直接继续'
     } else if (current.status === 'sent') {
-      item.status = 'sent'
+      markSent(item)
       item.error = ''
     } else if (!current.can_execute) {
       if (latestError || !item.error) {
@@ -176,7 +178,7 @@ export function useCuttingDispatchBatch({ selectedFiles, clearSelectedFiles, dis
     operatingId.value = item.dispatchId
     try {
       const completed = await executeCuttingDispatch(item.dispatchId, item.segmentName)
-      item.status = 'sent'
+      markSent(item)
       if (completed.local_file_cleanup?.error) item.error = completed.local_file_cleanup.error
     } catch (caught) {
       const error = toError(caught)
@@ -259,7 +261,6 @@ export function useCuttingDispatchBatch({ selectedFiles, clearSelectedFiles, dis
 
       pushBatch.resultsReady = true
       pushBatch.currentFilename = ''
-      clearSelectedFiles()
       await refreshBatchHistory()
     } catch (caught) {
       const error = toError(caught)

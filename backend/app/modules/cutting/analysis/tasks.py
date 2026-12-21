@@ -5,7 +5,7 @@ import statistics
 from decimal import Decimal
 
 from app.models.domain import EquipmentRecord, WorkshopRecord, to_primitive
-from app.modules.reports.closing_comparison import complete_sum
+from app.modules.reports.closing_comparison import complete_sum, partial_sum
 
 
 def project_distribution(records: list[WorkshopRecord] | list[EquipmentRecord]) -> list[dict]:
@@ -17,7 +17,7 @@ def project_distribution(records: list[WorkshopRecord] | list[EquipmentRecord]) 
         {
             "project_name": name,
             "task_count": len(rows),
-            "cut_length": to_primitive(complete_sum((row.cut_length for row in rows), Decimal(0))),
+            "cut_length": to_primitive(partial_sum((row.cut_length for row in rows), Decimal(0))),
             "work_time": to_primitive(complete_sum((row.work_time for row in rows), Decimal(0))),
         }
         for name, rows in sorted(buckets.items(), key=lambda item: (-len(item[1]), item[0]))

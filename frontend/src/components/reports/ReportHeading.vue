@@ -12,8 +12,7 @@ defineProps<{ kind: keyof typeof illustrations; lineName?: string }>()
     <img :src="illustrations[kind]" alt="" width="400" height="223"
       class="h-11 w-16 shrink-0 rounded-lg object-contain p-1 max-sm:hidden" />
     <h1 class="page-heading__title min-w-0">
-      <span v-if="lineName" class="mb-0.5 block text-xs font-medium"
-        :class="kind === 'welding' ? 'text-orange-800 dark:text-orange-300' : 'text-primary'">{{ lineName }}</span>
+      <span v-if="lineName" class="mb-0.5 block text-xs font-medium text-muted-foreground">{{ lineName }}</span>
       <slot />
     </h1>
   </div>

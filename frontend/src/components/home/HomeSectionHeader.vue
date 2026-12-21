@@ -14,7 +14,7 @@ defineProps({
 
 <template>
   <header class="flex items-center justify-between gap-3">
-    <h2 :id="headingId" class="m-0 min-w-0 flex items-center gap-2 text-[length:var(--font-section-title)] font-medium">
+    <h2 :id="headingId" class="m-0 min-w-0 flex items-center gap-2 text-[length:var(--font-section-title)] font-semibold">
       <AppIcon :name="icon" :size="18" tone="current" class="text-primary" /><span>{{ title }}</span>
     </h2>
     <RouterLink v-if="to" v-slot="{ href, navigate }" :to="to" custom>

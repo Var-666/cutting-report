@@ -1542,6 +1542,21 @@ export type ApiEnvelopeMagicBoxView = {
 };
 
 /**
+ * ApiEnvelope[ManualRunPreview]
+ */
+export type ApiEnvelopeManualRunPreview = {
+    /**
+     * Success
+     */
+    success: true;
+    data: ManualRunPreview;
+    /**
+     * Request Id
+     */
+    request_id: string;
+};
+
+/**
  * ApiEnvelope[MyConfirmedTasks]
  */
 export type ApiEnvelopeMyConfirmedTasks = {
@@ -1730,6 +1745,21 @@ export type ApiEnvelopeProfileCuttingReport = {
      */
     success: true;
     data: ProfileCuttingReport;
+    /**
+     * Request Id
+     */
+    request_id: string;
+};
+
+/**
+ * ApiEnvelope[ProjectIssue]
+ */
+export type ApiEnvelopeProjectIssue = {
+    /**
+     * Success
+     */
+    success: true;
+    data: ProjectIssue;
     /**
      * Request Id
      */
@@ -2192,6 +2222,24 @@ export type ApiEnvelopeListPdmProcessingStatusItem = {
      * Data
      */
     data: Array<PdmProcessingStatusItem>;
+    /**
+     * Request Id
+     */
+    request_id: string;
+};
+
+/**
+ * ApiEnvelope[list[ProjectIssue]]
+ */
+export type ApiEnvelopeListProjectIssue = {
+    /**
+     * Success
+     */
+    success: true;
+    /**
+     * Data
+     */
+    data: Array<ProjectIssue>;
     /**
      * Request Id
      */
@@ -5367,6 +5415,14 @@ export type LeadershipPeriodRecord = {
      * Remark
      */
     remark: string | null;
+    /**
+     * Missing Cut Length Count
+     */
+    missing_cut_length_count?: number;
+    /**
+     * Missing Groove Length Count
+     */
+    missing_groove_length_count?: number;
 };
 
 /**
@@ -5741,6 +5797,66 @@ export type MagicBoxView = {
      * Can Import
      */
     can_import: boolean;
+};
+
+/**
+ * ManualRunConfirmation
+ */
+export type ManualRunConfirmation = {
+    /**
+     * Revision
+     */
+    revision: string;
+};
+
+/**
+ * ManualRunPreview
+ */
+export type ManualRunPreview = {
+    /**
+     * Revision
+     */
+    revision: string;
+    /**
+     * Schedule Id
+     */
+    schedule_id: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Enabled
+     */
+    enabled: boolean;
+    /**
+     * Report Type
+     */
+    report_type: 'leadership' | 'workshop' | 'equipment';
+    /**
+     * Recipients
+     */
+    recipients: Array<string>;
+    /**
+     * Device Ids
+     */
+    device_ids: Array<string>;
+    /**
+     * Report Date
+     */
+    report_date: string;
+    /**
+     * Query Start
+     */
+    query_start: string | null;
+    /**
+     * Query End
+     */
+    query_end: string | null;
+    /**
+     * Timezone
+     */
+    timezone: string;
 };
 
 /**
@@ -6533,6 +6649,10 @@ export type ProfileActivity = {
      * Recovered Parts
      */
     recovered_parts: number;
+    /**
+     * Missing Length Count
+     */
+    missing_length_count?: number;
 };
 
 /**
@@ -6863,6 +6983,80 @@ export type ProjectDistribution = {
      * Work Time Seconds
      */
     work_time_seconds: number | null;
+};
+
+/**
+ * ProjectIssue
+ */
+export type ProjectIssue = {
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Notes
+     */
+    notes?: string;
+    /**
+     * Issue Id
+     */
+    issue_id: string;
+    /**
+     * Author Id
+     */
+    author_id: string;
+    /**
+     * Author Name
+     */
+    author_name: string;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Completed At
+     */
+    completed_at: string | null;
+    /**
+     * Revision
+     */
+    revision: number;
+};
+
+/**
+ * ProjectIssueDraft
+ */
+export type ProjectIssueDraft = {
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Notes
+     */
+    notes?: string;
+};
+
+/**
+ * ProjectIssueUpdate
+ */
+export type ProjectIssueUpdate = {
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Notes
+     */
+    notes?: string;
+    /**
+     * Completed
+     */
+    completed: boolean;
+    /**
+     * Revision
+     */
+    revision: number;
 };
 
 /**
@@ -10543,6 +10737,121 @@ export type WorkshopResultWritable = {
     current_user?: WorkshopUser | null;
 };
 
+export type ListIssuesApiV1ProjectIssuesGetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/project-issues';
+};
+
+export type ListIssuesApiV1ProjectIssuesGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ListIssuesApiV1ProjectIssuesGetError = ListIssuesApiV1ProjectIssuesGetErrors[keyof ListIssuesApiV1ProjectIssuesGetErrors];
+
+export type ListIssuesApiV1ProjectIssuesGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: ApiEnvelopeListProjectIssue;
+};
+
+export type ListIssuesApiV1ProjectIssuesGetResponse = ListIssuesApiV1ProjectIssuesGetResponses[keyof ListIssuesApiV1ProjectIssuesGetResponses];
+
+export type CreateIssueApiV1ProjectIssuesPostData = {
+    body: ProjectIssueDraft;
+    path?: never;
+    query?: never;
+    url: '/api/v1/project-issues';
+};
+
+export type CreateIssueApiV1ProjectIssuesPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type CreateIssueApiV1ProjectIssuesPostError = CreateIssueApiV1ProjectIssuesPostErrors[keyof CreateIssueApiV1ProjectIssuesPostErrors];
+
+export type CreateIssueApiV1ProjectIssuesPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: ApiEnvelopeProjectIssue;
+};
+
+export type CreateIssueApiV1ProjectIssuesPostResponse = CreateIssueApiV1ProjectIssuesPostResponses[keyof CreateIssueApiV1ProjectIssuesPostResponses];
+
+export type DeleteIssueApiV1ProjectIssuesIssueIdDeleteData = {
+    body?: never;
+    path: {
+        /**
+         * Issue Id
+         */
+        issue_id: string;
+    };
+    query: {
+        /**
+         * Revision
+         */
+        revision: number;
+    };
+    url: '/api/v1/project-issues/{issue_id}';
+};
+
+export type DeleteIssueApiV1ProjectIssuesIssueIdDeleteErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type DeleteIssueApiV1ProjectIssuesIssueIdDeleteError = DeleteIssueApiV1ProjectIssuesIssueIdDeleteErrors[keyof DeleteIssueApiV1ProjectIssuesIssueIdDeleteErrors];
+
+export type DeleteIssueApiV1ProjectIssuesIssueIdDeleteResponses = {
+    /**
+     * Successful Response
+     */
+    200: ApiEnvelopeBool;
+};
+
+export type DeleteIssueApiV1ProjectIssuesIssueIdDeleteResponse = DeleteIssueApiV1ProjectIssuesIssueIdDeleteResponses[keyof DeleteIssueApiV1ProjectIssuesIssueIdDeleteResponses];
+
+export type UpdateIssueApiV1ProjectIssuesIssueIdPutData = {
+    body: ProjectIssueUpdate;
+    path: {
+        /**
+         * Issue Id
+         */
+        issue_id: string;
+    };
+    query?: never;
+    url: '/api/v1/project-issues/{issue_id}';
+};
+
+export type UpdateIssueApiV1ProjectIssuesIssueIdPutErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type UpdateIssueApiV1ProjectIssuesIssueIdPutError = UpdateIssueApiV1ProjectIssuesIssueIdPutErrors[keyof UpdateIssueApiV1ProjectIssuesIssueIdPutErrors];
+
+export type UpdateIssueApiV1ProjectIssuesIssueIdPutResponses = {
+    /**
+     * Successful Response
+     */
+    200: ApiEnvelopeProjectIssue;
+};
+
+export type UpdateIssueApiV1ProjectIssuesIssueIdPutResponse = UpdateIssueApiV1ProjectIssuesIssueIdPutResponses[keyof UpdateIssueApiV1ProjectIssuesIssueIdPutResponses];
+
 export type AuthStatusApiV1AuthStatusGetData = {
     body?: never;
     path?: never;
@@ -12890,8 +13199,41 @@ export type UpdateScheduleApiV1AutomationSchedulesScheduleIdPutResponses = {
 
 export type UpdateScheduleApiV1AutomationSchedulesScheduleIdPutResponse = UpdateScheduleApiV1AutomationSchedulesScheduleIdPutResponses[keyof UpdateScheduleApiV1AutomationSchedulesScheduleIdPutResponses];
 
-export type RunScheduleApiV1AutomationSchedulesScheduleIdRunPostData = {
+export type PreviewScheduleApiV1AutomationSchedulesScheduleIdRunPreviewGetData = {
     body?: never;
+    path: {
+        /**
+         * Schedule Id
+         */
+        schedule_id: string;
+    };
+    query?: never;
+    url: '/api/v1/automation/schedules/{schedule_id}/run-preview';
+};
+
+export type PreviewScheduleApiV1AutomationSchedulesScheduleIdRunPreviewGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type PreviewScheduleApiV1AutomationSchedulesScheduleIdRunPreviewGetError = PreviewScheduleApiV1AutomationSchedulesScheduleIdRunPreviewGetErrors[keyof PreviewScheduleApiV1AutomationSchedulesScheduleIdRunPreviewGetErrors];
+
+export type PreviewScheduleApiV1AutomationSchedulesScheduleIdRunPreviewGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: ApiEnvelopeManualRunPreview;
+};
+
+export type PreviewScheduleApiV1AutomationSchedulesScheduleIdRunPreviewGetResponse = PreviewScheduleApiV1AutomationSchedulesScheduleIdRunPreviewGetResponses[keyof PreviewScheduleApiV1AutomationSchedulesScheduleIdRunPreviewGetResponses];
+
+export type RunScheduleApiV1AutomationSchedulesScheduleIdRunPostData = {
+    /**
+     * Confirmation
+     */
+    body?: ManualRunConfirmation | null;
     path: {
         /**
          * Schedule Id

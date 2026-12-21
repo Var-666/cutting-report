@@ -117,6 +117,8 @@ class LeadershipPeriodRecord:
     groove_length_m: Decimal | None
     work_time_seconds: int | None
     remark: str | None = None
+    missing_cut_length_count: int = 0
+    missing_groove_length_count: int = 0
 
 
 @dataclass(slots=True)

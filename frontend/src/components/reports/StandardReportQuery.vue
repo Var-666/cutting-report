@@ -103,10 +103,10 @@ async function applyPeriod() {
 
 <style scoped>
 .standard-report-query-shell {
-  --font-control: 13px;
+  --font-control: var(--font-body);
   --query-submit-width: 104px;
   --query-export-width: 132px;
-  --query-label-height: 16px;
+  --query-label-height: 18px;
   min-width:0; container-type:inline-size;
 }
 .standard-report-query {
@@ -133,9 +133,9 @@ async function applyPeriod() {
 .standard-report-query :deep(.report-period-picker__trigger:is(:hover,:focus-visible,[data-state="open"])) {
   border-color:var(--ring); background:var(--card);
 }
-.standard-report-query__submit { grid-area:query; width:100%; height:var(--control-height); min-height:var(--control-height); align-self:start; margin-top:var(--space-6); padding:0 var(--space-3); border-radius:var(--control-radius); font-size:var(--font-control); }
+.standard-report-query__submit { grid-area:query; width:100%; height:var(--control-height); min-height:var(--control-height); align-self:start; margin-top:calc(var(--query-label-height) + var(--space-2)); padding:0 var(--space-3); border-radius:var(--control-radius); font-size:var(--font-control); }
 .standard-report-query__submit[aria-disabled="true"] { opacity:.5; cursor:not-allowed; }
-.standard-report-query__export { grid-area:export; align-self:start; margin-top:var(--space-6); }
+.standard-report-query__export { grid-area:export; align-self:start; margin-top:calc(var(--query-label-height) + var(--space-2)); }
 /* Reserve 358px for the longest preset, including fractional glyph widths. */
 .standard-report-query--filters { grid-template-columns:minmax(0,max-content) 224px var(--query-submit-width) var(--query-export-width); }
 .standard-report-query--filters .standard-report-query__filters { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-2); }
@@ -152,7 +152,7 @@ async function applyPeriod() {
     grid-template-columns:minmax(0,1fr) var(--query-submit-width) var(--query-export-width);
     grid-template-areas:"period period period" "filters query export";
   }
-  .standard-report-query--filters :is(.standard-report-query__submit,.standard-report-query__export) { margin-top:var(--space-6); }
+  .standard-report-query--filters :is(.standard-report-query__submit,.standard-report-query__export) { margin-top:calc(var(--query-label-height) + var(--space-2)); }
 }
 @container (max-width:440px) {
   .standard-report-query :deep(.report-period-picker) { grid-template-rows:var(--query-label-height) auto; }

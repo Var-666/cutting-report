@@ -13,8 +13,8 @@ const labels = { healthy: '端口可达', suspect: '异常待确认', down: '连
 const rows = computed(() => props.items.map(item => ({ ...item, state: !item.enabled ? 'paused' as const
   : props.unavailable || item.last_checked_at === null || props.now - item.last_checked_at > 180 ? 'unknown' as const : item.state })))
 const columns = [
-  { key: 'c0', title: '名称', align: 'left' }, { key: 'c1', title: 'IP 地址', align: 'left' },
-  { key: 'c2', title: '端口', align: 'left' }, { key: 'c3', title: '状态', align: 'center' },
+  { key: 'c0', title: '名称', align: 'left' }, { key: 'c1', title: 'IP 地址', className: 'code-column', align: 'left' },
+  { key: 'c2', className: 'code-column', title: '端口', align: 'right' }, { key: 'c3', title: '状态', align: 'center' },
   { key: 'c4', title: '最近检测', align: 'left' }, { key: 'c5', title: '故障开始', align: 'left' },
   { key: 'c6', title: '持续时长', align: 'right' }, { key: 'c7', title: '最近失败原因', align: 'left' },
   { key: 'c8', title: '操作', align: 'center', width: 200, fixed: 'right' },

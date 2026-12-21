@@ -13,6 +13,10 @@ from app.modules.automation.delivery_repository import DeliveryRepository
 from app.modules.automation.run_state import read_run, update_run
 
 
+class RunPreviewChanged(Exception):
+    """The reviewed schedule or reporting interval is no longer current."""
+
+
 class AutomationRepository(PostgresRepository):
     def __init__(
         self,
@@ -159,6 +163,7 @@ class AutomationRepository(PostgresRepository):
         next_run_at: str | None = None,
         query_start: str | None = None,
         query_end: str | None = None,
+        require_unchanged: bool = False,
     ) -> dict | None:
         run_id = f"run_{uuid4().hex[:18]}"
         try:
@@ -169,11 +174,13 @@ class AutomationRepository(PostgresRepository):
                 ).fetchone()
                 if current is None or (trigger_type == "scheduled" and not current["enabled"]):
                     return None
+                snapshot = self._decode_schedule(current)
+                if require_unchanged and snapshot != schedule:
+                    raise RunPreviewChanged
                 if (current["device_id"], current["report_period"], current["query_window"]) != (
                     schedule["device_id"], schedule["report_period"], schedule.get("query_window")
                 ):
                     return None
-                snapshot = self._decode_schedule(current)
                 query_window = snapshot.get("query_window") or {}
                 report_type = (PRODUCTION_LAYOUT_RUN if query_window.get("layout") == "production"
                                else snapshot["report_type"])

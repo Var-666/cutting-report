@@ -53,7 +53,7 @@ def install_history(database, env, version):
         conn.execute("INSERT INTO llm_usage_totals(id) VALUES (1)")
 
 
-@pytest.mark.parametrize("version", [16, 17, 18, 19])
+@pytest.mark.parametrize("version", [16, 17, 18, 19, 20])
 def test_upgrade_preserves_history_and_grants_runtime_access(target, version):
     database, env = target
     install_history(database, env, version)
@@ -61,15 +61,16 @@ def test_upgrade_preserves_history_and_grants_runtime_access(target, version):
     assert previous[-1]["version"] == VERSIONS[version - 1]
     upgraded = command(env, *UPGRADE)
     assert upgraded[:version] == previous
-    assert upgraded[-1]["version"] == "020_pdm_project_preferences"
+    assert upgraded[-1]["version"] == "021_project_issues"
     assert command(env, *UPGRADE) == upgraded
     with database.connect() as conn:
         assert conn.execute("SELECT id FROM llm_usage_totals").fetchone()["id"] == 1
-        for permission in ("SELECT", "INSERT", "UPDATE", "DELETE"):
-            assert conn.execute(
-                "SELECT has_table_privilege('cutting_app', 'app_state.pdm_project_preferences', %s) AS allowed",
-                (permission,),
-            ).fetchone()["allowed"]
+        for table in ("app_state.pdm_project_preferences", "app_state.project_issues"):
+            for permission in ("SELECT", "INSERT", "UPDATE", "DELETE"):
+                assert conn.execute(
+                    "SELECT has_table_privilege('cutting_app', %s, %s) AS allowed",
+                    (table, permission),
+                ).fetchone()["allowed"]
 
 
 def test_failed_runtime_grant_keeps_previous_schema(target, tmp_path):

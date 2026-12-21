@@ -30,9 +30,11 @@ WHERE t.[STATUS] = 2
 SELECT
     production_date AS period_start,
     COUNT_BIG(*) AS task_count,
-    CASE WHEN COUNT_BIG(cut_length_mm) = COUNT_BIG(*) THEN SUM(cut_length_mm) / CONVERT(decimal(38, 3), 1000) END AS cut_length_m,
-    CASE WHEN COUNT_BIG(groove_length_mm) = COUNT_BIG(*) THEN SUM(groove_length_mm) / CONVERT(decimal(38, 3), 1000) END AS groove_length_m,
+    SUM(cut_length_mm) / CONVERT(decimal(38, 3), 1000) AS cut_length_m,
+    SUM(groove_length_mm) / CONVERT(decimal(38, 3), 1000) AS groove_length_m,
     CASE WHEN COUNT_BIG(work_time_seconds) = COUNT_BIG(*) THEN SUM(work_time_seconds) END AS work_time_seconds,
+    SUM(CASE WHEN cut_length_mm IS NULL THEN 1 ELSE 0 END) AS missing_cut_length_count,
+    SUM(CASE WHEN groove_length_mm IS NULL THEN 1 ELSE 0 END) AS missing_groove_length_count,
     SUM(has_remark) AS remark_count
 FROM #filtered_tasks
 GROUP BY production_date
@@ -42,7 +44,7 @@ SELECT
     DATEFROMPARTS(YEAR(production_date), MONTH(production_date), 1) AS period_start,
     project_name,
     COUNT_BIG(*) AS task_count,
-    CASE WHEN COUNT_BIG(cut_length_mm) = COUNT_BIG(*) THEN SUM(cut_length_mm) / CONVERT(decimal(38, 3), 1000) END AS cut_length_m,
+    SUM(cut_length_mm) / CONVERT(decimal(38, 3), 1000) AS cut_length_m,
     CASE WHEN COUNT_BIG(work_time_seconds) = COUNT_BIG(*) THEN SUM(work_time_seconds) END AS work_time_seconds
 FROM #filtered_tasks
 GROUP BY

@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
-import { afterEach, test } from 'vitest'
+import { afterEach, test, vi } from 'vitest'
+import { useCuttingDispatchStatus } from '@/composables/useCuttingDispatchStatus'
 import { ref } from 'vue'
 import type { CuttingFile, CuttingStatus } from '@/types/cutting'
 import type { DispatchBatchCreateRequest } from '@/api/generated/types.gen'
 import { useCuttingDispatchBatch } from '@/composables/useCuttingDispatchBatch'
+import { cuttingFileKey } from '@/utils/cuttingDispatchBatch'
 import { reportCache } from '@/api/reportCache'
 
 function cuttingFile(id: string, name: string): CuttingFile {
@@ -42,7 +44,10 @@ type BatchEndpoints = {
 function batchWorkflow(api: BatchEndpoints = {}) {
   const calls = { create: [] as DispatchBatchCreateRequest[], execute: [] as string[] }
   const inputs = {
-    selectedFiles: ref(new Map([['one', selectableFile('one')], ['two', selectableFile('two')]])),
+    selectedFiles: ref(new Map(['one', 'two'].map(id => {
+      const file = selectableFile(id)
+      return [cuttingFileKey(file), file]
+    }))),
     dispatchForm: { machineIp: '192.0.2.10' }, systemStatus: ref<CuttingStatus | null>(dispatchReady), operatingId: ref(''),
     clearSelectedFiles: () => { inputs.selectedFiles.value = new Map() },
     loadHistory: async () => {  }, refreshVisibleFileStatuses: async () => {  },
@@ -149,4 +154,80 @@ test('batch results keep the actual error when status has no stored failure deta
   assert.equal(item.retryable, true)
   await batch.checkBatchItem(item)
   assert.equal(item.error, detail)
+})
+
+test('单项派发和临时移除都不覆盖原勾选，只剔除已成功的文件', async () => {
+  const batch = batchWorkflow()
+  const ids = () => [...batch.inputs.selectedFiles.value.values()].map(file => file.document_id)
+  batch.removePushBatchItem(batch.pushBatch.items[0])
+  batch.closePushBatch()
+  assert.deepEqual(ids(), ['one', 'two'])
+  batch.openPushBatch([selectableFile('three')])
+  batch.closePushBatch()
+  assert.deepEqual(ids(), ['one', 'two'])
+  batch.openPushBatch([selectableFile('two')])
+  await batch.submitPushBatch()
+  assert.deepEqual(batch.calls.create[0].items.map(item => item.document_id), ['two'])
+  assert.deepEqual(ids(), ['one'])
+})
+
+test('部分失败保留未成功文件的勾选与错误原因', async () => {
+  const batch = batchWorkflow({
+    executeCuttingDispatch: async id => { if (id === 'd2') throw new Error('未收到结果') },
+    getCuttingDispatch: async () => ({
+      document_id: 'two', version_id: 'v1', relative_path: 'files/two.gen',
+      machine_ip: '192.0.2.10', material: 'A0', thickness: 8, quantity: 1, status: 'ready', can_execute: true,
+    }),
+  })
+  await batch.submitPushBatch()
+  assert.deepEqual([...batch.inputs.selectedFiles.value.values()].map(file => file.document_id), ['two'])
+  assert.equal(batch.pushBatch.items[1].retryable, true)
+  assert.equal(batch.pushBatch.items[1].error, '未收到结果')
+})
+
+test('机床白名单仅一台时才预选，多台时即使状态请求失败也不默认选第一台', async ({ onTestFinished }) => {
+  vi.stubGlobal('window', globalThis)
+  onTestFinished(() => { vi.unstubAllGlobals() })
+  const notice = vi.fn()
+  const state = useCuttingDispatchStatus({ pageActive: ref(true), showNotice: notice })
+  let ips = ['192.0.2.11']
+  let offline = false
+  globalThis.fetch = async input => {
+    if (String(input).includes('/cutting/status')) return Response.json({ success: true, data: dispatchReady })
+    if (offline) throw new Error('读取失败')
+    return Response.json({ success: true, data: { items: ips.map(machine_ip => ({ machine_ip, online: true })) } })
+  }
+  await state.loadRuntimeStatus()
+  assert.equal(state.dispatchForm.machineIp, '192.0.2.11')
+  ips = ['192.0.2.10', '192.0.2.11']
+  await state.loadRuntimeStatus()
+  assert.equal(state.dispatchForm.machineIp, '')
+  ips.reverse()
+  await state.loadRuntimeStatus()
+  assert.equal(state.dispatchForm.machineIp, '')
+  offline = true
+  await state.loadRuntimeStatus()
+  assert.equal(state.dispatchForm.machineIp, '')
+  assert.equal(state.machines.value.length, 2)
+  assert.equal(notice.mock.calls.length, 1)
+})
+
+test('机床在线查询超时后解除等待并保留白名单，不能沿用旧目标', async ({ onTestFinished }) => {
+  vi.useFakeTimers()
+  vi.stubGlobal('window', globalThis)
+  onTestFinished(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
+  const state = useCuttingDispatchStatus({ pageActive: ref(true), showNotice: vi.fn() })
+  state.dispatchForm.machineIp = '192.0.2.99'
+  globalThis.fetch = async (input, init) => {
+    if (String(input).includes('/cutting/machines')) return new Promise<Response>((_, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(new DOMException('Timeout', 'AbortError')))
+    })
+    return Response.json({ success: true, data: dispatchReady })
+  }
+  const pending = state.loadRuntimeStatus()
+  await vi.advanceTimersByTimeAsync(30000)
+  await pending
+  assert.equal(state.statusLoading.value, false)
+  assert.deepEqual(state.machines.value.map(m => m.machine_ip), dispatchReady.magic_box.machine_ips)
+  assert.equal(state.dispatchForm.machineIp, '')
 })

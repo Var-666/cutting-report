@@ -45,11 +45,12 @@ const cards = computed(() => pdmDocumentKinds.map(kind => {
 .pdm-completion-cards .pdm-completion-cards__choice.is-active{border-color:var(--ring);background:color-mix(in srgb,var(--ring) 6%,var(--card))}
 .pdm-completion-cards__choice:focus-visible{outline:var(--focus-ring-width) solid rgb(var(--primary-color));outline-offset:var(--focus-offset-wide)}
 .pdm-completion-cards__rates{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-4);margin:0}
-.pdm-completion-cards__rate dt{margin-bottom:var(--space-2);color:var(--text-color-2);font-size:var(--font-auxiliary)}
-.pdm-completion-cards__rate dd{margin:0;color:rgb(var(--info-color));font-size:var(--font-kpi-value);font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
-.pdm-completion-cards__rate--success dd{color:rgb(var(--success-color))}
-.pdm-completion-cards__rate--warning dd{color:rgb(var(--warning-color))}
-.pdm-completion-cards__rate small{margin-left:var(--space-1);font-size:var(--font-auxiliary);font-weight:400}
+.pdm-completion-cards__rate dt{margin-bottom:var(--space-2);color:var(--muted-foreground);font-size:var(--font-auxiliary)}
+.pdm-completion-cards__rate dd{margin:0;color:var(--foreground);font-size:var(--font-kpi-value);letter-spacing:-.025em;line-height:1.2;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pdm-completion-cards__rate dt::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:rgb(var(--info-color));margin-right:var(--space-1);vertical-align:middle}
+.pdm-completion-cards__rate--success dt::before{background:rgb(var(--success-color))}
+.pdm-completion-cards__rate--warning dt::before{background:rgb(var(--warning-color))}
+.pdm-completion-cards__rate small{color:var(--muted-foreground);letter-spacing:0;margin-left:var(--space-1);font-size:var(--font-auxiliary);font-weight:400}
 .pdm-completion-cards__missing{color:var(--text-color-3)}
 @media(max-width:560px){.pdm-completion-cards :deep(.home-kpi--report){padding:var(--space-4)}.pdm-completion-cards__rates{gap:var(--space-2)}}
 </style>

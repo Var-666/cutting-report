@@ -57,6 +57,8 @@ class LeadershipPeriodRecord(BaseModel):
     groove_length_m: float | None
     work_time_seconds: int | None
     remark: str | None
+    missing_cut_length_count: int = 0
+    missing_groove_length_count: int = 0
 
 
 class LeadershipChanges(BaseModel):

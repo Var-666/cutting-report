@@ -1,0 +1,105 @@
+/* Shared shadcn slots also cover controls teleported outside the layout. */
+:is([data-slot="dialog-title"], [data-slot="sheet-title"], [data-slot="card-title"]) {
+  color: var(--foreground);
+  font-size: var(--font-section-title);
+  font-weight: 600;
+  line-height: 24px;
+  letter-spacing: -.01em;
+}
+:is([data-slot="dialog-description"], [data-slot="sheet-description"], [data-slot="alert-description"],
+    [data-slot="textarea"], .batch-confirmation-intro, .report-data-note) {
+  line-height: 1.6;
+}
+:is([data-slot="button"], [data-slot="input"], [data-slot="select-trigger"], [data-slot="pagination-item"]) {
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+:is(input, textarea)::placeholder, [data-slot="select-trigger"][data-placeholder] {
+  color: color-mix(in srgb, var(--muted-foreground) 70%, transparent);
+}
+[data-slot="badge"], [data-slot="pagination"] {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: normal;
+  white-space: nowrap;
+}
+[data-slot="badge"] { font-size: var(--font-auxiliary); line-height: 16px; font-weight: 500; }
+.admin-shell [data-sidebar="menu-sub-button"] { font-size: var(--font-body); line-height: 22px; }
+.admin-shell :is([data-sidebar="menu-button"], [data-sidebar="menu-sub-button"])[data-active="true"] { font-weight: 500; }
+.page-heading__title > span, h2 small, h3 small { letter-spacing: normal; }
+label[for], :where(label, .field) > span:first-child:not([data-slot], .sr-only) {
+  color: var(--muted-foreground);
+  font-size: var(--font-auxiliary);
+  font-weight: 500;
+  line-height: 18px;
+  letter-spacing: normal;
+}
+body:has(.system-code [data-slot="select-trigger"][data-state="open"]) [data-slot="select-item"],
+.system-code, .system-code [data-slot="select-value"], td.code-column, td.code-column :is(button, input),
+.confirmation-dialog-task strong {
+  font-family: var(--font-mono);
+  font-size: var(--font-auxiliary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Keep the reason readable. A small marker carries the status colour. */
+body [role="alert"]:not([data-slot="alert"], [data-sonner-toast]) {
+  color: var(--foreground);
+  font-size: var(--font-auxiliary);
+  line-height: 1.6;
+}
+body [role="alert"]:not([data-slot="alert"], [data-sonner-toast], :has(> svg))::before,
+.account-notice::before, .inline-result.success::before, .monthly-note::before, .report-data-note::before {
+  content: "";
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  margin-right: var(--space-1);
+  border-radius: 50%;
+  vertical-align: middle;
+  background: rgb(var(--error-color));
+}
+.account-notice::before, .inline-result.success::before { background: rgb(var(--success-color)); }
+.monthly-note::before, .report-data-note::before { background: rgb(var(--warning-color)); }
+
+/* Size the portal, so the inside table never pushes the footer outside the dialog. */
+[data-slot="dialog-content"]:has(.batch-confirmation-dialog) { width: min(820px, var(--overlay-width-limit)); }
+
+/* The worker route shares tables and renders its dialogs and date pickers in body. */
+body:has(.worker-shell) {
+  --font-body: 16px;
+  --font-section-title: 18px;
+  --font-auxiliary: 14px;
+  --font-table-head: 16px;
+  --report-table-head-ink: var(--foreground);
+  --table-heading-weight: 600;
+  --table-heading-line: 22px;
+  --font-control: 16px;
+  --table-row-height: 56px;
+  --control-height: 44px;
+  --inline-action-size: 44px;
+  font-size: var(--font-body);
+  color: var(--foreground);
+}
+body:has(.worker-shell) :is([data-slot="table"], td.code-column, .system-code, .batch-confirmation-intro, .confirmation-dialog-task strong,
+    [data-slot="select-value"], [data-slot="dialog-description"], .workshop-batch-actions > span,
+    .workshop-report-state strong, .app-report-pagination > span) {
+  font-size: var(--font-body);
+  line-height: 24px;
+}
+body:has(.worker-shell) :is(button, [data-slot="select-trigger"], [data-slot="select-item"],
+    [data-slot="input"], [data-slot="textarea"], [data-slot="pagination-item"]):not([data-slot="checkbox"]) {
+  min-height: 44px;
+  font-size: var(--font-body);
+  line-height: 24px;
+}
+body:has(.worker-shell) :is([data-size^="icon"], [data-slot="dialog-close"], [data-slot="pagination"] button,
+    [data-slot="calendar-header"] button, [data-slot="range-calendar-header"] button, [data-slot="calendar-cell-trigger"], [data-slot="range-calendar-trigger"]) {
+  min-width: 44px;
+}
+.worker-shell [data-slot="checkbox"] { width: 24px; height: 24px; position: relative; }
+.worker-shell [data-slot="checkbox"]::after { content: ""; position: absolute; inset: -11px; }
+body:has(.worker-shell) :is([data-slot="calendar-header"], [data-slot="range-calendar-header"], [data-slot="native-select"]) { min-height: 44px; }
+body:has(.worker-shell) [data-slot="range-calendar-head-cell"] { width: 44px; }
+.worker-shell .my-confirmed-tasks__list .system-code { display: block; overflow: hidden; text-overflow: ellipsis; }

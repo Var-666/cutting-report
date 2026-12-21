@@ -80,21 +80,21 @@ onDeactivated(stopResizeListening)
 onBeforeUnmount(() => { stopResizeListening(); disposeCharts() })
 
 const taskTableColumns = [
-  { key: 'c0', title: "序号", width: 56, align: 'center', fixed: 'left' },
-  { key: 'c1', title: "工程号", width: 76, align: 'left' },
+  { key: 'c0', title: "序号", width: 56, align: 'right', fixed: 'left' },
+  { key: 'c1', className: 'code-column', title: "工程号", width: 76, align: 'left' },
   { key: 'c2', title: "船名", width: 160, align: 'left' },
-  { key: 'c3', title: "分段名", width: 76, align: 'left' },
+  { key: 'c3', className: 'code-column', title: "分段名", width: 76, align: 'left' },
   { key: 'c4', title: "任务开始", width: 184, align: 'left' },
-  { key: 'c5', title: "切割时长", width: 96, align: 'center' },
+  { key: 'c5', title: "切割时长", width: 96, align: 'right' },
   { key: 'c6', title: "电耗", width: 80, align: 'right' },
   { key: 'c7', title: "气耗", width: 80, align: 'right' }
 ] as const
 
 const summaryTableColumns = [
-  { key: 'c0', title: "序号", width: 56, align: 'center', fixed: 'left' },
+  { key: 'c0', title: "序号", width: 56, align: 'right', fixed: 'left' },
   { key: 'c1', title: '', width: 112, align: 'left' },
   { key: 'c2', title: "任务数", width: 84, align: 'right' },
-  { key: 'c3', title: "切割时长", width: 112, align: 'center' },
+  { key: 'c3', title: "切割时长", width: 112, align: 'right' },
   { key: 'c4', title: "电耗", width: 104, align: 'right' },
   { key: 'c5', title: "气耗", width: 104, align: 'right' }
 ] as const
@@ -174,6 +174,8 @@ const summaryTableColumns = [
     >
     <template #table>
         <AppReportTable flex-height :columns="taskTableColumns" :items="taskRows" :row-key="row => row.task_id" :paginate="false" aria-label="任务能耗明细表" summary>
+        <template #header-c6>电耗（{{ units.electricity }}）</template>
+        <template #header-c7>气耗（{{ units.gas }}）</template>
         <template #c0="{ row, index: rowIndex }">{{ rowIndex + 1 }}</template>
         <template #c1="{ row }">{{ row.project_code?.trim() || '--' }}</template>
         <template #c2="{ row }">{{ row.ship_no?.trim() || '--' }}</template>
@@ -213,6 +215,8 @@ const summaryTableColumns = [
     >
     <template #table><AppReportTable flex-height :columns="summaryTableColumns" :items="summaryRows" :row-key="row => row.report_date" :paginate="false" :aria-label="summaryTableLabel" summary>
         <template #header-c1>{{ summaryDateHeading }}</template>
+        <template #header-c4>电耗（{{ units.electricity }}）</template>
+        <template #header-c5>气耗（{{ units.gas }}）</template>
         <template #c0="{ row, index: rowIndex }">{{ rowIndex + 1 }}</template>
         <template #c1="{ row }">{{ summaryPeriod(row.report_date) }}</template>
         <template #c2="{ row }">{{ row.task_count }}</template>

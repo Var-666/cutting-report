@@ -92,6 +92,8 @@ const {
   refresh: () => load(result.value.page, { silent: true, ensureReport: false, useAppliedFilters: !isWorker.value }),
 })
 
+const otherPageCount = computed(() => Math.max(0, selectedTaskCount.value
+  - result.value.items.filter(row => selectedTasks.value.has(row.task_id)).length))
 const workshopSaving = computed(() => correction.saving || batchConfirmation.saving)
 const canDiscardCorrection = useUnsavedChanges(correctionDirty, '离开将丢弃尚未提交的任务更正。', workshopSaving)
 const unregisterSwitchGuard = registerDeviceSwitchGuard(route.name, async () => {
@@ -168,25 +170,25 @@ useReportLifecycle(pageActive, () => {
 
 const taskTableColumns = computed(() => [
   ...(isWorker.value ? [{ key: 'c0', title: '', width: 48, align: 'center' as const, fixed: 'left' as const }] : []),
-  { key: 'c1', title: "序号", width: 56, align: 'center' },
-  { key: 'c2', title: "工程号", width: 76, align: 'left' },
+  { key: 'c1', title: "序号", width: 56, align: 'right' },
+  { key: 'c2', className: 'code-column', title: "工程号", width: 76, align: 'left' },
   { key: 'c3', title: "船名", width: 160, align: 'left' },
-  { key: 'c4', title: "分段名", width: 76, align: 'left' },
-  { key: 'c5', title: "程序号", width: 160, align: 'left' },
-  { key: 'c6', title: "切割长度", width: 104, align: 'right' },
-  { key: 'c7', title: "坡口长度", width: 104, align: 'right' },
-  { key: 'c8', title: "切割时长", width: 104, align: 'center' },
+  { key: 'c4', className: 'code-column', title: "分段名", width: 76, align: 'left' },
+  { key: 'c5', className: 'code-column', title: "程序号", width: 160, align: 'left' },
+  { key: 'c6', title: "切割长度（米）", width: 104, align: 'right' },
+  { key: 'c7', title: "坡口长度（米）", width: 104, align: 'right' },
+  { key: 'c8', title: "切割时长", width: 104, align: 'right' },
   { key: 'c9', title: "时间", width: 184, align: 'left' },
   { key: 'c10', title: "确认状态", width: result.value.items.some(row => row.confirmed_by) ? 400 : 116, align: 'center', fixed: 'right' },
 ] as const)
 
 const workerTableColumns = [
-  { key: 'c0', title: "序号", width: 56, align: 'center', fixed: 'left' },
-  { key: 'c1', title: "工号", width: 90, align: 'left' },
+  { key: 'c0', title: "序号", width: 56, align: 'right', fixed: 'left' },
+  { key: 'c1', className: 'code-column', title: "工号", width: 90, align: 'left' },
   { key: 'c2', title: "姓名", width: 96, align: 'left' },
   { key: 'c3', title: "已确认任务", width: 104, align: 'right' },
-  { key: 'c4', title: "切割长度", width: 112, align: 'right' },
-  { key: 'c5', title: "切割时长", width: 104, align: 'center' },
+  { key: 'c4', title: "切割长度（米）", width: 112, align: 'right' },
+  { key: 'c5', title: "切割时长", width: 104, align: 'right' },
   { key: 'c6', title: "工时占比", width: 96, align: 'right' },
   { key: 'c7', title: "最后确认时间", width: 184, align: 'left' }
 ] as const
@@ -211,7 +213,7 @@ const workerTableColumns = [
     <section :class="{ 'report-hero report-hero--query report-hero--illustrated': !isWorker }">
       <header v-if="isWorker" class="workshop-heading">
         <h1>我的任务确认</h1>
-        <span>{{ user.display_name }}</span>
+        <span v-if="result.report">{{ reportPeriod }}</span>
       </header>
       <ReportHeading v-else kind="cutting">车间报表</ReportHeading>
       <StandardReportQuery
@@ -287,9 +289,18 @@ const workerTableColumns = [
         <Button variant="outline" type="submit" :disabled="loading || (isWorker ? !filters.reportDate : !result.report)"><AppIcon name="search" size="14" tone="current" />{{ loading ? '筛选中' : '筛选明细' }}</Button>
       </form>
       <div v-if="result.report" class="workshop-report-state"><strong>{{ reportPeriod }} 车间报表</strong><span>{{ isWorker ? `生成人：${result.report.generated_by_name || '--'} · 生成时间：${time(result.report.generated_at)} · ` : '' }}总任务 {{ result.report.item_count }} 项 · 已确认 {{ result.report.confirmed_count }} 项</span></div>
-      <div v-if="!isWorker && appliedRouteState.taskId" class="workshop-summary" role="status">正在定位任务 {{ appliedRouteState.taskId }}；范围内没有该任务时显示空结果。<Button variant="link" :disabled="loading" @click="clearTaskLocation">清除任务定位</Button></div>
+      <div v-if="!isWorker && appliedRouteState.taskId" class="workshop-summary" role="status">正在定位任务 <span class="system-code">{{ appliedRouteState.taskId }}</span>；范围内没有该任务时显示空结果。<Button variant="link" :disabled="loading" @click="clearTaskLocation">清除任务定位</Button></div>
       <div v-if="showDetailSummary" class="workshop-summary">{{ !isWorker ? `${detailScopeLabel} · ` : '' }}当前结果 {{ result.total }} 项任务 · 已确认 {{ result.confirmed_count }} 项</div>
-      <div v-if="isWorker && result.report" class="workshop-batch-actions"><span>已选择 <strong>{{ selectedTaskCount }}</strong> 项待确认任务</span><div><Button variant="outline" type="button" :disabled="!selectedTaskCount || batchConfirmation.saving" @click="clearSelectedTasks">清空选择</Button><Button type="button" :disabled="!selectedTaskCount || loading || batchConfirmation.saving" @click="openBatchConfirmation()">确认选中任务</Button></div></div>
+      <div v-if="isWorker && result.report" class="workshop-batch-actions" :class="{ 'has-selection': selectedTaskCount }">
+        <span aria-live="polite" aria-atomic="true">
+          已选择 <strong>{{ selectedTaskCount }}</strong> 项待确认任务
+          <template v-if="otherPageCount">（含其他页 {{ otherPageCount }} 项）</template>
+        </span>
+        <div>
+          <Button variant="outline" size="sm" type="button" :disabled="!selectedTaskCount || batchConfirmation.saving" @click="clearSelectedTasks">清空选择</Button>
+          <Button size="sm" type="button" :disabled="!selectedTaskCount || loading || batchConfirmation.saving" @click="openBatchConfirmation()">确认选中任务</Button>
+        </div>
+      </div>
     </template>
     <template #table>
       <AppReportTable :columns="taskTableColumns" :items="result.items" :total="result.total" :page="result.page" :page-size="result.page_size" @page="changePage" :row-key="row => row.task_id" :row-class-name="row => (isWorker && selectedTasks.has(row.task_id)) ? 'selected' : ''" :loading="loading && (isWorker || !result.report)">
@@ -324,7 +335,7 @@ const workerTableColumns = [
         <template #c1="{ row: worker }">{{ worker.company_no || '--' }}</template>
         <template #c2="{ row: worker }">{{ worker.worker_name }}</template>
         <template #c3="{ row: worker }">{{ worker.confirmed_task_count }} 项</template>
-        <template #c4="{ row: worker }">{{ number(worker.total_cut_length) }} 米</template>
+        <template #c4="{ row: worker }">{{ number(worker.total_cut_length) }}</template>
         <template #c5="{ row: worker }"><div class="duration-cell">{{ duration(worker.total_work_time_seconds) }}</div></template>
         <template #c6="{ row: worker }">{{ number(worker.work_time_share) }}%</template>
         <template #c7="{ row: worker }"><div class="time-cell">{{ time(worker.last_confirmed_at) }}</div></template>
@@ -355,10 +366,10 @@ const workerTableColumns = [
 .workshop-heading span { color:var(--text-color-3); font-size:var(--font-auxiliary); }
 .production-report > .workshop-panel,.production-report > .worker-time-summary{margin-bottom:0;border:var(--panel-border);border-radius:var(--report-panel-radius)}.workshop-filters{grid-template-columns:1.2fr 1fr auto;gap:var(--space-4);padding:var(--space-4);border-bottom:var(--border-width) solid var(--theme-border-color)}.workshop-dashboard--worker .workshop-filters{grid-template-columns:1fr 1fr 1fr auto}.workshop-filters.manager{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-3);padding:var(--space-3) var(--space-4)}
 .workshop-filters.manager>label{display:flex;align-items:center;gap:var(--space-2);flex:0 1 12rem;min-width:0}
-.workshop-filters.manager>label>span{flex:none;margin:0;color:var(--text-color-2);font-weight:500}
+.workshop-filters.manager>label>span{flex:none;margin:0;color:var(--muted-foreground);font-weight:500}
 .workshop-filters.manager :deep([data-slot="select-trigger"]),.workshop-filters.manager>button{height:var(--control-height-compact);min-height:var(--control-height-compact);font-size:13px}
 .workshop-filters.manager + .workshop-report-state{margin-bottom:0;padding:var(--space-3) 0 0}
-.workshop-filters.manager>label:nth-child(2){flex-basis:11rem}.workshop-filters label span{margin-bottom:5px;font-size:var(--font-auxiliary)}.workshop-filters>button{min-height:var(--control-height-action);display:flex;align-items:center;justify-content:center;gap:var(--gap-compact);padding:0 15px}.workshop-report-state,.workshop-empty-report{margin:0 var(--space-4) var(--space-2);padding:var(--space-2) 0;border:0;font-size:var(--font-auxiliary)}.workshop-report-state strong,.workshop-empty-report strong{font-size:var(--font-auxiliary)}.workshop-summary{padding:0 var(--space-4) var(--space-4);font-size:var(--font-auxiliary)}:deep(.workshop-panel .report-trend-panel__table),:deep(.worker-time-summary .report-trend-panel__table){overflow-x:auto;border-color:var(--theme-border-color);border-radius:var(--radius-compact)}.pending-confirmation{display:inline-flex;align-items:center;justify-content:center;min-height:22px;padding:0 9px;border-radius:var(--radius-pill);background:rgb(var(--warning-color) / .1);color:rgb(var(--warning-color));font-weight:700}.confirm-cell{white-space:nowrap}.confirmation-person{display:inline-flex;align-items:center;gap:var(--space-2);width:auto}.confirmed-mark{display:inline-flex;flex-direction:row;white-space:nowrap;color:rgb(var(--success-color))}.confirmed-mark small{margin:0 0 0 var(--space-2)}.workshop-batch-actions{margin:0 var(--inset-compact) 9px;border:var(--border-width) solid var(--theme-border-color);border-radius:var(--radius-compact)}
+.workshop-filters.manager>label:nth-child(2){flex-basis:11rem}.workshop-filters label>span{margin-bottom:5px;font-size:var(--font-auxiliary)}.workshop-filters>button{min-height:var(--control-height-action);display:flex;align-items:center;justify-content:center;gap:var(--gap-compact);padding:0 15px}.workshop-report-state,.workshop-empty-report{margin:0 var(--space-4) var(--space-2);padding:var(--space-2) 0;border:0;font-size:var(--font-auxiliary)}.workshop-report-state strong,.workshop-empty-report strong{font-size:var(--font-auxiliary)}.workshop-summary{padding:0 var(--space-4) var(--space-4);font-size:var(--font-auxiliary)}:deep(.workshop-panel .report-trend-panel__table),:deep(.worker-time-summary .report-trend-panel__table){overflow-x:hidden;overflow-y:auto;border-color:var(--theme-border-color);border-radius:var(--radius-compact)}.pending-confirmation{display:inline-flex;align-items:center;justify-content:center;min-height:22px;padding:0 9px;border-radius:var(--radius-pill);background:rgb(var(--warning-color) / .1);color:rgb(var(--warning-color));font-weight:500}.confirm-cell{white-space:nowrap}.confirmation-person{display:inline-flex;align-items:center;gap:var(--space-2);width:auto}.confirmed-mark{display:inline-flex;flex-direction:row;white-space:nowrap;color:rgb(var(--success-color))}.confirmed-mark small{margin:0 0 0 var(--space-2)}.workshop-batch-actions{margin:0 var(--inset-compact) 9px;border:var(--border-width) solid var(--theme-border-color);border-radius:var(--radius-compact)}
 @media(max-width:900px){.workshop-filters,.workshop-dashboard--worker .workshop-filters{grid-template-columns:1fr 1fr}}
 @media(max-width:560px){.workshop-filters,.workshop-dashboard--worker .workshop-filters{grid-template-columns:1fr}.workshop-report-state,.workshop-empty-report{align-items:flex-start;flex-direction:column;margin:0 var(--space-4) var(--space-2);padding:var(--space-2) var(--space-3)}}
 /* Match the table and panel density used by the other management reports. */

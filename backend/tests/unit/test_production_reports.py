@@ -21,8 +21,11 @@ from app.modules.reports.periods import validate_monthly_range, validate_report_
 from app.modules.reports.closing_comparison import (
     business_day_window,
     change_percent,
+    partial_sum,
     sum_closing_totals,
 )
+from app.modules.cutting.leadership import LeadershipReportService
+from app.models.domain import LeadershipPeriodRecord
 
 
 def test_cutoff_at_1700_attributes_each_completed_job_to_one_report() -> None:
@@ -55,6 +58,26 @@ def test_missing_length_blocks_management_total_but_not_measured_workshop_subtot
     )
 
 
+def test_partial_sum_keeps_known_measurements_when_some_are_missing() -> None:
+    assert partial_sum([Decimal("2.5"), None, Decimal("1.2")], Decimal(0)) == Decimal("3.7")
+    assert partial_sum([None], Decimal(0)) is None
+    assert partial_sum([], Decimal(0)) == Decimal(0)
+
+
+def test_leadership_period_total_exposes_partial_lengths_and_missing_counts() -> None:
+    total = LeadershipReportService._total(
+        date(2026, 12, 1),
+        [
+            LeadershipPeriodRecord(date(2026, 12, 1), 2, Decimal("2.5"), Decimal("1.0"), 60, missing_cut_length_count=1),
+            LeadershipPeriodRecord(date(2026, 12, 2), 1, None, Decimal("0.5"), 30, missing_groove_length_count=1),
+        ],
+    )
+    assert total.cut_length_m == Decimal("2.5")
+    assert total.groove_length_m == Decimal("1.5")
+    assert total.missing_cut_length_count == 1
+    assert total.missing_groove_length_count == 1
+
+
 def test_multiple_quality_flags_count_one_task_and_do_not_flag_bevel_only_work() -> None:
     suspect = WorkshopRecord("short", None, None, None, None, Decimal(0), Decimal(0), Decimal(30))
     bevel = WorkshopRecord("bevel", None, None, None, None, Decimal(0), Decimal(8), Decimal(60))
@@ -82,7 +105,8 @@ def test_profile_utilization_is_weighted_by_observed_time_not_days() -> None:
     month = monthly_activity([{"activity": day.model_dump()} for day in (short, long)])
     assert month.utilization == 40
     assert month.coverage == pytest.approx(41.6667)
-    assert month.part_length_m is None
+    assert month.part_length_m == 1.2
+    assert month.missing_length_count == 1
 
 
 def test_css_completion_uses_document_counts_and_no_rate_for_empty_group() -> None:

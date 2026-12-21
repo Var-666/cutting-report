@@ -15,7 +15,7 @@ WITH task_source AS (
 SELECT
     project_name,
     COUNT_BIG(*) AS task_count,
-    CASE WHEN COUNT_BIG(cut_length_mm) = COUNT_BIG(*) THEN SUM(cut_length_mm) / CONVERT(decimal(38, 3), 1000) END AS cut_length_m,
+    SUM(cut_length_mm) / CONVERT(decimal(38, 3), 1000) AS cut_length_m,
     CASE WHEN COUNT_BIG(work_time_seconds) = COUNT_BIG(*) THEN SUM(work_time_seconds) END AS work_time_seconds
 FROM task_source
 WHERE production_date >= ? AND production_date < ?

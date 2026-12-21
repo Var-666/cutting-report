@@ -36,15 +36,18 @@
 :is(.report-kpi-card__icon, .home-kpi--report .home-kpi__icon) svg { width:16px; height:16px; }
 .report-kpi-card > div { display:contents; }
 .report-kpi-card__label {
-  color:var(--text-color-2); font-size:var(--font-kpi-label); font-weight:500;
+  color:var(--muted-foreground); font-size:var(--font-kpi-label); line-height:18px; font-weight:500;
   overflow-wrap:anywhere; grid-column:2;
 }
 .report-kpi-card p {
-  grid-column:1/-1; margin:0; color:var(--text-color-1); font-size:var(--font-auxiliary);
-  font-variant-numeric:tabular-nums; line-height:1.25; overflow-wrap:anywhere;
+  grid-column:1/-1; margin:0; display:flex; flex-wrap:wrap; align-items:baseline; gap:var(--space-1);
+  color:var(--muted-foreground); font-size:var(--font-auxiliary);
+  font-variant-numeric:tabular-nums; line-height:16px;
 }
-.report-kpi-card p strong { font-size:var(--font-kpi-value); font-weight:600; }
-.report-kpi-card .report-kpi-card__duration strong { font-size:var(--font-lead); }
+.report-kpi-card p strong, .production-main .metric-value {
+  color:var(--foreground); font-size:var(--font-kpi-value); font-weight:600;
+  line-height:1.2; letter-spacing:-.025em; font-variant-numeric:tabular-nums; white-space:nowrap;
+}
 .report-kpi-card p small { color:var(--text-color-3); font-size:var(--font-auxiliary); }
 .report-kpi-card em { grid-column:1/-1; font-size:var(--font-auxiliary); font-style:normal; line-height:1.4; }
 .report-kpi-card__trend { opacity:.8; align-self:end; width:var(--kpi-sparkline-width); max-width:100%; height:24px; grid-column:1/-1; justify-self:end; }
@@ -61,7 +64,6 @@
 
 /* Main production reports share the same reading order and card geometry. */
 .production-main {
-  --font-kpi-value: 24px;
   grid-template-columns: minmax(0, 1fr);
 }
 .production-main .report-kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -78,17 +80,13 @@
   align-items: baseline;
   gap: var(--space-1);
   margin: 0;
-  font-size: var(--font-kpi-value);
-  font-weight: 600;
-  line-height: 1.25;
-  overflow-wrap: anywhere;
 }
 .production-main .metric-value small, .production-main .metric-note {
   color: var(--text-color-3);
   font-size: var(--font-auxiliary);
   font-weight: 400;
 }
-.production-main .metric-value--duration { font-size: 18px; }
+.production-main .metric-value small { line-height:16px; letter-spacing:0; }
 .production-main .report-trend-panel, .production-main .analysis-panel {
   min-width: 0;
   margin: 0;

@@ -23,15 +23,15 @@ function formatHistoryTime(value: string | null | undefined) {
 }
 
 const historyTableColumns = [
-  { key: 'c0', title: "船号", width: 140, align: 'left', fixed: 'left' },
-  { key: 'c1', title: "分段号", width: 104, align: 'left' },
+  { key: 'c0', className: 'code-column', title: "船号", width: 140, align: 'left', fixed: 'left' },
+  { key: 'c1', className: 'code-column', title: "分段号", width: 104, align: 'left' },
   { key: 'c2', title: "文件名", minWidth: 220, align: 'left' },
   { key: 'c12', title: "文件位置", minWidth: 360, align: 'left' },
   { key: 'c3', title: "数量", width: 80, align: 'right' },
-  { key: 'c4', title: "目标机床", width: 144, align: 'left' },
+  { key: 'c4', className: 'code-column', title: "目标机床", width: 144, align: 'left' },
   { key: 'c5', title: "状态", width: 200, align: 'center' },
-  { key: 'c7', title: "任务标识", width: 200, align: 'left' },
-  { key: 'c8', title: "魔盒UUID", width: 260, align: 'left' },
+  { key: 'c7', className: 'code-column', title: "任务标识", width: 200, align: 'left' },
+  { key: 'c8', className: 'code-column', title: "魔盒UUID", width: 260, align: 'left' },
   { key: 'c9', title: "失败原因", width: 240, align: 'left' },
   { key: 'c10', title: "创建时间", width: 184, align: 'left' },
   { key: 'c11', title: "成功派发时间", width: 184, align: 'left' },
@@ -58,5 +58,5 @@ const historyTableColumns = [
 </template>
 
 <style scoped>
-.history-error { color:rgb(var(--error-color)); }
+.history-error { color:var(--muted-foreground); }
 </style>

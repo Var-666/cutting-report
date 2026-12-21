@@ -61,13 +61,13 @@ const activeKey = computed(() => routes.findMenu(route.meta.activeMenu || route.
         </SidebarMenuButton>
       </SidebarFooter>
     </Sidebar>
-    <aside v-if="hasSecondary" class="group/secondary relative shrink-0" :class="pinned ? 'w-44 max-md:w-40' : 'w-10'">
-      <div class="absolute inset-y-0 left-0 z-20 flex flex-col bg-sidebar text-sidebar-foreground" :class="pinned ? 'w-full' : 'w-10 transition-[width,box-shadow] duration-150 ease-out hover:w-44 hover:shadow-lg focus-within:w-44 focus-within:shadow-lg'">
+    <aside v-if="hasSecondary" class="group/secondary relative shrink-0" :data-pinned="pinned" :class="pinned ? 'w-44 max-md:w-40' : 'w-10'">
+      <div class="absolute inset-y-0 left-0 z-20 flex flex-col bg-sidebar text-sidebar-foreground" :class="pinned ? 'w-full' : 'w-10 hover:w-44 hover:shadow-lg focus-within:w-44 focus-within:shadow-lg'">
         <header class="flex h-15 shrink-0 items-center justify-between gap-1" :class="pinned ? 'px-3' : 'px-1 group-hover/secondary:px-3 group-focus-within/secondary:px-3'">
           <strong class="truncate px-2 text-sm font-semibold text-foreground" :title="routes.section === 'line' ? routes.activeLine?.name : undefined" :class="!pinned && 'hidden group-hover/secondary:block group-focus-within/secondary:block'">{{ pdm ? 'CSS资料统计' : routes.section === 'settings' ? '系统设置' : routes.activeLine?.name }}</strong>
           <Button variant="ghost" size="icon-sm" class="shrink-0 text-muted-foreground" :aria-label="pinned ? '取消固定菜单' : '固定菜单'" @click="pinned = !pinned"><PinOff v-if="pinned" /><Pin v-else /></Button>
         </header>
-        <nav class="overflow-auto px-3" :class="!pinned && 'hidden group-hover/secondary:block group-focus-within/secondary:block'" aria-label="功能菜单">
+        <nav class="secondary-menu min-h-0 overflow-auto overscroll-contain px-3" :class="!pinned && 'hidden group-hover/secondary:block group-focus-within/secondary:block'" aria-label="功能菜单">
           <div v-if="pdm" id="pdm-navigation" />
           <NavigationMenu v-else :items="routes.secondaryMenus" :active="activeKey" />
         </nav>
@@ -82,7 +82,7 @@ const activeKey = computed(() => routes.findMenu(route.meta.activeMenu || route.
           <Button variant="ghost" size="icon-sm" title="退出登录" aria-label="退出登录" @click="logout"><LogOut /><span class="sr-only">退出登录</span></Button>
         </div>
       </header>
-      <div id="admin-main" tabindex="-1" class="admin-main min-h-0 flex-1 overflow-auto p-5 outline-none">
+      <div id="admin-main" tabindex="-1" class="admin-main min-h-0 flex-1 overflow-auto p-3 lg:p-4 xl:p-5 outline-none">
         <AdminPageView :ready="pageReady" :device-id="deviceSelection.id" :device-page="devicePage" />
       </div>
     </SidebarInset>

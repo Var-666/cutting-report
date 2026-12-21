@@ -125,6 +125,7 @@ async function requestBatchClose() {
 const selectedFileCount = computed(() => selectedFiles.value.size)
 const fileSearchDirty = computed(() => fileKeyword.value.trim() !== appliedFileKeyword.value)
 const fileSelectionBlocked = computed(() => loading.value || pushBatch.saving || fileSearchDirty.value || !systemStatus.value?.can_push)
+const dispatchBlocked = computed(() => fileSelectionBlocked.value || statusLoading.value)
 const selectAllBlocked = computed(() => !total.value || fileSelectionBlocked.value)
 const showFileFormat = computed(() => Boolean(selectedCatalog.value && (fileFormats.value.length > 1 || appliedFileFormat.value)))
 const appliedFileScope = computed(() => [
@@ -153,9 +154,8 @@ function rememberScope({ projectId, catalogId, keyword, format, page }: FileBrow
 }
 
 function openSinglePush(file: CuttingFile) {
-  if (pushBatch.visible || dispatchBusy.value || fileSelectionBlocked.value) return
-  selectedFiles.value = new Map([[fileKey(file), file]])
-  openPushBatch()
+  if (pushBatch.visible || dispatchBusy.value || dispatchBlocked.value) return
+  openPushBatch([file])
 }
 
 async function initializePage({ refreshProjects = true } = {}) {
@@ -195,13 +195,13 @@ onBeforeUnmount(pausePage)
 const fileTableColumns = [
   { key: 'c0', title: '', width: 48, align: 'center', fixed: 'left' },
   { key: 'c1', title: "文件名", minWidth: 220, align: 'left' },
-  { key: 'c3', title: "中间产品", width: 112, align: 'left' },
+  { key: 'c9', title: "派发状态", width: 130, align: 'center' },
+  { key: 'c3', className: 'code-column', title: "中间产品", width: 112, align: 'left' },
   { key: 'c4', title: "文件格式", width: 80, align: 'left' },
-  { key: 'c5', title: "版本", width: 72, align: 'left' },
+  { key: 'c5', className: 'code-column', title: "版本", width: 72, align: 'left' },
   { key: 'c6', title: "操作人", width: 96, align: 'left' },
-  { key: 'c7', title: "操作人工号", width: 112, align: 'left' },
+  { key: 'c7', className: 'code-column', title: "操作人工号", width: 112, align: 'left' },
   { key: 'c8', title: "操作时间", width: 184, align: 'left' },
-  { key: 'c9', title: "派发状态", width: 184, align: 'center' },
   { key: 'c10', title: "操作", width: 148, align: 'center', fixed: 'right' }
 ] as const
 
@@ -251,7 +251,7 @@ const fileTableColumns = [
             <div class="project-node-row" :class="{ selected: selectedProject?.project_id === project.project_id && !selectedCatalog }">
               <button class="project-toggle" type="button" :aria-label="`${selectedProject?.project_id === project.project_id && projectExpanded ? '收起' : '展开'}${project.project_name}`" @click="toggleProject(project)"><ChevronRight class="size-4 transition-transform" :class="{ 'rotate-90': selectedProject?.project_id === project.project_id && projectExpanded }" /></button>
               <Folder class="mr-2 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-              <button class="project-label" type="button" :title="project.project_name" @click="selectProject(project)"><strong>{{ project.project_name }}</strong><small>{{ project.ship_no || '未标注船号' }}</small></button>
+              <button class="project-label" type="button" :title="project.project_name" @click="selectProject(project)"><strong>{{ project.project_name }}</strong><small class="system-code">{{ project.ship_no || '未标注船号' }}</small></button>
             </div>
             <ul v-if="selectedProject?.project_id === project.project_id && projectExpanded" class="project-catalogs" role="group">
               <li v-if="catalogLoading" class="directory-message">正在读取目录…</li>
@@ -267,47 +267,53 @@ const fileTableColumns = [
     <section class="panel dispatch-files-panel">
       <div class="panel-title">
         <div><h2>目录文件</h2></div>
-        <p v-if="!selectedCatalog">请选择目录</p>
       </div>
-      <div class="selected-directory"><span>当前位置</span><strong>{{ selectedPath }}</strong></div>
-      <form class="file-name-search" @submit.prevent="applyFileSearch">
-        <label for="file-keyword">当前目录内查找文件</label>
-        <div :class="{ 'with-file-format': showFileFormat }">
-          <Input id="file-keyword" v-model.trim="fileKeyword" name="file_keyword" autocomplete="off" :disabled="!selectedCatalog" placeholder="输入文件名或中间产品…" />
-          <AppSelect v-if="showFileFormat" :model-value="appliedFileFormat" class="file-format-filter" aria-label="文件格式" :disabled="loading" @update:model-value="applyFileFormat">
-            <option value="">全部格式</option>
-            <option v-if="appliedFileFormat && !fileFormats.includes(appliedFileFormat)" :value="appliedFileFormat">{{ appliedFileFormat.toUpperCase() }}</option>
-            <option v-for="format in fileFormats" :key="format" :value="format">{{ format.toUpperCase() }}</option>
-          </AppSelect>
-          <Button variant="outline" type="submit" :disabled="!selectedCatalog || loading">{{ loading ? '查询中…' : '查询' }}</Button>
+      <div class="selected-directory"><span>当前位置</span><strong :title="selectedPath">{{ selectedPath }}</strong></div>
+      <p v-if="systemStatus && !systemStatus.can_push" class="dispatch-download-hint" role="status">当前文件来源或魔盒服务不可用，暂不可派发。</p>
+      <div v-if="!selectedCatalog && !loading && !fileError && !rows.length && !selectedFileCount" class="directory-prompt">
+        <Folder class="size-8 text-primary" aria-hidden="true" />
+        <strong>请选择文件目录</strong>
+        <span>选择目录后可查看和筛选文件。</span>
+      </div>
+      <template v-else>
+        <form class="file-name-search" @submit.prevent="applyFileSearch">
+          <label for="file-keyword">当前目录内查找文件</label>
+          <div :class="{ 'with-file-format': showFileFormat }">
+            <Input id="file-keyword" v-model.trim="fileKeyword" name="file_keyword" autocomplete="off" :disabled="!selectedCatalog" placeholder="输入文件名或中间产品…" />
+            <AppSelect v-if="showFileFormat" :model-value="appliedFileFormat" class="file-format-filter" aria-label="文件格式" :disabled="loading" @update:model-value="applyFileFormat">
+              <option value="">全部格式</option>
+              <option v-if="appliedFileFormat && !fileFormats.includes(appliedFileFormat)" :value="appliedFileFormat">{{ appliedFileFormat.toUpperCase() }}</option>
+              <option v-for="format in fileFormats" :key="format" :value="format">{{ format.toUpperCase() }}</option>
+            </AppSelect>
+            <Button :variant="fileSearchDirty ? 'default' : 'outline'" type="submit" :disabled="!selectedCatalog || loading">{{ loading ? '查询中…' : '查询' }}</Button>
+          </div>
+        </form>
+        <div v-if="fileError" class="dispatch-notice error" role="alert"><span>文件读取失败：{{ fileError }}{{ rows.length ? '；当前仍显示上次查询结果。' : '' }}</span><Button variant="outline" :disabled="loading" @click="retryFileLoad">重试</Button></div>
+        <div class="download-batch-toolbar" aria-live="polite">
+          <span>已选择 <strong>{{ selectedFileCount }}</strong> / 100 项
+            <small v-if="selectedCatalog">当前范围 {{ appliedFileScope }}，全选覆盖该范围的所有分页</small>
+            <small v-if="fileSearchDirty" class="pending-search">关键词尚未应用，请先查询再选择文件</small>
+          </span>
+          <div><Button variant="outline" type="button" :disabled="!selectedFileCount || pushBatch.saving" @click="clearSelectedFiles">清空选择</Button><Button type="button" :variant="fileSearchDirty ? 'secondary' : 'default'" aria-label="批量设置参数并派发已选文件" :disabled="!selectedFileCount || dispatchBlocked" @click="openPushBatch()">设置参数并派发</Button></div>
         </div>
-      </form>
-      <div v-if="fileError" class="dispatch-notice error" role="alert"><span>文件读取失败：{{ fileError }}{{ rows.length ? '；当前仍显示上次查询结果。' : '' }}</span><Button variant="outline" :disabled="loading" @click="retryFileLoad">重试</Button></div>
-      <div class="download-batch-toolbar" aria-live="polite">
-        <span>已选择 <strong>{{ selectedFileCount }}</strong> / 100 项
-          <small v-if="selectedCatalog">当前范围 {{ appliedFileScope }}，全选覆盖该范围的所有分页</small>
-          <small v-if="fileSearchDirty">关键词待应用，查询后可选择或派发</small>
-        </span>
-        <div><Button variant="outline" type="button" :disabled="!selectedFileCount || pushBatch.saving" @click="clearSelectedFiles">清空选择</Button><Button type="button" aria-label="批量设置参数并派发已选文件" :disabled="!selectedFileCount || fileSelectionBlocked" @click="openPushBatch">设置参数并派发</Button></div>
-      </div>
-      <div class="dispatch-table-wrap" :aria-busy="loading">
-        <div v-if="loading" class="dispatch-loading" role="status">{{ selectingAll ? '正在选择所有分页的文件…' : `正在加载第 ${requestedPage} 页…` }}</div>
-        <AppReportTable :flex-height="rows.length === 0" :max-height="null" :columns="fileTableColumns" :items="rows" :total="total" :page="page" :page-size="pageSize" @page="changePage" :row-key="row => fileKey(row)" aria-label="文件查询结果" :row-class-name="row => (selectedFiles.has(fileKey(row))) ? 'selected' : ''" :loading="loading">
-        <template #header-c0><div class="download-check-cell"><Checkbox :model-value="someCatalogFilesSelected ? 'indeterminate' : allCatalogFilesSelected" :disabled="selectAllBlocked" :aria-disabled="selectAllBlocked || undefined" aria-label="全选当前目录所有分页的可派发文件" @update:model-value="toggleCatalogFiles($event === true)" /></div></template>
-        <template #c0="{ row }"><div class="download-check-cell"><Checkbox :model-value="selectedFiles.has(fileKey(row))" :disabled="fileSelectionBlocked || !row.path_available" :aria-disabled="fileSelectionBlocked || !row.path_available || undefined" :aria-label="`选择文件 ${row.document_no}`" @update:model-value="setFileSelected(row, $event === true)" /></div></template>
-        <template #c1="{ row }"><div class="file-name-cell"><strong>{{ row.document_no }}</strong></div></template>
-        <template #c3="{ row }">{{ row.pbs_info || '--' }}</template>
-        <template #c4="{ row }"><div class="file-extension">{{ row.file_format?.toUpperCase() || '--' }}</div></template>
-        <template #c5="{ row }">{{ row.version || row.physical_version_code?.trim() || row.physical_version_no || '--' }}</template>
-        <template #c6="{ row }">{{ row.operator || row.physical_file_operator || '--' }}</template>
-        <template #c7="{ row }">{{ row.operator_job_no || row.physical_file_operator_job_no || '--' }}</template>
-        <template #c8="{ row }">{{ formatTime(row.operate_time || row.physical_file_date) }}</template>
-        <template #c9="{ row }"><template v-if="row.dispatch_status"><StatusBadge class="dispatch-status" :class="row.dispatch_status.status" :severity="row.dispatch_status.status === 'failed' ? 'error' : 'info'">{{ row.dispatch_status.status_label }}</StatusBadge><small class="dispatch-project-name">{{ row.dispatch_status.stage_label }}</small></template><span v-else class="dispatch-project-name">暂无记录</span></template>
-        <template #c10="{ row }"><div class="file-download-cell"><Button variant="outline" type="button" :disabled="fileSelectionBlocked || !row.path_available" :aria-label="`派发 ${row.document_no}`" @click="openSinglePush(row)">设置并派发</Button><small v-if="!row.path_available" :title="row.path_error || '路径不可用'">{{ row.path_error || '路径不可用' }}</small></div></template>
-      <template #empty>{{ fileError ? '文件读取失败，请重试' : selectedCatalog ? (appliedFileKeyword || appliedFileFormat) ? '当前目录没有匹配的文件' : '当前目录没有文件' : '请从左侧选择一个目录' }}</template>
-      </AppReportTable>
-      </div>
-      <p v-if="systemStatus && !systemStatus.can_push" class="dispatch-download-hint">当前文件来源或魔盒服务不可用，暂不可派发。</p>
+        <div class="dispatch-table-wrap" :aria-busy="loading">
+          <div v-if="loading" class="dispatch-loading" role="status">{{ selectingAll ? '正在选择所有分页的文件…' : `正在加载第 ${requestedPage} 页…` }}</div>
+          <AppReportTable :flex-height="rows.length === 0" :max-height="null" :columns="fileTableColumns" :items="rows" :total="total" :page="page" :page-size="pageSize" @page="changePage" :row-key="row => fileKey(row)" aria-label="文件查询结果" :row-class-name="row => (selectedFiles.has(fileKey(row))) ? 'selected' : ''" :loading="loading">
+            <template #header-c0><div class="download-check-cell"><Checkbox :model-value="someCatalogFilesSelected ? 'indeterminate' : allCatalogFilesSelected" :disabled="selectAllBlocked" :aria-disabled="selectAllBlocked || undefined" aria-label="全选当前目录所有分页的可派发文件" @update:model-value="toggleCatalogFiles($event === true)" /></div></template>
+            <template #c0="{ row }"><div class="download-check-cell"><Checkbox :model-value="selectedFiles.has(fileKey(row))" :disabled="fileSelectionBlocked || !row.path_available" :aria-disabled="fileSelectionBlocked || !row.path_available || undefined" :aria-label="`选择文件 ${row.document_no}`" @update:model-value="setFileSelected(row, $event === true)" /></div></template>
+            <template #c1="{ row }"><strong class="file-name-cell">{{ row.document_no }}</strong></template>
+            <template #c3="{ row }">{{ row.pbs_info || '--' }}</template>
+            <template #c4="{ row }"><div class="file-extension">{{ row.file_format?.toUpperCase() || '--' }}</div></template>
+            <template #c5="{ row }">{{ row.version || row.physical_version_code?.trim() || row.physical_version_no || '--' }}</template>
+            <template #c6="{ row }">{{ row.operator || row.physical_file_operator || '--' }}</template>
+            <template #c7="{ row }">{{ row.operator_job_no || row.physical_file_operator_job_no || '--' }}</template>
+            <template #c8="{ row }">{{ formatTime(row.operate_time || row.physical_file_date) }}</template>
+            <template #c9="{ row }"><StatusBadge v-if="row.dispatch_status" class="dispatch-status" :class="row.dispatch_status.status" :severity="row.dispatch_status.status === 'failed' ? 'error' : 'info'">{{ row.dispatch_status.status_label }}</StatusBadge><span v-else class="dispatch-project-name">暂无记录</span></template>
+            <template #c10="{ row }"><div class="file-download-cell"><Button variant="outline" type="button" :disabled="dispatchBlocked || !row.path_available" :aria-label="`派发 ${row.document_no}`" @click="openSinglePush(row)">设置并派发</Button><small v-if="!row.path_available" :title="row.path_error || '路径不可用'">{{ row.path_error || '路径不可用' }}</small></div></template>
+            <template #empty>{{ fileError ? '文件读取失败，请重试' : selectedCatalog ? (appliedFileKeyword || appliedFileFormat) ? '当前目录没有匹配的文件' : '当前目录没有文件' : '请从左侧选择一个目录' }}</template>
+          </AppReportTable>
+        </div>
+      </template>
     </section>
 
   </div>
@@ -327,7 +333,7 @@ const fileTableColumns = [
   <aside v-if="selectedFileCount && !pushBatch.visible" class="mobile-selection-bar" aria-label="已选文件操作">
     <span><small>已选</small><strong>{{ selectedFileCount }}</strong><small>/ 100 项</small></span>
     <Button variant="outline" type="button" :disabled="pushBatch.saving" @click="clearSelectedFiles">清空</Button>
-    <Button type="button" aria-label="批量设置参数并派发已选文件" :disabled="fileSelectionBlocked" @click="openPushBatch"><AppIcon name="file-output" size="16" tone="light" />设置参数并派发</Button>
+    <Button type="button" aria-label="批量设置参数并派发已选文件" :disabled="dispatchBlocked" @click="openPushBatch()"><AppIcon name="file-output" size="16" tone="light" />设置参数并派发</Button>
   </aside>
 
     <DispatchBatchDialog
@@ -349,9 +355,10 @@ const fileTableColumns = [
 .dispatch-files-panel { min-width:0; }
 .download-workspace .dispatch-files-panel { display:flex; min-height:600px; flex-direction:column; }
 .download-workspace .dispatch-table-wrap { display:flex; flex:1 1 auto; min-height:260px; }
+.dispatch-files-panel :deep(.app-report-table) { width:100%; }
 .directory-panel { min-width:0; }
 .project-search,.file-name-search { border-bottom:var(--border-width) solid var(--theme-border-color); }
-.project-search label,.file-name-search label { display:block; margin-bottom:var(--form-label-gap); color:var(--text-color-2); font-size:var(--font-auxiliary); font-weight:700; }
+.project-search label,.file-name-search label { display:block; margin-bottom:var(--form-label-gap); color:var(--muted-foreground); font-size:var(--font-auxiliary); font-weight:500; }
 .project-search label small { margin-left:5px; color:var(--text-color-3); font-size:var(--font-auxiliary); font-weight:400; }
 .project-search > div,.file-name-search > div { display:flex; gap:var(--gap-action); }
 .project-search .project-selector,.file-name-search input { width:100%; min-width:0; }
@@ -368,12 +375,12 @@ const fileTableColumns = [
 .project-label strong { max-width:100%; color:var(--text-color-1); overflow-wrap:anywhere; white-space:normal; font-size:var(--font-auxiliary); }
 .project-label small { margin-top:var(--space-half); color:var(--text-color-3); font-size:var(--font-auxiliary); }
 .directory-message { padding:var(--inset-roomy) var(--space-3); color:var(--muted-foreground); text-align:center; font-size:var(--font-auxiliary); }
-.selected-directory { display:flex; align-items:center; border-bottom:var(--border-width) solid rgb(var(--primary-color)); }
-.selected-directory span { flex:0 0 auto; font-size:var(--font-auxiliary); font-weight:700; letter-spacing:1px; }
+.selected-directory { display:flex; align-items:center; border-bottom:var(--panel-border); }
+.selected-directory span { flex:0 0 auto; font-size:var(--font-auxiliary); font-weight:500; }
 .selected-directory strong { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.file-name-search { display:flex; align-items:end; justify-content:space-between; }
-.file-name-search > div { width:min(430px,100%); }
+.file-name-search { display:flex; align-items:center; justify-content:space-between; }
 .file-name-search label { margin:0; flex:0 0 auto; }
+.file-name-search > div { align-items:center; min-width:0; width:min(355px,100%); }
 .download-batch-toolbar { display:flex; align-items:center; justify-content:space-between; border-bottom:var(--border-width) solid var(--theme-border-color); }
 .download-batch-toolbar > span { color:var(--muted-foreground); font-size:var(--font-auxiliary); }
 .download-batch-toolbar > span strong { margin:0 var(--batch-count-margin); color:var(--blue); font-size:var(--font-batch-count); font-variant-numeric:tabular-nums; }
@@ -384,14 +391,15 @@ const fileTableColumns = [
 .dispatch-table-wrap { overflow-x:auto; position:relative; min-height:75px; }
 .dispatch-history-panel > .dispatch-table-wrap { min-width:0; padding:var(--space-4); }
 .dispatch-loading { position:absolute; z-index:2; inset:0; display:flex; align-items:flex-start; justify-content:center; padding-top:48px; background:rgb(var(--info-color) / .1); color:var(--blue); font-size:var(--font-auxiliary); }.file-download-cell button { white-space:nowrap; cursor:pointer; }.file-download-cell button:disabled { cursor:not-allowed; }.file-download-cell small { min-width:0; overflow:hidden; text-overflow:ellipsis; color:var(--muted-foreground); font-size:var(--font-auxiliary); }
-.dispatch-download-hint { color:var(--muted-foreground); margin:11px var(--inset-compact) 13px; font-size:var(--font-auxiliary); line-height:1.55; }
+.dispatch-download-hint,.download-batch-toolbar > span .pending-search { color:var(--muted-foreground); }
+.dispatch-download-hint { margin:0; padding:var(--space-2) var(--space-4); background:rgb(var(--warning-color) / .08); font-size:var(--font-auxiliary); }
+.directory-prompt { display:grid; justify-items:center; align-content:center; flex:1; min-height:220px; gap:var(--space-2); padding:var(--space-6); text-align:center; }
+.directory-prompt strong { font-size:var(--font-section-title); font-weight:600; }
+.directory-prompt span { color:var(--muted-foreground); font-size:var(--font-body); }
 .download-check-cell { width:100%; display:flex; align-items:center; justify-content:center; }
 .download-check-cell input { display:block; margin:auto; accent-color:var(--blue); cursor:pointer; }
 .download-check-cell input:disabled { cursor:not-allowed; }
-.file-name-cell { white-space:nowrap; }
-.file-name-cell strong,.file-name-cell small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.file-name-cell strong { color:var(--navy); font-size:var(--font-auxiliary); }
-.file-name-cell small { max-width:270px; margin-top:var(--space-1); color:var(--text-color-3); font-size:var(--font-auxiliary); }
+.file-name-cell { color:var(--text-color-1); font-weight:600; }
 .file-extension { color:var(--text-color-2); }
 :deep(.dispatch-status) { display:inline-flex; padding:var(--space-1) var(--space-2); white-space:nowrap; }
 .dispatch-empty-history { min-height:160px; display:flex; align-items:center; justify-content:center; flex-direction:column; padding:30px; color:var(--muted-foreground); text-align:center; }
@@ -423,14 +431,13 @@ const fileTableColumns = [
 .project-node-row { border-radius:var(--radius-compact); }
 .project-node-row:hover { background:var(--theme-hover-color); }
 .project-node-row.selected { background:rgb(var(--container-bg-color)); box-shadow:var(--dispatch-selection-shadow); }
-.selected-directory { min-height:39px; padding:var(--space-3) var(--space-4); border-bottom-color:rgb(var(--primary-color)); background:rgb(var(--container-bg-color)); gap:var(--space-2); }
+.selected-directory { min-height:39px; padding:var(--space-3) var(--space-4); background:var(--muted); gap:var(--space-2); }
 .selected-directory span { color:var(--text-color-3); }
-.selected-directory strong { color:rgb(var(--info-color)); font-size:var(--font-auxiliary); }
+.selected-directory strong { color:var(--text-color-2); font-size:var(--font-auxiliary); }
 .file-name-search { padding:var(--space-4); gap:var(--space-2); }
-.file-name-search>div { width:min(355px,100%); }
 .file-name-search > .with-file-format { width:min(490px,100%); }
 .file-format-filter { flex:0 0 122px; }
-.file-name-search input { height:var(--control-height-sm); border-color:var(--theme-border-color); border-radius:var(--radius-compact); }
+.file-name-search input { height:var(--control-height-md); border-color:var(--theme-border-color); border-radius:var(--radius-compact); }
 .download-batch-toolbar { min-height:44px; padding:var(--space-3) var(--space-4); border-bottom-color:var(--theme-border-color); background:rgb(var(--container-bg-color)); gap:var(--space-2); }
 .download-batch-toolbar button { min-height:var(--batch-button-height); }
 .mobile-selection-bar,.mobile-selection-bar-spacer { display:none; }

@@ -121,7 +121,7 @@ const processTotalLabel = computed(() => formatLength(processTotal.value))
 .production-trend { grid-column:1 / -1; --chart-height:196px; }
 
 .metric-choice { display:inline-flex; align-items:baseline; gap:var(--space-2); font-size:var(--font-auxiliary); font-weight:500; }
-.metric-choice strong,.project-bars strong,.process-list strong,.process-total strong { color:var(--text-color-1); font-variant-numeric:tabular-nums; font-weight:650; white-space:nowrap; }
+.metric-choice strong,.project-bars strong,.process-list strong,.process-total strong { color:var(--text-color-1); font-variant-numeric:tabular-nums; font-weight:600; white-space:nowrap; }
 .production-charts small { color:var(--text-color-3); font-size:var(--font-auxiliary); font-weight:400; }
 .breakdown { display:flex; flex-direction:column; }
 .breakdown > .panel-title { min-height:var(--panel-heading-height); flex-wrap:wrap; gap:var(--space-2); padding:var(--space-2) var(--space-4); }

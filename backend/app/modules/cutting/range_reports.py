@@ -31,7 +31,7 @@ from app.modules.energy.periods import (
 from app.modules.energy.equipment import summarize_equipment
 from app.modules.cutting.service import QueryService
 from app.modules.cutting.statistics import complete_seconds
-from app.modules.reports.closing_comparison import ClosingGrouping, Totals, Window, closing_comparison, complete_sum, sum_closing_totals
+from app.modules.reports.closing_comparison import ClosingGrouping, Totals, Window, closing_comparison, complete_sum, partial_sum, sum_closing_totals
 
 
 MAX_LIVE_ENERGY_RANGE_DAYS = 31
@@ -82,10 +82,12 @@ def _total(
     return LeadershipPeriodRecord(
         period_start=period_start,
         task_count=len(rows),
-        cut_length_m=complete_sum((row.cut_length for row in rows), Decimal(0)),
-        groove_length_m=complete_sum((row.groove_length for row in rows), Decimal(0)),
+        cut_length_m=partial_sum((row.cut_length for row in rows), Decimal(0)),
+        groove_length_m=partial_sum((row.groove_length for row in rows), Decimal(0)),
         work_time_seconds=complete_seconds(rows),
         remark=remark,
+        missing_cut_length_count=sum(row.cut_length is None for row in rows),
+        missing_groove_length_count=sum(row.groove_length is None for row in rows),
     )
 
 
@@ -175,7 +177,7 @@ class RangeReportService:
             ProjectDistributionRecord(
                 project_name=name,
                 task_count=len(rows),
-                cut_length_m=complete_sum((row.cut_length for row in rows), Decimal(0)),
+                cut_length_m=partial_sum((row.cut_length for row in rows), Decimal(0)),
                 work_time_seconds=complete_seconds(rows),
             )
             for name, rows in by_project.items()

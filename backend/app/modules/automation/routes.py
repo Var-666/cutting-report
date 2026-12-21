@@ -17,7 +17,8 @@ from app.api.configuration_management import available_configuration, receipt, s
 from app.models.contracts import ApiEnvelope, Items, Page
 from app.modules.automation.contracts import (AutomationConfiguration, AutomationStatus, AutomationSchedule, ScheduledRun, EmailDelivery, EmailResolution, Deleted, Queued, Resolved)
 from app.models.configuration_contracts import ConfigurationSaved
-from app.modules.automation.contracts import ReportPeriod, ScheduleQueryWindow
+from app.modules.automation.contracts import ManualRunConfirmation, ManualRunPreview, ReportPeriod, ScheduleQueryWindow
+from app.modules.automation.repository import RunPreviewChanged
 
 
 # Persisted operations incident fingerprints include the logger name.
@@ -234,9 +235,25 @@ def delete_schedule(schedule_id: str, request: Request) -> dict:
     return _envelope(request, {"deleted": True})
 
 
+@router.get("/schedules/{schedule_id}/run-preview", response_model=ApiEnvelope[ManualRunPreview])
+def preview_schedule(schedule_id: str, request: Request) -> dict:
+    try:
+        preview = application_state(request).automation_service.preview_run(schedule_id, _now(request))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="计划产线不可用，请先检查设备配置") from exc
+    if preview is None:
+        raise HTTPException(status_code=404, detail="定时任务不存在")
+    return _envelope(request, preview)
+
+
 @router.post("/schedules/{schedule_id}/run", status_code=202, response_model=ApiEnvelope[ScheduledRun])
-def run_schedule(schedule_id: str, request: Request) -> dict:
-    run = application_state(request).automation_service.run_now(schedule_id, _now(request))
+def run_schedule(schedule_id: str, request: Request, confirmation: ManualRunConfirmation | None = None) -> dict:
+    try:
+        run = application_state(request).automation_service.run_now(
+            schedule_id, _now(request), revision=confirmation.revision if confirmation else None,
+        )
+    except RunPreviewChanged as exc:
+        raise HTTPException(status_code=409, detail="计划或统计范围已变化，本次未提交，请重新核对") from exc
     if run is None:
         raise HTTPException(status_code=404, detail="定时任务不存在或无法执行")
     return _envelope(request, run)

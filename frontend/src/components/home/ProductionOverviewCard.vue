@@ -77,7 +77,7 @@ const status = computed(() => {
 </template>
 
 <style scoped>
-.overview-card { --font-home-kpi-value:26px; --font-kpi-value:20px; --overview-accent:var(--line-accent, var(--primary-color)); }
+.overview-card { --overview-accent:var(--line-accent, var(--primary-color)); }
 .overview-card {
   position:relative;
   transition:box-shadow 180ms ease, border-color 180ms ease;
@@ -95,12 +95,12 @@ const status = computed(() => {
   display:grid; place-items:center; width:var(--overview-icon-size); height:var(--overview-icon-size);
   border-radius:var(--radius-md); background:rgb(var(--overview-accent) / .11); color:rgb(var(--overview-accent));
 }
-.overview-card-title { min-width:0; margin:0; overflow-wrap:anywhere; font-size:var(--font-section-title); font-weight:600; line-height:1.4; }
+.overview-card-title { min-width:0; margin:0; overflow-wrap:anywhere; font-size:var(--font-section-title); font-weight:600; line-height:24px; }
 .overview-enter { justify-self:end; color:var(--text-color-2); font-size:var(--font-auxiliary); }
 .overview-enter::after { content:""; position:absolute; inset:0; border-radius:var(--report-panel-radius); }
 .overview-enter:is(:hover,:focus-visible) { color:rgb(var(--overview-accent)); background:transparent; }
 .overview-enter .app-icon { margin-inline-start:var(--space-1); transition:translate 160ms ease; }
-.overview-enter:is(:hover,:focus-visible) .app-icon { translate:2px 0; }
+@media (prefers-reduced-motion: no-preference) { .overview-enter:is(:hover,:focus-visible) .app-icon { translate:2px 0; } }
 .overview-card :deep(button:not(.overview-enter)) { position:relative; }
 
 .overview-card-body { flex:1; display:grid; align-content:start; gap:var(--space-3); min-width:0; padding:0 var(--space-4) var(--space-4); }

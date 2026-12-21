@@ -71,7 +71,6 @@ export function useWorkshopConfirmation({ isWorker, user, result, filters, error
 
   function openSingleConfirmation(row: WorkshopTask) {
     if (row.confirmed_by) return
-    selectedTasks.value = new Map([[row.task_id, row]])
     openBatchConfirmation([row])
   }
 
@@ -139,7 +138,7 @@ export function useWorkshopConfirmation({ isWorker, user, result, filters, error
       applyConfirmedTasks(confirmations)
       batchConfirmation.visible = false
       batchConfirmation.tasks = []
-      clearSelectedTasks()
+      for (const confirmation of confirmations) selectedTasks.value.delete(confirmation.task_id)
       showConfirmationFeedback(
         'success',
         '确认成功',

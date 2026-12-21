@@ -99,7 +99,7 @@ const connectionStatus = computed(() => {
 const connectionColumns = [
   { key: 'c1', title: '业务用途', align: 'left' },
   { key: 'c2', title: '数据库类型', align: 'left' },
-  { key: 'c3', title: '服务器', align: 'left' },
+  { key: 'c3', className: 'code-column', title: '服务器', align: 'left' },
   { key: 'c4', title: '数据库', align: 'left' },
   { key: 'c5', title: '只读账号', align: 'left' },
   { key: 'c6', title: '密码', align: 'center' },
@@ -187,8 +187,8 @@ async function selectConfigurationLine(id: string) {
   <AppSheet :model-value="Boolean(editor)" width="var(--database-drawer-width)" :dismiss-outside="false" :dismiss-escape="!configurationSaving" @update:model-value="shown => { if (!shown) closeEditor() }" :title="editorTitle" :closable="!configurationSaving">
     <form v-if="editor" id="database-connection-form" @submit.prevent="saveEditor" @input.capture="editorDirty = true" @change.capture="editorDirty = true">
       <fieldset v-if="editor.key !== 'welding'" class="connection-editor-fields">
-          <label><span>服务器地址</span><Input :disabled="configurationSaving" v-model.trim="editor.profile.host" :name="`${editor.key}_host`" autocomplete="off" spellcheck="false" placeholder="例如：10.0.0.20…" /></label>
-          <label><span>端口</span><NumberField :disabled="configurationSaving" v-model="editor.profile.port" :name="`${editor.key}_port`" inputmode="numeric" autocomplete="off" :min="1" :max="65535" @update:model-value="editorDirty = true" /></label>
+          <label><span>服务器地址</span><Input class="system-code" :disabled="configurationSaving" v-model.trim="editor.profile.host" :name="`${editor.key}_host`" autocomplete="off" spellcheck="false" placeholder="例如：10.0.0.20…" /></label>
+          <label><span>端口</span><NumberField class="system-code" :disabled="configurationSaving" v-model="editor.profile.port" :name="`${editor.key}_port`" inputmode="numeric" autocomplete="off" :min="1" :max="65535" @update:model-value="editorDirty = true" /></label>
           <label><span>数据库名称</span><Input :disabled="configurationSaving" v-model.trim="editor.profile.database" :name="`${editor.key}_database`" autocomplete="off" spellcheck="false" /></label>
           <label><span>只读账号</span><Input :disabled="configurationSaving" v-model.trim="editor.profile.username" :name="`${editor.key}_username`" autocomplete="off" spellcheck="false" /></label>
           <label><span>密码</span><ActionInput :disabled="configurationSaving" v-model="editor.profile.password" :name="`${editor.key}_password`" type="password" autocomplete="new-password" :placeholder="editor.profile.password_configured ? '连接未变可留空，变更后请重填' : '请输入只读密码…'" /></label>
@@ -196,8 +196,8 @@ async function selectConfigurationLine(id: string) {
           <div class="saved-connection-options"><label class="check-label flex items-center gap-2"><Checkbox :disabled="configurationSaving" v-model="editor.profile.encrypt" :name="`${editor.key}_encrypt`" @update:model-value="editorDirty = true" /><span>加密连接</span></label><label class="check-label flex items-center gap-2"><Checkbox :disabled="configurationSaving" v-model="editor.profile.trust_server_certificate" :name="`${editor.key}_trust_certificate`" @update:model-value="editorDirty = true" /><span>信任服务器证书</span></label></div>
       </fieldset>
       <fieldset v-else class="connection-editor-fields">
-          <label><span>服务器地址</span><Input :disabled="configurationSaving" v-model.trim="editor.profile.host" name="weld_host" autocomplete="off" :required="editor.profile.enabled" placeholder="请输入地址，例如 10.147.1.21" /></label>
-          <label><span>实际端口</span><NumberField :disabled="configurationSaving" v-model="editor.profile.port" name="weld_port" :min="1" :max="65535" @update:model-value="editorDirty = true" /></label>
+          <label><span>服务器地址</span><Input class="system-code" :disabled="configurationSaving" v-model.trim="editor.profile.host" name="weld_host" autocomplete="off" :required="editor.profile.enabled" placeholder="请输入地址，例如 10.147.1.21" /></label>
+          <label><span>实际端口</span><NumberField class="system-code" :disabled="configurationSaving" v-model="editor.profile.port" name="weld_port" :min="1" :max="65535" @update:model-value="editorDirty = true" /></label>
           <label><span>数据库</span><Input :disabled="configurationSaving" v-model.trim="editor.profile.database" name="weld_database" :required="editor.profile.enabled" autocomplete="off" /></label>
           <label><span>只读账号</span><Input :disabled="configurationSaving" v-model.trim="editor.profile.username" name="weld_username" :required="editor.profile.enabled" autocomplete="off" /></label>
           <label><span>密码</span><ActionInput :disabled="configurationSaving" v-model="editor.profile.password" name="weld_password" type="password" :required="editor.profile.enabled && !editor.profile.password_configured" autocomplete="new-password" :placeholder="editor.profile.password_configured ? '连接未变可留空，变更后请重填' : '请输入只读密码'" /></label>
@@ -216,7 +216,7 @@ async function selectConfigurationLine(id: string) {
     <div class="database-source-list">
       <article v-for="source in dataSources" :key="source.source">
         <div><strong>{{ source.label }}</strong><span :class="{ incomplete: source.enabled && !source.configured }">{{ !source.enabled ? '未启用' : source.configured ? '已配置' : '配置不完整' }}</span></div>
-        <dl><div><dt>服务器</dt><dd>{{ source.host ? `${source.host}:${source.port}` : '--' }}</dd></div><div><dt>数据库</dt><dd>{{ source.database || '--' }}</dd></div></dl>
+        <dl><div><dt>服务器</dt><dd class="system-code">{{ source.host ? `${source.host}:${source.port}` : '--' }}</dd></div><div><dt>数据库</dt><dd>{{ source.database || '--' }}</dd></div></dl>
       </article>
     </div>
   </section>
@@ -258,8 +258,8 @@ async function selectConfigurationLine(id: string) {
     <div class="panel-title"><div><h2>连接测试</h2><small>{{ configurationLines.find(line => line.id === configurationLine)?.name }}</small></div><p>只读连接测试 · 凭据仅用于本次测试</p></div>
     <div class="connection-test-source"><label><span>数据库类型</span><AppSelect v-model="testSource" :disabled="testing" name="test_source"><option value="sqlserver">SQL Server</option><option value="welding">小组立焊接线 · MySQL</option></AppSelect></label></div>
     <form class="connection-form" @submit.prevent="runConnectionTest">
-      <label><span>服务器地址</span><Input v-model="activeTestConnection.host" :disabled="testing" name="test_host" required placeholder="例如：192.168.1.20…" autocomplete="off" spellcheck="false" /></label>
-      <label><span>端口</span><NumberField v-model="activeTestConnection.port" :disabled="testing" name="test_port" inputmode="numeric" autocomplete="off" :min="1" :max="65535" required /></label>
+      <label><span>服务器地址</span><Input class="system-code" v-model="activeTestConnection.host" :disabled="testing" name="test_host" required placeholder="例如：192.168.1.20…" autocomplete="off" spellcheck="false" /></label>
+      <label><span>端口</span><NumberField class="system-code" v-model="activeTestConnection.port" :disabled="testing" name="test_port" inputmode="numeric" autocomplete="off" :min="1" :max="65535" required /></label>
       <label><span>数据库名称</span><Input v-model="activeTestConnection.database" :disabled="testing" name="test_database" required autocomplete="off" spellcheck="false" /></label>
       <label><span>只读账号</span><Input v-model="activeTestConnection.username" :disabled="testing" name="test_username" required autocomplete="username" spellcheck="false" /></label>
       <label><span>密码</span><ActionInput v-model="activeTestConnection.password" :disabled="testing" name="test_password" type="password" :required="!testIsWelding || !databaseConfiguration?.welding?.password_configured" :placeholder="testIsWelding && databaseConfiguration?.welding?.password_configured ? '连接未变可留空，变更后请重填' : ''" autocomplete="current-password" /></label>
@@ -289,7 +289,7 @@ async function selectConfigurationLine(id: string) {
 .database-page > .global-error { margin-bottom:0; }
 .configuration-loading { padding:34px var(--space-6); color:var(--muted-foreground); }
 .configuration-switches { display:flex; flex-wrap:wrap; align-items:flex-end; gap:var(--panel-stack-gap); padding:var(--space-3) var(--space-4); border-bottom:var(--border-width) solid var(--line); }
-.configuration-switches > label:first-child { min-width:190px; }.configuration-switches label > span,.connection-editor-fields label > span { display:block; margin-bottom:var(--form-label-gap); color:var(--text-color-2); font-size:var(--font-auxiliary); font-weight:700; }
+.configuration-switches > label:first-child { min-width:190px; }.configuration-switches label > span,.connection-editor-fields label > span { display:block; margin-bottom:var(--form-label-gap); color:var(--muted-foreground); font-size:var(--font-auxiliary); font-weight:500; }
 .configuration-switches .check-label,.saved-connection-options .check-label { display:flex; align-items:center; gap:var(--gap-action); }.configuration-switches .check-label span,.saved-connection-options .check-label span { margin:0; }
 .saved-connection-table { padding:var(--space-3) var(--space-4); }
 .connection-editor-fields { min-width:0; display:grid; grid-template-columns:minmax(0,1fr) 100px; gap:var(--space-4); margin:0; padding:0; border:0; }
@@ -304,7 +304,7 @@ async function selectConfigurationLine(id: string) {
 .database-source-list--welding { grid-template-columns:1fr; }
 .connection-test-source { padding:var(--space-5) var(--space-6) 0; }
 .connection-test-source label { display:block; max-width:320px; }
-.connection-test-source label > span { display:block; margin-bottom:var(--form-label-gap); color:var(--text-color-2); font-size:var(--font-auxiliary); font-weight:700; }
+.connection-test-source label > span { display:block; margin-bottom:var(--form-label-gap); color:var(--muted-foreground); font-size:var(--font-auxiliary); font-weight:500; }
 .connection-test-note { margin:0 var(--space-6) var(--space-4); color:var(--text-color-3); font-size:var(--font-auxiliary); line-height:1.6; }
 .database-source-list article { min-width:0; padding:var(--space-3); border-radius:var(--radius-lg); background:var(--theme-table-header-color); }
 .database-source-list article > div { display:flex; align-items:center; justify-content:space-between; gap:var(--gap-content); }

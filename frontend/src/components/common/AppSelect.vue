@@ -43,7 +43,7 @@ onDeactivated(() => { open.value = false })
 <template>
   <div class="app-select" :class="$attrs.class" :style="$attrs.style">
     <Select v-model:open="open" :model-value="selected?.value" :disabled="disabled" @update:model-value="choose">
-      <SelectTrigger ref="control" :id="id" class="w-full min-w-0" :aria-label="$attrs['aria-label'] as string"
+      <SelectTrigger ref="control" :id="id" class="w-full min-w-0" :title="($attrs.title as string) || selected?.label" :aria-label="$attrs['aria-label'] as string"
         :aria-labelledby="$attrs['aria-labelledby'] as string" :aria-describedby="$attrs['aria-describedby'] as string"
         :aria-invalid="invalid" :aria-required="required">
         <SelectValue class="truncate">{{ selected?.label }}</SelectValue>

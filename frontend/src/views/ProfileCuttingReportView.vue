@@ -126,10 +126,10 @@ const metrics = computed(() => {
 
 const columns: ReportColumn<ProfileTask>[] = [
   { key: 'ship_name', title: '船名', render: row => row.ship_name ?? '—' },
-  { key: 'ship_no', title: '船号', render: row => row.ship_no ?? '—' },
-  { key: 'section_no', title: '分段号', render: row => row.section_no ?? '—' },
+  { key: 'ship_no', className: 'code-column', title: '船号', render: row => row.ship_no ?? '—' },
+  { key: 'section_no', className: 'code-column', title: '分段号', render: row => row.section_no ?? '—' },
   { key: 'task_names', title: '任务名称', render: row => row.task_names.join('、') || '—' },
-  { key: 'lot_no', title: '套料号', render: row => row.lot_no },
+  { key: 'lot_no', className: 'code-column', title: '套料号', render: row => row.lot_no },
   { key: 'status', title: '状态', render: row => row.status === 'exception'
     ? h(StatusBadge, { severity: 'warning' }, () => row.needs_review ? '待核对' : '异常')
     : row.carried ? '结转在制' : statusLabels[row.status] },

@@ -97,6 +97,23 @@ class AutomationSchedule(BaseModel):
     active_manual_run_status: str | None = None
 
 
+class ManualRunConfirmation(BaseModel):
+    revision: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class ManualRunPreview(ManualRunConfirmation):
+    schedule_id: str
+    name: str
+    enabled: bool
+    report_type: Literal['leadership', 'workshop', 'equipment']
+    recipients: list[str]
+    device_ids: list[str]
+    report_date: str
+    query_start: str | None
+    query_end: str | None
+    timezone: str
+
+
 class ScheduledRun(BaseModel):
     run_id: str
     device_id: str

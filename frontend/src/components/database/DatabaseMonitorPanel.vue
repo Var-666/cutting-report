@@ -68,7 +68,7 @@ const canDiscard = useUnsavedChanges(dirty, '离开将丢弃未保存的监控�
 const addButton = ref<InstanceType<typeof Button> | null>(null)
 const summary = computed(() => `共 ${items.value.length} 个监控目标，${items.value.filter(item => !item.enabled).length} 个已暂停`)
 const historyColumns = [
-  { key: 'c0', title: '监控名称', align: 'left' }, { key: 'c1', title: 'IP / 端口', align: 'left' },
+  { key: 'c0', title: '监控名称', align: 'left' }, { key: 'c1', title: 'IP / 端口', className: 'code-column', align: 'left' },
   { key: 'c2', title: '故障开始', align: 'left' }, { key: 'c3', title: '结束时间', align: 'left' },
   { key: 'c4', title: '持续时长', align: 'right' }, { key: 'c5', title: '状态', align: 'center' },
   { key: 'c6', title: '失败原因', align: 'left' },
@@ -167,8 +167,8 @@ async function remove(item: DatabaseMonitor) {
     <AppDialog :model-value="showEditor" :title="editingId ? '编辑监控' : '添加监控'" style="width:min(var(--dialog-width-small), var(--overlay-width-limit))" :dismiss-outside="false" :dismiss-escape="!busy" :closable="!busy" @update:model-value="shown => { if (!shown) close() }">
       <form class="grid gap-4" @submit.prevent="save">
         <div class="grid gap-2"><label for="monitor-name">名称</label><Input v-model="draft.name" id="monitor-name" :maxlength="80" :disabled="busy" placeholder="例如：切割生产数据库" @update:model-value="dirty = true" /></div>
-        <div class="grid gap-2"><label for="monitor-ip">IP 地址</label><Input v-model="draft.ip" id="monitor-ip" :disabled="busy" placeholder="例如：192.168.1.10" @update:model-value="dirty = true" /></div>
-        <div class="grid gap-2"><label for="monitor-port">数据库端口</label><NumberField v-model="draft.port" style="width:100%" id="monitor-port" :min="1" :max="65535" :disabled="busy" placeholder="填写实际端口" @update:model-value="dirty = true" /></div>
+        <div class="grid gap-2"><label for="monitor-ip">IP 地址</label><Input class="system-code" v-model="draft.ip" id="monitor-ip" :disabled="busy" placeholder="例如：192.168.1.10" @update:model-value="dirty = true" /></div>
+        <div class="grid gap-2"><label for="monitor-port">数据库端口</label><NumberField class="system-code" v-model="draft.port" style="width:100%" id="monitor-port" :min="1" :max="65535" :disabled="busy" placeholder="填写实际端口" @update:model-value="dirty = true" /></div>
         <FeedbackAlert v-if="editorError" severity="error" role="alert">{{ editorError }}</FeedbackAlert>
         <footer class="monitor-toolbar"><Button variant="outline" :disabled="busy" @click="close">取消</Button><Button type="submit" :disabled="busy" :loading="busy">保存监控</Button></footer>
       </form>

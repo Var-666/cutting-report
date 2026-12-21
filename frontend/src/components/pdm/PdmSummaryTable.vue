@@ -52,15 +52,15 @@ onBeforeUnmount(() => stopResize?.())
         <tr>
           <th rowspan="2" scope="col">资料类型<span class="pdm-summary__resize" role="separator" tabindex="0" aria-orientation="vertical" aria-label="调整资料类型列宽度" @pointerdown="resize($event, 0)" @keydown="resizeKey($event, 0)" /></th>
           <th v-if="table.group_label" rowspan="2" scope="col">{{ table.group_label }}<span class="pdm-summary__resize" role="separator" tabindex="0" aria-orientation="vertical" :aria-label="`调整${table.group_label}列宽度`" @pointerdown="resize($event, 1)" @keydown="resizeKey($event, 1)" /></th>
-          <th v-for="(label, index) in ['图纸总数', '已完成数', '按计划完成数']" :key="label" rowspan="2" scope="col">{{ label }}<span class="pdm-summary__resize" role="separator" tabindex="0" aria-orientation="vertical" :aria-label="`调整${label}列宽度`" @pointerdown="resize($event, labelColumns + index)" @keydown="resizeKey($event, labelColumns + index)" /></th>
+          <th class="pdm-summary__number" v-for="(label, index) in ['图纸总数', '已完成数', '按计划完成数']" :key="label" rowspan="2" scope="col">{{ label }}<span class="pdm-summary__resize" role="separator" tabindex="0" aria-orientation="vertical" :aria-label="`调整${label}列宽度`" @pointerdown="resize($event, labelColumns + index)" @keydown="resizeKey($event, labelColumns + index)" /></th>
           <th colspan="2" scope="colgroup">完成率</th>
         </tr>
-        <tr><th v-for="(label, index) in ['按时完成率', '总完成率']" :key="label" scope="col">{{ label }}<span class="pdm-summary__resize" role="separator" tabindex="0" aria-orientation="vertical" :aria-label="`调整${label}列宽度`" @pointerdown="resize($event, labelColumns + 3 + index)" @keydown="resizeKey($event, labelColumns + 3 + index)" /></th></tr>
+        <tr><th class="pdm-summary__number" v-for="(label, index) in ['按时完成率', '总完成率']" :key="label" scope="col">{{ label }}<span class="pdm-summary__resize" role="separator" tabindex="0" aria-orientation="vertical" :aria-label="`调整${label}列宽度`" @pointerdown="resize($event, labelColumns + 3 + index)" @keydown="resizeKey($event, labelColumns + 3 + index)" /></th></tr>
       </thead>
       <tbody>
         <tr v-for="({ row, firstInCategory, categorySpan }, index) in rows" :key="`${row.category}-${row.group_id}-${index}`"
           :class="{ 'pdm-summary__subtotal': row.subtotal }">
-          <th v-if="firstInCategory" :rowspan="categorySpan" scope="rowgroup" :data-category="row.category" class="pdm-summary__type"><span>{{ row.category }}</span></th>
+          <th v-if="firstInCategory" :rowspan="categorySpan" scope="rowgroup" :data-category="row.category" class="pdm-summary__type"><span :title="row.category">{{ row.category }}</span></th>
           <th v-if="table.group_label" scope="row" class="pdm-summary__name"><span :title="row.group_name">{{ row.group_name }}</span></th>
           <td>{{ row.total }}</td><td>{{ row.completed }}</td><td>{{ row.on_time }}</td><td>{{ formatPdmRate(row.on_time_rate) }}</td><td>{{ formatPdmRate(row.total_rate) }}</td>
         </tr>
@@ -87,13 +87,13 @@ onBeforeUnmount(() => stopResize?.())
 }
 .pdm-summary-wrap:focus-visible{outline:var(--focus-ring-width) solid rgb(var(--primary-color));outline-offset:calc(-1 * var(--focus-ring-offset))}
 .pdm-summary{min-width:560px;width:100%;table-layout:fixed;border-collapse:collapse;color:var(--text-color-1);font-size:var(--font-body);font-variant-numeric:tabular-nums}
-.pdm-summary th,.pdm-summary td{height:36px;padding:var(--space-2) var(--space-3);border:var(--border-width) solid var(--theme-border-color);text-align:center;font-weight:400;vertical-align:middle}
-.pdm-summary thead th{position:relative;background:var(--theme-table-header-color);font-weight:500}
-.pdm-summary__title th{height:var(--panel-heading-height);background:rgb(var(--container-bg-color));font-size:var(--font-body)}
+.pdm-summary th,.pdm-summary td{height:36px;padding:var(--space-2) var(--space-3);border:var(--border-width) solid var(--theme-border-color);text-align:left;font-weight:400;vertical-align:middle;white-space:nowrap;line-height:20px}
+.pdm-summary td:not([colspan]),.pdm-summary th.pdm-summary__number{text-align:right}
+.pdm-summary thead th{position:relative;color:var(--muted-foreground);font-size:13px;line-height:18px;background:var(--theme-table-header-color);font-weight:500}
+.pdm-summary__title th{color:var(--foreground);height:var(--panel-heading-height);background:rgb(var(--container-bg-color));font-size:var(--font-body)}
 .pdm-summary__category{width:16%}.pdm-summary__group{width:20%}
 .pdm-summary__type{overflow-wrap:anywhere;white-space:normal}
-.pdm-summary__name span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pdm-summary td{white-space:nowrap}
+.pdm-summary__type span,.pdm-summary__name span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pdm-summary__subtotal td,.pdm-summary__subtotal .pdm-summary__name,.pdm-summary tfoot th,.pdm-summary tfoot td{font-weight:600}
 .pdm-summary td.pdm-summary__empty{height:110px;color:var(--text-color-3)}
 .pdm-summary__note{margin:0;padding:var(--space-3);color:var(--text-color-2);font-size:var(--font-body)}

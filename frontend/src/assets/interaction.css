@@ -1,0 +1,85 @@
+/* Shared feedback for the workspace and portalled controls. */
+:root {
+  --ease-arrive: cubic-bezier(.22, 1, .36, 1);
+  --ease-leave: cubic-bezier(.4, 0, 1, 1);
+  --motion-enter: 180ms var(--ease-arrive);
+  --motion-exit: 120ms var(--ease-leave);
+  --motion-control: 120ms cubic-bezier(.2, 0, .2, 1);
+}
+
+:is(.admin-main, .worker-main, [data-slot="table-container"], [data-slot="sheet-content"]) {
+  scroll-padding-block: var(--space-3);
+}
+:is([data-slot="select-trigger"], [data-slot="input"], [data-slot="textarea"]):enabled:hover:not(:focus-visible, [aria-invalid="true"]) {
+  border-color: color-mix(in srgb, var(--primary) 35%, var(--input));
+}
+:is([data-slot="button"], [data-slot="pagination-item"], [data-slot="select-trigger"]) {
+  transition: background-color var(--motion-control), color var(--motion-control), border-color var(--motion-control),
+              box-shadow var(--motion-control), scale var(--motion-control);
+}
+button[data-slot="button"]:enabled:not([aria-disabled="true"],[data-variant="link"]):active {
+  scale: .98;
+  transition-duration: 65ms;
+}
+button[data-slot="button"][data-size^="icon"] {
+  padding: 0;
+  align-items: center;
+  justify-content: center;
+}
+button[data-slot="button"][aria-busy="true"] {
+  opacity: .8;
+}
+[data-slot="pagination-item"][aria-current="page"] {
+  background: var(--secondary);
+  border-color: color-mix(in srgb, var(--primary) 30%, var(--border));
+  color: var(--secondary-foreground);
+  font-weight: 600;
+}
+[data-slot="sheet-header"], [data-slot="sheet-footer"] { flex-shrink: 0; }
+[data-slot="sheet-header"] [data-slot="sheet-title"] { font-size: var(--font-section-title); }
+[data-slot="sheet-content"] > .overflow-auto, [data-slot="command-list"] {
+  overscroll-behavior: contain;
+  scroll-padding-block: var(--space-4);
+}
+[data-slot="command-input-wrapper"]:focus-within { border-color: var(--ring); }
+[data-slot="command-input"]:focus { box-shadow: none; outline: none; }
+[data-slot="command-item"][data-highlighted] { background: var(--secondary); color: var(--secondary-foreground); }
+
+@keyframes app-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes app-fade-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes app-dialog-in { from { opacity: 0; scale: .98; } }
+@keyframes app-dialog-out { to { opacity: 0; scale: .985; } }
+
+.admin-shell [data-slot="sidebar"][data-state="expanded"] [data-sidebar="menu-button"] > span,
+.admin-shell [data-pinned="false"] .secondary-menu {
+  animation: app-fade-in var(--motion-enter);
+}
+[data-slot="dialog-content"][data-state="open"] { animation: app-dialog-in var(--motion-enter); }
+[data-slot="dialog-content"][data-state="closed"] { animation: app-dialog-out var(--motion-exit); }
+:is([data-slot="dialog-overlay"], [data-slot="sheet-overlay"])[data-state="open"] { animation: app-fade-in var(--motion-enter); }
+:is([data-slot="dialog-overlay"], [data-slot="sheet-overlay"])[data-state="closed"] { animation: app-fade-out var(--motion-exit); }
+:is([data-slot="sheet-content"], [data-slot="popover-content"], [data-slot="select-content"])[data-state="open"] {
+  animation-duration: 180ms;
+  animation-timing-function: var(--ease-arrive);
+}
+:is([data-slot="sheet-content"], [data-slot="popover-content"], [data-slot="select-content"])[data-state="closed"] {
+  animation-duration: 120ms;
+  animation-timing-function: var(--ease-leave);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    transition-property: opacity, background-color, border-color, color, box-shadow !important;
+  }
+  button:active { scale: none !important; transform: none !important; }
+  [data-sonner-toast] { transition-property: opacity !important; }
+  .animate-spin, .animate-pulse, [data-slot="tooltip-content"] { animation: none !important; }
+  .action-toast-enter-from, .action-toast-leave-to { transform: none; }
+  :is([data-slot="dialog-content"], [data-slot="sheet-content"], [data-slot="popover-content"], [data-slot="select-content"])[data-state="open"] {
+    animation: app-fade-in 140ms ease-out;
+  }
+  :is([data-slot="dialog-content"], [data-slot="sheet-content"], [data-slot="popover-content"], [data-slot="select-content"])[data-state="closed"] {
+    animation: app-fade-out 120ms ease-in;
+  }
+}

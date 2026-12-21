@@ -22,7 +22,7 @@ function activate(event: MouseEvent) {
 <template>
   <div class="relative min-w-0">
     <Input :model-value="model ?? ''" @update:model-value="model = String($event)" v-bind="$attrs" class="pr-9" :type="visible ? 'text' : type" :disabled="disabled" />
-    <Button v-if="type === 'password' || model" variant="ghost" size="icon-xs" class="absolute top-1/2 right-2 -translate-y-1/2"
+    <Button :aria-pressed="type === 'password' ? visible : undefined" v-if="type === 'password' || model" variant="ghost" size="icon-xs" class="absolute top-1/2 right-1.5 size-7 -translate-y-1/2 text-muted-foreground [&_svg]:size-4"
       :disabled="disabled" :aria-label="type === 'password' ? visible ? '隐藏密码' : '显示密码' : '清空'" @click="activate">
       <X v-if="type !== 'password'" /><EyeOff v-else-if="visible" /><Eye v-else />
     </Button>

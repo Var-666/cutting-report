@@ -63,6 +63,9 @@ const columns: ReportColumn<ProfileCuttingBucket>[] = [
       </AppReportTable>
     </template>
     <template #footer>
+      <p v-if="monthly?.summary.activity.missing_length_count" class="monthly-note">
+        零件切割长度按已有采集数据汇总，另有 {{ monthly.summary.activity.missing_length_count }} 条记录缺少长度。补齐源数据后可刷新核对。
+      </p>
       <ReportDataStatus v-if="!error" status-only :meta="monthly?.meta" />
       <p v-if="error && rows.length" class="monthly-error" role="alert">{{ error }}</p>
     </template>
@@ -72,4 +75,5 @@ const columns: ReportColumn<ProfileCuttingBucket>[] = [
 <style scoped>
 .report-trend-panel{margin:0}
 .monthly-error{margin:0;padding:var(--space-2) var(--space-4);color:rgb(var(--warning-color))}
+.monthly-note{margin:0;padding:var(--space-2) var(--space-4);color:var(--muted-foreground);line-height:1.6;font-size:var(--font-auxiliary)}
 </style>

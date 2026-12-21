@@ -11,13 +11,16 @@ STATES = {0: 'idle', 1: 'running', 2: 'paused', 3: 'alarm', 4: 'stopped', 99: 'p
 def activity(values: dict[str, float]) -> ProfileActivity:
     durations = {name: round(values[name], 6) for name in STATES.values()}
     observed = sum(durations.values())
+    missing_length = int(values['missing_length'])
+    has_known_length = values.get('length_count', 0) > 0 or missing_length == 0
     return ProfileActivity.model_validate({
         **durations, 'completed_parts': values['completed_parts'], 'abnormal_parts': values['abnormal_parts'],
         'unfinished_parts': values['unfinished_parts'],
-        'part_length_m': None if values['missing_length'] else round(values['length_mm'] / 1000, 3),
+        'part_length_m': round(values['length_mm'] / 1000, 3) if has_known_length else None,
         'observed_seconds': observed, 'expected_seconds': values['expected'],
         'coverage': round(100 * observed / values['expected'], 4) if values['expected'] else None,
         'unidentified_samples': values['unidentified_samples'], 'recovered_parts': values['recovered_parts'],
+        'missing_length_count': missing_length,
         'utilization': round(100 * durations['running'] / observed, 2) if observed else None,
     })
 
@@ -31,10 +34,10 @@ def monthly_activity(rows: list[dict]) -> ProfileActivity:
         values['expected'] += item['expected_seconds']
         values['unidentified_samples'] += item['unidentified_samples']
         values['recovered_parts'] += item['recovered_parts']
-        if item['part_length_m'] is None:
-            values['missing_length'] += 1
-        else:
+        values['missing_length'] += item.get('missing_length_count', 0)
+        if item['part_length_m'] is not None:
             values['length_mm'] += round(item['part_length_m'] * 1000)
+            values['length_count'] += 1
     return activity(values)
 
 
@@ -73,6 +76,7 @@ class ProductionActivity:
                     bucket['missing_length'] += 1
                 else:
                     bucket['length_mm'] += event.length_mm
+                    bucket['length_count'] += 1
 
         for span in repository.spans(start, exclusive):
             if span.sampled >= first and (self.last_sample is None or span.sampled > self.last_sample):

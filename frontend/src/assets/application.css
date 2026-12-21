@@ -3,6 +3,8 @@
 @import "tw-animate-css";
 @import "./style.css" layer(business);
 @import "./production-report.css" layer(business);
+@import "./interaction.css";
+@import "./typography.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -32,8 +34,8 @@
   --chart-4: oklch(0.828 0.189 84.429);
   --chart-5: oklch(0.769 0.188 70.08);
   --radius: 0.5rem;
-  --surface-edge: rgb(22 28 42 / .09);
-  --surface-shadow: 0 1px 2px rgb(22 28 42 / .045), 0 4px 10px -5px rgb(22 28 42 / .08);
+  --surface-edge: color-mix(in srgb, var(--border) 75%, transparent);
+  --surface-shadow: 0 1px 2px rgb(22 28 42 / .035);
   --surface-raised: 0 2px 4px rgb(22 28 42 / .05), 0 12px 24px -10px rgb(22 28 42 / .18);
   --sidebar: #fafafb;
   --sidebar-foreground: #505561;
@@ -84,6 +86,10 @@
 }
 
 @theme inline {
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+    "Liberation Mono", "Courier New", monospace;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -123,11 +129,22 @@
 
 @layer base {
   * { @apply border-border outline-ring/50; }
-  body { @apply bg-background text-foreground; }
-  button:enabled { cursor: pointer; }
-  @media (prefers-reduced-motion:reduce) {
-    *, *::before, *::after { transition-duration:0s; animation-duration:0s; }
+  html {
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
   }
+  body {
+    @apply bg-background text-foreground text-sm leading-[1.57];
+    font-variant-numeric: tabular-nums;
+  }
+  table { font-variant-numeric: tabular-nums; line-height: 20px; }
+  b, strong { font-weight: 600; }
+  small { font-size: var(--font-auxiliary); line-height: 16px; }
+  h1 { font-size: var(--font-page-title); line-height: 28px; font-weight: 600; letter-spacing: -.02em; }
+  h2, h3, legend { font-size: var(--font-section-title); line-height: 24px; font-weight: 600; letter-spacing: -.01em; }
+  button:enabled { cursor: pointer; }
 }
 
 .management-page { grid-template-columns:minmax(0,1fr); }
@@ -138,7 +155,6 @@
 :root {
   --table-row-height: 38px;
   --table-cell-padding: 5px 12px;
-  --font-ui: ui-sans-serif,system-ui,"PingFang SC","Microsoft YaHei",sans-serif;
   --primary-color: 56 91 212;
   --base-text-color: 32 34 40;
   --layout-bg-color: 246 247 249;
@@ -194,7 +210,8 @@
   height: 34px;
   gap: 10px;
   transition: background-color 120ms, color 120ms;
-  font-size: 13px;
+  font-size: var(--font-body);
+  line-height: 22px;
   border-radius: var(--radius-md);
 }
 .admin-shell [data-sidebar="menu-button"] > svg {
@@ -213,8 +230,6 @@
 .admin-main {
   --panel-heading-bg: var(--card);
   --panel-heading-height: 44px;
-  --font-page-title: 22px;
-  --font-section-title: 15px;
   scrollbar-gutter: stable;
 }
 

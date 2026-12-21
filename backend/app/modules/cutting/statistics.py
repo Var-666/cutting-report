@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from decimal import Decimal
 from typing import Any, TypeVar
 
-from app.modules.reports.closing_comparison import Totals, complete_sum
+from app.modules.reports.closing_comparison import Totals, complete_sum, partial_sum
 from app.models.domain import (
     AttentionItem,
     EquipmentRecord,
@@ -94,7 +94,7 @@ def build_worker_work_summaries(
             "company_no": next((r.confirmed_by_company_no for r in rows if r.confirmed_by_company_no), None),
             "worker_name": rows[0].confirmed_by or "--",
             "confirmed_task_count": len(rows),
-            "total_cut_length": complete_sum((r.cut_length for r in rows), ZERO),
+            "total_cut_length": partial_sum((r.cut_length for r in rows), ZERO),
             "total_work_time_seconds": work,
             "last_confirmed_at": max((r.confirmed_at for r in rows if r.confirmed_at), default=None),
             "work_time_share": round(float(work / total * 100), 1) if total and work is not None else None,

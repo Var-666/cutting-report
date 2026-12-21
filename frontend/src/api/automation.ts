@@ -4,6 +4,7 @@ import type { AutomationConfigurationRequestWritable as AutomationConfigurationR
 import type { SaveResult } from '../types/configuration'
 import type { AutomationConfiguration, AutomationSchedule, DeliveryResolutionRequest, AutomationStatus, EmailDelivery, SchedulePayload, EmailResolution } from '../types/automation'
 import type { Items, Page, ReadOptions } from '../types/api'
+import type { ManualRunPreview, ManualRunConfirmation } from './generated/types.gen'
 
 const headers = { 'X-Production-Line': '' }
 
@@ -53,10 +54,17 @@ export function deleteAutomationSchedule(scheduleId: string) {
   })
 }
 
-export function runAutomationSchedule(scheduleId: string) {
+export function previewAutomationSchedule(scheduleId: string, signal: AbortSignal) {
+  return request<ManualRunPreview>(`/api/v1/automation/schedules/${encodeURIComponent(scheduleId)}/run-preview`, {
+    headers, signal, cache: 'no-store',
+  })
+}
+
+export function runAutomationSchedule(scheduleId: string, confirmation: ManualRunConfirmation) {
   return mutateRequest<ScheduledRun>(`/api/v1/automation/schedules/${encodeURIComponent(scheduleId)}/run`, {
     headers,
     method: 'POST',
+    body: JSON.stringify(confirmation),
   })
 }
 

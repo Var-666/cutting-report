@@ -63,8 +63,8 @@ function scheduleText(item: AutomationSchedule) {
         :cancellable="cancellableScheduleIds?.includes(item.schedule_id)" @cancel="emit('cancel', execution)" />
       <p v-else class="last-status">{{ scheduleLabels[item.last_status || ''] || item.last_status || '尚未执行' }}</p>
       <footer class="card-actions">
-        <Button :disabled="runningScheduleIds?.includes(item.schedule_id)" @click="emit('run', item)">
-          {{ runningScheduleIds?.includes(item.schedule_id) ? '执行中' : '立即执行' }}
+        <Button aria-haspopup="dialog" :disabled="runningScheduleIds?.includes(item.schedule_id) || updatingScheduleIds?.has(item.schedule_id)" @click="emit('run', item)">
+          {{ runningScheduleIds?.includes(item.schedule_id) ? '执行中' : '生成并发送' }}
         </Button>
         <Button variant="outline" :disabled="updatingScheduleIds?.has(item.schedule_id)" @click="emit('edit', item)">编辑</Button>
         <Button variant="secondary" :loading="updatingScheduleIds?.has(item.schedule_id)" :disabled="updatingScheduleIds?.has(item.schedule_id)" @click="emit('toggle', item)">{{ item.enabled ? '暂停' : '恢复' }}</Button>
@@ -83,18 +83,18 @@ function scheduleText(item: AutomationSchedule) {
 .card-icon { display:grid; place-items:center; width:var(--schedule-icon-size); height:var(--schedule-icon-size); flex:none; color:var(--schedule-accent); background:color-mix(in srgb,var(--schedule-accent) 11%,transparent); border-radius:var(--card-radius); }
 .card-title { flex:1; min-width:0; }
 .card-title h3, .card-title p { margin:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.card-title h3 { font-size:var(--font-section-title); line-height:1.4; font-weight:650; color:var(--text-color-1); }
+.card-title h3 { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:var(--font-section-title); line-height:24px; font-weight:600; color:var(--text-color-1); }
 .card-title p { margin-top:var(--space-1); }
 .card-title p, .card-details dt, .last-status { color:var(--text-color-3); font-size:var(--font-auxiliary); }
 .card-details { display:grid; grid-template-columns:repeat(3,minmax(0, 1fr)); gap:var(--space-4) var(--space-3); margin:0; }
 .card-details > div { min-width:0; }
-.card-details dd { margin:var(--space-1) 0 0; color:var(--text-color-1); font-size:var(--font-kpi-value); font-weight:600; line-height:1.3; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
-.card-details dd small { margin-left:var(--space-1); font-size:var(--font-auxiliary); font-weight:400; color:var(--text-color-3); }
+.card-details dd { margin:var(--space-1) 0 0; color:var(--text-color-1); font-size:var(--font-kpi-value); font-weight:600; letter-spacing:-.025em; line-height:1.2; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.card-details dd small { letter-spacing:0; margin-left:var(--space-1); font-size:var(--font-auxiliary); font-weight:400; color:var(--text-color-3); }
 .card-details > div:last-child { padding-left:var(--space-3); border-left:var(--border-width) solid var(--theme-divider-color); }
 .card-details .card-next { grid-column:1/-1; padding:var(--space-3); border:var(--border-width) solid color-mix(in srgb,var(--schedule-accent) 12%,transparent); border-radius:var(--card-radius); background:linear-gradient(100deg,color-mix(in srgb,var(--schedule-accent) 10%,transparent),color-mix(in srgb,var(--schedule-accent) 3.5%,transparent)); }
-.card-next dd { display:grid; grid-template-rows:minmax(1lh,auto) auto; margin-top:var(--space-2); font-size:clamp(var(--font-section-title),5cqi,var(--font-title)); }
+.card-next dd { display:grid; grid-template-rows:minmax(1lh,auto) auto; margin-top:var(--space-2); font-size:var(--font-section-title); letter-spacing:0; line-height:24px; }
 .card-frequency { grid-row:2; display:flex; align-items:center; gap:var(--space-1); margin:var(--space-2) 0 0; font-size:var(--font-auxiliary); font-weight:400; color:var(--text-color-2); }
-.card-details dd.card-failed { color:rgb(var(--error-color)); }
+.card-details dd.card-failed::after { content:""; display:inline-block; width:6px; height:6px; margin-left:var(--space-2); vertical-align:middle; border-radius:50%; background:rgb(var(--error-color)); }
 .last-status { margin:0; }
 .card-actions { justify-content:flex-end; flex-wrap:wrap; margin-top:auto; padding:var(--space-3) 0 0; border-top:var(--border-width) solid var(--theme-divider-color); }
 .card-actions > :first-child { margin-right:auto; }

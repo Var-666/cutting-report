@@ -173,9 +173,9 @@ async function remove(source: DatabaseSourceView) {
     <div v-if="error" class="source-message error" role="alert">{{ error }} <Button variant="link" :disabled="loading || busy" @click="load">重新加载</Button></div>
     <div v-if="result && !showEditor" class="source-message" role="status">{{ result.database }} · {{ result.elapsed_ms }} ms · {{ result.message }}</div>
     <AppReportTable :items="sources" :columns="columns" :row-key="row => row.id" :loading="loading" :paginate="false">
-      <template #c1="{ row }"><strong>{{ row.name }}</strong><small class="source-secondary">{{ row.id }}</small></template>
+      <template #c1="{ row }"><strong>{{ row.name }}</strong><small class="source-secondary system-code">{{ row.id }}</small></template>
       <template #c2="{ row }">{{ row.engine === 'mysql' ? 'MySQL' : 'SQL Server' }}</template>
-      <template #c3="{ row }">{{ row.host }}:{{ row.port }}<small class="source-secondary">{{ row.database }}</small></template>
+      <template #c3="{ row }"><span class="system-code">{{ row.host }}:{{ row.port }}</span><small class="source-secondary">{{ row.database }}</small></template>
       <template #c4="{ row }"><StatusBadge>{{ row.enabled ? '已启用' : '已停用' }}</StatusBadge><small class="source-secondary">{{ row.configured ? '参数已配置' : '缺少密码' }}</small></template>
       <template #c5="{ row }"><div class="source-actions">
         <Button size="sm" variant="outline" :disabled="busy" @click="testConnection(row)">测试连接</Button>
@@ -196,8 +196,8 @@ async function remove(source: DatabaseSourceView) {
           <label><span>名称</span><Input :disabled="busy" v-model="draft.name" :maxlength="128" aria-label="名称" required /></label>
           <label><span>数据库类型</span><AppSelect aria-label="数据库类型" :disabled="busy" :model-value="draft.engine" @update:model-value="changeEngine"><option value="sqlserver">SQL Server</option><option value="mysql">MySQL</option></AppSelect></label>
           <label class="source-checkbox"><label class="flex items-center gap-2"><Checkbox :disabled="busy" v-model="draft.enabled" @update:model-value="dirty = true"  />启用数据源</label></label>
-          <label><span>服务器地址</span><Input :disabled="busy" v-model="draft.host" aria-label="服务器地址" required autocomplete="off" /></label>
-          <label><span>端口</span><NumberField :disabled="busy" v-model="draft.port" aria-label="端口" :min="1" :max="65535" @update:model-value="dirty = true" /></label>
+          <label><span>服务器地址</span><Input class="system-code" :disabled="busy" v-model="draft.host" aria-label="服务器地址" required autocomplete="off" /></label>
+          <label><span>端口</span><NumberField class="system-code" :disabled="busy" v-model="draft.port" aria-label="端口" :min="1" :max="65535" @update:model-value="dirty = true" /></label>
           <label><span>数据库名称</span><Input :disabled="busy" v-model="draft.database" aria-label="数据库名称" required /></label>
           <label><span>只读账号</span><Input :disabled="busy" v-model="draft.username" aria-label="只读账号" required autocomplete="off" /></label>
           <label class="source-full"><span>密码</span><ActionInput :disabled="busy" v-model="draft.password" type="password" autocomplete="new-password" :placeholder="passwordConfigured ? '连接未变可留空，变更后请重填' : '请输入密码'" aria-label="密码" :required="draft.enabled && !passwordConfigured" /></label>

@@ -18,18 +18,18 @@ export function weldingMetricSeries(report: Pick<WeldingReport, 'daily'> | null,
 
 export const weldingColumnLayout = {
   welding_time: { width: 120, align: 'right' },
-  device_no: { width: 96, align: 'left' },
+  device_no: { className: 'code-column', width: 96, align: 'left' },
   involved_part_count: { width: 112, align: 'right' },
   job_count: { width: 100, align: 'right' },
   weld_length_m: { width: 120, align: 'right' },
   working_hours: { width: 152, align: 'right' },
   end_time: { width: 184, align: 'left' },
-  serial_number: { width: 200, align: 'left' },
+  serial_number: { className: 'code-column', width: 200, align: 'left' },
   weld_type_label: { width: 104, align: 'center' },
-  project_no: { width: 120, align: 'left' },
+  project_no: { className: 'code-column', width: 120, align: 'left' },
   project_name: { minWidth: 180, align: 'left' },
   start_time: { width: 184, align: 'left' },
-} satisfies Record<string, Pick<ReportColumn, 'width' | 'minWidth' | 'align'>>
+} satisfies Record<string, Pick<ReportColumn, 'width' | 'minWidth' | 'align' | 'className'>>
 
 export function weldingDisplay(value: unknown, key = '', fractionDigits?: number) {
   if (value === null || value === undefined || value === '') return ['completed_part_count', 'arc_rate', 'waiting_time'].includes(key) ? '待核实' : '未记录'

@@ -42,6 +42,7 @@ class ProfileActivity(BaseModel):
     coverage: float | None
     unidentified_samples: int
     recovered_parts: int
+    missing_length_count: int = 0
 
 
 class MachineSpan(BaseModel):

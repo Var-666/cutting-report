@@ -1,6 +1,6 @@
 import { useMutation, useQueries } from '@tanstack/vue-query'
 import { queryClient } from '../api/queryClient'
-import type { ScheduledRun } from '../api/generated/types.gen'
+import type { ManualRunPreview, ScheduledRun } from '../api/generated/types.gen'
 import type { Ref } from 'vue'
 import type { ConfirmOptions } from './useConfirm'
 import type { AutomationExecution, AutomationSchedule, SchedulePayload } from '../types/automation'
@@ -227,7 +227,7 @@ export function useAutomationSchedules({ hasUnsavedChanges, message, error, refr
     }
   }
 
-  async function runNow(item: AutomationSchedule) {
+  async function runNow(item: ManualRunPreview) {
     if (isDisposed() || runningScheduleIds.value.includes(item.schedule_id)) return
     const execution = reactive<AutomationExecution>({
       schedule_id: item.schedule_id, schedule_name: item.name, status: 'submitting',
@@ -236,15 +236,21 @@ export function useAutomationSchedules({ hasUnsavedChanges, message, error, refr
     error.value = ''
     message.value = ''
     try {
-      const run = await runAutomationSchedule(item.schedule_id)
+      const run = await runAutomationSchedule(item.schedule_id, { revision: item.revision })
       if (isDisposed()) return
       Object.assign(execution, { run_id: run.run_id, status: run.status, last_error: run.last_error })
       message.value = `已提交“${item.name}”，报表生成后将自动发送。`
       await refresh()
     } catch (caught) {
       if (!isDisposed()) {
+        const failure = toError(caught)
+        if (failure.status === 409) {
+          delete executions[item.schedule_id]
+          error.value = failure.message
+          return
+        }
         execution.status = 'submission_failed'
-        execution.last_error = `提交未确认：${toError(caught).message}。请先查看发送记录，避免重复执行。`
+        execution.last_error = `提交未确认：${failure.message}。请先查看发送记录，避免重复执行。`
       }
     }
   }

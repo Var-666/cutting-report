@@ -30,6 +30,17 @@ const slots = defineSlots<{
   [name in `header-c${number}` | `summary-c${number}`]?: () => VNode[]
 } & { empty?: () => VNode[] }>()
 const root = ref<HTMLElement>()
+const visibleRange = computed(() => {
+  const offset = (props.page - 1) * props.pageSize
+  if (!props.items.length || props.total <= props.pageSize || offset >= props.total) return ''
+  const last = Math.min(offset + props.items.length, props.total)
+  return last === offset + 1 ? `第 ${last} 条 · ` : `${offset + 1}–${last} 条 · `
+})
+watch(() => props.page, () => {
+  const scroller = root.value?.querySelector<HTMLElement>('[data-slot="table-container"]')
+  if (scroller) scroller.scrollTop = 0
+}, { flush: 'post' })
+
 const fittedWidths = shallowRef<Partial<Record<string, number>>>({})
 const controlWidths = shallowRef<Partial<Record<string, number>>>({})
 const resizedWidths = shallowRef<Partial<Record<string, number>>>({})
@@ -93,8 +104,21 @@ watch(() => props.loading, loading => {
 function rememberColumnWidth(width: number, column: ReportColumn<T>) {
   if (props.autoFit) resizedWidths.value = { ...resizedWidths.value, [column.key]: width }
 }
+function restoreColumn(column: ReportColumn<T>) {
+  if (props.loading || resizedWidths.value[column.key] === undefined) return
+  const widths = { ...resizedWidths.value }
+  delete widths[column.key]
+  resizedWidths.value = widths
+  fitColumns()
+}
+
 function resizeFromKeyboard(event: KeyboardEvent, column: ReportColumn<T>, width: number) {
   if (props.loading || event.altKey || event.ctrlKey || event.metaKey) return
+  if (event.key === 'Home') {
+    event.preventDefault()
+    restoreColumn(column)
+    return
+  }
   if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
   event.preventDefault()
   event.stopPropagation()
@@ -140,7 +164,7 @@ function RenderCell({ column, row, index }: { column: ReportColumn<T>; row: T; i
 <template>
   <div ref="root" role="group" class="app-report-table relative min-w-0" :class="{ 'flex h-full flex-col': flexHeight }"
     :style="{ '--table-height': flexHeight || !maxHeight ? 'none' : maxHeight + 'px', '--table-width': tableWidth + 'px' }" :aria-busy="loading">
-    <Table class="table-fixed text-[13px] tabular-nums">
+    <Table class="table-fixed text-[13px] leading-5 tabular-nums">
       <colgroup><col v-for="col in columns" :key="col.key" :style="{ width: col.width + 'px' }" /></colgroup>
       <TableHeader>
         <TableRow>
@@ -149,6 +173,7 @@ function RenderCell({ column, row, index }: { column: ReportColumn<T>; row: T; i
             <span v-if="autoFit && col.resizable !== false" role="separator" :tabindex="loading ? -1 : 0" aria-orientation="vertical"
               :aria-label="`调整${col.title}列宽`" :aria-valuenow="Math.round(col.width)" :aria-valuemin="col.minWidth"
               :aria-valuemax="Math.max(Math.round(col.width), containerWidth, 360)"
+              title="拖动或用左右键调整列宽，双击或按 Home 恢复" @dblclick="restoreColumn(col)"
               class="absolute inset-y-1 right-0 w-1.5 touch-none cursor-col-resize rounded-sm hover:bg-border focus-visible:bg-ring"
               @keydown="resizeFromKeyboard($event, col, Math.round(col.width))" @pointerdown.prevent="startResize($event, col, col.width)" />
           </TableHead>
@@ -174,23 +199,32 @@ function RenderCell({ column, row, index }: { column: ReportColumn<T>; row: T; i
         </TableRow>
       </tfoot>
     </Table>
-    <div v-if="loading && items.length" role="status" aria-label="正在加载" class="absolute inset-0 z-10 grid place-items-center bg-background/60"><LoaderCircle class="animate-spin" /></div>
-    <div v-if="paginate" class="app-report-pagination flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm text-muted-foreground">
-      <span>共 {{ total }} 条</span><AppPagination :page="page" :total="total" :page-size="pageSize" :disabled="loading" @page="emit('page', $event)" />
+    <div v-if="loading && items.length" role="status" aria-label="正在加载" class="absolute inset-0 z-10 grid place-items-center bg-background/45">
+      <span class="inline-flex items-center gap-2 rounded-md border bg-card px-3 py-2 text-sm text-muted-foreground shadow-sm">
+        <LoaderCircle class="size-4 animate-spin text-primary" />正在加载…
+      </span>
+    </div>
+    <div v-if="paginate" class="app-report-pagination flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-xs text-muted-foreground">
+      <span aria-live="polite" aria-atomic="true" class="tabular-nums">{{ visibleRange }}共 {{ total }} 条</span><AppPagination :page="page" :total="total" :page-size="pageSize" :disabled="loading" @page="emit('page', $event)" />
     </div>
   </div>
 </template>
 
 <style scoped>
-.app-report-table :deep([data-slot="table-container"]) { min-height:0; max-height:var(--table-height); border-radius:var(--radius-md); border:1px solid var(--border); }
+.app-report-table :deep([data-slot="table-container"]) { min-height:0; max-height:var(--table-height); scroll-padding-block:var(--table-row-height); border-radius:var(--radius-md); border:1px solid var(--border); }
 .app-report-table :deep(table) { min-width:var(--table-width); border-collapse:separate; border-spacing:0; }
-.app-report-table :deep(:is(th,td)) { height:var(--table-row-height); padding:var(--table-cell-padding); white-space:nowrap; border-bottom:1px solid var(--border); }
+.app-report-table :deep(:is(th,td)) { height:var(--table-row-height); padding:var(--table-cell-padding); white-space:nowrap; border-bottom:1px solid var(--surface-edge); }
 .app-report-table :deep(td[colspan]) { height:80px; white-space:normal; }
 .app-report-table :deep(th),.app-report-table :deep(tfoot td) { position:sticky; top:0; z-index:2; background:var(--card); }
-.app-report-table :deep(th) { color:var(--text-color-2); background:var(--muted); font-size:var(--font-table-head); }
+.app-report-table :deep(th) { color:var(--report-table-head-ink); background:var(--muted); font-size:var(--font-table-head); font-weight:var(--table-heading-weight,500); line-height:var(--table-heading-line,18px); }
 .app-report-table :deep(tfoot td) { top:auto; bottom:0; background:var(--muted); font-weight:500; }
-.app-report-table :deep(tbody tr) { background:var(--card); transition:background-color 120ms; }
-.app-report-table :deep(tbody tr:hover) { background:var(--muted); }
+.app-report-table :deep(tbody tr) { background:var(--card); transition:background-color var(--motion-control); }
+.app-report-table :deep(tbody tr:is(:hover,:focus-within)) { background:color-mix(in srgb,var(--primary) 5%,var(--card)); }
+.app-report-table :deep(tbody tr.selected td:first-child) { box-shadow:inset 3px 0 var(--primary); }
+.app-report-table :deep(tfoot td) { border-top:1px solid var(--input); border-bottom:0; font-variant-numeric:tabular-nums; }
+.app-report-table :deep([data-fixed="left"]) { border-inline-end:1px solid var(--border); }
+.app-report-table :deep([data-fixed="right"]) { border-inline-start:1px solid var(--border); }
+.app-report-table :deep(thead:hover [role="separator"]:not(:hover,:focus-visible)) { background:linear-gradient(var(--input),var(--input)) center/1px 60% no-repeat; }
 .app-report-table :deep(tbody tr:is(.selected,[aria-selected=true],:focus-visible)) {
   background:color-mix(in srgb,var(--ring) 13%,var(--card));
 }
@@ -200,7 +234,7 @@ function RenderCell({ column, row, index }: { column: ReportColumn<T>; row: T; i
 .app-report-table :deep(th[data-fixed]),.app-report-table :deep(tfoot td[data-fixed]) { z-index:3; }
 .app-report-table :deep([data-fixed="left"]) { left:0; }
 .app-report-table :deep([data-fixed="right"]) { right:0; }
-.app-report-table-cell { display:inline-block; max-width:100%; vertical-align:middle; overflow:hidden; text-overflow:ellipsis; }
+.app-report-table-cell { display:inline-block; flex-shrink:0; max-width:100%; vertical-align:middle; overflow:hidden; text-overflow:ellipsis; }
 .app-report-table-cell--controls { display:inline-flex; align-items:center; gap:var(--space-2); overflow:visible; max-width:none; }
 @media(max-width:600px) { .app-report-table :deep(tbody td[data-fixed]) { position:static; } }
 </style>

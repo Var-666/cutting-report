@@ -63,6 +63,18 @@ export const useRouteStore = defineStore('navigation', () => {
       if (!active || !routeLineType(target)) return menu
       return { ...menu, routePath: router.resolve({ path: target.path, query: { line: active.id } }).fullPath, label: `${menu.label} · ${active.name}` }
     })
+    // Keep the current device first. Shared dispatch never acquires a per-machine destination here.
+    for (const menu of flat(lineMenus.value)) {
+      const target = router.resolve(menu.routePath)
+      if (!target.matched.some(record => record.path === '/admin/reports')) continue
+      for (const line of deviceSelection.items) {
+        if (!line.enabled || line.id === active?.id || line.type !== routeLineType(target)) continue
+        pages.push({
+          ...menu, key: `${menu.key}:${line.id}`, label: `${menu.label} · ${line.name}`,
+          routePath: router.resolve({ path: target.path, query: { line: line.id } }).fullPath,
+        })
+      }
+    }
     const paths = new Set(pages.map(menu => menu.routePath))
     for (const line of deviceSelection.items) {
       if (!line.enabled) continue

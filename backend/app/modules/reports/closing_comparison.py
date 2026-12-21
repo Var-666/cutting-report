@@ -66,6 +66,22 @@ def complete_sum(values: Iterable[_Amount | None], zero: _Amount) -> _Amount | N
     return total
 
 
+def partial_sum(values: Iterable[_Amount | None], zero: _Amount) -> _Amount | None:
+    """Sum available measurements while retaining unknown when none are present."""
+    seen_value = False
+    seen_row = False
+    total = zero
+    for value in values:
+        seen_row = True
+        if value is None:
+            continue
+        seen_value = True
+        total += value
+    if seen_value:
+        return total
+    return None if seen_row else zero
+
+
 def sum_closing_totals(window: Window, buckets: Mapping[datetime, Mapping[str, Decimal | int | None]], metrics: Iterable[str]) -> Totals:
     start, end = window
     included = [values for stamp, values in buckets.items() if start <= stamp < end]

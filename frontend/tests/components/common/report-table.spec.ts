@@ -57,3 +57,26 @@ test('键盘可调整列宽，分页保留调整，加载期间禁止翻页', as
   expect(wrapper.get('button[aria-label="下一页"]').attributes('disabled')).toBeDefined()
   expect(wrapper.get('[role="status"]').attributes('aria-label')).toBe('正在加载')
 })
+
+test('翻页回到首行并保留横向位置，Home 和双击都能取消手动列宽', async () => {
+  const { wrapper } = table()
+  await flushPromises()
+  const scroll = wrapper.get<HTMLElement>('[data-slot="table-container"]').element
+  scroll.scrollTop = 140
+  scroll.scrollLeft = 48
+  const handle = wrapper.get('[aria-label="调整工件列宽"]')
+  const initial = handle.attributes('aria-valuenow')
+  await handle.trigger('keydown', { key: 'ArrowRight' })
+  expect(Number(handle.attributes('aria-valuenow'))).toBe(Number(initial) + 16)
+  await wrapper.get('[aria-label="下一页"]').trigger('click')
+  await flushPromises()
+  expect(scroll.scrollTop).toBe(0)
+  expect(scroll.scrollLeft).toBe(48)
+  expect(wrapper.get('.app-report-pagination').text()).toContain('第 11 条 · 共 23 条')
+  expect(wrapper.get('[aria-current="page"]').text()).toBe('2')
+  await handle.trigger('keydown', { key: 'Home' })
+  expect(handle.attributes('aria-valuenow')).toBe(initial)
+  await handle.trigger('keydown', { key: 'ArrowRight' })
+  await handle.trigger('dblclick')
+  expect(handle.attributes('aria-valuenow')).toBe(initial)
+})

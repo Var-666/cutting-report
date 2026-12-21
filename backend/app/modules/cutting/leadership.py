@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 from app.config import Settings
 from app.core.operations_logging import data_quality
-from app.modules.reports.closing_comparison import complete_sum, production_changes
+from app.modules.reports.closing_comparison import complete_sum, partial_sum, production_changes
 from app.modules.reports.periods import previous_month
 from app.modules.reports.cache_revision import CacheRevision
 from app.modules.reports.query_cache import QueryCache
@@ -52,7 +52,7 @@ def leadership_metrics(report: dict) -> dict:
 
 
 class LeadershipReportService:
-    SNAPSHOT_VERSION = 5
+    SNAPSHOT_VERSION = 6
 
     def __init__(
         self,
@@ -201,6 +201,8 @@ class LeadershipReportService:
                     cut_length_m=decimal_value(row["cut_length_m"]),
                     groove_length_m=decimal_value(row["groove_length_m"]),
                     work_time_seconds=int(row["work_time_seconds"]) if row["work_time_seconds"] is not None else None,
+                    missing_cut_length_count=int(row.get("missing_cut_length_count") or 0),
+                    missing_groove_length_count=int(row.get("missing_groove_length_count") or 0),
                     remark=(
                         f"含 {remark_count} 条任务备注" if remark_count else None
                     ),
@@ -332,12 +334,12 @@ class LeadershipReportService:
         return LeadershipPeriodRecord(
             period_start=month_start,
             task_count=sum(item.task_count for item in daily_records),
-            cut_length_m=complete_sum((item.cut_length_m for item in daily_records), ZERO),
-            groove_length_m=complete_sum(
-                (item.groove_length_m for item in daily_records), ZERO
-            ),
+            cut_length_m=partial_sum((item.cut_length_m for item in daily_records), ZERO),
+            groove_length_m=partial_sum((item.groove_length_m for item in daily_records), ZERO),
             work_time_seconds=complete_sum((item.work_time_seconds for item in daily_records), 0),
             remark=f"含 {remark_count} 条任务备注" if remark_count else None,
+            missing_cut_length_count=sum(item.missing_cut_length_count for item in daily_records),
+            missing_groove_length_count=sum(item.missing_groove_length_count for item in daily_records),
         )
 
     def _result(

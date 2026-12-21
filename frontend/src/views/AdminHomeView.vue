@@ -233,7 +233,7 @@ onBeforeUnmount(() => {
         <HomeKpiCard class="border-0 border-b border-solid border-[var(--theme-divider-color)] sm:border-b-0 sm:border-r" title="设备工时" color="rgb(var(--duration-color))" :value="workHours" :unit="workUnit" :status="overview ? timeComparison.text : ''" :direction="timeComparison.direction" :series="metricSeries.hours" :loading="(overviewLoading || overviewPreparing) && !overview" />
         <div class="min-w-0 flex flex-col items-stretch justify-center gap-2 p-4" aria-label="生产天数与能耗">
           <div class="flex items-center justify-between gap-2 border-0 border-solid border-b border-[var(--theme-divider-color)] px-3 py-2">
-            <div class="flex flex-col items-stretch gap-1"><span class="text-muted-foreground text-[length:var(--font-kpi-label)]">生产天数</span><Skeleton style="width:48px;height:24px" v-if="(overviewLoading || overviewPreparing) && !overview" /><span v-else class="text-[length:var(--font-lead)] font-medium">{{ overview ? activeDays : '暂无数据' }} <span v-if="overview" class="text-muted-foreground text-[length:var(--font-auxiliary)]">天</span></span></div>
+            <div class="flex flex-col items-stretch gap-1"><span class="text-muted-foreground text-[length:var(--font-kpi-label)]">生产天数</span><Skeleton style="width:48px;height:24px" v-if="(overviewLoading || overviewPreparing) && !overview" /><span v-else class="text-[length:var(--font-kpi-value)] font-semibold leading-[1.2] tracking-tight tabular-nums">{{ overview ? activeDays : '暂无数据' }} <span v-if="overview" class="ml-1 text-xs font-normal tracking-normal text-muted-foreground">天</span></span></div>
           </div>
           <div class="grid grid-cols-2 gap-2">
             <div v-for="item in [{ label: '电耗', value: electricity, unit: energy?.units?.electricity || 'kWh' }, { label: '气耗', value: gas, unit: energy?.units?.gas || 'Nm³' }]" :key="item.label" class="min-w-0 px-3 py-2" :aria-label="item.label">
@@ -263,9 +263,9 @@ onBeforeUnmount(() => {
           <div v-else key="status" class="flex flex-col items-stretch gap-3">
             <div class="relative mx-auto h-[150px] w-[180px]">
               <div ref="statusElement" class="h-full w-full" role="img" aria-label="本月生产日状态图"></div>
-              <div class="pointer-events-none absolute inset-0 flex items-center justify-center flex-col" aria-hidden="true"><span class="text-[length:var(--overview-days-size)] font-semibold">{{ activeDays }}</span><span class="text-muted-foreground text-[length:var(--font-kpi-label)]">生产天数</span></div>
+              <div class="pointer-events-none absolute inset-0 flex items-center justify-center flex-col" aria-hidden="true"><span class="text-[length:var(--overview-days-size)] font-semibold leading-[1.2] tracking-tight tabular-nums">{{ activeDays }}</span><span class="text-muted-foreground text-[length:var(--font-kpi-label)]">生产天数</span></div>
             </div>
-            <div class="flex items-center justify-between gap-2 text-[length:var(--font-auxiliary)]"><span class="text-emerald-600 dark:text-emerald-400">生产日</span><span>{{ activeDays }} 天</span><span class="text-muted-foreground">{{ elapsedDays ? Math.round(activeDays / elapsedDays * 100) : 0 }}%</span></div>
+            <div class="flex items-center justify-between gap-2 text-[length:var(--font-auxiliary)]"><span class="text-foreground">生产日</span><span>{{ activeDays }} 天</span><span class="text-muted-foreground">{{ elapsedDays ? Math.round(activeDays / elapsedDays * 100) : 0 }}%</span></div>
             <div class="flex items-center justify-between gap-2 text-[length:var(--font-auxiliary)]"><span class="text-muted-foreground">无生产记录</span><span>{{ idleDays }} 天</span><span class="text-muted-foreground">统计周期 {{ elapsedDays }} 天</span></div>
           </div>
         </Transition>
@@ -298,7 +298,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .overview-page {
-  --overview-days-size: 26px;
+  --overview-days-size: var(--font-kpi-value);
   --overview-list-height: 300px;
   --overview-row-height: 72px;
   --overview-loading-height: 180px;

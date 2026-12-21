@@ -11,6 +11,8 @@ import { useDeviceSelection } from '../composables/useDeviceSelection.ts'
 import { productionGroups, productionLineIcon } from '../utils/productionLines.ts'
 import { formatChineseMonth } from '../utils/dateDisplay.ts'
 import AppIcon from '@/components/common/AppIcon.vue'
+import { session } from '../state/session'
+import ProjectIssueChecklist from '@/components/home/ProjectIssueChecklist.vue'
 import ProductionOverviewCard from '@/components/home/ProductionOverviewCard.vue'
 import ReportPanelState from '@/components/reports/ReportPanelState.vue'
 
@@ -52,7 +54,7 @@ function focusOverview() {
     <div class="portal-top">
       <Card class="portal-hero @container min-w-0 flex-row items-center justify-between px-6 py-4">
         <div class="max-w-full shrink-0">
-          <h1 class="text-2xl font-semibold tracking-tight">生产管理门户</h1>
+          <h1 class="font-semibold">生产管理门户</h1>
           <div class="portal-actions">
             <Button v-if="currentLine" size="sm" class="portal-enter" :loading="switching" :disabled="switching"
               @click="enterLine(currentLine.id)">
@@ -68,12 +70,21 @@ function focusOverview() {
           fetchpriority="high" class="hidden min-w-0 w-1/2 max-w-[22rem] object-contain @min-[32rem]:block" />
       </Card>
       <Card class="justify-center gap-1 p-4" role="navigation" aria-label="公共功能">
-        <h2 class="pl-2 text-sm font-semibold">公共功能</h2>
+        <h2 class="pl-2 font-semibold">公共功能</h2>
         <RouterLink v-for="item in shortcuts" :key="item.route" :to="{ name: item.route }" class="portal-shortcut">
           <span class="shortcut-icon"><AppIcon :name="item.icon" :size="16" tone="current" /></span>
           <strong class="shortcut-label">{{ item.label }}</strong>
           <AppIcon name="chevron-right" :size="14" tone="current" class="shortcut-arrow" />
         </RouterLink>
+        <ProjectIssueChecklist v-if="session.user?.role === 'admin'" :key="session.user.user_id" :user-id="session.user.user_id"
+          v-slot="{ show, remaining, open }">
+          <button type="button" class="portal-shortcut text-left" aria-haspopup="dialog" :aria-expanded="open" @click="show">
+            <span class="shortcut-icon"><AppIcon name="tasks" :size="16" tone="current" /></span>
+            <strong class="shortcut-label">项目问题清单</strong>
+            <span v-if="remaining" class="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">{{ remaining }} 待处理</span>
+            <AppIcon v-else name="chevron-right" :size="14" tone="current" class="shortcut-arrow" />
+          </button>
+        </ProjectIssueChecklist>
       </Card>
     </div>
     <section class="production-overview" aria-labelledby="production-overview">
@@ -136,7 +147,7 @@ function focusOverview() {
 }
 .production-overview { display:grid; gap:var(--space-4); min-width:0; }
 .overview-heading-copy { display:grid; gap:var(--space-1); }
-.overview-heading h2 { width:fit-content; margin:0; font-size:var(--font-title); font-weight:600; scroll-margin-block-start:var(--space-4); }
+.overview-heading h2 { width:fit-content; margin:0; font-size:var(--font-section-title); font-weight:600; scroll-margin-block-start:var(--space-4); }
 .overview-heading h2:focus { outline:var(--focus-ring-width) solid rgb(var(--primary-color)); outline-offset:var(--focus-offset-wide); border-radius:var(--control-radius); }
 .overview-period { display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-1) var(--space-2); margin:0; font-size:var(--font-auxiliary); color:var(--text-color-2); }
 .overview-period-dates { color:var(--text-color-3); font-variant-numeric:tabular-nums; }

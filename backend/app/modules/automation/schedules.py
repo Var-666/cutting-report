@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 from collections.abc import Callable
 from datetime import date, datetime, time, timedelta
@@ -11,8 +13,8 @@ from psycopg import Error as PostgresError
 
 from app.core.operations_logging import event
 from app.config import Settings
-from app.modules.automation.contracts import PRODUCTION_LAYOUT_RUN
-from app.modules.automation.repository import AutomationRepository
+from app.modules.automation.contracts import PRODUCTION_LAYOUT_RUN, ManualRunPreview
+from app.modules.automation.repository import AutomationRepository, RunPreviewChanged
 from app.modules.reports.repository import MetadataRepository, ReportJobSpec
 from app.modules.reports.closing_comparison import Window
 from app.database.unit_of_work import UnitOfWork
@@ -168,16 +170,48 @@ class AutomationService:
             ]
         return scope
 
-    def _reserve_run(self, schedule: dict, now: datetime, *, manual: bool) -> dict | None:
-        anchor = now if manual else datetime.fromisoformat(schedule["next_run_at"]).astimezone(ZoneInfo(self.settings.timezone))
+    def _run_parameters(self, schedule: dict, anchor: datetime) -> dict[str, Any]:
         window = query_window_for(schedule, anchor)
+        return {
+            "report_scope": self._report_scope(schedule),
+            "report_date": report_date_for(schedule, anchor, window=window).isoformat(),
+            "query_start": window[0].isoformat() if window else None,
+            "query_end": window[1].isoformat() if window else None,
+        }
+
+    def _revision(self, schedule: dict, parameters: dict) -> str:
+        data = json.dumps([schedule, parameters, self.settings.timezone], sort_keys=True)
+        return hashlib.sha256(data.encode()).hexdigest()
+
+    def preview_run(self, schedule_id: str, now: datetime) -> ManualRunPreview | None:
+        schedule = self.repository.get_schedule(schedule_id)
+        if schedule is None:
+            return None
+        parameters = self._run_parameters(schedule, now)
+        scope = parameters["report_scope"]
+        if scope is None:
+            raise ValueError("计划产线未启用或不支持自动化报表")
+        devices = [schedule["device_id"]]
+        if parameters["query_start"]:
+            devices = [d["id"] for d in scope["comprehensive_devices"] + scope.get("comprehensive_welding", [])]
+        return ManualRunPreview(
+            schedule_id=schedule_id, name=schedule["name"], enabled=schedule["enabled"],
+            report_type=schedule["report_type"], recipients=schedule["recipients"], device_ids=devices,
+            report_date=parameters["report_date"], query_start=parameters["query_start"],
+            query_end=parameters["query_end"], timezone=self.settings.timezone,
+            revision=self._revision(schedule, parameters),
+        )
+
+    def _reserve_run(self, schedule: dict, now: datetime, *, manual: bool, revision: str | None = None) -> dict | None:
+        anchor = now if manual else datetime.fromisoformat(schedule["next_run_at"]).astimezone(ZoneInfo(self.settings.timezone))
+        parameters = self._run_parameters(schedule, anchor)
+        if revision is not None and revision != self._revision(schedule, parameters):
+            raise RunPreviewChanged
         return self.repository.reserve_run(
             schedule,
-            report_scope=self._report_scope(schedule),
+            **parameters,
+            require_unchanged=revision is not None,
             scheduled_for=now.isoformat(timespec="microseconds") if manual else schedule["next_run_at"],
-            report_date=report_date_for(schedule, anchor, window=window).isoformat(),
-            query_start=window[0].isoformat() if window else None,
-            query_end=window[1].isoformat() if window else None,
             trigger_type="manual" if manual else "scheduled",
             now=now.isoformat(timespec="seconds"),
             next_run_at=None if manual else next_run_at(schedule, anchor).isoformat(timespec="seconds"),
@@ -199,11 +233,11 @@ class AutomationService:
                       error_type=type(exc).__name__)
         return count
 
-    def run_now(self, schedule_id: str, now: datetime) -> dict | None:
+    def run_now(self, schedule_id: str, now: datetime, *, revision: str | None = None) -> dict | None:
         schedule = self.repository.get_schedule(schedule_id)
         if schedule is None:
             return None
-        return self._reserve_run(schedule, now, manual=True)
+        return self._reserve_run(schedule, now, manual=True, revision=revision)
 
     def run_progress(self, run_id: str) -> dict | None:
         run = self.repository.get_run(run_id)

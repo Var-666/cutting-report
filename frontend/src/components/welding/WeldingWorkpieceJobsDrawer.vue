@@ -44,7 +44,7 @@ function resolveError() {
 
 <template>
   <AppSheet :model-value="true" width="min(1120px, 100vw)" @update:model-value="value => { if (!value) emit('close') }" title="工件焊接作业" closable>
-      <p class="workpiece-serial">工件流水号 {{ serial }}</p>
+      <p class="workpiece-serial">工件流水号 <span class="system-code">{{ serial }}</span></p>
       <ReportDataStatus class="workpiece-serial" status-only show-data-time :meta="{ report_data: result?.report_data }" />
       <ReportPanelState v-if="error" type="error" title="读取作业失败"
         :message="waitingForReport ? `${error.message}。报表正在读取，请稍候。` : error.message"

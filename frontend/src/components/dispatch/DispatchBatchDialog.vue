@@ -3,9 +3,10 @@ import { X } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Progress } from '@/components/ui/progress'
+import StatusBadge from '@/components/common/StatusBadge.vue'
 import NumberField from '@/components/common/NumberField.vue'
 import AppDialog from '@/components/common/AppDialog.vue'
-import { computed } from 'vue'
+import { computed, useTemplateRef } from 'vue'
 import AppReportTable from '@/components/common/AppReportTable.vue'
 import type { CuttingMachine } from '../../types/cutting'
 import type { PushBatchItem } from '../../utils/cuttingDispatchBatch'
@@ -26,7 +27,20 @@ const emit = defineEmits<{
   remove: [item: PushBatchItem]
   retry: [item: PushBatchItem]; check: [item: PushBatchItem]
 }>()
-const invalidBatchCount = computed(() => props.pushBatch.items.filter(batchItemError).length)
+const tableWrap = useTemplateRef<HTMLElement>('tableWrap')
+const invalidItems = computed(() => props.pushBatch.items.filter(batchItemError))
+
+function locateInvalidRow() {
+  const row = tableWrap.value?.querySelector<HTMLElement>('tr.invalid')
+  row?.scrollIntoView({ block: 'center' })
+  row?.focus({ preventScroll: true })
+}
+
+function batchRowProps(item: PushBatchItem) {
+  const error = !props.pushBatch.resultsReady && batchItemError(item)
+  return error ? { class: 'invalid', tabindex: -1, title: error } : {}
+}
+
 const batchStatusCounts = computed(() => {
   const counts: Record<string, number> = { sent: 0, duplicate: 0, failed: 0, pending: 0 }
   props.pushBatch.items.forEach(item => { counts[Object.hasOwn(counts, item.status) ? item.status : 'pending'] += 1 })
@@ -35,25 +49,24 @@ const batchStatusCounts = computed(() => {
 
 const showResults = computed(() => props.pushBatch.saving || props.pushBatch.resultsReady)
 const batchTableColumns = computed(() => [
-  { key: 'c0', title: '文件名', align: 'left', fixed: 'left' },
-  { key: 'c9', title: '识别材质', align: 'left' },
-  { key: 'c10', title: '识别板厚（mm）', align: 'right' },
-  { key: 'c1', title: '分段名', align: 'left' },
-  { key: 'c2', title: '材质', align: 'left' },
-  { key: 'c3', title: '板厚（mm）', align: 'right' },
-  { key: 'c4', title: '数量', align: 'right' },
-  ...(invalidBatchCount.value ? [{ key: 'c11', title: '参数有误' }] : []),
+  { key: 'c0', title: '文件名', width: 180, align: 'left', fixed: 'left' },
   ...(showResults.value ? [
-    { key: 'c5', title: '派发状态', align: 'center' },
-    { key: 'c12', title: '任务编号' },
-    { key: 'c13', title: '处理说明' },
+    { key: 'c5', title: '派发状态', width: 136, align: 'center' },
+    { key: 'c13', title: '处理说明', width: 240, align: 'left' },
+    { key: 'c12', className: 'code-column', title: '任务编号', width: 128, align: 'left' },
   ] as const : []),
-  { key: 'c6', title: '操作', align: 'center', fixed: 'right' },
+  { key: 'c9', className: 'code-column', title: '识别材质', width: 88, align: 'left' },
+  { key: 'c10', title: '识别板厚（mm）', width: 116, align: 'right' },
+  { key: 'c1', className: 'code-column', title: '分段名', width: 112, align: 'left' },
+  { key: 'c2', className: 'code-column', title: '材质', width: 112, align: 'left' },
+  { key: 'c3', title: '板厚（mm）', width: 112, align: 'right' },
+  { key: 'c4', title: '数量', width: 96, align: 'right' },
+  { key: 'c6', title: '操作', width: showResults.value ? 248 : 80, align: 'center', fixed: 'right' },
 ] as const)
 </script>
 
 <template>
-  <AppDialog label="批量派发" :model-value="pushBatch.visible" :dismiss-outside="false" :dismiss-escape="!pushBatch.saving" @update:model-value="visible => { if (!visible) emit('close') }">
+  <AppDialog label="批量派发" class="push-batch-modal" :model-value="pushBatch.visible" :dismiss-outside="false" :dismiss-escape="!pushBatch.saving" @update:model-value="visible => { if (!visible) emit('close') }">
       <div class="push-batch-dialog" aria-labelledby="push-batch-title" :aria-busy="pushBatch.saving" tabindex="-1">
         <header class="push-batch-header">
           <div class="push-batch-heading">
@@ -66,96 +79,120 @@ const batchTableColumns = computed(() => [
         <div class="push-batch-content">
           <p v-if="scopeLabel" class="push-batch-scope"><span>文件范围</span>{{ scopeLabel }}</p>
           <div class="push-batch-common">
-            <label><span>目标机床</span><AppSelect v-model="machineIp" :disabled="pushBatch.saving || pushBatch.resultsReady"><option value="" disabled>请选择目标机床</option><option v-for="machine in machines" :key="machine.machine_ip" :value="machine.machine_ip">{{ machineName(machine.machine_ip) }} · {{ machine.machine_ip }}（{{ machine.online ? '在线' : '未从列表确认在线' }}）</option></AppSelect></label>
+            <label><span>目标机床</span><AppSelect class="system-code" v-model="machineIp" :disabled="pushBatch.saving || pushBatch.resultsReady"><option value="" disabled>请选择目标机床</option><option v-for="machine in machines" :key="machine.machine_ip" :value="machine.machine_ip">{{ machineName(machine.machine_ip) }} · {{ machine.machine_ip }}（{{ machine.online ? '在线' : '未从列表确认在线' }}）</option></AppSelect></label>
             <label v-if="pushBatch.items.length > 1 && !showResults"><span>统一加工数量</span><div><NumberField v-model="bulkQuantity" aria-label="统一加工数量" name="bulk_quantity" :min="1" :max="10000" :step="1" autocomplete="off" :disabled="pushBatch.saving || pushBatch.resultsReady" /><Button variant="outline" type="button" :disabled="pushBatch.saving || pushBatch.resultsReady" @click="emit('applyQuantity')">应用到全部</Button></div></label>
           </div>
 
           <div class="push-batch-summary">
             <strong>文件明细</strong>
             <span v-if="pushBatch.resultsReady">已推送 {{ batchStatusCounts.sent }} · 失败 {{ batchStatusCounts.failed }} · 重复 {{ batchStatusCounts.duplicate }}</span>
-            <span v-else-if="invalidBatchCount" class="push-batch-review" role="alert">{{ invalidBatchCount }} 项参数有误</span>
-            <span v-else-if="!pushBatch.saving">加工参数可留空，数量默认 1 件</span>
+            <div v-else-if="invalidItems.length" class="push-batch-review">
+              <span role="alert">{{ invalidItems.length }} 项参数有误 · {{ invalidItems[0].filename }} · {{ batchItemError(invalidItems[0]) }}</span>
+              <Button type="button" size="sm" variant="outline" @click="locateInvalidRow">定位首项</Button>
+            </div>
+            <span v-else-if="!pushBatch.saving">可逐行调整参数，数量留空按 1 件派发</span>
           </div>
           <div v-if="pushBatch.error" class="push-batch-error" role="alert">{{ pushBatch.error }}</div>
           <div v-if="pushBatch.saving" class="push-batch-progress" role="status"><div><strong>{{ pushBatch.currentFilename }}</strong><span>{{ pushBatch.completed }} / {{ pushBatch.total }}</span></div><Progress :model-value="pushBatch.total ? Math.round(pushBatch.completed / pushBatch.total * 100) : 0" /><small>正在按顺序处理，请不要关闭页面。</small></div>
 
-          <div class="push-batch-table-wrap">
-            <AppReportTable class="push-batch-table" :columns="batchTableColumns" :items="pushBatch.items" :row-key="item => item.referenceKey" :paginate="false" :max-height="360" :row-class-name="item => !pushBatch.resultsReady && batchItemError(item) ? 'invalid' : ''" :loading="pushBatch.saving">
-        <template #c0="{ row: item }"><strong class="push-batch-file" :title="item.filename">{{ item.filename }}</strong></template>
-        <template #c9="{ row: item }">{{ item.parsed?.material || '--' }}</template>
-        <template #c10="{ row: item }">{{ item.parsed ? item.parsed.thickness.toFixed(1) : '--' }}</template>
-        <template #c11="{ row: item }"><span class="push-batch-review">{{ batchItemError(item) || '--' }}</span></template>
-        <template #c12="{ row: item }">{{ item.dispatchId || '--' }}</template>
-        <template #c13="{ row: item }">{{ item.error || '--' }}</template>
-        <template #c1="{ row: item }"><span v-if="pushBatch.resultsReady || item.parsed?.intermediateProduct">{{ item.segmentName || '--' }}</span><Input v-else v-model.trim="item.segmentName" :name="`segment_${item.referenceKey}`" :aria-label="`${item.filename} 分段名`" autocomplete="off" :disabled="pushBatch.saving" :maxlength="80" placeholder="例如 806C" /></template>
-        <template #c2="{ row: item }"><span v-if="pushBatch.resultsReady">{{ item.material || '--' }}</span><Input v-else v-model.trim="item.material" :name="`material_${item.referenceKey}`" :aria-label="`${item.filename} 材质`" autocomplete="off" :disabled="pushBatch.saving" :maxlength="80" placeholder="例如 A0" /></template>
-        <template #c3="{ row: item }"><span v-if="pushBatch.resultsReady">{{ item.thickness === '' ? '--' : item.thickness }}</span><NumberField v-else :model-value="item.thickness === '' ? null : Number(item.thickness)" @update:model-value="item.thickness = $event ?? ''" :name="`thickness_${item.referenceKey}`" :aria-label="`${item.filename} 板厚`" autocomplete="off" :disabled="pushBatch.saving" inputmode="decimal" :min="0.01" :max="1000" :step="0.01" placeholder="例如 12" /></template>
-        <template #c4="{ row: item }"><span v-if="pushBatch.resultsReady">{{ item.quantity ?? 1 }}</span><NumberField v-else v-model="item.quantity" :name="`quantity_${item.referenceKey}`" :aria-label="`${item.filename} 数量`" autocomplete="off" :disabled="pushBatch.saving" inputmode="numeric" :min="1" :max="10000" :step="1" /></template>
-        <template #c5="{ row: item }"><div class="push-batch-result"><span :class="item.status">{{ batchStatusLabel(item) }}</span></div></template>
-        <template #c6="{ row: item }"><div class="push-batch-actions"><template v-if="pushBatch.resultsReady"><Button variant="outline" v-if="item.status === 'failed' && isStaleFileError(item)" type="button" :disabled="pushBatch.saving" @click="emit('refreshCatalog')">刷新清单重选</Button><Button variant="outline" v-else-if="item.status === 'failed' && (!item.dispatchId || item.retryable)" type="button" :disabled="pushBatch.saving" @click="emit('retry', item)">{{ item.dispatchId ? '重试当前任务' : '重试创建并派发' }}</Button><Button variant="outline" v-if="item.status === 'duplicate' && item.dispatchId && (!item.statusChecked || item.retryable)" type="button" :disabled="pushBatch.saving" @click="emit('retry', item)">核对并继续已有任务</Button><Button variant="outline" v-if="item.dispatchId && (item.status === 'failed' || item.status === 'duplicate')" type="button" :disabled="pushBatch.saving" @click="emit('check', item)">核对状态</Button><span v-if="item.status === 'sent'">已完成</span></template><Button variant="outline" v-else class="push-batch-remove" type="button" :disabled="pushBatch.saving" @click="emit('remove', item)">移除</Button></div></template>
-      </AppReportTable>
+          <div ref="tableWrap" class="push-batch-table-wrap">
+            <AppReportTable class="push-batch-table" :auto-fit="false" :columns="batchTableColumns" :items="pushBatch.items" :row-key="item => item.referenceKey" :paginate="false" :max-height="360" :row-props="batchRowProps" :loading="pushBatch.saving">
+              <template #c0="{ row: item }"><strong class="push-batch-file" :title="item.filename">{{ item.filename }}</strong></template>
+              <template #c9="{ row: item }"><span :title="item.parsed?.material">{{ item.parsed?.material || '--' }}</span></template>
+              <template #c10="{ row: item }">{{ item.parsed ? item.parsed.thickness.toFixed(1) : '--' }}</template>
+              <template #c12="{ row: item }"><span :title="item.dispatchId">{{ item.dispatchId || '--' }}</span></template>
+              <template #c13="{ row: item }"><span :title="item.error">{{ item.error || '--' }}</span></template>
+              <template #c1="{ row: item }"><span v-if="pushBatch.resultsReady || item.parsed?.intermediateProduct" :title="item.segmentName">{{ item.segmentName || '--' }}</span><Input v-else v-model.trim="item.segmentName" :name="`segment_${item.referenceKey}`" :aria-label="`${item.filename} 分段名`" autocomplete="off" :disabled="pushBatch.saving" :maxlength="80" placeholder="例如 806C" /></template>
+              <template #c2="{ row: item }"><span v-if="pushBatch.resultsReady" :title="item.material">{{ item.material || '--' }}</span><Input v-else v-model.trim="item.material" :name="`material_${item.referenceKey}`" :aria-label="`${item.filename} 材质`" autocomplete="off" :disabled="pushBatch.saving" :maxlength="80" placeholder="例如 A0" /></template>
+              <template #c3="{ row: item }"><span v-if="pushBatch.resultsReady">{{ item.thickness === '' ? '--' : item.thickness }}</span><NumberField v-else :model-value="item.thickness === '' ? null : Number(item.thickness)" @update:model-value="item.thickness = $event ?? ''" :name="`thickness_${item.referenceKey}`" :aria-label="`${item.filename} 板厚`" autocomplete="off" :disabled="pushBatch.saving" inputmode="decimal" :min="0.01" :max="1000" :step="0.01" placeholder="例如 12" /></template>
+              <template #c4="{ row: item }"><span v-if="pushBatch.resultsReady">{{ item.quantity ?? 1 }}</span><NumberField v-else v-model="item.quantity" :name="`quantity_${item.referenceKey}`" :aria-label="`${item.filename} 数量`" autocomplete="off" :disabled="pushBatch.saving" inputmode="numeric" :min="1" :max="10000" :step="1" /></template>
+              <template #c5="{ row: item }">
+                <StatusBadge
+                  class="push-batch-result" :class="item.status"
+                  :severity="item.status === 'sent' ? 'success' : item.status === 'failed' ? 'error' : item.status === 'pushing' ? 'info' : 'warning'"
+                >{{ batchStatusLabel(item) }}</StatusBadge>
+              </template>
+              <template #c6="{ row: item }">
+                <div class="push-batch-actions">
+                  <template v-if="pushBatch.resultsReady">
+                    <Button variant="outline" v-if="item.status === 'failed' && isStaleFileError(item)" type="button" :disabled="pushBatch.saving" @click="emit('refreshCatalog')">刷新清单重选</Button>
+                    <Button variant="outline" v-else-if="item.status === 'failed' && (!item.dispatchId || item.retryable)" type="button" :disabled="pushBatch.saving" @click="emit('retry', item)">{{ item.dispatchId ? '重试当前任务' : '重试创建并派发' }}</Button>
+                    <Button variant="outline" v-if="item.status === 'duplicate' && item.dispatchId && (!item.statusChecked || item.retryable)" type="button" :disabled="pushBatch.saving" @click="emit('retry', item)">核对并继续已有任务</Button>
+                    <Button variant="ghost" v-if="item.dispatchId && (item.status === 'failed' || item.status === 'duplicate')" type="button" :disabled="pushBatch.saving" @click="emit('check', item)">核对状态</Button>
+                    <span v-if="item.status === 'sent'">—</span>
+                  </template>
+                  <Button variant="ghost" size="sm" v-else class="push-batch-remove" type="button" :aria-label="`移除 ${item.filename}`" :disabled="pushBatch.saving" @click="emit('remove', item)">移除</Button>
+                </div>
+              </template>
+            </AppReportTable>
           </div>
         </div>
 
         <footer class="push-batch-footer">
-          <template v-if="pushBatch.resultsReady"><span>可重试安全失败项；上传结果待核对的任务须先检查魔盒，系统不会自动重复上传。</span><Button type="button" :disabled="pushBatch.saving" @click="emit('close')">完成</Button></template>
-          <template v-else><div><Button variant="outline" type="button" :disabled="pushBatch.saving" @click="emit('close')">取消</Button><Button type="button" :disabled="pushBatch.saving || invalidBatchCount > 0 || !machineIp || !canPush" @click="emit('submit')">{{ pushBatch.saving ? '顺序派发中…' : pushBatch.items.length === 1 ? '确认派发' : '确认并顺序派发' }}</Button></div></template>
+          <template v-if="pushBatch.resultsReady"><span>上传结果不明确时，请先核对魔盒状态，避免重复上传。</span><Button type="button" :disabled="pushBatch.saving" @click="emit('close')">完成</Button></template>
+          <template v-else>
+            <span class="push-target" role="status">
+              <template v-if="machineIp">派发至 <strong>{{ machineName(machineIp) }}</strong> · <span class="system-code">{{ machineIp }}</span></template>
+              <template v-else>请先选择目标机床</template>
+            </span>
+            <div>
+              <Button variant="outline" type="button" :disabled="pushBatch.saving" @click="emit('close')">取消</Button>
+              <Button type="button" :disabled="pushBatch.saving || invalidItems.length > 0 || !machineIp || !canPush" @click="emit('submit')">
+                {{ pushBatch.saving ? '顺序派发中…' : `确认派发 ${pushBatch.items.length} 个文件` }}
+              </Button>
+            </div>
+          </template>
         </footer>
       </div>
     </AppDialog>
 </template>
 
 <style scoped>
-.push-batch-dialog { width:min(1180px,var(--overlay-width-roomy)); max-height:calc(100vh - 2 * var(--space-6)); display:flex; flex-direction:column; overflow:hidden; color:var(--text-color-1); background:rgb(var(--container-bg-color)); border:var(--border-width) solid var(--theme-border-color); border-radius:var(--radius-large); box-shadow:var(--theme-popover-shadow); }
+.push-batch-dialog { width:100%; max-height:calc(100vh - 2 * var(--space-6)); display:flex; flex-direction:column; overflow:hidden; color:var(--text-color-1); background:rgb(var(--container-bg-color)); border:var(--border-width) solid var(--theme-border-color); border-radius:var(--radius-large); box-shadow:var(--theme-popover-shadow); }
 .push-batch-header,.push-batch-heading,.push-batch-summary,.push-batch-scope { display:flex; align-items:center; gap:var(--space-3); }
-.push-batch-header { justify-content:space-between; padding:var(--space-4) var(--space-6); border-bottom:var(--border-width) solid var(--theme-border-color); }
-.push-batch-header h2 { margin:0; font-size:var(--font-title); }
+.push-batch-header { justify-content:space-between; padding:var(--space-3) var(--space-6); border-bottom:var(--border-width) solid var(--theme-border-color); }
+.push-batch-header h2 { margin:0; font-size:var(--font-section-title); font-weight:600; }
 .push-batch-heading span,.push-batch-scope span,.push-batch-summary span { color:var(--text-color-3); font-size:var(--font-body); }
-.push-batch-content { min-height:0; overflow:auto; padding:var(--inset-roomy) var(--space-6) var(--space-6); }
-.push-batch-scope { margin:0 0 var(--inset-roomy); color:var(--text-color-2); overflow-wrap:anywhere; }
+.push-batch-content { min-height:0; flex:1 1 auto; overflow:auto; padding:var(--space-4) var(--space-6); }
+.push-batch-scope { margin:0 0 var(--space-4); color:var(--text-color-2); overflow-wrap:anywhere; }
 .push-batch-scope span { flex:none; }
-.push-batch-common { display:flex; align-items:end; gap:var(--space-6); flex-wrap:wrap; margin-bottom:var(--space-6); }
+.push-batch-common { display:flex; align-items:end; gap:var(--space-6); flex-wrap:wrap; margin-bottom:var(--space-4); }
 .push-batch-common label:first-child { flex:1 1 360px; min-width:0; max-width:560px; }
-.push-batch-common label > span { display:block; margin-bottom:var(--form-label-gap-wide); font-size:var(--font-emphasis); font-weight:600; }
+.push-batch-common label > span { display:block; margin-bottom:var(--space-1); font-size:var(--font-auxiliary); font-weight:500; line-height:18px; color:var(--muted-foreground); }
 .push-batch-common label > div { display:flex; gap:var(--space-2); }
 .push-batch-common .number-field { width:140px; }
-.push-batch-summary { margin-bottom:var(--gap-content); justify-content:space-between; }
-.push-batch-summary strong { font-size:var(--font-batch-count); }
+.push-batch-summary { min-height:var(--control-height-compact); margin-bottom:var(--space-2); justify-content:space-between; }
+.push-batch-summary strong { flex:none; font-size:var(--font-batch-count); }
 .push-batch-error { margin-bottom:var(--inset-compact); padding:var(--space-1) 0; color:rgb(var(--error-color)); font-size:var(--font-auxiliary); }
-.push-batch-progress { margin-bottom:var(--inset-compact); padding:11px 13px; background:rgb(var(--info-color) / .1); }
+.push-batch-progress { margin-bottom:var(--inset-compact); padding:var(--space-3); background:rgb(var(--info-color) / .1); }
 .push-batch-progress > div { display:flex; align-items:center; justify-content:space-between; gap:var(--gap-form); }
 .push-batch-progress strong { min-width:0; overflow:hidden; color:var(--text-color-1); text-overflow:ellipsis; white-space:nowrap; font-size:var(--font-auxiliary); }
 .push-batch-progress span,.push-batch-progress small { color:var(--text-color-3); font-size:var(--font-auxiliary); }
-.push-batch-table-wrap { min-width:0; }
-.push-batch-table :deep([data-slot="table-cell"]) { padding:var(--gap-content) var(--space-3); }
-.push-batch-table :deep(.number-field) { width:132px; }
-.push-batch-table :deep(.app-report-table-cell > [data-slot="input"]) { width:120px; }
+.push-batch-table-wrap { min-width:0; overflow:hidden; }
+.push-batch-table { --table-cell-padding:var(--space-2); }
+.push-batch-table :deep(td .app-report-table-cell:has(input)) { width:100%; overflow:visible; }
+.push-batch-table :deep(input) { height:var(--control-height-sm); padding-inline:var(--space-2); background:var(--card); }
+.push-batch-table :deep(.number-field) { text-align:right; font-variant-numeric:tabular-nums; }
+.push-batch-table :deep(tr.invalid) { scroll-margin-block:var(--table-row-height); }
 .push-batch-file { font-weight:600; }
-.push-batch-table .push-batch-review,.push-batch-summary .push-batch-review { color:rgb(var(--error-color)); }
-.push-batch-result { white-space:nowrap; }
-.push-batch-result > span { display:inline-flex; padding:var(--space-1) 7px; color:rgb(var(--warning-color)); border-radius:var(--radius-pill); background:rgb(var(--warning-color) / .1); white-space:nowrap; }
-.push-batch-result > span.sent,.push-batch-result > span.saved { color:var(--text-color-1); background:rgb(var(--success-color) / .1); }
-.push-batch-result > span.failed { color:rgb(var(--error-color)); background:rgb(var(--error-color) / .1); }
-.push-batch-result > span.pushing { color:var(--text-color-1); background:rgb(var(--info-color) / .1); }
-.push-batch-result > span.duplicate { color:rgb(var(--warning-color)); background:rgb(var(--warning-color) / .1); }
-.push-batch-remove { min-height:var(--control-height-xs); padding:0 var(--space-2); color:var(--text-color-2); border:var(--border-width) solid var(--theme-border-color); background:rgb(var(--container-bg-color)); }
-.push-batch-actions { display:flex; align-items:center; justify-content:center; gap:var(--gap-compact); flex-wrap:nowrap; white-space:nowrap; }
-.push-batch-actions button { display:block; min-height:var(--control-height-xs); margin:3px 0; padding:0 var(--space-2); }
-.push-batch-actions button:disabled { cursor:not-allowed; }
-.push-batch-actions span { color:var(--text-color-1); font-size:var(--font-auxiliary); }
-.push-batch-footer { display:flex; align-items:center; justify-content:space-between; gap:var(--space-5); padding:15px var(--space-6); border-top:var(--border-width) solid var(--theme-border-color); background:var(--theme-table-header-color); }
+.push-batch-review { display:flex; align-items:center; gap:var(--space-2); min-width:0; }
+.push-batch-review [role="alert"] { color:var(--destructive); overflow-wrap:anywhere; }
+.push-batch-remove { color:var(--muted-foreground); }
+.push-batch-actions { display:flex; align-items:center; justify-content:center; gap:var(--space-2); }
+.push-batch-actions button { padding-inline:var(--space-2); }
+.push-batch-actions span { color:var(--muted-foreground); }
+.push-batch-footer { display:flex; align-items:center; justify-content:space-between; gap:var(--space-5); padding:var(--space-3) var(--space-6); border-top:var(--border-width) solid var(--theme-border-color); background:var(--theme-table-header-color); }
 .push-batch-footer > span { color:var(--text-color-3); font-size:var(--font-auxiliary); line-height:1.5; }
+.push-target { min-width:0; overflow-wrap:anywhere; }
+.push-target strong { color:var(--text-color-1); font-size:var(--font-body); }
 .push-batch-footer > div { display:flex; flex:0 0 auto; gap:var(--space-2); margin-left:auto; }
 .push-batch-footer button { min-height:var(--control-height-action); padding:0 var(--space-4); white-space:nowrap; }
 .push-batch-footer button:disabled,.push-batch-common button:disabled { cursor:not-allowed; }
 @media (max-width:1050px) {
   .push-batch-header,.push-batch-content,.push-batch-footer { padding-inline:var(--space-4); }
-  .push-batch-table :deep([data-slot="table-cell"]),.push-batch-table :deep([data-slot="table-head"]) { padding-inline:7px; }
-  .push-batch-table :deep(.number-field) { width:116px; }
-  .push-batch-table :deep(.app-report-table-cell > [data-slot="input"]) { width:100px; }
 }
 @media (max-width:560px) {
-  .push-batch-dialog { width:100%; max-height:100vh; min-height:100vh; }
+  .push-batch-dialog { max-height:calc(100dvh - 2rem); }
   .push-batch-header,.push-batch-content,.push-batch-footer { padding-inline:15px; }
   .push-batch-common { gap:var(--space-4); }
   .push-batch-footer { align-items:stretch; flex-direction:column; }
@@ -164,4 +201,5 @@ const batchTableColumns = computed(() => [
 }
 .push-batch-error,.push-batch-progress { border-radius:var(--radius-compact); }
 .push-batch-table-wrap { border-radius:var(--card-radius); }
+:global(.push-batch-modal) { width:min(1180px,var(--overlay-width-roomy)); overflow:hidden; }
 </style>

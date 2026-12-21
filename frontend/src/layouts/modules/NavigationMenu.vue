@@ -31,14 +31,14 @@ async function navigate(key: string) {
         <PopoverContent side="right" align="start" :side-offset="12" :aria-label="item.label" class="max-h-(--reka-popover-content-available-height) w-52 overflow-y-auto p-1.5">
           <p class="px-2 py-1.5 text-xs font-medium text-muted-foreground">{{ item.label }}</p>
           <PopoverClose v-for="line in item.children" :key="line.key" as-child>
-            <Button variant="ghost" class="w-full justify-start px-2 text-[13px]" :title="line.label" @click="navigate(line.key)">
+            <Button variant="ghost" class="w-full justify-start px-2 text-sm" :title="line.label" @click="navigate(line.key)">
               <span class="truncate">{{ line.label }}</span><Check v-if="line.key === active" class="ml-auto" />
             </Button>
           </PopoverClose>
         </PopoverContent>
       </Popover>
       <Collapsible v-else-if="item.children?.length" :default-open="true" class="group/menu mb-3">
-        <SidebarMenuButton v-if="item.routeName" :is-active="item.key === active" @click="navigate(item.key)">
+        <SidebarMenuButton v-if="item.routeName" :is-active="item.key === active" :aria-current="item.key === active ? 'page' : undefined" @click="navigate(item.key)">
           <component :is="item.icon" v-if="item.icon" /><span>{{ item.label }}</span>
         </SidebarMenuButton>
         <CollapsibleTrigger v-if="item.routeName" as-child>
@@ -54,7 +54,7 @@ async function navigate(key: string) {
           <NavigationMenu :items="item.children" :active="active" />
         </CollapsibleContent>
       </Collapsible>
-      <SidebarMenuButton v-else :is-active="item.key === active" :tooltip="rail ? item.label : undefined" :title="rail ? undefined : item.label" @click="navigate(item.key)">
+      <SidebarMenuButton v-else :is-active="item.key === active" :aria-current="item.key === active ? 'page' : undefined" :aria-label="rail ? item.label : undefined" :tooltip="rail ? item.label : undefined" :title="rail ? undefined : item.label" @click="navigate(item.key)">
         <component :is="item.icon" v-if="item.icon" /><span>{{ item.label }}</span>
       </SidebarMenuButton>
     </SidebarMenuItem>

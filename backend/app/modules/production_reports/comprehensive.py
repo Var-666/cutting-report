@@ -17,7 +17,7 @@ from app.modules.energy.periods import LABELS, EnergyPeriodService
 from app.modules.cutting.statistics import task_quality_issues
 from app.modules.production_reports.analysis import analyze_comprehensive
 from app.modules.reports.analysis.engine import AnalysisEngine
-from app.modules.reports.closing_comparison import Window, comparison_column, complete_sum
+from app.modules.reports.closing_comparison import Window, comparison_column, complete_sum, partial_sum
 from app.modules.reports.periods import period_label
 from app.modules.reports.generation.common import (
     PreparedReport, report_analysis_payload, report_meta,
@@ -127,12 +127,13 @@ def prepare_report(
         with sql_identity(cfg.device_id):
             bundle = source.query_service.fetch_workshop_window(window, include_equipment=True)
             tasks = _in_window(_completed_tasks(bundle, source_zone, zone), window)
-            cut = complete_sum((row.cut_length for _, row, _ in tasks), Decimal(0))
+            cut = partial_sum((row.cut_length for _, row, _ in tasks), Decimal(0))
+            cut_complete = complete_sum((row.cut_length for _, row, _ in tasks), Decimal(0))
             work = complete_sum((row.work_time for _, row, _ in tasks), Decimal(0))
             ensure_active()
             historical = source.query_service.fetch_workshop_window((history_start, start), include_equipment=True)
             history = tasks + _completed_tasks(historical, source_zone, zone)
-            lengths = {window: cut}
+            lengths = {window: cut_complete}
             columns = []
             for label, baseline, current, prior, paired in comparisons:
                 for span in (current, prior, paired):
@@ -173,7 +174,7 @@ def prepare_report(
         issues.extend(device_issues)
         cards.append({
             "id": cfg.device_id, "name": cfg.device_name, "tasks": task_details,
-            "cut": cut, "groove": complete_sum((row.groove_length for _, row, _ in tasks), Decimal(0)),
+            "cut": cut, "groove": partial_sum((row.groove_length for _, row, _ in tasks), Decimal(0)),
             "work_time": work, "task_count": len(tasks),
             "energy": to_primitive(energy["summary"]), "energy_units": energy["units"], "comparisons": columns,
             "energy_connected": cfg.energy_connected,
@@ -214,8 +215,8 @@ def prepare_report(
                     if welding and all(card["waiting"] is not None for card in welding) else None),
     }
 
-    total_cut = complete_sum((card["cut"] for card in cards), Decimal(0))
-    total_groove = complete_sum((card["groove"] for card in cards), Decimal(0))
+    total_cut = partial_sum((card["cut"] for card in cards), Decimal(0))
+    total_groove = partial_sum((card["groove"] for card in cards), Decimal(0))
     total_work = complete_sum((card["work_time"] for card in cards), Decimal(0))
     totals = {}
     if cards:

@@ -1,7 +1,6 @@
 import { computed } from 'vue'
 import { useThemeStore } from '@/store/modules/theme'
 
-export const uiFontFamily = 'ui-sans-serif, system-ui, "PingFang SC", "Microsoft YaHei", sans-serif'
 export const chartLabelSize = 12
 
 // Canvas gradients need concrete sRGB values, including when CSS uses OKLCH.
@@ -10,7 +9,7 @@ export function useChartPalette() {
   return computed(() => {
     const dark = theme.darkMode
     return {
-      fontFamily: uiFontFamily,
+      fontFamily: getComputedStyle(document.documentElement).fontFamily,
       textColor1: dark ? '#f0f1f3' : '#202228',
       textColor2: dark ? '#cbced5' : '#464b55',
       textColor3: dark ? '#a4a8b1' : '#656b76',

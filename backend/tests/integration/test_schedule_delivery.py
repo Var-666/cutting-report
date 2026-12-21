@@ -5,14 +5,16 @@ from pathlib import Path
 from shutil import copyfile
 
 import pytest
+from fastapi.testclient import TestClient
 
-from app.modules.automation.repository import AutomationRepository
+from app.main import create_app
+from app.modules.automation.repository import AutomationRepository, RunPreviewChanged
 from app.modules.automation.routes import SchedulePayload
 from app.modules.reports.repository import MetadataRepository
 from app.runtime.application import build_runtime
 from app.workers.report_worker import ReportWorker
 from tests.e2e_server import workshop_model
-from tests.site import ROOT, SHANGHAI, Site, isolated_site
+from tests.site import PASSWORD, ROOT, SHANGHAI, Site, isolated_site
 from tests.welding_source import welding_source
 
 FIRST = "2024-02-29T07:10:00+08:00"
@@ -38,6 +40,51 @@ def night_schedule(site: Site, *, layout: str = "standard"):
     return AutomationRepository(site.db).create_schedule(
         {**data, "next_run_at": FIRST}, user=site.account("scheduler", "admin"), now=FIRST
     )
+
+
+def test_paused_schedule_preview_is_read_only_and_rechecks_recipients(site: Site):
+    schedule = night_schedule(site)
+    url = f"/api/v1/automation/schedules/{schedule['schedule_id']}"
+    with TestClient(create_app(site.deployment)) as client:
+        assert client.get(f"{url}/run-preview").status_code == 401
+        client.post("/api/v1/auth/login", json={"username": "scheduler", "password": PASSWORD}).raise_for_status()
+        client.patch(url, json={"enabled": False}).raise_for_status()
+        first = client.get(f"{url}/run-preview").json()["data"]
+        assert first["recipients"] == ["shift@example.com"]
+        assert first["enabled"] is False and "Cutter01" in first["device_ids"]
+        assert "report_scope" not in first
+        recipients = ["shift@example.com", "second@example.com"]
+        payload = SchedulePayload.model_validate({**schedule, "enabled": False, "recipients": recipients})
+        client.put(url, json=payload.model_dump()).raise_for_status()
+        assert client.post(f"{url}/run", json={"revision": first["revision"]}).status_code == 409
+        preview = client.get(f"{url}/run-preview").json()["data"]
+        repo = AutomationRepository(site.db)
+        assert repo.list_schedules()[0]["run_count"] == 0
+        response = client.post(f"{url}/run", json={"revision": preview["revision"]})
+        assert response.status_code == 202
+        run = response.json()["data"]
+        assert run["recipients"] == preview["recipients"] == recipients
+        assert run["query_start"] == preview["query_start"] and run["query_end"] == preview["query_end"]
+        assert repo.get_schedule(schedule["schedule_id"])["enabled"] is False
+        assert repo.list_schedules()[0]["run_count"] == 1
+
+
+def test_manual_preview_must_be_renewed_at_shift_cutoff(site: Site):
+    schedule_id = night_schedule(site)["schedule_id"]
+    with (
+        closing(build_runtime(site.deployment, role="automation")) as runtime,
+        runtime.configuration_runtime.operation(),
+    ):
+        service = runtime.automation_service
+        cutoff = NOW.replace(hour=7)
+        before = service.preview_run(schedule_id, cutoff - timedelta(seconds=1))
+        assert before.query_end == "2024-02-29T07:00:00+08:00"
+        with pytest.raises(RunPreviewChanged):
+            service.run_now(schedule_id, cutoff, revision=before.revision)
+        current = service.preview_run(schedule_id, cutoff)
+        assert current.query_start == "2024-02-29T17:00:00+08:00"
+        assert current.query_end == "2024-03-01T07:00:00+08:00"
+        assert runtime.automation.list_schedules()[0]["run_count"] == 0
 
 
 def test_backlog_reserves_one_original_shift_per_scan_with_its_own_report(site: Site):

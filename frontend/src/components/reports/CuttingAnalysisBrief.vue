@@ -172,8 +172,8 @@ const columns = computed(() => {
 .brief-finding,.brief-action { background:var(--analysis-surface); }
 .brief-conclusion { padding:var(--space-4); background:var(--analysis-summary-bg); }
 .brief-period { margin:0 0 7px; color:var(--text-color-2); font-size:var(--font-auxiliary); }
-.brief-conclusion h3,.brief-section-title { position:relative; margin:0; padding-left:var(--space-3); font-weight:700; }
-.brief-conclusion h3 { font-size:var(--font-title); line-height:1.35; }
+.brief-conclusion h3,.brief-section-title { position:relative; margin:0; padding-left:var(--space-3); font-weight:600; }
+.brief-conclusion h3 { font-size:var(--font-section-title); line-height:24px; }
 .brief-conclusion h3::before,.brief-section-title::before {
   content:''; position:absolute; inset-block:.15em; left:0; width:var(--analysis-heading-accent); border-radius:3px; background:var(--brief-accent);
 }
@@ -191,7 +191,7 @@ const columns = computed(() => {
 .brief-tone-warning { --brief-accent:var(--analysis-warning-accent); }
 .brief-card-heading { display:flex; align-items:center; flex-wrap:wrap; gap:var(--gap-compact) var(--space-2); }
 .brief-card-heading .app-icon { flex:none; color:var(--brief-accent); }
-.brief-card-heading h4,.brief-action h4 { margin:0; color:var(--text-color-1); font-size:var(--font-emphasis); font-weight:700; }
+.brief-card-heading h4,.brief-action h4 { margin:0; color:var(--text-color-1); font-size:var(--font-emphasis); font-weight:600; }
 .brief-status {
   padding:var(--space-half) 7px; border-radius:5px; background:color-mix(in srgb, var(--brief-accent) 12%, var(--analysis-surface));
   color:color-mix(in srgb, var(--brief-accent) 68%, var(--text-color-1));

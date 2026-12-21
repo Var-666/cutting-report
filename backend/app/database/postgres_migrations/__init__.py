@@ -12,7 +12,8 @@ P3_MIGRATION = '017_business_configuration'
 SCHEMA_017 = (*P2_VERSIONS, P3_MIGRATION)
 SCHEMA_018 = (*SCHEMA_017, '018_remove_system_operations')
 SCHEMA_019 = (*SCHEMA_018, '019_report_sources')
-VERSIONS = (*SCHEMA_019, '020_pdm_project_preferences')
+SCHEMA_020 = (*SCHEMA_019, '020_pdm_project_preferences')
+VERSIONS = (*SCHEMA_020, '021_project_issues')
 # Serializes schema installation and stopped-Consumer maintenance; released by transaction/OS exit.
 MIGRATION_LOCK = 740314001
 
@@ -83,6 +84,8 @@ def validate_maintenance_schema(connection: StateConnection) -> list[dict]:
     latest = connection.execute('SELECT version FROM _postgres_schema_migrations ORDER BY version DESC LIMIT 1').fetchone()
     if latest and latest['version'] == VERSIONS[-1]:
         return validate_schema(connection)
+    if latest and latest['version'] == SCHEMA_020[-1]:
+        return _validate(connection, SCHEMA_020, 'schema_020.json')
     if latest and latest['version'] == SCHEMA_019[-1]:
         return _validate(connection, SCHEMA_019, 'schema_019.json')
     if latest and latest['version'] == SCHEMA_018[-1]:
