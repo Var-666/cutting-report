@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { ChevronRight, CircleAlert, Folder, LoaderCircle } from '@lucide/vue'
-import { ComboboxRoot, ComboboxAnchor, ComboboxInput, ComboboxContent, ComboboxViewport, ComboboxItem, ComboboxPortal, ComboboxEmpty } from 'reka-ui'
+import { Empty } from '@/components/ui/empty'
+import { FieldLabel } from '@/components/ui/field'
+import { Spinner } from '@/components/ui/spinner'
+import { ChevronRight, CircleAlert, Folder } from '@lucide/vue'
+import { Combobox, ComboboxAnchor, ComboboxInput, ComboboxList, ComboboxViewport, ComboboxItem, ComboboxEmpty } from '@/components/ui/combobox'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import ActionInput from '@/components/common/ActionInput.vue'
 import { Checkbox } from '@/components/ui/checkbox'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 import { reportAsyncError } from '../api/browserObservations.ts'
@@ -226,23 +229,23 @@ const fileTableColumns = [
         <p>{{ projectOptions.length }} 个支持项目</p>
       </div>
       <div class="project-search">
-        <label for="project-selector">支持项目</label>
-        <ComboboxRoot class="project-selector min-w-0" ignore-filter open-on-focus :disabled="projectLoading || !projectOptions.length">
-          <ComboboxAnchor>
-            <ComboboxInput as-child :model-value="projectSearch" @update:model-value="projectSearch = $event">
-              <Input id="project-selector" type="search" name="cutting_project" aria-label="搜索并选择支持项目"
-                :placeholder="projectLoading ? '正在读取项目…' : projectOptions.length ? '输入项目名称或船号…' : '暂无支持项目'" />
-            </ComboboxInput>
+        <FieldLabel for="project-selector">支持项目</FieldLabel>
+        <Combobox class="w-full min-w-0" ignore-filter open-on-focus open-on-click :disabled="projectLoading || !projectOptions.length">
+          <ComboboxAnchor class="rounded-md border border-input shadow-xs focus-within:border-ring dark:bg-input/30">
+            <ComboboxInput id="project-selector" v-model="projectSearch" :display-value="() => ''"
+              type="search" name="cutting_project" aria-label="搜索并选择支持项目"
+              :placeholder="projectLoading ? '正在读取项目…' : projectOptions.length ? '输入项目名称或船号…' : '暂无支持项目'" />
           </ComboboxAnchor>
-          <ComboboxPortal>
-            <ComboboxContent position="popper" class="z-50 max-w-[90vw] rounded-md border bg-popover p-1 text-popover-foreground shadow-md">
-              <ComboboxViewport class="max-h-72 overflow-auto">
-                <ComboboxEmpty class="p-2">没有匹配的支持项目</ComboboxEmpty>
-                <ComboboxItem v-for="option in projectSuggestions" :key="option.value" :value="option.value" class="cursor-pointer rounded-sm px-2 py-1.5 data-[highlighted]:bg-accent" @select="openSelectedProject(option.value)">{{ option.displayLabel }}</ComboboxItem>
-              </ComboboxViewport>
-            </ComboboxContent>
-          </ComboboxPortal>
-        </ComboboxRoot>
+          <ComboboxList align="start" class="w-[max(var(--reka-combobox-trigger-width),17.5rem)]">
+            <ComboboxViewport class="max-h-72 p-1">
+              <ComboboxEmpty>没有匹配的支持项目</ComboboxEmpty>
+              <ComboboxItem v-for="option in projectSuggestions" :key="option.value" :value="option.value"
+                :title="option.displayLabel" @select="openSelectedProject(option.value)">
+                <span class="truncate">{{ option.displayLabel }}</span>
+              </ComboboxItem>
+            </ComboboxViewport>
+          </ComboboxList>
+        </Combobox>
       </div>
       <div class="directory-scroll" :aria-busy="projectLoading || catalogLoading">
         <div v-if="projectLoading" class="directory-message">正在读取项目…</div>
@@ -273,16 +276,16 @@ const fileTableColumns = [
         <CircleAlert class="size-4 shrink-0 text-[rgb(var(--warning-color))]" aria-hidden="true" />
         当前文件来源或魔盒服务不可用，暂不可派发。
       </p>
-      <div v-if="!selectedCatalog && !loading && !fileError && !rows.length && !selectedFileCount" class="directory-prompt">
+      <Empty v-if="!selectedCatalog && !loading && !fileError && !rows.length && !selectedFileCount" class="gap-0 p-0 md:p-0 directory-prompt">
         <Folder class="size-8 text-primary" aria-hidden="true" />
         <strong>请选择文件目录</strong>
         <span>选择目录后可查看和筛选文件。</span>
-      </div>
+      </Empty>
       <template v-else>
         <form class="file-name-search" @submit.prevent="applyFileSearch">
-          <label for="file-keyword">当前目录内查找文件</label>
+          <FieldLabel for="file-keyword">当前目录内查找文件</FieldLabel>
           <div :class="{ 'with-file-format': showFileFormat }">
-            <Input id="file-keyword" v-model.trim="fileKeyword" name="file_keyword" autocomplete="off" :disabled="!selectedCatalog" placeholder="输入文件名或中间产品…" />
+            <ActionInput id="file-keyword" v-model.trim="fileKeyword" name="file_keyword" autocomplete="off" :disabled="!selectedCatalog" placeholder="输入文件名或中间产品…" />
             <AppSelect v-if="showFileFormat" :model-value="appliedFileFormat" class="file-format-filter" aria-label="文件格式" :disabled="loading" @update:model-value="applyFileFormat">
               <option value="">全部格式</option>
               <option v-if="appliedFileFormat && !fileFormats.includes(appliedFileFormat)" :value="appliedFileFormat">{{ appliedFileFormat.toUpperCase() }}</option>
@@ -326,9 +329,9 @@ const fileTableColumns = [
     <DispatchHistoryTrend :trend="trend" :filters="trendFilters" :loading="trendLoading" :error="trendError" :selected-day="selectedHistoryDay" :selected-date-type="historyDateType" :machine-ips="historyMachineIps" :machine-name="machineName" :disabled="!!operatingId || pushBatch.saving" @apply="applyHistoryFilters" @select-day="selectHistoryDay" @clear="clearHistoryFilters" @retry="loadTrend()" />
     <p class="dispatch-history-scope">当前明细：{{ historySelectionLabel }}<template v-if="trendFilters.machine_ip"> · {{ machineName(trendFilters.machine_ip) }}（{{ trendFilters.machine_ip }}）</template></p>
     <div v-if="historyError" class="global-error" role="alert"><span>派发记录读取失败：{{ historyError }}</span><Button variant="outline" type="button" :disabled="historyLoading" @click="loadHistory()">重试</Button></div>
-    <div v-if="historyLoading && !histories.length" class="dispatch-empty-history" role="status"><LoaderCircle class="size-4 animate-spin" aria-hidden="true" /><strong>正在读取派发记录</strong></div>
+    <div v-if="historyLoading && !histories.length" class="dispatch-empty-history" role="status"><Spinner aria-hidden="true" /><strong>正在读取派发记录</strong></div>
     <div v-else-if="histories.length" class="dispatch-table-wrap"><DispatchHistoryTable :histories="histories" :history-total="historyTotal" :history-page="historyPage" :history-page-size="historyPageSize" :project-options="projectOptions" :machine-name="machineName" :timezone="trend?.timezone" :loading="historyLoading || !!operatingId || pushBatch.saving" @page="changeHistoryPage" /></div>
-    <div v-else-if="!historyError" class="dispatch-empty-history"><i><AppIcon name="file-output" size="20" /></i><strong>暂无派发记录</strong></div>
+    <Empty v-else-if="!historyError" class="gap-0 p-0 md:p-0 dispatch-empty-history"><i><AppIcon name="file-output" size="20" /></i><strong>暂无派发记录</strong></Empty>
 
   </section>
 
@@ -362,13 +365,9 @@ const fileTableColumns = [
 .dispatch-files-panel :deep([data-slot="table-container"]) { border:0; border-radius:0; }
 .directory-panel { min-width:0; }
 .project-search label,.file-name-search label { display:block; margin-bottom:var(--form-label-gap); color:var(--muted-foreground); font-size:var(--font-auxiliary); font-weight:500; }
-.project-search label small { margin-left:5px; color:var(--text-color-3); font-size:var(--font-auxiliary); font-weight:400; }
-.project-search > div,.file-name-search > div { display:flex; gap:var(--gap-action); }
-.project-search .project-selector,.file-name-search input { width:100%; min-width:0; }
-.project-search .project-selector { height:var(--control-height-md); font-size:var(--font-control); }
-.project-search :deep([data-slot="input"]) { height:var(--control-height-md); font-size:var(--font-control); }
-.project-search button,.file-name-search button { min-width:58px; padding:0 11px; }
-.project-search button { min-height:var(--control-height-md); height:var(--control-height-md); }
+.file-name-search > div { display:flex; gap:var(--gap-action); }
+.file-name-search button { min-width:58px; padding:0 11px; }
+.project-search :deep([data-slot="combobox-input-wrapper"]) { height:calc(var(--control-height-md) - 2px); border:0; }
 .directory-scroll { padding:var(--gap-content) 9px 15px; }
 .project-tree,.project-catalogs { margin:0; padding:0; list-style:none; }
 .project-catalogs { margin-left:var(--inset-roomy); border-left:var(--border-width) solid var(--theme-border-color); }
@@ -440,7 +439,6 @@ const fileTableColumns = [
 .file-name-search { padding:var(--space-2) var(--space-4); gap:var(--space-2); }
 .file-name-search > .with-file-format { width:min(490px,100%); }
 .file-format-filter { flex:0 0 122px; }
-.file-name-search input { height:var(--control-height-md); border-color:var(--theme-border-color); border-radius:var(--radius-compact); }
 .download-batch-toolbar { min-height:44px; padding:var(--space-2) var(--space-4) var(--space-3); gap:var(--space-2); }
 .download-batch-toolbar button { min-height:var(--batch-button-height); }
 .mobile-selection-bar,.mobile-selection-bar-spacer { display:none; }

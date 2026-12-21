@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Field, FieldLabel } from '@/components/ui/field'
 import { computed, shallowRef, useId } from 'vue'
 import { Search } from '@lucide/vue'
 import AppDatePicker from '@/components/common/AppDatePicker.vue'
@@ -80,13 +81,13 @@ function reset() {
     'pdm-filters--single': singleProject,
   }"
     :aria-busy="status === 'loading'" @submit.prevent="submit">
-    <div v-for="date in dates" :key="date.key" class="grid min-w-0 gap-(--form-label-gap)">
-      <label :for="`${id}-${date.key}`">{{ date.label }}</label>
+    <Field v-for="date in dates" :key="date.key">
+      <FieldLabel :for="`${id}-${date.key}`">{{ date.label }}</FieldLabel>
       <AppDatePicker :id="`${id}-${date.key}`" :aria-label="date.label" :model-value="filters[date.key]" required
         @update:model-value="setDate(date.key, $event)" />
-    </div>
-    <div v-for="field in fields" :key="field.key" class="grid min-w-0 grid-cols-1 gap-(--form-label-gap)">
-      <label :for="`${id}-${kind}-${field.key}`">{{ field.label }}</label>
+    </Field>
+    <Field v-for="field in fields" :key="field.key">
+      <FieldLabel :for="`${id}-${kind}-${field.key}`">{{ field.label }}</FieldLabel>
       <PdmMultiSelect :single="singleProject" :project-picker="field.key === 'projects'"
         :model-value="filters[kind][field.key] ?? []" :options="optionsFor(field.key)"
         :disabled="!fieldReady(field.key)" :placeholder="placeholder(field.key)"
@@ -100,7 +101,7 @@ function reset() {
           </div>
         </template>
       </PdmMultiSelect>
-    </div>
+    </Field>
     <div class="pdm-filters__actions flex items-center gap-2">
       <Button type="submit" :disabled="!canQuery" :loading="querying"><Search v-if="!querying" />查询</Button>
       <Button variant="ghost" class="px-2 text-muted-foreground" :disabled="querying" @click="reset">重置</Button>

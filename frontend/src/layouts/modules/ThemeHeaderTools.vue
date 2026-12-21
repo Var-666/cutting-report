@@ -37,7 +37,7 @@ async function navigate(path: string) {
     <CommandList class="max-h-[min(54dvh,360px)] px-1 py-1">
       <CommandEmpty>未找到匹配的页面或产线</CommandEmpty>
       <CommandGroup>
-        <CommandItem class="cursor-pointer rounded-md px-3 py-2" v-for="item in routes.searchMenus" :key="item.routePath" :value="item.routePath" @select="navigate(item.routePath)">
+        <CommandItem class="cursor-pointer rounded-md px-3 py-2" v-for="item in routes.searchMenus" :key="item.routePath" :value="item.routePath" :text-value="item.label" @select="navigate(item.routePath)">
           <component :is="item.icon" v-if="item.icon" />{{ item.label }}
         </CommandItem>
       </CommandGroup>
