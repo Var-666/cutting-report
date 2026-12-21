@@ -1,12 +1,16 @@
 import sqlite3
-from datetime import date
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 import pytest
 import sqlglot
 
+from app.database.coordination import CoordinationRepository
 from app.models.pdm_statistics import PdmStatisticsQuery
 from app.modules.pdm.statistics import PdmStatisticsService
 from app.modules.pdm.statistics_repository import PdmStatisticsRepository
+from app.modules.reports.snapshot_repository import ReportSnapshotRepository
+from app.modules.reports.snapshots import SnapshotRefreshBusy
 
 
 class ReadOnlySource:
@@ -107,6 +111,53 @@ def query(**changes):
     return PdmStatisticsQuery.model_validate(values)
 
 
+def test_profession_switch_reuses_warmed_rows_without_mixing_scopes(site, source):
+    today = datetime.now(ZoneInfo(site.settings.timezone)).date()
+    dates = dict(actual=today.isoformat(), plan=today.isoformat())
+    source.add("first", **dates)
+    source.db.execute("INSERT INTO BasicConfig_ProjectInfo VALUES ('pending', '船名待定', 'S3')")
+    source.add("pending", project="pending", **dates)
+    source.add("second", profession="f2", project="p2", **dates)
+    source.add("agreement", type_id="b", profession="f2", **dates)
+    source.add("drawing", type_id="c", **dates)
+    source.add("outside", project="p2", actual="2000-01-01")
+    source.db.execute("INSERT INTO PDM_DesignProfessional VALUES ('f3', '船体')")
+    source.add("same-name", profession="f3", **dates)
+    repo = PdmStatisticsRepository(source)
+    direct = PdmStatisticsService(repo)
+    cached = PdmStatisticsService(repo, settings=site.settings, snapshots=ReportSnapshotRepository(site.db),
+                                  coordination=CoordinationRepository(site.db))
+    for task, _ in cached.refresh_plan():
+        if task["report_type"] == "report" and task["query"]["payload"]["group_by"] == "profession":
+            cached.refresh_summary("report", task["query"])
+
+    def selection(kind, ids, label, **extra):
+        return query(document_kinds=[kind], group_by="profession", date_basis="actual",
+                     start_date=today.replace(day=1), end_date=today,
+                     **{kind: dict(professions=ids, types=[label], **extra)})
+
+    equipment = "设备技术协议-按设备统计"
+    assert cached.report(selection("equipment", ["f1"], equipment)).summaries.equipment.total == 1
+    for selected in (
+        selection("equipment", ["f1"], equipment),
+        selection("equipment", ["f2"], equipment),
+        selection("equipment", ["f2"], "设备技术协议-按单协议统计"),
+        selection("equipment", ["f1", "f3"], equipment),
+        selection("drawing", ["f1"], "预审图"),
+        selection("equipment", ["missing"], equipment),
+    ):
+        result = cached.report(selected)
+        assert result.model_dump(exclude={"meta"}) == direct.report(selected).model_dump(exclude={"meta"})
+        assert not result.meta.report_data.refreshing
+
+    for extra in ({"responsible_people": []}, {"levels": ["A"]}, {"projects": ["p1"]}):
+        filtered = selection("equipment", ["f1"], equipment, **extra)
+        with pytest.raises(SnapshotRefreshBusy):
+            cached.report(filtered)
+        cached.refresh_summary("report", filtered.model_dump(mode="json"))
+        assert cached.report(filtered).tables == direct.report(filtered).tables
+
+
 def test_plan_population_cutoff_on_time_and_verified_type_names(source):
     source.add("ontime")
     source.add("future-completion", actual="2026-11-12")
@@ -183,6 +234,49 @@ def test_group_subtotals_reconcile_and_rates_use_total_counts(source, group_by):
             == table.totals.total
         )
         assert category[-1].subtotal and category[-1].group_name == "总计"
+
+
+def test_pending_ship_names_are_excluded_across_document_statistics(source):
+    source.db.executescript("""
+        INSERT INTO BasicConfig_ProjectInfo VALUES
+          ('p3', '待定散货船', 'S3'), ('p4', '海岳（待定）号', 'S4'), ('p5', '油轮待定', 'S5'),
+          ('p6', '远星', '船号待定');
+    """)
+    for project in ("p3", "p4", "p5", "p6"):
+        for doc_type in ("a", "c"):
+            source.add(project + doc_type, project=project, type_id=doc_type,
+                       owner="甲" if project == "p6" else "乙")
+    repository = PdmStatisticsRepository(source)
+    assert {item["value"] for item in repository.project_options()} == {"p1", "p2", "p6"}
+    for kind in ("equipment", "drawing"):
+        assert {item["responsible_people"] for item in repository.option_records(kind)} == {"甲"}
+
+    service = PdmStatisticsService(repository)
+    report = service.report(query(group_by="project"))
+    assert [table.key for table in report.tables] == ["equipment:project:p6", "drawing:project:p6"]
+    assert report.summaries.equipment.total == report.summaries.drawing.total == 1
+    selected = service.report(query(group_by="project", equipment={"projects": ["p4"]},
+                                    drawing={"projects": ["p5"]}))
+    assert selected.tables == []
+    assert selected.summaries.equipment.total == selected.summaries.drawing.total == 0
+    overview = service.overview()
+    assert overview.equipment.total == overview.drawing.total == 1
+    for group_by in ("summary", "profession"):
+        grouped = service.report(query(group_by=group_by))
+        assert grouped.summaries.equipment == overview.equipment
+        assert grouped.summaries.drawing == overview.drawing
+        assert all(table.totals.total == 1 for table in grouped.tables)
+        assert not any("待定" in (row.group_name or "") for table in grouped.tables for row in table.rows)
+
+
+def test_missing_project_or_ship_name_still_counts_in_document_totals(source):
+    source.db.execute("INSERT INTO BasicConfig_ProjectInfo VALUES ('unnamed', NULL, 'S3')")
+    source.add("unnamed", project="unnamed")
+    source.add("missing", project="missing")
+    service = PdmStatisticsService(PdmStatisticsRepository(source))
+    assert service.overview().equipment.total == 2
+    report = service.report(query(group_by="profession"))
+    assert report.summaries.equipment.total == report.tables[0].totals.total == 2
 
 
 def test_scopes_and_empty_owner_selection_do_not_expand_results(source):

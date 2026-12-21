@@ -1677,6 +1677,21 @@ export type ApiEnvelopePdmOverviewReport = {
 };
 
 /**
+ * ApiEnvelope[PdmProjectPreference]
+ */
+export type ApiEnvelopePdmProjectPreference = {
+    /**
+     * Success
+     */
+    success: true;
+    data: PdmProjectPreference;
+    /**
+     * Request Id
+     */
+    request_id: string;
+};
+
+/**
  * ApiEnvelope[PdmStatisticsReport]
  */
 export type ApiEnvelopePdmStatisticsReport = {
@@ -6207,6 +6222,16 @@ export type PdmProcessingStatusItem = {
      * Error
      */
     error?: 'DISPATCH_UNCONFIRMED' | 'MAGIC_BOX_TIMEOUT' | 'MAGIC_BOX_UNAVAILABLE' | 'HISTORY_INCOMPLETE' | 'AMBIGUOUS_MATCH' | null;
+};
+
+/**
+ * PdmProjectPreference
+ */
+export type PdmProjectPreference = {
+    /**
+     * Projects
+     */
+    projects: Array<string>;
 };
 
 /**
@@ -10776,6 +10801,56 @@ export type OverviewApiV1PdmStatisticsOverviewGetResponses = {
 };
 
 export type OverviewApiV1PdmStatisticsOverviewGetResponse = OverviewApiV1PdmStatisticsOverviewGetResponses[keyof OverviewApiV1PdmStatisticsOverviewGetResponses];
+
+export type ProjectPreferenceApiV1PdmStatisticsProjectPreferenceGetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/pdm-statistics/project-preference';
+};
+
+export type ProjectPreferenceApiV1PdmStatisticsProjectPreferenceGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ProjectPreferenceApiV1PdmStatisticsProjectPreferenceGetError = ProjectPreferenceApiV1PdmStatisticsProjectPreferenceGetErrors[keyof ProjectPreferenceApiV1PdmStatisticsProjectPreferenceGetErrors];
+
+export type ProjectPreferenceApiV1PdmStatisticsProjectPreferenceGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: ApiEnvelopePdmProjectPreference;
+};
+
+export type ProjectPreferenceApiV1PdmStatisticsProjectPreferenceGetResponse = ProjectPreferenceApiV1PdmStatisticsProjectPreferenceGetResponses[keyof ProjectPreferenceApiV1PdmStatisticsProjectPreferenceGetResponses];
+
+export type SaveProjectPreferenceApiV1PdmStatisticsProjectPreferencePutData = {
+    body: PdmProjectPreference;
+    path?: never;
+    query?: never;
+    url: '/api/v1/pdm-statistics/project-preference';
+};
+
+export type SaveProjectPreferenceApiV1PdmStatisticsProjectPreferencePutErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type SaveProjectPreferenceApiV1PdmStatisticsProjectPreferencePutError = SaveProjectPreferenceApiV1PdmStatisticsProjectPreferencePutErrors[keyof SaveProjectPreferenceApiV1PdmStatisticsProjectPreferencePutErrors];
+
+export type SaveProjectPreferenceApiV1PdmStatisticsProjectPreferencePutResponses = {
+    /**
+     * Successful Response
+     */
+    200: ApiEnvelopePdmProjectPreference;
+};
+
+export type SaveProjectPreferenceApiV1PdmStatisticsProjectPreferencePutResponse = SaveProjectPreferenceApiV1PdmStatisticsProjectPreferencePutResponses[keyof SaveProjectPreferenceApiV1PdmStatisticsProjectPreferencePutResponses];
 
 export type CatalogFilesApiV1IntegrationsPdmFilesPatchData = {
     body: PdmCatalogFilesRequest;

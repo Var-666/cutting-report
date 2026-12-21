@@ -12,7 +12,7 @@ from app.modules.reports.snapshot_repository import ReportKey, fingerprint
 from app.modules.reports.snapshots import ReportData, ReportSnapshotService
 from app.modules.reports.cache_policy import report_refresh_seconds
 from app.models.pdm_statistics import (
-    PDM_TYPES, PdmBranchOptions, PdmCounts, PdmKind, PdmOptionsQuery, PdmOption, PdmOptionDictionary,
+    PDM_TYPES, PdmBranchFilters, PdmBranchOptions, PdmCounts, PdmKind, PdmOptionsQuery, PdmOption, PdmOptionDictionary,
     PdmReportSummaries, PdmOverviewReport, PdmStatisticsQuery, PdmStatisticsReport, PdmSummaryRow, PdmSummaryTable,
 )
 
@@ -73,7 +73,7 @@ class PdmStatisticsService:
                  snapshots=None, coordination=None, source_identity: str = '') -> None:
         self.repository = repository
         self.settings = replace(settings, device_id=PDM_STATISTICS_SCOPE) if settings else None
-        self._source = fingerprint((source_identity, PDM_TYPES, settings.timezone if settings else '', 1))
+        self._source = fingerprint((source_identity, PDM_TYPES, settings.timezone if settings else '', 2))
         self.snapshot_service = ReportSnapshotService(self.settings, snapshots, coordination) if snapshots and settings else None
 
     def source_identity(self) -> str:
@@ -102,9 +102,16 @@ class PdmStatisticsService:
     def _snapshot_key(self, report_type: str, values: dict) -> ReportKey:
         scope: dict[str, Any] = {'payload': values}
         if report_type == 'options':
-            scope = {'payload': {'kind': values['kind']}, 'dictionary_version': 1}
+            scope = {'payload': {'kind': values['kind']}, 'dictionary_version': 2}
         elif report_type == 'report':
-            scope['aggregation_version'] = 2
+            scope['aggregation_version'] = 3
+            if values['group_by'] == 'profession' and len(values['document_kinds']) == 1:
+                kind = values['document_kinds'][0]
+                branch = PdmBranchFilters.model_validate(values[kind])
+                # Only these dimensions survive the SQL aggregation. In particular,
+                # an explicit empty owner selection must never become "all owners".
+                if branch == PdmBranchFilters(types=branch.types, professions=branch.professions):
+                    scope = {'payload': {**values, kind: {}}, 'profession_rows_version': 1}
         return ReportKey(PDM_STATISTICS_SCOPE, report_type, values.get('start_date', ''),
             values.get('end_date', ''), scope, self.source_identity())
 
@@ -113,6 +120,33 @@ class PdmStatisticsService:
         if report_type not in self.report_types:
             raise ValueError('PDM统计类型不支持')
         values = self._query(report_type, query.get('payload', query))
+        key = self._snapshot_key(report_type, values)
+        if self.snapshot_service is None:
+            raise ValueError('PDM统计快照未配置')
+        if 'profession_rows_version' in key.filters:
+            selection = PdmStatisticsQuery.model_validate(values)
+            population = PdmStatisticsQuery.model_validate(key.filters['payload'])
+            kind = selection.document_kinds[0]
+            branch = selection.filters_for(kind)
+            professions = set(branch.professions)
+            names = {PDM_TYPES[kind][label][1] for label in branch.types}
+
+            def load_rows() -> dict:
+                return {'rows': self.repository.summary(kind, population.filters_for(kind), population)}
+
+            def selected_report(payload: dict) -> dict:
+                # The refresh task stores rows only. Building every profession's
+                # project table here would discard them all at the end of the job.
+                if requested_at is not None and 'profession_rows_version' in query:
+                    return {}
+                rows = [row for row in payload['rows']
+                        if (not professions or (row['profession_id'] or '') in professions)
+                        and (not names or row['type_name'] in names)]
+                return self._build_report(selection, {kind: rows}).model_dump(mode='json', exclude={'meta'})
+
+            return self.snapshot_service.read(key, load_rows, force=force, requested_at=requested_at,
+                background=requested_at is not None, background_only=True, project=selected_report)
+
         def load():
             if report_type == 'overview':
                 result = self._overview()
@@ -124,15 +158,13 @@ class PdmStatisticsService:
             else:
                 result = self._report(PdmStatisticsQuery.model_validate(values))
             return result.model_dump(mode='json', exclude={'meta'})
-        if self.snapshot_service is None:
-            raise ValueError('PDM统计快照未配置')
         project: Callable[[dict], dict] | None = None
         if report_type == 'options':
             options_query = PdmOptionsQuery.model_validate(values)
             def project_options(payload: dict) -> dict:
                 return self._dictionary_options(PdmOptionDictionary.model_validate(payload), options_query).model_dump(mode='json')
             project = project_options
-        return self.snapshot_service.read(self._snapshot_key(report_type, values), load, force=force,
+        return self.snapshot_service.read(key, load, force=force,
             requested_at=requested_at, background=requested_at is not None, background_only=True, project=project)
 
     def fetch_detail(self, report_type: str, query: dict):
@@ -145,10 +177,14 @@ class PdmStatisticsService:
     def refresh_plan(self) -> list[tuple[dict, int]]:
         if self.snapshot_service is None or self.settings is None:
             return []
-        month = datetime.now(ZoneInfo(self.settings.timezone)).date().replace(day=1)
+        today = datetime.now(ZoneInfo(self.settings.timezone)).date()
+        month = today.replace(day=1)
         query = PdmStatisticsQuery(document_kinds=['equipment', 'drawing'], start_date=month,
             end_date=month.replace(day=monthrange(month.year, month.month)[1]), date_basis='actual').model_dump(mode='json')
         queries = [('overview', {}), ('report', query), *(('options', {'kind': kind}) for kind in PDM_TYPES)]
+        for kind in PDM_TYPES:
+            queries.append(('report', {**query, 'document_kinds': [kind], 'group_by': 'profession',
+                                       'end_date': today.isoformat()}))
         return [(self.snapshot_service.task_payload(self._snapshot_key(kind, self._query(kind, values))),
                  report_refresh_seconds(self.settings)) for kind, values in queries]
 
@@ -204,11 +240,17 @@ class PdmStatisticsService:
         return self._report(query)
 
     def _report(self, query: PdmStatisticsQuery) -> PdmStatisticsReport:
+        return self._build_report(query, {
+            kind: self.repository.summary(kind, query.filters_for(kind), query) for kind in query.document_kinds
+        })
+
+    @staticmethod
+    def _build_report(query: PdmStatisticsQuery, by_kind: dict[PdmKind, list[dict[str, Any]]]) -> PdmStatisticsReport:
         tables, expanded = [], []
         summaries = {}
         for kind in query.document_kinds:
             filters = query.filters_for(kind)
-            records = self.repository.summary(kind, filters, query)
+            records = by_kind[kind]
             pairs = records
             summaries[kind] = PdmCounts(**counts(records))
             if query.group_by == 'summary':

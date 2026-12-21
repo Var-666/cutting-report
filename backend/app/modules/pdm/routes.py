@@ -4,14 +4,15 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from psycopg import Error as PostgresError
 
 from app.api.auth import require_admin
-from app.api.runtime import runtime_state, request_settings
+from app.api.runtime import application_state, runtime_state, request_settings
 from app.api.workloads import snapshot_requests
 from app.core.request_cancellation import SqlRequestCancelled
 from app.core.report_deadline import ReportOperationTimeout
 from app.core.sql_capacity import SqlCapacityError
 from app.database.sqlserver import SqlServerConfigurationError, sqlserver_driver_errors
 from app.models.contracts import ApiEnvelope
-from app.models.pdm_statistics import PdmBranchOptions, PdmOptionsQuery, PdmOverviewReport, PdmStatisticsQuery, PdmStatisticsReport
+from app.models.pdm_statistics import PdmBranchOptions, PdmOptionsQuery, PdmOverviewReport, PdmProjectPreference, PdmStatisticsQuery, PdmStatisticsReport
+from app.modules.pdm.project_preferences import PdmProjectPreferences
 from app.modules.pdm.statistics import PdmStatisticsService, PDM_STATISTICS_SCOPE
 from app.modules.reports.snapshots import SnapshotRefreshBusy, SnapshotRefreshRejected, SnapshotRefreshFailed
 
@@ -31,11 +32,11 @@ def service(request: Request) -> PdmStatisticsService:
     return current
 
 
-def query_error(exc: Exception) -> None:
+def query_error(exc: Exception, *, retry_after: int = 5) -> None:
     if isinstance(exc, SnapshotRefreshFailed):
         raise HTTPException(status_code=503, detail=str(exc), headers={'X-Report-Error': 'source_unavailable'}) from None
     if isinstance(exc, SnapshotRefreshBusy):
-        raise HTTPException(status_code=503, detail=str(exc), headers={'Retry-After': '5', 'X-Report-Error': 'snapshot_refresh_busy'}) from None
+        raise HTTPException(status_code=503, detail=str(exc), headers={'Retry-After': str(retry_after), 'X-Report-Error': 'snapshot_refresh_busy'}) from None
     if isinstance(exc, SnapshotRefreshRejected):
         raise HTTPException(status_code=503, detail=str(exc), headers={'X-Report-Error': 'snapshot_queue_full'}) from None
     if isinstance(exc, (SqlRequestCancelled, ReportOperationTimeout, SqlCapacityError)):
@@ -62,7 +63,7 @@ def report(payload: PdmStatisticsQuery, request: Request, refresh: bool = False)
     try:
         data = current.report(payload, force=refresh)
     except (*QUERY_ERRORS, *sqlserver_driver_errors()) as exc:
-        query_error(exc)
+        query_error(exc, retry_after=1)
     return {'success': True, 'data': data, 'request_id': request.state.request_id}
 
 
@@ -74,3 +75,24 @@ def overview(request: Request, refresh: bool = False):
     except (*QUERY_ERRORS, *sqlserver_driver_errors()) as exc:
         query_error(exc)
     return {'success': True, 'data': data, 'request_id': request.state.request_id}
+
+
+def preference_source(request: Request) -> str:
+    context = runtime_state(request)
+    if not context.settings.file_database_enabled:
+        raise HTTPException(status_code=503, detail='PDM 数据源未启用')
+    return context.database_sources.connection_identity(context.settings.file_source_key)
+
+
+@snapshot_requests.route(router.get('/project-preference', response_model=ApiEnvelope[PdmProjectPreference]))
+def project_preference(request: Request, user: dict = Depends(require_admin)) -> dict:
+    repository = PdmProjectPreferences(application_state(request).database)
+    projects = repository.read(user['user_id'], preference_source(request))
+    return {'success': True, 'data': {'projects': projects}, 'request_id': request.state.request_id}
+
+
+@snapshot_requests.route(router.put('/project-preference', response_model=ApiEnvelope[PdmProjectPreference]))
+def save_project_preference(payload: PdmProjectPreference, request: Request, user: dict = Depends(require_admin)) -> dict:
+    repository = PdmProjectPreferences(application_state(request).database)
+    repository.save(user['user_id'], preference_source(request), payload.projects)
+    return {'success': True, 'data': payload, 'request_id': request.state.request_id}

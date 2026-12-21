@@ -97,7 +97,10 @@ def configuration(root: Path, welding: DatabaseSourceConfig | None = None) -> Se
 
 
 @contextmanager
-def isolated_site(root: Path, welding: DatabaseSourceConfig | None = None) -> Iterator[Site]:
+def isolated_site(
+    root: Path, welding: DatabaseSourceConfig | None = None, *, model_port: int | None = None,
+    pdm: DatabaseSourceConfig | None = None,
+) -> Iterator[Site]:
     name = "site_" + uuid4().hex
     port = database_port("TEST_POSTGRES_PORT")
     deployment = read_deployment(
@@ -120,6 +123,19 @@ def isolated_site(root: Path, welding: DatabaseSourceConfig | None = None) -> It
         postgres_user="cutting_app",
         postgres_password="p5-app-test-only",
     )
+    if pdm is not None:
+        sources = json.loads(settings.database_sources_json)
+        sources.extend(json.loads(source_configs_json([pdm])))
+        settings = replace(settings, file_database_enabled=True, file_source_key=pdm.id,
+                           database_sources_json=json.dumps(sources))
+    if model_port is not None:
+        settings = replace(
+            settings,
+            llm_enabled=True,
+            llm_base_url=f"http://127.0.0.1:{model_port}",
+            llm_api_key="test-only",
+            llm_model="browser-fixture",
+        )
     settings.ensure_runtime_dirs()
     with psycopg.connect(
         host="127.0.0.1",

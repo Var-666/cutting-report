@@ -2,7 +2,7 @@
 from datetime import date
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from app.models.report_data import ReportMeta
 
 PdmKind = Literal['equipment', 'drawing']
@@ -27,6 +27,18 @@ PDM_TYPES = {
         '完工图': (0, '完工图', '完工图'),
     },
 }
+
+
+class PdmProjectPreference(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    projects: list[Annotated[str, Field(min_length=1, max_length=200)]] = Field(max_length=1800)
+
+    @field_validator('projects')
+    @classmethod
+    def unique_projects(cls, projects: list[str]) -> list[str]:
+        if any(not project.strip() or '\x00' in project for project in projects):
+            raise ValueError('项目编号无效')
+        return list(dict.fromkeys(projects))
 
 
 class PdmBranchFilters(BaseModel):

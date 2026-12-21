@@ -38,7 +38,7 @@ PYTHON_BIN=python3.11 ./scripts/linux/install_kylin.sh
 
 ## 启动和验证
 
-先按[现场部署路径](../../README-DOCKER.md#首先选择现场状态)区分操作。原生环境以项目 `.venv/bin/python scripts/manage_postgres.py` 执行同名命令，不使用 Compose；仅在维护进程注入 `cutting_migrator` 及对应密码。新装的两个 0600 输入直接用宿主绝对路径，不做容器挂载。已有 017 或 018 先按[停机迁移](../../README-DOCKER.md#停机升级至-019)备份并执行同名维护命令，再用普通账号核验。已有 019 的普通更新前在候选程序目录用相同目标与普通 `cutting_app` 执行 readiness，失败不要停止旧服务；不要在运行服务使用的目录原地升级依赖。新版本启动前再核验。保留旧程序、文件与 PG 同批备份。本文没有证明真实麒麟主机的驱动、字体或外部服务已验收。
+先按[现场部署路径](../../README-DOCKER.md#首先选择现场状态)区分操作。原生环境以项目 `.venv/bin/python scripts/manage_postgres.py` 执行同名命令，不使用 Compose；仅在维护进程注入 `cutting_migrator` 及对应密码。新装的两个 0600 输入直接用宿主绝对路径，不做容器挂载。已有 017、018 或 019 先按[停机迁移](../../README-DOCKER.md#停机升级至-020)备份并执行同名维护命令，再用普通账号核验。已有 020 的普通更新前在候选程序目录用相同目标与普通 `cutting_app` 执行 readiness，失败不要停止旧服务；不要在运行服务使用的目录原地升级依赖。新版本启动前再核验。保留旧程序、文件与 PG 同批备份。本文没有证明真实麒麟主机的驱动、字体或外部服务已验收。
 
 ```bash
 .venv/bin/python scripts/manage_postgres.py readiness

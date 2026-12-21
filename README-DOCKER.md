@@ -10,8 +10,8 @@
 | --- | --- |
 | 空库，无历史配置或运行数据 | [全新安装](#全新安装) |
 | 016，有历史数据 | [迁移已有 016](#迁移已有-016)。先保留旧实例的运行证据 |
-| 017 或 018，配置已核验 | [停机升级至 019](#停机升级至-019) |
-| 019，配置已核验 | [更新已有部署](#更新已有部署)。只检查就绪状态 |
+| 017、018 或 019，配置已核验 | [停机升级至 020](#停机升级至-020) |
+| 020，配置已核验 | [更新已有部署](#更新已有部署)。只检查就绪状态 |
 
 > [!WARNING]
 > 如果无法确认版本、权限或配置状态，或实际结构与版本不符，请停止操作。不要删除卷、覆盖密码或修改迁移记录。旧 SQLite 部署需先用对应历史版本的工具完成迁移。
@@ -70,7 +70,7 @@ bash scripts/linux/start_offline_docker.sh --check-image
 > [!IMPORTANT]
 > 确认已进入获准的维护窗口，所有应用进程及自动重启机制均已停止。已有业务数据的数据库禁止执行 `config-init`。
 
-使用维护账号安装 019。
+使用维护账号安装 020。
 
 ```bash
 "${dc[@]}" run --rm --no-deps -T migrate python scripts/manage_postgres.py schema --include-business-configuration --confirm-stopped
@@ -97,10 +97,10 @@ bash scripts/linux/start_offline_docker.sh --check-image
 命令成功时返回 `schema` 和 `revision`。例如，配置修订号为 1 的新库会返回以下结果。
 
 ```json
-{"schema": "019_report_sources", "revision": 1}
+{"schema": "020_pdm_project_preferences", "revision": 1}
 ```
 
-确认 `schema` 为 `019_report_sources`，再按部署方式选择一个启动脚本。脚本再次检查就绪状态，通过后才重建应用。
+确认 `schema` 为 `020_pdm_project_preferences`，再按部署方式选择一个启动脚本。脚本再次检查就绪状态，通过后才重建应用。
 
 | 部署方式 | 命令 |
 | --- | --- |
@@ -113,11 +113,13 @@ bash scripts/linux/start_offline_docker.sh --check-image
 
 保持旧实例运行，冻结配置保存。按[迁移 016 业务配置](docs/deployment/业务配置迁移维护.md#迁移已有-016)完成取证、预检、停机备份和迁移。禁止向应用容器开放 Docker 套接字、宿主 PID 命名空间或整个私有目录。
 
-迁移后以普通账号执行 `readiness`，确认精确 019、权限和已核验配置后再启动。遇到阻断时保留证据和备份，按[待核验恢复](docs/deployment/业务配置迁移维护.md#待核验记录恢复)或[回退方案](docs/deployment/业务配置迁移维护.md#回退到-016)处理，保留新增业务数据。
+迁移后以普通账号执行 `readiness`，确认精确 020、权限和已核验配置后再启动。遇到阻断时保留证据和备份，按[待核验恢复](docs/deployment/业务配置迁移维护.md#待核验记录恢复)或[回退方案](docs/deployment/业务配置迁移维护.md#回退到-016)处理，保留新增业务数据。
 
-## 停机升级至 019
+## 停机升级至 020
 
-019 为告警报告和自动化预约记录数据来源。升级前让待生成报表及预约执行完毕。未记录来源的旧切割任务和预约无法安全续跑，需在升级后核对来源并重新提交。已生成的文件保持原样。
+020 增加按账号和资料库保存项目选择的表，原有账号首次进入时默认显示全部项目。
+
+从 018 或更早版本升级时，019 还会为告警报告和自动化预约记录数据来源。升级前让待生成报表及预约执行完毕。未记录来源的旧切割任务和预约无法安全续跑，需在升级后核对来源并重新提交。已生成的文件保持原样。
 
 历史告警报告仅在所有原事件都能追溯到同一来源时自动归属。无法归属的报告保留在库中，不对任何设备开放。
 
@@ -126,7 +128,7 @@ bash scripts/linux/start_offline_docker.sh --check-image
 
 ### 准备升级
 
-1. 在旧部署目录运行原版 `readiness`。确认结构为 017 或 018，配置已核验。记录当前 `revision`。
+1. 在旧部署目录运行原版 `readiness`。确认结构为 017、018 或 019，配置已核验。记录当前 `revision`。
 2. 在新目录沿用原 Compose 项目名、数据库、凭据和命名卷。在线环境运行 `dc=(docker compose)` 和 `"${dc[@]}" build app`。离线环境运行 `dc=(docker compose -f compose.yaml -f compose.offline.yaml)` 和 `bash scripts/linux/start_offline_docker.sh --check-image`。
 3. 停止旧应用和自动重启机制，保持 PostgreSQL 运行。等待旧连接和租约释放。
 4. [备份数据库、卷、旧程序及部署文件](docs/deployment/PostgreSQL状态库迁移.md#备份与回退)。确认同一时点的备份可以恢复。
@@ -151,11 +153,11 @@ bash scripts/linux/start_offline_docker.sh --check-image
 "${dc[@]}" run --rm --no-deps -T app python scripts/manage_postgres.py readiness
 ```
 
-确认 `schema` 为 `019_report_sources` 且 `revision` 与升级前一致，再运行[对应启动脚本](#5-验证配置并启动应用)。回退到 017 或 018 时，恢复同一批数据库和文件备份。旧程序不能直接使用 019。
+确认 `schema` 为 `020_pdm_project_preferences` 且 `revision` 与升级前一致，再运行[对应启动脚本](#5-验证配置并启动应用)。回退到 017、018 或 019 时，恢复同一批数据库和文件备份。旧程序不能直接使用 020。
 
 ## 更新已有部署
 
-仅适用于已核验的 019。保留原 Compose 项目名、数据库地址、命名卷和现场部署文件。确认有可恢复的备份。离线环境使用[离线更新脚本](docs/deployment/OFFLINE_DOCKER部署说明.md#已有postgresql更新)。
+仅适用于已核验的 020。保留原 Compose 项目名、数据库地址、命名卷和现场部署文件。确认有可恢复的备份。离线环境使用[离线更新脚本](docs/deployment/OFFLINE_DOCKER部署说明.md#已有postgresql更新)。
 
 在线环境从新程序目录启动更新。更新期间不要并行修改镜像标签、部署参数或卷。
 

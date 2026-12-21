@@ -12,17 +12,21 @@ class PdmStatisticsRepository:
     ACTUAL_VALUE = "NULLIF(LTRIM(RTRIM(CONVERT(nvarchar(100), d.ArchivedFeedBackDate, 126))), N'')"
     PLAN_DATE = f'TRY_CONVERT(date, {PLAN_VALUE})'
     ACTUAL_DATE = f'TRY_CONVERT(date, {ACTUAL_VALUE})'
-    FROM = '''
+    DOCUMENT_FROM = '''
         FROM dbo.PDM_DesignDocumentInfo AS d
         JOIN dbo.PDM_DocumentType AS t ON d.DocumentTypeID = t.ID
         LEFT JOIN dbo.BasicConfig_ProjectInfo AS p ON d.ProjectInfoID = p.ID
+    '''
+    FROM = DOCUMENT_FROM + '''
         LEFT JOIN dbo.PDM_DesignProfessional AS f ON d.DesignProfessionalID = f.ID
     '''
-    PROJECT_OPTIONS = '''SELECT N'projects' AS field, CONVERT(nvarchar(200), p.ID) AS value,
+    PROJECT_NAME_FILTER = "COALESCE(p.ProjectInfoName, N'') NOT LIKE N'%待定%'"
+    PROJECT_OPTIONS = f'''SELECT N'projects' AS field, CONVERT(nvarchar(200), p.ID) AS value,
         CONVERT(nvarchar(1000), p.ProjectInfoName)
             + CASE WHEN NULLIF(p.ShipNo, N'') IS NULL THEN N'' ELSE N' · ' + p.ShipNo END AS label
         FROM dbo.BasicConfig_ProjectInfo AS p
-        WHERE p.ID IS NOT NULL AND NULLIF(LTRIM(RTRIM(CONVERT(nvarchar(1000), p.ProjectInfoName))), N'') IS NOT NULL'''
+        WHERE p.ID IS NOT NULL AND NULLIF(LTRIM(RTRIM(CONVERT(nvarchar(1000), p.ProjectInfoName))), N'') IS NOT NULL
+            AND {PROJECT_NAME_FILTER}'''
 
     def __init__(self, client: SqlServerClient) -> None:
         self.client = client
@@ -36,13 +40,13 @@ class PdmStatisticsRepository:
         parameters.extend(values)
         return f"{expression} IN ({','.join('?' for _ in values)})" if values else '1=0'
 
-    def _types(self, kind: str, filters: PdmBranchFilters, parameters: list[Any]) -> str:
+    def _document_scope(self, kind: str, filters: PdmBranchFilters, parameters: list[Any]) -> str:
         clauses = []
         for label, (code, name, _) in PDM_TYPES[kind].items():
             if not filters.types or label in filters.types:
                 clauses.append('(t.DesignDocType = ? AND t.Name = ?)')
                 parameters.extend([code, name])
-        return 'd.ISAbandoned = 0 AND (' + ' OR '.join(clauses) + ')'
+        return f"d.ISAbandoned = 0 AND {self.PROJECT_NAME_FILTER} AND ({' OR '.join(clauses)})"
 
     @staticmethod
     def fields(kind: str) -> dict[str, str]:
@@ -68,7 +72,7 @@ class PdmStatisticsRepository:
 
     def options(self, kind: str, filters: PdmBranchFilters) -> list[dict[str, Any]]:
         parameters: list[Any] = []
-        where = self._types(kind, filters, parameters)
+        where = self._document_scope(kind, filters, parameters)
         fields = self.fields(kind)
         profession_label = "COALESCE(NULLIF(CONVERT(nvarchar(1000), f.Name), N''), N'未填写')"
         values = ','.join(f"(N'{key}', {expression}, {profession_label if key == 'professions' else expression})"
@@ -86,7 +90,7 @@ class PdmStatisticsRepository:
 
     def option_records(self, kind: str) -> list[dict[str, Any]]:
         parameters: list[Any] = []
-        where = self._types(kind, PdmBranchFilters(), parameters)
+        where = self._document_scope(kind, PdmBranchFilters(), parameters)
         fields = ', '.join(f'{expression} AS {name}' for name, expression in self.fields(kind).items())
         return self._fetch(f'''SELECT DISTINCT t.Name AS type_name,
             COALESCE(NULLIF(CONVERT(nvarchar(1000), f.Name), N''), N'未填写') AS profession_label,
@@ -125,7 +129,7 @@ class PdmStatisticsRepository:
             values = selections[key]
             if values or (key == 'responsible_people' and values is not None):
                 population += ' AND ' + self._in(expression, values, parameters)
-        scope = self._types(kind, filters, parameters)
+        scope = self._document_scope(kind, filters, parameters)
         for key, values in (('projects', filters.projects), ('professions', filters.professions)):
             if values:
                 scope += ' AND ' + self._in(fields[key], values, parameters)
@@ -153,12 +157,11 @@ class PdmStatisticsRepository:
 
     def overview(self, kind: str) -> list[dict[str, Any]]:
         parameters: list[Any] = []
-        where = self._types(kind, PdmBranchFilters(), parameters)
+        where = self._document_scope(kind, PdmBranchFilters(), parameters)
         return self._fetch(f'''SELECT COUNT_BIG(*) AS total,
             COALESCE(SUM(CONVERT(bigint, CASE WHEN {self.ACTUAL_DATE} IS NOT NULL THEN 1 ELSE 0 END)), 0) AS completed,
             COALESCE(SUM(CONVERT(bigint, CASE WHEN {self.ACTUAL_DATE} IS NOT NULL
                 AND ({self.PLAN_VALUE} IS NULL OR {self.ACTUAL_DATE} <= {self.PLAN_DATE})
                 THEN 1 ELSE 0 END)), 0) AS on_time
-            FROM dbo.PDM_DesignDocumentInfo AS d
-            JOIN dbo.PDM_DocumentType AS t ON d.DocumentTypeID = t.ID
+            {self.DOCUMENT_FROM}
             WHERE {where}''', parameters)
