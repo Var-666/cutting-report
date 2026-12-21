@@ -1,9 +1,9 @@
 <script setup lang="ts">
+import { Spinner } from '@/components/ui/spinner'
 import type { PrimitiveProps } from "reka-ui"
 import type { HTMLAttributes } from "vue"
 import type { ButtonVariants } from "."
 import { cn } from "@/lib/utils"
-import { LoaderCircle } from "@lucide/vue"
 import { Primitive } from "reka-ui"
 import { buttonVariants } from "."
 
@@ -32,7 +32,7 @@ const props = withDefaults(defineProps<Props>(), {
     :as-child="asChild"
     :class="cn(buttonVariants({ variant, size }), props.class)"
   >
-    <LoaderCircle v-if="loading && !asChild" class="animate-spin" />
+    <Spinner v-if="loading && !asChild" aria-hidden="true" />
     <slot />
   </Primitive>
 </template>

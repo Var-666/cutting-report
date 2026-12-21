@@ -1,4 +1,4 @@
-import type { Ref } from "vue"
+import type { ComputedRef } from "vue"
 import { createContext } from "reka-ui"
 
 export { default as Command } from "./Command.vue"
@@ -12,12 +12,10 @@ export { default as CommandSeparator } from "./CommandSeparator.vue"
 export { default as CommandShortcut } from "./CommandShortcut.vue"
 
 export const [useCommand, provideCommandContext] = createContext<{
-  allItems: Ref<Map<string, string>>
-  allGroups: Ref<Map<string, Set<string>>>
-  filterState: {
-    search: string
-    filtered: { count: number, items: Map<string, number>, groups: Set<string> }
-  }
+  filterState: { search: string }
+  visibleItems: Map<string, string | undefined>
+  visibleGroups: ComputedRef<Set<string | undefined>>
+  matches: (text: string) => boolean
 }>("Command")
 
 export const [useCommandGroup, provideCommandGroupContext] = createContext<{

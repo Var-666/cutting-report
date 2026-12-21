@@ -4,7 +4,7 @@ import type { HTMLAttributes } from "vue"
 import { reactiveOmit } from "@vueuse/core"
 import { cn } from "@/lib/utils"
 import { ListboxGroup, ListboxGroupLabel, useId } from "reka-ui"
-import { computed, onMounted, onUnmounted } from "vue"
+import { computed } from "vue"
 import { provideCommandGroupContext, useCommand } from "."
 
 const props = defineProps<ListboxGroupProps & {
@@ -14,19 +14,12 @@ const props = defineProps<ListboxGroupProps & {
 
 const delegatedProps = reactiveOmit(props, "class")
 
-const { allGroups, filterState } = useCommand()
+const { visibleGroups, filterState } = useCommand()
 const id = useId()
 
-const isRender = computed(() => !filterState.search ? true : filterState.filtered.groups.has(id))
+const isRender = computed(() => !filterState.search || visibleGroups.value.has(id))
 
 provideCommandGroupContext({ id })
-onMounted(() => {
-  if (!allGroups.value.has(id))
-    allGroups.value.set(id, new Set())
-})
-onUnmounted(() => {
-  allGroups.value.delete(id)
-})
 </script>
 
 <template>
