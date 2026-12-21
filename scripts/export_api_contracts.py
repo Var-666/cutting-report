@@ -20,7 +20,8 @@ from app.modules.profile_cutting import routes as profile_cutting
 from app.api.auth import status_router
 from app.api.database_monitors import router as database_monitors_router
 from app.modules.pdm.routes import router as pdm_statistics_router
-from app.modules.cutting.pdm_routes import router as pdm_integration_router
+from app.modules.pdm.integration_routes import router as pdm_integration_router
+from app.modules.dispatch.processing_status_routes import router as processing_status_router
 
 
 def api_schema() -> dict:
@@ -29,6 +30,7 @@ def api_schema() -> dict:
     app.include_router(database_monitors_router)
     app.include_router(pdm_statistics_router)
     app.include_router(pdm_integration_router)
+    app.include_router(processing_status_router)
     app.include_router(profile_cutting.router)
     for router in (production_lines.router, devices.router, workshop.router, cutting.router, cutting.callback_router, alarms.router, alarms.center_router, database.router, automation.router, configuration.router, welding.router, leadership.router, equipment.router, analysis.router, energy.router, reports.router, options.router):
         app.include_router(router)

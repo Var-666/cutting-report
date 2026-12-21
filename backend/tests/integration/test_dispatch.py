@@ -93,6 +93,17 @@ def test_first_real_completion_survives_duplicate_callback_and_counts_once_on_fi
     assert sent == {"2026-10-08": 1}
     assert completed == {"2026-10-09": 1}
 
+    with TestClient(create_app(site.deployment)) as client:
+        url = "/api/v1/integrations/pdm/processing-status"
+        result = client.post(url, json={"file_names": ["unknown.gen", "a.gen", "A.GEN"]})
+        result.raise_for_status()
+        assert result.json()["data"] == [
+            {"file_name": "unknown.gen", "status": 0},
+            {"file_name": "a.gen", "status": 3},
+            {"file_name": "A.GEN", "status": 3},
+        ]
+        assert client.post(url, json={"file_names": ["P1/A.GEN"]}).status_code == 422
+
 
 def test_only_allowed_peer_can_report_completion_and_malformed_callbacks_leave_order_open(
     site: Site,

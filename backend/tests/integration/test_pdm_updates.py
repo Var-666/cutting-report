@@ -9,8 +9,8 @@ from app.database.pdm_catalog import (
     PostgresPdmCatalogRepository,
 )
 from app.main import create_app
-from app.modules.cutting.pdm_catalog import publish_catalog_snapshot
-from app.modules.cutting.pdm_catalog_contracts import PdmCatalogSnapshotRequest
+from app.modules.pdm.catalog import publish_catalog_snapshot
+from app.modules.pdm.catalog_contracts import PdmCatalogSnapshotRequest
 from app.modules.dispatch.repository import DispatchRepository
 from tests.site import Site
 

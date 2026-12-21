@@ -21,7 +21,7 @@ from app.core.process_lock import FileLock
 from app.database.pdm_catalog import CatalogSnapshotConflict, PostgresPdmCatalogRepository
 from app.database.sqlserver import LegacySqlServerQueryError, SqlServerConfigurationError, sqlserver_driver_errors
 from app.deployment_configuration import DeploymentConfiguration
-from app.modules.cutting.pdm_catalog import PdmCatalogValidationError, import_initial_catalog
+from app.modules.pdm.catalog import PdmCatalogValidationError, import_initial_catalog
 from app.modules.pdm.repository import SqlServerPdmRepository
 from app.services.worker_status import background_ready
 

@@ -10,7 +10,7 @@ from uuid import UUID
 from pydantic import BaseModel
 
 from app.database.pdm_catalog import CatalogFileCreation, CatalogFileReplacement, PostgresPdmCatalogRepository
-from app.modules.cutting.pdm_catalog_contracts import (
+from app.modules.pdm.catalog_contracts import (
     PdmCatalogDirectory, PdmCatalogFileCreate, PdmCatalogFileVersion,
     PdmCatalogFilesReceipt, PdmCatalogFilesRequest, PdmCatalogProject, PdmImportedCatalogFile,
     PdmCatalogSnapshotReceipt, PdmCatalogSnapshotRequest,
