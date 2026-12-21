@@ -2,10 +2,10 @@
 from __future__ import annotations
 
 from app.models.domain import EquipmentRecord, to_primitive
-from app.modules.cutting.equipment import summarize_equipment
+from app.modules.energy.equipment import summarize_equipment
 from app.modules.cutting.statistics import task_period_totals
-from app.modules.reports.analysis.brief import add_candidates
-from app.modules.reports.analysis.insights import task_insights, energy_insights
+from app.modules.reports.analysis.cutting_candidates import add_candidates
+from app.modules.reports.analysis.cutting_insights import task_insights, energy_insights
 from app.modules.reports.closing_comparison import change_percent
 from app.modules.reports.analysis.common import (
     _change_label,

@@ -28,7 +28,7 @@ from app.modules.energy.periods import (
     TaskEnergyData,
     total_channel,
 )
-from app.modules.cutting.equipment import summarize_equipment
+from app.modules.energy.equipment import summarize_equipment
 from app.modules.cutting.service import QueryService
 from app.modules.cutting.statistics import complete_seconds
 from app.modules.reports.closing_comparison import ClosingGrouping, Totals, Window, closing_comparison, complete_sum, sum_closing_totals

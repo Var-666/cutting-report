@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field, is_dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
-from typing import Any
+from typing import Any, TypedDict
 
 
 @dataclass(slots=True)
@@ -64,6 +64,11 @@ class WorkshopRecord:
     confirmed_at: datetime | None = None
     production_date: date | None = None
     snapshot_revision: int = 1
+
+
+class DailyEquipmentMetrics(TypedDict):
+    task_count: int
+    work_time_seconds: Decimal | None
 
 
 @dataclass(slots=True)

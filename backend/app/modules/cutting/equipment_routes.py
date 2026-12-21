@@ -17,9 +17,7 @@ from app.database.sqlserver import SqlServerConfigurationError
 from app.models.domain import ReportFilter, to_primitive
 from app.models.contracts import ApiEnvelope
 from app.modules.energy.contracts import EquipmentReport
-from app.modules.cutting.equipment import (
-    summarize_equipment,
-)
+from app.modules.energy.equipment import summarize_equipment
 from app.core.request_cancellation import SqlRequestCancelled
 
 

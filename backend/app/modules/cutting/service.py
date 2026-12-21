@@ -21,6 +21,7 @@ from app.modules.reports.query_cache import QueryCache, QueryResults
 from app.modules.reports.closing_comparison import CUTOFF, Totals, Window, business_day_window, closing_bucket
 from app.database.sqlserver import SqlServerClient
 from app.models.domain import (
+    DailyEquipmentMetrics,
     EquipmentRecord,
     QueryBundle,
     ReportFilter,
@@ -46,11 +47,6 @@ def _date(value: object) -> date | None:
     if isinstance(value, date):
         return value
     return date.fromisoformat(str(value)[:10])
-
-
-class DailyEquipmentMetrics(TypedDict):
-    task_count: int
-    work_time_seconds: Decimal | None
 
 
 class _TaskFields(TypedDict):

@@ -43,7 +43,7 @@ from app.modules.reports.analysis.common import (
     _duration, _fact, _plain_language, _table, generate_data_version, normalize_analysis_context,
 )
 from app.modules.reports.analysis.display_contract import build_analysis_display
-from app.modules.reports.analysis.insights import comparison_insights
+from app.modules.reports.analysis.cutting_insights import comparison_insights
 from app.modules.reports.analysis.profiles import TOTALS, prepare_profile
 from app.modules.reports.analysis.leadership import build_context as build_leadership_context
 from app.modules.reports.analysis.workshop import build_context as build_workshop_context

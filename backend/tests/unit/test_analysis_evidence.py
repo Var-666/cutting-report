@@ -1,6 +1,51 @@
+from datetime import date
+from decimal import Decimal
+
 import pytest
 
+from app.models.domain import EquipmentRecord, LeadershipPeriodRecord, LeadershipReportResult, WorkshopRecord
+from app.modules.reports.analysis.brief import model_context
 from app.modules.reports.analysis.brief_validation import validate_brief
+from app.modules.reports.analysis.equipment import build_context as equipment_context
+from app.modules.reports.analysis.leadership import build_context as leadership_context
+from app.modules.reports.analysis.workshop import build_context as workshop_analysis
+
+
+def test_model_samples_do_not_truncate_required_quality_evidence() -> None:
+    records = [
+        WorkshopRecord(str(i), "P", None, None, "NC", Decimal(0), Decimal(0), Decimal(30))
+        for i in range(5)
+    ]
+    context = workshop_analysis("2026-10-08", records)
+    payload = model_context(context)
+    issue = next(c for c in payload["candidates"] if c["id"] == "C_task_quality")
+    assert issue["required"] and issue["reference_count"] == 5
+    assert [r["id"] for r in issue["reference_sample"]] == ["0", "1", "2"]
+    assert "_references" not in payload
+    assert [r["id"] for r in context["_references"][issue["id"]]] == ["0", "1", "2", "3", "4"]
+
+
+def test_equipment_analysis_keeps_measured_zero_and_flags_only_missing_channel() -> None:
+    record = EquipmentRecord(
+        "job", "Cutter01", "P", None, None, Decimal(10), Decimal(120), Decimal(0), None,
+        gas_data_status="measured",
+    )
+    context = equipment_context("2026-10-08", [record])
+    assert context["metric_values"]["F003"] == 0
+    assert context["metric_values"]["F004"] is None
+    assert context["energy_coverage"] == {"gas": 1, "electricity": 0, "tasks": 1}
+    assert [r["id"] for r in context["_references"]["C_energy_quality"]] == ["job"]
+
+
+def test_leadership_daily_insight_extends_the_existing_distribution_candidate() -> None:
+    month = date(2024, 2, 1)
+    total = LeadershipPeriodRecord(month, 1, Decimal(10), Decimal(0), 120)
+    report = LeadershipReportResult(month, "demo", [total], [total], total, total)
+    payload = model_context(leadership_context(report, [total]))
+    assert payload["scope"]["period_end"] == "2024-02-29"
+    (daily,) = [c for c in payload["candidates"] if c["id"] == "C_daily"]
+    assert daily["statement"] == "F048"
+    assert set(daily["evidence_ids"]) == {"F001", "F006", "F048"}
 
 
 @pytest.fixture

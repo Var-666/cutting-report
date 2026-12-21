@@ -8,7 +8,7 @@ import pytest
 
 from app.config import Settings
 from app.models.domain import EquipmentRecord
-from app.modules.cutting.equipment import summarize_equipment
+from app.modules.energy.equipment import summarize_equipment
 from app.modules.energy.periods import EnergyPeriodService
 from app.modules.energy.repository import EnergyReportRepository
 from app.modules.energy.tasks import EquipmentEnergyService
@@ -112,6 +112,23 @@ def test_mapped_device_cannot_supply_energy_to_another_machine(settings):
     other = replace(TASK, equipment_id="Cutter02", task_id="other")
     rows = EquipmentEnergyService(settings, meter(readings(range(3)))).enrich([TASK, other]).records
     assert {r.task_id: r.gas_consumption for r in rows} == {"job": 2, "other": None}
+
+
+def test_task_range_coverage_counts_each_channel_only_for_selected_machine(site: Site, settings):
+    samples = [row for row in readings(range(3)) if row["MfId"] != C]
+    service = EnergyPeriodService(
+        settings, EnergyReportRepository(site.db), client=meter(samples)
+    )
+    unfinished = replace(
+        TASK, task_id="later", production_time=START + timedelta(minutes=3), production_end_time=None
+    )
+    other = replace(TASK, equipment_id="Cutter02", task_id="other")
+    report = service.get_task_range(START.date(), START.date(), [TASK, other, unfinished])
+    assert [row.task_id for row in report["records"]] == ["later", "job"]
+    assert report["excluded_task_count"] == 1
+    assert report["energy_coverage_percent"] == 25
+    assert report["summary"]["total_gas_consumption"] == 2
+    assert report["summary"]["total_electricity_consumption"] is None
 
 
 def test_midnight_gaps_leave_only_twenty_two_complete_hours(site: Site, settings):

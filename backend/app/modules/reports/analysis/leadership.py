@@ -4,7 +4,7 @@ from __future__ import annotations
 import statistics
 
 from app.models.domain import LeadershipReportResult, to_primitive
-from app.modules.reports.analysis.brief import add_candidates
+from app.modules.reports.analysis.cutting_candidates import add_candidates
 from app.modules.reports.analysis.insights import add_insight
 from app.modules.reports.closing_comparison import change_percent
 from app.modules.reports.analysis.common import (

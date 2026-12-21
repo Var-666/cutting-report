@@ -2,8 +2,8 @@
 from __future__ import annotations
 
 from app.models.domain import SummaryMetrics, WorkshopRecord, confirmation_rate
-from app.modules.reports.analysis.brief import add_candidates
-from app.modules.reports.analysis.insights import task_insights
+from app.modules.reports.analysis.cutting_candidates import add_candidates
+from app.modules.reports.analysis.cutting_insights import task_insights
 from app.modules.reports.closing_comparison import change_percent
 from app.modules.reports.analysis.common import (
     _duration,

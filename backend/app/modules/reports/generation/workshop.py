@@ -17,7 +17,7 @@ from app.models.domain import (
 )
 from app.models.report_contracts import WorkshopAnalysisScope
 from app.modules.reports.charts import ChartService
-from app.modules.cutting.equipment import summarize_equipment
+from app.modules.energy.equipment import summarize_equipment
 from app.modules.cutting.service import QueryService
 from app.modules.cutting.range_reports import RangeReportService, filter_workshop_records
 from app.modules.reports.analysis.service import ReportAnalysisService

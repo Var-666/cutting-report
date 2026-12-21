@@ -14,7 +14,7 @@ from app.core.operations_logging import data_quality
 from app.models.domain import EquipmentRecord
 from app.modules.energy.client import EnergyApiClient, EnergyApiError, EnergyReadingSource
 from app.modules.energy.meter import interval_consumption, local_time, make_series, sampling_notice, sampling_policy
-from app.modules.cutting.equipment import mock_energy, sort_equipment_records
+from app.modules.energy.equipment import mock_energy, sort_equipment_records
 
 # Persisted operations incident fingerprints include the logger name.
 logger = logging.getLogger('app.services.energy_service')

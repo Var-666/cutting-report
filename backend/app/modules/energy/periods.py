@@ -17,16 +17,15 @@ from pydantic import TypeAdapter
 from typing_extensions import NotRequired, TypedDict
 
 from app.core.operations_logging import data_quality
-from app.models.domain import EquipmentRecord, to_primitive
+from app.models.domain import DailyEquipmentMetrics, EquipmentRecord, to_primitive
 from app.modules.energy.client import EnergyApiClient, EnergyApiError, EnergyReadingSource
 from app.modules.reports.cache_policy import report_ttl
 from app.modules.reports.closing_comparison import complete_sum
-from app.modules.cutting.service import DailyEquipmentMetrics
 from app.modules.energy.tasks import (
     STATUS_TEXT, observe_task_energy, overlapping_energy_tasks, task_energy_note, task_intervals, task_meter_consumption,
 )
 from app.modules.energy.meter import interval_consumption, local_time, make_series, sampling_policy
-from app.modules.cutting.equipment import energy_coverage_percent, sort_equipment_records, summarize_equipment
+from app.modules.energy.equipment import energy_coverage_percent, sort_equipment_records, summarize_equipment
 
 
 # Persisted operations incident fingerprints include the logger name.
