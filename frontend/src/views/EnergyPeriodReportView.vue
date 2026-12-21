@@ -102,7 +102,7 @@ const summaryTableColumns = [
 
 <template>
   <div class="production-report">
-    <section class="report-hero report-hero--query report-hero--illustrated">
+    <section class="report-hero report-hero--query">
       <ReportHeading kind="cutting">设备报表</ReportHeading>
       <StandardReportQuery
         v-model:start-date="periodStart"

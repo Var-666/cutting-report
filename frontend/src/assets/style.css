@@ -23,7 +23,7 @@
   --inset-compact: 14px;
   --inset-roomy: 18px;
   --border-width: 1px;
-  --focus-outline: 3px solid rgb(var(--primary-color) / .3);
+  --focus-outline: 2px solid rgb(var(--primary-color) / .6);
   --focus-ring-width: 2px;
   --focus-ring-offset: 2px;
   --radius-pill: 999px;
@@ -51,7 +51,6 @@
   --kpi-sparkline-width: 76px;
   --trend-chart-height: 260px;
   --hero-title-tracking: 1px;
-  --dispatch-selection-shadow: inset 3px 0 rgb(var(--info-color));
   --focus-offset-tight: 1px;
   --focus-offset-wide: 4px;
   --chart-height: 240px;
@@ -143,7 +142,7 @@ main { width: min(var(--page-max-width), calc(100% - 2 * var(--space-5))); margi
 .report-form { display: grid; grid-template-columns: .9fr .9fr 1.05fr .9fr .9fr auto; gap: var(--space-4); align-items: end; padding: var(--panel-inset); }
 .report-form label > span { display: block; margin-bottom: var(--space-2); color: var(--text-color-3); font-size: var(--font-auxiliary); font-weight: 500; }.report-form b { color: rgb(var(--error-color)); }
 input:where(:not([data-slot])), select:where(:not([data-slot])) { width:100%; height:var(--control-height); padding:0 var(--space-3); color:var(--ink); border:var(--border-width) solid var(--theme-border-color); border-radius:var(--control-radius); background:rgb(var(--container-bg-color)); transition:border-color .16s ease,box-shadow .16s ease,background .16s ease; }
-input:focus-visible, select:focus-visible, textarea:focus-visible { border-color:var(--blue); outline:var(--focus-outline); outline-offset:var(--focus-offset-tight); box-shadow:var(--theme-shadow); }
+input:focus-visible, select:focus-visible, textarea:focus-visible { border-color:var(--blue); outline:var(--focus-outline); outline-offset:var(--focus-offset-tight); box-shadow:none; }
 .form-actions { display: flex; gap: var(--action-row-gap); }
 button:where(:not([data-slot])), .button { min-height:var(--control-height-lg); display:inline-flex; align-items:center; justify-content:center; gap:var(--gap-action); padding:0 var(--inset-roomy); color:var(--text-color-1); border:var(--border-width) solid var(--theme-border-color); border-radius:var(--control-radius); background:rgb(var(--container-bg-color)); text-decoration:none; transition:color .16s ease,border-color .16s ease,background .16s ease,box-shadow .16s ease,transform .12s ease; }
 button:where(:not([data-slot])):not(:disabled):hover,.button:hover { border-color:var(--theme-border-color); background:rgb(var(--info-color) / .1); }

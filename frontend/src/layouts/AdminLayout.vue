@@ -18,6 +18,7 @@ import AdminPageView from './AdminPageView.vue'
 const routes = useRouteStore()
 const route = useRoute()
 const pinned = ref(true)
+const railDismissed = ref(false)
 const savedSidebar = document.cookie.split('; ').find(cookie => cookie.startsWith(`${SIDEBAR_COOKIE_NAME}=`))
 const navigationPreference = ref(savedSidebar ? savedSidebar.endsWith('=true') : undefined)
 const pdm = computed(() => routes.section === 'pdm')
@@ -38,17 +39,18 @@ const activeKey = computed(() => routes.findMenu(route.meta.activeMenu || route.
     @update:open="navigationPreference = $event"
   >
     <a class="skip-link" href="#admin-main">跳到主要内容</a>
-    <Sidebar collapsible="icon" class="border-sidebar-border" aria-label="管理员导航">
+    <Sidebar collapsible="icon" class="primary-navigation border-sidebar-border/50" aria-label="管理员导航"
+      :data-dismissed="railDismissed" @mouseleave="railDismissed = false" @keydown.esc="railDismissed = true">
       <SidebarHeader class="p-3">
         <RouterLink to="/admin/home" aria-label="生产管理" class="flex h-9 items-center gap-2.5 overflow-hidden px-1 whitespace-nowrap font-semibold text-foreground">
-          <img :src="projectLogo" alt="" class="size-6 shrink-0" /><span class="group-data-[collapsible=icon]:hidden">生产管理</span>
+          <img :src="projectLogo" alt="" class="size-6 shrink-0" /><span>生产管理</span>
         </RouterLink>
       </SidebarHeader>
       <SidebarContent class="px-3 group-data-[collapsible=icon]:overflow-y-auto">
         <nav aria-label="公共功能与生产产线" :aria-busy="switching || deviceSelection.loading">
-          <NavigationMenu :items="routes.primaryMenus" :active="routes.primaryKey" primary />
+          <NavigationMenu :items="routes.primaryMenus" :active="routes.primaryKey" primary @dismiss-rail="railDismissed = true" />
           <div v-if="routes.lineGroups.length" class="mt-4 border-t border-sidebar-border pt-4">
-            <NavigationMenu :items="routes.lineGroups" :active="routes.primaryKey" primary />
+            <NavigationMenu :items="routes.lineGroups" :active="routes.primaryKey" primary @dismiss-rail="railDismissed = true" />
           </div>
           <span v-if="deviceSelection.loading" role="status">加载中…</span>
           <div v-else-if="deviceSelection.error" role="alert" :title="deviceSelection.error">加载失败<Button variant="outline" @click="loadDevices()">重试</Button></div>
@@ -56,24 +58,25 @@ const activeKey = computed(() => routes.findMenu(route.meta.activeMenu || route.
         </nav>
       </SidebarContent>
       <SidebarFooter v-if="routes.settingsMenu" class="p-3">
-        <SidebarMenuButton tooltip="系统设置" :is-active="routes.section === 'settings'" as-child>
+        <SidebarMenuButton aria-label="系统设置" :is-active="routes.section === 'settings'" as-child>
           <RouterLink :to="routes.settingsMenu.routePath"><Settings /><span>系统设置</span></RouterLink>
         </SidebarMenuButton>
       </SidebarFooter>
     </Sidebar>
-    <aside v-if="hasSecondary" class="group/secondary relative shrink-0" :data-pinned="pinned" :class="pinned ? 'w-44 max-md:w-40' : 'w-10'">
-      <div class="absolute inset-y-0 left-0 z-20 flex flex-col bg-sidebar text-sidebar-foreground" :class="pinned ? 'w-full' : 'w-10 hover:w-44 hover:shadow-lg focus-within:w-44 focus-within:shadow-lg'">
-        <header class="flex h-15 shrink-0 items-center justify-between gap-1" :class="pinned ? 'px-3' : 'px-1 group-hover/secondary:px-3 group-focus-within/secondary:px-3'">
-          <strong class="truncate px-2 text-sm font-semibold text-foreground" :title="routes.section === 'line' ? routes.activeLine?.name : undefined" :class="!pinned && 'hidden group-hover/secondary:block group-focus-within/secondary:block'">{{ pdm ? 'CSS资料统计' : routes.section === 'settings' ? '系统设置' : routes.activeLine?.name }}</strong>
+    <aside v-if="hasSecondary" class="group/secondary relative shrink-0 overflow-hidden bg-sidebar text-sidebar-foreground motion-safe:transition-[width,box-shadow] duration-200 ease-out"
+      :data-pinned="pinned" :class="pinned ? 'w-44 max-md:w-40' : 'w-10 hover:w-44 hover:shadow-md has-[:focus-visible]:w-44 has-[:focus-visible]:shadow-md'">
+      <div class="flex h-full flex-col">
+        <header class="flex h-15 shrink-0 items-center justify-between gap-1" :class="pinned ? 'px-3' : 'px-1 group-hover/secondary:px-3 group-has-[:focus-visible]/secondary:px-3'">
+          <strong class="truncate px-2 text-sm font-medium text-sidebar-foreground" :title="routes.section === 'line' ? routes.activeLine?.name : undefined" :class="!pinned && 'hidden group-hover/secondary:block group-has-[:focus-visible]/secondary:block'">{{ pdm ? 'CSS资料统计' : routes.section === 'settings' ? '系统设置' : routes.activeLine?.name }}</strong>
           <Button variant="ghost" size="icon-sm" class="shrink-0 text-muted-foreground" :aria-label="pinned ? '取消固定菜单' : '固定菜单'" @click="pinned = !pinned"><PinOff v-if="pinned" /><Pin v-else /></Button>
         </header>
-        <nav class="secondary-menu min-h-0 overflow-auto overscroll-contain px-3" :class="!pinned && 'hidden group-hover/secondary:block group-focus-within/secondary:block'" aria-label="功能菜单">
+        <nav class="secondary-menu min-h-0 overflow-auto overscroll-contain px-3" :class="!pinned && 'hidden group-hover/secondary:block group-has-[:focus-visible]/secondary:block'" aria-label="功能菜单">
           <div v-if="pdm" id="pdm-navigation" />
           <NavigationMenu v-else :items="routes.secondaryMenus" :active="activeKey" />
         </nav>
       </div>
     </aside>
-    <SidebarInset class="m-0 min-w-0 overflow-hidden border-border md:my-2 md:mr-2 md:rounded-xl md:border">
+    <SidebarInset class="m-0 min-w-0 overflow-hidden md:my-2 md:mr-2 md:rounded-xl">
       <header class="flex min-h-12 flex-wrap items-center gap-2 border-b bg-card px-3 text-muted-foreground">
         <SidebarTrigger aria-label="展开或收起主导航" />
         <AdminBreadcrumb :lines="deviceSelection.items" />

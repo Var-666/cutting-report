@@ -87,7 +87,7 @@ async function applyPeriod() {
           </label>
         </slot>
       </div>
-      <Button class="standard-report-query__submit" :variant="dateDirty ? 'default' : 'secondary'" type="submit" :aria-disabled="loading || undefined">
+      <Button class="standard-report-query__submit" type="submit" :aria-disabled="loading || undefined">
         <LoaderCircle v-if="loading && showLoading" class="size-4 animate-spin" aria-hidden="true" />
         <AppIcon v-else name="search" size="15" tone="current" />
         {{ loading && (showLoading || dateDirty) ? '查询中' : dateDirty ? '应用筛选' : hasData ? '更新报表' : '查询报表' }}

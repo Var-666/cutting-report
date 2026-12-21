@@ -227,6 +227,12 @@
   background: var(--accent);
   color: var(--foreground);
 }
+.admin-shell [data-collapsible="icon"]:has(.primary-navigation[data-dismissed="false"]:hover) > :is([data-slot="sidebar-gap"], .primary-navigation) {
+  width:var(--sidebar-width);
+}
+.admin-shell [data-collapsible="icon"] .primary-navigation[data-dismissed="false"]:hover {
+  box-shadow:var(--shadow-md);
+}
 .admin-main {
   --panel-heading-bg: var(--card);
   --panel-heading-height: 44px;

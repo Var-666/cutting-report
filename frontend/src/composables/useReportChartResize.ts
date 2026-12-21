@@ -3,8 +3,11 @@ import type { EChartsType } from 'echarts/core'
 export function resizeChart(chart: EChartsType | undefined, entry?: ResizeObserverEntry) {
   if (!chart) return
   if (entry) {
-    const { width, height } = entry.contentRect
-    if (!width || !height || (Math.round(width) === chart.getWidth() && Math.round(height) === chart.getHeight())) return
+    const width = Math.round(entry.contentRect.width)
+    const height = Math.round(entry.contentRect.height)
+    if (width < 1 || height < 1 || (width === chart.getWidth() && height === chart.getHeight())) return
+    chart.resize({ width, height, animation: { duration: 0 } })
+    return
   }
   chart.resize()
 }

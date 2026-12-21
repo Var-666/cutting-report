@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronRight, Folder, LoaderCircle } from '@lucide/vue'
+import { ChevronRight, CircleAlert, Folder, LoaderCircle } from '@lucide/vue'
 import { ComboboxRoot, ComboboxAnchor, ComboboxInput, ComboboxContent, ComboboxViewport, ComboboxItem, ComboboxPortal, ComboboxEmpty } from 'reka-ui'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -196,12 +196,12 @@ const fileTableColumns = [
   { key: 'c0', title: '', width: 48, align: 'center', fixed: 'left' },
   { key: 'c1', title: "文件名", minWidth: 220, align: 'left' },
   { key: 'c9', title: "派发状态", width: 130, align: 'center' },
+  { key: 'c8', title: "操作时间", width: 184, align: 'left' },
   { key: 'c3', className: 'code-column', title: "中间产品", width: 112, align: 'left' },
   { key: 'c4', title: "文件格式", width: 80, align: 'left' },
   { key: 'c5', className: 'code-column', title: "版本", width: 72, align: 'left' },
   { key: 'c6', title: "操作人", width: 96, align: 'left' },
   { key: 'c7', className: 'code-column', title: "操作人工号", width: 112, align: 'left' },
-  { key: 'c8', title: "操作时间", width: 184, align: 'left' },
   { key: 'c10', title: "操作", width: 148, align: 'center', fixed: 'right' }
 ] as const
 
@@ -265,11 +265,14 @@ const fileTableColumns = [
     </aside>
 
     <section class="panel dispatch-files-panel">
-      <div class="panel-title">
-        <div><h2>目录文件</h2></div>
-      </div>
-      <div class="selected-directory"><span>当前位置</span><strong :title="selectedPath">{{ selectedPath }}</strong></div>
-      <p v-if="systemStatus && !systemStatus.can_push" class="dispatch-download-hint" role="status">当前文件来源或魔盒服务不可用，暂不可派发。</p>
+      <header class="selected-directory">
+        <h2 class="shrink-0 font-semibold">目录文件</h2>
+        <span>当前位置</span><strong :title="selectedPath">{{ selectedPath }}</strong>
+      </header>
+      <p v-if="systemStatus && !systemStatus.can_push" class="dispatch-download-hint" role="status">
+        <CircleAlert class="size-4 shrink-0 text-[rgb(var(--warning-color))]" aria-hidden="true" />
+        当前文件来源或魔盒服务不可用，暂不可派发。
+      </p>
       <div v-if="!selectedCatalog && !loading && !fileError && !rows.length && !selectedFileCount" class="directory-prompt">
         <Folder class="size-8 text-primary" aria-hidden="true" />
         <strong>请选择文件目录</strong>
@@ -355,9 +358,9 @@ const fileTableColumns = [
 .dispatch-files-panel { min-width:0; }
 .download-workspace .dispatch-files-panel { display:flex; min-height:600px; flex-direction:column; }
 .download-workspace .dispatch-table-wrap { display:flex; flex:1 1 auto; min-height:260px; }
-.dispatch-files-panel :deep(.app-report-table) { width:100%; }
+.dispatch-files-panel :deep(.app-report-table) { width:100%; --table-cell-padding:var(--space-2); }
+.dispatch-files-panel :deep([data-slot="table-container"]) { border:0; border-radius:0; }
 .directory-panel { min-width:0; }
-.project-search,.file-name-search { border-bottom:var(--border-width) solid var(--theme-border-color); }
 .project-search label,.file-name-search label { display:block; margin-bottom:var(--form-label-gap); color:var(--muted-foreground); font-size:var(--font-auxiliary); font-weight:500; }
 .project-search label small { margin-left:5px; color:var(--text-color-3); font-size:var(--font-auxiliary); font-weight:400; }
 .project-search > div,.file-name-search > div { display:flex; gap:var(--gap-action); }
@@ -375,13 +378,13 @@ const fileTableColumns = [
 .project-label strong { max-width:100%; color:var(--text-color-1); overflow-wrap:anywhere; white-space:normal; font-size:var(--font-auxiliary); }
 .project-label small { margin-top:var(--space-half); color:var(--text-color-3); font-size:var(--font-auxiliary); }
 .directory-message { padding:var(--inset-roomy) var(--space-3); color:var(--muted-foreground); text-align:center; font-size:var(--font-auxiliary); }
-.selected-directory { display:flex; align-items:center; border-bottom:var(--panel-border); }
+.selected-directory { display:flex; align-items:center; min-width:0; }
 .selected-directory span { flex:0 0 auto; font-size:var(--font-auxiliary); font-weight:500; }
 .selected-directory strong { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .file-name-search { display:flex; align-items:center; justify-content:space-between; }
 .file-name-search label { margin:0; flex:0 0 auto; }
 .file-name-search > div { align-items:center; min-width:0; width:min(355px,100%); }
-.download-batch-toolbar { display:flex; align-items:center; justify-content:space-between; border-bottom:var(--border-width) solid var(--theme-border-color); }
+.download-batch-toolbar { display:flex; align-items:center; justify-content:space-between; }
 .download-batch-toolbar > span { color:var(--muted-foreground); font-size:var(--font-auxiliary); }
 .download-batch-toolbar > span strong { margin:0 var(--batch-count-margin); color:var(--blue); font-size:var(--font-batch-count); font-variant-numeric:tabular-nums; }
 .download-batch-toolbar > span small { display:block; color:var(--text-color-1); font-size:inherit; overflow-wrap:anywhere; }
@@ -392,7 +395,7 @@ const fileTableColumns = [
 .dispatch-history-panel > .dispatch-table-wrap { min-width:0; padding:var(--space-4); }
 .dispatch-loading { position:absolute; z-index:2; inset:0; display:flex; align-items:flex-start; justify-content:center; padding-top:48px; background:rgb(var(--info-color) / .1); color:var(--blue); font-size:var(--font-auxiliary); }.file-download-cell button { white-space:nowrap; cursor:pointer; }.file-download-cell button:disabled { cursor:not-allowed; }.file-download-cell small { min-width:0; overflow:hidden; text-overflow:ellipsis; color:var(--muted-foreground); font-size:var(--font-auxiliary); }
 .dispatch-download-hint,.download-batch-toolbar > span .pending-search { color:var(--muted-foreground); }
-.dispatch-download-hint { margin:0; padding:var(--space-2) var(--space-4); background:rgb(var(--warning-color) / .08); font-size:var(--font-auxiliary); }
+.dispatch-download-hint { display:flex; align-items:center; gap:var(--space-2); margin:0; padding:0 var(--space-4) var(--space-1); font-size:var(--font-auxiliary); }
 .directory-prompt { display:grid; justify-items:center; align-content:center; flex:1; min-height:220px; gap:var(--space-2); padding:var(--space-6); text-align:center; }
 .directory-prompt strong { font-size:var(--font-section-title); font-weight:600; }
 .directory-prompt span { color:var(--muted-foreground); font-size:var(--font-body); }
@@ -423,22 +426,22 @@ const fileTableColumns = [
 .panel-title>div { gap:var(--gap-action); }
 .panel-title h2 { color:var(--text-color-1); }
 .panel-title>p { color:var(--text-color-3); font-size:var(--font-auxiliary); }
-.project-search,.file-name-search { border-bottom-color:var(--theme-border-color); background:rgb(var(--container-bg-color)); }
 .project-search { padding:var(--space-4); gap:var(--space-2); }
 .directory-panel { position:relative; display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto minmax(0,1fr); min-height:0; }
 .directory-panel .panel-title>div,.directory-panel .project-search { min-width:0; }
 .directory-scroll { grid-area:3 / 1 / 4 / -1; position:absolute; inset:0; min-height:0; max-height:none; overflow:auto; overscroll-behavior:contain; scrollbar-gutter:stable; }
-.project-node-row { border-radius:var(--radius-compact); }
+.project-node-row { border-radius:var(--radius-md); transition:background-color var(--motion-control); }
 .project-node-row:hover { background:var(--theme-hover-color); }
-.project-node-row.selected { background:rgb(var(--container-bg-color)); box-shadow:var(--dispatch-selection-shadow); }
-.selected-directory { min-height:39px; padding:var(--space-3) var(--space-4); background:var(--muted); gap:var(--space-2); }
+.project-node-row.selected { background:var(--secondary); color:var(--secondary-foreground); }
+.selected-directory { padding:var(--space-4) var(--space-4) var(--space-2); gap:var(--space-2); }
+.selected-directory h2 { margin:0 var(--space-2) 0 0; font-size:var(--font-section-title); }
 .selected-directory span { color:var(--text-color-3); }
 .selected-directory strong { color:var(--text-color-2); font-size:var(--font-auxiliary); }
-.file-name-search { padding:var(--space-4); gap:var(--space-2); }
+.file-name-search { padding:var(--space-2) var(--space-4); gap:var(--space-2); }
 .file-name-search > .with-file-format { width:min(490px,100%); }
 .file-format-filter { flex:0 0 122px; }
 .file-name-search input { height:var(--control-height-md); border-color:var(--theme-border-color); border-radius:var(--radius-compact); }
-.download-batch-toolbar { min-height:44px; padding:var(--space-3) var(--space-4); border-bottom-color:var(--theme-border-color); background:rgb(var(--container-bg-color)); gap:var(--space-2); }
+.download-batch-toolbar { min-height:44px; padding:var(--space-2) var(--space-4) var(--space-3); gap:var(--space-2); }
 .download-batch-toolbar button { min-height:var(--batch-button-height); }
 .mobile-selection-bar,.mobile-selection-bar-spacer { display:none; }
 .file-download-cell { display:inline-flex; align-items:center; gap:var(--space-2); max-width:100%; }

@@ -28,6 +28,8 @@ export function useReportTrendCharts(
     const { fontFamily, popoverColor, borderColor, textColor1 } = theme.vars.value
     chart ||= init(element, theme.darkMode.value ? 'dark' : undefined)
     chart.setOption<EChartsOption>({
+      animation: !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+      animationDuration: 300, animationDurationUpdate: 200,
       backgroundColor: 'transparent', textStyle: { fontFamily },
       tooltip: { trigger: 'axis', backgroundColor: popoverColor, borderColor, textStyle: { color: textColor1 } },
       grid: createReportChartGrid(),

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import ManagementPageHero from '@/components/common/ManagementPageHero.vue'
-import { Plus, Search } from '@lucide/vue'
-import reportDelivery from '@/assets/report-delivery.webp'
+import { MailCheck, Plus, Search } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -180,10 +179,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="automation-page management-page">
-    <ManagementPageHero title="报表推送">
-      <template #illustration>
-        <img :src="reportDelivery" alt="" width="320" height="160" class="w-20 shrink-0 object-contain max-sm:hidden" />
-      </template>
+    <ManagementPageHero title="报表推送" :icon="MailCheck">
       <template #status>
         <StatusBadge :severity="smtp.type">SMTP {{ smtp.label }}</StatusBadge>
         <span v-if="status?.smtp?.configured" class="smtp-address system-code">{{ status.smtp.host }}:{{ status.smtp.port }}</span>
@@ -291,7 +287,7 @@ onBeforeUnmount(() => {
             <legend>执行计划</legend>
             <div class="automation-fields">
               <label><span>执行频率</span><AppSelect v-model="form.frequency" name="frequency" @change="scheduleDirty = true"><option value="daily">每日</option><option value="weekly">每周</option><option value="monthly">每月</option></AppSelect></label>
-              <label><span>执行时间</span><Input type="time" v-model="form.run_time" name="run_time" autocomplete="off" required @update:model-value="scheduleDirty = true" /></label>
+              <label><span>执行时间 <small>（24 小时制{{ form.run_time ? ` · ${form.run_time}` : '' }}）</small></span><Input type="time" v-model="form.run_time" name="run_time" autocomplete="off" required @update:model-value="scheduleDirty = true" /></label>
               <label v-if="form.frequency === 'weekly'"><span>星期</span><AppSelect v-model.number="form.weekday" name="weekday" @change="scheduleDirty = true"><option v-for="(day,index) in ['一','二','三','四','五','六','日']" :key="day" :value="index + 1">星期{{ day }}</option></AppSelect></label>
               <label v-if="form.frequency === 'monthly'"><span>每月执行日</span><NumberField v-model="form.month_day" name="month_day" inputmode="numeric" autocomplete="off" :min="1" :max="28" @update:model-value="scheduleDirty = true" /></label>
               <label><span>最大尝试次数</span><NumberField v-model="form.max_attempts" name="max_attempts" inputmode="numeric" autocomplete="off" :min="1" :max="10" @update:model-value="scheduleDirty = true" /></label>
@@ -387,6 +383,12 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .smtp-address { color:var(--text-color-3); font-size:var(--font-auxiliary); overflow-wrap:anywhere; }
+.automation-overview > :deep(.home-kpi--report) {
+  grid-template-columns:minmax(0,1fr) auto; grid-template-rows:auto; align-items:center;
+  gap:var(--space-2); padding:var(--space-4);
+}
+.automation-table-wrap :deep([data-slot="table-container"]:has(td[colspan])) { border:0; background:color-mix(in srgb,var(--muted) 50%,transparent); }
+.automation-table-wrap :deep(td[colspan]) { border:0; background:color-mix(in srgb,var(--muted) 50%,var(--card)); color:var(--muted-foreground); }
 .automation-page .panel-title { gap:var(--space-3); padding:var(--space-2) var(--space-4); }
 .automation-page .panel-title h2 { font-size:var(--font-section-title); }
 .automation-page .panel-title p { margin:0; font-size:var(--font-auxiliary); line-height:1.5; text-align:right; }
@@ -447,7 +449,8 @@ onBeforeUnmount(() => {
 .recipient-error { margin:var(--space-2) 0 0; color:rgb(var(--error-color)); font-size:var(--font-auxiliary); }
 .automation-form { gap:var(--space-6); }
 .schedule-section { margin:0; padding:0; min-width:0; border:0; }
-.schedule-section legend { margin-bottom:var(--space-2); font-size:var(--font-section-title); font-weight:600; color:var(--text-color-1); }
+.schedule-section + .schedule-section legend { width:100%; border-top:1px solid var(--surface-edge); padding-top:var(--space-4); }
+.schedule-section legend { margin-bottom:var(--space-3); font-size:var(--font-section-title); font-weight:600; color:var(--text-color-1); }
 .schedule-section .automation-fields { column-gap:var(--space-4); }
 .schedule-enabled,.automation-switches { display:flex; align-items:center; color:var(--text-color-2); font-size:var(--font-body); }
 .schedule-enabled { align-self:end; min-height:var(--control-height-md); }

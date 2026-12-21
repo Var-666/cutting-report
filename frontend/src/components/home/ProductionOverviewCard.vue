@@ -79,8 +79,8 @@ const status = computed(() => {
 <style scoped>
 .overview-card { --overview-accent:var(--line-accent, var(--primary-color)); }
 .overview-card {
-  position:relative;
-  transition:box-shadow 180ms ease, border-color 180ms ease;
+  position:relative; container-type:inline-size;
+  transition:box-shadow var(--motion-enter), border-color var(--motion-enter);
 }
 .overview-card:has(.overview-enter:is(:hover, :focus-visible)) {
   border-color:rgb(var(--overview-accent) / .36);
@@ -122,4 +122,9 @@ const status = computed(() => {
 .overview-details,.overview-error { display:flex; align-items:center; flex-wrap:wrap; }
 .overview-as-of { color:var(--text-color-3); font-size:var(--font-auxiliary); font-variant-numeric:tabular-nums; }
 .overview-error { justify-content:space-between; gap:var(--space-2); overflow-wrap:anywhere; }
+@container (min-width:600px) {
+  .overview-metrics { grid-template-columns:repeat(3,minmax(0,1fr)); align-items:center; }
+  .overview-metrics :deep(.overview-output), .overview-demo { grid-area:1 / 1; }
+  .overview-metrics :deep(.home-kpi:not(.overview-output)) { padding-inline:var(--space-5); }
+}
 </style>

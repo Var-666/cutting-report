@@ -6,21 +6,17 @@
   display:grid; min-height:64px; grid-template-columns:minmax(0,1fr);
   align-items:center; gap:var(--space-3) var(--space-4);
 }
-.report-hero.report-hero--illustrated .report-hero-copy img {
-  background:radial-gradient(ellipse, color-mix(in srgb,var(--background) 93%,transparent), var(--background) 72%),
-    url('./home-laser-cutting.webp') center/cover;
-}
 .report-hero--query > .report-hero-query { min-width:0; width:100%; justify-self:end; }
 .report-kpi-grid { --kpi-icon-size:26px; }
 .report-kpi-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:var(--space-3); }
 .report-kpi-grid--five { grid-template-columns:repeat(5,minmax(0,1fr)); }
 .report-kpi-grid > :is(.report-kpi-card, .home-kpi--report) {
-  align-content:start; min-width:0; min-height:92px; row-gap:var(--space-2);
+  align-content:start; min-width:0; row-gap:var(--space-1); padding:var(--space-3) var(--space-4);
 }
 .report-kpi-card {
   --kpi-color:rgb(var(--info-color));
   display:grid; grid-template-columns:var(--kpi-icon-size) minmax(0,1fr); grid-template-rows:minmax(var(--kpi-icon-size),auto) auto;
-  align-items:center; column-gap:var(--space-2); padding:var(--space-4);
+  align-items:center; column-gap:var(--space-2);
   border:var(--panel-border);
   border-radius:var(--report-panel-radius); background:rgb(var(--container-bg-color));
 }
@@ -71,7 +67,6 @@
   .production-main .welding-report-kpis { grid-template-columns: repeat(3,minmax(0,1fr)) minmax(306px,1.5fr); }
 }
 .production-main .report-kpi-grid > .home-kpi--report {
-  padding: var(--space-3) var(--space-4);
   font-variant-numeric: tabular-nums;
 }
 .production-main .metric-value {

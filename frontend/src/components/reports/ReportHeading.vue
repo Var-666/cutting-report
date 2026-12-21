@@ -1,16 +1,15 @@
 <script setup lang="ts">
-import cutting from '@/assets/laser-cutter.webp'
-import welding from '@/assets/welding-arm.webp'
-import drawings from '@/assets/engineering-drawing.webp'
+import { ChartColumn, DraftingCompass, Factory } from '@lucide/vue'
 
-const illustrations = { cutting, welding, drawings }
-defineProps<{ kind: keyof typeof illustrations; lineName?: string }>()
+const icons = { cutting: ChartColumn, welding: Factory, drawings: DraftingCompass }
+defineProps<{ kind: keyof typeof icons; lineName?: string }>()
 </script>
 
 <template>
   <div class="report-hero-copy flex min-w-0 items-center gap-3">
-    <img :src="illustrations[kind]" alt="" width="400" height="223"
-      class="h-11 w-16 shrink-0 rounded-lg object-contain p-1 max-sm:hidden" />
+    <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
+      <component :is="icons[kind]" class="size-5" aria-hidden="true" />
+    </span>
     <h1 class="page-heading__title min-w-0">
       <span v-if="lineName" class="mb-0.5 block text-xs font-medium text-muted-foreground">{{ lineName }}</span>
       <slot />

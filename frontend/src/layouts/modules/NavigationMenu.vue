@@ -8,6 +8,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarMenuAction, useSidebar } from '@/components/ui/sidebar'
 import { useRouterPush } from '@/composables/useRouterPush'
 
+const emit = defineEmits<{ dismissRail: [] }>()
 const props = defineProps<{ items: App.Global.Menu[]; active: string; primary?: boolean }>()
 const { routerPushByKeyWithMetaQuery } = useRouterPush()
 const { setOpenMobile, state, isMobile } = useSidebar()
@@ -24,11 +25,11 @@ async function navigate(key: string) {
     <SidebarMenuItem v-for="item in items" :key="item.key">
       <Popover v-if="rail && item.children?.length">
         <PopoverTrigger as-child>
-          <SidebarMenuButton :aria-label="item.label" :tooltip="item.label" :is-active="item.children.some(child => child.key === active)">
-            <component :is="item.icon" v-if="item.icon" />
+          <SidebarMenuButton :aria-label="item.label" :is-active="item.children.some(child => child.key === active)">
+            <component :is="item.icon" v-if="item.icon" /><span>{{ item.label }}</span>
           </SidebarMenuButton>
         </PopoverTrigger>
-        <PopoverContent side="right" align="start" :side-offset="12" :aria-label="item.label" class="max-h-(--reka-popover-content-available-height) w-52 overflow-y-auto p-1.5">
+        <PopoverContent @escape-key-down="emit('dismissRail')" side="right" align="start" :side-offset="12" :aria-label="item.label" class="max-h-(--reka-popover-content-available-height) w-52 overflow-y-auto p-1.5">
           <p class="px-2 py-1.5 text-xs font-medium text-muted-foreground">{{ item.label }}</p>
           <PopoverClose v-for="line in item.children" :key="line.key" as-child>
             <Button variant="ghost" class="w-full justify-start px-2 text-sm" :title="line.label" @click="navigate(line.key)">
@@ -54,7 +55,7 @@ async function navigate(key: string) {
           <NavigationMenu :items="item.children" :active="active" />
         </CollapsibleContent>
       </Collapsible>
-      <SidebarMenuButton v-else :is-active="item.key === active" :aria-current="item.key === active ? 'page' : undefined" :aria-label="rail ? item.label : undefined" :tooltip="rail ? item.label : undefined" :title="rail ? undefined : item.label" @click="navigate(item.key)">
+      <SidebarMenuButton v-else :is-active="item.key === active" :aria-current="item.key === active ? 'page' : undefined" :aria-label="rail ? item.label : undefined" :title="rail ? undefined : item.label" @click="navigate(item.key)">
         <component :is="item.icon" v-if="item.icon" /><span>{{ item.label }}</span>
       </SidebarMenuButton>
     </SidebarMenuItem>

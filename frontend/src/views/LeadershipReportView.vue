@@ -148,7 +148,7 @@ const monthlyCoverage = computed(() => lengthCoverage(monthlyRecords.value))
 </script>
 
 <template>
-  <ProductionReportLayout>
+  <ProductionReportLayout title="领导报表">
     <template #header>
       <StandardReportQuery
         v-model:start-date="periodStart"

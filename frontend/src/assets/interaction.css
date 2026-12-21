@@ -13,6 +13,14 @@
 :is([data-slot="select-trigger"], [data-slot="input"], [data-slot="textarea"]):enabled:hover:not(:focus-visible, [aria-invalid="true"]) {
   border-color: color-mix(in srgb, var(--primary) 35%, var(--input));
 }
+:is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"]):focus-visible {
+  outline:var(--focus-outline);
+  outline-offset:var(--focus-offset-tight);
+  box-shadow:none;
+}
+[data-sidebar="menu-button"], [data-slot="table-row"] {
+  transition:background-color var(--motion-control), color var(--motion-control);
+}
 :is([data-slot="button"], [data-slot="pagination-item"], [data-slot="select-trigger"]) {
   transition: background-color var(--motion-control), color var(--motion-control), border-color var(--motion-control),
               box-shadow var(--motion-control), scale var(--motion-control);

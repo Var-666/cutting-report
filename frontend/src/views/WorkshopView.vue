@@ -210,7 +210,7 @@ const workerTableColumns = [
     <WorkshopCorrectionDialog :correction="correction" v-model:action="correction.action" v-model:worker-id="correction.workerId" v-model:reason="correction.reason" :is-worker="isWorker" :available-workers="availableWorkers" :visible-correction-reason-presets="visibleCorrectionReasonPresets" @close="requestCorrectionClose" @submit="submitCorrection" @reason="selectCorrectionReason" />
 
   <div class="workshop-dashboard" :class="isWorker ? 'workshop-dashboard--worker' : 'production-report'">
-    <section :class="{ 'report-hero report-hero--query report-hero--illustrated': !isWorker }">
+    <section :class="{ 'report-hero report-hero--query': !isWorker }">
       <header v-if="isWorker" class="workshop-heading">
         <h1>我的任务确认</h1>
         <span v-if="result.report">{{ reportPeriod }}</span>

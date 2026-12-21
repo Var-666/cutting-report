@@ -4,7 +4,7 @@ import type { LeadershipPeriodRecord, LeadershipReport } from '../types/reports'
 import type { LineSeriesOption, YAXisComponentOption } from 'echarts'
 import { useReportTrendCharts } from './useReportTrendCharts'
 
-type TrendSeries = Omit<LineSeriesOption, 'type'> & { name: string; type: 'bar' | 'line' }
+type TrendSeries = Omit<LineSeriesOption, 'type'> & { name: string; type: 'bar' | 'line'; barMaxWidth?: number }
 
 export function useLeadershipReportCharts({ report, monthlyReport, dailyChartRecords, monthlyRecords, chartType, pageActive, roundNumber, formatLength }: {
   report: Ref<LeadershipReport | null>
@@ -17,10 +17,10 @@ export function useLeadershipReportCharts({ report, monthlyReport, dailyChartRec
   formatLength: (value: unknown) => string
 }) {
   function applyChartType(series: TrendSeries): TrendSeries {
-    if (chartType.value === 'bar_line') return series
-    if (chartType.value === 'bar') {
+    if (chartType.value === 'bar_line' && series.type === 'line') return series
+    if (chartType.value === 'bar' || chartType.value === 'bar_line') {
       const { smooth, ...bar } = series
-      return { ...bar, type: 'bar' }
+      return { ...bar, type: 'bar', barMaxWidth: 30 }
     }
     const line: TrendSeries = { ...series, type: 'line', smooth: true }
     if (chartType.value === 'area') line.areaStyle = { opacity: 0.16 }

@@ -52,7 +52,7 @@ function focusOverview() {
 <template>
   <div class="system-home">
     <div class="portal-top">
-      <Card class="portal-hero @container min-w-0 flex-row items-center justify-between px-6 py-4">
+      <Card class="portal-hero @container min-w-0 flex-row items-center justify-evenly gap-6 px-6 py-4">
         <div class="max-w-full shrink-0">
           <h1 class="font-semibold">生产管理门户</h1>
           <div class="portal-actions">
@@ -67,7 +67,7 @@ function focusOverview() {
           </div>
         </div>
         <img :src="shipyard" alt="" width="1000" height="400"
-          fetchpriority="high" class="hidden min-w-0 w-1/2 max-w-[22rem] object-contain @min-[32rem]:block" />
+          fetchpriority="high" class="hidden min-w-0 w-[52%] max-w-[28rem] object-contain @min-[32rem]:block" />
       </Card>
       <Card class="justify-center gap-1 p-4" role="navigation" aria-label="公共功能">
         <h2 class="pl-2 font-semibold">公共功能</h2>
@@ -78,7 +78,7 @@ function focusOverview() {
         </RouterLink>
         <ProjectIssueChecklist v-if="session.user?.role === 'admin'" :key="session.user.user_id" :user-id="session.user.user_id"
           v-slot="{ show, remaining, open }">
-          <button type="button" class="portal-shortcut text-left" aria-haspopup="dialog" :aria-expanded="open" @click="show">
+          <button type="button" data-slot="shortcut" class="portal-shortcut text-left" aria-haspopup="dialog" :aria-expanded="open" @click="show">
             <span class="shortcut-icon"><AppIcon name="tasks" :size="16" tone="current" /></span>
             <strong class="shortcut-label">项目问题清单</strong>
             <span v-if="remaining" class="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">{{ remaining }} 待处理</span>
@@ -133,7 +133,7 @@ function focusOverview() {
 .portal-enter-label { min-width:0; overflow:hidden; text-overflow:ellipsis; }
 .portal-shortcut {
   display:grid; --shortcut-size:30px; grid-template-columns:var(--shortcut-size) minmax(0, 1fr) auto; align-items:center; gap:var(--space-3);
-  min-width:0; padding:var(--space-2); color:var(--text-color-1); transition:background-color 120ms; text-decoration:none; border-radius:var(--card-radius);
+  min-width:0; padding:var(--space-2); color:var(--text-color-1); transition:background-color var(--motion-control); text-decoration:none; border-radius:var(--card-radius);
 }
 .portal-shortcut:hover { background:var(--theme-hover-color); color:var(--text-color-1); }
 
@@ -154,13 +154,12 @@ function focusOverview() {
 .overview-filter { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-1); padding:var(--space-1); border:var(--border-width) solid var(--theme-border-color); border-radius:var(--card-radius); background:rgb(var(--container-bg-color)); }
 .overview-filter :deep([data-slot="button"]) { height:26px; min-width:48px; font-size:var(--font-auxiliary); }
 .overview-filter :deep([data-slot="button"][aria-pressed="true"]) { color:var(--secondary-foreground); background:var(--secondary); font-weight:600; }
-.overview-board { display:flex; flex-wrap:wrap; align-items:flex-start; gap:var(--space-3); }
+.overview-board { display:flex; flex-wrap:wrap; align-items:stretch; gap:var(--space-3); }
 .overview-group {
   --line-accent:var(--info-color);
   --group-columns:min(var(--group-count), 2);
-  display:grid; gap:var(--space-3); min-width:0; container-type:inline-size;
+  display:grid; grid-template-rows:auto 1fr; gap:var(--space-3); min-width:0; container-type:inline-size;
   flex:var(--group-columns) 1 min(100%, calc(var(--group-columns) * 256px + (var(--group-columns) - 1) * var(--space-3)));
-  max-inline-size:calc(var(--group-columns) * 440px + (var(--group-columns) - 1) * var(--space-3));
 }
 .overview-group--welding { --line-accent:var(--warning-color); }
 .overview-group-cards { display:grid; grid-template-columns:repeat(var(--group-columns), minmax(0,1fr)); gap:var(--space-3); }

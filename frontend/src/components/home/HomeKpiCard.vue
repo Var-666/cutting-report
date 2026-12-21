@@ -26,7 +26,7 @@ const visibleUnit = computed(() => !props.loading && props.value !== null ? prop
 </script>
 
 <template>
-  <div class="home-kpi min-w-0 flex flex-col items-stretch justify-between gap-4 p-4" :class="variant === 'report' ? 'home-kpi--report' : 'min-h-[132px]'" :style="{ '--kpi-color': color }" :aria-label="`${title}：${loading ? '正在加载' : [formattedValue, visibleUnit].filter(Boolean).join(' ')}`">
+  <div class="home-kpi min-w-0 flex flex-col items-stretch justify-between gap-2 p-3" :class="variant === 'report' ? 'home-kpi--report' : 'min-h-[112px]'" :style="{ '--kpi-color': color }" :aria-label="`${title}：${loading ? '正在加载' : [formattedValue, visibleUnit].filter(Boolean).join(' ')}`">
     <div class="flex items-center flex-wrap justify-between gap-2">
       <div class="home-kpi__title flex items-center gap-2"><span v-if="icon" class="home-kpi__icon"><AppIcon :name="icon" :size="18" tone="current" :style="{ color }" /></span><span v-else class="size-2 rounded-full" :style="{ backgroundColor: color }" aria-hidden="true" /><span class="text-muted-foreground text-xs font-medium leading-[18px]">{{ title }}</span></div>
       <StatusBadge v-if="!loading && status" :severity="direction === 'up' ? 'success' : direction === 'down' ? 'error' : 'default'" :aria-label="status">{{ status.replace(' 较上月', '') }}</StatusBadge>
@@ -49,7 +49,7 @@ const visibleUnit = computed(() => !props.loading && props.value !== null ? prop
 <style scoped>
 .home-kpi { --home-trend-height:28px; }
 .home-kpi__icon { flex-shrink:0; }
-.home-kpi--report { --font-home-kpi-value:var(--font-kpi-value); display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(var(--kpi-icon-size),auto) auto; min-height:92px; padding:var(--space-3); gap:var(--space-2); border:var(--panel-border); border-radius:var(--report-panel-radius); background:rgb(var(--container-bg-color)); }
+.home-kpi--report { --font-home-kpi-value:var(--font-kpi-value); display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(var(--kpi-icon-size),auto) auto; border:var(--panel-border); border-radius:var(--report-panel-radius); background:rgb(var(--container-bg-color)); }
 .home-kpi--report .home-kpi__title { min-width:0; color:var(--text-color-2); font-weight:500; }
 .home-kpi--report .home-kpi__trend { flex-wrap:wrap; align-content:end; align-items:end; }
 .home-kpi--report .home-kpi__trend :deep(.data-sparkline) { width:var(--kpi-trend-width); height:var(--kpi-trend-height); margin-left:auto; opacity:.78; }
