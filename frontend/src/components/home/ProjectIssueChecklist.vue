@@ -33,7 +33,8 @@ const { data, error, isFetching, refetch } = useQuery({
   refetchInterval: computed(() => open.value && !draft.value ? 30_000 : false),
 }, queryClient)
 const issues = computed(() => data.value ?? [])
-const remaining = computed(() => issues.value.filter(issue => !issue.completed_at).length)
+const pending = computed(() => issues.value.filter(issue => !issue.completed_at))
+const remaining = computed(() => pending.value.length)
 const visible = computed(() => issues.value.filter(issue =>
   filter.value === 'all' || Boolean(issue.completed_at) === (filter.value === 'done'),
 ))
@@ -56,9 +57,10 @@ const dirty = computed(() => {
 })
 const canDiscard = useUnsavedChanges(dirty, '关闭将丢弃未保存的问题内容。', saving)
 
-async function show() {
+async function show(startNew = false) {
   open.value = true
   await refetch()
+  if (startNew && !draft.value) await edit()
 }
 
 async function cancel(close = false) {
@@ -102,7 +104,19 @@ function initials(name: string) {
 </script>
 
 <template>
-  <slot :show="show" :remaining="data ? remaining : null" :open="open" />
+  <slot
+    :show="() => show(false)"
+    :add="() => show(true)"
+    :remaining="data ? remaining : null"
+    :total="data ? issues.length : null"
+    :pending="pending"
+    :loading="!data && isFetching"
+    :saving="saving || !!draft"
+    :error="error"
+    :toggle="toggle"
+    :refetch="refetch"
+    :open="open"
+  />
   <AppSheet :model-value="open" width="min(32rem, 100vw)" title="项目问题清单"
     :dismiss-outside="!draft" :closable="!saving" @update:model-value="value => !value && cancel(true)">
     <div class="flex flex-col gap-4">

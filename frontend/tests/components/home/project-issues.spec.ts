@@ -146,3 +146,34 @@ test('多人同时编辑时保留草稿，核对新版本后再提交并保留�
   expect(updates[1]).toMatchObject({ revision: 2, completed: true, notes: '已核对电耗和气耗' })
   expect(page.get('[role="dialog"] li').text()).toContain('已核对电耗和气耗')
 })
+
+test('首页待处理卡片可直接勾选完成问题，无需先打开抽屉', async () => {
+  let record = { ...issue }
+  const writes: unknown[] = []
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+    if (url === '/api/v1/project-issues') return ok([record])
+    if (init?.method !== 'PUT') throw new Error(String(url))
+    const payload = JSON.parse(String(init.body))
+    writes.push(payload)
+    record = { ...record, revision: 2, completed_at: '2026-11-02T12:00:00Z' }
+    return ok(record)
+  })
+  session.user = { user_id: 'me', role: 'admin', username: 'manager', display_name: '王宁', active: true }
+  setDeviceCatalog({ default_device_id: '', items: [] })
+  const router = createRouter({ history: createMemoryHistory(), routes: [
+    { path: '/admin/home', component: SystemHomeView },
+    { path: '/admin/settings', name: 'settings', component: RouterView },
+    { path: '/admin/pdm', name: 'pdm-statistics', component: RouterView },
+  ] })
+  await router.push('/admin/home')
+  const view = mount(WorkspaceProviders, {
+    attachTo: document.body, slots: { default: () => h(RouterView) },
+    global: { plugins: [createPinia(), router] },
+  })
+  await flushPromises()
+  expect(view.text()).toContain('核对能耗')
+  await view.get('[aria-label="完成：核对能耗"]').trigger('click')
+  await flushPromises()
+  expect(writes).toEqual([{ title: issue.title, notes: '', completed: true, revision: 1 }])
+  expect(view.text()).toContain('待处理已清空')
+})

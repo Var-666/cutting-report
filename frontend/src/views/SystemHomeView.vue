@@ -1,25 +1,29 @@
 <script setup lang="ts">
-import { Card } from '@/components/ui/card'
-import shipyard from '@/assets/shipyard.webp'
-import { Button } from '@/components/ui/button'
 import { computed, ref, watch } from 'vue'
-import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
+import { ArrowUpRight, Plus, RefreshCw } from '@lucide/vue'
 import { toast } from 'vue-sonner'
+import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Skeleton } from '@/components/ui/skeleton'
+import AppIcon from '@/components/common/AppIcon.vue'
+import HomeCuttingOverview from '@/components/home/HomeCuttingOverview.vue'
+import ProductionOverviewCard from '@/components/home/ProductionOverviewCard.vue'
+import ProjectIssueChecklist from '@/components/home/ProjectIssueChecklist.vue'
+import ReportPanelState from '@/components/reports/ReportPanelState.vue'
 import { deviceSelection, loadDevices } from '../state/devices.ts'
+import { session } from '../state/session'
 import { useProductionOverview } from '../composables/useProductionOverview.ts'
 import { useDeviceSelection } from '../composables/useDeviceSelection.ts'
 import { productionGroups, productionLineIcon } from '../utils/productionLines.ts'
 import { formatChineseMonth } from '../utils/dateDisplay.ts'
-import AppIcon from '@/components/common/AppIcon.vue'
-import { session } from '../state/session'
-import ProjectIssueChecklist from '@/components/home/ProjectIssueChecklist.vue'
-import ProductionOverviewCard from '@/components/home/ProductionOverviewCard.vue'
-import ReportPanelState from '@/components/reports/ReportPanelState.vue'
 
 const { month, rows, refresh, refreshingAll } = useProductionOverview(() => deviceSelection.items)
 const { enterLine, switching } = useDeviceSelection()
 const route = useRoute()
 const router = useRouter()
+
 watch(() => route.query.report_line_unavailable, async unavailable => {
   if (unavailable !== '1') return
   const failure = await router.replace({
@@ -31,153 +35,233 @@ watch(() => route.query.report_line_unavailable, async unavailable => {
 }, { immediate: true })
 
 const groups = computed(() => productionGroups(rows.value.map(row => row.line))
-  .map(group => ({ ...group, rows: rows.value.filter(row => row.line.type === group.id) })))
-const currentLine = computed(() => deviceSelection.items.find(line => line.id === deviceSelection.id && line.enabled))
+  .map(group => ({ ...group, count: rows.value.filter(row => row.line.type === group.id).length })))
 const groupFilter = ref('all')
 const activeGroup = computed(() => groups.value.some(group => group.id === groupFilter.value) ? groupFilter.value : 'all')
-const visibleGroups = computed(() => groups.value.filter(group => activeGroup.value === 'all' || group.id === activeGroup.value))
 const canRefresh = computed(() => rows.value.some(row => row.line.enabled && !row.loading))
-const overviewHeading = ref<HTMLElement | null>(null)
-const shortcuts = [
-  { route: 'pdm-statistics', icon: 'report', label: 'CSS资料统计' },
-  { route: 'settings', icon: 'settings', label: '系统设置' },
-]
 
-function focusOverview() {
-  overviewHeading.value?.focus({ preventScroll: true })
-  overviewHeading.value?.scrollIntoView({ block: 'start' })
-}
+const isAdmin = computed(() => session.user?.role === 'admin')
+const cuttingRows = computed(() => rows.value.filter(row => row.line.type === 'cutting' && row.line.enabled))
+const failedLines = computed(() => rows.value.filter(row => row.line.enabled && row.error && (!row.data || row.data.preparing)))
+const showBentoRow = computed(() => cuttingRows.value.length > 0 || isAdmin.value)
+
+const filteredRows = computed(() => rows.value.filter(row => activeGroup.value === 'all' || row.line.type === activeGroup.value))
+const activeCards = computed(() => activeGroup.value === 'all'
+  ? filteredRows.value.filter(row => row.line.enabled)
+  : filteredRows.value)
+const unconnectedRows = computed(() => activeGroup.value === 'all'
+  ? filteredRows.value.filter(row => !row.line.enabled)
+  : [])
+
+// Shared 7-day peak scale across cutting lines for honest bar height comparison
+const maxCuttingDaily = computed(() => {
+  let max = 0
+  for (const row of cuttingRows.value) {
+    const trend = row.data?.preparing ? [] : (row.data?.dailyTrend ?? [])
+    const recent = trend.slice(-7)
+    for (const point of recent) {
+      if (point.value !== null && point.value > max) max = point.value
+    }
+  }
+  return max
+})
 </script>
 
 <template>
-  <div class="system-home">
-    <div class="portal-top">
-      <Card class="portal-hero @container min-w-0 flex-row items-center justify-evenly gap-6 px-6 py-4">
-        <div class="max-w-full shrink-0">
-          <h1 class="font-semibold">生产管理门户</h1>
-          <div class="portal-actions">
-            <Button v-if="currentLine" size="sm" class="portal-enter" :loading="switching" :disabled="switching"
-              @click="enterLine(currentLine.id)">
-              <span class="portal-enter-label" :title="currentLine.name">进入 {{ currentLine.name }}</span>
-              <AppIcon name="chevron-right" :size="14" tone="current" />
-            </Button>
-            <Button variant="outline" size="sm" as="a" href="#production-overview" @click.prevent="focusOverview">
-              查看生产总览<AppIcon name="arrow-down" :size="14" tone="current" />
-            </Button>
+  <div class="system-home grid min-w-0 gap-5">
+    <!-- Minimal Header: no redundant default-line CTA, no giant hero banner -->
+    <header class="flex flex-wrap items-center justify-between gap-3">
+      <div class="flex flex-wrap items-baseline gap-3">
+        <h1 id="production-overview" tabindex="-1" class="text-2xl font-semibold tracking-tight text-foreground outline-none">生产总览</h1>
+        <span class="text-sm tabular-nums text-muted-foreground">{{ formatChineseMonth(month) }}</span>
+      </div>
+      <Button size="sm" variant="outline" :loading="refreshingAll" :disabled="!canRefresh || refreshingAll" @click="refresh()">
+        <RefreshCw v-if="!refreshingAll" class="size-3.5" />刷新总览
+      </Button>
+    </header>
+
+    <!-- Bento Row: Unified Cutting Overview + Live Project Issue Checklist -->
+    <section v-if="showBentoRow" class="grid min-w-0 grid-cols-1 items-stretch gap-4 lg:grid-cols-12">
+      <HomeCuttingOverview
+        v-if="cuttingRows.length"
+        :rows="cuttingRows"
+        :class="isAdmin ? 'lg:col-span-8' : 'lg:col-span-12'"
+      />
+
+      <ProjectIssueChecklist
+        v-if="isAdmin && session.user"
+        :key="session.user.user_id"
+        :user-id="session.user.user_id"
+        v-slot="{ show, add, remaining, total, pending, loading, saving, error, toggle }"
+      >
+        <Card
+          class="home-issues-card min-w-0 justify-between gap-4 p-5"
+          :class="cuttingRows.length ? 'lg:col-span-4' : 'lg:col-span-12'"
+        >
+          <div class="flex min-w-0 flex-1 flex-col gap-3">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex min-w-0 items-center gap-2">
+                <h2 class="truncate text-sm font-semibold text-foreground">项目问题清单</h2>
+                <span v-if="remaining !== null && remaining > 0" class="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs font-medium tabular-nums text-foreground">
+                  {{ remaining }} 待处理
+                </span>
+              </div>
+              <Button size="icon-sm" variant="ghost" aria-label="添加问题" title="添加问题" @click="add">
+                <Plus class="size-4" />
+              </Button>
+            </div>
+
+            <!-- Surface failed line snapshots directly above the checklist -->
+            <div
+              v-for="line in failedLines"
+              :key="line.line.id"
+              class="flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs"
+              style="background:var(--home-err-soft)"
+            >
+              <span class="truncate font-medium" style="color:var(--home-err-text)">{{ line.line.name }}读取失败</span>
+              <Button size="xs" variant="outline" :aria-label="`重试读取：${line.line.name}`" @click="refresh(line.line.id)">重试</Button>
+            </div>
+
+            <div v-if="loading" class="space-y-2.5 pt-1" role="status">
+              <span class="sr-only">正在读取项目问题清单…</span>
+              <Skeleton class="h-8 w-full" aria-hidden="true" />
+              <Skeleton class="h-8 w-full" aria-hidden="true" />
+              <Skeleton class="h-8 w-4/5" aria-hidden="true" />
+            </div>
+            <p v-else-if="error" class="flex flex-1 items-center justify-center rounded-xl bg-muted/60 px-3 py-6 text-center text-xs text-muted-foreground">
+              清单读取失败，点击右下角打开重试。
+            </p>
+            <div v-else-if="!pending.length" class="flex flex-1 flex-col items-center justify-center rounded-xl bg-muted/50 px-3 py-6 text-center text-xs text-muted-foreground">
+              <div v-if="total" class="font-medium" style="color:var(--home-ok-text)">待处理已清空</div>
+              <div class="mt-0.5">{{ total ? `全部 ${total} 项问题已完成` : '暂无待处理问题' }}</div>
+            </div>
+            <ul v-else class="divide-y divide-border/70 text-xs">
+              <li v-for="issue in pending.slice(0, 4)" :key="issue.issue_id" class="flex items-start gap-2.5 py-2.5 first:pt-1">
+                <Checkbox
+                  class="mt-0.5 shrink-0"
+                  :model-value="false"
+                  :disabled="saving"
+                  :aria-label="`完成：${issue.title}`"
+                  @update:model-value="toggle(issue)"
+                />
+                <span class="min-w-0 flex-1 text-[13px] font-medium leading-5 text-foreground wrap-anywhere">{{ issue.title }}</span>
+              </li>
+            </ul>
           </div>
+
+          <footer class="flex items-center justify-between gap-2 border-t border-border/70 pt-3 text-xs">
+            <span class="tabular-nums text-muted-foreground">
+              {{ total !== null && remaining !== null ? `已完成 ${total - remaining} / ${total}` : '管理员共享' }}
+            </span>
+            <button
+              type="button"
+              data-slot="shortcut"
+              class="inline-flex cursor-pointer items-center gap-1 font-medium text-foreground/80 hover:text-foreground"
+              aria-haspopup="dialog"
+              @click="show"
+            >
+              <span>管理全部</span>
+              <span v-if="remaining" class="sr-only"> {{ remaining }} 待处理</span>
+              <ArrowUpRight class="size-3.5" />
+            </button>
+          </footer>
+        </Card>
+      </ProjectIssueChecklist>
+    </section>
+
+    <!-- Filter Row & Production Line Cards -->
+    <section class="grid min-w-0 gap-4" aria-label="产线总览">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div v-if="groups.length > 1" class="overview-filter inline-flex flex-wrap items-center gap-0.5 rounded-lg bg-muted p-1" role="group" aria-label="按产线类型查看">
+          <Button size="sm" variant="ghost" :aria-pressed="activeGroup === 'all'" @click="groupFilter = 'all'">
+            全部 <span class="ml-1 tabular-nums opacity-60">{{ rows.length }}</span>
+          </Button>
+          <Button v-for="group in groups" :key="group.id" size="sm" variant="ghost" :aria-pressed="activeGroup === group.id" @click="groupFilter = group.id">
+            {{ group.name }} <span class="ml-1 tabular-nums opacity-60">{{ group.count }}</span>
+          </Button>
         </div>
-        <img :src="shipyard" alt="" width="1000" height="400"
-          fetchpriority="high" class="hidden min-w-0 w-[52%] max-w-[28rem] object-contain @min-[32rem]:block" />
-      </Card>
-      <Card class="justify-center gap-1 p-4" role="navigation" aria-label="公共功能">
-        <h2 class="pl-2 font-semibold">公共功能</h2>
-        <RouterLink v-for="item in shortcuts" :key="item.route" :to="{ name: item.route }" class="portal-shortcut">
-          <span class="shortcut-icon"><AppIcon :name="item.icon" :size="16" tone="current" /></span>
-          <strong class="shortcut-label">{{ item.label }}</strong>
-          <AppIcon name="chevron-right" :size="14" tone="current" class="shortcut-arrow" />
-        </RouterLink>
-        <ProjectIssueChecklist v-if="session.user?.role === 'admin'" :key="session.user.user_id" :user-id="session.user.user_id"
-          v-slot="{ show, remaining, open }">
-          <button type="button" data-slot="shortcut" class="portal-shortcut text-left" aria-haspopup="dialog" :aria-expanded="open" @click="show">
-            <span class="shortcut-icon"><AppIcon name="tasks" :size="16" tone="current" /></span>
-            <strong class="shortcut-label">项目问题清单</strong>
-            <span v-if="remaining" class="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">{{ remaining }} 待处理</span>
-            <AppIcon v-else name="chevron-right" :size="14" tone="current" class="shortcut-arrow" />
-          </button>
-        </ProjectIssueChecklist>
-      </Card>
-    </div>
-    <section class="production-overview" aria-labelledby="production-overview">
-      <header class="page-heading overview-heading">
-        <div class="overview-heading-copy">
-          <h2 id="production-overview" ref="overviewHeading" tabindex="-1">生产总览</h2>
-          <p class="overview-period">
-            <AppIcon name="calendar" :size="16" tone="current" />
-            <span>本月累计</span>
-            <span class="overview-period-dates">{{ formatChineseMonth(month) }}</span>
-          </p>
-        </div>
-        <div class="page-heading__actions overview-actions">
-          <div v-if="groups.length > 1" class="overview-filter" role="group" aria-label="按产线类型查看">
-            <Button size="sm" variant="ghost" :aria-pressed="activeGroup === 'all'" @click="groupFilter = 'all'">全部</Button>
-            <Button size="sm" variant="ghost" v-for="group in groups" :key="group.id" :aria-pressed="activeGroup === group.id"
-              @click="groupFilter = group.id">{{ group.name }}</Button>
-          </div>
-          <Button size="sm" variant="outline" :loading="refreshingAll" :disabled="!canRefresh || refreshingAll" @click="refresh()">刷新总览</Button>
-        </div>
-      </header>
-      <ReportPanelState v-if="deviceSelection.error" type="error" title="产线目录读取失败" :message="rows.length ? '仍可使用上次读取的产线目录。' : '暂时无法获取产线，请重试。'" action-label="重试" @action="loadDevices({ force: true, includeLines: true })" />
+        <span v-if="maxCuttingDaily > 0 && (activeGroup === 'all' || activeGroup === 'cutting')" class="text-xs tabular-nums text-muted-foreground">
+          近 7 日 · 峰值 {{ Math.round(maxCuttingDaily).toLocaleString('zh-CN') }} 米/天
+        </span>
+      </div>
+
+      <ReportPanelState
+        v-if="deviceSelection.error"
+        type="error"
+        title="产线目录读取失败"
+        :message="rows.length ? '仍可使用上次读取的产线目录。' : '暂时无法获取产线，请重试。'"
+        action-label="重试"
+        @action="loadDevices({ force: true, includeLines: true })"
+      />
       <ReportPanelState v-else-if="deviceSelection.loading || !deviceSelection.ready" type="loading" title="正在读取产线目录…" />
       <ReportPanelState v-else-if="!rows.length" title="暂无产线" />
-      <div v-if="visibleGroups.length" class="overview-board">
-        <section v-for="group in visibleGroups" :key="group.id" class="overview-group"
-          :class="{ 'overview-group--welding': group.id === 'welding' }"
-          :style="{ '--group-count': group.rows.length }" :aria-label="`${group.name}产线`">
-          <header class="overview-group-heading">
-            <h3><AppIcon :name="productionLineIcon(group.id)" :size="18" tone="current" />{{ group.name }}产线</h3>
-          </header>
-          <div class="overview-group-cards">
-            <ProductionOverviewCard v-for="row in group.rows" :key="row.line.id" :row="row" :switching="switching" @enter="enterLine(row.line.id)" @retry="refresh(row.line.id)" />
-          </div>
-        </section>
+
+      <div v-if="activeCards.length" class="grid min-w-0 grid-cols-1 items-stretch gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <ProductionOverviewCard
+          v-for="row in activeCards"
+          :key="row.line.id"
+          :row="row"
+          :switching="switching"
+          :max-daily="maxCuttingDaily"
+          :show-demo-badge="!cuttingRows.length"
+          @enter="enterLine(row.line.id)"
+          @retry="refresh(row.line.id)"
+        />
+      </div>
+
+      <!-- Compact dock for unconnected/disabled lines in "All" view -->
+      <div
+        v-for="row in unconnectedRows"
+        :key="row.line.id"
+        class="home-unconnected flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card px-4 py-2.5 text-xs"
+        role="article"
+        :aria-label="row.line.name"
+      >
+        <div class="flex items-center gap-2.5">
+          <span class="flex size-7 shrink-0 items-center justify-center rounded-lg" style="background:var(--home-prof-soft);color:var(--home-prof-text)">
+            <AppIcon :name="productionLineIcon(row.line.type)" :size="15" tone="current" />
+          </span>
+          <span class="font-medium text-foreground">{{ row.line.name }}</span>
+          <span class="text-muted-foreground" role="status">{{ row.line.type === 'profile_cutting' ? '数据源未连接' : '产线未启用' }}</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <Button size="xs" variant="outline" :disabled="switching" :aria-label="`进入产线：${row.line.name}`" @click="enterLine(row.line.id)">进入报表</Button>
+          <Button v-if="isAdmin" size="xs" variant="ghost" @click="router.push({ name: 'settings' })">配置数据源</Button>
+        </div>
       </div>
     </section>
   </div>
 </template>
 
 <style scoped>
-.system-home { display:grid; gap:var(--space-6); min-width:0; container-type:inline-size; }
-.portal-top { display:grid; grid-template-columns:minmax(0, 1fr) minmax(240px, 26%); gap:var(--space-4); }
-.portal-actions { margin-block-start:var(--space-4); display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-2); }
-.portal-enter { max-width:100%; }
-.portal-enter-label { min-width:0; overflow:hidden; text-overflow:ellipsis; }
-.portal-shortcut {
-  display:grid; --shortcut-size:30px; grid-template-columns:var(--shortcut-size) minmax(0, 1fr) auto; align-items:center; gap:var(--space-3);
-  min-width:0; padding:var(--space-2); color:var(--text-color-1); transition:background-color var(--motion-control); text-decoration:none; border-radius:var(--card-radius);
+.home-issues-card,
+.home-unconnected {
+  box-shadow: var(--surface-shadow);
 }
-.portal-shortcut:hover { background:var(--theme-hover-color); color:var(--text-color-1); }
-
-.portal-shortcut:focus-visible { outline:var(--focus-ring-width) solid rgb(var(--primary-color)); outline-offset:var(--focus-ring-offset); }
-.shortcut-icon { display:grid; place-items:center; height:var(--shortcut-size); border-radius:var(--card-radius); background:rgb(var(--primary-color) / .1); color:rgb(var(--primary-color)); }
-.portal-shortcut + .portal-shortcut .shortcut-icon { background:var(--theme-hover-color); color:var(--text-color-2); }
-.shortcut-label { overflow-wrap:anywhere; font-weight:600; }
-.shortcut-arrow { color:var(--text-color-3); }
-.portal-hero {
-  background:linear-gradient(110deg, var(--card) 36%, color-mix(in srgb, rgb(var(--info-color)) 8%, var(--card)));
+.home-unconnected {
+  border-color: var(--surface-edge);
 }
-.production-overview { display:grid; gap:var(--space-4); min-width:0; }
-.overview-heading-copy { display:grid; gap:var(--space-1); }
-.overview-heading h2 { width:fit-content; margin:0; font-size:var(--font-section-title); font-weight:600; scroll-margin-block-start:var(--space-4); }
-.overview-heading h2:focus { outline:var(--focus-ring-width) solid rgb(var(--primary-color)); outline-offset:var(--focus-offset-wide); border-radius:var(--control-radius); }
-.overview-period { display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-1) var(--space-2); margin:0; font-size:var(--font-auxiliary); color:var(--text-color-2); }
-.overview-period-dates { color:var(--text-color-3); font-variant-numeric:tabular-nums; }
-.overview-filter { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-1); padding:var(--space-1); border:var(--border-width) solid var(--theme-border-color); border-radius:var(--card-radius); background:rgb(var(--container-bg-color)); }
-.overview-filter :deep([data-slot="button"]) { height:26px; min-width:48px; font-size:var(--font-auxiliary); }
-.overview-filter :deep([data-slot="button"][aria-pressed="true"]) { color:var(--secondary-foreground); background:var(--secondary); font-weight:600; }
-.overview-board { display:flex; flex-wrap:wrap; align-items:stretch; gap:var(--space-3); }
-.overview-group {
-  --line-accent:var(--info-color);
-  --group-columns:min(var(--group-count), 2);
-  display:grid; grid-template-rows:auto 1fr; gap:var(--space-3); min-width:0; container-type:inline-size;
-  flex:var(--group-columns) 1 min(100%, calc(var(--group-columns) * 256px + (var(--group-columns) - 1) * var(--space-3)));
+.overview-filter {
+  background: rgb(0 0 0 / .045);
 }
-.overview-group--welding { --line-accent:var(--warning-color); }
-.overview-group-cards { display:grid; grid-template-columns:repeat(var(--group-columns), minmax(0,1fr)); gap:var(--space-3); }
-.overview-group-heading { display:flex; align-items:center; gap:var(--space-3); min-width:0; padding-inline:var(--space-1); }
-.overview-group-heading::after { content:""; flex:1; order:1; border-block-start:var(--border-width) solid var(--theme-border-color); }
-.overview-group-heading h3 { display:flex; align-items:center; gap:var(--space-2); margin:0; font-size:var(--font-section-title); font-weight:600; }
-.overview-group-heading .app-icon { color:rgb(var(--line-accent)); }
-.overview-group-heading > span { order:2; font-size:var(--font-auxiliary); color:var(--text-color-3); }
-@container (min-width:1060px) {
-  .overview-group { --group-columns:min(var(--group-count), 3); }
+:global(.dark) .overview-filter {
+  background: rgb(255 255 255 / .06);
 }
-@container (max-width:567px) {
-  .overview-group-cards { grid-template-columns:minmax(0,1fr); }
+.overview-filter :deep([data-slot="button"]) {
+  height: 28px;
+  padding-inline: 10px;
+  font-size: 12px;
+  color: var(--muted-foreground);
 }
-@container (max-width:760px) {
-  .portal-top { grid-template-columns:minmax(0,1fr); }
+.overview-filter :deep([data-slot="button"][aria-pressed="true"]) {
+  background: var(--card);
+  color: var(--foreground);
+  font-weight: 500;
+  box-shadow: 0 1px 2px rgb(0 0 0 / .08);
 }
-@container (max-width:460px) {
-  .overview-actions { width:100%; justify-content:space-between; }
+:global(.dark) .overview-filter :deep([data-slot="button"][aria-pressed="true"]) {
+  background: rgb(255 255 255 / .11);
+  color: var(--foreground);
+  box-shadow: inset 0 1px rgb(255 255 255 / .06), 0 1px 2px rgb(0 0 0 / .35);
 }
 </style>

@@ -10,23 +10,23 @@
 
 :root {
   color-scheme: light;
-  --background: #f6f7f9;
-  --foreground: #202228;
-  --card: oklch(1 0 0);
+  --background: #f6f6f7;
+  --foreground: #18181b;
+  --card: #ffffff;
   --card-foreground: var(--foreground);
-  --popover: oklch(1 0 0);
+  --popover: #ffffff;
   --popover-foreground: var(--foreground);
   --primary: #385bd4;
   --primary-foreground: oklch(0.985 0 0);
   --secondary: #eaf0ff;
   --secondary-foreground: #2f4fb7;
-  --muted: #f5f6f8;
-  --muted-foreground: #656b76;
-  --accent: #edeff2;
+  --muted: #ededef;
+  --muted-foreground: #66666f;
+  --accent: #e8e8ec;
   --accent-foreground: var(--foreground);
   --destructive: oklch(0.577 0.245 27.325);
-  --border: #e5e7eb;
-  --input: #d7dae0;
+  --border: #e4e4e7;
+  --input: #d8d8dd;
   --ring: #6683e5;
   --chart-1: oklch(0.646 0.222 41.116);
   --chart-2: oklch(0.6 0.118 184.704);
@@ -34,54 +34,54 @@
   --chart-4: oklch(0.828 0.189 84.429);
   --chart-5: oklch(0.769 0.188 70.08);
   --radius: 0.5rem;
-  --surface-edge: color-mix(in srgb, var(--border) 75%, transparent);
-  --surface-shadow: 0 1px 2px rgb(22 28 42 / .035);
-  --surface-raised: 0 2px 4px rgb(22 28 42 / .05), 0 12px 24px -10px rgb(22 28 42 / .18);
-  --sidebar: #fafafb;
-  --sidebar-foreground: #505561;
+  --surface-edge: rgb(0 0 0 / .065);
+  --surface-shadow: 0 1px 2px rgb(0 0 0 / .025), 0 4px 16px -10px rgb(0 0 0 / .07);
+  --surface-raised: 0 2px 6px rgb(0 0 0 / .045), 0 14px 28px -14px rgb(0 0 0 / .12);
+  --sidebar: #fafafa;
+  --sidebar-foreground: #52525b;
   --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: var(--primary-foreground);
-  --sidebar-accent: #e7edfc;
-  --sidebar-accent-foreground: #284bad;
-  --sidebar-border: var(--border);
+  --sidebar-accent: #ededef;
+  --sidebar-accent-foreground: #18181b;
+  --sidebar-border: rgb(0 0 0 / .065);
   --sidebar-ring: var(--ring);
 }
 
 .dark {
   color-scheme: dark;
-  --background: #161719;
-  --surface-edge: rgb(255 255 255 / .11);
-  --surface-shadow: inset 0 1px rgb(255 255 255 / .025), 0 3px 8px -3px rgb(0 0 0 / .24);
-  --surface-raised: inset 0 1px rgb(255 255 255 / .04), 0 10px 24px -8px rgb(0 0 0 / .42);
-  --foreground: #f0f1f3;
-  --card: #202124;
+  --background: #141416;
+  --surface-edge: rgb(255 255 255 / .07);
+  --surface-shadow: inset 0 1px rgb(255 255 255 / .03), 0 2px 10px -4px rgb(0 0 0 / .35);
+  --surface-raised: inset 0 1px rgb(255 255 255 / .06), 0 12px 28px -12px rgb(0 0 0 / .52);
+  --foreground: #f3f3f5;
+  --card: #1c1c1f;
   --card-foreground: var(--foreground);
-  --popover: #27282c;
+  --popover: #222226;
   --popover-foreground: var(--foreground);
   --primary: #9bb7ff;
   --primary-foreground: #132343;
   --secondary: #273655;
   --secondary-foreground: var(--foreground);
-  --muted: #28292d;
-  --muted-foreground: #a4a8b1;
-  --accent: #303237;
+  --muted: #242428;
+  --muted-foreground: #9a9aa4;
+  --accent: #2c2c31;
   --accent-foreground: var(--foreground);
   --destructive: oklch(0.704 0.191 22.216);
-  --border: #35373c;
-  --input: #454850;
+  --border: #2c2c31;
+  --input: #3b3b42;
   --ring: #84a4ff;
   --chart-1: oklch(0.488 0.243 264.376);
   --chart-2: oklch(0.696 0.17 162.48);
   --chart-3: oklch(0.769 0.188 70.08);
   --chart-4: oklch(0.627 0.265 303.9);
   --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: #121315;
-  --sidebar-foreground: #bfc2cb;
+  --sidebar: #111113;
+  --sidebar-foreground: #b4b4bc;
   --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: var(--primary-foreground);
-  --sidebar-accent: #263452;
-  --sidebar-accent-foreground: #bfd1ff;
-  --sidebar-border: #2b2c30;
+  --sidebar-accent: rgb(255 255 255 / .08);
+  --sidebar-accent-foreground: #f3f3f5;
+  --sidebar-border: rgb(255 255 255 / .065);
   --sidebar-ring: var(--ring);
 }
 
@@ -156,8 +156,8 @@
   --table-row-height: 38px;
   --table-cell-padding: 5px 12px;
   --primary-color: 56 91 212;
-  --base-text-color: 32 34 40;
-  --layout-bg-color: 246 247 249;
+  --base-text-color: 24 24 27;
+  --layout-bg-color: 246 246 247;
   --container-bg-color: 255 255 255;
   --inverted-bg-color: 41 42 48;
   --info-color: 64 114 217;
@@ -166,6 +166,23 @@
   --success-color: 24 137 99;
   --warning-color: 172 89 14;
   --error-color: 220 38 38;
+  /* Home overview unified process colors (vivid fills, AA-contrast small text). */
+  --home-cut: #14b8a6;
+  --home-cut-2: #0d9488;
+  --home-cut-3: #5eead4;
+  --home-cut-text: #0f766e;
+  --home-cut-soft: rgb(20 184 166 / .11);
+  --home-weld: #f59e0b;
+  --home-weld-text: #9a4a06;
+  --home-weld-soft: rgb(245 158 11 / .12);
+  --home-prof: #64748b;
+  --home-prof-text: #334155;
+  --home-prof-soft: rgb(100 116 139 / .11);
+  --home-ok: #10b981;
+  --home-ok-text: #047857;
+  --home-err: #e11d48;
+  --home-err-text: #be123c;
+  --home-err-soft: rgb(225 29 72 / .09);
   --text-color-1: var(--foreground);
   --text-color-2: light-dark(#464b55,#cbced5);
   --text-color-3: var(--muted-foreground);
@@ -194,15 +211,31 @@
 }
 .dark {
   --primary-color: 155 183 255;
-  --base-text-color: 240 241 243;
-  --layout-bg-color: 22 23 25;
-  --container-bg-color: 32 33 36;
+  --base-text-color: 243 243 245;
+  --layout-bg-color: 20 20 22;
+  --container-bg-color: 28 28 31;
   --info-color: 130 171 255;
   --length-color: 83 202 187;
   --duration-color: 182 162 250;
   --success-color: 83 201 151;
   --warning-color: 245 185 98;
   --error-color: 248 113 113;
+  --home-cut: #2dd4bf;
+  --home-cut-2: #14b8a6;
+  --home-cut-3: #99f6e4;
+  --home-cut-text: #5eead4;
+  --home-cut-soft: rgb(45 212 191 / .15);
+  --home-weld: #f5b041;
+  --home-weld-text: #f7c56b;
+  --home-weld-soft: rgb(245 176 65 / .15);
+  --home-prof: #94a3b8;
+  --home-prof-text: #cbd5e1;
+  --home-prof-soft: rgb(148 163 184 / .15);
+  --home-ok: #34d399;
+  --home-ok-text: #6ee7b7;
+  --home-err: #fb7185;
+  --home-err-text: #fda4af;
+  --home-err-soft: rgb(251 113 133 / .14);
 }
 
 [data-slot="command-input-wrapper"] { height: 52px; padding-inline: 16px; }
@@ -221,7 +254,7 @@
   color: var(--muted-foreground);
 }
 .admin-shell [data-sidebar="menu-button"][data-active="true"] > svg {
-  color: var(--primary);
+  color: var(--sidebar-accent-foreground);
 }
 .admin-shell [data-sidebar="menu-button"]:not([data-active="true"]):hover {
   background: var(--accent);
