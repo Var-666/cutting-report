@@ -4,11 +4,13 @@ from decimal import Decimal
 import pytest
 
 from app.models.domain import EquipmentRecord, LeadershipPeriodRecord, LeadershipReportResult, WorkshopRecord
+from app.modules.energy.equipment import equipment_analysis_source_version
+from app.modules.reports.analysis.source_versions import analysis_table_source_version, combined_analysis_source_version
 from app.modules.reports.analysis.brief import model_context
 from app.modules.reports.analysis.brief_validation import validate_brief
-from app.modules.reports.analysis.equipment import build_context as equipment_context
-from app.modules.reports.analysis.leadership import build_context as leadership_context
-from app.modules.reports.analysis.workshop import build_context as workshop_analysis
+from app.modules.cutting.analysis.equipment import build_context as equipment_context
+from app.modules.cutting.analysis.leadership import build_context as leadership_context
+from app.modules.cutting.analysis.workshop import build_context as workshop_analysis
 
 
 def test_model_samples_do_not_truncate_required_quality_evidence() -> None:
@@ -117,3 +119,19 @@ def test_an_existing_metric_cannot_support_an_unrelated_finding(
     brief["findings"][0]["evidence_ids"] = ["F002"]
     with pytest.raises(ValueError):
         validate_brief(brief, workshop_context)
+
+
+def test_energy_analysis_version_ignores_order_but_distinguishes_missing_from_zero() -> None:
+    tasks = [{"task_id": "A", "gas_consumption": None}, {"task_id": "B", "gas_consumption": 3}]
+    months = [{"month": "2026-09", "value": 5}, {"month": "2026-10", "value": 3}]
+
+    def version(records, rows) -> str:
+        return combined_analysis_source_version(
+            equipment_analysis_source_version({"records": records}),
+            analysis_table_source_version(rows),
+        )
+
+    original = version(tasks, months)
+    assert original == version(tasks[::-1], months[::-1])
+    assert original != version([{**tasks[0], "gas_consumption": 0}, tasks[1]], months)
+    assert original != version(tasks, [months[0], {**months[1], "value": 4}])

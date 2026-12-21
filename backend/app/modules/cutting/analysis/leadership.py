@@ -4,15 +4,15 @@ from __future__ import annotations
 import statistics
 
 from app.models.domain import LeadershipReportResult, to_primitive
-from app.modules.reports.analysis.cutting_candidates import add_candidates
+from app.modules.cutting.analysis.candidates import add_candidates
 from app.modules.reports.analysis.insights import add_insight
 from app.modules.reports.closing_comparison import change_percent
 from app.modules.reports.analysis.common import (
-    _change_label,
-    _duration,
-    _fact,
-    _number,
-    _table,
+    change_label,
+    format_duration,
+    analysis_fact,
+    format_number,
+    analysis_table,
     task_comparisons,
 )
 
@@ -92,48 +92,48 @@ def build_context(report: LeadershipReportResult, monthly_records: list, task_re
         else f"当前仅 {len(daily_counts)} 天有任务记录，少于 5 天，暂无法判断哪些日期任务较多"
     )
     facts = [
-        _fact(
+        analysis_fact(
             "F001",
             f"{period_name}任务数",
             f"{current.task_count} 项",
             f"报表周期 {period_label}；{period_name}汇总任务 {current.task_count} 项",
         ),
-        _fact(
+        analysis_fact(
             "F002",
             f"{period_name}切割长度",
-            f"{_number(current.cut_length_m)} 米",
-            f"报表周期 {period_label}；{period_name}汇总切割长度 {_number(current.cut_length_m)} 米",
+            f"{format_number(current.cut_length_m)} 米",
+            f"报表周期 {period_label}；{period_name}汇总切割长度 {format_number(current.cut_length_m)} 米",
         ),
-        _fact(
+        analysis_fact(
             "F003",
             f"{period_name}切割时长",
-            _duration(current.work_time_seconds),
-            f"报表周期 {period_label}；{period_name}汇总切割时长 {_duration(current.work_time_seconds)}",
+            format_duration(current.work_time_seconds),
+            f"报表周期 {period_label}；{period_name}汇总切割时长 {format_duration(current.work_time_seconds)}",
         ),
-        _fact(
+        analysis_fact(
             "F004",
             "任务数比上一周期",
-            _change_label(month_change),
+            change_label(month_change),
             (
                 f"当前 {current.task_count} 项；{previous_label} "
-                f"{previous.task_count if previous else 0} 项；任务数比上一可比周期 {_change_label(month_change)}；"
-                f"切割长度比上一可比周期 {_change_label(length_month_change)}"
+                f"{previous.task_count if previous else 0} 项；任务数比上一可比周期 {change_label(month_change)}；"
+                f"切割长度比上一可比周期 {change_label(length_month_change)}"
                 if previous
                 else "未取得上一可比周期数据，任务数和切割长度均无法比较"
             ),
         ),
-        _fact(
+        analysis_fact(
             "F005",
             "任务数比去年同期",
-            _change_label(year_change),
+            change_label(year_change),
             (
                 f"当前 {current.task_count} 项；{year_ago_label} "
-                f"{year_ago.task_count} 项；任务数同比 {_change_label(year_change)}"
+                f"{year_ago.task_count} 项；任务数同比 {change_label(year_change)}"
                 if year_ago
                 else "未取得上年同期数据，任务数无法同比"
             ),
         ),
-        _fact(
+        analysis_fact(
             "F006",
             "工程信息缺口与日分布" if projects and projects[0]['project_name'] == '未标注工程' else "工程任务集中度与日分布",
             f"{project_value}，任务较多的日期 {anomaly_value}",
@@ -141,9 +141,9 @@ def build_context(report: LeadershipReportResult, monthly_records: list, task_re
         ),
     ]
     facts.extend([
-        _fact("F007", f"{period_name}坡口长度", f"{_number(current.groove_length_m)} 米", f"报表周期 {period_label}；坡口长度合计"),
-        _fact("F008", "上一可比周期的生产汇总",
-              f"切割长度 {_number(previous.cut_length_m)} 米；坡口长度 {_number(previous.groove_length_m)} 米；切割时长 {_duration(previous.work_time_seconds)}" if previous else "无法比较",
+        analysis_fact("F007", f"{period_name}坡口长度", f"{format_number(current.groove_length_m)} 米", f"报表周期 {period_label}；坡口长度合计"),
+        analysis_fact("F008", "上一可比周期的生产汇总",
+              f"切割长度 {format_number(previous.cut_length_m)} 米；坡口长度 {format_number(previous.groove_length_m)} 米；切割时长 {format_duration(previous.work_time_seconds)}" if previous else "无法比较",
               previous_label if previous else "未取得明确可比周期数据"),
     ])
     context = {
@@ -155,8 +155,8 @@ def build_context(report: LeadershipReportResult, monthly_records: list, task_re
         "facts": facts,
         "report_month": period_label,
         "tables": [
-            _table("区间每日明细", to_primitive(report.daily_records)),
-            _table(
+            analysis_table("区间每日明细", to_primitive(report.daily_records)),
+            analysis_table(
                 "近12个月月度汇总",
                 to_primitive(summary_rows),
             ),
@@ -177,8 +177,8 @@ def build_context(report: LeadershipReportResult, monthly_records: list, task_re
         peak, peak_date = max(lengths, key=lambda item: item[0])
         mean = sum(length for length, _ in lengths) / len(lengths)
         add_insight(context, 'C_daily', 'F048', '生产日分布',
-                    f'{len(active)} 天有任务记录，日均切割 {_number(mean)} 米。'
-                    f'{peak_date} 切割 {_number(peak)} 米，为本期最高。')
+                    f'{len(active)} 天有任务记录，日均切割 {format_number(mean)} 米。'
+                    f'{peak_date} 切割 {format_number(peak)} 米，为本期最高。')
     if projects and projects[0]['project_name'] != '未标注工程' and current.task_count and current.cut_length_m:
         top = projects[0]
         add_insight(context, 'C_project', 'F049', '工程工作量',
@@ -186,5 +186,5 @@ def build_context(report: LeadershipReportResult, monthly_records: list, task_re
                     f"占切割长度的 {top['cut_length_m'] / float(current.cut_length_m):.1%}。")
     if current.task_count and current.groove_length_m:
         add_insight(context, 'C_groove', 'F050', '坡口工作量',
-                    f'本期坡口长度 {_number(current.groove_length_m)} 米，平均每项任务 {_number(current.groove_length_m / current.task_count)} 米。')
+                    f'本期坡口长度 {format_number(current.groove_length_m)} 米，平均每项任务 {format_number(current.groove_length_m / current.task_count)} 米。')
     return context

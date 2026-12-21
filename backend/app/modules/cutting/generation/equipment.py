@@ -12,7 +12,7 @@ from app.modules.energy.periods import EnergyPeriodService
 from app.modules.cutting.analysis.inputs import task_energy_inputs
 from app.modules.cutting.service import QueryService
 from app.modules.cutting.range_reports import RangeReportService
-from app.modules.reports.analysis.service import ReportAnalysisService
+from app.modules.cutting.analysis.service import ReportAnalysisService
 from app.modules.reports.periods import period_label, previous_equal_range, previous_year_date, summary_filters
 from app.modules.reports.generation.common import (
     report_analysis_payload,

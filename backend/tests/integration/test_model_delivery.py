@@ -10,7 +10,7 @@ from app.database.llm_usage import LlmUsageRepository
 from app.modules.reports.analysis import execution as analysis_execution
 from app.modules.reports.analysis import llm as llm_service
 from app.modules.reports.analysis.llm import AnalysisOutputValidationError, LlmService
-from app.modules.reports.analysis.workshop import build_context
+from app.modules.cutting.analysis.workshop import build_context
 from tests.site import Site
 
 

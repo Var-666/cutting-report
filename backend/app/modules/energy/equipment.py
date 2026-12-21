@@ -1,11 +1,33 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import replace
 from decimal import Decimal
 from zlib import crc32
 
-from app.models.domain import EquipmentRecord
+from app.models.domain import EquipmentRecord, to_primitive
+from app.modules.reports.snapshot_repository import fingerprint
 from app.modules.reports.closing_comparison import complete_sum
+
+
+def equipment_analysis_source_version(task_report: Mapping) -> str:
+    relevant = {
+        key: task_report.get(key)
+        for key in (
+            "report_date",
+            "period_start",
+            "period_end",
+            "records",
+            "summary",
+            "units",
+            "equipment_scope",
+            "energy_notice",
+        )
+    }
+    data = to_primitive(relevant)
+    data["records"] = sorted(data["records"], key=lambda row: row["task_id"])
+    data["equipment_scope"] = sorted(data["equipment_scope"] or [])
+    return fingerprint(data)
 
 
 def sort_equipment_records(records: list[EquipmentRecord]) -> list[EquipmentRecord]:

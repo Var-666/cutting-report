@@ -15,7 +15,8 @@ from app.models.domain import AnalysisResult, EquipmentRecord, QueryBundle, Work
 from app.modules.cutting.service import QueryService
 from app.modules.energy.periods import LABELS, EnergyPeriodService
 from app.modules.cutting.statistics import task_quality_issues
-from app.modules.reports.analysis.service import ReportAnalysisService
+from app.modules.production_reports.analysis import analyze_comprehensive
+from app.modules.reports.analysis.engine import AnalysisEngine
 from app.modules.reports.closing_comparison import Window, comparison_column, complete_sum
 from app.modules.reports.periods import period_label
 from app.modules.reports.generation.common import (
@@ -98,7 +99,7 @@ def _device_sources(parameters: dict, available: Mapping[str, DeviceReportSource
 
 def prepare_report(
     job: dict, *, settings: Settings, devices: Mapping[str, DeviceReportSource],
-    analysis_service: ReportAnalysisService, ensure_active: Callable[[], None],
+    analysis_service: AnalysisEngine, ensure_active: Callable[[], None],
     update_status: Callable[[str, str], None], analyze: Callable[..., AnalysisResult],
     welding_services: Mapping[str, WeldingService] | None = None,
 ) -> PreparedReport:
@@ -272,15 +273,15 @@ def prepare_report(
             fact = (device["name"], values)
             facts.append(fact)
             own_kwargs = {**kwargs, "cache_filters": {**kwargs["cache_filters"], "device": device["id"]}}
-            own = analyze(lambda: analysis_service.analyze_comprehensive(
-                period, device["issues"], production_facts=[fact], totals=own_totals, production_version=data_version, **own_kwargs,
+            own = analyze(lambda: analyze_comprehensive(
+                analysis_service, period, device["issues"], production_facts=[fact], totals=own_totals, production_version=data_version, **own_kwargs,
             ))
             device["analysis"] = report_analysis_payload(own, data_version=data_version)
-        analysis = analyze(lambda: analysis_service.analyze_comprehensive(
-            period, issues, production_facts=facts, totals=totals, production_version=data_version, **kwargs,
+        analysis = analyze(lambda: analyze_comprehensive(
+            analysis_service, period, issues, production_facts=facts, totals=totals, production_version=data_version, **kwargs,
         ))
     else:
-        analysis = analyze(lambda: analysis_service.analyze_comprehensive(period, issues, totals=totals, **kwargs),
+        analysis = analyze(lambda: analyze_comprehensive(analysis_service, period, issues, totals=totals, **kwargs),
                            cached=lambda: analysis_service.cached_analysis("workshop", period, **kwargs))
     ensure_active()
     generated_at = datetime.now(zone)

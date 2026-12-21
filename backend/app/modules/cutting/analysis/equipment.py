@@ -3,18 +3,17 @@ from __future__ import annotations
 
 from app.models.domain import EquipmentRecord, to_primitive
 from app.modules.energy.equipment import summarize_equipment
+from app.modules.cutting.analysis.tasks import project_distribution, work_time_outliers
 from app.modules.cutting.statistics import task_period_totals
-from app.modules.reports.analysis.cutting_candidates import add_candidates
-from app.modules.reports.analysis.cutting_insights import task_insights, energy_insights
+from app.modules.cutting.analysis.candidates import add_candidates
+from app.modules.cutting.analysis.insights import task_insights, energy_insights
 from app.modules.reports.closing_comparison import change_percent
 from app.modules.reports.analysis.common import (
-    _change_label,
-    _duration,
-    _fact,
-    _number,
-    _project_distribution,
-    _table,
-    _work_time_outliers,
+    change_label,
+    format_duration,
+    analysis_fact,
+    format_number,
+    analysis_table,
     task_comparisons,
 )
 
@@ -117,9 +116,9 @@ def build_context(
     def energy_fact(total, count, unit):
         if not count:
             return "缺失"
-        return f"{_number(total)} {unit}"
-    projects = _project_distribution(records)
-    anomalies = _work_time_outliers(records)
+        return f"{format_number(total)} {unit}"
+    projects = project_distribution(records)
+    anomalies = work_time_outliers(records)
     comparison = task_comparisons(current, previous)
     previous_count = previous["task_count"] if previous else None
     task_change = comparison["task_change_percent"]
@@ -148,59 +147,59 @@ def build_context(
     if previous_count is not None:
         task_trend_evidence.append(
             f"{comparison_date or '上一可比周期'} {previous_count} 项；"
-            f"任务数环比 {_change_label(task_change)}"
+            f"任务数环比 {change_label(task_change)}"
         )
     else:
         task_trend_evidence.append("未取得上一可比周期数据，环比无法比较")
     if year_ago_count is not None:
         task_trend_evidence.append(
             f"{year_ago_date or '上年同期'} {year_ago_count} 项；"
-            f"任务数同比 {_change_label(year_change)}"
+            f"任务数同比 {change_label(year_change)}"
         )
     else:
         task_trend_evidence.append("未取得上年同期数据，同比无法比较")
     anomaly_details = (
         "、".join(
-            f"任务 {item['task_id']} 工时 {_duration(item['work_time'])}"
+            f"任务 {item['task_id']} 工时 {format_duration(item['work_time'])}"
             for item in anomalies[:5]
         )
         if anomalies
         else "0 项"
     )
     facts = [
-        _fact(
+        analysis_fact(
             "F001",
             "任务总数",
             f"{len(records)} 项",
             f"设备报表周期 {report_date}；共 {len(records)} 项任务",
         ),
-        _fact(
+        analysis_fact(
             "F002",
             "总切割时长",
-            _duration(total_work),
-            f"设备报表周期 {report_date}；任务切割时长合计 {_duration(total_work)}",
+            format_duration(total_work),
+            f"设备报表周期 {report_date}；任务切割时长合计 {format_duration(total_work)}",
         ),
-        _fact(
+        analysis_fact(
             "F003",
             "已匹配任务气耗",
             energy_fact(total_gas, gas_count, units["gas"]),
             f"{energy_source('气耗', gas_count)}；有气耗记录 {gas_count} 项，共 {len(records)} 项；已记录任务气耗合计 "
             f"{energy_fact(total_gas, gas_count, units['gas'])}；根据前后读数估算 {gas_estimates} 项",
         ),
-        _fact(
+        analysis_fact(
             "F004",
             "已匹配任务电耗",
             energy_fact(total_electricity, electric_count, units["electricity"]),
             f"{energy_source('电耗', electric_count)}；有电耗记录 {electric_count} 项，共 {len(records)} 项；已记录任务电耗合计 "
             f"{energy_fact(total_electricity, electric_count, units['electricity'])}；根据前后读数估算 {electric_estimates} 项",
         ),
-        _fact(
+        analysis_fact(
             "F005",
             "任务总数的可比周期变化",
-            f"任务总数比上一周期{_change_label(task_change)}",
+            f"任务总数比上一周期{change_label(task_change)}",
             "；".join(task_trend_evidence),
         ),
-        _fact(
+        analysis_fact(
             "F006",
             "能耗数据待核对任务",
             f"{quality_count} 项",
@@ -209,12 +208,12 @@ def build_context(
             f"仪表记录时间重叠 {overlap_count} 项，仪表记录不完整 {sampling_issue_count} 项，"
             f"任务起止时间有问题 {invalid_interval_count} 项；另含未设置仪表或未关联设备的记录",
         ),
-        _fact('F013', '切割时间较长的任务', f'{len(anomalies)} 项切割时间较长',
+        analysis_fact('F013', '切割时间较长的任务', f'{len(anomalies)} 项切割时间较长',
               f'按本期切割时间分布筛选；最多展示 5 项：{anomaly_details}'),
     ]
     has_length = current["missing_length"] < len(records)
     if has_length and (not energy_connected or not (gas_count or electric_count)):
-        facts.append(_fact("F015", "切割长度", f"{_number(total_cut)} 米", "本期有长度记录的设备任务"))
+        facts.append(analysis_fact("F015", "切割长度", f"{format_number(total_cut)} 米", "本期有长度记录的设备任务"))
     context = {
         "energy_connected": energy_connected,
         "energy_units": units,
@@ -224,8 +223,8 @@ def build_context(
         "facts": facts,
         "report_date": report_date,
         "tables": [
-            _table("任务能耗明细", _equipment_task_rows(records)),
-            _table("近12个月月度能耗汇总", energy_summary_rows or []),
+            analysis_table("任务能耗明细", _equipment_task_rows(records)),
+            analysis_table("近12个月月度能耗汇总", energy_summary_rows or []),
         ],
         "task_count": len(records),
         "energy_data_mode": energy_data_mode,

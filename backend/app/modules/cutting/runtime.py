@@ -25,7 +25,7 @@ from app.modules.alarms.reports import AlarmReportService
 from app.modules.cutting.leadership import LeadershipReportService
 from app.modules.cutting.reports import CuttingReportProvider
 from app.modules.cutting.pipeline import ReportPipeline
-from app.modules.reports.analysis.service import ReportAnalysisService
+from app.modules.cutting.analysis.service import ReportAnalysisService
 from app.modules.reports.pdf import PdfService
 from app.modules.reports.snapshot_repository import ReportSnapshotRepository, fingerprint
 from app.runtime.production_lines import ProductionLineRuntime

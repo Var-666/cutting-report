@@ -20,7 +20,7 @@ from app.modules.reports.analysis.llm import (
 )
 from app.modules.reports.analysis.prompts import PROMPT_VERSION
 from app.modules.reports.analysis.insights import add_insight
-from app.modules.reports.analysis.common import _duration
+from app.modules.reports.analysis.common import format_duration
 from app.modules.reports.repository import MetadataRepository
 from app.modules.reports.snapshot_repository import fingerprint
 
@@ -104,9 +104,9 @@ def analysis_context(report: ProfileCuttingReport, settings: Settings) -> dict:
         states = [('待机', activity.idle), ('暂停', activity.paused), ('报警', activity.alarm),
                   ('急停', activity.stopped), ('上电', activity.powered)]
         label, seconds = max(states, key=lambda item: item[1])
-        text = f'有效采集 {_duration(activity.observed_seconds)}，自动运行占 {activity.utilization:.1f}%。'
+        text = f'有效采集 {format_duration(activity.observed_seconds)}，自动运行占 {activity.utilization:.1f}%。'
         if seconds:
-            text += f'非运行状态中{label}最长，共 {_duration(seconds)}。'
+            text += f'非运行状态中{label}最长，共 {format_duration(seconds)}。'
         add_insight(context, 'C_running', 'F052', '采集时段运行构成', text)
     if report.active_count or report.exception_count or activity.unfinished_parts:
         add_insight(context, 'C_unfinished', 'F053', '期末任务',

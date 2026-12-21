@@ -20,7 +20,7 @@ from app.modules.energy.periods import EnergyPeriodService
 from app.modules.cutting.leadership import LeadershipReportService
 from app.modules.cutting.service import QueryService
 from app.modules.cutting.range_reports import RangeReportService
-from app.modules.reports.analysis.service import ReportAnalysisService
+from app.modules.cutting.analysis.service import ReportAnalysisService
 from app.modules.reports.service import ReportService
 from app.modules.cutting.statistics import StatisticsService
 from app.modules.cutting.generation.leadership import prepare_report as prepare_leadership_report

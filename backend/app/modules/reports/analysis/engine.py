@@ -1,8 +1,9 @@
+"""Shared analysis lifecycle, generation coordination, caching and publication."""
 from __future__ import annotations
 
 import hashlib
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable
 from contextlib import nullcontext
 from datetime import date, datetime
 from functools import wraps
@@ -10,47 +11,29 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from collections import Counter
-
 from app.config import Settings
 from app.modules.reports.periods import period_label
 from app.modules.reports.analysis.prompts import PROMPT_VERSION
 from app.modules.reports.analysis.generation import AnalysisGeneration
 from app.modules.reports.repository import MetadataRepository
-from app.modules.reports.snapshot_repository import fingerprint
-from app.models.domain import (
-    AnalysisResult,
-    EquipmentRecord,
-    LeadershipReportResult,
-    SummaryBaseRecord,
-    SummaryMetrics,
-    WorkshopRecord,
-    ReportFilter,
-    to_primitive,
-)
+from app.models.domain import AnalysisResult, to_primitive
 from app.modules.reports.analysis.llm import (
     AnalysisCapacityError, AnalysisInputTooLarge, AnalysisOutputValidationError,
     LlmRequestTimeout, LlmService, analysis_error_message, is_background_llm_work,
 )
 from app.modules.reports.analysis.execution import (
-    AnalysisDataVersionMismatch, AnalysisUnavailableError, analysis_observation, analysis_operation, analysis_prepared, analysis_stage,
+    AnalysisUnavailableError, analysis_observation, analysis_operation, analysis_prepared, analysis_stage,
     current_analysis_id, observe_analysis_quality,
 )
 from app.core.report_deadline import ReportOperationTimeout, ensure_time_remaining
 from app.core.request_cancellation import SqlRequestCancelled
 
 from app.modules.reports.analysis.common import (
-    _duration, _fact, _plain_language, _table, generate_data_version, normalize_analysis_context,
+    _plain_language, generate_data_version, normalize_analysis_context,
 )
 from app.modules.reports.analysis.display_contract import build_analysis_display
-from app.modules.reports.analysis.cutting_insights import comparison_insights
-from app.modules.reports.analysis.profiles import TOTALS, prepare_profile
-from app.modules.reports.analysis.leadership import build_context as build_leadership_context
-from app.modules.reports.analysis.workshop import build_context as build_workshop_context
-from app.modules.reports.analysis.equipment import build_context as build_equipment_context
+from app.modules.reports.analysis.profiles import prepare_profile
 from app.modules.reports.analysis.brief import period_scope
-from app.modules.cutting.service import QueryService
-from app.modules.reports.closing_comparison import Window
 
 
 # Persisted operations incident fingerprints include the logger name.
@@ -73,73 +56,8 @@ def _present_analysis(result: AnalysisResult) -> AnalysisResult:
     return result
 
 
-def leadership_analysis_source_version(report: LeadershipReportResult | dict) -> str:
-    data = to_primitive(report)
-    relevant = {
-        key: data.get(key)
-        for key in (
-            "report_month",
-            "period_start",
-            "period_end",
-            "daily_records",
-            "monthly_records",
-            "current_month_total",
-            "comparison_total",
-            "comparison_start",
-            "comparison_end",
-            "year_ago_total",
-            "project_distribution",
-        )
-    }
-    for field in ("daily_records", "monthly_records"):
-        relevant[field].sort(key=lambda row: row["period_start"])
-    relevant["project_distribution"].sort(key=lambda row: row["project_name"])
-    return fingerprint(relevant)
-
-
-def workshop_analysis_source_version(report_date: str, records: Sequence[WorkshopRecord | dict]) -> str:
-    rows = sorted(to_primitive(records), key=lambda row: row["task_id"])
-    return fingerprint({"report_date": report_date, "records": rows})
-
-
-def equipment_analysis_source_version(task_report: Mapping) -> str:
-    relevant = {
-        key: task_report.get(key)
-        for key in (
-            "report_date",
-            "period_start",
-            "period_end",
-            "records",
-            "summary",
-            "units",
-            "equipment_scope",
-            "energy_notice",
-        )
-    }
-    data = to_primitive(relevant)
-    data["records"] = sorted(data["records"], key=lambda row: row["task_id"])
-    data["equipment_scope"] = sorted(data["equipment_scope"] or [])
-    return fingerprint(data)
-
-
-def analysis_table_source_version(rows: list) -> str:
-    """Return a stable version for one complete analysis table."""
-    return fingerprint({"rows": sorted(to_primitive(rows), key=fingerprint)})
-
-
-def combined_analysis_source_version(primary: str, secondary: str | None = None) -> str:
-    """Join both visible report-table versions into one analysis version."""
-    return f"{primary}.{secondary or primary}"
-
-
-def _require_current_data_version(expected: str | None, actual: str) -> None:
-    if expected and expected != actual:
-        raise AnalysisDataVersionMismatch(
-            "报表数据已更新，请刷新当前报表后重新生成智能分析。"
-        )
-
-
-def _report_analysis_operation(report_type: str):
+def report_analysis_operation(report_type: str, *, allow_history: Callable[[dict], bool] | None = None):
+    """Bind an analysis entry point to the engine, including preparation and recovery."""
     def decorate(method):
         @wraps(method)
         def wrapped(self, *args, **kwargs):
@@ -153,7 +71,7 @@ def _report_analysis_operation(report_type: str):
                     return method(self, *args, **kwargs)
             except (AnalysisUnavailableError, ReportOperationTimeout):
                 cached = (self.cached_analysis(report_type, value, **kwargs)
-                          if kwargs.get('production_facts') is None else None)
+                          if allow_history is None or allow_history(kwargs) else None)
                 if cached:
                     analysis_observation(cache='historical')
                     logger.info('analysis reused after refresh failure: device=%s report_type=%s report_date=%s',
@@ -164,11 +82,10 @@ def _report_analysis_operation(report_type: str):
     return decorate
 
 
-class ReportAnalysisService:
-    def __init__(self, settings: Settings, metadata: MetadataRepository, *, query_service: QueryService | None = None) -> None:
+class AnalysisEngine:
+    def __init__(self, settings: Settings, metadata: MetadataRepository) -> None:
         self.settings = settings
         self.metadata = metadata
-        self.query_service = query_service
         self.llm = LlmService(settings, metadata.database)
         self.timezone = ZoneInfo(settings.timezone)
         self.generation = AnalysisGeneration(settings, metadata)
@@ -264,7 +181,7 @@ class ReportAnalysisService:
         analysis_observation(cache="hit")
         return self._cached_result(cached)
 
-    def _analyze(
+    def analyze_context(
         self,
         *,
         report_type: str,
@@ -276,6 +193,7 @@ class ReportAnalysisService:
         reuse_key: str | None = None,
         record_source_version: bool = True,
         ongoing_until: datetime | None = None,
+        finalize: Callable[[dict], None] | None = None,
     ) -> AnalysisResult:
         if not self.settings.llm_enabled:
             raise AnalysisUnavailableError(
@@ -292,7 +210,8 @@ class ReportAnalysisService:
             quality.append(ongoing_notice)
             context["scope"]["ongoing"] = True
         context['data_quality'] = quality
-        comparison_insights(context)
+        if finalize is not None:
+            finalize(context)
         prepare_profile(report_type, context)
         for references in context['_references'].values():
             for reference in references:
@@ -406,215 +325,3 @@ class ReportAnalysisService:
             )
             observe_quality(verified=True)
             return result
-
-    @_report_analysis_operation("leadership")
-    def analyze_leadership(
-        self,
-        report: LeadershipReportResult,
-        *,
-        monthly_records: list | None = None,
-        records: list[SummaryBaseRecord] | None = None,
-        expected_data_version: str | None = None,
-        force: bool = False,
-        publish_latest: bool = False,
-        cache_filters: dict | None = None,
-        _reuse_key: str | None = None,
-    ) -> AnalysisResult:
-        summary_rows = report.monthly_records if monthly_records is None else monthly_records
-        source_data_version = combined_analysis_source_version(
-            leadership_analysis_source_version(report),
-            analysis_table_source_version(summary_rows),
-        )
-        _require_current_data_version(expected_data_version, source_data_version)
-        if records is None and self.query_service is not None:
-            scope = period_scope('leadership', period_label(report.period_start, report.period_end)
-                                 if report.period_start and report.period_end else report.report_month.strftime('%Y-%m'))
-            records = self.query_service.fetch_summary_data(ReportFilter(report_date=date.fromisoformat(scope['period_start']),
-                period_start=date.fromisoformat(scope['period_start']), period_end=date.fromisoformat(scope['period_end'])), force=force).summary_records
-        context = build_leadership_context(report, summary_rows, records)
-        return self._analyze(
-            report_type="leadership",
-            report_date=context["report_month"],
-            context=context,
-            force=force,
-            source_data_version=source_data_version,
-            publish_latest=publish_latest,
-            record_source_version=publish_latest or not cache_filters,
-            reuse_key=_reuse_key,
-        )
-
-    @_report_analysis_operation("workshop")
-    def analyze_workshop(
-        self,
-        report_date: str,
-        records: list[WorkshopRecord],
-        *,
-        summary: SummaryMetrics | None = None,
-        comparison_records: list[WorkshopRecord] | None = None,
-        comparison_date: str | None = None,
-        year_ago_records: list[WorkshopRecord] | None = None,
-        year_ago_date: str | None = None,
-        expected_data_version: str | None = None,
-        force: bool = False,
-        publish_latest: bool = False,
-        cache_filters: dict | None = None,
-        business_window: Window | None = None,
-        _reuse_key: str | None = None,
-    ) -> AnalysisResult:
-        source_data_version = combined_analysis_source_version(
-            workshop_analysis_source_version(report_date, records)
-        )
-        _require_current_data_version(expected_data_version, source_data_version)
-        context = build_workshop_context(
-            report_date, records, summary=summary,
-            comparison_records=comparison_records,
-            comparison_date=comparison_date,
-            year_ago_records=year_ago_records,
-            year_ago_date=year_ago_date,
-        )
-        if business_window is not None:
-            start, end = business_window
-            context['scope'].update(window_start=start.isoformat(), window_end=end.isoformat())
-        return self._analyze(
-            report_type="workshop",
-            report_date=report_date,
-            context=context,
-            force=force,
-            source_data_version=source_data_version,
-            publish_latest=publish_latest,
-            reuse_key=_reuse_key,
-            record_source_version=business_window is None and not any(
-                value and (key != 'confirmation_status' or value != 'all')
-                for key, value in (cache_filters or {}).items()
-            ),
-            ongoing_until=business_window[1] if business_window is not None else None,
-        )
-
-    @_report_analysis_operation("workshop")
-    def analyze_comprehensive(
-        self, report_date: str, issues: list[dict], *, business_window: Window,
-        cache_filters: dict, production_facts: list[tuple[str, str]] | None = None,
-        production_version: str | None = None, totals: dict | None = None,
-        _reuse_key: str | None = None,
-    ) -> AnalysisResult:
-        scope = period_scope("workshop", report_date)
-        lines = [*cache_filters["comprehensive"], *cache_filters.get("welding", ())]
-        scope.update(analysis_focus="production_comprehensive" if production_facts is not None else "task_anomalies",
-                     brief_style="production_columns" if production_facts is not None else "diagnostic",
-                     window_start=business_window[0].isoformat(), window_end=business_window[1].isoformat(),
-                     comprehensive_device_ids=[line["id"] for line in lines])
-        scope.update(device_id=cache_filters.get("device", self.settings.device_id), line_name=(
-            production_facts[0][0] if cache_filters.get("device") and production_facts else "生产综合报表"))
-        counts = Counter(reason for issue in issues for reason in issue["reasons"])
-        devices = Counter(issue["device"] for issue in issues)
-        breakdown = "，".join(f"{reason} {count} 项" for reason, count in counts.items())
-        facts = [_fact("F020", "待核查任务", f"共 {len(issues)} 项" + (f"，{breakdown}" if breakdown else ""),
-                       "仅统计本次查询区间；同一任务可以命中多项规则。")]
-        if devices:
-            facts.append(_fact("F021", "涉及设备", "，".join(f"{name} {count} 项" for name, count in devices.items()),
-                               "按设备统计待核查任务。"))
-            patterns = Counter((issue["device"], tuple(issue["reasons"])) for issue in issues)
-            facts.append(_fact("F022", "各设备异常组合", "。".join(
-                f"{name} {count} 项：{'、'.join(reasons)}" for (name, reasons), count in patterns.items()),
-                "每项为一条任务，同组规则在同一任务上出现。"))
-        references = [
-            {"kind": "task", "id": f"{row['device_id']}:{row['task_id']}", "device_id": row["device_id"],
-             "task_id": row["task_id"], "label": row["device"],
-             "production_date": row["time"].date().isoformat() if row["time"] else None}
-            for row in issues
-        ]
-        candidate_id = "C_task_quality"
-        context = {
-            "scope": scope, "facts": facts, "metric_values": {"F020": len(issues)},
-            "candidates": [{
-                "id": candidate_id, "category": "data_quality", "title": "本期异常任务",
-                "required": True, "priority": 4, "evidence_ids": [fact["id"] for fact in facts],
-                "reference_count": len(references),
-                "boundary": "只解释已命中的异常规则及可核查影响。不要估计停机、延误或故障原因。",
-            }] if issues else [],
-            "tables": [_table("异常任务样本", [
-                {"task_id": ref["id"], "device": row["device"], "time": row["time"],
-                 "reasons": row["reasons"], "cut_length": row["cut_length"],
-                 "groove_length": row["groove_length"], "work_time": row["work_time"],
-                 **({"weld_length_m": row.get("weld_length"), "impact": row["impact"]}
-                    if production_facts is not None else {})}
-                for row, ref in zip(issues, references, strict=True)
-            ])],
-            "_references": {candidate_id: references} if issues else {},
-            "data_quality": ["这些是待核查的任务记录，缺少停机、延误时长和现场故障原因的数据。"],
-        }
-        for key, metric in TOTALS:
-            if not totals or totals.get(metric.id) is None:
-                continue
-            value = totals[metric.id]
-            context["metric_values"][key] = value
-            if metric.id == "work_time":
-                label = _duration(value)
-            elif metric.aggregation == "count":
-                label = f"{value} {metric.unit}"
-            else:
-                label = f"{value:,.2f} {metric.unit}"
-            facts.append(_fact(key, metric.label, label, "本期综合报表汇总"))
-        if production_facts:
-            figures = [_fact(f"F{100 + index}", name, value, "本期报表汇总")
-                       for index, (name, value) in enumerate(production_facts)]
-            facts.extend(figures)
-            context["candidates"].append({
-                "id": "C_production", "category": "production", "title": "本期生产与同期比较",
-                "required": False, "priority": 3, "evidence_ids": [fact["id"] for fact in figures],
-                "reference_count": 0, "boundary": "仅引用本次报表指标和已给出的同期比较。",
-            })
-            context["_references"]["C_production"] = []
-        return self._analyze(report_type="workshop", report_date=report_date, context=context, force=False,
-                             reuse_key=_reuse_key, record_source_version=False, ongoing_until=business_window[1],
-                             source_data_version=production_version)
-
-    @_report_analysis_operation("equipment")
-    def analyze_equipment(
-        self,
-        report_date: str,
-        records: list[EquipmentRecord],
-        *,
-        equipment_summary: dict | None = None,
-        energy_units: dict[str, str] | None = None,
-        energy_notice: str = "",
-        energy_summary_rows: list[dict] | None = None,
-        comparison_records: list[EquipmentRecord] | None = None,
-        comparison_date: str | None = None,
-        year_ago_records: list[EquipmentRecord] | None = None,
-        year_ago_date: str | None = None,
-        source_data_version: str | None = None,
-        expected_data_version: str | None = None,
-        force: bool = False,
-        publish_latest: bool = False,
-        cache_filters: dict | None = None,
-        _reuse_key: str | None = None,
-    ) -> AnalysisResult:
-        if source_data_version is not None:
-            source_data_version = combined_analysis_source_version(
-                source_data_version,
-                analysis_table_source_version(energy_summary_rows or []),
-            )
-            _require_current_data_version(expected_data_version, source_data_version)
-        context = build_equipment_context(
-            report_date, records,
-            equipment_summary=equipment_summary,
-            energy_connected=self.settings.energy_connected,
-            energy_units=energy_units,
-            energy_notice=energy_notice,
-            energy_summary_rows=energy_summary_rows,
-            comparison_records=comparison_records,
-            comparison_date=comparison_date,
-            year_ago_records=year_ago_records,
-            year_ago_date=year_ago_date,
-        )
-        return self._analyze(
-            report_type="equipment",
-            report_date=report_date,
-            context=context,
-            force=force,
-            source_data_version=source_data_version,
-            publish_latest=publish_latest,
-            record_source_version=publish_latest or not cache_filters,
-            reuse_key=_reuse_key,
-        )

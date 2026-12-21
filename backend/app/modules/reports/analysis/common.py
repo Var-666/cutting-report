@@ -3,11 +3,10 @@ from __future__ import annotations
 
 import hashlib
 import json
-import statistics
 from decimal import Decimal
 
-from app.models.domain import EquipmentRecord, WorkshopRecord, to_primitive
-from app.modules.reports.closing_comparison import complete_sum, production_changes, signed_change
+from app.models.domain import to_primitive
+from app.modules.reports.closing_comparison import production_changes, signed_change
 
 
 PLAIN_LANGUAGE_TERMS = (
@@ -28,7 +27,7 @@ def _plain_language(value: str) -> str:
     return value
 
 
-def _duration(value: Decimal | int | float | None) -> str:
+def format_duration(value: Decimal | int | float | None) -> str:
     if value is None:
         return "缺失"
     seconds = max(0, int(round(float(value))))
@@ -37,11 +36,11 @@ def _duration(value: Decimal | int | float | None) -> str:
     return f"{hours:02d}:{minutes:02d}:{seconds:02d}"
 
 
-def _number(value: Decimal | int | float | None, digits: int = 1) -> str:
+def format_number(value: Decimal | int | float | None, digits: int = 1) -> str:
     return "缺失" if value is None else f"{float(value):,.{digits}f}"
 
 
-def _change_label(value: float | None) -> str:
+def change_label(value: float | None) -> str:
     if value is None:
         return "无法比较"
     if 0 < abs(value) < 0.1:
@@ -65,10 +64,10 @@ def task_comparisons(current: dict, previous: dict | None) -> dict:
 
 def _production_value(key: str, value: Decimal | int | float) -> str:
     if key == "work_time_seconds":
-        return _duration(value)
+        return format_duration(value)
     if key == "task_count":
         return f"{value:,} 项"
-    return f"{_number(value)} 米"
+    return f"{format_number(value)} 米"
 
 
 def production_comparison(comparison: dict, *, has_previous: bool, ongoing: bool) -> str:
@@ -116,7 +115,7 @@ def production_comparison(comparison: dict, *, has_previous: bool, ongoing: bool
                 if key == "work_time_seconds":
                     direction = "延长至" if change > 0 else "缩短至"
                 if shown == prior:
-                    lines.append(f"{prefix}，比上期{_change_label(change)}。")
+                    lines.append(f"{prefix}，比上期{change_label(change)}。")
                 else:
                     lines.append(f"{label}由 {prior} {direction} {shown}（{signed_change(change)}）。")
     if previous and not previous["task_count"]:
@@ -124,11 +123,11 @@ def production_comparison(comparison: dict, *, has_previous: bool, ongoing: bool
     return "\n".join(lines)
 
 
-def _fact(identifier: str, label: str, value: str, source: str) -> dict[str, str]:
+def analysis_fact(identifier: str, label: str, value: str, source: str) -> dict[str, str]:
     return {"id": identifier, "label": label, "value": value, "source": source}
 
 
-def _table(name: str, rows: list[dict]) -> dict:
+def analysis_table(name: str, rows: list[dict]) -> dict:
     return {"name": name, "row_count": len(rows), "rows": rows}
 
 
@@ -157,43 +156,3 @@ def normalize_analysis_context(context: dict) -> tuple[dict, str]:
 def generate_data_version(context: dict) -> str:
     _, canonical = normalize_analysis_context(context)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-
-
-def _project_distribution(records: list[WorkshopRecord] | list[EquipmentRecord]) -> list[dict]:
-    buckets: dict[str, list[WorkshopRecord | EquipmentRecord]] = {}
-    for row in records:
-        name = row.project_code or row.ship_no or "未标注工程"
-        buckets.setdefault(name, []).append(row)
-    return [
-        {
-            "project_name": name,
-            "task_count": len(rows),
-            "cut_length": to_primitive(complete_sum((row.cut_length for row in rows), Decimal(0))),
-            "work_time": to_primitive(complete_sum((row.work_time for row in rows), Decimal(0))),
-        }
-        for name, rows in sorted(buckets.items(), key=lambda item: (-len(item[1]), item[0]))
-    ]
-
-
-def _work_time_outliers(
-    records: list[WorkshopRecord] | list[EquipmentRecord],
-) -> list[dict]:
-    valid = [(float(row.work_time), row) for row in records if row.work_time is not None and row.work_time > 0]
-    if len(valid) < 4:
-        return []
-    values = [seconds for seconds, _ in valid]
-    q1, _, q3 = statistics.quantiles(values, n=4, method="inclusive")
-    threshold = q3 + 1.5 * (q3 - q1)
-    if threshold <= q3:
-        threshold = q3 * 2
-    return [
-        {
-            "task_id": row.task_id,
-            "program_no": row.program_no if isinstance(row, WorkshopRecord) else None,
-            "project_name": row.project_code or row.ship_no or "未标注工程",
-            "work_time": seconds,
-            "threshold": round(threshold, 1),
-        }
-        for seconds, row in sorted(valid, key=lambda item: item[0], reverse=True)
-        if seconds > threshold
-    ]

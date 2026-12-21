@@ -14,7 +14,7 @@ from app.modules.reports.snapshots import SnapshotRefreshBusy, SnapshotRefreshFa
 from app.models.report_contracts import WorkshopAnalysisScope
 from app.modules.cutting.range_reports import filter_workshop_records
 from app.modules.energy.periods import TaskEnergyData, task_energy_snapshot
-from app.modules.reports.analysis.service import equipment_analysis_source_version
+from app.modules.energy.equipment import equipment_analysis_source_version
 from app.modules.reports.periods import comparison_inputs, comparison_periods, period_label, recent_twelve_month_start, summary_filters
 
 if TYPE_CHECKING:
@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from app.modules.cutting.service import QueryService
     from app.modules.cutting.workshop_repository import WorkshopReportRepository
     from app.modules.energy.periods import EnergyPeriodService
-    from app.modules.reports.analysis.service import ReportAnalysisService
+    from app.modules.cutting.analysis.service import ReportAnalysisService
 
 ANALYSIS_DATA_VERSION_PATTERN = r"^[0-9a-f]{64}\.[0-9a-f]{64}$"
 

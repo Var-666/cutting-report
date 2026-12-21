@@ -8,7 +8,8 @@ from decimal import Decimal
 from app.models.domain import EquipmentRecord, WorkshopRecord
 from app.modules.cutting.statistics import average
 from app.modules.reports.closing_comparison import change_percent, signed_change
-from app.modules.reports.analysis.common import _duration, _number, _project_distribution
+from app.modules.cutting.analysis.tasks import project_distribution
+from app.modules.reports.analysis.common import format_duration, format_number
 from app.modules.reports.analysis.insights import add_insight
 
 
@@ -29,7 +30,7 @@ def _ratio_line(current: dict, previous: dict | None, field: str, count: str, na
         return ''
 
     def show(x: float) -> str:
-        return _duration(x) if field == 'time' else f'{_number(x)} {unit}'
+        return format_duration(x) if field == 'time' else f'{format_number(x)} {unit}'
 
     coverage = f"（{current[count]}/{current['tasks']} 项）" if current[count] < current['tasks'] else ''
     if not previous or previous[field] is None or coverage or previous[count] != previous['tasks']:
@@ -63,7 +64,7 @@ def _project_changes(current: list[dict], previous: list[dict]) -> str:
             direction = "新增"
         elif name not in now:
             direction = "本期无记录，减少"
-        parts.append(f'{name} {direction} {_number(abs(value))} 米')
+        parts.append(f'{name} {direction} {format_number(abs(value))} 米')
     if len(changes) > len(major):
         rest = sum(v for v, k in changes if (v, k) not in major)
         parts.append(f'其余合计净变化 {rest:+,.1f} 米')
@@ -78,7 +79,7 @@ def task_insights(context: dict, rows: list[WorkshopRecord] | list[EquipmentReco
     context['task_ratios'] = (task_ratios(rows, comparison["current"]),
                               task_ratios(previous, comparison["previous"]) if previous else None)
     if previous and not comparison["current"]["missing_length"] and not comparison["previous"]["missing_length"]:
-        last_projects = _project_distribution(previous)
+        last_projects = project_distribution(previous)
         if not any(p['project_name'] == '未标注工程' for group in (current_projects, last_projects) for p in group):
             context['project_changes'] = _project_changes(current_projects, last_projects)
     total = comparison['current']['work_time_seconds']
@@ -86,12 +87,12 @@ def task_insights(context: dict, rows: list[WorkshopRecord] | list[EquipmentReco
     if complete and context['anomalies']:
         seconds = sum(row['work_time'] for row in context['anomalies'])
         add_insight(context, 'C_duration', 'F044', '长任务影响',
-                    f"较长的 {len(context['anomalies'])} 项共用时 {_duration(seconds)}，占总用时 {float(seconds) / float(total):.1%}。")
+                    f"较长的 {len(context['anomalies'])} 项共用时 {format_duration(seconds)}，占总用时 {float(seconds) / float(total):.1%}。")
     if complete and context.get('unconfirmed_count'):
         seconds = sum(r.work_time for r in rows if isinstance(r, WorkshopRecord) and not r.confirmed_by and r.work_time is not None)
         add_insight(context, 'C_confirmation', 'F045', '工时归属',
                     f"{len(rows)} 项中 {len(rows) - context['unconfirmed_count']} 项已确认，"
-                    f"{context['unconfirmed_count']} 项待确认，涉及 {_duration(seconds)}，占总用时 {float(seconds) / float(total):.1%}。")
+                    f"{context['unconfirmed_count']} 项待确认，涉及 {format_duration(seconds)}，占总用时 {float(seconds) / float(total):.1%}。")
     return context
 
 
@@ -107,7 +108,7 @@ def comparison_insights(context: dict) -> None:
             if now is not None and before is not None and now != before:
                 delta = f'（{signed_change(rate)}）' if rate is not None else ''
                 add_insight(context, 'C_groove', 'F055', '坡口长度变化',
-                            f'坡口长度由 {_number(before)} 米变为 {_number(now)} 米{delta}。')
+                            f'坡口长度由 {format_number(before)} 米变为 {format_number(now)} 米{delta}。')
     if 'task_ratios' not in context:
         return
     now, prior = context.pop('task_ratios')
@@ -142,7 +143,7 @@ def energy_insights(context: dict, records: list[EquipmentRecord]) -> None:
         total = sum(g[0] for g in groups.values())
         meters = sum(g[1] for g in groups.values())
         unit = context['energy_units'][channel]
-        text = (f'{label}与长度均有效的 {count}/{len(records)} 项共 {_number(meters)} 米，'
+        text = (f'{label}与长度均有效的 {count}/{len(records)} 项共 {format_number(meters)} 米，'
                 f'每百米{label} {total * 100 / meters:,.2f} {unit}。')
         if len(groups) > 1 and total:
             name, (amount, length) = max(groups.items(), key=lambda pair: pair[1][0] / total - pair[1][1] / meters)

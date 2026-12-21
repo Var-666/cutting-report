@@ -20,7 +20,7 @@ from app.modules.reports.charts import ChartService
 from app.modules.energy.equipment import summarize_equipment
 from app.modules.cutting.service import QueryService
 from app.modules.cutting.range_reports import RangeReportService, filter_workshop_records
-from app.modules.reports.analysis.service import ReportAnalysisService
+from app.modules.cutting.analysis.service import ReportAnalysisService
 from app.modules.reports.closing_comparison import Totals, Window, business_day_window, comparison_column
 from app.modules.reports.periods import comparison_inputs, period_label, previous_year_date
 from app.modules.reports.generation.common import (

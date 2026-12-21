@@ -17,7 +17,7 @@ from app.modules.cutting.service import QueryService
 from app.modules.reports.periods import comparison_inputs, comparison_periods, recent_twelve_month_start
 from app.modules.reports.analysis.llm import background_llm_work
 from app.modules.cutting.range_reports import RangeReportService
-from app.modules.reports.analysis.service import ReportAnalysisService
+from app.modules.cutting.analysis.service import ReportAnalysisService
 from app.workers.parallel_analysis import ParallelAnalysisTasks
 from app.workers.bounded_executor import ExecutionQueueFull
 

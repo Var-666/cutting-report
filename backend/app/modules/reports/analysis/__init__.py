@@ -1,1 +1,1 @@
-"""Report-specific model contexts; execution stays in ReportAnalysisService."""
+"""Shared report analysis execution, presentation and model contracts."""

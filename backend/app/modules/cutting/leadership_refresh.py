@@ -14,7 +14,7 @@ from app.models.domain import SummaryBaseRecord
 from app.modules.cutting.analysis.inputs import analysis_snapshots, leadership_month
 from app.modules.cutting.leadership import LeadershipReportService
 from app.modules.reports.periods import previous_month
-from app.modules.reports.analysis.service import ReportAnalysisService
+from app.modules.cutting.analysis.service import ReportAnalysisService
 from app.modules.reports.analysis.llm import background_llm_work
 from app.workers.parallel_analysis import ParallelAnalysisTasks
 from app.workers.bounded_executor import ExecutionQueueFull

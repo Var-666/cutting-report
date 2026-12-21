@@ -11,10 +11,8 @@ from app.database.sqlserver import SqlServerConfigurationError
 from app.models.domain import ReportFilter, to_primitive
 from app.models.contracts import ApiEnvelope
 from app.modules.energy.contracts import EnergyDayReport, TaskEnergyReport, EnergyMonthReport, EnergyPeriodReport, EnergyRangeReport
-from app.modules.reports.analysis.service import (
-    analysis_table_source_version,
-    equipment_analysis_source_version,
-)
+from app.modules.energy.equipment import equipment_analysis_source_version
+from app.modules.reports.analysis.source_versions import analysis_table_source_version
 from app.core.request_cancellation import SqlRequestCancelled
 from app.core.sql_capacity import SqlCapacityError
 from app.core.report_deadline import ReportOperationTimeout

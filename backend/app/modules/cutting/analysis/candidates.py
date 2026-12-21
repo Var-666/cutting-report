@@ -6,7 +6,7 @@ from collections import Counter
 from app.models.domain import EquipmentRecord, WorkshopRecord, production_day
 from app.modules.cutting.statistics import task_quality_issues
 from app.modules.reports.analysis.brief import period_scope
-from app.modules.reports.analysis.common import _change_label, _duration, _fact, _number, _table
+from app.modules.reports.analysis.common import change_label, format_duration, analysis_fact, format_number, analysis_table
 from app.modules.reports.analysis.display import analysis_reference_label
 
 
@@ -77,8 +77,8 @@ def add_candidates(context: dict, kind: str, records: list | None = None) -> dic
             production['boundary'] = '对照任务量、切割长度和时长的变化，不推断效率或能耗改善。'
             if kind == 'workshop':
                 production['evidence_ids'].append('F014')
-                context['facts'].append(_fact('F014', '任务总数的可比周期变化',
-                    f"任务总数比上一周期{_change_label(context['comparisons'].get('task_change_percent'))}",
+                context['facts'].append(analysis_fact('F014', '任务总数的可比周期变化',
+                    f"任务总数比上一周期{change_label(context['comparisons'].get('task_change_percent'))}",
                     f"当前 {len(records)} 项；比较周期 {comparison['comparison_date']}"))
         projects = context['project_distribution']
         if projects:
@@ -86,10 +86,10 @@ def add_candidates(context: dict, kind: str, records: list | None = None) -> dic
             related = [r for r in records if (r.project_code or r.ship_no or '未标注工程') == top['project_name']]
             if top['project_name'] == '未标注工程':
                 quality.append('部分任务工程信息未填写；缺失工程信息不能解释为工程集中。')
-                context['facts'].append(_fact('F010', '工程信息缺口', f"{top['task_count']} 项任务工程号未填写", quality[-1]))
+                context['facts'].append(analysis_fact('F010', '工程信息缺口', f"{top['task_count']} 项任务工程号未填写", quality[-1]))
                 add('C_project_missing', 'data_quality', '工程信息缺口', ['F010'], [task(r) for r in related], boundary=quality[-1], priority=2)
             else:
-                context['facts'].append(_fact('F010', '工程任务集中度',
+                context['facts'].append(analysis_fact('F010', '工程任务集中度',
                     f"任务最多工程 {top['task_count']} 项，占全部任务 {top['task_count'] / len(records) * 100:.1f}%",
                     '按本期完整任务集合分组；工程号为空时保留船名，具体归属保留在关联记录中。'))
                 add('C_project', 'distribution', '工程任务分布', ['F010'], [task(r) for r in related])
@@ -114,7 +114,7 @@ def add_candidates(context: dict, kind: str, records: list | None = None) -> dic
             for channel, title in [('gas', '气耗'), ('electricity', '电耗')]:
                 valid = coverage[channel]
                 rate = f"{valid / count * 100:.1f}%" if count else '暂无任务'
-                context['facts'].append(_fact('F011' if channel == 'gas' else 'F012', f'{title}记录覆盖率', rate,
+                context['facts'].append(analysis_fact('F011' if channel == 'gas' else 'F012', f'{title}记录覆盖率', rate,
                     f'有效记录 {valid} 项 / 全部 {count} 项；估算或插值 {context["energy_estimates"][channel]} 项。'))
             issues = {'overlap', 'invalid_interval', 'missing', 'gap', 'counter_reset', 'invalid_reading', 'unavailable', 'unconfigured', 'unmapped'}
             affected = [r for r in records if r.gas_consumption is None or r.electricity_consumption is None
@@ -137,18 +137,18 @@ def add_candidates(context: dict, kind: str, records: list | None = None) -> dic
     if issues:
         counts = Counter(reason for _, reasons, _ in issues for reason in reasons)
         value = f'共 {len(issues)} 项待核查任务；' + '；'.join(f'{reason} {count} 项' for reason, count in counts.items())
-        context['facts'].append(_fact('F020', '任务长度与用时待核查', value,
+        context['facts'].append(analysis_fact('F020', '任务长度与用时待核查', value,
             '按完整任务集合逐项检查；同一任务可命中多条规则，任务总数去重，分类数量不可相加。'))
         references, rows = [], []
         for row, reasons, _ in issues:
             reference = task(row)
-            reference['label'] += f" · 切割长度 {_number(row.cut_length)} 米" if row.cut_length is not None else ' · 切割长度未记录'
-            reference['label'] += f" · 用时 {_duration(row.work_time)}" if row.work_time is not None else ' · 用时未记录'
+            reference['label'] += f" · 切割长度 {format_number(row.cut_length)} 米" if row.cut_length is not None else ' · 切割长度未记录'
+            reference['label'] += f" · 用时 {format_duration(row.work_time)}" if row.work_time is not None else ' · 用时未记录'
             references.append(reference)
             rows.append(dict(task_id=row.task_id, program_no=row.program_no if isinstance(row, WorkshopRecord) else None,
                              cut_length=row.cut_length, groove_length=row.groove_length if isinstance(row, WorkshopRecord) else None,
                              work_time=row.work_time, reasons=reasons))
-        context['tables'].append(_table('长度与用时待核查任务', rows))
+        context['tables'].append(analysis_table('长度与用时待核查任务', rows))
         boundary = '必须解释全部待核查类别，正文引用{{F020}}并给出核对方向；短时或零长度是核查候选，不直接认定设备故障。坡口长度为零本身不是异常。'
         add('C_task_quality', 'data_quality', '任务长度与用时待核查', ['F020'], references,
             boundary=boundary, priority=4, required=True)

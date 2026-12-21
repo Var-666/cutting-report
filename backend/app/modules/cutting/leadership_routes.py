@@ -19,10 +19,8 @@ from app.database.sqlserver import SqlServerConfigurationError
 from app.models.domain import to_primitive
 from app.models.contracts import ApiEnvelope
 from app.models.report_contracts import LeadershipReport
-from app.modules.reports.analysis.service import (
-    analysis_table_source_version,
-    leadership_analysis_source_version,
-)
+from app.modules.reports.analysis.source_versions import analysis_table_source_version
+from app.modules.cutting.analysis.service import leadership_analysis_source_version
 from app.core.request_cancellation import SqlRequestCancelled
 from app.modules.cutting.runtime import DeviceRuntime
 from app.modules.reports.reads import statistics_page

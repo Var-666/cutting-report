@@ -11,7 +11,7 @@ from app.models.domain import AnalysisResult, LeadershipReportResult, to_primiti
 from app.modules.reports.charts import ChartService
 from app.modules.cutting.leadership import LeadershipReportService
 from app.modules.cutting.range_reports import RangeReportService
-from app.modules.reports.analysis.service import ReportAnalysisService
+from app.modules.cutting.analysis.service import ReportAnalysisService
 from app.modules.reports.periods import summary_filters
 from app.modules.reports.generation.common import (
     report_analysis_payload,
