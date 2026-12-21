@@ -105,3 +105,20 @@ test('expired sessions clear account data and redirect back through login', asyn
   assert.equal(router.currentRoute.value.query.redirect, '/admin/reports/equipment?report_date=2026-09-22')
   assert.equal(await reportCache.read('account-data', async () => 'new login'), 'new login')
 })
+
+test('empty expired 401 still notifies the session handler', async () => {
+  const expired = vi.fn()
+  restoreHandler = setSessionExpiredHandler(expired)
+  globalThis.fetch = async () => new Response(null, { status: 401, headers: { 'X-Session-Expired': '1' } })
+  await assert.rejects(getDatabaseStatus(), { status: 401 })
+  assert.equal(expired.mock.calls.length, 1)
+})
+
+test('HTML gateway errors retain retry metadata without displaying the body', async () => {
+  globalThis.fetch = async () => new Response('<html>proxy</html>', {
+    status: 503, headers: { 'Retry-After': '3', 'X-Workload-Error': 'QUEUE_FULL' },
+  })
+  await assert.rejects(getDatabaseStatus(), {
+    status: 503, code: 'QUEUE_FULL', retryAfterMs: 3000, message: '服务器返回了无法识别的响应',
+  })
+})

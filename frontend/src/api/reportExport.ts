@@ -23,7 +23,15 @@ export async function downloadReport(reportId: string, format: ExportFormat, { s
   if (!blob.size) throw new Error(`${format.toUpperCase()} 文件为空，请重试`)
   const encodedName = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1]
   const plainName = disposition.match(/filename="([^"]+)"/i)?.[1]
-  const filename = encodedName ? decodeURIComponent(encodedName) : (plainName || `${reportId}.${format}`)
+  let filename = plainName || `${reportId}.${format}`
+  if (encodedName) {
+    try {
+      filename = decodeURIComponent(encodedName)
+    } catch (error) {
+      // A malformed filename must not discard a valid download.
+      if (!(error instanceof URIError)) throw toError(error)
+    }
+  }
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url

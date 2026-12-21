@@ -77,7 +77,10 @@ test('creation retry reuses the same idempotency key and retries only the existi
     if (url.pathname === '/api/v1/reports/existing/download') {
       downloads.push(url.pathname)
       if (downloads.length === 1) return Response.json({ detail: 'Chromium 超时' }, { status: 502 })
-      return new Response('%PDF-1.7', { headers: { 'Content-Type': 'application/pdf' } })
+      return new Response('%PDF-1.7', { headers: {
+        'Content-Type': 'application/pdf',
+        'Content-Disposition': "attachment; filename=\"report.pdf\"; filename*=UTF-8''bad%ZZ",
+      } })
     }
     throw new Error(`Unexpected request ${url.pathname}`)
   })
@@ -99,6 +102,7 @@ test('creation retry reuses the same idempotency key and retries only the existi
     expect(statuses).toHaveLength(1)
     expect(downloads).toHaveLength(2)
     expect(link).toHaveBeenCalledOnce()
+    expect(link.mock.instances[0]).toHaveProperty('download', 'report.pdf')
     expect(state.error.value).toBe('')
   } finally {
     vi.useRealTimers()

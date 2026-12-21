@@ -5,8 +5,8 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { listWorkshopRangeTasks } from '@/api/cutting'
 import router, { logout } from '@/router'
 import { deviceSwitchQuery, registerDeviceSwitchGuard, registerDeviceSwitchQuery } from '@/router/deviceSwitch'
-import { deviceSelection } from '@/state/devices'
-import { completeAuthentication } from '@/state/session'
+import { deviceSelection, loadDevices } from '@/state/devices'
+import { completeAuthentication, expireSession, session } from '@/state/session'
 import { resetAppState } from '../../fixtures/appState'
 import { deferred } from '../../fixtures/requests'
 
@@ -141,4 +141,61 @@ test.each([
   if (count === 2) {
     expect(Object.fromEntries(reads[1].url.searchParams)).toMatchObject({ start_date: '2026-11-01', end_date: '2026-11-20' })
   }
+})
+
+test('退出失败保留用户、目录与当前页面，重试成功后再清理', async () => {
+  serveReports()
+  await router.push('/admin/home')
+  await flushPromises()
+  vi.mocked(fetch).mockResolvedValueOnce(new Response('gateway error', { status: 502 }))
+  await logout()
+  expect(router.currentRoute.value.name).toBe('admin-home')
+  expect(session.user).toEqual(admin)
+  expect(deviceSelection.items).toEqual(lines)
+  await logout()
+  expect(router.currentRoute.value.name).toBe('login')
+  expect(session.user).toBeNull()
+  expect(deviceSelection.ready).toBe(false)
+})
+
+test.each([true, false])('并发刷新合并为一次后续请求，完整目录要求为 %s', async (includeLines) => {
+  const pending = deferred<Response>()
+  const reads = vi.spyOn(globalThis, 'fetch').mockReturnValueOnce(pending.promise)
+    .mockResolvedValueOnce(respond({ default_device_id: 'Cutter02', items: lines.slice(1) }))
+  const initial = loadDevices()
+  const upgrade = loadDevices({ includeLines, force: !includeLines })
+  const duplicate = loadDevices({ includeLines, force: !includeLines })
+  pending.resolve(respond({ default_device_id: 'Cutter01', items: lines.slice(0, 1) }))
+  await Promise.all([initial, upgrade, duplicate])
+  expect(reads.mock.calls.map(([url]) => url)).toEqual([
+    '/api/v1/devices', includeLines ? '/api/v1/production-lines' : '/api/v1/devices',
+  ])
+  expect(deviceSelection.items).toEqual(lines.slice(1))
+  expect(deviceSelection.id).toBe('Cutter02')
+})
+
+test('过期会话不再补发已排队的完整目录请求', async () => {
+  const pending = deferred<Response>()
+  const reads = vi.spyOn(globalThis, 'fetch').mockReturnValue(pending.promise)
+  const initial = loadDevices()
+  const upgrade = loadDevices({ includeLines: true })
+  await flushPromises()
+  expireSession()
+  pending.resolve(respond({ default_device_id: 'Cutter01', items: lines }))
+  await Promise.all([initial, upgrade])
+  expect(reads.mock.calls.map(([url]) => url).filter(url => String(url).includes('production-lines'))).toEqual([])
+  expect(deviceSelection.ready).toBe(false)
+})
+
+test('退出时收到会话过期响应只提交一次退出请求', async () => {
+  serveReports()
+  await router.push('/admin/home')
+  await flushPromises()
+  const requests = vi.mocked(fetch)
+  requests.mockResolvedValueOnce(new Response(null, { status: 401, headers: { 'X-Session-Expired': '1' } }))
+  await logout()
+  expect(router.currentRoute.value.name).toBe('login')
+  expect(requests.mock.calls.filter(([url]) => url === '/api/v1/auth/logout')).toHaveLength(1)
+  expect(session.user).toBeNull()
+  expect(deviceSelection.ready).toBe(false)
 })

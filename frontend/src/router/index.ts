@@ -1,3 +1,4 @@
+import { toast } from 'vue-sonner'
 import { routeLineType } from '../utils/productionLines.ts'
 import { queryText } from '../utils/reportRouteState.ts'
 import { allowDeviceSwitch } from './deviceSwitch'
@@ -170,9 +171,10 @@ export async function logout() {
 }
 
 router.beforeEach(async (to, from) => {
-  if (logoutRequested && to.name === 'login') {
-    await endSession()
-    return true
+  if (logoutRequested && to.name === 'login' && session.user) {
+    const signedOut = await endSession()
+    if (!signedOut) toast.error('退出登录失败，请重试')
+    return signedOut
   }
   await loadSession()
 

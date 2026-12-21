@@ -104,13 +104,15 @@ export function expireSession() {
 }
 
 export async function endSession() {
-  clearSession()
   const generation = sessionGeneration
   try {
     await logoutAccount()
-  } finally {
-    if (generation === sessionGeneration) session.error = ''
+  } catch {
+    // The expiry handler may already have cleared this session and started a redirect.
+    return !session.user
   }
+  if (generation === sessionGeneration) expireSession()
+  return !session.user
 }
 
 export function roleHome(role = session.user?.role) {

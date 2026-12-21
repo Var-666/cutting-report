@@ -41,15 +41,17 @@ export async function request<T = unknown>(url: string, options: RequestOptions 
     const reportCode = response.headers.get('X-Report-Error') || response.headers.get('X-Welding-Error')
       || response.headers.get('X-Workload-Error') || response.headers.get('X-SQL-Resource-Error')
     if (options.responseType === 'blob' && response.ok) return { blob: await response.blob(), headers: response.headers }
-    let payload: ApiResponse<T>
+    let payload: ApiResponse<T> | null
     try {
       payload = await response.json()
     } catch (error) {
       if (error instanceof Error && error.name === 'AbortError') throw error
-      throw new Error('服务器返回了无法识别的响应')
+      payload = null
     }
-    if (!response.ok || payload.success === false) {
-      const message = payload.error?.message || payload.detail || '请求失败，请稍后重试'
+    if (!response.ok || !payload || payload.success === false) {
+      const message = payload
+        ? payload.error?.message || payload.detail || '请求失败，请稍后重试'
+        : '服务器返回了无法识别的响应'
       const error: ApiError = new Error(message)
       error.status = response.status
       const code = reportCode
