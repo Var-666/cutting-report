@@ -1,0 +1,144 @@
+// @vitest-environment jsdom
+
+import { flushPromises } from '@vue/test-utils'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { listWorkshopRangeTasks } from '@/api/cutting'
+import router, { logout } from '@/router'
+import { deviceSwitchQuery, registerDeviceSwitchGuard, registerDeviceSwitchQuery } from '@/router/deviceSwitch'
+import { deviceSelection } from '@/state/devices'
+import { completeAuthentication } from '@/state/session'
+import { resetAppState } from '../../fixtures/appState'
+import { deferred } from '../../fixtures/requests'
+
+const admin = { user_id: 'admin-1', role: 'admin' as const, username: 'admin', display_name: '管理员', active: true }
+const lines = [
+  { id: 'Cutter01', type: 'cutting' }, { id: 'Cutter02', type: 'cutting' },
+  { id: 'Welder01', type: 'welding' }, { id: 'Profile01', type: 'profile_cutting' },
+].map(line => ({ ...line, enabled: true, name: line.id, capabilities: ['reports'] }))
+
+function respond(data: unknown) {
+  return Response.json({ success: true, data })
+}
+
+function serveReports(options: { signedIn?: boolean; pending?: Promise<Response> } = {}) {
+  const reads: { url: URL; line: string | null; signal?: AbortSignal | null }[] = []
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = new URL(String(input), 'http://localhost')
+    switch (url.pathname) {
+      case '/api/v1/auth/status': return respond({ user: options.signedIn === false ? null : admin, setup_required: false })
+      case '/api/v1/auth/logout': return respond({ logged_out: true })
+      case '/api/v1/health': return respond({ status: 'ok' })
+      case '/api/v1/production-lines': return respond({ default_device_id: 'Cutter01', items: lines })
+      case '/api/v1/devices': return respond({ default_device_id: 'Cutter01', items: lines.slice(0, 2) })
+    }
+    if (url.pathname.endsWith('/cancel')) return respond({})
+    reads.push({ url, line: new Headers(init?.headers).get('X-Production-Line'), signal: init?.signal })
+    return options.pending ?? respond({ items: [], total: 0 })
+  })
+  return reads
+}
+
+beforeEach(() => {
+  vi.stubGlobal('scrollTo', vi.fn())
+})
+afterEach(resetAppState)
+
+test('恢复会话按重定向后的焊接产线及有效筛选预热，普通导航不再预热', async () => {
+  const reads = serveReports()
+  await router.push('/admin/welding/reports/jobs?line=Welder01&project_no=P1&device_no=0&page=9')
+  expect(router.currentRoute.value.name).toBe('welding-report')
+  await vi.waitFor(() => expect(reads).toHaveLength(1))
+  const { url, line } = reads[0]
+  expect(url.pathname).toBe('/api/v1/welding/workpieces')
+  expect(line).toBe('Welder01')
+  expect(Object.fromEntries(url.searchParams)).toMatchObject({ project_no: 'P1', device_no: '0', page: '1' })
+  await router.push('/admin/reports/leadership?line=Cutter01')
+  await flushPromises()
+  expect(reads).toHaveLength(1)
+})
+
+test('登录返回车间深链接时使用最终设备，预热和页面共享同一条区间请求', async () => {
+  const pending = deferred<Response>()
+  const reads = serveReports({ signedIn: false, pending: pending.promise })
+  const destination = '/admin/reports/workshop?line=Cutter02&start=2026-09-01&end=2026-09-03&project=A&project=B'
+  await router.push(destination)
+  expect(router.currentRoute.value.name).toBe('login')
+  await completeAuthentication(admin)
+  await flushPromises()
+  expect(reads).toHaveLength(0)
+  await router.replace(String(router.currentRoute.value.query.redirect))
+  await vi.waitFor(() => expect(reads).toHaveLength(1))
+  expect(reads[0].line).toBe('Cutter02')
+  expect(reads[0].url.pathname).toBe('/api/v1/workshop/range')
+  expect(Object.fromEntries(reads[0].url.searchParams)).toMatchObject({
+    device_id: 'Cutter02', start_date: '2026-09-01', end_date: '2026-09-03', project_name: 'A',
+  })
+  const page = listWorkshopRangeTasks({ startDate: '2026-09-01', endDate: '2026-09-03', projectName: 'A' })
+  pending.resolve(respond({ items: [], total: 0 }))
+  await expect(page).resolves.toMatchObject({ total: 0 })
+  expect(reads).toHaveLength(1)
+})
+
+test('切换被拒绝时保留原设备和请求，允许后取消旧设备的后续能耗查询', async () => {
+  const pending = deferred<Response>()
+  const reads = serveReports({ pending: pending.promise })
+  await router.push('/admin/reports/equipment?line=Cutter01')
+  await vi.waitFor(() => expect(reads).toHaveLength(2))
+  const release = registerDeviceSwitchGuard('equipment-report', async () => false)
+  await router.replace({ query: { line: 'Cutter02' } })
+  expect(deviceSelection.id).toBe('Cutter01')
+  expect(reads[0].signal?.aborted).toBe(false)
+  release()
+  await router.replace({ query: { line: 'Cutter02' } })
+  expect(deviceSelection.id).toBe('Cutter02')
+  expect(reads.every(read => read.signal?.aborted)).toBe(true)
+  pending.resolve(respond({}))
+  await flushPromises()
+  expect(reads.map(read => read.url.pathname)).toEqual(['/api/v1/energy-report/day', '/api/v1/energy-report/tasks'])
+})
+
+test('工人登录后只预热我的任务，退出清除设备和路由筛选', async () => {
+  const reads = serveReports({ signedIn: false })
+  await router.push('/login')
+  await completeAuthentication({ ...admin, user_id: 'worker-1', role: 'worker' })
+  await router.replace('/worker/tasks?start=2026-11-01&end=2026-11-01&page=2')
+  await vi.waitFor(() => expect(reads).toHaveLength(1))
+  expect(reads[0].url.pathname).toBe('/api/v1/workshop/tasks')
+  expect(Object.fromEntries(reads[0].url.searchParams)).toMatchObject({
+    device_id: 'Cutter01', report_date: '2026-11-01', page: '2', sort_mode: 'worker', warmup: 'true',
+  })
+  registerDeviceSwitchQuery('worker-tasks', () => ({ page: '2' }))
+  expect(deviceSwitchQuery('worker-tasks')).toEqual({ page: '2' })
+  expect(sessionStorage.getItem('cutting-report.device-id')).toBe('Cutter01')
+  await logout()
+  expect(deviceSwitchQuery('worker-tasks')).toBeUndefined()
+  expect(sessionStorage.getItem('cutting-report.device-id')).toBeNull()
+  expect(deviceSelection).toMatchObject({ id: '', items: [], ready: false, loading: false, error: '' })
+})
+
+test('型材报表按目标产线加载明细和月度汇总，保留页码及任务状态', async () => {
+  const reads = serveReports()
+  await router.push('/admin/profile-cutting/reports?task_status=active&page=3')
+  await vi.waitFor(() => expect(reads).toHaveLength(2))
+  expect(reads.map(read => read.url.pathname)).toEqual(['/api/v1/profile-cutting/report', '/api/v1/profile-cutting/monthly'])
+  expect(reads.every(read => read.line === 'Profile01')).toBe(true)
+  expect(Object.fromEntries(reads[0].url.searchParams)).toMatchObject({ task_status: 'active', page: '3' })
+})
+
+test.each([
+  { path: '/admin/cutting/home', count: 1 },
+  { path: '/admin/reports/leadership', count: 2 },
+])('切割概览只读当月，领导报表额外读取链接中的区间 $path', async ({ path, count }) => {
+  const reads = serveReports()
+  await router.push(path + '?start=2026-11-01&end=2026-11-20')
+  await vi.waitFor(() => expect(reads).toHaveLength(count))
+  for (const { url, line } of reads) {
+    expect(url.pathname).toBe('/api/v1/leadership-report')
+    expect(line).toBe('Cutter01')
+    expect(url.searchParams.get('device_id')).toBe('Cutter01')
+  }
+  expect(reads[0].url.searchParams.get('report_month')).toMatch(/^\d{4}-\d{2}$/)
+  if (count === 2) {
+    expect(Object.fromEntries(reads[1].url.searchParams)).toMatchObject({ start_date: '2026-11-01', end_date: '2026-11-20' })
+  }
+})

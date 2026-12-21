@@ -1,12 +1,11 @@
-import { reportAsyncError } from '../api/browserObservations.ts'
 import type { User } from '../types/auth'
 import type { SystemHealth } from '../types/system'
 import { resetDeviceSwitches } from '../router/deviceSwitch'
 import { reactive } from 'vue'
 import { getAuthStatus, logoutAccount } from '../api/auth.ts'
 import { getSystemHealth } from '../api/system.ts'
-import { stopReportPreload, generation as preloadGeneration } from './preloadLifecycle'
-import { deviceSelection, loadDevices, resetDevices } from './devices.ts'
+import { stopReportPreload } from './preloadLifecycle'
+import { resetDevices } from './devices.ts'
 
 export const session = reactive({
   ready: false,
@@ -21,13 +20,13 @@ export const session = reactive({
 let loadingPromise: Promise<typeof session> | null = null
 let sessionGeneration = 0
 
-function preloadDeviceReports(user: User | null, generation: number) {
-  if (!user) { stopReportPreload(); return }
-  // Validate the remembered device before any production report warmup starts.
-  const run = preloadGeneration
-  Promise.all([import('./reportPreload'), loadDevices({ includeLines: user.role === 'admin' })]).then(([{ startReportPreload }]) => {
-    if (generation === sessionGeneration && run === preloadGeneration && deviceSelection.ready) return startReportPreload(user)
-  }).catch(reportAsyncError)
+// Only the first successful protected navigation after authentication may warm reports.
+let preloadPending = false
+
+export function takeSessionPreload() {
+  if (!preloadPending) return null
+  preloadPending = false
+  return session.user
 }
 
 function refreshSystemInfo(generation: number) {
@@ -42,6 +41,7 @@ export async function loadSession({ force = false } = {}) {
   if (session.ready && !force) return session
   if (loadingPromise && !force) return loadingPromise
   const generation = ++sessionGeneration
+  preloadPending = false
   if (force) stopReportPreload()
   loadingPromise = (async () => {
     session.error = ''
@@ -52,7 +52,8 @@ export async function loadSession({ force = false } = {}) {
       session.workerDatabaseAuthEnabled = Boolean(status.worker_database_auth_enabled)
       session.ssoEnabled = Boolean(status.sso_enabled)
       session.user = status.user
-      preloadDeviceReports(status.user, generation)
+      preloadPending = Boolean(status.user)
+      if (!status.user) stopReportPreload()
     } catch (exception) {
       if (generation !== sessionGeneration) return session
       stopReportPreload()
@@ -81,12 +82,13 @@ export async function completeAuthentication(user: User) {
   session.setupRequired = false
   session.error = ''
   session.systemInfo = null
-  preloadDeviceReports(user, generation)
+  preloadPending = true
   refreshSystemInfo(generation)
 }
 
 function clearSession() {
   sessionGeneration += 1
+  preloadPending = false
   loadingPromise = null
   stopReportPreload()
   resetDevices()

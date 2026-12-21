@@ -1,8 +1,10 @@
 import { routeLineType } from '../utils/productionLines.ts'
 import { queryText } from '../utils/reportRouteState.ts'
 import { allowDeviceSwitch } from './deviceSwitch'
-import { createRouter, createWebHistory } from 'vue-router'
-import { endSession, loadSession, roleHome, session } from '../state/session'
+import { createRouter, createWebHistory, type RouteLocationNormalized } from 'vue-router'
+import { endSession, loadSession, roleHome, session, takeSessionPreload } from '../state/session'
+import { reportAsyncError } from '../api/browserObservations'
+import { generation as preloadGeneration } from '../state/preloadLifecycle'
 import { installSessionExpiryRedirect } from '../state/sessionExpiry.ts'
 import { cuttingRoutes } from './cuttingRoutes'
 import { weldingRoutes } from './weldingRoutes.ts'
@@ -204,9 +206,24 @@ router.beforeEach(async (to, from) => {
   return true
 })
 
+async function preloadInitialPage(to: RouteLocationNormalized) {
+  const user = takeSessionPreload()
+  if (!user) return
+  const run = preloadGeneration
+  // Admin navigation already loaded the directory to validate the target line.
+  const [{ startReportPreload }] = await Promise.all([
+    import('../state/reportPreload'),
+    user.role === 'worker' ? loadDevices() : undefined,
+  ])
+  if (run !== preloadGeneration || router.currentRoute.value !== to) return
+  if (!deviceSelection.ready || !deviceSelection.id) return
+  await startReportPreload(user, to)
+}
+
 router.afterEach((to, _from, failure) => {
   if (failure) return
   if (routeLineType(to)) changeDevice(queryText(to.query.line))
+  if (to.meta.role) preloadInitialPage(to).catch(reportAsyncError)
   document.title = to.meta.title
     ? `${to.meta.title} - 切割生产智能产报系统`
     : '切割生产智能产报系统'
