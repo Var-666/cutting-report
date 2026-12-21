@@ -1,0 +1,246 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { Card } from '@/components/ui/card'
+import { Skeleton } from '@/components/ui/skeleton'
+import type { AutomationSchedule, AutomationStatus } from '@/types/automation'
+
+const props = defineProps<{
+  schedules: AutomationSchedule[]
+  status?: AutomationStatus
+  loading?: boolean
+  highlightedId?: string
+}>()
+
+const emit = defineEmits<{
+  highlight: [id: string]
+  focus: [id: string]
+}>()
+
+const timeZone = 'Asia/Shanghai'
+const now = ref(new Date())
+let timer: ReturnType<typeof setInterval> | undefined
+
+onMounted(() => {
+  timer = setInterval(() => {
+    now.value = new Date()
+  }, 60_000)
+})
+onBeforeUnmount(() => {
+  if (timer) clearInterval(timer)
+})
+
+function dateKey(date: Date) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(date)
+}
+
+function parseMinutes(runTime: string) {
+  const [h, m] = runTime.split(':').map(Number)
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return 0
+  return Math.max(0, Math.min(1439, h * 60 + m))
+}
+
+const nowParts = computed(() => {
+  const formatted = new Intl.DateTimeFormat('en-GB', {
+    timeZone, hour: '2-digit', minute: '2-digit', hour12: false,
+  }).format(now.value)
+  const [h, m] = formatted.split(':').map(Number)
+  const minutes = (Number.isFinite(h) ? h % 24 : 0) * 60 + (Number.isFinite(m) ? m : 0)
+  return { label: formatted, pct: (minutes / 1440) * 100 }
+})
+
+const nextSchedule = computed<{ item: AutomationSchedule; time: number } | null>(() => {
+  const candidates = props.schedules
+    .filter(item => item.enabled && item.next_run_at)
+    .map(item => ({ item, time: Date.parse(item.next_run_at) }))
+    .filter(entry => Number.isFinite(entry.time))
+    .sort((a, b) => a.time - b.time)
+  return candidates.at(0) ?? null
+})
+
+function formatNextLabel(timestamp: number) {
+  const target = new Date(timestamp)
+  const todayKey = dateKey(now.value)
+  const tomorrowKey = dateKey(new Date(now.value.getTime() + 86_400_000))
+  const targetKey = dateKey(target)
+  const clock = new Intl.DateTimeFormat('en-GB', {
+    timeZone, hour: '2-digit', minute: '2-digit', hour12: false,
+  }).format(target)
+  if (targetKey === todayKey) return `今日 ${clock}`
+  if (targetKey === tomorrowKey) return `明日 ${clock}`
+  const md = new Intl.DateTimeFormat('zh-CN', {
+    timeZone, month: '2-digit', day: '2-digit',
+  }).format(target).replace(/\//g, '/')
+  return `${md} ${clock}`
+}
+
+const heroText = computed(() => {
+  if (!nextSchedule.value) return props.loading ? '—' : '暂无计划'
+  return formatNextLabel(nextSchedule.value.time)
+})
+
+const heroSub = computed(() => {
+  if (!nextSchedule.value) {
+    if (props.loading) return '正在读取调度计划…'
+    return props.schedules.length ? '当前定时任务均已暂停' : '创建任务后将自动按时间表推送'
+  }
+  return nextSchedule.value.item.name
+})
+
+const sortedLanes = computed(() => [...props.schedules]
+  .map(item => ({
+    item,
+    minutes: parseMinutes(item.run_time),
+    pct: (parseMinutes(item.run_time) / 1440) * 100,
+    isCombined: item.report_period === 'custom_time' && item.query_window?.layout === 'production',
+  }))
+  .sort((a, b) => a.minutes - b.minutes || a.item.name.localeCompare(b.item.name, 'zh-CN')))
+
+const summary = computed(() => props.status?.summary)
+</script>
+
+<template>
+  <Card class="timeline-card min-w-0 justify-between gap-5 rounded-2xl p-5 sm:p-6">
+    <div class="flex flex-wrap items-end justify-between gap-4">
+      <div class="min-w-0">
+        <div class="text-xs text-muted-foreground">下一次自动推送</div>
+        <Skeleton v-if="loading && !schedules.length" class="mt-2 h-9 w-44" />
+        <div v-else class="mt-1 flex flex-wrap items-baseline gap-2.5 tabular-nums">
+          <span class="text-[30px] font-semibold leading-none tracking-[-0.03em] text-foreground sm:text-[34px]">
+            {{ heroText }}
+          </span>
+          <span class="truncate text-sm text-muted-foreground">{{ heroSub }}</span>
+        </div>
+      </div>
+
+      <div class="flex shrink-0 items-center gap-5 text-xs tabular-nums">
+        <div>
+          <div class="text-muted-foreground">已启用</div>
+          <div class="mt-0.5 text-sm font-semibold text-foreground">
+            {{ summary ? `${summary.schedule_enabled} / ${summary.schedule_total}` : '—' }}
+          </div>
+        </div>
+        <div>
+          <div class="text-muted-foreground">SMTP 已接收</div>
+          <div class="mt-0.5 text-sm font-semibold text-foreground">
+            {{ summary ? `${summary.delivery_sent} 封` : '—' }}
+          </div>
+        </div>
+        <div>
+          <div class="text-muted-foreground">等待 / 重试</div>
+          <div class="mt-0.5 text-sm font-semibold text-foreground">
+            {{ summary ? `${summary.delivery_pending} 条` : '—' }}
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Exact-coordinate 24h swimlane timeline -->
+    <div class="swimlane-panel rounded-xl p-3 sm:p-4">
+      <div class="flex items-center pb-1.5 text-xs text-muted-foreground">
+        <div class="w-[108px] shrink-0 sm:w-[136px]">计划时间轴</div>
+        <div class="flex flex-1 justify-between font-mono">
+          <span>00:00</span>
+          <span>06:00</span>
+          <span>12:00</span>
+          <span>18:00</span>
+          <span>24:00</span>
+        </div>
+      </div>
+
+      <div v-if="loading && !sortedLanes.length" class="space-y-2 py-1">
+        <Skeleton class="h-7 w-full" />
+        <Skeleton class="h-7 w-full" />
+      </div>
+      <div v-else-if="!sortedLanes.length" class="flex h-14 items-center justify-center text-xs text-muted-foreground">
+        暂无定时任务，新建后将在此按时间坐标排布
+      </div>
+      <div v-else class="relative">
+        <div class="pointer-events-none absolute inset-y-0 left-[108px] right-1.5 sm:left-[136px]" aria-hidden="true">
+          <span class="live-needle" :style="{ left: `${nowParts.pct.toFixed(2)}%` }" :title="`当前 ${nowParts.label}`" />
+        </div>
+        <button
+          v-for="{ item, pct, isCombined } in sortedLanes"
+          :key="item.schedule_id"
+          type="button"
+          data-slot="timeline-lane"
+          class="swimlane-row flex h-8 w-full items-center rounded-lg border-0 bg-transparent px-1.5 text-left outline-none"
+          :class="{ 'is-active': highlightedId === item.schedule_id, 'is-paused': !item.enabled }"
+          :style="{ '--lane-tint': !item.enabled ? 'var(--home-prof)' : isCombined ? 'var(--home-weld)' : 'var(--home-cut)', '--lane-text': !item.enabled ? 'var(--home-prof-text)' : isCombined ? 'var(--home-weld-text)' : 'var(--home-cut-text)' }"
+          :title="`${item.name} · ${item.run_time}`"
+          @mouseenter="emit('highlight', item.schedule_id)"
+          @mouseleave="emit('highlight', '')"
+          @click="emit('focus', item.schedule_id)"
+        >
+          <span class="flex w-[102px] shrink-0 items-center gap-2 pr-2 sm:w-[130px]">
+            <i class="size-1.5 shrink-0 rounded-full" style="background: var(--lane-tint)" aria-hidden="true" />
+            <span class="truncate text-xs font-medium text-foreground">{{ item.name }}</span>
+          </span>
+          <span class="swimlane-grid relative flex h-full flex-1 items-center">
+            <span class="absolute inset-x-0 h-px bg-border/70" aria-hidden="true" />
+            <span
+              class="lane-pill absolute inline-flex h-5 -translate-x-1/2 items-center gap-1 rounded-full px-1.5 font-mono text-xs tabular-nums"
+              :style="{ left: `${pct.toFixed(2)}%` }"
+            >
+              <i class="size-1.5 rounded-full" style="background: var(--lane-tint)" aria-hidden="true" />
+              {{ item.run_time }}
+            </span>
+          </span>
+        </button>
+      </div>
+    </div>
+  </Card>
+</template>
+
+<style scoped>
+.timeline-card {
+  box-shadow: var(--surface-shadow);
+}
+.swimlane-panel {
+  background: light-dark(#f9f9fa, #171719);
+  border: 1px solid light-dark(rgb(0 0 0 / .055), rgb(255 255 255 / .06));
+  box-shadow: inset 0 1px 2px light-dark(rgb(0 0 0 / .018), rgb(0 0 0 / .24));
+}
+.swimlane-grid {
+  background-image: linear-gradient(to right, var(--surface-edge) 1px, transparent 1px);
+  background-size: 25% 100%;
+}
+.swimlane-row {
+  transition: background-color 140ms ease, opacity 160ms ease;
+}
+.swimlane-row.is-paused {
+  opacity: 0.48;
+}
+.swimlane-row:is(:hover, :focus-visible, .is-active) {
+  background: light-dark(rgb(0 0 0 / .035), rgb(255 255 255 / .05));
+}
+.lane-pill {
+  background: light-dark(#ffffff, #232327);
+  color: var(--lane-text);
+  border: 1px solid color-mix(in srgb, var(--lane-tint) 48%, var(--surface-edge));
+  box-shadow: 0 1px 3px light-dark(rgb(0 0 0 / .06), rgb(0 0 0 / .35));
+}
+.swimlane-row.is-paused .lane-pill {
+  background: transparent;
+  border-style: dashed;
+  border-color: var(--border);
+  box-shadow: none;
+}
+.live-needle {
+  position: absolute;
+  inset-block: 0;
+  width: 1.5px;
+  background: var(--foreground);
+  opacity: 0.65;
+  pointer-events: none;
+}
+.live-needle::before {
+  content: "";
+  position: absolute;
+  top: -3px;
+  left: -2.75px;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--foreground);
+}
+</style>

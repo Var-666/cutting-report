@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowUpRight, Plus, RefreshCw } from '@lucide/vue'
@@ -149,7 +150,7 @@ const maxCuttingDaily = computed(() => {
             </ul>
           </div>
 
-          <footer class="flex items-center justify-between gap-2 border-t border-border/70 pt-3 text-xs">
+          <footer class="flex items-center justify-between gap-2 border-t border-border/70 px-0 pb-0 pt-3 text-xs">
             <span class="tabular-nums text-muted-foreground">
               {{ total !== null && remaining !== null ? `已完成 ${total - remaining} / ${total}` : '管理员共享' }}
             </span>
@@ -172,14 +173,14 @@ const maxCuttingDaily = computed(() => {
     <!-- Filter Row & Production Line Cards -->
     <section class="grid min-w-0 gap-4" aria-label="产线总览">
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <div v-if="groups.length > 1" class="overview-filter inline-flex flex-wrap items-center gap-0.5 rounded-lg bg-muted p-1" role="group" aria-label="按产线类型查看">
-          <Button size="sm" variant="ghost" :aria-pressed="activeGroup === 'all'" @click="groupFilter = 'all'">
+        <ToggleGroup v-if="groups.length > 1" type="single" :model-value="activeGroup" size="sm" :spacing="0.5" class="overview-filter inline-flex flex-wrap items-center gap-0.5 rounded-lg bg-muted p-1" aria-label="按产线类型查看">
+          <ToggleGroupItem value="all" @click="groupFilter = 'all'">
             全部 <span class="ml-1 tabular-nums opacity-60">{{ rows.length }}</span>
-          </Button>
-          <Button v-for="group in groups" :key="group.id" size="sm" variant="ghost" :aria-pressed="activeGroup === group.id" @click="groupFilter = group.id">
+          </ToggleGroupItem>
+          <ToggleGroupItem v-for="group in groups" :key="group.id" :value="group.id" @click="groupFilter = group.id">
             {{ group.name }} <span class="ml-1 tabular-nums opacity-60">{{ group.count }}</span>
-          </Button>
-        </div>
+          </ToggleGroupItem>
+        </ToggleGroup>
         <span v-if="maxCuttingDaily > 0 && (activeGroup === 'all' || activeGroup === 'cutting')" class="text-xs tabular-nums text-muted-foreground">
           近 7 日 · 峰值 {{ Math.round(maxCuttingDaily).toLocaleString('zh-CN') }} 米/天
         </span>
@@ -242,10 +243,7 @@ const maxCuttingDaily = computed(() => {
   border-color: var(--surface-edge);
 }
 .overview-filter {
-  background: rgb(0 0 0 / .045);
-}
-:global(.dark) .overview-filter {
-  background: rgb(255 255 255 / .06);
+  background: light-dark(rgb(0 0 0 / .045), rgb(255 255 255 / .06));
 }
 .overview-filter :deep([data-slot="button"]) {
   height: 28px;
@@ -253,15 +251,10 @@ const maxCuttingDaily = computed(() => {
   font-size: 12px;
   color: var(--muted-foreground);
 }
-.overview-filter :deep([data-slot="button"][aria-pressed="true"]) {
-  background: var(--card);
+.overview-filter :deep([data-slot="toggle-group-item"][data-state="on"]) {
+  background: light-dark(var(--card), rgb(255 255 255 / .11));
   color: var(--foreground);
   font-weight: 500;
-  box-shadow: 0 1px 2px rgb(0 0 0 / .08);
-}
-:global(.dark) .overview-filter :deep([data-slot="button"][aria-pressed="true"]) {
-  background: rgb(255 255 255 / .11);
-  color: var(--foreground);
-  box-shadow: inset 0 1px rgb(255 255 255 / .06), 0 1px 2px rgb(0 0 0 / .35);
+  box-shadow: inset 0 1px light-dark(transparent, rgb(255 255 255 / .06)), 0 1px 2px light-dark(rgb(0 0 0 / .08), rgb(0 0 0 / .35));
 }
 </style>

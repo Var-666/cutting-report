@@ -157,7 +157,7 @@ const status = computed(() => {
         <div class="font-medium" style="color:var(--home-err-text)">生产数据读取失败</div>
         <div class="text-muted-foreground">当前无可用结果</div>
       </div>
-      <footer class="flex items-center justify-between border-t border-border/70 pt-2.5 text-xs">
+      <footer class="flex items-center justify-between border-t border-border/70 px-0 pb-0 pt-2.5 text-xs">
         <span class="text-muted-foreground">—</span>
         <Button size="xs" variant="outline" class="relative z-10" :aria-label="`重试读取：${row.line.name}`" @click="$emit('retry')">重试</Button>
       </footer>
@@ -171,7 +171,7 @@ const status = computed(() => {
         </span>
         <p class="pt-1 text-muted-foreground">连接数据源后展示本月汇总与趋势</p>
       </div>
-      <footer class="flex items-center justify-between border-t border-border/70 pt-2.5 text-xs text-muted-foreground">
+      <footer class="flex items-center justify-between border-t border-border/70 px-0 pb-0 pt-2.5 text-xs text-muted-foreground">
         <span>—</span>
         <span>进入报表 →</span>
       </footer>
@@ -182,7 +182,7 @@ const status = computed(() => {
         <div class="text-lg font-medium text-muted-foreground">暂无记录</div>
         <div class="text-xs text-muted-foreground">本月尚未产生作业数据</div>
       </div>
-      <footer class="flex items-center justify-between gap-2 border-t border-border/70 pt-2.5 text-xs tabular-nums text-muted-foreground">
+      <footer class="flex items-center justify-between gap-2 border-t border-border/70 px-0 pb-0 pt-2.5 text-xs tabular-nums text-muted-foreground">
         <span class="truncate">
           <template v-for="(metric, idx) in secondaryMetrics" :key="metric.title">
             <span v-if="idx > 0"> · </span>
@@ -231,7 +231,7 @@ const status = computed(() => {
         </div>
       </div>
 
-      <footer class="flex items-center justify-between gap-2 border-t border-border/70 pt-2.5 text-xs tabular-nums">
+      <footer class="flex items-center justify-between gap-2 border-t border-border/70 px-0 pb-0 pt-2.5 text-xs tabular-nums">
         <span class="truncate text-muted-foreground">
           <template v-for="(metric, idx) in secondaryMetrics" :key="metric.title">
             <span v-if="idx > 0"> · </span>
@@ -262,7 +262,7 @@ const status = computed(() => {
 
     <template v-else>
       <p class="text-xs text-muted-foreground" role="status">尚未读取生产数据</p>
-      <footer class="border-t border-border/70 pt-2.5 text-xs text-muted-foreground">—</footer>
+      <footer class="border-t border-border/70 px-0 pb-0 pt-2.5 text-xs text-muted-foreground">—</footer>
     </template>
   </Card>
 </template>
