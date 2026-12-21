@@ -109,10 +109,6 @@ class SqlCapacity:
         with self._lock:
             return self._limits.get(source_key or '', min(self.defaults['sqlserver'], self.global_limit))
 
-    def knows_source(self, source_key: str) -> bool:
-        with self._lock:
-            return source_key in self._limits
-
     def _resource(self, kind: str, identity: str, limit: int) -> dict:
         key = kind, identity
         return self._stats.setdefault(key, dict(resource_type=kind, resource=identity, executing=0,

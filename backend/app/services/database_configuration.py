@@ -108,12 +108,11 @@ def test_source_connection(config: DatabaseSourceConfig, *, capacity: SqlCapacit
 
     started = perf_counter()
     client = None
-    probe = not capacity.knows_source(config.id)
     try:
         if config.engine == 'sqlserver':
-            rows = SqlServerClient(config, capacity=capacity, probe=probe).fetch_all('SELECT 1 AS connected', ())
+            rows = SqlServerClient(config, capacity=capacity, probe=True).fetch_all('SELECT 1 AS connected', ())
         else:
-            client = MySqlClient(config.model_copy(update={'pool_size': 1}), capacity=capacity, probe=probe)
+            client = MySqlClient(config.model_copy(update={'pool_size': 1}), capacity=capacity, probe=True)
             with client.snapshot() as session:
                 rows = session.fetch('SELECT 1 AS connected', limit=1)
         if not rows or rows[0].get('connected') != 1:

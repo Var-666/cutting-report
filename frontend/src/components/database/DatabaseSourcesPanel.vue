@@ -200,7 +200,7 @@ async function remove(source: DatabaseSourceView) {
           <label><span>端口</span><NumberField :disabled="busy" v-model="draft.port" aria-label="端口" :min="1" :max="65535" @update:model-value="dirty = true" /></label>
           <label><span>数据库名称</span><Input :disabled="busy" v-model="draft.database" aria-label="数据库名称" required /></label>
           <label><span>只读账号</span><Input :disabled="busy" v-model="draft.username" aria-label="只读账号" required autocomplete="off" /></label>
-          <label class="source-full"><span>密码</span><ActionInput :disabled="busy" v-model="draft.password" type="password" autocomplete="new-password" :placeholder="passwordConfigured ? '已配置，留空保留原密码' : '请输入密码'" aria-label="密码" :required="draft.enabled && !passwordConfigured" /></label>
+          <label class="source-full"><span>密码</span><ActionInput :disabled="busy" v-model="draft.password" type="password" autocomplete="new-password" :placeholder="passwordConfigured ? '连接未变可留空，变更后请重填' : '请输入密码'" aria-label="密码" :required="draft.enabled && !passwordConfigured" /></label>
           <label><span>连接超时（秒）</span><NumberField :disabled="busy" v-model="draft.connect_timeout" aria-label="连接超时（秒）" :min="1" :max="60" @update:model-value="dirty = true" /></label>
           <label><span>查询超时（秒）</span><NumberField :disabled="busy" v-model="draft.query_timeout" aria-label="查询超时（秒）" :min="1" :max="300" @update:model-value="dirty = true" /></label>
           <template v-if="draft.engine === 'sqlserver'">

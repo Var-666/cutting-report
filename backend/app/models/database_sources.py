@@ -51,6 +51,18 @@ class DatabaseSourceRequest(DatabaseSourceFields):
 class DatabaseSourceConfig(DatabaseSourceFields):
     password: SecretStr = Field(default=SecretStr(''), max_length=256)
 
+    def password_for(self, fields: dict[str, object], supplied: SecretStr | None) -> SecretStr:
+        if supplied and supplied.get_secret_value():
+            return supplied
+        # Partial forms leave unedited fields out. Never carry a secret to a different endpoint.
+        identity = ('engine', 'host', 'port', 'database', 'username', 'driver', 'encrypt',
+                    'trust_server_certificate', 'legacy_tls')
+        if self.password.get_secret_value() and any(
+            key in fields and fields[key] != getattr(self, key) for key in identity
+        ):
+            raise ValueError('连接目标或认证设置变更后必须重新输入密码')
+        return self.password
+
     def sqlserver_connection(self) -> dict:
         if self.engine != 'sqlserver':
             raise ValueError('数据源不是 SQL Server')

@@ -37,14 +37,14 @@ def saved_registry(request: Request, record: ConfigurationRecord | None = None):
 
 
 def probe_source(registry: DatabaseSourceRegistry, payload: DatabaseSourceRequest):
+    fields = payload.model_dump(exclude={'password', 'enabled'})
     password = payload.password
     if not password or not password.get_secret_value():
         try:
-            password = registry.get(payload.id).password
+            password = registry.get(payload.id).password_for(fields, None)
         except SourceNotFound:
             password = None
-    config = DatabaseSourceConfig(**payload.model_dump(exclude={'password', 'enabled'}),
-                                  password=password or SecretStr(''), enabled=True)
+    config = DatabaseSourceConfig(**fields, password=password or SecretStr(''), enabled=True)
     DatabaseSourceRegistry([config], register=False)
     return config
 

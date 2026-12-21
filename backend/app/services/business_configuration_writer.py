@@ -40,14 +40,15 @@ class BusinessConfigurationWriter:
                 if payload.id in entries:
                     raise SourceConflict('数据源 ID 已存在')
                 entry = payload.model_dump(mode='json', exclude={'password'})
-                entry['password'] = ''
+                entry['password'] = payload.password.get_secret_value() if payload.password else ''
             else:
                 old = registry.get(payload.id)
                 if old.engine != payload.engine:
                     registry.require_unbound(payload.id)
-                entry = {**entries[payload.id], **payload.model_dump(mode='json', exclude={'password'}, exclude_unset=True)}
-            if payload.password and payload.password.get_secret_value():
-                entry['password'] = payload.password.get_secret_value()
+                    entry = payload.model_dump(mode='json', exclude={'password'})
+                else:
+                    entry = {**entries[payload.id], **payload.model_dump(mode='json', exclude={'password'}, exclude_unset=True)}
+                entry['password'] = old.password_for(entry, payload.password).get_secret_value()
             entries[payload.id] = entry
             return {'database_sources': list(entries.values())}
         return self.repository.mutate(change, updated_by=updated_by)
@@ -155,12 +156,11 @@ class BusinessConfigurationWriter:
                     if any((connection.host, connection.database, connection.username)):
                         raise ValueError('请先配置数据源绑定')
                     return
-                registry.get(key)
+                old = registry.get(key)
                 edits = connection.model_dump(exclude={'password', 'enabled', 'timezone'})
                 if enable:
                     edits['enabled'] = True
-                if connection.password and connection.password.get_secret_value():
-                    edits['password'] = connection.password.get_secret_value()
+                edits['password'] = old.password_for(edits, connection.password).get_secret_value()
                 for field, value in edits.items():
                     before = original[key][field]
                     if before == value:

@@ -204,3 +204,32 @@ def test_editing_mail_settings_does_not_return_or_erase_the_saved_password(
     assert "smtp_password" not in data and secret not in response.text
     config = BusinessConfigurationRepository(site.db, deployment=site.deployment)
     assert config.read().configuration.smtp_password.get_secret_value() == secret
+
+
+def test_saved_password_is_bound_to_the_connection_for_probes_and_edits(tmp_path: Path) -> None:
+    with welding_source() as source, isolated_site(tmp_path, source) as site:
+        site.account("manager", "admin")
+        base = "/api/v1/database"
+        headers = {"X-Production-Line": "welding"}
+        candidate = source.model_dump(exclude={"password"})
+        with TestClient(create_app(site.deployment)) as browser:
+            login(browser, "manager")
+            tested = browser.post(f"{base}/sources/test-connection", json=candidate)
+            assert tested.status_code == 200 and tested.json()["data"]["connected"]
+            resources = browser.get(f"{base}/resources").json()["data"]["web"]["items"]
+            assert any(item["resource"] == "probe:mysql" for item in resources)
+            for changed in ({"host": "other.invalid"}, {"database": "other"}, {"username": "other"},
+                            {"port": 1}, {"engine": "sqlserver"}, {"encrypt": not source.encrypt},
+                            {"trust_server_certificate": not source.trust_server_certificate}):
+                body = {**candidate, **changed, "password": ""}
+                assert browser.post(f"{base}/sources/test-connection", json=body).status_code == 422
+                assert browser.put(f"{base}/sources/{source.id}", json=body).status_code in (409, 422)
+            config = browser.get(f"{base}/configuration", headers=headers).json()["data"]["welding"]
+            config["host"] = "other.invalid"
+            assert browser.post(f"{base}/welding/test-connection", headers=headers, json=config).status_code == 422
+            assert browser.put(f"{base}/welding/configuration", headers=headers, json=config).status_code == 422
+            assert browser.get(f"{base}/sources/{source.id}").json()["data"]["host"] == source.host
+            updated = browser.put(f"{base}/sources/{source.id}", json={**candidate, "host": "other.invalid",
+                                                                       "password": "replacement"})
+            assert updated.status_code == 200 and "replacement" not in updated.text
+            assert updated.json()["data"]["host"] == "other.invalid"

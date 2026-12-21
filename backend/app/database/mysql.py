@@ -28,7 +28,8 @@ class MySqlUnavailable(RuntimeError):
 
 
 class MySqlSession:
-    def __init__(self, connection, timeout: int = 120, label: str = 'MySQL') -> None:
+    def __init__(self, connection, timeout: int = 120, label: str = 'MySQL', *, probe: bool = False) -> None:
+        self._probe = probe
         self.label = label
         self.connection = connection
         self.timeout = timeout
@@ -53,7 +54,7 @@ class MySqlSession:
             return rows
         except Exception as exc:
             failed = True
-            event(logger, logging.ERROR, 'MySQL 查询失败', error_code='MYSQL_QUERY_FAILED', incident=True,
+            event(logger, logging.ERROR, 'MySQL 查询失败', error_code='MYSQL_QUERY_FAILED', incident=not self._probe,
                   exc_info=True, duration_ms=(monotonic() - started) * 1000)
             raise
         finally:
@@ -163,7 +164,7 @@ class MySqlClient:
             connection = pool.get_connection()
             connection.start_transaction(isolation_level='REPEATABLE READ', consistent_snapshot=True, readonly=True)
             ready = True
-            yield self.session_type(connection, self.query_timeout, self.label)
+            yield self.session_type(connection, self.query_timeout, self.label, probe=self._probe)
         except (MySqlUnavailable, SqlRequestCancelled):
             raise
         except ValueError:

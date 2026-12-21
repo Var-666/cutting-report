@@ -118,3 +118,38 @@ def test_unknown_acceptance_requires_per_recipient_evidence_before_manual_retry(
     assert outbox.claim_delivery(LATER) is None
     assert outbox.retry_delivery(key, now=LATER)
     assert outbox.claim_delivery(LATER)["recipients"] == ["invalid@example.org"]
+
+
+@pytest.mark.parametrize("implicit", [True, False], ids=["ssl", "starttls"])
+def test_smtp_rejects_untrusted_peers_before_authentication(site: Site, monkeypatch, implicit: bool) -> None:
+    from dataclasses import replace
+    import smtplib
+    import ssl
+
+    from app.modules.automation.email import EmailDeliveryFailure, EmailService
+
+    class Relay:
+        def __init__(self, host, port, *, timeout, context=None):
+            if implicit:
+                self.starttls(context=context)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            pass
+
+        def starttls(self, *, context=None):
+            assert context.verify_mode == ssl.CERT_REQUIRED and context.check_hostname
+            raise ssl.SSLCertVerificationError("untrusted test peer")
+
+        def login(self, *_):
+            pytest.fail("authentication attempted after TLS rejection")
+
+    monkeypatch.setattr(smtplib, "SMTP_SSL" if implicit else "SMTP", Relay)
+    settings = replace(site.settings, smtp_enabled=True, smtp_host="relay.invalid", smtp_username="sender",
+                       smtp_from_email="sender@example.org", smtp_use_ssl=implicit, smtp_use_tls=not implicit)
+    with pytest.raises(EmailDeliveryFailure) as failure:
+        EmailService(settings).send(dict(recipients=RECIPIENTS, subject="日报", schedule_name="日报",
+                                         report_date=DAY), None)
+    assert isinstance(failure.value.__cause__, ssl.SSLCertVerificationError)

@@ -6,6 +6,7 @@ if TYPE_CHECKING:
     from app.runtime.configuration_operations import AutomationSnapshots
 
 import smtplib
+import ssl
 from email.message import EmailMessage
 from email.utils import formataddr, make_msgid
 from datetime import datetime
@@ -139,7 +140,6 @@ class EmailService:
                 filename=delivery["filename"],
             )
 
-        smtp_class = smtplib.SMTP_SSL if settings.smtp_use_ssl else smtplib.SMTP
         submitted = False
         refused = None
         deadline = monotonic() + settings.smtp_timeout
@@ -153,12 +153,15 @@ class EmailService:
                 raise TimeoutError("SMTP 单次发送超过总时限")
 
         try:
-            with smtp_class(
-                settings.smtp_host, settings.smtp_port, timeout=settings.smtp_timeout,
-            ) as client:
+            if settings.smtp_use_ssl:
+                relay = smtplib.SMTP_SSL(settings.smtp_host, settings.smtp_port,
+                                         timeout=settings.smtp_timeout, context=ssl.create_default_context())
+            else:
+                relay = smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=settings.smtp_timeout)
+            with relay as client:
                 prepare_socket(client, required=True)
                 if not settings.smtp_use_ssl and settings.smtp_use_tls:
-                    client.starttls()
+                    client.starttls(context=ssl.create_default_context())
                     prepare_socket(client, required=True)
                 if settings.smtp_username:
                     client.login(settings.smtp_username, settings.smtp_password)
