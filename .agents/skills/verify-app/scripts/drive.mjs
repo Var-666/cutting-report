@@ -22,12 +22,24 @@ try {
   const shot = name => page.screenshot({ path: out + '/' + name + '.png', fullPage: true, animations: 'disabled' })
   const role = (type, name) => page.getByRole(type, { name, exact: true })
   const path = r => new URL(r.url()).pathname
+  // 导航夹具未启用 PDM。逐条核对未启用响应，只匹配对应的浏览器资源错误。
+  const disabledPdm = []
   page.on('pageerror', e => errors.push('pageerror ' + e.name))
-  page.on('console', m => { if (m.type() === 'error') errors.push('console.error line ' + m.location().lineNumber) })
+  page.on('console', m => {
+    if (m.type() !== 'error') return
+    if (m.text().startsWith('Failed to load resource: the server responded with a status of 503 ')
+      && disabledPdm.some(r => r.url() === m.location().url)) return
+    errors.push('console.error line ' + m.location().lineNumber)
+  })
   page.on('requestfailed', r => errors.push(path(r) + ' ' + r.failure()?.errorText))
   page.on('response', r => {
     const entry = [r.request().method(), path(r), r.status()].join(' ')
     if (path(r).startsWith('/api/')) events.push(entry)
+    if (feature === 'navigation' && r.status() === 503
+      && /^\/api\/v1\/pdm-statistics\/(overview|options|report|project-preference)$/.test(path(r))) {
+      disabledPdm.push(r)
+      return
+    }
     if (r.status() >= 400) errors.push(entry)
   })
   async function check(endpoint, action, line, params = {}) {
@@ -116,8 +128,9 @@ try {
     await shot('before')
     events.push('navigate to settings')
     await page.getByRole('link', { name: '系统设置', exact: true }).click()
-    await expect(role('navigation', '功能菜单').getByRole('button', { name: '数据库配置', exact: true })).toHaveAttribute('aria-current', 'page')
-    await expect(page.getByText('生产数据模式', { exact: true })).toBeVisible()
+    await expect(page).toHaveURL(/\/admin\/settings\/database$/)
+    await expect(role('navigation', '功能菜单').getByRole('button', { name: '数据库', exact: true })).toHaveAttribute('aria-current', 'page')
+    await expect(role('group', '切割数据模式')).toBeVisible()
     await shot('settings')
     events.push('navigate to pdm statistics')
     await page.getByRole('button', { name: 'CSS资料统计', exact: true }).click()
@@ -128,15 +141,22 @@ try {
     events.push('switch pdm tab to 按项目')
     await pdmNav.getByRole('link', { name: '按项目', exact: true }).click()
     await expect(pdmNav.getByRole('link', { name: '按项目', exact: true })).toHaveAttribute('aria-current', 'page')
+    await expect(page.locator('#admin-main')).toContainText('PDM 数据源未启用')
     await page.waitForLoadState('networkidle')
+    expect(disabledPdm.length).toBeGreaterThan(0)
+    for (const response of disabledPdm) {
+      expect((await response.json()).detail).toMatch(/^PDM 数据源未启用(，请先配置切割文件库连接)?$/)
+    }
     await shot('pdm-project')
     events.push('switch dark mode on pdm project')
     await role('button', '切换到深色模式').click()
     await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark')
   } else if (feature === 'welding') {
-    const waiting = page.getByLabel('每日等待时长', {exact:true})
-    await expect(waiting).toContainText('1.50')
-    await expect(waiting).toContainText('12:00:00')
+    const waiting = page.getByLabel('当日稼动率与等待', {exact:true})
+    const device = waiting.getByRole('group', {name:'设备 0',exact:true})
+    await expect(device).toContainText('1.50')
+    await expect(device).toContainText('25.0%')
+    await expect(device).toHaveAttribute('title', /截至 12:00/)
     const serial = 'BROWSER-WELD-001'
     const row = page.getByRole('row').filter({has:role('cell',serial)})
     await expect(row.getByRole('cell',{name:'BROWSER-WELD',exact:true})).toBeVisible()

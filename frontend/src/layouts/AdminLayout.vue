@@ -30,8 +30,14 @@ const navigationOpen = computed(() => navigationPreference.value)
 
 const { deviceSelection, switching, loadDevices } = useDeviceSelection()
 const devicePage = computed(() => routes.section === 'line' && route.name !== 'cutting-dispatch')
-const pageReady = computed(() => !devicePage.value || (deviceSelection.ready
-  && (!route.meta.line || route.meta.line === selectedLineType(deviceSelection.items, deviceSelection.id))))
+const pageReady = computed(() => {
+  if (!devicePage.value) return true
+  if (!deviceSelection.ready) return false
+  const type = route.meta.line
+  if (!type || type === selectedLineType(deviceSelection.items, deviceSelection.id)) return true
+  // 目录中没有型材产线时，由报表页展示已有的未连接提示。
+  return type === 'profile_cutting' && !deviceSelection.items.some(line => line.type === type)
+})
 const activeKey = computed(() => routes.findMenu(route.meta.activeMenu || route.name || '')?.key || '')
 
 const isPdm = computed(() => routes.section === 'pdm')
