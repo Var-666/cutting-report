@@ -76,7 +76,7 @@ onBeforeUnmount(() => controller?.abort())
 
 <template>
   <ReportAnalysis :analysis="analysis" :loading="loading" :ready="ready" :error="error"
-    :report-version="report.data_version" :empty-message="localReading"
+    :report-version="report.data_version" :profile-report="report" :empty-message="localReading"
     :action-label="analysis ? '重新分析' : '生成分析'" @reload="load(Boolean(analysis))" @retry="load()">
     <template #fallback>
       <p v-if="!report.analysis_enabled && hasData" class="profile-reading" role="status">

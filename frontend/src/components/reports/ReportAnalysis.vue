@@ -2,7 +2,7 @@
 import { FileText, RotateCw } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import FeedbackAlert from '@/components/common/FeedbackAlert.vue'
-import type { WorkshopReportInfo, WorkshopTrend } from '@/api/generated/types.gen'
+import type { ProfileCuttingReport, WorkshopReportInfo, WorkshopTrend } from '@/api/generated/types.gen'
 import type { AnalysisResult, LeadershipPeriodRecord } from '@/types/reports'
 import type { WeldingAnalysisReport } from '@/types/welding'
 import { computed } from 'vue'
@@ -33,6 +33,7 @@ const props = withDefaults(defineProps<{
   appliedTotal?: AppliedTotal | null
   workshopTrend?: WorkshopTrend[]
   workshopReport?: WorkshopReportInfo | null
+  profileReport?: ProfileCuttingReport | null
 }>(), {
   readingLatest: false,
   error: '',
@@ -42,6 +43,7 @@ const props = withDefaults(defineProps<{
   appliedTotal: null,
   workshopTrend: () => [],
   workshopReport: null,
+  profileReport: null,
 })
 const emit = defineEmits<{ reload: []; retry: [] }>()
 
@@ -159,6 +161,7 @@ const generatedClock = computed(() => {
         :workshop-trend="workshopTrend"
         :workshop-report="workshopReport"
         :welding-report="welding"
+        :profile-report="profileReport"
         :generated-at="analysis.generated_at"
       />
       <template v-else>

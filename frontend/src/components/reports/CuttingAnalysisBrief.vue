@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, useId, watch } from 'vue'
-import type { AnalysisBrief, AnalysisDisplay, WorkshopReportInfo, WorkshopTrend } from '@/api/generated/types.gen'
+import type { AnalysisBrief, AnalysisDisplay, ProfileCuttingReport, WorkshopReportInfo, WorkshopTrend } from '@/api/generated/types.gen'
 import type { LeadershipPeriodRecord } from '@/types/reports'
 import type { WeldingAnalysisReport } from '@/types/welding'
 import { comparisonChange } from '@/utils/comparisonMetrics'
@@ -21,6 +21,7 @@ const props = withDefaults(defineProps<{
   workshopTrend?: WorkshopTrend[]
   workshopReport?: WorkshopReportInfo | null
   weldingReport?: WeldingAnalysisReport | null
+  profileReport?: ProfileCuttingReport | null
   generatedAt?: string | null
 }>(), {
   brief: null,
@@ -30,6 +31,7 @@ const props = withDefaults(defineProps<{
   workshopTrend: () => [],
   workshopReport: null,
   weldingReport: null,
+  profileReport: null,
   generatedAt: null,
 })
 
@@ -358,9 +360,78 @@ const activeWeldingPoint = computed(() => {
   return weldingTraceChart.value.pts[hoveredIndex.value] ?? null
 })
 
+const validProfileTrend = computed(() => [...(props.profileReport?.trend ?? [])]
+  .filter(row => row.activity.utilization != null && Number.isFinite(row.activity.utilization))
+  .sort((a, b) => a.period.localeCompare(b.period)))
+
+const isProfileMode = computed(() => !validDaily.value.length && !isWorkshopMode.value && !isWeldingMode.value
+  && Boolean(props.profileReport && (validProfileTrend.value.length || props.profileReport.summary.activity.utilization !== null)))
+
+const profileStats = computed(() => {
+  if (!isProfileMode.value || !props.profileReport) return null
+  const rep = props.profileReport
+  const hourly = rep.granularity === 'hour'
+  const fmtBucket = (p: string) => hourly ? p.slice(11, 16) : p.slice(5, 10)
+  const avgUtil = validProfileTrend.value.length
+    ? validProfileTrend.value.reduce((s, r) => s + (r.activity.utilization ?? 0), 0) / validProfileTrend.value.length
+    : rep.summary.activity.utilization
+  const peak = rep.trend.length
+    ? rep.trend.reduce((best, r) => (r.activity.completed_parts > best.activity.completed_parts ? r : best), rep.trend[0])
+    : null
+  return {
+    hourly,
+    fmtBucket,
+    util: rep.summary.activity.utilization,
+    cov: rep.summary.activity.coverage,
+    avgUtil,
+    peak,
+  }
+})
+
+const profileTraceChart = computed(() => {
+  const list = validProfileTrend.value
+  const stats = profileStats.value
+  if (list.length < 2 || !stats) return null
+  const W = svgWidth.value
+  const H = 92
+  const pL = 10
+  const pR = 10
+  const pT = 22
+  const pB = 18
+  const pw = W - pL - pR
+  const ph = H - pT - pB
+  const base = pT + ph
+  const vals = list.map(r => r.activity.utilization ?? 0)
+  const avg = stats.avgUtil ?? vals[0]
+  const maxV = Math.max(...vals, avg, 100)
+  const minV = Math.max(0, Math.min(...vals, avg) - 12)
+  const span = Math.max(maxV - minV, 1)
+  const pts = list.map((row, i) => ({
+    x: pL + (i / (list.length - 1)) * pw,
+    y: base - (((row.activity.utilization ?? 0) - minV) / span) * ph,
+    row,
+  }))
+  const peakIdx = list.reduce((best, r, i) => ((r.activity.utilization ?? 0) > (list[best].activity.utilization ?? 0) ? i : best), 0)
+  const peak = pts[peakIdx]
+  const avgY = base - ((avg - minV) / span) * ph
+  const lineD = smoothPath(pts)
+  const areaD = `${lineD} L${pts[pts.length - 1].x.toFixed(1)},${base} L${pts[0].x.toFixed(1)},${base} Z`
+  const half = pw / Math.max(pts.length - 1, 1) / 2
+  const hits = pts.map((p, i) => ({ i, x: Math.max(0, p.x - half), w: half * 2 }))
+  return { W, H, pL, pR, pT, base, pts, peak, avg, avgY, lineD, areaD, hits }
+})
+
+const activeProfilePoint = computed(() => {
+  if (hoveredIndex.value == null || !profileTraceChart.value) return null
+  return profileTraceChart.value.pts[hoveredIndex.value] ?? null
+})
+
 const evidenceCountText = computed(() => {
   const parts: string[] = []
-  if (isWeldingMode.value && props.weldingReport) {
+  if (isProfileMode.value && props.profileReport) {
+    parts.push(`${props.profileReport.summary.lot_count} 份原料`)
+    if (validProfileTrend.value.length) parts.push(`${validProfileTrend.value.length} 个有效时段`)
+  } else if (isWeldingMode.value && props.weldingReport) {
     parts.push(`${props.weldingReport.summary.job_count} 条作业`)
     if (validWeldingDaily.value.length) parts.push(`${validWeldingDaily.value.length} 个有效日`)
   } else if (isWorkshopMode.value && props.workshopReport) {
@@ -693,6 +764,82 @@ const footDate = computed(() => props.generatedAt?.slice(0, 10) || scope.value?.
         </div>
       </div>
 
+      <div v-else-if="profileStats && (profileTraceChart || profileStats.util != null || profileStats.cov != null)" class="cb-trace-box">
+        <template v-if="profileTraceChart">
+          <div class="cb-trace-head">
+            <span class="cb-trace-title"><i aria-hidden="true" />{{ profileStats.hourly ? '分时段' : '分日' }}采集稼动率与均值参考（%）</span>
+            <span class="cb-trace-readout">
+              <template v-if="activeProfilePoint">
+                {{ profileStats.fmtBucket(activeProfilePoint.row.period) }} · 稼动率
+                <strong>{{ (activeProfilePoint.row.activity.utilization ?? 0).toFixed(1) }}%</strong> · 完工
+                <strong>{{ activeProfilePoint.row.activity.completed_parts }}</strong> 件
+              </template>
+              <template v-else>
+                峰值 <em>{{ profileStats.fmtBucket(profileTraceChart.peak.row.period) }}</em> ·
+                <strong>{{ (profileTraceChart.peak.row.activity.utilization ?? 0).toFixed(1) }}%</strong>
+                （均值 {{ profileTraceChart.avg.toFixed(1) }}%）
+              </template>
+            </span>
+          </div>
+          <svg
+            ref="svgEl"
+            class="cb-trace-svg"
+            :viewBox="`0 0 ${profileTraceChart.W} ${profileTraceChart.H}`"
+            aria-label="型材切割采集稼动率均值与峰值参考图"
+            @mouseleave="hoveredIndex = null"
+          >
+            <defs>
+              <linearGradient :id="traceGradId" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" class="cb-area-stop-top" />
+                <stop offset="100%" class="cb-area-stop-bot" />
+              </linearGradient>
+            </defs>
+            <line :x1="profileTraceChart.pL" :y1="profileTraceChart.avgY" :x2="profileTraceChart.W - profileTraceChart.pR" :y2="profileTraceChart.avgY" class="cb-avg-line" stroke-dasharray="3 4" />
+            <path :d="profileTraceChart.areaD" :fill="`url(#${traceGradId})`" />
+            <path :d="profileTraceChart.lineD" fill="none" class="cb-trace-line" stroke-width="2" stroke-linecap="round" />
+            <text :x="profileTraceChart.pL" :y="profileTraceChart.avgY - 5" class="cb-svg-muted cb-avg-label">
+              均值 {{ profileTraceChart.avg.toFixed(1) }}%
+            </text>
+            <line v-if="activeProfilePoint" :x1="activeProfilePoint.x" :y1="profileTraceChart.pT" :x2="activeProfilePoint.x" :y2="profileTraceChart.base" class="cb-cursor-line" stroke-dasharray="2 3" />
+            <line :x1="profileTraceChart.peak.x" :y1="profileTraceChart.peak.y" :x2="profileTraceChart.peak.x" :y2="profileTraceChart.base" class="cb-peak-stem" stroke-dasharray="2 3" />
+            <circle :cx="profileTraceChart.peak.x" :cy="profileTraceChart.peak.y" r="4" class="cb-peak-dot" stroke-width="2" />
+            <text :x="profileTraceChart.peak.x" :y="profileTraceChart.peak.y - 9" text-anchor="middle" class="cb-peak-label">
+              {{ profileStats.fmtBucket(profileTraceChart.peak.row.period) }}
+            </text>
+            <text :x="profileTraceChart.pts[0].x" :y="profileTraceChart.H - 2" text-anchor="start" class="cb-svg-muted">
+              {{ profileStats.fmtBucket(profileTraceChart.pts[0].row.period) }}
+            </text>
+            <text :x="profileTraceChart.pts[profileTraceChart.pts.length - 1].x" :y="profileTraceChart.H - 2" text-anchor="end" class="cb-svg-muted">
+              {{ profileStats.fmtBucket(profileTraceChart.pts[profileTraceChart.pts.length - 1].row.period) }}
+            </text>
+            <rect v-for="hit in profileTraceChart.hits" :key="hit.i" :x="hit.x" y="0" :width="hit.w" :height="profileTraceChart.H" fill="transparent" @mouseenter="hoveredIndex = hit.i" />
+          </svg>
+        </template>
+
+        <div class="cb-metrics" aria-label="关键衍生指标">
+          <div v-if="profileStats.util != null" class="cb-tm">
+            <div class="cb-tm-lbl">采集时段稼动率</div>
+            <div class="cb-tm-val">{{ profileStats.util.toFixed(1) }}<small>%</small></div>
+            <div class="cb-tm-bar is-teal"><i :style="{ width: `${Math.min(100, profileStats.util)}%` }" /></div>
+          </div>
+          <div v-if="profileStats.cov != null" class="cb-tm">
+            <div class="cb-tm-lbl">日历覆盖率</div>
+            <div class="cb-tm-val">{{ profileStats.cov.toFixed(1) }}<small>%</small></div>
+            <div class="cb-tm-bar"><i :style="{ width: `${Math.min(100, profileStats.cov)}%` }" /></div>
+          </div>
+          <div v-if="profileStats.peak" class="cb-tm">
+            <div class="cb-tm-lbl">
+              <span>{{ profileStats.hourly ? '单时段峰值' : '单日峰值' }}</span>
+              <span>{{ profileStats.fmtBucket(profileStats.peak.period) }}</span>
+            </div>
+            <div class="cb-tm-val">{{ profileStats.peak.activity.completed_parts }}<small>件</small></div>
+            <div class="cb-tm-sub">
+              {{ profileStats.peak.lot_count }} 份原料<template v-if="profileStats.peak.cut_length_m != null"> · {{ fmtLen.format(profileStats.peak.cut_length_m) }} 米</template>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <div v-if="rows.length" class="cb-memo" aria-label="关键发现">
         <div v-for="row in rows" :key="row.label" class="cb-memo-row" :class="{ 'is-warn': row.warning }">
           <span class="cb-memo-key" :class="row.tone"><i aria-hidden="true" />{{ row.label }}</span>
@@ -798,6 +945,7 @@ const footDate = computed(() => props.generatedAt?.slice(0, 10) || scope.value?.
 .cb-tm-sub { font-size: 12px; color: var(--cb-fg-3); }
 .cb-tm-bar { height: 4px; border-radius: 99px; background: var(--cb-slot); overflow: hidden; margin-top: 3px; max-width: 140px; }
 .cb-tm-bar i { display: block; height: 100%; border-radius: 99px; background: var(--cb-amber); }
+.cb-tm-bar.is-teal i { background: var(--cb-teal); }
 
 .cb-memo { display: flex; flex-direction: column; }
 .cb-memo-row { display: grid; grid-template-columns: 152px minmax(0, 1fr); gap: 16px; padding: 11px 0; align-items: baseline; }
