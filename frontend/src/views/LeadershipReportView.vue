@@ -676,6 +676,7 @@ onBeforeUnmount(() => pausePage(true))
       :version-check-enabled="defaultMonthlyView"
       :prefetch-latest="!queryDateRange(route.query)"
       :daily-records="dailyRecords"
+      :monthly-records="monthlyRecords"
       :applied-total="total"
       @refresh-report="refreshAnalysisReport"
     />

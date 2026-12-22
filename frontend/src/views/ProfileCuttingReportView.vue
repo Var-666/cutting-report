@@ -230,7 +230,7 @@ function handleRowKeydown(event: KeyboardEvent, row: ProfileTask) {
           :disabled="loading"
           @apply="applyPeriod"
         />
-        <button type="button" class="pc-btn-primary" :disabled="loading" @click="submit">
+        <button type="button" data-slot="pc-submit" class="pc-btn-primary" :disabled="loading" @click="submit">
           {{ loading ? '更新中…' : '更新报表' }}
         </button>
       </div>
@@ -306,33 +306,32 @@ function handleRowKeydown(event: KeyboardEvent, row: ProfileTask) {
 
         <!-- ③ 单卡双 Tab 数据控制台（套料生产明细 8 列无截断 + 近 12 个月统计） -->
         <section class="pc-card">
-          <div class="pc-console-hd">
-            <div class="pc-tabs" role="tablist">
+          <div class="rs-tab-bar">
+            <div class="rs-tabs" role="tablist" aria-label="报表明细与月度统计">
               <button
                 type="button"
                 role="tab"
+                data-slot="pc-tab"
                 :aria-selected="dataTab === 'tasks'"
-                class="pc-tab"
-                :class="{ active: dataTab === 'tasks' }"
                 @click="dataTab = 'tasks'"
               >
-                套料生产明细 <span class="pc-tab-cnt">{{ report.task_total }}</span>
+                套料生产明细 <span class="rs-tab-count">{{ report.task_total }}</span>
               </button>
               <button
                 type="button"
                 role="tab"
+                data-slot="pc-tab"
                 :aria-selected="dataTab === 'monthly'"
-                class="pc-tab"
-                :class="{ active: dataTab === 'monthly' }"
                 @click="dataTab = 'monthly'"
               >
-                近 12 个月生产统计 <span v-if="monthlyCount" class="pc-tab-cnt">{{ monthlyCount }}</span>
+                近 12 个月生产统计 <span v-if="monthlyCount" class="rs-tab-count">{{ monthlyCount }}</span>
               </button>
             </div>
 
             <div v-if="dataTab === 'tasks'" class="pc-filter-pills" role="group" aria-label="任务状态">
               <button
                 type="button"
+                data-slot="pc-filter"
                 class="pc-fpill"
                 :class="{ active: !report.task_status }"
                 :disabled="loading"
@@ -344,6 +343,7 @@ function handleRowKeydown(event: KeyboardEvent, row: ProfileTask) {
                 v-for="(label, key) in statusLabels"
                 :key="key"
                 type="button"
+                data-slot="pc-filter"
                 class="pc-fpill"
                 :class="{ active: report.task_status === key }"
                 :disabled="loading"
@@ -619,46 +619,6 @@ function handleRowKeydown(event: KeyboardEvent, row: ProfileTask) {
 .pc-charts-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 
 /* ③ 单卡双 Tab 控制台 */
-.pc-console-hd {
-  padding: 0 18px;
-  min-height: 48px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  border-bottom: 1px solid var(--pp-border);
-}
-.pc-tabs { display: flex; align-items: stretch; gap: 20px; height: 48px; }
-.pc-tab {
-  appearance: none;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: transparent;
-  padding: 0 2px;
-  font: inherit;
-  font-size: 13.5px;
-  font-weight: 550;
-  color: var(--pp-fg-3);
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-}
-.pc-tab:hover { color: var(--pp-fg); }
-.pc-tab.active { color: var(--pp-fg); font-weight: 650; border-bottom-color: var(--pp-fg); }
-.pc-tab-cnt {
-  font-size: 11.5px;
-  font-weight: 550;
-  color: var(--pp-fg-3);
-  background: var(--pp-tfoot);
-  border: 1px solid var(--pp-border);
-  padding: 0 6px;
-  border-radius: 99px;
-  height: 18px;
-  display: inline-flex;
-  align-items: center;
-}
 .pc-filter-pills { display: inline-flex; align-items: center; gap: 4px; }
 .pc-fpill {
   appearance: none;

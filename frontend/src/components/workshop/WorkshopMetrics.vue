@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import MetricSparkline from '@/components/common/MetricSparkline.vue'
+import WorkshopSparkline from './WorkshopSparkline.vue'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import type { WorkshopResult } from '../../types/reports'
 
 const props = defineProps<{ result: WorkshopResult; loading: boolean }>()
@@ -9,17 +10,6 @@ const rateFormat = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 1, ma
 function formatRate(value: number | null | undefined) {
   return value == null ? '--' : rateFormat.format(value)
 }
-
-const series = computed(() => {
-  const rows = props.result.trend || []
-  return {
-    tasks: rows.map(row => row.task_count),
-    pending: rows.map(row => row.pending_count),
-    confirmed: rows.map(row => row.confirmed_count),
-    projects: rows.map(row => row.project_count),
-    confirmationRate: rows.map(row => row.confirmation_rate),
-  }
-})
 
 const rateValue = computed(() => props.result.report?.confirmation_rate ?? null)
 const doneWidth = computed(() => {
@@ -43,7 +33,7 @@ const isFullDone = computed(() => doneWidth.value >= 99.9 || !props.result.repor
         <div class="wm-cell-head">
           <i class="wm-sw slate" aria-hidden="true" />
           <span>全部任务</span>
-          <MetricSparkline class="wm-spark" variant="bar" :values="series.tasks" label="每日任务数量趋势" />
+          <WorkshopSparkline class="wm-spark" :rows="result.trend" metric="task_count" unit="项" label="每日任务数量趋势" />
         </div>
         <div class="wm-cell-val">
           <strong>{{ result.report?.item_count ?? '--' }}</strong>
@@ -55,7 +45,7 @@ const isFullDone = computed(() => doneWidth.value >= 99.9 || !props.result.repor
         <div class="wm-cell-head">
           <i class="wm-sw amber" aria-hidden="true" />
           <span>待确认</span>
-          <MetricSparkline class="wm-spark is-amber" variant="bar" :values="series.pending" label="每日待确认任务趋势" />
+          <WorkshopSparkline class="wm-spark is-amber" :rows="result.trend" metric="pending_count" unit="项" label="每日待确认任务趋势" />
         </div>
         <div class="wm-cell-val is-amber">
           <strong>{{ result.report?.pending_count ?? '--' }}</strong>
@@ -67,7 +57,7 @@ const isFullDone = computed(() => doneWidth.value >= 99.9 || !props.result.repor
         <div class="wm-cell-head">
           <i class="wm-sw teal" aria-hidden="true" />
           <span>已确认</span>
-          <MetricSparkline class="wm-spark is-teal" variant="bar" :values="series.confirmed" label="每日已确认任务趋势" />
+          <WorkshopSparkline class="wm-spark is-teal" :rows="result.trend" metric="confirmed_count" unit="项" label="每日已确认任务趋势" />
         </div>
         <div class="wm-cell-val is-teal">
           <strong>{{ result.report?.confirmed_count ?? '--' }}</strong>
@@ -79,7 +69,7 @@ const isFullDone = computed(() => doneWidth.value >= 99.9 || !props.result.repor
         <div class="wm-cell-head">
           <i class="wm-sw sky" aria-hidden="true" />
           <span>涉及工程</span>
-          <MetricSparkline class="wm-spark is-sky" variant="bar" :values="series.projects" label="每日涉及工程趋势" />
+          <WorkshopSparkline class="wm-spark is-sky" :rows="result.trend" metric="project_count" unit="个" label="每日涉及工程趋势" />
         </div>
         <div class="wm-cell-val">
           <strong>{{ result.report?.project_count ?? '--' }}</strong>
@@ -107,14 +97,21 @@ const isFullDone = computed(() => doneWidth.value >= 99.9 || !props.result.repor
             <template v-else>暂无任务记录</template>
           </p>
         </div>
-        <MetricSparkline class="wm-spark is-teal is-lg" variant="bar" :values="series.confirmationRate" label="每日任务确认率趋势" />
+        <WorkshopSparkline class="wm-spark is-teal is-lg" :rows="result.trend" metric="confirmation_rate" unit="%" label="每日任务确认率趋势" />
       </div>
 
       <div class="wm-track-wrap">
-        <div class="wm-track" :class="{ 'is-full': isFullDone }">
-          <div class="wm-seg-done" :style="{ width: `${doneWidth}%` }" />
-          <div v-if="pendingWidth > 0" class="wm-seg-pend" :style="{ width: `${pendingWidth}%` }" />
-        </div>
+        <TooltipProvider :delay-duration="100">
+          <Tooltip :disabled="!result.report?.item_count">
+            <TooltipTrigger as="div" class="wm-track" :class="{ 'is-full': isFullDone }" :tabindex="result.report?.item_count ? 0 : undefined">
+              <div class="wm-seg-done" :style="{ width: `${doneWidth}%` }" />
+              <div v-if="pendingWidth > 0" class="wm-seg-pend" :style="{ width: `${pendingWidth}%` }" />
+            </TooltipTrigger>
+            <TooltipContent v-if="result.report" class="tabular-nums">
+              已确认 {{ result.report.confirmed_count }} 项（{{ doneWidth.toFixed(1) }}%）· 待确认 {{ result.report.pending_count }} 项（{{ pendingWidth.toFixed(1) }}%）
+            </TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
         <div class="wm-track-legend">
           <span><i class="wm-lg teal" />已确认 <em>{{ doneWidth.toFixed(1) }}%</em></span>
           <span><i class="wm-lg amber" />待确认 <em>{{ pendingWidth.toFixed(1) }}%</em></span>

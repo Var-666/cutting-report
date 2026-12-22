@@ -522,29 +522,25 @@ onBeforeUnmount(() => { stopResizeListening(); disposeCharts() })
 
     <!-- ③ 单卡片双 Tab 数据台 -->
     <section class="eq-panel">
-      <div class="eq-tab-bar">
-        <div class="eq-tabs" role="tablist">
+      <div class="rs-tab-bar">
+        <div class="rs-tabs" role="tablist" aria-label="报表明细与月度统计">
           <button
             type="button"
             role="tab"
             data-slot="eq-tab"
             :aria-selected="dataTab === 'tasks'"
-            class="eq-tab-btn"
-            :class="{ active: dataTab === 'tasks' }"
             @click="dataTab = 'tasks'"
           >
-            逐任务能耗明细 <span class="eq-tab-cnt">{{ taskRows.length }}</span>
+            逐任务能耗明细 <span class="rs-tab-count">{{ taskRows.length }}</span>
           </button>
           <button
             type="button"
             role="tab"
             data-slot="eq-tab"
             :aria-selected="dataTab === 'months'"
-            class="eq-tab-btn"
-            :class="{ active: dataTab === 'months' }"
             @click="dataTab = 'months'"
           >
-            近 12 个月月度汇总 <span class="eq-tab-cnt">{{ summaryRows.length }}</span>
+            近 12 个月月度汇总 <span class="rs-tab-count">{{ summaryRows.length }}</span>
           </button>
         </div>
 
@@ -800,6 +796,7 @@ onBeforeUnmount(() => { stopResizeListening(); disposeCharts() })
       :ready="analysisReady"
       :data-version="taskDay?.analysis_source_version || ''"
       :summary-data-version="monthlyReport?.analysis_source_version || ''"
+      :energy-report="taskDay"
       :version-check-enabled="!rangeQueryApplied"
       :prefetch-latest="!queryDateRange(route.query, { maxDays: 31 })"
       @refresh-report="refreshAnalysisReport"
@@ -958,21 +955,6 @@ onBeforeUnmount(() => { stopResizeListening(); disposeCharts() })
 .eq-stat-cell span { font-size: 12px; color: var(--eq-fg-3); }
 .eq-stat-cell strong { font-size: 15px; font-weight: 650; color: var(--eq-fg); white-space: nowrap; }
 .eq-stat-cell small { font-size: 12px; font-weight: 400; color: var(--eq-fg-3); margin-left: 2px; }
-
-/* ③ Tab 切换栏 */
-.eq-tab-bar {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
-  padding: 0 18px; border-bottom: 1px solid var(--eq-border);
-}
-.eq-tabs { display: flex; align-items: center; gap: 24px; }
-.eq-tab-btn {
-  appearance: none; border: 0; border-bottom: 2px solid transparent; background: transparent;
-  color: var(--eq-fg-3); font: inherit; font-size: 13px; font-weight: 500;
-  height: 44px; padding: 0 2px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
-}
-.eq-tab-btn:hover { color: var(--eq-fg); }
-.eq-tab-btn.active { color: var(--eq-fg); font-weight: 650; border-bottom-color: var(--eq-fg); }
-.eq-tab-cnt { font-size: 12px; color: var(--eq-fg-3); font-weight: 400; }
 
 .eq-filter-pills { display: inline-flex; align-items: center; gap: 4px; }
 .eq-fpill {

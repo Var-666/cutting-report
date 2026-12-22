@@ -1,9 +1,26 @@
 // @vitest-environment jsdom
-import { mount } from '@vue/test-utils'
-import { expect, test } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { afterEach, expect, test, vi } from 'vitest'
+import WorkshopStructureCharts from '@/components/workshop/WorkshopStructureCharts.vue'
 import WorkshopMetrics from '@/components/workshop/WorkshopMetrics.vue'
 import type { WorkshopResult } from '@/types/reports'
 import { workshopReportQuery } from '@/utils/reportRouteState'
+
+enableAutoUnmount(afterEach)
+afterEach(() => vi.unstubAllGlobals())
+
+async function readTooltip(target: HTMLElement) {
+  if (!globalThis.ResizeObserver) {
+    vi.stubGlobal('ResizeObserver', class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    })
+  }
+  target.focus()
+  await flushPromises()
+  return document.querySelector('[role="tooltip"]')?.textContent
+}
 
 const day = '2026-10-08'
 const result: WorkshopResult = {
@@ -40,4 +57,31 @@ test('单日报表保留数值，至少两天才展示趋势', async () => {
   const yesterday = { ...today, report_date: '2026-10-07', task_count: 12 }
   await view.setProps({ result: { ...result, trend: [yesterday, today] } })
   expect(view.get('[role="img"][aria-label^="每日任务数量趋势"]').findAll('rect')).toHaveLength(2)
+})
+
+test('时长分布显示任务数和占比，排行显示完整程序号和切割长度', async () => {
+  const view = mount(WorkshopStructureCharts, {
+    attachTo: document.body,
+    props: {
+      total: 12,
+      durationDistribution: [{ key: 'short', label: '5 分钟以内', count: 3 }],
+      topCutLengthTasks: [{ task_id: 'T1', segment_name: null, program_no: 'P01-1234567890-ABC.gen', cut_length_m: 235.37 }],
+    },
+  })
+  expect(await readTooltip(view.get<HTMLElement>('.ws-dist-row').element)).toContain('5 分钟以内 · 3 项 · 占比 25.0%')
+  expect(await readTooltip(view.get<HTMLElement>('.ws-top-row').element)).toContain('P01-1234567890-ABC.gen · 切割长度 235.4 米')
+})
+
+test('确认进度提示使用日报总数，趋势提示与最近 12 天的柱子一一对应', async () => {
+  const trend = Array.from({ length: 13 }, (_, i) => ({
+    report_date: `2026-10-${i + 10}`, task_count: 3, pending_count: 2, confirmed_count: 1, project_count: 1, confirmation_rate: 100 / 3,
+  }))
+  const view = mount(WorkshopMetrics, { attachTo: document.body, props: { result: { ...result, trend }, loading: false } })
+  expect(await readTooltip(view.get<HTMLElement>('.wm-track').element)).toContain('已确认 5 项（33.3%）· 待确认 10 项（66.7%）')
+  const chart = view.get('[aria-label^="每日任务确认率趋势"]')
+  const tip = await readTooltip(chart.element.parentElement!)
+  expect(tip).not.toContain('2026-10-10')
+  expect(tip).toContain('2026-10-11')
+  expect(tip).toContain('2026-10-22')
+  expect(tip?.split('33.3%').length).toBe(13)
 })

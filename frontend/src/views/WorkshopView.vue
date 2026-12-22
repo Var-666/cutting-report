@@ -380,18 +380,6 @@ const workerTaskTableColumns = [
       <template v-else>
         <div class="rs-tbl-scroll">
           <table class="lr-dt is-tasks" aria-label="任务确认明细">
-            <colgroup>
-              <col style="width: 50px" />
-              <col style="width: 94px" />
-              <col style="width: 112px" />
-              <col style="width: 64px" />
-              <col style="width: 146px" />
-              <col style="width: 118px" />
-              <col style="width: 118px" />
-              <col style="width: 84px" />
-              <col style="width: 120px" />
-              <col style="width: 220px" />
-            </colgroup>
             <thead>
               <tr>
                 <th class="idx">序号</th>
@@ -409,11 +397,11 @@ const workerTaskTableColumns = [
             <tbody>
               <tr v-for="(row, rowIndex) in result.items" :key="row.task_id">
                 <td class="idx">{{ pageStart + rowIndex + 1 }}</td>
-                <td class="code">{{ row.project_code?.trim() || '--' }}</td>
-                <td class="primary" :title="row.ship_no?.trim() || undefined">{{ row.ship_no?.trim() || '--' }}</td>
-                <td class="code">{{ row.segment_name?.trim() || '--' }}</td>
-                <td class="code" :title="display(row.program_no)">{{ display(row.program_no) }}</td>
-                <td class="num strong">{{ number(row.cut_length) }}</td>
+                <td>{{ row.project_code?.trim() || '--' }}</td>
+                <td :title="row.ship_no?.trim() || undefined">{{ row.ship_no?.trim() || '--' }}</td>
+                <td>{{ row.segment_name?.trim() || '--' }}</td>
+                <td :title="display(row.program_no)">{{ display(row.program_no) }}</td>
+                <td class="num">{{ number(row.cut_length) }}</td>
                 <td class="num">{{ number(row.groove_length) }}</td>
                 <td class="num">{{ duration(row.work_time) }}</td>
                 <td :title="time(row.production_time)">{{ compactConfirmTime(row.production_time) }}</td>
@@ -469,16 +457,6 @@ const workerTaskTableColumns = [
       </div>
       <div class="rs-tbl-scroll">
         <table class="lr-dt is-workers" aria-label="工人工时汇总表">
-          <colgroup>
-            <col style="width: 56px" />
-            <col style="width: 96px" />
-            <col style="width: 96px" />
-            <col style="width: 100px" />
-            <col style="width: 128px" />
-            <col style="width: 108px" />
-            <col style="width: 146px" />
-            <col />
-          </colgroup>
           <thead>
             <tr>
               <th class="idx">序号</th>
@@ -494,10 +472,10 @@ const workerTaskTableColumns = [
           <tbody>
             <tr v-for="(worker, rowIndex) in result.worker_summaries" :key="worker.worker_id">
               <td class="idx">{{ rowIndex + 1 }}</td>
-              <td class="code">{{ worker.company_no || '--' }}</td>
-              <td class="primary">{{ worker.worker_name }}</td>
+              <td>{{ worker.company_no || '--' }}</td>
+              <td>{{ worker.worker_name }}</td>
               <td class="num">{{ worker.confirmed_task_count }} 项</td>
-              <td class="num strong">{{ number(worker.total_cut_length) }}</td>
+              <td class="num">{{ number(worker.total_cut_length) }}</td>
               <td class="num">{{ duration(worker.total_work_time_seconds) }}</td>
               <td class="num">
                 <span class="ws-share-cell">
@@ -523,6 +501,7 @@ const workerTaskTableColumns = [
       :workshop-scope="workshopScope"
       :workshop-trend="result.trend || []"
       :workshop-report="result.report"
+      :workshop-duration="result.duration_distribution || []"
       :version-check-enabled="appliedRouteState.defaultView"
       :prefetch-latest="!queryDateRange(route.query)"
       @refresh-report="refreshAnalysisReport"
@@ -699,19 +678,20 @@ const workerTaskTableColumns = [
 .ws-state.is-error { color: var(--ws-err-text); }
 
 /* 表格与分页复用 report-surface.css .lr-dt / .lr-pager */
-.lr-dt.is-tasks { min-width: 1126px; }
-.lr-dt.is-workers { min-width: 780px; }
+.lr-dt { table-layout: auto; }
+.lr-dt th.idx { width: 52px; }
+.lr-dt td.idx { font-size: inherit; }
 
 .ws-status-cell { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
 .ws-pill-done, .ws-pill-pend {
   display: inline-flex; align-items: center; gap: 5px;
-  height: 22px; padding: 0 8px; border-radius: 99px; font-size: 12px; font-weight: 550;
+  height: 22px; padding: 0 8px; border-radius: 99px;
 }
 .ws-pill-done { background: var(--ws-teal-soft); color: var(--ws-teal-text); }
 .ws-pill-done i { width: 5.5px; height: 5.5px; border-radius: 99px; background: var(--ws-teal); }
-.ws-pill-pend { background: var(--ws-amber-soft); color: var(--ws-amber-text); font-weight: 600; }
+.ws-pill-pend { background: var(--ws-amber-soft); color: var(--ws-amber-text); }
 .ws-pill-pend i { width: 5.5px; height: 5.5px; border-radius: 99px; background: var(--ws-amber); }
-.ws-cf-time { font-size: 12px; color: var(--ws-fg-3); }
+.ws-cf-time { color: var(--ws-fg-3); }
 .ws-ghost-btn {
   appearance: none; border: 1px solid var(--ws-border-strong); background: var(--ws-card);
   color: var(--ws-fg-2); font: inherit; font-size: 12px; font-weight: 500;
@@ -723,7 +703,7 @@ const workerTaskTableColumns = [
 .ws-share-cell { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .ws-share-bar { width: 48px; height: 4.5px; border-radius: 99px; background: var(--ws-slot); overflow: hidden; flex-shrink: 0; }
 .ws-share-bar i { display: block; height: 100%; border-radius: 99px; background: var(--ws-teal); }
-.ws-share-cell > span:last-child { min-width: 44px; text-align: right; color: var(--ws-fg); font-weight: 600; }
+.ws-share-cell > span:last-child { min-width: 44px; text-align: right; }
 
 /* 工人端原有样式 */
 .workshop-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-height: var(--control-height); }

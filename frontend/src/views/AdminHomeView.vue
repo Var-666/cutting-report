@@ -10,6 +10,7 @@ import { RefreshCw, Zap, Wind, PlugZap, ArrowUpRight } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import FeedbackAlert from '@/components/common/FeedbackAlert.vue'
 import { useChartPalette, chartLabelSize } from '@/theme/reportVariables'
 import { useAppStore } from '@/store/modules/app'
@@ -21,7 +22,7 @@ import { getLeadershipReport } from '@/api/cutting.ts'
 import { cuttingOverviewFreshness } from '@/api/productionOverview.ts'
 import { reportToday } from '@/api/reportDates.ts'
 import { REPORT_POLL_LIMIT, reportIsRefreshing, waitForReportPoll, type ReportReadMode } from '@/api/reportRequests'
-import { formatChineseDateTime, formatChineseMonth } from '@/utils/dateDisplay.ts'
+import { formatChineseDateTime, formatChineseMonth, formatDuration } from '@/utils/dateDisplay.ts'
 import { formatDeviceDisplay } from '@/utils/deviceDisplay.ts'
 import { comparisonChange } from '@/utils/comparisonMetrics'
 import { deviceSelection } from '@/state/devices.ts'
@@ -153,13 +154,13 @@ const calendarDays = computed(() => {
   const firstDay = new Date(year, month - 1, 1).getDay()
   const leadingBlanks = (firstDay + 6) % 7
   const daysInMonth = new Date(year, month, 0).getDate()
-  const recordMap = new Map<number, { length: number | null; tasks: number }>()
+  const recordMap = new Map<number, (typeof dailyRecords.value)[number]>()
   for (const row of dailyRecords.value) {
     if (!row.period_start.startsWith(reportMonth.value)) continue
     const day = Number(row.period_start.slice(8, 10))
-    recordMap.set(day, { length: row.cut_length_m, tasks: row.task_count })
+    recordMap.set(day, row)
   }
-  const positive = [...recordMap.values()].map(v => v.length).filter((v): v is number => v !== null && v > 0)
+  const positive = [...recordMap.values()].map(v => v.cut_length_m).filter((v): v is number => v !== null && v > 0)
   const maxLen = Math.max(...positive, 1)
 
   const cells: {
@@ -168,28 +169,28 @@ const calendarDays = computed(() => {
     level: number
     future: boolean
     today: boolean
-    title: string
+    dateLabel: string
+    details: string
   }[] = []
   for (let i = 0; i < leadingBlanks; i++) {
-    cells.push({ key: `b-${i}`, day: null, level: 0, future: false, today: false, title: '' })
+    cells.push({ key: `b-${i}`, day: null, level: 0, future: false, today: false, dateLabel: '', details: '' })
   }
   for (let d = 1; d <= daysInMonth; d++) {
     const future = d > elapsedDays.value
     const rec = recordMap.get(d)
-    const length = rec?.length ?? null
-    const tasks = rec?.tasks ?? 0
+    const length = rec?.cut_length_m ?? null
+    const tasks = rec?.task_count ?? 0
     const hasActivity = (length !== null && length > 0) || tasks > 0
     const ratio = length !== null ? length / maxLen : 0
     const level = future || !hasActivity
       ? 0
       : length === null || length <= 0 || ratio < 0.35 ? 1 : ratio < 0.62 ? 2 : ratio < 0.85 ? 3 : 4
-    const lenText = length !== null ? `${length.toLocaleString('zh-CN', { maximumFractionDigits: 1 })} 米` : ''
-    const title = future
-      ? `${month}月${d}日`
-      : hasActivity
-        ? [ `${month}月${d}日`, lenText, `${tasks} 项` ].filter(Boolean).join(' · ')
-        : `${month}月${d}日 · 无生产记录`
-    cells.push({ key: `d-${d}`, day: d, level, future, today: d === elapsedDays.value, title })
+    const lenText = length !== null ? `${length.toLocaleString('zh-CN', { maximumFractionDigits: 1 })} 米` : '--'
+    const dateLabel = `${month}月${d}日`
+    const details = hasActivity
+      ? `任务 ${tasks} 项 · 切割 ${lenText} · 工时 ${formatDuration(rec?.work_time_seconds)}`
+      : '无生产记录'
+    cells.push({ key: `d-${d}`, day: d, level, future, today: d === elapsedDays.value, dateLabel, details })
   }
   return cells
 })
@@ -627,22 +628,28 @@ onBeforeUnmount(() => {
             <div class="cut-cal__weekdays" aria-hidden="true">
               <span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span>
             </div>
-            <div class="cut-cal__grid" role="img" :aria-label="`本月有生产记录 ${activeDays} 天，无记录 ${idleDays} 天`">
-              <span
-                v-for="cell in calendarDays"
-                :key="cell.key"
-                class="cut-cal__day"
-                :class="[
-                  cell.day === null ? 'is-blank' : '',
-                  cell.future ? 'is-future' : '',
-                  cell.today ? 'is-today' : '',
-                  cell.level > 0 ? `is-lv-${cell.level}` : '',
-                ]"
-                :title="cell.title"
-              >
-                {{ cell.day ?? '' }}
-              </span>
-            </div>
+            <TooltipProvider :delay-duration="100">
+              <div class="cut-cal__grid" role="group" :aria-label="`本月有生产记录 ${activeDays} 天，无记录 ${idleDays} 天`">
+                <template v-for="cell in calendarDays" :key="cell.key">
+                  <span v-if="cell.day === null" class="cut-cal__day is-blank" aria-hidden="true" />
+                  <span v-else-if="cell.future" class="cut-cal__day is-future">{{ cell.day }}</span>
+                  <Tooltip v-else>
+                    <TooltipTrigger as-child>
+                      <span
+                        class="cut-cal__day"
+                        :class="[{ 'is-today': cell.today }, `is-lv-${cell.level}`]"
+                        tabindex="0"
+                        :aria-label="cell.dateLabel"
+                      >{{ cell.day }}</span>
+                    </TooltipTrigger>
+                    <TooltipContent class="text-center tabular-nums" :side-offset="7">
+                      <div class="font-semibold">{{ cell.dateLabel }}</div>
+                      <div>{{ cell.details }}</div>
+                    </TooltipContent>
+                  </Tooltip>
+                </template>
+              </div>
+            </TooltipProvider>
           </div>
 
           <div class="cut-cal__foot">

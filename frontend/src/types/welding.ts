@@ -1,6 +1,6 @@
-import type { WeldingQuery as ApiQuery, WeldingAnalysisRequest, WeldingDailyReport, WeldingJobsReport, WeldingPartsReport, WeldingEquipmentReport } from '../api/generated/types.gen'
+import type { WeldingQuery as ApiQuery, WeldingAnalysisRequest, WeldingDailyReport, WeldingDeviceRow, WeldingJobsReport, WeldingPartsReport, WeldingEquipmentReport } from '../api/generated/types.gen'
 
-export type { WeldingDailyRow, WeldingJobRow, WeldingMonthlyRow, ReportAnalysis as WeldingAnalysis } from '../api/generated/types.gen'
+export type { WeldingDailyRow, WeldingDeviceRow, WeldingJobRow, WeldingMonthlyRow, ReportAnalysis as WeldingAnalysis } from '../api/generated/types.gen'
 export type WeldingReportType = NonNullable<WeldingAnalysisRequest['report_type']>
 export type WeldingReportKind = 'dashboard' | WeldingReportType
 // URL/form filter codes remain strings until the existing request serializer sends them.
@@ -14,5 +14,7 @@ type WeldingReports = {
   equipment: WeldingEquipmentReport
 }
 export type WeldingReport<K extends WeldingReportType = WeldingReportType> = WeldingReports[K]
-export type WeldingAnalysisReport = Pick<WeldingReport, 'query' | 'summary' | 'meta' | 'data_version' | 'daily' | 'today'>
+export type WeldingAnalysisReport = Pick<WeldingReport, 'query' | 'summary' | 'meta' | 'data_version' | 'daily' | 'today'> & {
+  device_distribution?: WeldingDeviceRow[]
+}
 export type WeldingMetrics = Omit<import('../api/generated/types.gen').WeldingDailyRow, 'production_date'>

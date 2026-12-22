@@ -31,6 +31,7 @@ beforeEach(() => {
   }
 })
 afterEach(() => {
+  vi.useRealTimers()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
@@ -125,6 +126,22 @@ describe('AdminHomeView', () => {
     expect(view.get('.cut-cal__stat').text()).toContain('18')
     expect(view.get('.cut-open-badge').text()).toContain('1 未解除')
     expect(view.findAll('.cut-alarm-row')).toHaveLength(2)
+  })
+
+  test('活跃日历聚焦后显示当日任务、切割长度和工时，无记录和未来日期分别处理', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-22T10:00:00+08:00'))
+    mockApis()
+    const view = await mountView()
+    const focusDay = async (day: number) => {
+      const target = view.get<HTMLElement>(`[aria-label="12月${day}日"]`)
+      target.element.focus()
+      await flushPromises()
+      return document.querySelector('[role="tooltip"]')?.textContent
+    }
+    expect(await focusDay(21)).toContain('任务 17 项 · 切割 866.4 米 · 工时 09:30:00')
+    expect(await focusDay(19)).toContain('无生产记录')
+    expect(view.get('.cut-cal__day.is-future').attributes('tabindex')).toBeUndefined()
   })
 
   test('能耗未接入时显示单一占位状态', async () => {

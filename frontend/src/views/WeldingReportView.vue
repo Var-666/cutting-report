@@ -231,6 +231,7 @@ useReportLifecycle(pageActive, restoreRouteState, () => { selectedWorkpiece.valu
         </div>
         <button
           type="button"
+          data-slot="wd-submit"
           class="wd-btn-primary"
           :disabled="loading"
           @click="submit"
@@ -339,27 +340,25 @@ useReportLifecycle(pageActive, restoreRouteState, () => { selectedWorkpiece.valu
 
     <!-- ③ 单卡双 Tab 数据控制台（统一 lr-dt 表格与 lr-pager 分页） -->
     <section v-if="report && activeQuery" class="wd-console">
-      <div class="wd-console-hd">
-        <div class="wd-tabs" role="tablist">
+      <div class="rs-tab-bar">
+        <div class="rs-tabs" role="tablist" aria-label="报表明细与月度统计">
           <button
             type="button"
             role="tab"
+            data-slot="wd-tab"
             :aria-selected="dataTab === 'workpieces'"
-            class="wd-tab"
-            :class="{ active: dataTab === 'workpieces' }"
             @click="dataTab = 'workpieces'"
           >
-            焊接工件明细 <span class="wd-tab-cnt">{{ report.total }}</span>
+            焊接工件明细 <span class="rs-tab-count">{{ report.total }}</span>
           </button>
           <button
             type="button"
             role="tab"
+            data-slot="wd-tab"
             :aria-selected="dataTab === 'monthly'"
-            class="wd-tab"
-            :class="{ active: dataTab === 'monthly' }"
             @click="dataTab = 'monthly'"
           >
-            近 12 个月生产统计 <span v-if="monthlyCount" class="wd-tab-cnt">{{ monthlyCount }}</span>
+            近 12 个月生产统计 <span v-if="monthlyCount" class="rs-tab-count">{{ monthlyCount }}</span>
           </button>
         </div>
         <span class="wd-console-meta">
@@ -542,46 +541,6 @@ useReportLifecycle(pageActive, restoreRouteState, () => { selectedWorkpiece.valu
   box-shadow: var(--wp-shadow);
   overflow: hidden;
   min-width: 0;
-}
-.wd-console-hd {
-  padding: 0 18px;
-  min-height: 48px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  border-bottom: 1px solid var(--wp-border);
-}
-.wd-tabs { display: flex; align-items: stretch; gap: 20px; height: 48px; }
-.wd-tab {
-  appearance: none;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: transparent;
-  padding: 0 2px;
-  font: inherit;
-  font-size: 13.5px;
-  font-weight: 550;
-  color: var(--wp-fg-3);
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-}
-.wd-tab:hover { color: var(--wp-fg); }
-.wd-tab.active { color: var(--wp-fg); font-weight: 650; border-bottom-color: var(--wp-fg); }
-.wd-tab-cnt {
-  font-size: 11.5px;
-  font-weight: 550;
-  color: var(--wp-fg-3);
-  background: var(--wp-muted);
-  border: 1px solid var(--wp-border);
-  padding: 0 6px;
-  border-radius: 99px;
-  height: 18px;
-  display: inline-flex;
-  align-items: center;
 }
 .wd-console-meta { font-size: 12px; color: var(--wp-fg-3); }
 .wd-limit-note { padding: 8px 18px; background: var(--wp-amber-soft); color: var(--wp-amber-text); font-size: 12px; }

@@ -2,7 +2,7 @@
 import { FileText, RotateCw } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import FeedbackAlert from '@/components/common/FeedbackAlert.vue'
-import type { ProfileCuttingReport, WorkshopReportInfo, WorkshopTrend } from '@/api/generated/types.gen'
+import type { DistributionItem, ProfileCuttingReport, TaskEnergyReport, WorkshopReportInfo, WorkshopTrend } from '@/api/generated/types.gen'
 import type { AnalysisResult, LeadershipPeriodRecord } from '@/types/reports'
 import type { WeldingAnalysisReport } from '@/types/welding'
 import { computed } from 'vue'
@@ -30,9 +30,12 @@ const props = withDefaults(defineProps<{
   actionLabel?: string
   emptyMessage?: string
   dailyRecords?: LeadershipPeriodRecord[]
+  monthlyRecords?: LeadershipPeriodRecord[]
   appliedTotal?: AppliedTotal | null
   workshopTrend?: WorkshopTrend[]
   workshopReport?: WorkshopReportInfo | null
+  workshopDuration?: DistributionItem[]
+  energyReport?: TaskEnergyReport | null
   profileReport?: ProfileCuttingReport | null
 }>(), {
   readingLatest: false,
@@ -40,9 +43,12 @@ const props = withDefaults(defineProps<{
   actionLabel: '重新分析',
   emptyMessage: '报表数据加载后将自动生成分析。',
   dailyRecords: () => [],
+  monthlyRecords: () => [],
   appliedTotal: null,
   workshopTrend: () => [],
   workshopReport: null,
+  workshopDuration: () => [],
+  energyReport: null,
   profileReport: null,
 })
 const emit = defineEmits<{ reload: []; retry: [] }>()
@@ -157,9 +163,12 @@ const generatedClock = computed(() => {
         :brief="analysis.brief"
         :display="analysis.display"
         :daily-records="dailyRecords"
+        :monthly-records="monthlyRecords"
         :applied-total="appliedTotal"
         :workshop-trend="workshopTrend"
         :workshop-report="workshopReport"
+        :workshop-duration="workshopDuration"
+        :energy-report="energyReport"
         :welding-report="welding"
         :profile-report="profileReport"
         :generated-at="analysis.generated_at"

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import type { DistributionItem, TopCutTask } from '@/types/reports'
 
 const props = defineProps<{
@@ -34,6 +35,7 @@ function barWidth(value: number, max: number) {
 }
 
 function formatLen(value: unknown) {
+  if (value == null) return '--'
   return Number(value).toLocaleString('zh-CN', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 }
 </script>
@@ -44,53 +46,65 @@ function formatLen(value: unknown) {
     <div v-if="loading && !total" class="ws-struct-state" role="status">正在统计任务结构…</div>
     <div v-else-if="!total" class="ws-struct-state">当前筛选范围暂无可统计任务</div>
     <div v-else class="ws-struct-grid">
-      <article class="ws-card">
-        <header class="ws-card-head">
-          <div class="ws-card-title">
-            <h3>任务时长分布</h3>
-            <span class="ws-card-count">{{ total }} 项</span>
-          </div>
-        </header>
-        <div v-if="durationItems.length" class="ws-dist-list" aria-label="任务时长分布明细">
-          <div v-for="(item, index) in durationItems" :key="item.key" class="ws-dist-row">
-            <span class="ws-dist-lbl" :title="item.label">{{ item.label }}</span>
-            <div class="ws-dist-track">
-              <div
-                class="ws-dist-fill"
-                :style="{
-                  width: barWidth(Number(item.count), maxDuration),
-                  background: durationColors[index % durationColors.length],
-                }"
-              />
+      <TooltipProvider :delay-duration="100" disable-hoverable-content>
+        <article class="ws-card">
+          <header class="ws-card-head">
+            <div class="ws-card-title">
+              <h3>任务时长分布</h3>
+              <span class="ws-card-count">{{ total }} 项</span>
             </div>
-            <span class="ws-dist-num">
-              <strong>{{ item.count }}</strong>
-              <small>{{ percent(Number(item.count), total) }}</small>
-            </span>
+          </header>
+          <div v-if="durationItems.length" class="ws-dist-list" aria-label="任务时长分布明细">
+            <Tooltip v-for="(item, index) in durationItems" :key="item.key">
+              <TooltipTrigger as="div" class="ws-dist-row" tabindex="0">
+                <span class="ws-dist-lbl">{{ item.label }}</span>
+                <div class="ws-dist-track">
+                  <div
+                    class="ws-dist-fill"
+                    :style="{
+                      width: barWidth(Number(item.count), maxDuration),
+                      background: durationColors[index % durationColors.length],
+                    }"
+                  />
+                </div>
+                <span class="ws-dist-num">
+                  <strong>{{ item.count }}</strong>
+                  <small>{{ percent(Number(item.count), total) }}</small>
+                </span>
+              </TooltipTrigger>
+              <TooltipContent class="max-w-sm break-all tabular-nums">
+                {{ item.label }} · {{ item.count }} 项 · 占比 {{ percent(Number(item.count), total) }}
+              </TooltipContent>
+            </Tooltip>
           </div>
-        </div>
-        <div v-else class="ws-empty">暂无时长分布数据</div>
-      </article>
+          <div v-else class="ws-empty">暂无时长分布数据</div>
+        </article>
 
-      <article class="ws-card">
-        <header class="ws-card-head">
-          <div class="ws-card-title">
-            <h3>切割长度前五名</h3>
-            <span class="ws-card-count">单位：米</span>
-          </div>
-        </header>
-        <div v-if="topItems.length" class="ws-top-list" aria-label="切割长度前五名明细">
-          <div v-for="(item, index) in topItems" :key="item.task_id" class="ws-top-row">
-            <span class="ws-top-rank" :class="{ first: index === 0 }">{{ index + 1 }}</span>
-            <span class="ws-top-prog" :title="item.program_no || item.task_id">{{ item.program_no || item.task_id }}</span>
-            <div class="ws-top-bar">
-              <i :style="{ width: barWidth(Number(item.cut_length_m), maxTop) }" />
+        <article class="ws-card">
+          <header class="ws-card-head">
+            <div class="ws-card-title">
+              <h3>切割长度前五名</h3>
+              <span class="ws-card-count">单位：米</span>
             </div>
-            <span class="ws-top-val">{{ formatLen(item.cut_length_m) }}<small>m</small></span>
+          </header>
+          <div v-if="topItems.length" class="ws-top-list" aria-label="切割长度前五名明细">
+            <Tooltip v-for="(item, index) in topItems" :key="item.task_id">
+              <TooltipTrigger as="div" class="ws-top-row" tabindex="0">
+                <span class="ws-top-rank" :class="{ first: index === 0 }">{{ index + 1 }}</span>
+                <span class="ws-top-prog">{{ item.program_no || item.task_id }}</span>
+                <div class="ws-top-bar">
+                  <i :style="{ width: barWidth(Number(item.cut_length_m), maxTop) }" />
+                </div>
+                <span class="ws-top-val">{{ formatLen(item.cut_length_m) }}<small>m</small></span>
+              </TooltipTrigger>
+              <TooltipContent class="max-w-sm break-all tabular-nums">
+                {{ item.program_no || item.task_id }} · 切割长度 {{ formatLen(item.cut_length_m) }} 米
+              </TooltipContent>
+            </Tooltip>
           </div>
-        </div>
-        <div v-else class="ws-empty">当前任务暂无有效切割长度</div>
-      </article>
+          <div v-else class="ws-empty">当前任务暂无有效切割长度</div>
+        </article>
+      </TooltipProvider>
     </div>
   </section>
 </template>
@@ -148,14 +162,13 @@ function formatLen(value: unknown) {
   border-radius: 6px;
   background: var(--ws-slot);
   color: var(--ws-fg-3);
-  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
   font-size: 12px;
   font-weight: 600;
   display: grid;
   place-items: center;
 }
 .ws-top-rank.first { background: var(--ws-teal-soft); color: var(--ws-teal-text); }
-.ws-top-prog { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 12.5px; font-weight: 550; color: var(--ws-fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-top-prog { font-weight: 500; color: var(--ws-fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws-top-bar { height: 6px; border-radius: 99px; background: var(--ws-slot); overflow: hidden; }
 .ws-top-bar i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--ws-teal), var(--ws-teal-top)); }
 .ws-top-val { text-align: right; color: var(--ws-fg); font-weight: 650; white-space: nowrap; }
