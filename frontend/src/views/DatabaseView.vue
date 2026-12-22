@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { can } from '@/state/session'
 import { Field, FieldLabel, FieldSet } from '@/components/ui/field'
 import { MoreHorizontal, Plus } from '@lucide/vue'
 import { toast } from 'vue-sonner'
@@ -149,6 +150,7 @@ const editorTestMessage = ref('')
 const editorTestError = ref('')
 
 // Temp connection test drawer
+const readOnly = computed(() => !can('config.write'))
 const testDrawerOpen = ref(false)
 
 // Extended source sheet
@@ -520,7 +522,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="mx-auto flex w-full max-w-[1200px] min-w-0 flex-col gap-4 pb-8">
+  <div class="flex w-full min-w-0 flex-col gap-4 pb-8">
     <!-- 开放式页头 -->
     <header class="flex flex-wrap items-center justify-between gap-3">
       <div class="flex flex-wrap items-center gap-3">
@@ -544,7 +546,7 @@ onMounted(async () => {
         >
           接入 40KW切割机
         </Button>
-        <Button size="sm" variant="outline" @click="testDrawerOpen = true">临时测试</Button>
+        <Button size="sm" variant="outline" :disabled="readOnly" @click="testDrawerOpen = true">临时测试</Button>
       </div>
     </header>
 
@@ -611,7 +613,6 @@ onMounted(async () => {
       <header class="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5">
         <div class="min-w-0">
           <h2 class="m-0 text-[14px] font-semibold tracking-[-0.01em] text-foreground">数据源</h2>
-          <p class="mt-0.5 text-[12px] text-muted-foreground">核心连接、扩展库与连接监控统一展示；仅在前台打开时每 15 秒探测</p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <!-- 仅当有多套独立切割 source_key 时才显示对象切换器 -->
@@ -631,7 +632,7 @@ onMounted(async () => {
             <div class="inline-flex rounded-[7px] bg-muted p-[2px]">
               <button
                 type="button"
-                data-slot="data-mode-pill"
+                :disabled="readOnly" data-slot="data-mode-pill"
                 class="rounded-[5px] px-2.5 py-1 text-[11.5px] transition-colors"
                 :class="databaseConfiguration.data_source_mode === 'demo' ? 'bg-card font-semibold text-foreground shadow-xs' : 'font-medium text-muted-foreground hover:text-foreground'"
                 :aria-pressed="databaseConfiguration.data_source_mode === 'demo'"
@@ -641,7 +642,7 @@ onMounted(async () => {
               </button>
               <button
                 type="button"
-                data-slot="data-mode-pill"
+                :disabled="readOnly" data-slot="data-mode-pill"
                 class="rounded-[5px] px-2.5 py-1 text-[11.5px] transition-colors"
                 :class="databaseConfiguration.data_source_mode === 'sqlserver' ? 'bg-card font-semibold text-foreground shadow-xs' : 'font-medium text-muted-foreground hover:text-foreground'"
                 :aria-pressed="databaseConfiguration.data_source_mode === 'sqlserver'"
@@ -652,8 +653,8 @@ onMounted(async () => {
             </div>
           </div>
 
-          <Button size="sm" variant="outline" :disabled="monitors.busy.value" @click="openMonitorDialog(null)">添加监控</Button>
-          <Button size="sm" class="bg-foreground text-background hover:bg-foreground/90" :disabled="extLoading || sourceBusy" @click="openSourceSheet(null)">
+          <Button size="sm" variant="outline" :disabled="readOnly || monitors.busy.value" @click="openMonitorDialog(null)">添加监控</Button>
+          <Button size="sm" class="bg-foreground text-background hover:bg-foreground/90" :disabled="readOnly || extLoading || sourceBusy" @click="openSourceSheet(null)">
             <Plus class="size-3.5" />新增
           </Button>
         </div>
@@ -721,14 +722,14 @@ onMounted(async () => {
                 <Switch
                   v-else
                   :model-value="Boolean(coreEnabled(row.key))"
-                  :disabled="configurationSaving"
+                  :disabled="readOnly || configurationSaving"
                   :aria-label="`启用${row.label}`"
                   class="db-switch"
                   @update:model-value="val => setCoreEnabled(row.key, val)"
                 />
               </td>
               <td class="px-4 py-3 text-right align-middle whitespace-nowrap">
-                <Button size="sm" variant="outline" :disabled="configurationSaving" @click="openCoreEditor(row.key)">编辑</Button>
+                <Button size="sm" variant="outline" :disabled="readOnly || configurationSaving" @click="openCoreEditor(row.key)">编辑</Button>
               </td>
             </tr>
 
@@ -760,14 +761,14 @@ onMounted(async () => {
               <td class="px-3 py-3 align-middle whitespace-nowrap">
                 <Switch
                   :model-value="separateWelding.enabled"
-                  :disabled="weldingSaving"
+                  :disabled="readOnly || weldingSaving"
                   :aria-label="`启用${weldingLine?.name || '小组立焊接线'}`"
                   class="db-switch"
                   @update:model-value="toggleSeparateWelding"
                 />
               </td>
               <td class="px-4 py-3 text-right align-middle whitespace-nowrap">
-                <Button size="sm" variant="outline" :disabled="weldingSaving" @click="openSeparateWeldingEditor">编辑</Button>
+                <Button size="sm" variant="outline" :disabled="readOnly || weldingSaving" @click="openSeparateWeldingEditor">编辑</Button>
               </td>
             </tr>
 
@@ -799,7 +800,7 @@ onMounted(async () => {
               <td class="px-3 py-3 align-middle whitespace-nowrap">
                 <Switch
                   :model-value="row.enabled"
-                  :disabled="sourceBusy"
+                  :disabled="readOnly || sourceBusy"
                   :aria-label="`启用${row.name}`"
                   class="db-switch"
                   @update:model-value="val => toggleExtSource(row, val)"
@@ -807,17 +808,17 @@ onMounted(async () => {
               </td>
               <td class="px-4 py-3 text-right align-middle whitespace-nowrap">
                 <div class="inline-flex items-center gap-1">
-                  <Button size="sm" variant="outline" :disabled="sourceBusy" @click="openSourceSheet(row)">编辑</Button>
+                  <Button size="sm" variant="outline" :disabled="readOnly || sourceBusy" @click="openSourceSheet(row)">编辑</Button>
                   <DropdownMenu>
-                    <DropdownMenuTrigger as-child>
+                    <DropdownMenuTrigger :disabled="readOnly" as-child>
                       <Button size="icon-sm" variant="ghost" :aria-label="`${row.name}更多操作`">
                         <MoreHorizontal class="size-4" />
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
-                      <DropdownMenuItem :disabled="sourceBusy" @select="testExtSource(row)">测试连接</DropdownMenuItem>
+                      <DropdownMenuItem :disabled="readOnly || sourceBusy" @select="testExtSource(row)">测试连接</DropdownMenuItem>
                       <DropdownMenuItem
-                        :disabled="sourceBusy || row.references.length > 0"
+                        :disabled="readOnly || sourceBusy || row.references.length > 0"
                         class="text-destructive focus:text-destructive"
                         @select="removeExtSource(row)"
                       >
@@ -851,7 +852,7 @@ onMounted(async () => {
               <td class="px-3 py-3 align-middle whitespace-nowrap">
                 <Switch
                   :model-value="row.enabled"
-                  :disabled="monitors.busy.value"
+                  :disabled="readOnly || monitors.busy.value"
                   :aria-label="`启用监控${row.name}`"
                   class="db-switch"
                   @update:model-value="val => toggleMonitor(row, val)"
@@ -859,16 +860,16 @@ onMounted(async () => {
               </td>
               <td class="px-4 py-3 text-right align-middle whitespace-nowrap">
                 <div class="inline-flex items-center gap-1">
-                  <Button size="sm" variant="outline" :disabled="monitors.busy.value" @click="openMonitorDialog(row)">编辑</Button>
+                  <Button size="sm" variant="outline" :disabled="readOnly || monitors.busy.value" @click="openMonitorDialog(row)">编辑</Button>
                   <DropdownMenu>
-                    <DropdownMenuTrigger as-child>
+                    <DropdownMenuTrigger :disabled="readOnly" as-child>
                       <Button size="icon-sm" variant="ghost" :aria-label="`${row.name}更多操作`">
                         <MoreHorizontal class="size-4" />
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
                       <DropdownMenuItem
-                        :disabled="monitors.busy.value"
+                        :disabled="readOnly || monitors.busy.value"
                         class="text-destructive focus:text-destructive"
                         @select="removeMonitor(row)"
                       >
@@ -908,7 +909,7 @@ onMounted(async () => {
           v-if="hasUnsavedChanges"
           size="sm"
           class="bg-foreground text-background hover:bg-foreground/90"
-          :disabled="configurationSaving"
+          :disabled="readOnly || configurationSaving"
           :loading="configurationSaving"
           @click="saveConfiguration(weldingScope)"
         >

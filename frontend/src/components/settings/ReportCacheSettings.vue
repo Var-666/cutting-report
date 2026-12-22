@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { can } from '@/state/session'
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Button } from '@/components/ui/button'
 import FeedbackAlert from '@/components/common/FeedbackAlert.vue'
@@ -54,7 +55,6 @@ onBeforeUnmount(() => controller.abort())
     <header class="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5">
       <div>
         <h3 id="report-cache-heading" class="m-0 text-[14px] font-semibold tracking-[-0.01em] text-foreground">统计缓存与刷新</h3>
-        <p class="mt-0.5 text-[12px] text-muted-foreground">切割、焊接、能耗、PDM 共用；当期/历史填 0 分别沿用 300 秒 / 86400 秒，查询缓存填 0 关闭</p>
       </div>
       <Button
         type="submit"
@@ -62,7 +62,7 @@ onBeforeUnmount(() => controller.abort())
         size="sm"
         class="bg-foreground text-background hover:bg-foreground/90 disabled:opacity-40"
         :loading="saving"
-        :disabled="!dirty || saving"
+        :disabled="!can('config.write') || !dirty || saving"
       >
         保存全局配置
       </Button>
@@ -72,7 +72,7 @@ onBeforeUnmount(() => controller.abort())
       <FieldGroup class="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
         <Field v-for="field in fields" :key="field.key" v-slot="{ controlId }" class="grid gap-1.5">
           <FieldLabel :for="controlId" class="text-[11.5px] font-medium text-muted-foreground">{{ field.label }}</FieldLabel>
-          <NumberField :id="controlId" :model-value="draft[field.key]" :disabled="saving" :min="field.min" :max="2147483647"
+          <NumberField :id="controlId" :model-value="draft[field.key]" :disabled="!can('config.write') || saving" :min="field.min" :max="2147483647"
             :aria-label="field.label" @update:model-value="value => update(field.key, value)" />
         </Field>
       </FieldGroup>

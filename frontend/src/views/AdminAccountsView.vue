@@ -121,7 +121,7 @@ async function confirmPermissionChange() {
 </script>
 
 <template>
-  <div class="mx-auto flex w-full max-w-[980px] min-w-0 flex-col gap-4 pb-8">
+  <div class="flex w-full min-w-0 flex-col gap-4 pb-8">
     <!-- 开放式页头 -->
     <header class="flex flex-wrap items-center justify-between gap-3">
       <div class="flex flex-wrap items-baseline gap-2.5">
@@ -154,7 +154,6 @@ async function confirmPermissionChange() {
     <section class="overflow-hidden rounded-2xl border border-border bg-card" aria-label="现有管理员">
       <header class="border-b border-border px-5 py-3.5">
         <h2 class="m-0 text-[14px] font-semibold tracking-[-0.01em] text-foreground">现有管理员</h2>
-        <p class="mt-0.5 text-[12px] text-muted-foreground">本地应急账号受保护不可撤销；当前登录账号不能撤销自身权限</p>
       </header>
 
       <div v-if="loading && !admins.length" class="px-5 py-8 text-center text-xs text-muted-foreground" role="status">
@@ -227,7 +226,6 @@ async function confirmPermissionChange() {
     <section class="overflow-hidden rounded-2xl border border-border bg-card" aria-label="从 HR 人员库添加">
       <header class="border-b border-border px-5 py-3.5">
         <h2 class="m-0 text-[14px] font-semibold tracking-[-0.01em] text-foreground">从 HR 人员库添加</h2>
-        <p class="mt-0.5 text-[12px] text-muted-foreground">授权后使用集团工号与 HR 密码登录管理端</p>
       </header>
 
       <form class="flex flex-wrap items-end gap-2.5 px-5 py-4" @submit.prevent="search">

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { can } from '@/state/session'
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -75,10 +76,9 @@ onBeforeUnmount(() => controller.abort())
     <header class="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5">
       <div>
         <h3 id="magic-box-title" class="m-0 text-[14px] font-semibold tracking-[-0.01em] text-foreground">魔盒派发</h3>
-        <p class="mt-0.5 text-[12px] text-muted-foreground">网关地址、鉴权凭据与允许派发的机床 IPv4 白名单</p>
       </div>
       <div class="flex items-center gap-2">
-        <Button size="sm" variant="outline" :disabled="busy" @click="submit('load')">重新读取</Button>
+        <Button size="sm" variant="outline" :disabled="!can('config.write') || busy" @click="submit('load')">重新读取</Button>
         <Button
           v-if="saved"
           type="submit"
@@ -86,7 +86,7 @@ onBeforeUnmount(() => controller.abort())
           size="sm"
           class="bg-foreground text-background hover:bg-foreground/90 disabled:opacity-40"
           :loading="busy"
-          :disabled="busy || !canSave"
+          :disabled="!can('config.write') || busy || !canSave"
         >
           保存魔盒配置
         </Button>
@@ -96,27 +96,27 @@ onBeforeUnmount(() => controller.abort())
     <form v-if="saved" id="magic-box-form" class="space-y-3.5 px-5 py-4" @submit.prevent="submit('save')" @input="message = ''">
       <div v-if="saved.can_import" class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/50 px-3.5 py-2.5 text-xs text-muted-foreground">
         <span>从原派发数据源一次导入网关、凭据和机床列表。导入后只使用 PostgreSQL 中的配置。</span>
-        <Button size="sm" variant="outline" :disabled="busy || dirty" @click="submit('import')">导入并保存旧配置</Button>
+        <Button size="sm" variant="outline" :disabled="!can('config.write') || busy || dirty" @click="submit('import')">导入并保存旧配置</Button>
       </div>
       <FieldGroup class="grid grid-cols-1 gap-3.5 lg:grid-cols-[2fr_1fr_1fr]">
         <Field v-slot="{ controlId }" class="grid min-w-0 gap-1.5">
           <FieldLabel :for="controlId" class="text-[11.5px] font-medium text-muted-foreground">魔盒网关</FieldLabel>
-          <Input :id="controlId" v-model="gateway" :disabled="busy" name="box_gateway" autocomplete="off" placeholder="http://主机地址:端口" />
+          <Input :id="controlId" v-model="gateway" :disabled="!can('config.write') || busy" name="box_gateway" autocomplete="off" placeholder="http://主机地址:端口" />
         </Field>
         <Field v-slot="{ controlId }" class="grid min-w-0 gap-1.5">
           <FieldLabel :for="controlId" class="text-[11.5px] font-medium text-muted-foreground">Token</FieldLabel>
-          <ActionInput :id="controlId" v-model="token" :disabled="busy" type="password" name="box_token" autocomplete="new-password"
+          <ActionInput :id="controlId" v-model="token" :disabled="!can('config.write') || busy" type="password" name="box_token" autocomplete="new-password"
             :placeholder="needsKeys ? '请输入 Token' : '留空保留原值'" />
         </Field>
         <Field v-slot="{ controlId }" class="grid min-w-0 gap-1.5">
           <FieldLabel :for="controlId" class="text-[11.5px] font-medium text-muted-foreground">Secret</FieldLabel>
-          <ActionInput :id="controlId" v-model="secret" :disabled="busy" type="password" name="box_secret" autocomplete="new-password"
+          <ActionInput :id="controlId" v-model="secret" :disabled="!can('config.write') || busy" type="password" name="box_secret" autocomplete="new-password"
             :placeholder="needsKeys ? '请输入 Secret' : '留空保留原值'" />
         </Field>
       </FieldGroup>
       <Field v-slot="{ controlId }" class="grid min-w-0 gap-1.5">
         <FieldLabel :for="controlId" class="text-[11.5px] font-medium text-muted-foreground">派发机床 IP（每行一个 IPv4 地址）</FieldLabel>
-        <Textarea :id="controlId" v-model="addresses" class="system-code" :disabled="busy" name="box_ips" autocomplete="off" :rows="3"
+        <Textarea :id="controlId" v-model="addresses" class="system-code" :disabled="!can('config.write') || busy" name="box_ips" autocomplete="off" :rows="3"
           placeholder="尚未添加机床" />
       </Field>
       <p class="m-0 text-[11.5px]" :class="invalidIps ? 'text-destructive' : 'text-muted-foreground'" :role="invalidIps ? 'alert' : undefined">

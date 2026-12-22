@@ -905,7 +905,6 @@ onBeforeUnmount(disposeChart)
   flex-direction: column;
   gap: 14px;
   min-width: 0;
-  max-width: 1120px;
   width: 100%;
   padding-bottom: 24px;
   font-variant-numeric: tabular-nums;
