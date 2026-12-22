@@ -519,62 +519,62 @@ onBeforeUnmount(disposeChart)
           <span>{{ number(missingCount) }} 次请求未返回总 token，“—”表示未返回，不代表零。</span>
         </div>
 
-        <!-- 一体式 4 格 KPI 条（无冗余辅助说明文字） -->
-        <section class="usage-kpi" aria-label="区间用量概览">
-          <div class="usage-kpi__grid">
-            <article class="usage-kpi__cell">
-              <div class="usage-kpi__label">
-                <i class="usage-swatch is-total" aria-hidden="true" />
-                <span>已记录总 token</span>
-                <span v-if="missingCount" class="usage-pill-warn">缺 {{ number(missingCount) }}</span>
+        <!-- 3:1 Bento KPI 概览：Token 复合主卡 + 实际请求独立卡 -->
+        <section class="usage-kpi-bento" aria-label="区间用量概览">
+          <article class="usage-kpi-token">
+            <div class="usage-kpi-token__top">
+              <div class="usage-kpi-hero">
+                <div class="usage-kpi__label">
+                  <i class="usage-swatch is-total" aria-hidden="true" />
+                  <span>已记录总 token</span>
+                  <span v-if="missingCount" class="usage-pill-warn">缺 {{ number(missingCount) }}</span>
+                </div>
+                <strong class="usage-kpi__hero-val" :class="{ 'is-muted': summary.total_tokens === null }">
+                  {{ number(summary.total_tokens) }}
+                </strong>
               </div>
-              <strong class="usage-kpi__val" :class="{ 'is-muted': summary.total_tokens === null }">
-                {{ number(summary.total_tokens) }}
-              </strong>
-            </article>
 
-            <article class="usage-kpi__cell">
-              <div class="usage-kpi__label">
-                <i class="usage-swatch is-in" aria-hidden="true" />
-                <span>输入 token</span>
+              <div class="usage-kpi-sub">
+                <div class="usage-kpi__label">
+                  <i class="usage-swatch is-in" aria-hidden="true" />
+                  <span>输入 token</span>
+                  <span v-if="inputShare" class="usage-kpi-pct is-in">{{ inputShare.input }}%</span>
+                </div>
+                <strong class="usage-kpi__val" :class="{ 'is-muted': summary.input_tokens === null }">
+                  {{ number(summary.input_tokens) }}
+                </strong>
               </div>
-              <strong class="usage-kpi__val" :class="{ 'is-muted': summary.input_tokens === null }">
-                {{ number(summary.input_tokens) }}
-              </strong>
-            </article>
 
-            <article class="usage-kpi__cell">
-              <div class="usage-kpi__label">
-                <i class="usage-swatch is-out" aria-hidden="true" />
-                <span>输出 token</span>
+              <div class="usage-kpi-sub">
+                <div class="usage-kpi__label">
+                  <i class="usage-swatch is-out" aria-hidden="true" />
+                  <span>输出 token</span>
+                  <span v-if="inputShare" class="usage-kpi-pct is-out">{{ inputShare.output }}%</span>
+                </div>
+                <strong class="usage-kpi__val" :class="{ 'is-muted': summary.output_tokens === null }">
+                  {{ number(summary.output_tokens) }}
+                </strong>
               </div>
-              <strong class="usage-kpi__val" :class="{ 'is-muted': summary.output_tokens === null }">
-                {{ number(summary.output_tokens) }}
-              </strong>
-            </article>
+            </div>
 
-            <article class="usage-kpi__cell">
-              <div class="usage-kpi__label">
-                <span>实际请求</span>
-              </div>
-              <div class="usage-kpi__inline">
-                <strong class="usage-kpi__val">{{ number(summary.call_count) }}</strong>
-                <span class="usage-kpi__nums">
-                  <span v-if="summary.failed_count" class="usage-pill-err">{{ number(summary.failed_count) }} 失败</span>
-                  <span v-if="summary.average_duration_ms !== null">{{ seconds(summary.average_duration_ms) }}</span>
-                </span>
-              </div>
-            </article>
-          </div>
-
-          <div v-if="inputShare" class="usage-ratio">
-            <span>输入 {{ inputShare.input }}%</span>
-            <div class="usage-ratio__track" aria-hidden="true">
+            <div v-if="inputShare" class="usage-ratio__track" aria-hidden="true">
               <i class="is-in" :style="{ width: `${inputShare.input}%` }" />
               <i class="is-out" :style="{ width: `${inputShare.output}%` }" />
             </div>
-            <span>输出 {{ inputShare.output }}%</span>
-          </div>
+          </article>
+
+          <article class="usage-kpi-req">
+            <div class="usage-kpi-hero">
+              <div class="usage-kpi__label">
+                <span>实际请求</span>
+              </div>
+              <strong class="usage-kpi__hero-val">{{ number(summary.call_count) }}</strong>
+            </div>
+            <div v-if="summary.failed_count || summary.average_duration_ms !== null" class="usage-kpi-req__foot">
+              <span v-if="summary.failed_count" class="usage-pill-err">{{ number(summary.failed_count) }} 失败</span>
+              <span v-if="summary.average_duration_ms !== null" class="usage-chip-dur">{{ seconds(summary.average_duration_ms) }}</span>
+            </div>
+          </article>
         </section>
 
         <!-- 趋势图卡片 -->
@@ -1196,29 +1196,48 @@ onBeforeUnmount(disposeChart)
   color: var(--foreground);
 }
 
-/* 一体式 4 格 KPI 条（纯净数值，无辅助说明文字） */
-.usage-kpi {
-  background: var(--card);
-  border: 1px solid var(--surface-edge, var(--border));
-  border-radius: 12px;
-  box-shadow: var(--surface-shadow, 0 1px 2px rgb(0 0 0 / 0.04));
-  overflow: hidden;
-}
-
-.usage-kpi__grid {
+/* 3:1 Bento KPI 概览：Token 复合主卡 + 实际请求独立卡 */
+.usage-kpi-bento {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 3fr) minmax(220px, 1.05fr);
+  gap: 12px;
 }
 
-.usage-kpi__cell {
-  padding: 15px 18px 14px;
+.usage-kpi-token {
+  background-color: var(--card);
+  background-image: linear-gradient(
+    135deg,
+    light-dark(rgb(13 148 136 / 0.045), rgb(45 212 191 / 0.075)) 0%,
+    transparent 58%
+  );
+  border: 1px solid var(--surface-edge, var(--border));
+  border-radius: 14px;
+  box-shadow: var(--surface-shadow, 0 1px 2px rgb(15 23 42 / 0.025));
+  padding: 18px 20px 16px;
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  justify-content: space-between;
+  gap: 16px;
   min-width: 0;
 }
 
-.usage-kpi__cell + .usage-kpi__cell {
+.usage-kpi-token__top {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+}
+
+.usage-kpi-hero,
+.usage-kpi-sub {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.usage-kpi-sub {
+  padding-left: 18px;
   border-left: 1px solid var(--border);
 }
 
@@ -1242,59 +1261,106 @@ onBeforeUnmount(disposeChart)
 .usage-swatch.is-in { background: var(--u-in); }
 .usage-swatch.is-out { background: var(--u-out); }
 
+.usage-kpi__hero-val {
+  font-size: 30px;
+  font-weight: 660;
+  letter-spacing: -0.035em;
+  line-height: 1.1;
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+
 .usage-kpi__val {
-  font-size: 26px;
-  font-weight: 650;
-  letter-spacing: -0.03em;
+  font-size: 22px;
+  font-weight: 620;
+  letter-spacing: -0.025em;
   line-height: 1.15;
   color: var(--foreground);
   overflow-wrap: anywhere;
 }
 
+.usage-kpi__hero-val.is-muted,
 .usage-kpi__val.is-muted {
   color: var(--muted-foreground);
   font-weight: 500;
 }
 
-.usage-kpi__inline {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 6px 10px;
-}
-
-.usage-kpi__nums {
+.usage-kpi-pct {
+  margin-left: auto;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  font-size: 11.5px;
-  color: var(--muted-foreground);
+  height: 19px;
+  padding: 0 6.5px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
 }
 
-.usage-ratio {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 18px;
-  border-top: 1px solid var(--border);
-  background: color-mix(in srgb, var(--muted) 42%, transparent);
-  font-size: 11.5px;
-  color: var(--muted-foreground);
+.usage-kpi-pct.is-in {
+  background: light-dark(rgb(13 148 136 / 0.1), rgb(45 212 191 / 0.14));
+  color: light-dark(#0f766e, #5eead4);
+}
+
+.usage-kpi-pct.is-out {
+  background: light-dark(rgb(14 165 233 / 0.11), rgb(56 189 248 / 0.15));
+  color: light-dark(#0369a1, #7dd3fc);
 }
 
 .usage-ratio__track {
-  flex: 1;
-  height: 4px;
+  width: 100%;
+  height: 6px;
   border-radius: 999px;
   background: var(--u-slot);
   overflow: hidden;
   display: flex;
-  gap: 2px;
+  gap: 2.5px;
 }
 
-.usage-ratio__track i.is-in { display: block; height: 100%; background: var(--u-in); border-radius: 999px; }
-.usage-ratio__track i.is-out { display: block; height: 100%; background: var(--u-out); border-radius: 999px; }
+.usage-ratio__track i.is-in {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--u-in) 0%, light-dark(#14b8a6, #5eead4) 100%);
+}
+
+.usage-ratio__track i.is-out {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--u-out) 0%, light-dark(#38bdf8, #7dd3fc) 100%);
+}
+
+.usage-kpi-req {
+  background: light-dark(#fafbfc, #1f1f23);
+  border: 1px solid var(--surface-edge, var(--border));
+  border-radius: 14px;
+  box-shadow: var(--surface-shadow, 0 1px 2px rgb(15 23 42 / 0.025));
+  padding: 18px 20px 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.usage-kpi-req__foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.usage-chip-dur {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: var(--u-slot);
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 500;
+}
 
 /* 卡片容器 */
 .usage-card {
@@ -1708,11 +1774,19 @@ onBeforeUnmount(disposeChart)
 .usage-pg-btn:disabled { opacity: 0.35; cursor: not-allowed; }
 
 @media (max-width: 980px) {
-  .usage-kpi__grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .usage-kpi-bento {
+    grid-template-columns: 1fr;
   }
 
-  .usage-kpi__cell:nth-child(3) { border-left: 0; }
-  .usage-kpi__cell:nth-child(n + 3) { border-top: 1px solid var(--border); }
+  .usage-kpi-token__top {
+    grid-template-columns: 1fr;
+  }
+
+  .usage-kpi-sub {
+    padding-left: 0;
+    padding-top: 12px;
+    border-left: 0;
+    border-top: 1px solid var(--border);
+  }
 }
 </style>
