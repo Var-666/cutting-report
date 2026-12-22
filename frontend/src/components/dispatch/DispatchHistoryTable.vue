@@ -82,8 +82,8 @@ const detailRows = computed(() => {
 
 <template>
   <div class="dh-tbl-root" :aria-busy="loading">
-    <div class="dh-tbl-wrap">
-      <table class="dh-dt" aria-label="派发历史记录表">
+    <div class="rs-tbl-scroll">
+      <table class="lr-dt" aria-label="派发历史记录表">
         <colgroup>
           <col style="width: 10%" />
           <col style="width: 8%" />
@@ -110,8 +110,8 @@ const detailRows = computed(() => {
         </thead>
         <tbody>
           <tr v-for="item in histories" :key="item.dispatch_id">
-            <td class="mono" :title="shipOf(item)">{{ shipOf(item) }}</td>
-            <td class="mono" :title="segmentOf(item)">{{ segmentOf(item) }}</td>
+            <td class="code" :title="shipOf(item)">{{ shipOf(item) }}</td>
+            <td class="code" :title="segmentOf(item)">{{ segmentOf(item) }}</td>
             <td class="primary" :title="item.document_no">{{ item.document_no }}</td>
             <td class="num">{{ item.quantity }}</td>
             <td :title="machineName(item.machine_ip)">{{ machineName(item.machine_ip) }}</td>
@@ -137,19 +137,19 @@ const detailRows = computed(() => {
       </table>
     </div>
 
-    <div class="dh-pager">
-      <div class="dh-pg-left">
+    <div class="lr-pager">
+      <div class="lr-pg-left">
         <span>第 {{ historyTotal ? pageStart + 1 : 0 }}–{{ Math.min(pageStart + histories.length, historyTotal) }} 条，共 {{ historyTotal }} 条</span>
       </div>
-      <div class="dh-pg-nav">
-        <button type="button" data-slot="dh-page" class="dh-pg-btn" :disabled="historyPage <= 1 || loading" aria-label="上一页" @click="emit('page', historyPage - 1)">‹</button>
+      <div class="lr-pg-nav">
+        <button type="button" data-slot="dh-page" class="lr-pg-btn" :disabled="historyPage <= 1 || loading" aria-label="上一页" @click="emit('page', historyPage - 1)">‹</button>
         <template v-for="(item, i) in visiblePages" :key="`${item}-${i}`">
-          <span v-if="item === '...'" class="dh-pg-ellipsis">…</span>
+          <span v-if="item === '...'" class="lr-pg-ellipsis">…</span>
           <button
             v-else
             type="button"
             data-slot="dh-page"
-            class="dh-pg-btn"
+            class="lr-pg-btn"
             :class="{ active: item === historyPage }"
             :disabled="loading"
             @click="emit('page', item)"
@@ -157,7 +157,7 @@ const detailRows = computed(() => {
             {{ item }}
           </button>
         </template>
-        <button type="button" data-slot="dh-page" class="dh-pg-btn" :disabled="historyPage >= totalPages || loading" aria-label="下一页" @click="emit('page', historyPage + 1)">›</button>
+        <button type="button" data-slot="dh-page" class="lr-pg-btn" :disabled="historyPage >= totalPages || loading" aria-label="下一页" @click="emit('page', historyPage + 1)">›</button>
       </div>
     </div>
 
@@ -193,47 +193,6 @@ const detailRows = computed(() => {
   font-variant-numeric: tabular-nums lining-nums;
 }
 
-.dh-tbl-wrap {
-  overflow-x: auto;
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
-}
-.dh-tbl-root:hover .dh-tbl-wrap { scrollbar-color: var(--dh-scroll) transparent; }
-.dh-tbl-wrap::-webkit-scrollbar { width: 6px; height: 6px; }
-.dh-tbl-wrap::-webkit-scrollbar-track, .dh-tbl-wrap::-webkit-scrollbar-corner { background: transparent; }
-.dh-tbl-wrap::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
-.dh-tbl-wrap::-webkit-scrollbar-thumb { background: transparent; border-radius: 99px; }
-.dh-tbl-root:hover .dh-tbl-wrap::-webkit-scrollbar-thumb { background: var(--dh-scroll); }
-.dh-tbl-wrap::-webkit-scrollbar-thumb:hover { background: var(--dh-scroll-hover); }
-
-.dh-dt { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 13px; }
-.dh-dt thead th {
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--dh-border);
-  background: var(--dh-tfoot);
-  text-align: left;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--dh-fg-2);
-  white-space: nowrap;
-}
-.dh-dt th:first-child, .dh-dt td:first-child { padding-left: 18px; }
-.dh-dt th:last-child, .dh-dt td:last-child { padding-right: 18px; }
-.dh-dt th.num, .dh-dt td.num { text-align: right; }
-.dh-dt th.center, .dh-dt td.center { text-align: center; }
-.dh-dt tbody td {
-  height: 44px;
-  padding: 0 12px;
-  border-bottom: 1px solid var(--dh-border);
-  color: var(--dh-fg-2);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.dh-dt tbody tr:last-child td { border-bottom: 0; }
-.dh-dt tbody tr:hover td { background: var(--dh-hover); }
-.dh-dt td.primary { color: var(--dh-fg); font-weight: 600; }
-.dh-dt td.mono { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 12.5px; color: var(--dh-fg-2); }
 .dh-err { color: var(--dh-err-text) !important; font-weight: 500; }
 .dh-muted { color: var(--dh-fg-3) !important; }
 
@@ -254,36 +213,6 @@ const detailRows = computed(() => {
 .dh-pill.sky { background: var(--dh-sky-soft); color: var(--dh-sky-text); }
 .dh-pill.err { background: var(--dh-err-soft); color: var(--dh-err-text); font-weight: 600; }
 .dh-view-btn { height: 26px; padding-inline: 10px; font-size: 12px; }
-
-.dh-pager {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 8px 18px;
-  border-top: 1px solid var(--dh-border);
-  font-size: 12px;
-  color: var(--dh-fg-3);
-}
-.dh-pg-left { white-space: nowrap; }
-.dh-pg-nav { display: flex; align-items: center; gap: 3px; }
-.dh-pg-btn {
-  appearance: none;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--dh-fg-2);
-  font: inherit;
-  font-size: 12px;
-  min-width: 26px;
-  height: 26px;
-  padding: 0 6px;
-  border-radius: 6px;
-  cursor: pointer;
-}
-.dh-pg-btn:hover:not(:disabled) { background: var(--dh-hover); color: var(--dh-fg); }
-.dh-pg-btn.active { background: var(--dh-slot); border-color: var(--dh-border); color: var(--dh-fg); font-weight: 600; }
-.dh-pg-btn:disabled { opacity: .35; cursor: not-allowed; }
-.dh-pg-ellipsis { padding: 0 4px; color: var(--dh-fg-3); }
 
 .dh-kv-list { margin: 0; display: flex; flex-direction: column; gap: 12px; }
 .dh-kv { display: flex; flex-direction: column; gap: 3px; padding-bottom: 10px; border-bottom: 1px solid var(--dh-border); }

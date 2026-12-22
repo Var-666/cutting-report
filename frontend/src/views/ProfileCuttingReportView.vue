@@ -362,7 +362,7 @@ function handleRowKeydown(event: KeyboardEvent, row: ProfileTask) {
               class="pc-empty-panel"
             />
             <template v-else>
-              <div class="pc-tbl-scroll">
+              <div class="rs-tbl-scroll">
                 <table class="lr-dt" aria-label="套料生产明细表">
                   <colgroup>
                     <col style="width: 52px;" />
@@ -437,7 +437,7 @@ function handleRowKeydown(event: KeyboardEvent, row: ProfileTask) {
                     ‹
                   </button>
                   <template v-for="(item, i) in visibleTaskPages" :key="`${item}-${i}`">
-                    <span v-if="item === '...'" class="pc-pg-ellipsis">…</span>
+                    <span v-if="item === '...'" class="lr-pg-ellipsis">…</span>
                     <button
                       v-else
                       type="button"
@@ -537,11 +537,10 @@ function handleRowKeydown(event: KeyboardEvent, row: ProfileTask) {
 
 .pc-hero { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 .pc-hero-left { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-.pc-hero h1 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -0.02em; color: var(--pp-fg); }
+.pc-hero h1 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -0.02em; color: var(--pp-fg); }
 .pc-line-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: var(--pp-fg-3); }
 .pc-line-chip i { width: 6px; height: 6px; border-radius: 99px; background: var(--pp-sky); }
 .pc-query-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.pc-query-bar :deep(.drp-trigger) { height: 32px; }
 .pc-btn-primary {
   appearance: none;
   border: 0;
@@ -578,7 +577,7 @@ function handleRowKeydown(event: KeyboardEvent, row: ProfileTask) {
   flex-wrap: wrap;
 }
 .pc-hd-title { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-.pc-card-hd h2 { margin: 0; font-size: 14.5px; font-weight: 650; letter-spacing: -0.01em; color: var(--pp-fg); }
+.pc-card-hd h2 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -0.01em; color: var(--pp-fg); }
 .pc-hd-meta { font-size: 12px; color: var(--pp-fg-3); }
 .pc-warn-chip {
   display: inline-flex;
@@ -678,48 +677,13 @@ function handleRowKeydown(event: KeyboardEvent, row: ProfileTask) {
 .pc-fpill-cnt { margin-left: 4px; color: var(--pp-amber-text); font-weight: 600; }
 .pc-empty-panel { border: 0; margin: 0; }
 
-.pc-tbl-scroll { overflow-x: auto; scrollbar-width: thin; scrollbar-color: transparent transparent; }
-.pc-card:hover .pc-tbl-scroll { scrollbar-color: var(--pp-scroll) transparent; }
-.pc-tbl-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
-.pc-tbl-scroll::-webkit-scrollbar-thumb { background: transparent; border-radius: 99px; }
-.pc-card:hover .pc-tbl-scroll::-webkit-scrollbar-thumb { background: var(--pp-scroll); }
-
-.lr-dt { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 13px; }
-.lr-dt thead th {
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--pp-border);
-  text-align: left;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--pp-fg-2);
-  white-space: nowrap;
-  background: var(--pp-tfoot);
-}
-.lr-dt th.num, .lr-dt td.num { text-align: right; }
-.lr-dt th.idx, .lr-dt td.idx { text-align: center; padding-left: 10px; padding-right: 10px; color: var(--pp-fg-3); }
-.lr-dt tbody td {
-  height: 44px;
-  padding: 0 12px;
-  border-bottom: 1px solid var(--pp-border);
-  color: var(--pp-fg-2);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.lr-dt tbody tr:last-child td { border-bottom: 0; }
 .pc-task-row { cursor: pointer; }
 .pc-task-row:hover td { background: var(--pp-hover); }
 .pc-task-row:focus-visible { outline: 2px solid var(--pp-teal); outline-offset: -2px; }
-.lr-dt td.primary { color: var(--pp-fg); font-weight: 600; }
-.lr-dt td.code, .pc-code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 12px; color: var(--pp-fg); }
+.pc-code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 12px; color: var(--pp-fg); }
 .pc-ship-name { margin-left: 6px; color: var(--pp-fg-3); font-size: 12.5px; }
 .pc-muted { color: var(--pp-fg-3); }
-.lr-th-dot { display: inline-block; width: 6px; height: 6px; border-radius: 2px; margin-right: 5px; vertical-align: middle; }
-.lr-th-dot.teal { background: var(--pp-teal); }
-.lr-bar-cell { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; }
-.lr-bar-cell > span:last-child { min-width: 48px; text-align: right; color: var(--pp-fg); font-weight: 600; }
-.lr-mini-bar { width: 42px; height: 4.5px; border-radius: 99px; background: var(--pp-slot); overflow: hidden; flex-shrink: 0; }
-.lr-mini-bar i { display: block; height: 100%; border-radius: 99px; background: var(--pp-teal); }
+.lr-bar-cell > span:last-child { min-width: 48px; font-weight: 600; }
 .pc-row-btn {
   appearance: none;
   border: 1px solid var(--pp-border-strong);
@@ -733,15 +697,6 @@ function handleRowKeydown(event: KeyboardEvent, row: ProfileTask) {
   cursor: pointer;
 }
 .pc-row-btn:hover { background: var(--pp-hover); color: var(--pp-fg); }
-
-.lr-pager { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 18px; border-top: 1px solid var(--pp-border); font-size: 12px; color: var(--pp-fg-3); }
-.lr-pg-left { white-space: nowrap; }
-.lr-pg-nav { display: flex; align-items: center; gap: 3px; }
-.lr-pg-btn { appearance: none; border: 1px solid transparent; background: transparent; color: var(--pp-fg-2); font: inherit; font-size: 12px; min-width: 26px; height: 26px; padding: 0 6px; border-radius: 6px; cursor: pointer; }
-.lr-pg-btn:hover:not(:disabled) { background: var(--pp-hover); color: var(--pp-fg); }
-.lr-pg-btn.active { background: var(--pp-slot); border-color: var(--pp-border); color: var(--pp-fg); font-weight: 600; }
-.lr-pg-btn:disabled { opacity: .35; cursor: not-allowed; }
-.pc-pg-ellipsis { padding: 0 4px; color: var(--pp-fg-3); }
 
 /* 抽屉 16 字段详情 */
 .pc-drawer-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }

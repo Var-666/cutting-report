@@ -7,6 +7,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 import AppDatePicker from '@/components/common/AppDatePicker.vue'
 import AppReportTable from '@/components/common/AppReportTable.vue'
+import AppSelect from '@/components/common/AppSelect.vue'
 import AppIcon from '@/components/common/AppIcon.vue'
 import WorkshopCorrectionDialog from '../components/workshop/WorkshopCorrectionDialog.vue'
 import WorkshopBatchConfirmationDialog from '../components/workshop/WorkshopBatchConfirmationDialog.vue'
@@ -350,16 +351,17 @@ const workerTaskTableColumns = [
           <span v-if="showDetailSummary" class="ws-scope-chip">{{ detailScopeLabel }} · 已确认 {{ result.confirmed_count }} 项</span>
         </div>
         <form class="ws-head-filters" @submit.prevent="submitFilters">
-          <select
-            v-model="filters.projectName"
-            class="ws-filter-sel"
-            aria-label="工程号筛选"
-            :disabled="!result.report || loading"
-            @change="submitFilters"
-          >
-            <option value="">全部工程</option>
-            <option v-for="name in result.project_names" :key="name" :value="name">{{ name }}</option>
-          </select>
+          <div class="ws-filter-sel">
+            <AppSelect
+              v-model="filters.projectName"
+              aria-label="工程号筛选"
+              :disabled="!result.report || loading"
+              @change="submitFilters"
+            >
+              <option value="">全部工程</option>
+              <option v-for="name in result.project_names" :key="name" :value="name">{{ name }}</option>
+            </AppSelect>
+          </div>
           <div class="ws-seg is-sm" role="group" aria-label="确认状态筛选">
             <button type="button" data-slot="ws-status" :class="{ active: filters.confirmationStatus === 'all' }" :disabled="!result.report || loading" @click="selectStatus('all')">全部</button>
             <button type="button" data-slot="ws-status" :class="{ active: filters.confirmationStatus === 'unconfirmed' }" :disabled="!result.report || loading" @click="selectStatus('unconfirmed')">未确认</button>
@@ -376,8 +378,8 @@ const workerTaskTableColumns = [
       </div>
       <div v-else-if="!result.items.length" class="ws-state">当前条件下暂无任务</div>
       <template v-else>
-        <div class="ws-tbl-wrap">
-          <table class="ws-dt is-tasks" aria-label="任务确认明细">
+        <div class="rs-tbl-scroll">
+          <table class="lr-dt is-tasks" aria-label="任务确认明细">
             <colgroup>
               <col style="width: 50px" />
               <col style="width: 94px" />
@@ -435,23 +437,23 @@ const workerTaskTableColumns = [
             </tbody>
           </table>
         </div>
-        <div v-if="result.total > result.page_size" class="ws-pager">
-          <span>第 {{ pageStart + 1 }}–{{ Math.min(pageStart + result.page_size, result.total) }} 条，共 {{ result.total }} 条</span>
-          <div class="ws-pg-nav">
-            <button type="button" data-slot="ws-page" class="ws-pg-btn" :disabled="result.page <= 1 || loading" aria-label="上一页" @click="changePage(result.page - 1)">‹</button>
+        <div v-if="result.total > result.page_size" class="lr-pager">
+          <span class="lr-pg-left">第 {{ pageStart + 1 }}–{{ Math.min(pageStart + result.page_size, result.total) }} 条，共 {{ result.total }} 条</span>
+          <div class="lr-pg-nav">
+            <button type="button" data-slot="ws-page" class="lr-pg-btn" :disabled="result.page <= 1 || loading" aria-label="上一页" @click="changePage(result.page - 1)">‹</button>
             <button
               v-for="p in taskPageButtons"
               :key="p"
               type="button"
               data-slot="ws-page"
-              class="ws-pg-btn"
+              class="lr-pg-btn"
               :class="{ active: p === result.page }"
               :disabled="loading"
               @click="changePage(p)"
             >
               {{ p }}
             </button>
-            <button type="button" data-slot="ws-page" class="ws-pg-btn" :disabled="result.page >= totalPages || loading" aria-label="下一页" @click="changePage(result.page + 1)">›</button>
+            <button type="button" data-slot="ws-page" class="lr-pg-btn" :disabled="result.page >= totalPages || loading" aria-label="下一页" @click="changePage(result.page + 1)">›</button>
           </div>
         </div>
       </template>
@@ -465,8 +467,8 @@ const workerTaskTableColumns = [
           <span class="ws-card-count">仅含已确认任务 · {{ result.worker_summaries.length }} 位工人</span>
         </div>
       </div>
-      <div class="ws-tbl-wrap">
-        <table class="ws-dt is-workers" aria-label="工人工时汇总表">
+      <div class="rs-tbl-scroll">
+        <table class="lr-dt is-workers" aria-label="工人工时汇总表">
           <colgroup>
             <col style="width: 56px" />
             <col style="width: 96px" />
@@ -657,11 +659,11 @@ const workerTaskTableColumns = [
 .ws-range-pill i { width: 6px; height: 6px; border-radius: 99px; background: var(--ws-teal); }
 .ws-query-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
-.ws-seg { display: inline-flex; align-items: center; padding: 2px; border-radius: 8px; background: var(--ws-slot); gap: 1px; height: 30px; }
+.ws-seg { display: inline-flex; align-items: center; padding: 2px; border-radius: 8px; background: var(--ws-slot); gap: 1px; height: 32px; }
 .ws-seg.is-sm { height: 28px; border-radius: 7px; }
 .ws-seg button {
   appearance: none; border: 0; background: transparent; color: var(--ws-fg-2);
-  font: inherit; font-size: 12px; font-weight: 500; height: 26px; padding: 0 9px; border-radius: 6px;
+  font: inherit; font-size: 12px; font-weight: 500; height: 28px; padding: 0 10px; border-radius: 6px;
   cursor: pointer; white-space: nowrap;
 }
 .ws-seg.is-sm button { height: 24px; border-radius: 5.5px; }
@@ -672,14 +674,14 @@ const workerTaskTableColumns = [
 .ws-btn {
   appearance: none; border: 1px solid var(--ws-border-strong); background: var(--ws-card);
   color: var(--ws-fg); font: inherit; font-size: 12.5px; font-weight: 550;
-  height: 30px; padding: 0 12px; border-radius: 8px;
+  height: 32px; padding: 0 13px; border-radius: 8px;
   display: inline-flex; align-items: center; gap: 5px; cursor: pointer; white-space: nowrap;
 }
 .ws-btn:hover:not(:disabled) { background: var(--ws-hover); }
 .ws-btn.is-primary { background: var(--ws-fg); border-color: var(--ws-fg); color: light-dark(#ffffff, #141416); }
 .ws-btn.is-primary:hover:not(:disabled) { opacity: .88; }
 .ws-btn:disabled { opacity: .5; cursor: not-allowed; }
-.ws-export { --control-height: 30px; min-width: 112px; }
+.ws-export { --control-height: 32px; min-width: 112px; }
 .ws-pending-note { margin: 0; font-size: 12px; color: var(--ws-amber-text); font-weight: 550; }
 
 .ws-card { background: var(--ws-card); border: 1px solid var(--ws-border); border-radius: 14px; box-shadow: var(--ws-shadow-sm); overflow: hidden; }
@@ -689,36 +691,16 @@ const workerTaskTableColumns = [
 .ws-card-count { font-size: 12.5px; color: var(--ws-fg-3); font-weight: 500; }
 .ws-scope-chip { font-size: 12px; color: var(--ws-teal-text); background: var(--ws-teal-soft); padding: 2px 8px; border-radius: 99px; font-weight: 550; }
 .ws-head-filters { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; flex-shrink: 0; }
-.ws-filter-sel {
-  width: 116px;
-  height: 28px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--ws-border-strong);
-  background: var(--ws-card); color: var(--ws-fg); font: inherit; font-size: 12px; font-weight: 500;
+.ws-filter-sel { width: 132px; flex-shrink: 0; }
+.ws-filter-sel :deep([data-slot="select-trigger"]) {
+  height: 28px; min-height: 28px; border-radius: 7px; font-size: 12px; font-weight: 500; padding-inline: 8px;
 }
 .ws-state { padding: 48px 20px; text-align: center; color: var(--ws-fg-3); font-size: 13px; display: flex; align-items: center; justify-content: center; gap: 12px; }
 .ws-state.is-error { color: var(--ws-err-text); }
 
-.ws-tbl-wrap { overflow-x: auto; }
-.ws-dt { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 13px; }
-.ws-dt.is-tasks { min-width: 1126px; }
-.ws-dt.is-workers { min-width: 780px; }
-.ws-dt thead th {
-  padding: 10px 12px; border-bottom: 1px solid var(--ws-border);
-  text-align: left; font-size: 12px; font-weight: 600; color: var(--ws-fg-2);
-  white-space: nowrap; background: var(--ws-tfoot);
-}
-.ws-dt th.num, .ws-dt td.num { text-align: right; }
-.ws-dt th.idx, .ws-dt td.idx { text-align: center; padding-left: 14px; padding-right: 6px; color: var(--ws-fg-3); }
-.ws-dt td.idx { font-size: 12.5px; }
-.ws-dt th:last-child, .ws-dt td:last-child { padding-right: 18px; }
-.ws-dt tbody td {
-  height: 44px; padding: 0 12px; border-bottom: 1px solid var(--ws-border);
-  color: var(--ws-fg-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.ws-dt tbody tr:last-child td { border-bottom: 0; }
-.ws-dt tbody tr:hover td { background: var(--ws-hover); }
-.ws-dt td.primary { color: var(--ws-fg); font-weight: 600; }
-.ws-dt td.strong { color: var(--ws-fg); font-weight: 650; }
-.ws-dt td.code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 12.5px; color: var(--ws-fg); }
+/* 表格与分页复用 report-surface.css .lr-dt / .lr-pager */
+.lr-dt.is-tasks { min-width: 1126px; }
+.lr-dt.is-workers { min-width: 780px; }
 
 .ws-status-cell { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
 .ws-pill-done, .ws-pill-pend {
@@ -742,16 +724,6 @@ const workerTaskTableColumns = [
 .ws-share-bar { width: 48px; height: 4.5px; border-radius: 99px; background: var(--ws-slot); overflow: hidden; flex-shrink: 0; }
 .ws-share-bar i { display: block; height: 100%; border-radius: 99px; background: var(--ws-teal); }
 .ws-share-cell > span:last-child { min-width: 44px; text-align: right; color: var(--ws-fg); font-weight: 600; }
-
-.ws-pager { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 18px; border-top: 1px solid var(--ws-border); font-size: 12px; color: var(--ws-fg-3); }
-.ws-pg-nav { display: flex; gap: 3px; }
-.ws-pg-btn {
-  appearance: none; border: 1px solid transparent; background: transparent; color: var(--ws-fg-2);
-  font: inherit; font-size: 12px; min-width: 26px; height: 26px; padding: 0 6px; border-radius: 6px; cursor: pointer;
-}
-.ws-pg-btn:hover:not(:disabled) { background: var(--ws-hover); color: var(--ws-fg); }
-.ws-pg-btn.active { background: var(--ws-slot); border-color: var(--ws-border); color: var(--ws-fg); font-weight: 600; }
-.ws-pg-btn:disabled { opacity: .35; cursor: not-allowed; }
 
 /* 工人端原有样式 */
 .workshop-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-height: var(--control-height); }

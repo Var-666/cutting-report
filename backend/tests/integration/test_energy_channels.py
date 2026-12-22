@@ -129,6 +129,31 @@ def test_task_range_coverage_counts_each_channel_only_for_selected_machine(site:
     assert report["energy_coverage_percent"] == 25
     assert report["summary"]["total_gas_consumption"] == 2
     assert report["summary"]["total_electricity_consumption"] is None
+    assert report["summary"]["gas_per_work_hour"] == 240
+    assert report["summary"]["electricity_per_work_hour"] is None
+
+
+def test_hourly_consumption_pairs_each_channel_with_its_own_positive_work_time():
+    def task(seconds, electricity, gas):
+        return replace(
+            TASK,
+            work_time=Decimal(seconds) if seconds is not None else None,
+            electricity_consumption=Decimal(electricity) if electricity is not None else None,
+            gas_consumption=Decimal(gas) if gas is not None else None,
+        )
+
+    summary = summarize_equipment([
+        task(3600, 10, None), task(1800, None, 9), task(3600, 0, 3),
+        task(None, 12, 4), task(0, 15, 6), task(-1, 7, 8),
+    ])
+    assert summary["electricity_per_work_hour"] == 5
+    assert summary["gas_per_work_hour"] == 8
+    assert summary["total_electricity_consumption"] == 44
+    assert summary["total_gas_consumption"] == 30
+
+    partial = summarize_equipment([task(3600, 0, None), task(0, None, 9)])
+    assert partial["electricity_per_work_hour"] == 0
+    assert partial["gas_per_work_hour"] is None
 
 
 def test_midnight_gaps_leave_only_twenty_two_complete_hours(site: Site, settings):

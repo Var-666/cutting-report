@@ -79,7 +79,7 @@ const message = ref('')
 const error = ref('')
 const activePanel = ref<'configuration' | 'schedule' | null>(null)
 const configurationDirty = ref(false)
-const scheduleDirty = ref(false)
+const scheduleBaseline = ref('')
 const {
   configurationLoading, configurationLoaded, configurationSaving, configurationMessage, configurationError,
   configuration, selectTls, selectSsl, loadConfiguration, submitConfiguration, resetConfiguration,
@@ -88,7 +88,7 @@ const {
   saving, editingId, form, executions, runningScheduleIds, cancellableScheduleIds, reportType, resetForm, scheduleError,
   editSchedule: fillSchedule, submit: saveSchedule, runNow, remove, restoreExecutions, cancelExecution,
   recipientInputVisible, recipientDraft, recipientError, addRecipient, removeRecipient, cancelRecipientInput,
-} = useAutomationSchedules({ hasUnsavedChanges: scheduleDirty, message, error, refresh: loadAll, confirm })
+} = useAutomationSchedules({ message, error, refresh: loadAll, confirm })
 const {
   statusData, statusLoading, statusError, retryBlocked, deliveries, deliveryPage, deliveryTotal, deliveryLoading, deliveryReadError, selectedDelivery,
   deliverySearch, appliedDeliverySearch, searchDeliveries, clearDeliverySearch,
@@ -103,7 +103,8 @@ function onRecipientInput(event: Event) {
   recipientDraft.value = (event.target as HTMLInputElement).value
   recipientError.value = ''
 }
-const scheduleHasDraft = computed(() => scheduleDirty.value || Boolean(recipientDraft.value.trim()))
+const scheduleHasDraft = computed(() => activePanel.value === 'schedule'
+  && (JSON.stringify(form) !== scheduleBaseline.value || Boolean(recipientDraft.value.trim())))
 const hasUnsavedChanges = computed(() => configurationDirty.value || scheduleHasDraft.value)
 const panelBusy = computed(() => saving.value || configurationSaving.value)
 const canDiscard = useUnsavedChanges(
@@ -121,6 +122,7 @@ async function openScheduleEditor(item?: AutomationSchedule) {
   if (!sameDraft || !scheduleHasDraft.value) {
     if (item) fillSchedule(item)
     else resetForm()
+    scheduleBaseline.value = JSON.stringify(form)
   }
   activePanel.value = 'schedule'
 }
@@ -462,7 +464,7 @@ onBeforeUnmount(() => {
 
     <AppSheet :model-value="activePanel === 'schedule'" width="var(--automation-drawer-width)" :dismiss-outside="false" :dismiss-escape="!saving"
       @update:model-value="shown => { if (!shown) closePanel() }" :title="editingId ? '编辑定时任务' : '新建定时任务'" :closable="!saving">
-        <form id="automation-schedule-form" class="automation-form" :inert="saving" @submit.prevent="submit" @input.capture="scheduleDirty = true" @change.capture="scheduleDirty = true">
+        <form id="automation-schedule-form" class="automation-form" :inert="saving" @submit.prevent="submit">
           <FieldSet class="schedule-section">
             <FieldLegend>报表内容</FieldLegend>
             <FieldGroup class="automation-fields">
@@ -472,7 +474,7 @@ onBeforeUnmount(() => {
               </Field>
               <Field v-slot="{ controlId }">
                 <FieldLabel :for="controlId">{{ isComprehensive ? '归档设备' : '设备' }}</FieldLabel>
-                <AppSelect :id="controlId" v-model="form.device_id" name="schedule_device" required @change="scheduleDirty = true"><option v-for="item in deviceSelection.items.filter(item => !item.type || item.type === 'cutting')" :key="item.id" :value="item.id">{{ item.name }}</option></AppSelect><small v-if="isComprehensive">{{ form.query_window.layout === 'production' ? '综合报表统计已启用的切割设备与小组立焊接线。' : '综合报表统计所有已启用的切割设备。' }}</small><small v-else>计划固定使用此设备。</small>
+                <AppSelect :id="controlId" v-model="form.device_id" name="schedule_device" required><option v-for="item in deviceSelection.items.filter(item => !item.type || item.type === 'cutting')" :key="item.id" :value="item.id">{{ item.name }}</option></AppSelect><small v-if="isComprehensive">{{ form.query_window.layout === 'production' ? '综合报表统计已启用的切割设备与小组立焊接线。' : '综合报表统计所有已启用的切割设备。' }}</small><small v-else>计划固定使用此设备。</small>
               </Field>
               <Field v-slot="{ controlId }">
                 <FieldLabel :for="controlId">报表类型</FieldLabel>
@@ -480,11 +482,11 @@ onBeforeUnmount(() => {
               </Field>
               <Field v-if="!isComprehensive" v-slot="{ controlId }">
                 <FieldLabel :for="controlId">报表期间</FieldLabel>
-                <AppSelect :id="controlId" v-model="form.report_period" name="report_period" @change="scheduleDirty = true"><template v-if="form.report_type === 'leadership'"><option value="previous_month">上月</option><option value="current_month">本月</option></template><template v-else><option value="previous_day">前一日</option><option value="current_day">当日</option></template></AppSelect>
+                <AppSelect :id="controlId" v-model="form.report_period" name="report_period"><template v-if="form.report_type === 'leadership'"><option value="previous_month">上月</option><option value="current_month">本月</option></template><template v-else><option value="previous_day">前一日</option><option value="current_day">当日</option></template></AppSelect>
               </Field>
               <Field v-if="!isComprehensive" v-slot="{ controlId }">
                 <FieldLabel :for="controlId">图表类型</FieldLabel>
-                <AppSelect :id="controlId" v-model="form.chart_type" name="chart_type" @change="scheduleDirty = true"><option value="bar_line">柱线组合</option><option value="bar">柱状图</option><option value="line">折线图</option><option value="area">面积图</option></AppSelect>
+                <AppSelect :id="controlId" v-model="form.chart_type" name="chart_type"><option value="bar_line">柱线组合</option><option value="bar">柱状图</option><option value="line">折线图</option><option value="area">面积图</option></AppSelect>
               </Field>
               <template v-if="isComprehensive">
                 <Field class="wide" v-slot="{ controlId }">
@@ -498,7 +500,7 @@ onBeforeUnmount(() => {
                 </Field>
                 <Field v-slot="{ controlId }">
                   <FieldLabel :for="controlId">查询开始时间</FieldLabel>
-                  <Input :id="controlId" type="time" v-model="form.query_window.start_time" name="query_start_time" @update:model-value="scheduleDirty = true" />
+                  <Input :id="controlId" type="time" v-model="form.query_window.start_time" name="query_start_time" />
                 </Field>
                 <Field v-slot="{ controlId }">
                   <FieldLabel :for="controlId">查询结束日</FieldLabel>
@@ -506,7 +508,7 @@ onBeforeUnmount(() => {
                 </Field>
                 <Field v-slot="{ controlId }">
                   <FieldLabel :for="controlId">查询结束时间</FieldLabel>
-                  <Input :id="controlId" type="time" v-model="form.query_window.end_time" name="query_end_time" @update:model-value="scheduleDirty = true" />
+                  <Input :id="controlId" type="time" v-model="form.query_window.end_time" name="query_end_time" />
                 </Field>
               </template>
             </FieldGroup>
@@ -516,26 +518,26 @@ onBeforeUnmount(() => {
             <FieldGroup class="automation-fields">
               <Field v-slot="{ controlId }">
                 <FieldLabel :for="controlId">执行频率</FieldLabel>
-                <AppSelect :id="controlId" v-model="form.frequency" name="frequency" @change="scheduleDirty = true"><option value="daily">每日</option><option value="weekly">每周</option><option value="monthly">每月</option></AppSelect>
+                <AppSelect :id="controlId" v-model="form.frequency" name="frequency"><option value="daily">每日</option><option value="weekly">每周</option><option value="monthly">每月</option></AppSelect>
               </Field>
               <Field v-slot="{ controlId }">
                 <FieldLabel :for="controlId">执行时间 <small>（24 小时制{{ form.run_time ? ` · ${form.run_time}` : '' }}）</small></FieldLabel>
-                <Input :id="controlId" type="time" v-model="form.run_time" name="run_time" autocomplete="off" required @update:model-value="scheduleDirty = true" />
+                <Input :id="controlId" type="time" v-model="form.run_time" name="run_time" autocomplete="off" required />
               </Field>
               <Field v-if="form.frequency === 'weekly'" v-slot="{ controlId }">
                 <FieldLabel :for="controlId">星期</FieldLabel>
-                <AppSelect :id="controlId" v-model.number="form.weekday" name="weekday" @change="scheduleDirty = true"><option v-for="(day,index) in ['一','二','三','四','五','六','日']" :key="day" :value="index + 1">星期{{ day }}</option></AppSelect>
+                <AppSelect :id="controlId" v-model.number="form.weekday" name="weekday"><option v-for="(day,index) in ['一','二','三','四','五','六','日']" :key="day" :value="index + 1">星期{{ day }}</option></AppSelect>
               </Field>
               <Field v-if="form.frequency === 'monthly'" v-slot="{ controlId }">
                 <FieldLabel :for="controlId">每月执行日</FieldLabel>
-                <NumberField :id="controlId" v-model="form.month_day" name="month_day" inputmode="numeric" autocomplete="off" :min="1" :max="28" @update:model-value="scheduleDirty = true" />
+                <NumberField :id="controlId" v-model="form.month_day" name="month_day" inputmode="numeric" autocomplete="off" :min="1" :max="28" />
               </Field>
               <Field v-slot="{ controlId }">
                 <FieldLabel :for="controlId">最大尝试次数</FieldLabel>
-                <NumberField :id="controlId" v-model="form.max_attempts" name="max_attempts" inputmode="numeric" autocomplete="off" :min="1" :max="10" @update:model-value="scheduleDirty = true" />
+                <NumberField :id="controlId" v-model="form.max_attempts" name="max_attempts" inputmode="numeric" autocomplete="off" :min="1" :max="10" />
               </Field>
               <div class="schedule-enabled" :class="{ wide: form.frequency !== 'daily' }">
-                <FieldLabel class="flex items-center gap-2"><Checkbox v-model="form.enabled" name="schedule_enabled" @update:model-value="scheduleDirty = true"  />启用定时任务</FieldLabel>
+                <FieldLabel class="flex items-center gap-2"><Checkbox v-model="form.enabled" name="schedule_enabled" />启用定时任务</FieldLabel>
               </div>
             </FieldGroup>
           </FieldSet>
@@ -575,7 +577,7 @@ onBeforeUnmount(() => {
                 <FieldDescription :id="controlId + '-hint'">可选，填写的文字显示在报表前面。</FieldDescription>
               </Field>
               <div class="automation-switches wide">
-                <FieldLabel class="flex items-center gap-2"><Checkbox v-model="form.attach_report" name="attach_report" @update:model-value="scheduleDirty = true"  />附加 HTML 报表</FieldLabel>
+                <FieldLabel class="flex items-center gap-2"><Checkbox v-model="form.attach_report" name="attach_report" />附加 HTML 报表</FieldLabel>
               </div>
             </FieldGroup>
           </FieldSet>

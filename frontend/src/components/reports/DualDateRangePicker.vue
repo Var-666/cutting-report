@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onDeactivated, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onDeactivated, ref, watch } from 'vue'
 import { CalendarDays, ChevronDown } from '@lucide/vue'
 import { reportToday } from '@/api/reportDates'
+import { reportAsyncError } from '@/api/browserObservations'
 
 const props = withDefaults(defineProps<{
   startDate: string
@@ -9,10 +10,12 @@ const props = withDefaults(defineProps<{
   anchorDate?: string
   disabled?: boolean
   maxDays?: number
+  align?: 'left' | 'right'
 }>(), {
   anchorDate: '',
   disabled: false,
   maxDays: 366,
+  align: 'right',
 })
 
 const emit = defineEmits<{
@@ -39,6 +42,8 @@ const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日']
 
 const wrapEl = ref<HTMLElement | null>(null)
 const triggerEl = ref<HTMLButtonElement | null>(null)
+const popEl = ref<HTMLElement | null>(null)
+const popStyle = ref<Record<string, string>>({})
 const open = ref(false)
 const draftStart = ref(props.startDate)
 const draftEnd = ref(props.endDate)
@@ -301,9 +306,35 @@ function closePicker(commit: boolean, returnFocus = false) {
   if (returnFocus) triggerEl.value?.focus({ preventScroll: true })
 }
 
+function updatePopPosition() {
+  if (!open.value || !triggerEl.value || !popEl.value) return
+  const pad = 12
+  const tr = triggerEl.value.getBoundingClientRect()
+  const vw = window.innerWidth
+  const vh = window.innerHeight
+  if (tr.width === 0 && tr.height === 0) return
+  if (tr.bottom < 0 || tr.top > vh || tr.right < 0 || tr.left > vw) {
+    closePicker(false)
+    return
+  }
+  const pr = popEl.value.getBoundingClientRect()
+  const width = pr.width || 660
+  const height = pr.height || 360
+  const rawLeft = props.align === 'left' ? tr.left : tr.right - width
+  const left = Math.min(Math.max(rawLeft, pad), Math.max(pad, vw - width - pad))
+  const below = tr.bottom + 6
+  const above = tr.top - height - 6
+  const top = (below + height > vh - pad && above >= pad)
+    ? above
+    : Math.min(Math.max(below, pad), Math.max(pad, vh - height - pad))
+  popStyle.value = { top: `${Math.round(top)}px`, left: `${Math.round(left)}px` }
+}
+
 function handleDocumentClick(event: MouseEvent) {
   if (!open.value) return
-  if (wrapEl.value && !wrapEl.value.contains(event.target as Node)) closePicker(false)
+  const target = event.target as Node
+  if (wrapEl.value?.contains(target) || popEl.value?.contains(target)) return
+  closePicker(false)
 }
 
 function handleKeydown(event: KeyboardEvent) {
@@ -314,16 +345,24 @@ watch(open, isOpen => {
   if (isOpen) {
     document.addEventListener('click', handleDocumentClick)
     document.addEventListener('keydown', handleKeydown)
+    window.addEventListener('resize', updatePopPosition)
+    document.addEventListener('scroll', updatePopPosition, true)
+    nextTick(updatePopPosition).catch(reportAsyncError)
   } else {
     document.removeEventListener('click', handleDocumentClick)
     document.removeEventListener('keydown', handleKeydown)
+    window.removeEventListener('resize', updatePopPosition)
+    document.removeEventListener('scroll', updatePopPosition, true)
   }
 })
+watch(ymOpen, () => { if (open.value) nextTick(updatePopPosition).catch(reportAsyncError) })
 watch(() => props.disabled, disabled => { if (disabled && open.value) closePicker(false) })
 onDeactivated(() => closePicker(false))
 onBeforeUnmount(() => {
   document.removeEventListener('click', handleDocumentClick)
   document.removeEventListener('keydown', handleKeydown)
+  window.removeEventListener('resize', updatePopPosition)
+  document.removeEventListener('scroll', updatePopPosition, true)
 })
 </script>
 
@@ -350,7 +389,8 @@ onBeforeUnmount(() => {
       <ChevronDown :size="13" class="drp-chev" />
     </button>
 
-    <div v-if="open" class="drp-pop" role="dialog" aria-label="日期区间选择" @click.stop>
+    <Teleport to="body">
+      <div v-if="open" ref="popEl" class="drp-pop" :style="popStyle" role="dialog" aria-label="日期区间选择" @click.stop>
       <div class="drp-body">
         <div class="drp-presets" role="group" aria-label="快捷区间">
           <div class="drp-preset-lbl">快捷区间</div>
@@ -496,11 +536,13 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </div>
+    </Teleport>
   </div>
 </template>
 
 <style scoped>
-.drp-wrap {
+.drp-wrap,
+.drp-pop {
   --d-bg: light-dark(#ffffff, #141416);
   --d-card: light-dark(#ffffff, #1c1c1f);
   --d-tfoot: light-dark(#f9fafb, #222226);
@@ -520,13 +562,15 @@ onBeforeUnmount(() => {
   --d-err-soft: light-dark(rgb(225 29 72 / .09), rgb(251 113 133 / .14));
   --d-shadow-sm: light-dark(0 1px 2px rgb(15 23 42 / .025), 0 1px 2px rgb(0 0 0 / .26));
   --d-shadow-pop: light-dark(0 16px 40px rgb(15 23 42 / .11), 0 20px 48px rgb(0 0 0 / .56));
-  position: relative;
   font-variant-numeric: tabular-nums lining-nums;
+}
+.drp-wrap {
+  position: relative;
 }
 
 .drp-trigger {
   appearance: none;
-  height: 30px;
+  height: 32px;
   padding: 0 10px 0 9px;
   border-radius: 8px;
   background: var(--d-card);
@@ -554,17 +598,20 @@ onBeforeUnmount(() => {
 .drp-trigger.is-open .drp-chev { transform: rotate(180deg); color: var(--d-fg-2); }
 
 .drp-pop {
-  position: absolute;
-  right: 0;
-  top: 36px;
-  z-index: 40;
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 60;
   display: flex;
   flex-direction: column;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 24px);
   background: var(--d-card);
   border: 1px solid var(--d-border-strong);
   border-radius: 12px;
   box-shadow: var(--d-shadow-pop);
-  overflow: hidden;
+  overflow: auto;
+  font-family: var(--font-sans);
 }
 .drp-body { display: flex; }
 .drp-presets {
@@ -615,7 +662,10 @@ onBeforeUnmount(() => {
 .drp-input-box input {
   width: 100%;
   min-width: 0;
+  height: 100%;
+  padding: 0;
   border: 0;
+  border-radius: 0;
   outline: 0;
   background: transparent;
   color: var(--d-fg);

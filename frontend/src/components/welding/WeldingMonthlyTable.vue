@@ -82,7 +82,7 @@ function barWidth(value: number) {
         </div>
       </div>
 
-      <div class="wd-tbl-scroll">
+      <div class="rs-tbl-scroll">
         <table class="lr-dt" aria-label="近 12 个月焊接生产统计表">
           <colgroup>
             <col style="width: 56px;" />
@@ -195,7 +195,7 @@ function barWidth(value: number) {
   justify-content: space-between;
   gap: 12px;
 }
-.wd-m-hd h2 { margin: 0; font-size: 14.5px; font-weight: 650; color: var(--wm-fg); }
+.wd-m-hd h2 { margin: 0; font-size: 15px; font-weight: 650; color: var(--wm-fg); }
 .wd-m-meta { font-size: 12px; color: var(--wm-fg-3); }
 
 .wd-m-chart-wrap { padding: 12px 18px 8px; border-bottom: 1px solid var(--wm-border); }
@@ -232,82 +232,6 @@ function barWidth(value: number) {
   cursor: pointer;
 }
 
-.wd-tbl-scroll { overflow-x: auto; scrollbar-width: thin; scrollbar-color: transparent transparent; }
-.wd-monthly-embed:hover .wd-tbl-scroll, .wd-monthly-card:hover .wd-tbl-scroll { scrollbar-color: var(--wm-scroll) transparent; }
-.wd-tbl-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
-.wd-tbl-scroll::-webkit-scrollbar-thumb { background: transparent; border-radius: 99px; }
-.wd-monthly-embed:hover .wd-tbl-scroll::-webkit-scrollbar-thumb, .wd-monthly-card:hover .wd-tbl-scroll::-webkit-scrollbar-thumb { background: var(--wm-scroll); }
-
-.lr-dt { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 13px; }
-.lr-dt thead th {
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--wm-border);
-  text-align: left;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--wm-fg-2);
-  white-space: nowrap;
-  background: var(--wm-tfoot);
-}
-.lr-dt th.num, .lr-dt td.num { text-align: right; }
-.lr-dt th.idx, .lr-dt td.idx { text-align: center; padding-left: 10px; padding-right: 10px; color: var(--wm-fg-3); }
-.lr-dt tbody td {
-  height: 43px;
-  padding: 0 14px;
-  border-bottom: 1px solid var(--wm-border);
-  color: var(--wm-fg-2);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.lr-dt tbody tr:last-child td { border-bottom: 0; }
-.lr-dt tbody tr:hover td { background: var(--wm-hover); }
-.lr-dt td.primary { color: var(--wm-fg); font-weight: 600; }
-.lr-dt tfoot td {
-  height: 40px;
-  padding: 0 14px;
-  border-top: 1px solid var(--wm-border-strong);
-  background: var(--wm-tfoot);
-  font-size: 13px;
-  font-weight: 650;
-  color: var(--wm-fg);
-}
-.lr-th-dot { display: inline-block; width: 6px; height: 6px; border-radius: 2px; margin-right: 5px; vertical-align: middle; }
-.lr-th-dot.teal { background: var(--wm-teal); }
-.lr-th-dot.sky { background: var(--wm-sky); }
-.lr-bar-cell { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; }
-.lr-bar-cell > span:last-child { min-width: 58px; text-align: right; color: var(--wm-fg); font-weight: 600; }
-.lr-mini-bar { width: 42px; height: 4.5px; border-radius: 99px; background: var(--wm-slot); overflow: hidden; flex-shrink: 0; }
-.lr-mini-bar i { display: block; height: 100%; border-radius: 99px; }
-.lr-mini-bar.teal i { background: var(--wm-teal); }
-
-.lr-pager {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 8px 18px;
-  border-top: 1px solid var(--wm-border);
-  font-size: 12px;
-  color: var(--wm-fg-3);
-}
-.lr-pg-left { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
-.lr-pg-nav { display: flex; align-items: center; gap: 3px; }
-.lr-pg-btn {
-  appearance: none;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--wm-fg-2);
-  font: inherit;
-  font-size: 12px;
-  min-width: 26px;
-  height: 26px;
-  padding: 0 6px;
-  border-radius: 6px;
-  cursor: pointer;
-}
-.lr-pg-btn:hover:not(:disabled) { background: var(--wm-hover); color: var(--wm-fg); }
-.lr-pg-btn.active { background: var(--wm-slot); border-color: var(--wm-border); color: var(--wm-fg); font-weight: 600; }
-.lr-pg-btn:disabled { opacity: .35; cursor: not-allowed; }
+.lr-bar-cell > span:last-child { font-weight: 600; }
 .wd-m-status:empty { display: none; }
 </style>

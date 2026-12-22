@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import replace
 from decimal import Decimal
 from zlib import crc32
@@ -78,6 +78,15 @@ def energy_coverage_percent(summary: dict) -> int:
     return int(matched * 100 / channels + 0.5) if channels else 0
 
 
+def _per_work_hour(samples: Iterable[tuple[Decimal | None, Decimal | None]]) -> Decimal | None:
+    consumption = seconds = Decimal(0)
+    for value, work_time in samples:
+        if value is not None and work_time is not None and work_time > 0:
+            consumption += value
+            seconds += work_time
+    return consumption * 3600 / seconds if seconds else None
+
+
 def summarize_equipment(
     records: list[EquipmentRecord], energy_data_mode: str = "unavailable"
 ) -> dict:
@@ -88,6 +97,8 @@ def summarize_equipment(
         "total_work_time": complete_sum((row.work_time for row in records), Decimal(0)),
         "total_gas_consumption": sum(gas_values, Decimal("0")) if gas_values else None,
         "total_electricity_consumption": sum(electricity_values, Decimal("0")) if electricity_values else None,
+        "electricity_per_work_hour": _per_work_hour((row.electricity_consumption, row.work_time) for row in records),
+        "gas_per_work_hour": _per_work_hour((row.gas_consumption, row.work_time) for row in records),
         "gas_record_count": len(gas_values),
         "electricity_record_count": len(electricity_values),
         "gas_missing_count": len(records) - len(gas_values),

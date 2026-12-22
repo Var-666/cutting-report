@@ -760,7 +760,7 @@ onBeforeUnmount(() => {
 
 .cut-head h1 {
   margin: 0;
-  font-size: 20px;
+  font-size: 22px;
   font-weight: 650;
   letter-spacing: -0.025em;
   color: var(--foreground);

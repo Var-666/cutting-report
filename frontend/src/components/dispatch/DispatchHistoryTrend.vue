@@ -10,7 +10,7 @@ import { BarChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent } from 'echarts/components'
 import { SVGRenderer } from 'echarts/renderers'
 import AppSelect from '@/components/common/AppSelect.vue'
-import ReportPeriodPicker from '@/components/reports/ReportPeriodPicker.vue'
+import DualDateRangePicker from '@/components/reports/DualDateRangePicker.vue'
 import ReportPanelState from '@/components/reports/ReportPanelState.vue'
 import { useThemeStore } from '@/store/modules/theme'
 
@@ -208,7 +208,7 @@ onBeforeUnmount(dispose)
 
       <div class="dh-filters" aria-label="派发统计筛选">
         <div class="dh-period">
-          <ReportPeriodPicker
+          <DualDateRangePicker
             :start-date="filters.start_date"
             :end-date="filters.end_date"
             :disabled="disabled"
@@ -269,7 +269,7 @@ onBeforeUnmount(dispose)
 }
 .dh-head-left h2 {
   margin: 0;
-  font-size: 14.5px;
+  font-size: 15px;
   font-weight: 650;
   letter-spacing: -0.01em;
   color: var(--foreground);
@@ -306,27 +306,10 @@ onBeforeUnmount(dispose)
   align-items: center;
   gap: 8px;
 }
-.dh-period :deep(.report-period-picker) {
-  display: inline-flex;
-  align-items: center;
-  width: auto;
-}
-.dh-period :deep(.report-period-picker__label) {
-  display: none;
-}
-.dh-period :deep(.report-period-picker__trigger) {
-  width: auto;
-  max-width: 360px;
-  height: 30px;
-  min-height: 30px;
-  padding-inline: 10px;
-  font-size: 12px;
-  font-weight: 500;
-  white-space: nowrap;
-}
+.dh-period { display: inline-flex; align-items: center; }
 .dh-machine :deep(.app-select) { width: 168px; }
-.dh-machine :deep([data-slot="select-trigger"]) { height: 30px; min-height: 30px; font-size: 12px; }
-.dh-clear { height: 30px; min-height: 30px; font-size: 12px; padding-inline: 11px; }
+.dh-machine :deep([data-slot="select-trigger"]) { height: 32px; min-height: 32px; font-size: 12.5px; }
+.dh-clear { height: 32px; min-height: 32px; font-size: 12.5px; padding-inline: 11px; }
 
 .dh-chart-wrap {
   padding: 12px 18px 8px;

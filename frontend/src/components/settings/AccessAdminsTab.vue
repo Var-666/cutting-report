@@ -340,7 +340,7 @@ defineExpose({ reload: () => loadAdmins() })
       :dismiss-escape="!dialog.saving"
       @update:model-value="visible => { if (!visible) closeDialog() }"
     >
-      <div class="w-full max-w-[440px] rounded-2xl border border-border bg-card p-5 shadow-lg" aria-labelledby="permission-dialog-title" tabindex="-1">
+      <div class="w-[min(440px,calc(100vw-2rem))] rounded-2xl border border-border bg-card p-5 shadow-lg" aria-labelledby="permission-dialog-title" tabindex="-1">
         <header class="flex items-center justify-between gap-3">
           <h2 id="permission-dialog-title" class="m-0 text-[16px] font-semibold tracking-[-0.015em] text-foreground">
             {{ dialog.action === 'grant' ? '确认授予全局管理员权限' : '确认撤销全局管理员权限' }}

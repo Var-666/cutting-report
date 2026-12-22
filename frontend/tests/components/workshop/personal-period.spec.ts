@@ -54,7 +54,7 @@ test('个人任务后台刷新保留区间草稿，应用后旧响应不能覆�
   expect(panel.text()).toContain('DAY-01')
   const trigger = panel.get('button[aria-haspopup="dialog"]')
   await trigger.trigger('click')
-  await choose('最近 7 天')
+  await choose('近 7 天')
   const refresh = panel.vm.refresh()
   await flushPromises()
   expect(trigger.attributes('aria-expanded')).toBe('true')

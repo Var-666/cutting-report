@@ -50,6 +50,8 @@ class EquipmentSummary(BaseModel):
     total_work_time: float | None
     total_gas_consumption: float | None
     total_electricity_consumption: float | None
+    electricity_per_work_hour: float | None
+    gas_per_work_hour: float | None
     gas_record_count: int
     electricity_record_count: int
     gas_missing_count: int

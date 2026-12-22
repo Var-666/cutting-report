@@ -936,7 +936,7 @@ onBeforeUnmount(disposeChart)
 
 .usage-head h1 {
   margin: 0;
-  font-size: 20px;
+  font-size: 22px;
   font-weight: 650;
   letter-spacing: -0.025em;
   color: var(--foreground);
@@ -1712,7 +1712,7 @@ onBeforeUnmount(disposeChart)
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 10px 12px;
-  padding: 9px 18px;
+  padding: 8px 18px;
   border-top: 1px solid var(--border);
   font-size: 12px;
   color: var(--muted-foreground);
@@ -1721,18 +1721,18 @@ onBeforeUnmount(disposeChart)
 .usage-pager__left {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .usage-pager__size {
   width: auto;
   height: 24px;
-  padding: 0 8px;
+  padding: 0 6px;
   border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--card);
   color: var(--foreground);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .usage-pager__nav {

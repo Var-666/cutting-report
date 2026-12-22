@@ -47,7 +47,7 @@ function handleKeydown(event: KeyboardEvent, row: WeldingWorkpieceRow) {
 
 <template>
   <div class="wd-wp-wrap">
-    <div class="wd-tbl-scroll">
+    <div class="rs-tbl-scroll">
       <table class="lr-dt" aria-label="焊接工件明细表">
         <colgroup>
           <col style="width: 52px;" />
@@ -125,7 +125,7 @@ function handleKeydown(event: KeyboardEvent, row: WeldingWorkpieceRow) {
           ‹
         </button>
         <template v-for="(item, i) in visiblePages" :key="`${item}-${i}`">
-          <span v-if="item === '...'" class="wd-pg-ellipsis">…</span>
+          <span v-if="item === '...'" class="lr-pg-ellipsis">…</span>
           <button
             v-else
             type="button"
@@ -169,40 +169,10 @@ function handleKeydown(event: KeyboardEvent, row: WeldingWorkpieceRow) {
   font-variant-numeric: tabular-nums lining-nums;
 }
 
-.wd-tbl-scroll { overflow-x: auto; scrollbar-width: thin; scrollbar-color: transparent transparent; }
-.wd-wp-wrap:hover .wd-tbl-scroll { scrollbar-color: var(--wt-scroll) transparent; }
-.wd-tbl-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
-.wd-tbl-scroll::-webkit-scrollbar-thumb { background: transparent; border-radius: 99px; }
-.wd-wp-wrap:hover .wd-tbl-scroll::-webkit-scrollbar-thumb { background: var(--wt-scroll); }
-
-.lr-dt { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 13px; }
-.lr-dt thead th {
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--wt-border);
-  text-align: left;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--wt-fg-2);
-  white-space: nowrap;
-  background: var(--wt-tfoot);
-}
-.lr-dt th.num, .lr-dt td.num { text-align: right; }
-.lr-dt th.idx, .lr-dt td.idx { text-align: center; padding-left: 10px; padding-right: 10px; color: var(--wt-fg-3); }
-.lr-dt tbody td {
-  height: 44px;
-  padding: 0 14px;
-  border-bottom: 1px solid var(--wt-border);
-  color: var(--wt-fg-2);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.lr-dt tbody tr:last-child td { border-bottom: 0; }
 .welding-workpiece-row { cursor: pointer; }
 .welding-workpiece-row:hover td { background: var(--wt-hover); }
 .welding-workpiece-row:focus-visible { outline: 2px solid var(--wt-teal); outline-offset: -2px; }
-.lr-dt td.primary { color: var(--wt-fg); font-weight: 600; }
-.lr-dt td.code, .wd-code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 12.5px; color: var(--wt-fg); }
+.wd-code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 12.5px; color: var(--wt-fg); }
 .wd-muted { color: var(--wt-fg-3); }
 .wd-tag {
   display: inline-flex;
@@ -215,14 +185,7 @@ function handleKeydown(event: KeyboardEvent, row: WeldingWorkpieceRow) {
   border: 1px solid var(--wt-border);
   color: var(--wt-fg-3);
 }
-.lr-th-dot { display: inline-block; width: 6px; height: 6px; border-radius: 2px; margin-right: 5px; vertical-align: middle; }
-.lr-th-dot.teal { background: var(--wt-teal); }
-.lr-th-dot.sky { background: var(--wt-sky); }
-.lr-bar-cell { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; }
-.lr-bar-cell > span:last-child { min-width: 52px; text-align: right; color: var(--wt-fg); font-weight: 600; }
-.lr-mini-bar { width: 42px; height: 4.5px; border-radius: 99px; background: var(--wt-slot); overflow: hidden; flex-shrink: 0; }
-.lr-mini-bar i { display: block; height: 100%; border-radius: 99px; }
-.lr-mini-bar.teal i { background: var(--wt-teal); }
+.lr-bar-cell > span:last-child { min-width: 52px; font-weight: 600; }
 .wd-row-btn {
   appearance: none;
   border: 1px solid var(--wt-border-strong);
@@ -237,34 +200,4 @@ function handleKeydown(event: KeyboardEvent, row: WeldingWorkpieceRow) {
   cursor: pointer;
 }
 .wd-row-btn:hover { background: var(--wt-hover); color: var(--wt-fg); }
-
-.lr-pager {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 8px 18px;
-  border-top: 1px solid var(--wt-border);
-  font-size: 12px;
-  color: var(--wt-fg-3);
-}
-.lr-pg-left { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
-.lr-pg-nav { display: flex; align-items: center; gap: 3px; }
-.lr-pg-btn {
-  appearance: none;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--wt-fg-2);
-  font: inherit;
-  font-size: 12px;
-  min-width: 26px;
-  height: 26px;
-  padding: 0 6px;
-  border-radius: 6px;
-  cursor: pointer;
-}
-.lr-pg-btn:hover:not(:disabled) { background: var(--wt-hover); color: var(--wt-fg); }
-.lr-pg-btn.active { background: var(--wt-slot); border-color: var(--wt-border); color: var(--wt-fg); font-weight: 600; }
-.lr-pg-btn:disabled { opacity: .35; cursor: not-allowed; }
-.wd-pg-ellipsis { padding: 0 4px; color: var(--wt-fg-3); }
 </style>

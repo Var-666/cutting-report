@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
-import { AlertTriangle, ChevronDown, Search, X } from '@lucide/vue'
+import { AlertTriangle, Search, X } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field'
 import ActionInput from '@/components/common/ActionInput.vue'
 import AppDialog from '@/components/common/AppDialog.vue'
+import AppSelect from '@/components/common/AppSelect.vue'
 import ConfirmDelete from '@/components/common/ConfirmDelete.vue'
 import { session } from '@/state/session'
 import { toError } from '@/utils/errors'
@@ -298,18 +299,17 @@ onBeforeUnmount(() => {
               @keyup.enter="runHrSearch()"
             />
           </div>
-          <div class="relative w-[176px] shrink-0">
-            <select
+          <div class="w-[176px] shrink-0">
+            <AppSelect
               v-model="roleFilter"
               aria-label="按角色筛选"
-              class="h-8 w-full appearance-none rounded-md border border-input bg-card pr-8 pl-2.5 text-[12.5px] text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
+              class="[&_[data-slot=select-trigger]]:h-8 [&_[data-slot=select-trigger]]:text-[12.5px]"
             >
               <option value="all">全部角色</option>
               <option value="admin">全局管理员</option>
               <option value="worker">普通工人（未分配）</option>
               <option v-for="role in catalog.roles" :key="role.role_id" :value="role.role_id">{{ role.name }}</option>
-            </select>
-            <ChevronDown class="pointer-events-none absolute top-1/2 right-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            </AppSelect>
           </div>
           <Button
             variant="outline"
@@ -472,7 +472,7 @@ onBeforeUnmount(() => {
       :dismiss-escape="!saving"
       @update:model-value="visible => { if (!visible) closeDialog() }"
     >
-      <div class="w-full max-w-[460px] rounded-2xl border border-border bg-card p-5 shadow-lg" aria-labelledby="assign-dialog-title" tabindex="-1">
+      <div class="w-[min(460px,calc(100vw-2rem))] rounded-2xl border border-border bg-card p-5 shadow-lg" aria-labelledby="assign-dialog-title" tabindex="-1">
         <header class="flex items-center justify-between gap-3">
           <h2 id="assign-dialog-title" class="m-0 text-[16px] font-semibold tracking-[-0.015em] text-foreground">
             {{ dialog.expectedRoleId ? '更换角色' : '分配角色' }}
@@ -506,17 +506,15 @@ onBeforeUnmount(() => {
         <div class="mt-4 grid gap-3">
           <Field v-slot="{ controlId }" class="grid gap-1.5">
             <FieldLabel :for="controlId" class="text-[12.5px] font-medium text-foreground">目标角色</FieldLabel>
-            <div class="relative">
-              <select
-                :id="controlId"
-                v-model="dialog.selectedRoleId"
-                :disabled="saving"
-                class="h-9 w-full appearance-none rounded-md border border-input bg-card pr-8 pl-3 text-[13px] text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
-              >
-                <option v-for="role in catalog.roles" :key="role.role_id" :value="role.role_id">{{ role.name }}</option>
-              </select>
-              <ChevronDown class="pointer-events-none absolute top-1/2 right-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-            </div>
+            <AppSelect
+              :id="controlId"
+              v-model="dialog.selectedRoleId"
+              :disabled="saving"
+              aria-label="目标角色"
+              class="[&_[data-slot=select-trigger]]:h-9 [&_[data-slot=select-trigger]]:text-[13px]"
+            >
+              <option v-for="role in catalog.roles" :key="role.role_id" :value="role.role_id">{{ role.name }}</option>
+            </AppSelect>
           </Field>
 
           <div v-if="selectedRole" class="rounded-xl border border-border bg-muted/30 p-3">

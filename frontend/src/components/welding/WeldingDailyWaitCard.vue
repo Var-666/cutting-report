@@ -139,7 +139,7 @@ const lineSummary = computed(() => data.value?.summary)
   border-bottom: 1px solid var(--ww-border);
 }
 .wd-wait-title { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-.wd-wait-title h2 { margin: 0; font-size: 14.5px; font-weight: 650; letter-spacing: -0.01em; color: var(--ww-fg); }
+.wd-wait-title h2 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -0.01em; color: var(--ww-fg); }
 .wd-wait-date { font-size: 12px; color: var(--ww-fg-3); }
 .wd-wait-legend { display: inline-flex; align-items: center; gap: 10px; font-size: 11.5px; color: var(--ww-fg-3); }
 .wd-wait-legend span { display: inline-flex; align-items: center; gap: 4px; }

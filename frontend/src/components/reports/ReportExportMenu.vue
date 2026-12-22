@@ -11,8 +11,8 @@ defineEmits<{ select: [format: ExportFormat] }>()
 <template>
   <DropdownMenu>
     <DropdownMenuTrigger as-child :disabled="disabled || loading">
-      <Button variant="outline" class="h-(--control-height) w-full justify-between gap-1 px-3" :loading="loading" :disabled="disabled || loading">
-        <Download v-if="!loading" />导出报表<ChevronDown class="text-muted-foreground" />
+      <Button variant="outline" class="h-(--control-height) w-full justify-between gap-1.5 rounded-[8px] px-2.5 text-[12.5px] font-medium" :loading="loading" :disabled="disabled || loading">
+        <Download v-if="!loading" class="size-3.5" />导出报表<ChevronDown class="size-3.5 text-muted-foreground" />
       </Button>
     </DropdownMenuTrigger>
     <DropdownMenuContent align="end" class="min-w-(--reka-dropdown-menu-trigger-width)">

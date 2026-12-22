@@ -3,7 +3,7 @@ import AppPagination from '@/components/common/AppPagination.vue'
 import { Button } from '@/components/ui/button'
 import { onMounted, onActivated, onDeactivated, onBeforeUnmount } from 'vue'
 import AppIcon from '@/components/common/AppIcon.vue'
-import ReportPeriodPicker from '@/components/reports/ReportPeriodPicker.vue'
+import DualDateRangePicker from '@/components/reports/DualDateRangePicker.vue'
 import ReportPanelState from '@/components/reports/ReportPanelState.vue'
 import { reportToday } from '../../api/reportDates'
 import { useMyConfirmedTasks } from '../../composables/useMyConfirmedTasks'
@@ -21,7 +21,7 @@ defineExpose({ refresh: () => load(undefined, { silent: true }) })
   <aside class="panel my-confirmed-tasks" aria-labelledby="my-confirmed-title" :aria-busy="loading">
     <header class="my-confirmed-tasks__heading"><h2 id="my-confirmed-title"><AppIcon name="check" size="18" />我的已确认任务</h2><Button variant="link" :disabled="loading" @click="load()">刷新</Button></header>
     <div class="my-confirmed-tasks__query">
-      <ReportPeriodPicker :start-date="period.startDate" :end-date="period.endDate" :anchor-date="reportToday()" :disabled="foregroundLoading" @apply="applyPeriod" @validation-error="error = $event" />
+      <DualDateRangePicker align="left" :start-date="period.startDate" :end-date="period.endDate" :anchor-date="reportToday()" :disabled="foregroundLoading" @apply="applyPeriod" @validation-error="error = $event" />
       <p>按生产日期统计，仅显示当前设备下仍归属于我的确认任务。</p>
       <div class="my-confirmed-tasks__count"><span>已确认任务</span><strong>{{ result ? result.total : '--' }}<small>项</small></strong></div>
       <p v-if="result" class="my-confirmed-tasks__period">{{ formatChineseDate(result.start_date) }}<template v-if="result.start_date !== result.end_date"> 至 {{ formatChineseDate(result.end_date) }}</template><span v-if="loading"> · 正在更新</span></p>
@@ -48,8 +48,8 @@ defineExpose({ refresh: () => load(undefined, { silent: true }) })
 .my-confirmed-tasks__heading :deep(svg) { color:rgb(var(--primary-color)); }
 .my-confirmed-tasks__query { padding:var(--space-4); border-bottom:var(--border-width) solid var(--theme-border-color); }
 .my-confirmed-tasks__query > p { margin:var(--space-3) 0 0; color:var(--text-color-3); font-size:var(--font-auxiliary); line-height:1.6; }
-.my-confirmed-tasks__query :deep(.report-period-picker__trigger) { white-space:normal; height:auto; min-height:var(--control-height); }
-.my-confirmed-tasks__query :deep(.report-period-picker__value) { white-space:normal; overflow-wrap:anywhere; text-align:left; }
+.my-confirmed-tasks__query :deep(.drp-wrap) { width:100%; }
+.my-confirmed-tasks__query :deep(.drp-trigger) { width:100%; justify-content:space-between; }
 .my-confirmed-tasks__count { display:flex; align-items:center; justify-content:space-between; gap:var(--space-3); margin-top:var(--space-4); color:var(--text-color-2); font-size:var(--font-auxiliary); }
 .my-confirmed-tasks__count strong { color:var(--foreground); font-size:var(--font-kpi-value); letter-spacing:-.025em; line-height:1.2; font-variant-numeric:tabular-nums; }
 .my-confirmed-tasks__count small { margin-left:var(--space-1); letter-spacing:normal; color:var(--text-color-3); font-size:var(--font-auxiliary); font-weight:400; }

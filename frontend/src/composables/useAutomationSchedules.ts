@@ -9,8 +9,7 @@ import { cancelAutomationRun, deleteAutomationSchedule, getAutomationRun, runAut
 import { deviceSelection } from '../state/devices'
 import { toError } from '../utils/errors'
 
-export function useAutomationSchedules({ hasUnsavedChanges, message, error, refresh, confirm }: {
-  hasUnsavedChanges: Ref<boolean>
+export function useAutomationSchedules({ message, error, refresh, confirm }: {
   message: Ref<string>
   error: Ref<string>
   refresh: () => Promise<void>
@@ -121,14 +120,12 @@ export function useAutomationSchedules({ hasUnsavedChanges, message, error, refr
       return false
     }
     form.recipients = recipients
-    hasUnsavedChanges.value = true
     cancelRecipientInput()
     return true
   }
 
   function removeRecipient(address: string) {
     form.recipients = form.recipients.filter(item => item !== address)
-    hasUnsavedChanges.value = true
     recipientError.value = ''
   }
 
@@ -144,7 +141,6 @@ export function useAutomationSchedules({ hasUnsavedChanges, message, error, refr
           ? ['previous_month', 'current_month'] : ['previous_day', 'current_day']
         if (!periods.includes(form.report_period)) form.report_period = periods[0]
       }
-      hasUnsavedChanges.value = true
     },
   })
 
@@ -153,13 +149,11 @@ export function useAutomationSchedules({ hasUnsavedChanges, message, error, refr
     scheduleError.value = ''
     editingId.value = ''
     Object.assign(form, emptyForm())
-    hasUnsavedChanges.value = false
   }
 
   function editSchedule(item: AutomationSchedule) {
     cancelRecipientInput()
     scheduleError.value = ''
-    hasUnsavedChanges.value = false
     editingId.value = item.schedule_id
     Object.assign(form, {
       device_id: item.device_id,

@@ -195,7 +195,7 @@ const processChart = computed(() => weldingProcessOption(
   flex-wrap: wrap;
 }
 .wd-panel-title { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-.wd-panel-hd h2 { margin: 0; font-size: 14.5px; font-weight: 650; letter-spacing: -0.01em; color: var(--wc-fg); }
+.wd-panel-hd h2 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -0.01em; color: var(--wc-fg); }
 .wd-panel-meta { font-size: 12px; color: var(--wc-fg-3); }
 
 .wd-legend { display: inline-flex; align-items: center; gap: 14px; font-size: 12px; color: var(--wc-fg-3); }

@@ -89,10 +89,20 @@ body:has(.worker-shell) :is([data-slot="table"], td.code-column, .system-code, .
   line-height: 24px;
 }
 body:has(.worker-shell) :is(button, [data-slot="select-trigger"], [data-slot="select-item"],
-    [data-slot="input"], [data-slot="textarea"], [data-slot="pagination-item"]):not([data-slot="checkbox"]) {
+    [data-slot="input"], [data-slot="textarea"], [data-slot="pagination-item"]):not([data-slot="checkbox"], [data-slot^="drp-"]) {
   min-height: 44px;
   font-size: var(--font-body);
   line-height: 24px;
+}
+body:has(.worker-shell) [data-slot="drp-trigger"] {
+  min-height: 44px;
+  font-size: var(--font-body);
+  line-height: 24px;
+}
+body:has(.worker-shell) .drp-pop input {
+  min-height: 0;
+  font-size: 12.5px;
+  line-height: normal;
 }
 body:has(.worker-shell) :is([data-size^="icon"], [data-slot="dialog-close"], [data-slot="pagination"] button,
     [data-slot="calendar-header"] button, [data-slot="range-calendar-header"] button, [data-slot="calendar-cell-trigger"], [data-slot="range-calendar-trigger"]) {

@@ -78,7 +78,7 @@ const option = computed(() => props.kind === 'production'
   flex-wrap: wrap;
 }
 .pc-chart-title { display: flex; align-items: baseline; gap: 8px; }
-.pc-chart-hd h2 { margin: 0; font-size: 14.5px; font-weight: 650; letter-spacing: -0.01em; color: var(--pc-fg); }
+.pc-chart-hd h2 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -0.01em; color: var(--pc-fg); }
 .pc-chart-meta { font-size: 12px; color: var(--pc-fg-3); }
 .pc-chart-legend { display: inline-flex; align-items: center; gap: 13px; font-size: 12px; color: var(--pc-fg-3); }
 .pc-chart-legend span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }

@@ -92,6 +92,9 @@ class CuttingReportProvider:
         if report_type == 'leadership-range':
             # Includes comparison totals and the private analysis rows from this exact read.
             schema_version += 4
+        elif report_type in ('equipment', 'energy:tasks', 'energy:range'):
+            # Both ship-name variants now include channel-specific consumption per work hour.
+            schema_version += 2
         return ReportKey(self.settings.device_id, report_type, query['start'], query['end'],
             {'payload': query}, self.source_identity(), schema_version,
             access_scope='authenticated' if report_type == 'workshop:latest-date' else 'admin')

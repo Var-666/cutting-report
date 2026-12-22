@@ -80,7 +80,13 @@ const periodDays = computed(() => {
   return Math.max(1, Math.round((b - a) / 86400000) + 1)
 })
 
-// Coverage breakdown derived strictly from taskDay records.
+// Each task has two expected readings. The donut groups whole tasks instead.
+const readingCoverage = computed(() => {
+  if (!taskDay.value) return '—'
+  const { electricity_record_count, gas_record_count, task_count } = taskDay.value.summary
+  return `${electricity_record_count + gas_record_count} / ${task_count * 2} 条读数`
+})
+
 const coverageStats = computed(() => {
   let both = 0
   let elecOnly = 0
@@ -128,13 +134,12 @@ const unitStats = computed(() => {
   const totalE = summary.value.total_electricity_consumption
   const totalG = summary.value.total_gas_consumption
   const totalSec = summary.value.total_work_time
-  const hours = totalSec != null && totalSec > 0 ? totalSec / 3600 : null
 
   return {
     avgElec: totalE != null && elecCount > 0 ? totalE / elecCount : null,
     avgGas: totalG != null && gasCount > 0 ? totalG / gasCount : null,
-    elecPerHour: totalE != null && hours ? totalE / hours : null,
-    gasPerHour: totalG != null && hours ? totalG / hours : null,
+    elecPerHour: taskDay.value?.summary.electricity_per_work_hour,
+    gasPerHour: taskDay.value?.summary.gas_per_work_hour,
     tasksPerDay: count > 0 ? count / periodDays.value : null,
     avgWorkMin: totalSec != null && count > 0 ? Math.round(totalSec / count / 60) : null,
   }
@@ -386,14 +391,14 @@ onBeforeUnmount(() => { stopResizeListening(); disposeCharts() })
       <div class="eq-strip-cell c-sky">
         <div class="eq-strip-top">
           <span class="eq-strip-lbl">能耗覆盖率</span>
-          <span class="eq-strip-meta">{{ !energyConnected ? '未接入' : configurationError ? '异常' : '双表' }}</span>
+          <span class="eq-strip-meta">{{ !energyConnected ? '未接入' : configurationError ? '异常' : '电表与气表' }}</span>
         </div>
         <div class="eq-strip-val">
           <strong>{{ taskDay ? (energyCoverage ?? '--') : '--' }}</strong>
           <small>%</small>
         </div>
         <div class="eq-strip-foot">
-          <span>{{ energyConnected ? `${coverageStats.both} / ${coverageStats.total} 项` : '待接入能管' }}</span>
+          <span>{{ energyConnected ? readingCoverage : '待接入能管' }}</span>
           <span class="eq-mini-bars sky" aria-hidden="true">
             <i v-for="bar in sparkBars(deviceMetricSeries.coverage)" :key="bar.key" :style="{ height: `${bar.height}%` }" />
           </span>
@@ -670,7 +675,7 @@ onBeforeUnmount(() => { stopResizeListening(); disposeCharts() })
             <div class="lr-pg-nav">
               <button type="button" data-slot="lr-page" class="lr-pg-btn" :disabled="taskPage <= 1" aria-label="上一页" @click="taskPage--">‹</button>
               <template v-for="(item, i) in visibleTaskPages" :key="`${item}-${i}`">
-                <span v-if="item === '...'" class="eq-pg-ellipsis">…</span>
+                <span v-if="item === '...'" class="lr-pg-ellipsis">…</span>
                 <button
                   v-else
                   type="button"
@@ -839,11 +844,11 @@ onBeforeUnmount(() => { stopResizeListening(); disposeCharts() })
 .eq-hero { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 .eq-hero-left { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; }
 .eq-hero h1 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -0.025em; color: var(--eq-fg); }
-.eq-scope-chip { font-size: 12px; font-weight: 550; color: var(--eq-teal-text); background: var(--eq-teal-soft); padding: 2px 8px; border-radius: 6px; }
+.eq-scope-chip { font-size: 12px; font-weight: 550; color: var(--eq-teal-text); background: var(--eq-teal-soft); padding: 2px 8px; border-radius: 99px; }
 .eq-range-pill { font-size: 12px; color: var(--eq-fg-3); }
 .eq-query-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .eq-export { --control-height: 32px; min-width: 112px; flex-shrink: 0; }
-.eq-seg { display: inline-flex; align-items: center; padding: 2px; border-radius: 8px; background: var(--eq-slot); border: 1px solid var(--eq-border); }
+.eq-seg { display: inline-flex; align-items: center; padding: 2px; border-radius: 8px; background: var(--eq-slot); border: 1px solid var(--eq-border); height: 32px; }
 .eq-seg button {
   appearance: none; border: 0; background: transparent; color: var(--eq-fg-3);
   font: inherit; font-size: 12px; font-weight: 500; height: 26px; padding: 0 10px;
@@ -908,7 +913,7 @@ onBeforeUnmount(() => { stopResizeListening(); disposeCharts() })
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
 }
 .eq-panel-title { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-.eq-panel-head h2 { margin: 0; font-size: 14px; font-weight: 650; letter-spacing: -0.01em; color: var(--eq-fg); }
+.eq-panel-head h2 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -0.01em; color: var(--eq-fg); }
 .eq-panel-sub { font-size: 12px; color: var(--eq-fg-3); }
 .eq-legend { display: inline-flex; align-items: center; gap: 14px; font-size: 12px; color: var(--eq-fg-3); }
 .eq-legend span { display: inline-flex; align-items: center; gap: 6px; }
@@ -979,7 +984,7 @@ onBeforeUnmount(() => { stopResizeListening(); disposeCharts() })
 .eq-fpill.active { color: var(--eq-fg); font-weight: 600; background: var(--eq-tfoot); border-color: var(--eq-border); }
 .eq-fpill span { margin-left: 4px; opacity: .72; }
 
-/* 与领导 / 车间报表完全一致的表格与分页样式 */
+/* 表格与分页复用 report-surface.css .lr-dt / .lr-pager */
 .eq-tbl-wrap { overflow-x: auto; scrollbar-width: thin; scrollbar-color: transparent transparent; }
 .eq-panel:hover .eq-tbl-wrap { scrollbar-color: var(--eq-scroll) transparent; }
 .eq-tbl-wrap::-webkit-scrollbar { width: 6px; height: 6px; }
@@ -989,67 +994,16 @@ onBeforeUnmount(() => { stopResizeListening(); disposeCharts() })
 .eq-panel:hover .eq-tbl-wrap::-webkit-scrollbar-thumb { background: var(--eq-scroll); }
 .eq-tbl-wrap::-webkit-scrollbar-thumb:hover { background: var(--eq-scroll-hover); }
 
-.lr-dt { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 13px; }
-.lr-dt thead th {
-  padding: 10px 14px; border-bottom: 1px solid var(--eq-border);
-  text-align: left; font-size: 12px; font-weight: 600; color: var(--eq-fg-2);
-  white-space: nowrap; background: var(--eq-tfoot); user-select: none;
-}
-.lr-dt th.num, .lr-dt td.num { text-align: right; }
-.lr-dt th.idx, .lr-dt td.idx { text-align: center; padding-left: 14px; padding-right: 8px; color: var(--eq-fg-3); }
-.lr-dt td.idx { font-size: 12.5px; }
-.lr-dt th.sortable { cursor: pointer; }
-.lr-dt th.sortable:hover, .lr-dt th.sorted { color: var(--eq-fg); }
 .eq-sort-ico { display: inline-block; margin-left: 3px; font-size: 10px; opacity: .45; vertical-align: 1px; }
 .lr-dt th.sorted .eq-sort-ico { opacity: 1; color: var(--eq-teal); }
-.lr-dt th:last-child, .lr-dt td:last-child { padding-right: 18px; }
-.lr-dt tbody td {
-  height: 43px; padding: 0 14px; border-bottom: 1px solid var(--eq-border);
-  color: var(--eq-fg-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.lr-dt tbody tr:last-child td { border-bottom: 0; }
-.lr-dt tbody tr:hover td { background: var(--eq-hover); }
-.lr-dt td.primary { color: var(--eq-fg); font-weight: 600; }
-.lr-dt td.code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 12.5px; color: var(--eq-fg); }
-.lr-dt tfoot td {
-  height: 40px; padding: 0 14px; border-top: 1px solid var(--eq-border-strong);
-  background: var(--eq-tfoot); font-size: 13px; font-weight: 650; color: var(--eq-fg);
-}
 .eq-muted { color: var(--eq-fg-3); }
-.lr-th-dot { display: inline-block; width: 6px; height: 6px; border-radius: 2px; margin-right: 5px; vertical-align: middle; }
-.lr-th-dot.teal { background: var(--eq-teal); }
-.lr-th-dot.amber { background: var(--eq-amber); }
-.lr-bar-cell { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; }
-.lr-bar-cell > span:last-child { min-width: 58px; text-align: right; color: var(--eq-fg); }
-.lr-mini-bar { width: 42px; height: 4.5px; border-radius: 99px; background: var(--eq-slot); overflow: hidden; flex-shrink: 0; }
-.lr-mini-bar i { display: block; height: 100%; border-radius: 99px; }
-.lr-mini-bar.teal i { background: var(--eq-teal); }
-.lr-mini-bar.amber i { background: var(--eq-amber); }
+.lr-bar-cell > span:last-child { min-width: 58px; }
 
 .eq-pill { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 99px; font-size: 12px; font-weight: 550; }
 .eq-pill i { width: 5.5px; height: 5.5px; border-radius: 99px; background: currentColor; }
 .eq-pill.ok { background: var(--eq-teal-soft); color: var(--eq-teal-text); }
 .eq-pill.warn { background: var(--eq-amber-soft); color: var(--eq-amber-text); font-weight: 600; }
 .eq-pill.off { background: var(--eq-slot); color: var(--eq-fg-3); }
-
-.lr-pager {
-  display: flex; align-items: center; justify-content: space-between; gap: 10px;
-  padding: 8px 18px; border-top: 1px solid var(--eq-border); font-size: 12px; color: var(--eq-fg-3);
-}
-.lr-pg-left { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
-.lr-pg-size {
-  width: auto; flex-shrink: 0; height: 24px; padding: 0 6px; border-radius: 6px; border: 1px solid var(--eq-border);
-  background: var(--eq-card); color: var(--eq-fg); font: inherit; font-size: 12px;
-}
-.lr-pg-nav { display: flex; align-items: center; gap: 3px; }
-.lr-pg-btn {
-  appearance: none; border: 1px solid transparent; background: transparent; color: var(--eq-fg-2);
-  font: inherit; font-size: 12px; min-width: 26px; height: 26px; padding: 0 6px; border-radius: 6px; cursor: pointer;
-}
-.lr-pg-btn:hover:not(:disabled) { background: var(--eq-hover); color: var(--eq-fg); }
-.lr-pg-btn.active { background: var(--eq-slot); border-color: var(--eq-border); color: var(--eq-fg); font-weight: 600; }
-.lr-pg-btn:disabled { opacity: .35; cursor: not-allowed; }
-.eq-pg-ellipsis { padding: 0 4px; color: var(--eq-fg-3); }
 
 @media (max-width: 1120px) {
   .eq-kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }

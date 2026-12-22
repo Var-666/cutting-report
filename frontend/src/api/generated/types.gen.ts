@@ -5419,6 +5419,14 @@ export type EquipmentSummary = {
      */
     total_electricity_consumption: number | null;
     /**
+     * Electricity Per Work Hour
+     */
+    electricity_per_work_hour: number | null;
+    /**
+     * Gas Per Work Hour
+     */
+    gas_per_work_hour: number | null;
+    /**
      * Gas Record Count
      */
     gas_record_count: number;

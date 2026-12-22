@@ -363,7 +363,7 @@ useReportLifecycle(pageActive, restoreRouteState, () => { selectedWorkpiece.valu
           </button>
         </div>
         <span class="wd-console-meta">
-          {{ dataTab === 'workpieces' ? '点击任意行查看工件作业' : '按月统计 · 可跨月去重工件' }}
+          {{ dataTab === 'workpieces' ? '点击任意行查看工件作业' : '按月统计 · 月内去重，跨月累计' }}
         </span>
       </div>
 
@@ -449,12 +449,11 @@ useReportLifecycle(pageActive, restoreRouteState, () => { selectedWorkpiece.valu
 
 .wd-hero { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 .wd-hero-left { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-.wd-hero h1 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -0.02em; color: var(--wp-fg); }
+.wd-hero h1 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -0.02em; color: var(--wp-fg); }
 .wd-line-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: var(--wp-fg-3); }
 .wd-line-chip i { width: 6px; height: 6px; border-radius: 99px; background: var(--wp-teal); }
 
 .wd-query-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.wd-query-bar :deep(.drp-trigger) { height: 32px; }
 .wd-dev-select { min-width: 112px; --control-height: 32px; }
 .wd-dev-select :deep(button) { height: 32px; border-radius: 8px; font-size: 12.5px; }
 .wd-export { --control-height: 32px; min-width: 108px; flex-shrink: 0; }
