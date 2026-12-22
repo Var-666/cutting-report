@@ -50,35 +50,37 @@ onBeforeUnmount(() => controller.abort())
 </script>
 
 <template>
-  <section class="report-cache-settings" aria-labelledby="report-cache-heading" :aria-busy="loading || saving">
-    <header><h3 id="report-cache-heading">统计缓存与刷新</h3><span>切割、焊接、能耗、PDM 共用</span></header>
-    <p v-if="loading" role="status">正在读取全局配置…</p>
-    <form v-if="draft" @submit.prevent="save">
-      <FieldGroup class="report-cache-fields">
-        <Field v-for="field in fields" :key="field.key" v-slot="{ controlId }">
-          <FieldLabel :for="controlId">{{ field.label }}</FieldLabel>
+  <section class="overflow-hidden rounded-2xl border border-border bg-card" aria-labelledby="report-cache-heading" :aria-busy="loading || saving">
+    <header class="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5">
+      <div>
+        <h3 id="report-cache-heading" class="m-0 text-[14px] font-semibold tracking-[-0.01em] text-foreground">统计缓存与刷新</h3>
+        <p class="mt-0.5 text-[12px] text-muted-foreground">切割、焊接、能耗、PDM 共用；当期/历史填 0 分别沿用 300 秒 / 86400 秒，查询缓存填 0 关闭</p>
+      </div>
+      <Button
+        type="submit"
+        form="report-cache-form"
+        size="sm"
+        class="bg-foreground text-background hover:bg-foreground/90 disabled:opacity-40"
+        :loading="saving"
+        :disabled="!dirty || saving"
+      >
+        保存全局配置
+      </Button>
+    </header>
+    <p v-if="loading" role="status" class="px-5 py-4 text-xs text-muted-foreground">正在读取全局配置…</p>
+    <form v-if="draft" id="report-cache-form" class="px-5 py-4" @submit.prevent="save">
+      <FieldGroup class="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+        <Field v-for="field in fields" :key="field.key" v-slot="{ controlId }" class="grid gap-1.5">
+          <FieldLabel :for="controlId" class="text-[11.5px] font-medium text-muted-foreground">{{ field.label }}</FieldLabel>
           <NumberField :id="controlId" :model-value="draft[field.key]" :disabled="saving" :min="field.min" :max="2147483647"
             :aria-label="field.label" @update:model-value="value => update(field.key, value)" />
         </Field>
       </FieldGroup>
-      <p>当期、历史有效期填 0 时分别沿用 300 秒、86400 秒；查询缓存填 0 表示关闭。页面缓存统一为 5 分钟，并受结果有效期限制。</p>
-      <div class="report-cache-actions"><span>保存后新操作自动采用新规则，在途操作使用原配置。</span>
-        <Button type="submit" :loading="saving" :disabled="!dirty || saving">保存全局配置</Button>
-      </div>
+      <p class="mt-3 text-[11.5px] text-muted-foreground">页面缓存统一为 5 分钟并受结果有效期限制；保存后新操作自动采用新规则。</p>
     </form>
-    <FeedbackAlert v-if="error" severity="error" title="统计缓存配置操作失败" role="alert">{{ error }}<Button size="sm" variant="outline" v-if="loadError" :loading="loading" @click="refetch()">重试</Button></FeedbackAlert>
-    <FeedbackAlert v-if="message" severity="success" role="status">{{ message }}</FeedbackAlert>
+    <div v-if="error || message" class="space-y-2 border-t border-border px-5 py-3">
+      <FeedbackAlert v-if="error" severity="error" title="统计缓存配置操作失败" role="alert">{{ error }}<Button size="sm" variant="outline" v-if="loadError" :loading="loading" @click="refetch()">重试</Button></FeedbackAlert>
+      <FeedbackAlert v-if="message" severity="success" role="status">{{ message }}</FeedbackAlert>
+    </div>
   </section>
 </template>
-
-<style scoped>
-.report-cache-settings { display:grid; gap:var(--space-4); padding:var(--space-6); border:var(--border-width) solid var(--theme-border-color); border-radius:var(--card-radius); background:rgb(var(--container-bg-color)); }
-header, .report-cache-actions { display:flex; align-items:center; justify-content:space-between; gap:var(--space-4); flex-wrap:wrap; }
-h3 { margin:0; font-size:var(--font-section-title); }
-header > span, p, .report-cache-actions > span { margin:0; color:var(--text-color-3); font-size:var(--font-auxiliary); }
-form { display:grid; gap:var(--space-4); }
-.report-cache-fields { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:var(--space-4); }
-[data-slot="field"] { display:grid; gap:var(--space-2); font-size:var(--font-control); }
-@media (max-width:900px) { .report-cache-fields { grid-template-columns:repeat(2,minmax(0,1fr)); } }
-@media (max-width:540px) { .report-cache-settings { padding:var(--space-4); } .report-cache-fields { grid-template-columns:minmax(0,1fr); } }
-</style>

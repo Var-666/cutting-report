@@ -1,19 +1,5 @@
-# 设备管理
+# 设备与数据库设置验证
 
-## Sub-features
-
-在系统设置的数据库配置中切换设备所属产线，检查配置范围。
-
-## How to get to it (user POV)
-
-打开 `/admin/settings/database`，通过管理员表单登录并回到该页面。
-
-## Driving it with Playwright
-
-`.agents/skills/verify-app/scripts/run devices`
-
-确认「生产数据模式」可见。打开「配置对象」组合框，选择「小组立焊接线」。要求 database/configuration 的 X-Production-Line 为 welding、返回 200，切割模式消失且「启用焊接产线」可见。
-
-## Gotchas
-
-当前没有独立设备管理路由。只读切换，禁止保存、接入设备或测试连接。检查网络记录无配置写入。
+- 路径：`/admin/settings/database`
+- 核对：页头 `数据库`、`生产报表库` 与 `小组立焊接线` 同表可见、无多余「配置对象」下拉、`切割数据模式` 分段控件可见。
+- 切换：`缓存与魔盒` 分组可见 `统计缓存与刷新` 与 `魔盒派发`；切换深色模式后再切回 `数据源`，全程不得出现配置写请求。
