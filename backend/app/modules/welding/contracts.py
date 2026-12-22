@@ -1,8 +1,9 @@
 """Welding wire data; raw source columns and normalized units both remain visible."""
 from datetime import date, datetime
+from math import fsum
 from typing import Generic, Literal, TypeVar
 
-from pydantic import BaseModel
+from pydantic import BaseModel, computed_field
 
 from app.modules.welding.models import WeldingQuery
 from app.models.report_data import ReportDataMeta, ReportMeta
@@ -73,18 +74,47 @@ class WeldingMonthlyReport(BaseModel):
     meta: ReportMeta | None = None
 
 
-class WeldingDailyWaitRow(BaseModel):
-    device_no: int
-    data_as_of: datetime | None
+class WeldingDailyWaitMetrics(BaseModel):
     power_on_hours: float | None
     welding_hours: float | None
     waiting_hours: float | None
+
+    @computed_field
+    @property
+    def utilization(self) -> float | None:
+        """焊接稼动率（%），按有效开机时长计算。"""
+        if self.power_on_hours is None or self.power_on_hours <= 0:
+            return None
+        if self.welding_hours is None or self.waiting_hours is None:
+            return None
+        return self.welding_hours / self.power_on_hours * 100
+
+
+class WeldingDailyWaitRow(WeldingDailyWaitMetrics):
+    device_no: int
+    data_as_of: datetime | None
+
+
+class WeldingDailyWaitSummary(WeldingDailyWaitMetrics):
+    valid_device_count: int
 
 
 class WeldingDailyWait(BaseModel):
     production_date: date
     rows: list[WeldingDailyWaitRow]
     meta: ReportMeta | None = None
+
+    @computed_field
+    @property
+    def summary(self) -> WeldingDailyWaitSummary:
+        """只合计同一组有效设备的时长，按总开机时长加权。"""
+        valid = [row for row in self.rows if row.utilization is not None]
+        return WeldingDailyWaitSummary(
+            valid_device_count=len(valid),
+            power_on_hours=fsum(r.power_on_hours for r in valid if r.power_on_hours is not None) if valid else None,
+            welding_hours=fsum(r.welding_hours for r in valid if r.welding_hours is not None) if valid else None,
+            waiting_hours=fsum(r.waiting_hours for r in valid if r.waiting_hours is not None) if valid else None,
+        )
 
 
 class WeldingProjectOutput(BaseModel):

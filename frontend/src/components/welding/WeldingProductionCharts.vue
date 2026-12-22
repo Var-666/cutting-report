@@ -1,17 +1,15 @@
 <script setup lang="ts">
 import { useChartPalette } from '@/theme/reportVariables'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import type { WeldingReport } from '@/types/welding'
-import { computed, shallowRef, useId } from 'vue'
+import { computed, useId } from 'vue'
 import { useReportSeries } from '@/composables/useReportSeries'
 import { offsetReportDate } from '@/api/reportDates'
 import { weldingReportSource } from '@/api/welding'
-import { weldingProcessOption, weldingProductionTrendOption, type WeldingProductionMetric } from '@/utils/weldingChartOptions'
-import { weldingDisplay, weldingProcessRows } from '@/utils/weldingReport'
+import { weldingProcessOption, weldingProductionTrendOption } from '@/utils/weldingChartOptions'
+import { weldingProcessRows } from '@/utils/weldingReport'
 import ReportDataStatus from '@/components/reports/ReportDataStatus.vue'
 import ReportFeedback from '@/components/reports/ReportFeedback.vue'
 import ReportPanelState from '@/components/reports/ReportPanelState.vue'
-import ReportTrendPanel from '@/components/reports/ReportTrendPanel.vue'
 import ReportChart from '@/components/reports/AsyncReportChart'
 
 const { report, today, lineId, projectNo, deviceNo, refresh, active } = defineProps<{
@@ -19,128 +17,307 @@ const { report, today, lineId, projectNo, deviceNo, refresh, active } = definePr
   appliedLabel: string
   today: string; lineId: string; projectNo: string; deviceNo: string; refresh: number; active: boolean
 }>()
+
 const vars = useChartPalette()
 const id = useId()
-const metric = shallowRef<WeldingProductionMetric>('weld_length_m')
-const chartLabel = computed(() => metric.value === 'weld_length_m' ? '每日焊接长度' : '每日焊接件数')
+
 const weekDates = computed(() => Array.from({ length: 7 }, (_, index) => offsetReportDate(today, index - 6)))
 const { data: week, loading: weekLoading, error: weekError, retry: retryWeek } = useReportSeries<WeldingReport<'jobs'>>(
   () => weldingReportSource('dashboard', {
     start: weekDates.value[0], end: today, project_no: projectNo, device_no: deviceNo,
   }, lineId), () => refresh, () => active)
+
 const trendSummary = computed(() => week.value?.summary)
 const trendRows = computed(() => {
   if (!week.value) return []
   const days = new Map(week.value.daily.map(row => [row.production_date, row]))
-  return weekDates.value.map(production_date => days.get(production_date) ?? { production_date, weld_length_m: 0, involved_part_count: 0 })
+  return weekDates.value.map(production_date => days.get(production_date) ?? {
+    production_date, weld_length_m: 0, involved_part_count: 0, working_hours: 0,
+  })
 })
-const trend = computed(() => weldingProductionTrendOption(trendRows.value, vars.value, metric.value))
+const trendOption = computed(() => weldingProductionTrendOption(trendRows.value, vars.value, false))
+const weekRangeLabel = computed(() => `${weekDates.value[0].slice(5)} 至 ${today.slice(5)}`)
+
+const fmt1 = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+const fmt0 = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 0 })
+
 const projectLimit = 6
 const projectOutput = computed(() => (report?.project_output ?? []).slice(0, projectLimit).map(row => ({
   ...row,
-  label: row.project_no
-    ? row.project_name && row.project_name !== row.project_no ? `${row.project_name} · ${row.project_no}` : row.project_no
-    : row.project_status === 'ambiguous' ? '归属待核实' : '未归属项目',
+  code: row.project_no || (row.project_status === 'ambiguous' ? '待核实' : '未归属'),
+  name: row.project_no
+    ? (row.project_name && row.project_name !== row.project_no ? row.project_name : '')
+    : (row.project_status === 'ambiguous' ? '归属待核实' : '未关联项目'),
+  unassigned: !row.project_no,
 })))
-const maxProjectLength = computed(() => projectOutput.value[0]?.weld_length_m || 1)
-const processes = computed(() => {
-  const { lengthColor, durationColor, infoColor, warningColor, textColor3 } = vars.value
-  const palette = [lengthColor, infoColor, warningColor, durationColor, textColor3]
-  return (report ? weldingProcessRows(report.summary) : []).flatMap((row, index) => row.length !== null && row.length > 0
-    ? [{ ...row, length: row.length, color: palette[index] }] : [])
-})
+const maxProjectLength = computed(() => Math.max(1, ...projectOutput.value.map(r => r.weld_length_m)))
+
+const processColors = ['#0d9488', '#0284c7', '#d97706', '#7c3aed', '#64748b']
+const processes = computed(() => (report ? weldingProcessRows(report.summary) : [])
+  .flatMap((row, index) => row.length !== null && row.length > 0
+    ? [{ ...row, length: row.length, color: processColors[index] ?? '#64748b' }] : []))
 const processTotal = computed(() => report?.summary.weld_length_m ?? 0)
-const processChart = computed(() => weldingProcessOption(processes.value, processes.value.map(row => row.color)))
-const formatLength = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 }).format
-const formatShare = new Intl.NumberFormat('zh-CN', { style: 'percent', maximumFractionDigits: 1 }).format
-const processTotalLabel = computed(() => formatLength(processTotal.value))
+const processChart = computed(() => weldingProcessOption(
+  processes.value,
+  processes.value.map(row => row.color),
+  vars.value.cardColor,
+))
 </script>
 
 <template>
-  <div class="production-charts report-chart-pair">
-    <ReportTrendPanel class="production-trend" :height="196" title="每日焊接趋势" :subtitle="`最近 7 天 · ${weekDates[0]} 至 ${today}`" :chart-label="chartLabel"
-      :has-data="trendRows.length > 0" :loading="weekLoading && !week" :error="weekError" :show-table="false"
-      loading-title="正在读取最近 7 天焊接数据" error-title="最近 7 天焊接趋势读取失败" @retry="retryWeek()">
-      <template #actions>
-        <Tabs v-if="trendSummary" v-model="metric" class="metric-selector" aria-label="每日趋势指标"><TabsList>
-          <TabsTrigger value="weld_length_m"><span class="metric-choice">近七天焊接长度 <strong>{{ formatLength(trendSummary.weld_length_m) }} <small>m</small></strong></span></TabsTrigger>
-          <TabsTrigger value="involved_part_count"><span class="metric-choice">近七天焊接件数 <strong>{{ trendSummary.involved_part_count }} <small>件</small></strong></span></TabsTrigger>
-        </TabsList></Tabs>
-      </template>
-      <template #chart><ReportChart v-if="trendRows.length" :option="trend" :label="chartLabel" aria-hidden="true" /></template>
-      <template #footer>
-        <ReportDataStatus v-if="!weekError" status-only :meta="week?.meta" />
-        <ReportFeedback v-if="weekError && trendRows.length" type="warning" title="最近 7 天趋势更新失败" :message="weekError" action-label="重试" @action="retryWeek()" />
-      </template>
-    </ReportTrendPanel>
-
-    <section v-if="report?.daily.length" class="panel breakdown" :aria-labelledby="id + '-projects'">
-      <header class="panel-title">
-        <h2 :id="id + '-projects'">项目焊接产出</h2>
-        <small>{{ appliedLabel }}</small>
-        <small v-if="(report?.project_output?.length ?? 0) > projectLimit">按长度取前 {{ projectLimit }} 组</small>
+  <div class="wd-charts">
+    <!-- 近 7 天焊接趋势：双轴半透明渐变柱状图 -->
+    <section class="wd-panel wd-trend-panel" :aria-labelledby="id + '-trend'">
+      <header class="wd-panel-hd">
+        <div class="wd-panel-title">
+          <h2 :id="id + '-trend'">近 7 天焊接趋势</h2>
+          <span class="wd-panel-meta">{{ weekRangeLabel }}</span>
+        </div>
+        <div v-if="trendSummary" class="wd-legend" aria-label="近七天汇总">
+          <span><i class="is-teal" />焊接长度 <b>{{ fmt1.format(trendSummary.weld_length_m) }} m</b></span>
+          <span><i class="is-sky" />焊接件数 <b>{{ fmt0.format(trendSummary.involved_part_count) }} 件</b></span>
+        </div>
       </header>
-      <ul v-if="projectOutput.length" class="project-bars">
-        <li v-for="row in projectOutput" :key="`${row.project_status}:${row.project_no ?? ''}`">
-          <span class="project-label" :title="row.label">{{ row.label }}</span>
-          <div class="bar-track" aria-hidden="true"><span :style="{ width: (row.weld_length_m / maxProjectLength * 100) + '%' }" /></div>
-          <div class="project-values">
-            <strong>{{ weldingDisplay(row.weld_length_m, 'weld_length_m') }} <small>m</small></strong>
-            <small>{{ weldingDisplay(row.welding_time, 'welding_time') }} h · {{ weldingDisplay(row.involved_part_count, 'involved_part_count') }} 件</small>
-          </div>
-        </li>
-      </ul>
-      <ReportPanelState v-else title="暂无项目产出数据" />
+      <div class="wd-trend-body">
+        <div v-if="weekLoading && !week" class="wd-chart-state" role="status">正在读取最近 7 天焊接数据…</div>
+        <div v-else-if="weekError && !trendRows.length" class="wd-chart-state is-error">
+          <span>{{ weekError }}</span>
+          <button type="button" class="wd-retry-btn" @click="retryWeek()">重试</button>
+        </div>
+        <ReportChart v-else-if="trendRows.length" :option="trendOption" label="近 7 天焊接长度与件数趋势" aria-hidden="true" />
+      </div>
+      <div v-if="!weekError && week" class="wd-chart-status">
+        <ReportDataStatus status-only :meta="week.meta" />
+      </div>
+      <ReportFeedback
+        v-else-if="weekError && trendRows.length"
+        type="warning"
+        title="最近 7 天趋势更新失败"
+        :message="weekError"
+        action-label="重试"
+        @action="retryWeek()"
+      />
     </section>
 
-    <section v-if="report?.daily.length" class="panel breakdown" :aria-labelledby="id + '-processes'">
-      <header class="panel-title"><h2 :id="id + '-processes'">焊接工艺长度占比</h2><small>{{ appliedLabel }}</small></header>
-      <div v-if="processes.length" class="process-breakdown">
-        <div class="process-donut">
-          <ReportChart :option="processChart" label="焊接工艺长度占比" aria-hidden="true" />
-          <div class="process-total">
-            <span>合计 <small>(m)</small></span>
-            <strong :title="`${processTotalLabel} m`">{{ processTotalLabel }}</strong>
-          </div>
-        </div>
-        <ul class="process-list">
-          <li v-for="row in processes" :key="row.key">
-            <span><i :style="{ backgroundColor: row.color }" aria-hidden="true" />{{ row.name }}</span>
-            <strong>{{ formatLength(row.length) }} <small>m</small></strong>
-            <span>{{ formatShare(row.length / processTotal) }}</span>
+    <!-- 项目焊接产出 + 焊接工艺长度占比 -->
+    <div v-if="report?.daily.length" class="wd-breakdown-grid">
+      <section class="wd-panel" :aria-labelledby="id + '-projects'">
+        <header class="wd-panel-hd">
+          <h2 :id="id + '-projects'">项目焊接产出</h2>
+          <span class="wd-panel-meta">
+            {{ (report.project_output?.length ?? 0) > projectLimit ? `前 ${projectLimit} 组` : `${projectOutput.length} 组` }}
+          </span>
+        </header>
+        <ul v-if="projectOutput.length" class="wd-proj-list">
+          <li v-for="row in projectOutput" :key="`${row.project_status}:${row.project_no ?? ''}`">
+            <div class="wd-proj-name">
+              <span class="wd-proj-code" :class="{ 'is-unassigned': row.unassigned }">{{ row.code }}</span>
+              <span v-if="row.name" class="wd-proj-text" :class="{ 'is-muted': row.unassigned }" :title="row.name">{{ row.name }}</span>
+            </div>
+            <div class="wd-proj-track" aria-hidden="true">
+              <span :class="{ 'is-muted': row.unassigned }" :style="{ width: `${Math.min(100, (row.weld_length_m / maxProjectLength) * 100)}%` }" />
+            </div>
+            <strong class="wd-proj-len">{{ fmt1.format(row.weld_length_m) }}<small>m</small></strong>
+            <span class="wd-proj-sub">{{ fmt1.format(row.welding_time) }} h · {{ fmt0.format(row.involved_part_count) }} 件</span>
           </li>
         </ul>
-      </div>
-      <ReportPanelState v-else title="暂无有效工艺焊接长度" />
-    </section>
+        <ReportPanelState v-else title="暂无项目产出数据" />
+      </section>
+
+      <section class="wd-panel" :aria-labelledby="id + '-processes'">
+        <header class="wd-panel-hd">
+          <h2 :id="id + '-processes'">焊接工艺长度占比</h2>
+          <span class="wd-panel-meta">{{ processes.length }} 类工艺</span>
+        </header>
+        <div v-if="processes.length" class="wd-donut-wrap">
+          <div class="wd-donut-box">
+            <ReportChart :option="processChart" label="焊接工艺长度占比" aria-hidden="true" />
+            <div class="wd-donut-center">
+              <span>合计</span>
+              <strong :title="`${fmt1.format(processTotal)} m`">{{ fmt1.format(processTotal) }}</strong>
+              <small>m</small>
+            </div>
+          </div>
+          <ul class="wd-donut-legend">
+            <li v-for="row in processes" :key="row.key">
+              <i :style="{ backgroundColor: row.color }" aria-hidden="true" />
+              <span class="wd-dl-name">{{ row.name }}</span>
+              <strong class="wd-dl-val">{{ fmt1.format(row.length) }}<small>m</small></strong>
+              <span class="wd-dl-pct">{{ processTotal > 0 ? `${((row.length / processTotal) * 100).toFixed(1)}%` : '—' }}</span>
+            </li>
+          </ul>
+        </div>
+        <ReportPanelState v-else title="暂无有效工艺焊接长度" />
+      </section>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.production-charts > .panel { min-width:0; margin:0; border:var(--border-width) solid var(--theme-border-color); border-radius:var(--report-panel-radius); overflow:hidden; }
-.production-trend { grid-column:1 / -1; --chart-height:196px; }
+.wd-charts {
+  --wc-card: light-dark(#ffffff, #1c1c1f);
+  --wc-muted: light-dark(#f9fafb, #222226);
+  --wc-border: light-dark(rgb(15 23 42 / .075), rgb(255 255 255 / .08));
+  --wc-border-strong: light-dark(rgb(15 23 42 / .14), rgb(255 255 255 / .15));
+  --wc-track: light-dark(rgb(15 23 42 / .065), rgb(255 255 255 / .09));
+  --wc-fg: light-dark(#111827, #f3f3f5);
+  --wc-fg-2: light-dark(#374151, #d4d4d8);
+  --wc-fg-3: light-dark(#64748b, #9ca3af);
+  --wc-teal: light-dark(#0d9488, #2dd4bf);
+  --wc-teal-top: light-dark(rgb(13 148 136 / .62), rgb(45 212 191 / .65));
+  --wc-sky: light-dark(#0284c7, #38bdf8);
+  --wc-err: light-dark(#b91c1c, #fca5a5);
+  --wc-shadow: light-dark(0 1px 2px rgb(15 23 42 / .03), 0 1px 2px rgb(0 0 0 / .28));
 
-.metric-choice { display:inline-flex; align-items:baseline; gap:var(--space-2); font-size:var(--font-auxiliary); font-weight:500; }
-.metric-choice strong,.project-bars strong,.process-list strong,.process-total strong { color:var(--text-color-1); font-variant-numeric:tabular-nums; font-weight:600; white-space:nowrap; }
-.production-charts small { color:var(--text-color-3); font-size:var(--font-auxiliary); font-weight:400; }
-.breakdown { display:flex; flex-direction:column; }
-.breakdown > .panel-title { min-height:var(--panel-heading-height); flex-wrap:wrap; gap:var(--space-2); padding:var(--space-2) var(--space-4); }
-.project-bars,.process-list { display:grid; align-content:center; gap:var(--space-2); margin:0; list-style:none; }
-.project-bars { flex:1; padding:var(--space-4); }
-.project-bars li { display:grid; grid-template-columns:minmax(0, 1.5fr) minmax(0, 1fr) minmax(92px,max-content); align-items:center; gap:var(--space-3); font-variant-numeric:tabular-nums; }
-.project-label { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.project-values { display:grid; justify-items:end; gap:var(--space-half); white-space:nowrap; }
-.process-list strong,.process-list li > span:last-child { text-align:right; }
-.bar-track { height:8px; border-radius:var(--radius-small); background:rgb(var(--primary-color) / .09); overflow:hidden; }
-.bar-track > span { display:block; height:100%; border-radius:inherit; background:rgb(var(--length-color)); }
-.process-breakdown { --process-donut-size:126px; flex:1; display:grid; grid-template-columns:var(--process-donut-size) minmax(0,max-content); align-items:center; justify-content:center; gap:var(--space-6); padding:var(--space-4); min-height:170px; }
-.process-donut { position:relative; height:var(--process-donut-size); }
-.process-donut :deep(.report-chart) { min-height:0; }
-.process-total { position:absolute; inset:0; display:grid; align-content:center; grid-template-columns:minmax(0,1fr); width:96px; margin-inline:auto; gap:var(--space-1); text-align:center; pointer-events:none; }
-.process-total > span,.process-list li > span:last-child { color:var(--text-color-3); font-size:var(--font-auxiliary); font-variant-numeric:tabular-nums; }
-.process-total strong { font-size:var(--font-section-title); overflow:hidden; text-overflow:ellipsis; pointer-events:auto; }
-.process-list { grid-template-columns:max-content max-content max-content; column-gap:var(--space-3); padding:0; }
-.process-list li { display:grid; grid-column:1/-1; grid-template-columns:subgrid; align-items:center; min-height:20px; }
-.process-list li > span:first-child { min-width:0; white-space:nowrap; }
-.process-list i { display:inline-block; width:var(--legend-dot-size); height:var(--legend-dot-size); margin-inline-end:var(--space-2); border-radius:50%; }
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+.wd-panel {
+  background: var(--wc-card);
+  border: 1px solid var(--wc-border);
+  border-radius: 14px;
+  box-shadow: var(--wc-shadow);
+  overflow: hidden;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.wd-panel-hd {
+  padding: 13px 18px;
+  border-bottom: 1px solid var(--wc-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.wd-panel-title { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.wd-panel-hd h2 { margin: 0; font-size: 14.5px; font-weight: 650; letter-spacing: -0.01em; color: var(--wc-fg); }
+.wd-panel-meta { font-size: 12px; color: var(--wc-fg-3); }
+
+.wd-legend { display: inline-flex; align-items: center; gap: 14px; font-size: 12px; color: var(--wc-fg-3); }
+.wd-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.wd-legend i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+.wd-legend i.is-teal { background: var(--wc-teal); }
+.wd-legend i.is-sky { background: var(--wc-sky); }
+.wd-legend b { color: var(--wc-fg); font-weight: 650; }
+
+.wd-trend-body { padding: 8px 14px 10px; height: 244px; min-width: 0; }
+.wd-trend-body :deep(.report-chart) { height: 100%; min-height: 224px; }
+.wd-chart-state {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--wc-fg-3);
+}
+.wd-chart-state.is-error { color: var(--wc-err); }
+.wd-retry-btn {
+  appearance: none;
+  border: 1px solid var(--wc-border-strong);
+  background: var(--wc-card);
+  color: var(--wc-fg-2);
+  font: inherit;
+  font-size: 12px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.wd-chart-status:empty { display: none; }
+
+.wd-breakdown-grid { display: grid; grid-template-columns: minmax(0, 1.18fr) minmax(0, 1fr); gap: 14px; }
+
+.wd-proj-list {
+  list-style: none;
+  margin: 0;
+  padding: 14px 18px 16px;
+  display: grid;
+  gap: 13px;
+  flex: 1;
+  align-content: center;
+}
+.wd-proj-list li {
+  display: grid;
+  grid-template-columns: minmax(110px, 1.25fr) minmax(80px, 1fr) 74px 106px;
+  align-items: center;
+  gap: 12px;
+}
+.wd-proj-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.wd-proj-code {
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--wc-fg-2);
+  background: var(--wc-muted);
+  border: 1px solid var(--wc-border);
+  padding: 1px 6px;
+  border-radius: 5px;
+  flex: none;
+}
+.wd-proj-code.is-unassigned { color: var(--wc-fg-3); font-family: inherit; }
+.wd-proj-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--wc-fg); font-weight: 500; font-size: 13px; }
+.wd-proj-text.is-muted { color: var(--wc-fg-3); font-weight: 400; }
+.wd-proj-track { height: 6px; border-radius: 99px; background: var(--wc-track); overflow: hidden; }
+.wd-proj-track > span {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, var(--wc-teal-top), var(--wc-teal));
+}
+.wd-proj-track > span.is-muted { opacity: 0.52; }
+.wd-proj-len { text-align: right; font-weight: 650; font-size: 13px; color: var(--wc-fg); white-space: nowrap; }
+.wd-proj-len small { font-weight: 450; color: var(--wc-fg-3); margin-left: 2px; font-size: 11.5px; }
+.wd-proj-sub { text-align: right; font-size: 11.5px; color: var(--wc-fg-3); white-space: nowrap; }
+
+.wd-donut-wrap {
+  padding: 14px 20px 18px;
+  display: grid;
+  grid-template-columns: 152px minmax(0, 1fr);
+  align-items: center;
+  gap: 24px;
+  flex: 1;
+}
+.wd-donut-box { position: relative; width: 152px; height: 152px; margin: 0 auto; }
+.wd-donut-box :deep(.report-chart) { height: 100%; min-height: 0; }
+.wd-donut-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  text-align: center;
+}
+.wd-donut-center span { font-size: 11px; color: var(--wc-fg-3); }
+.wd-donut-center strong { font-size: 18px; font-weight: 700; color: var(--wc-fg); letter-spacing: -0.02em; line-height: 1.25; }
+.wd-donut-center small { font-size: 11px; color: var(--wc-fg-3); }
+
+.wd-donut-legend { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
+.wd-donut-legend li {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) 74px 48px;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+}
+.wd-donut-legend i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+.wd-dl-name { color: var(--wc-fg-2); white-space: nowrap; }
+.wd-dl-val { text-align: right; font-weight: 600; color: var(--wc-fg); white-space: nowrap; }
+.wd-dl-val small { font-size: 11px; font-weight: 450; color: var(--wc-fg-3); margin-left: 2px; }
+.wd-dl-pct { text-align: right; font-size: 12px; color: var(--wc-fg-3); white-space: nowrap; }
+
+@media (max-width: 1120px) {
+  .wd-breakdown-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  .wd-donut-wrap { grid-template-columns: 1fr; justify-items: center; }
+  .wd-donut-legend { width: 100%; }
+}
 </style>

@@ -158,6 +158,7 @@ const generatedClock = computed(() => {
         :applied-total="appliedTotal"
         :workshop-trend="workshopTrend"
         :workshop-report="workshopReport"
+        :welding-report="welding"
         :generated-at="analysis.generated_at"
       />
       <template v-else>

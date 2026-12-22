@@ -662,7 +662,9 @@ class WeldingService:
         elif page_kind == 'monthly':
             load = lambda: self._load_monthly_page(query)
         elif page_kind == 'daily-wait':
-            load = lambda: self._load_daily_wait(query.end, query.device_no).model_dump(mode='json', exclude_unset=True)
+            # 快照只存原始时长，读取新旧快照时统一派生稼动率和汇总。
+            load = lambda: self._load_daily_wait(query.end, query.device_no).model_dump(
+                mode='json', exclude_unset=True, round_trip=True)
         elif page_kind in ('jobs', 'workpieces'):
             load = lambda: self._load_job_snapshot(query, workpieces=page_kind == 'workpieces',
                                                    background=requested_at is not None)

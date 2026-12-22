@@ -8689,20 +8689,16 @@ export type WeldingDailyWait = {
      */
     rows: Array<WeldingDailyWaitRow>;
     meta?: ReportMeta | null;
+    /**
+     * 只合计同一组有效设备的时长，按总开机时长加权。
+     */
+    readonly summary: WeldingDailyWaitSummary;
 };
 
 /**
  * WeldingDailyWaitRow
  */
 export type WeldingDailyWaitRow = {
-    /**
-     * Device No
-     */
-    device_no: number;
-    /**
-     * Data As Of
-     */
-    data_as_of: string | null;
     /**
      * Power On Hours
      */
@@ -8715,6 +8711,48 @@ export type WeldingDailyWaitRow = {
      * Waiting Hours
      */
     waiting_hours: number | null;
+    /**
+     * Device No
+     */
+    device_no: number;
+    /**
+     * Data As Of
+     */
+    data_as_of: string | null;
+    /**
+     * Utilization
+     *
+     * 焊接稼动率（%），按有效开机时长计算。
+     */
+    readonly utilization: number | null;
+};
+
+/**
+ * WeldingDailyWaitSummary
+ */
+export type WeldingDailyWaitSummary = {
+    /**
+     * Power On Hours
+     */
+    power_on_hours: number | null;
+    /**
+     * Welding Hours
+     */
+    welding_hours: number | null;
+    /**
+     * Waiting Hours
+     */
+    waiting_hours: number | null;
+    /**
+     * Valid Device Count
+     */
+    valid_device_count: number;
+    /**
+     * Utilization
+     *
+     * 焊接稼动率（%），按有效开机时长计算。
+     */
+    readonly utilization: number | null;
 };
 
 /**
@@ -10391,6 +10429,21 @@ export type ApiEnvelopeProfileCuttingReportWritable = {
 };
 
 /**
+ * ApiEnvelope[WeldingDailyWait]
+ */
+export type ApiEnvelopeWeldingDailyWaitWritable = {
+    /**
+     * Success
+     */
+    success: true;
+    data: WeldingDailyWaitWritable;
+    /**
+     * Request Id
+     */
+    request_id: string;
+};
+
+/**
  * ApiEnvelope[WorkshopReportInfo]
  */
 export type ApiEnvelopeWorkshopReportInfoWritable = {
@@ -10936,6 +10989,69 @@ export type WeldingConnectionRequestWritable = {
      * Timezone
      */
     timezone?: string;
+};
+
+/**
+ * WeldingDailyWait
+ */
+export type WeldingDailyWaitWritable = {
+    /**
+     * Production Date
+     */
+    production_date: string;
+    /**
+     * Rows
+     */
+    rows: Array<WeldingDailyWaitRowWritable>;
+    meta?: ReportMeta | null;
+};
+
+/**
+ * WeldingDailyWaitRow
+ */
+export type WeldingDailyWaitRowWritable = {
+    /**
+     * Power On Hours
+     */
+    power_on_hours: number | null;
+    /**
+     * Welding Hours
+     */
+    welding_hours: number | null;
+    /**
+     * Waiting Hours
+     */
+    waiting_hours: number | null;
+    /**
+     * Device No
+     */
+    device_no: number;
+    /**
+     * Data As Of
+     */
+    data_as_of: string | null;
+};
+
+/**
+ * WeldingDailyWaitSummary
+ */
+export type WeldingDailyWaitSummaryWritable = {
+    /**
+     * Power On Hours
+     */
+    power_on_hours: number | null;
+    /**
+     * Welding Hours
+     */
+    welding_hours: number | null;
+    /**
+     * Waiting Hours
+     */
+    waiting_hours: number | null;
+    /**
+     * Valid Device Count
+     */
+    valid_device_count: number;
 };
 
 /**

@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref, useId, watch } from 'vue'
 import type { AnalysisBrief, AnalysisDisplay, WorkshopReportInfo, WorkshopTrend } from '@/api/generated/types.gen'
 import type { LeadershipPeriodRecord } from '@/types/reports'
+import type { WeldingAnalysisReport } from '@/types/welding'
 import { comparisonChange } from '@/utils/comparisonMetrics'
 import { stripAnalysisFactIds } from '@/utils/analysisReferences.ts'
 
@@ -19,6 +20,7 @@ const props = withDefaults(defineProps<{
   appliedTotal?: AppliedTotal | null
   workshopTrend?: WorkshopTrend[]
   workshopReport?: WorkshopReportInfo | null
+  weldingReport?: WeldingAnalysisReport | null
   generatedAt?: string | null
 }>(), {
   brief: null,
@@ -27,6 +29,7 @@ const props = withDefaults(defineProps<{
   appliedTotal: null,
   workshopTrend: () => [],
   workshopReport: null,
+  weldingReport: null,
   generatedAt: null,
 })
 
@@ -298,9 +301,69 @@ const activeWorkshopPoint = computed(() => {
   return workshopTraceChart.value.pts[hoveredIndex.value] ?? null
 })
 
+const validWeldingDaily = computed(() => [...(props.weldingReport?.daily ?? [])]
+  .filter(row => Number.isFinite(row.weld_length_m))
+  .sort((a, b) => a.production_date.localeCompare(b.production_date)))
+
+const isWeldingMode = computed(() => !validDaily.value.length && !isWorkshopMode.value && Boolean(props.weldingReport && validWeldingDaily.value.length))
+
+const weldingStats = computed(() => {
+  if (!isWeldingMode.value || !props.weldingReport) return null
+  const summary = props.weldingReport.summary
+  const totalLen = summary.weld_length_m
+  const hours = summary.working_hours > 0 ? summary.working_hours : null
+  const unitRate = summary.output_per_hour ?? (hours != null && totalLen > 0 ? totalLen / hours : null)
+  const wrapLen = summary.wrap_length_m
+  const wrapShare = totalLen > 0 ? (wrapLen / totalLen) * 100 : null
+  const days = Math.max(inclusivePeriodDays.value, validWeldingDaily.value.length, 1)
+  const avgDaily = totalLen / days
+  const peak = validWeldingDaily.value.reduce((best, r) => (r.weld_length_m > best.weld_length_m ? r : best), validWeldingDaily.value[0])
+  const peakMultiple = avgDaily > 0 ? peak.weld_length_m / avgDaily : null
+  return { totalLen, hours, unitRate, wrapShare, avgDaily, peak, peakMultiple }
+})
+
+const weldingTraceChart = computed(() => {
+  const list = validWeldingDaily.value
+  const stats = weldingStats.value
+  if (list.length < 2 || !stats) return null
+  const W = svgWidth.value
+  const H = 92
+  const pL = 10
+  const pR = 10
+  const pT = 22
+  const pB = 18
+  const pw = W - pL - pR
+  const ph = H - pT - pB
+  const base = pT + ph
+  const maxV = Math.max(...list.map(r => r.weld_length_m), stats.avgDaily, 1)
+  const minV = Math.min(...list.map(r => r.weld_length_m)) * 0.72
+  const span = Math.max(maxV - minV, 1)
+  const pts = list.map((row, i) => ({
+    x: pL + (i / (list.length - 1)) * pw,
+    y: base - ((row.weld_length_m - minV) / span) * ph,
+    row,
+  }))
+  const peakIdx = list.reduce((best, r, i) => (r.weld_length_m > list[best].weld_length_m ? i : best), 0)
+  const peak = pts[peakIdx]
+  const avgY = base - ((stats.avgDaily - minV) / span) * ph
+  const lineD = smoothPath(pts)
+  const areaD = `${lineD} L${pts[pts.length - 1].x.toFixed(1)},${base} L${pts[0].x.toFixed(1)},${base} Z`
+  const half = pw / Math.max(pts.length - 1, 1) / 2
+  const hits = pts.map((p, i) => ({ i, x: Math.max(0, p.x - half), w: half * 2 }))
+  return { W, H, pL, pR, pT, base, pts, peak, avgY, lineD, areaD, hits }
+})
+
+const activeWeldingPoint = computed(() => {
+  if (hoveredIndex.value == null || !weldingTraceChart.value) return null
+  return weldingTraceChart.value.pts[hoveredIndex.value] ?? null
+})
+
 const evidenceCountText = computed(() => {
   const parts: string[] = []
-  if (isWorkshopMode.value && props.workshopReport) {
+  if (isWeldingMode.value && props.weldingReport) {
+    parts.push(`${props.weldingReport.summary.job_count} 条作业`)
+    if (validWeldingDaily.value.length) parts.push(`${validWeldingDaily.value.length} 个有效日`)
+  } else if (isWorkshopMode.value && props.workshopReport) {
     parts.push(`${props.workshopReport.item_count} 项任务`)
     if (props.workshopReport.project_count != null) parts.push(`${props.workshopReport.project_count} 个工程`)
   } else {
@@ -547,6 +610,84 @@ const footDate = computed(() => props.generatedAt?.slice(0, 10) || scope.value?.
             <div class="cb-tm-val">{{ workshopStats.peak.task_count }}<small>项</small></div>
             <div v-if="workshopStats.peakMultiple != null" class="cb-tm-sub">
               为日均 {{ fmtLen.format(workshopStats.avgTasks) }} 项的 {{ workshopStats.peakMultiple.toFixed(1) }}×
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div v-else-if="weldingStats && (weldingTraceChart || weldingStats.unitRate != null || weldingStats.wrapShare != null)" class="cb-trace-box">
+        <template v-if="weldingTraceChart">
+          <div class="cb-trace-head">
+            <span class="cb-trace-title"><i aria-hidden="true" />区间焊接长度与均值参考（米）</span>
+            <span class="cb-trace-readout">
+              <template v-if="activeWeldingPoint">
+                {{ activeWeldingPoint.row.production_date.slice(5, 7) }}月{{ activeWeldingPoint.row.production_date.slice(8, 10) }}日 · 焊接
+                <strong>{{ fmtLen.format(activeWeldingPoint.row.weld_length_m) }}</strong> m ·
+                <strong>{{ activeWeldingPoint.row.involved_part_count }}</strong> 件
+              </template>
+              <template v-else>
+                峰值 <em>{{ weldingTraceChart.peak.row.production_date.slice(5, 7) }}月{{ weldingTraceChart.peak.row.production_date.slice(8, 10) }}日</em> ·
+                <strong>{{ fmtLen.format(weldingTraceChart.peak.row.weld_length_m) }}</strong> m
+                （日均 {{ fmtLen.format(weldingStats.avgDaily) }} m）
+              </template>
+            </span>
+          </div>
+          <svg
+            ref="svgEl"
+            class="cb-trace-svg"
+            :viewBox="`0 0 ${weldingTraceChart.W} ${weldingTraceChart.H}`"
+            aria-label="区间焊接长度均值与峰值参考图"
+            @mouseleave="hoveredIndex = null"
+          >
+            <defs>
+              <linearGradient :id="traceGradId" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" class="cb-area-stop-top" />
+                <stop offset="100%" class="cb-area-stop-bot" />
+              </linearGradient>
+            </defs>
+            <line :x1="weldingTraceChart.pL" :y1="weldingTraceChart.avgY" :x2="weldingTraceChart.W - weldingTraceChart.pR" :y2="weldingTraceChart.avgY" class="cb-avg-line" stroke-dasharray="3 4" />
+            <path :d="weldingTraceChart.areaD" :fill="`url(#${traceGradId})`" />
+            <path :d="weldingTraceChart.lineD" fill="none" class="cb-trace-line" stroke-width="2" stroke-linecap="round" />
+            <text :x="weldingTraceChart.pL" :y="weldingTraceChart.avgY - 5" class="cb-svg-muted cb-avg-label">
+              日均 {{ fmtLen.format(weldingStats.avgDaily) }}
+            </text>
+            <line v-if="activeWeldingPoint" :x1="activeWeldingPoint.x" :y1="weldingTraceChart.pT" :x2="activeWeldingPoint.x" :y2="weldingTraceChart.base" class="cb-cursor-line" stroke-dasharray="2 3" />
+            <line :x1="weldingTraceChart.peak.x" :y1="weldingTraceChart.peak.y" :x2="weldingTraceChart.peak.x" :y2="weldingTraceChart.base" class="cb-peak-stem" stroke-dasharray="2 3" />
+            <circle :cx="weldingTraceChart.peak.x" :cy="weldingTraceChart.peak.y" r="4" class="cb-peak-dot" stroke-width="2" />
+            <text :x="weldingTraceChart.peak.x" :y="weldingTraceChart.peak.y - 9" text-anchor="middle" class="cb-peak-label">
+              {{ weldingTraceChart.peak.row.production_date.slice(5) }}
+            </text>
+            <text :x="weldingTraceChart.pts[0].x" :y="weldingTraceChart.H - 2" text-anchor="start" class="cb-svg-muted">
+              {{ weldingTraceChart.pts[0].row.production_date.slice(5) }}
+            </text>
+            <text :x="weldingTraceChart.pts[weldingTraceChart.pts.length - 1].x" :y="weldingTraceChart.H - 2" text-anchor="end" class="cb-svg-muted">
+              {{ weldingTraceChart.pts[weldingTraceChart.pts.length - 1].row.production_date.slice(5) }}
+            </text>
+            <rect v-for="hit in weldingTraceChart.hits" :key="hit.i" :x="hit.x" y="0" :width="hit.w" :height="weldingTraceChart.H" fill="transparent" @mouseenter="hoveredIndex = hit.i" />
+          </svg>
+        </template>
+
+        <div class="cb-metrics" aria-label="关键衍生指标">
+          <div v-if="weldingStats.unitRate != null" class="cb-tm">
+            <div class="cb-tm-lbl">单位工时产出</div>
+            <div class="cb-tm-val">{{ fmtLen.format(weldingStats.unitRate) }}<small>m/h</small></div>
+            <div v-if="weldingStats.hours != null" class="cb-tm-sub">
+              {{ fmtLen.format(weldingStats.totalLen) }} m ÷ {{ fmtLen.format(weldingStats.hours) }} h
+            </div>
+          </div>
+          <div v-if="weldingStats.wrapShare != null" class="cb-tm">
+            <div class="cb-tm-lbl">包角焊占比</div>
+            <div class="cb-tm-val">{{ weldingStats.wrapShare.toFixed(1) }}<small>%</small></div>
+            <div class="cb-tm-bar"><i :style="{ width: `${Math.min(100, weldingStats.wrapShare)}%` }" /></div>
+          </div>
+          <div class="cb-tm">
+            <div class="cb-tm-lbl">
+              <span>单日产量峰值</span>
+              <span>{{ weldingStats.peak.production_date.slice(5, 7) }}月{{ weldingStats.peak.production_date.slice(8, 10) }}日</span>
+            </div>
+            <div class="cb-tm-val">{{ fmtLen.format(weldingStats.peak.weld_length_m) }}<small>米</small></div>
+            <div v-if="weldingStats.peakMultiple != null" class="cb-tm-sub">
+              为日均 {{ fmtLen.format(weldingStats.avgDaily) }} 米的 {{ weldingStats.peakMultiple.toFixed(1) }}×
             </div>
           </div>
         </div>
