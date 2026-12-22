@@ -659,7 +659,7 @@ const footDate = computed(() => props.generatedAt?.slice(0, 10) || scope.value?.
 .cb-tm-bar i { display: block; height: 100%; border-radius: 99px; background: var(--cb-amber); }
 
 .cb-memo { display: flex; flex-direction: column; }
-.cb-memo-row { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 14px; padding: 11px 0; align-items: baseline; }
+.cb-memo-row { display: grid; grid-template-columns: 152px minmax(0, 1fr); gap: 16px; padding: 11px 0; align-items: baseline; }
 .cb-memo-row + .cb-memo-row { border-top: 1px solid var(--cb-border); }
 .cb-memo-key { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 600; color: var(--cb-fg-2); white-space: nowrap; }
 .cb-memo-key i { width: 6px; height: 6px; border-radius: 99px; flex-shrink: 0; }

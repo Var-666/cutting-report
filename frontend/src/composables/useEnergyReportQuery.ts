@@ -24,7 +24,7 @@ export function useEnergyReportQuery() {
     periodStart, periodEnd, appliedPeriodStart, appliedPeriodEnd, dateQueryDirty, rangeQueryApplied,
     chartType, changeChartType, routeStateQuery, syncRouteState,
   } = useReportRequest({
-    route, router, pageActive, start: today, end: today, charts: ['bar_line', 'bar', 'line'],
+    route, router, pageActive, start: today, end: today, charts: ['bar_line', 'bar', 'line', 'area'],
   })
   const {
     monthlyReport, summaryPeriodStart, summaryPeriodEnd, summaryLoading, summaryRefreshError,
