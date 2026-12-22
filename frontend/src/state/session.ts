@@ -1,3 +1,4 @@
+import { allowed, firstPage } from './access'
 import type { User } from '../types/auth'
 import type { SystemHealth } from '../types/system'
 import { resetDeviceSwitches } from '../router/deviceSwitch'
@@ -115,6 +116,11 @@ export async function endSession() {
   return !session.user
 }
 
+export function can(permission: string) {
+  return allowed(session.user, permission)
+}
+
 export function roleHome(role = session.user?.role) {
+  if (role === 'member' && session.user) return { name: firstPage(session.user) }
   return role === 'worker' ? '/worker/tasks' : '/admin/home'
 }

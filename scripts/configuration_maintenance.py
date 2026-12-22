@@ -371,6 +371,10 @@ def _rollback(database: PostgresDatabase, captured: LegacyCapture, args: argpars
             current = BusinessConfigurationRepository(database, connection=conn, deployment=old).read()
             if current.revision != record.revision or not _equivalent(current.configuration, record.configuration):
                 raise MigrationError('导出期间配置已改变；保留 Schema，请重新导出')
+            if conn.execute('SELECT 1 FROM users WHERE access_role_id IS NOT NULL LIMIT 1').fetchone():
+                raise MigrationError('仍有账号使用自定义角色，禁止回退到不支持权限范围的版本')
+            conn.execute('ALTER TABLE users DROP COLUMN access_role_id')
+            conn.execute('DROP TABLE access_roles, access_audits')
             conn.execute('ALTER TABLE email_deliveries DROP COLUMN archive_rebuild_count')
             conn.execute('ALTER TABLE cutting_dispatches DROP COLUMN catalog_revision')
             conn.execute('ALTER TABLE pdm_catalog_files DROP COLUMN catalog_revision')

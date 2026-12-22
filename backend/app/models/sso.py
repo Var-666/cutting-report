@@ -6,6 +6,8 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
+from app.modules.auth.access import AccessRole
+
 
 class SsoAccountBinding(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
@@ -38,7 +40,8 @@ class AuthUser(BaseModel):
     user_id: str
     username: str
     display_name: str
-    role: Literal['admin', 'worker']
+    role: Literal['admin', 'worker', 'member']
+    access: AccessRole | None = None
     active: bool
     auth_source: str
     external_id: str | None

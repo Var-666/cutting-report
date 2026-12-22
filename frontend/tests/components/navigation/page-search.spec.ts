@@ -1,16 +1,18 @@
 // @vitest-environment jsdom
+import { resetAppState, setAdminSession } from '../../fixtures/appState'
 import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import ThemeHeaderTools from '@/layouts/modules/ThemeHeaderTools.vue'
 import { useRouteStore } from '@/store/modules/route'
-import { resetDeviceContext, setDeviceCatalog } from '@/state/deviceContext'
+import { setDeviceCatalog } from '@/state/deviceContext'
 
 enableAutoUnmount(afterEach)
-afterEach(resetDeviceContext)
+afterEach(resetAppState)
 
 test('按设备和页面组合搜索，仅显示可用报表，清空后恢复菜单', async () => {
+  setAdminSession()
   if (!HTMLElement.prototype.scrollIntoView) {
     HTMLElement.prototype.scrollIntoView = vi.fn()
     onTestFinished(() => { Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView') })
@@ -25,8 +27,8 @@ test('按设备和页面组合搜索，仅显示可用报表，清空后恢复�
   ] })
   const pinia = createPinia()
   const routes = useRouteStore(pinia)
-  const header = mount(ThemeHeaderTools, { attachTo: document.body, global: { plugins: [pinia, router] } })
-  await header.get('[aria-haspopup="dialog"]').trigger('click')
+  mount(ThemeHeaderTools, { attachTo: document.body, global: { plugins: [pinia, router] } })
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, cancelable: true }))
   await flushPromises()
   const view = new DOMWrapper(document.querySelector('[role="dialog"]')!)
   const search = view.get('input')

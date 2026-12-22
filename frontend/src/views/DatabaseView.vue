@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { can } from '@/state/session'
 import { Field, FieldLabel, FieldSet } from '@/components/ui/field'
 import { MoreHorizontal, Plus } from '@lucide/vue'
 import { toast } from 'vue-sonner'
@@ -150,7 +149,6 @@ const editorTestMessage = ref('')
 const editorTestError = ref('')
 
 // Temp connection test drawer
-const readOnly = computed(() => !can('config.write'))
 const testDrawerOpen = ref(false)
 
 // Extended source sheet
@@ -546,7 +544,7 @@ onMounted(async () => {
         >
           接入 40KW切割机
         </Button>
-        <Button size="sm" variant="outline" :disabled="readOnly" @click="testDrawerOpen = true">临时测试</Button>
+        <Button size="sm" variant="outline" @click="testDrawerOpen = true">临时测试</Button>
       </div>
     </header>
 
@@ -632,7 +630,7 @@ onMounted(async () => {
             <div class="inline-flex rounded-[7px] bg-muted p-[2px]">
               <button
                 type="button"
-                :disabled="readOnly" data-slot="data-mode-pill"
+                data-slot="data-mode-pill"
                 class="rounded-[5px] px-2.5 py-1 text-[11.5px] transition-colors"
                 :class="databaseConfiguration.data_source_mode === 'demo' ? 'bg-card font-semibold text-foreground shadow-xs' : 'font-medium text-muted-foreground hover:text-foreground'"
                 :aria-pressed="databaseConfiguration.data_source_mode === 'demo'"
@@ -642,7 +640,7 @@ onMounted(async () => {
               </button>
               <button
                 type="button"
-                :disabled="readOnly" data-slot="data-mode-pill"
+                data-slot="data-mode-pill"
                 class="rounded-[5px] px-2.5 py-1 text-[11.5px] transition-colors"
                 :class="databaseConfiguration.data_source_mode === 'sqlserver' ? 'bg-card font-semibold text-foreground shadow-xs' : 'font-medium text-muted-foreground hover:text-foreground'"
                 :aria-pressed="databaseConfiguration.data_source_mode === 'sqlserver'"
@@ -653,8 +651,8 @@ onMounted(async () => {
             </div>
           </div>
 
-          <Button size="sm" variant="outline" :disabled="readOnly || monitors.busy.value" @click="openMonitorDialog(null)">添加监控</Button>
-          <Button size="sm" class="bg-foreground text-background hover:bg-foreground/90" :disabled="readOnly || extLoading || sourceBusy" @click="openSourceSheet(null)">
+          <Button size="sm" variant="outline" :disabled="monitors.busy.value" @click="openMonitorDialog(null)">添加监控</Button>
+          <Button size="sm" class="bg-foreground text-background hover:bg-foreground/90" :disabled="extLoading || sourceBusy" @click="openSourceSheet(null)">
             <Plus class="size-3.5" />新增
           </Button>
         </div>
@@ -722,14 +720,14 @@ onMounted(async () => {
                 <Switch
                   v-else
                   :model-value="Boolean(coreEnabled(row.key))"
-                  :disabled="readOnly || configurationSaving"
+                  :disabled="configurationSaving"
                   :aria-label="`启用${row.label}`"
                   class="db-switch"
                   @update:model-value="val => setCoreEnabled(row.key, val)"
                 />
               </td>
               <td class="px-4 py-3 text-right align-middle whitespace-nowrap">
-                <Button size="sm" variant="outline" :disabled="readOnly || configurationSaving" @click="openCoreEditor(row.key)">编辑</Button>
+                <Button size="sm" variant="outline" :disabled="configurationSaving" @click="openCoreEditor(row.key)">编辑</Button>
               </td>
             </tr>
 
@@ -761,14 +759,14 @@ onMounted(async () => {
               <td class="px-3 py-3 align-middle whitespace-nowrap">
                 <Switch
                   :model-value="separateWelding.enabled"
-                  :disabled="readOnly || weldingSaving"
+                  :disabled="weldingSaving"
                   :aria-label="`启用${weldingLine?.name || '小组立焊接线'}`"
                   class="db-switch"
                   @update:model-value="toggleSeparateWelding"
                 />
               </td>
               <td class="px-4 py-3 text-right align-middle whitespace-nowrap">
-                <Button size="sm" variant="outline" :disabled="readOnly || weldingSaving" @click="openSeparateWeldingEditor">编辑</Button>
+                <Button size="sm" variant="outline" :disabled="weldingSaving" @click="openSeparateWeldingEditor">编辑</Button>
               </td>
             </tr>
 
@@ -800,7 +798,7 @@ onMounted(async () => {
               <td class="px-3 py-3 align-middle whitespace-nowrap">
                 <Switch
                   :model-value="row.enabled"
-                  :disabled="readOnly || sourceBusy"
+                  :disabled="sourceBusy"
                   :aria-label="`启用${row.name}`"
                   class="db-switch"
                   @update:model-value="val => toggleExtSource(row, val)"
@@ -808,17 +806,17 @@ onMounted(async () => {
               </td>
               <td class="px-4 py-3 text-right align-middle whitespace-nowrap">
                 <div class="inline-flex items-center gap-1">
-                  <Button size="sm" variant="outline" :disabled="readOnly || sourceBusy" @click="openSourceSheet(row)">编辑</Button>
+                  <Button size="sm" variant="outline" :disabled="sourceBusy" @click="openSourceSheet(row)">编辑</Button>
                   <DropdownMenu>
-                    <DropdownMenuTrigger :disabled="readOnly" as-child>
+                    <DropdownMenuTrigger as-child>
                       <Button size="icon-sm" variant="ghost" :aria-label="`${row.name}更多操作`">
                         <MoreHorizontal class="size-4" />
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
-                      <DropdownMenuItem :disabled="readOnly || sourceBusy" @select="testExtSource(row)">测试连接</DropdownMenuItem>
+                      <DropdownMenuItem :disabled="sourceBusy" @select="testExtSource(row)">测试连接</DropdownMenuItem>
                       <DropdownMenuItem
-                        :disabled="readOnly || sourceBusy || row.references.length > 0"
+                        :disabled="sourceBusy || row.references.length > 0"
                         class="text-destructive focus:text-destructive"
                         @select="removeExtSource(row)"
                       >
@@ -852,7 +850,7 @@ onMounted(async () => {
               <td class="px-3 py-3 align-middle whitespace-nowrap">
                 <Switch
                   :model-value="row.enabled"
-                  :disabled="readOnly || monitors.busy.value"
+                  :disabled="monitors.busy.value"
                   :aria-label="`启用监控${row.name}`"
                   class="db-switch"
                   @update:model-value="val => toggleMonitor(row, val)"
@@ -860,16 +858,16 @@ onMounted(async () => {
               </td>
               <td class="px-4 py-3 text-right align-middle whitespace-nowrap">
                 <div class="inline-flex items-center gap-1">
-                  <Button size="sm" variant="outline" :disabled="readOnly || monitors.busy.value" @click="openMonitorDialog(row)">编辑</Button>
+                  <Button size="sm" variant="outline" :disabled="monitors.busy.value" @click="openMonitorDialog(row)">编辑</Button>
                   <DropdownMenu>
-                    <DropdownMenuTrigger :disabled="readOnly" as-child>
+                    <DropdownMenuTrigger as-child>
                       <Button size="icon-sm" variant="ghost" :aria-label="`${row.name}更多操作`">
                         <MoreHorizontal class="size-4" />
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
                       <DropdownMenuItem
-                        :disabled="readOnly || monitors.busy.value"
+                        :disabled="monitors.busy.value"
                         class="text-destructive focus:text-destructive"
                         @select="removeMonitor(row)"
                       >
@@ -909,7 +907,7 @@ onMounted(async () => {
           v-if="hasUnsavedChanges"
           size="sm"
           class="bg-foreground text-background hover:bg-foreground/90"
-          :disabled="readOnly || configurationSaving"
+          :disabled="configurationSaving"
           :loading="configurationSaving"
           @click="saveConfiguration(weldingScope)"
         >

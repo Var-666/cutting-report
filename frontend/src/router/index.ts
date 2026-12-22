@@ -3,7 +3,7 @@ import { routeLineType } from '../utils/productionLines.ts'
 import { queryText } from '../utils/reportRouteState.ts'
 import { allowDeviceSwitch } from './deviceSwitch'
 import { createRouter, createWebHistory, type RouteLocationNormalized } from 'vue-router'
-import { endSession, loadSession, roleHome, session, takeSessionPreload } from '../state/session'
+import { can, endSession, loadSession, roleHome, session, takeSessionPreload } from '../state/session'
 import { reportAsyncError } from '../api/browserObservations'
 import { generation as preloadGeneration } from '../state/preloadLifecycle'
 import { installSessionExpiryRedirect } from '../state/sessionExpiry.ts'
@@ -123,7 +123,7 @@ const router = createRouter({
               path: 'admins',
               name: 'admin-accounts',
               component: () => import('../views/AdminAccountsView.vue'),
-              meta: { title: '管理员管理', icon: 'admin' },
+              meta: { title: '权限管理', icon: 'admin' },
             },
             {
               path: 'model-usage',
@@ -187,7 +187,9 @@ router.beforeEach(async (to, from) => {
   }
 
   const requiredRole = to.matched.find((record) => record.meta.role)?.meta.role
-  if (requiredRole && session.user.role !== requiredRole) {
+  if (session.user.role === 'member') {
+    if (requiredRole !== 'admin' || !can(String(to.name))) return roleHome()
+  } else if (requiredRole && session.user.role !== requiredRole) {
     return roleHome(session.user.role)
   }
   if (requiredRole === 'admin') {
@@ -199,6 +201,14 @@ router.beforeEach(async (to, from) => {
       const line = explicit
         ? candidates.find(item => item.id === queryText(to.query.line))
         : candidates.find(item => item.id === deviceSelection.id) || candidates.find(item => item.enabled) || candidates[0]
+      if (!line && session.user.role === 'member') {
+        if (explicit) {
+          const query = { ...to.query }
+          delete query.line
+          return { path: to.path, query, hash: to.hash }
+        }
+        return true
+      }
       if (!line) return { name: 'admin-home', query: { report_line_unavailable: '1' } }
       if (!explicit) return { path: to.path, query: { ...to.query, line: line.id }, hash: to.hash }
       if (from.name === to.name && line.id !== deviceSelection.id && !await allowDeviceSwitch(from.name)) return false
@@ -209,7 +219,7 @@ router.beforeEach(async (to, from) => {
 
 async function preloadInitialPage(to: RouteLocationNormalized) {
   const user = takeSessionPreload()
-  if (!user) return
+  if (!user || user.role === 'member') return
   const run = preloadGeneration
   // Admin navigation already loaded the directory to validate the target line.
   const [{ startReportPreload }] = await Promise.all([
@@ -223,7 +233,7 @@ async function preloadInitialPage(to: RouteLocationNormalized) {
 
 router.afterEach((to, _from, failure) => {
   if (failure) return
-  if (routeLineType(to)) changeDevice(queryText(to.query.line))
+  if (routeLineType(to) && queryText(to.query.line)) changeDevice(queryText(to.query.line))
   if (to.meta.role) preloadInitialPage(to).catch(reportAsyncError)
   document.title = to.meta.title
     ? `${to.meta.title} - 切割生产智能产报系统`

@@ -5,6 +5,74 @@ export type ClientOptions = {
 };
 
 /**
+ * AccessAudit
+ */
+export type AccessAudit = {
+    /**
+     * Audit Id
+     */
+    audit_id: string;
+    /**
+     * Actor Id
+     */
+    actor_id: string;
+    /**
+     * Actor Name
+     */
+    actor_name: string;
+    /**
+     * Action
+     */
+    action: string;
+    /**
+     * Subject Id
+     */
+    subject_id: string;
+    previous: AccessRole | null;
+    updated: AccessRole | null;
+    /**
+     * Operated At
+     */
+    operated_at: string;
+};
+
+/**
+ * AccessCatalog
+ */
+export type AccessCatalog = {
+    /**
+     * Permissions
+     */
+    permissions: Array<Permission>;
+    /**
+     * Roles
+     */
+    roles: Array<AccessRole>;
+};
+
+/**
+ * AccessRole
+ */
+export type AccessRole = {
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Permissions
+     */
+    permissions: Array<string>;
+    /**
+     * Role Id
+     */
+    role_id: string;
+    /**
+     * Revision
+     */
+    revision: number;
+};
+
+/**
  * AlarmAction
  */
 export type AlarmAction = {
@@ -867,6 +935,36 @@ export type AnalysisVersion = {
 };
 
 /**
+ * ApiEnvelope[AccessCatalog]
+ */
+export type ApiEnvelopeAccessCatalog = {
+    /**
+     * Success
+     */
+    success: true;
+    data: AccessCatalog;
+    /**
+     * Request Id
+     */
+    request_id: string;
+};
+
+/**
+ * ApiEnvelope[AccessRole]
+ */
+export type ApiEnvelopeAccessRole = {
+    /**
+     * Success
+     */
+    success: true;
+    data: AccessRole;
+    /**
+     * Request Id
+     */
+    request_id: string;
+};
+
+/**
  * ApiEnvelope[AlarmCenter]
  */
 export type ApiEnvelopeAlarmCenter = {
@@ -950,6 +1048,21 @@ export type ApiEnvelopeAuthStatus = {
      */
     success: true;
     data: AuthStatus;
+    /**
+     * Request Id
+     */
+    request_id: string;
+};
+
+/**
+ * ApiEnvelope[AuthUser]
+ */
+export type ApiEnvelopeAuthUser = {
+    /**
+     * Success
+     */
+    success: true;
+    data: AuthUser;
     /**
      * Request Id
      */
@@ -1250,6 +1363,21 @@ export type ApiEnvelopeDatabaseStatus = {
      */
     success: true;
     data: DatabaseStatus;
+    /**
+     * Request Id
+     */
+    request_id: string;
+};
+
+/**
+ * ApiEnvelope[DeletedRole]
+ */
+export type ApiEnvelopeDeletedRole = {
+    /**
+     * Success
+     */
+    success: true;
+    data: DeletedRole;
     /**
      * Request Id
      */
@@ -1565,6 +1693,21 @@ export type ApiEnvelopeMyConfirmedTasks = {
      */
     success: true;
     data: MyConfirmedTasks;
+    /**
+     * Request Id
+     */
+    request_id: string;
+};
+
+/**
+ * ApiEnvelope[Page[AccessAudit]]
+ */
+export type ApiEnvelopePageAccessAudit = {
+    /**
+     * Success
+     */
+    success: true;
+    data: PageAccessAudit;
     /**
      * Request Id
      */
@@ -2247,6 +2390,36 @@ export type ApiEnvelopeListProjectIssue = {
 };
 
 /**
+ * Assignment
+ */
+export type Assignment = {
+    /**
+     * Current Password
+     */
+    current_password?: null;
+    /**
+     * User Id
+     */
+    user_id?: string | null;
+    /**
+     * External Id
+     */
+    external_id?: string | null;
+    /**
+     * Expected Role Id
+     */
+    expected_role_id: string | null;
+    /**
+     * Role Id
+     */
+    role_id: string | null;
+    /**
+     * Revision
+     */
+    revision?: number | null;
+};
+
+/**
  * AuthStatus
  */
 export type AuthStatus = {
@@ -2288,7 +2461,8 @@ export type AuthUser = {
     /**
      * Role
      */
-    role: 'admin' | 'worker';
+    role: 'admin' | 'worker' | 'member';
+    access?: AccessRole | null;
     /**
      * Active
      */
@@ -2770,6 +2944,24 @@ export type CatalogResult = {
      * Tree
      */
     tree: Array<CuttingCatalog>;
+};
+
+/**
+ * ChangeRole
+ */
+export type ChangeRole = {
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Permissions
+     */
+    permissions: Array<string>;
+    /**
+     * Revision
+     */
+    revision: number;
 };
 
 /**
@@ -4108,6 +4300,16 @@ export type DatabaseStatus = {
  * Deleted
  */
 export type Deleted = {
+    /**
+     * Deleted
+     */
+    deleted: boolean;
+};
+
+/**
+ * DeletedRole
+ */
+export type DeletedRole = {
     /**
      * Deleted
      */
@@ -5940,6 +6142,28 @@ export type MyConfirmedTasks = {
 };
 
 /**
+ * Page[AccessAudit]
+ */
+export type PageAccessAudit = {
+    /**
+     * Items
+     */
+    items: Array<AccessAudit>;
+    /**
+     * Total
+     */
+    total: number;
+    /**
+     * Page
+     */
+    page: number;
+    /**
+     * Page Size
+     */
+    page_size: number;
+};
+
+/**
  * Page[CuttingDispatch]
  */
 export type PageCuttingDispatch = {
@@ -6519,6 +6743,24 @@ export type PdmSummaryTable = {
      */
     rows: Array<PdmSummaryRow>;
     totals: PdmCounts;
+};
+
+/**
+ * Permission
+ */
+export type Permission = {
+    /**
+     * Key
+     */
+    key: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Page
+     */
+    page: string;
 };
 
 /**
@@ -7213,6 +7455,16 @@ export type RecipientResult = {
 };
 
 /**
+ * RemoveRole
+ */
+export type RemoveRole = {
+    /**
+     * Revision
+     */
+    revision: number;
+};
+
+/**
  * ReportAccepted
  */
 export type ReportAccepted = {
@@ -7604,6 +7856,20 @@ export type RevokeTaskRequest = {
      * Reason
      */
     reason: string;
+};
+
+/**
+ * SaveRole
+ */
+export type SaveRole = {
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Permissions
+     */
+    permissions: Array<string>;
 };
 
 /**
@@ -10155,6 +10421,36 @@ export type ApiEnvelopeWorkshopResultWritable = {
 };
 
 /**
+ * Assignment
+ */
+export type AssignmentWritable = {
+    /**
+     * Current Password
+     */
+    current_password?: string | null;
+    /**
+     * User Id
+     */
+    user_id?: string | null;
+    /**
+     * External Id
+     */
+    external_id?: string | null;
+    /**
+     * Expected Role Id
+     */
+    expected_role_id: string | null;
+    /**
+     * Role Id
+     */
+    role_id: string | null;
+    /**
+     * Revision
+     */
+    revision?: number | null;
+};
+
+/**
  * AutomationConfigurationRequest
  */
 export type AutomationConfigurationRequestWritable = {
@@ -10868,6 +11164,175 @@ export type UpdateIssueApiV1ProjectIssuesIssueIdPutResponses = {
 
 export type UpdateIssueApiV1ProjectIssuesIssueIdPutResponse = UpdateIssueApiV1ProjectIssuesIssueIdPutResponses[keyof UpdateIssueApiV1ProjectIssuesIssueIdPutResponses];
 
+export type AccessRolesApiV1AuthAccessRolesGetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/auth/access/roles';
+};
+
+export type AccessRolesApiV1AuthAccessRolesGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AccessRolesApiV1AuthAccessRolesGetError = AccessRolesApiV1AuthAccessRolesGetErrors[keyof AccessRolesApiV1AuthAccessRolesGetErrors];
+
+export type AccessRolesApiV1AuthAccessRolesGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: ApiEnvelopeAccessCatalog;
+};
+
+export type AccessRolesApiV1AuthAccessRolesGetResponse = AccessRolesApiV1AuthAccessRolesGetResponses[keyof AccessRolesApiV1AuthAccessRolesGetResponses];
+
+export type CreateRoleApiV1AuthAccessRolesPostData = {
+    body: SaveRole;
+    path?: never;
+    query?: never;
+    url: '/api/v1/auth/access/roles';
+};
+
+export type CreateRoleApiV1AuthAccessRolesPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type CreateRoleApiV1AuthAccessRolesPostError = CreateRoleApiV1AuthAccessRolesPostErrors[keyof CreateRoleApiV1AuthAccessRolesPostErrors];
+
+export type CreateRoleApiV1AuthAccessRolesPostResponses = {
+    /**
+     * Successful Response
+     */
+    201: ApiEnvelopeAccessRole;
+};
+
+export type CreateRoleApiV1AuthAccessRolesPostResponse = CreateRoleApiV1AuthAccessRolesPostResponses[keyof CreateRoleApiV1AuthAccessRolesPostResponses];
+
+export type DeleteRoleApiV1AuthAccessRolesRoleIdDeleteData = {
+    body: RemoveRole;
+    path: {
+        /**
+         * Role Id
+         */
+        role_id: string;
+    };
+    query?: never;
+    url: '/api/v1/auth/access/roles/{role_id}';
+};
+
+export type DeleteRoleApiV1AuthAccessRolesRoleIdDeleteErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type DeleteRoleApiV1AuthAccessRolesRoleIdDeleteError = DeleteRoleApiV1AuthAccessRolesRoleIdDeleteErrors[keyof DeleteRoleApiV1AuthAccessRolesRoleIdDeleteErrors];
+
+export type DeleteRoleApiV1AuthAccessRolesRoleIdDeleteResponses = {
+    /**
+     * Successful Response
+     */
+    200: ApiEnvelopeDeletedRole;
+};
+
+export type DeleteRoleApiV1AuthAccessRolesRoleIdDeleteResponse = DeleteRoleApiV1AuthAccessRolesRoleIdDeleteResponses[keyof DeleteRoleApiV1AuthAccessRolesRoleIdDeleteResponses];
+
+export type UpdateRoleApiV1AuthAccessRolesRoleIdPutData = {
+    body: ChangeRole;
+    path: {
+        /**
+         * Role Id
+         */
+        role_id: string;
+    };
+    query?: never;
+    url: '/api/v1/auth/access/roles/{role_id}';
+};
+
+export type UpdateRoleApiV1AuthAccessRolesRoleIdPutErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type UpdateRoleApiV1AuthAccessRolesRoleIdPutError = UpdateRoleApiV1AuthAccessRolesRoleIdPutErrors[keyof UpdateRoleApiV1AuthAccessRolesRoleIdPutErrors];
+
+export type UpdateRoleApiV1AuthAccessRolesRoleIdPutResponses = {
+    /**
+     * Successful Response
+     */
+    200: ApiEnvelopeAccessRole;
+};
+
+export type UpdateRoleApiV1AuthAccessRolesRoleIdPutResponse = UpdateRoleApiV1AuthAccessRolesRoleIdPutResponses[keyof UpdateRoleApiV1AuthAccessRolesRoleIdPutResponses];
+
+export type SetAssignmentApiV1AuthAccessAssignmentPutData = {
+    body: AssignmentWritable;
+    path?: never;
+    query?: never;
+    url: '/api/v1/auth/access/assignment';
+};
+
+export type SetAssignmentApiV1AuthAccessAssignmentPutErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type SetAssignmentApiV1AuthAccessAssignmentPutError = SetAssignmentApiV1AuthAccessAssignmentPutErrors[keyof SetAssignmentApiV1AuthAccessAssignmentPutErrors];
+
+export type SetAssignmentApiV1AuthAccessAssignmentPutResponses = {
+    /**
+     * Successful Response
+     */
+    200: ApiEnvelopeAuthUser;
+};
+
+export type SetAssignmentApiV1AuthAccessAssignmentPutResponse = SetAssignmentApiV1AuthAccessAssignmentPutResponses[keyof SetAssignmentApiV1AuthAccessAssignmentPutResponses];
+
+export type AccessAuditsApiV1AuthAccessAuditsGetData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Page
+         */
+        page?: number;
+        /**
+         * Page Size
+         */
+        page_size?: number;
+    };
+    url: '/api/v1/auth/access/audits';
+};
+
+export type AccessAuditsApiV1AuthAccessAuditsGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AccessAuditsApiV1AuthAccessAuditsGetError = AccessAuditsApiV1AuthAccessAuditsGetErrors[keyof AccessAuditsApiV1AuthAccessAuditsGetErrors];
+
+export type AccessAuditsApiV1AuthAccessAuditsGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: ApiEnvelopePageAccessAudit;
+};
+
+export type AccessAuditsApiV1AuthAccessAuditsGetResponse = AccessAuditsApiV1AuthAccessAuditsGetResponses[keyof AccessAuditsApiV1AuthAccessAuditsGetResponses];
+
 export type AuthStatusApiV1AuthStatusGetData = {
     body?: never;
     path?: never;
@@ -11416,7 +11881,12 @@ export type SaveProductionLinesApiV1ProductionLinesPutResponse = SaveProductionL
 export type ListDevicesApiV1DevicesGetData = {
     body?: never;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * Include Lines
+         */
+        include_lines?: boolean;
+    };
     url: '/api/v1/devices';
 };
 

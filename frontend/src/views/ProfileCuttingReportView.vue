@@ -24,6 +24,7 @@ import ReportTrendPanel from '@/components/reports/ReportTrendPanel.vue'
 import StandardReportQuery from '@/components/reports/StandardReportQuery.vue'
 import { useDeviceSwitchQuery } from '../composables/useDeviceSwitchQuery.ts'
 import { deviceSelection } from '../state/devices.ts'
+import { session } from '../state/session'
 import { formatChineseDateTime } from '../utils/dateDisplay.ts'
 import { mergeOwnedQuery, profileReportQuery, sameRouteQuery } from '../utils/reportRouteState.ts'
 
@@ -155,8 +156,8 @@ const columns: ReportColumn<ProfileTask>[] = [
         :show-loading="!report" :has-data="Boolean(report)" :date-dirty="datesChanged" :applied-range="appliedPeriod" period-only @submit="submit" />
     </template>
     <template #feedback>
-      <ReportPanelState v-if="!activeLine?.enabled" title="型材切割数据源未连接" message="接入数据源后，这里会自动显示生产数据。"
-        action-label="数据库配置" @action="router.push({ name: 'database' })" />
+      <ReportPanelState v-if="!activeLine?.enabled" title="型材切割数据源未连接" :message="session.user?.role === 'admin' ? '接入数据源后，这里会自动显示生产数据。' : '请联系管理员接入数据源后再查看。'"
+        :action-label="session.user?.role === 'admin' ? '数据库配置' : undefined" @action="router.push({ name: 'database' })" />
       <template v-else>
         <ReportPanelState v-if="error" type="error" title="读取型材切割报表失败" :message="error"
           action-label="重试" @action="reload" />

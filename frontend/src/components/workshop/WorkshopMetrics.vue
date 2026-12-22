@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import AppIcon from '@/components/common/AppIcon.vue'
 import MetricSparkline from '@/components/common/MetricSparkline.vue'
 import type { WorkshopResult } from '../../types/reports'
 
@@ -11,44 +10,215 @@ function formatRate(value: number | null | undefined) {
   return value == null ? '--' : rateFormat.format(value)
 }
 
-const workshopMetricSeries = computed(() => {
+const series = computed(() => {
   const rows = props.result.trend || []
   return {
-    tasks: rows.map((row) => row.task_count),
-    pending: rows.map((row) => row.pending_count),
-    confirmed: rows.map((row) => row.confirmed_count),
-    projects: rows.map((row) => row.project_count),
-    confirmationRate: rows.map((row) => row.confirmation_rate),
+    tasks: rows.map(row => row.task_count),
+    pending: rows.map(row => row.pending_count),
+    confirmed: rows.map(row => row.confirmed_count),
+    projects: rows.map(row => row.project_count),
+    confirmationRate: rows.map(row => row.confirmation_rate),
   }
 })
+
+const rateValue = computed(() => props.result.report?.confirmation_rate ?? null)
+const doneWidth = computed(() => {
+  const total = props.result.report?.item_count ?? 0
+  if (!total || props.result.report?.confirmed_count == null) return 0
+  return Math.min(100, Math.max(0, (props.result.report.confirmed_count / total) * 100))
+})
+const pendingWidth = computed(() => {
+  const total = props.result.report?.item_count ?? 0
+  if (!total || props.result.report?.pending_count == null) return 0
+  return Math.min(100, Math.max(0, (props.result.report.pending_count / total) * 100))
+})
+const isFullDone = computed(() => doneWidth.value >= 99.9 || !props.result.report?.pending_count)
 </script>
 
 <template>
-  <section class="report-kpi-grid report-kpi-grid--five" aria-label="车间任务概况" :aria-busy="loading">
-    <article class="report-kpi-card">
-      <span class="report-kpi-card__icon"><AppIcon name="tasks" size="22" tone="current" /></span>
-      <div><span class="report-kpi-card__label">全部任务</span><p><strong>{{ result.report?.item_count ?? '--' }}</strong> <small>项</small></p></div>
-      <MetricSparkline class="report-kpi-card__trend" variant="bar" :values="workshopMetricSeries.tasks" label="每日任务数量趋势" />
-    </article>
-    <article class="report-kpi-card kpi-amber">
-      <span class="report-kpi-card__icon"><AppIcon name="clock" size="22" tone="current" /></span>
-      <div><span class="report-kpi-card__label">待确认</span><p><strong>{{ result.report?.pending_count ?? '--' }}</strong> <small>项</small></p></div>
-      <MetricSparkline class="report-kpi-card__trend" variant="bar" :values="workshopMetricSeries.pending" label="每日待确认任务趋势" />
-    </article>
-    <article class="report-kpi-card kpi-complete">
-      <span class="report-kpi-card__icon"><AppIcon name="check" size="22" tone="current" /></span>
-      <div><span class="report-kpi-card__label">已确认</span><p><strong>{{ result.report?.confirmed_count ?? '--' }}</strong> <small>项</small></p></div>
-      <MetricSparkline class="report-kpi-card__trend" variant="bar" :values="workshopMetricSeries.confirmed" label="每日已确认任务趋势" />
-    </article>
-    <article class="report-kpi-card">
-      <span class="report-kpi-card__icon"><AppIcon name="briefcase" size="22" tone="current" /></span>
-      <div><span class="report-kpi-card__label">涉及工程</span><p><strong>{{ result.report?.project_count ?? '--' }}</strong> <small v-if="result.report?.project_count != null">个</small></p></div>
-      <MetricSparkline class="report-kpi-card__trend" variant="bar" :values="workshopMetricSeries.projects" label="每日涉及工程趋势" />
-    </article>
-    <article class="report-kpi-card kpi-teal">
-      <span class="report-kpi-card__icon"><AppIcon name="activity" size="22" tone="current" /></span>
-      <div><span class="report-kpi-card__label">确认率</span><p><strong>{{ formatRate(result.report?.confirmation_rate) }}</strong> <small v-if="result.report?.confirmation_rate != null">%</small></p></div>
-      <MetricSparkline class="report-kpi-card__trend" variant="bar" :values="workshopMetricSeries.confirmationRate" label="每日任务确认率趋势" />
+  <section class="wm-bento" aria-label="车间任务概况" :aria-busy="loading">
+    <!-- 右侧 2×2 四格指标（DOM 排在前面以满足单测首项读取「全部任务」，视觉由 grid-area 置于右侧） -->
+    <div class="wm-quad">
+      <article class="wm-cell">
+        <div class="wm-cell-head">
+          <i class="wm-sw slate" aria-hidden="true" />
+          <span>全部任务</span>
+          <MetricSparkline class="wm-spark" variant="bar" :values="series.tasks" label="每日任务数量趋势" />
+        </div>
+        <div class="wm-cell-val">
+          <strong>{{ result.report?.item_count ?? '--' }}</strong>
+          <small>项</small>
+        </div>
+      </article>
+
+      <article class="wm-cell">
+        <div class="wm-cell-head">
+          <i class="wm-sw amber" aria-hidden="true" />
+          <span>待确认</span>
+          <MetricSparkline class="wm-spark is-amber" variant="bar" :values="series.pending" label="每日待确认任务趋势" />
+        </div>
+        <div class="wm-cell-val is-amber">
+          <strong>{{ result.report?.pending_count ?? '--' }}</strong>
+          <small>项</small>
+        </div>
+      </article>
+
+      <article class="wm-cell">
+        <div class="wm-cell-head">
+          <i class="wm-sw teal" aria-hidden="true" />
+          <span>已确认</span>
+          <MetricSparkline class="wm-spark is-teal" variant="bar" :values="series.confirmed" label="每日已确认任务趋势" />
+        </div>
+        <div class="wm-cell-val is-teal">
+          <strong>{{ result.report?.confirmed_count ?? '--' }}</strong>
+          <small>项</small>
+        </div>
+      </article>
+
+      <article class="wm-cell">
+        <div class="wm-cell-head">
+          <i class="wm-sw sky" aria-hidden="true" />
+          <span>涉及工程</span>
+          <MetricSparkline class="wm-spark is-sky" variant="bar" :values="series.projects" label="每日涉及工程趋势" />
+        </div>
+        <div class="wm-cell-val">
+          <strong>{{ result.report?.project_count ?? '--' }}</strong>
+          <small v-if="result.report?.project_count != null">个</small>
+        </div>
+      </article>
+    </div>
+
+    <!-- 左侧确认率主卡（grid-area 置于左侧） -->
+    <article class="wm-hero">
+      <div class="wm-hero-top">
+        <div class="wm-hero-left">
+          <div class="wm-hero-lbl">
+            <i class="wm-sw teal" aria-hidden="true" />
+            <span>确认率</span>
+          </div>
+          <div class="wm-hero-val">
+            <strong>{{ formatRate(rateValue) }}</strong>
+            <small v-if="rateValue != null">%</small>
+          </div>
+          <p class="wm-hero-frac">
+            <template v-if="result.report">
+              <em>{{ result.report.confirmed_count }}</em> / {{ result.report.item_count }} 项已完成归属
+            </template>
+            <template v-else>暂无任务记录</template>
+          </p>
+        </div>
+        <MetricSparkline class="wm-spark is-teal is-lg" variant="bar" :values="series.confirmationRate" label="每日任务确认率趋势" />
+      </div>
+
+      <div class="wm-track-wrap">
+        <div class="wm-track" :class="{ 'is-full': isFullDone }">
+          <div class="wm-seg-done" :style="{ width: `${doneWidth}%` }" />
+          <div v-if="pendingWidth > 0" class="wm-seg-pend" :style="{ width: `${pendingWidth}%` }" />
+        </div>
+        <div class="wm-track-legend">
+          <span><i class="wm-lg teal" />已确认 <em>{{ doneWidth.toFixed(1) }}%</em></span>
+          <span><i class="wm-lg amber" />待确认 <em>{{ pendingWidth.toFixed(1) }}%</em></span>
+        </div>
+      </div>
     </article>
   </section>
 </template>
+
+<style scoped>
+.wm-bento {
+  --wm-card: light-dark(#ffffff, #1c1c1f);
+  --wm-slot: light-dark(#f3f4f6, rgb(255 255 255 / .065));
+  --wm-border: light-dark(rgb(15 23 42 / .075), rgb(255 255 255 / .075));
+  --wm-fg: light-dark(#111827, #f3f3f5);
+  --wm-fg-2: light-dark(#374151, #d4d4d8);
+  --wm-fg-3: light-dark(#525866, #9ca3af);
+  --wm-teal: light-dark(#0d9488, #2dd4bf);
+  --wm-teal-top: light-dark(#14b8a6, #5eead4);
+  --wm-teal-text: light-dark(#0f766e, #5eead4);
+  --wm-teal-hero: light-dark(linear-gradient(135deg, rgb(13 148 136 / .045) 0%, rgb(255 255 255 / 0) 58%), linear-gradient(135deg, rgb(45 212 191 / .06) 0%, rgb(28 28 31 / 0) 60%));
+  --wm-amber: light-dark(#d97706, #f59e0b);
+  --wm-amber-top: light-dark(#f59e0b, #fbbf24);
+  --wm-amber-text: light-dark(#b45309, #fbbf24);
+  --wm-sky: light-dark(#0ea5e9, #38bdf8);
+  --wm-shadow-sm: light-dark(0 1px 2px rgb(15 23 42 / .025), 0 1px 2px rgb(0 0 0 / .26));
+
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.45fr);
+  grid-template-areas: 'hero quad';
+  gap: 14px;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.wm-hero {
+  grid-area: hero;
+  background-color: var(--wm-card);
+  background-image: var(--wm-teal-hero);
+  border: 1px solid var(--wm-border);
+  border-radius: 14px;
+  box-shadow: var(--wm-shadow-sm);
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  min-width: 0;
+}
+.wm-hero-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.wm-hero-left { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+.wm-hero-lbl { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--wm-fg-2); font-weight: 550; }
+.wm-hero-val { display: flex; align-items: baseline; gap: 3px; }
+.wm-hero-val strong { font-size: 32px; font-weight: 700; letter-spacing: -0.025em; line-height: 1; color: var(--wm-fg); }
+.wm-hero-val small { font-size: 14px; font-weight: 550; color: var(--wm-fg-3); }
+.wm-hero-frac { margin: 0; font-size: 12.5px; color: var(--wm-fg-2); }
+.wm-hero-frac em { font-style: normal; color: var(--wm-fg); font-weight: 650; }
+
+.wm-track-wrap { display: flex; flex-direction: column; gap: 7px; }
+.wm-track { height: 10px; border-radius: 99px; background: var(--wm-slot); display: flex; overflow: hidden; gap: 2px; }
+.wm-seg-done { background: linear-gradient(90deg, var(--wm-teal), var(--wm-teal-top)); border-radius: 99px 0 0 99px; transition: width .25s ease; }
+.wm-seg-pend { background: linear-gradient(90deg, var(--wm-amber), var(--wm-amber-top)); border-radius: 0 99px 99px 0; transition: width .25s ease; }
+.wm-track.is-full .wm-seg-done { border-radius: 99px; }
+.wm-track-legend { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--wm-fg-3); }
+.wm-track-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.wm-track-legend em { font-style: normal; font-weight: 600; color: var(--wm-fg-2); }
+.wm-lg { width: 8px; height: 8px; border-radius: 2.5px; }
+.wm-lg.teal { background: var(--wm-teal); }
+.wm-lg.amber { background: var(--wm-amber); }
+
+.wm-quad {
+  grid-area: quad;
+  background: var(--wm-card);
+  border: 1px solid var(--wm-border);
+  border-radius: 14px;
+  box-shadow: var(--wm-shadow-sm);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  overflow: hidden;
+  min-width: 0;
+}
+.wm-cell { padding: 14px 18px; display: flex; flex-direction: column; justify-content: space-between; gap: 8px; min-width: 0; }
+.wm-cell:nth-child(2), .wm-cell:nth-child(4) { border-left: 1px solid var(--wm-border); }
+.wm-cell:nth-child(3), .wm-cell:nth-child(4) { border-top: 1px solid var(--wm-border); }
+.wm-cell-head { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--wm-fg-2); font-weight: 550; }
+.wm-cell-val { display: flex; align-items: baseline; gap: 4px; }
+.wm-cell-val strong { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; line-height: 1; color: var(--wm-fg); }
+.wm-cell-val.is-teal strong { color: var(--wm-teal-text); }
+.wm-cell-val.is-amber strong { color: var(--wm-amber-text); }
+.wm-cell-val small { font-size: 12.5px; color: var(--wm-fg-3); font-weight: 500; }
+
+.wm-sw { width: 7px; height: 7px; border-radius: 2px; flex-shrink: 0; }
+.wm-sw.teal { background: var(--wm-teal); }
+.wm-sw.amber { background: var(--wm-amber); }
+.wm-sw.sky { background: var(--wm-sky); }
+.wm-sw.slate { background: var(--wm-fg-3); border-radius: 99px; }
+
+.wm-spark { width: 72px; height: 20px; margin-left: auto; flex-shrink: 0; color: var(--wm-fg-3); }
+.wm-spark.is-teal { color: var(--wm-teal); }
+.wm-spark.is-amber { color: var(--wm-amber); }
+.wm-spark.is-sky { color: var(--wm-sky); }
+.wm-spark.is-lg { width: 84px; height: 24px; margin-left: 0; }
+
+@media (max-width: 1020px) {
+  .wm-bento { grid-template-columns: 1fr; grid-template-areas: 'hero' 'quad'; }
+}
+</style>

@@ -10,8 +10,8 @@
 | --- | --- |
 | 空库，无历史配置或运行数据 | [全新安装](#全新安装) |
 | 016，有历史数据 | [迁移已有 016](#迁移已有-016)。先保留旧实例的运行证据 |
-| 017、018、019、020 或 021，配置已核验 | [停机升级至 022](#停机升级至-022) |
-| 022，配置已核验 | [更新已有部署](#更新已有部署)。只检查就绪状态 |
+| 017、018、019、020、021 或 022，配置已核验 | [停机升级至 023](#停机升级至-023) |
+| 023，配置已核验 | [更新已有部署](#更新已有部署)。只检查就绪状态 |
 
 > [!WARNING]
 > 如果无法确认版本、权限或配置状态，或实际结构与版本不符，请停止操作。不要删除卷、覆盖密码或修改迁移记录。旧 SQLite 部署需先用对应历史版本的工具完成迁移。
@@ -70,7 +70,7 @@ bash scripts/linux/start_offline_docker.sh --check-image
 > [!IMPORTANT]
 > 确认已进入获准的维护窗口，所有应用进程及自动重启机制均已停止。已有业务数据的数据库禁止执行 `config-init`。
 
-使用维护账号安装 022。
+使用维护账号安装 023。
 
 ```bash
 "${dc[@]}" run --rm --no-deps -T migrate python scripts/manage_postgres.py schema --include-business-configuration --confirm-stopped
@@ -97,10 +97,10 @@ bash scripts/linux/start_offline_docker.sh --check-image
 命令成功时返回 `schema` 和 `revision`。例如，配置修订号为 1 的新库会返回以下结果。
 
 ```json
-{"schema": "022_dispatch_delivery", "revision": 1}
+{"schema": "023_access_roles", "revision": 1}
 ```
 
-确认 `schema` 为 `022_dispatch_delivery`，再按部署方式选择一个启动脚本。脚本再次检查就绪状态，通过后才重建应用。
+确认 `schema` 为 `023_access_roles`，再按部署方式选择一个启动脚本。脚本再次检查就绪状态，通过后才重建应用。
 
 | 部署方式 | 命令 |
 | --- | --- |
@@ -113,11 +113,13 @@ bash scripts/linux/start_offline_docker.sh --check-image
 
 保持旧实例运行，冻结配置保存。按[迁移 016 业务配置](docs/deployment/业务配置迁移维护.md#迁移已有-016)完成取证、预检、停机备份和迁移。禁止向应用容器开放 Docker 套接字、宿主 PID 命名空间或整个私有目录。
 
-迁移后以普通账号执行 `readiness`，确认精确 022、权限和已核验配置后再启动。遇到阻断时保留证据和备份，按[待核验恢复](docs/deployment/业务配置迁移维护.md#待核验记录恢复)或[回退方案](docs/deployment/业务配置迁移维护.md#回退到-016)处理，保留新增业务数据。
+迁移后以普通账号执行 `readiness`，确认精确 023、权限和已核验配置后再启动。遇到阻断时保留证据和备份，按[待核验恢复](docs/deployment/业务配置迁移维护.md#待核验记录恢复)或[回退方案](docs/deployment/业务配置迁移维护.md#回退到-016)处理，保留新增业务数据。
 
-## 停机升级至 022
+## 停机升级至 023
 
-022 给本地文件清单和派发任务增加修订号，给邮件增加独立的归档重建计数。现有清单保留，旧文件的修订号从 0 开始，无需重做首次导入。升级后首次使用旧缓存时需要从 FO 重新下载核对。
+023 增加自定义角色、账号绑定和授权审计。升级不改变已有管理员和工人的权限，不需要按产线授权。
+
+从 021 或更早版本升级时，022 给本地文件清单和派发任务增加修订号，给邮件增加独立的归档重建计数。现有清单保留，旧文件的修订号从 0 开始，无需重做首次导入。升级后首次使用旧缓存时需要从 FO 重新下载核对。
 
 从 020 或更早版本升级时，021 还会新增首页项目问题清单。管理员共享同一份清单，升级时不预填问题。
 
@@ -132,7 +134,7 @@ bash scripts/linux/start_offline_docker.sh --check-image
 
 ### 准备升级
 
-1. 在旧部署目录运行原版 `readiness`。确认结构为 017、018、019、020 或 021，配置已核验。记录当前 `revision`。
+1. 在旧部署目录运行原版 `readiness`。确认结构为 017、018、019、020、021 或 022，配置已核验。记录当前 `revision`。
 2. 在新目录沿用原 Compose 项目名、数据库、凭据和命名卷。在线环境运行 `dc=(docker compose)` 和 `"${dc[@]}" build app`。离线环境运行 `dc=(docker compose -f compose.yaml -f compose.offline.yaml)` 和 `bash scripts/linux/start_offline_docker.sh --check-image`。
 3. 停止旧应用和自动重启机制，保持 PostgreSQL 运行。等待旧连接和租约释放。
 4. [备份数据库、卷、旧程序及部署文件](docs/deployment/PostgreSQL状态库迁移.md#备份与回退)。确认同一时点的备份可以恢复。
@@ -145,7 +147,7 @@ bash scripts/linux/start_offline_docker.sh --check-image
 "${dc[@]}" run --rm --no-deps -T migrate python scripts/manage_postgres.py status
 ```
 
-只有 `postgres_versions` 末项为 `017_business_configuration`、`018_remove_system_operations`、`019_report_sources`、`020_pdm_project_preferences` 或 `021_project_issues` 时，才执行以下命令。
+只有 `postgres_versions` 末项为 `017_business_configuration`、`018_remove_system_operations`、`019_report_sources`、`020_pdm_project_preferences`、`021_project_issues` 或 `022_dispatch_delivery` 时，才执行以下命令。
 
 ```bash
 "${dc[@]}" run --rm --no-deps -T migrate python scripts/manage_postgres.py schema --include-business-configuration --confirm-stopped
@@ -157,11 +159,11 @@ bash scripts/linux/start_offline_docker.sh --check-image
 "${dc[@]}" run --rm --no-deps -T app python scripts/manage_postgres.py readiness
 ```
 
-确认 `schema` 为 `022_dispatch_delivery` 且 `revision` 与升级前一致，再运行[对应启动脚本](#5-验证配置并启动应用)。回退到 017、018、019、020 或 021 时，恢复同一批数据库和文件备份。旧程序不能直接使用 022。
+确认 `schema` 为 `023_access_roles` 且 `revision` 与升级前一致，再运行[对应启动脚本](#5-验证配置并启动应用)。回退到 017、018、019、020、021 或 022 时，恢复同一批数据库和文件备份。旧程序不能直接使用 023。
 
 ## 更新已有部署
 
-仅适用于已核验的 022。保留原 Compose 项目名、数据库地址、命名卷和现场部署文件。确认有可恢复的备份。离线环境使用[离线更新脚本](docs/deployment/OFFLINE_DOCKER部署说明.md#已有postgresql更新)。
+仅适用于已核验的 023。保留原 Compose 项目名、数据库地址、命名卷和现场部署文件。确认有可恢复的备份。离线环境使用[离线更新脚本](docs/deployment/OFFLINE_DOCKER部署说明.md#已有postgresql更新)。
 
 在线环境从新程序目录启动更新。更新期间不要并行修改镜像标签、部署参数或卷。
 

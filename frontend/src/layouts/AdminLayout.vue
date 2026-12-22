@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { useRouteStore } from '@/store/modules/route'
 import { useDeviceSelection } from '@/composables/useDeviceSelection'
 import { selectedLineType } from '@/utils/productionLines'
-import { session } from '@/state/session'
+import { roleHome, session } from '@/state/session'
 import { logout } from '@/router'
 import { $t } from '@/locales'
 import projectLogo from '@/assets/project-logo.png'
@@ -56,7 +56,7 @@ const subTabsType = computed(() => routes.section === 'line' ? routes.activeLine
 
 const accountName = computed(() => session.user?.display_name || session.user?.username || '管理员')
 const accountInitial = computed(() => accountName.value.slice(0, 1).toUpperCase())
-const accountRole = computed(() => session.user?.role === 'admin' ? '全局权限' : '操作员')
+const accountRole = computed(() => session.user?.access?.name ?? (session.user?.role === 'admin' ? '全局权限' : '操作员'))
 </script>
 
 <template>
@@ -70,7 +70,7 @@ const accountRole = computed(() => session.user?.role === 'admin' ? '全局权�
     <Sidebar collapsible="icon" class="primary-navigation border-r border-sidebar-border" aria-label="管理员导航">
       <SidebarHeader class="h-12 shrink-0 justify-center border-b border-sidebar-border px-3.5 group-data-[collapsible=icon]:px-0">
         <RouterLink
-          to="/admin/home"
+          :to="roleHome()"
           aria-label="生产管理"
           class="flex h-8 items-center gap-2.5 overflow-hidden whitespace-nowrap font-semibold text-foreground group-data-[collapsible=icon]:justify-center"
         >
@@ -103,7 +103,7 @@ const accountRole = computed(() => session.user?.role === 'admin' ? '全局权�
             <NavigationMenu :items="routes.primaryMenus" :active="routes.primaryKey" primary />
           </div>
 
-          <SidebarLinesSection :lines="deviceSelection.items" :active-key="routes.primaryKey" />
+          <SidebarLinesSection :lines="routes.navigationLines" :active-key="routes.primaryKey" />
 
           <span v-if="deviceSelection.loading" role="status" class="block px-2 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">加载中…</span>
           <div v-else-if="deviceSelection.error" role="alert" :title="deviceSelection.error" class="space-y-1 px-2 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">
@@ -150,7 +150,7 @@ const accountRole = computed(() => session.user?.role === 'admin' ? '全局权�
     <SidebarInset class="m-0 min-w-0 overflow-hidden bg-background">
       <header class="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-background px-3 text-muted-foreground">
         <SidebarTrigger aria-label="展开或收起主导航" class="text-muted-foreground hover:text-foreground" />
-        <AdminBreadcrumb :lines="deviceSelection.items" />
+        <AdminBreadcrumb :lines="routes.navigationLines" />
         <div class="ml-auto flex items-center gap-1">
           <ThemeHeaderTools v-model:open="searchOpen" />
         </div>

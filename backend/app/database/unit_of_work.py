@@ -10,6 +10,7 @@ from app.database.postgres import PostgresDatabase, StateConnection
 from app.modules.cutting.workshop_repository import WorkshopReportRepository
 from app.modules.cutting.confirmations import ConfirmationRepository
 from app.database.users import UserRepository
+from app.modules.auth.repository import AccessRepository
 from app.database.sessions import SessionRepository
 
 
@@ -32,6 +33,7 @@ class UnitOfWork:
         self.metadata = MetadataRepository(self.database, connection=self.connection, device_id=self.device_id)
         self.workshop = WorkshopReportRepository(self.database, connection=self.connection, scope_machine_no=self.scope_machine_no)
         self.confirmations = ConfirmationRepository(self.database, connection=self.connection, scope_machine_no=self.scope_machine_no)
+        self.access = AccessRepository(self.database, connection=self.connection)
         self.users = UserRepository(self.database, connection=self.connection)
         self.sessions = SessionRepository(self.database, connection=self.connection)
         self.automation = AutomationRepository(self.database, connection=self.connection)

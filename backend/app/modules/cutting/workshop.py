@@ -135,7 +135,7 @@ class WorkshopService:
         if project_name:
             records = [row for row in records if row.project_code == project_name]
         confirmed_count = sum((1 for row in records if row.confirmed_by))
-        worker_summaries = build_worker_work_summaries(records) if user.get('role') == 'admin' else []
+        worker_summaries = build_worker_work_summaries(records) if user.get('role') in {'admin', 'member'} else []
         if confirmation_status == 'confirmed':
             records = [row for row in records if row.confirmed_by]
         elif confirmation_status == 'unconfirmed':

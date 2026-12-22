@@ -1,13 +1,16 @@
 // @vitest-environment jsdom
 
 import { flushPromises } from '@vue/test-utils'
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
+import { loadRouteLocation } from 'vue-router'
 import { listWorkshopRangeTasks } from '@/api/cutting'
 import router, { logout } from '@/router'
 import { deviceSwitchQuery, registerDeviceSwitchGuard, registerDeviceSwitchQuery } from '@/router/deviceSwitch'
 import { deviceSelection, loadDevices } from '@/state/devices'
 import { completeAuthentication, expireSession, session } from '@/state/session'
-import { resetAppState } from '../../fixtures/appState'
+import { createPinia } from 'pinia'
+import { useRouteStore } from '@/store/modules/route'
+import { resetAppState, setMemberSession } from '../../fixtures/appState'
 import { deferred } from '../../fixtures/requests'
 
 const admin = { user_id: 'admin-1', role: 'admin' as const, username: 'admin', display_name: '管理员', active: true }
@@ -37,6 +40,13 @@ function serveReports(options: { signedIn?: boolean; pending?: Promise<Response>
   })
   return reads
 }
+
+// Compile the first navigation's lazy views before the timed tests share the router.
+// Loading components alone runs neither navigation guards nor report requests.
+beforeAll(async () => {
+  await loadRouteLocation(router.resolve({ name: 'welding-report' }))
+  await loadRouteLocation(router.resolve({ name: 'leadership-report' }))
+})
 
 beforeEach(() => {
   vi.stubGlobal('scrollTo', vi.fn())
@@ -198,4 +208,25 @@ test('退出时收到会话过期响应只提交一次退出请求', async () =>
   expect(requests.mock.calls.filter(([url]) => url === '/api/v1/auth/logout')).toHaveLength(1)
   expect(session.user).toBeNull()
   expect(deviceSelection.ready).toBe(false)
+})
+
+test('受限账号直达未授权地址时仅打开已授权报表，全部切割设备共享权限', async () => {
+  const reads = serveReports()
+  setMemberSession('automation', 'workshop-report')
+  await router.push('/admin/settings/admins')
+  await flushPromises()
+  expect(router.currentRoute.value.name).toBe('workshop-report')
+  expect(router.currentRoute.value.query.line).toBe('Cutter01')
+  const navigation = useRouteStore(createPinia())
+  expect(navigation.primaryMenus.map(item => item.key)).toEqual(['automation'])
+  expect(navigation.settingsMenu).toBeUndefined()
+  expect(navigation.navigationLines.map(line => line.id)).toEqual(['Cutter01', 'Cutter02'])
+  expect(navigation.secondaryMenus.flatMap(menu => menu.children?.map(child => child.key) ?? []))
+    .toEqual(['workshop-report'])
+  expect(navigation.searchMenus.some(menu => menu.routePath.includes('leadership'))).toBe(false)
+  await router.push('/admin/reports/workshop?line=Cutter02')
+  expect(deviceSelection.id).toBe('Cutter02')
+  await router.push('/worker/tasks')
+  expect(router.currentRoute.value.name).toBe('workshop-report')
+  expect(reads).toHaveLength(0)
 })

@@ -36,7 +36,7 @@ fi
 "${compose[@]}" up -d --no-recreate --no-build --pull never --wait --wait-timeout 180 postgres
 if ! "${compose[@]}" run --pull never --rm --no-deps -T app \
   python scripts/manage_postgres.py readiness; then
-  echo '[ERROR] PostgreSQL 尚未准备完成。请按部署说明区分新装或旧版升级，完成 022 及业务配置核验，禁止直接启动。' >&2
+  echo '[ERROR] PostgreSQL 尚未准备完成。请按部署说明区分新装或旧版升级，完成 023 及业务配置核验，禁止直接启动。' >&2
   exit 1
 fi
 

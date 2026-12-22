@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, useId, watch } from 'vue'
-import type { AnalysisBrief, AnalysisDisplay } from '@/api/generated/types.gen'
+import type { AnalysisBrief, AnalysisDisplay, WorkshopReportInfo, WorkshopTrend } from '@/api/generated/types.gen'
 import type { LeadershipPeriodRecord } from '@/types/reports'
 import { comparisonChange } from '@/utils/comparisonMetrics'
 import { stripAnalysisFactIds } from '@/utils/analysisReferences.ts'
@@ -17,12 +17,16 @@ const props = withDefaults(defineProps<{
   display?: AnalysisDisplay | null
   dailyRecords?: LeadershipPeriodRecord[]
   appliedTotal?: AppliedTotal | null
+  workshopTrend?: WorkshopTrend[]
+  workshopReport?: WorkshopReportInfo | null
   generatedAt?: string | null
 }>(), {
   brief: null,
   display: null,
   dailyRecords: () => [],
   appliedTotal: null,
+  workshopTrend: () => [],
+  workshopReport: null,
   generatedAt: null,
 })
 
@@ -237,10 +241,72 @@ const activePoint = computed(() => {
   return traceChart.value.pts[hoveredIndex.value] ?? null
 })
 
+const validWorkshopTrend = computed(() => [...props.workshopTrend]
+  .filter(row => Number.isFinite(row.confirmation_rate))
+  .sort((a, b) => a.report_date.localeCompare(b.report_date)))
+
+const isWorkshopMode = computed(() => !validDaily.value.length && Boolean(props.workshopReport || validWorkshopTrend.value.length))
+
+const workshopStats = computed(() => {
+  if (!isWorkshopMode.value || !props.workshopReport) return null
+  const rep = props.workshopReport
+  const days = Math.max(inclusivePeriodDays.value, validWorkshopTrend.value.length, 1)
+  const avgTasks = rep.item_count / days
+  const pendingShare = rep.item_count > 0 ? (rep.pending_count / rep.item_count) * 100 : null
+  const peak = validWorkshopTrend.value.length
+    ? validWorkshopTrend.value.reduce((best, r) => (r.task_count > best.task_count ? r : best), validWorkshopTrend.value[0])
+    : null
+  const peakMultiple = peak && avgTasks > 0 ? peak.task_count / avgTasks : null
+  const avgRate = rep.confirmation_rate ?? (rep.item_count > 0 ? (rep.confirmed_count / rep.item_count) * 100 : null)
+  return { rep, days, avgTasks, pendingShare, peak, peakMultiple, avgRate }
+})
+
+const workshopTraceChart = computed(() => {
+  const list = validWorkshopTrend.value
+  const stats = workshopStats.value
+  if (list.length < 2 || !stats) return null
+  const W = svgWidth.value
+  const H = 92
+  const pL = 10
+  const pR = 10
+  const pT = 22
+  const pB = 18
+  const pw = W - pL - pR
+  const ph = H - pT - pB
+  const base = pT + ph
+  const vals = list.map(r => r.confirmation_rate)
+  const maxV = Math.max(...vals, stats.avgRate ?? 0, 100)
+  const minV = Math.max(0, Math.min(...vals, stats.avgRate ?? 100) - 12)
+  const span = Math.max(maxV - minV, 1)
+  const pts = list.map((row, i) => ({
+    x: pL + (i / (list.length - 1)) * pw,
+    y: base - ((row.confirmation_rate - minV) / span) * ph,
+    row,
+  }))
+  const peakIdx = list.reduce((best, r, i) => (r.confirmation_rate > list[best].confirmation_rate ? i : best), 0)
+  const peak = pts[peakIdx]
+  const avgY = stats.avgRate != null ? base - ((stats.avgRate - minV) / span) * ph : null
+  const lineD = smoothPath(pts)
+  const areaD = `${lineD} L${pts[pts.length - 1].x.toFixed(1)},${base} L${pts[0].x.toFixed(1)},${base} Z`
+  const half = pw / Math.max(pts.length - 1, 1) / 2
+  const hits = pts.map((p, i) => ({ i, x: Math.max(0, p.x - half), w: half * 2 }))
+  return { W, H, pL, pR, pT, base, pts, peak, avgY, lineD, areaD, hits }
+})
+
+const activeWorkshopPoint = computed(() => {
+  if (hoveredIndex.value == null || !workshopTraceChart.value) return null
+  return workshopTraceChart.value.pts[hoveredIndex.value] ?? null
+})
+
 const evidenceCountText = computed(() => {
   const parts: string[] = []
-  if (props.appliedTotal?.task_count != null) parts.push(`${props.appliedTotal.task_count} 项任务`)
-  if (validDaily.value.length) parts.push(`${validDaily.value.length} 个有效日`)
+  if (isWorkshopMode.value && props.workshopReport) {
+    parts.push(`${props.workshopReport.item_count} 项任务`)
+    if (props.workshopReport.project_count != null) parts.push(`${props.workshopReport.project_count} 个工程`)
+  } else {
+    if (props.appliedTotal?.task_count != null) parts.push(`${props.appliedTotal.task_count} 项任务`)
+    if (validDaily.value.length) parts.push(`${validDaily.value.length} 个有效日`)
+  }
   return parts.length ? `依据 ${parts.join(' · ')}` : ''
 })
 
@@ -371,6 +437,116 @@ const footDate = computed(() => props.generatedAt?.slice(0, 10) || scope.value?.
             <div class="cb-tm-val">{{ fmtLen.format(derivedMetrics.peak.cut_length_m) }}<small>米</small></div>
             <div v-if="derivedMetrics.avgDaily != null && derivedMetrics.peakMultiple != null" class="cb-tm-sub">
               为日均 {{ fmtLen.format(derivedMetrics.avgDaily) }} 米的 {{ derivedMetrics.peakMultiple.toFixed(1) }}×
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div v-else-if="workshopStats && (workshopTraceChart || workshopStats.pendingShare != null)" class="cb-trace-box">
+        <template v-if="workshopTraceChart">
+          <div class="cb-trace-head">
+            <span class="cb-trace-title"><i aria-hidden="true" />区间任务确认率与均值参考（%）</span>
+            <span class="cb-trace-readout">
+              <template v-if="activeWorkshopPoint">
+                {{ activeWorkshopPoint.row.report_date.slice(5, 7) }}月{{ activeWorkshopPoint.row.report_date.slice(8, 10) }}日 · 确认率
+                <strong>{{ (activeWorkshopPoint.row.confirmation_rate ?? 0).toFixed(1) }}</strong>% · 已确认
+                <strong>{{ activeWorkshopPoint.row.confirmed_count }}/{{ activeWorkshopPoint.row.task_count }}</strong> 项
+              </template>
+              <template v-else>
+                峰值 <em>{{ workshopTraceChart.peak.row.report_date.slice(5, 7) }}月{{ workshopTraceChart.peak.row.report_date.slice(8, 10) }}日</em> ·
+                <strong>{{ (workshopTraceChart.peak.row.confirmation_rate ?? 0).toFixed(1) }}</strong>%
+                <template v-if="workshopStats.avgRate != null">
+                  （均值 {{ workshopStats.avgRate.toFixed(1) }}%）
+                </template>
+              </template>
+            </span>
+          </div>
+          <svg
+            ref="svgEl"
+            class="cb-trace-svg"
+            :viewBox="`0 0 ${workshopTraceChart.W} ${workshopTraceChart.H}`"
+            aria-label="区间任务确认率均值与峰值参考图"
+            @mouseleave="hoveredIndex = null"
+          >
+            <defs>
+              <linearGradient :id="traceGradId" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" class="cb-area-stop-top" />
+                <stop offset="100%" class="cb-area-stop-bot" />
+              </linearGradient>
+            </defs>
+            <line
+              v-if="workshopTraceChart.avgY != null"
+              :x1="workshopTraceChart.pL"
+              :y1="workshopTraceChart.avgY"
+              :x2="workshopTraceChart.W - workshopTraceChart.pR"
+              :y2="workshopTraceChart.avgY"
+              class="cb-avg-line"
+              stroke-dasharray="3 4"
+            />
+            <path :d="workshopTraceChart.areaD" :fill="`url(#${traceGradId})`" />
+            <path :d="workshopTraceChart.lineD" fill="none" class="cb-trace-line" stroke-width="2" stroke-linecap="round" />
+            <text v-if="workshopTraceChart.avgY != null && workshopStats.avgRate != null" :x="workshopTraceChart.pL" :y="workshopTraceChart.avgY - 5" class="cb-svg-muted cb-avg-label">
+              均值 {{ workshopStats.avgRate.toFixed(1) }}%
+            </text>
+            <line
+              v-if="activeWorkshopPoint"
+              :x1="activeWorkshopPoint.x"
+              :y1="workshopTraceChart.pT"
+              :x2="activeWorkshopPoint.x"
+              :y2="workshopTraceChart.base"
+              class="cb-cursor-line"
+              stroke-dasharray="2 3"
+            />
+            <line
+              :x1="workshopTraceChart.peak.x"
+              :y1="workshopTraceChart.peak.y"
+              :x2="workshopTraceChart.peak.x"
+              :y2="workshopTraceChart.base"
+              class="cb-peak-stem"
+              stroke-dasharray="2 3"
+            />
+            <circle :cx="workshopTraceChart.peak.x" :cy="workshopTraceChart.peak.y" r="4" class="cb-peak-dot" stroke-width="2" />
+            <text :x="workshopTraceChart.peak.x" :y="workshopTraceChart.peak.y - 9" text-anchor="middle" class="cb-peak-label">
+              {{ workshopTraceChart.peak.row.report_date.slice(5) }}
+            </text>
+            <text :x="workshopTraceChart.pts[0].x" :y="workshopTraceChart.H - 2" text-anchor="start" class="cb-svg-muted">
+              {{ workshopTraceChart.pts[0].row.report_date.slice(5) }}
+            </text>
+            <text :x="workshopTraceChart.pts[workshopTraceChart.pts.length - 1].x" :y="workshopTraceChart.H - 2" text-anchor="end" class="cb-svg-muted">
+              {{ workshopTraceChart.pts[workshopTraceChart.pts.length - 1].row.report_date.slice(5) }}
+            </text>
+            <rect
+              v-for="hit in workshopTraceChart.hits"
+              :key="hit.i"
+              :x="hit.x"
+              y="0"
+              :width="hit.w"
+              :height="workshopTraceChart.H"
+              fill="transparent"
+              @mouseenter="hoveredIndex = hit.i"
+            />
+          </svg>
+        </template>
+
+        <div class="cb-metrics" aria-label="关键衍生指标">
+          <div class="cb-tm">
+            <div class="cb-tm-lbl">日均任务数</div>
+            <div class="cb-tm-val">{{ fmtLen.format(workshopStats.avgTasks) }}<small>项/日</small></div>
+            <div class="cb-tm-sub">{{ workshopStats.rep.item_count }} 项 ÷ {{ workshopStats.days }} 天</div>
+          </div>
+          <div v-if="workshopStats.pendingShare != null" class="cb-tm">
+            <div class="cb-tm-lbl">待确认占比</div>
+            <div class="cb-tm-val">{{ workshopStats.pendingShare.toFixed(1) }}<small>%</small></div>
+            <div class="cb-tm-bar"><i :style="{ width: `${Math.min(100, workshopStats.pendingShare)}%` }" /></div>
+          </div>
+          <div v-if="workshopStats.peak" class="cb-tm">
+            <div class="cb-tm-lbl">
+              <span>单日任务峰值</span>
+              <span>{{ workshopStats.peak.report_date.slice(5, 7) }}月{{ workshopStats.peak.report_date.slice(8, 10) }}日</span>
+            </div>
+            <div class="cb-tm-val">{{ workshopStats.peak.task_count }}<small>项</small></div>
+            <div v-if="workshopStats.peakMultiple != null" class="cb-tm-sub">
+              为日均 {{ fmtLen.format(workshopStats.avgTasks) }} 项的 {{ workshopStats.peakMultiple.toFixed(1) }}×
             </div>
           </div>
         </div>

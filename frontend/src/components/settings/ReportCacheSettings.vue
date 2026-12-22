@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { can } from '@/state/session'
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Button } from '@/components/ui/button'
 import FeedbackAlert from '@/components/common/FeedbackAlert.vue'
@@ -62,7 +61,7 @@ onBeforeUnmount(() => controller.abort())
         size="sm"
         class="bg-foreground text-background hover:bg-foreground/90 disabled:opacity-40"
         :loading="saving"
-        :disabled="!can('config.write') || !dirty || saving"
+        :disabled="!dirty || saving"
       >
         保存全局配置
       </Button>
@@ -72,7 +71,7 @@ onBeforeUnmount(() => controller.abort())
       <FieldGroup class="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
         <Field v-for="field in fields" :key="field.key" v-slot="{ controlId }" class="grid gap-1.5">
           <FieldLabel :for="controlId" class="text-[11.5px] font-medium text-muted-foreground">{{ field.label }}</FieldLabel>
-          <NumberField :id="controlId" :model-value="draft[field.key]" :disabled="!can('config.write') || saving" :min="field.min" :max="2147483647"
+          <NumberField :id="controlId" :model-value="draft[field.key]" :disabled="saving" :min="field.min" :max="2147483647"
             :aria-label="field.label" @update:model-value="value => update(field.key, value)" />
         </Field>
       </FieldGroup>

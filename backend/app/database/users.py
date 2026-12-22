@@ -14,12 +14,14 @@ class UserRepository(PostgresRepository):
         auth_source = row["auth_source"] if "auth_source" in keys else "local"
         company_no = row["company_no"] if "company_no" in keys else None
         group_no = row["group_no"] if "group_no" in keys else None
+        access = row.get("access")
         return {
+            **({"access": access} if access else {}),
             "user_id": row["user_id"],
             "username": ((group_no or "").strip() or (company_no or "").strip() or row["username"])
             if auth_source == "hr_database" else row["username"],
             "display_name": row["display_name"],
-            "role": row["role"],
+            "role": "member" if access and "worker-tasks" not in access["permissions"] else row["role"],
             "auth_source": auth_source,
             "external_id": row["external_id"] if "external_id" in keys else None,
             "group_no": group_no,
@@ -128,6 +130,7 @@ class UserRepository(PostgresRepository):
         group_no: str,
         display_name: str,
         now: str,
+        skip_unchanged: bool = False,
     ) -> dict[str, Any]:
         """Create/update the local identity used by sessions and confirmations.
 
@@ -144,6 +147,9 @@ class UserRepository(PostgresRepository):
                 (external_id,),
             ).fetchone()
             if row:
+                if (skip_unchanged and row["active"] and row["display_name"] == display_name
+                        and row["group_no"] == group_no and row["company_no"] == company_no):
+                    return self.public_user(row)
                 connection.execute(
                     """
                     UPDATE users
@@ -184,7 +190,9 @@ class UserRepository(PostgresRepository):
     def list_users(self) -> list[dict[str, Any]]:
         with self.connect() as connection:
             rows = connection.execute(
-                "SELECT * FROM users ORDER BY active DESC, display_name, username"
+                """SELECT u.*, to_jsonb(r) AS access FROM users u
+                   LEFT JOIN access_roles r ON r.role_id=u.access_role_id
+                   ORDER BY u.active DESC, u.display_name, u.username"""
             ).fetchall()
         return [self.public_user(row) for row in rows]
 
@@ -258,7 +266,7 @@ class UserRepository(PostgresRepository):
         identity: dict[str, str],
         operator: dict[str, Any],
         now: str,
-    ) -> dict[str, Any]:
+    ) -> tuple[dict[str, Any], bool]:
         external_id = identity["external_id"].strip()
         company_no = identity["company_no"].strip()
         display_name = identity["display_name"].strip()
@@ -276,6 +284,8 @@ class UserRepository(PostgresRepository):
                 """,
                 (external_id,),
             ).fetchone()
+            if existing and existing.get("access_role_id"):
+                raise ValueError("请先解除自定义角色，再授予管理员权限")
             already_admin = bool(existing and existing["role"] == "admin")
             if existing:
                 user_id = existing["user_id"]
@@ -337,7 +347,7 @@ class UserRepository(PostgresRepository):
                 "SELECT * FROM users WHERE user_id = %s", (user_id,)
             ).fetchone()
         assert saved is not None
-        return self.public_user(saved)
+        return self.public_user(saved), not already_admin
 
     def revoke_external_admin(
         self,

@@ -27,6 +27,7 @@ import WeldingProductionCharts from '@/components/welding/WeldingProductionChart
 import WeldingWorkpieceResults from '@/components/welding/WeldingWorkpieceResults.vue'
 import { useWeldingReportExport } from '../composables/useWeldingReportExport'
 import { deviceSelection } from '../state/devices.ts'
+import { session } from '../state/session'
 import { formatChineseDate } from '../utils/dateDisplay'
 import { useReportSeries } from '../composables/useReportSeries'
 import { selectedLineType } from '../utils/productionLines.ts'
@@ -217,7 +218,7 @@ useReportLifecycle(pageActive, restoreRouteState, () => { selectedWorkpiece.valu
       </StandardReportQuery>
     </template>
     <template #feedback>
-      <ReportFeedback v-if="!sourceEnabled" title="焊接数据库尚未启用" message="请先保存数据库连接参数并启用小组立焊接线。" action-label="配置数据库" @action="router.push('/admin/settings/database')" />
+      <ReportFeedback v-if="!sourceEnabled" title="焊接数据库尚未启用" :message="session.user?.role === 'admin' ? '请先保存数据库连接参数并启用小组立焊接线。' : '请联系管理员启用焊接数据库后再查看。'" :action-label="session.user?.role === 'admin' ? '配置数据库' : undefined" @action="router.push('/admin/settings/database')" />
       <ReportFeedback v-else-if="error" type="error" title="焊接数据读取失败" :message="error" action-label="重试" @action="retryReport" />
       <ReportPanelState v-else-if="loading && !report" type="loading" class="rounded-xl border bg-card shadow-sm" title="正在读取焊接数据" />
       <ReportDataStatus v-if="sourceEnabled && !error" status-only :meta="report?.meta" />

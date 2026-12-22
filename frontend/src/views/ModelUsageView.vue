@@ -14,6 +14,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import FeedbackAlert from '@/components/common/FeedbackAlert.vue'
 import AppDatePicker from '@/components/common/AppDatePicker.vue'
 import AppSelect from '@/components/common/AppSelect.vue'
+import { session } from '@/state/session'
 import ModelConfiguration, { type ModelConfigSummary } from '@/components/settings/ModelConfiguration.vue'
 import { getLlmUsageReport } from '@/api/system.ts'
 import { reportAsyncError } from '@/api/browserObservations'
@@ -414,7 +415,7 @@ onBeforeUnmount(disposeChart)
         </button>
       </div>
 
-      <div class="usage-seg" role="tablist" aria-label="视图切换">
+      <div v-if="session.user?.role === 'admin'" class="usage-seg" role="tablist" aria-label="视图切换">
         <button
           data-slot="tab-btn"
           type="button"
@@ -877,7 +878,7 @@ onBeforeUnmount(disposeChart)
     </section>
 
     <!-- ==================== 视图二：模型配置 ==================== -->
-    <section v-show="activeTab === 'config'" class="usage-view">
+    <section v-if="session.user?.role === 'admin'" v-show="activeTab === 'config'" class="usage-view">
       <ModelConfiguration @state="onConfigState" />
     </section>
   </div>

@@ -1,19 +1,8 @@
 import { expect, test } from '@playwright/test'
-import { login } from './session-fixture'
+import { login, simulateOnlineMachine } from './session-fixture'
 
 test('批量派发逐键输入及替换两位小数板厚，提交值与输入一致', async ({ page }) => {
-  const machine = '192.0.2.10'
-  await page.route('**/api/v1/cutting/status?*', async route => {
-    const response = await route.fetch()
-    const json = await response.json()
-    json.data.can_push = true
-    json.data.magic_box.configured = true
-    json.data.magic_box.machine_ips = [machine]
-    await route.fulfill({ response, json })
-  })
-  await page.route('**/api/v1/cutting/machines', route => route.fulfill({
-    json: { success: true, data: { items: [{ machine_ip: machine, configured: true, online: true }] } },
-  }))
+  const machine = await simulateOnlineMachine(page)
   const batch = '**/api/v1/cutting/dispatches/batch'
   await page.route(batch, route => route.fulfill({ status: 503, json: { detail: '测试拦截派发' } }))
   await login(page, '/admin/cutting-dispatch?line=Cutter01&project_id=PRJ-MOCK-002&catalog_id=CAT-MOCK-2')

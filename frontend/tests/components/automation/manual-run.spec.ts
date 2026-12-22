@@ -3,14 +3,17 @@ import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-u
 import { createPinia } from 'pinia'
 import { h } from 'vue'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
-import { afterEach, expect, onTestFinished, test, vi } from 'vitest'
+import { resetAppState, setAdminSession } from '../../fixtures/appState'
+import { beforeEach, afterEach, expect, onTestFinished, test, vi } from 'vitest'
 import WorkspaceProviders from '@/layouts/WorkspaceProviders.vue'
 import AutomationView from '@/views/AutomationView.vue'
 import AppSelect from '@/components/common/AppSelect.vue'
 import { queryClient } from '@/api/queryClient'
 import type { ManualRunPreview } from '@/api/generated/types.gen'
 
+beforeEach(setAdminSession)
 enableAutoUnmount(afterEach)
+afterEach(resetAppState)
 afterEach(() => {
   vi.restoreAllMocks()
   queryClient.clear()

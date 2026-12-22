@@ -9,6 +9,7 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field, SecretStr, field_validator
 from app.api.route_policy import scoped_route
+from app.api.permissions import authorize_member
 from app.runtime.web import run_request_sync as run_in_threadpool
 from starlette.responses import RedirectResponse
 
@@ -20,6 +21,7 @@ from app.core.request_cancellation import (
     cancellation_owner, current_request_id, sql_request_cancellations,
 )
 from app.database.identity_security import AuthenticationError
+from app.modules.auth.authorization import grant_external_admin, revoke_external_admin
 from app.modules.auth.worker import WorkerAuthenticationUnavailableError
 from app.modules.auth.sso import SsoError
 from app.models.contracts import ApiEnvelope
@@ -158,18 +160,20 @@ async def optional_user(
     return user
 
 
-def require_user(user: dict | None = Depends(optional_user)) -> dict:
+def require_user(request: Request, user: dict | None = Depends(optional_user)) -> dict:
     if user is None:
         raise HTTPException(
             status_code=401,
             detail="请先登录",
             headers=SESSION_EXPIRED_HEADER,
         )
+    if user["role"] == "member":
+        authorize_member(request, user)
     return user
 
 
 def require_admin(user: dict = Depends(require_user)) -> dict:
-    if user["role"] != "admin":
+    if user["role"] not in {"admin", "member"}:
         raise HTTPException(status_code=403, detail="只有管理员可以执行此操作")
     return user
 
@@ -265,6 +269,17 @@ def sso_callback(request: Request) -> RedirectResponse:
     return response
 
 
+def _login_response(request: Request, response: Response, settings: Settings, user_id: str, now: datetime) -> dict:
+    token, expires_at = _sessions(request).create_session(
+        user_id, now=now, hours=settings.auth_session_hours
+    )
+    user = _sessions(request).user_for_session(token, now=now.isoformat(timespec="seconds"))
+    if user is None:
+        raise HTTPException(401, detail="账号权限已变化，请重新登录")
+    _set_session_cookie(response, token, settings)
+    return _envelope(request, {"user": user, "expires_at": expires_at})
+
+
 @authentication_requests.route(router.post("/bootstrap"))
 def bootstrap(payload: BootstrapRequest, request: Request, response: Response) -> dict:
     settings = request_settings(request)
@@ -278,11 +293,7 @@ def bootstrap(payload: BootstrapRequest, request: Request, response: Response) -
         )
     except (AuthenticationError, ValueError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    token, expires_at = _sessions(request).create_session(
-        user["user_id"], now=now, hours=settings.auth_session_hours
-    )
-    _set_session_cookie(response, token, settings)
-    return _envelope(request, {"user": user, "expires_at": expires_at})
+    return _login_response(request, response, settings, user["user_id"], now)
 
 
 @authentication_requests.route(router.post("/login"))
@@ -310,6 +321,7 @@ def login(payload: LoginRequest, request: Request, response: Response) -> dict:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         user = _users(request).upsert_external_worker(
             **identity,
+            skip_unchanged=False,
             now=_now(settings).isoformat(timespec="seconds"),
         )
 
@@ -317,11 +329,7 @@ def login(payload: LoginRequest, request: Request, response: Response) -> dict:
         raise HTTPException(status_code=401, detail="账号或密码错误")
 
     now = _now(settings)
-    token, expires_at = _sessions(request).create_session(
-        user["user_id"], now=now, hours=settings.auth_session_hours
-    )
-    _set_session_cookie(response, token, settings)
-    return _envelope(request, {"user": user, "expires_at": expires_at})
+    return _login_response(request, response, settings, user["user_id"], now)
 
 
 @authentication_requests.route(router.post("/hr-login"))
@@ -344,13 +352,10 @@ def worker_login(
     now = _now(settings)
     user = _users(request).upsert_external_worker(
         **identity,
+        skip_unchanged=False,
         now=now.isoformat(timespec="seconds"),
     )
-    token, expires_at = _sessions(request).create_session(
-        user["user_id"], now=now, hours=settings.auth_session_hours
-    )
-    _set_session_cookie(response, token, settings)
-    return _envelope(request, {"user": user, "expires_at": expires_at})
+    return _login_response(request, response, settings, user["user_id"], now)
 
 
 @router.post("/logout")
@@ -364,11 +369,30 @@ def logout(
     return _envelope(request, {"logged_out": True})
 
 
+def local_member_login_ids(request: Request) -> set[str] | None:
+    """Local non-admins need an explicit SSO binding when HR replaces password login."""
+    settings = request_settings(request)
+    if not settings.worker_database_auth_enabled:
+        return None
+    return set(application_state(request).sso.bindings.values()) if settings.sso_enabled else set()
+
+
 @router.get("/users")
 def list_users(
-    request: Request, _: dict = Depends(require_admin)
+    request: Request, user: dict = Depends(require_admin)
 ) -> dict:
-    return _envelope(request, {"items": _users(request).list_users()})
+    users = _users(request).list_users()
+    if user["role"] == "member":
+        users = [{**item, "access": None} for item in users if item["role"] == "worker" and item["active"]]
+    else:
+        local_ids = local_member_login_ids(request)
+        for item in users:
+            item["can_assign_role"] = (
+                item["active"] and item["user_id"] != user["user_id"]
+                and (item["auth_source"] == "hr_database" or
+                     (item["role"] != "admin" and (local_ids is None or item["user_id"] in local_ids)))
+            )
+    return _envelope(request, {"items": users})
 
 
 @authentication_requests.route(router.post("/users", status_code=201))
@@ -424,7 +448,8 @@ def grant_admin(
     if identity is None:
         raise HTTPException(status_code=404, detail="HR人员不存在或账号不可用")
     try:
-        user = _users(request).grant_external_admin(
+        user = grant_external_admin(
+            application_state(request).database,
             identity=identity,
             operator=admin,
             now=_now(request_settings(request)).isoformat(timespec="seconds"),
@@ -443,7 +468,8 @@ def revoke_admin(
 ) -> dict:
     _verify_current_admin_password(request, admin, payload.current_password)
     try:
-        user = _users(request).revoke_external_admin(
+        user = revoke_external_admin(
+            application_state(request).database,
             user_id,
             operator=admin,
             now=_now(request_settings(request)).isoformat(timespec="seconds"),

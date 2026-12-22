@@ -53,7 +53,7 @@ def install_history(database, env, version):
         conn.execute("INSERT INTO llm_usage_totals(id) VALUES (1)")
 
 
-@pytest.mark.parametrize("version", [16, 17, 18, 19, 20, 21])
+@pytest.mark.parametrize("version", [16, 17, 18, 19, 20, 21, 22])
 def test_upgrade_preserves_history_and_grants_runtime_access(target, version):
     database, env = target
     install_history(database, env, version)
@@ -69,7 +69,7 @@ def test_upgrade_preserves_history_and_grants_runtime_access(target, version):
     assert previous[-1]["version"] == VERSIONS[version - 1]
     upgraded = command(env, *UPGRADE)
     assert upgraded[:version] == previous
-    assert upgraded[-1]["version"] == "022_dispatch_delivery"
+    assert upgraded[-1]["version"] == "023_access_roles"
     assert command(env, *UPGRADE) == upgraded
     with database.connect() as conn:
         assert conn.execute("SELECT id FROM llm_usage_totals").fetchone()["id"] == 1
@@ -77,7 +77,7 @@ def test_upgrade_preserves_history_and_grants_runtime_access(target, version):
             file = conn.execute("SELECT * FROM pdm_catalog_files WHERE document_id='D1'").fetchone()
             assert file["catalog_revision"] == 0 and file["version_id"] == "V3"
             assert file["payload"]["file_path"] == "P1/plate.gen"
-        for table in ("app_state.pdm_project_preferences", "app_state.project_issues"):
+        for table in ("app_state.pdm_project_preferences", "app_state.project_issues", "app_state.access_roles"):
             for permission in ("SELECT", "INSERT", "UPDATE", "DELETE"):
                 assert conn.execute(
                     "SELECT has_table_privilege('cutting_app', %s, %s) AS allowed",

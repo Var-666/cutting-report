@@ -60,6 +60,10 @@ BEGIN
     IF to_regclass('app_state.system_incidents') IS NOT NULL THEN
         GRANT SELECT, INSERT, UPDATE, DELETE ON app_state.system_incidents, app_state.operations_samples TO cutting_app;
     END IF;
+    IF to_regclass('app_state.access_roles') IS NOT NULL THEN
+        GRANT SELECT, INSERT, UPDATE, DELETE ON app_state.access_roles TO cutting_app;
+        GRANT SELECT, INSERT ON app_state.access_audits TO cutting_app;
+    END IF;
     IF to_regclass('app_state.project_issues') IS NOT NULL THEN
         GRANT SELECT, INSERT, UPDATE, DELETE ON app_state.project_issues TO cutting_app;
     END IF;

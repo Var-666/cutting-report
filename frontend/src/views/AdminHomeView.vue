@@ -25,6 +25,7 @@ import { formatChineseDateTime, formatChineseMonth } from '@/utils/dateDisplay.t
 import { formatDeviceDisplay } from '@/utils/deviceDisplay.ts'
 import { comparisonChange } from '@/utils/comparisonMetrics'
 import { deviceSelection } from '@/state/devices.ts'
+import { can } from '@/state/session'
 import type { LeadershipReport } from '@/types/reports'
 import type { EnergyMonthReport } from '@/types/energy'
 import type { AlarmIncident, AlarmStatus } from '@/types/alarms'
@@ -583,7 +584,7 @@ onBeforeUnmount(() => {
               <span><i class="cut-lg-line" />设备工时 (h)</span>
             </div>
           </div>
-          <RouterLink to="/admin/reports/leadership" class="cut-head-link">
+          <RouterLink v-if="can('leadership-report')" to="/admin/reports/leadership" class="cut-head-link">
             <span>领导报表</span>
             <ArrowUpRight :size="13" aria-hidden="true" />
           </RouterLink>
@@ -604,7 +605,7 @@ onBeforeUnmount(() => {
           <div class="cut-card__title">
             <h2 id="cut-cal-title">本月活跃日历</h2>
           </div>
-          <RouterLink to="/admin/reports/workshop" class="cut-head-link">
+          <RouterLink v-if="can('workshop-report')" to="/admin/reports/workshop" class="cut-head-link">
             <span>车间报表</span>
             <ArrowUpRight :size="13" aria-hidden="true" />
           </RouterLink>
@@ -667,7 +668,7 @@ onBeforeUnmount(() => {
           <h2 id="cut-alarm-title">最近告警</h2>
           <span v-if="openAlarmCount" class="cut-open-badge">{{ openAlarmCount }} 未解除</span>
         </div>
-        <RouterLink to="/admin/alarms" class="cut-head-link">
+        <RouterLink v-if="can('alarm-center')" to="/admin/alarms" class="cut-head-link">
           <span>查看全部</span>
           <ArrowUpRight :size="13" aria-hidden="true" />
         </RouterLink>
@@ -680,10 +681,11 @@ onBeforeUnmount(() => {
         {{ moduleErrors.alarms && !alarmStatus ? '告警读取失败' : alarmStatus?.enabled ? '当前暂无告警' : '告警监控未启用' }}
       </div>
       <div v-else class="cut-alarm-list">
-        <RouterLink
+        <component
+          :is="can('alarm-center') ? RouterLink : 'div'"
           v-for="item in incidents.slice(0, 4)"
           :key="item.incident_id"
-          to="/admin/alarms"
+          :to="can('alarm-center') ? '/admin/alarms' : undefined"
           class="cut-alarm-row"
         >
           <span class="cut-sev-bar" :class="sevClass(item.severity)" aria-hidden="true" />
@@ -697,7 +699,7 @@ onBeforeUnmount(() => {
             {{ item.status === 'open' ? '未解除' : '已解除' }}
           </span>
           <time class="cut-alarm-time">{{ formatChineseDateTime(item.last_seen_at) }}</time>
-        </RouterLink>
+        </component>
       </div>
     </section>
   </div>

@@ -306,7 +306,9 @@ class ConfirmationRepository(WorkshopScopeRepository):
             action = "admin_revoke"
             if new_worker_id:
                 target = connection.execute(
-                    "SELECT * FROM users WHERE user_id = %s AND role = 'worker' AND active = 1",
+                    """SELECT * FROM users WHERE user_id = %s AND role = 'worker' AND active = 1
+                       AND (access_role_id IS NULL OR EXISTS (SELECT 1 FROM access_roles
+                           WHERE role_id=access_role_id AND 'worker-tasks'=ANY(permissions)))""",
                     (new_worker_id,),
                 ).fetchone()
                 if target is None:

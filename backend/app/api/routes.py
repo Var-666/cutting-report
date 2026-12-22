@@ -9,6 +9,7 @@ from app.modules.dispatch.routes import router as cutting_router, callback_route
 from app.modules.pdm.integration_routes import router as pdm_integration_router
 from app.modules.dispatch.processing_status_routes import router as processing_status_router
 from app.api.auth import router as auth_router
+from app.api.access import router as access_router
 from app.modules.alarms.routes import router as alarms_router, center_router as alarms_center_router
 from app.api.database_monitors import router as database_monitors_router
 from app.api.llm_usage import router as llm_usage_router
@@ -38,6 +39,7 @@ def register_routes(app: FastAPI) -> None:
         profile_cutting_router,
         reports_router,
         auth_router,
+        access_router,
         alarms_router,
         alarms_center_router,
         database_monitors_router,

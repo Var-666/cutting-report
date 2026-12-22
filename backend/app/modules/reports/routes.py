@@ -20,6 +20,7 @@ from app.api.runtime import application_state, request_settings
 from app.api.workloads import pdf_requests
 from app.api.devices import line_state
 from app.api.auth import require_admin
+from app.api.permissions import check_report_type, report_types
 from app.core.operations_logging import event, operation_context
 from app.models.api import ReportCreateRequest
 from app.models.contracts import ApiEnvelope, Page
@@ -115,6 +116,7 @@ def _export_target(line: ProductionLineRuntime) -> ReportExportTarget:
 def create_report(payload: ReportCreateRequest, request: Request,
                   user: Annotated[dict, Depends(require_admin)],
                   idempotency_key: Annotated[uuid.UUID | None, Header()] = None) -> dict:
+    check_report_type(request, payload.report_type)
     now = datetime.now(ZoneInfo(request_settings(request).timezone))
     report_date, start, end = payload.report_date, payload.period_start, payload.period_end
     assert report_date is not None and start is not None and end is not None
@@ -166,12 +168,22 @@ def create_report(payload: ReportCreateRequest, request: Request,
     }
 
 
+def _check_job_access(request: Request, job: dict) -> None:
+    check_report_type(request, job["report_type"])
+    # Production summaries are archived as workshop jobs even when they include welding data.
+    allowed = report_types(request)
+    if (allowed is not None and "welding" not in allowed and job["report_type"] == "workshop"
+            and job_parameters(job).get("comprehensive_welding")):
+        raise HTTPException(403, "综合报表包含未授权的焊接报表数据")
+
+
 @router.get("/{report_id}/status", response_model=None, responses={200: {"model": ApiEnvelope[ReportJob]}})
 @endpoint_policy(historical=True)
 def get_report_status(report_id: str, request: Request) -> dict:
     job = _export_target(line_state(request)).metadata.get_job(report_id)
     if job is None:
         raise HTTPException(status_code=404, detail="报告不存在")
+    _check_job_access(request, job)
     return {
         "success": True,
         "data": _serialize_job(job, request_settings(request).reports_dir),
@@ -190,6 +202,8 @@ def list_reports(
     ship_no: str | None = Query(None, max_length=128),
     report_type: ReportType | None = None,
 ) -> dict:
+    if report_type:
+        check_report_type(request, report_type)
     items, total = _export_target(line_state(request)).metadata.list_reports(
         page=page,
         page_size=page_size,
@@ -197,6 +211,7 @@ def list_reports(
         project_code=project_code,
         ship_no=ship_no,
         report_type=report_type,
+        allowed_types=report_types(request),
     )
     reports_dir = request_settings(request).reports_dir
     return {
@@ -215,6 +230,7 @@ def _resolve_report_file(request: Request, report_id: str) -> tuple[dict, Path]:
     job = _export_target(line_state(request)).metadata.get_job(report_id)
     if job is None:
         raise HTTPException(status_code=404, detail="报告不存在")
+    _check_job_access(request, job)
     relative_path = job.get("relative_path")
     if job["status"] != "completed" or not relative_path:
         raise HTTPException(status_code=404, detail="报告文件尚未生成")

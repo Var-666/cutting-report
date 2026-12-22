@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { can, session } from '@/state/session'
 import { computed } from 'vue'
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 import {
@@ -13,9 +14,9 @@ const props = defineProps<{ lines: ProductionLine[] }>()
 const route = useRoute()
 const router = useRouter()
 const items = computed(() => {
-  const trail: { label: string; to?: RouteLocationRaw }[] = [
-    { label: '首页', to: { name: 'admin-home' } },
-  ]
+  const delegated = session.user?.role === 'member'
+  const trail: { label: string; to?: RouteLocationRaw }[] = []
+  if (!delegated || can('admin-home')) trail.push({ label: '首页', to: { name: 'admin-home' } })
   if (route.name === 'admin-home') return [{ label: '工作台' }]
 
   const line = route.meta.line && props.lines.find(item => item.id === queryText(route.query.line))
@@ -30,7 +31,7 @@ const items = computed(() => {
     if (!record.meta.title) continue
     trail.push({
       label: record.meta.title,
-      to: { path: record.path, query: line ? { line: line.id } : {} },
+      to: delegated && !record.name ? undefined : { path: record.path, query: line ? { line: line.id } : {} },
     })
   }
   if (route.name === 'pdm-statistics') {

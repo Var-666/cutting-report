@@ -51,9 +51,10 @@ class SessionRepository(PostgresRepository):
         with self.connect() as connection:
             row = connection.execute(
                 """
-                SELECT u.*
+                SELECT u.*, to_jsonb(r) AS access
                 FROM auth_sessions AS s
                 JOIN users AS u ON u.user_id = s.user_id
+                LEFT JOIN access_roles r ON r.role_id=u.access_role_id
                 WHERE s.session_hash = %s AND s.expires_at > %s AND u.active = 1
                 """,
                 (self._session_hash(token), now),

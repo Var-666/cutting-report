@@ -1,3 +1,4 @@
+import { session } from './session'
 import { getDeviceCatalog, getProductionLines } from '../api/devices.ts'
 import { deviceSelection, getContextGeneration, resetDeviceContext, selectDevice, setDeviceCatalog } from './deviceContext'
 import { stopReportPreload } from './preloadLifecycle'
@@ -37,7 +38,7 @@ export async function loadDevices({ force = false, includeLines = false } = {}) 
       while (run === getContextGeneration()) {
         const { includeLines, force } = request
         try {
-          const data = await (includeLines ? getProductionLines() : getDeviceCatalog())
+          const data = await (includeLines && session.user?.role !== 'member' ? getProductionLines() : getDeviceCatalog(includeLines))
           if (run !== getContextGeneration()) return
           if (includeLines !== request.includeLines || force !== request.force) continue
           setDeviceCatalog(data)

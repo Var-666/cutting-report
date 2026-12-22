@@ -41,6 +41,7 @@ FILES = (
     "docs/deployment/PostgreSQL状态库迁移.md",
     "docs/deployment/业务配置迁移维护.md",
     "docs/design/API契约与迁移约定.md",
+    "docs/design/账号角色权限.md",
     "docs/design/生产综合报表新版式设计.md",
     "docs/design/PDM增量对接接口.md",
     "scripts/build_docker_package.py",

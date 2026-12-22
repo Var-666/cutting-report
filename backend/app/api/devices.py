@@ -53,8 +53,10 @@ def device_settings(request: Request) -> Settings:
 
 
 @router.get('', response_model=ApiEnvelope[PublicLineCatalog])
-def list_devices(request: Request, context: DatabaseServices = Depends(runtime_state)) -> dict[str, Any]:
+def list_devices(request: Request, include_lines: bool = False, user: dict = Depends(require_user),
+                 context: DatabaseServices = Depends(runtime_state)) -> dict[str, Any]:
     from app.runtime.production_lines import registered_lines
-    items = [item for item in registered_lines(context) if item['type'] == 'cutting' and item['enabled']]
+    items = [item for item in registered_lines(context) if (include_lines and user['role'] in {'admin', 'member'})
+             or (item['type'] == 'cutting' and item['enabled'])]
     return {'success': True, 'data': {'default_device_id': context.catalog.default_line_id or '', 'items': items},
             'request_id': request.state.request_id}

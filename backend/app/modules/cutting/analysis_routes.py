@@ -12,6 +12,7 @@ from app.core.sql_capacity import SqlCapacityError
 from app.api.workloads import analysis_requests
 from app.api.devices import device_state
 from app.api.auth import require_admin
+from app.api.permissions import check_report_type
 from app.database.sqlserver import SqlServerConfigurationError
 from app.models.domain import to_primitive
 from app.models.contracts import ApiEnvelope
@@ -45,6 +46,7 @@ def get_latest_analysis(
     report_date: date,
     request: Request,
 ) -> dict:
+    check_report_type(request, report_type)
     analysis = device_state(request).report_analysis_service.latest_default_analysis(report_type, report_date)
     return {
         "success": True,
@@ -59,6 +61,7 @@ def get_analysis_version(
     report_date: date,
     request: Request,
 ) -> dict:
+    check_report_type(request, report_type)
     lookup_date = (
         report_date.strftime("%Y-%m")
         if report_type == "leadership"
@@ -81,6 +84,7 @@ def get_analysis_version(
 
 @analysis_requests.route(router.post("", response_model=None, responses={200: {"model": ApiEnvelope[ReportAnalysis]}}))
 def analyze_report(payload: AnalysisRequest, request: Request) -> dict:
+    check_report_type(request, payload.report_type)
     settings = device_state(request).report_analysis_service.settings
     try:
         with analysis_operation(settings, payload.report_type, payload.report_date.isoformat(),

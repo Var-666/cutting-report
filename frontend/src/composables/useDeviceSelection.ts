@@ -1,3 +1,5 @@
+import { firstPage } from '../state/access'
+import { session } from '../state/session'
 import { reportAsyncError } from '../api/browserObservations.ts'
 import { lineHome, routeLineType, selectedLineType } from '../utils/productionLines.ts'
 import { navigationSection } from '../router/menus.ts'
@@ -24,7 +26,9 @@ export function useDeviceSelection() {
       }
       if (!await allowDeviceSwitch(route.name)) return
       if (goHome) {
-        const home = router.resolve(lineHome(deviceSelection.items, id))
+        const page = session.user?.role === 'member' ? firstPage(session.user, selectedLineType(deviceSelection.items, id)) : undefined
+        if (session.user?.role === 'member' && !page) return
+        const home = router.resolve(page ? { name: page } : lineHome(deviceSelection.items, id))
         if (routeLineType(home)) await router.replace({ path: home.path, query: { ...home.query, line: id }, hash: home.hash })
         else if (!await router.replace(home.fullPath)) changeDevice(id)
         return

@@ -89,3 +89,9 @@ export function executeCuttingDispatch(dispatchId: string, segmentName?: string)
     ...(segmentName !== undefined ? { body: JSON.stringify({ segment_name: segmentName } satisfies DispatchExecuteRequest) } : {}),
   }).finally(() => reportCache.invalidate('cutting', 'files'))
 }
+
+export function cancelCuttingDispatch(dispatchId: string) {
+  return mutateRequest<CuttingDispatch>(`/api/v1/cutting/dispatches/${encodeURIComponent(dispatchId)}/cancel`, {
+    method: 'POST',
+  }).finally(() => reportCache.invalidate('cutting', 'files'))
+}

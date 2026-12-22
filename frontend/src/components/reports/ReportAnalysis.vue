@@ -2,6 +2,7 @@
 import { FileText, RotateCw } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import FeedbackAlert from '@/components/common/FeedbackAlert.vue'
+import type { WorkshopReportInfo, WorkshopTrend } from '@/api/generated/types.gen'
 import type { AnalysisResult, LeadershipPeriodRecord } from '@/types/reports'
 import type { WeldingAnalysisReport } from '@/types/welding'
 import { computed } from 'vue'
@@ -30,6 +31,8 @@ const props = withDefaults(defineProps<{
   emptyMessage?: string
   dailyRecords?: LeadershipPeriodRecord[]
   appliedTotal?: AppliedTotal | null
+  workshopTrend?: WorkshopTrend[]
+  workshopReport?: WorkshopReportInfo | null
 }>(), {
   readingLatest: false,
   error: '',
@@ -37,6 +40,8 @@ const props = withDefaults(defineProps<{
   emptyMessage: '报表数据加载后将自动生成分析。',
   dailyRecords: () => [],
   appliedTotal: null,
+  workshopTrend: () => [],
+  workshopReport: null,
 })
 const emit = defineEmits<{ reload: []; retry: [] }>()
 
@@ -151,6 +156,8 @@ const generatedClock = computed(() => {
         :display="analysis.display"
         :daily-records="dailyRecords"
         :applied-total="appliedTotal"
+        :workshop-trend="workshopTrend"
+        :workshop-report="workshopReport"
         :generated-at="analysis.generated_at"
       />
       <template v-else>

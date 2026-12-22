@@ -1,225 +1,169 @@
 <script setup lang="ts">
-import { Empty } from '@/components/ui/empty'
-import { chartLabelSize } from '@/theme/reportVariables'
-import { useReportChartResize } from '@/composables/useReportChartResize'
-
-import type { PropType } from 'vue'
-import type { EChartsOption } from 'echarts'
-import type { EChartsType as ECharts } from 'echarts/core'
+import { computed } from 'vue'
 import type { DistributionItem, TopCutTask } from '@/types/reports'
 
-import { BarChart, PieChart } from 'echarts/charts'
-import { GridComponent, TooltipComponent } from 'echarts/components'
-import { init, use } from 'echarts/core'
-import { CanvasRenderer } from 'echarts/renderers'
-import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
-import AppIcon from '@/components/common/AppIcon.vue'
-import { useReportChartTheme } from '@/composables/useReportChartTheme.ts'
+const props = defineProps<{
+  total: number
+  durationDistribution?: DistributionItem[]
+  statusDistribution?: DistributionItem[]
+  topCutLengthTasks?: TopCutTask[]
+  loading?: boolean
+}>()
 
-use([BarChart, PieChart, GridComponent, TooltipComponent, CanvasRenderer])
+const durationColors = [
+  'var(--ws-sky)',
+  'var(--ws-teal)',
+  'var(--ws-teal-top)',
+  'var(--ws-amber)',
+  'var(--ws-slate)',
+]
 
-const props = defineProps({
-  total: { type: Number, required: true },
-  durationDistribution: { type: Array as PropType<DistributionItem[]>, default: () => [] },
-  statusDistribution: { type: Array as PropType<DistributionItem[]>, default: () => [] },
-  topCutLengthTasks: { type: Array as PropType<TopCutTask[]>, default: () => [] },
-  loading: Boolean,
-})
+const durationItems = computed(() => (props.durationDistribution ?? []).filter(item => Number(item.count) > 0))
+const maxDuration = computed(() => Math.max(...durationItems.value.map(item => Number(item.count)), 1))
 
-const chartTheme = useReportChartTheme(() => { disposeCharts(); renderCharts() })
-const pageActive = ref(true)
-const durationElement = ref<HTMLElement | null>(null)
-const topElement = ref<HTMLElement | null>(null)
-const durationColors = computed(() => [chartTheme.vars.value.durationColor, chartTheme.vars.value.infoColor, chartTheme.colors.value.accent, chartTheme.colors.value.secondary, chartTheme.vars.value.textColor3])
-const statusColors = computed<Record<string, string>>(() => ({ confirmed: chartTheme.colors.value.secondary, pending: chartTheme.colors.value.accent }))
-const durationItems = computed(() => props.durationDistribution.filter((item) => Number(item.count) > 0))
-const statusItems = computed(() => props.statusDistribution)
-const topItems = computed(() => props.topCutLengthTasks)
-const hasData = computed(() => props.total > 0)
-let durationChart: ECharts | null = null
-let topChart: ECharts | null = null
-const { startResizeListening, stopResizeListening } = useReportChartResize(
-  () => [durationElement.value, topElement.value],
-  () => [durationChart, topChart],
-)
+const topItems = computed(() => props.topCutLengthTasks ?? [])
+const maxTop = computed(() => Math.max(...topItems.value.map(item => Number(item.cut_length_m)), 1))
 
 function percent(count: number, total: number) {
-  return total ? `${(Number(count) / total * 100).toFixed(1)}%` : '0.0%'
+  return total ? `${((Number(count) / total) * 100).toFixed(1)}%` : '0.0%'
 }
 
-function length(value: unknown) {
+function barWidth(value: number, max: number) {
+  if (!Number.isFinite(value) || value <= 0 || max <= 0) return '0%'
+  return `${Math.min(100, Math.round((value / max) * 100))}%`
+}
+
+function formatLen(value: unknown) {
   return Number(value).toLocaleString('zh-CN', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 }
-
-function disposeCharts() {
-  durationChart?.dispose()
-  topChart?.dispose()
-  durationChart = null
-  topChart = null
-}
-
-function renderCharts() {
-  if (!pageActive.value) return
-  if (!hasData.value) {
-    disposeCharts()
-    return
-  }
-  if (durationElement.value && durationItems.value.length) {
-    if (!durationChart || durationChart.getDom() !== durationElement.value) {
-      durationChart?.dispose()
-      durationChart = init(durationElement.value, chartTheme.darkMode.value ? 'dark' : undefined)
-    }
-    durationChart.setOption<EChartsOption>({
-      animation: false,
-      backgroundColor: 'transparent',
-      textStyle: { fontFamily: chartTheme.vars.value.fontFamily },
-      color: durationColors.value,
-      tooltip: {
-        trigger: 'item',
-        formatter: (params) => { const { name, value, percent: ratio } = Array.isArray(params) ? params[0] : params; return `${name}<br>${value} 项（${ratio}%）` },
-      },
-      series: [{
-        name: '任务时长',
-        type: 'pie',
-        radius: ['63%', '82%'],
-        center: ['50%', '50%'],
-        avoidLabelOverlap: true,
-        label: { show: false },
-        emphasis: { scaleSize: 5 },
-        itemStyle: { borderColor: chartTheme.vars.value.cardColor, borderWidth: 2 },
-        data: durationItems.value.map((item) => ({ name: item.label, value: Number(item.count) })),
-      }],
-    }, true)
-  } else {
-    durationChart?.dispose()
-    durationChart = null
-  }
-  if (topElement.value && topItems.value.length) {
-    if (!topChart || topChart.getDom() !== topElement.value) {
-      topChart?.dispose()
-      topChart = init(topElement.value, chartTheme.darkMode.value ? 'dark' : undefined)
-    }
-    topChart.setOption<EChartsOption>({
-      animation: false,
-      backgroundColor: 'transparent',
-      textStyle: { fontFamily: chartTheme.vars.value.fontFamily },
-      tooltip: {
-        renderMode: 'richText',
-        trigger: 'item',
-        formatter: (params) => {
-          const { dataIndex } = Array.isArray(params) ? params[0] : params
-          const item = topItems.value[dataIndex]
-          return `${item.program_no || item.task_id}\n任务 ${item.task_id}\n切割长度 ${length(item.cut_length_m)} 米`
-        },
-      },
-      grid: { left: 96, right: 54, top: 14, bottom: 24 },
-      xAxis: {
-        type: 'value',
-        splitNumber: 3,
-        axisLabel: { color: chartTheme.vars.value.textColor3, fontSize: chartLabelSize, hideOverlap: true },
-        splitLine: { lineStyle: { type: 'dashed', color: chartTheme.vars.value.dividerColor } },
-      },
-      yAxis: {
-        type: 'category',
-        inverse: true,
-        data: topItems.value.map((item, index) => `${index + 1}. ${item.program_no || item.task_id}`),
-        axisTick: { show: false },
-        axisLine: { show: false },
-        axisLabel: { color: chartTheme.vars.value.textColor3, fontSize: chartLabelSize, width: 80, overflow: 'truncate' },
-      },
-      series: [{
-        name: '切割长度',
-        type: 'bar',
-        barMaxWidth: 13,
-        data: topItems.value.map((item) => Number(item.cut_length_m)),
-        itemStyle: { color: chartTheme.vars.value.lengthColor, borderRadius: [0, 4, 4, 0] },
-        label: { show: true, position: 'right', color: chartTheme.vars.value.textColor1, fontSize: chartLabelSize, formatter: ({ value }) => length(value) },
-      }],
-    }, true)
-  } else {
-    topChart?.dispose()
-    topChart = null
-  }
-}
-
-watch([durationElement, topElement, pageActive], () => {
-  stopResizeListening()
-  if (pageActive.value) startResizeListening()
-}, { flush: 'post' })
-watch([durationItems, topItems, hasData, pageActive], renderCharts, { flush: 'post', deep: true })
-onMounted(renderCharts)
-onActivated(() => { pageActive.value = true })
-onDeactivated(() => { pageActive.value = false })
-onBeforeUnmount(() => {
-  stopResizeListening()
-  disposeCharts()
-})
 </script>
 
 <template>
-  <section class="workshop-structure" aria-labelledby="workshop-structure-title">
+  <section class="ws-struct" aria-labelledby="workshop-structure-title">
     <h2 id="workshop-structure-title" class="sr-only">任务结构概览</h2>
-    <div v-if="loading && !hasData" class="workshop-structure__state" role="status">正在统计任务结构…</div>
-    <div v-else-if="!hasData" class="workshop-structure__state">当前筛选范围暂无可统计任务</div>
-    <div v-else class="workshop-structure__grid">
-      <article>
-        <header><div><AppIcon class="text-[rgb(var(--duration-color))]" name="clock" :size="17" tone="current" /><h3>任务时长分布</h3></div><span>{{ total }} 项</span></header>
-        <div class="duration-visual">
-          <div class="duration-donut">
-            <div ref="durationElement" class="duration-chart" role="img" :aria-label="`任务时长分布，共 ${total} 项任务`"></div>
-            <p><strong>{{ total }}</strong><span>总任务数</span></p>
+    <div v-if="loading && !total" class="ws-struct-state" role="status">正在统计任务结构…</div>
+    <div v-else-if="!total" class="ws-struct-state">当前筛选范围暂无可统计任务</div>
+    <div v-else class="ws-struct-grid">
+      <article class="ws-card">
+        <header class="ws-card-head">
+          <div class="ws-card-title">
+            <h3>任务时长分布</h3>
+            <span class="ws-card-count">{{ total }} 项</span>
           </div>
-          <ul aria-label="任务时长分布明细">
-            <li v-for="(item, index) in durationItems" :key="item.key"><i :style="{ background: durationColors[index] }"></i><span>{{ item.label }}</span><strong>{{ item.count }}</strong><small>{{ percent(item.count, total) }}</small></li>
-          </ul>
+        </header>
+        <div v-if="durationItems.length" class="ws-dist-list" aria-label="任务时长分布明细">
+          <div v-for="(item, index) in durationItems" :key="item.key" class="ws-dist-row">
+            <span class="ws-dist-lbl" :title="item.label">{{ item.label }}</span>
+            <div class="ws-dist-track">
+              <div
+                class="ws-dist-fill"
+                :style="{
+                  width: barWidth(Number(item.count), maxDuration),
+                  background: durationColors[index % durationColors.length],
+                }"
+              />
+            </div>
+            <span class="ws-dist-num">
+              <strong>{{ item.count }}</strong>
+              <small>{{ percent(Number(item.count), total) }}</small>
+            </span>
+          </div>
         </div>
+        <div v-else class="ws-empty">暂无时长分布数据</div>
       </article>
-      <article>
-        <header><div><AppIcon class="text-[rgb(var(--info-color))]" name="activity" :size="17" tone="current" /><h3>任务确认状态</h3></div><span>{{ total }} 项</span></header>
-        <div v-if="total" class="status-visual">
-          <ul aria-label="任务确认状态明细">
-            <li v-for="item in statusItems" :key="item.key">
-              <span>{{ item.label }}</span><strong>{{ item.count }} 项</strong><small>{{ percent(item.count, total) }}</small>
-              <div class="status-progress" aria-hidden="true">
-                <span :style="{ width: percent(item.count, total), background: statusColors[item.key] || chartTheme.vars.value.primaryColor }"></span>
-              </div>
-            </li>
-          </ul>
+
+      <article class="ws-card">
+        <header class="ws-card-head">
+          <div class="ws-card-title">
+            <h3>切割长度前五名</h3>
+            <span class="ws-card-count">单位：米</span>
+          </div>
+        </header>
+        <div v-if="topItems.length" class="ws-top-list" aria-label="切割长度前五名明细">
+          <div v-for="(item, index) in topItems" :key="item.task_id" class="ws-top-row">
+            <span class="ws-top-rank" :class="{ first: index === 0 }">{{ index + 1 }}</span>
+            <span class="ws-top-prog" :title="item.program_no || item.task_id">{{ item.program_no || item.task_id }}</span>
+            <div class="ws-top-bar">
+              <i :style="{ width: barWidth(Number(item.cut_length_m), maxTop) }" />
+            </div>
+            <span class="ws-top-val">{{ formatLen(item.cut_length_m) }}<small>m</small></span>
+          </div>
         </div>
-        <Empty v-else class="gap-0 p-0 md:p-0 chart-empty">暂无确认状态数据</Empty>
-      </article>
-      <article>
-        <header><div><AppIcon class="text-[rgb(var(--length-color))]" name="ruler" :size="17" tone="current" /><h3>切割长度前五名</h3></div><span>单位：米</span></header>
-        <div v-if="topItems.length" ref="topElement" class="top-chart" role="img" :aria-label="`切割长度前五名：${topItems.map((item) => `${item.program_no || item.task_id} ${length(item.cut_length_m)} 米`).join('，')}`"></div>
-        <Empty v-else class="gap-0 p-0 md:p-0 chart-empty">当前任务暂无有效切割长度</Empty>
+        <div v-else class="ws-empty">当前任务暂无有效切割长度</div>
       </article>
     </div>
   </section>
 </template>
 
 <style scoped>
-.workshop-structure { --structure-chart-height:160px; --structure-inset:var(--space-4); min-width:0; }
-.workshop-structure__grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--space-3); }
-.workshop-structure article, .workshop-structure__state {
-  min-width:0; overflow:hidden; border:var(--panel-border);
-  border-radius:var(--report-panel-radius); background:var(--card);
+.ws-struct {
+  --ws-card: light-dark(#ffffff, #1c1c1f);
+  --ws-slot: light-dark(#f3f4f6, rgb(255 255 255 / .065));
+  --ws-border: light-dark(rgb(15 23 42 / .075), rgb(255 255 255 / .075));
+  --ws-fg: light-dark(#111827, #f3f3f5);
+  --ws-fg-2: light-dark(#374151, #d4d4d8);
+  --ws-fg-3: light-dark(#525866, #9ca3af);
+  --ws-teal: light-dark(#0d9488, #2dd4bf);
+  --ws-teal-top: light-dark(#14b8a6, #5eead4);
+  --ws-teal-text: light-dark(#0f766e, #5eead4);
+  --ws-teal-soft: light-dark(rgb(13 148 136 / .10), rgb(45 212 191 / .14));
+  --ws-amber: light-dark(#d97706, #f59e0b);
+  --ws-sky: light-dark(#0ea5e9, #38bdf8);
+  --ws-slate: light-dark(#6b7280, #9ca3af);
+  --ws-shadow-sm: light-dark(0 1px 2px rgb(15 23 42 / .025), 0 1px 2px rgb(0 0 0 / .26));
+
+  min-width: 0;
+  font-variant-numeric: tabular-nums lining-nums;
 }
-.workshop-structure article { font-variant-numeric:tabular-nums; }
-.workshop-structure article header>div { display:flex; align-items:center; gap:var(--space-2); }
-.workshop-structure article header{min-height:42px;display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);padding:0 var(--structure-inset);border-bottom:var(--border-width) solid var(--theme-border-color);background:rgb(var(--container-bg-color))}.workshop-structure article h3{margin:0;color:var(--foreground);font-size:var(--font-section-title);font-weight:600}.workshop-structure article header>span{color:var(--muted-foreground);font-size:var(--font-auxiliary)}
-.duration-visual{min-height:var(--structure-chart-height);display:grid;grid-template-columns:minmax(112px,.8fr) minmax(0,1fr);align-items:center;gap:var(--gap-compact);padding:var(--space-2) var(--space-3)}
-.duration-donut { position:relative; justify-self:center; width:min(100%,144px); aspect-ratio:1; min-width:0; }
-.duration-chart { position:absolute; inset:0; }
-.duration-donut>p{position:absolute;inset:50% auto auto 50%;display:flex;align-items:center;flex-direction:column;margin:0;pointer-events:none;transform:translate(-50%,-50%)}.duration-donut strong{color:var(--text-color-1);font-size:var(--font-kpi-value);line-height:1.2;letter-spacing:-.025em}.duration-donut span{margin-top:5px;color:var(--muted-foreground);font-size:var(--font-auxiliary)}.duration-visual ul{display:grid;gap:9px;min-width:0;margin:0;padding:0;list-style:none}.duration-visual li{display:grid;grid-template-columns:var(--legend-dot-size) minmax(0,1fr) auto auto;align-items:center;gap:var(--gap-icon);color:var(--text-color-3);font-size:var(--font-auxiliary)}.duration-visual li i{width:var(--legend-dot-size);height:var(--legend-dot-size);border-radius:50%}.duration-visual li span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.duration-visual li strong{color:var(--text-color-1);text-align:right;font-size:var(--font-auxiliary)}.duration-visual li small{color:var(--text-color-3);text-align:right;font-size:var(--font-auxiliary)}
-.status-visual { min-height:var(--structure-chart-height); display:grid; align-items:center; padding:var(--space-4) var(--space-5); }
-.status-visual ul { display:grid; gap:var(--space-5); margin:0; padding:0; list-style:none; }
-.status-visual li { display:grid; grid-template-columns:1fr auto 48px; align-items:baseline; gap:var(--space-2); font-size:var(--font-body); }
-.status-visual li strong { font-weight:600; }
-.status-visual li small { text-align:right; color:var(--muted-foreground); font-size:var(--font-auxiliary); }
-.status-progress { grid-column:1/-1; height:7px; overflow:hidden; border-radius:999px; background:var(--muted); }
-.status-progress span { display:block; height:100%; border-radius:inherit; }
-.top-chart{width:100%;height:var(--structure-chart-height)}.chart-empty{min-height:var(--structure-chart-height);display:grid;place-items:center;padding:var(--space-5);color:var(--muted-foreground);font-size:var(--font-auxiliary);text-align:center}.workshop-structure__state{min-height:150px;display:grid;place-items:center;color:var(--muted-foreground);font-size:var(--font-auxiliary)}
-@media(max-width:1100px){.workshop-structure__grid{grid-template-columns:repeat(2,minmax(0,1fr))}.workshop-structure article:last-child{grid-column:1/-1}.top-chart{max-width:650px;margin:0 auto}}
-@media(max-width:760px){.workshop-structure__grid{grid-template-columns:1fr}.workshop-structure article:last-child{grid-column:auto}}
-@media(max-width:560px){.duration-visual{grid-template-columns:1fr}.duration-visual ul{padding:0 var(--space-2) var(--gap-compact)}}
+
+.ws-struct-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.ws-card, .ws-struct-state {
+  min-width: 0;
+  background: var(--ws-card);
+  border: 1px solid var(--ws-border);
+  border-radius: 14px;
+  box-shadow: var(--ws-shadow-sm);
+  overflow: hidden;
+}
+.ws-struct-state { min-height: 120px; display: grid; place-items: center; color: var(--ws-fg-3); font-size: 13px; }
+.ws-card-head { padding: 13px 18px; border-bottom: 1px solid var(--ws-border); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ws-card-title { display: flex; align-items: center; gap: 10px; }
+.ws-card-head h3 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -0.01em; color: var(--ws-fg); }
+.ws-card-count { font-size: 12.5px; color: var(--ws-fg-3); font-weight: 500; }
+
+.ws-dist-list { padding: 14px 18px 16px; display: flex; flex-direction: column; gap: 11px; }
+.ws-dist-row { display: grid; grid-template-columns: 92px minmax(0, 1fr) 92px; align-items: center; gap: 12px; font-size: 13px; }
+.ws-dist-lbl { color: var(--ws-fg-2); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ws-dist-track { height: 8px; border-radius: 99px; background: var(--ws-slot); overflow: hidden; }
+.ws-dist-fill { height: 100%; border-radius: 99px; }
+.ws-dist-num { text-align: right; white-space: nowrap; }
+.ws-dist-num strong { color: var(--ws-fg); font-weight: 650; }
+.ws-dist-num small { color: var(--ws-fg-3); font-size: 12px; margin-left: 5px; }
+
+.ws-top-list { padding: 12px 18px 14px; display: flex; flex-direction: column; gap: 2px; }
+.ws-top-row { display: grid; grid-template-columns: 26px minmax(0, 1.4fr) minmax(70px, 1fr) 82px; align-items: center; gap: 10px; height: 32px; font-size: 13px; }
+.ws-top-rank {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--ws-slot);
+  color: var(--ws-fg-3);
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 12px;
+  font-weight: 600;
+  display: grid;
+  place-items: center;
+}
+.ws-top-rank.first { background: var(--ws-teal-soft); color: var(--ws-teal-text); }
+.ws-top-prog { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 12.5px; font-weight: 550; color: var(--ws-fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-top-bar { height: 6px; border-radius: 99px; background: var(--ws-slot); overflow: hidden; }
+.ws-top-bar i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--ws-teal), var(--ws-teal-top)); }
+.ws-top-val { text-align: right; color: var(--ws-fg); font-weight: 650; white-space: nowrap; }
+.ws-top-val small { font-size: 12px; color: var(--ws-fg-3); font-weight: 400; margin-left: 2px; }
+
+.ws-empty { min-height: 120px; display: grid; place-items: center; padding: 20px; color: var(--ws-fg-3); font-size: 13px; }
+
+@media (max-width: 1080px) {
+  .ws-struct-grid { grid-template-columns: 1fr; }
+}
 </style>

@@ -440,9 +440,17 @@ class MetadataRepository(PostgresRepository):
         project_code: str | None = None,
         ship_no: str | None = None,
         report_type: str | None = None,
+        allowed_types: list[str] | None = None,
     ) -> tuple[list[dict[str, Any]], int]:
         filters: list[LiteralString] = ["NOT starts_with(j.report_id, %s)"]
         parameters: list[Any] = [EXPORT_PREFIX]
+        if allowed_types is not None:
+            filters.append("j.report_type = ANY(%s)")
+            parameters.append(allowed_types)
+            if "workshop" in allowed_types and "welding" not in allowed_types:
+                # Apply the same composite-report boundary before counting and paginating.
+                filters.append("""(j.report_type <> 'workshop' OR
+                    COALESCE(j.parameters_json::jsonb->'comprehensive_welding', '[]'::jsonb) = '[]'::jsonb)""")
         if self.device_id is not None:
             filters.append("j.device_id = %s")
             parameters.append(self.device_id)

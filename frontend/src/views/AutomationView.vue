@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { session } from '@/state/session'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet } from '@/components/ui/field'
 import { Plus } from '@lucide/vue'
@@ -217,7 +218,7 @@ async function loadAll() {
   if (!isDisposed()) await Promise.all([queryClient.invalidateQueries({ queryKey }), loadDeliveries()])
 }
 
-onMounted(() => Promise.all([loadConfiguration(), loadDeliveries()]))
+onMounted(() => Promise.all([session.user?.role === 'admin' && loadConfiguration(), loadDeliveries()]))
 onBeforeUnmount(() => {
   disposed = true
   pauseDeliveries()
@@ -275,7 +276,7 @@ onBeforeUnmount(() => {
             <span class="font-medium">自动化调度已暂停</span>
             <button
               type="button"
-              data-slot="inline-link"
+              v-if="session.user?.role === 'admin'" data-slot="inline-link"
               class="shrink-0 border-0 bg-transparent p-0 font-medium underline underline-offset-4"
               @click="openConfigurationEditor"
             >
@@ -357,7 +358,7 @@ onBeforeUnmount(() => {
           </div>
           <button
             type="button"
-            data-slot="shortcut"
+            v-if="session.user?.role === 'admin'" data-slot="shortcut"
             class="shrink-0 cursor-pointer border-0 bg-transparent p-0 font-medium text-foreground/85 hover:text-foreground"
             aria-haspopup="dialog"
             @click="openConfigurationEditor"

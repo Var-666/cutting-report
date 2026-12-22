@@ -15,10 +15,12 @@ const props = withDefaults(defineProps<{
   switching?: boolean
   maxDaily?: number
   showDemoBadge?: boolean
+  canEnter?: boolean
 }>(), {
   switching: false,
   maxDaily: 0,
   showDemoBadge: true,
+  canEnter: true,
 })
 defineEmits<{ enter: []; retry: [] }>()
 
@@ -84,7 +86,7 @@ const status = computed(() => {
 <template>
   <Card
     class="overview-card min-h-[196px] min-w-0 justify-between gap-3.5 p-4"
-    :class="{ 'is-clickable': !pending && !(row.error && !result), 'is-error': !!(row.error && !result) }"
+    :class="{ 'is-clickable': canEnter && !pending && !(row.error && !result), 'is-error': !!(row.error && !result) }"
     :style="{ '--line-tint': accentVars.tint, '--line-text': accentVars.text, '--line-soft': accentVars.soft }"
     :aria-busy="row.loading || !!pending"
     role="article"
@@ -109,6 +111,7 @@ const status = computed(() => {
         <span v-if="showDemoBadge && result?.demo" class="rounded px-1.5 py-0.5 text-xs font-medium"
           style="background:var(--home-weld-soft);color:var(--home-weld-text)">演示数据</span>
         <button
+          v-if="canEnter"
           type="button"
           data-slot="card-action"
           class="overview-enter inline-flex size-6 items-center justify-center rounded-md border-0 bg-transparent p-0 text-muted-foreground outline-none disabled:opacity-50"

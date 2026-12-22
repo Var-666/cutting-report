@@ -15,6 +15,7 @@ import ProjectIssueChecklist from '@/components/home/ProjectIssueChecklist.vue'
 import ReportPanelState from '@/components/reports/ReportPanelState.vue'
 import { deviceSelection, loadDevices } from '../state/devices.ts'
 import { session } from '../state/session'
+import { firstPage } from '../state/access'
 import { overviewTrendSlots } from '@/api/productionOverview'
 import { useProductionOverview } from '../composables/useProductionOverview.ts'
 import { useDeviceSelection } from '../composables/useDeviceSelection.ts'
@@ -43,6 +44,11 @@ const activeGroup = computed(() => groups.value.some(group => group.id === group
 const canRefresh = computed(() => rows.value.some(row => row.line.enabled && !row.loading))
 
 const isAdmin = computed(() => session.user?.role === 'admin')
+function canEnterLine(lineType: string) {
+  if (!session.user) return false
+  if (session.user.role === 'admin') return true
+  return Boolean(firstPage(session.user, lineType))
+}
 const cuttingRows = computed(() => rows.value.filter(row => row.line.type === 'cutting' && row.line.enabled))
 const failedLines = computed(() => rows.value.filter(row => row.line.enabled && row.error && (!row.data || row.data.preparing)))
 const showBentoRow = computed(() => cuttingRows.value.length > 0 || isAdmin.value)
@@ -205,6 +211,7 @@ const maxCuttingDaily = computed(() => {
           :switching="switching"
           :max-daily="maxCuttingDaily"
           :show-demo-badge="!cuttingRows.length"
+          :can-enter="canEnterLine(row.line.type)"
           @enter="enterLine(row.line.id)"
           @retry="refresh(row.line.id)"
         />
@@ -226,7 +233,7 @@ const maxCuttingDaily = computed(() => {
           <span class="text-muted-foreground" role="status">{{ row.line.type === 'profile_cutting' ? '数据源未连接' : '产线未启用' }}</span>
         </div>
         <div class="flex items-center gap-2">
-          <Button size="xs" variant="outline" :disabled="switching" :aria-label="`进入产线：${row.line.name}`" @click="enterLine(row.line.id)">进入报表</Button>
+          <Button v-if="canEnterLine(row.line.type)" size="xs" variant="outline" :disabled="switching" :aria-label="`进入产线：${row.line.name}`" @click="enterLine(row.line.id)">进入报表</Button>
           <Button v-if="isAdmin" size="xs" variant="ghost" @click="router.push({ name: 'settings' })">配置数据源</Button>
         </div>
       </div>

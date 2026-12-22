@@ -1,9 +1,13 @@
-export type UserRole = 'admin' | 'worker';
+import type { AccessRole, AuthUser } from '../api/generated/types.gen'
+
+export type UserRole = AuthUser['role'];
 export interface User {
   user_id: string;
   username: string;
   display_name: string;
   role: UserRole;
+  access?: AccessRole | null;
+  can_assign_role?: boolean;
   active: boolean;
   auth_source?: string;
   company_no?: string | null;

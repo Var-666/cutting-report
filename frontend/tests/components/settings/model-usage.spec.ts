@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { resetAppState, setAdminSession, setMemberSession } from '../../fixtures/appState'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { h } from 'vue'
@@ -15,6 +16,8 @@ vi.mock('echarts/core', () => ({
 }))
 
 enableAutoUnmount(afterEach)
+beforeEach(setAdminSession)
+afterEach(resetAppState)
 beforeEach(() => {
   queryClient.clear()
   if (typeof globalThis.ResizeObserver === 'undefined') {
@@ -158,6 +161,16 @@ async function mountUsage(options: { withMissing?: boolean; restartRequired?: bo
 }
 
 describe('ModelUsageView', () => {
+  test('只授权模型用量时正常读统计，不加载管理员配置或模型目录', async () => {
+    setMemberSession('model-usage')
+    const { view, usageCalls } = await mountUsage()
+    expect(usageCalls).toHaveLength(1)
+    expect(view.find('[data-slot="status-pill"]').exists()).toBe(false)
+    expect(view.find('#llm-model-id').exists()).toBe(false)
+    const paths = vi.mocked(globalThis.fetch).mock.calls.map(([url]) => new URL(String(url), 'http://localhost').pathname)
+    expect(paths.filter(path => path.startsWith('/api/v1/configuration'))).toEqual([])
+  })
+
   test('默认展示用量统计，筛选草稿与已应用分离', async () => {
     const { view, usageCalls } = await mountUsage()
     expect(usageCalls).toHaveLength(1)
