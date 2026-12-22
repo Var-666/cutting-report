@@ -1,17 +1,26 @@
 <script setup lang="ts">
-import { Field, FieldLabel } from '@/components/ui/field'
 import { toast } from 'vue-sonner'
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import FeedbackAlert from '@/components/common/FeedbackAlert.vue'
 import ActionInput from '@/components/common/ActionInput.vue'
-import { computed, onBeforeUnmount, watch, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, watch, watchEffect, reactive, ref } from 'vue'
 import { useMutation, useQuery } from '@tanstack/vue-query'
 import { queryClient } from '@/api/queryClient'
 import { getLlmConfiguration, listLlmModels, saveLlmConfiguration } from '@/api/configuration'
 import { useUnsavedChanges } from '@/composables/useUnsavedChanges'
+
+export interface ModelConfigSummary {
+  ready: boolean
+  loading: boolean
+  activeEnabled: boolean
+  activeModel: string
+  restartRequired: boolean
+  dirty: boolean
+}
+
+const emit = defineEmits<{ state: [value: ModelConfigSummary] }>()
 
 const controller = new AbortController()
 const { signal } = controller
@@ -27,7 +36,7 @@ const { mutate: readCatalog, isPending: catalogLoading, error: catalogError, res
   onSuccess(result) {
     if (signal.aborted) return
     models.value = result.models
-    message.value = result.models.length ? `已读取 ${result.models.length} 个模型，请选择用于智能分析的模型。` : '接口未返回可用模型，可手工输入模型 ID。'
+    message.value = result.models.length ? `已读取 ${result.models.length} 个模型` : '未返回可用模型，可手动输入'
   },
 }, queryClient)
 const { mutate, isPending: saving, error: saveError, reset: resetSave } = useMutation({
@@ -47,10 +56,22 @@ const dirty = computed(() => !!configuration.value && (
 useUnsavedChanges(dirty, '离开将丢弃尚未保存的模型配置。', saving)
 const options = computed(() => [...new Set([...models.value, draft.model].filter(Boolean))]
   .map(model => ({ label: model, value: model })))
+
 watch(configuration, result => {
   if (!result) return
   Object.assign(draft, { enabled: result.enabled, base_url: result.base_url, model: result.model, api_key: '' })
   if (!saving.value && result.base_url && result.api_key_configured) readModels()
+})
+
+watchEffect(() => {
+  emit('state', {
+    ready: Boolean(configuration.value),
+    loading: loading.value,
+    activeEnabled: Boolean(configuration.value?.active_enabled),
+    activeModel: configuration.value?.active_model ?? '',
+    restartRequired: Boolean(configuration.value?.restart_required),
+    dirty: dirty.value,
+  })
 })
 
 function readModels() {
@@ -66,6 +87,15 @@ function save() {
   mutate()
 }
 
+function resetDraft() {
+  const result = configuration.value
+  if (!result) return
+  Object.assign(draft, { enabled: result.enabled, base_url: result.base_url, model: result.model, api_key: '' })
+  resetSave()
+  resetCatalog()
+  message.value = ''
+}
+
 function changeBaseUrl(value: string) {
   draft.base_url = value
   models.value = []
@@ -76,54 +106,342 @@ onBeforeUnmount(() => controller.abort())
 </script>
 
 <template>
-  <Card class="model-configuration gap-3 p-4" aria-label="智能分析模型配置" :aria-busy="busy">
-    <header class="model-configuration-heading">
-      <h2>智能分析模型</h2>
-      <span v-if="configuration">当前 Web 模型 <strong>{{ configuration.active_enabled ? configuration.active_model || '未配置' : '未启用' }}</strong></span>
+  <section class="model-cfg" aria-label="智能分析模型配置" :aria-busy="busy">
+    <header class="model-cfg__head">
+      <div class="model-cfg__title-col">
+        <div class="model-cfg__title-row">
+          <h2>智能分析模型</h2>
+          <span v-if="configuration" class="model-cfg__badge" :class="{ 'is-off': !draft.enabled }">
+            {{ draft.enabled ? '已启用' : '未启用' }}
+          </span>
+        </div>
+        <div v-if="configuration" class="model-cfg__sub">
+          当前生效：<code>{{ configuration.active_enabled ? configuration.active_model || '未配置' : '未启用' }}</code>
+        </div>
+      </div>
+
+      <label v-if="configuration" class="model-cfg__switch-wrap">
+        <span>启用智能分析</span>
+        <Switch v-model="draft.enabled" class="model-cfg__switch" :disabled="busy" aria-label="启用智能分析" />
+      </label>
     </header>
-    <FeedbackAlert v-if="configuration?.restart_required" severity="warning">
-      接口地址、密钥或启用状态有变更，需重启 Web 和 Worker 后连同模型一起生效。
-    </FeedbackAlert>
-    <FeedbackAlert v-if="error" severity="error">
-      {{ error }} <Button variant="link" v-if="!configuration" @click="refetch()" :disabled="busy">重新读取</Button>
-    </FeedbackAlert>
-    <FeedbackAlert v-if="message" severity="success">{{ message }}</FeedbackAlert>
-    <form v-if="configuration" class="model-configuration-form" @submit.prevent="save">
-      <Field class="model-endpoint" v-slot="{ controlId }">
-        <FieldLabel :for="controlId">接口地址</FieldLabel>
-        <Input :id="controlId" :model-value="draft.base_url" @update:model-value="changeBaseUrl(String($event))" :disabled="busy" placeholder="https://maas-api.cmhk.com/v1" aria-label="模型接口地址" />
-      </Field>
-      <Field v-slot="{ controlId }">
-        <FieldLabel :for="controlId">接口密钥</FieldLabel>
-        <ActionInput :id="controlId" v-model="draft.api_key" type="password" :disabled="busy" autocomplete="new-password"
-          :placeholder="configuration.api_key_configured ? '已配置，留空保留原密钥' : '输入对应接口密钥'" aria-label="模型接口密钥" />
-      </Field>
-      <Field v-slot="{ controlId }">
-        <FieldLabel :for="controlId">分析模型</FieldLabel>
-        <Input :id="controlId" v-model="draft.model" list="model-options" :disabled="busy"
-          placeholder="选择或输入模型 ID" aria-label="分析模型" />
-        <datalist id="model-options"><option v-for="option in options" :key="option.value" :value="option.value" /></datalist>
-      </Field>
-      <div class="model-configuration-actions">
-        <FieldLabel class="model-enabled"><Switch v-model="draft.enabled" :disabled="busy" aria-label="启用智能分析" /><span>启用智能分析</span></FieldLabel>
-        <Button variant="outline" size="sm" type="button" @click="readModels()" :loading="catalogLoading" :disabled="busy || !draft.base_url">刷新模型列表</Button>
-        <Button size="sm" type="submit" :loading="saving" :disabled="busy">保存配置</Button>
+
+    <div v-if="configuration?.restart_required || error" class="model-cfg__alerts">
+      <FeedbackAlert v-if="configuration?.restart_required" severity="warning">
+        接口地址、密钥或启用状态已变更，需重启 Web 和 Worker 后生效。
+      </FeedbackAlert>
+      <FeedbackAlert v-if="error" severity="error">
+        {{ error }}
+        <Button v-if="!configuration" variant="link" size="sm" :disabled="busy" @click="refetch()">重新读取</Button>
+      </FeedbackAlert>
+    </div>
+
+    <form v-if="configuration" class="model-cfg__form" @submit.prevent="save">
+      <div class="model-cfg__row">
+        <label class="model-cfg__label" for="llm-base-url">接口地址</label>
+        <div class="model-cfg__control">
+          <Input
+            id="llm-base-url"
+            class="model-cfg__mono"
+            :model-value="draft.base_url"
+            :disabled="busy"
+            placeholder="https://maas-api.cmhk.com/v1"
+            aria-label="模型接口地址"
+            @update:model-value="changeBaseUrl(String($event))"
+          />
+        </div>
+      </div>
+
+      <div class="model-cfg__row">
+        <label class="model-cfg__label" for="llm-api-key">接口密钥</label>
+        <div class="model-cfg__control">
+          <ActionInput
+            id="llm-api-key"
+            v-model="draft.api_key"
+            class="model-cfg__mono"
+            type="password"
+            :disabled="busy"
+            autocomplete="new-password"
+            :placeholder="configuration.api_key_configured ? '已配置，留空保留原密钥' : '输入对应接口密钥'"
+            aria-label="模型接口密钥"
+          />
+        </div>
+      </div>
+
+      <div class="model-cfg__row">
+        <label class="model-cfg__label" for="llm-model-id">分析模型</label>
+        <div class="model-cfg__control">
+          <div class="model-cfg__control--inline">
+            <Input
+              id="llm-model-id"
+              v-model="draft.model"
+              class="model-cfg__mono"
+              list="model-options"
+              :disabled="busy"
+              placeholder="选择或输入模型 ID"
+              aria-label="分析模型"
+            />
+            <datalist id="model-options">
+              <option v-for="option in options" :key="option.value" :value="option.value" />
+            </datalist>
+            <Button
+              variant="outline"
+              size="sm"
+              type="button"
+              class="model-cfg__refresh"
+              :loading="catalogLoading"
+              :disabled="busy || !draft.base_url"
+              @click="readModels()"
+            >
+              刷新模型列表
+            </Button>
+          </div>
+          <span v-if="message" class="model-cfg__catalog-ok" role="status">{{ message }}</span>
+        </div>
+      </div>
+
+      <div class="model-cfg__foot">
+        <span class="model-cfg__dirty" :class="{ 'is-show': dirty }">
+          {{ dirty ? '有未保存更改' : '' }}
+        </span>
+        <div class="model-cfg__actions">
+          <Button v-if="dirty" variant="outline" size="sm" type="button" :disabled="busy" @click="resetDraft">
+            还原
+          </Button>
+          <Button
+            size="sm"
+            type="submit"
+            class="model-cfg__save"
+            :loading="saving"
+            :disabled="busy"
+          >
+            保存配置
+          </Button>
+        </div>
       </div>
     </form>
-    <p v-else-if="loading" role="status">正在读取模型配置…</p>
-  </Card>
+
+    <div v-else-if="loading" class="model-cfg__loading" role="status">正在读取模型配置…</div>
+  </section>
 </template>
 
 <style scoped>
-.model-configuration-heading { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:var(--space-2) var(--space-4);  }
-.model-configuration-heading h2 { margin:0; font-size:var(--font-section-title); font-weight:600; }
-.model-configuration-heading > span { color:var(--text-color-2); font-size:var(--font-auxiliary); }
-.model-configuration-heading strong { margin-left:var(--space-2); color:var(--text-color-1); overflow-wrap:anywhere; }
-.model-configuration-form { display:grid; grid-template-columns:minmax(260px,1.3fr) repeat(2,minmax(var(--settings-field-min-width),1fr)); align-items:end; gap:var(--space-3); }
-.model-configuration-form > [data-slot="field"] { min-width:0; }
-.model-configuration-form .model-enabled { margin-right:auto; display:flex; align-items:center; gap:var(--space-2); }
-.model-configuration-form .model-enabled > span { margin:0; }
-.model-configuration-actions { grid-column:1/-1; display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:var(--space-2); }
-@media(max-width:900px) { .model-configuration-form { grid-template-columns:repeat(2,minmax(0,1fr)); }.model-endpoint { grid-column:1/-1; } }
-@media(max-width:560px) { .model-configuration-form { grid-template-columns:minmax(0,1fr); } }
+.model-cfg {
+  background: var(--card);
+  border: 1px solid var(--surface-edge, var(--border));
+  border-radius: 12px;
+  box-shadow: var(--surface-shadow, 0 1px 2px rgb(0 0 0 / 0.04));
+  overflow: hidden;
+}
+
+.model-cfg__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border);
+}
+
+.model-cfg__title-col {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.model-cfg__title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.model-cfg__title-row h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--foreground);
+}
+
+.model-cfg__badge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 560;
+  background: light-dark(rgb(16 185 129 / 0.11), rgb(52 211 153 / 0.14));
+  color: light-dark(#047857, #6ee7b7);
+}
+
+.model-cfg__badge.is-off {
+  background: var(--muted);
+  color: var(--muted-foreground);
+}
+
+.model-cfg__sub {
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.model-cfg__sub code {
+  font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+  font-size: 11.5px;
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+
+.model-cfg__switch-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 12.5px;
+  font-weight: 550;
+  color: var(--foreground);
+  cursor: pointer;
+  user-select: none;
+}
+
+/* 高对比开关：浅/深色下 ON/OFF 与轨道轮廓均清晰可辨 */
+.model-cfg__switch-wrap :deep([data-slot="switch"]) {
+  box-sizing: border-box;
+  width: 38px;
+  height: 22px;
+  padding: 2px;
+  border: 0;
+  border-radius: 999px;
+  background: light-dark(#d4d4d8, #3f3f46);
+  box-shadow: none;
+  justify-content: flex-start;
+}
+
+.model-cfg__switch-wrap :deep([data-slot="switch"][data-state="checked"]) {
+  background: light-dark(#18181b, #2dd4bf);
+}
+
+.model-cfg__switch-wrap :deep([data-slot="switch-thumb"]) {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: light-dark(#ffffff, #d4d4d8);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.22);
+  /* Tailwind v4 uses individual `translate` property; clear it so it doesn't stack with `transform`. */
+  translate: none;
+  transform: translateX(0);
+}
+
+.model-cfg__switch-wrap :deep([data-slot="switch"][data-state="checked"] [data-slot="switch-thumb"]) {
+  background: light-dark(#ffffff, #0f172a);
+  transform: translateX(16px);
+}
+
+.model-cfg__catalog-ok {
+  display: inline-block;
+  margin-top: 6px;
+  font-size: 11.5px;
+  color: light-dark(#047857, #6ee7b7);
+}
+
+.model-cfg__alerts {
+  display: grid;
+  gap: 8px;
+  padding: 12px 20px 0;
+}
+
+.model-cfg__row {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+  padding: 15px 20px;
+}
+
+.model-cfg__row + .model-cfg__row {
+  border-top: 1px solid var(--border);
+}
+
+.model-cfg__label {
+  font-size: 13px;
+  font-weight: 560;
+  color: var(--foreground);
+}
+
+.model-cfg__control {
+  max-width: 520px;
+  min-width: 0;
+}
+
+.model-cfg__control--inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.model-cfg__mono {
+  font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+  font-size: 12.5px;
+}
+
+.model-cfg__refresh {
+  flex-shrink: 0;
+  height: 34px;
+}
+
+.model-cfg__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--border);
+  background: var(--muted);
+  background: color-mix(in srgb, var(--muted) 45%, transparent);
+}
+
+.model-cfg__dirty {
+  font-size: 12px;
+  color: transparent;
+}
+
+.model-cfg__dirty.is-show {
+  color: light-dark(#b45309, #fbbf24);
+  font-weight: 550;
+}
+
+.model-cfg__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.model-cfg__save {
+  background: var(--foreground);
+  border-color: var(--foreground);
+  color: var(--background);
+}
+
+.model-cfg__save:hover:not(:disabled) {
+  background: var(--foreground);
+  opacity: 0.88;
+}
+
+.model-cfg__loading {
+  padding: 28px 20px;
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+
+@media (max-width: 720px) {
+  .model-cfg__row {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .model-cfg__control--inline {
+    flex-wrap: wrap;
+  }
+}
 </style>
