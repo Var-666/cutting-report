@@ -1,25 +1,24 @@
 <script setup lang="ts">
+import { computed, nextTick, ref, watch } from 'vue'
+import { ChevronLeft, ChevronRight, RefreshCw, Sparkles } from '@lucide/vue'
+import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
 import { Empty } from '@/components/ui/empty'
 import { Spinner } from '@/components/ui/spinner'
-import ManagementPageHero from '@/components/common/ManagementPageHero.vue'
-import { ArrowDown, RefreshCw, Siren } from '@lucide/vue'
-import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import StatusBadge from '@/components/common/StatusBadge.vue'
-import ConfirmDelete from '@/components/common/ConfirmDelete.vue'
+import AlarmDurationRuler from '@/components/alarms/AlarmDurationRuler.vue'
+import AppIcon from '@/components/common/AppIcon.vue'
 import AppReportTable from '@/components/common/AppReportTable.vue'
-import type { AlarmIncident, AlarmReport } from '../types/alarms'
-import { computed, nextTick, ref, watch } from 'vue'
-import { useAlarmCenter } from '../composables/useAlarmCenter'
+import ConfirmDelete from '@/components/common/ConfirmDelete.vue'
 import { alarmPageSize } from '../api/alarms'
 import type { AlarmCenterIncident, AlarmCenterReport } from '../api/generated/types.gen'
-import AppIcon from '@/components/common/AppIcon.vue'
+import { useAlarmCenter } from '../composables/useAlarmCenter'
+import type { AlarmIncident, AlarmReport } from '../types/alarms'
 import { alarmConfidencePercent } from '../utils/alarmAnalysis.ts'
 import { formatChineseDateTime } from '../utils/dateDisplay.ts'
 import { formatDeviceDisplay } from '../utils/deviceDisplay.ts'
 
-const reportSection = ref<HTMLElement | null>(null)
+const reportTabButton = ref<HTMLButtonElement | null>(null)
 const {
   reportEnabled, reportConfigBusy, reportConfigError, toggleReportGeneration,
   shown, loading, error, loadData, monitors, incidents, reportItems, currentTime,
@@ -27,26 +26,78 @@ const {
   incidentPage, reportPage, incidentSummary, reportSummary, changeIncidentPage, changeReportPage,
   deletingReport, deleteError, deleteReport,
 } = useAlarmCenter()
+
+const activeView = ref<'triage' | 'reports'>('triage')
+const selectedId = ref('')
+const expandedAnalysis = ref(false)
+
 const failedMachines = computed(() => monitors.value.filter(m => !m.status).map(m => formatDeviceDisplay(m.name)))
+const disabledMachines = computed(() => monitors.value.filter(m => m.status && !m.status.enabled).map(m => formatDeviceDisplay(m.name)))
+const hasMonitorBlindSpot = computed(() => failedMachines.value.length > 0 || disabledMachines.value.length > 0)
+const blindSpotText = computed(() => {
+  const parts: string[] = []
+  if (failedMachines.value.length) parts.push(`${failedMachines.value.join('、')} 读取失败`)
+  if (disabledMachines.value.length) parts.push(`${disabledMachines.value.join('、')} 监控未启用`)
+  return `${parts.join('，')}，当前告警不含上述设备`
+})
+
 const openCount = computed(() => incidentSummary.value.open_count)
-const completedCount = computed(() => reportSummary.value.completed_count)
+const severityRank: Record<string, number> = { critical: 0, high: 1, warning: 2 }
 const severityLabels: Record<string, string> = { warning: '提示', high: '一般', critical: '严重' }
 const reportStatusLabels: Record<string, string> = { generating: '生成中', completed: '已生成', failed: '生成失败' }
-const severityTabs = computed(() => [
+
+const severityOptions = computed(() => [
   { value: 'all', label: '全部', count: incidentSummary.value.all_total },
   { value: 'critical', label: '严重', count: incidentSummary.value.severity_counts.critical || 0 },
   { value: 'high', label: '一般', count: incidentSummary.value.severity_counts.high || 0 },
   { value: 'warning', label: '提示', count: incidentSummary.value.severity_counts.warning || 0 },
 ])
 
-const filteredIncidents = computed(() => incidents.value.map((item) => ({
+const mappedIncidents = computed(() => incidents.value.map(item => ({
   ...item,
   reportDisplay: incidentReportDisplay(item),
 })))
-const latestAiReport = computed(() => shown.value?.latest_model_report)
-const latestAiAnalysis = computed(() => latestAiReport.value?.analysis || null)
-const expandedAnalysis = ref(false)
+const openIncidents = computed(() => mappedIncidents.value
+  .filter(item => item.status === 'open')
+  .sort((a, b) => (severityRank[a.severity] ?? 9) - (severityRank[b.severity] ?? 9)))
+const closedIncidents = computed(() => mappedIncidents.value.filter(item => item.status !== 'open'))
+
+// Auto-select the highest-priority open incident so managers see causes at 0 clicks.
+watch(mappedIncidents, list => {
+  if (!list.length) {
+    selectedId.value = ''
+    return
+  }
+  if (list.some(item => item.incident_id === selectedId.value)) return
+  const firstOpen = list
+    .filter(item => item.status === 'open')
+    .sort((a, b) => (severityRank[a.severity] ?? 9) - (severityRank[b.severity] ?? 9))
+    .at(0)
+  selectedId.value = firstOpen ? firstOpen.incident_id : (list.at(0)?.incident_id ?? '')
+}, { immediate: true })
+
+const selectedIncident = computed(() => mappedIncidents.value.find(item => item.incident_id === selectedId.value) ?? null)
+
+const latestAiReport = computed(() => shown.value?.latest_model_report ?? null)
+const latestAiAnalysis = computed(() => latestAiReport.value?.analysis ?? null)
 watch(() => latestAiReport.value?.report_id, () => { expandedAnalysis.value = false })
+
+const aiMatchesSelected = computed(() => {
+  if (!latestAiReport.value || !selectedIncident.value) return false
+  return latestAiReport.value.incident_ids.includes(selectedIncident.value.incident_id)
+})
+const aiLinkedVisibleId = computed(() => {
+  if (!latestAiReport.value) return ''
+  const match = mappedIncidents.value.find(item => latestAiReport.value?.incident_ids.includes(item.incident_id))
+  return match?.incident_id ?? ''
+})
+
+function severityTone(severity: string) {
+  if (severity === 'critical') return { dot: 'var(--home-err)', text: 'var(--home-err-text)' }
+  if (severity === 'high') return { dot: 'var(--home-weld)', text: 'var(--home-weld-text)' }
+  return { dot: 'var(--home-prof)', text: 'var(--home-prof-text)' }
+}
+
 function formatBytes(value: number | null | undefined) {
   if (!value) return '--'
   return value >= 1024 * 1024 ? `${(value / 1024 / 1024).toFixed(1)} MB` : `${Math.ceil(value / 1024)} KB`
@@ -62,6 +113,20 @@ function durationLabel(item: AlarmCenterIncident) {
   const hours = Math.floor(minutes / 60)
   const remain = minutes % 60
   return hours < 24 ? `${hours} 小时 ${remain} 分钟` : `${Math.floor(hours / 24)} 天 ${hours % 24} 小时`
+}
+
+function shortTime(value: string | null | undefined) {
+  if (!value) return '--'
+  const full = formatChineseDateTime(value).replace('年', '-').replace('月', '-').replace('日', '')
+  const match = full.match(/(\d{2}-\d{2}\s+\d{2}:\d{2})/)
+  return match ? match[1] : full
+}
+
+function shortClock(value: string | null | undefined) {
+  if (!value) return '--'
+  const full = formatChineseDateTime(value)
+  const match = full.match(/(\d{2}:\d{2})/)
+  return match ? match[1] : full
 }
 
 function possibleCause(item: AlarmIncident) {
@@ -80,12 +145,12 @@ function incidentReportDisplay(item: AlarmIncident) {
   if (!item.report_status) return { label: '报告不存在', title: '关联的报告记录不存在', state: 'unavailable' }
   if (item.report_status === 'completed') {
     return item.report_view_url
-      ? { label: '查看', url: item.report_view_url, title: '查看已生成的告警报告', state: 'completed' }
+      ? { label: '查看报告', url: item.report_view_url, title: '查看已生成的告警报告', state: 'completed' }
       : { label: '报告不可用', title: '报告记录已完成，但尚无可用的查看文件', state: 'unavailable' }
   }
   return {
     label: reportStatusLabels[item.report_status] || '状态未知',
-    title: item.report_error_message || (item.report_status === 'generating' ? '报告正在生成，完成后可查看' : '请查看下方实体告警报告记录'),
+    title: item.report_error_message || (item.report_status === 'generating' ? '报告正在生成，完成后可查看' : '请在报告档案中查看'),
     state: item.report_status,
   }
 }
@@ -99,288 +164,662 @@ function priorityLabel(value: unknown) {
   return Number.isFinite(number) ? `优先级 ${number}` : '建议措施'
 }
 
+function selectFromRuler(id: string) {
+  selectedId.value = id
+  activeView.value = 'triage'
+}
 
-function incidentTime(value: string | null | undefined) {
-  return formatChineseDateTime(value).replace('年', '-').replace('月', '-').replace('日', '')
+function jumpToOpenFilter() {
+  activeView.value = 'triage'
+  if (!onlyOpen.value) toggleOpenFilter()
 }
 
 async function removeReport(item: AlarmCenterReport) {
   if (!await deleteReport(item)) return false
   await nextTick()
-  reportSection.value?.querySelector<HTMLElement>('button:not([disabled]), [role="switch"][tabindex="0"]')?.focus()
+  reportTabButton.value?.focus()
   return true
 }
 
-const incidentTableColumns = [
-  { key: 'c0', title: "告警级别", width: 88, align: 'center', fixed: 'left' },
-  { key: 'c1', title: "设备名称", width: 120, align: 'left' },
-  { key: 'c2', title: "异常类型", minWidth: 160, align: 'left' },
-  { key: 'c3', title: "告警时间", width: 184, align: 'left' },
-  { key: 'c4', title: "发现时间", width: 184, align: 'left' },
-  { key: 'c5', title: "持续时长", width: 96, align: 'right' },
-  { key: 'c6', title: "当前状态", width: 88, align: 'center' },
-  { key: 'c7', title: "可能原因", minWidth: 200, align: 'left' },
-  { key: 'c8', title: "处理状态", width: 96, align: 'center' },
-  { key: 'c9', title: "操作", width: 104, align: 'center', fixed: 'right' }
-] as const
+const hasActiveFilter = computed(() => onlyOpen.value || activeSeverity.value !== 'all')
 
 const reportTableColumns = [
-  { key: 'c0', title: "报告名称", minWidth: 240, align: 'left', fixed: 'left' },
-  { key: 'c6', title: "设备名称", width: 120, align: 'left' },
-  { key: 'c1', title: "关联事件", width: 180, align: 'left' },
-  { key: 'c2', title: "生成时间", width: 184, align: 'left' },
-  { key: 'c3', title: "文件大小", width: 104, align: 'right' },
-  { key: 'c4', title: "状态", width: 104, align: 'center' },
-  { key: 'c5', title: "操作", width: 180, align: 'center', fixed: 'right' }
+  { key: 'c0', title: '报告名称', minWidth: 240, align: 'left', fixed: 'left' },
+  { key: 'c6', title: '设备名称', width: 120, align: 'left' },
+  { key: 'c1', title: '关联事件', width: 140, align: 'left' },
+  { key: 'c2', title: '生成时间', width: 184, align: 'left' },
+  { key: 'c3', title: '文件大小', width: 100, align: 'right' },
+  { key: 'c4', title: '状态', width: 104, align: 'left' },
+  { key: 'c5', title: '操作', width: 164, align: 'right', fixed: 'right' },
 ] as const
 </script>
 
 <template>
-  <div class="alarm-page">
-    <ManagementPageHero title="智能告警中心" :icon="Siren">
-      <template #actions>
-        <Button variant="outline" size="sm" @click="reportSection?.focus()"><ArrowDown />查看实体告警报告</Button>
-        <Button size="sm" :loading="loading" @click="loadData()">
-          <RefreshCw v-if="!loading" />{{ loading ? '刷新中' : '刷新数据' }}
-        </Button>
-      </template>
-    </ManagementPageHero>
-    <section aria-label="设备监控状态">
-      <div v-if="!monitors.length && !error" role="status">正在读取监控状态</div>
-      <div v-else-if="monitors.length" class="alarm-monitors">
-        <article v-for="{ device_id, name, status } in monitors" :key="device_id" class="monitor-card panel">
-          <header class="flex items-center gap-2">
-            <AppIcon name="laser-cutter" :size="17" class="text-primary" />
-            <h2 class="min-w-0 flex-1 font-semibold">{{ formatDeviceDisplay(name) }}</h2>
-            <StatusBadge role="status" :severity="!status ? 'error' : !status.enabled ? 'default' : status.worker_running ? 'success' : 'warning'">
-              {{ !status ? '状态未知' : status.enabled ? (status.worker_running ? '运行中' : '等待启动') : '未启用' }}
-            </StatusBadge>
-          </header>
-          <dl v-if="status">
-            <div><dt>统计起点</dt><dd>{{ formatChineseDateTime(status.monitor_start_at) }}</dd></div>
-            <div><dt>最近检测</dt><dd>{{ formatChineseDateTime(status.last_success_at) }}</dd></div>
-            <div><dt title="ALARM_INFO_ID">同步游标</dt><dd>{{ status.last_alarm_id }}</dd></div>
-          </dl>
-          <p v-else>监控数据读取失败</p>
-        </article>
+  <div class="alarm-page grid min-w-0 gap-6">
+    <!-- 1. Open-Canvas Header + Inline Real Machine Status Dots (zero outer box) -->
+    <header class="flex flex-wrap items-center justify-between gap-3">
+      <div class="flex flex-wrap items-center gap-x-4 gap-y-2 min-w-0">
+        <h1 class="text-2xl font-semibold tracking-tight text-foreground">智能告警中心</h1>
+        <span v-if="monitors.length" class="hidden h-4 w-px bg-border sm:inline-block" aria-hidden="true" />
+        <div v-if="monitors.length" class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs" aria-label="设备监控状态">
+          <span
+            v-for="{ device_id, name, status } in monitors"
+            :key="device_id"
+            class="inline-flex items-center gap-1.5"
+            :title="status ? `统计起点 ${formatChineseDateTime(status.monitor_start_at)} · 游标 #${status.last_alarm_id}` : '监控数据读取失败'"
+          >
+            <i
+              class="size-1.5 shrink-0 rounded-full"
+              :style="{
+                background: !status ? 'var(--home-err)' : !status.enabled ? 'var(--home-prof)' : status.worker_running ? 'var(--home-ok)' : 'var(--home-weld)',
+              }"
+              aria-hidden="true"
+            />
+            <span :class="!status?.enabled ? 'text-muted-foreground' : 'text-foreground/85'">
+              {{ formatDeviceDisplay(name).replace('切割机', '') }}
+            </span>
+            <span v-if="!status" style="color: var(--home-err-text)">异常</span>
+            <span v-else-if="!status.enabled" class="text-muted-foreground">未启用</span>
+            <span v-else class="font-mono text-muted-foreground tabular-nums">{{ shortClock(status.last_success_at) }}</span>
+          </span>
+        </div>
       </div>
-    </section>
 
-    <div v-if="error" class="global-error" role="alert"><strong>告警数据读取失败</strong><span>{{ error }}{{ monitors.length ? '；当前显示上次成功读取的数据。' : '；当前告警状态未知。' }}</span><Button variant="outline" @click="loadData()">重试</Button></div>
-    <div v-else-if="failedMachines.length" class="alarm-notice" role="alert">{{ failedMachines.join('、') }} 读取失败，以下统计和列表仅包含读取成功的设备。<Button variant="outline" @click="loadData()">重试</Button></div>
-    <div v-if="monitors.some(m => m.status && !m.status.enabled)" class="alarm-notice">
-      <AppIcon name="alert" size="16" />{{ monitors.every(m => m.status && !m.status.enabled) ? '全部设备' : '部分设备' }}监控未启用，请检查部署配置。
+      <Button size="sm" variant="outline" :loading="loading" @click="loadData()">
+        <RefreshCw v-if="!loading" class="size-3.5" />{{ loading ? '刷新中' : '刷新数据' }}
+      </Button>
+    </header>
+
+    <!-- Honest blind-spot / error banners (never hide missing coverage) -->
+    <div
+      v-if="error"
+      class="flex flex-wrap items-center justify-between gap-2 rounded-xl px-4 py-2.5 text-xs"
+      style="background: var(--home-err-soft); color: var(--home-err-text)"
+      role="alert"
+    >
+      <span><strong>告警数据读取失败</strong> · {{ error }}{{ monitors.length ? '（当前显示上次成功读取的数据）' : '（当前状态未知）' }}</span>
+      <Button size="xs" variant="outline" class="bg-card" @click="loadData()">重试</Button>
+    </div>
+    <div
+      v-else-if="failedMachines.length"
+      class="flex flex-wrap items-center justify-between gap-2 rounded-xl px-4 py-2.5 text-xs"
+      style="background: var(--home-err-soft); color: var(--home-err-text)"
+      role="alert"
+    >
+      <span>{{ failedMachines.join('、') }} 监控读取失败，以下统计仅包含读取成功的设备。</span>
+      <Button size="xs" variant="outline" class="bg-card" @click="loadData()">重试</Button>
+    </div>
+    <div
+      v-if="disabledMachines.length"
+      class="flex items-center gap-2 rounded-xl px-4 py-2 text-xs"
+      style="background: var(--home-weld-soft); color: var(--home-weld-text)"
+    >
+      <AppIcon name="alert" :size="14" tone="current" />
+      <span>{{ blindSpotText }}</span>
     </div>
 
-    <section v-if="monitors.length" class="report-kpi-grid alarm-kpis" aria-label="告警监控概况">
-      <article class="report-kpi-card">
-        <span class="report-kpi-card__icon"><AppIcon name="factory" size="18" /></span>
-        <div><span class="report-kpi-card__label">监控设备</span><p><strong>{{ monitors.length - failedMachines.length }}</strong> <small>台</small></p></div>
-      </article>
-      <article class="report-kpi-card" :class="{ 'kpi-red': openCount > 0 }">
-        <span class="report-kpi-card__icon"><AppIcon name="alert" size="18" /></span>
-        <div><span class="report-kpi-card__label">未解除告警</span><p><strong>{{ openCount }}</strong> <small>项</small></p></div>
-      </article>
-      <article class="report-kpi-card">
-        <span class="report-kpi-card__icon" style="--kpi-color:rgb(var(--duration-color))"><AppIcon name="database" size="18" /></span>
-        <div><span class="report-kpi-card__label">告警总数</span><p><strong>{{ incidentSummary.all_total }}</strong> <small>项</small></p></div>
-      </article>
-      <article class="report-kpi-card kpi-complete">
-        <span class="report-kpi-card__icon"><AppIcon name="file" size="18" /></span>
-        <div><span class="report-kpi-card__label">已生成报告</span><p><strong>{{ completedCount }}</strong> <small>份</small></p></div>
-      </article>
-    </section>
+    <!-- 2. Signature Instrument: Live Elapsed-Duration Ruler (single flat card, zero nesting) -->
+    <AlarmDurationRuler
+      :incidents="incidents"
+      :open-count="openCount"
+      :all-total="incidentSummary.all_total"
+      :report-count="reportSummary.completed_count"
+      :has-monitor-blind-spot="hasMonitorBlindSpot"
+      :blind-spot-text="blindSpotText"
+      :current-time="currentTime"
+      :selected-id="selectedId"
+      :loading="loading"
+      :error="error"
+      :duration-label="durationLabel"
+      @select="selectFromRuler"
+      @filter-open="jumpToOpenFilter"
+      @retry="loadData()"
+    />
 
-    <div class="alarm-content-grid">
-      <section class="panel alarm-list">
-        <div class="alarm-section-head">
-          <div class="alarm-section-title"><span class="section-icon danger"><AppIcon name="alarm" size="18" /></span><h2>告警事件</h2></div>
-          <Tabs class="alarm-tabs" :model-value="activeSeverity" @update:model-value="selectSeverity($event as string)" :inert="loading"><TabsList aria-label="按告警级别筛选">
-            <TabsTrigger v-for="tab in severityTabs" :key="tab.value" :value="tab.value">{{ tab.label }}（{{ tab.count }}）</TabsTrigger>
-          </TabsList></Tabs>
-          <Button variant="outline" size="sm" class="alarm-status-filter" type="button" :aria-pressed="onlyOpen" :disabled="loading" @click="toggleOpenFilter"><AppIcon name="alert" size="14" />当前异常（{{ openCount }}）</Button>
-          <Button size="sm" variant="ghost" class="text-primary disabled:text-muted-foreground"
-            :disabled="loading || (!onlyOpen && activeSeverity === 'all')" @click="resetFilters">清除筛选</Button>
+    <!-- 3. Clean Underline View Switch + Quiet Filters -->
+    <section class="grid min-w-0 gap-4">
+      <div class="flex flex-wrap items-center justify-between gap-3 border-b" style="border-color: var(--surface-edge)">
+        <div class="flex items-center gap-6 text-[13px]" role="tablist" aria-label="告警中心视图">
+          <button
+            type="button"
+            role="tab"
+            data-slot="view-tab"
+            :aria-selected="activeView === 'triage'"
+            class="view-tab inline-flex cursor-pointer items-center gap-1.5 border-0 bg-transparent pb-2.5 outline-none"
+            @click="activeView = 'triage'"
+          >
+            <span>事件排查</span>
+            <span class="rounded px-1.5 py-0.5 text-xs font-medium tabular-nums text-muted-foreground" style="background: var(--tab-chip-bg)">
+              {{ incidentSummary.all_total }}
+            </span>
+          </button>
+          <button
+            ref="reportTabButton"
+            type="button"
+            role="tab"
+            data-slot="view-tab"
+            :aria-selected="activeView === 'reports'"
+            class="view-tab inline-flex cursor-pointer items-center gap-1.5 border-0 bg-transparent pb-2.5 outline-none"
+            @click="activeView = 'reports'"
+          >
+            <span>报告档案</span>
+            <span class="rounded px-1.5 py-0.5 text-xs font-medium tabular-nums text-muted-foreground" style="background: var(--tab-chip-bg)">
+              {{ reportSummary.total }}
+            </span>
+          </button>
         </div>
-        <div v-if="loading && !incidents.length" class="alarm-empty-state" role="status">
-          <Spinner aria-hidden="true" /><strong>正在读取告警事件</strong>
-        </div>
-        <div v-else-if="error && !incidents.length" class="alarm-empty-state" role="status"><strong>告警事件读取失败</strong><span>当前告警状态未知，请重试读取。</span></div>
-        <Empty v-else-if="!filteredIncidents.length" class="gap-0 p-0 md:p-0 alarm-empty-state" role="status">
-          <span class="empty-icon"><AppIcon name="check" size="24" /></span><strong>当前筛选下暂无告警</strong><span>{{ onlyOpen || activeSeverity !== 'all' ? '可清除筛选查看全部告警。' : '监控服务状态见页头。' }}</span>
-        </Empty>
-        <div v-else class="alarm-table-wrap">
-          <AppReportTable :columns="incidentTableColumns" :items="filteredIncidents" :total="incidentSummary.total" :page="incidentPage" :page-size="alarmPageSize" :max-height="null" @page="changeIncidentPage" :row-key="item => item.incident_id" aria-label="切割机告警事件" :loading="loading">
-        <template #c0="{ row: item }"><StatusBadge class="severity-badge" :class="item.severity" :severity="item.severity === 'critical' ? 'error' : item.severity === 'high' ? 'warning' : 'default'">{{ severityLabels[item.severity] || item.severity }}</StatusBadge></template>
-        <template #c1="{ row: item }">{{ formatDeviceDisplay(item.machine_no) || '--' }}</template>
-        <template #c2="{ row: item }"><strong class="alarm-name">{{ item.alarm_desc || '--' }}</strong> <small class="system-code ml-1 text-muted-foreground">{{ item.alarm_code || item.alarm_type || '--' }}</small></template>
-        <template #c3="{ row: item }">{{ incidentTime(item.first_start_time) }}</template>
-        <template #c4="{ row: item }">{{ incidentTime(item.first_seen_at) }}</template>
-        <template #c5="{ row: item }">{{ durationLabel(item) }}</template>
-        <template #c6="{ row: item }"><StatusBadge class="live-state" :class="item.status" :severity="item.status === 'open' ? 'error' : 'success'">{{ item.status === 'open' ? '异常' : '正常' }}</StatusBadge></template>
-        <template #c7="{ row: item }"><div class="cause-cell">{{ possibleCause(item) }}</div></template>
-        <template #c8="{ row: item }"><StatusBadge class="incident-state" :class="item.status" :severity="item.status === 'open' ? 'warning' : 'default'">{{ item.status === 'open' ? '待处理' : '已处理' }}</StatusBadge></template>
-        <template #c9="{ row: item }"><div class="report-actions"><a v-if="item.reportDisplay.url" :href="item.reportDisplay.url" :title="item.reportDisplay.title" target="_blank" rel="noopener">{{ item.reportDisplay.label }}</a><span v-else class="report-status" :class="item.reportDisplay.state" :title="item.reportDisplay.title">{{ item.reportDisplay.label }}</span></div></template>
-      </AppReportTable>
-        </div>
 
-      </section>
-
-      <aside class="alarm-insights alarm-ai-panel" aria-labelledby="alarm-insights-title">
-        <header>
-          <div class="alarm-section-title"><span class="section-icon"><AppIcon name="sparkles" size="18" /></span><h2 id="alarm-insights-title">AI 告警分析</h2></div>
-          <span v-if="latestAiReport">{{ formatDeviceDisplay(latestAiReport.machine_no) }} · {{ formatChineseDateTime(latestAiReport.completed_at || latestAiReport.created_at) }}</span>
-        </header>
-        <div v-if="loading && !latestAiReport" class="alarm-ai-empty" role="status"><Spinner aria-hidden="true" /><strong>正在读取模型分析</strong></div>
-        <div v-else-if="error && !latestAiReport" class="alarm-ai-empty" role="status"><strong>模型分析读取失败</strong><span>请重试读取。</span></div>
-        <template v-else-if="latestAiAnalysis">
-          <div class="alarm-ai-summary">
-            <div><span class="alarm-ai-risk" :class="latestAiAnalysis.overall_risk">{{ severityLabels[latestAiAnalysis.overall_risk] || latestAiAnalysis.overall_risk }}</span><strong>最新分析结论</strong></div>
-            <p>{{ alarmText(latestAiAnalysis.summary) }}</p>
-            <a v-if="latestAiReport?.view_url" :href="latestAiReport.view_url" target="_blank" rel="noopener">查看完整报告</a>
-          </div>
-          <div v-if="latestAiAnalysis.findings.length || latestAiAnalysis.actions.length" class="alarm-ai-columns">
-            <section v-if="latestAiAnalysis.findings.length" class="alarm-ai-section" aria-labelledby="alarm-ai-findings-title">
-              <h3 id="alarm-ai-findings-title">关键发现</h3>
-              <article v-for="(finding, index) in latestAiAnalysis.findings.slice(0, expandedAnalysis ? undefined : 3)" :key="`${finding.title}-${index}`" class="alarm-ai-finding" :class="finding.severity">
-                <header><strong>{{ alarmText(finding.title) }}</strong><span v-if="alarmConfidencePercent(finding.confidence) !== null">置信度 {{ alarmConfidencePercent(finding.confidence) }}%</span></header>
-                <p>{{ alarmText(finding.analysis) }}</p>
-                <p v-if="finding.possible_causes?.length" class="alarm-ai-causes"><strong>可能原因</strong>{{ alarmText(finding.possible_causes.join('；')) }}</p>
-              </article>
-            </section>
-
-            <section v-if="latestAiAnalysis.actions.length" class="alarm-ai-section alarm-ai-actions" aria-labelledby="alarm-ai-actions-title">
-              <h3 id="alarm-ai-actions-title">建议跟进</h3>
-              <ol><li v-for="(action, index) in latestAiAnalysis.actions.slice(0, expandedAnalysis ? undefined : 2)" :key="`${action.priority}-${index}`"><span>{{ priorityLabel(action.priority) }}</span><p>{{ alarmText(action.action) }}</p></li></ol>
-            </section>
+        <div v-if="activeView === 'triage'" class="flex flex-wrap items-center gap-2 pb-2">
+          <div class="severity-track inline-flex flex-wrap items-center gap-0.5 rounded-lg p-0.5" role="group" aria-label="按告警级别筛选">
+            <button
+              v-for="opt in severityOptions"
+              :key="opt.value"
+              type="button"
+              data-slot="severity-pill"
+              class="severity-pill h-7 cursor-pointer rounded-md border-0 bg-transparent px-2.5 text-xs outline-none transition-colors"
+              :aria-pressed="activeSeverity === opt.value"
+              :disabled="loading"
+              @click="selectSeverity(opt.value)"
+            >
+              {{ opt.label }}<span v-if="opt.count > 0 && opt.value !== 'all'" class="ml-1 tabular-nums opacity-65">{{ opt.count }}</span>
+            </button>
           </div>
 
-          <Button variant="link" v-if="latestAiAnalysis.findings.length > 3 || latestAiAnalysis.actions.length > 2"
-            :aria-expanded="expandedAnalysis" @click="expandedAnalysis = !expandedAnalysis">
-            {{ expandedAnalysis ? '收起' : '展开全部' }}（{{ latestAiAnalysis.findings.length }} 项发现，{{ latestAiAnalysis.actions.length }} 项建议）
+          <Button
+            size="sm"
+            variant="outline"
+            class="alarm-status-filter h-8 gap-1.5 rounded-lg px-2.5 text-xs"
+            type="button"
+            :aria-pressed="onlyOpen"
+            :disabled="loading"
+            @click="toggleOpenFilter"
+          >
+            <i class="size-1.5 rounded-full" style="background: var(--home-err)" aria-hidden="true" />
+            当前异常（{{ openCount }}）
           </Button>
-          <section v-if="latestAiAnalysis.limitations.length" class="alarm-ai-limitations" aria-labelledby="alarm-ai-limitations-title">
-            <h3 id="alarm-ai-limitations-title">分析边界</h3>
-            <ul><li v-for="item in latestAiAnalysis.limitations" :key="item">{{ alarmText(item) }}</li></ul>
-          </section>
-          <p class="alarm-ai-disclaimer">模型结论仅用于辅助排查，安全处置以现场规程和授权人员判断为准。</p>
-        </template>
-        <Empty v-else class="gap-0 p-0 md:p-0 alarm-ai-empty" role="status"><span class="empty-icon"><AppIcon name="sparkles" size="22" /></span><strong>暂无可展示的模型分析</strong><span>{{ shown?.generating ? '新的告警报告正在生成，完成后会在这里展示。' : reportEnabled === false ? '自动生成已暂停，暂无新的模型分析。' : '发现新告警并成功生成智能报告后，会在这里展示关键发现和建议。' }}</span></Empty>
-      </aside>
-    </div>
 
-    <section ref="reportSection" tabindex="-1" aria-label="实体告警报告" class="panel alarm-list">
-      <div class="alarm-section-head report-head">
-        <div class="alarm-section-title"><span class="section-icon"><AppIcon name="file" size="18" /></span><h2>实体告警报告</h2>
-          <span class="report-count">共 {{ reportSummary.total }} 份</span>
-        </div>
-        <div class="report-toggle">
-          <span v-if="reportConfigError" role="alert">{{ reportConfigError }}</span>
-          <span v-else-if="reportEnabled === false" role="status">告警仍在采集，开启后将补生成待处理报告</span>
-          <span>所有切割机自动生成</span>
-          <Switch aria-label="自动生成所有切割机的实体告警报告" :model-value="reportEnabled === true"
-            :disabled="reportConfigBusy || reportEnabled === null" :aria-busy="reportConfigBusy"
-            @update:model-value="toggleReportGeneration" />
+          <Button
+            v-if="hasActiveFilter"
+            size="xs"
+            variant="ghost"
+            :disabled="loading"
+            @click="resetFilters"
+          >
+            清除
+          </Button>
         </div>
       </div>
-      <div v-if="deleteError" class="global-error" role="alert">删除报告失败，{{ deleteError }}</div>
-      <div v-if="loading && !reportItems.length" class="alarm-empty-state" role="status">
-        <Spinner aria-hidden="true" /><strong>正在读取实体告警报告</strong>
-      </div>
-      <div v-else-if="error && !reportItems.length" class="alarm-empty-state" role="status"><strong>告警报告读取失败</strong><span>请重试读取。</span></div>
-      <Empty v-else-if="!reportItems.length" class="gap-0 p-0 md:p-0 alarm-empty-state" role="status">
-        <span class="empty-icon"><AppIcon name="file" size="24" /></span><strong>暂无实体告警报告</strong><span v-if="reportEnabled">发现新的告警问题后，系统将在这里生成对应的 PDF 报告。</span>
-      </Empty>
-      <div v-else class="alarm-table-wrap report-table-wrap">
-        <AppReportTable :columns="reportTableColumns" :items="reportItems" :total="reportSummary.total" :page="reportPage" :page-size="alarmPageSize" @page="changeReportPage" :row-key="item => item.report_id" aria-label="实体告警报告" :loading="loading">
-        <template #c6="{ row }">{{ formatDeviceDisplay(row.machine_no) }}</template>
-        <template #c0="{ row: item }"><span class="report-name"><AppIcon name="file" size="16" tone="red" />{{ reportName(item) }}</span></template>
-        <template #c1="{ row: item }">{{ item.incident_ids.length }} 项 · {{ formatDeviceDisplay(item.machine_no) || '--' }}</template>
-        <template #c2="{ row: item }">{{ formatChineseDateTime(item.created_at) }}</template>
-        <template #c3="{ row: item }">{{ formatBytes(item.file_size) }}</template>
-        <template #c4="{ row: item }">
-          <span class="report-status" :class="item.status">{{ reportStatusLabels[item.status] || item.status }}</span>
-          <span v-if="item.status === 'failed' && item.error_message" class="report-failure-reason"> · {{ item.error_message }}</span>
-        </template>
-        <template #c5="{ row: item }">
-          <div v-if="item.status === 'completed'" class="report-actions">
-            <a v-if="item.download_url" :href="item.download_url">下载</a>
-            <a v-if="item.view_url" :href="item.view_url" target="_blank" rel="noopener">预览</a>
-            <ConfirmDelete action="删除报告"
 
-              @confirm="() => removeReport(item)" :disabled="loading || deletingReport">
-              <template #trigger>
-                <Button variant="link" class="text-destructive" :disabled="loading" :aria-label="`删除报告 ${reportName(item)}`">删除</Button>
-              </template>
-              确认删除“{{ reportName(item) }}”？报告文件和分析将被删除，告警事件会保留。
-            </ConfirmDelete>
+      <!-- VIEW 1: Single Zero-Nesting Split Card (Hairline List | Open Editorial Details & AI) -->
+      <Card v-if="activeView === 'triage'" class="split-card grid min-w-0 grid-cols-1 gap-0 overflow-hidden rounded-2xl p-0 lg:grid-cols-12">
+        <!-- Left Panel (keeps .alarm-list, .alarm-name, role="group", role="row" for existing tests) -->
+        <div class="alarm-list flex min-w-0 flex-col border-b lg:col-span-7 lg:border-b-0 lg:border-r" style="border-color: var(--surface-edge)">
+          <div v-if="loading && !incidents.length" class="flex min-h-48 flex-col items-center justify-center gap-2 p-6 text-xs text-muted-foreground" role="status">
+            <Spinner aria-hidden="true" />
+            <span>正在读取告警事件…</span>
           </div>
-          <span v-else>—</span>
-        </template>
-      </AppReportTable>
-      </div>
+          <div v-else-if="error && !incidents.length" class="flex min-h-48 flex-col items-center justify-center gap-1 p-6 text-center" role="status">
+            <strong class="text-sm font-medium text-foreground">告警事件读取失败</strong>
+            <span class="text-xs text-muted-foreground">当前告警状态未知，请重试读取。</span>
+          </div>
+          <Empty v-else-if="!mappedIncidents.length" class="min-h-48 gap-1 p-6 md:p-6" role="status">
+            <span class="empty-check flex size-9 items-center justify-center rounded-full" style="background: var(--home-cut-soft); color: var(--home-ok-text)">
+              <AppIcon name="check" :size="18" tone="current" />
+            </span>
+            <strong class="text-sm font-medium text-foreground">当前筛选下暂无告警</strong>
+            <span class="text-xs text-muted-foreground">{{ hasActiveFilter ? '可清除筛选查看全部记录' : '设备运行状态见页头' }}</span>
+          </Empty>
 
+          <div v-else class="flex-1" role="group" aria-label="切割机告警事件">
+            <template v-if="openIncidents.length">
+              <div class="group-heading px-5 py-2 text-xs font-medium" style="color: var(--home-err-text)">
+                待处理 · {{ openIncidents.length }}
+              </div>
+              <button
+                v-for="item in openIncidents"
+                :key="item.incident_id"
+                type="button"
+                role="row"
+                data-slot="incident-row"
+                :aria-current="selectedId === item.incident_id ? 'true' : undefined"
+                class="inc-row flex w-full cursor-pointer items-center gap-3 border-0 border-b bg-transparent px-5 py-4 text-left outline-none last:border-b-0"
+                style="border-color: var(--surface-edge)"
+                @click="selectedId = item.incident_id"
+              >
+                <span class="inc-bar" :style="{ background: severityTone(item.severity).dot }" aria-hidden="true" />
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center gap-2">
+                    <span class="alarm-name truncate text-sm font-semibold text-foreground">{{ item.alarm_desc || '--' }}</span>
+                    <span v-if="item.alarm_code || item.alarm_type" class="shrink-0 font-mono text-xs text-muted-foreground">
+                      {{ item.alarm_code || item.alarm_type }}
+                    </span>
+                  </div>
+                  <div class="mt-1 truncate text-xs text-muted-foreground">
+                    {{ formatDeviceDisplay(item.machine_no) || '--' }} · {{ shortTime(item.first_start_time) }}
+                  </div>
+                </div>
+                <div class="shrink-0 text-right tabular-nums">
+                  <div class="text-xs font-medium" :style="{ color: severityTone(item.severity).text }">{{ durationLabel(item) }}</div>
+                  <div class="mt-1 text-xs text-muted-foreground">{{ severityLabels[item.severity] || item.severity }}</div>
+                </div>
+              </button>
+            </template>
+
+            <template v-if="closedIncidents.length">
+              <div
+                class="group-heading px-5 py-2 text-xs font-medium text-muted-foreground"
+                :class="{ 'border-t': openIncidents.length > 0 }"
+                style="border-color: var(--surface-edge)"
+              >
+                已恢复 · {{ closedIncidents.length }}
+              </div>
+              <button
+                v-for="item in closedIncidents"
+                :key="item.incident_id"
+                type="button"
+                role="row"
+                data-slot="incident-row"
+                :aria-current="selectedId === item.incident_id ? 'true' : undefined"
+                class="inc-row flex w-full cursor-pointer items-center gap-3 border-0 border-b bg-transparent px-5 py-3 text-left outline-none last:border-b-0"
+                style="border-color: var(--surface-edge)"
+                @click="selectedId = item.incident_id"
+              >
+                <span class="inc-bar" style="background: transparent" aria-hidden="true" />
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center gap-2">
+                    <span class="alarm-name truncate text-[13px] font-medium text-foreground/85">{{ item.alarm_desc || '--' }}</span>
+                    <span v-if="item.alarm_code || item.alarm_type" class="shrink-0 font-mono text-xs text-muted-foreground">
+                      {{ item.alarm_code || item.alarm_type }}
+                    </span>
+                  </div>
+                  <div class="mt-0.5 truncate text-xs text-muted-foreground">
+                    {{ formatDeviceDisplay(item.machine_no) || '--' }} · {{ shortTime(item.first_start_time) }}
+                  </div>
+                </div>
+                <div class="shrink-0 text-right tabular-nums">
+                  <div class="text-xs font-medium text-foreground/75">已恢复</div>
+                  <div class="mt-0.5 text-xs text-muted-foreground">{{ durationLabel(item) }}</div>
+                </div>
+              </button>
+            </template>
+          </div>
+
+          <footer class="flex items-center justify-between border-t px-5 py-2.5 text-xs text-muted-foreground" style="border-color: var(--surface-edge)">
+            <span class="tabular-nums">共 {{ incidentSummary.total }} 条</span>
+            <div class="flex items-center gap-1.5">
+              <Button
+                size="icon-xs"
+                variant="outline"
+                class="size-6"
+                aria-label="上一页"
+                :disabled="loading || incidentPage <= 1"
+                @click="changeIncidentPage(incidentPage - 1)"
+              >
+                <ChevronLeft class="size-3.5" />
+              </Button>
+              <span class="px-1.5 font-mono text-foreground tabular-nums">{{ incidentPage }} / {{ incidentSummary.page_count }}</span>
+              <Button
+                size="icon-xs"
+                variant="outline"
+                class="size-6"
+                aria-label="下一页"
+                :disabled="loading || incidentPage >= incidentSummary.page_count"
+                @click="changeIncidentPage(incidentPage + 1)"
+              >
+                <ChevronRight class="size-3.5" />
+              </Button>
+            </div>
+          </footer>
+        </div>
+
+        <!-- Right Panel: Open Editorial Selected Details + Hairline-Separated Latest AI Analysis -->
+        <aside class="flex min-w-0 flex-col lg:col-span-5" aria-label="事件详情与AI分析">
+          <!-- Selected Incident Details -->
+          <div class="space-y-4 p-5 sm:p-6">
+            <div v-if="!selectedIncident" class="py-10 text-center text-xs text-muted-foreground">
+              选择左侧事件查看详情
+            </div>
+            <template v-else>
+              <div class="flex items-center justify-between gap-2 text-xs">
+                <span class="inline-flex items-center gap-1.5 font-medium" :style="{ color: severityTone(selectedIncident.severity).text }">
+                  <i class="size-2 rounded-full" :style="{ background: severityTone(selectedIncident.severity).dot }" aria-hidden="true" />
+                  {{ severityLabels[selectedIncident.severity] || selectedIncident.severity }}
+                </span>
+                <span
+                  class="font-medium tabular-nums"
+                  :style="{ color: selectedIncident.status === 'open' ? 'var(--home-err-text)' : 'var(--home-ok-text)' }"
+                >
+                  {{ selectedIncident.status === 'open' ? `持续 ${durationLabel(selectedIncident)}` : `已恢复 · ${durationLabel(selectedIncident)}` }}
+                </span>
+              </div>
+
+              <div>
+                <h2 class="text-xl font-semibold leading-snug tracking-tight text-foreground">{{ selectedIncident.alarm_desc || '--' }}</h2>
+                <p class="mt-1 text-xs text-muted-foreground">
+                  {{ formatDeviceDisplay(selectedIncident.machine_no) || '--' }}
+                  <span v-if="selectedIncident.alarm_code || selectedIncident.alarm_type" class="font-mono"> · {{ selectedIncident.alarm_code || selectedIncident.alarm_type }}</span>
+                  · 报告：
+                  <a
+                    v-if="selectedIncident.reportDisplay.url"
+                    :href="selectedIncident.reportDisplay.url"
+                    target="_blank"
+                    rel="noopener"
+                    class="font-medium underline-offset-4 hover:underline"
+                    style="color: var(--home-cut-text)"
+                    :title="selectedIncident.reportDisplay.title"
+                  >
+                    {{ selectedIncident.reportDisplay.label }} ↗
+                  </a>
+                  <span v-else :title="selectedIncident.reportDisplay.title">{{ selectedIncident.reportDisplay.label }}</span>
+                </p>
+              </div>
+
+              <dl class="grid grid-cols-2 gap-x-4 gap-y-4 pt-1 text-xs">
+                <div>
+                  <dt class="text-muted-foreground">发生时间</dt>
+                  <dd class="mt-1 font-mono font-medium text-foreground tabular-nums">{{ shortTime(selectedIncident.first_start_time) }}</dd>
+                </div>
+                <div>
+                  <dt class="text-muted-foreground">发现时间</dt>
+                  <dd class="mt-1 font-mono font-medium text-foreground tabular-nums">{{ shortTime(selectedIncident.first_seen_at) }}</dd>
+                </div>
+                <div class="col-span-2">
+                  <dt class="text-muted-foreground">可能原因</dt>
+                  <dd class="mt-1 text-[13px] leading-relaxed text-foreground/85">{{ possibleCause(selectedIncident) }}</dd>
+                </div>
+              </dl>
+            </template>
+          </div>
+
+          <!-- Latest AI Analysis (strictly attributed, zero misattribution) -->
+          <div class="flex-1 space-y-3 border-t p-5 sm:p-6" style="border-color: var(--surface-edge)" aria-labelledby="alarm-insights-title">
+            <div class="flex items-center justify-between gap-2 text-xs">
+              <h2 id="alarm-insights-title" class="inline-flex items-center gap-1.5 font-semibold" style="color: var(--home-cut-text)">
+                <Sparkles class="size-3.5" aria-hidden="true" />
+                最新 AI 分析
+              </h2>
+              <span v-if="latestAiReport && aiMatchesSelected" class="font-medium" style="color: var(--home-cut-text)">
+                ● 对应当前事件
+              </span>
+              <button
+                v-else-if="latestAiReport && aiLinkedVisibleId"
+                type="button"
+                data-slot="locate-ai"
+                class="cursor-pointer border-0 bg-transparent p-0 font-medium text-foreground/80 underline-offset-4 hover:text-foreground hover:underline"
+                @click="selectedId = aiLinkedVisibleId"
+              >
+                定位关联事件 ↗
+              </button>
+              <a
+                v-else-if="latestAiReport?.view_url"
+                :href="latestAiReport.view_url"
+                target="_blank"
+                rel="noopener"
+                class="font-medium text-foreground/80 underline-offset-4 hover:text-foreground hover:underline"
+              >
+                查看报告 ↗
+              </a>
+            </div>
+
+            <div v-if="loading && !latestAiReport" class="flex items-center gap-2 py-4 text-xs text-muted-foreground" role="status">
+              <Spinner aria-hidden="true" />
+              <span>正在读取模型分析…</span>
+            </div>
+            <p v-else-if="error && !latestAiReport" class="py-4 text-xs text-muted-foreground" role="status">
+              模型分析读取失败，请重试。
+            </p>
+            <template v-else-if="latestAiAnalysis && latestAiReport">
+              <p class="text-xs text-muted-foreground">
+                {{ formatDeviceDisplay(latestAiReport.machine_no) }} · <span class="font-mono">{{ shortTime(latestAiReport.completed_at || latestAiReport.created_at) }}</span>
+              </p>
+              <p class="text-[13px] leading-relaxed text-foreground">{{ alarmText(latestAiAnalysis.summary) }}</p>
+
+              <div v-if="latestAiAnalysis.findings.length" class="space-y-2.5 pt-1">
+                <div
+                  v-for="(finding, index) in latestAiAnalysis.findings.slice(0, expandedAnalysis ? undefined : 2)"
+                  :key="`${finding.title}-${index}`"
+                  class="space-y-1"
+                >
+                  <div class="flex items-center justify-between gap-2 text-xs">
+                    <span class="min-w-0 truncate text-foreground/85" :title="alarmText(finding.analysis)">
+                      <span class="mr-1.5 font-mono" :style="{ color: severityTone(finding.severity).text }">0{{ index + 1 }}</span>
+                      {{ alarmText(finding.title) }}
+                    </span>
+                    <span v-if="alarmConfidencePercent(finding.confidence) !== null" class="shrink-0 font-mono font-medium tabular-nums" :style="{ color: severityTone(finding.severity).text }">
+                      {{ alarmConfidencePercent(finding.confidence) }}%
+                    </span>
+                  </div>
+                  <div v-if="alarmConfidencePercent(finding.confidence) !== null" class="h-1 w-full overflow-hidden rounded-full" style="background: var(--tab-chip-bg)">
+                    <div
+                      class="h-full rounded-full"
+                      :style="{
+                        width: `${alarmConfidencePercent(finding.confidence)}%`,
+                        background: finding.severity === 'critical' ? 'var(--home-err)' : finding.severity === 'high' ? 'var(--home-weld)' : 'var(--home-cut)',
+                      }"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div v-if="expandedAnalysis && latestAiAnalysis.actions.length" class="space-y-2 pt-2">
+                <div
+                  v-for="(action, index) in latestAiAnalysis.actions"
+                  :key="`${action.priority}-${index}`"
+                  class="text-xs leading-relaxed text-muted-foreground"
+                >
+                  <span class="mr-1.5 font-medium text-foreground">{{ priorityLabel(action.priority) }}</span>
+                  {{ alarmText(action.action) }}
+                </div>
+              </div>
+
+              <div class="flex flex-wrap items-center justify-between gap-2 pt-2 text-xs">
+                <button
+                  v-if="latestAiAnalysis.findings.length > 2 || latestAiAnalysis.actions.length > 0"
+                  type="button"
+                  data-slot="toggle-ai"
+                  class="cursor-pointer border-0 bg-transparent p-0 font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                  :aria-expanded="expandedAnalysis"
+                  @click="expandedAnalysis = !expandedAnalysis"
+                >
+                  {{ expandedAnalysis ? '收起' : `展开详情（${latestAiAnalysis.findings.length} 项发现）` }}
+                </button>
+                <span class="text-muted-foreground" title="模型结论仅用于辅助排查，安全处置以现场规程和授权人员判断为准。">
+                  模型结论仅辅助排查，以现场规程为准
+                </span>
+              </div>
+            </template>
+            <div v-else class="py-4 text-xs text-muted-foreground" role="status">
+              {{ shown?.generating ? '新的告警报告正在生成，完成后将在此展示。' : reportEnabled === false ? '自动生成已暂停，暂无新的模型分析。' : '暂无可展示的模型分析。' }}
+            </div>
+          </div>
+        </aside>
+      </Card>
+
+      <!-- VIEW 2: Clean PDF Report Archive -->
+      <Card v-else class="report-card min-w-0 gap-0 overflow-hidden rounded-2xl p-0" aria-label="实体告警报告">
+        <header class="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-3.5" style="border-color: var(--surface-edge)">
+          <div class="flex items-baseline gap-2.5">
+            <h2 class="text-sm font-semibold text-foreground">实体告警报告</h2>
+            <span class="text-xs text-muted-foreground tabular-nums">共 {{ reportSummary.total }} 份</span>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2.5 text-xs text-muted-foreground">
+            <span v-if="reportConfigError" style="color: var(--home-err-text)" role="alert">{{ reportConfigError }}</span>
+            <span v-else-if="reportEnabled === false" role="status">已暂停，开启后将补生成</span>
+            <span>自动生成</span>
+            <Switch
+              aria-label="自动生成所有切割机的实体告警报告"
+              :model-value="reportEnabled === true"
+              :disabled="reportConfigBusy || reportEnabled === null"
+              :aria-busy="reportConfigBusy"
+              class="data-[state=checked]:bg-foreground [&_[data-slot=switch-thumb]]:data-[state=checked]:bg-background"
+              @update:model-value="toggleReportGeneration"
+            />
+          </div>
+        </header>
+
+        <div v-if="deleteError" class="border-b px-5 py-2.5 text-xs" style="border-color: var(--surface-edge); color: var(--home-err-text)" role="alert">
+          删除报告失败，{{ deleteError }}
+        </div>
+
+        <div v-if="loading && !reportItems.length" class="flex min-h-40 items-center justify-center gap-2 p-6 text-xs text-muted-foreground" role="status">
+          <Spinner aria-hidden="true" />
+          <span>正在读取实体告警报告…</span>
+        </div>
+        <div v-else-if="error && !reportItems.length" class="flex min-h-40 flex-col items-center justify-center gap-1 p-6 text-center" role="status">
+          <strong class="text-sm font-medium text-foreground">告警报告读取失败</strong>
+          <span class="text-xs text-muted-foreground">请重试读取。</span>
+        </div>
+        <Empty v-else-if="!reportItems.length" class="min-h-40 gap-1 p-6 md:p-6" role="status">
+          <AppIcon name="file" :size="20" tone="muted" />
+          <strong class="text-sm font-medium text-foreground">暂无实体告警报告</strong>
+          <span v-if="reportEnabled" class="text-xs text-muted-foreground">发现新的告警后将自动生成 PDF 报告。</span>
+        </Empty>
+
+        <div v-else class="report-table-wrap overflow-x-auto">
+          <AppReportTable
+            :columns="reportTableColumns"
+            :items="reportItems"
+            :total="reportSummary.total"
+            :page="reportPage"
+            :page-size="alarmPageSize"
+            :row-key="item => item.report_id"
+            aria-label="实体告警报告"
+            :loading="loading"
+            @page="changeReportPage"
+          >
+            <template #c0="{ row: item }">
+              <span class="inline-flex items-center gap-2 font-medium text-foreground">
+                <AppIcon name="file" :size="15" tone="red" />
+                {{ reportName(item) }}
+              </span>
+            </template>
+            <template #c6="{ row }">{{ formatDeviceDisplay(row.machine_no) }}</template>
+            <template #c1="{ row: item }">{{ item.incident_ids.length }} 项</template>
+            <template #c2="{ row: item }">
+              <span class="font-mono text-xs text-muted-foreground tabular-nums">{{ formatChineseDateTime(item.created_at) }}</span>
+            </template>
+            <template #c3="{ row: item }">
+              <span class="font-mono text-xs text-muted-foreground tabular-nums">{{ formatBytes(item.file_size) }}</span>
+            </template>
+            <template #c4="{ row: item }">
+              <span
+                class="inline-flex items-center gap-1.5 text-xs font-medium"
+                :style="{ color: item.status === 'completed' ? 'var(--home-ok-text)' : item.status === 'failed' ? 'var(--home-err-text)' : 'var(--home-weld-text)' }"
+              >
+                <i
+                  class="size-1.5 rounded-full"
+                  :style="{ background: item.status === 'completed' ? 'var(--home-ok)' : item.status === 'failed' ? 'var(--home-err)' : 'var(--home-weld)' }"
+                  aria-hidden="true"
+                />
+                {{ reportStatusLabels[item.status] || item.status }}
+              </span>
+              <span v-if="item.status === 'failed' && item.error_message" class="text-xs text-muted-foreground"> · {{ item.error_message }}</span>
+            </template>
+            <template #c5="{ row: item }">
+              <div v-if="item.status === 'completed'" class="inline-flex items-center gap-3 text-xs">
+                <a v-if="item.view_url" :href="item.view_url" target="_blank" rel="noopener" class="font-medium underline-offset-4 hover:underline" style="color: var(--home-cut-text)">预览</a>
+                <a v-if="item.download_url" :href="item.download_url" class="font-medium text-foreground/80 underline-offset-4 hover:text-foreground hover:underline">下载</a>
+                <ConfirmDelete action="删除报告" :disabled="loading || deletingReport" @confirm="() => removeReport(item)">
+                  <template #trigger>
+                    <button
+                      type="button"
+                      data-slot="delete-report"
+                      class="cursor-pointer border-0 bg-transparent p-0 font-medium underline-offset-4 hover:underline disabled:opacity-50"
+                      style="color: var(--home-err-text)"
+                      :disabled="loading"
+                      :aria-label="`删除报告 ${reportName(item)}`"
+                    >
+                      删除
+                    </button>
+                  </template>
+                  确认删除“{{ reportName(item) }}”？报告文件和分析将被删除，告警事件会保留。
+                </ConfirmDelete>
+              </div>
+              <span v-else class="text-muted-foreground">—</span>
+            </template>
+          </AppReportTable>
+        </div>
+      </Card>
     </section>
   </div>
 </template>
 
 <style scoped>
-.report-toggle { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-2); font-size:var(--font-auxiliary); }
-.report-toggle [role="status"] { color:var(--text-color-3); margin-right:var(--space-2); }
-.report-toggle [role="alert"] { color:rgb(var(--error-color)); }
-.alarm-content-grid>.panel{margin-bottom:0}
-.alarm-status-filter{min-height:var(--control-height-compact);display:inline-flex;align-items:center;gap:var(--gap-icon);padding:0 var(--gap-content)}
-.alarm-page{--alarm-section-inset:var(--space-4);--alarm-section-gap:var(--space-3);--alarm-detail-inset:var(--space-3);display:grid;gap:var(--space-4);padding-bottom:var(--space-half);color:var(--text-color-1)}.alarm-page>.panel{margin-bottom:0}.alarm-page>.global-error{margin-bottom:0}
-.kpi-red { --kpi-color:rgb(var(--error-color)); }
-.kpi-red strong { color:var(--kpi-color); }
-.alarm-status-filter[aria-pressed="true"] { background:rgb(var(--error-color) / .10); color:light-dark(#b91c1c,#fca5a5); border-color:rgb(var(--error-color) / .35); }
-.alarm-monitors { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr)); gap:var(--space-3); }
-.monitor-card.panel { min-width:0; margin:0; padding:var(--space-3) var(--space-4); }
-.monitor-card dl { margin:var(--space-2) 0 0; font-size:var(--font-auxiliary); }
-.monitor-card dl div { display:flex; align-items:baseline; justify-content:space-between; gap:var(--space-2); line-height:1.8; }
-.monitor-card dt { color:var(--muted-foreground); flex-shrink:0; }
-.monitor-card dd { font-variant-numeric:tabular-nums; text-align:right; margin:0; color:var(--text-color-2); }
-.alarm-notice { display:flex; align-items:center; gap:var(--space-2); color:rgb(var(--warning-color)); font-size:var(--font-auxiliary); }
-.alarm-table-wrap:not(.report-table-wrap) { --table-cell-padding:5px 7px; }
-.alarm-tabs { margin-inline-start:auto; min-width:0; }
-.alarm-tabs :deep([data-slot="tabs-trigger"]) { font-size:13px; color:var(--muted-foreground); }
-.alarm-tabs :deep([data-slot="tabs-trigger"][data-state="active"]) { color:var(--secondary-foreground); background:var(--card); }
-.alarm-content-grid{display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:var(--space-4)}.alarm-list,.alarm-insights{margin-bottom:0;min-width:0;overflow:hidden;border:var(--panel-border);border-radius:var(--panel-radius);background:rgb(var(--container-bg-color))}.alarm-section-head,.alarm-insights>header{flex-wrap:wrap;min-height:var(--panel-heading-height);display:flex;align-items:center;gap:var(--space-3);padding:var(--space-2) var(--space-4);border-bottom:var(--border-width) solid var(--theme-border-color);background:var(--panel-heading-bg)}.alarm-section-title{display:flex;align-items:center;gap:var(--space-2);flex:0 0 auto}.alarm-section-title h2{margin:0;font-weight:600;color:var(--text-color-1);font-size:var(--font-section-title)}.section-icon{color:rgb(var(--info-color))}.section-icon.danger{color:rgb(var(--error-color))}.alarm-tabs :deep([data-slot="tabs-trigger"]){flex:1;min-width:0;text-align:center;padding-inline:var(--space-2)}.alarm-empty-state,.alarm-ai-empty{min-height:116px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:var(--gap-action);text-align:center}
-.alarm-empty-state{padding:var(--panel-inset);background:rgb(var(--container-bg-color))}.alarm-empty-state strong{color:var(--text-color-2);font-size:var(--font-emphasis)}.alarm-empty-state>span:not(.empty-icon){color:var(--text-color-3);font-size:var(--font-auxiliary);line-height:1.6}.empty-icon{width:var(--empty-icon-size);height:var(--empty-icon-size);display:grid;place-items:center;color:rgb(var(--success-color));border-radius:50%;background:rgb(var(--success-color) / .1)}.alarm-table-wrap{min-width:0;padding:var(--space-4);overflow-x:auto}.alarm-table-wrap table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}.alarm-table-wrap th,.alarm-table-wrap td{height:45px;padding:var(--space-2) var(--gap-content);border-bottom:var(--border-width) solid var(--theme-border-color);text-align:left;vertical-align:middle;white-space:nowrap}.alarm-table-wrap th{color:var(--text-color-1);background:var(--theme-table-header-color);font-size:var(--font-table-head);font-weight:500}.alarm-table-wrap tbody tr{transition:background .15s ease}.alarm-table-wrap tbody tr:hover{background:rgb(var(--layout-bg-color))}.alarm-table-wrap td{color:var(--muted-foreground);font-size:var(--font-auxiliary)}.alarm-table-wrap td small{color:var(--muted-foreground);white-space:nowrap}.alarm-name{color:var(--text-color-2);font-size:var(--font-auxiliary)}.live-state{display:inline-flex;align-items:center;gap:var(--gap-compact)}.report-status.generating{color:rgb(var(--warning-color));background:rgb(var(--warning-color) / .1)}.report-status.failed{color:rgb(var(--error-color));background:rgb(var(--error-color) / .1)}.cause-cell{max-width:100%;overflow:hidden;text-overflow:ellipsis}.report-actions{white-space:nowrap}.report-actions a{margin-right:var(--space-3);color:rgb(var(--info-color));text-decoration:none;font-weight:600}.report-actions a:hover{text-decoration:underline}.report-actions>span{display:inline-block;max-width:100%;overflow:hidden;color:var(--text-color-3);text-overflow:ellipsis;vertical-align:middle}.alarm-insights{padding-bottom:var(--gap-content)}.alarm-insights>header{justify-content:space-between}.alarm-insights>header>span{color:rgb(var(--info-color));font-size:var(--font-auxiliary)}.report-head{justify-content:space-between;flex-wrap:wrap}.report-count{color:rgb(var(--info-color));font-size:var(--font-auxiliary)}.report-table-wrap th,.report-table-wrap td{height:39px}.report-table-wrap th{background:var(--theme-table-header-color)}.report-name{display:inline-flex;align-items:center;gap:var(--space-2);color:var(--text-color-2)}.report-status{border-radius:var(--radius-pill)}.global-error{border-radius:9px}
-@media(max-width:1180px){.alarm-section-head{flex-wrap:wrap}.alarm-tabs{order:3;width:100%;margin:0;overflow:auto}.alarm-table-wrap table{min-width:960px}}
-@media(max-width:900px){.alarm-page,.alarm-content-grid{gap:var(--space-3)}.alarm-insights{display:grid;grid-template-columns:repeat(3,1fr);padding-bottom:var(--gap-content)}.alarm-insights>header{grid-column:1/-1}}
-@media(max-width:620px){.monitor-card{width:100%;max-width:none;box-sizing:border-box}.alarm-section-head{position:relative;align-items:flex-start}.alarm-section-title{width:100%}.alarm-insights{display:block}.alarm-empty-state{min-height:104px;padding:22px var(--space-4)}}
-.alarm-ai-panel{display:block;padding-bottom:0}
-.report-failure-reason { color:var(--text-color-2); }
-.alarm-ai-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:var(--space-4);padding:var(--alarm-section-gap) var(--alarm-section-inset) 0}
-.alarm-ai-columns>.alarm-ai-section{min-width:0;padding:0}
-.alarm-ai-columns>.alarm-ai-section:only-child{grid-column:1/-1}
-.alarm-ai-finding>header strong{min-width:0;overflow-wrap:anywhere;color:var(--text-color-1);font-size:var(--font-auxiliary)}
-@media(max-width:760px){.alarm-ai-columns{grid-template-columns:minmax(0,1fr)}}
-.alarm-ai-summary{padding:var(--alarm-section-inset);border-bottom:var(--border-width) solid var(--theme-border-color);background:rgb(var(--container-bg-color))}.alarm-ai-summary>div{display:flex;align-items:center;gap:var(--space-2)}.alarm-ai-summary>div>strong{color:var(--text-color-1);font-size:var(--font-auxiliary)}.alarm-ai-summary>p{margin:9px 0 0;color:var(--text-color-2);font-size:var(--font-auxiliary);line-height:1.7;overflow-wrap:anywhere}.alarm-ai-summary>a{display:inline-flex;margin-top:9px;color:rgb(var(--info-color));font-size:var(--font-auxiliary);font-weight:500;text-decoration:none}.alarm-ai-summary>a:hover{text-decoration:underline}.alarm-ai-risk{display:inline-flex;align-items:center;min-height:23px;padding:0 var(--space-2);border-radius:var(--radius-pill);color:rgb(var(--warning-color));background:rgb(var(--warning-color) / .1);font-size:var(--font-auxiliary);font-weight:500}.alarm-ai-risk.high{color:rgb(var(--warning-color));background:rgb(var(--warning-color) / .1)}.alarm-ai-risk.critical{color:rgb(var(--error-color));background:rgb(var(--error-color) / .1)}.alarm-ai-section{padding:var(--alarm-section-gap) var(--alarm-section-inset) 0}.alarm-ai-section>h3,.alarm-ai-limitations>h3{margin:0 0 var(--space-2);color:var(--text-color-2);font-size:var(--font-auxiliary)}.alarm-ai-finding{margin-top:var(--space-2);padding:var(--alarm-detail-inset) var(--space-3);border:var(--border-width) solid var(--theme-border-color);border-top:var(--analysis-accent-width) solid var(--analysis-accent);border-radius:var(--report-panel-radius);background:var(--analysis-surface)}.alarm-ai-finding.high,.alarm-ai-finding.warning{border-top-color:var(--analysis-warning-accent)}.alarm-ai-finding.critical{border-top-color:var(--analysis-error-accent)}.alarm-ai-finding>header{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--space-2)}.alarm-ai-finding>header span{flex:0 0 auto;color:var(--text-color-2);font-size:var(--font-auxiliary);font-variant-numeric:tabular-nums}.alarm-ai-finding>p{margin:7px 0 0;color:var(--text-color-3);font-size:var(--font-auxiliary);line-height:1.65;overflow-wrap:anywhere}.alarm-ai-finding>.alarm-ai-causes{padding-top:7px;border-top:var(--border-width) dashed var(--theme-border-color)}.alarm-ai-causes>strong{margin-right:var(--gap-compact);color:var(--text-color-2)}.alarm-ai-finding>small,.alarm-ai-actions li>small{display:block;margin-top:var(--gap-compact);color:var(--text-color-3);font-size:var(--font-auxiliary)}.alarm-ai-actions ol{display:grid;gap:var(--gap-action);margin:0;padding:0;list-style:none}.alarm-ai-actions li{padding:var(--gap-content) var(--alarm-detail-inset);border:var(--border-width) solid var(--theme-border-color);border-left:var(--analysis-accent-width) solid var(--analysis-accent);border-radius:var(--report-panel-radius);background:var(--analysis-surface)}.alarm-ai-actions li>span{color:rgb(var(--warning-color));font-size:var(--font-auxiliary);font-weight:500}.alarm-ai-actions li>p{margin:var(--space-1) 0 0;color:var(--text-color-2);font-size:var(--font-auxiliary);line-height:1.6;overflow-wrap:anywhere}.alarm-ai-limitations{margin:var(--alarm-section-gap) var(--alarm-section-inset) 0;padding:var(--gap-content) var(--alarm-detail-inset);border-radius:var(--radius-compact);background:var(--theme-hover-color)}.alarm-ai-limitations ul{margin:0;padding-left:17px;color:var(--text-color-3);font-size:var(--font-auxiliary);line-height:1.6}.alarm-ai-disclaimer{margin:var(--space-3) var(--alarm-section-inset) var(--inset-compact);color:var(--text-color-3);font-size:var(--font-auxiliary);line-height:1.6}.alarm-ai-empty{padding:var(--space-6) var(--inset-roomy)}.alarm-ai-empty strong{color:var(--text-color-2);font-size:var(--font-auxiliary)}.alarm-ai-empty>span:last-child{max-width:270px;color:var(--text-color-3);font-size:var(--font-auxiliary);line-height:1.6}
-@media(max-width:900px){.alarm-ai-panel{display:block}.alarm-ai-summary,.alarm-ai-section,.alarm-ai-limitations,.alarm-ai-disclaimer{max-width:none}}
-
-/* Keep incident rows on shared table typography; reports and AI use the larger scale. */
-.alarm-page .report-table-wrap th{font-size:var(--font-body)!important}
-.alarm-page .report-table-wrap td{font-size:var(--font-emphasis)!important}
-.alarm-page .report-table-wrap .report-status{font-size:var(--font-auxiliary)}
-.alarm-page .alarm-section-title h2,.alarm-page .alarm-ai-summary>div>strong,.alarm-page .alarm-ai-section>h3,.alarm-page .alarm-ai-limitations>h3,.alarm-page .alarm-ai-finding>header strong{font-size:var(--font-section-title)}
-.alarm-page .alarm-ai-summary>p,.alarm-page .alarm-ai-finding>p,.alarm-page .alarm-ai-actions li>p,.alarm-page .alarm-ai-limitations ul{font-size:var(--font-emphasis);line-height:1.75}
-.alarm-page .alarm-ai-summary>a,.alarm-page .alarm-ai-risk,.alarm-page .alarm-ai-finding>header span,.alarm-page .alarm-ai-finding>small,.alarm-page .alarm-ai-actions li>small,.alarm-page .alarm-ai-actions li>span,.alarm-page .alarm-ai-disclaimer,.alarm-page .alarm-insights>header>span,.alarm-page .report-count,.alarm-page .monitor-card dl div{font-size:var(--font-auxiliary)}
-.alarm-page .alarm-ai-empty strong{font-size:var(--font-section-title)}
-.alarm-page .alarm-ai-empty>span:last-child,.alarm-page .alarm-empty-state>span:not(.empty-icon){font-size:var(--font-emphasis)}
-.alarm-page .alarm-ai-finding>header,.alarm-page .alarm-insights>header{flex-wrap:wrap}
-.alarm-ai-panel { container:alarm-analysis / inline-size; background:var(--analysis-panel-bg); }
-.alarm-ai-panel .alarm-ai-summary {
-  margin:var(--space-3);
-  border:0;
-  border-radius:var(--report-panel-radius);
-  background:var(--analysis-summary-bg);
+.alarm-page {
+  --tab-chip-bg: light-dark(rgb(0 0 0 / .055), rgb(255 255 255 / .08));
 }
-.alarm-ai-section > h3 { border-left:var(--analysis-heading-accent) solid var(--analysis-accent); padding-left:var(--space-2); }
-.alarm-page .alarm-table-wrap:not(.report-table-wrap) :is(.alarm-name,td small,.severity-badge,.incident-state,.report-status){font-size:inherit}
-.alarm-page { container: alarm-page / inline-size; }
-@container alarm-page (max-width:840px) { .alarm-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); } }
-@container alarm-page (max-width:480px) { .alarm-kpis { grid-template-columns:minmax(0,1fr); } }
-@media (max-width:560px){.alarm-table-wrap{padding:var(--space-3)}}
+.split-card,
+.report-card {
+  box-shadow: var(--surface-shadow);
+}
+.view-tab {
+  position: relative;
+  color: var(--muted-foreground);
+  transition: color 140ms ease;
+}
+.view-tab:hover {
+  color: var(--foreground);
+}
+.view-tab[aria-selected="true"] {
+  color: var(--foreground);
+  font-weight: 600;
+}
+.view-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  bottom: -1px;
+  height: 1.5px;
+  border-radius: 999px;
+  background: var(--foreground);
+}
+.severity-track {
+  background: light-dark(rgb(0 0 0 / .045), rgb(255 255 255 / .06));
+}
+.severity-pill {
+  color: var(--muted-foreground);
+}
+.severity-pill:hover {
+  color: var(--foreground);
+}
+.severity-pill[aria-pressed="true"] {
+  background: light-dark(var(--card), rgb(255 255 255 / .12));
+  color: var(--foreground);
+  font-weight: 500;
+  box-shadow: inset 0 1px light-dark(transparent, rgb(255 255 255 / .06)), 0 1px 2px light-dark(rgb(0 0 0 / .08), rgb(0 0 0 / .35));
+}
+.alarm-status-filter[aria-pressed="true"] {
+  background: var(--home-err-soft);
+  color: var(--home-err-text);
+  border-color: color-mix(in srgb, var(--home-err) 38%, transparent);
+}
+.group-heading {
+  background: light-dark(#f9f9fa, #171719);
+  border-bottom: 1px solid var(--surface-edge);
+}
+.inc-row {
+  transition: background-color 120ms ease;
+}
+.inc-row:hover {
+  background: light-dark(rgb(0 0 0 / .03), rgb(255 255 255 / .04));
+}
+.inc-row[aria-current="true"] {
+  background: light-dark(#f4f4f6, #242429);
+}
+.inc-bar {
+  width: 3px;
+  border-radius: 999px;
+  align-self: stretch;
+  margin-block: 3px;
+  flex-shrink: 0;
+}
+.report-table-wrap :deep([data-slot="table-container"]) {
+  border: 0;
+  border-radius: 0;
+}
+.report-table-wrap :deep(.app-report-pagination) {
+  padding: var(--space-3) var(--space-5);
+  border-top: 1px solid var(--surface-edge);
+}
 </style>
