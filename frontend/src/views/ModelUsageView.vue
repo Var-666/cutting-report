@@ -895,7 +895,7 @@ onBeforeUnmount(disposeChart)
   --u-warn-border: light-dark(rgb(217 119 6 / 0.24), rgb(245 176 65 / 0.26));
   --u-err: light-dark(#e11d48, #fb7185);
   --u-err-soft: light-dark(rgb(225 29 72 / 0.09), rgb(251 113 133 / 0.14));
-  --u-slot: light-dark(#ededef, rgb(255 255 255 / 0.065));
+  --u-slot: light-dark(#f3f4f6, rgb(255 255 255 / 0.065));
   --u-hover: light-dark(rgb(0 0 0 / 0.032), rgb(255 255 255 / 0.04));
   --u-scroll: light-dark(rgb(0 0 0 / 0.14), rgb(255 255 255 / 0.17));
   --u-scroll-idle: light-dark(rgb(0 0 0 / 0.06), rgb(255 255 255 / 0.07));
@@ -1496,7 +1496,7 @@ onBeforeUnmount(disposeChart)
   height: 40px;
   padding: 0 12px;
   border-top: 1px solid var(--border);
-  background: light-dark(#f8f8f9, #222226);
+  background: light-dark(#f9fafb, #222226);
   font-size: 12px;
   font-weight: 600;
   color: var(--foreground);

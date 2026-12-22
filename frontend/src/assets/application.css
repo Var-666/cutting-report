@@ -10,8 +10,8 @@
 
 :root {
   color-scheme: light;
-  --background: #f6f6f7;
-  --foreground: #18181b;
+  --background: #ffffff;
+  --foreground: #111827;
   --card: #ffffff;
   --card-foreground: var(--foreground);
   --popover: #ffffff;
@@ -20,13 +20,13 @@
   --primary-foreground: oklch(0.985 0 0);
   --secondary: #eaf0ff;
   --secondary-foreground: #2f4fb7;
-  --muted: #ededef;
-  --muted-foreground: #66666f;
-  --accent: #e8e8ec;
+  --muted: #f3f4f6;
+  --muted-foreground: #6b7280;
+  --accent: #eef0f3;
   --accent-foreground: var(--foreground);
   --destructive: oklch(0.577 0.245 27.325);
-  --border: #e4e4e7;
-  --input: #d8d8dd;
+  --border: #e5e7eb;
+  --input: #dce0e5;
   --ring: #6683e5;
   --chart-1: oklch(0.646 0.222 41.116);
   --chart-2: oklch(0.6 0.118 184.704);
@@ -34,16 +34,16 @@
   --chart-4: oklch(0.828 0.189 84.429);
   --chart-5: oklch(0.769 0.188 70.08);
   --radius: 0.5rem;
-  --surface-edge: rgb(0 0 0 / .065);
-  --surface-shadow: 0 1px 2px rgb(0 0 0 / .025), 0 4px 16px -10px rgb(0 0 0 / .07);
-  --surface-raised: 0 2px 6px rgb(0 0 0 / .045), 0 14px 28px -14px rgb(0 0 0 / .12);
-  --sidebar: #fafafa;
-  --sidebar-foreground: #52525b;
+  --surface-edge: rgb(15 23 42 / .075);
+  --surface-shadow: 0 1px 2px rgb(15 23 42 / .025);
+  --surface-raised: 0 2px 6px rgb(15 23 42 / .04), 0 12px 24px -14px rgb(15 23 42 / .10);
+  --sidebar: #f7f8fa;
+  --sidebar-foreground: #4b5563;
   --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: var(--primary-foreground);
-  --sidebar-accent: #ededef;
-  --sidebar-accent-foreground: #18181b;
-  --sidebar-border: rgb(0 0 0 / .065);
+  --sidebar-accent: rgb(15 23 42 / .055);
+  --sidebar-accent-foreground: #111827;
+  --sidebar-border: rgb(15 23 42 / .075);
   --sidebar-ring: var(--ring);
 }
 
@@ -166,8 +166,8 @@
   --table-row-height: 38px;
   --table-cell-padding: 5px 12px;
   --primary-color: 56 91 212;
-  --base-text-color: 24 24 27;
-  --layout-bg-color: 246 246 247;
+  --base-text-color: 17 24 39;
+  --layout-bg-color: 255 255 255;
   --container-bg-color: 255 255 255;
   --inverted-bg-color: 41 42 48;
   --info-color: 64 114 217;
