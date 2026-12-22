@@ -1,11 +1,9 @@
 // @vitest-environment jsdom
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
-import { h } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { afterEach, expect, test, vi } from 'vitest'
 import { queryClient } from '@/api/queryClient'
-import { SidebarProvider } from '@/components/ui/sidebar'
 import ReportChart from '@/components/reports/ReportChart.vue'
 import PdmStatisticsView from '@/views/PdmStatisticsView.vue'
 
@@ -41,9 +39,8 @@ test('资料总览只展示两张完成率卡片和当前汇总，切换后仍�
       ? { projects: [], professions: [] } : { group_by: 'summary', tables, summaries }
     return Response.json({ success: true, data })
   })
-  const wrapper = mount(SidebarProvider, {
+  const wrapper = mount(PdmStatisticsView, {
     attachTo: document.body, global: { plugins: [router, createPinia()] },
-    slots: { default: () => [h('nav', { id: 'pdm-navigation' }), h(PdmStatisticsView)] },
   })
   await flushPromises()
   const cards = wrapper.findAll('[aria-pressed]')
@@ -124,9 +121,8 @@ test('项目页首次请求恢复账号选择，切换资料保留选择，明�
       .map(p => ({ kind: 'equipment', key: 'equipment:project:' + p.value, scope_label: p.label, rows: [] }))
     return ok({ group_by: 'project', tables, summaries: {} })
   })
-  const wrapper = mount(SidebarProvider, {
+  const wrapper = mount(PdmStatisticsView, {
     attachTo: document.body, global: { plugins: [router, createPinia()] },
-    slots: { default: () => [h('nav', { id: 'pdm-navigation' }), h(PdmStatisticsView)] },
   })
   await flushPromises()
   const names = () => wrapper.findAll('[aria-label="对比项目"] li').map(item => item.text())

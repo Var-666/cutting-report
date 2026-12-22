@@ -16,7 +16,7 @@ const items = computed(() => {
   const trail: { label: string; to?: RouteLocationRaw }[] = [
     { label: '首页', to: { name: 'admin-home' } },
   ]
-  if (route.name === 'admin-home') return trail
+  if (route.name === 'admin-home') return [{ label: '工作台' }]
 
   const line = route.meta.line && props.lines.find(item => item.id === queryText(route.query.line))
   if (line) {

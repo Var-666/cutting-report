@@ -6,7 +6,7 @@ import router from '../../../router'
 import { adminMenus, navigationSection } from '../../../router/menus.ts'
 import AppIcon from '@/components/common/AppIcon.vue'
 import { deviceSelection } from '../../../state/devices.ts'
-import { lineHome, productionGroups, productionLineIcon, routeLineType, selectedLineType } from '../../../utils/productionLines.ts'
+import { lineHome, productionLineIcon, routeLineType, selectedLineType } from '../../../utils/productionLines.ts'
 
 export const useRouteStore = defineStore('navigation', () => {
   const menus = computed(() => {
@@ -35,17 +35,6 @@ export const useRouteStore = defineStore('navigation', () => {
     if (section.value === 'line') return `line:${deviceSelection.id}`
     if (section.value === 'settings') return '/admin/settings'
     return String(router.currentRoute.value.name)
-  })
-  const lineGroups = computed<App.Global.Menu[]>(() => {
-    return productionGroups(deviceSelection.items).flatMap<App.Global.Menu>(group => {
-      const icon = () => h(AppIcon, { name: productionLineIcon(group.id), size: 20, tone: 'current' })
-      const children = group.items.map(line => ({
-        key: `line:${line.id}`, routePath: lineHome(deviceSelection.items, line.id), label: line.name,
-        icon: group.id === 'profile_cutting' ? icon : undefined,
-      }))
-      if (group.id === 'profile_cutting') return children
-      return [{ key: `type:${group.id}`, routePath: '', label: group.name, icon, children }]
-    })
   })
   const primaryMenus = computed(() => sharedMenus.value.filter(menu => menu.key !== '/admin/settings'))
   function findMenu(key: RouteRecordName, items = menus.value): App.Global.Menu | undefined {
@@ -91,5 +80,5 @@ export const useRouteStore = defineStore('navigation', () => {
     }
     return pages
   })
-  return { searchMenus, findMenu, section, primaryKey, primaryMenus, lineGroups, secondaryMenus, settingsMenu, activeLine }
+  return { searchMenus, findMenu, section, primaryKey, primaryMenus, secondaryMenus, settingsMenu, activeLine }
 })

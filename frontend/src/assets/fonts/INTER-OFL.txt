@@ -1,0 +1,4 @@
+Inter Variable (latin subset, v5.2.8 from @fontsource-variable/inter)
+Copyright (c) 2016-2024 The Inter Project Authors (https://github.com/rsms/inter)
+Licensed under the SIL Open Font License, Version 1.1 (https://openfontlicense.org).
+Self-hosted locally for offline/intranet deployment; zero external CDN dependency.

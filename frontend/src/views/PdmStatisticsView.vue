@@ -11,7 +11,7 @@ import ReportDataStatus from '@/components/reports/ReportDataStatus.vue'
 import { useRoute } from 'vue-router'
 import { useQuery } from '@tanstack/vue-query'
 import { queryClient } from '@/api/queryClient'
-import PdmNavigation from '@/components/pdm/PdmNavigation.vue'
+import PdmInlineTabs from '@/components/pdm/PdmInlineTabs.vue'
 import PdmSelectionReport from '@/components/pdm/PdmSelectionReport.vue'
 import { pdmNavigationItems, pdmSelection } from '@/utils/pdmNavigation'
 import { getPdmProjectPreference, pdmOptionsSource, pdmOverviewSource, pdmReportSource } from '../api/pdmStatistics'
@@ -95,9 +95,7 @@ function retryBoth() {
 </script>
 
 <template>
-  <Teleport defer to="#pdm-navigation">
-    <PdmNavigation :professions="items.professions" :loading="directoryLoading" :error="directoryError" @retry="retryDirectory" />
-  </Teleport>
+  <PdmInlineTabs :professions="items.professions" :loading="directoryLoading" :error="directoryError" />
   <section v-if="isOverview" class="pdm-page">
     <h1 class="sr-only">CSS资料总览</h1>
     <PdmCompletionCards :overview="overview ?? null" :loading="overviewLoading" :active-kind="activeKind" @select="activeKind = $event" />
@@ -111,10 +109,10 @@ function retryBoth() {
       <PdmReportPanel :key="activeRegion.section.key" :region="activeRegion" @update="updateRegion" @remember="remember" />
     </section>
   </section>
-  <ReportPanelState v-else-if="directoryError" type="error" title="资料目录加载失败" :message="directoryError" action-label="重试" @action="retryDirectory" />
-  <ReportPanelState v-else-if="directoryLoading" type="loading" title="正在读取资料目录" />
-  <ReportPanelState v-else-if="restoreProjects && restoring" type="loading" title="正在读取已选项目" />
-  <ReportPanelState v-else-if="restoreProjects && preferenceError" type="error" title="已选项目读取失败"
+  <ReportPanelState v-else-if="directoryError" class="pdm-state-card" type="error" title="资料目录加载失败" :message="directoryError" action-label="重试" @action="retryDirectory" />
+  <ReportPanelState v-else-if="directoryLoading" class="pdm-state-card" type="loading" title="正在读取资料目录" />
+  <ReportPanelState v-else-if="restoreProjects && restoring" class="pdm-state-card" type="loading" title="正在读取已选项目" />
+  <ReportPanelState v-else-if="restoreProjects && preferenceError" class="pdm-state-card" type="error" title="已选项目读取失败"
     :message="preferenceError.message" action-label="重试" @action="retryPreference()" />
   <template v-else-if="selection">
     <p v-if="restoreProjects && preference && savedProjects.length < preference.projects.length" class="mb-3 text-sm text-muted-foreground" role="status">
@@ -124,12 +122,13 @@ function retryBoth() {
       :projects="selection.filters.groupBy === 'project' ? items.projects : directory.equipment?.projects ?? []"
       @projects-saved="projectsSaved" />
   </template>
-  <ReportPanelState v-else title="当前项目或专业没有对应资料" message="请从左侧选择其他项目或资料类型。" />
+  <ReportPanelState v-else class="pdm-state-card" title="当前项目或专业没有对应资料" message="请从上方选择其他项目、专业或资料类型。" />
 </template>
 
 <style scoped>
 .pdm-page{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-4)}
-.pdm-page > .report-panel-state { border-radius:var(--report-panel-radius); border:1px solid var(--surface-edge); box-shadow:var(--surface-shadow); }
+.pdm-page > .report-panel-state,
+.pdm-state-card { border-radius:var(--report-panel-radius); border:1px solid var(--surface-edge); box-shadow:var(--surface-shadow); }
 .pdm-page__tables{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-6)}
 .pdm-page__tables h2{margin:0;color:var(--text-color-1);font-size:var(--font-section-title);font-weight:600}
 </style>
