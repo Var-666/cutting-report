@@ -34,6 +34,18 @@ const pageReady = computed(() => !devicePage.value || (deviceSelection.ready
   && (!route.meta.line || route.meta.line === selectedLineType(deviceSelection.items, deviceSelection.id))))
 const activeKey = computed(() => routes.findMenu(route.meta.activeMenu || route.name || '')?.key || '')
 
+const isPdm = computed(() => routes.section === 'pdm')
+const pdmTab = computed<'overview' | 'profession' | 'project'>(() => {
+  if (route.query.profession != null) return 'profession'
+  if (route.query.project != null) return 'project'
+  return 'overview'
+})
+const pdmKindLabel = computed(() => typeof route.query.type === 'string' && route.query.type ? route.query.type : '设备资料')
+const pdmTabs = computed(() => [
+  { key: 'overview' as const, label: '总览', to: { name: 'pdm-statistics' } },
+  { key: 'profession' as const, label: '按专业', to: { name: 'pdm-statistics', query: { profession: typeof route.query.profession === 'string' ? route.query.profession : '', type: pdmKindLabel.value } } },
+  { key: 'project' as const, label: '按项目', to: { name: 'pdm-statistics', query: { project: route.query.project ?? '', type: pdmKindLabel.value } } },
+])
 const hasSubTabs = computed(() => routes.secondaryMenus.length > 0)
 const subTabsLabel = computed(() => {
   if (routes.section === 'settings') return '全局配置'
@@ -150,6 +162,27 @@ const accountRole = computed(() => session.user?.role === 'admin' ? '全局权�
         :context-label="subTabsLabel"
         :context-type="subTabsType"
       />
+      <nav
+        v-else-if="isPdm"
+        aria-label="CSS资料统计导航"
+        class="flex shrink-0 items-center justify-between gap-4 border-b border-border bg-background px-4 lg:px-5 xl:px-6"
+      >
+        <div class="flex min-w-0 items-center gap-5 overflow-x-auto">
+          <RouterLink
+            v-for="tab in pdmTabs"
+            :key="tab.key"
+            :to="tab.to"
+            class="relative shrink-0 whitespace-nowrap py-2.5 text-[13px] transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            :class="pdmTab === tab.key
+              ? 'font-semibold text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-[1.75px] after:rounded-full after:bg-foreground'
+              : 'font-normal text-muted-foreground hover:text-foreground'"
+            :aria-current="pdmTab === tab.key ? 'page' : undefined"
+          >
+            {{ tab.label }}
+          </RouterLink>
+        </div>
+        <span class="hidden shrink-0 text-[11.5px] text-muted-foreground sm:inline">CSS 资料统计</span>
+      </nav>
       <div id="admin-main" tabindex="-1" class="admin-main min-h-0 flex-1 overflow-auto p-4 lg:p-5 xl:px-6 outline-none">
         <AdminPageView :ready="pageReady" :device-id="deviceSelection.id" :device-page="devicePage" />
       </div>

@@ -20,18 +20,14 @@ async function mountTabs(professions: string[], query: Record<string, string | s
   return { router, wrapper }
 }
 
-test('总览页只显示一级下划线 Tabs，不显示二级筛选行', async () => {
+test('总览页不渲染二级筛选行', async () => {
   const { wrapper } = await mountTabs(['船体', '轮机'])
-  expect(wrapper.get('nav[aria-label="CSS资料统计导航"]').findAll('a').map(a => a.text())).toEqual(['总览', '按专业', '按项目'])
-  expect(wrapper.get('nav[aria-label="CSS资料统计导航"] a[aria-current="page"]').text()).toBe('总览')
   expect(wrapper.find('[aria-label="选择专业"]').exists()).toBe(false)
+  expect(wrapper.find('nav').exists()).toBe(false)
 })
 
 test('专业少于等于 6 个时用轻量药丸平铺，切换资料类型保留当前专业', async () => {
-  const { router, wrapper } = await mountTabs(['船体', '轮机', '电气'])
-  await wrapper.findAll('nav[aria-label="CSS资料统计导航"] a')[1].trigger('click')
-  await flushPromises()
-  expect(router.currentRoute.value.query).toEqual({ profession: '船体', type: '设备资料' })
+  const { router, wrapper } = await mountTabs(['船体', '轮机', '电气'], { profession: '船体', type: '设备资料' })
   const pills = wrapper.get('[aria-label="选择专业"]').findAll('a')
   expect(pills.map(a => a.text())).toEqual(['船体', '轮机', '电气'])
   await pills[1].trigger('click')
@@ -73,9 +69,8 @@ test('按项目视图保留多选项目 query，切换资料类型不丢失', as
   expect(router.currentRoute.value.query).toEqual({ project: ['p1', 'p2'], type: '设备资料' })
 })
 
-test('无可用专业时按专业标签呈禁用态并给出原因提示', async () => {
-  const { wrapper } = await mountTabs([])
-  const disabled = wrapper.get('nav[aria-label="CSS资料统计导航"] [aria-disabled="true"]')
-  expect(disabled.text()).toBe('按专业')
-  expect(disabled.attributes('title')).toBe('暂无可用专业')
+test('无可用专业时展示暂无专业提示，不渲染无效药丸', async () => {
+  const { wrapper } = await mountTabs([], { profession: '', type: '设备资料' })
+  expect(wrapper.text()).toContain('暂无专业')
+  expect(wrapper.get('[aria-label="选择专业"]').findAll('a')).toHaveLength(0)
 })

@@ -8,7 +8,7 @@ import PdmCompletionCards from '../components/pdm/PdmCompletionCards.vue'
 import PdmReportPanel from '../components/pdm/PdmReportPanel.vue'
 import ReportPanelState from '@/components/reports/ReportPanelState.vue'
 import ReportDataStatus from '@/components/reports/ReportDataStatus.vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useQuery } from '@tanstack/vue-query'
 import { queryClient } from '@/api/queryClient'
 import PdmInlineTabs from '@/components/pdm/PdmInlineTabs.vue'
@@ -25,6 +25,7 @@ import { createStorage } from '../utils/storage'
 import { session } from '../state/session'
 
 const route = useRoute()
+const router = useRouter()
 const isOverview = computed(() => route.query.profession == null && route.query.project == null)
 const empty = createPdmFilters()
 const equipment = useReportSeries(() => pdmOptionsSource('equipment', empty.equipment), () => 0, () => true)
@@ -33,6 +34,19 @@ const directory = computed(() => ({ equipment: equipment.data.value, drawing: dr
 const items = computed(() => pdmNavigationItems(directory.value))
 const directoryError = computed(() => equipment.error.value || drawing.error.value)
 const directoryLoading = computed(() => !equipment.data.value || !drawing.data.value)
+// Resolve bare "按专业" tab navigation to the first available profession once loaded.
+watch(
+  [() => route.query.profession, () => items.value.professions],
+  ([profession, professions]) => {
+    if (profession === '' && professions.length) {
+      router.replace({
+        name: 'pdm-statistics',
+        query: { profession: professions[0], type: route.query.type || '设备资料' },
+      }).catch(reportAsyncError)
+    }
+  },
+  { immediate: true },
+)
 // Explicit project links override the account default without modifying it.
 const restoreProjects = computed(() => route.query.project === '')
 const preferenceKey = computed(() => ['pdm', 'project-preference', session.user?.user_id])
