@@ -23,8 +23,8 @@ import { queryClient } from '../api/queryClient'
 import type { AutomationSchedule } from '../types/automation'
 
 import { toError } from '../utils/errors'
-import { computed, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
-import { getAutomationStatus, listAutomationSchedules, setAutomationScheduleEnabled } from '../api/automation.ts'
+import { computed, nextTick, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
+import { listAutomationSchedules, setAutomationScheduleEnabled } from '../api/automation.ts'
 import { deviceSelection } from '../state/devices.ts'
 import AppIcon from '@/components/common/AppIcon.vue'
 import AutomationTimelineCard from '../components/automation/AutomationTimelineCard.vue'
@@ -37,16 +37,12 @@ import { useUnsavedChanges } from '../composables/useUnsavedChanges.ts'
 const confirm = useConfirm()
 const previewId = ref('')
 onDeactivated(() => { previewId.value = '' })
-const queryKey = ['automation', 'overview']
-const { data, error: readError, isFetching: loading } = useQuery({
+const queryKey = ['automation', 'schedules']
+const { data, error: scheduleReadError, isFetching: scheduleLoading } = useQuery({
   queryKey, shallow: true,
-  queryFn: async ({ signal }) => {
-    const [status, schedules] = await Promise.all([getAutomationStatus(signal), listAutomationSchedules(signal)])
-    return { status, schedules: schedules.items }
-  },
+  queryFn: async ({ signal }) => (await listAutomationSchedules(signal)).items,
 }, queryClient)
-const status = computed(() => data.value?.status)
-const schedules = computed(() => data.value?.schedules ?? [])
+const schedules = computed(() => data.value ?? [])
 const updatingScheduleIds = reactive(new Set<string>())
 const scheduleSearch = ref('')
 const appliedScheduleSearch = ref('')
@@ -54,15 +50,22 @@ const scheduleFilter = ref<'all' | 'enabled' | 'paused'>('all')
 const highlightedScheduleId = ref('')
 const enabledScheduleCount = computed(() => schedules.value.filter(item => item.enabled).length)
 const pausedScheduleCount = computed(() => schedules.value.length - enabledScheduleCount.value)
-const visibleSchedules = computed(() => schedules.value.filter(item => {
-  if (scheduleFilter.value === 'enabled' && !item.enabled) return false
-  if (scheduleFilter.value === 'paused' && item.enabled) return false
+function matchesFilter(item: AutomationSchedule) {
+  return scheduleFilter.value === 'all' || item.enabled === (scheduleFilter.value === 'enabled')
+}
+function matchesSearch(item: AutomationSchedule) {
   return item.name.toLocaleLowerCase().includes(appliedScheduleSearch.value.toLocaleLowerCase())
-}))
+}
+const visibleSchedules = computed(() => schedules.value.filter(item => matchesFilter(item) && matchesSearch(item)))
 function searchSchedules() { appliedScheduleSearch.value = scheduleSearch.value.trim() }
 function clearScheduleSearch() { scheduleSearch.value = ''; appliedScheduleSearch.value = '' }
-function focusScheduleCard(id: string) {
+async function focusScheduleCard(id: string) {
+  const schedule = schedules.value.find(item => item.schedule_id === id)
+  if (!schedule) return
+  if (!matchesFilter(schedule)) scheduleFilter.value = 'all'
+  if (!matchesSearch(schedule)) clearScheduleSearch()
   highlightedScheduleId.value = id
+  await nextTick()
   const target = document.querySelector(`[data-schedule-id="${CSS.escape(id)}"]`)
   if (target) target.scrollIntoView({ behavior: 'smooth', block: 'center' })
 }
@@ -86,11 +89,15 @@ const {
   recipientInputVisible, recipientDraft, recipientError, addRecipient, removeRecipient, cancelRecipientInput,
 } = useAutomationSchedules({ hasUnsavedChanges: scheduleDirty, message, error, refresh: loadAll, confirm })
 const {
-  deliveries, deliveryPage, deliveryTotal, deliveryLoading, selectedDelivery,
+  statusData, statusLoading, statusError, retryBlocked, deliveries, deliveryPage, deliveryTotal, deliveryLoading, deliveryReadError, selectedDelivery,
   deliverySearch, appliedDeliverySearch, searchDeliveries, clearDeliverySearch,
   resolutionDirty, resolutionSaving, pageCount, loadDeliveries, changeDeliveryPage, retry,
   openDelivery, deliveryResolved, pauseDeliveries,
 } = useAutomationDeliveries({ message, error, refresh: loadAll, isDisposed, confirm })
+const loading = computed(() => scheduleLoading.value || statusLoading.value)
+const readError = computed(() => statusError.value || scheduleReadError.value)
+const status = computed(() => statusError.value ? undefined : statusData.value)
+
 function onRecipientInput(event: Event) {
   recipientDraft.value = (event.target as HTMLInputElement).value
   recipientError.value = ''
@@ -148,10 +155,9 @@ async function toggleSchedule(item: AutomationSchedule) {
   try {
     const saved = await toggle({ id, enabled })
     if (isDisposed()) return
-    queryClient.setQueryData(queryKey, (current: typeof data.value) => current && ({
-      ...current, schedules: current.schedules.map(schedule => schedule.schedule_id === id
-        ? { ...schedule, enabled: saved.enabled, next_run_at: saved.next_run_at } : schedule),
-    }))
+    queryClient.setQueryData(queryKey, (current: typeof data.value) =>
+      current?.map(schedule => schedule.schedule_id === id
+        ? { ...schedule, enabled: saved.enabled, next_run_at: saved.next_run_at } : schedule))
     message.value = saved.enabled ? '定时任务已恢复' : '定时任务已暂停'
     await loadAll()
   } catch (caught) {
@@ -161,25 +167,46 @@ async function toggleSchedule(item: AutomationSchedule) {
   }
 }
 
+const scheduleBlocker = computed(() => {
+  if (readError.value) return '调度状态读取失败'
+  if (!status.value) return loading.value ? '正在读取调度状态' : '调度状态未知'
+  if (!status.value.automation_enabled) return '自动化调度已暂停'
+  if (!status.value.smtp.enabled) return 'SMTP 发送已停用'
+  if (!status.value.smtp.configured) return 'SMTP 待配置'
+  return ''
+})
+const deliveryBlocker = computed(() => {
+  if (deliveryReadError.value) return '投递记录读取失败'
+  if (deliveryLoading.value || loading.value) return '正在更新投递状态'
+  // The pause notice already includes the action for resuming scheduling.
+  if (status.value && !status.value.automation_enabled) return '当前无待核对或失败邮件'
+  return scheduleBlocker.value
+})
+
 const smtp = computed(() => {
+  if (statusError.value) return { label: 'SMTP 状态未知', dot: 'var(--home-prof)', text: 'var(--muted-foreground)' }
   if (!status.value) return { label: loading.value ? '正在读取' : '状态未知', dot: 'var(--home-prof)', text: 'var(--muted-foreground)' }
   if (!status.value.smtp.enabled) return { label: '发送已停用', dot: 'var(--home-prof)', text: 'var(--home-prof-text)' }
   return status.value.smtp.configured
     ? { label: 'SMTP 已就绪', dot: 'var(--home-ok)', text: 'var(--foreground)' }
     : { label: 'SMTP 待配置', dot: 'var(--home-weld)', text: 'var(--home-weld-text)' }
 })
-const attentionTotal = computed(() => {
+const pageAttention = computed(() => deliveries.value.filter(item => item.status === 'failed' || item.status === 'unknown'))
+const attentionSummary = computed(() => {
   const summary = status.value?.summary
-  return summary ? summary.delivery_failed + summary.delivery_unknown : 0
+  if (!summary || deliveryLoading.value || statusLoading.value) return null
+  const count = summary.delivery_failed + summary.delivery_unknown
+  return count < pageAttention.value.length ? null : count
 })
-const visibleAttention = computed(() => deliveries.value.filter(item => item.status === 'failed' || item.status === 'unknown'))
+const attentionTotal = computed(() => attentionSummary.value ?? pageAttention.value.length)
+const visibleAttention = computed(() => pageAttention.value.slice(0, 4))
 const hiddenAttentionCount = computed(() => Math.max(0, attentionTotal.value - visibleAttention.value.length))
 const reportLabels = { leadership: '领导报表', workshop: '车间报表', equipment: '设备报表', comprehensive: '生产综合报表' }
 const isComprehensive = computed(() => reportType.value === 'comprehensive')
 const deliveryLabels: Record<string, string> = {
   pending: '等待发送', sending: '发送中', retry_wait: '等待重试', analysis_wait: '等待分析生成', sent: 'SMTP 已接收', failed: '发送失败', unknown: '结果待核对', cancelled: '已取消',
 }
-const scheduleLabels: Record<string, string> = { ...deliveryLabels, queued: '等待生成报表' }
+const scheduleLabels: Record<string, string> = { ...deliveryLabels, queued: '等待生成报表', email_pending: deliveryLabels.pending }
 
 watch(schedules, restoreExecutions, { immediate: true })
 watch(readError, exception => { if (exception) error.value = exception.message })
@@ -216,6 +243,7 @@ onBeforeUnmount(() => {
         class="lg:col-span-8"
         :schedules="schedules"
         :status="status"
+        :blocker="scheduleBlocker"
         :loading="loading"
         :highlighted-id="highlightedScheduleId"
         @highlight="highlightedScheduleId = $event"
@@ -228,11 +256,11 @@ onBeforeUnmount(() => {
             <div class="flex min-w-0 items-center gap-2">
               <h2 class="truncate text-sm font-semibold text-foreground">待处理投递</h2>
               <span
-                v-if="status"
+                v-if="attentionTotal > 0 || (!deliveryBlocker && !visibleAttention.length)"
                 class="shrink-0 rounded-full px-2 py-0.5 text-xs font-medium tabular-nums"
                 :style="attentionTotal > 0 ? { background: 'var(--home-err-soft)', color: 'var(--home-err-text)' } : { background: 'var(--home-cut-soft)', color: 'var(--home-ok-text)' }"
               >
-                {{ attentionTotal > 0 ? `${attentionTotal} 项` : '畅通' }}
+                {{ attentionSummary === null ? '至少 ' : '' }}{{ attentionTotal }} 项
               </span>
             </div>
             <span class="shrink-0 text-xs text-muted-foreground">仅显示异常</span>
@@ -265,13 +293,13 @@ onBeforeUnmount(() => {
             v-else-if="!visibleAttention.length && attentionTotal === 0"
             class="triage-empty flex flex-1 flex-col items-center justify-center rounded-xl px-4 py-5 text-center"
           >
-            <span class="text-xs font-medium" style="color: var(--home-ok-text)">投递通道畅通</span>
-            <span class="mt-0.5 text-xs text-muted-foreground">当前无待核对或失败邮件</span>
+            <span v-if="deliveryBlocker" class="text-xs font-medium text-muted-foreground">{{ deliveryBlocker }}</span>
+            <span v-else class="text-xs font-medium" style="color: var(--home-ok-text)">当前无待核对或失败邮件</span>
           </div>
 
           <div v-else class="flex flex-col gap-2">
             <div
-              v-for="item in visibleAttention.slice(0, 4)"
+              v-for="item in visibleAttention"
               :key="item.delivery_id"
               class="flex items-center justify-between gap-2.5 rounded-xl p-3"
               :style="{ background: item.status === 'failed' ? 'var(--home-err-soft)' : 'var(--home-weld-soft)' }"
@@ -298,6 +326,7 @@ onBeforeUnmount(() => {
                 size="xs"
                 variant="outline"
                 class="shrink-0 bg-card"
+                :disabled="retryBlocked"
                 @click="retry(item)"
               >
                 重发
@@ -312,8 +341,9 @@ onBeforeUnmount(() => {
                 核对
               </Button>
             </div>
-            <p v-if="hiddenAttentionCount > 0" class="px-1 text-xs text-muted-foreground">
-              另有 {{ hiddenAttentionCount }} 项异常不在当前分页，可在下方记录中检索处理。
+            <p v-if="deliveryReadError || statusError" class="px-1 text-xs text-muted-foreground">{{ deliveryBlocker }}</p>
+            <p v-if="hiddenAttentionCount > 0 && !deliveryReadError" class="px-1 text-xs text-muted-foreground">
+              {{ attentionSummary === null ? '本页另有' : '另有' }} {{ hiddenAttentionCount }} 项异常，可在下方记录中检索处理。
             </p>
           </div>
         </div>
@@ -589,13 +619,14 @@ onBeforeUnmount(() => {
       </div>
 
       <div v-if="loading && !schedules.length" class="empty rounded-2xl border border-border/60 bg-card" role="status">正在读取定时任务…</div>
-      <div v-else-if="!status && error" class="configuration-load-error rounded-2xl border border-border/60 bg-card" role="alert">
+      <div v-else-if="readError && (!data || !statusData)" class="configuration-load-error rounded-2xl border border-border/60 bg-card" role="alert">
         <span>定时任务暂时无法读取。</span>
         <Button variant="outline" type="button" @click="loadAll">重新读取</Button>
       </div>
       <AutomationScheduleCards
         v-else
         :schedules="visibleSchedules"
+        :blocker="scheduleBlocker"
         :searching="!!appliedScheduleSearch || scheduleFilter !== 'all'"
         :executions="executions"
         :running-schedule-ids="runningScheduleIds"
@@ -639,7 +670,7 @@ onBeforeUnmount(() => {
       </header>
 
       <div v-if="deliveryLoading && !deliveries.length" class="empty" role="status">正在读取邮件发送记录…</div>
-      <div v-else-if="error && !deliveries.length" class="configuration-load-error" role="alert">
+      <div v-else-if="deliveryReadError && !deliveries.length" class="configuration-load-error" role="alert">
         <span>邮件发送记录暂时无法读取。</span>
         <Button variant="outline" type="button" @click="loadAll">重新读取</Button>
       </div>
@@ -650,7 +681,8 @@ onBeforeUnmount(() => {
           :delivery-total="deliveryTotal"
           :delivery-page="deliveryPage"
           :delivery-loading="deliveryLoading"
-          :paginate="!!status && deliveryTotal > 0"
+          :retry-blocked="retryBlocked"
+          :paginate="deliveryTotal > 0"
           :delivery-labels="deliveryLabels"
           @page="changeDeliveryPage"
           @retry="retry"

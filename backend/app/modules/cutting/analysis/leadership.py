@@ -24,8 +24,7 @@ def build_context(report: LeadershipReportResult, monthly_records: list, task_re
     range_mode = period_start is not None and period_end is not None
     previous = report.comparison_total
     comparison_start, comparison_end = report.comparison_start, report.comparison_end
-    year_ago = report.year_ago_total if (not range_mode and report.year_ago_total
-        and report.year_ago_total.period_start == report.report_month.replace(year=report.report_month.year - 1)) else None
+    year_ago_tasks = None if range_mode else report.year_ago_to_date_task_count
     period_label = (
         f"{period_start.isoformat()} 至 {period_end.isoformat()}"
         if period_start is not None and period_end is not None
@@ -34,11 +33,7 @@ def build_context(report: LeadershipReportResult, monthly_records: list, task_re
     period_name = "区间" if range_mode else "当月"
     comparison = task_comparisons(to_primitive(current), to_primitive(previous))
     month_change = comparison["task_change_percent"]
-    year_change = (
-        change_percent(current.task_count, year_ago.task_count)
-        if year_ago
-        else None
-    )
+    year_change = change_percent(current.task_count, year_ago_tasks)
     length_month_change = comparison["cut_length_change_percent"]
     projects = to_primitive(report.project_distribution[:10])
     daily_counts = [item.task_count for item in report.daily_records]
@@ -61,11 +56,6 @@ def build_context(report: LeadershipReportResult, monthly_records: list, task_re
         f"{comparison_start.isoformat()} 至 {comparison_end.isoformat()}"
         if comparison_start and comparison_end
         else "上一对比周期"
-    )
-    year_ago_label = (
-        report.report_month.replace(year=report.report_month.year - 1).isoformat()[:7]
-        if year_ago
-        else "上年同期"
     )
     project_value = (
         f"{'工程号未填写' if projects[0]['project_name'] == '未标注工程' else '任务最多工程'} "
@@ -127,9 +117,9 @@ def build_context(report: LeadershipReportResult, monthly_records: list, task_re
             "任务数比去年同期",
             change_label(year_change),
             (
-                f"当前 {current.task_count} 项；{year_ago_label} "
-                f"{year_ago.task_count} 项；任务数同比 {change_label(year_change)}"
-                if year_ago
+                f"当前 {current.task_count} 项；上年同期 "
+                f"{year_ago_tasks} 项；任务数同比 {change_label(year_change)}"
+                if year_ago_tasks is not None
                 else "未取得上年同期数据，任务数无法同比"
             ),
         ),
@@ -170,9 +160,18 @@ def build_context(report: LeadershipReportResult, monthly_records: list, task_re
         "anomalies": daily_anomalies,
         "daily_sample_count": len(daily_counts),
     }
+    for period, row in (("本期", current), ("上期", previous)):
+        if row is None:
+            continue
+        for name, count in (("切割长度", row.missing_cut_length_count), ("坡口长度", row.missing_groove_length_count)):
+            if count:
+                context["data_quality"].append(
+                    f"{period}{name}缺测 {count} 项，累计仅含已记录值，不作{name}对比。"
+                )
     add_candidates(context, 'leadership', task_records)
     active = [r for r in report.daily_records if r.task_count]
-    lengths = [(r.cut_length_m, r.period_start) for r in active if r.cut_length_m is not None]
+    lengths = [(r.cut_length_m, r.period_start) for r in active
+               if r.cut_length_m is not None and not r.missing_cut_length_count]
     if lengths and len(lengths) == len(active):
         peak, peak_date = max(lengths, key=lambda item: item[0])
         mean = sum(length for length, _ in lengths) / len(lengths)
@@ -181,10 +180,17 @@ def build_context(report: LeadershipReportResult, monthly_records: list, task_re
                     f'{peak_date} 切割 {format_number(peak)} 米，为本期最高。')
     if projects and projects[0]['project_name'] != '未标注工程' and current.task_count and current.cut_length_m:
         top = projects[0]
-        add_insight(context, 'C_project', 'F049', '工程工作量',
-                    f"{top['project_name']} 占任务数的 {top['task_count'] / current.task_count:.1%}，"
-                    f"占切割长度的 {top['cut_length_m'] / float(current.cut_length_m):.1%}。")
-    if current.task_count and current.groove_length_m:
+        share = f"{top['project_name']} 占任务数的 {top['task_count'] / current.task_count:.1%}"
+        if top["cut_length_m"] is None:
+            share += "，该工程切割长度缺测，无法计算长度占比。"
+        else:
+            label = "已记录切割长度" if current.missing_cut_length_count else "切割长度"
+            share += f"，占{label}的 {top['cut_length_m'] / float(current.cut_length_m):.1%}。"
+        add_insight(context, 'C_project', 'F049', '工程工作量', share)
+    measured = current.task_count - current.missing_groove_length_count
+    if measured > 0 and current.groove_length_m is not None:
+        coverage = f"按有记录的 {measured} 项任务计算，" if current.missing_groove_length_count else ""
         add_insight(context, 'C_groove', 'F050', '坡口工作量',
-                    f'本期坡口长度 {format_number(current.groove_length_m)} 米，平均每项任务 {format_number(current.groove_length_m / current.task_count)} 米。')
+                    f'本期坡口长度 {format_number(current.groove_length_m)} 米，{coverage}'
+                    f'平均每项任务 {format_number(current.groove_length_m / measured)} 米。')
     return context

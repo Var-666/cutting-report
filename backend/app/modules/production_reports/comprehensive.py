@@ -14,7 +14,7 @@ from app.core.sql_capacity import sql_identity
 from app.models.domain import AnalysisResult, EquipmentRecord, QueryBundle, WorkshopRecord, to_primitive
 from app.modules.cutting.service import QueryService
 from app.modules.energy.periods import LABELS, EnergyPeriodService
-from app.modules.cutting.statistics import task_quality_issues
+from app.modules.cutting.statistics import measured_task, task_quality_issues
 from app.modules.production_reports.analysis import analyze_comprehensive
 from app.modules.reports.analysis.engine import AnalysisEngine
 from app.modules.reports.closing_comparison import Window, comparison_column, complete_sum, partial_sum
@@ -57,6 +57,11 @@ def comparison_windows(window: Window) -> list[tuple[str, str, Window, Window, W
 
 
 CompletedTask = tuple[datetime, WorkshopRecord, EquipmentRecord]
+
+
+def _cut_totals(tasks: list[CompletedTask]) -> tuple[Decimal | None, Decimal | None]:
+    values = [row.cut_length for _, row, _ in tasks]
+    return partial_sum(values, Decimal(0)), complete_sum(values, Decimal(0))
 
 
 def _completed_tasks(bundle: QueryBundle, source_zone: ZoneInfo, zone: ZoneInfo) -> list[CompletedTask]:
@@ -126,24 +131,24 @@ def prepare_report(
         source_zone = ZoneInfo(cfg.timezone)
         with sql_identity(cfg.device_id):
             bundle = source.query_service.fetch_workshop_window(window, include_equipment=True)
-            tasks = _in_window(_completed_tasks(bundle, source_zone, zone), window)
-            cut = partial_sum((row.cut_length for _, row, _ in tasks), Decimal(0))
-            cut_complete = complete_sum((row.cut_length for _, row, _ in tasks), Decimal(0))
+            raw_tasks = _in_window(_completed_tasks(bundle, source_zone, zone), window)
+            tasks = [(stamp, measured_task(row), equipment) for stamp, row, equipment in raw_tasks]
+            cut, cut_complete = _cut_totals(tasks)
             work = complete_sum((row.work_time for _, row, _ in tasks), Decimal(0))
             ensure_active()
             historical = source.query_service.fetch_workshop_window((history_start, start), include_equipment=True)
-            history = tasks + _completed_tasks(historical, source_zone, zone)
-            lengths = {window: cut_complete}
+            history = tasks + [(stamp, measured_task(row), equipment)
+                               for stamp, row, equipment in _completed_tasks(historical, source_zone, zone)]
+            lengths = {window: (cut, cut_complete)}
             columns = []
             for label, baseline, current, prior, paired in comparisons:
                 for span in (current, prior, paired):
                     if span not in lengths:
                         ensure_active()
-                        lengths[span] = complete_sum(
-                            (row.cut_length for _, row, _ in _in_window(history, span)), Decimal(0))
+                        lengths[span] = _cut_totals(_in_window(history, span))
                 columns.append(comparison_column(label, baseline, current, prior,
-                    {"cut_length_m": lengths[current]}, {"cut_length_m": lengths[prior]},
-                    comparable=paired, comparable_totals={"cut_length_m": lengths[paired]}))
+                    {"cut_length_m": lengths[current][0]}, {"cut_length_m": lengths[prior][1]},
+                    comparable=paired, comparable_totals={"cut_length_m": lengths[paired][1]}))
             ensure_active()
             last_day = (end - timedelta(microseconds=1)).astimezone(source_zone).date()
             energy = source.energy_period_service.get_task_range(
@@ -151,7 +156,7 @@ def prepare_report(
             )
         energy_by_task = {record.task_id: to_primitive(record) for record in energy["records"]}
         task_details = []
-        for stamp, row, _ in sorted(tasks, key=lambda entry: entry[0], reverse=True):
+        for stamp, row, _ in sorted(raw_tasks, key=lambda entry: entry[0], reverse=True):
             started = row.production_time
             if started is not None:
                 started = (started if started.tzinfo else started.replace(tzinfo=source_zone)).astimezone(zone)
@@ -215,8 +220,10 @@ def prepare_report(
                     if welding and all(card["waiting"] is not None for card in welding) else None),
     }
 
-    total_cut = partial_sum((card["cut"] for card in cards), Decimal(0))
-    total_groove = partial_sum((card["groove"] for card in cards), Decimal(0))
+    # An idle device contributes no measurement, even though its own card shows zero.
+    active_cards = [card for card in cards if card["task_count"]]
+    total_cut = partial_sum((card["cut"] for card in active_cards), Decimal(0))
+    total_groove = partial_sum((card["groove"] for card in active_cards), Decimal(0))
     total_work = complete_sum((card["work_time"] for card in cards), Decimal(0))
     totals = {}
     if cards:
@@ -254,6 +261,8 @@ def prepare_report(
                 entries = [(job["end"], job["length"]) for job in device["jobs"]]
             else:
                 length = f'{device["cut"]:,.2f} 米' if device["cut"] is not None else "切割长度不完整"
+                if device["cut"] is not None and device["comparisons"][0]["comparable_totals"]["cut_length_m"] is None:
+                    length = f"已记录 {length}，部分切割长度缺测"
                 duration = f'{device["work_time"]:,.0f} 秒' if device["work_time"] is not None else "不完整"
                 values = f'{length}，{device["task_count"]} 项，工时 {duration}'
                 entries = [(task["end"], task["task"].cut_length) for task in device["tasks"]]
@@ -263,7 +272,7 @@ def prepare_report(
                 own_totals = dict(task_count=device["task_count"], cut_length=device["cut"], work_time=device["work_time"])
                 metric = "cut_length_m"
             comparison = device["comparisons"][0]
-            if comparison["totals"][metric] is not None:
+            if comparison["comparable_totals"][metric] is not None:
                 day_length = sum((value for stamp, value in entries if 7 <= stamp.hour < 17 and value is not None), Decimal(0))
                 night_length = Decimal(str(comparison["totals"][metric])) - day_length
                 values += f'，按结束时间白班 {day_length:,.2f} 米，夜班 {night_length:,.2f} 米'

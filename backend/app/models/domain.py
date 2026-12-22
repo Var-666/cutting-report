@@ -155,6 +155,8 @@ class LeadershipReportResult:
     comparison_total: LeadershipPeriodRecord | None = None
     comparison_start: date | None = None
     comparison_end: date | None = None
+    year_ago_to_date_cut_length_m: Decimal | None = None
+    year_ago_to_date_task_count: int | None = None
 
 
 @dataclass(slots=True)

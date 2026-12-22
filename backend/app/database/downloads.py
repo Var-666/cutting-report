@@ -21,8 +21,8 @@ class DownloadRepository(PostgresRepository):
             row = connection.execute("SELECT payload FROM cutting_downloads WHERE download_id=%s", (download_id,)).fetchone()
         return json.loads(row['payload']) if row else None
 
-    def find_latest(self, document_id, version_id, relative_path):
-        """Return the newest exact downloaded version without requiring JSON1."""
+    def find_latest(self, document_id, version_id, relative_path, source_identity):
+        """Match the source and catalog revision even when two versions share a timestamp."""
         with self.connect() as connection:
             rows = connection.execute(
                 """
@@ -35,7 +35,9 @@ class DownloadRepository(PostgresRepository):
         for row in rows:
             item = json.loads(row['payload'])
             if (
-                str(item.get("version_id") or "") == str(version_id or "")
+                item.get("source_identity") == source_identity
+                and not item.get("file_deleted_at")
+                and str(item.get("version_id") or "") == str(version_id or "")
                 and str(item.get("relative_path") or "") == str(relative_path or "")
             ):
                 return item

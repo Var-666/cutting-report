@@ -86,6 +86,6 @@ export function listCuttingMachines({ signal }: ReadOptions = {}) {
 export function executeCuttingDispatch(dispatchId: string, segmentName?: string) {
   return mutateRequest<CuttingDispatch>(`/api/v1/cutting/dispatches/${encodeURIComponent(dispatchId)}/execute`, {
     method: 'POST',
-    ...(segmentName ? { body: JSON.stringify({ segment_name: segmentName } satisfies DispatchExecuteRequest) } : {}),
+    ...(segmentName !== undefined ? { body: JSON.stringify({ segment_name: segmentName } satisfies DispatchExecuteRequest) } : {}),
   }).finally(() => reportCache.invalidate('cutting', 'files'))
 }

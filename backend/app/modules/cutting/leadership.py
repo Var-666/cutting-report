@@ -52,7 +52,7 @@ def leadership_metrics(report: dict) -> dict:
 
 
 class LeadershipReportService:
-    SNAPSHOT_VERSION = 6
+    SNAPSHOT_VERSION = 7
 
     def __init__(
         self,
@@ -283,7 +283,7 @@ class LeadershipReportService:
             or selected.expires_at <= now
             or any(period not in snapshots for period in months)
         )
-        return self._result(
+        result = self._result(
             month_start=month_start,
             source_mode="sqlserver",
             daily_records=selected.daily_records if selected else [],
@@ -297,6 +297,32 @@ class LeadershipReportService:
                 query_duration_ms=(selected.query_duration_ms if selected else None),
             ),
         )
+        prior = snapshots.get(months[12])
+        if selected and prior:
+            cutoff = selected.data_as_of.astimezone(ZoneInfo(self.settings.timezone)).date()
+            result.year_ago_to_date_task_count, result.year_ago_to_date_cut_length_m = (
+                self._comparable_totals(selected, prior, cutoff)
+            )
+        return result
+
+    @staticmethod
+    def _comparable_totals(
+        current: LeadershipMonthSnapshot, prior: LeadershipMonthSnapshot, cutoff: date,
+    ) -> tuple[int | None, Decimal | None]:
+        # Compare the same calendar days. At month end include both full months, even in leap years.
+        if cutoff < current.report_month or any(row.period_start > cutoff for row in current.daily_records):
+            return None, None
+        month_end = previous_month(current.report_month, -1) - timedelta(days=1)
+        rows = [
+            row for row in prior.daily_records
+            if cutoff >= month_end or row.period_start.day <= cutoff.day
+        ]
+        tasks = sum(row.task_count for row in rows)
+        if current.total.cut_length_m is None or current.total.missing_cut_length_count:
+            return tasks, None
+        if any(row.missing_cut_length_count for row in rows):
+            return tasks, None
+        return tasks, complete_sum((row.cut_length_m for row in rows), ZERO)
 
     def source_identity(self) -> str:
         from app.modules.reports.snapshot_repository import fingerprint
@@ -334,8 +360,8 @@ class LeadershipReportService:
         return LeadershipPeriodRecord(
             period_start=month_start,
             task_count=sum(item.task_count for item in daily_records),
-            cut_length_m=partial_sum((item.cut_length_m for item in daily_records), ZERO),
-            groove_length_m=partial_sum((item.groove_length_m for item in daily_records), ZERO),
+            cut_length_m=partial_sum((item.cut_length_m for item in daily_records if item.task_count), ZERO),
+            groove_length_m=partial_sum((item.groove_length_m for item in daily_records if item.task_count), ZERO),
             work_time_seconds=complete_sum((item.work_time_seconds for item in daily_records), 0),
             remark=f"含 {remark_count} 条任务备注" if remark_count else None,
             missing_cut_length_count=sum(item.missing_cut_length_count for item in daily_records),

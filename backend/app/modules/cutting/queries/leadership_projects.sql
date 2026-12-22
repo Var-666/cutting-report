@@ -6,7 +6,7 @@ WITH task_source AS (
     SELECT
         TRY_CONVERT(date, NULLIF(LTRIM(RTRIM(CONVERT(varchar(64), t.[END_TIME], 126))), '')) AS production_date,
         COALESCE(NULLIF(LTRIM(RTRIM(t.[PROJECT_NAME])), ''), NULLIF(LTRIM(RTRIM(t.[PROJECT_CODE])), ''), N'未标注工程') AS project_name,
-        CONVERT(decimal(38, 3), t.[OP_LENGTH_CUT]) AS cut_length_mm,
+        CASE WHEN CONVERT(decimal(38, 3), t.[OP_LENGTH_CUT]) >= 0 THEN CONVERT(decimal(38, 3), t.[OP_LENGTH_CUT]) END AS cut_length_mm,
         CONVERT(decimal(38, 0), t.[WORK_TIME]) AS work_time_seconds
     FROM [dbo].[task] AS t
     WHERE t.[STATUS] = 2

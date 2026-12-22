@@ -19,7 +19,6 @@ from app.modules.cutting.runtime import build_cutting_line
 from app.modules.dispatch.magic_box import MagicBoxConfigProvider
 from app.modules.dispatch.repository import DispatchRepository
 from app.modules.dispatch.service import CuttingDispatchService
-from app.modules.pdm.repository import MockPdmRepository, PdmRepository, SqlServerPdmRepository
 from app.modules.pdm.statistics import PDM_STATISTICS_SCOPE, PdmStatisticsService
 from app.modules.pdm.statistics_repository import PdmStatisticsRepository
 from app.modules.profile_cutting.runtime import build_profile_cutting_line
@@ -96,28 +95,15 @@ def build_configuration_services(database: PostgresDatabase) -> Callable[
             shared[PDM_STATISTICS_SCOPE] = PdmStatisticsService(PdmStatisticsRepository(client), settings=settings,
                 snapshots=snapshots, coordination=coordination, source_identity=sources.fingerprint(settings.file_source_key))
         file_source = build_file_source(settings)
-        if previous and same_binding('file_source_key', 'file_database_enabled'):
-            files = previous.file_downloads
+        # Dispatch always reads the published catalog, independently of the statistics connection.
+        if previous:
+            files = copy(previous.file_downloads)
+            files.settings = settings
+            files.source = file_source
         else:
-            published = PostgresPdmCatalogRepository(settings, database)
-            pdm: PdmRepository
-            if published.has_snapshot():
-                pdm = published
-            elif settings.file_database_enabled:
-                pdm = SqlServerPdmRepository(settings, client=sql(settings.file_source_key))
-            else:
-                pdm = MockPdmRepository()
-            if previous:
-                files = copy(previous.file_downloads)
-                files.settings = settings
-                files.pdm = pdm
-            else:
-                files = FileDownloadService(settings, downloads, pdm, file_source)
-        if previous and files is previous.file_downloads and settings.magic_box == previous.settings.magic_box:
-            dispatch = previous.cutting_dispatch
-        else:
-            magic = MagicBoxConfigProvider(settings.magic_box)
-            dispatch = CuttingDispatchService(settings, files.pdm, dispatches, file_source, files, magic)
+            files = FileDownloadService(settings, downloads, PostgresPdmCatalogRepository(settings, database), file_source)
+        magic = MagicBoxConfigProvider(settings.magic_box)
+        dispatch = CuttingDispatchService(settings, files.pdm, dispatches, file_source, files, magic)
         return DatabaseServices(settings, catalog, lines, worker, files, dispatch, sources, shared)
 
     return build

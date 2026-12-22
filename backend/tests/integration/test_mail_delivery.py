@@ -3,69 +3,13 @@ import pytest
 from app.database.retention import RetentionRepository
 from app.modules.automation.delivery_repository import DeliveryRepository
 from app.modules.automation.repository import AutomationRepository
-from app.modules.reports.repository import MetadataRepository, ReportJobSpec
+from app.modules.reports.repository import MetadataRepository
 from tests.site import Site
 
 NOW = "2026-10-09T08:00:00+08:00"
 LATER = "2026-10-09T08:10:00+08:00"
 DAY = "2026-10-08"
 RECIPIENTS = ["accepted@example.org", "busy@example.org", "invalid@example.org"]
-
-
-@pytest.fixture
-def outbox(site: Site) -> DeliveryRepository:
-    schedules = AutomationRepository(site.db)
-    schedule = schedules.create_schedule(
-        dict(
-            name="早班日报",
-            report_type="workshop",
-            frequency="daily",
-            run_time="08:00",
-            report_period="yesterday",
-            recipients=RECIPIENTS,
-            subject_template="日报",
-            chart_type="bar",
-            attach_report=True,
-            max_attempts=3,
-            enabled=True,
-            next_run_at=NOW,
-            device_id="Cutter01",
-        ),
-        user=site.account("scheduler", "admin"),
-        now=NOW,
-    )
-    run = schedules.reserve_run(
-        schedule,
-        scheduled_for=NOW,
-        report_date=DAY,
-        trigger_type="scheduled",
-        now=NOW,
-        next_run_at="2026-10-10T08:00:00+08:00",
-    )
-    reports = MetadataRepository(site.db, device_id="Cutter01")
-    reports.create_job(
-        ReportJobSpec(
-            report_date=DAY,
-            project_code=None,
-            ship_no=None,
-        ),
-        report_id="daily",
-        request_id="request",
-        created_at=NOW,
-    )
-    schedules.attach_report(run["run_id"], "daily", now=NOW)
-    reports.save_report(
-        report_id="daily",
-        filename="daily.pdf",
-        relative_path="daily.pdf",
-        file_size=128,
-        sha256="a" * 64,
-        task_count=3,
-        generated_at=NOW,
-        system_version="1",
-    )
-    schedules.deliveries.enqueue_delivery("daily", subject="日报", now=NOW)
-    return schedules.deliveries
 
 
 def test_only_temporary_refusals_retry_with_original_message_id(outbox: DeliveryRepository) -> None:
@@ -182,3 +126,215 @@ def test_cleanup_skips_uncommitted_retry_and_only_queues_completed_delivery(site
     assert outbox.mark_delivery_sent(delivery, message_id=delivery["message_id"], now=LATER)
     assert cleanup() == 1
     assert [row["relative_path"] for row in retention.list_file_deletions(10)] == ["daily.pdf"]
+
+
+@pytest.mark.parametrize("reserved_at", [NOW, LATER])
+def test_historical_delivery_does_not_overwrite_new_run(site: Site, outbox: DeliveryRepository, reserved_at):
+    schedules = AutomationRepository(site.db)
+    attempt = outbox.claim_delivery(NOW)
+    old = schedules.get_run(attempt["run_id"])
+    schedule = schedules.get_schedule(old["schedule_id"])
+    new = schedules.reserve_run(schedule, trigger_type="manual", scheduled_for=LATER, report_date=DAY, now=reserved_at)
+    schedules.mark_run(new["run_id"], "sent", now=LATER)
+    outbox.mark_delivery_unknown(attempt, now=LATER)
+    assert schedules.get_run(old["run_id"])["status"] == "unknown"
+    assert schedules.get_schedule(old["schedule_id"])["last_status"] == "sent"
+
+
+def test_unmatched_refusal_blocks_all_retries(outbox: DeliveryRepository):
+    attempt = outbox.claim_delivery(NOW)
+    outbox.mark_delivery_refused(attempt, {RECIPIENTS[1]: (450, b"busy"), "other@example.org": (550, b"bad")},
+                                 message_id=attempt["message_id"], next_attempt_at=LATER, now=NOW)
+    saved = outbox.delivery_for_report("daily")
+    assert saved["status"] == "unknown"
+    assert saved["recipient_results"] == {key: {"status": "unknown"} for key in RECIPIENTS}
+    assert outbox.claim_delivery(LATER) is None
+
+
+def test_legacy_recipient_matches_smtp_envelope_and_only_busy_address_retries(site: Site, outbox, monkeypatch):
+    from dataclasses import replace
+    import smtplib
+
+    from app.modules.automation.email import EmailRecipientsRefused, EmailService
+    from app.modules.automation.routes import SchedulePayload
+
+    addresses = ["<Busy@example.org>", *RECIPIENTS]
+    payload = dict(name="日报", device_id="Cutter01", report_type="workshop")
+    assert SchedulePayload(**payload, recipients=addresses).recipients == [RECIPIENTS[i] for i in (1, 0, 2)]
+    for bad in ("a@b@c", "a@example.org (other)", "A <a@example.org>", "a@example.org,other@example.org"):
+        with pytest.raises(ValueError):
+            SchedulePayload(**payload, recipients=[bad])
+
+    class Relay(smtplib.SMTP):
+        def __init__(self, *args, **kwargs):
+            super().__init__()
+
+        def __exit__(self, *args):
+            pass
+
+        def ehlo_or_helo_if_needed(self):
+            pass
+
+        def sendmail(self, sender, targets, *args, **kwargs):
+            assert targets == [RECIPIENTS[i] for i in (1, 0, 2)]
+            return {targets[0]: (450, b"busy"), targets[2]: (550, b"bad")}
+
+    monkeypatch.setattr(smtplib, "SMTP", Relay)
+    settings = replace(site.settings, smtp_enabled=True, smtp_host="relay.invalid", smtp_username="",
+                       smtp_from_email="sender@example.org", smtp_use_ssl=False, smtp_use_tls=False)
+    delivery = outbox.claim_delivery(NOW)
+    delivery["recipients"] = addresses
+    with pytest.raises(EmailRecipientsRefused) as error:
+        EmailService(settings).send(delivery, None)
+    outbox.mark_delivery_refused(delivery, error.value.recipients, message_id=error.value.message_id,
+                                 next_attempt_at=LATER, now=NOW)
+    retry = outbox.claim_delivery(LATER)
+    assert retry["recipient_results"][RECIPIENTS[1]] == {"status": "refused", "code": 450}
+    assert retry["recipient_results"][RECIPIENTS[0]] == {"status": "accepted"}
+    assert retry["recipient_results"][RECIPIENTS[2]] == {"status": "refused", "code": 550}
+    assert retry["recipients"] == [RECIPIENTS[1]]
+    assert retry["message_id"] == delivery["message_id"]
+
+
+@pytest.mark.parametrize("newer", [False, True])
+def test_retry_only_updates_own_schedule_status(site: Site, outbox: DeliveryRepository, newer: bool):
+    schedules = AutomationRepository(site.db)
+    run = schedules.get_run_for_report("daily")
+    schedule_id = run["schedule_id"]
+    assert schedules.get_schedule(schedule_id)["last_status"] == "email_pending"
+    attempt = outbox.claim_delivery(NOW)
+    outbox.mark_delivery_failed(attempt, error="rejected", now=NOW, next_attempt_at=LATER, retryable=False)
+    assert schedules.get_schedule(schedule_id)["last_status"] == "failed"
+    if newer:
+        new = schedules.reserve_run(schedules.get_schedule(schedule_id), trigger_type="manual",
+                                    scheduled_for=LATER, report_date=DAY, now=NOW)
+        schedules.mark_run(new["run_id"], "sent", now=LATER)
+    assert outbox.retry_delivery(attempt["delivery_id"], now=LATER)
+    assert outbox.delivery_for_report("daily")["status"] == "pending"
+    assert schedules.get_run(run["run_id"])["status"] == "email_pending"
+    assert schedules.get_schedule(schedule_id)["last_status"] == ("sent" if newer else "email_pending")
+
+
+@pytest.mark.parametrize("code,expected", [(452, "retry_wait"), (552, "failed")])
+def test_smtp_data_response_controls_automatic_retry(site: Site, outbox, code: int, expected: str):
+    import smtplib
+    from dataclasses import replace
+    from datetime import datetime, timedelta
+    from hashlib import sha256
+    from unittest.mock import patch
+
+    from app.modules.automation.delivery import DeliveryService
+    from app.modules.automation.email import EmailService
+    from app.modules.automation.runtime import StaticAutomationSettings
+
+    settings = replace(site.settings, smtp_enabled=True, smtp_from_email="bot@example.org", smtp_host="relay.invalid",
+                       smtp_username="", smtp_use_ssl=False, smtp_use_tls=False)
+    path = settings.reports_dir / "daily.html"
+    html = b'<!doctype html><title>report</title><main class="industrial-document">sample<footer>end</footer></main>'
+    path.write_bytes(html)
+    with outbox.connect() as connection:
+        connection.execute("UPDATE report_jobs SET ai_status='success' WHERE report_id='daily'")
+        connection.execute("""UPDATE reports SET relative_path='daily.html', filename='daily.html',
+            file_size=%s, sha256=%s WHERE report_id='daily'""", (len(html), sha256(html).hexdigest()))
+    with patch("smtplib.SMTP") as smtp:
+        relay = smtp.return_value.__enter__.return_value
+        relay.send_message.side_effect = [smtplib.SMTPDataError(code, b"size exceeded"), {}]
+        service = DeliveryService(settings, outbox, EmailService(settings), StaticAutomationSettings(settings))
+        now = datetime.fromisoformat(NOW)
+        assert service.process_next_email(now)
+        delivery = outbox.delivery_for_report("daily")
+        assert delivery["status"] == expected
+        if code == 552:
+            assert "552" in delivery["last_error"]
+        assert service.process_next_email(now + timedelta(hours=2)) == (code == 452)
+        assert relay.send_message.call_count == (2 if code == 452 else 1)
+        assert outbox.delivery_for_report("daily")["status"] == ("sent" if code == 452 else "failed")
+
+
+@pytest.mark.parametrize("state", ["missing", "changed", "accepted", "no_metadata", "exhausted"])
+def test_archive_damage_requeues_original_run_only_before_acceptance(site: Site, outbox, state):
+    from datetime import datetime
+    from hashlib import sha256
+    from unittest.mock import patch
+
+    from app.modules.automation.delivery import DeliveryService
+    from app.modules.automation.email import EmailService
+    from app.modules.automation.runtime import StaticAutomationSettings
+
+    original = outbox.delivery_for_report("daily")
+    jobs = MetadataRepository(site.db)
+    old = jobs.get_job("daily")
+    if state == "changed":
+        (site.settings.reports_dir / "daily.html").write_bytes(b"wrong")
+    with outbox.connect() as connection:
+        connection.execute("UPDATE report_jobs SET status='completed', ai_status='success' WHERE report_id='daily'")
+        connection.execute("""UPDATE reports SET relative_path='daily.html', filename='daily.html',
+            file_size=5, sha256=%s WHERE report_id='daily'""", (sha256(b"right").hexdigest(),))
+        if state == "exhausted":
+            connection.execute("UPDATE email_deliveries SET archive_rebuild_count=max_attempts WHERE report_id='daily'")
+        if state == "no_metadata":
+            connection.execute("DELETE FROM reports WHERE report_id='daily'")
+    when = NOW
+    if state == "accepted":
+        first = outbox.claim_delivery(NOW)
+        outbox.mark_delivery_refused(first, {"busy@example.org": (450, b"busy")},
+                                     message_id=first["message_id"], next_attempt_at=LATER, now=NOW)
+        when = LATER
+    with patch("smtplib.SMTP") as smtp:
+        worker = DeliveryService(site.settings, outbox, EmailService(site.settings), StaticAutomationSettings(site.settings))
+        assert worker.process_next_email(datetime.fromisoformat(when))
+        smtp.assert_not_called()
+    saved = outbox.delivery_for_report("daily")
+    run = AutomationRepository(site.db).get_run(original["run_id"])
+    if state == "exhausted":
+        assert saved["attempt_count"] == 0
+        assert saved["status"] == "failed"
+        assert run["report_id"] == "daily"
+        assert jobs.claim_next_job(LATER) is None
+        return
+    if state == "accepted":
+        assert run["report_id"] == "daily"
+        assert saved["recipient_results"]["accepted@example.org"]["status"] == "accepted"
+        assert saved["status"] == "failed"
+        return
+    assert saved["status"] == "analysis_wait"
+    assert run["report_id"] != "daily"
+    new = jobs.get_job(run["report_id"])
+    for key in ["created_at", "device_id", "parameters_json", "report_date", "period_start", "period_end"]:
+        assert new[key] == old[key]
+    if state == "no_metadata":
+        from app.modules.automation.contracts import EmailDelivery
+
+        schedules = AutomationRepository(site.db)
+        schedules.mark_run(run["run_id"], "failed", now=LATER, error="重建失败")
+        rows, total = outbox.list_deliveries(page=1, page_size=10, search="日报")
+        assert total == schedules.summary()["delivery_failed"] == 1
+        visible = EmailDelivery.model_validate(rows[0])
+        assert visible.status == "failed" and visible.delivery_id == saved["delivery_id"]
+        assert visible.filename is visible.relative_path is visible.generated_at is None
+        assert "archive_rebuild_count" not in rows[0]
+        return
+    assert new["status"] == "pending"
+    assert outbox.claim_delivery(LATER) is None
+
+
+@pytest.mark.parametrize("newer", [True, False])
+def test_recovery_marks_only_current_schedule_unknown(site: Site, outbox, newer):
+    from app.database.coordination import CoordinationRepository
+    from app.database.postgres import execution_scope
+
+    schedules = AutomationRepository(site.db)
+    attempt = outbox.claim_delivery(NOW)
+    run = schedules.get_run(attempt["run_id"])
+    if newer:
+        schedule = schedules.get_schedule(run["schedule_id"])
+        latest = schedules.reserve_run(schedule, trigger_type="manual", scheduled_for=LATER, report_date=DAY, now=LATER)
+        schedules.mark_run(latest["run_id"], "sent", now=LATER)
+    owner = CoordinationRepository(site.db).acquire("automation", ttl=60)
+    assert owner
+    with execution_scope(site.db, "automation", owner):
+        outbox.recover_interrupted_deliveries()
+    assert schedules.list_schedules()[0]["last_status"] == ("sent" if newer else "unknown")
+    assert schedules.get_run(run["run_id"])["status"] == "unknown"
+    assert outbox.delivery_for_report("daily")["recipient_results"] == {a: {"status": "unknown"} for a in RECIPIENTS}
+    assert outbox.claim_delivery(LATER) is None

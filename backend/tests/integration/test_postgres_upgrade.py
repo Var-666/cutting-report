@@ -53,18 +53,30 @@ def install_history(database, env, version):
         conn.execute("INSERT INTO llm_usage_totals(id) VALUES (1)")
 
 
-@pytest.mark.parametrize("version", [16, 17, 18, 19, 20])
+@pytest.mark.parametrize("version", [16, 17, 18, 19, 20, 21])
 def test_upgrade_preserves_history_and_grants_runtime_access(target, version):
     database, env = target
     install_history(database, env, version)
+    if version == 21:
+        with database.connect() as conn:
+            conn.execute("""INSERT INTO pdm_catalog_projects VALUES ('P1', 'Ship', NULL, '{}')""")
+            conn.execute("""INSERT INTO pdm_catalog_directories
+                (project_id, catalog_id, title, payload) VALUES ('P1', 'C1', 'Cutting', '{}')""")
+            conn.execute("""INSERT INTO pdm_catalog_files
+                (document_id, project_id, catalog_id, document_no, version_id, payload)
+                VALUES ('D1', 'P1', 'C1', 'plate.gen', 'V3', '{"file_path":"P1/plate.gen"}')""")
     previous = command(env, "status")
     assert previous[-1]["version"] == VERSIONS[version - 1]
     upgraded = command(env, *UPGRADE)
     assert upgraded[:version] == previous
-    assert upgraded[-1]["version"] == "021_project_issues"
+    assert upgraded[-1]["version"] == "022_dispatch_delivery"
     assert command(env, *UPGRADE) == upgraded
     with database.connect() as conn:
         assert conn.execute("SELECT id FROM llm_usage_totals").fetchone()["id"] == 1
+        if version == 21:
+            file = conn.execute("SELECT * FROM pdm_catalog_files WHERE document_id='D1'").fetchone()
+            assert file["catalog_revision"] == 0 and file["version_id"] == "V3"
+            assert file["payload"]["file_path"] == "P1/plate.gen"
         for table in ("app_state.pdm_project_preferences", "app_state.project_issues"):
             for permission in ("SELECT", "INSERT", "UPDATE", "DELETE"):
                 assert conn.execute(

@@ -1,13 +1,18 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from shutil import copyfile
+from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.main import create_app
+from app.modules.automation.delivery import DeliveryService
+from app.modules.automation.email import EmailService
+from app.modules.automation.runtime import StaticAutomationSettings
 from app.modules.automation.repository import AutomationRepository, RunPreviewChanged
 from app.modules.automation.routes import SchedulePayload
 from app.modules.reports.repository import MetadataRepository
@@ -171,7 +176,7 @@ def test_scheduled_daily_report_syncs_the_selected_machine_and_preserves_its_cre
         assert not service.requires_current_analysis("unrelated")
 
 
-def test_production_report_waits_for_shift_counter_then_defers_when_model_is_disabled(tmp_path: Path):
+def test_production_report_waits_for_counter_then_sends_statistics_after_two_analysis_failures(tmp_path: Path):
     end = NOW.replace(hour=7)
     with (
         welding_source() as source,
@@ -179,6 +184,8 @@ def test_production_report_waits_for_shift_counter_then_defers_when_model_is_dis
         closing(build_runtime(site.deployment, role="worker")) as runtime,
         runtime.configuration_runtime.operation(),
     ):
+        site.settings.echarts_vendor_path.parent.mkdir(exist_ok=True)
+        copyfile(ROOT / "vendor/echarts.min.js", site.settings.echarts_vendor_path)
         schedule = night_schedule(site, layout="production")
         service = runtime.automation_service
         run = service.run_now(schedule["schedule_id"], end)
@@ -200,6 +207,18 @@ def test_production_report_waits_for_shift_counter_then_defers_when_model_is_dis
         )
         assert saved["relative_path"] is None
         assert runtime.automation.deliveries.delivery_for_report(job["report_id"]) is None
+        for attempts in (1, 2):
+            with runtime.metadata.connect() as connection:
+                connection.execute("UPDATE report_jobs SET analysis_next_attempt=0 WHERE report_id=%s",
+                                   (job["report_id"],))
+            retry = runtime.metadata.claim_next_job(NOW.isoformat())
+            assert retry["analysis_attempts"] == attempts
+            worker._process_report(retry, SHANGHAI)
+        saved = runtime.metadata.get_job(job["report_id"])
+        assert (saved["status"], saved["ai_status"]) == ("completed", "statistics_only"), saved["error_message"]
+        html = (site.settings.reports_dir / saved["relative_path"]).read_text()
+        assert "智能分析暂不可用" in html and "生产综合报表" in html
+        assert runtime.automation.deliveries.delivery_for_report(job["report_id"])["status"] == "pending"
 
 
 @pytest.mark.parametrize("kind", ["workshop", "leadership", "equipment", "comprehensive"])
@@ -216,7 +235,7 @@ def test_scheduled_report_archives_html_before_queueing_delivery(tmp_path: Path,
             schedule = night_schedule(site)
         else:
             payload = SchedulePayload.model_validate(dict(
-                device_id="Cutter01", name="生产报表", report_type=kind,
+                device_id="Cutter01", name="生产报表", report_type=kind, max_attempts=1,
                 report_period="previous_month" if kind == "leadership" else "previous_day",
                 recipients=["manager@example.com"],
             )).model_dump()
@@ -243,3 +262,29 @@ def test_scheduled_report_archives_html_before_queueing_delivery(tmp_path: Path,
         assert ("生产综合报表" in html.read_text()) is (kind == "comprehensive")
         delivery = runtime.automation.deliveries.delivery_for_report(job["report_id"])
         assert delivery["run_id"] == run["run_id"]
+
+        if kind == "workshop":
+            settings = replace(site.settings, smtp_host="relay.invalid", smtp_enabled=True, smtp_from_email="bot@example.org",
+                               smtp_username="", smtp_use_ssl=False, smtp_use_tls=False)
+            outbox = runtime.automation.deliveries
+            sender = DeliveryService(settings, outbox, EmailService(settings), StaticAutomationSettings(settings))
+            html.unlink()
+            with patch("smtplib.SMTP") as smtp:
+                relay = smtp.return_value.__enter__.return_value
+                relay.send_message.return_value = {}
+                assert sender.process_next_email(datetime.now(SHANGHAI))
+                smtp.assert_not_called()
+                recovery = runtime.metadata.claim_next_job(NOW.isoformat())
+                assert recovery["report_id"] != job["report_id"]
+                worker._process_report(recovery, SHANGHAI)
+                current = outbox.delivery_for_report(recovery["report_id"])
+                assert current["delivery_id"] == delivery["delivery_id"]
+                assert current["attempt_count"] == 0 and current["max_attempts"] == 1
+                assert current["recipients"] == delivery["recipients"]
+                assert sender.process_next_email(datetime.now(SHANGHAI))
+                assert outbox.delivery_for_report(recovery["report_id"])["attempt_count"] == 1
+                relay.send_message.assert_called_once()
+                message = relay.send_message.call_args.args[0]
+                attachment, = message.iter_attachments()
+                assert attachment.get_payload(decode=True) == (settings.reports_dir / current["relative_path"]).read_bytes()
+                assert outbox.delivery_state(current["delivery_id"]) == "sent"

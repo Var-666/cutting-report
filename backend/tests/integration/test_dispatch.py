@@ -1,11 +1,18 @@
+from datetime import datetime
+from unittest.mock import Mock
+
+from app.modules.dispatch.processing_status import query_processing_status
+
 import pytest
 from fastapi.testclient import TestClient
 
 from app.database.business_configuration import BusinessConfigurationRepository
+from app.database.pdm_catalog import PostgresPdmCatalogRepository
 from app.main import create_app
 from app.modules.dispatch.repository import (
     DispatchChange, DispatchDownload, DispatchGuard, DispatchRepository, DispatchUpload, dispatch_retry_safe,
 )
+from app.modules.dispatch.service import CuttingDispatchService, DispatchConflictError
 from tests.site import Site
 
 SENT = "2026-10-08T23:59:00+08:00"
@@ -103,6 +110,10 @@ def test_first_real_completion_survives_duplicate_callback_and_counts_once_on_fi
         DispatchChange(status="sent", remote_task_id="123", stage="sent"),
         now=SENT,
     )
+    for invalid in ("2026-10-05T23:59:00+08:00", "2026-10-20T00:00:00+08:00"):
+        assert not orders.record_completion(task_identifier=order["task_identifier"], finished_at=invalid,
+                                            finish_by="192.0.2.10", received_at=FINISHED)
+    assert orders.get(order["dispatch_id"])["processing_finished_at"] is None
     assert complete(FINISHED, "192.0.2.11")
     assert complete("2026-10-10T08:30:00+08:00", "192.0.2.12")
     saved = orders.get(order["dispatch_id"])
@@ -165,3 +176,60 @@ def test_only_allowed_peer_can_report_completion_and_malformed_callbacks_leave_o
         response = client.post(url, json=payload)
         assert response.status_code == 200 and response.json() == {"status": 0, "msg": "OK"}
         assert orders.get(key)["processing_finished_at"] == FINISHED
+
+
+@pytest.mark.parametrize("stored,requested,filename,allowed", [
+    (None, "", "ship_V2_A.GEN", True),
+    (None, "404P", "ship_V2_A.GEN", False),
+    ("404P", "", "ship_404P_V2_A.GEN", False),
+    ("404P", "405P", "ship_404P_V2_A.GEN", False),
+    ("404P", "404P", "ship_404P_V2_A.GEN", True),
+    ("404P", None, "ship_404P_V2_A.GEN", True),
+    (None, "", "ship_404P_V2_A.GEN", False),
+])
+def test_reassign_checks_uploaded_segment_without_reupload(site: Site, stored, requested, filename, allowed):
+    operator = site.account("operator", "admin")
+    orders = DispatchRepository(site.db)
+    key = orders.create({**ORDER, "catalog_revision": 1}, user=operator, now=SENT)["dispatch_id"]
+    orders.transition(key, DispatchGuard(("pushing",)), DispatchChange(
+        status="pushing", stage="uploaded", remote_task_id="123",
+        upload=DispatchUpload("ship", stored, filename),
+    ), now=SENT)
+    orders.recover_interrupted(FINISHED)
+    config, client = Mock(), Mock()
+    config.get.return_value.machine_ips = [ORDER["machine_ip"]]
+    pdm = PostgresPdmCatalogRepository(site.settings, site.db)
+    pdm.publish("shift", 1, "a" * 64, [dict(project_id="P1", project_name="船体", ship_no="ship")],
+                [dict(project_id="P1", catalog_id="D1", title="加工")],
+                [dict(document_id="plate", document_no="A.GEN", project_id="P1", catalog_id="D1",
+                      version_id="v2", file_path="P1/A.GEN")])
+    service = CuttingDispatchService(site.settings, pdm, orders, Mock(),
+                                     magic_config=config, magic_client_factory=lambda _: client)
+    if allowed:
+        result = service.execute_dispatch(key, user=operator, segment_name=requested)
+        assert result["status"] == "sent"
+        client.assign_task.assert_called_once_with(task_identifier=result["task_identifier"], machine_ip=ORDER["machine_ip"])
+    else:
+        with pytest.raises(DispatchConflictError):
+            service.execute_dispatch(key, user=operator, segment_name=requested)
+        client.assign_task.assert_not_called()
+        assert orders.get(key)["stage"] == "assign_failed"
+    client.upload_task.assert_not_called()
+
+
+@pytest.mark.parametrize("field", ["StartTime", "EndTime"])
+def test_future_machine_history_cannot_prove_processing(site: Site, field):
+    orders = DispatchRepository(site.db)
+    order = orders.create(ORDER, user=site.account("operator", "admin"), now=SENT)
+    orders.transition(order["dispatch_id"], DispatchGuard(statuses=("pushing",)),
+                      DispatchChange(status="sent", remote_task_id="123", stage="sent"), now=SENT)
+    record = dict(FileName="A.GEN", StartTime=SENT, EndTime=FINISHED)
+    client = Mock()
+    client.machine_history.return_value = [{**record, field: "2026-10-17T00:01:00+08:00"}]
+    def query():
+        return query_processing_status(["A.GEN"], dispatches=orders, magic_config=Mock(),
+                                       client_factory=lambda _: client, now=datetime.fromisoformat(FINISHED), timeout=5)[0]
+    result = query()
+    assert result.status is None and result.error == "HISTORY_INCOMPLETE"
+    client.machine_history.return_value = [record]
+    assert query().status == 3

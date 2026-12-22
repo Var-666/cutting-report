@@ -5,7 +5,7 @@ import type { Ref } from 'vue'
 import type { ConfirmOptions } from './useConfirm'
 import type { EmailDelivery } from '../types/automation'
 import { computed, onScopeDispose, ref, watch } from 'vue'
-import { listEmailDeliveries, retryEmailDelivery } from '../api/automation'
+import { getAutomationStatus, listEmailDeliveries, retryEmailDelivery } from '../api/automation'
 import { toError } from '../utils/errors'
 
 export function useAutomationDeliveries({ message, error, refresh, isDisposed, confirm }: {
@@ -18,6 +18,11 @@ export function useAutomationDeliveries({ message, error, refresh, isDisposed, c
   const pageSize = 10
   const deliverySearch = ref('')
   const queryKey = ['automation', 'delivery-list']
+  const statusKey = ['automation', 'status']
+  const { data: statusData, isFetching: statusLoading, refetch: refreshStatus, error: statusError } = useQuery({
+    queryKey: statusKey, enabled: false, shallow: true,
+    queryFn: ({ signal }) => getAutomationStatus(signal),
+  }, queryClient)
   let submitted = { page: 1, search: '' }
   const { data, isFetching: deliveryLoading, refetch, error: readError } = useQuery({
     queryKey, enabled: false, gcTime: Infinity,
@@ -35,8 +40,9 @@ export function useAutomationDeliveries({ message, error, refresh, isDisposed, c
     },
   }, queryClient)
   onScopeDispose(() => queryClient.removeQueries({ queryKey, exact: true }))
-  const deliveries = computed(() => data.value?.items ?? [])
-  const deliveryTotal = computed(() => data.value?.total ?? 0)
+  const deliveries = computed(() => readError.value ? [] : data.value?.items ?? [])
+  const deliveryTotal = computed(() => readError.value ? 0 : data.value?.total ?? 0)
+  const retryBlocked = computed(() => Boolean(readError.value || statusError.value || deliveryLoading.value || statusLoading.value))
   const deliveryPage = computed(() => data.value?.page ?? 1)
   const appliedDeliverySearch = computed(() => data.value?.search ?? '')
   watch(readError, failure => {
@@ -46,14 +52,15 @@ export function useAutomationDeliveries({ message, error, refresh, isDisposed, c
   const resolutionDirty = ref(false)
   const resolutionSaving = ref(false)
   const retrying = new Set<string>()
-  const pageCount = computed(() => Math.max(1, Math.ceil(deliveryTotal.value / pageSize)))
+  const pageCount = computed(() => Math.max(1, Math.ceil((data.value?.total ?? 0) / pageSize)))
 
   async function loadDeliveries(page = deliveryPage.value, search = appliedDeliverySearch.value) {
     if (isDisposed() || !Number.isSafeInteger(page)) return
     pauseDeliveries()
     submitted = { page: Math.min(Math.max(page, 1), pageCount.value), search: search.trim() }
     error.value = ''
-    await refetch()
+    // The page is filtered, while the exception count covers all deliveries.
+    await Promise.all([refetch(), refreshStatus()])
   }
 
   function searchDeliveries() {
@@ -71,7 +78,7 @@ export function useAutomationDeliveries({ message, error, refresh, isDisposed, c
   }
 
   async function retry(item: EmailDelivery) {
-    if (retrying.has(item.delivery_id)) return
+    if (retryBlocked.value || retrying.has(item.delivery_id) || item.status !== 'failed' || !deliveries.value.includes(item)) return
     retrying.add(item.delivery_id)
     try {
       await retryEmailDelivery(item.delivery_id)
@@ -108,7 +115,13 @@ export function useAutomationDeliveries({ message, error, refresh, isDisposed, c
 
   function pauseDeliveries() {
     queryClient.cancelQueries({ queryKey, exact: true }).catch(reportAsyncError)
+    queryClient.cancelQueries({ queryKey: statusKey, exact: true }).catch(reportAsyncError)
   }
 
-  return { deliveries, deliveryPage, deliveryTotal, deliveryLoading, deliverySearch, appliedDeliverySearch, searchDeliveries, clearDeliverySearch, selectedDelivery, resolutionDirty, resolutionSaving, pageCount, loadDeliveries, changeDeliveryPage, retry, openDelivery, deliveryResolved, pauseDeliveries }
+  return {
+    statusData, statusError, statusLoading, retryBlocked, deliveryReadError: readError, deliveries, deliveryPage, deliveryTotal,
+    deliveryLoading, deliverySearch, appliedDeliverySearch, searchDeliveries, clearDeliverySearch, selectedDelivery,
+    resolutionDirty, resolutionSaving, pageCount, loadDeliveries, changeDeliveryPage, retry, openDelivery,
+    deliveryResolved, pauseDeliveries,
+  }
 }

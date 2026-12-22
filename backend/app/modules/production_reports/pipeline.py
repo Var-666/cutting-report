@@ -46,9 +46,13 @@ class ReportExecution:
         *,
         report_id: str,
         report_type: str,
+        statistics_only: bool,
         cached: Callable[[], AnalysisResult | None] | None = None,
     ) -> AnalysisResult:
         self._ensure_active()
+        if statistics_only:
+            return AnalysisResult(status="statistics_only", mode="unavailable",
+                                  overview="智能分析暂不可用，以下为本期统计数据。", features="", alerts="", suggestions="")
         try:
             return analyze()
         except (ReportPipelineCancelled, SqlRequestCancelled, AnalysisDataVersionMismatch):
@@ -104,7 +108,12 @@ class ReportExecution:
                         raise ValueError("切割报告任务来源已变化或未记录")
                 job = {**job, "parameters": parameters}
                 stage = "querying"
-                analyze = partial(self._analyze_or_wait, report_id=job["report_id"], report_type=report_type)
+                # Two deferred attempts already ran. Keep all data queries and source checks,
+                # but do not spend another report deadline waiting for the model.
+                statistics_only = (job.get("analysis_attempts", 0) >= 2
+                                   and self.requires_current_analysis(job["report_id"]))
+                analyze = partial(self._analyze_or_wait, report_id=job["report_id"], report_type=report_type,
+                                  statistics_only=statistics_only)
                 if comprehensive:
                     prepared = prepare_comprehensive_report(
                         job, settings=self.settings, devices=device_pipelines or {self.settings.device_id: self.device},

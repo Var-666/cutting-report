@@ -104,8 +104,14 @@ export function useAutomationSchedules({ hasUnsavedChanges, message, error, refr
   }
 
   function addRecipient() {
-    const addresses = recipientDraft.value.split(/[\n,;，；]+/).map(item => item.trim().toLowerCase()).filter(Boolean)
-    if (!addresses.length || addresses.some(address => address.length > 320 || !/^[^\s@,;，；]+@[^\s@,;，；]+$/.test(address))) {
+    const addresses = recipientDraft.value.split(/[\n,;，；]+/).map(item => item.trim().toLowerCase())
+      .filter(Boolean).map(item => item.replace(/^<([^<>]+)>$/, '$1'))
+    if (!addresses.length || addresses.some(address => {
+      if (address.length > 320 || !/^[a-z0-9!#$%&'*+/=?^_`{|}~.-]+@[a-z0-9.-]+$/.test(address)) return true
+      const [local, domain] = address.split('@')
+      return local.startsWith('.') || local.endsWith('.') || local.includes('..')
+        || domain.split('.').some(label => !label || label.startsWith('-') || label.endsWith('-'))
+    })) {
       recipientError.value = '请输入有效的邮箱地址'
       return false
     }

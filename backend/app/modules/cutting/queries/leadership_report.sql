@@ -12,8 +12,8 @@ DECLARE @range_end date = CAST(? AS date);
 SELECT
     calculated.production_date,
     COALESCE(NULLIF(LTRIM(RTRIM(t.[PROJECT_NAME])), ''), NULLIF(LTRIM(RTRIM(t.[PROJECT_CODE])), ''), N'未标注工程') AS project_name,
-    CONVERT(decimal(38, 3), t.[OP_LENGTH_CUT]) AS cut_length_mm,
-    CONVERT(decimal(38, 3), t.[OP_LENGTH_GROOVE]) AS groove_length_mm,
+    CASE WHEN CONVERT(decimal(38, 3), t.[OP_LENGTH_CUT]) >= 0 THEN CONVERT(decimal(38, 3), t.[OP_LENGTH_CUT]) END AS cut_length_mm,
+    CASE WHEN CONVERT(decimal(38, 3), t.[OP_LENGTH_GROOVE]) >= 0 THEN CONVERT(decimal(38, 3), t.[OP_LENGTH_GROOVE]) END AS groove_length_mm,
     CONVERT(decimal(38, 0), t.[WORK_TIME]) AS work_time_seconds,
     CASE WHEN NULLIF(LTRIM(RTRIM(t.[REMARK])), '') IS NULL THEN 0 ELSE 1 END AS has_remark
 INTO #filtered_tasks

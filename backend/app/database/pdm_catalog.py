@@ -114,13 +114,13 @@ def _insert_directories(connection: StateConnection, directories: list[dict[str,
         FROM jsonb_array_elements(%s) AS item''', (Jsonb(directories),))
 
 
-def _insert_files(connection: StateConnection, files: list[dict[str, object]]) -> None:
+def _insert_files(connection: StateConnection, files: list[dict[str, object]], revision: int) -> None:
     # A full catalog can exceed PostgreSQL's limit for a single JSONB array.
     with connection.cursor() as cursor, cursor.copy('''COPY pdm_catalog_files
-        (document_id, project_id, catalog_id, document_no, version_id, payload) FROM STDIN''') as rows:
+        (document_id, project_id, catalog_id, document_no, version_id, payload, catalog_revision) FROM STDIN''') as rows:
         for file in files:
             rows.write_row((file['document_id'], file['project_id'], file['catalog_id'],
-                            file['document_no'], file['version_id'], Jsonb(file)))
+                            file['document_no'], file['version_id'], Jsonb(file), revision))
 
 
 DirectoryIndex = dict[tuple[str | None, str], list[str]]
@@ -152,7 +152,7 @@ def _project_directories(connection: StateConnection, project_id: str) -> tuple[
     return None, index
 
 
-def _create_files(connection: StateConnection, creations: list[CatalogFileCreation]) -> None:
+def _create_files(connection: StateConnection, creations: list[CatalogFileCreation], revision: int) -> None:
     projects: dict[str, tuple[str | None, DirectoryIndex]] = {}
     directories: list[dict[str, object]] = []
     files: list[dict[str, object]] = []
@@ -175,7 +175,7 @@ def _create_files(connection: StateConnection, creations: list[CatalogFileCreati
                       'document_id': item.document_id, 'document_no': item.document_no})
     if directories:
         _insert_directories(connection, directories)
-    _insert_files(connection, files)
+    _insert_files(connection, files, revision)
 
 
 class PostgresPdmCatalogRepository(PostgresRepository):
@@ -221,7 +221,7 @@ class PostgresPdmCatalogRepository(PostgresRepository):
             connection.execute('DELETE FROM pdm_catalog_projects')
             connection.execute(INSERT_PROJECTS, (Jsonb(projects),))
             _insert_directories(connection, directories)
-            _insert_files(connection, files)
+            _insert_files(connection, files, revision)
             if configuration_revision is not None:
                 configuration = connection.execute('''SELECT revision FROM business_configuration
                     WHERE singleton=1 AND verified_at IS NOT NULL FOR SHARE''').fetchone()
@@ -253,16 +253,16 @@ class PostgresPdmCatalogRepository(PostgresRepository):
                     raise CatalogSnapshotConflict(f'FILE_VERSION_CONFLICT:{replacement.document_id}')
 
             if replacements:
-                self._replace_files(connection, replacements)
+                self._replace_files(connection, replacements, current_revision + 1)
             if projects:
                 connection.execute(INSERT_PROJECTS + ' ON CONFLICT (project_id) DO NOTHING', (Jsonb(projects),))
             if creations:
-                _create_files(connection, creations)
+                _create_files(connection, creations, current_revision + 1)
             connection.execute('INSERT INTO pdm_catalog_snapshots VALUES (%s,%s,%s)',
                                (request_id, current_revision + 1, payload_hash))
 
     @staticmethod
-    def _replace_files(connection: StateConnection, replacements: list[CatalogFileReplacement]) -> None:
+    def _replace_files(connection: StateConnection, replacements: list[CatalogFileReplacement], revision: int) -> None:
         replaced_ids = [item.document_id for item in replacements]
         for row in connection.execute('''
             SELECT d.document_id, d.status, d.stage, d.sent_at, d.processing_finished_at
@@ -284,9 +284,9 @@ class PostgresPdmCatalogRepository(PostgresRepository):
 
         payloads = [{**item.payload, 'document_id': item.document_id} for item in replacements]
         connection.execute('''UPDATE pdm_catalog_files AS f
-            SET version_id = item->>'version_id', payload = f.payload || (item - 'document_id')
+            SET catalog_revision = %s, version_id = item->>'version_id', payload = f.payload || (item - 'document_id')
             FROM jsonb_array_elements(%s) AS item
-            WHERE f.document_id=item->>'document_id' ''', (Jsonb(payloads),))
+            WHERE f.document_id=item->>'document_id' ''', (revision, Jsonb(payloads)))
 
     def list_projects(self, keyword: str = '', limit: int = 100) -> list[dict[str, Any]]:
         with self.connect() as connection:
@@ -304,8 +304,8 @@ class PostgresPdmCatalogRepository(PostgresRepository):
 
     def get_file(self, document_id: str) -> dict[str, Any] | None:
         with self.connect() as connection:
-            row = connection.execute(f'SELECT {FILE_COLUMNS} {FILE_FROM} WHERE f.document_id=%s', (document_id,)).fetchone()
-        return row['item'] if row else None
+            row = connection.execute(f'SELECT {FILE_COLUMNS}, f.catalog_revision {FILE_FROM} WHERE f.document_id=%s', (document_id,)).fetchone()
+        return {**row['item'], 'catalog_revision': row['catalog_revision']} if row else None
 
     def _list_files(self, where: LiteralString, parameters: Sequence[Any], order: LiteralString, page: int, page_size: int) -> tuple[list[dict[str, Any]], int]:
         offset = (page - 1) * page_size

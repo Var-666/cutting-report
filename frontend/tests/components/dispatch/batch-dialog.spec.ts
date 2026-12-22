@@ -17,7 +17,7 @@ function item(filename: string, quantity: number): PushBatchItem {
   }
 }
 
-test('多个参数有误时依次定位未修正的文件，保留其他输入，全部修正后才可派发', async ({ onTestFinished }) => {
+test('多个参数有误时依次定位未修正的文件，保留其他输入，仅确认有效文件', async ({ onTestFinished }) => {
   if (!HTMLElement.prototype.scrollIntoView) {
     HTMLElement.prototype.scrollIntoView = vi.fn()
     onTestFinished(() => { Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView') })
@@ -37,12 +37,14 @@ test('多个参数有误时依次定位未修正的文件，保留其他输入�
   const submit = dialog.get('footer button:last-child')
   const rows = dialog.findAll('tbody tr')
   const locate = () => dialog.get('.push-batch-review button').trigger('click')
-  expect(submit.attributes('disabled')).toBeDefined()
+  expect(submit.attributes('disabled')).toBeUndefined()
+  expect(submit.text()).toContain('确认派发 1 个文件')
   await locate()
   expect(document.activeElement).toBe(rows[0].element)
   await rows[0].get('input[aria-label="first.gen 数量"]').setValue('2')
   expect(dialog.get('[role="alert"]').text()).toContain('last.gen')
-  expect(submit.attributes('disabled')).toBeDefined()
+  expect(submit.attributes('disabled')).toBeUndefined()
+  expect(submit.text()).toContain('确认派发 2 个文件')
   await locate()
   expect(document.activeElement).toBe(rows[2].element)
   await rows[2].get('input[aria-label="last.gen 数量"]').setValue('10000')

@@ -6,7 +6,7 @@ from typing import Callable
 from app.core.report_deadline import ReportOperationTimeout, operation_deadline
 from app.core.sql_capacity import SqlCapacityError
 from app.modules.dispatch.contracts import PdmProcessingError, PdmProcessingStatus, PdmProcessingStatusItem
-from app.modules.dispatch.repository import DispatchRepository
+from app.modules.dispatch.repository import DispatchRepository, MACHINE_CLOCK_TOLERANCE
 from app.services.file_download_service import download_filename
 from app.modules.dispatch.magic_box import (
     MagicBoxClient, MagicBoxConfig, MagicBoxConfigProvider, MagicBoxConfigurationError,
@@ -124,7 +124,9 @@ def _query_history(
                 continue
             try:
                 started = _local_time(record.get('StartTime'), now)
-                if not names[name] <= started <= now:
+                if started > now + MACHINE_CLOCK_TOLERANCE:
+                    raise ValueError('StartTime is in the future')
+                if started < names[name]:
                     continue
                 full_name = record.get('FullFileName')
                 if isinstance(full_name, str) and full_name and PureWindowsPath(full_name).name.lower() != name:
@@ -135,9 +137,9 @@ def _query_history(
                 ended = record['EndTime']
                 if ended is None or isinstance(ended, str) and not ended.strip():
                     statuses[name] = 2
-                elif _local_time(ended, now) >= started:
+                elif started <= _local_time(ended, now) <= now + MACHINE_CLOCK_TOLERANCE:
                     statuses[name] = 3
                 else:
-                    raise ValueError('EndTime precedes StartTime')
+                    raise ValueError('EndTime outside processing interval')
             except ValueError:
                 errors[name] = 'HISTORY_INCOMPLETE'

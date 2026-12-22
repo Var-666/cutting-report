@@ -12,7 +12,7 @@ from app.main import create_app
 from app.modules.pdm.catalog import publish_catalog_snapshot
 from app.modules.pdm.catalog_contracts import PdmCatalogSnapshotRequest
 from app.modules.dispatch.repository import DispatchRepository
-from tests.site import Site
+from tests.site import PASSWORD, Site
 
 INCREMENT_API = "/api/v1/integrations/pdm/files"
 
@@ -160,3 +160,48 @@ def test_old_version_in_flight_blocks_replacement(site: Site, catalog, status, s
         response = client.patch(INCREMENT_API, json=incremental_update())
         assert response.status_code == 409 and response.json()["detail"] == f"{reason}:D001"
         assert catalog.get_file("D001")["version_id"] == "V1"
+
+
+def test_dispatch_reads_only_the_live_local_catalog_without_pdm_connection(site: Site):
+    site.account("files-admin", "admin")
+    with TestClient(create_app(site.deployment, initialize_pdm_catalog=True)) as client:
+        client.post("/api/v1/auth/login", json={"username": "files-admin", "password": PASSWORD}).raise_for_status()
+        assert client.get("/api/v1/cutting/projects").json()["data"]["items"] == []
+        assert not client.get("/api/v1/cutting/status").json()["data"]["can_push"]
+        published = PostgresPdmCatalogRepository(site.settings, site.db)
+        publish_catalog_snapshot(published, PdmCatalogSnapshotRequest.model_validate(snapshot()))
+        status = client.get("/api/v1/cutting/status").json()["data"]["pdm"]
+        assert status["mode"] == "postgres" and status["enabled"]
+
+        def current_file():
+            rows = client.get("/api/v1/cutting/files", params={"project_id": "P001"}).json()["data"]["items"]
+            return rows[0]["version_id"], rows[0]["normalized_path"]
+
+        assert current_file() == ("V1", "P001/GEN/file_A.gen")
+        client.patch(INCREMENT_API, json=incremental_update()).raise_for_status()
+        assert current_file() == ("V2", "P001/GEN/file_B.gen")
+
+
+def test_dispatch_api_checks_selected_version_and_isolates_invalid_parameters(site: Site, catalog):
+    site.account("files-admin", "admin")
+    path = "/api/v1/cutting/dispatches"
+    with TestClient(create_app(site.deployment)) as client:
+        client.post("/api/v1/auth/login", json={"username": "files-admin", "password": PASSWORD}).raise_for_status()
+        update = incremental_update()
+        update["files"].extend(new_file(key) for key in ["D003", "D004", "D005"])
+        client.patch(INCREMENT_API, json=update).raise_for_status()
+        selected = dict(document_id="D001", version_id="V2", file_path="P001/GEN/file_B.gen")
+        machine = dict(machine_ip="192.0.2.10")
+        for change in [dict(version_id="V1"), dict(file_path="P001/GEN/file_A.gen")]:
+            assert client.post(path, json={**machine, **selected, **change}).status_code == 422
+        valid = dict(version_id="generated-id", file_path="P001/GEN/file_A.gen")
+        rows = [dict(valid, document_id="D003", quantity=0), selected,
+                dict(valid, document_id="D004", thickness=-3), dict(valid, document_id="D005", material="A"*81)]
+        response = client.post(path + "/batch", json=dict(machine, items=rows))
+        assert response.status_code == 201, response.text
+        batch = response.json()["data"]
+        assert batch["created_count"] == 1 and batch["failed_count"] == 3
+        assert [row["status"] for row in batch["items"]] == ["failed", "created", "failed", "failed"]
+        assert batch["items"][1]["dispatch"]["version_id"] == "V2"
+        assert client.post(path, json=dict(machine, **valid, document_id="D003")).status_code == 201
+        assert client.post(path + "/batch", json=dict(machine, items=[selected, selected])).status_code == 422

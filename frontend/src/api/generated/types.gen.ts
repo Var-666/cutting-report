@@ -4217,6 +4217,14 @@ export type DispatchBatchItem = {
  */
 export type DispatchCreateRequest = {
     /**
+     * Version Id
+     */
+    version_id?: string | null;
+    /**
+     * File Path
+     */
+    file_path?: string | null;
+    /**
      * Document Id
      */
     document_id?: string | null;
@@ -4627,15 +4635,15 @@ export type EmailDelivery = {
     /**
      * Filename
      */
-    filename: string;
+    filename: string | null;
     /**
      * Relative Path
      */
-    relative_path: string;
+    relative_path: string | null;
     /**
      * Generated At
      */
-    generated_at: string;
+    generated_at: string | null;
 };
 
 /**
@@ -5459,6 +5467,14 @@ export type LeadershipReport = {
     current_month_total: LeadershipPeriodRecord;
     twelve_month_total: LeadershipPeriodRecord;
     year_ago_total: LeadershipPeriodRecord | null;
+    /**
+     * Year Ago To Date Cut Length M
+     */
+    year_ago_to_date_cut_length_m?: number | null;
+    /**
+     * Year Ago To Date Task Count
+     */
+    year_ago_to_date_task_count?: number | null;
     /**
      * Project Distribution
      */

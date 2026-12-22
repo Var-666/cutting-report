@@ -9,6 +9,7 @@ from pathlib import Path, PurePosixPath
 import re
 import threading
 import unicodedata
+from typing import BinaryIO
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -26,6 +27,11 @@ class DownloadError(RuntimeError):
         super().__init__(message)
         self.status_code = status_code
         self.download_id = download_id
+
+
+class DownloadSourceMismatch(DownloadError):
+    def __init__(self) -> None:
+        super().__init__("保存文件的来源已变化或无法核实，请从当前来源重新选择文件", 409)
 
 
 def safe_component(value: str) -> str:
@@ -86,12 +92,54 @@ def build_catalog_path(pdm, raw, *, include_project_root=False):
     return list(reversed(path)) or fallback
 
 
+def _program_digest(stream: BinaryIO, *, http: bool) -> str:
+    digest = hashlib.sha256()
+    prefix = bytearray()
+    while chunk := stream.read(1024 * 1024):
+        digest.update(chunk)
+        if not prefix:
+            chunk = chunk.removeprefix(b"\xef\xbb\xbf").lstrip()
+        if len(prefix) <= 65536:
+            prefix.extend(chunk[:65537 - len(prefix)])
+    if not prefix:
+        raise FileSourceError("文件内容为空白")
+    if http:
+        header = re.sub(rb"<!--.*?-->", b"", prefix, flags=re.S).lstrip() if prefix.startswith(b"<!--") else prefix
+        if re.match(rb"<(?:!doctype\s+html|html|head|body|form)\b", header, re.I):
+            raise FileSourceError("文件服务返回了 HTML 页面，不是切割文件")
+        if len(prefix) <= 65536 and prefix.startswith(b"{"):
+            try:
+                body = json.loads(prefix)
+            except (ValueError, UnicodeError):
+                body = None
+            if isinstance(body, dict):
+                fields = {key.casefold(): value for key, value in body.items()}
+                if (any(fields.get(key) is False for key in ("success", "issuccess", "ok"))
+                        or fields.get("error") or fields.get("errors")
+                        or (fields.get("message") and not any(fields.get(key) is True
+                            for key in ("success", "issuccess", "ok")))):
+                    raise FileSourceError("文件服务返回了错误信息，未保存为有效文件")
+    return digest.hexdigest()
+
+
 class FileDownloadService:
-    def __init__(self, settings, repository, pdm, source):
+    def __init__(self, settings, repository, pdm, source, *, database_identity: str = ""):
+        self.database_identity = database_identity
         self.settings, self.repository, self.pdm, self.source = settings, repository, pdm, source
         self._slots = threading.BoundedSemaphore(2)
         self._cleanup_lock = threading.Lock()
         self._cleanup_path = settings.data_dir / ".coordination" / "download-cleanup.lock"
+
+    def _source_identity(self, revision: int | None) -> str:
+        endpoint = ""
+        if self.source.mode == "http":
+            endpoint = self.settings.file_http_base_url.rstrip("/")
+        elif self.source.mode == "local":
+            endpoint = str(self.source.root)
+        scope = (self.pdm.mode, self.database_identity, self.source.mode, endpoint)
+        if revision is not None:
+            return hashlib.sha256(json.dumps((*scope, revision)).encode()).hexdigest()
+        return hashlib.sha256(json.dumps(scope).encode()).hexdigest()
 
     def now(self):
         return datetime.now(ZoneInfo(self.settings.timezone)).isoformat(timespec="seconds")
@@ -109,6 +157,7 @@ class FileDownloadService:
 
     def public(self, item):
         result = dict(item)
+        result.pop("source_identity", None)
         result["status_label"] = {"downloading": "下载中", "downloaded": "已下载", "failed": "下载失败"}[item["status"]]
         result["storage_path"] = f"data/cutting-downloads/{item['download_id']}/{item['filename']}"
         if item.get("file_deleted_at"):
@@ -146,8 +195,8 @@ class FileDownloadService:
             raise DownloadError(str(exc)) from None
         if actual != expected:
             raise DownloadError("文档文件路径已变化，请刷新文件清单后重新选择", 409)
-        if self.source.mode == "http" and self.pdm.mode not in {"sqlserver", "postgres"}:
-            raise DownloadError("请先启用真实 PDM 文件清单，不能用模拟清单请求真实文件服务")
+        if self.source.mode == "http" and self.pdm.mode != "postgres":
+            raise DownloadError("请先发布本地 PostgreSQL 文件清单")
         if not self.source.status()["enabled"]:
             raise DownloadError("文件来源未启用或配置无效，请先配置下载服务", 503)
         if not self._slots.acquire(blocking=False):
@@ -169,6 +218,7 @@ class FileDownloadService:
                 "catalog_path": build_catalog_path(self.pdm, raw),
                 "pbs_info": str(raw.get("pbs_info") or ""),
                 "filename": download_filename(raw.get("document_no"), version, actual),
+                "source_identity": self._source_identity(raw.get("catalog_revision", 0)),
                 "source_mode": self.source.mode, "is_simulation": self.pdm.mode == "mock" or self.source.mode == "mock",
                 "created_by_name": user["display_name"], "created_by_id": user["user_id"],
                 "created_at": self.now(), "updated_at": self.now(), "status": "downloading",
@@ -184,19 +234,7 @@ class FileDownloadService:
             if not 0 < size <= self.settings.file_download_max_bytes:
                 raise FileSourceError("文件为空或超过允许的下载大小")
             with partial.open("rb") as stream:
-                first = stream.read(min(size, 65536)).lstrip(b"\xef\xbb\xbf \t\r\n")
-                if self.source.mode == "http":
-                    if first.lower().startswith((b"<!doctype html", b"<html")):
-                        raise FileSourceError("文件服务返回了 HTML 页面，不是切割文件")
-                    if size <= 65536 and first.startswith(b"{"):
-                        try:
-                            body = json.loads(first)
-                        except (ValueError, UnicodeError):
-                            body = None
-                        if isinstance(body, dict) and (body.get("IsSuccess") is False or "error" in body or "Message" in body):
-                            raise FileSourceError("文件服务返回了错误信息，未保存为有效文件")
-                stream.seek(0)
-                digest = hashlib.file_digest(stream, "sha256").hexdigest()
+                digest = _program_digest(stream, http=self.source.mode == "http")
             # Each attempt has its own UUID directory. Existing versions are never overwritten.
             partial.replace(target)
             completed = target
@@ -234,7 +272,12 @@ class FileDownloadService:
             normalized = normalize_relative_path(file_path)
         except ValueError as exc:
             raise DownloadError(str(exc)) from None
-        existing = self.repository.find_latest(document_id, version_id, normalized)
+        current = self.pdm.get_file(document_id)
+        if current is None:
+            raise DownloadError("未找到对应文档", 404)
+        existing = self.repository.find_latest(
+            document_id, version_id, normalized, self._source_identity(current.get("catalog_revision", 0))
+        )
         if existing is not None:
             try:
                 item, path = self.local_file(existing["download_id"])
@@ -256,6 +299,15 @@ class FileDownloadService:
         item = self.repository.get(download_id)
         if item is None:
             raise DownloadError("下载记录不存在", 404)
+        simulation = self.pdm.mode == "mock" or self.source.mode == "mock"
+        if (not simulation and item.get("is_simulation") is False
+                and (not item.get("source_identity") or item["source_identity"] == self._source_identity(None))):
+            raise DownloadError("历史文件缺少来源或修订标识，需重新下载核对", 409)
+        current = self.pdm.get_file(item["document_id"])
+        if (current is None or item.get("source_identity") != self._source_identity(current.get("catalog_revision", 0))
+                or item.get("source_mode") != self.source.mode
+                or item.get("is_simulation") != simulation):
+            raise DownloadSourceMismatch()
         if item["status"] != "downloaded":
             raise DownloadError("该文件尚未成功下载", 409)
         if item.get("file_deleted_at"):
@@ -274,9 +326,11 @@ class FileDownloadService:
             if path.stat().st_size != item["size"]:
                 raise DownloadError("系统文件大小发生变化，请重新保存", 409)
             with path.open("rb") as stream:
-                digest = hashlib.file_digest(stream, "sha256").hexdigest()
+                digest = _program_digest(stream, http=self.source.mode == "http")
             if digest != item["sha256"]:
                 raise DownloadError("系统文件内容校验失败，请重新保存", 409)
+        except FileSourceError as exc:
+            raise DownloadError(str(exc), 409) from None
         except OSError:
             raise DownloadError("系统文件不存在或无法读取，请重新保存", 404) from None
         return item, path

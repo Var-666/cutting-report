@@ -7,7 +7,7 @@ from decimal import Decimal
 from typing import TypedDict
 
 from app.models.domain import to_primitive
-from app.modules.reports.closing_comparison import production_changes, signed_change
+from app.modules.reports.closing_comparison import missing_count, production_changes, signed_change
 
 
 PLAIN_LANGUAGE_TERMS = (
@@ -77,14 +77,15 @@ def production_comparison(comparison: dict, *, has_previous: bool, ongoing: bool
     if not current["task_count"]:
         return ""
     lines = []
-    for key, label, missing, rate_key in (
-        ("task_count", "任务量", "", "task_change_percent"),
-        ("cut_length_m", "切割长度", "missing_length", "cut_length_change_percent"),
-        ("work_time_seconds", "切割时长", "missing_time", "work_time_change_percent"),
+    for key, label, rate_key in (
+        ("task_count", "任务量", "task_change_percent"),
+        ("cut_length_m", "切割长度", "cut_length_change_percent"),
+        ("work_time_seconds", "切割时长", "work_time_change_percent"),
     ):
         value = current[key]
-        if current.get(missing):
-            lines.append(f"本期有 {current[missing]} 项任务缺少{label}，不比较{label}。")
+        if missing := missing_count(current, key):
+            measured = f"已记录{label} {_production_value(key, value)}，" if value is not None else ""
+            lines.append(f"{measured}本期有 {missing} 项任务缺少{label}，不比较{label}。")
             continue
         if value is None:
             lines.append(f"本期{label}数据不完整，无法比较。")
@@ -96,8 +97,8 @@ def production_comparison(comparison: dict, *, has_previous: bool, ongoing: bool
         prefix = f"{label} {shown}"
         if not previous or not previous["task_count"]:
             lines.append(prefix + "。")
-        elif previous.get(missing):
-            lines.append(f"{prefix}，上期有 {previous[missing]} 项任务缺少记录。")
+        elif missing := missing_count(previous, key):
+            lines.append(f"{prefix}，上期有 {missing} 项任务缺少记录，不比较{label}。")
         elif previous[key] is None:
             lines.append(f"{prefix}，上期数据不完整，无法比较。")
         elif key == "work_time_seconds" and previous[key] < 0:

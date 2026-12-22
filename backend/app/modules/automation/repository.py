@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timedelta
 from psycopg.errors import LockNotAvailable, UniqueViolation
 from psycopg.types.json import Jsonb
 
@@ -184,6 +185,12 @@ class AutomationRepository(PostgresRepository):
                 query_window = snapshot.get("query_window") or {}
                 report_type = (PRODUCTION_LAYOUT_RUN if query_window.get("layout") == "production"
                                else snapshot["report_type"])
+                # The schedule row lock serializes reservations, including two in the same second.
+                created_at = now
+                if current["last_run_at"]:
+                    previous = datetime.fromisoformat(current["last_run_at"])
+                    if datetime.fromisoformat(now) <= previous:
+                        created_at = (previous + timedelta(microseconds=1)).isoformat()
                 if trigger_type == "scheduled":
                     updated = connection.execute(
                         """
@@ -191,7 +198,7 @@ class AutomationRepository(PostgresRepository):
                         SET next_run_at = %s, last_run_at = %s, last_status = 'queued', updated_at = %s
                         WHERE schedule_id = %s AND next_run_at = %s AND enabled = 1
                         """,
-                        (next_run_at, now, now, schedule["schedule_id"], scheduled_for),
+                        (next_run_at, created_at, now, schedule["schedule_id"], scheduled_for),
                     )
                     if updated.rowcount != 1:
                         return None
@@ -202,7 +209,7 @@ class AutomationRepository(PostgresRepository):
                         SET last_run_at = %s, last_status = 'queued', updated_at = %s
                         WHERE schedule_id = %s
                         """,
-                        (now, now, schedule["schedule_id"]),
+                        (created_at, now, schedule["schedule_id"]),
                     )
                 connection.execute(
                     """
@@ -220,7 +227,7 @@ class AutomationRepository(PostgresRepository):
                         snapshot["subject_template"], snapshot["chart_type"],
                         int(snapshot["attach_report"]),
                         snapshot["max_attempts"], snapshot["created_by_id"],
-                        snapshot["created_by_name"], now, now, snapshot["device_id"], query_start, query_end,
+                        snapshot["created_by_name"], created_at, now, snapshot["device_id"], query_start, query_end,
                         snapshot["message_body"], Jsonb(report_scope) if report_scope is not None else None,
                     ),
                 )

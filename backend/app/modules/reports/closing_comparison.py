@@ -22,14 +22,25 @@ def change_percent(current: Decimal | int | float | None, previous: Decimal | in
     return float((Decimal(str(current)) - baseline) * 100 / baseline)
 
 
+_MISSING_FIELDS = {
+    "task_count": (),
+    "cut_length_m": ("missing_length", "missing_cut_length_count"),
+    "work_time_seconds": ("missing_time",),
+    "groove_length_m": ("missing_groove_length_count",),
+}
+
+
+def missing_count(totals: dict, field: str) -> int:
+    return max((totals.get(key) or 0 for key in _MISSING_FIELDS[field]), default=0)
+
+
 def production_changes(current: dict, previous: dict | None) -> dict[str, float | None]:
     changes = {}
-    for field, missing in (("task_count", None), ("cut_length_m", "missing_length"),
-                           ("work_time_seconds", "missing_time"), ("groove_length_m", None)):
+    for field in _MISSING_FIELDS:
         if field not in current:
             continue
         value = current[field]
-        incomplete = missing and (current.get(missing) or previous and previous.get(missing))
+        incomplete = missing_count(current, field) or (previous and missing_count(previous, field))
         if incomplete or (field == "work_time_seconds" and value is not None and value < 0):
             value = None
         changes[field] = change_percent(value, previous[field] if previous else None)

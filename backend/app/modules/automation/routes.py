@@ -18,6 +18,7 @@ from app.models.contracts import ApiEnvelope, Items, Page
 from app.modules.automation.contracts import (AutomationConfiguration, AutomationStatus, AutomationSchedule, ScheduledRun, EmailDelivery, EmailResolution, Deleted, Queued, Resolved)
 from app.models.configuration_contracts import ConfigurationSaved
 from app.modules.automation.contracts import ManualRunConfirmation, ManualRunPreview, ReportPeriod, ScheduleQueryWindow
+from app.modules.automation.recipients import mailbox
 from app.modules.automation.repository import RunPreviewChanged
 
 
@@ -93,22 +94,7 @@ class SchedulePayload(BaseModel):
     @field_validator("recipients")
     @classmethod
     def validate_recipients(cls, values: list[str]) -> list[str]:
-        recipients: list[str] = []
-        for value in values:
-            email = value.strip().lower()
-            if (
-                not email
-                or "@" not in email
-                or email.startswith("@")
-                or email.endswith("@")
-                or any(char in email for char in "\r\n,;")
-            ):
-                raise ValueError(f"收件人地址无效：{value}")
-            if email not in recipients:
-                recipients.append(email)
-        if not recipients:
-            raise ValueError("至少需要一个收件人")
-        return recipients
+        return list(dict.fromkeys(mailbox(value) for value in values))
 
     @model_validator(mode="after")
     def validate_schedule_shape(self):

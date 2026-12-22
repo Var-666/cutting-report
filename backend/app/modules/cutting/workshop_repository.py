@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from app.database.postgres import StateConnection
 from app.models.domain import WorkshopRecord
+from app.modules.cutting.statistics import measured_length
 from app.modules.cutting.workshop_scope import WorkshopScopeRepository
 from app.modules.cutting.confirmations import ConfirmationRepository
 from app.modules.cutting.workshop_errors import DailyReportRecordMismatchError, DailyReportScopeMismatchError, DailyReportSourceMismatchError, DailyReportExistsError
@@ -427,8 +428,8 @@ class WorkshopReportRepository(WorkshopScopeRepository):
                     ship_no=row["ship_no"],
                     segment_name=row["segment_name"],
                     program_no=row["program_no"],
-                    cut_length=self._optional_decimal(row["cut_length"]),
-                    groove_length=self._optional_decimal(row["groove_length"]),
+                    cut_length=measured_length(self._optional_decimal(row["cut_length"])),
+                    groove_length=measured_length(self._optional_decimal(row["groove_length"])),
                     work_time=self._optional_decimal(row["work_time"]),
                     remark=row["remark"],
                     production_date=date.fromisoformat(row["production_date"] or report_date),

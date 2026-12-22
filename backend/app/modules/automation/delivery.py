@@ -13,7 +13,9 @@ from time import monotonic
 from app.config import Settings
 from app.core.operations_logging import event
 from app.modules.automation.delivery_repository import DeliveryRepository
-from app.modules.automation.email import EmailService, EmailConfigurationError, EmailDeliveryFailure, EmailRecipientsRefused
+from app.modules.automation.email import (
+    EmailService, EmailConfigurationError, EmailDeliveryFailure, EmailPermanentFailure, EmailRecipientsRefused,
+)
 from app.modules.reports.service import archived_report_path
 
 
@@ -37,14 +39,20 @@ class DeliveryService:
         send_started = False
         stage = 'preparing'
         try:
-            if delivery.get('ai_status') != 'success':
-                self.repository.rebuild_unanalyzed_delivery(delivery, now=now.isoformat(timespec='seconds'))
+            if delivery.get('ai_status') not in {'success', 'statistics_only'}:
+                self.repository.rebuild_delivery(delivery, now=now.isoformat(timespec='seconds'),
+                                                 reason="旧报告缺少成功分析")
                 return True
             stage = 'archive'
-            path = archived_report_path(self.settings.reports_dir, delivery)
-            content = path.read_bytes()
-            if sha256(content).hexdigest() != delivery["sha256"]:
-                raise OSError("归档 HTML 校验失败")
+            try:
+                path = archived_report_path(self.settings.reports_dir, delivery)
+                content = path.read_bytes()
+                if sha256(content).hexdigest() != delivery["sha256"]:
+                    raise ValueError("归档 HTML 校验失败")
+            except (FileNotFoundError, ValueError):
+                self.repository.rebuild_delivery(delivery, now=now.isoformat(timespec="seconds"),
+                                                 reason="归档 HTML 缺失或损坏", archive_failure=True)
+                return True
             attachment = content if delivery.get("attach_report") else None
             send_started = True
             stage = 'smtp'
@@ -70,7 +78,7 @@ class DeliveryService:
                   attempt=delivery['attempt_count'], error_type=type(exc).__name__, duration_ms=elapsed * 1000)
             if isinstance(exc, EmailRecipientsRefused):
                 self.repository.mark_delivery_refused(
-                    delivery, exc.recipients, message_id=exc.message_id,
+                    delivery, exc.recipients, message_id=exc.message_id, submitted=exc.submitted,
                     next_attempt_at=retry_at.isoformat(timespec="seconds"),
                     now=now.isoformat(timespec="seconds"),
                 )
@@ -78,7 +86,8 @@ class DeliveryService:
                 self.repository.mark_delivery_unknown(delivery, now=now.isoformat(timespec="seconds"))
             else:
                 self.repository.mark_delivery_failed(
-                    delivery, error=str(exc) if isinstance(exc, (EmailDeliveryFailure, EmailConfigurationError))
+                    delivery, retryable=not isinstance(exc, EmailPermanentFailure),
+                    error=str(exc) if isinstance(exc, (EmailDeliveryFailure, EmailConfigurationError))
                     else ("归档 HTML 缺失、损坏或暂时无法读取，尚未提交 SMTP" if stage == 'archive'
                           else "邮件准备暂时失败，尚未提交 SMTP"),
                     next_attempt_at=retry_at.isoformat(timespec="seconds"),

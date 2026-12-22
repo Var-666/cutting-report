@@ -15,6 +15,7 @@ import ProjectIssueChecklist from '@/components/home/ProjectIssueChecklist.vue'
 import ReportPanelState from '@/components/reports/ReportPanelState.vue'
 import { deviceSelection, loadDevices } from '../state/devices.ts'
 import { session } from '../state/session'
+import { overviewTrendSlots } from '@/api/productionOverview'
 import { useProductionOverview } from '../composables/useProductionOverview.ts'
 import { useDeviceSelection } from '../composables/useDeviceSelection.ts'
 import { productionGroups, productionLineIcon } from '../utils/productionLines.ts'
@@ -58,9 +59,7 @@ const unconnectedRows = computed(() => activeGroup.value === 'all'
 const maxCuttingDaily = computed(() => {
   let max = 0
   for (const row of cuttingRows.value) {
-    const trend = row.data?.preparing ? [] : (row.data?.dailyTrend ?? [])
-    const recent = trend.slice(-7)
-    for (const point of recent) {
+    for (const point of overviewTrendSlots(row.data)) {
       if (point.value !== null && point.value > max) max = point.value
     }
   }
@@ -93,7 +92,7 @@ const maxCuttingDaily = computed(() => {
         v-if="isAdmin && session.user"
         :key="session.user.user_id"
         :user-id="session.user.user_id"
-        v-slot="{ show, add, remaining, total, pending, loading, saving, error, toggle }"
+        v-slot="{ show, add, remaining, total, pending, loading, saving, error, toggleError, toggle }"
       >
         <Card
           class="home-issues-card min-w-0 justify-between gap-4 p-5"
@@ -107,7 +106,7 @@ const maxCuttingDaily = computed(() => {
                   {{ remaining }} 待处理
                 </span>
               </div>
-              <Button size="icon-sm" variant="ghost" aria-label="添加问题" title="添加问题" @click="add">
+              <Button size="icon-sm" variant="ghost" aria-label="添加问题" title="添加问题" :disabled="saving" @click="add">
                 <Plus class="size-4" />
               </Button>
             </div>
@@ -123,6 +122,7 @@ const maxCuttingDaily = computed(() => {
               <Button size="xs" variant="outline" :aria-label="`重试读取：${line.line.name}`" @click="refresh(line.line.id)">重试</Button>
             </div>
 
+            <p v-if="toggleError" role="alert" class="text-xs text-destructive">完成状态保存失败，{{ toggleError.message }}</p>
             <div v-if="loading" class="space-y-2.5 pt-1" role="status">
               <span class="sr-only">正在读取项目问题清单…</span>
               <Skeleton class="h-8 w-full" aria-hidden="true" />

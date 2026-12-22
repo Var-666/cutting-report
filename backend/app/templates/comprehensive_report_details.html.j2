@@ -84,10 +84,10 @@
             {{ timestamp_cell(entry.start) }}
             {{ timestamp_cell(entry.end) }}
             <td class="sc-table-num">{{ duration(task.work_time) }}</td>
-            <td class="sc-table-num">{{ decimal(task.cut_length) }}</td>
+            {{ layout.length_cell(task.cut_length, decimal) }}
             {{ energy_cell(entry.energy, 'electricity') }}
             {{ energy_cell(entry.energy, 'gas') }}
-            <td class="sc-table-num">{{ decimal(task.groove_length) }}</td>
+            {{ layout.length_cell(task.groove_length, decimal) }}
           </tr>
         {% endfor %}
         </tbody>

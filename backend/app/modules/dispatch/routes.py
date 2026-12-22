@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import ipaddress
 from datetime import date
-from typing import Literal
+from typing import Any, Literal, Self
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, ModelWrapValidatorHandler, PrivateAttr, ValidationError, field_validator, model_validator
 
 from app.api.route_policy import endpoint_policy, scoped_route
 from app.api.validation import Validation
@@ -30,7 +30,7 @@ from app.modules.dispatch.contracts import (
 )
 
 router = APIRouter(
-    route_class=scoped_route('file_source', line_types=('cutting',)),
+    route_class=scoped_route('none', line_types=('cutting',)),
     prefix="/api/v1/cutting",
     tags=["cutting-dispatch"],
     dependencies=[Depends(require_admin)],
@@ -74,6 +74,8 @@ def _envelope(request: Request, data: object) -> dict:
 
 
 class DispatchCreateRequest(BaseModel):
+    version_id: str | None = Field(default=None, max_length=128)
+    file_path: str | None = Field(default=None, min_length=1, max_length=2048)
     document_id: str | None = Field(default=None, min_length=1, max_length=128)
     download_id: str | None = Field(default=None, pattern=r"^dl_[a-f0-9]{32}$")
     machine_ip: str = Field(min_length=3, max_length=64)
@@ -96,6 +98,8 @@ class DispatchCreateRequest(BaseModel):
     def require_one_file_reference(self):
         if bool(self.document_id) == bool(self.download_id):
             raise ValueError("document_id和download_id必须且只能填写一个")
+        if self.download_id and (self.version_id is not None or self.file_path is not None):
+            raise ValueError("使用download_id时不能同时提供PDM版本或路径")
         return self
 
     @field_validator("machine_ip")
@@ -138,6 +142,29 @@ class DispatchBatchItem(BaseModel):
     thickness: float | None = Field(default=None, gt=0, le=1000)
     quantity: int | None = Field(default=1, ge=1, le=10000)
     name_check_confirmed: bool = False
+
+    _parameter_error: str | None = PrivateAttr(default=None)
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def isolate_parameters(cls, value: Any, handler: ModelWrapValidatorHandler[Self]) -> Self:
+        try:
+            return handler(value)
+        except ValidationError as exc:
+            labels = {"material": "材质", "thickness": "板厚", "quantity": "数量"}
+            fields = [error["loc"][0] for error in exc.errors() if error["loc"]]
+            if not isinstance(value, dict) or not fields or any(key not in labels for key in fields):
+                raise
+            # Validate the reference separately, retaining the row solely for the failed result.
+            item = handler({key: val for key, val in value.items() if key not in labels})
+            item._parameter_error = "、".join(labels[str(key)] for key in fields) + "参数无效"
+            return item
+
+    def dispatch_input(self) -> dict[str, Any]:
+        if self._parameter_error:
+            return {"download_id": self.download_id, "document_id": self.document_id,
+                    "parameter_error": self._parameter_error}
+        return self.model_dump()
 
     @model_validator(mode="after")
     def require_one_file_reference(self):
@@ -250,7 +277,8 @@ def create_dispatch(
 ) -> dict:
     try:
         item = runtime_state(request).cutting_dispatch.create_dispatch(
-            **payload.model_dump(exclude={"name_check_confirmed"}), user=user
+            **payload.model_dump(exclude={"name_check_confirmed", "version_id", "file_path"}),
+            expected_version_id=payload.version_id, expected_file_path=payload.file_path, user=user
         )
     except CuttingFileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -269,7 +297,7 @@ def create_dispatch_batch(
 ) -> dict:
     data = runtime_state(request).cutting_dispatch.create_dispatch_batch(
         machine_ip=payload.machine_ip,
-        items=[item.model_dump() for item in payload.items],
+        items=[item.dispatch_input() for item in payload.items],
         user=user,
     )
     return _envelope(request, data)
@@ -331,7 +359,8 @@ def execute_dispatch(
 ) -> dict:
     try:
         item = runtime_state(request).cutting_dispatch.execute_dispatch(
-            dispatch_id, user=user, segment_name=payload.segment_name if payload else None
+            dispatch_id, user=user,
+            segment_name=(payload.segment_name or "") if payload and "segment_name" in payload.model_fields_set else None,
         )
     except DispatchNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc

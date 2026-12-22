@@ -15,6 +15,7 @@ export interface ProductionOverview {
   metrics: { title: string; value: number | null; unit: string; precision: number }[]
   dailyTrend?: OverviewTrendPoint[]
   trendKind?: 'daily' | 'monthly'
+  missingCutLengthCount?: number
   yearAgoValue?: number | null
   dataAsOf: string | null
   calculatedAt?: string | null
@@ -26,6 +27,27 @@ export interface ProductionOverview {
   empty: boolean
   preparing: boolean
   demo?: boolean
+}
+
+export function overviewDay(data: ProductionOverview) {
+  const stamp = data.dataAsOf || data.calculatedAt
+  if (!stamp) return null
+  if (!/(?:Z|[+-]\d{2}:?\d{2})$/i.test(stamp)) return stamp.slice(0, 10)
+  return reportToday(new Date(stamp), data.timezone || 'Asia/Shanghai')
+}
+
+export function overviewTrendSlots(data: ProductionOverview | null): OverviewTrendPoint[] {
+  if (!data || data.preparing || !data.dailyTrend?.length) return []
+  const trend = data.dailyTrend
+  if (data.trendKind === 'monthly') return trend.slice(-6)
+  const end = overviewDay(data) ?? trend[trend.length - 1].date
+  const lastDay = Number(end.slice(8))
+  const count = Math.min(7, lastDay)
+  const byDate = new Map(trend.map(point => [point.date, point.value]))
+  return Array.from({ length: count }, (_, index) => {
+    const date = end.slice(0, 8) + String(lastDay - count + 1 + index).padStart(2, '0')
+    return { date, value: byDate.get(date) ?? null }
+  })
 }
 
 function sortedTrend(points: OverviewTrendPoint[]): OverviewTrendPoint[] {
@@ -63,7 +85,8 @@ export async function getProductionOverview(line: ProductionLine, month: string,
       ],
       dailyTrend,
       trendKind: 'daily',
-      yearAgoValue: preparing ? null : report.year_ago_total?.cut_length_m ?? null,
+      missingCutLengthCount: total.missing_cut_length_count,
+      yearAgoValue: preparing ? null : report.year_ago_to_date_cut_length_m ?? null,
       ...freshness, timezone: null, empty: !preparing && total.task_count === 0,
       demo: report.source_mode === 'demo',
     }

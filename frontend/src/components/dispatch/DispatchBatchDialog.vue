@@ -31,6 +31,10 @@ const emit = defineEmits<{
 const tableWrap = useTemplateRef<HTMLElement>('tableWrap')
 const invalidItems = computed(() => props.pushBatch.items.filter(batchItemError))
 
+function badNumber(event: Event) {
+  return (event.target as HTMLInputElement).validity.badInput
+}
+
 function locateInvalidRow() {
   const row = tableWrap.value?.querySelector<HTMLElement>('tr.invalid')
   row?.scrollIntoView({ block: 'center' })
@@ -94,7 +98,7 @@ const batchTableColumns = computed(() => [
             <strong>文件明细</strong>
             <span v-if="pushBatch.resultsReady">已推送 {{ batchStatusCounts.sent }} · 失败 {{ batchStatusCounts.failed }} · 重复 {{ batchStatusCounts.duplicate }}</span>
             <div v-else-if="invalidItems.length" class="push-batch-review">
-              <span role="alert">{{ invalidItems.length }} 项参数有误 · {{ invalidItems[0].filename }} · {{ batchItemError(invalidItems[0]) }}</span>
+              <span role="alert">{{ invalidItems.length }} 项参数有误，将跳过 · {{ invalidItems[0].filename }} · {{ batchItemError(invalidItems[0]) }}</span>
               <Button type="button" size="sm" variant="outline" @click="locateInvalidRow">定位首项</Button>
             </div>
             <span v-else-if="!pushBatch.saving">可逐行调整参数，数量留空按 1 件派发</span>
@@ -111,8 +115,8 @@ const batchTableColumns = computed(() => [
               <template #c13="{ row: item }"><span :title="item.error">{{ item.error || '--' }}</span></template>
               <template #c1="{ row: item }"><span v-if="pushBatch.resultsReady || item.parsed?.intermediateProduct" :title="item.segmentName">{{ item.segmentName || '--' }}</span><Input v-else v-model.trim="item.segmentName" :name="`segment_${item.referenceKey}`" :aria-label="`${item.filename} 分段名`" autocomplete="off" :disabled="pushBatch.saving" :maxlength="80" placeholder="例如 806C" /></template>
               <template #c2="{ row: item }"><span v-if="pushBatch.resultsReady" :title="item.material">{{ item.material || '--' }}</span><Input v-else v-model.trim="item.material" :name="`material_${item.referenceKey}`" :aria-label="`${item.filename} 材质`" autocomplete="off" :disabled="pushBatch.saving" :maxlength="80" placeholder="例如 A0" /></template>
-              <template #c3="{ row: item }"><span v-if="pushBatch.resultsReady">{{ item.thickness === '' ? '--' : item.thickness }}</span><NumberField v-else :model-value="item.thickness === '' ? null : Number(item.thickness)" @update:model-value="item.thickness = $event ?? ''" :name="`thickness_${item.referenceKey}`" :aria-label="`${item.filename} 板厚`" autocomplete="off" :disabled="pushBatch.saving" inputmode="decimal" :min="0.01" :max="1000" :step="0.01" placeholder="例如 12" /></template>
-              <template #c4="{ row: item }"><span v-if="pushBatch.resultsReady">{{ item.quantity ?? 1 }}</span><NumberField v-else v-model="item.quantity" :name="`quantity_${item.referenceKey}`" :aria-label="`${item.filename} 数量`" autocomplete="off" :disabled="pushBatch.saving" inputmode="numeric" :min="1" :max="10000" :step="1" /></template>
+              <template #c3="{ row: item }"><span v-if="pushBatch.resultsReady">{{ item.thickness === '' ? '--' : item.thickness }}</span><NumberField v-else @input.capture="item.invalidThickness = badNumber($event)" :model-value="item.thickness === '' ? null : Number(item.thickness)" @update:model-value="item.thickness = $event ?? ''" :name="`thickness_${item.referenceKey}`" :aria-label="`${item.filename} 板厚`" autocomplete="off" :disabled="pushBatch.saving" inputmode="decimal" :min="0.01" :max="1000" :step="0.01" placeholder="例如 12" /></template>
+              <template #c4="{ row: item }"><span v-if="pushBatch.resultsReady">{{ item.quantity ?? 1 }}</span><NumberField v-else v-model="item.quantity" @input.capture="item.invalidQuantity = badNumber($event)" :name="`quantity_${item.referenceKey}`" :aria-label="`${item.filename} 数量`" autocomplete="off" :disabled="pushBatch.saving" inputmode="numeric" :min="1" :max="10000" :step="1" /></template>
               <template #c5="{ row: item }">
                 <StatusBadge
                   class="push-batch-result" :class="item.status"
@@ -123,7 +127,7 @@ const batchTableColumns = computed(() => [
                 <div class="push-batch-actions">
                   <template v-if="pushBatch.resultsReady">
                     <Button variant="outline" v-if="item.status === 'failed' && isStaleFileError(item)" type="button" :disabled="pushBatch.saving" @click="emit('refreshCatalog')">刷新清单重选</Button>
-                    <Button variant="outline" v-else-if="item.status === 'failed' && (!item.dispatchId || item.retryable)" type="button" :disabled="pushBatch.saving" @click="emit('retry', item)">{{ item.dispatchId ? '重试当前任务' : '重试创建并派发' }}</Button>
+                    <Button variant="outline" v-else-if="item.status === 'failed' && !batchItemError(item) && (!item.dispatchId || item.retryable)" type="button" :disabled="pushBatch.saving" @click="emit('retry', item)">{{ item.dispatchId ? '重试当前任务' : '重试创建并派发' }}</Button>
                     <Button variant="outline" v-if="item.status === 'duplicate' && item.dispatchId && (!item.statusChecked || item.retryable)" type="button" :disabled="pushBatch.saving" @click="emit('retry', item)">核对并继续已有任务</Button>
                     <Button variant="ghost" v-if="item.dispatchId && (item.status === 'failed' || item.status === 'duplicate')" type="button" :disabled="pushBatch.saving" @click="emit('check', item)">核对状态</Button>
                     <span v-if="item.status === 'sent'">—</span>
@@ -144,8 +148,8 @@ const batchTableColumns = computed(() => [
             </span>
             <div>
               <Button variant="outline" type="button" :disabled="pushBatch.saving" @click="emit('close')">取消</Button>
-              <Button type="button" :disabled="pushBatch.saving || invalidItems.length > 0 || !machineIp || !canPush" @click="emit('submit')">
-                {{ pushBatch.saving ? '顺序派发中…' : `确认派发 ${pushBatch.items.length} 个文件` }}
+              <Button type="button" :disabled="pushBatch.saving || invalidItems.length === pushBatch.items.length || !machineIp || !canPush" @click="emit('submit')">
+                {{ pushBatch.saving ? '顺序派发中…' : `确认派发 ${pushBatch.items.length - invalidItems.length} 个文件` }}
               </Button>
             </div>
           </template>

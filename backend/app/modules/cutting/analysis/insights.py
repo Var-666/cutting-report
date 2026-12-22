@@ -7,7 +7,7 @@ from decimal import Decimal
 
 from app.models.domain import EquipmentRecord, WorkshopRecord
 from app.modules.cutting.statistics import average
-from app.modules.reports.closing_comparison import change_percent, signed_change
+from app.modules.reports.closing_comparison import change_percent, missing_count, signed_change
 from app.modules.cutting.analysis.tasks import project_distribution
 from app.modules.reports.analysis.common import format_duration, format_number
 from app.modules.reports.analysis.insights import add_insight
@@ -102,7 +102,9 @@ def comparison_insights(context: dict) -> None:
     if scope['report_type'] == 'leadership' and not scope.get('ongoing') and scope.get('comparison_start'):
         totals = context['comparisons']
         previous = totals['previous']
-        if previous and previous['task_count'] and totals['current']['task_count']:
+        if (previous and previous['task_count'] and totals['current']['task_count']
+                and not missing_count(previous, 'groove_length_m')
+                and not missing_count(totals['current'], 'groove_length_m')):
             before, now = previous['groove_length_m'], totals['current']['groove_length_m']
             rate = change_percent(now, before)
             if now is not None and before is not None and now != before:

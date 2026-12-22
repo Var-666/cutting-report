@@ -6,7 +6,7 @@
 
 ### 首次导入清单
 
-启用 PDM SQL Server 且 PostgreSQL 尚无生效清单时，Web 在 Scheduler、Consumer 和 Automation 就绪后启动后台导入。导入期间，文件派发继续查询 PDM SQL Server。
+启用 PDM SQL Server 且 PostgreSQL 尚无生效清单时，Web 在 Scheduler、Consumer 和 Automation 就绪后启动后台导入。文件派发只读 PostgreSQL 清单。导入期间或首次导入失败时暂停派发。清单发布后不再执行首次导入。
 
 | 数据 | 来源表 |
 | --- | --- |

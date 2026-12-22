@@ -2,7 +2,7 @@
 
 import sqlite3
 from contextlib import closing
-from datetime import date
+from datetime import date, datetime
 
 import pytest
 import sqlglot
@@ -11,9 +11,19 @@ from sqlglot import exp
 from app.config import Settings
 from app.models.domain import ReportFilter
 from app.modules.cutting.service import QueryService
+from app.modules.cutting.analysis.leadership import build_context
+from app.modules.cutting.leadership import LeadershipReportService
+from app.modules.cutting.range_reports import RangeReportService
+from app.modules.cutting.statistics import StatisticsService, task_period_totals, task_totals
 
 
 def _sqlite_expression(node):
+    if isinstance(node, exp.DateAdd) and node.args["unit"].name.upper() == "HOUR":
+        hours = node.expression.transform(_sqlite_expression)
+        return exp.func("DATETIME", node.this.transform(_sqlite_expression),
+                        exp.func("PRINTF", exp.Literal.string("%d hours"), hours))
+    if isinstance(node, exp.Extract) and node.this.name.upper() == "HOUR":
+        return exp.cast(exp.func("STRFTIME", exp.Literal.string("%H"), node.expression), "INT")
     if isinstance(node, exp.National):
         return exp.Literal.string(node.this)
     if isinstance(node, exp.Convert):
@@ -65,9 +75,9 @@ class TaskSource:
                 );
             """)
             db.executemany(
-                """INSERT INTO dbo.task (TASK_ID, OP_DATE, START_TIME, END_TIME, PROJECT_NAME, PROJECT_CODE)
-                              VALUES (?, ?, ?, ?, ?, ?)""",
-                self.rows,
+                """INSERT INTO dbo.task (TASK_ID, OP_DATE, START_TIME, END_TIME, PROJECT_NAME, PROJECT_CODE,
+                                         OP_LENGTH_CUT, OP_LENGTH_GROOVE) VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                (row if len(row) == 8 else (*row, None, None) for row in self.rows),
             )
             values = tuple(value.isoformat() if isinstance(value, date) else value for value in parameters)
             names, results = [], []
@@ -131,3 +141,49 @@ def test_project_picker_and_monthly_statistics_exclude_unfinished_work(cutting):
     assert cutting.latest_production_date(date(2026, 10, 31)) == day
     totals = cutting.fetch_equipment_range_metrics(day, date(2026, 11, 1))
     assert {d: r["task_count"] for d, r in totals.items()} == {"2026-10-01": 2}
+
+
+@pytest.mark.parametrize("lengths,expected,missing", [
+    ([(12000, 8000), (-5000, -6000)], (12, 8), (1, 1)),
+    ([(-5000, 8000), (0, 0)], (0, 8), (1, 0)),
+    ([(12000, -6000), (0, None)], (12, None), (0, 2)),
+    ([(-5000, -6000)], (None, None), (1, 1)),
+])
+def test_negative_readings_excluded_from_reports_and_analysis(lengths, expected, missing):
+    day = date(2025, 10, 1)
+    service = cutting_query_service([
+        (str(i), day.isoformat(), "2025-10-01 07:00:00", "2025-10-01 07:01:00", "P1", "P1", cut, groove)
+        for i, (cut, groove) in enumerate(lengths)
+    ])
+    bundle = service.fetch_report_data(ReportFilter(report_date=day))
+    monthly = LeadershipReportService(service.settings, client=service.repository.client).fetch(day)
+    period = RangeReportService(service.settings, service, None, None).leadership_from_bundle(day, day, bundle)
+    for report in [monthly, period]:
+        total = report.current_month_total
+        assert total.task_count == len(lengths)
+        assert (total.cut_length_m, total.groove_length_m) == expected
+        assert (total.missing_cut_length_count, total.missing_groove_length_count) == missing
+        assert report.project_distribution[0].cut_length_m == expected[0]
+        context = build_context(report, report.monthly_records)
+        assert context["metric_values"]["F002"] == expected[0]
+        assert any(fact["id"] == "F048" for fact in context["facts"]) == (missing[0] == 0)
+    summary = StatisticsService().calculate(bundle.summary_records).summary
+    assert (summary.total_cut_length, summary.total_groove_length) == expected
+    assert task_totals(bundle.summary_records)["cut_length_m"] == (None if missing[0] else expected[0])
+    for rows in [bundle.workshop_records, bundle.equipment_records]:
+        assert task_period_totals(rows)["cut_length_m"] == expected[0]
+        assert task_period_totals(rows)["missing_length"] == missing[0]
+
+
+def test_closing_comparison_excludes_only_incomplete_metric_per_window():
+    service = cutting_query_service([
+        ("a", "2025-10-01", None, "2025-10-01 16:57:00", "P1", "P1", 12000, 8000),
+        ("b", "2025-10-01", None, "2025-10-01 16:59:00", "P1", "P1", -5000, 0),
+        ("c", "2025-10-01", None, "2025-10-01 17:00:00", "P1", "P1", 0, -5000),
+    ])
+    start = datetime(2025, 10, 1)
+    buckets = service.fetch_cutting_closing_totals(start, datetime(2025, 10, 2))
+    assert buckets == {
+        start: dict(task_count=2, cut_length_m=None, groove_length_m=8, work_time_seconds=120),
+        start.replace(hour=17): dict(task_count=1, cut_length_m=0, groove_length_m=None, work_time_seconds=60),
+    }

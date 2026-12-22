@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import AppIcon from '@/components/common/AppIcon.vue'
 import type { OverviewRow } from '@/composables/useProductionOverview.ts'
-import type { OverviewTrendPoint } from '@/api/productionOverview.ts'
+import { overviewTrendSlots } from '@/api/productionOverview.ts'
 import { productionLineIcon } from '@/utils/productionLines.ts'
 import { formatChineseDateTime } from '@/utils/dateDisplay.ts'
 
@@ -50,25 +50,7 @@ function formatShortTime(value: string | null | undefined, tz: string | null) {
   return match ? match[1] : full || '—'
 }
 
-// Build 7-day calendar slots for daily trends (honest gaps, no fake zeros for null)
-const barSlots = computed<{ date: string; value: number | null }[]>(() => {
-  const trend: OverviewTrendPoint[] = result.value?.dailyTrend ?? []
-  if (!trend.length) return []
-  if (result.value?.trendKind === 'monthly') return trend.slice(-6)
-  const latest = trend.at(-1)?.date
-  if (!latest) return []
-  const byDate = new Map(trend.map(point => [point.date, point.value]))
-  const [y, m, d] = latest.split('-').map(Number)
-  if (!y || !m || !d) return trend.slice(-7)
-  // Stay within current month (1..6th only shows existing days, never invents prior month fetches)
-  const startDay = Math.max(1, d - 6)
-  const slots: { date: string; value: number | null }[] = []
-  for (let day = startDay; day <= d; day++) {
-    const key = `${y}-${String(m).padStart(2, '0')}-${String(day).padStart(2, '0')}`
-    slots.push({ date: key, value: byDate.has(key) ? (byDate.get(key) ?? null) : null })
-  }
-  return slots
-})
+const barSlots = computed(() => overviewTrendSlots(result.value))
 
 const scaleMax = computed(() => {
   if (props.row.line.type === 'cutting' && props.maxDaily > 0) return props.maxDaily

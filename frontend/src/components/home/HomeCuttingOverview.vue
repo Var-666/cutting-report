@@ -7,6 +7,8 @@ import ReportChart from '@/components/reports/ReportChart.vue'
 import { useChartPalette } from '@/theme/reportVariables'
 import { useThemeStore } from '@/store/modules/theme'
 import type { OverviewRow } from '@/composables/useProductionOverview'
+import { comparisonChange } from '@/utils/comparisonMetrics'
+import { overviewDay } from '@/api/productionOverview'
 import { reportToday } from '@/api/reportDates'
 
 const props = defineProps<{ rows: OverviewRow[] }>()
@@ -15,45 +17,69 @@ const theme = useThemeStore()
 const vars = useChartPalette()
 const darkMode = computed(() => theme.darkMode)
 
-const loaded = computed(() => props.rows
-  .map(row => ({
-    row,
-    data: row.data?.preparing ? null : row.data,
-    length: row.data?.preparing ? null : row.data?.metrics[1]?.value ?? null,
-    tasks: row.data?.preparing ? null : row.data?.metrics[0]?.value ?? null,
-    hours: row.data?.preparing ? null : row.data?.metrics[2]?.value ?? null,
-  }))
-  .filter(item => item.data && item.length !== null))
+const loaded = computed(() => props.rows.flatMap(row => {
+  const data = row.data
+  if (!data || data.preparing) return []
+  return [{
+    row, data,
+    tasks: data.metrics[0]?.value ?? null,
+    length: data.metrics[1]?.value ?? null,
+    hours: data.metrics[2]?.value ?? null,
+  }]
+}))
 
 const loading = computed(() => props.rows.length > 0 && !loaded.value.length
   && props.rows.some(row => row.loading || row.preparing || row.data?.preparing))
 
-const anyDemo = computed(() => loaded.value.some(item => item.data?.demo))
+const anyDemo = computed(() => loaded.value.some(item => item.data.demo))
 const missingLines = computed(() => props.rows.filter(row => row.error && (!row.data || row.data.preparing)))
-const totalLength = computed(() => loaded.value.length
-  ? loaded.value.reduce((sum, item) => sum + (item.length ?? 0), 0)
-  : null)
-const totalTasks = computed(() => loaded.value.length && loaded.value.every(item => item.tasks !== null)
-  ? loaded.value.reduce((sum, item) => sum + (item.tasks ?? 0), 0)
-  : null)
-const totalHours = computed(() => loaded.value.length && loaded.value.every(item => item.hours !== null)
-  ? loaded.value.reduce((sum, item) => sum + (item.hours ?? 0), 0)
-  : null)
+const incompleteLength = computed(() => loaded.value.some(item => item.length === null || item.data.missingCutLengthCount))
+const outdated = computed(() => loaded.value.some(({ row, data }) =>
+  row.error || data.stale || data.refreshFailed))
+const updating = computed(() => props.rows.some(row => row.loading || row.preparing || row.data?.refreshing || row.data?.preparing))
+const coverage = computed(() => {
+  const notes = []
+  if (missingLines.value.length) notes.push(`未计入 ${missingLines.value.length} 条失败产线`)
+  if (outdated.value) notes.push('含未更新数据')
+  else if (updating.value) notes.push('数据更新中')
+  if (incompleteLength.value) notes.push('切割长度有缺测')
+  if (loaded.value.some(item => item.hours === null)) notes.push('工时有缺测')
+  return notes.join(' · ')
+})
 
-// Show year-over-year delta only when every included line reports a real positive baseline.
+function sumMetric(key: 'tasks' | 'length' | 'hours') {
+  if (!loaded.value.length) return null
+  const rows = loaded.value.filter(item => key === 'tasks' || item.tasks !== 0)
+  if (!rows.length) return 0
+  const values = rows.map(item => item[key]).filter(value => value !== null)
+  return values.length ? values.reduce((sum, value) => sum + value, 0) : null
+}
+
+const totalLength = computed(() => sumMetric('length'))
+const totalTasks = computed(() => sumMetric('tasks'))
+const totalHours = computed(() => sumMetric('hours'))
+
 const yoyDelta = computed(() => {
-  if (!loaded.value.length || !loaded.value.every(item => typeof item.data?.yearAgoValue === 'number' && item.data.yearAgoValue > 0)) {
-    return null
+  if (totalLength.value === null || loaded.value.length !== props.rows.length ||
+      incompleteLength.value || outdated.value || updating.value) return null
+  const days = new Set(loaded.value.map(item => overviewDay(item.data)))
+  if (days.size !== 1 || days.has(null)) return null
+  let previous = 0
+  for (const { data } of loaded.value) {
+    if (data.yearAgoValue == null || data.yearAgoValue < 0) return null
+    previous += data.yearAgoValue
   }
-  const previous = loaded.value.reduce((sum, item) => sum + (item.data?.yearAgoValue ?? 0), 0)
-  if (!previous || totalLength.value === null) return null
-  return ((totalLength.value - previous) / previous) * 100
+  if (previous === 0) return null
+  const delta = totalLength.value - previous
+  // Decimal metre totals can differ by a floating-point rounding error across lines.
+  const same = Math.abs(delta) <= Number.EPSILON * previous * loaded.value.length
+  return comparisonChange(same ? 0 : delta / previous * 100)
 })
 
 const segments = computed(() => {
   const sum = totalLength.value ?? 0
   const tones = ['var(--home-cut-2)', 'var(--home-cut)', 'var(--home-cut-3)']
-  return loaded.value.map((item, index) => ({
+  return loaded.value.filter(item => item.length !== null).map((item, index) => ({
     id: item.row.line.id,
     name: item.row.line.name,
     share: sum > 0 ? ((item.length ?? 0) / sum) * 100 : 0,
@@ -65,7 +91,7 @@ const dailySeries = computed(() => {
   const totals = new Map<string, number>()
   const counts = new Map<string, number>()
   for (const item of loaded.value) {
-    for (const point of item.data?.dailyTrend ?? []) {
+    for (const point of item.data.dailyTrend ?? []) {
       if (point.value === null) continue
       totals.set(point.date, (totals.get(point.date) ?? 0) + point.value)
       counts.set(point.date, (counts.get(point.date) ?? 0) + 1)
@@ -162,11 +188,12 @@ function formatNumber(value: number | null, precision = 2) {
           </span>
           <span v-if="totalLength !== null" class="text-sm text-muted-foreground">米</span>
           <span v-if="yoyDelta !== null" class="rounded-full px-2 py-0.5 text-xs font-medium"
-            :style="yoyDelta >= 0 ? { background: 'var(--home-cut-soft)', color: 'var(--home-cut-text)' } : { background: 'var(--home-err-soft)', color: 'var(--home-err-text)' }">
-            {{ yoyDelta >= 0 ? '↑' : '↓' }} {{ Math.abs(yoyDelta).toFixed(1) }}% 较去年同期
+            :style="yoyDelta.direction !== 'down' ? { background: 'var(--home-cut-soft)', color: 'var(--home-cut-text)' } : { background: 'var(--home-err-soft)', color: 'var(--home-err-text)' }">
+            <template v-if="yoyDelta.direction === 'flat'">与去年同期持平</template>
+            <template v-else>{{ yoyDelta.direction === 'up' ? '↑' : '↓' }} {{ typeof yoyDelta.value === 'number' ? yoyDelta.value.toFixed(1) : yoyDelta.value }}% 较去年同期</template>
           </span>
-          <span v-if="missingLines.length && totalLength !== null" class="text-xs font-medium" style="color:var(--home-err-text)">
-            未计入 {{ missingLines.length }} 条失败产线
+          <span v-if="coverage" class="text-xs font-medium" style="color:var(--home-err-text)">
+            {{ coverage }}
           </span>
         </div>
       </div>

@@ -147,7 +147,9 @@ test('多人同时编辑时保留草稿，核对新版本后再提交并保留�
   expect(page.get('[role="dialog"] li').text()).toContain('已核对电耗和气耗')
 })
 
-test('首页待处理卡片可直接勾选完成问题，无需先打开抽屉', async () => {
+test.each([false, true])('首页直接完成问题，首次保存失败时保留待办并允许重试（失败 %s）', async failFirst => {
+  let release!: () => void
+  const pending = new Promise<void>(resolve => { release = resolve })
   let record = { ...issue }
   const writes: unknown[] = []
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
@@ -155,6 +157,8 @@ test('首页待处理卡片可直接勾选完成问题，无需先打开抽屉',
     if (init?.method !== 'PUT') throw new Error(String(url))
     const payload = JSON.parse(String(init.body))
     writes.push(payload)
+    await pending
+    if (failFirst && writes.length === 1) return Response.json({ detail: '服务暂不可用' }, { status: 503 })
     record = { ...record, revision: 2, completed_at: '2026-11-02T12:00:00Z' }
     return ok(record)
   })
@@ -174,6 +178,24 @@ test('首页待处理卡片可直接勾选完成问题，无需先打开抽屉',
   expect(view.text()).toContain('核对能耗')
   await view.get('[aria-label="完成：核对能耗"]').trigger('click')
   await flushPromises()
-  expect(writes).toEqual([{ title: issue.title, notes: '', completed: true, revision: 1 }])
+  const add = view.get('button[aria-label="添加问题"]')
+  expect(add.attributes('disabled')).toBeDefined()
+  await add.trigger('click')
+  expect(document.querySelector('[name="issue-title"]')).toBeNull()
+  release()
+  await flushPromises()
+  if (failFirst) {
+    expect(view.get('[role="alert"]').text()).toContain('完成状态保存失败')
+    expect(view.text()).toContain('1 待处理')
+    await view.get('[aria-label="完成：核对能耗"]').trigger('click')
+    await flushPromises()
+    expect(view.find('[role="alert"]').exists()).toBe(false)
+  }
+  const expected = { title: issue.title, notes: '', completed: true, revision: 1 }
+  expect(writes).toEqual(failFirst ? [expected, expected] : [expected])
   expect(view.text()).toContain('待处理已清空')
+  expect(add.attributes('disabled')).toBeUndefined()
+  await add.trigger('click')
+  await flushPromises()
+  expect(document.querySelector('[name="issue-title"]')).not.toBeNull()
 })

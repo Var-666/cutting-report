@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 
 from typing import Any, Iterable, LiteralString
 from uuid import uuid4
@@ -9,6 +10,8 @@ from uuid import uuid4
 from app.database.pdm_catalog import CATALOG_PUBLICATION_LOCK
 from app.database.postgres import PostgresDatabase, PostgresRepository, lock_key, StateConnection
 
+
+MACHINE_CLOCK_TOLERANCE = timedelta(minutes=1)
 
 DISPATCH_STATUSES = {
     "waiting_source",
@@ -179,8 +182,8 @@ class DispatchRepository(PostgresRepository):
                 status, source_mode, is_simulation, created_by_id,
                 created_by_name, created_at, updated_at, task_identifier,
                 stage, attempt_count, download_id, file_size, file_sha256,
-                ship_no, segment_name, file_location
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                ship_no, segment_name, file_location, catalog_revision
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 dispatch_id,
@@ -213,6 +216,7 @@ class DispatchRepository(PostgresRepository):
                 data.get("ship_no"),
                 data.get("segment_name"),
                 data.get("file_location"),
+                data.get("catalog_revision", 0),
             ),
         )
         DispatchRepository._sync_file_summaries(connection, dispatch_id)
@@ -318,6 +322,11 @@ class DispatchRepository(PostgresRepository):
             item = rows[0]
             if item["is_simulation"] or not item["remote_task_id"]:
                 return False
+            received = datetime.fromisoformat(received_at)
+            finished = datetime.fromisoformat(finished_at)
+            earliest = datetime.fromisoformat(item["sent_at"] or item["created_at"])
+            if not earliest - MACHINE_CLOCK_TOLERANCE <= finished <= received + MACHINE_CLOCK_TOLERANCE:
+                return False
             if item["processing_finished_at"] is None:
                 connection.execute("""UPDATE cutting_dispatches
                     SET processing_finished_at=%s, processing_finish_by=%s, completion_received_at=%s
@@ -392,7 +401,7 @@ class DispatchRepository(PostgresRepository):
                 lock_key(connection, CATALOG_PUBLICATION_LOCK)
                 current = connection.execute('''SELECT 1 FROM cutting_dispatches d
                     JOIN pdm_catalog_files f ON f.document_id=d.document_id AND f.version_id=d.version_id
-                        AND f.payload->>'file_path'=d.relative_path
+                        AND f.payload->>'file_path'=d.relative_path AND f.catalog_revision=d.catalog_revision
                     WHERE d.dispatch_id=%s''', (dispatch_id,)).fetchone()
                 if current is None:
                     return None

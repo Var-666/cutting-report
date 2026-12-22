@@ -40,6 +40,7 @@ def leadership_analysis_source_version(report: LeadershipReportResult | dict) ->
             "comparison_start",
             "comparison_end",
             "year_ago_total",
+            "year_ago_to_date_task_count",
             "project_distribution",
         )
     }

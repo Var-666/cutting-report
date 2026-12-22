@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 import { mount } from '@vue/test-utils'
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
+import { createPinia } from 'pinia'
+import HomeCuttingOverview from '@/components/home/HomeCuttingOverview.vue'
+import { getProductionOverview, type ProductionOverview } from '@/api/productionOverview'
 import ProductionOverviewCard from '@/components/home/ProductionOverviewCard.vue'
 import type { OverviewRow } from '@/composables/useProductionOverview'
 
@@ -82,6 +85,14 @@ test('切割卡片按共用刻度绘制近 7 日微柱，焊接空月显示暂�
   expect(bars[1]?.attributes('title')).toBe('12-02 · 无数据')
   expect(bars[2]?.attributes('style')).toContain('height: 50%')
 
+  await cutting.setProps({ row: { ...cuttingRow, data: {
+    ...cuttingRow.data!, dataAsOf: '2026-12-20T17:30:00Z',
+  } } })
+  const recent = cutting.findAll('[role="img"] > span')
+  expect(recent).toHaveLength(7)
+  expect(recent[0].attributes('title')).toBe('12-15 · 无数据')
+  expect(recent[6].attributes('title')).toBe('12-21 · 无数据')
+
   const weldingEmpty: OverviewRow = {
     ...pending,
     loading: false,
@@ -106,4 +117,99 @@ test('切割卡片按共用刻度绘制近 7 日微柱，焊接空月显示暂�
   const welding = mount(ProductionOverviewCard, { props: { row: weldingEmpty } })
   expect(welding.text()).toContain('暂无记录')
   expect(welding.find('[role="img"]').exists()).toBe(false)
+})
+
+function line(id: string, tasks: number, length: number | null, hours: number | null, overrides: Partial<ProductionOverview> = {}): OverviewRow {
+  return {
+    ...pending, loading: false, line: { ...pending.line, id, name: id },
+    data: {
+      metrics: [tasks, length, hours].map(value => ({ title: '', value, unit: '', precision: 0 })),
+      dataAsOf: '2026-12-21T13:00:00+08:00', yearAgoValue: 100,
+      timezone: null, stale: false, refreshing: false, refreshFailed: false,
+      empty: tasks === 0, preparing: false, ...overrides,
+    },
+  }
+}
+
+function summary(...rows: OverviewRow[]) {
+  return mount(HomeCuttingOverview, { props: { rows }, global: { plugins: [createPinia()] } })
+}
+
+test('缺测产线的任务和工时仍参与合计，空产线不把缺测变成零', async () => {
+  const missing = line('B', 5, null, 3)
+  const view = summary(line('A', 10, 200, 2), missing)
+  expect(view.text()).toContain('15 项')
+  expect(view.text()).toContain('5.0 h')
+  expect(view.text()).toContain('200.00米')
+  expect(view.text()).toContain('切割长度有缺测')
+  expect(view.text()).not.toContain('B · 0%')
+  expect(view.text()).not.toContain('较去年同期')
+  await view.setProps({ rows: [line('A', 0, 0, 0), missing] })
+  expect(view.text()).toContain('本月累计—')
+  expect(view.text()).toContain('3.0 h')
+  await view.setProps({ rows: [line('A', 1, 0, 2), line('B', 2, null, null)] })
+  expect(view.text()).toContain('0.00米')
+  expect(view.text()).toContain('2.0 h')
+  expect(view.text()).toContain('工时有缺测')
+})
+
+test('同比使用各线同日累计，缺测、刷新中、失败或截止日不同时不报涨跌', async () => {
+  const a = line('A', 10, 200, 2)
+  const b = line('B', 5, 50, 3)
+  const view = summary(a, b)
+  expect(view.text()).toContain('25.0% 较去年同期')
+  for (const row of [
+    pending, { ...b, error: '失败' }, { ...b, loading: true },
+    line('B', 5, 50, 3, { missingCutLengthCount: 1 }),
+    line('B', 5, 50, 3, { yearAgoValue: null }),
+    line('B', 5, 50, 3, { dataAsOf: '2026-12-20T12:00:00+08:00' }),
+  ]) {
+    await view.setProps({ rows: [a, row] })
+    expect(view.text()).not.toContain('较去年同期')
+  }
+})
+
+test('同比允许单条产线同期为零，合计基数为零或单线缺测时留空', async () => {
+  const a = line('A', 5, 120, 3, { yearAgoValue: 100 })
+  const b = line('B', 5, 30, 3, { yearAgoValue: 0 })
+  const view = summary(a, b)
+  expect(view.text()).toContain('50.0% 较去年同期')
+  for (const yearAgoValue of [0, null]) {
+    await view.setProps({ rows: [line('A', 5, 120, 3, { yearAgoValue }), b] })
+    expect(view.text()).not.toContain('较去年同期')
+  }
+})
+
+test('首页读取去年同期字段，旧快照不能使用整月合计兜底', async () => {
+  const fetch = vi.spyOn(globalThis, 'fetch')
+  try {
+    for (const value of [80, undefined]) {
+      fetch.mockResolvedValueOnce(Response.json({ success: true, data: {
+        current_month_total: { task_count: 5, cut_length_m: 100, work_time_seconds: 7200, missing_cut_length_count: 1 },
+        daily_records: [], snapshot: { data_as_of: '2026-12-21T13:00:00+08:00' },
+        year_ago_total: { cut_length_m: 200 }, year_ago_to_date_cut_length_m: value,
+      } }))
+      const data = await getProductionOverview(pending.line, '2026-12', new AbortController().signal, true)
+      expect(data.yearAgoValue).toBe(value ?? null)
+      expect(data.missingCutLengthCount).toBe(1)
+    }
+  } finally {
+    fetch.mockRestore()
+  }
+})
+
+test.each([
+  [10000, '与去年同期持平'],
+  [10001, '↑ <0.1% 较去年同期'],
+  [9999, '↓ <0.1% 较去年同期'],
+  [9990, '↓ 0.1% 较去年同期'],
+] as const)('去年同期 10000 米，本期 %s 米时正确区分持平与微小涨跌', (length, expected) => {
+  const view = summary(line('A', 3, length, 2, { yearAgoValue: 10000 }))
+  expect(view.text()).toContain(expected)
+  expect(view.text()).not.toContain('0.0%')
+})
+
+test('不同产线小数相加的浮点尾差不产生虚假涨幅', () => {
+  const view = summary(line('A', 1, 0.1, 1, { yearAgoValue: 0.15 }), line('B', 1, 0.2, 1, { yearAgoValue: 0.15 }))
+  expect(view.text()).toContain('与去年同期持平')
 })

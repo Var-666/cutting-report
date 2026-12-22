@@ -7,6 +7,7 @@ import type { AutomationSchedule, AutomationStatus } from '@/types/automation'
 const props = defineProps<{
   schedules: AutomationSchedule[]
   status?: AutomationStatus
+  blocker?: string
   loading?: boolean
   highlightedId?: string
 }>()
@@ -49,6 +50,7 @@ const nowParts = computed(() => {
 })
 
 const nextSchedule = computed<{ item: AutomationSchedule; time: number } | null>(() => {
+  if (props.blocker) return null
   const candidates = props.schedules
     .filter(item => item.enabled && item.next_run_at)
     .map(item => ({ item, time: Date.parse(item.next_run_at) }))
@@ -74,13 +76,16 @@ function formatNextLabel(timestamp: number) {
 }
 
 const heroText = computed(() => {
+  if (props.blocker) return '—'
   if (!nextSchedule.value) return props.loading ? '—' : '暂无计划'
   return formatNextLabel(nextSchedule.value.time)
 })
 
 const heroSub = computed(() => {
+  if (props.blocker) return props.blocker
   if (!nextSchedule.value) {
     if (props.loading) return '正在读取调度计划…'
+    if (props.schedules.some(item => item.enabled)) return '下次执行时间待确认'
     return props.schedules.length ? '当前定时任务均已暂停' : '创建任务后将自动按时间表推送'
   }
   return nextSchedule.value.item.name
@@ -152,7 +157,7 @@ const summary = computed(() => props.status?.summary)
         <Skeleton class="h-7 w-full" />
       </div>
       <div v-else-if="!sortedLanes.length" class="flex h-14 items-center justify-center text-xs text-muted-foreground">
-        暂无定时任务，新建后将在此按时间坐标排布
+        {{ status ? '暂无定时任务，新建后将在此按时间坐标排布' : '定时任务暂不可用' }}
       </div>
       <div v-else class="relative">
         <div class="pointer-events-none absolute inset-y-0 left-[108px] right-1.5 sm:left-[136px]" aria-hidden="true">

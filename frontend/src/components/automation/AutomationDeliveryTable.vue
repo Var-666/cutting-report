@@ -9,6 +9,7 @@ defineProps<{
   deliveryTotal: number
   deliveryPage: number
   deliveryLoading: boolean
+  retryBlocked?: boolean
   paginate: boolean
   searching?: boolean
   deliveryLabels: Record<string, string>
@@ -93,6 +94,7 @@ function statusTone(status: string) {
           :style="{ color: statusTone(item.status).text }"
           :aria-label="`重新发送：${item.schedule_name}`"
           :title="`点击重新发送「${item.schedule_name}」`"
+          :disabled="retryBlocked"
           @click="emit('retry', item)"
         >
           <i class="size-1.5 shrink-0 rounded-full" :style="{ background: statusTone(item.status).dot }" aria-hidden="true" />

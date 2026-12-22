@@ -371,6 +371,9 @@ def _rollback(database: PostgresDatabase, captured: LegacyCapture, args: argpars
             current = BusinessConfigurationRepository(database, connection=conn, deployment=old).read()
             if current.revision != record.revision or not _equivalent(current.configuration, record.configuration):
                 raise MigrationError('导出期间配置已改变；保留 Schema，请重新导出')
+            conn.execute('ALTER TABLE email_deliveries DROP COLUMN archive_rebuild_count')
+            conn.execute('ALTER TABLE cutting_dispatches DROP COLUMN catalog_revision')
+            conn.execute('ALTER TABLE pdm_catalog_files DROP COLUMN catalog_revision')
             conn.execute('DROP TABLE app_state.project_issues')
             conn.execute('DROP TABLE app_state.pdm_project_preferences')
             conn.execute('ALTER TABLE alarm_reports DROP COLUMN source_name')

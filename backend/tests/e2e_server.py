@@ -13,7 +13,9 @@ from threading import Thread
 
 import uvicorn
 
+from app.database.pdm_catalog import PostgresPdmCatalogRepository
 from app.main import create_app
+from app.modules.pdm.repository import MockPdmRepository
 from app.runtime.application import build_runtime
 from app.worker import WorkerProcess
 from tests.site import SHANGHAI, Site, isolated_site
@@ -129,6 +131,10 @@ def serve(port: int, feature: str = "") -> None:
             isolated_site(root, source, model_port=model_port) as site,
         ):
             site.account("browser-admin", "admin")
+            seed = MockPdmRepository()
+            PostgresPdmCatalogRepository(site.settings, site.db).publish(
+                "browser", 1, "b" * 64, seed.projects, seed.catalogs, seed.files,
+            )
             publish_shift(site)
             uvicorn.run(create_app(site.deployment), host="127.0.0.1", port=port)
 

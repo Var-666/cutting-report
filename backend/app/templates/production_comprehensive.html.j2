@@ -133,7 +133,7 @@
           {% else %}{% set task = row.task %}
             {% for value in [task.project_code, task.ship_no, task.segment_name, task.program_no] %}<td title="{{ value or '' }}">{{ value or '—' }}</td>{% endfor %}
             <td>{{ stamp(row.start) }}</td><td>{{ stamp(row.end) }}</td>
-            <td class="sc-table-num">{{ task.work_time|duration if task.work_time is not none and task.work_time >= 0 else '—' }}</td><td class="sc-table-num">{{ decimal(task.cut_length) }}</td><td class="sc-table-num">{{ decimal(task.groove_length) }}</td>
+            <td class="sc-table-num">{{ task.work_time|duration if task.work_time is not none and task.work_time >= 0 else '—' }}</td>{{ layout.length_cell(task.cut_length, decimal) }}{{ layout.length_cell(task.groove_length, decimal) }}
             {% for channel in ['electricity', 'gas'] %}{% set value = row.energy.get(channel ~ '_consumption') %}<td class="sc-table-num" title="{{ report.energy_status_labels.get(row.energy.get(channel ~ '_data_status'), '未匹配到读数' if value is none else '已有读数') }}">{{ decimal(value, 3) }}</td>{% endfor %}
           {% endif %}
         </tr>{% endfor %}

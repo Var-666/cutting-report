@@ -1,5 +1,8 @@
 {% from 'industrial_chrome.html.j2' import report_brand %}
 {% from 'comprehensive_report_icons.html.j2' import report_icon %}
+{% macro length_cell(value, decimal) -%}
+<td class="sc-table-num"{% if value is not none and value < 0 %} title="原值 {{ value }} 米，未计入汇总">—{% else %}>{{ decimal(value) }}{% endif %}</td>
+{%- endmacro %}
 {% macro window(report) -%}
 {{ report.window[0].strftime('%Y-%m-%d %H:%M') }} 至 {{ report.window[1].strftime('%Y-%m-%d %H:%M') }}
 {%- endmacro %}

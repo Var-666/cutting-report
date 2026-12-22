@@ -30,7 +30,7 @@ from app.modules.energy.periods import (
 )
 from app.modules.energy.equipment import summarize_equipment
 from app.modules.cutting.service import QueryService
-from app.modules.cutting.statistics import complete_seconds
+from app.modules.cutting.statistics import complete_seconds, measured_task
 from app.modules.reports.closing_comparison import ClosingGrouping, Totals, Window, closing_comparison, complete_sum, partial_sum, sum_closing_totals
 
 
@@ -157,7 +157,8 @@ class RangeReportService:
         by_day: dict[date, list[SummaryBaseRecord]] = defaultdict(list)
         by_month: dict[date, list[SummaryBaseRecord]] = defaultdict(list)
         by_project: dict[str, list[SummaryBaseRecord]] = defaultdict(list)
-        for row in bundle.summary_records:
+        records = [measured_task(row) for row in bundle.summary_records]
+        for row in records:
             stamp = production_day(row)
             if stamp is None:
                 continue
@@ -185,7 +186,7 @@ class RangeReportService:
         projects.sort(key=lambda row: (-row.task_count, row.project_name))
         period_total = _total(
             start_date,
-            bundle.summary_records,
+            records,
             remark=f"{start_date.isoformat()} 至 {end_date.isoformat()}",
         )
         return LeadershipReportResult(
@@ -274,7 +275,7 @@ class RangeReportService:
             confirmation = confirmations.get(str(row.task_id))
             rows.append(
                 replace(
-                    row,
+                    measured_task(row),
                     confirmed_by_id=(
                         confirmation["worker_id"] if confirmation else None
                     ),

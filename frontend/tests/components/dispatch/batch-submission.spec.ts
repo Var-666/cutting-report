@@ -122,10 +122,12 @@ test('double submission creates one batch and sends files sequentially', async (
 
 test('batch composable validates before creating tasks and preserves an uncertain execution for explicit status checking', async () => {
   const batch = batchWorkflow({ executeCuttingDispatch: async () => { throw new Error('连接中断') } })
+  batch.pushBatch.items[1].quantity = 0
   batch.pushBatch.items[0].thickness = -1
   await batch.submitPushBatch()
   assert.equal(batch.calls.create.length, 0)
-  assert.equal(batch.invalidBatchCount.value, 1)
+  assert.equal(batch.invalidBatchCount.value, 2)
+  batch.pushBatch.items[1].quantity = 1
   assert.ok(batch.pushBatch.error)
   batch.pushBatch.items[0].thickness = ''
   await batch.submitPushBatch()
@@ -230,4 +232,36 @@ test('机床在线查询超时后解除等待并保留白名单，不能沿用�
   assert.equal(state.statusLoading.value, false)
   assert.deepEqual(state.machines.value.map(m => m.machine_ip), dispatchReady.magic_box.machine_ips)
   assert.equal(state.dispatchForm.machineIp, '')
+})
+
+test.each(['404P', ''])('继续指派已上传任务前必须核对分段，允许双方均未填写 [%s]', async segment => {
+  const batch = batchWorkflow({ getCuttingDispatch: async () => ({
+    document_id: 'one', version_id: 'v1', relative_path: 'files/one.gen', machine_ip: '192.0.2.10',
+    material: 'A0', thickness: 8, quantity: 1, segment_name: segment || null, remote_task_id: 'remote',
+    status: 'push_failed', stage: 'assign_failed', can_execute: true,
+  }) })
+  const item = batch.pushBatch.items[0]
+  Object.assign(item, { status: 'duplicate', dispatchId: 'old', segmentName: '405P' })
+  await batch.retryBatchItem(item)
+  assert.deepEqual(batch.calls.execute, [])
+  assert.equal(item.retryable, false)
+  assert.match(item.error, /分段/)
+  item.segmentName = segment
+  await batch.retryBatchItem(item)
+  assert.deepEqual(batch.calls.execute, ['old'])
+})
+
+test('skip invalid rows without shifting file results or retrying invalid parameters', async () => {
+  const batch = batchWorkflow()
+  const [bad, good] = batch.pushBatch.items
+  bad.thickness = -1
+  await batch.submitPushBatch()
+  assert.deepEqual(batch.calls.create[0].items.map(i => i.document_id), ['two'])
+  assert.equal(good.status, 'sent')
+  assert.equal(bad.status, 'failed')
+  assert.ok(bad.error)
+  assert.equal(batch.inputs.selectedFiles.value.size, 1)
+  await batch.retryBatchItem(bad)
+  assert.equal(batch.calls.create.length, 1)
+  assert.deepEqual(batch.calls.execute, ['d1'])
 })

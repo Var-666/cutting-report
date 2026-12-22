@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 from decimal import Decimal
 from typing import Any, TypeVar
 
@@ -16,6 +17,21 @@ from app.models.domain import (
 
 TaskRecord = TypeVar("TaskRecord", bound=EquipmentRecord | SummaryBaseRecord | WorkshopRecord)
 ZERO = Decimal(0)
+
+
+def measured_length(value: Decimal | None) -> Decimal | None:
+    """Negative source readings count as missing, independently for each length."""
+    return value if value is not None and value >= ZERO else None
+
+
+def measured_task(row: TaskRecord) -> TaskRecord:
+    cut = measured_length(row.cut_length)
+    if isinstance(row, EquipmentRecord):
+        return row if cut is row.cut_length else replace(row, cut_length=cut)
+    groove = measured_length(row.groove_length)
+    if cut is row.cut_length and groove is row.groove_length:
+        return row
+    return replace(row, cut_length=cut, groove_length=groove)
 
 
 def measurement_total(values: Sequence[Decimal], task_count: int) -> Decimal | None:
@@ -35,8 +51,8 @@ def average(total: Decimal | None, count: int) -> Decimal | None:
 def task_totals(rows: Sequence[SummaryBaseRecord]) -> Totals:
     return {
         "task_count": len(rows),
-        "cut_length_m": complete_sum((row.cut_length for row in rows), ZERO),
-        "groove_length_m": complete_sum((row.groove_length for row in rows), ZERO),
+        "cut_length_m": complete_sum((measured_length(row.cut_length) for row in rows), ZERO),
+        "groove_length_m": complete_sum((measured_length(row.groove_length) for row in rows), ZERO),
         "work_time_seconds": complete_seconds(rows),
     }
 
@@ -45,7 +61,7 @@ def task_period_totals(
     records: Sequence[WorkshopRecord | EquipmentRecord], *,
     total_cut_length: Decimal | None = None, total_work_time: Decimal | None = None,
 ) -> dict:
-    lengths = [r.cut_length for r in records if r.cut_length is not None]
+    lengths = [value for r in records if (value := measured_length(r.cut_length)) is not None]
     times = [r.work_time for r in records if r.work_time is not None]
     return {
         "task_count": len(records),
@@ -94,7 +110,7 @@ def build_worker_work_summaries(
             "company_no": next((r.confirmed_by_company_no for r in rows if r.confirmed_by_company_no), None),
             "worker_name": rows[0].confirmed_by or "--",
             "confirmed_task_count": len(rows),
-            "total_cut_length": partial_sum((r.cut_length for r in rows), ZERO),
+            "total_cut_length": partial_sum((measured_length(r.cut_length) for r in rows), ZERO),
             "total_work_time_seconds": work,
             "last_confirmed_at": max((r.confirmed_at for r in rows if r.confirmed_at), default=None),
             "work_time_share": round(float(work / total * 100), 1) if total and work is not None else None,
@@ -189,7 +205,7 @@ class StatisticsService:
                     )
                 )
                 continue
-            unique_records[record.task_id] = record
+            unique_records[record.task_id] = measured_task(record)
 
         valid_records = list(unique_records.values())
         for record, reasons, _ in task_quality_issues(valid_records):

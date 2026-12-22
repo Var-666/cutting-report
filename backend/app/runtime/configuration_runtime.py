@@ -2,7 +2,6 @@
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
-from copy import copy
 from datetime import datetime, timezone
 from dataclasses import dataclass, field, replace
 from threading import Lock
@@ -14,7 +13,6 @@ from psycopg import Error as PostgresError
 from app.config import ENV_FIELDS, Settings
 from app.core.sql_capacity import SqlCapacity
 from app.database.business_configuration import BusinessConfigurationRepository
-from app.database.pdm_catalog import PostgresPdmCatalogRepository
 from app.database.postgres import PostgresDatabase
 from app.database.source_registry import DatabaseSourceRegistry
 from app.deployment_configuration import DeploymentConfiguration
@@ -182,19 +180,6 @@ class ConfigurationRuntime:
                 yield lease.publication
         finally:
             lease.release()
-
-    def activate_pdm_catalog(self) -> None:
-        with self._lock:
-            graph = self._current.value.services
-            if graph.file_downloads.pdm.mode == 'postgres':
-                return
-            pdm = PostgresPdmCatalogRepository(graph.settings, self._database)
-            files = copy(graph.file_downloads)
-            files.pdm = pdm
-            dispatch = copy(graph.cutting_dispatch)
-            dispatch.pdm, dispatch.downloads = pdm, files
-            self._current.value = replace(self._current.value, services=replace(graph, file_downloads=files, cutting_dispatch=dispatch))
-
 
     @property
     def status(self) -> ConfigurationStatus:

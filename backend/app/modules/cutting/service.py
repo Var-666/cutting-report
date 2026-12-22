@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 from app.config import Settings
 from app.core.operations_logging import data_quality
-from app.modules.cutting.statistics import task_totals
+from app.modules.cutting.statistics import measured_task, task_totals
 from app.modules.cutting.repository import CuttingQueryRepository, decimal_value
 from app.services.ship_name_service import ShipNameService
 from app.modules.reports.cache_revision import CacheRevision
@@ -328,7 +328,7 @@ class QueryService:
         ]
         latest_update = _latest_update(rows)
         self._observe_query_quality('equipment', filters, rows, records, latest_update)
-        return EquipmentQueryResult(records, latest_update)
+        return EquipmentQueryResult([measured_task(row) for row in records], latest_update)
 
     def list_projects(self, filters: ReportFilter) -> list[str]:
         if self.settings.effective_data_source_mode == "demo":
@@ -441,7 +441,7 @@ class QueryService:
             )
             for row in rows
         ]
-        return QueryBundle(records, [], [], _latest_update(rows))
+        return QueryBundle([measured_task(row) for row in records], [], [], _latest_update(rows))
 
     @staticmethod
     def _workshop_business_date(completed_at: datetime) -> date:
@@ -475,6 +475,9 @@ class QueryService:
             )
             for row, source in zip(records, rows, strict=True)
         ] if include_equipment else []
+        # Window queries retain raw readings for comprehensive report detail tooltips.
+        if window is None or business_days:
+            records = [measured_task(row) for row in records]
         return QueryBundle([], records, equipment, latest_update)
 
     def _demo_data(self, filters: ReportFilter) -> QueryBundle:

@@ -19,7 +19,7 @@ from app.api.workloads import build_workloads
 from app.core.operations_logging import configured_logging, event, operation_context
 from app.core.process_lock import FileLock
 from app.database.pdm_catalog import CatalogSnapshotConflict, PostgresPdmCatalogRepository
-from app.database.sqlserver import LegacySqlServerQueryError, SqlServerConfigurationError, sqlserver_driver_errors
+from app.database.sqlserver import LegacySqlServerQueryError, SqlServerClient, SqlServerConfigurationError, sqlserver_driver_errors
 from app.deployment_configuration import DeploymentConfiguration
 from app.modules.pdm.catalog import PdmCatalogValidationError, import_initial_catalog
 from app.modules.pdm.repository import SqlServerPdmRepository
@@ -118,13 +118,16 @@ async def _observe_idle_configuration(observer: ConfigurationRuntime, stop: Even
 def _import_initial_pdm_catalog(runtime: "ApplicationRuntime") -> None:
     with runtime.configuration_runtime.acquire() as publication:
         services = publication.services
-        source = services.file_downloads.pdm
-        if not isinstance(source, SqlServerPdmRepository):
+        published = PostgresPdmCatalogRepository(services.settings, runtime.database)
+        if not services.settings.file_database_enabled or published.has_snapshot():
             return
         log = logging.getLogger('app.pdm_catalog')
         event(log, logging.INFO, 'PDM 清单首次导入开始', error_code='PDM_CATALOG_IMPORT_STARTED')
-        published = PostgresPdmCatalogRepository(services.settings, runtime.database)
         try:
+            client = services.database_sources.client(services.settings.file_source_key)
+            if not isinstance(client, SqlServerClient):
+                raise SqlServerConfigurationError("首次导入需要 SQL Server 数据源")
+            source = SqlServerPdmRepository(services.settings, client=client)
             try:
                 import_initial_catalog(published, source, configuration_revision=publication.revision)
             except CatalogSnapshotConflict:
@@ -132,16 +135,15 @@ def _import_initial_pdm_catalog(runtime: "ApplicationRuntime") -> None:
                     raise
         except (CatalogSnapshotConflict, PdmCatalogValidationError, ValidationError, PostgresError,
                 SqlServerConfigurationError, LegacySqlServerQueryError, *sqlserver_driver_errors()) as error:
-            event(log, logging.ERROR, 'PDM 清单首次导入失败，继续使用 PDM SQL Server',
+            event(log, logging.ERROR, 'PDM 清单首次导入失败，文件派发等待本地清单',
                   error_code='PDM_CATALOG_IMPORT_FAILED', error_type=type(error).__name__,
                   exc_info=isinstance(error, PostgresError))
             return
-        runtime.database_runtime.activate_pdm_catalog()
         event(log, logging.INFO, 'PostgreSQL PDM 清单已启用', error_code='PDM_CATALOG_IMPORT_COMPLETED')
 
 
 async def _import_pdm_when_ready(runtime: "ApplicationRuntime", stop: Event) -> None:
-    if not isinstance(runtime.database_runtime.current_context.file_downloads.pdm, SqlServerPdmRepository):
+    if not runtime.database_runtime.current_context.settings.file_database_enabled:
         return
     while not stop.is_set():
         status = await to_thread.run_sync(runtime.worker_status_reader.status)

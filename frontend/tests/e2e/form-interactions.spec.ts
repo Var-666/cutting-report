@@ -1,6 +1,50 @@
 import { expect, test } from '@playwright/test'
 import { login } from './session-fixture'
 
+test('批量派发逐键输入及替换两位小数板厚，提交值与输入一致', async ({ page }) => {
+  const machine = '192.0.2.10'
+  await page.route('**/api/v1/cutting/status?*', async route => {
+    const response = await route.fetch()
+    const json = await response.json()
+    json.data.can_push = true
+    json.data.magic_box.configured = true
+    json.data.magic_box.machine_ips = [machine]
+    await route.fulfill({ response, json })
+  })
+  await page.route('**/api/v1/cutting/machines', route => route.fulfill({
+    json: { success: true, data: { items: [{ machine_ip: machine, configured: true, online: true }] } },
+  }))
+  const batch = '**/api/v1/cutting/dispatches/batch'
+  await page.route(batch, route => route.fulfill({ status: 503, json: { detail: '测试拦截派发' } }))
+  await login(page, '/admin/cutting-dispatch?line=Cutter01&project_id=PRJ-MOCK-002&catalog_id=CAT-MOCK-2')
+  await page.getByRole('button', { name: '派发 failed-sample.GEN' }).click()
+  const thickness = page.getByRole('spinbutton', { name: 'failed-sample.GEN 板厚' })
+  const submit = page.getByRole('button', { name: /^确认派发 [01] 个文件$/ })
+  const quantity = page.getByRole('spinbutton', { name: 'failed-sample.GEN 数量' })
+  for (const [field, invalid] of [[thickness, '12.35e'], [quantity, '2e']] as const) {
+    await field.selectText()
+    await field.pressSequentially(invalid)
+    await expect(submit).toBeDisabled()
+    await field.press('Tab')
+    await expect(submit).toBeDisabled()
+    await field.selectText()
+    await field.pressSequentially('1')
+    await field.clear()
+    await expect(submit).toBeEnabled()
+  }
+  for (const value of ['0.05', '999.99', '12.35']) {
+    await thickness.selectText()
+    await thickness.pressSequentially(value)
+    await thickness.press('Tab')
+    await expect(thickness).toHaveValue(value)
+  }
+  const request = page.waitForRequest(batch)
+  await page.getByRole('button', { name: '确认派发 1 个文件' }).click()
+  expect((await request).postDataJSON()).toMatchObject({
+    machine_ip: machine, items: [{ document_id: 'DOC-MOCK-FAILED', thickness: 12.35, quantity: 1 }],
+  })
+})
+
 test('文件派发按船号和项目名称连续检索，确认选择后才切换目录', async ({ page }) => {
   await login(page, '/admin/cutting-dispatch?line=Cutter01')
   const search = page.getByRole('combobox', { name: '搜索并选择支持项目' })
@@ -103,7 +147,7 @@ test('定时任务保护未保存的草稿，保存停用任务后刷新可读�
   await email.fill(Array.from({ length: 21 }, (_, i) => i + '@example.invalid').join(';'))
   await sheet.getByRole('button', { name: '添加', exact: true }).click()
   await expect(sheet.getByText('最多添加 20 个收件人')).toBeVisible()
-  await email.fill('Weekly@example.invalid；weekly@example.invalid,other@example.invalid')
+  await email.fill('<Weekly@example.invalid>；weekly@example.invalid,other@example.invalid')
   await email.press('Enter')
   await expect(sheet.getByText('weekly@example.invalid', { exact: true })).toHaveCount(1)
   await sheet.getByRole('button', { name: '移除 other@example.invalid' }).click()

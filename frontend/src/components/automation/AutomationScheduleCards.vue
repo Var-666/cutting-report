@@ -21,6 +21,7 @@ const props = defineProps<{
   reportLabels: Record<string, string>
   scheduleLabels: Record<string, string>
   highlightedId?: string
+  blocker?: string
 }>()
 
 const emit = defineEmits<{
@@ -187,7 +188,7 @@ const cards = computed(() => props.schedules.map(item => {
             {{ time.hh }}<span class="clock-colon">:</span>{{ time.mm }}
           </div>
           <div class="mt-1.5 truncate text-xs" :style="{ color: item.enabled ? tone.text : 'var(--muted-foreground)' }">
-            {{ item.enabled ? `${freq} · 下次 ${nextShort}` : '已暂停自动执行' }}
+            {{ item.enabled ? `${freq} · ${blocker || `下次 ${nextShort}`}` : '已暂停自动执行' }}
           </div>
         </div>
       </div>

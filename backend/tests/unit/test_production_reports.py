@@ -10,6 +10,7 @@ import pytest
 from app.models.domain import SummaryBaseRecord, WorkshopRecord
 from app.modules.cutting.range_reports import validate_task_range
 from app.modules.cutting.statistics import (
+    StatisticsService,
     task_period_totals,
     task_quality_issues,
     task_totals,
@@ -231,3 +232,16 @@ def test_report_limits_include_both_endpoints(validate, start: date, last: date)
         validate(start, last + timedelta(days=1))
     with pytest.raises(ValueError):
         validate(last, start)
+
+
+def test_unfiltered_length_inputs_do_not_offset_production_or_create_a_rate():
+    readings = [("A", 12, 8), ("B", -5, -6), ("C", 0, 0)]
+    rows = [SummaryBaseRecord(key, "P", None, None, None, Decimal(cut), Decimal(groove), Decimal(60))
+            for key, cut, groove in readings]
+    summary = StatisticsService().calculate(rows).summary
+    assert (summary.total_cut_length, summary.total_groove_length) == (12, 8)
+    assert (summary.avg_cut_length, summary.avg_groove_length) == (6, 4)
+    assert (summary.min_cut_length, summary.min_groove_length) == (0, 0)
+    totals = task_totals(rows)
+    assert totals == dict(task_count=3, cut_length_m=None, groove_length_m=None, work_time_seconds=180)
+    assert rows[1].cut_length == -5

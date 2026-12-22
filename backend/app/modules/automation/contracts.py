@@ -171,9 +171,9 @@ class EmailDelivery(BaseModel):
     query_start: str | None = None
     query_end: str | None = None
     trigger_type: str
-    filename: str
-    relative_path: str
-    generated_at: str
+    filename: str | None
+    relative_path: str | None
+    generated_at: str | None
 
 
 class EmailResolution(BaseModel):

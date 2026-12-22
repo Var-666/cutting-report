@@ -84,6 +84,8 @@ class LeadershipReport(BaseModel):
     current_month_total: LeadershipPeriodRecord
     twelve_month_total: LeadershipPeriodRecord
     year_ago_total: LeadershipPeriodRecord | None
+    year_ago_to_date_cut_length_m: float | None = None
+    year_ago_to_date_task_count: int | None = None
     project_distribution: list[ProjectDistribution]
     snapshot: LeadershipSnapshotState
     period_start: date | None

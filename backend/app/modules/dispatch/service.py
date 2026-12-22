@@ -4,7 +4,7 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 import re
 import logging
-from typing import Any, Callable
+from typing import Any, Callable, Never
 from zoneinfo import ZoneInfo
 
 
@@ -15,9 +15,9 @@ from app.modules.dispatch.repository import (
 )
 from app.modules.dispatch.contracts import PdmProcessingStatusItem
 from app.modules.dispatch.processing_status import query_processing_status
-from app.modules.pdm.repository import PdmRepository
+from app.database.pdm_catalog import PostgresPdmCatalogRepository
 from app.core.file_names import file_suffix, fit_file_name
-from app.services.file_download_service import DownloadError, FileDownloadService, build_catalog_path, download_filename, safe_component
+from app.services.file_download_service import DownloadError, DownloadSourceMismatch, FileDownloadService, build_catalog_path, download_filename, safe_component
 from app.services.file_source import FileSource, normalize_relative_path
 from app.modules.dispatch.magic_box import (
     MagicBoxClient,
@@ -128,12 +128,21 @@ def magic_box_upload_name(ship_no: str | None, segment: str | None, version: str
         raise CuttingDispatchError(str(exc)) from None
 
 
-def _execution_blocker(item: dict[str, Any]) -> str | None:
+def _upload_name(item: dict[str, Any], ship_no: str | None, segment: str | None) -> str:
+    version = str(item.get("version") or "").strip() or str(item.get("version_id") or "").strip() or "0"
+    try:
+        filename = download_filename(item["document_no"], version, item["relative_path"])
+    except DownloadError as exc:
+        raise CuttingDispatchError(str(exc)) from None
+    return magic_box_upload_name(ship_no, segment, version, filename)
+
+
+def _execution_blocker(item: dict[str, Any], source: FileSource) -> str | None:
     status = item["status"]
-    if status == "waiting_source":
-        return "文件下载服务尚未可用"
-    if item["is_simulation"]:
+    if item["is_simulation"] or source.mode == "mock":
         return "模拟PDM或模拟文件不允许推送到真实魔盒"
+    if status == "waiting_source":
+        return None if source.status()["enabled"] else "文件下载服务尚未可用"
     if status in {"ready", "downloaded", "download_failed"} or dispatch_retry_safe(item):
         return None
     if status == "push_failed":
@@ -155,7 +164,7 @@ class CuttingDispatchService:
     def __init__(
         self,
         settings: Settings,
-        pdm: PdmRepository,
+        pdm: PostgresPdmCatalogRepository,
         dispatches: DispatchRepository,
         file_source: FileSource,
         downloads: FileDownloadService | None = None,
@@ -202,14 +211,14 @@ class CuttingDispatchService:
                 ),
             }
         )
-        real_catalog = self.pdm.mode in {"sqlserver", "postgres"}
-        can_download = bool(source_status["enabled"]) and (self.file_source.mode != "http" or real_catalog)
+        real_catalog = self.pdm.has_snapshot()
+        can_download = bool(source_status["enabled"]) and real_catalog
         real_sources = real_catalog and self.file_source.mode != "mock"
         return {
             "pdm": {
                 "mode": self.pdm.mode,
                 "enabled": real_catalog,
-                "label": {"sqlserver": "PDM SQL Server", "postgres": "PDM 同步清单"}.get(self.pdm.mode, "模拟PDM数据"),
+                "label": "PDM 同步清单" if real_catalog else "等待首次清单",
             },
             "file_source": source_status,
             "file_server": {
@@ -344,9 +353,10 @@ class CuttingDispatchService:
         file_item = self._file_item(raw_file)
         if not file_item["path_available"]:
             raise CuttingDispatchError(file_item["path_error"])
+        if (selected_download is None and (expected_file_path is not None or expected_version_id is not None)
+                and str(file_item.get("version_id") or "") != str(expected_version_id or "")):
+            raise CuttingDispatchError("PDM文件版本已变化，请刷新文件清单后重新选择")
         if selected_download is None and expected_file_path is not None:
-            if str(file_item.get("version_id") or "") != str(expected_version_id or ""):
-                raise CuttingDispatchError("PDM文件版本已变化，请刷新文件清单后重新选择")
             try:
                 expected_path = normalize_relative_path(expected_file_path)
             except ValueError as exc:
@@ -382,7 +392,7 @@ class CuttingDispatchService:
                 "status": "downloaded" if selected_download is not None else "ready" if self.file_source.enabled else "waiting_source",
                 "stage": "file_ready" if selected_download is not None else "created",
                 "source_mode": selected_download.get("source_mode", self.file_source.mode) if selected_download else self.file_source.mode,
-                "is_simulation": bool(selected_download.get("is_simulation")) if selected_download else self.pdm.mode == "mock" or self.file_source.mode == "mock",
+                "is_simulation": bool(selected_download.get("is_simulation")) if selected_download else self.file_source.mode == "mock",
                 "download_id": selected_download.get("download_id") if selected_download else None,
                 "file_size": selected_download.get("size") if selected_download else None,
                 "file_sha256": selected_download.get("sha256") if selected_download else None,
@@ -411,6 +421,8 @@ class CuttingDispatchService:
             download_id = str(request_item.get("download_id") or "")
             document_id = str(request_item.get("document_id") or "")
             try:
+                if request_item.get("parameter_error"):
+                    raise CuttingDispatchError(request_item["parameter_error"])
                 dispatch = self.create_dispatch(
                     document_id=document_id or None,
                     download_id=download_id or None,
@@ -475,8 +487,7 @@ class CuttingDispatchService:
                                               task_identifier or "[empty]", machine_ip)
         return matched
 
-    @staticmethod
-    def _decorate_dispatch(item: dict[str, Any]) -> dict[str, Any]:
+    def _decorate_dispatch(self, item: dict[str, Any]) -> dict[str, Any]:
         stage = item.get("stage") or "created"
         if item.get("processing_finished_at"):
             processing = "completed"
@@ -493,7 +504,7 @@ class CuttingDispatchService:
             "segment_name": item.get("segment_name") or standard_instruction_segment(item["document_no"]),
             "status_label": STATUS_LABELS.get(item["status"], item["status"]),
             "stage_label": STAGE_LABELS.get(stage, stage),
-            "can_execute": _execution_blocker(item) is None,
+            "can_execute": _execution_blocker(item, self.file_source) is None,
             "can_cancel": _cancellation_blocker(item) is None,
         }
 
@@ -560,6 +571,27 @@ class CuttingDispatchService:
             raise DispatchConflictError("派发状态已变化，请刷新记录后重试")
         return item
 
+    def _reject_local_selection(self, item: dict[str, Any], reason: str) -> Never:
+        # A stale local selection must not block a new selection for the same version.
+        # Never release an uploaded task or one claimed by another request.
+        if not item.get("remote_task_id"):
+            self._transition(
+                item["dispatch_id"],
+                DispatchGuard((item["status"],), item["stage"], item["attempt_count"]),
+                DispatchChange(status="download_failed", stage="download_failed", last_error=reason),
+            )
+        raise DispatchConflictError(reason)
+
+    def _current_file(self, item: dict[str, Any]) -> dict[str, Any]:
+        raw_file = self.pdm.get_file(item["document_id"])
+        if raw_file is None:
+            raise CuttingFileNotFoundError("PDM中未找到指定切割文件")
+        if (raw_file.get("catalog_revision", 0) != item.get("catalog_revision", 0)
+                or str(raw_file.get("version_id") or "") != str(item.get("version_id") or "")
+                or self._file_item(raw_file)["normalized_path"] != item["relative_path"]):
+            self._reject_local_selection(item, "PDM文件版本或路径已变化，请刷新文件清单后重新选择")
+        return raw_file
+
     def _prepare_local_file(self, item: dict[str, Any], user: dict) -> tuple[dict[str, Any], Path]:
         if self.downloads is None:
             raise CuttingDispatchError("文件下载服务未初始化")
@@ -567,8 +599,12 @@ class CuttingDispatchService:
             try:
                 _record, path = self.downloads.local_file(item["download_id"])
                 return item, path
+            except DownloadSourceMismatch as exc:
+                self._reject_local_selection(item, str(exc))
             except DownloadError:
                 logger.debug("local dispatch file unavailable; preparing a new copy")
+        if item.get("download_id") and not item.get("file_sha256"):
+            self._reject_local_selection(item, "无法核实原文件内容，请刷新文件清单后重新选择")
         item = self._transition(
             item["dispatch_id"],
             DispatchGuard(statuses=(item["status"],), stage=item.get("stage"),
@@ -583,12 +619,15 @@ class CuttingDispatchService:
                 user=user,
             )
         except DownloadError as exc:
+            self._current_file(item)
             self._transition(
                 item["dispatch_id"],
                 DispatchGuard(statuses=("downloading",)),
                 DispatchChange(status="download_failed", stage="download_failed", last_error=str(exc)),
             )
             raise CuttingDispatchError(str(exc)) from None
+        if item.get("file_sha256") and item["file_sha256"] != downloaded["sha256"]:
+            self._reject_local_selection(item, "重新下载的文件内容已变化，请刷新文件清单后重新选择")
         item = self._transition(
             item["dispatch_id"],
             DispatchGuard(statuses=("downloading",)),
@@ -606,8 +645,18 @@ class CuttingDispatchService:
         item = self.dispatches.get(dispatch_id)
         if item is None:
             raise DispatchNotFoundError("派发任务不存在")
-        if reason := _execution_blocker(item):
+        if reason := _execution_blocker(item, self.file_source):
             raise DispatchConflictError(reason)
+        standard = standard_instruction_segment(item["document_no"])
+        if standard and segment_name is not None and segment_name.strip() != standard:
+            raise DispatchConflictError("分段名与文件识别结果不一致，请核对派发记录")
+        if item.get("remote_task_id"):
+            # Reassignment cannot rename an already uploaded remote task.
+            stored = item.get("segment_name") or None
+            if segment_name is not None and (segment_name.strip() or None) != stored:
+                raise DispatchConflictError("分段名与已上传任务不一致，请核对派发记录")
+            if (standard and stored != standard) or item.get("uploaded_file_name") != _upload_name(item, item.get("ship_no"), stored):
+                raise DispatchConflictError("无法核实已上传文件名，请核对派发记录和魔盒任务")
         if self.magic_config is None:
             raise MagicBoxError("魔盒客户端未初始化", status_code=503)
         config = self.magic_config.get()
@@ -615,22 +664,13 @@ class CuttingDispatchService:
             raise DispatchConflictError("目标机床 IP 不在魔盒派发白名单中")
 
         ship_no = None
-        raw_file = None
-        if not item.get("remote_task_id") or self.pdm.mode == "postgres":
-            raw_file = self.pdm.get_file(item["document_id"])
-            if raw_file is None:
-                raise CuttingFileNotFoundError("PDM中未找到指定切割文件")
-            if self.pdm.mode == "postgres" and (
-                raw_file["version_id"] != item["version_id"] or raw_file["file_path"] != item["relative_path"]
-            ):
-                raise DispatchConflictError("PDM文件版本或路径已变化，请刷新文件清单后重新选择")
+        raw_file = self._current_file(item)
         if not item.get("remote_task_id"):
-            assert raw_file is not None
             ship_no = str(raw_file.get("ship_no") or "").strip() or None
             if ship_no and any(ord(char) < 32 or ord(char) == 127 for char in ship_no):
                 ship_no = None
             stored_segment = str(item.get("segment_name") or "").strip()
-            segment_name = standard_instruction_segment(item["document_no"]) or str(
+            segment_name = standard or str(
                 segment_name or (stored_segment if valid_segment(stored_segment) else "")
             ).strip() or None
             if segment_name and not valid_segment(segment_name):
@@ -640,22 +680,19 @@ class CuttingDispatchService:
         uploaded_file_name = ""
         initial_attempt_count = item["attempt_count"]
         if not item.get("remote_task_id"):
-            version = str(item.get("version") or "").strip() or str(item.get("version_id") or "").strip() or "0"
-            try:
-                filename = download_filename(item["document_no"], version, item["relative_path"])
-            except DownloadError as exc:
-                raise CuttingDispatchError(str(exc)) from None
-            uploaded_file_name = magic_box_upload_name(ship_no, segment_name, version, filename)
+            uploaded_file_name = _upload_name(item, ship_no, segment_name)
             item, local_path = self._prepare_local_file(item, user)
 
         client = self.magic_client_factory(config)
         client.sync_time()
         if not item.get("remote_task_id"):
+            # Detect a revision published during the download. The transition also checks under lock.
+            self._current_file(item)
             item = self._transition(
                 dispatch_id,
                 DispatchGuard(statuses=(item["status"],), stage=item.get("stage"),
                     attempt_count=item["attempt_count"], claim_exclusive=True,
-                    require_catalog_version=self.pdm.mode == "postgres"),
+                    require_catalog_version=True),
                 DispatchChange(status="pushing", stage="uploading",
                     increment_attempt=item["attempt_count"] == initial_attempt_count,
                     upload=DispatchUpload(ship_no=ship_no, segment_name=segment_name,
@@ -667,6 +704,7 @@ class CuttingDispatchService:
                     task_identifier=item["task_identifier"],
                     task_name=uploaded_file_name,
                     file_path=local_path,
+                    file_sha256=item["file_sha256"],
                     material=item.get("material"),
                     thickness=item.get("thickness"),
                     count=int(item["quantity"]),
@@ -700,7 +738,7 @@ class CuttingDispatchService:
             dispatch_id,
             DispatchGuard(statuses=(item["status"],), stage=item.get("stage"),
                 attempt_count=item["attempt_count"], claim_exclusive=True,
-                require_catalog_version=self.pdm.mode == "postgres"),
+                require_catalog_version=True),
             DispatchChange(status="pushing", stage="assigning",
                 increment_attempt=item["status"] == "push_failed"),
         )

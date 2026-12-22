@@ -49,8 +49,6 @@ const { mutate, isPending: saving, error: saveError, reset } = useMutation({
     if (toError(error).status === 409) await refetch()
   },
   onSuccess: async () => {
-    if (draft.value && !draft.value.original) filter.value = 'all'
-    draft.value = undefined
     await queryClient.invalidateQueries({ queryKey })
   },
 }, queryClient)
@@ -61,9 +59,11 @@ const dirty = computed(() => {
 const canDiscard = useUnsavedChanges(dirty, '关闭将丢弃未保存的问题内容。', saving)
 
 async function show(startNew = false) {
+  if (startNew && saving.value) return
+  if (!saving.value) reset()
   open.value = true
   await refetch()
-  if (startNew && !draft.value) await edit()
+  if (startNew) await edit()
 }
 
 async function cancel(close = false) {
@@ -74,6 +74,7 @@ async function cancel(close = false) {
 }
 
 async function edit(issue?: ProjectIssue) {
+  if (!open.value || saving.value || draft.value) return
   reset()
   draft.value = { original: issue, title: issue?.title ?? '', notes: issue?.notes ?? '' }
   await nextTick()
@@ -88,11 +89,18 @@ function reconcile() {
 
 function save() {
   if (!draft.value?.title.trim() || saving.value || conflict.value || !dirty.value) return
-  const { original, title, notes } = draft.value
+  const submitted = draft.value
+  const { original, title, notes } = submitted
   const content = { title: title.trim(), notes: notes.trim() }
   mutate(() => original
     ? updateProjectIssue(original, content, Boolean(original.completed_at))
-    : createProjectIssue(content))
+    : createProjectIssue(content), {
+    onSuccess() {
+      if (draft.value !== submitted) return
+      if (!original) filter.value = 'all'
+      draft.value = undefined
+    },
+  })
 }
 
 function toggle(issue: ProjectIssue) {
@@ -116,6 +124,7 @@ function initials(name: string) {
     :loading="!data && isFetching"
     :saving="saving || !!draft"
     :error="error"
+    :toggle-error="open ? null : saveError"
     :toggle="toggle"
     :refetch="refetch"
     :open="open"

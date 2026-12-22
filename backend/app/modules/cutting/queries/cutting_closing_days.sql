@@ -2,8 +2,8 @@
 WITH completed AS (
     SELECT
         TRY_CONVERT(datetime2(7), NULLIF(LTRIM(RTRIM(CONVERT(varchar(64), t.[END_TIME], 126))), '')) AS completed_at,
-        CONVERT(decimal(38, 3), t.[OP_LENGTH_CUT]) AS cut_length_mm,
-        CONVERT(decimal(38, 3), t.[OP_LENGTH_GROOVE]) AS groove_length_mm,
+        CASE WHEN CONVERT(decimal(38, 3), t.[OP_LENGTH_CUT]) >= 0 THEN CONVERT(decimal(38, 3), t.[OP_LENGTH_CUT]) END AS cut_length_mm,
+        CASE WHEN CONVERT(decimal(38, 3), t.[OP_LENGTH_GROOVE]) >= 0 THEN CONVERT(decimal(38, 3), t.[OP_LENGTH_GROOVE]) END AS groove_length_mm,
         CONVERT(decimal(38, 0), t.[WORK_TIME]) AS work_time_seconds
     FROM [dbo].[task] AS t
     WHERE t.[STATUS] = 2

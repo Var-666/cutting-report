@@ -110,7 +110,7 @@ export function useCuttingDispatchBatch({ selectedFiles, clearSelectedFiles, dis
       pushBatch.error = '统一数量必须是 1–10000 的整数。'
       return
     }
-    pushBatch.items.forEach((item) => { item.quantity = quantity })
+    pushBatch.items.forEach((item) => { item.quantity = quantity; item.invalidQuantity = false })
     pushBatch.error = ''
   }
 
@@ -153,7 +153,7 @@ export function useCuttingDispatchBatch({ selectedFiles, clearSelectedFiles, dis
     item.statusChecked = true
     item.retryable = Boolean(current.can_execute) && matching
     if (!matching) {
-      item.error = '已有任务的文件版本、机床或加工参数不一致，请在派发记录中核对，不要直接继续'
+      item.error = '已有任务的文件版本、机床、分段或加工参数不一致，请在派发记录中核对，不要直接继续'
     } else if (current.status === 'sent') {
       markSent(item)
       item.error = ''
@@ -215,7 +215,7 @@ export function useCuttingDispatchBatch({ selectedFiles, clearSelectedFiles, dis
       pushBatch.error = '请至少保留一个文件。'
       return
     }
-    if (invalidBatchCount.value) {
+    if (invalidBatchCount.value === pushBatch.items.length) {
       pushBatch.error = `还有 ${invalidBatchCount.value} 个文件的加工参数有误，请先修正。`
       return
     }
@@ -229,21 +229,22 @@ export function useCuttingDispatchBatch({ selectedFiles, clearSelectedFiles, dis
     pushBatch.completed = 0
     pushBatch.total = pushBatch.items.length
     pushBatch.currentFilename = '正在创建独立派发任务'
-    pushBatch.items.forEach((item) => {
-      item.status = 'pending'
-      item.error = ''
+    const validItems = pushBatch.items.filter((item) => {
+      item.error = batchItemError(item)
+      item.status = item.error ? 'failed' : 'pending'
       item.dispatchId = ''
       item.retryable = false
       item.statusChecked = false
+      return !item.error
     })
 
     try {
       const created = await createCuttingDispatchBatch({
         machine_ip: dispatchForm.machineIp,
-        items: pushBatch.items.map(batchRequestItem),
+        items: validItems.map(batchRequestItem),
       })
       const createdItems = []
-      for (const [index, item] of pushBatch.items.entries()) {
+      for (const [index, item] of validItems.entries()) {
         const result = created.items.at(index)
         if (result && String(result.document_id) !== item.documentId) {
           item.status = 'failed'
@@ -272,7 +273,7 @@ export function useCuttingDispatchBatch({ selectedFiles, clearSelectedFiles, dis
   }
 
   async function retryBatchItem(item: PushBatchItem) {
-    if (pushBatch.saving || !['failed', 'duplicate'].includes(item.status) || isStaleFileError(item)) return
+    if (pushBatch.saving || batchItemError(item) || !['failed', 'duplicate'].includes(item.status) || isStaleFileError(item)) return
     pushBatch.saving = true
     pushBatch.error = ''
     pushBatch.completed = 0

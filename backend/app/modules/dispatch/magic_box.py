@@ -8,6 +8,7 @@ from datetime import date, datetime
 import hashlib
 import ipaddress
 from pathlib import Path
+from tempfile import TemporaryFile
 import threading
 import time
 from typing import Any, Callable
@@ -295,6 +296,7 @@ class MagicBoxClient:
         task_identifier: str,
         task_name: str,
         file_path: Path,
+        file_sha256: str,
         material: str | None,
         thickness: float | None,
         count: int,
@@ -308,7 +310,16 @@ class MagicBoxClient:
         }
         request_started = False
         try:
-            with file_path.open("rb") as stream:
+            # The multipart encoder must read exactly the bytes we verified, even if the cache changes.
+            with TemporaryFile() as stream:
+                digest = hashlib.sha256()
+                with file_path.open("rb") as source:
+                    while chunk := source.read(1024 * 1024):
+                        digest.update(chunk)
+                        stream.write(chunk)
+                if digest.hexdigest() != file_sha256:
+                    raise MagicBoxError("切割文件内容已变化，请重新核对", status_code=409)
+                stream.seek(0)
                 request_started = True
                 remote_id = self._request(
                     "POST",
