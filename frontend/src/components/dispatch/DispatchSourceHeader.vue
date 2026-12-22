@@ -8,7 +8,7 @@ defineProps<{ status: CuttingStatus | null; hasError: boolean }>()
 
 <template>
   <header class="page-heading">
-    <div class="dispatch-title"><ReportHeading kind="drawings">文件派发</ReportHeading><span>切割产线共享</span></div>
+    <div class="dispatch-title"><ReportHeading kind="drawings">文件派发</ReportHeading></div>
     <div class="flex flex-wrap items-center gap-2" aria-label="文件派发服务状态">
       <StatusBadge :severity="hasError ? 'error' : !status ? 'default' : status.can_query ? 'success' : 'warning'">
         {{ status?.pdm?.label || (hasError ? '数据源检查失败' : '正在检查数据源') }}
@@ -25,5 +25,4 @@ defineProps<{ status: CuttingStatus | null; hasError: boolean }>()
 
 <style scoped>
 .dispatch-title { display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-2); }
-.dispatch-title>span { font-size:var(--font-auxiliary); color:var(--text-color-3); }
 </style>

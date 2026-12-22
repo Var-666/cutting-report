@@ -196,16 +196,16 @@ onDeactivated(pausePage)
 onBeforeUnmount(pausePage)
 
 const fileTableColumns = [
-  { key: 'c0', title: '', width: 48, align: 'center', fixed: 'left' },
-  { key: 'c1', title: "文件名", minWidth: 220, align: 'left' },
-  { key: 'c9', title: "派发状态", width: 130, align: 'center' },
-  { key: 'c8', title: "操作时间", width: 184, align: 'left' },
-  { key: 'c3', className: 'code-column', title: "中间产品", width: 112, align: 'left' },
-  { key: 'c4', title: "文件格式", width: 80, align: 'left' },
-  { key: 'c5', className: 'code-column', title: "版本", width: 72, align: 'left' },
-  { key: 'c6', title: "操作人", width: 96, align: 'left' },
-  { key: 'c7', className: 'code-column', title: "操作人工号", width: 112, align: 'left' },
-  { key: 'c10', title: "操作", width: 148, align: 'center', fixed: 'right' }
+  { key: 'c0', title: '', width: 42, align: 'center', fixed: 'left' },
+  { key: 'c1', title: '文件名', minWidth: 168, align: 'left' },
+  { key: 'c9', title: '派发状态', width: 92, align: 'center' },
+  { key: 'c8', title: '操作时间', width: 162, align: 'left' },
+  { key: 'c3', className: 'code-column', title: '中间产品', width: 76, align: 'left' },
+  { key: 'c4', title: '格式', width: 58, align: 'left' },
+  { key: 'c5', className: 'code-column', title: '版本', width: 56, align: 'left' },
+  { key: 'c6', title: '操作人', width: 64, align: 'left' },
+  { key: 'c7', className: 'code-column', title: '操作人工号', width: 96, align: 'left' },
+  { key: 'c10', title: '操作', width: 108, align: 'center', fixed: 'right' },
 ] as const
 
 </script>
@@ -270,7 +270,7 @@ const fileTableColumns = [
     <section class="panel dispatch-files-panel">
       <header class="selected-directory">
         <h2 class="shrink-0 font-semibold">目录文件</h2>
-        <span>当前位置</span><strong :title="selectedPath">{{ selectedPath }}</strong>
+        <strong :title="selectedPath">{{ selectedPath }}</strong>
       </header>
       <p v-if="systemStatus && !systemStatus.can_push" class="dispatch-download-hint" role="status">
         <CircleAlert class="size-4 shrink-0 text-[rgb(var(--warning-color))]" aria-hidden="true" />
@@ -283,7 +283,7 @@ const fileTableColumns = [
       </Empty>
       <template v-else>
         <form class="file-name-search" @submit.prevent="applyFileSearch">
-          <FieldLabel for="file-keyword">当前目录内查找文件</FieldLabel>
+          <FieldLabel for="file-keyword" class="sr-only">当前目录内查找文件</FieldLabel>
           <div :class="{ 'with-file-format': showFileFormat }">
             <ActionInput id="file-keyword" v-model.trim="fileKeyword" name="file_keyword" autocomplete="off" :disabled="!selectedCatalog" placeholder="输入文件名或中间产品…" />
             <AppSelect v-if="showFileFormat" :model-value="appliedFileFormat" class="file-format-filter" aria-label="文件格式" :disabled="loading" @update:model-value="applyFileFormat">
@@ -297,7 +297,7 @@ const fileTableColumns = [
         <div v-if="fileError" class="dispatch-notice error" role="alert"><span>文件读取失败：{{ fileError }}{{ rows.length ? '；当前仍显示上次查询结果。' : '' }}</span><Button variant="outline" :disabled="loading" @click="retryFileLoad">重试</Button></div>
         <div class="download-batch-toolbar" aria-live="polite">
           <span>已选择 <strong>{{ selectedFileCount }}</strong> / 100 项
-            <small v-if="selectedCatalog">当前范围 {{ appliedFileScope }}，全选覆盖该范围的所有分页</small>
+            <small v-if="selectedCatalog">{{ appliedFileScope }}</small>
             <small v-if="fileSearchDirty" class="pending-search">关键词尚未应用，请先查询再选择文件</small>
           </span>
           <div><Button variant="outline" type="button" :disabled="!selectedFileCount || pushBatch.saving" @click="clearSelectedFiles">清空选择</Button><Button type="button" :variant="fileSearchDirty ? 'secondary' : 'default'" aria-label="批量设置参数并派发已选文件" :disabled="!selectedFileCount || dispatchBlocked" @click="openPushBatch()">设置参数并派发</Button></div>
@@ -325,14 +325,38 @@ const fileTableColumns = [
   </div>
 
   <section class="panel dispatch-history-panel" :aria-busy="historyLoading">
-    <div class="panel-title"><div><h2>派发记录</h2></div></div>
-    <DispatchHistoryTrend :trend="trend" :filters="trendFilters" :loading="trendLoading" :error="trendError" :selected-day="selectedHistoryDay" :selected-date-type="historyDateType" :machine-ips="historyMachineIps" :machine-name="machineName" :disabled="!!operatingId || pushBatch.saving" @apply="applyHistoryFilters" @select-day="selectHistoryDay" @clear="clearHistoryFilters" @retry="loadTrend()" />
-    <p class="dispatch-history-scope">当前明细：{{ historySelectionLabel }}<template v-if="trendFilters.machine_ip"> · {{ machineName(trendFilters.machine_ip) }}（{{ trendFilters.machine_ip }}）</template></p>
+    <DispatchHistoryTrend
+      :trend="trend"
+      :filters="trendFilters"
+      :loading="trendLoading"
+      :error="trendError"
+      :selected-day="selectedHistoryDay"
+      :selected-date-type="historyDateType"
+      :selection-label="historySelectionLabel"
+      :machine-ips="historyMachineIps"
+      :machine-name="machineName"
+      :disabled="!!operatingId || pushBatch.saving"
+      @apply="applyHistoryFilters"
+      @select-day="selectHistoryDay"
+      @clear="clearHistoryFilters"
+      @retry="loadTrend()"
+    />
     <div v-if="historyError" class="global-error" role="alert"><span>派发记录读取失败：{{ historyError }}</span><Button variant="outline" type="button" :disabled="historyLoading" @click="loadHistory()">重试</Button></div>
     <div v-if="historyLoading && !histories.length" class="dispatch-empty-history" role="status"><Spinner aria-hidden="true" /><strong>正在读取派发记录</strong></div>
-    <div v-else-if="histories.length" class="dispatch-table-wrap"><DispatchHistoryTable :histories="histories" :history-total="historyTotal" :history-page="historyPage" :history-page-size="historyPageSize" :project-options="projectOptions" :machine-name="machineName" :timezone="trend?.timezone" :loading="historyLoading || !!operatingId || pushBatch.saving" @page="changeHistoryPage" /></div>
+    <div v-else-if="histories.length" class="dispatch-history-table-flush">
+      <DispatchHistoryTable
+        :histories="histories"
+        :history-total="historyTotal"
+        :history-page="historyPage"
+        :history-page-size="historyPageSize"
+        :project-options="projectOptions"
+        :machine-name="machineName"
+        :timezone="trend?.timezone"
+        :loading="historyLoading || !!operatingId || pushBatch.saving"
+        @page="changeHistoryPage"
+      />
+    </div>
     <Empty v-else-if="!historyError" class="gap-0 p-0 md:p-0 dispatch-empty-history"><i><AppIcon name="file-output" size="20" /></i><strong>暂无派发记录</strong></Empty>
-
   </section>
 
   <div v-if="selectedFileCount && !pushBatch.visible" class="mobile-selection-bar-spacer" aria-hidden="true"></div>
@@ -378,7 +402,6 @@ const fileTableColumns = [
 .project-label small { margin-top:var(--space-half); color:var(--text-color-3); font-size:var(--font-auxiliary); }
 .directory-message { padding:var(--inset-roomy) var(--space-3); color:var(--muted-foreground); text-align:center; font-size:var(--font-auxiliary); }
 .selected-directory { display:flex; align-items:center; min-width:0; }
-.selected-directory span { flex:0 0 auto; font-size:var(--font-auxiliary); font-weight:500; }
 .selected-directory strong { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .file-name-search { display:flex; align-items:center; justify-content:space-between; }
 .file-name-search label { margin:0; flex:0 0 auto; }
@@ -434,7 +457,6 @@ const fileTableColumns = [
 .project-node-row.selected { background:var(--secondary); color:var(--secondary-foreground); }
 .selected-directory { padding:var(--space-4) var(--space-4) var(--space-2); gap:var(--space-2); }
 .selected-directory h2 { margin:0 var(--space-2) 0 0; font-size:var(--font-section-title); }
-.selected-directory span { color:var(--text-color-3); }
 .selected-directory strong { color:var(--text-color-2); font-size:var(--font-auxiliary); }
 .file-name-search { padding:var(--space-2) var(--space-4); gap:var(--space-2); }
 .file-name-search > .with-file-format { width:min(490px,100%); }
@@ -445,7 +467,8 @@ const fileTableColumns = [
 .file-download-cell { display:inline-flex; align-items:center; gap:var(--space-2); max-width:100%; }
 .file-download-cell :deep([data-slot="button"]) { flex-shrink:0; }
 .file-download-cell button { min-height:29px; padding:var(--space-1) var(--space-2); }
-.dispatch-history-panel { margin-top:var(--space-6); }
+.dispatch-history-panel { margin-top:var(--space-6); overflow:hidden; border-radius:14px; }
+.dispatch-history-table-flush { min-width:0; }
 .dispatch-empty-history i { color:rgb(var(--info-color)); border:0; background:rgb(var(--info-color) / .1); }
 @media (max-width:1000px) {
   .dispatch-workspace.download-workspace { grid-template-columns:1fr; }
@@ -465,7 +488,6 @@ const fileTableColumns = [
   .mobile-selection-bar button.primary { min-width:0; display:flex; align-items:center; justify-content:center; gap:var(--gap-compact); }
   .mobile-selection-bar button:disabled { cursor:not-allowed; }
 }
-.dispatch-history-scope { margin:0; padding:var(--space-3) var(--space-4); border-bottom:var(--border-width) solid var(--theme-border-color); color:var(--text-color-2); font-size:var(--font-auxiliary); }
 @media (max-width:560px) {
   .dispatch-history-panel > .dispatch-table-wrap { padding:var(--space-3); }
 }
