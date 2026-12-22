@@ -1,8 +1,15 @@
 <script setup lang="ts">
-import type { AnalysisRequest } from '@/types/reports'
+import type { AnalysisRequest, LeadershipPeriodRecord } from '@/types/reports'
 import type { PropType } from 'vue'
 import ReportAnalysis from './ReportAnalysis.vue'
 import { useReportAnalysis } from '@/composables/useReportAnalysis'
+
+type AppliedTotal = {
+  task_count: number | null
+  cut_length_m: number | null
+  groove_length_m: number | null
+  work_time_seconds: number | null
+}
 
 const props = defineProps({
   reportType: { type: String as PropType<AnalysisRequest['reportType']>, required: true },
@@ -17,6 +24,8 @@ const props = defineProps({
   workshopScope: { type: Object as PropType<AnalysisRequest['workshopScope']>, default: undefined },
   versionCheckEnabled: { type: Boolean, default: false },
   prefetchLatest: { type: Boolean, default: false },
+  dailyRecords: { type: Array as PropType<LeadershipPeriodRecord[]>, default: () => [] },
+  appliedTotal: { type: Object as PropType<AppliedTotal | null>, default: null },
 })
 const emit = defineEmits<{ 'refresh-report': [] }>()
 
@@ -25,5 +34,17 @@ const { analysis, analysisDataVersion, loading, readingLatest, error, reloadAnal
 </script>
 
 <template>
-  <ReportAnalysis :analysis="analysis" :report-version="analysisDataVersion" :loading="loading" :reading-latest="readingLatest" :error="error" :ready="ready" :empty-message="ready ? (versionCheckEnabled ? '正在等待首份成功分析，完成后将自动展示。' : '暂未生成分析') : '等待报表数据'" @reload="reloadAnalysis" @retry="retryAnalysis" />
+  <ReportAnalysis
+    :analysis="analysis"
+    :report-version="analysisDataVersion"
+    :loading="loading"
+    :reading-latest="readingLatest"
+    :error="error"
+    :ready="ready"
+    :daily-records="dailyRecords"
+    :applied-total="appliedTotal"
+    :empty-message="ready ? (versionCheckEnabled ? '正在等待首份成功分析，完成后将自动展示。' : '暂未生成分析') : '等待报表数据'"
+    @reload="reloadAnalysis"
+    @retry="retryAnalysis"
+  />
 </template>

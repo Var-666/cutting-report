@@ -1,25 +1,34 @@
 <script setup lang="ts">
-import { comparisonChange } from '@/utils/comparisonMetrics'
+import { computed, onBeforeUnmount, ref, useId, watch } from 'vue'
 import type { AnalysisBrief, AnalysisDisplay } from '@/api/generated/types.gen'
-import { computed } from 'vue'
-import AppIcon from '@/components/common/AppIcon.vue'
+import type { LeadershipPeriodRecord } from '@/types/reports'
+import { comparisonChange } from '@/utils/comparisonMetrics'
 import { stripAnalysisFactIds } from '@/utils/analysisReferences.ts'
 
-const props = defineProps<{
+type AppliedTotal = {
+  task_count: number | null
+  cut_length_m: number | null
+  groove_length_m: number | null
+  work_time_seconds: number | null
+}
+
+const props = withDefaults(defineProps<{
   brief?: AnalysisBrief | null
   display?: AnalysisDisplay | null
-}>()
+  dailyRecords?: LeadershipPeriodRecord[]
+  appliedTotal?: AppliedTotal | null
+  generatedAt?: string | null
+}>(), {
+  brief: null,
+  display: null,
+  dailyRecords: () => [],
+  appliedTotal: null,
+  generatedAt: null,
+})
+
 const content = computed(() => props.display ?? props.brief)
 const scope = computed(() => content.value?.scope)
-const briefPeriod = computed(() => {
-  const window = props.display?.scope
-  if (window?.window_start && window.window_end) {
-    return [window.window_start, window.window_end].map(time => time.slice(0, 16).replace('T', ' ')).join(' 至 ')
-  }
-  if (!scope.value) return ''
-  const { period_start, period_end } = scope.value
-  return period_start === period_end ? period_start : `${period_start} 至 ${period_end}`
-})
+
 const periodNotice = computed(() => props.display?.scope.ongoing || props.display?.notices.includes('周期未结束')
   || (!props.display && props.brief?.data_quality.some(item => item.includes('当前统计周期尚未结束'))))
 
@@ -28,7 +37,7 @@ const categories = computed(() => {
     case 'cutting_workshop':
     case 'workshop': return ['本期任务量与周期对比', '确认状态']
     case 'cutting_leadership':
-    case 'leadership': return ['生产规模与周期对比', '生产分布']
+    case 'leadership': return ['规模与对比', '分布与关注']
     case 'cutting_energy': return ['本期任务量与周期对比', '能耗记录']
     case 'welding': return ['焊接生产特点', '作业记录']
     case 'profile_cutting': return ['套料与完工情况', '设备运行与异常']
@@ -39,7 +48,7 @@ const categories = computed(() => {
 const periodText = computed(() => {
   if (periodNotice.value) return '当前统计周期尚未结束，与上一完整周期的对比仅供参考，不代表最终产出变化。'
   const { comparison_start: start, comparison_end: end } = scope.value ?? {}
-  if (start && end) return `本期与 ${start === end ? start : start + ' 至 ' + end} 的生产记录对比。`
+  if (start && end) return `本期与 ${start === end ? start : `${start} 至 ${end}`} 的生产记录对比。`
   return '本期没有可比周期，仅分析所选时段内的生产记录。'
 })
 
@@ -47,7 +56,6 @@ const comparisonText = computed(() => {
   const display = props.display
   if (!display) return ''
   if (display.production_comparison) return display.production_comparison
-  // Older snapshots only retained some of the changes. Never infer a baseline from a rounded rate.
   if (!display.profile_id.startsWith('cutting_') || !display.findings.length) return ''
   return ['task_count', 'cut_length', 'work_time'].flatMap(id => {
     const metric = display.metric_cards.find(item => item.id === id)
@@ -59,7 +67,7 @@ const comparisonText = computed(() => {
   }).join('\n')
 })
 
-const columns = computed(() => {
+const rows = computed(() => {
   const report = content.value
   if (!report || (!report.findings.length && !comparisonText.value)) return []
   if (props.display?.schema_version === 'analysis-display-v3') {
@@ -79,17 +87,17 @@ const columns = computed(() => {
       cards.push({ label: '对生产的影响', lines: [display.summary], warning: false })
     }
     if (cards.length < 3) cards.push({ label: '统计范围', lines: [periodText.value], warning: Boolean(periodNotice.value) })
-    return cards.map((card, index) => ({ ...card, icon: ['activity', 'tasks', 'calendar'][index] }))
+    return cards.map((card, index) => ({ ...card, tone: card.warning ? 'amber' : (['teal', 'amber', 'sky'][index] ?? 'sky') }))
   }
   const [first, second] = categories.value
-  const primary = { label: first, icon: 'activity', lines: [] as string[], warning: false }
-  const focus = { label: second, icon: 'tasks', lines: [] as string[], warning: false }
+  const primary = { label: first, tone: 'teal', lines: [] as string[], warning: false }
+  const focus = { label: second, tone: 'amber', lines: [] as string[], warning: false }
   if (comparisonText.value) primary.lines.push(comparisonText.value)
   for (const finding of report.findings) {
     const production = ['C_production', 'C_comparison', 'production'].includes(finding.candidate_id)
     const card = production ? primary : focus
     if (('attention' in finding && finding.attention)
-        || ['C_confirmation', 'C_energy_quality', 'C_project_missing', 'C_task_quality'].includes(finding.candidate_id)) card.warning = true
+      || ['C_confirmation', 'C_energy_quality', 'C_project_missing', 'C_task_quality'].includes(finding.candidate_id)) card.warning = true
     const title = stripAnalysisFactIds(finding.title)
     const detail = stripAnalysisFactIds(finding.detail)
     const hasCaption = (production && comparisonText.value)
@@ -112,103 +120,443 @@ const columns = computed(() => {
   focus.lines.push(...notices)
   if (!primary.lines.length) primary.lines.push('当前记录不足以判断任务量的变化。')
   if (!focus.lines.length) focus.lines.push('本期分析未列出其他需要跟进的事项。')
-  return [primary, focus, { label: '周期说明', icon: 'calendar', lines: [periodText.value], warning: periodNotice.value }]
+  return [primary, focus, { label: '统计范围', tone: 'sky', lines: [periodText.value], warning: Boolean(periodNotice.value) }]
 })
+
+const validDaily = computed(() => [...props.dailyRecords]
+  .filter((row): row is LeadershipPeriodRecord & { cut_length_m: number } => row.cut_length_m != null && Number.isFinite(row.cut_length_m))
+  .sort((a, b) => a.period_start.localeCompare(b.period_start)))
+
+const fmtLen = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+
+const inclusivePeriodDays = computed(() => {
+  const s = scope.value?.period_start
+  const e = scope.value?.period_end
+  if (!s || !e) return validDaily.value.length
+  const ms = Date.parse(`${e}T00:00:00Z`) - Date.parse(`${s}T00:00:00Z`)
+  if (!Number.isFinite(ms) || ms < 0) return validDaily.value.length
+  return Math.round(ms / 86_400_000) + 1
+})
+
+const derivedMetrics = computed(() => {
+  if (!validDaily.value.length) return null
+  const totalCut = props.appliedTotal?.cut_length_m ?? validDaily.value.reduce((sum, r) => sum + r.cut_length_m, 0)
+  const totalGroove = props.appliedTotal?.groove_length_m ?? null
+  const totalSec = props.appliedTotal?.work_time_seconds ?? null
+  const hours = totalSec != null && totalSec > 0 ? totalSec / 3600 : null
+  const unitRate = hours != null && totalCut > 0 ? totalCut / hours : null
+  const grooveShare = totalGroove != null && totalCut > 0 ? (totalGroove / totalCut) * 100 : null
+  const avgDaily = inclusivePeriodDays.value > 0 ? totalCut / inclusivePeriodDays.value : null
+  const peak = validDaily.value.reduce((best, r) => (r.cut_length_m > best.cut_length_m ? r : best), validDaily.value[0])
+  const peakMultiple = avgDaily != null && avgDaily > 0 ? peak.cut_length_m / avgDaily : null
+  return {
+    totalCut,
+    hours,
+    unitRate,
+    grooveShare,
+    avgDaily,
+    peak,
+    peakMultiple,
+  }
+})
+
+const svgEl = ref<SVGSVGElement | null>(null)
+const svgWidth = ref(680)
+const hoveredIndex = ref<number | null>(null)
+const traceGradId = `cb-trace-${useId()}`
+
+const traceObserver = typeof ResizeObserver !== 'undefined'
+  ? new ResizeObserver(entries => {
+    const width = Math.round(entries[0]?.contentRect.width ?? 0)
+    if (width >= 260) svgWidth.value = width
+  })
+  : null
+
+watch(svgEl, el => {
+  traceObserver?.disconnect()
+  if (el) {
+    const rectWidth = Math.round(el.getBoundingClientRect().width)
+    if (rectWidth >= 260) svgWidth.value = rectWidth
+    traceObserver?.observe(el)
+  }
+}, { flush: 'post' })
+
+onBeforeUnmount(() => traceObserver?.disconnect())
+
+function smoothPath(pts: { x: number; y: number }[]) {
+  if (pts.length < 2) return ''
+  let d = `M${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)}`
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[Math.max(0, i - 1)]
+    const p1 = pts[i]
+    const p2 = pts[i + 1]
+    const p3 = pts[Math.min(pts.length - 1, i + 2)]
+    d += ` C${(p1.x + (p2.x - p0.x) / 6).toFixed(1)},${(p1.y + (p2.y - p0.y) / 6).toFixed(1)} ${(p2.x - (p3.x - p1.x) / 6).toFixed(1)},${(p2.y - (p3.y - p1.y) / 6).toFixed(1)} ${p2.x.toFixed(1)},${p2.y.toFixed(1)}`
+  }
+  return d
+}
+
+const traceChart = computed(() => {
+  const list = validDaily.value
+  const stats = derivedMetrics.value
+  if (list.length < 2 || !stats) return null
+  const W = svgWidth.value
+  const H = 92
+  const pL = 10
+  const pR = 10
+  const pT = 22
+  const pB = 18
+  const pw = W - pL - pR
+  const ph = H - pT - pB
+  const base = pT + ph
+  const maxV = Math.max(...list.map(r => r.cut_length_m), stats.avgDaily ?? 0, 1)
+  const minV = Math.min(...list.map(r => r.cut_length_m)) * 0.72
+  const span = Math.max(maxV - minV, 1)
+  const pts = list.map((row, i) => ({
+    x: pL + (i / (list.length - 1)) * pw,
+    y: base - ((row.cut_length_m - minV) / span) * ph,
+    row,
+  }))
+  const peakIdx = list.reduce((best, r, i) => (r.cut_length_m > list[best].cut_length_m ? i : best), 0)
+  const peak = pts[peakIdx]
+  const avgY = stats.avgDaily != null ? base - ((stats.avgDaily - minV) / span) * ph : null
+  const lineD = smoothPath(pts)
+  const areaD = `${lineD} L${pts[pts.length - 1].x.toFixed(1)},${base} L${pts[0].x.toFixed(1)},${base} Z`
+  const half = pw / Math.max(pts.length - 1, 1) / 2
+  const hits = pts.map((p, i) => ({
+    i,
+    x: Math.max(0, p.x - half),
+    w: half * 2,
+    cx: p.x,
+  }))
+  return { W, H, pL, pR, pT, base, pts, peak, avgY, lineD, areaD, hits }
+})
+
+const activePoint = computed(() => {
+  if (hoveredIndex.value == null || !traceChart.value) return null
+  return traceChart.value.pts[hoveredIndex.value] ?? null
+})
+
+const evidenceCountText = computed(() => {
+  const parts: string[] = []
+  if (props.appliedTotal?.task_count != null) parts.push(`${props.appliedTotal.task_count} 项任务`)
+  if (validDaily.value.length) parts.push(`${validDaily.value.length} 个有效日`)
+  return parts.length ? `依据 ${parts.join(' · ')}` : ''
+})
+
+const footDate = computed(() => props.generatedAt?.slice(0, 10) || scope.value?.period_end || '')
 </script>
 
 <template>
-  <div v-if="content" class="cutting-brief">
-    <section class="brief-conclusion" aria-label="分析结论">
-      <p class="brief-period">{{ scope?.line_name }} · {{ briefPeriod }}
-        <template v-if="!columns.length || display?.schema_version === 'analysis-display-v3'">
-          <span v-for="notice in display?.notices" :key="notice" class="brief-notice">{{ notice }}</span>
-        </template>
-      </p>
-      <h3>{{ stripAnalysisFactIds(content.headline) }}</h3>
-      <p v-if="content.summary && content.summary !== content.headline && (!display || !columns.length)" class="brief-summary">
-        {{ stripAnalysisFactIds(content.summary) }}
-      </p>
-    </section>
-
-    <section v-if="columns.length" aria-label="关键发现">
-      <h3 class="brief-section-title">关键发现</h3>
-      <div class="brief-findings">
-        <article v-for="card in columns" :key="card.label" class="brief-finding" :class="{ 'brief-tone-warning': card.warning }">
-          <header class="brief-card-heading">
-            <AppIcon :name="card.icon" :size="22" tone="current" />
-            <h4>{{ card.label }}</h4>
-            <span v-if="card.icon === 'calendar' && periodNotice && display?.schema_version !== 'analysis-display-v3'" class="brief-status">周期未结束</span>
-          </header>
-          <p v-for="line in card.lines" :key="line" class="brief-card-copy">{{ line }}</p>
-        </article>
+  <div v-if="content" class="cb-grid" :class="{ 'is-single': !content.actions.length }">
+    <div class="cb-main-col">
+      <div class="cb-lead">
+        <div v-if="evidenceCountText" class="cb-eyebrow-row">
+          <span class="cb-eyebrow">核心结论</span>
+          <span class="cb-evidence-meta">{{ evidenceCountText }}</span>
+        </div>
+        <span v-else class="cb-eyebrow">核心结论</span>
+        <h3>{{ stripAnalysisFactIds(content.headline) }}</h3>
+        <p v-if="content.summary && content.summary !== content.headline && (!display || !rows.length)" class="cb-summary">
+          {{ stripAnalysisFactIds(content.summary) }}
+        </p>
       </div>
-    </section>
 
-    <section v-if="content.actions.length" aria-label="建议跟进">
-      <h3 class="brief-section-title">建议跟进</h3>
-      <div class="brief-followup">
-        <article v-for="(action, index) in content.actions" :key="index" class="brief-action">
-          <span class="brief-action-icon"><AppIcon name="check" :size="23" tone="current" /></span>
-          <div>
-            <h4>{{ stripAnalysisFactIds(action.title) }}</h4>
-            <p v-if="action.detail !== action.title" class="brief-card-copy">{{ stripAnalysisFactIds(action.detail) }}</p>
+      <div v-if="derivedMetrics && (traceChart || derivedMetrics.unitRate != null || derivedMetrics.grooveShare != null)" class="cb-trace-box">
+        <template v-if="traceChart">
+          <div class="cb-trace-head">
+            <span class="cb-trace-title"><i aria-hidden="true" />区间切割长度与均值参考（米）</span>
+            <span class="cb-trace-readout">
+              <template v-if="activePoint">
+                {{ activePoint.row.period_start.slice(5, 7) }}月{{ activePoint.row.period_start.slice(8, 10) }}日 · 切割
+                <strong>{{ fmtLen.format(activePoint.row.cut_length_m) }}</strong> m
+                <template v-if="activePoint.row.groove_length_m != null">
+                  · 坡口 <strong>{{ fmtLen.format(activePoint.row.groove_length_m) }}</strong> m
+                </template>
+              </template>
+              <template v-else>
+                峰值 <em>{{ traceChart.peak.row.period_start.slice(5, 7) }}月{{ traceChart.peak.row.period_start.slice(8, 10) }}日</em> ·
+                <strong>{{ fmtLen.format(traceChart.peak.row.cut_length_m) }}</strong> m
+                <template v-if="derivedMetrics.avgDaily != null">
+                  （日均 {{ fmtLen.format(derivedMetrics.avgDaily) }} m）
+                </template>
+              </template>
+            </span>
           </div>
-        </article>
+          <svg
+            ref="svgEl"
+            class="cb-trace-svg"
+            :viewBox="`0 0 ${traceChart.W} ${traceChart.H}`"
+            aria-label="区间切割长度均值与峰值参考图"
+            @mouseleave="hoveredIndex = null"
+          >
+            <defs>
+              <linearGradient :id="traceGradId" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" class="cb-area-stop-top" />
+                <stop offset="100%" class="cb-area-stop-bot" />
+              </linearGradient>
+            </defs>
+            <line
+              v-if="traceChart.avgY != null"
+              :x1="traceChart.pL"
+              :y1="traceChart.avgY"
+              :x2="traceChart.W - traceChart.pR"
+              :y2="traceChart.avgY"
+              class="cb-avg-line"
+              stroke-dasharray="3 4"
+            />
+            <path :d="traceChart.areaD" :fill="`url(#${traceGradId})`" />
+            <path :d="traceChart.lineD" fill="none" class="cb-trace-line" stroke-width="2" stroke-linecap="round" />
+            <text v-if="traceChart.avgY != null && derivedMetrics.avgDaily != null" :x="traceChart.pL" :y="traceChart.avgY - 5" class="cb-svg-muted cb-avg-label">
+              日均 {{ fmtLen.format(derivedMetrics.avgDaily) }}
+            </text>
+            <line
+              v-if="activePoint"
+              :x1="activePoint.x"
+              :y1="traceChart.pT"
+              :x2="activePoint.x"
+              :y2="traceChart.base"
+              class="cb-cursor-line"
+              stroke-dasharray="2 3"
+            />
+            <line
+              :x1="traceChart.peak.x"
+              :y1="traceChart.peak.y"
+              :x2="traceChart.peak.x"
+              :y2="traceChart.base"
+              class="cb-peak-stem"
+              stroke-dasharray="2 3"
+            />
+            <circle :cx="traceChart.peak.x" :cy="traceChart.peak.y" r="4" class="cb-peak-dot" stroke-width="2" />
+            <text :x="traceChart.peak.x" :y="traceChart.peak.y - 9" text-anchor="middle" class="cb-peak-label">
+              {{ traceChart.peak.row.period_start.slice(5) }}
+            </text>
+            <text :x="traceChart.pts[0].x" :y="traceChart.H - 2" text-anchor="start" class="cb-svg-muted">
+              {{ traceChart.pts[0].row.period_start.slice(5) }}
+            </text>
+            <text :x="traceChart.pts[traceChart.pts.length - 1].x" :y="traceChart.H - 2" text-anchor="end" class="cb-svg-muted">
+              {{ traceChart.pts[traceChart.pts.length - 1].row.period_start.slice(5) }}
+            </text>
+            <rect
+              v-for="hit in traceChart.hits"
+              :key="hit.i"
+              :x="hit.x"
+              y="0"
+              :width="hit.w"
+              :height="traceChart.H"
+              fill="transparent"
+              @mouseenter="hoveredIndex = hit.i"
+            />
+          </svg>
+        </template>
+
+        <div class="cb-metrics" aria-label="关键衍生指标">
+          <div v-if="derivedMetrics.unitRate != null" class="cb-tm">
+            <div class="cb-tm-lbl">单位工时产出</div>
+            <div class="cb-tm-val">{{ fmtLen.format(derivedMetrics.unitRate) }}<small>m/h</small></div>
+            <div v-if="derivedMetrics.hours != null" class="cb-tm-sub">
+              {{ fmtLen.format(derivedMetrics.totalCut) }} m ÷ {{ fmtLen.format(derivedMetrics.hours) }} h
+            </div>
+          </div>
+          <div v-if="derivedMetrics.grooveShare != null" class="cb-tm">
+            <div class="cb-tm-lbl">坡口长度占比</div>
+            <div class="cb-tm-val">{{ derivedMetrics.grooveShare.toFixed(1) }}<small>%</small></div>
+            <div class="cb-tm-bar"><i :style="{ width: `${Math.min(100, derivedMetrics.grooveShare)}%` }" /></div>
+          </div>
+          <div class="cb-tm">
+            <div class="cb-tm-lbl">
+              <span>单日产量峰值</span>
+              <span>{{ derivedMetrics.peak.period_start.slice(5, 7) }}月{{ derivedMetrics.peak.period_start.slice(8, 10) }}日</span>
+            </div>
+            <div class="cb-tm-val">{{ fmtLen.format(derivedMetrics.peak.cut_length_m) }}<small>米</small></div>
+            <div v-if="derivedMetrics.avgDaily != null && derivedMetrics.peakMultiple != null" class="cb-tm-sub">
+              为日均 {{ fmtLen.format(derivedMetrics.avgDaily) }} 米的 {{ derivedMetrics.peakMultiple.toFixed(1) }}×
+            </div>
+          </div>
+        </div>
       </div>
-    </section>
+
+      <div v-if="rows.length" class="cb-memo" aria-label="关键发现">
+        <div v-for="row in rows" :key="row.label" class="cb-memo-row" :class="{ 'is-warn': row.warning }">
+          <span class="cb-memo-key" :class="row.tone"><i aria-hidden="true" />{{ row.label }}</span>
+          <div class="cb-memo-body">
+            <p v-for="line in row.lines" :key="line">{{ line }}</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <aside v-if="content.actions.length" class="cb-rail" aria-label="建议跟进">
+      <div class="cb-rail-head">
+        <span class="cb-rail-title">建议跟进</span>
+        <span class="cb-rail-count">{{ content.actions.length }}</span>
+      </div>
+      <div class="cb-steps">
+        <div v-for="(action, index) in content.actions" :key="index" class="cb-step">
+          <span class="cb-step-num">{{ String(index + 1).padStart(2, '0') }}</span>
+          <div class="cb-step-body">
+            <strong>{{ stripAnalysisFactIds(action.title) }}</strong>
+            <p v-if="action.detail !== action.title">{{ stripAnalysisFactIds(action.detail) }}</p>
+          </div>
+        </div>
+      </div>
+      <div class="cb-rail-foot">
+        <span>基于已核对报表数据生成</span>
+        <span v-if="footDate">{{ footDate }}</span>
+      </div>
+    </aside>
   </div>
 </template>
 
 <style scoped>
-.cutting-brief {
-  --brief-icon-size:40px;
-  --brief-accent: var(--analysis-accent);
-  display:grid; gap:var(--space-4); padding:var(--space-3) var(--inset-compact) var(--space-4); min-width:0;
-  color:var(--text-color-1); font-size:var(--font-body); overflow-wrap:anywhere;
+.cb-grid {
+  --cb-card: light-dark(#ffffff, #1c1c1f);
+  --cb-tfoot: light-dark(#f9fafb, #222226);
+  --cb-slot: light-dark(#f3f4f6, rgb(255 255 255 / .065));
+  --cb-border: light-dark(rgb(15 23 42 / .075), rgb(255 255 255 / .075));
+  --cb-border-strong: light-dark(rgb(15 23 42 / .14), rgb(255 255 255 / .15));
+  --cb-fg: light-dark(#111827, #f3f3f5);
+  --cb-fg-2: light-dark(#374151, #d4d4d8);
+  --cb-fg-3: light-dark(#525866, #9ca3af);
+  --cb-teal: light-dark(#0d9488, #2dd4bf);
+  --cb-teal-text: light-dark(#0f766e, #5eead4);
+  --cb-amber: light-dark(#d97706, #f59e0b);
+  --cb-amber-text: light-dark(#b45309, #fbbf24);
+  --cb-sky: light-dark(#0ea5e9, #38bdf8);
+
+  display: grid;
+  grid-template-columns: minmax(0, 1.52fr) minmax(290px, 0.88fr);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums lining-nums;
 }
-.brief-conclusion,.brief-finding,.brief-action {
-  min-width:0; border-radius:var(--report-panel-radius);
+.cb-grid.is-single { grid-template-columns: 1fr; }
+
+.cb-main-col {
+  padding: 20px 22px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
 }
-.brief-finding,.brief-action { background:var(--analysis-surface); }
-.brief-conclusion { padding:var(--space-4); background:var(--analysis-summary-bg); }
-.brief-period { margin:0 0 7px; color:var(--text-color-2); font-size:var(--font-auxiliary); }
-.brief-conclusion h3,.brief-section-title { position:relative; margin:0; padding-left:var(--space-3); font-weight:600; }
-.brief-conclusion h3 { font-size:var(--font-section-title); line-height:24px; }
-.brief-conclusion h3::before,.brief-section-title::before {
-  content:''; position:absolute; inset-block:.15em; left:0; width:var(--analysis-heading-accent); border-radius:3px; background:var(--brief-accent);
+.cb-lead { display: flex; flex-direction: column; gap: 6px; }
+.cb-eyebrow-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.cb-eyebrow { font-size: 12px; font-weight: 600; color: var(--cb-teal-text); }
+.cb-evidence-meta { font-size: 12px; color: var(--cb-fg-3); }
+.cb-lead h3 { margin: 0; font-size: 18px; font-weight: 650; line-height: 1.5; letter-spacing: -0.015em; color: var(--cb-fg); }
+.cb-summary { margin: 2px 0 0; font-size: 13px; line-height: 1.65; color: var(--cb-fg-2); }
+
+.cb-trace-box {
+  border-radius: 10px;
+  padding: 12px 14px 10px;
+  background: var(--cb-tfoot);
+  border: 1px solid var(--cb-border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
-.brief-summary { margin:var(--space-2) 0 0; padding-left:var(--space-6); line-height:1.65; }
-.brief-notice { display:inline-block; margin-left:var(--space-3); font-weight:600; color:var(--text-color-1); }
-.brief-action-icon {
-  display:grid; place-items:center; width:var(--brief-icon-size); height:var(--brief-icon-size);
-  color:var(--brief-accent);
+.cb-trace-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 12px; }
+.cb-trace-title { color: var(--cb-fg-2); font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
+.cb-trace-title i { width: 6px; height: 6px; border-radius: 99px; background: var(--cb-teal); }
+.cb-trace-readout { color: var(--cb-fg-3); font-weight: 500; }
+.cb-trace-readout strong { color: var(--cb-fg); font-weight: 650; margin: 0 2px; }
+.cb-trace-readout em { font-style: normal; color: var(--cb-amber-text); font-weight: 600; }
+.cb-trace-svg { width: 100%; height: 92px; display: block; overflow: visible; }
+.cb-area-stop-top { stop-color: var(--cb-teal); stop-opacity: .18; }
+.cb-area-stop-bot { stop-color: var(--cb-teal); stop-opacity: 0; }
+.cb-avg-line { stroke: var(--cb-border-strong); stroke-width: 1; }
+.cb-cursor-line { stroke: var(--cb-border-strong); stroke-width: 1; }
+.cb-trace-line { stroke: var(--cb-teal); }
+.cb-peak-stem { stroke: var(--cb-amber); stroke-opacity: .45; stroke-width: 1; }
+.cb-peak-dot { fill: var(--cb-card); stroke: var(--cb-amber); }
+.cb-peak-label { font-size: 12px; font-weight: 600; fill: var(--cb-amber-text); }
+.cb-svg-muted { font-size: 12px; fill: var(--cb-fg-3); }
+.cb-avg-label { paint-order: stroke; stroke: var(--cb-tfoot); stroke-width: 4px; stroke-linejoin: round; }
+
+.cb-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding-top: 8px; border-top: 1px solid var(--cb-border); }
+.cb-tm { padding: 10px 16px 2px 0; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.cb-tm + .cb-tm { padding-left: 16px; border-left: 1px solid var(--cb-border); }
+.cb-tm-lbl { font-size: 12px; color: var(--cb-fg-3); font-weight: 500; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.cb-tm-val { display: flex; align-items: baseline; gap: 5px; font-size: 20px; font-weight: 660; letter-spacing: -0.02em; color: var(--cb-fg); line-height: 1.15; white-space: nowrap; }
+.cb-tm-val small { font-size: 12.5px; font-weight: 500; color: var(--cb-fg-3); }
+.cb-tm-sub { font-size: 12px; color: var(--cb-fg-3); }
+.cb-tm-bar { height: 4px; border-radius: 99px; background: var(--cb-slot); overflow: hidden; margin-top: 3px; max-width: 140px; }
+.cb-tm-bar i { display: block; height: 100%; border-radius: 99px; background: var(--cb-amber); }
+
+.cb-memo { display: flex; flex-direction: column; }
+.cb-memo-row { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 14px; padding: 11px 0; align-items: baseline; }
+.cb-memo-row + .cb-memo-row { border-top: 1px solid var(--cb-border); }
+.cb-memo-key { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 600; color: var(--cb-fg-2); white-space: nowrap; }
+.cb-memo-key i { width: 6px; height: 6px; border-radius: 99px; flex-shrink: 0; }
+.cb-memo-key.teal i { background: var(--cb-teal); }
+.cb-memo-key.amber i { background: var(--cb-amber); }
+.cb-memo-key.sky i { background: var(--cb-sky); }
+.cb-memo-row.is-warn .cb-memo-key { color: var(--cb-amber-text); }
+.cb-memo-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.cb-memo-body p { margin: 0; font-size: 13px; line-height: 1.65; color: var(--cb-fg-2); white-space: pre-wrap; }
+
+.cb-rail {
+  background: var(--cb-tfoot);
+  border-left: 1px solid var(--cb-border);
+  padding: 20px 20px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
 }
-.brief-section-title { margin-bottom:var(--space-2); font-size:var(--font-section-title); }
-.brief-findings,.brief-followup { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:var(--space-3); }
-.brief-findings { grid-template-columns:repeat(3, minmax(0,1fr)); }
-.brief-followup:has(> :only-child) { grid-template-columns:1fr; }
-.brief-finding { display:flex; flex-direction:column; gap:var(--gap-compact); padding:var(--space-3) var(--inset-compact); border-top:var(--analysis-accent-width) solid var(--brief-accent); }
-.brief-tone-warning { --brief-accent:var(--analysis-warning-accent); }
-.brief-card-heading { display:flex; align-items:center; flex-wrap:wrap; gap:var(--gap-compact) var(--space-2); }
-.brief-card-heading .app-icon { flex:none; color:var(--brief-accent); }
-.brief-card-heading h4,.brief-action h4 { margin:0; color:var(--text-color-1); font-size:var(--font-emphasis); font-weight:600; }
-.brief-status {
-  padding:var(--space-half) 7px; border-radius:5px; background:color-mix(in srgb, var(--brief-accent) 12%, var(--analysis-surface));
-  color:color-mix(in srgb, var(--brief-accent) 68%, var(--text-color-1));
-  font-size:var(--font-auxiliary); font-weight:600; white-space:nowrap;
+.cb-rail-head { display: flex; align-items: center; justify-content: space-between; }
+.cb-rail-title { font-size: 13px; font-weight: 650; color: var(--cb-fg); }
+.cb-rail-count {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--cb-fg-3);
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 99px;
+  background: var(--cb-slot);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
-.brief-tone-warning .brief-status { background:var(--brief-accent); color:var(--analysis-warning-ink); }
-.brief-card-copy { margin:0; color:var(--text-color-2); line-height:1.65; white-space:pre-wrap; }
-.brief-action { display:flex; align-items:center; gap:var(--space-3); padding:var(--space-3) var(--inset-compact); border-left:var(--analysis-accent-width) solid var(--brief-accent); }
-.brief-action-icon { flex:none; border-radius:50%; }
-.brief-action > div { min-width:0; flex:1; }
-.brief-action .brief-card-copy { margin-top:var(--space-1); }
-@container analysis-panel (max-width:850px) {
-  .brief-followup { grid-template-columns:1fr; }
+.cb-steps { display: flex; flex-direction: column; flex: 1; }
+.cb-step { padding: 12px 0; display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 11px; align-items: start; }
+.cb-step + .cb-step { border-top: 1px solid var(--cb-border); }
+.cb-step-num {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: var(--cb-card);
+  border: 1px solid var(--cb-border-strong);
+  color: var(--cb-fg-2);
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 12px;
+  font-weight: 600;
+  display: grid;
+  place-items: center;
+  margin-top: 1px;
 }
-@container analysis-panel (max-width:540px) {
-  .brief-conclusion { padding:var(--space-3); }
-  .brief-conclusion h3 { font-size:var(--font-section-title); }
-  .brief-findings { grid-template-columns:1fr; }
+.cb-step-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.cb-step-body strong { font-size: 13.5px; font-weight: 600; color: var(--cb-fg); line-height: 1.4; }
+.cb-step-body p { margin: 0; font-size: 12.5px; line-height: 1.58; color: var(--cb-fg-2); }
+.cb-rail-foot {
+  padding-top: 11px;
+  border-top: 1px solid var(--cb-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--cb-fg-3);
+}
+
+@container analysis-panel (max-width: 900px) {
+  .cb-grid { grid-template-columns: 1fr; }
+  .cb-rail { border-left: 0; border-top: 1px solid var(--cb-border); }
+}
+@container analysis-panel (max-width: 600px) {
+  .cb-metrics { grid-template-columns: 1fr; }
+  .cb-tm { padding: 10px 0; }
+  .cb-tm + .cb-tm { padding-left: 0; border-left: 0; border-top: 1px solid var(--cb-border); }
+  .cb-memo-row { grid-template-columns: 1fr; gap: 4px; }
 }
 </style>
