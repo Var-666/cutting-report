@@ -104,8 +104,8 @@ KPI 迷你趋势图用 `--kpi-trend-width` 和 `--kpi-trend-height`，图例圆�
 - 紧凑标注、强调正文、引导文字和次级标题依次使用 `--font-caption/emphasis/lead/title`（11/14/18/20px），批量操作计数用 `--font-batch-count`。KPI 图标和列宽共用 `--kpi-icon-size`。列表、图表和骨架切换时，优先让尺寸取自同一变量。局部容器断点可覆盖图标变量，让图标与所在列一起调整。
 - 查询控件默认高度为 36px，圆角使用 `rounded-md`。普通卡片和报表面板使用 `rounded-xl`，避免重复嵌套。
 - 匹配已有原生操作控件时，`--control-height-xs/compact/sm/md/lg` 分别为 30/32/34/36/42px。普通分隔线用 `--border-width`，焦点轮廓用 `--focus-ring-width` 和 `--focus-ring-offset`，原生表单的半透明轮廓用 `--focus-outline`。弹窗和长文本浮层以 `--overlay-width-limit`（两侧各 16px）或 `--overlay-width-compact`（两侧各 12px）限制宽度。挂载到 body 的浮层只能依赖它能继承的变量。
-- `AppReportTable` 采用 `--table-row-height` 和 `--table-cell-padding`。表格与弹层内的表格统一使用 38px 行高、5px 12px 内边距。列宽、单行和全文交互见下方表格规范。
-- 图表用 `useReportChartTheme` 或`useChartPalette` 计算选项，轴线、网格、提示框、字体跟随主题，ECharts 数字字号复用 `chartLabelSize`。切换主题时重绘，保留指标色、图例辨识度和绘图参数。独立 HTML、PDF 在 `backend/app/templates/` 各模板域定义变量，静态图表沿用 `modules/reports/charts.py` 的指标常量。工业报告和综合报告的图例、坐标轴从各自模板样式表读取完整颜色值。印刷间距和字级保留 mm 和 pt，页面尺寸与分页规则直接在打印样式维护。邮件保留内联值，均不读取在线根变量。
+- `AppReportTable` 与报表明细共用 `assets/table-layout.css` 的字号、表头和行高。桌面端默认表头 41px、数据行 43px，随表格容器宽度调整。工人端和含操作控件的表格保留所需的最小行高。列宽、单行和全文交互见下方表格规范。
+- 生产趋势图复用 `productionTrendTheme` 的坐标轴、网格和悬停提示，月图共用 `--trend-height` 和 `--trend-padding`。图表用 `useReportChartTheme` 或`useChartPalette` 计算选项，轴线、网格、提示框、字体跟随主题，ECharts 数字字号复用 `chartLabelSize`。切换主题时重绘，保留指标色、图例辨识度和绘图参数。独立 HTML、PDF 在 `backend/app/templates/` 各模板域定义变量，静态图表沿用 `modules/reports/charts.py` 的指标常量。工业报告和综合报告的图例、坐标轴从各自模板样式表读取完整颜色值。印刷间距和字级保留 mm 和 pt，页面尺寸与分页规则直接在打印样式维护。邮件保留内联值，均不读取在线根变量。
 - `assets/application.css` 将 `style.css` 放在 `business` 层，其中保留表格容器的横向滚动规则。普通未分层规则优先，重要声明的层顺序相反。先核对层、媒体条件、简写和 scoped 选择器，确需 `!important` 时限制范围并说明原因。检查浅色和深色模式，覆盖加载、空数据、失败、禁用与键盘焦点。
 
 ### 文案与排版

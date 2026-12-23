@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button } from '@/components/ui/button'
+import RefreshButton from '@/components/common/RefreshButton.vue'
 import type { ReportDataMeta } from '@/api/generated/types.gen'
 import { computed } from 'vue'
 import { formatChineseDateTime } from '@/utils/dateDisplay'
@@ -28,10 +28,8 @@ const visible = computed(() => {
       <span v-if="status.refresh_failed || status.stale">{{ status.refresh_failed ? '刷新失败' : '显示上次数据' }}</span>
       <span v-if="status.data_as_of"><template v-if="status.refresh_failed || status.stale"> · </template>数据截至 {{ formatChineseDateTime(status.data_as_of, '未知', 'Asia/Shanghai') }}</span>
     </template>
-    <Button size="xs" variant="ghost" v-else
-      :loading="busy" :disabled="busy" @click="$emit('refresh')">
-      {{ status.refresh_failed && !status.refreshing ? '重试刷新' : '刷新' }}
-    </Button>
+    <RefreshButton v-else :label="status.refresh_failed && !status.refreshing ? '重试刷新' : '刷新报表'"
+      :loading="busy" @click="$emit('refresh')" />
   </div>
 </template>
 

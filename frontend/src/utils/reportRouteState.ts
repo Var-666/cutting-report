@@ -37,7 +37,6 @@ export function workshopReportQuery(query: LocationQuery, lineId: string) {
   const range = queryDateRange(query)
   return {
     range,
-    chartType: queryChoice(query.chart, ['bar_line', 'bar', 'line', 'area'], 'bar_line'),
     taskId: range && queryText(query.task_line) === lineId ? queryText(query.task).trim() : '',
     projectName: range ? queryText(query.project).trim() : '',
     confirmationStatus: range ? queryChoice(query.confirmation, ['all', 'unconfirmed', 'confirmed'] as const, 'all') : 'all' as const,

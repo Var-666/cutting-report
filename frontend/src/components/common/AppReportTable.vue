@@ -223,15 +223,14 @@ function RenderCell({ column, row, index }: { column: ReportColumn<T>; row: T; i
 <style scoped>
 .app-report-table :deep([data-slot="table-container"]) { min-height:0; max-height:var(--table-height); scroll-padding-block:var(--table-row-height); border-radius:var(--radius-md); border:1px solid var(--border); }
 .app-report-table :deep(table) { min-width:var(--table-width); border-collapse:separate; border-spacing:0; }
-.app-report-table :deep(:is(th,td)) { height:var(--table-row-height); padding:var(--table-cell-padding); white-space:nowrap; border-bottom:1px solid var(--surface-edge); }
+.app-report-table :deep(:is(th,td)) { padding:var(--table-cell-padding); padding-inline:var(--table-gutter); white-space:nowrap; border-bottom:1px solid var(--surface-edge); }
+.app-report-table :deep(td) { height:max(var(--table-row-height), var(--report-row-height)); }
 .app-report-table :deep(td[colspan]) { height:80px; white-space:normal; }
-.app-report-table :deep(th),.app-report-table :deep(tfoot td) { position:sticky; top:0; z-index:2; background:var(--card); }
-.app-report-table :deep(th) { color:var(--report-table-head-ink); background:var(--muted); font-size:var(--table-heading); font-weight:var(--table-heading-weight,500); line-height:var(--table-heading-line,18px); }
-.app-report-table :deep(tfoot td) { top:auto; bottom:0; background:var(--muted); font-weight:500; }
+.app-report-table :deep(th),.app-report-table :deep(tfoot td) { position:sticky; top:0; z-index:2; }
 .app-report-table :deep(tbody tr) { background:var(--card); transition:background-color var(--motion-control); }
 .app-report-table :deep(tbody tr:is(:hover,:focus-within)) { background:color-mix(in srgb,var(--primary) 5%,var(--card)); }
 .app-report-table :deep(tbody tr.selected td:first-child) { box-shadow:inset 3px 0 var(--primary); }
-.app-report-table :deep(tfoot td) { border-top:1px solid var(--input); border-bottom:0; font-variant-numeric:tabular-nums; }
+.app-report-table :deep(tfoot td) { top:auto; bottom:0; border-top:1px solid var(--input); border-bottom:0; font-variant-numeric:tabular-nums; }
 .app-report-table :deep([data-fixed="left"]) { border-inline-end:1px solid var(--border); }
 .app-report-table :deep([data-fixed="right"]) { border-inline-start:1px solid var(--border); }
 .app-report-table :deep(thead:hover [role="separator"]:not(:hover,:focus-visible)) { background:linear-gradient(var(--input),var(--input)) center/1px 60% no-repeat; }
@@ -247,7 +246,4 @@ function RenderCell({ column, row, index }: { column: ReportColumn<T>; row: T; i
 .app-report-table-cell { display:inline-block; flex-shrink:0; max-width:100%; vertical-align:middle; overflow:hidden; text-overflow:ellipsis; }
 .app-report-table-cell--controls { display:inline-flex; align-items:center; gap:var(--space-2); overflow:visible; max-width:none; }
 @media(max-width:600px) { .app-report-table :deep(tbody td[data-fixed]) { position:static; } }
-@container data-table (min-width: 1520px) {
-  .app-report-table :deep(:is(th,td)) { height:max(var(--table-row-height), var(--report-row-height)); padding-inline:var(--table-gutter); }
-}
 </style>

@@ -89,7 +89,7 @@ export function useAutomationSchedules({ message, error, refresh, confirm }: {
     message_body: '',
     recipients: [],
     subject_template: '{report_name} - {report_date}',
-    chart_type: 'bar_line',
+    chart_type: 'bar',
     attach_report: true,
     max_attempts: 3,
     enabled: true,

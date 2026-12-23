@@ -9,6 +9,7 @@
   --table-heading: 12px;
   --table-gutter: 12px;
   --report-row-height: 43px;
+  --table-heading-height: calc(var(--report-row-height) - 2px);
   font-size: var(--table-text);
   font-variant-numeric: tabular-nums lining-nums;
 }
@@ -44,10 +45,27 @@
   }
 }
 
-body:has(.worker-shell) .app-report-table table { --table-heading: var(--font-table-head); }
+body:has(.worker-shell) .app-report-table table {
+  --table-heading: var(--font-table-head);
+  --table-heading-height: var(--table-row-height);
+}
 
 .settings-table { table-layout: auto; white-space: nowrap; }
-.settings-table thead th { font-size: var(--table-heading); }
+/* 表头复用同一组字号、底色与行高，合并表头中的标题行独立排版。 */
+:where(.table-viewport, .rs-tbl-scroll, .app-report-table) thead tr:not(.pdm-summary__title) > th {
+  height: var(--table-heading-height);
+  background: var(--rs-tfoot);
+  color: var(--rs-fg-2);
+  font-size: var(--table-heading);
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+}
+:is(.table-viewport, .rs-tbl-scroll, .app-report-table) tfoot :is(th, td) {
+  background: var(--rs-tfoot);
+  color: var(--rs-fg);
+  font-weight: 600;
+}
 .settings-table td:not([colspan]) { height: max(48px, var(--report-row-height)); }
 .settings-table th:last-child.text-right,
 .settings-table th[aria-label="操作"] { width: 1%; }

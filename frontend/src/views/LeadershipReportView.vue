@@ -29,9 +29,9 @@ let routeStateReady = false
 
 const {
   periodStart, periodEnd, appliedPeriodStart, appliedPeriodEnd, monthlyPeriodStart,
-  monthlyPeriodEnd, defaultMonthlyView, chartType, report, monthlyReport,
+  monthlyPeriodEnd, defaultMonthlyView, report, monthlyReport,
   loading, monthlyLoading, refreshLoading, error, dateQueryDirty,
-  routeStateQuery, cancelReportRequest, changeChartType, snapshot, loadReport,
+  routeStateQuery, cancelReportRequest, snapshot, loadReport,
   restoreRouteState, loadDefaultReport, scheduleRefreshPoll, retryReport, refreshAnalysisReport, refreshCachedReport,
 } = useLeadershipReportQuery({
   route, router, today, routeRange, pageActive,
@@ -49,7 +49,7 @@ const {
   startResizeListening, stopResizeListening, chartsMissing,
 } = useLeadershipReportCharts({
   report, monthlyReport, dailyChartRecords, monthlyRecords,
-  chartType, pageActive, roundNumber, formatLength,
+  pageActive, roundNumber, formatLength,
 })
 
 useDeviceSwitchQuery('leadership-report', routeStateQuery)
@@ -59,13 +59,6 @@ const dailySortKey = ref<'date' | 'tasks' | 'cut' | 'groove'>('date')
 const dailySortDir = ref<1 | -1>(-1)
 const dailyPage = ref(1)
 const dailyPageSize = ref(5)
-
-const chartOptions = [
-  { value: 'bar_line', label: '柱线' },
-  { value: 'bar', label: '柱状' },
-  { value: 'line', label: '折线' },
-  { value: 'area', label: '面积' },
-] as const
 
 const wkNames = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
 const intFmt = new Intl.NumberFormat('zh-CN')
@@ -188,12 +181,7 @@ const dailyTotalPages = computed(() => Math.max(1, Math.ceil(sortedDailyRows.val
 const dailyPageStart = computed(() => (Math.min(dailyPage.value, dailyTotalPages.value) - 1) * dailyPageSize.value)
 const pagedDailyRows = computed(() => sortedDailyRows.value.slice(dailyPageStart.value, dailyPageStart.value + dailyPageSize.value))
 
-const dailyMaxCut = computed(() => Math.max(...dailyRecords.value.map(r => r.cut_length_m ?? 0), 1))
-const dailyMaxGroove = computed(() => Math.max(...dailyRecords.value.map(r => r.groove_length_m ?? 0), 1))
-
 const orderedMonthlyRows = computed(() => [...monthlyRecords.value].sort((a, b) => b.period_start.localeCompare(a.period_start)))
-const monthlyMaxCut = computed(() => Math.max(...monthlyRecords.value.map(r => r.cut_length_m ?? 0), 1))
-const monthlyMaxGroove = computed(() => Math.max(...monthlyRecords.value.map(r => r.groove_length_m ?? 0), 1))
 
 function toggleDailySort(key: 'date' | 'tasks' | 'cut' | 'groove') {
   if (dailySortKey.value === key) dailySortDir.value = dailySortDir.value === -1 ? 1 : -1
@@ -207,11 +195,6 @@ function toggleDailySort(key: 'date' | 'tasks' | 'cut' | 'groove') {
 function sortArrow(key: 'date' | 'tasks' | 'cut' | 'groove') {
   if (dailySortKey.value !== key) return '↕'
   return dailySortDir.value === -1 ? '↓' : '↑'
-}
-
-function barWidth(value: number | null | undefined, max: number) {
-  if (value == null || !Number.isFinite(value) || value <= 0 || max <= 0) return '0%'
-  return `${Math.min(100, Math.round((value / max) * 100))}%`
 }
 
 function lengthCoverage(rows: LeadershipPeriodRecord[]) {
@@ -264,7 +247,7 @@ function exportReport(format: ExportFormat = 'html') {
     project_code: null,
     ship_no: null,
     parameters: {
-      chart_type: chartType.value,
+      chart_type: 'bar',
       summary_period_start: monthlyPeriodStart.value,
       summary_period_end: monthlyPeriodEnd.value,
     },
@@ -283,10 +266,6 @@ watch(dailyMode, async mode => {
 })
 watch([dailyChartEl, monthlyChartEl], () => {
   nextTick(() => renderCharts()).catch(reportAsyncError)
-})
-watch(chartType, async () => {
-  await nextTick()
-  renderCharts()
 })
 watch(() => route.query, async (query, previous) => {
   if (routeStateReady && pageActive.value && route.name === 'leadership-report') {
@@ -339,18 +318,6 @@ onBeforeUnmount(() => pausePage(true))
           @apply="applyPeriod"
           @validation-error="error = $event"
         />
-        <div class="lr-seg" role="group" aria-label="图表类型">
-          <button
-            v-for="opt in chartOptions"
-            :key="opt.value"
-            type="button"
-            data-slot="lr-chart-type"
-            :class="{ active: chartType === opt.value }"
-            @click="changeChartType(opt.value)"
-          >
-            {{ opt.label }}
-          </button>
-        </div>
         <button
           type="button"
           data-slot="lr-submit"
@@ -511,16 +478,14 @@ onBeforeUnmount(() => pausePage(true))
                 <td class="primary">{{ formatShortDate(row.period_start) }}<span class="lr-wk">{{ formatWeekday(row.period_start) }}</span></td>
                 <td class="num">{{ formatInt(row.task_count) }}</td>
                 <td class="num">
-                  <span class="lr-bar-cell" :title="row.missing_cut_length_count ? `另有 ${row.missing_cut_length_count} 项任务缺少切割长度` : undefined">
+                  <span :title="row.missing_cut_length_count ? `另有 ${row.missing_cut_length_count} 项任务缺少切割长度` : undefined">
                     <i v-if="row.missing_cut_length_count" class="lr-miss-dot" />
-                    <span class="lr-mini-bar teal"><i :style="{ width: barWidth(row.cut_length_m, dailyMaxCut) }" /></span>
                     <span>{{ formatLength(row.cut_length_m) }}</span>
                   </span>
                 </td>
                 <td class="num">
-                  <span class="lr-bar-cell" :title="row.missing_groove_length_count ? `另有 ${row.missing_groove_length_count} 项任务缺少坡口长度` : undefined">
+                  <span :title="row.missing_groove_length_count ? `另有 ${row.missing_groove_length_count} 项任务缺少坡口长度` : undefined">
                     <i v-if="row.missing_groove_length_count" class="lr-miss-dot" />
-                    <span class="lr-mini-bar amber"><i :style="{ width: barWidth(row.groove_length_m, dailyMaxGroove) }" /></span>
                     <span>{{ formatLength(row.groove_length_m) }}</span>
                   </span>
                 </td>
@@ -608,16 +573,14 @@ onBeforeUnmount(() => pausePage(true))
                 <td class="primary">{{ formatChineseMonth(row.period_start) }}</td>
                 <td class="num">{{ formatInt(row.task_count) }}</td>
                 <td class="num">
-                  <span class="lr-bar-cell" :title="row.missing_cut_length_count ? `另有 ${row.missing_cut_length_count} 项任务缺少切割长度` : undefined">
+                  <span :title="row.missing_cut_length_count ? `另有 ${row.missing_cut_length_count} 项任务缺少切割长度` : undefined">
                     <i v-if="row.missing_cut_length_count" class="lr-miss-dot" />
-                    <span class="lr-mini-bar teal"><i :style="{ width: barWidth(row.cut_length_m, monthlyMaxCut) }" /></span>
                     <span>{{ formatLength(row.cut_length_m) }}</span>
                   </span>
                 </td>
                 <td class="num">
-                  <span class="lr-bar-cell" :title="row.missing_groove_length_count ? `另有 ${row.missing_groove_length_count} 项任务缺少坡口长度` : undefined">
+                  <span :title="row.missing_groove_length_count ? `另有 ${row.missing_groove_length_count} 项任务缺少坡口长度` : undefined">
                     <i v-if="row.missing_groove_length_count" class="lr-miss-dot" />
-                    <span class="lr-mini-bar amber"><i :style="{ width: barWidth(row.groove_length_m, monthlyMaxGroove) }" /></span>
                     <span>{{ formatLength(row.groove_length_m) }}</span>
                   </span>
                 </td>
@@ -867,10 +830,10 @@ onBeforeUnmount(() => pausePage(true))
 .lr-lg-box { width: 7px; height: 7px; border-radius: 2px; }
 .lr-lg-box.teal { background: var(--lr-teal); opacity: .78; }
 .lr-lg-box.amber { background: var(--lr-amber); opacity: .82; }
-.lr-lg-line { width: 12px; height: 2px; border-radius: 99px; background: var(--lr-sky); }
+.lr-lg-line { width: 14px; height: 2px; border-radius: 2px; background: var(--lr-sky); }
 
-.lr-chart-wrap { padding: 14px 16px 8px; }
-.lr-chart { width: 100%; height: clamp(246px, 19cqi, 360px); }
+.lr-chart-wrap { padding: var(--trend-padding); }
+.lr-chart { width: 100%; height: var(--trend-height); }
 .lr-state { padding: 48px 20px; text-align: center; color: var(--lr-fg-3); font-size: 13px; display: flex; align-items: center; justify-content: center; gap: 12px; }
 .lr-state.is-error { color: var(--lr-err-text); }
 
@@ -878,8 +841,7 @@ onBeforeUnmount(() => pausePage(true))
 .lr-tbl-wrap { border-top: 1px solid var(--lr-border); overflow-x: auto; }
 .lr-dt { min-width: 680px; }
 .lr-wk { font-size: 12px; color: var(--lr-fg-3); font-weight: 400; margin-left: 6px; }
-.lr-bar-cell > span:last-child { min-width: 62px; }
-.lr-miss-dot { display: inline-block; width: 5.5px; height: 5.5px; border-radius: 99px; background: var(--lr-amber); flex-shrink: 0; }
+.lr-miss-dot { display: inline-block; width: 5.5px; height: 5.5px; border-radius: 99px; background: var(--lr-amber); margin-right: 6px; vertical-align: middle; }
 
 .lr-card-foot { padding: 8px 18px; border-top: 1px solid var(--lr-border); display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .lr-foot-note { margin: 0; font-size: 12px; color: var(--lr-fg-3); }
@@ -887,7 +849,6 @@ onBeforeUnmount(() => pausePage(true))
 @container admin-main (min-width: 1520px) {
   .lr-page { gap: 18px; }
   .lr-card-head { padding: 14px 22px; }
-  .lr-chart-wrap { padding: 16px 20px 10px; }
 }
 
 @media (max-width: 1080px) {

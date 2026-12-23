@@ -135,7 +135,7 @@ test.each([
   }
 })
 
-test('异常队列扣除实际显示的四条，点击时间轴自动解除阻挡定位的筛选', async () => {
+test('异常队列展示当前页全部异常，点击时间轴自动解除阻挡定位的筛选', async () => {
   const scroll = vi.fn()
   // jsdom lacks CSS.escape and scrolling. The fixture id is a plain identifier.
   vi.stubGlobal('CSS', { escape: (id: string) => id })
@@ -149,8 +149,9 @@ test('异常队列扣除实际显示的四条，点击时间轴自动解除阻�
   const { view } = await mountSchedules({ enabled: true, failedCount: 7 })
   const triage = view.get('.triage-card')
   expect(triage.text()).toContain('7 项')
-  expect(triage.findAll('button').filter(item => item.text() === '重发')).toHaveLength(4)
-  expect(triage.text()).toContain('另有 3 项异常')
+  expect(triage.findAll('button').filter(item => item.text() === '重发')).toHaveLength(7)
+  expect(triage.get('[aria-label="投递异常列表"]').text()).toContain('夜班统计6')
+  expect(triage.text()).not.toContain('另有')
 
   const lane = view.get('[data-slot="timeline-lane"]')
   const search = view.get('input[aria-label="任务名称关键词"]')
@@ -185,7 +186,8 @@ test('后台新增或处理异常后，检索、清空和翻页同步全局异�
   await form.trigger('submit')
   await flushPromises()
   expect(triage.text()).toContain('7 项')
-  expect(triage.text()).toContain('另有 3 项异常')
+  expect(triage.get('[aria-label="投递异常列表"]').text()).toContain('夜班统计6')
+  expect(triage.text()).not.toContain('另有')
 
   server.failedCount = 8
   await form.get('input').setValue('统计0')
@@ -198,7 +200,7 @@ test('后台新增或处理异常后，检索、清空和翻页同步全局异�
   await form.get('button[aria-label="清空"]').trigger('click')
   await flushPromises()
   expect(triage.text()).toContain('13 项')
-  expect(triage.text()).toContain('另有 9 项异常')
+  expect(triage.text()).toContain('另有 3 项异常')
 
   server.failedCount = 10
   await view.get('.delivery-card button[aria-label$="下一页"]').trigger('click')
@@ -219,7 +221,8 @@ test('汇总读取失败时不沿用旧总数，重新检索后恢复', async ()
   const { view, server } = await mountSchedules({ failedCount: 7 })
   const form = view.get('form[aria-label="邮件发送记录检索"]')
   const triage = view.get('.triage-card')
-  expect(triage.text()).toContain('另有 3 项异常')
+  expect(triage.get('[aria-label="投递异常列表"]').text()).toContain('夜班统计6')
+  expect(triage.text()).not.toContain('另有')
   server.failure = 'status'
   server.failedCount = 0
   await form.trigger('submit')
@@ -252,7 +255,8 @@ test('投递记录与汇总交替失败时只使用本次可核实的数据，�
   await form.trigger('submit')
   await flushPromises()
   expect(triage.text()).toContain('至少 7 项')
-  expect(triage.text()).toContain('本页另有 3 项')
+  expect(triage.text()).not.toContain('另有')
+  expect(triage.text()).toContain('夜班统计6')
   expect(view.get('[aria-label^="重新发送"]').attributes('disabled')).toBeDefined()
   server.failure = ''
   await form.trigger('submit')

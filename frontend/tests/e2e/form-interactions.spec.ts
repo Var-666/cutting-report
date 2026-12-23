@@ -63,8 +63,8 @@ test('文件派发按船号和项目名称连续检索，确认选择后才切�
   await expect(search).toHaveValue('')
 })
 
-test('车间日期草稿只在应用后生效，导出请求使用当前产线、区间和图表类型', async ({ page }) => {
-  await login(page, '/admin/reports/workshop?start=2026-08-18&end=2026-08-18&line=Cutter01')
+test('车间日期草稿只在应用后生效，按当前产线和区间导出柱状图', async ({ page }) => {
+  await login(page, '/admin/reports/workshop?start=2026-08-18&end=2026-08-18&line=Cutter01&chart=line')
   await expect(page.getByRole('row').filter({ hasText: 'OP-027' })).toBeVisible()
   const picker = page.getByRole('button', { name: /统计区间/ })
   await picker.click()
@@ -93,7 +93,7 @@ test('车间日期草稿只在应用后生效，导出请求使用当前产线�
   const exportMenu = page.getByRole('button', { name: '导出报表', exact: true })
   await expect(exportMenu).toHaveCount(1)
   await expect(exportMenu).toHaveAttribute('aria-haspopup', 'menu')
-  await page.getByRole('group', { name: '导出图表类型' }).getByRole('button', { name: '折线' }).click()
+  await expect(page.getByRole('group', { name: '导出图表类型' })).toHaveCount(0)
   const accepted = page.waitForResponse(response =>
     new URL(response.url()).pathname === '/api/v1/reports' && response.request().method() === 'POST')
   await exportMenu.click()
@@ -102,7 +102,7 @@ test('车间日期草稿只在应用后生效，导出请求使用当前产线�
   expect(response.ok()).toBe(true)
   expect(await response.request().headerValue('X-Production-Line')).toBe('Cutter01')
   expect(response.request().postDataJSON()).toMatchObject({
-    report_type: 'workshop', period_start: '2026-08-17', period_end: '2026-08-18', parameters: { chart_type: 'line' },
+    report_type: 'workshop', period_start: '2026-08-17', period_end: '2026-08-18', parameters: { chart_type: 'bar' },
   })
 })
 
@@ -140,7 +140,11 @@ test('定时任务保护未保存的草稿，保存停用任务后刷新可读�
   await expect(sheet.getByText('weekly@example.invalid', { exact: true })).toHaveCount(1)
   await sheet.getByRole('button', { name: '移除 other@example.invalid' }).click()
   await expect(sheet.getByText('other@example.invalid', { exact: true })).toHaveCount(0)
+  await expect(sheet.getByText('图表类型', { exact: true })).toHaveCount(0)
+  const create = page.waitForRequest(request =>
+    new URL(request.url()).pathname === '/api/v1/automation/schedules' && request.method() === 'POST')
   await sheet.getByRole('button', { name: '创建任务' }).click()
+  expect((await create).postDataJSON()).toMatchObject({ chart_type: 'bar' })
   const card = page.getByRole('article', { name })
   await expect(card).toBeVisible()
   const editor = page.getByRole('dialog', { name: '编辑定时任务' })

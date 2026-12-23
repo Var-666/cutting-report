@@ -22,9 +22,9 @@ const route = useRoute()
 
 const {
   anchorDate, periodStart, periodEnd, appliedPeriodStart, appliedPeriodEnd,
-  summaryPeriodStart, summaryPeriodEnd, taskDay, monthlyReport, chartType, loading, summaryLoading, summaryRefreshError,
+  summaryPeriodStart, summaryPeriodEnd, taskDay, monthlyReport, loading, summaryLoading, summaryRefreshError,
   error, pageActive, rangeQueryApplied, dateQueryDirty, analysisReady,
-  loadRange, changeChartType, retryReport, refreshAnalysisReport,
+  loadRange, retryReport, refreshAnalysisReport,
 } = useEnergyReportQuery()
 
 const {
@@ -37,15 +37,8 @@ const {
   taskChartEl, monthlyChartEl, renderCharts, disposeCharts,
   startResizeListening, stopResizeListening, chartsMissing,
 } = useEnergyReportCharts({
-  taskDay, monthlyReport, taskChartRows, summaryChartRows, units, format, chartType, pageActive,
+  taskDay, monthlyReport, taskChartRows, summaryChartRows, units, format, pageActive,
 })
-
-const chartOptions = [
-  { value: 'bar_line', label: '柱线' },
-  { value: 'bar', label: '柱状' },
-  { value: 'line', label: '折线' },
-  { value: 'area', label: '面积' },
-] as const
 
 const dataTab = ref<'tasks' | 'months'>('tasks')
 const taskFilter = ref<'all' | 'ok' | 'issue'>('all')
@@ -172,16 +165,6 @@ function compactStartTime(value: string | null | undefined) {
   return match ? `${match[1]} ${match[2]}` : formatChineseDateTime(value)
 }
 
-function rowBarWidth(value: number | null | undefined, max: number) {
-  if (value == null || !Number.isFinite(value) || value <= 0 || max <= 0) return '0%'
-  return `${Math.min(100, Math.round((value / max) * 100))}%`
-}
-
-const maxTaskElec = computed(() => Math.max(...taskRows.value.map(r => r.electricity_consumption ?? 0), 1))
-const maxTaskGas = computed(() => Math.max(...taskRows.value.map(r => r.gas_consumption ?? 0), 1))
-const maxMonthElec = computed(() => Math.max(...summaryRows.value.map(r => r.electricity.value ?? 0), 1))
-const maxMonthGas = computed(() => Math.max(...summaryRows.value.map(r => r.gas.value ?? 0), 1))
-
 const filteredTasks = computed(() => {
   const list = taskRows.value.filter(row => {
     if (!energyConnected.value || taskFilter.value === 'all') return true
@@ -254,7 +237,7 @@ function exportReport(formatType: ExportFormat = 'html') {
     project_code: null,
     ship_no: null,
     parameters: {
-      chart_type: chartType.value,
+      chart_type: 'bar',
       summary_period_start: summaryPeriodStart.value,
       summary_period_end: summaryPeriodEnd.value,
     },
@@ -266,11 +249,11 @@ function submitQuery() {
   else loadRange().catch(() => {})
 }
 
-watch([taskDay, monthlyReport, chartType], ([day, mon, type], [oldDay, oldMon, oldType]) => {
+watch([taskDay, monthlyReport], ([day, mon], [oldDay, oldMon]) => {
   const unitsChanged = day?.units.electricity !== oldDay?.units.electricity || day?.units.gas !== oldDay?.units.gas
   renderCharts({
-    task: day !== oldDay || type !== oldType,
-    summary: unitsChanged || mon !== oldMon || type !== oldType,
+    task: day !== oldDay,
+    summary: unitsChanged || mon !== oldMon,
   })
 }, { flush: 'post' })
 
@@ -310,18 +293,6 @@ onBeforeUnmount(() => { stopResizeListening(); disposeCharts() })
           aria-label="设备报表日期区间"
           @validation-error="error = $event"
         />
-        <div class="eq-seg" role="group" aria-label="图表类型">
-          <button
-            v-for="opt in chartOptions"
-            :key="opt.value"
-            type="button"
-            data-slot="eq-chart-type"
-            :class="{ active: chartType === opt.value }"
-            @click="changeChartType(opt.value)"
-          >
-            {{ opt.label }}
-          </button>
-        </div>
         <button
           type="button"
           data-slot="eq-submit"
@@ -449,7 +420,7 @@ onBeforeUnmount(() => { stopResizeListening(); disposeCharts() })
           </div>
           <div class="eq-legend" aria-hidden="true">
             <span><i class="lg-box" />电耗 ({{ units.electricity }})</span>
-            <span><i class="lg-line" />气耗 ({{ units.gas }})</span>
+            <span><i class="lg-box amber" />气耗 ({{ units.gas }})</span>
           </div>
         </header>
         <div v-if="loading && !taskDay" class="eq-chart-state" role="status">正在读取任务能耗…</div>
@@ -617,18 +588,10 @@ onBeforeUnmount(() => { stopResizeListening(); disposeCharts() })
                   <td :title="formatChineseDateTime(row.production_time)">{{ compactStartTime(row.production_time) }}</td>
                   <td class="num">{{ duration(row.work_time) }}</td>
                   <td class="num">
-                    <span v-if="energyConnected && row.electricity_consumption != null" class="lr-bar-cell">
-                      <span class="lr-mini-bar teal"><i :style="{ width: rowBarWidth(row.electricity_consumption, maxTaskElec) }" /></span>
-                      <span><EnergyReading :label="`电耗（${units.electricity}）`" :value="format(row.electricity_consumption)" :evidence="row.energy_note || configurationError" /></span>
-                    </span>
-                    <EnergyReading v-else :label="`电耗（${units.electricity}）`" :value="format(row.electricity_consumption)" :evidence="row.energy_note || configurationError" />
+                    <EnergyReading :label="`电耗（${units.electricity}）`" :value="format(row.electricity_consumption)" :evidence="row.energy_note || configurationError" />
                   </td>
                   <td class="num">
-                    <span v-if="energyConnected && row.gas_consumption != null" class="lr-bar-cell">
-                      <span class="lr-mini-bar amber"><i :style="{ width: rowBarWidth(row.gas_consumption, maxTaskGas) }" /></span>
-                      <span><EnergyReading :label="`气耗（${units.gas}）`" :value="format(row.gas_consumption)" :evidence="row.energy_note || configurationError" /></span>
-                    </span>
-                    <EnergyReading v-else :label="`气耗（${units.gas}）`" :value="format(row.gas_consumption)" :evidence="row.energy_note || configurationError" />
+                    <EnergyReading :label="`气耗（${units.gas}）`" :value="format(row.gas_consumption)" :evidence="row.energy_note || configurationError" />
                   </td>
                   <td>
                     <span class="eq-pill" :class="statusOf(row).cls"><i />{{ statusOf(row).label }}</span>
@@ -714,20 +677,8 @@ onBeforeUnmount(() => { stopResizeListening(); disposeCharts() })
                   <td class="primary">{{ summaryPeriod(row.report_date) }}</td>
                   <td class="num">{{ row.task_count }}</td>
                   <td class="num">{{ duration(row.work_time_seconds) }}</td>
-                  <td class="num">
-                    <span v-if="energyConnected && row.electricity.value != null" class="lr-bar-cell">
-                      <span class="lr-mini-bar teal"><i :style="{ width: rowBarWidth(row.electricity.value, maxMonthElec) }" /></span>
-                      <span>{{ valueText(row.electricity) }}</span>
-                    </span>
-                    <span v-else>{{ valueText(row.electricity) }}</span>
-                  </td>
-                  <td class="num">
-                    <span v-if="energyConnected && row.gas.value != null" class="lr-bar-cell">
-                      <span class="lr-mini-bar amber"><i :style="{ width: rowBarWidth(row.gas.value, maxMonthGas) }" /></span>
-                      <span>{{ valueText(row.gas) }}</span>
-                    </span>
-                    <span v-else>{{ valueText(row.gas) }}</span>
-                  </td>
+                  <td class="num">{{ valueText(row.electricity) }}</td>
+                  <td class="num">{{ valueText(row.gas) }}</td>
                 </tr>
               </tbody>
               <tfoot>
@@ -826,14 +777,6 @@ onBeforeUnmount(() => { stopResizeListening(); disposeCharts() })
 .eq-range-pill { font-size: 12px; color: var(--eq-fg-3); }
 .eq-query-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .eq-export { --control-height: 32px; min-width: 112px; flex-shrink: 0; }
-.eq-seg { display: inline-flex; align-items: center; padding: 2px; border-radius: 8px; background: var(--eq-slot); border: 1px solid var(--eq-border); height: 32px; }
-.eq-seg button {
-  appearance: none; border: 0; background: transparent; color: var(--eq-fg-3);
-  font: inherit; font-size: 12px; font-weight: 500; height: 26px; padding: 0 10px;
-  border-radius: 6px; cursor: pointer;
-}
-.eq-seg button:hover { color: var(--eq-fg); }
-.eq-seg button.active { background: var(--eq-card); color: var(--eq-fg); font-weight: 600; box-shadow: var(--eq-shadow); }
 .eq-btn-primary {
   appearance: none; border: 0; background: var(--eq-btn-bg); color: var(--eq-btn-fg);
   font: inherit; font-size: 12.5px; font-weight: 550; height: 32px; padding: 0 13px;
@@ -896,12 +839,11 @@ onBeforeUnmount(() => { stopResizeListening(); disposeCharts() })
 .eq-legend { display: inline-flex; align-items: center; gap: 14px; font-size: 12px; color: var(--eq-fg-3); }
 .eq-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .lg-box { width: 9px; height: 9px; border-radius: 2px; background: var(--eq-teal); display: inline-block; }
-.lg-line { width: 14px; height: 2.5px; border-radius: 2px; background: var(--eq-amber); display: inline-block; position: relative; }
-.lg-line::after { content: ''; position: absolute; left: 50%; top: 50%; width: 5px; height: 5px; transform: translate(-50%, -50%); border-radius: 99px; background: var(--eq-card); border: 1.5px solid var(--eq-amber); }
+.lg-box.amber { background: var(--eq-amber); }
 
 .eq-chart { width: 100%; height: clamp(288px, 21cqi, 390px); }
-.eq-month-chart-wrap { padding: 10px 12px 4px; border-bottom: 1px solid var(--eq-border); }
-.eq-month-chart { width: 100%; height: clamp(224px, 17cqi, 330px); }
+.eq-month-chart-wrap { padding: var(--trend-padding); border-bottom: 1px solid var(--eq-border); }
+.eq-month-chart { width: 100%; height: var(--trend-height); }
 .eq-chart-state, .eq-table-state {
   min-height: 180px; display: flex; align-items: center; justify-content: center; gap: 10px;
   font-size: 13px; color: var(--eq-fg-3); padding: 24px;
@@ -960,7 +902,6 @@ onBeforeUnmount(() => { stopResizeListening(); disposeCharts() })
 .eq-sort-ico { display: inline-block; margin-left: 3px; font-size: 10px; opacity: .45; vertical-align: 1px; }
 .lr-dt th.sorted .eq-sort-ico { opacity: 1; color: var(--eq-teal); }
 .eq-muted { color: var(--eq-fg-3); }
-.lr-bar-cell > span:last-child { min-width: 58px; }
 
 .eq-pill { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 99px; font-size: 12px; font-weight: 550; }
 .eq-pill i { width: 5.5px; height: 5.5px; border-radius: 99px; background: currentColor; }

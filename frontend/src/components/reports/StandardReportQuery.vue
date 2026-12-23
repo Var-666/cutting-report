@@ -1,10 +1,7 @@
 <script setup lang="ts">
-import { Field, FieldLabel } from '@/components/ui/field'
 import { Spinner } from '@/components/ui/spinner'
 import { Button } from '@/components/ui/button'
 import type { ExportFormat } from '@/types/api'
-
-import type { PropType } from 'vue'
 
 import { computed, nextTick } from 'vue'
 import AppIcon from '@/components/common/AppIcon.vue'
@@ -17,17 +14,6 @@ const props = defineProps({
   anchorDate: { type: String, default: '' },
   maxDays: { type: Number, default: 366 },
   periodOnly: Boolean,
-  chartLabel: { type: String, default: '图表类型' },
-  chartType: { type: String, default: 'bar_line' },
-  chartOptions: {
-    type: Array as PropType<{ value: string; label: string }[]>,
-    default: () => [
-      { value: 'bar_line', label: '柱线组合' },
-      { value: 'bar', label: '柱状图' },
-      { value: 'line', label: '折线图' },
-      { value: 'area', label: '面积图' },
-    ],
-  },
   loading: Boolean,
   showLoading: { type: Boolean, default: true },
   hasData: Boolean,
@@ -38,7 +24,7 @@ const props = defineProps({
   ariaLabel: { type: String, default: '报表查询条件' },
 })
 
-const emit = defineEmits<{ 'update:startDate': [date: string]; 'update:endDate': [date: string]; 'update:chartType': [chart: string]; submit: []; export: [format: ExportFormat]; 'validation-error': [message: string] }>()
+const emit = defineEmits<{ 'update:startDate': [date: string]; 'update:endDate': [date: string]; submit: []; export: [format: ExportFormat]; 'validation-error': [message: string] }>()
 
 const startDateModel = computed({
   get: () => props.startDate,
@@ -47,10 +33,6 @@ const startDateModel = computed({
 const endDateModel = computed({
   get: () => props.endDate,
   set: (value) => emit('update:endDate', value),
-})
-const chartTypeModel = computed({
-  get: () => props.chartType,
-  set: (value) => emit('update:chartType', value),
 })
 
 function submit() {
@@ -78,15 +60,8 @@ async function applyPeriod() {
         />
         <p v-if="dateDirty && (!loading || hasData)" class="standard-report-query__pending status-indicator" role="status" aria-live="polite" :title="hasData ? appliedRange : undefined"><slot name="pending">{{ hasData && appliedRange ? `仍显示 ${appliedRange}` : '所选区间尚未成功查询' }}</slot></p>
       </div>
-      <div v-if="!periodOnly" class="standard-report-query__filters">
-        <slot name="filters">
-          <Field class="standard-report-query__field" v-slot="{ controlId }">
-            <FieldLabel :for="controlId"><AppIcon name="chart" size="13" tone="current" />{{ chartLabel }}</FieldLabel>
-            <AppSelect :id="controlId" v-model="chartTypeModel" :aria-label="chartLabel">
-              <option v-for="option in chartOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
-            </AppSelect>
-          </Field>
-        </slot>
+      <div v-if="!periodOnly && $slots.filters" class="standard-report-query__filters">
+        <slot name="filters" />
       </div>
       <Button class="standard-report-query__submit" type="submit" :aria-disabled="loading || undefined">
         <Spinner v-if="loading && showLoading" aria-hidden="true" />
@@ -112,8 +87,8 @@ async function applyPeriod() {
 }
 .standard-report-query {
   display:grid; justify-content:end; align-items:start; gap:var(--space-2);
-  grid-template-columns:minmax(0,max-content) 110px var(--query-submit-width) var(--query-export-width);
-  grid-template-areas:"period filters query export";
+  grid-template-columns:minmax(0,max-content) var(--query-submit-width) var(--query-export-width);
+  grid-template-areas:"period query export";
   margin:0; padding:0; border:0; background:transparent; box-shadow:none;
 }
 .standard-report-query__period { grid-area:period; min-width:0; }
@@ -139,7 +114,7 @@ async function applyPeriod() {
 .standard-report-query__submit[aria-disabled="true"] { opacity:.5; cursor:not-allowed; }
 .standard-report-query__export { grid-area:export; align-self:start; margin-top:calc(var(--query-label-height) + var(--space-2)); }
 /* Reserve 358px for the longest period, 236px for actions and 24px for gaps. */
-.standard-report-query--filters { grid-template-columns:minmax(0,max-content) clamp(224px, 100cqi - 618px, 300px) var(--query-submit-width) var(--query-export-width); }
+.standard-report-query--filters { grid-template-areas:"period filters query export"; grid-template-columns:minmax(0,max-content) clamp(224px, 100cqi - 618px, 300px) var(--query-submit-width) var(--query-export-width); }
 .standard-report-query--filters .standard-report-query__filters { display:grid; grid-template-columns:minmax(0,108px) minmax(0,1fr); gap:var(--space-2); }
 .standard-report-query--period-only { grid-template-columns:minmax(0,max-content) var(--query-submit-width); grid-template-areas:"period query"; }
 @container (width < 842px) {
@@ -149,10 +124,10 @@ async function applyPeriod() {
   }
   .standard-report-query--filters :is(.standard-report-query__submit,.standard-report-query__export) { margin-top:0; }
 }
-@container (width < 728px) {
+@container (width < 610px) {
   .standard-report-query:not(.standard-report-query--period-only, .standard-report-query--filters) {
-    grid-template-columns:minmax(0,1fr) var(--query-submit-width) var(--query-export-width);
-    grid-template-areas:"period period period" "filters query export";
+    grid-template-columns:var(--query-submit-width) var(--query-export-width);
+    grid-template-areas:"period period" "query export";
   }
   .standard-report-query--filters {
     grid-template-columns:1fr var(--query-submit-width) var(--query-export-width);
@@ -163,13 +138,13 @@ async function applyPeriod() {
   .standard-report-query :deep(.report-period-picker) { grid-template-rows:var(--query-label-height) auto; }
   .standard-report-query :deep(.report-period-picker__trigger) { height:auto; min-height:var(--control-height); padding-block:var(--space-1); }
   .standard-report-query :deep(.report-period-picker__value) { white-space:normal; overflow-wrap:anywhere; text-align:start; line-height:1.35; }
-  .standard-report-query:not(.standard-report-query--period-only) {
-    grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-areas:"period period" "filters filters" "query export";
-  }
+  .standard-report-query:not(.standard-report-query--period-only) { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .standard-report-query--filters { grid-template-areas:"period period" "filters filters" "query export"; }
   .standard-report-query--period-only { grid-template-columns:1fr; grid-template-areas:"period" "query"; }
   .standard-report-query :is(.standard-report-query__submit,.standard-report-query__export) { margin-top:0; }
 }
 @container (max-width:360px) {
-  .standard-report-query:not(.standard-report-query--period-only) { grid-template-columns:1fr; grid-template-areas:"period" "filters" "query" "export"; }
+  .standard-report-query:not(.standard-report-query--period-only) { grid-template-columns:1fr; grid-template-areas:"period" "query" "export"; }
+  .standard-report-query.standard-report-query--filters { grid-template-areas:"period" "filters" "query" "export"; }
 }
 </style>

@@ -167,7 +167,7 @@ function shortDateTime(value: string | null | undefined) {
   return formatted.length >= 17 && formatted.includes('年') ? formatted.slice(5, 17) : formatted
 }
 
-function compactConfirmTime(value: string | null | undefined) {
+function compactProductionTime(value: string | null | undefined) {
   if (!value) return '--'
   const match = value.match(/^\d{4}-(\d{2}-\d{2})[T\s](\d{2}:\d{2})/)
   return match ? `${match[1]} ${match[2]}` : shortDateTime(value)
@@ -220,12 +220,6 @@ useReportLifecycle(pageActive, () => resumeReport(!batchConfirmation.visible && 
 
 const totalPages = computed(() => Math.max(1, Math.ceil(result.value.total / Math.max(1, result.value.page_size))))
 const pageStart = computed(() => (result.value.page - 1) * result.value.page_size)
-const maxWorkerShare = computed(() => Math.max(...result.value.worker_summaries.map(w => w.work_time_share || 0), 1))
-
-function shareWidth(share: number | null | undefined) {
-  if (share == null || !Number.isFinite(share) || share <= 0) return '0%'
-  return `${Math.min(100, Math.round((share / maxWorkerShare.value) * 100))}%`
-}
 
 const taskPageButtons = computed(() => {
   const total = totalPages.value
@@ -385,11 +379,10 @@ const workerTaskTableColumns = [
                 <td class="num">{{ number(row.cut_length) }}</td>
                 <td class="num">{{ number(row.groove_length) }}</td>
                 <td class="num">{{ duration(row.work_time) }}</td>
-                <td class="center" :title="time(row.production_time)">{{ compactConfirmTime(row.production_time) }}</td>
+                <td class="center" :title="time(row.production_time)">{{ compactProductionTime(row.production_time) }}</td>
                 <td class="center">
                   <div v-if="row.confirmed_by" class="ws-status-cell">
                     <span class="ws-pill-done"><i aria-hidden="true" />{{ row.confirmed_by }}</span>
-                    <span class="ws-cf-time" :title="time(row.confirmed_at)">{{ compactConfirmTime(row.confirmed_at) }}</span>
                     <button
                       type="button"
                       data-slot="ws-correct"
@@ -458,12 +451,7 @@ const workerTaskTableColumns = [
               <td class="num">{{ worker.confirmed_task_count }} 项</td>
               <td class="num">{{ number(worker.total_cut_length) }}</td>
               <td class="num">{{ duration(worker.total_work_time_seconds) }}</td>
-              <td class="num">
-                <span class="ws-share-cell">
-                  <span class="ws-share-bar"><i :style="{ width: shareWidth(worker.work_time_share) }" /></span>
-                  <span>{{ number(worker.work_time_share) }}%</span>
-                </span>
-              </td>
+              <td class="num">{{ number(worker.work_time_share) }}%</td>
               <td class="num">{{ time(worker.last_confirmed_at) }}</td>
             </tr>
           </tbody>
@@ -668,7 +656,6 @@ const workerTaskTableColumns = [
 .ws-pill-done i { width: 5.5px; height: 5.5px; border-radius: 99px; background: var(--ws-teal); }
 .ws-pill-pend { background: var(--ws-amber-soft); color: var(--ws-amber-text); }
 .ws-pill-pend i { width: 5.5px; height: 5.5px; border-radius: 99px; background: var(--ws-amber); }
-.ws-cf-time { color: var(--ws-fg-3); }
 .ws-ghost-btn {
   appearance: none; border: 1px solid var(--ws-border-strong); background: var(--ws-card);
   color: var(--ws-fg-2); font: inherit; font-size: 12px; font-weight: 500;
@@ -677,15 +664,9 @@ const workerTaskTableColumns = [
 .ws-ghost-btn:hover:not(:disabled) { color: var(--ws-fg); background: var(--ws-hover); }
 .ws-ghost-btn:disabled { opacity: .45; cursor: not-allowed; }
 
-.ws-share-cell { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; }
-.ws-share-bar { width: 48px; height: 4.5px; border-radius: 99px; background: var(--ws-slot); overflow: hidden; flex-shrink: 0; }
-.ws-share-bar i { display: block; height: 100%; border-radius: 99px; background: var(--ws-teal); }
-.ws-share-cell > span:last-child { min-width: 44px; text-align: right; }
-
 @container admin-main (min-width: 1520px) {
   .ws-page { gap: 18px; }
   .ws-card-head { padding: 15px 22px; }
-  .ws-share-bar { width: 64px; height: 5px; }
 }
 
 /* 工人端原有样式 */

@@ -22,9 +22,9 @@ export function useEnergyReportQuery() {
   const {
     run, loading, error, reportFailure, requestedPeriod, restoreRange, cancelReportRequest,
     periodStart, periodEnd, appliedPeriodStart, appliedPeriodEnd, dateQueryDirty, rangeQueryApplied,
-    chartType, changeChartType, routeStateQuery, syncRouteState,
+    routeStateQuery, syncRouteState,
   } = useReportRequest({
-    route, router, pageActive, start: today, end: today, charts: ['bar_line', 'bar', 'line', 'area'],
+    route, router, start: today, end: today,
   })
   const {
     monthlyReport, summaryPeriodStart, summaryPeriodEnd, summaryLoading, summaryRefreshError,
@@ -188,8 +188,8 @@ export function useEnergyReportQuery() {
 
   return {
     anchorDate, periodStart, periodEnd, appliedPeriodStart, appliedPeriodEnd,
-    summaryPeriodStart, summaryPeriodEnd, taskDay, monthlyReport, chartType, loading, summaryLoading, summaryRefreshError,
+    summaryPeriodStart, summaryPeriodEnd, taskDay, monthlyReport, loading, summaryLoading, summaryRefreshError,
     error, pageActive, rangeQueryApplied, dateQueryDirty, analysisReady,
-    loadRange, loadDefaultRanges, changeChartType, initializeReport, retryReport, refreshAnalysisReport,
+    loadRange, loadDefaultRanges, initializeReport, retryReport, refreshAnalysisReport,
   }
 }

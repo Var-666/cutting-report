@@ -24,7 +24,7 @@
 }
 [data-slot="badge"] { font-size: var(--font-auxiliary); line-height: 16px; font-weight: 500; }
 .admin-shell [data-sidebar="menu-sub-button"] { font-size: 13px; line-height: 20px; }
-.admin-shell :is([data-sidebar="menu-button"], [data-sidebar="menu-sub-button"])[data-active="true"] { font-weight: 600; }
+.admin-shell :is([data-sidebar="menu-button"], [data-sidebar="menu-sub-button"])[data-active="true"] { font-weight: 700; }
 .page-heading__title > span, h2 small, h3 small { letter-spacing: normal; }
 label[for], :where(label, .field) > span:first-child:not([data-slot], .sr-only) {
   color: var(--muted-foreground);

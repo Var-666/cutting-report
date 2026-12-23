@@ -21,10 +21,9 @@ export function useLeadershipReportQuery({ route, router, today, routeRange, pag
   const {
     run, loading, error, reportFailure, requestedPeriod, restoreRange, cancelReportRequest: cancel,
     periodStart, periodEnd, appliedPeriodStart, appliedPeriodEnd, dateQueryDirty, rangeQueryApplied,
-    chartType, changeChartType, routeStateQuery, syncRouteState,
+    routeStateQuery, syncRouteState,
   } = useReportRequest({
-    route, router, pageActive, start: routeRange?.start || defaultPeriodStart, end: routeRange?.end || today,
-    charts: ['bar_line', 'bar', 'line', 'area'],
+    route, router, start: routeRange?.start || defaultPeriodStart, end: routeRange?.end || today,
   })
   const defaultMonthlyView = computed(() => !rangeQueryApplied.value)
   const monthlyPeriodStart = ref(recentTwelveMonthStart(today))
@@ -181,5 +180,5 @@ export function useLeadershipReportQuery({ route, router, today, routeRange, pag
     return defaultMonthlyView.value ? loadDefaultReport() : loadReport(false, { syncRoute: false, useAppliedPeriod: true })
   }
 
-  return { periodStart, periodEnd, appliedPeriodStart, appliedPeriodEnd, monthlyPeriodStart, monthlyPeriodEnd, defaultMonthlyView, chartType, report, monthlyReport, loading, monthlyLoading, refreshLoading, error, dateQueryDirty, routeStateQuery, cancelReportRequest, changeChartType, snapshot, loadReport, restoreRouteState, loadDefaultReport, scheduleRefreshPoll, retryReport, refreshAnalysisReport, refreshCachedReport }
+  return { periodStart, periodEnd, appliedPeriodStart, appliedPeriodEnd, monthlyPeriodStart, monthlyPeriodEnd, defaultMonthlyView, report, monthlyReport, loading, monthlyLoading, refreshLoading, error, dateQueryDirty, routeStateQuery, cancelReportRequest, snapshot, loadReport, restoreRouteState, loadDefaultReport, scheduleRefreshPoll, retryReport, refreshAnalysisReport, refreshCachedReport }
 }

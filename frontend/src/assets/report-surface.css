@@ -1,7 +1,9 @@
-/* Shared report tabs, table, pager, and mini-bar styles.
+/* Shared report tabs, table, and pager styles.
  * Canonical Neutral palette uses CSS light-dark() so light/dark modes stay consistent.
  */
 :root {
+  --trend-height: clamp(224px, 17cqi, 330px);
+  --trend-padding: 12px 18px 8px;
   --rs-card: light-dark(#ffffff, #1c1c1f);
   --rs-tfoot: light-dark(#f9fafb, #222226);
   --rs-slot: light-dark(#f3f4f6, rgb(255 255 255 / .065));
@@ -79,14 +81,9 @@
   table-layout: auto;
 }
 .lr-dt thead th {
-  padding: 10px var(--table-gutter);
+  padding: 5px var(--table-gutter);
   border-bottom: 1px solid var(--rs-border);
-  background: var(--rs-tfoot);
   text-align: left;
-  font-size: var(--table-heading);
-  font-weight: 600;
-  color: var(--rs-fg-2);
-  white-space: nowrap;
   user-select: none;
 }
 .lr-dt th.num, .lr-dt td.num { text-align: right; }
@@ -136,26 +133,6 @@
 .lr-th-dot.teal { background: var(--rs-teal); }
 .lr-th-dot.sky { background: var(--rs-sky); }
 .lr-th-dot.amber { background: var(--rs-amber); }
-
-.lr-bar-cell {
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-}
-.lr-bar-cell > span:last-child { min-width: 56px; text-align: right; color: var(--rs-fg); }
-.lr-mini-bar {
-  width: 42px;
-  height: 4.5px;
-  border-radius: 99px;
-  background: var(--rs-slot);
-  overflow: hidden;
-  flex-shrink: 0;
-}
-.lr-mini-bar i { display: block; height: 100%; border-radius: 99px; background: var(--rs-teal); }
-.lr-mini-bar.teal i { background: var(--rs-teal); }
-.lr-mini-bar.amber i { background: var(--rs-amber); }
-.lr-mini-bar.sky i { background: var(--rs-sky); }
 
 .lr-pager {
   display: flex;
@@ -219,7 +196,6 @@
 .lr-pg-ellipsis { padding: 0 4px; color: var(--rs-fg-3); }
 
 @container data-table (min-width: 1520px) {
-  .lr-mini-bar { width: 56px; height: 5px; }
 }
 
 @container admin-main (min-width: 1520px) {
@@ -228,5 +204,4 @@
 }
 
 @container data-table (min-width: 1920px) {
-  .lr-mini-bar { width: 68px; height: 5.5px; }
 }

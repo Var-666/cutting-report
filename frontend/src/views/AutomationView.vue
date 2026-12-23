@@ -202,8 +202,7 @@ const attentionSummary = computed(() => {
   return count < pageAttention.value.length ? null : count
 })
 const attentionTotal = computed(() => attentionSummary.value ?? pageAttention.value.length)
-const visibleAttention = computed(() => pageAttention.value.slice(0, 4))
-const hiddenAttentionCount = computed(() => Math.max(0, attentionTotal.value - visibleAttention.value.length))
+const hiddenAttentionCount = computed(() => Math.max(0, attentionTotal.value - pageAttention.value.length))
 const reportLabels = { leadership: '领导报表', workshop: '车间报表', equipment: '设备报表', comprehensive: '生产综合报表' }
 const isComprehensive = computed(() => reportType.value === 'comprehensive')
 const deliveryLabels: Record<string, string> = {
@@ -253,13 +252,13 @@ onBeforeUnmount(() => {
         @focus="focusScheduleCard"
       />
 
-      <Card class="triage-card min-w-0 justify-between gap-4 rounded-2xl p-5 lg:col-span-4">
-        <div class="flex min-w-0 flex-1 flex-col gap-3">
+      <Card class="triage-card min-h-0 min-w-0 gap-4 rounded-2xl p-5 lg:col-span-4">
+        <div class="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
           <div class="flex items-center justify-between gap-2">
             <div class="flex min-w-0 items-center gap-2">
               <h2 class="truncate text-sm font-semibold text-foreground">待处理投递</h2>
               <span
-                v-if="attentionTotal > 0 || (!deliveryBlocker && !visibleAttention.length)"
+                v-if="attentionTotal > 0 || (!deliveryBlocker && !pageAttention.length)"
                 class="shrink-0 rounded-full px-2 py-0.5 text-xs font-medium tabular-nums"
                 :style="attentionTotal > 0 ? { background: 'var(--home-err-soft)', color: 'var(--home-err-text)' } : { background: 'var(--home-cut-soft)', color: 'var(--home-ok-text)' }"
               >
@@ -293,16 +292,16 @@ onBeforeUnmount(() => {
           </div>
 
           <div
-            v-else-if="!visibleAttention.length && attentionTotal === 0"
+            v-else-if="!pageAttention.length && attentionTotal === 0"
             class="triage-empty flex flex-1 flex-col items-center justify-center rounded-xl px-4 py-5 text-center"
           >
             <span v-if="deliveryBlocker" class="text-xs font-medium text-muted-foreground">{{ deliveryBlocker }}</span>
             <span v-else class="text-xs font-medium" style="color: var(--home-ok-text)">当前无待核对或失败邮件</span>
           </div>
 
-          <div v-else class="flex flex-col gap-2">
+          <div v-else class="min-h-0 max-h-72 space-y-2 overflow-y-auto overscroll-contain lg:max-h-none" role="region" aria-label="投递异常列表" tabindex="0">
             <div
-              v-for="item in visibleAttention"
+              v-for="item in pageAttention"
               :key="item.delivery_id"
               class="flex items-center justify-between gap-2.5 rounded-xl p-3"
               :style="{ background: item.status === 'failed' ? 'var(--home-err-soft)' : 'var(--home-weld-soft)' }"
@@ -483,10 +482,6 @@ onBeforeUnmount(() => {
               <Field v-if="!isComprehensive" v-slot="{ controlId }">
                 <FieldLabel :for="controlId">报表期间</FieldLabel>
                 <AppSelect :id="controlId" v-model="form.report_period" name="report_period"><template v-if="form.report_type === 'leadership'"><option value="previous_month">上月</option><option value="current_month">本月</option></template><template v-else><option value="previous_day">前一日</option><option value="current_day">当日</option></template></AppSelect>
-              </Field>
-              <Field v-if="!isComprehensive" v-slot="{ controlId }">
-                <FieldLabel :for="controlId">图表类型</FieldLabel>
-                <AppSelect :id="controlId" v-model="form.chart_type" name="chart_type"><option value="bar_line">柱线组合</option><option value="bar">柱状图</option><option value="line">折线图</option><option value="area">面积图</option></AppSelect>
               </Field>
               <template v-if="isComprehensive">
                 <Field class="wide" v-slot="{ controlId }">
@@ -701,6 +696,9 @@ onBeforeUnmount(() => {
 .triage-card {
   padding: clamp(20px, 1.45cqi, 26px);
   box-shadow: var(--surface-shadow);
+}
+@media (min-width: 64rem) {
+  .triage-card { contain: size; min-height: 272px; }
 }
 .automation-search { display:flex; align-items:center; gap:var(--space-2); min-width:0; }
 .automation-search :deep([data-slot="input-group"]) { width:clamp(240px, 17cqi, 320px); max-width:100%; min-width:0; height:32px; font-size:13px; }

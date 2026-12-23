@@ -104,7 +104,7 @@ const summary = computed(() => props.status?.summary)
 </script>
 
 <template>
-  <Card class="timeline-card min-w-0 justify-between gap-5 rounded-2xl p-5 sm:p-6">
+  <Card class="timeline-card min-w-0 gap-5 rounded-2xl p-5 sm:p-6">
     <div class="flex flex-wrap items-end justify-between gap-4">
       <div class="min-w-0">
         <div class="text-xs text-muted-foreground">下一次自动推送</div>
