@@ -456,10 +456,10 @@ onBeforeUnmount(() => pausePage(true))
         </div>
         <svg class="lr-spark-svg" viewBox="0 0 180 24" preserveAspectRatio="none" aria-hidden="true">
           <template v-if="timeSparkPath">
-            <path :d="timeSparkPath.d" fill="none" class="lr-spark-line" stroke-width="1.75" stroke-linecap="round" />
-            <circle :cx="timeSparkPath.last.x" :cy="timeSparkPath.last.y" r="2.7" class="lr-spark-dot" stroke-width="1.6" />
+            <path :d="timeSparkPath.d" fill="none" class="lr-spark-line" stroke-width="1.75" stroke-linecap="round" vector-effect="non-scaling-stroke" />
+            <circle :cx="timeSparkPath.last.x" :cy="timeSparkPath.last.y" r="2.7" class="lr-spark-dot" stroke-width="1.6" vector-effect="non-scaling-stroke" />
           </template>
-          <line v-else x1="0" y1="20" x2="180" y2="20" class="lr-spark-base" stroke-width="1.5" />
+          <line v-else x1="0" y1="20" x2="180" y2="20" class="lr-spark-base" stroke-width="1.5" vector-effect="non-scaling-stroke" />
         </svg>
       </div>
     </section>
@@ -493,16 +493,8 @@ onBeforeUnmount(() => pausePage(true))
         <div v-show="dailyMode !== 'table'" class="lr-chart-wrap">
           <div ref="dailyChartEl" class="lr-chart" role="img" aria-label="区间每日趋势图" />
         </div>
-        <div v-show="dailyMode !== 'chart'" class="lr-tbl-wrap">
+        <div v-show="dailyMode !== 'chart'" class="table-viewport lr-tbl-wrap">
           <table class="lr-dt" aria-label="每日生产明细">
-            <colgroup>
-              <col style="width: 60px" />
-              <col style="width: 19%" />
-              <col style="width: 10%" />
-              <col style="width: 24%" />
-              <col style="width: 24%" />
-              <col />
-            </colgroup>
             <thead>
               <tr>
                 <th class="idx">序号</th>
@@ -518,7 +510,7 @@ onBeforeUnmount(() => pausePage(true))
                 <td class="idx">{{ dailyPageStart + idx + 1 }}</td>
                 <td class="primary">{{ formatShortDate(row.period_start) }}<span class="lr-wk">{{ formatWeekday(row.period_start) }}</span></td>
                 <td class="num">{{ formatInt(row.task_count) }}</td>
-                <td class="num strong">
+                <td class="num">
                   <span class="lr-bar-cell" :title="row.missing_cut_length_count ? `另有 ${row.missing_cut_length_count} 项任务缺少切割长度` : undefined">
                     <i v-if="row.missing_cut_length_count" class="lr-miss-dot" />
                     <span class="lr-mini-bar teal"><i :style="{ width: barWidth(row.cut_length_m, dailyMaxCut) }" /></span>
@@ -598,16 +590,8 @@ onBeforeUnmount(() => pausePage(true))
         <div class="lr-chart-wrap">
           <div ref="monthlyChartEl" class="lr-chart" role="img" aria-label="近12个月月度趋势图" />
         </div>
-        <div class="lr-tbl-wrap">
+        <div class="table-viewport lr-tbl-wrap">
           <table class="lr-dt" aria-label="近 12 个月生产统计明细">
-            <colgroup>
-              <col style="width: 60px" />
-              <col style="width: 19%" />
-              <col style="width: 10%" />
-              <col style="width: 24%" />
-              <col style="width: 24%" />
-              <col />
-            </colgroup>
             <thead>
               <tr>
                 <th class="idx">序号</th>
@@ -623,7 +607,7 @@ onBeforeUnmount(() => pausePage(true))
                 <td class="idx">{{ idx + 1 }}</td>
                 <td class="primary">{{ formatChineseMonth(row.period_start) }}</td>
                 <td class="num">{{ formatInt(row.task_count) }}</td>
-                <td class="num strong">
+                <td class="num">
                   <span class="lr-bar-cell" :title="row.missing_cut_length_count ? `另有 ${row.missing_cut_length_count} 项任务缺少切割长度` : undefined">
                     <i v-if="row.missing_cut_length_count" class="lr-miss-dot" />
                     <span class="lr-mini-bar teal"><i :style="{ width: barWidth(row.cut_length_m, monthlyMaxCut) }" /></span>
@@ -801,14 +785,14 @@ onBeforeUnmount(() => pausePage(true))
   border: 1px solid var(--lr-border);
   border-radius: 14px;
   box-shadow: var(--lr-shadow-sm);
-  padding: 18px 20px;
+  padding: clamp(18px, 1.45cqi, 26px) clamp(20px, 1.6cqi, 30px);
   display: grid;
   grid-template-columns: minmax(0, 1.32fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
-  gap: 18px;
+  gap: clamp(18px, 1.4cqi, 26px);
 }
-.lr-kpi-col { display: flex; flex-direction: column; justify-content: space-between; gap: 13px; min-width: 0; }
-.lr-kpi-col + .lr-kpi-col { padding-left: 18px; border-left: 1px solid var(--lr-border); }
-.lr-kpi-lbl { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--lr-fg-2); font-weight: 550; white-space: nowrap; }
+.lr-kpi-col { display: flex; flex-direction: column; justify-content: space-between; gap: clamp(13px, 1.15cqi, 20px); min-width: 0; }
+.lr-kpi-col + .lr-kpi-col { padding-left: clamp(18px, 1.4cqi, 26px); border-left: 1px solid var(--lr-border); }
+.lr-kpi-lbl { display: flex; align-items: center; gap: 7px; font-size: clamp(13px, 0.84cqi, 14.5px); color: var(--lr-fg-2); font-weight: 550; white-space: nowrap; }
 .lr-sw { width: 7px; height: 7px; border-radius: 2px; flex-shrink: 0; }
 .lr-sw.teal { background: var(--lr-teal); }
 .lr-sw.amber { background: var(--lr-amber); }
@@ -817,8 +801,8 @@ onBeforeUnmount(() => pausePage(true))
 
 .lr-delta {
   margin-left: auto;
-  height: 21px;
-  padding: 0 7px;
+  height: 22px;
+  padding: 0 8px;
   border-radius: 99px;
   display: inline-flex;
   align-items: center;
@@ -830,11 +814,11 @@ onBeforeUnmount(() => pausePage(true))
 .lr-delta.down { background: var(--lr-err-soft); color: var(--lr-err-text); }
 .lr-delta.flat { background: var(--lr-slot); color: var(--lr-fg-2); }
 
-.lr-kpi-val-row { height: 34px; display: flex; align-items: baseline; gap: 5px; white-space: nowrap; }
-.lr-kpi-hero { font-size: 28px; font-weight: 700; letter-spacing: -0.025em; line-height: 1; color: var(--lr-fg); }
-.lr-kpi-val { font-size: 24px; font-weight: 650; letter-spacing: -0.02em; line-height: 1; color: var(--lr-fg); }
+.lr-kpi-val-row { min-height: clamp(34px, 2.5cqi, 46px); display: flex; align-items: baseline; gap: 6px; white-space: nowrap; }
+.lr-kpi-hero { font-size: clamp(28px, 2.35cqi, 42px); font-weight: 700; letter-spacing: -0.025em; line-height: 1; color: var(--lr-fg); }
+.lr-kpi-val { font-size: clamp(24px, 2cqi, 36px); font-weight: 650; letter-spacing: -0.02em; line-height: 1; color: var(--lr-fg); }
 .lr-kpi-hero.muted, .lr-kpi-val.muted { color: var(--lr-fg-3); font-weight: 500; }
-.lr-kpi-unit, .lr-unit-sm { font-size: 13px; font-weight: 500; color: var(--lr-fg-3); }
+.lr-kpi-unit, .lr-unit-sm { font-size: clamp(13px, 0.88cqi, 15px); font-weight: 500; color: var(--lr-fg-3); }
 .lr-unit-sm { margin: 0 2px; }
 .lr-share {
   font-size: 12px;
@@ -846,14 +830,14 @@ onBeforeUnmount(() => pausePage(true))
   margin-left: 2px;
 }
 
-.lr-sparks { display: flex; align-items: flex-end; gap: 4px; height: 24px; border-bottom: 1px solid var(--lr-border); padding-bottom: 1px; }
-.lr-sparks i { flex: 1; border-radius: 2.5px 2.5px 0 0; opacity: .26; }
+.lr-sparks { display: flex; align-items: flex-end; gap: clamp(4px, 0.38cqi, 7px); height: clamp(24px, 2.35cqi, 42px); border-bottom: 1px solid var(--lr-border); padding-bottom: 1px; }
+.lr-sparks i { flex: 1; border-radius: 3px 3px 0 0; opacity: .26; }
 .lr-sparks.teal i { background: var(--lr-teal); }
 .lr-sparks.amber i { background: var(--lr-amber); }
 .lr-sparks.slate i { background: var(--lr-fg-3); }
 .lr-sparks i.last { opacity: .92; }
 .lr-sparks i.empty { opacity: .14; }
-.lr-spark-svg { width: 100%; height: 24px; display: block; overflow: visible; }
+.lr-spark-svg { width: 100%; height: clamp(24px, 2.35cqi, 42px); display: block; overflow: visible; }
 .lr-spark-line { stroke: var(--lr-sky); }
 .lr-spark-dot { fill: var(--lr-card); stroke: var(--lr-sky); }
 .lr-spark-base { stroke: var(--lr-border); }
@@ -886,7 +870,7 @@ onBeforeUnmount(() => pausePage(true))
 .lr-lg-line { width: 12px; height: 2px; border-radius: 99px; background: var(--lr-sky); }
 
 .lr-chart-wrap { padding: 14px 16px 8px; }
-.lr-chart { width: 100%; height: 246px; }
+.lr-chart { width: 100%; height: clamp(246px, 19cqi, 360px); }
 .lr-state { padding: 48px 20px; text-align: center; color: var(--lr-fg-3); font-size: 13px; display: flex; align-items: center; justify-content: center; gap: 12px; }
 .lr-state.is-error { color: var(--lr-err-text); }
 
@@ -899,6 +883,12 @@ onBeforeUnmount(() => pausePage(true))
 
 .lr-card-foot { padding: 8px 18px; border-top: 1px solid var(--lr-border); display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .lr-foot-note { margin: 0; font-size: 12px; color: var(--lr-fg-3); }
+
+@container admin-main (min-width: 1520px) {
+  .lr-page { gap: 18px; }
+  .lr-card-head { padding: 14px 22px; }
+  .lr-chart-wrap { padding: 16px 20px 10px; }
+}
 
 @media (max-width: 1080px) {
   .lr-kpi-card { grid-template-columns: repeat(2, minmax(0, 1fr)); }

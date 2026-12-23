@@ -10,7 +10,7 @@ const isReport = computed(() => route.matched[1]?.path === '/admin/reports'
 
 <template>
   <RouterView v-if="ready" v-slot="{ Component }">
-    <div class="min-w-0">
+    <div class="mx-auto w-full max-w-[1920px] min-w-0">
       <KeepAlive :key="deviceId" :max="1">
         <component v-if="isReport" :is="Component" />
       </KeepAlive>

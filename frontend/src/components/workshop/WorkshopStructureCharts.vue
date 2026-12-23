@@ -174,6 +174,16 @@ function formatLen(value: unknown) {
 .ws-top-val { text-align: right; color: var(--ws-fg); font-weight: 650; white-space: nowrap; }
 .ws-top-val small { font-size: 12px; color: var(--ws-fg-3); font-weight: 400; margin-left: 2px; }
 
+@container admin-main (min-width: 1520px) {
+  .ws-struct-grid { gap: 18px; }
+  .ws-card-head { padding: 15px 22px; }
+  .ws-dist-list { padding: 18px 22px 20px; gap: 14px; }
+  .ws-dist-row { font-size: 13.5px; }
+  .ws-dist-track { height: 9px; }
+  .ws-top-list { padding: 16px 22px 18px; gap: 4px; }
+  .ws-top-row { height: 36px; font-size: 13.5px; }
+}
+
 .ws-empty { min-height: 120px; display: grid; place-items: center; padding: 20px; color: var(--ws-fg-3); font-size: 13px; }
 
 @media (max-width: 1080px) {

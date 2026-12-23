@@ -76,15 +76,14 @@
   width: 100%;
   border-collapse: separate;
   border-spacing: 0;
-  table-layout: fixed;
-  font-size: 13px;
+  table-layout: auto;
 }
 .lr-dt thead th {
-  padding: 10px 12px;
+  padding: 10px var(--table-gutter);
   border-bottom: 1px solid var(--rs-border);
   background: var(--rs-tfoot);
   text-align: left;
-  font-size: 12px;
+  font-size: var(--table-heading);
   font-weight: 600;
   color: var(--rs-fg-2);
   white-space: nowrap;
@@ -98,14 +97,14 @@
   padding-right: 10px;
   color: var(--rs-fg-3);
 }
-.lr-dt td.idx { font-size: 12.5px; }
+.lr-dt th.idx { width: 52px; }
 .lr-dt th.sortable { cursor: pointer; }
 .lr-dt th.sortable:hover, .lr-dt th.sorted { color: var(--rs-fg); }
 .lr-dt th:first-child:not(.idx), .lr-dt td:first-child:not(.idx) { padding-left: 18px; }
 .lr-dt th:last-child, .lr-dt td:last-child { padding-right: 18px; }
 .lr-dt tbody td {
-  height: 43px;
-  padding: 0 12px;
+  height: var(--report-row-height);
+  padding: 0 var(--table-gutter);
   border-bottom: 1px solid var(--rs-border);
   color: var(--rs-fg-2);
   white-space: nowrap;
@@ -114,20 +113,14 @@
 }
 .lr-dt tbody tr:last-child td { border-bottom: 0; }
 .lr-dt tbody tr:hover td { background: var(--rs-hover); }
-.lr-dt td.primary { color: var(--rs-fg); font-weight: 600; }
-.lr-dt td.strong { color: var(--rs-fg); font-weight: 650; }
-.lr-dt td.code {
-  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
-  font-size: 12.5px;
-  color: var(--rs-fg);
-}
+.lr-dt td.primary { color: var(--rs-fg); }
 .lr-dt tfoot td {
-  height: 40px;
-  padding: 0 12px;
+  height: calc(var(--report-row-height) - 3px);
+  padding: 0 var(--table-gutter);
+  white-space: nowrap;
   border-top: 1px solid var(--rs-border-strong);
   background: var(--rs-tfoot);
-  font-size: 13px;
-  font-weight: 650;
+  font-weight: 600;
   color: var(--rs-fg);
 }
 .lr-dt tfoot td.fl { color: var(--rs-fg); font-weight: 600; }
@@ -224,3 +217,16 @@
 }
 .lr-pg-btn:disabled { opacity: .35; cursor: not-allowed; }
 .lr-pg-ellipsis { padding: 0 4px; color: var(--rs-fg-3); }
+
+@container data-table (min-width: 1520px) {
+  .lr-mini-bar { width: 56px; height: 5px; }
+}
+
+@container admin-main (min-width: 1520px) {
+  .lr-pager { padding: 10px 20px; font-size: 12.5px; }
+  .lr-pg-btn { min-width: 28px; height: 28px; min-height: 28px; font-size: 12.5px; }
+}
+
+@container data-table (min-width: 1920px) {
+  .lr-mini-bar { width: 68px; height: 5.5px; }
+}

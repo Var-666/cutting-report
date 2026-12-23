@@ -239,11 +239,11 @@ function clearHover() {
   display: inline-block;
 }
 
-.pc-tl-stage { position: relative; padding-top: 22px; }
+.pc-tl-stage { --tl-shell-h: clamp(40px, 2.8cqi, 52px); position: relative; padding-top: 22px; }
 .pc-tl-device { position: absolute; top: 0; left: 0; font-size: 11.5px; font-weight: 600; color: var(--tl-fg-2); }
 .pc-tl-shell {
   position: relative;
-  height: 40px;
+  height: var(--tl-shell-h);
   padding: 4px;
   border-radius: 10px;
   background: var(--tl-card);
@@ -275,7 +275,7 @@ function clearHover() {
   transform: scaleY(1.08);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / .45), 0 2px 6px rgb(15 23 42 / .18);
 }
-.pc-tl-needle { position: absolute; top: 18px; height: 48px; width: 1.5px; background: var(--tl-fg); z-index: 5; pointer-events: none; }
+.pc-tl-needle { position: absolute; top: 18px; height: calc(var(--tl-shell-h) + 8px); width: 1.5px; background: var(--tl-fg); z-index: 5; pointer-events: none; }
 .pc-tl-needle-pill {
   position: absolute;
   top: -1px;
@@ -316,7 +316,7 @@ function clearHover() {
 
 .pc-tl-tip {
   position: absolute;
-  top: 68px;
+  top: calc(var(--tl-shell-h) + 28px);
   transform: translateX(-50%);
   background: var(--tl-tooltip-bg);
   color: #f8fafc;

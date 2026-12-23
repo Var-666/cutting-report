@@ -205,7 +205,7 @@ const processChart = computed(() => weldingProcessOption(
 .wd-legend i.is-sky { background: var(--wc-sky); }
 .wd-legend b { color: var(--wc-fg); font-weight: 650; }
 
-.wd-trend-body { padding: 8px 14px 10px; height: 244px; min-width: 0; }
+.wd-trend-body { padding: 8px 14px 10px; height: clamp(244px, 17cqi, 340px); min-width: 0; }
 .wd-trend-body :deep(.report-chart) { height: 100%; min-height: 224px; }
 .wd-chart-state {
   height: 100%;

@@ -84,14 +84,6 @@ function barWidth(value: number) {
 
       <div class="rs-tbl-scroll">
         <table class="lr-dt" aria-label="近 12 个月焊接生产统计表">
-          <colgroup>
-            <col style="width: 56px;" />
-            <col style="width: 140px;" />
-            <col style="width: 24%;" />
-            <col style="width: 18%;" />
-            <col style="width: 18%;" />
-            <col style="width: 18%;" />
-          </colgroup>
           <thead>
             <tr>
               <th class="idx">序号</th>
@@ -205,7 +197,7 @@ function barWidth(value: number) {
 .wd-m-leg-items i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
 .wd-m-leg-items i.is-teal { background: var(--wm-teal); }
 .wd-m-leg-items i.is-sky { background: var(--wm-sky); }
-.wd-m-chart { height: 224px; min-width: 0; }
+.wd-m-chart { height: clamp(224px, 16cqi, 320px); min-width: 0; }
 .wd-m-chart :deep(.report-chart) { height: 100%; min-height: 208px; }
 
 .wd-m-state {
@@ -232,6 +224,5 @@ function barWidth(value: number) {
   cursor: pointer;
 }
 
-.lr-bar-cell > span:last-child { font-weight: 600; }
 .wd-m-status:empty { display: none; }
 </style>

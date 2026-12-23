@@ -6,6 +6,7 @@
 @import "./report-surface.css" layer(business);
 @import "./interaction.css";
 @import "./typography.css";
+@import "./table-layout.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -250,6 +251,9 @@
 }
 
 [data-slot="command-input-wrapper"] { height: 52px; padding-inline: 16px; }
+.admin-shell {
+  --admin-sidebar-width: 14rem;
+}
 .admin-shell [data-sidebar="menu-button"] {
   height: 31px;
   gap: 9px;
@@ -266,6 +270,41 @@
   stroke-width: 1.75;
   color: var(--muted-foreground);
 }
+@media (min-width: 1800px) {
+  .admin-shell {
+    --admin-sidebar-width: 15.25rem;
+  }
+  .admin-shell .admin-topbar,
+  .admin-shell [data-sidebar="header"] {
+    height: 3.25rem;
+  }
+  .admin-shell [data-sidebar="menu-button"] {
+    height: 34px;
+    font-size: 13.5px;
+  }
+  .admin-shell [data-sidebar="menu-button"] > svg {
+    width: 16px;
+    height: 16px;
+  }
+  .admin-main {
+    padding: 24px 32px;
+    --panel-heading-height: 48px;
+  }
+  .admin-subtabs {
+    padding-inline: 32px;
+  }
+}
+@media (min-width: 2240px) {
+  .admin-shell {
+    --admin-sidebar-width: 16.25rem;
+  }
+  .admin-main {
+    padding: 28px 40px;
+  }
+  .admin-subtabs {
+    padding-inline: 40px;
+  }
+}
 .admin-shell [data-sidebar="menu-button"][data-active="true"] > svg {
   color: var(--sidebar-accent-foreground);
 }
@@ -274,6 +313,7 @@
   color: var(--foreground);
 }
 .admin-main {
+  container: admin-main / inline-size;
   --panel-heading-bg: var(--card);
   --panel-heading-height: 44px;
   scrollbar-gutter: stable;

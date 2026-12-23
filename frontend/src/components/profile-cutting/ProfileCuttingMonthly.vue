@@ -89,16 +89,6 @@ function barWidth(value: number | null) {
 
       <div class="rs-tbl-scroll">
         <table class="lr-dt" aria-label="近 12 个月型材切割生产统计表">
-          <colgroup>
-            <col style="width: 56px;" />
-            <col style="width: 132px;" />
-            <col style="width: 14%;" />
-            <col style="width: 18%;" />
-            <col style="width: 15%;" />
-            <col style="width: 14%;" />
-            <col style="width: 12%;" />
-            <col style="width: 12%;" />
-          </colgroup>
           <thead>
             <tr>
               <th class="idx">序号</th>
@@ -204,14 +194,13 @@ function barWidth(value: number | null) {
 .pc-m-legend i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
 .pc-m-legend i.is-teal { background: var(--pm-teal); }
 .pc-m-legend i.is-sky { background: var(--pm-sky); }
-.pc-m-chart { height: 220px; min-width: 0; }
+.pc-m-chart { height: clamp(220px, 16cqi, 320px); min-width: 0; }
 .pc-m-chart :deep(.report-chart) { height: 100%; min-height: 204px; }
 
 .pc-m-state { min-height: 160px; display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 13px; color: var(--pm-fg-3); padding: 24px; }
 .pc-m-state.is-error { color: var(--pm-err); }
 .pc-retry-btn { appearance: none; border: 1px solid var(--pm-border-strong); background: var(--pm-card); color: var(--pm-fg-2); font: inherit; font-size: 12px; height: 28px; padding: 0 10px; border-radius: 7px; cursor: pointer; }
 
-.lr-bar-cell > span:last-child { font-weight: 600; }
 .pc-m-note { margin: 0; padding: 8px 18px; font-size: 12px; color: var(--pm-fg-3); border-top: 1px solid var(--pm-border); }
 .pc-m-err { margin: 0; padding: 8px 18px; font-size: 12px; color: var(--pm-warn); border-top: 1px solid var(--pm-border); }
 .pc-m-status:empty { display: none; }

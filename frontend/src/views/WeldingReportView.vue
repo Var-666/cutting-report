@@ -493,26 +493,26 @@ useReportLifecycle(pageActive, restoreRouteState, () => { selectedWorkpiece.valu
   border: 1px solid var(--wp-border);
   border-radius: 14px;
   box-shadow: var(--wp-shadow);
-  padding: 20px 22px 18px;
+  padding: clamp(20px, 1.5cqi, 28px) clamp(22px, 1.7cqi, 32px) clamp(18px, 1.4cqi, 26px);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 18px;
+  gap: clamp(18px, 1.4cqi, 26px);
   min-width: 0;
 }
-.wd-output-body { display: flex; flex-direction: column; gap: 16px; }
+.wd-output-body { display: flex; flex-direction: column; gap: clamp(16px, 1.25cqi, 22px); }
 .wd-output-top { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-.wd-output-kicker { font-size: 12px; color: var(--wp-fg-3); font-weight: 500; margin-bottom: 5px; }
+.wd-output-kicker { font-size: clamp(12px, 0.82cqi, 14px); color: var(--wp-fg-3); font-weight: 500; margin-bottom: 6px; }
 .wd-output-main-val { display: flex; align-items: baseline; gap: 6px; line-height: 1; }
-.wd-output-main-val strong { font-size: 32px; font-weight: 700; letter-spacing: -0.03em; color: var(--wp-fg); }
-.wd-output-main-val span { font-size: 14px; color: var(--wp-fg-3); font-weight: 500; }
+.wd-output-main-val strong { font-size: clamp(32px, 2.4cqi, 44px); font-weight: 700; letter-spacing: -0.03em; color: var(--wp-fg); }
+.wd-output-main-val span { font-size: clamp(14px, 0.92cqi, 16px); color: var(--wp-fg-3); font-weight: 500; }
 .wd-output-rate { text-align: right; display: grid; gap: 2px; }
 .wd-output-rate small { font-size: 11.5px; color: var(--wp-fg-3); }
 .wd-output-rate b { font-size: 15px; font-weight: 650; color: var(--wp-teal-text); }
 .wd-output-rate b span { font-size: 12px; font-weight: 500; color: var(--wp-fg-3); }
 .wd-output-rate b.is-muted { color: var(--wp-fg-3); font-weight: 500; font-size: 13px; }
 
-.wd-stack-bar { height: 8px; border-radius: 99px; overflow: hidden; display: flex; gap: 2px; }
+.wd-stack-bar { height: clamp(8px, 0.68cqi, 12px); border-radius: 99px; overflow: hidden; display: flex; gap: 2px; }
 .wd-stack-bar > span { height: 100%; border-radius: 2px; }
 .wd-stack-legend { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-top: 9px; font-size: 11.5px; color: var(--wp-fg-3); }
 .wd-stack-legend span { display: inline-flex; align-items: center; gap: 5px; }
@@ -523,15 +523,15 @@ useReportLifecycle(pageActive, restoreRouteState, () => { selectedWorkpiece.valu
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   border-top: 1px solid var(--wp-border);
-  padding-top: 15px;
+  padding-top: clamp(15px, 1.2cqi, 22px);
 }
-.wd-hero-sub { padding: 0 16px; display: grid; gap: 3px; }
+.wd-hero-sub { padding: 0 clamp(16px, 1.2cqi, 22px); display: grid; gap: 4px; }
 .wd-hero-sub:first-child { padding-left: 0; }
 .wd-hero-sub + .wd-hero-sub { border-left: 1px solid var(--wp-border); }
-.wd-sub-lbl { font-size: 11.5px; color: var(--wp-fg-3); font-weight: 500; }
-.wd-sub-val { font-size: 20px; font-weight: 650; color: var(--wp-fg); letter-spacing: -0.02em; line-height: 1.2; }
-.wd-sub-val small { font-size: 12px; color: var(--wp-fg-3); font-weight: 450; margin-left: 3px; }
-.wd-sub-foot { font-size: 11.5px; color: var(--wp-fg-4); }
+.wd-sub-lbl { font-size: clamp(11.5px, 0.78cqi, 13px); color: var(--wp-fg-3); font-weight: 500; }
+.wd-sub-val { font-size: clamp(20px, 1.55cqi, 28px); font-weight: 650; color: var(--wp-fg); letter-spacing: -0.02em; line-height: 1.2; }
+.wd-sub-val small { font-size: clamp(12px, 0.82cqi, 13.5px); color: var(--wp-fg-3); font-weight: 450; margin-left: 3px; }
+.wd-sub-foot { font-size: clamp(11.5px, 0.78cqi, 13px); color: var(--wp-fg-4); }
 
 /* ③ 单卡双 Tab 数据控制台 */
 .wd-console {
@@ -545,6 +545,11 @@ useReportLifecycle(pageActive, restoreRouteState, () => { selectedWorkpiece.valu
 .wd-console-meta { font-size: 12px; color: var(--wp-fg-3); }
 .wd-limit-note { padding: 8px 18px; background: var(--wp-amber-soft); color: var(--wp-amber-text); font-size: 12px; }
 .wd-empty-panel { border: 0; margin: 0; }
+
+@container admin-main (min-width: 1520px) {
+  .wd-page { gap: 18px; }
+  .wd-hero-split { gap: 18px; }
+}
 
 @media (max-width: 1120px) {
   .wd-hero-split { grid-template-columns: 1fr; }

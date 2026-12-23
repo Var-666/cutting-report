@@ -585,19 +585,8 @@ onBeforeUnmount(() => { stopResizeListening(); disposeCharts() })
           {{ taskFilter === 'all' ? '所选区间暂无任务' : '当前状态筛选下暂无任务' }}
         </div>
         <template v-else>
-          <div class="eq-tbl-wrap">
+          <div class="table-viewport eq-tbl-wrap">
             <table class="lr-dt" aria-label="任务能耗明细表">
-              <colgroup>
-                <col style="width: 6%" />
-                <col style="width: 11%" />
-                <col style="width: 15%" />
-                <col style="width: 8%" />
-                <col style="width: 12%" />
-                <col style="width: 10%" />
-                <col style="width: 14%" />
-                <col style="width: 14%" />
-                <col style="width: 10%" />
-              </colgroup>
               <thead>
                 <tr>
                   <th class="idx">序号</th>
@@ -622,9 +611,9 @@ onBeforeUnmount(() => { stopResizeListening(); disposeCharts() })
               <tbody>
                 <tr v-for="(row, idx) in pagedTasks" :key="row.task_id">
                   <td class="idx">{{ taskPageStart + idx + 1 }}</td>
-                  <td class="code" :title="row.project_code || undefined">{{ row.project_code?.trim() || '--' }}</td>
-                  <td :title="row.ship_no || undefined">{{ row.ship_no?.trim() || '--' }}</td>
-                  <td class="code" :title="row.segment_name || undefined">{{ row.segment_name?.trim() || '--' }}</td>
+                  <td :title="row.project_code || undefined"><span class="table-text">{{ row.project_code?.trim() || '--' }}</span></td>
+                  <td :title="row.ship_no || undefined"><span class="table-text">{{ row.ship_no?.trim() || '--' }}</span></td>
+                  <td :title="row.segment_name || undefined"><span class="table-text">{{ row.segment_name?.trim() || '--' }}</span></td>
                   <td :title="formatChineseDateTime(row.production_time)">{{ compactStartTime(row.production_time) }}</td>
                   <td class="num">{{ duration(row.work_time) }}</td>
                   <td class="num">
@@ -707,16 +696,8 @@ onBeforeUnmount(() => { stopResizeListening(); disposeCharts() })
           <div class="eq-month-chart-wrap">
             <div ref="monthlyChartEl" class="eq-month-chart" role="img" aria-label="近12个月月度能耗汇总图" />
           </div>
-          <div class="eq-tbl-wrap">
+          <div class="table-viewport eq-tbl-wrap">
             <table class="lr-dt" aria-label="近12个月月度能耗汇总表">
-              <colgroup>
-                <col style="width: 7%" />
-                <col style="width: 17%" />
-                <col style="width: 14%" />
-                <col style="width: 18%" />
-                <col style="width: 22%" />
-                <col style="width: 22%" />
-              </colgroup>
               <thead>
                 <tr>
                   <th class="idx">序号</th>
@@ -876,23 +857,23 @@ onBeforeUnmount(() => { stopResizeListening(); disposeCharts() })
   border-radius: 14px; overflow: hidden; box-shadow: var(--eq-shadow);
 }
 .eq-strip-cell {
-  position: relative; padding: 15px 18px 14px;
-  display: flex; flex-direction: column; gap: 8px;
+  position: relative; padding: clamp(16px, 1.35cqi, 24px) clamp(18px, 1.45cqi, 26px) clamp(15px, 1.25cqi, 22px);
+  display: flex; flex-direction: column; justify-content: space-between; gap: clamp(10px, 1cqi, 18px);
   border-right: 1px solid var(--eq-border); min-width: 0;
 }
 .eq-strip-cell:last-child { border-right: 0; }
-.eq-strip-cell::before { content: ''; position: absolute; top: 0; left: 18px; right: 18px; height: 2px; border-radius: 0 0 2px 2px; }
+.eq-strip-cell::before { content: ''; position: absolute; top: 0; left: clamp(18px, 1.45cqi, 26px); right: clamp(18px, 1.45cqi, 26px); height: 2px; border-radius: 0 0 2px 2px; }
 .eq-strip-cell.c-teal::before { background: var(--eq-teal); }
 .eq-strip-cell.c-amber::before { background: var(--eq-amber); }
 .eq-strip-cell.c-sky::before { background: var(--eq-sky); }
 .eq-strip-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.eq-strip-lbl { font-size: 12px; font-weight: 500; color: var(--eq-fg-3); }
-.eq-strip-meta { font-size: 12px; color: var(--eq-fg-3); white-space: nowrap; }
-.eq-strip-val { display: flex; align-items: baseline; gap: 4px; min-width: 0; }
-.eq-strip-val strong { font-size: 24px; line-height: 1.1; font-weight: 650; letter-spacing: -0.025em; color: var(--eq-fg); white-space: nowrap; }
-.eq-strip-val small { font-size: 12px; font-weight: 500; color: var(--eq-fg-3); }
-.eq-strip-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--eq-fg-3); }
-.eq-mini-bars { display: flex; align-items: flex-end; gap: 2px; height: 18px; width: 60px; flex-shrink: 0; }
+.eq-strip-lbl { font-size: clamp(12px, 0.8cqi, 13.5px); font-weight: 500; color: var(--eq-fg-3); }
+.eq-strip-meta { font-size: clamp(12px, 0.78cqi, 13px); color: var(--eq-fg-3); white-space: nowrap; }
+.eq-strip-val { display: flex; align-items: baseline; gap: 5px; min-width: 0; }
+.eq-strip-val strong { font-size: clamp(24px, 1.95cqi, 36px); line-height: 1.08; font-weight: 650; letter-spacing: -0.025em; color: var(--eq-fg); white-space: nowrap; }
+.eq-strip-val small { font-size: clamp(12px, 0.85cqi, 14px); font-weight: 500; color: var(--eq-fg-3); }
+.eq-strip-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: clamp(12px, 0.78cqi, 13px); color: var(--eq-fg-3); }
+.eq-mini-bars { display: flex; align-items: flex-end; gap: clamp(2px, 0.2cqi, 3.5px); height: clamp(18px, 1.75cqi, 30px); width: clamp(60px, 5.4cqi, 96px); flex-shrink: 0; }
 .eq-mini-bars i { flex: 1; display: block; border-radius: 1.5px; background: var(--eq-teal); opacity: .72; min-height: 2px; }
 .eq-mini-bars.amber i { background: var(--eq-amber); }
 .eq-mini-bars.sky i { background: var(--eq-sky); }
@@ -918,9 +899,9 @@ onBeforeUnmount(() => { stopResizeListening(); disposeCharts() })
 .lg-line { width: 14px; height: 2.5px; border-radius: 2px; background: var(--eq-amber); display: inline-block; position: relative; }
 .lg-line::after { content: ''; position: absolute; left: 50%; top: 50%; width: 5px; height: 5px; transform: translate(-50%, -50%); border-radius: 99px; background: var(--eq-card); border: 1.5px solid var(--eq-amber); }
 
-.eq-chart { width: 100%; height: 288px; }
+.eq-chart { width: 100%; height: clamp(288px, 21cqi, 390px); }
 .eq-month-chart-wrap { padding: 10px 12px 4px; border-bottom: 1px solid var(--eq-border); }
-.eq-month-chart { width: 100%; height: 224px; }
+.eq-month-chart { width: 100%; height: clamp(224px, 17cqi, 330px); }
 .eq-chart-state, .eq-table-state {
   min-height: 180px; display: flex; align-items: center; justify-content: center; gap: 10px;
   font-size: 13px; color: var(--eq-fg-3); padding: 24px;
@@ -928,9 +909,9 @@ onBeforeUnmount(() => { stopResizeListening(); disposeCharts() })
 .eq-chart-state.is-error { color: var(--eq-err-text); }
 
 /* 右栏覆盖环诊断 */
-.eq-diag-body { padding: 18px 20px; flex: 1; display: flex; flex-direction: column; justify-content: space-between; gap: 16px; }
-.eq-donut-wrap { display: flex; align-items: center; justify-content: center; gap: 22px; padding: 8px 0; }
-.eq-donut-svg { width: 132px; height: 132px; flex-shrink: 0; }
+.eq-diag-body { padding: clamp(18px, 1.4cqi, 26px) clamp(20px, 1.6cqi, 28px); flex: 1; display: flex; flex-direction: column; justify-content: space-between; gap: clamp(16px, 1.3cqi, 24px); }
+.eq-donut-wrap { display: flex; align-items: center; justify-content: center; gap: clamp(22px, 1.8cqi, 32px); padding: 8px 0; }
+.eq-donut-svg { width: clamp(132px, 9.5cqi, 168px); height: clamp(132px, 9.5cqi, 168px); flex-shrink: 0; }
 .eq-donut-track { stroke: var(--eq-slot); }
 .eq-donut-val { fill: var(--eq-fg); font-size: 20px; font-weight: 650; }
 .eq-donut-sub { fill: var(--eq-fg-3); font-size: 12px; }
@@ -947,13 +928,13 @@ onBeforeUnmount(() => { stopResizeListening(); disposeCharts() })
   overflow: hidden; background: var(--eq-tfoot);
 }
 .eq-stat-cell {
-  padding: 11px 14px; border-right: 1px solid var(--eq-border); border-bottom: 1px solid var(--eq-border);
-  display: flex; flex-direction: column; gap: 2px;
+  padding: clamp(11px, 0.95cqi, 16px) clamp(14px, 1.15cqi, 20px); border-right: 1px solid var(--eq-border); border-bottom: 1px solid var(--eq-border);
+  display: flex; flex-direction: column; gap: 3px;
 }
 .eq-stat-cell:nth-child(2n) { border-right: 0; }
 .eq-stat-cell:nth-child(n+3) { border-bottom: 0; }
-.eq-stat-cell span { font-size: 12px; color: var(--eq-fg-3); }
-.eq-stat-cell strong { font-size: 15px; font-weight: 650; color: var(--eq-fg); white-space: nowrap; }
+.eq-stat-cell span { font-size: clamp(12px, 0.8cqi, 13px); color: var(--eq-fg-3); }
+.eq-stat-cell strong { font-size: clamp(15px, 1.1cqi, 18px); font-weight: 650; color: var(--eq-fg); white-space: nowrap; }
 .eq-stat-cell small { font-size: 12px; font-weight: 400; color: var(--eq-fg-3); margin-left: 2px; }
 
 .eq-filter-pills { display: inline-flex; align-items: center; gap: 4px; }
@@ -986,6 +967,12 @@ onBeforeUnmount(() => { stopResizeListening(); disposeCharts() })
 .eq-pill.ok { background: var(--eq-teal-soft); color: var(--eq-teal-text); }
 .eq-pill.warn { background: var(--eq-amber-soft); color: var(--eq-amber-text); font-weight: 600; }
 .eq-pill.off { background: var(--eq-slot); color: var(--eq-fg-3); }
+
+@container admin-main (min-width: 1520px) {
+  .eq-page { gap: 18px; }
+  .eq-workspace { grid-template-columns: minmax(0, 2.05fr) minmax(360px, 1fr); gap: 18px; }
+  .eq-panel-head { padding: 14px 22px; }
+}
 
 @media (max-width: 1120px) {
   .eq-kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }

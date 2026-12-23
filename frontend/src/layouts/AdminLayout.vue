@@ -68,7 +68,7 @@ const accountRole = computed(() => session.user?.access?.name ?? (session.user?.
 <template>
   <SidebarProvider
     class="admin-shell h-dvh overflow-hidden bg-background"
-    :style="{ '--sidebar-width': '14rem', '--sidebar-width-icon': '3.625rem' }"
+    :style="{ '--sidebar-width': 'var(--admin-sidebar-width, 14rem)', '--sidebar-width-icon': '3.625rem' }"
     :open="navigationOpen"
     @update:open="navigationPreference = $event"
   >
@@ -154,7 +154,7 @@ const accountRole = computed(() => session.user?.access?.name ?? (session.user?.
     </Sidebar>
 
     <SidebarInset class="m-0 min-w-0 overflow-hidden bg-background">
-      <header class="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-background px-3 text-muted-foreground">
+      <header class="admin-topbar flex h-12 shrink-0 items-center gap-2 border-b border-border bg-background px-3 text-muted-foreground">
         <SidebarTrigger aria-label="展开或收起主导航" class="text-muted-foreground hover:text-foreground" />
         <AdminBreadcrumb :lines="routes.navigationLines" />
         <div class="ml-auto flex items-center gap-1">
@@ -171,23 +171,25 @@ const accountRole = computed(() => session.user?.access?.name ?? (session.user?.
       <nav
         v-else-if="isPdm"
         aria-label="CSS资料统计导航"
-        class="flex shrink-0 items-center justify-between gap-4 border-b border-border bg-background px-4 lg:px-5 xl:px-6"
+        class="shrink-0 border-b border-border bg-background px-4 lg:px-5 xl:px-6"
       >
-        <div class="flex min-w-0 items-center gap-5 overflow-x-auto">
-          <RouterLink
-            v-for="tab in pdmTabs"
-            :key="tab.key"
-            :to="tab.to"
-            class="relative shrink-0 whitespace-nowrap py-2.5 text-[13px] transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-            :class="pdmTab === tab.key
-              ? 'font-semibold text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-[1.75px] after:rounded-full after:bg-foreground'
-              : 'font-normal text-muted-foreground hover:text-foreground'"
-            :aria-current="pdmTab === tab.key ? 'page' : undefined"
-          >
-            {{ tab.label }}
-          </RouterLink>
+        <div class="mx-auto flex w-full max-w-[1920px] items-center justify-between gap-4">
+          <div class="flex min-w-0 items-center gap-5 overflow-x-auto">
+            <RouterLink
+              v-for="tab in pdmTabs"
+              :key="tab.key"
+              :to="tab.to"
+              class="relative shrink-0 whitespace-nowrap py-2.5 text-[13px] transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              :class="pdmTab === tab.key
+                ? 'font-semibold text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-[1.75px] after:rounded-full after:bg-foreground'
+                : 'font-normal text-muted-foreground hover:text-foreground'"
+              :aria-current="pdmTab === tab.key ? 'page' : undefined"
+            >
+              {{ tab.label }}
+            </RouterLink>
+          </div>
+          <span class="hidden shrink-0 text-[11.5px] text-muted-foreground sm:inline">CSS 资料统计</span>
         </div>
-        <span class="hidden shrink-0 text-[11.5px] text-muted-foreground sm:inline">CSS 资料统计</span>
       </nav>
       <div id="admin-main" tabindex="-1" class="admin-main min-h-0 flex-1 overflow-auto p-4 lg:p-5 xl:px-6 outline-none">
         <AdminPageView :ready="pageReady" :device-id="deviceSelection.id" :device-page="devicePage" />

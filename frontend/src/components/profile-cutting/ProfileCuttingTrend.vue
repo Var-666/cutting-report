@@ -98,7 +98,7 @@ const option = computed(() => props.kind === 'production'
   background: var(--pc-card);
   border: 1.5px solid var(--pc-amber);
 }
-.pc-chart-body { padding: 10px 14px 8px; height: 256px; min-width: 0; }
+.pc-chart-body { padding: 10px 14px 8px; height: clamp(256px, 16.5cqi, 340px); min-width: 0; }
 .pc-chart-body :deep(.report-chart) { height: 100%; min-height: 232px; }
 .pc-chart-state { height: 100%; display: flex; align-items: center; justify-content: center; font-size: 13px; color: var(--pc-fg-3); }
 </style>

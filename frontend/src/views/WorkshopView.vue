@@ -47,9 +47,9 @@ const emit = defineEmits<{ export: [payload: ReportCreateRequest, format: Export
 const route = useRoute()
 
 const {
-  isWorker, filters, appliedRouteState, result, latestDate, loading, error, pageActive, chartType, dateQueryDirty,
+  isWorker, filters, appliedRouteState, result, latestDate, loading, error, pageActive, dateQueryDirty,
   restoringRouteState, load, refreshAnalysisReport, applyTaskFilters, clearTaskLocation, retryReport,
-  changePage, changeChartType, resetWorkerReport, mountReport, resumeReport, pauseReport,
+  changePage, resetWorkerReport, mountReport, resumeReport, pauseReport,
 } = useWorkshopReportData({
   mode: () => props.mode,
   beforeApply: () => clearSelectedTasks(),
@@ -57,13 +57,6 @@ const {
   workerBusy: () => batchConfirmation.visible || batchConfirmation.saving || correction.visible,
   onWorkerRefreshed: () => emit('refreshed'),
 })
-
-const chartOptions = [
-  { value: 'bar_line', label: '柱线' },
-  { value: 'bar', label: '柱状' },
-  { value: 'line', label: '折线' },
-  { value: 'area', label: '面积' },
-] as const
 
 const workshopScope = computed<WorkshopAnalysisScope>(() => ({
   project_code: appliedRouteState.projectName || undefined,
@@ -208,7 +201,7 @@ function exportReport(format: ExportFormat) {
     project_code: appliedRouteState.projectName || null,
     ship_no: null,
     parameters: {
-      chart_type: chartType.value,
+      chart_type: 'bar',
       ...(workshopScope.value.task_id ? { task_id: workshopScope.value.task_id } : {}),
       ...(workshopScope.value.confirmation_status ? { confirmation_status: workshopScope.value.confirmation_status } : {}),
     },
@@ -290,18 +283,6 @@ const workerTaskTableColumns = [
           @apply="applyPeriod"
           @validation-error="error = $event"
         />
-        <div class="ws-seg" role="group" aria-label="导出图表类型">
-          <button
-            v-for="opt in chartOptions"
-            :key="opt.value"
-            type="button"
-            data-slot="ws-chart-type"
-            :class="{ active: chartType === opt.value }"
-            @click="changeChartType(opt.value)"
-          >
-            {{ opt.label }}
-          </button>
-        </div>
         <button
           type="button"
           data-slot="ws-submit"
@@ -362,7 +343,7 @@ const workerTaskTableColumns = [
               <option v-for="name in result.project_names" :key="name" :value="name">{{ name }}</option>
             </AppSelect>
           </div>
-          <div class="ws-seg is-sm" role="group" aria-label="确认状态筛选">
+          <div class="ws-seg" role="group" aria-label="确认状态筛选">
             <button type="button" data-slot="ws-status" :class="{ active: filters.confirmationStatus === 'all' }" :disabled="!result.report || loading" @click="selectStatus('all')">全部</button>
             <button type="button" data-slot="ws-status" :class="{ active: filters.confirmationStatus === 'unconfirmed' }" :disabled="!result.report || loading" @click="selectStatus('unconfirmed')">未确认</button>
             <button type="button" data-slot="ws-status" :class="{ active: filters.confirmationStatus === 'confirmed' }" :disabled="!result.report || loading" @click="selectStatus('confirmed')">已确认</button>
@@ -385,27 +366,27 @@ const workerTaskTableColumns = [
                 <th class="idx">序号</th>
                 <th>工程号</th>
                 <th>船名</th>
-                <th>分段</th>
+                <th class="center">分段</th>
                 <th>程序号</th>
                 <th class="num">切割长度（米）</th>
                 <th class="num">坡口长度（米）</th>
                 <th class="num">切割时长</th>
-                <th>生产时间</th>
-                <th>确认状态</th>
+                <th class="center">生产时间</th>
+                <th class="center ws-status-heading">确认状态</th>
               </tr>
             </thead>
             <tbody>
               <tr v-for="(row, rowIndex) in result.items" :key="row.task_id">
                 <td class="idx">{{ pageStart + rowIndex + 1 }}</td>
-                <td>{{ row.project_code?.trim() || '--' }}</td>
-                <td :title="row.ship_no?.trim() || undefined">{{ row.ship_no?.trim() || '--' }}</td>
-                <td>{{ row.segment_name?.trim() || '--' }}</td>
-                <td :title="display(row.program_no)">{{ display(row.program_no) }}</td>
+                <td><span class="table-text" :title="row.project_code?.trim()">{{ row.project_code?.trim() || '--' }}</span></td>
+                <td><span class="table-text" :title="row.ship_no?.trim()">{{ row.ship_no?.trim() || '--' }}</span></td>
+                <td class="center"><span class="table-text" :title="row.segment_name?.trim()">{{ row.segment_name?.trim() || '--' }}</span></td>
+                <td><span class="table-text" :title="display(row.program_no)">{{ display(row.program_no) }}</span></td>
                 <td class="num">{{ number(row.cut_length) }}</td>
                 <td class="num">{{ number(row.groove_length) }}</td>
                 <td class="num">{{ duration(row.work_time) }}</td>
-                <td :title="time(row.production_time)">{{ compactConfirmTime(row.production_time) }}</td>
-                <td>
+                <td class="center" :title="time(row.production_time)">{{ compactConfirmTime(row.production_time) }}</td>
+                <td class="center">
                   <div v-if="row.confirmed_by" class="ws-status-cell">
                     <span class="ws-pill-done"><i aria-hidden="true" />{{ row.confirmed_by }}</span>
                     <span class="ws-cf-time" :title="time(row.confirmed_at)">{{ compactConfirmTime(row.confirmed_at) }}</span>
@@ -472,8 +453,8 @@ const workerTaskTableColumns = [
           <tbody>
             <tr v-for="(worker, rowIndex) in result.worker_summaries" :key="worker.worker_id">
               <td class="idx">{{ rowIndex + 1 }}</td>
-              <td>{{ worker.company_no || '--' }}</td>
-              <td>{{ worker.worker_name }}</td>
+              <td><span class="table-text" :title="worker.company_no || undefined">{{ worker.company_no || '--' }}</span></td>
+              <td><span class="table-text" :title="worker.worker_name">{{ worker.worker_name }}</span></td>
               <td class="num">{{ worker.confirmed_task_count }} 项</td>
               <td class="num">{{ number(worker.total_cut_length) }}</td>
               <td class="num">{{ duration(worker.total_work_time_seconds) }}</td>
@@ -638,14 +619,12 @@ const workerTaskTableColumns = [
 .ws-range-pill i { width: 6px; height: 6px; border-radius: 99px; background: var(--ws-teal); }
 .ws-query-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
-.ws-seg { display: inline-flex; align-items: center; padding: 2px; border-radius: 8px; background: var(--ws-slot); gap: 1px; height: 32px; }
-.ws-seg.is-sm { height: 28px; border-radius: 7px; }
+.ws-seg { display: inline-flex; align-items: center; padding: 2px; border-radius: 7px; background: var(--ws-slot); gap: 1px; height: 28px; }
 .ws-seg button {
   appearance: none; border: 0; background: transparent; color: var(--ws-fg-2);
-  font: inherit; font-size: 12px; font-weight: 500; height: 28px; padding: 0 10px; border-radius: 6px;
+  font: inherit; font-size: 12px; font-weight: 500; height: 24px; padding: 0 10px; border-radius: 5.5px;
   cursor: pointer; white-space: nowrap;
 }
-.ws-seg.is-sm button { height: 24px; border-radius: 5.5px; }
 .ws-seg button:hover:not(:disabled) { color: var(--ws-fg); }
 .ws-seg button.active { background: var(--ws-card); color: var(--ws-fg); font-weight: 600; box-shadow: var(--ws-shadow-sm); }
 .ws-seg button:disabled { opacity: .5; cursor: not-allowed; }
@@ -678,9 +657,7 @@ const workerTaskTableColumns = [
 .ws-state.is-error { color: var(--ws-err-text); }
 
 /* 表格与分页复用 report-surface.css .lr-dt / .lr-pager */
-.lr-dt { table-layout: auto; }
-.lr-dt th.idx { width: 52px; }
-.lr-dt td.idx { font-size: inherit; }
+.ws-status-heading { width: 8%; }
 
 .ws-status-cell { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
 .ws-pill-done, .ws-pill-pend {
@@ -704,6 +681,12 @@ const workerTaskTableColumns = [
 .ws-share-bar { width: 48px; height: 4.5px; border-radius: 99px; background: var(--ws-slot); overflow: hidden; flex-shrink: 0; }
 .ws-share-bar i { display: block; height: 100%; border-radius: 99px; background: var(--ws-teal); }
 .ws-share-cell > span:last-child { min-width: 44px; text-align: right; }
+
+@container admin-main (min-width: 1520px) {
+  .ws-page { gap: 18px; }
+  .ws-card-head { padding: 15px 22px; }
+  .ws-share-bar { width: 64px; height: 5px; }
+}
 
 /* 工人端原有样式 */
 .workshop-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-height: var(--control-height); }

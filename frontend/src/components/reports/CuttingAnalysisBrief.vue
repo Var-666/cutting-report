@@ -257,7 +257,7 @@ function buildChart(
 ): TraceSpec['chart'] {
   if (data.length < 2) return null
   const W = svgWidth.value
-  const H = 92
+  const H = Math.round(Math.min(136, Math.max(92, W * 0.135)))
   const pL = opts.showAllTicks ? 28 : 10
   const pR = opts.showAllTicks ? 28 : 10
   const pT = 22
@@ -811,6 +811,7 @@ const footDate = computed(() => props.generatedAt?.slice(0, 10) || scope.value?.
           <svg
             ref="svgEl"
             class="cb-trace-svg"
+            :style="{ height: `${traceSpec.chart.H}px` }"
             :viewBox="`0 0 ${traceSpec.chart.W} ${traceSpec.chart.H}`"
             :aria-label="traceSpec.ariaLabel"
             @mouseleave="hoveredIndex = null"
@@ -975,7 +976,7 @@ const footDate = computed(() => props.generatedAt?.slice(0, 10) || scope.value?.
 .cb-eyebrow-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .cb-eyebrow { font-size: 12px; font-weight: 600; color: var(--cb-teal-text); }
 .cb-evidence-meta { font-size: 12px; color: var(--cb-fg-3); }
-.cb-lead h3 { margin: 0; font-size: 18px; font-weight: 650; line-height: 1.5; letter-spacing: -0.015em; color: var(--cb-fg); }
+.cb-lead h3 { margin: 0; font-size: clamp(18px, 1.2cqi, 22px); font-weight: 650; line-height: 1.5; letter-spacing: -0.015em; color: var(--cb-fg); }
 .cb-summary { margin: 2px 0 0; font-size: 13px; line-height: 1.65; color: var(--cb-fg-2); }
 
 .cb-trace-box {
@@ -1009,7 +1010,7 @@ const footDate = computed(() => props.generatedAt?.slice(0, 10) || scope.value?.
 .cb-tm { padding: 10px 16px 2px 0; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .cb-tm + .cb-tm { padding-left: 16px; border-left: 1px solid var(--cb-border); }
 .cb-tm-lbl { font-size: 12px; color: var(--cb-fg-3); font-weight: 500; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.cb-tm-val { display: flex; align-items: baseline; gap: 5px; font-size: 20px; font-weight: 660; letter-spacing: -0.02em; color: var(--cb-fg); line-height: 1.15; white-space: nowrap; }
+.cb-tm-val { display: flex; align-items: baseline; gap: 5px; font-size: clamp(20px, 1.45cqi, 26px); font-weight: 660; letter-spacing: -0.02em; color: var(--cb-fg); line-height: 1.15; white-space: nowrap; }
 .cb-tm-val small { font-size: 12.5px; font-weight: 500; color: var(--cb-fg-3); }
 .cb-tm-sub { font-size: 12px; color: var(--cb-fg-3); }
 .cb-tm-bar { height: 4px; border-radius: 99px; background: var(--cb-slot); overflow: hidden; margin-top: 3px; max-width: 140px; }
@@ -1083,6 +1084,15 @@ const footDate = computed(() => props.generatedAt?.slice(0, 10) || scope.value?.
   color: var(--cb-fg-3);
 }
 
+@container analysis-panel (min-width: 1520px) {
+  .cb-grid { grid-template-columns: minmax(0, 1.45fr) minmax(360px, 0.92fr); }
+  .cb-main-col { padding: 24px 28px 22px; gap: 20px; }
+  .cb-trace-box { padding: 14px 18px 12px; gap: 8px; }
+  .cb-rail { padding: 24px 26px 18px; }
+  .cb-memo-body p { font-size: 13.5px; }
+  .cb-step-body strong { font-size: 14px; }
+  .cb-step-body p { font-size: 13px; }
+}
 @container analysis-panel (max-width: 900px) {
   .cb-grid { grid-template-columns: 1fr; }
   .cb-rail { border-left: 0; border-top: 1px solid var(--cb-border); }

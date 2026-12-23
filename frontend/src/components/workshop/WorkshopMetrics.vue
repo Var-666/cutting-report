@@ -153,19 +153,19 @@ const isFullDone = computed(() => doneWidth.value >= 99.9 || !props.result.repor
   border: 1px solid var(--wm-border);
   border-radius: 14px;
   box-shadow: var(--wm-shadow-sm);
-  padding: 18px 20px;
+  padding: clamp(18px, 1.45cqi, 26px) clamp(20px, 1.6cqi, 30px);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 14px;
+  gap: clamp(14px, 1.25cqi, 22px);
   min-width: 0;
 }
 .wm-hero-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-.wm-hero-left { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
-.wm-hero-lbl { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--wm-fg-2); font-weight: 550; }
+.wm-hero-left { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.wm-hero-lbl { display: flex; align-items: center; gap: 7px; font-size: clamp(13px, 0.84cqi, 14.5px); color: var(--wm-fg-2); font-weight: 550; }
 .wm-hero-val { display: flex; align-items: baseline; gap: 3px; }
-.wm-hero-val strong { font-size: 32px; font-weight: 700; letter-spacing: -0.025em; line-height: 1; color: var(--wm-fg); }
-.wm-hero-val small { font-size: 14px; font-weight: 550; color: var(--wm-fg-3); }
+.wm-hero-val strong { font-size: clamp(32px, 2.4cqi, 44px); font-weight: 700; letter-spacing: -0.025em; line-height: 1; color: var(--wm-fg); }
+.wm-hero-val small { font-size: clamp(14px, 0.92cqi, 16px); font-weight: 550; color: var(--wm-fg-3); }
 .wm-hero-frac { margin: 0; font-size: 12.5px; color: var(--wm-fg-2); }
 .wm-hero-frac em { font-style: normal; color: var(--wm-fg); font-weight: 650; }
 
@@ -193,15 +193,15 @@ const isFullDone = computed(() => doneWidth.value >= 99.9 || !props.result.repor
   overflow: hidden;
   min-width: 0;
 }
-.wm-cell { padding: 14px 18px; display: flex; flex-direction: column; justify-content: space-between; gap: 8px; min-width: 0; }
+.wm-cell { padding: clamp(14px, 1.25cqi, 22px) clamp(18px, 1.45cqi, 26px); display: flex; flex-direction: column; justify-content: space-between; gap: clamp(8px, 0.85cqi, 16px); min-width: 0; }
 .wm-cell:nth-child(2), .wm-cell:nth-child(4) { border-left: 1px solid var(--wm-border); }
 .wm-cell:nth-child(3), .wm-cell:nth-child(4) { border-top: 1px solid var(--wm-border); }
-.wm-cell-head { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--wm-fg-2); font-weight: 550; }
+.wm-cell-head { display: flex; align-items: center; gap: 7px; font-size: clamp(12.5px, 0.82cqi, 14px); color: var(--wm-fg-2); font-weight: 550; }
 .wm-cell-val { display: flex; align-items: baseline; gap: 4px; }
-.wm-cell-val strong { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; line-height: 1; color: var(--wm-fg); }
+.wm-cell-val strong { font-size: clamp(22px, 1.85cqi, 34px); font-weight: 700; letter-spacing: -0.02em; line-height: 1; color: var(--wm-fg); }
 .wm-cell-val.is-teal strong { color: var(--wm-teal-text); }
 .wm-cell-val.is-amber strong { color: var(--wm-amber-text); }
-.wm-cell-val small { font-size: 12.5px; color: var(--wm-fg-3); font-weight: 500; }
+.wm-cell-val small { font-size: clamp(12.5px, 0.82cqi, 14px); color: var(--wm-fg-3); font-weight: 500; }
 
 .wm-sw { width: 7px; height: 7px; border-radius: 2px; flex-shrink: 0; }
 .wm-sw.teal { background: var(--wm-teal); }
@@ -209,11 +209,11 @@ const isFullDone = computed(() => doneWidth.value >= 99.9 || !props.result.repor
 .wm-sw.sky { background: var(--wm-sky); }
 .wm-sw.slate { background: var(--wm-fg-3); border-radius: 99px; }
 
-.wm-spark { width: 72px; height: 20px; margin-left: auto; flex-shrink: 0; color: var(--wm-fg-3); }
+.wm-spark { width: clamp(72px, 5.8cqi, 110px); height: clamp(20px, 1.8cqi, 32px); margin-left: auto; flex-shrink: 0; color: var(--wm-fg-3); }
 .wm-spark.is-teal { color: var(--wm-teal); }
 .wm-spark.is-amber { color: var(--wm-amber); }
 .wm-spark.is-sky { color: var(--wm-sky); }
-.wm-spark.is-lg { width: 84px; height: 24px; margin-left: 0; }
+.wm-spark.is-lg { width: clamp(84px, 6.5cqi, 124px); height: clamp(24px, 2cqi, 36px); margin-left: 0; }
 
 @media (max-width: 1020px) {
   .wm-bento { grid-template-columns: 1fr; grid-template-areas: 'hero' 'quad'; }

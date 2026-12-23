@@ -364,16 +364,6 @@ function handleRowKeydown(event: KeyboardEvent, row: ProfileTask) {
             <template v-else>
               <div class="rs-tbl-scroll">
                 <table class="lr-dt" aria-label="套料生产明细表">
-                  <colgroup>
-                    <col style="width: 52px;" />
-                    <col style="width: 156px;" />
-                    <col style="width: 86px;" />
-                    <col />
-                    <col style="width: 156px;" />
-                    <col style="width: 156px;" />
-                    <col style="width: 154px;" />
-                    <col style="width: 74px;" />
-                  </colgroup>
                   <thead>
                     <tr>
                       <th class="idx">序号</th>
@@ -398,12 +388,14 @@ function handleRowKeydown(event: KeyboardEvent, row: ProfileTask) {
                     >
                       <td class="idx">{{ taskPageStart + idx + 1 }}</td>
                       <td :title="`${row.ship_no ?? ''} ${row.ship_name ?? ''}`.trim()">
-                        <span v-if="row.ship_no" class="pc-code">{{ row.ship_no }}</span>
-                        <span v-if="row.ship_name" class="pc-ship-name">{{ row.ship_name }}</span>
-                        <span v-if="!row.ship_no && !row.ship_name" class="pc-muted">—</span>
+                        <span class="table-text">
+                          <span v-if="row.ship_no" class="pc-code">{{ row.ship_no }}</span>
+                          <span v-if="row.ship_name" class="pc-ship-name">{{ row.ship_name }}</span>
+                          <span v-if="!row.ship_no && !row.ship_name" class="pc-muted">—</span>
+                        </span>
                       </td>
-                      <td class="code" :title="row.section_no || undefined">{{ row.section_no ?? '—' }}</td>
-                      <td class="primary" :title="row.task_names.join('、') || undefined">{{ row.task_names.join('、') || '—' }}</td>
+                      <td :title="row.section_no || undefined"><span class="table-text">{{ row.section_no ?? '—' }}</span></td>
+                      <td class="primary" :title="row.task_names.join('、') || undefined"><span class="table-text">{{ row.task_names.join('、') || '—' }}</span></td>
                       <td class="pc-muted" :title="formatChineseDateTime(row.started_at, '—')">{{ compactTime(row.started_at) }}</td>
                       <td class="pc-muted" :title="formatChineseDateTime(row.completed_at, '—')">{{ compactTime(row.completed_at) }}</td>
                       <td class="num">
@@ -596,24 +588,24 @@ function handleRowKeydown(event: KeyboardEvent, row: ProfileTask) {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   border-bottom: 1px solid var(--pp-border);
 }
-.pc-kpi-cell { position: relative; padding: 16px 20px 14px; display: grid; gap: 5px; min-width: 0; }
+.pc-kpi-cell { position: relative; padding: clamp(16px, 1.45cqi, 26px) clamp(20px, 1.6cqi, 30px) clamp(15px, 1.35cqi, 24px); display: grid; align-content: space-between; gap: clamp(8px, 0.9cqi, 16px); min-width: 0; }
 .pc-kpi-cell + .pc-kpi-cell { border-left: 1px solid var(--pp-border); }
 .pc-kpi-cell.is-primary::before {
   content: '';
   position: absolute;
   top: 0;
-  left: 20px;
-  right: 20px;
+  left: clamp(20px, 1.6cqi, 30px);
+  right: clamp(20px, 1.6cqi, 30px);
   height: 2px;
   background: var(--pp-teal);
   border-radius: 0 0 2px 2px;
 }
-.pc-kpi-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 500; color: var(--pp-fg-3); }
-.pc-kpi-val { display: flex; align-items: baseline; gap: 5px; line-height: 1.1; }
-.pc-kpi-val strong { font-size: 26px; font-weight: 700; color: var(--pp-fg); letter-spacing: -0.025em; white-space: nowrap; }
+.pc-kpi-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: clamp(12px, 0.82cqi, 14px); font-weight: 500; color: var(--pp-fg-3); }
+.pc-kpi-val { display: flex; align-items: baseline; gap: 6px; line-height: 1.08; }
+.pc-kpi-val strong { font-size: clamp(26px, 2.15cqi, 38px); font-weight: 700; color: var(--pp-fg); letter-spacing: -0.025em; white-space: nowrap; }
 .pc-kpi-cell.is-teal .pc-kpi-val strong { color: var(--pp-teal-text); }
-.pc-kpi-val small { font-size: 13px; font-weight: 500; color: var(--pp-fg-3); }
-.pc-kpi-foot { font-size: 11.5px; color: var(--pp-fg-4); }
+.pc-kpi-val small { font-size: clamp(13px, 0.9cqi, 15px); font-weight: 500; color: var(--pp-fg-3); }
+.pc-kpi-foot { font-size: clamp(11.5px, 0.78cqi, 13.5px); color: var(--pp-fg-4); }
 
 /* ② 双栏趋势图 */
 .pc-charts-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
@@ -640,10 +632,10 @@ function handleRowKeydown(event: KeyboardEvent, row: ProfileTask) {
 .pc-task-row { cursor: pointer; }
 .pc-task-row:hover td { background: var(--pp-hover); }
 .pc-task-row:focus-visible { outline: 2px solid var(--pp-teal); outline-offset: -2px; }
-.pc-code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 12px; color: var(--pp-fg); }
-.pc-ship-name { margin-left: 6px; color: var(--pp-fg-3); font-size: 12.5px; }
+.pc-code { color: var(--pp-fg); }
+.pc-ship-name { margin-left: 6px; color: var(--pp-fg-3); }
 .pc-muted { color: var(--pp-fg-3); }
-.lr-bar-cell > span:last-child { min-width: 48px; font-weight: 600; }
+.lr-bar-cell > span:last-child { min-width: 48px; }
 .pc-row-btn {
   appearance: none;
   border: 1px solid var(--pp-border-strong);
@@ -663,6 +655,11 @@ function handleRowKeydown(event: KeyboardEvent, row: ProfileTask) {
 .pc-dl-item { padding-bottom: 10px; border-bottom: 1px solid var(--pp-border); display: grid; gap: 3px; }
 .pc-dl-item span { font-size: 11.5px; color: var(--pp-fg-3); }
 .pc-dl-item strong { font-size: 13px; font-weight: 600; color: var(--pp-fg); overflow-wrap: anywhere; }
+
+@container admin-main (min-width: 1520px) {
+  .pc-page { gap: 18px; }
+  .pc-card-hd { padding: 14px 22px; }
+}
 
 @media (max-width: 1120px) {
   .pc-kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
