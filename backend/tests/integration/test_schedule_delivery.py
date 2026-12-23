@@ -268,23 +268,25 @@ def test_scheduled_report_archives_html_before_queueing_delivery(tmp_path: Path,
                                smtp_username="", smtp_use_ssl=False, smtp_use_tls=False)
             outbox = runtime.automation.deliveries
             sender = DeliveryService(settings, outbox, EmailService(settings), StaticAutomationSettings(settings))
+            original = html.read_bytes()
             html.unlink()
             with patch("smtplib.SMTP") as smtp:
                 relay = smtp.return_value.__enter__.return_value
                 relay.send_message.return_value = {}
                 assert sender.process_next_email(datetime.now(SHANGHAI))
                 smtp.assert_not_called()
-                recovery = runtime.metadata.claim_next_job(NOW.isoformat())
-                assert recovery["report_id"] != job["report_id"]
-                worker._process_report(recovery, SHANGHAI)
-                current = outbox.delivery_for_report(recovery["report_id"])
-                assert current["delivery_id"] == delivery["delivery_id"]
-                assert current["attempt_count"] == 0 and current["max_attempts"] == 1
-                assert current["recipients"] == delivery["recipients"]
+                failed = outbox.delivery_for_report(job["report_id"])
+                assert failed["status"] == "failed" and failed["attempt_count"] == 1
+                assert runtime.metadata.claim_next_job(NOW.isoformat()) is None
+                html.write_bytes(original)
+                assert outbox.retry_delivery(delivery["delivery_id"], now=datetime.now(SHANGHAI).isoformat(timespec="seconds"))
                 assert sender.process_next_email(datetime.now(SHANGHAI))
-                assert outbox.delivery_for_report(recovery["report_id"])["attempt_count"] == 1
+                current = outbox.delivery_for_report(job["report_id"])
+                assert current["delivery_id"] == delivery["delivery_id"]
+                assert current["message_id"] == failed["message_id"]
+                assert current["attempt_count"] == 1 and current["recipients"] == delivery["recipients"]
                 relay.send_message.assert_called_once()
                 message = relay.send_message.call_args.args[0]
                 attachment, = message.iter_attachments()
-                assert attachment.get_payload(decode=True) == (settings.reports_dir / current["relative_path"]).read_bytes()
+                assert attachment.get_payload(decode=True) == original
                 assert outbox.delivery_state(current["delivery_id"]) == "sent"

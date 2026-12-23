@@ -17,7 +17,7 @@ from time import monotonic
 from app.config import Settings
 from app.modules.automation.recipients import mailbox
 from app.modules.automation.runtime import StaticAutomationSettings
-from app.modules.reports.pdf import PdfRenderError, PdfService
+from app.modules.reports.pdf import PdfService
 
 
 class EmailConfigurationError(RuntimeError):
@@ -113,38 +113,44 @@ class EmailService:
             start = datetime.fromisoformat(delivery["query_start"])
             end = datetime.fromisoformat(delivery["query_end"])
             period = f"{start:%Y-%m-%d %H:%M} 至 {end:%Y-%m-%d %H:%M}"
-
-        report = None
+        message.set_content(
+            (intro + "\n\n" if intro else "") + "\n".join(
+                [
+                    f"报表：{delivery['schedule_name']}",
+                    f"报表期间：{period}",
+                    f"生成时间：{delivery.get('generated_at') or '--'}",
+                    "",
+                    "本邮件由切割生产智能产报系统自动发送。",
+                ]
+            )
+        )
         if report_path is not None:
             try:
                 report = self.pdf_service.render_email(report_path, source_hash=delivery.get("sha256"))
-            except PdfRenderError as exc:
-                if attachment is None or delivery.get("attempt_count", 0) < delivery.get("max_attempts", 1):
-                    raise EmailDeliveryFailure("邮件正文生成失败，尚未提交 SMTP") from exc
-                intro = f"{intro}\n报表图片生成失败，请打开随信附上的完整 HTML 报表。".strip()
-        message.set_content((intro + "\n\n" if intro else "") + "\n".join([
-            f"报表：{delivery['schedule_name']}", f"报表期间：{period}",
-            f"生成时间：{delivery.get('generated_at') or '--'}", "",
-            "本邮件由切割生产智能产报系统自动发送。",
-        ]))
-        if report is not None:
-            html = report.html
-            if intro:
-                before, body, tail = html.partition("<body")
-                body_attrs, closer, content = tail.partition(">")
-                escaped_intro = escape(intro).replace("\n", "<br>")
-                banner = ('<div style="max-width:1080px;margin:0 auto;padding:16px;'
-                          'overflow-wrap:anywhere;font:15px/1.6 sans-serif;">'
-                          f'{escaped_intro}</div>')
-                html = before + body + body_attrs + closer + banner + content if closer else banner + html
-            message.add_alternative(html, subtype="html")
-            html_part = message.get_payload(-1)
-            if not isinstance(html_part, EmailMessage):
-                raise EmailDeliveryFailure("邮件 HTML 正文缺失")
-            for cid, content in report.images.items():
-                html_part.add_related(content, maintype="image", subtype="png", cid=f"<{cid}>", disposition="inline")
+                html = report.html
+                if intro:
+                    before, body, tail = html.partition("<body")
+                    body_attrs, closer, content = tail.partition(">")
+                    escaped_intro = escape(intro).replace("\n", "<br>")
+                    note = ('<div style="max-width:1080px;margin:0 auto;padding:16px;'
+                            'overflow-wrap:anywhere;font:15px/1.6 sans-serif;">'
+                            f'{escaped_intro}</div>')
+                    html = before + body + body_attrs + closer + note + content if closer else note + html
+                message.add_alternative(html, subtype="html")
+                html_part = message.get_payload(-1)
+                if not isinstance(html_part, EmailMessage):
+                    raise ValueError("邮件 HTML 正文缺失")
+                for cid, content in report.images.items():
+                    html_part.add_related(content, maintype="image", subtype="png", cid=f"<{cid}>", disposition="inline")
+            except Exception as exc:
+                raise EmailDeliveryFailure("邮件正文生成失败，尚未提交 SMTP") from exc
         if attachment is not None:
-            message.add_attachment(attachment, maintype="text", subtype="html", filename=delivery["filename"])
+            message.add_attachment(
+                attachment,
+                maintype="text",
+                subtype="html",
+                filename=delivery["filename"],
+            )
 
         failure: Exception | None = None
         submitted = False
@@ -166,38 +172,36 @@ class EmailService:
             else:
                 relay = smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=settings.smtp_timeout)
             with relay as client:
-                try:
+                prepare_socket(client, required=True)
+                if not settings.smtp_use_ssl and settings.smtp_use_tls:
+                    client.starttls(context=ssl.create_default_context())
                     prepare_socket(client, required=True)
-                    if not settings.smtp_use_ssl and settings.smtp_use_tls:
-                        client.starttls(context=ssl.create_default_context())
+                if settings.smtp_username:
+                    client.login(settings.smtp_username, settings.smtp_password)
+                    prepare_socket(client, required=True)
+                data = getattr(client, "data", None)
+                if callable(data):
+                    def submit_data(*args, **kwargs):
+                        nonlocal submitted
                         prepare_socket(client, required=True)
-                    if settings.smtp_username:
-                        client.login(settings.smtp_username, settings.smtp_password)
-                        prepare_socket(client, required=True)
-                    data = getattr(client, "data", None)
-                    if callable(data):
-                        def submit_data(*args, **kwargs):
-                            nonlocal submitted
-                            prepare_socket(client, required=True)
-                            submitted = True
-                            return data(*args, **kwargs)
-
-                        setattr(client, "data", submit_data)
-                    else:
                         submitted = True
-                    refused = client.send_message(message) or {}
+                        return data(*args, **kwargs)
+
+                    setattr(client, "data", submit_data)
+                else:
                     submitted = True
+                try:
+                    refused = client.send_message(message) or {}
                 except smtplib.SMTPRecipientsRefused as exc:
                     refused = exc.recipients
-                    # A 421 during RCPT aborts the envelope. No address has received DATA.
+                    # A 421 can stop RCPT before any DATA was sent.
                     aborted = not submitted and any(reply[0] == 421 for reply in refused.values())
-                    if not refused or not set(refused).issubset(recipients) or (
-                            set(refused) != set(recipients) and not aborted):
+                    if not refused or (set(refused) != set(recipients) and not aborted):
                         refused = None
                         failure = EmailDeliveryUnknown("SMTP 拒收结果不完整")
                         raise failure from exc
-                except (OSError, ValueError) as exc:
-                    # SMTPException and TLS/transport errors derive from OSError.
+                except Exception as exc:
+                    # A QUIT error must not turn an uncertain DATA result into a safe retry.
                     failure = exc
                     raise
                 finally:
@@ -205,16 +209,19 @@ class EmailService:
                     # accepted/refused result into an artificial failure.
                     prepare_socket(client, required=False)
         except (OSError, ValueError, EmailDeliveryUnknown) as exit_error:
-            # A failing QUIT must never replace the original submission result.
+            # A QUIT failure cannot undo an already received DATA reply.
             if refused is None:
                 exc = failure if failure is not None else exit_error
                 if isinstance(exc, EmailDeliveryUnknown):
                     raise exc
-                if isinstance(exc, smtplib.SMTPAuthenticationError):
-                    raise EmailDeliveryFailure(f"SMTP {exc.smtp_code} 登录认证失败，尚未提交邮件") from exc
-                if isinstance(exc, smtplib.SMTPResponseException) and 400 <= exc.smtp_code < 600:
-                    raise EmailDeliveryFailure(f"SMTP {exc.smtp_code} 明确拒绝，尚未接受邮件") from exc
-                if not submitted or isinstance(exc, smtplib.SMTPNotSupportedError):
+                if not submitted or (
+                    isinstance(exc, smtplib.SMTPResponseException)
+                    and 400 <= exc.smtp_code < 600
+                ) or isinstance(exc, smtplib.SMTPNotSupportedError):
+                    if isinstance(exc, smtplib.SMTPAuthenticationError):
+                        raise EmailDeliveryFailure(f"SMTP {exc.smtp_code} 登录认证失败，尚未提交邮件") from exc
+                    if isinstance(exc, smtplib.SMTPResponseException):
+                        raise EmailDeliveryFailure(f"SMTP {exc.smtp_code} 明确拒绝，尚未接受邮件") from exc
                     raise EmailDeliveryFailure("SMTP 明确失败，尚未接受邮件") from exc
                 raise EmailDeliveryUnknown("SMTP 接受结果未知，请按 Message-ID 核对服务器记录") from exc
         if refused:

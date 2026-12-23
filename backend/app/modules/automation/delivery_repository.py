@@ -126,7 +126,7 @@ class DeliveryRepository(PostgresRepository):
             item["attempt_count"] = int(item["attempt_count"]) + 1
             return self._decode_delivery(item)
 
-    def rebuild_delivery(self, delivery: dict, *, now: str, reason: str, archive_failure: bool = False) -> None:
+    def rebuild_unanalyzed_delivery(self, delivery: dict, *, now: str) -> None:
         from app.modules.reports.repository import MetadataRepository, ReportJobSpec
         with self.connect() as connection:
             row = connection.execute("SELECT * FROM email_deliveries WHERE delivery_id=%s AND status='sending' FOR UPDATE",
@@ -135,22 +135,14 @@ class DeliveryRepository(PostgresRepository):
                     or row['execution_owner'] != execution_owner()):
                 raise LookupError('邮件已不在本次发送状态，拒绝重新生成')
             repository = DeliveryRepository(self.database, connection=connection)
-            # No SMTP attempt was made during archive inspection or report regeneration.
-            connection.execute("""UPDATE email_deliveries SET attempt_count=GREATEST(attempt_count-1,0)
-                WHERE delivery_id=%s""", (row['delivery_id'],))
             results = json.loads(row['recipient_results_json'])
             if any(result.get('status') == 'unknown' for result in results.values()):
                 repository.mark_delivery_unknown(delivery, now=now)
                 return
             if any(result.get('status') == 'accepted' for result in results.values()):
                 repository.mark_delivery_failed(delivery, retryable=False,
-                    error=f'{reason}，部分收件人已接收，停止自动重生成，请核对记录',
+                    error='旧报告缺少成功分析，部分收件人已接收或结果未知；已停止自动重生成，请核对记录',
                     next_attempt_at=now, now=now)
-                return
-            # A failed archive repair must not enqueue replacement reports indefinitely.
-            if archive_failure and row['archive_rebuild_count'] >= row['max_attempts']:
-                repository.mark_delivery_failed(delivery, retryable=False, error=f'{reason}，请核对归档存储',
-                                                next_attempt_at=now, now=now)
                 return
             run = read_run(connection, row['run_id'], for_update=True)
             if run is None:
@@ -175,17 +167,15 @@ class DeliveryRepository(PostgresRepository):
                 ),
                 report_id=report_id,
                 request_id=old['request_id'],
-                created_at=old['created_at'],
+                created_at=now,
             )
-            connection.execute("UPDATE report_jobs SET ai_status='waiting',stage_message=%s WHERE report_id=%s",
-                (f'{reason}，等待重新生成', report_id))
-            connection.execute("UPDATE scheduled_report_runs SET report_id=%s WHERE run_id=%s",
-                               (report_id, run['run_id']))
-            update_run(connection, run['run_id'], 'generating', now=now)
-            connection.execute("""UPDATE email_deliveries SET status='analysis_wait',
-                archive_rebuild_count=archive_rebuild_count+%s, execution_owner=NULL,last_error=%s,updated_at=%s
-                WHERE delivery_id=%s""",
-                (int(archive_failure), f'{reason}，等待重新生成', now, row['delivery_id']))
+            connection.execute("UPDATE report_jobs SET ai_status='waiting',stage_message='等待成功分析后重新生成报告' WHERE report_id=%s",
+                (report_id,))
+            connection.execute("""UPDATE scheduled_report_runs SET report_id=%s,status='generating',last_error=NULL,updated_at=%s
+                WHERE run_id=%s""", (report_id, now, run['run_id']))
+            connection.execute("""UPDATE email_deliveries SET status='analysis_wait',attempt_count=GREATEST(attempt_count-1,0),
+                execution_owner=NULL,last_error='旧报告缺少成功分析，等待重新生成',updated_at=%s WHERE delivery_id=%s""",
+                (now, row['delivery_id']))
 
     def mark_delivery_sent(self, delivery: dict, *, message_id: str, now: str) -> bool:
         with self.connect() as connection:
@@ -350,7 +340,7 @@ class DeliveryRepository(PostgresRepository):
             row = connection.execute(
                 """
                 UPDATE email_deliveries
-                SET status = 'pending', attempt_count = 0, archive_rebuild_count = 0, next_attempt_at = %s,
+                SET status = 'pending', attempt_count = 0, next_attempt_at = %s,
                     last_error = NULL, updated_at = %s WHERE delivery_id = %s
                     AND status = 'failed' RETURNING run_id
                 """,

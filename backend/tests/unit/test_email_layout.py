@@ -95,7 +95,7 @@ def test_report_strips_fit_reading_pane_even_without_inline_styles(tmp_path: Pat
             browser.close()
 
 
-def test_image_failure_retries_before_attachment_only_and_respects_no_attachment(tmp_path: Path) -> None:
+def test_image_failure_never_submits_an_incomplete_report_even_on_last_attempt(tmp_path: Path) -> None:
     original = b"<main>data</main><script>throw Error('chart failed')</script>"
     path = tmp_path / "report.html"
     path.write_bytes(original)
@@ -105,16 +105,8 @@ def test_image_failure_retries_before_attachment_only_and_respects_no_attachment
                     report_date="2026-12-21", filename=path.name, attempt_count=1, max_attempts=2)
     service = EmailService(settings, pdf_service=PdfService())
     with patch("smtplib.SMTP") as smtp:
-        relay = smtp.return_value.__enter__.return_value
-        relay.send_message.return_value = {}
-        with pytest.raises(EmailDeliveryFailure):
-            service.send(delivery, original, report_path=path)
-        delivery["attempt_count"] = 2
-        with pytest.raises(EmailDeliveryFailure):
-            service.send(delivery, None, report_path=path)
-        relay.send_message.assert_not_called()
-        service.send(delivery, original, report_path=path)
-        message = relay.send_message.call_args.args[0]
-    assert "图片生成失败" in message.get_body().get_content()
-    attachment, = message.iter_attachments()
-    assert attachment.get_payload(decode=True) == original
+        for attempt, attachment in ((1, original), (2, None), (2, original)):
+            delivery["attempt_count"] = attempt
+            with pytest.raises(EmailDeliveryFailure):
+                service.send(delivery, attachment, report_path=path)
+        smtp.assert_not_called()

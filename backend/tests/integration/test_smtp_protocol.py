@@ -114,3 +114,31 @@ def test_login_refusal_obeys_schedule_attempt_limit_without_submitting(relay, ou
         assert not service.process_next_email(now)
     assert not service.process_next_email(NOW + timedelta(hours=4))
     assert server.submissions == []
+
+
+@pytest.mark.parametrize("outcome", ["accepted", "unknown"])
+def test_previous_receipt_blocks_same_mailbox_under_an_alias(relay, outbox, outcome):
+    import json
+
+    server, service = relay
+    with outbox.connect() as connection:
+        connection.execute(
+            "UPDATE email_deliveries SET recipient_results_json=%s WHERE report_id='daily'",
+            (json.dumps({"车间 <Accepted@example.org>": {"status": outcome}}),),
+        )
+    assert service.process_next_email(NOW)
+    saved = outbox.delivery_for_report("daily")
+    assert saved["recipient_results"] == {"车间 <Accepted@example.org>": {"status": outcome}}
+    assert saved["status"] == "retry_wait"
+    assert server.submissions == []
+
+
+def test_statistics_only_report_is_delivered_once_without_rebuilding(relay, outbox):
+    server, service = relay
+    with outbox.connect() as connection:
+        connection.execute("UPDATE report_jobs SET ai_status='statistics_only' WHERE report_id='daily'")
+    assert service.process_next_email(NOW)
+    saved = outbox.delivery_for_report("daily")
+    assert saved["status"] == "sent"
+    assert not service.process_next_email(NOW + timedelta(hours=2))
+    assert server.submissions == [saved["recipients"]]

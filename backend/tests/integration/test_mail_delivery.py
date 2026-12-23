@@ -251,8 +251,8 @@ def test_smtp_data_rejection_retries_until_accepted(site: Site, outbox, code: in
         assert outbox.delivery_for_report("daily")["status"] == "sent"
 
 
-@pytest.mark.parametrize("state", ["missing", "changed", "accepted", "no_metadata", "exhausted"])
-def test_archive_damage_requeues_original_run_only_before_acceptance(site: Site, outbox, state):
+@pytest.mark.parametrize("state", ["missing", "changed", "accepted", "no_metadata"])
+def test_archive_damage_retries_same_delivery_without_regenerating(site: Site, outbox, state):
     from datetime import datetime
     from hashlib import sha256
     from unittest.mock import patch
@@ -263,15 +263,12 @@ def test_archive_damage_requeues_original_run_only_before_acceptance(site: Site,
 
     original = outbox.delivery_for_report("daily")
     jobs = MetadataRepository(site.db)
-    old = jobs.get_job("daily")
     if state == "changed":
         (site.settings.reports_dir / "daily.html").write_bytes(b"wrong")
     with outbox.connect() as connection:
         connection.execute("UPDATE report_jobs SET status='completed', ai_status='success' WHERE report_id='daily'")
         connection.execute("""UPDATE reports SET relative_path='daily.html', filename='daily.html',
             file_size=5, sha256=%s WHERE report_id='daily'""", (sha256(b"right").hexdigest(),))
-        if state == "exhausted":
-            connection.execute("UPDATE email_deliveries SET archive_rebuild_count=max_attempts WHERE report_id='daily'")
         if state == "no_metadata":
             connection.execute("DELETE FROM reports WHERE report_id='daily'")
     when = NOW
@@ -286,35 +283,60 @@ def test_archive_damage_requeues_original_run_only_before_acceptance(site: Site,
         smtp.assert_not_called()
     saved = outbox.delivery_for_report("daily")
     run = AutomationRepository(site.db).get_run(original["run_id"])
-    if state == "exhausted":
-        assert saved["attempt_count"] == 0
-        assert saved["status"] == "failed"
-        assert run["report_id"] == "daily"
-        assert jobs.claim_next_job(LATER) is None
-        return
+    assert saved["status"] == run["status"] == "retry_wait"
+    assert run["report_id"] == "daily" and saved["delivery_id"] == original["delivery_id"]
+    assert jobs.claim_next_job(LATER) is None
+    assert saved["attempt_count"] == (2 if state == "accepted" else 1)
     if state == "accepted":
-        assert run["report_id"] == "daily"
         assert saved["recipient_results"]["accepted@example.org"]["status"] == "accepted"
-        assert saved["status"] == "failed"
-        return
-    assert saved["status"] == "analysis_wait"
-    assert run["report_id"] != "daily"
-    new = jobs.get_job(run["report_id"])
-    for key in ["created_at", "device_id", "parameters_json", "report_date", "period_start", "period_end"]:
-        assert new[key] == old[key]
+        assert saved["recipients"] == ["busy@example.org"]
     if state == "no_metadata":
         from app.modules.automation.contracts import EmailDelivery
 
         schedules = AutomationRepository(site.db)
-        schedules.mark_run(run["run_id"], "failed", now=LATER, error="重建失败")
+        for _ in range(2):
+            due = datetime.fromisoformat(saved["next_attempt_at"])
+            assert worker.process_next_email(due)
+            saved = outbox.delivery_for_report("daily")
+        assert saved["attempt_count"] == saved["max_attempts"] == 3
         rows, total = outbox.list_deliveries(page=1, page_size=10, search="日报")
         assert total == schedules.summary()["delivery_failed"] == 1
         visible = EmailDelivery.model_validate(rows[0])
         assert visible.status == "failed" and visible.delivery_id == saved["delivery_id"]
         assert visible.filename is visible.relative_path is visible.generated_at is None
         assert "archive_rebuild_count" not in rows[0]
-        return
-    assert new["status"] == "pending"
+
+
+@pytest.mark.parametrize("partial", [False, True])
+def test_only_unanalyzed_reports_without_accepted_recipients_are_rebuilt(site: Site, outbox, partial):
+    from datetime import datetime
+    from app.modules.automation.delivery import DeliveryService
+    from app.modules.automation.email import EmailService
+    from app.modules.automation.runtime import StaticAutomationSettings
+
+    worker = DeliveryService(site.settings, outbox, EmailService(site.settings), StaticAutomationSettings(site.settings))
+    with outbox.connect() as connection:
+        connection.execute("UPDATE report_jobs SET status='completed', ai_status='waiting' WHERE report_id='daily'")
+    original = outbox.delivery_for_report("daily")
+    if partial:
+        first = outbox.claim_delivery(NOW)
+        outbox.mark_delivery_refused(first, {"busy@example.org": (450, b"busy")},
+                                     message_id=first["message_id"], next_attempt_at=LATER, now=NOW)
+    assert worker.process_next_email(datetime.fromisoformat(LATER))
+    saved = outbox.delivery_for_report("daily")
+    run = AutomationRepository(site.db).get_run(original["run_id"])
+    jobs = MetadataRepository(site.db)
+    if partial:
+        assert saved["status"] == "failed" and run["report_id"] == "daily"
+        assert saved["recipient_results"]["accepted@example.org"]["status"] == "accepted"
+        assert jobs.claim_next_job(LATER) is None
+    else:
+        assert saved["status"] == "analysis_wait" and saved["attempt_count"] == 0
+        assert run["report_id"] != "daily" and run["status"] == "generating"
+        old, new = jobs.get_job("daily"), jobs.get_job(run["report_id"])
+        for key in ("device_id", "report_date", "parameters_json", "period_start", "period_end"):
+            assert old[key] == new[key]
+        assert new["created_at"] == LATER and new["status"] == "pending"
     assert outbox.claim_delivery(LATER) is None
 
 
