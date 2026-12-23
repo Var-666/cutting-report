@@ -17,7 +17,7 @@ import { useUnsavedChanges } from '@/composables/useUnsavedChanges.ts'
 export type SourceDraft = Required<DatabaseSourceRequestWritable>
 
 const open = defineModel<boolean>('open', { required: true })
-const props = defineProps<{ source: DatabaseSourceView | null }>()
+const props = defineProps<{ source: DatabaseSourceView | null; deviceSourceIds: ReadonlySet<string> }>()
 const emit = defineEmits<{ saved: [] }>()
 
 function defaults(engine: SourceDraft['engine'] = 'sqlserver'): SourceDraft {
@@ -51,6 +51,7 @@ function fromSource(source: DatabaseSourceView): SourceDraft {
 }
 
 const draft = ref<SourceDraft>(defaults())
+const automatic = computed(() => props.deviceSourceIds.has(draft.value.id))
 const editing = computed(() => Boolean(props.source))
 const passwordConfigured = computed(() => props.source?.password_configured ?? false)
 const title = computed(() => editing.value ? `编辑数据源 · ${props.source?.name ?? ''}` : '新增数据源')
@@ -92,7 +93,7 @@ async function save() {
   editorError.value = ''
   result.value = null
   try {
-    await saveDatabaseSource({ ...draft.value, password: draft.value.password || null }, !editing.value)
+    await saveDatabaseSource({ ...draft.value, enabled: automatic.value || draft.value.enabled, password: draft.value.password || null }, !editing.value)
     dirty.value = false
     draft.value.password = ''
     open.value = false
@@ -147,7 +148,7 @@ async function testCurrent() {
             <option value="mysql">MySQL</option>
           </AppSelect>
         </Field>
-        <FieldLabel class="flex items-center gap-2 self-end pb-2">
+        <FieldLabel v-if="!automatic" class="flex items-center gap-2 self-end pb-2">
           <Checkbox :disabled="busy" v-model="draft.enabled" @update:model-value="dirty = true" />
           <span>启用数据源</span>
         </FieldLabel>
@@ -169,7 +170,7 @@ async function testCurrent() {
         </Field>
         <Field v-slot="{ controlId }" class="grid min-w-0 gap-1.5 sm:col-span-2">
           <FieldLabel :for="controlId">密码</FieldLabel>
-          <ActionInput :id="controlId" :disabled="busy" v-model="draft.password" type="password" autocomplete="new-password" :placeholder="passwordConfigured ? '连接未变可留空，变更后请重填' : '请输入密码'" aria-label="密码" :required="draft.enabled && !passwordConfigured" />
+          <ActionInput :id="controlId" :disabled="busy" v-model="draft.password" type="password" autocomplete="new-password" :placeholder="passwordConfigured ? '连接未变可留空，变更后请重填' : '请输入密码'" aria-label="密码" :required="(automatic || draft.enabled) && !passwordConfigured" />
         </Field>
         <Field v-slot="{ controlId }" class="grid min-w-0 gap-1.5">
           <FieldLabel :for="controlId">连接超时（秒）</FieldLabel>

@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from app.config import Settings
-from app.device_config import ProductionLineCatalog, ProductionLineInstance, load_line_catalog
+from app.device_config import PROFILE_LINE, ProductionLineCatalog, load_line_catalog
 from app.runtime.production_lines import ProductionLineRuntime
 from app.modules.reports.cache_policy import REPORT_CACHE_FIELDS
 from app.database.source_registry import SOURCE_CONFIGS, DatabaseSourceRegistry, SourceConflict
@@ -37,35 +37,21 @@ DATABASE_FIELDS = {'data_source_mode', 'worker_database_auth_enabled', 'file_dat
 DATABASE_FIELDS.update(REPORT_CACHE_FIELDS.values())
 
 
-PROFILE_LINE = ProductionLineInstance(
-    id='profile-cutting', name='型材切割', type='profile_cutting',
-    source_key='profile-cutting-production', enabled=False,
-)
-
-
 def configured_line_catalog(settings: Settings) -> ProductionLineCatalog:
     catalog = load_line_catalog(settings.production_lines_json)
     sources = {item.id: item for item in SOURCE_CONFIGS.validate_json(settings.database_sources_json)}
     # 型材报表随绑定的数据源接入，无需单独启用产线。保留现场已有的产线标识。
     lines = tuple(
-        line.model_copy(update={'enabled': sources[line.source_key].enabled})
+        line.model_copy(update={'enabled': sources[line.source_key].credentials_complete})
         if line.type == 'profile_cutting' and line.source_key in sources else line
         for line in catalog.lines
     )
     source = sources.get(PROFILE_LINE.source_key)
-    if (source and source.engine == 'sqlserver' and source.database.casefold() == 'sc_ods_xingcai'
+    if (source and source.is_default_profile
             and not any(line.id.casefold() == PROFILE_LINE.id or
                         (line.type == 'profile_cutting' and line.source_key == source.id) for line in lines)):
-        lines = (*lines, PROFILE_LINE.model_copy(update={'enabled': source.enabled}))
+        lines = (*lines, PROFILE_LINE.model_copy(update={'enabled': source.credentials_complete}))
     return catalog.model_copy(update={'lines': lines})
-
-
-def admin_line_catalog(settings: Settings) -> ProductionLineCatalog:
-    catalog = configured_line_catalog(settings)
-    if any(line.type == 'profile_cutting' or line.id.casefold() == PROFILE_LINE.id for line in catalog.lines):
-        return catalog
-    # 未接入时仅提供导航，不向后台任务和数据库绑定发布虚构产线。
-    return catalog.model_copy(update={'lines': (*catalog.lines, PROFILE_LINE)})
 
 
 def source_bindings(settings: Settings, catalog: ProductionLineCatalog) -> dict[str, tuple[str, ...]]:

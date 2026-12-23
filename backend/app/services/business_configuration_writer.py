@@ -49,13 +49,18 @@ class BusinessConfigurationWriter:
                 else:
                     entry = {**entries[payload.id], **payload.model_dump(mode='json', exclude={'password'}, exclude_unset=True)}
                 entry['password'] = old.password_for(entry, payload.password).get_secret_value()
+                # 设备库由配置校验统一启用，保留原状态以识别首次补齐连接的焊接库。
+                if config.is_device_source(old) and entry['password']:
+                    entry['enabled'] = old.enabled
             entries[payload.id] = entry
             return {'database_sources': list(entries.values())}
         return self.repository.mutate(change, updated_by=updated_by)
 
     def set_source_enabled(self, source_id: str, enabled: bool, *, updated_by: str) -> ConfigurationRecord:
         def change(config: BusinessConfiguration) -> dict[str, object]:
-            self._registry(config).get(source_id)
+            source = self._registry(config).get(source_id)
+            if config.is_device_source(source):
+                raise SourceConflict('设备数据源配置完整后自动取数，不支持单独启停')
             entries = _sources(config)
             entries[source_id]['enabled'] = enabled
             return {'database_sources': list(entries.values())}
@@ -186,8 +191,8 @@ class BusinessConfigurationWriter:
             if welding is not None:
                 if line is None or line.type != 'welding':
                     raise ValueError('必须明确选择焊接产线')
-                update_source(line.source_key, welding, enable=welding.enabled)
-                replacement = line.model_copy(update={'enabled': welding.enabled, 'timezone': welding.timezone})
+                update_source(line.source_key, welding, enable=True)
+                replacement = line.model_copy(update={'enabled': True, 'timezone': welding.timezone})
                 catalog = catalog.model_copy(update={'lines': tuple(replacement if x.id == line.id else x for x in catalog.lines)})
                 values['production_lines'] = catalog.model_dump(mode='json')
             values['database_sources'] = list(entries.values())

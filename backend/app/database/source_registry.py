@@ -131,7 +131,7 @@ class DatabaseSourceRegistry:
         config = self.get(source_id)
         configured = bool(config.password.get_secret_value())
         return DatabaseSourceView(**config.model_dump(exclude={'password'}),
-            password_configured=configured, configured=bool(config.host and config.database and config.username and configured),
+            password_configured=configured, configured=config.credentials_complete,
             references=list(self._bindings.get(source_id, ())))
 
     def list(self) -> list[DatabaseSourceView]:

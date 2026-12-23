@@ -99,7 +99,7 @@ def configuration(root: Path, welding: DatabaseSourceConfig | None = None) -> Se
 @contextmanager
 def isolated_site(
     root: Path, welding: DatabaseSourceConfig | None = None, *, model_port: int | None = None,
-    pdm: DatabaseSourceConfig | None = None,
+    pdm: DatabaseSourceConfig | None = None, profile: DatabaseSourceConfig | None = None,
 ) -> Iterator[Site]:
     name = "site_" + uuid4().hex
     port = database_port("TEST_POSTGRES_PORT")
@@ -123,6 +123,9 @@ def isolated_site(
         postgres_user="cutting_app",
         postgres_password="p5-app-test-only",
     )
+    if profile is not None:
+        settings = replace(settings, database_sources_json=json.dumps(
+            json.loads(settings.database_sources_json) + json.loads(source_configs_json([profile]))))
     if pdm is not None:
         sources = json.loads(settings.database_sources_json)
         sources.extend(json.loads(source_configs_json([pdm])))

@@ -28,15 +28,6 @@ const mode = computed<'flat' | 'grouped' | 'searchable'>(() => {
 
 const activeLineId = computed(() => props.activeKey.startsWith('line:') ? props.activeKey.slice(5) : '')
 
-function dotClass(type: string, enabled = true) {
-  const tone = type === 'cutting'
-    ? 'bg-(--home-cut)'
-    : type === 'welding'
-      ? 'bg-(--home-weld)'
-      : 'bg-(--home-prof)'
-  return [tone, !enabled && 'opacity-40']
-}
-
 // 7~15 lines: collapsible craft groups, defaulting to only the active group open.
 const openGroups = ref<Record<string, boolean>>({})
 watch(
@@ -110,7 +101,7 @@ async function selectLine(lineId: string) {
           :title="line.name"
           @click="selectLine(line.id)"
         >
-          <span class="mx-[4px] inline-block size-[7px] shrink-0 rounded-full" :class="dotClass(line.type, line.enabled)" aria-hidden="true" />
+          <span class="mx-[4px] inline-block size-[7px] shrink-0 rounded-full production-line-dot" :data-line-type="line.type" :class="{ 'opacity-40': !line.enabled }" aria-hidden="true" />
           <span v-if="!isCollapsed" class="min-w-0 flex-1 truncate">{{ line.name }}</span>
           <span v-if="!line.enabled && !isCollapsed" class="shrink-0 text-[11px] text-muted-foreground/75">未接入</span>
         </SidebarMenuButton>
@@ -132,7 +123,7 @@ async function selectLine(lineId: string) {
             class="flex h-[30px] w-full items-center gap-2 rounded-[7px] px-[9px] text-left text-[12.5px] font-medium text-sidebar-foreground transition-colors hover:bg-foreground/[0.045] hover:text-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none"
             :class="group.items.some(item => item.id === activeLineId) && 'text-foreground'"
           >
-            <span class="mx-[3px] inline-block size-[7px] shrink-0 rounded-full" :class="dotClass(group.id, true)" aria-hidden="true" />
+            <span class="mx-[3px] inline-block size-[7px] shrink-0 rounded-full production-line-dot" :data-line-type="group.id" aria-hidden="true" />
             <span class="min-w-0 flex-1 truncate">{{ group.name }}</span>
             <span class="text-[11px] tabular-nums text-muted-foreground/80">{{ group.items.length }}</span>
             <ChevronRight class="size-3.5 shrink-0 text-muted-foreground/80 transition-transform duration-150 group-data-[state=open]/line-grp:rotate-90" />
@@ -167,7 +158,7 @@ async function selectLine(lineId: string) {
             :title="line.name"
             @click="selectLine(line.id)"
           >
-            <span class="mx-[4px] inline-block size-[7px] shrink-0 rounded-full" :class="dotClass(line.type, line.enabled)" aria-hidden="true" />
+            <span class="mx-[4px] inline-block size-[7px] shrink-0 rounded-full production-line-dot" :data-line-type="line.type" :class="{ 'opacity-40': !line.enabled }" aria-hidden="true" />
             <span class="min-w-0 flex-1 truncate">{{ line.name }}</span>
             <span v-if="!line.enabled" class="shrink-0 text-[11px] text-muted-foreground/75">未接入</span>
           </SidebarMenuButton>
@@ -234,7 +225,7 @@ async function selectLine(lineId: string) {
             :class="activeKey === `line:${line.id}` ? 'bg-muted font-semibold text-foreground' : 'text-foreground/80'"
             @click="selectLine(line.id)"
           >
-            <span class="inline-block size-[7px] shrink-0 rounded-full" :class="dotClass(line.type, line.enabled)" aria-hidden="true" />
+            <span class="inline-block size-[7px] shrink-0 rounded-full production-line-dot" :data-line-type="line.type" :class="{ 'opacity-40': !line.enabled }" aria-hidden="true" />
             <span class="min-w-0 flex-1 truncate">{{ line.name }}</span>
             <span v-if="!line.enabled" class="text-[11px] text-muted-foreground">未接入</span>
             <Check v-else-if="activeKey === `line:${line.id}`" class="size-3.5 shrink-0 text-foreground" />
@@ -248,7 +239,7 @@ async function selectLine(lineId: string) {
       <SidebarMenuItem>
         <SidebarMenuButton as-child :is-active="activeKey === 'marking-report'" title="拼板流水线">
           <RouterLink :to="{ name: 'marking-report' }" aria-label="拼板流水线" @click="setOpenMobile(false)">
-            <span class="mx-[4px] inline-block size-[7px] shrink-0 rounded-full bg-(--home-prof)" aria-hidden="true" />
+            <span class="mx-[4px] inline-block size-[7px] shrink-0 rounded-full production-line-dot" data-line-type="marking" aria-hidden="true" />
             <span v-if="!isCollapsed" class="min-w-0 flex-1 truncate">拼板流水线</span>
           </RouterLink>
         </SidebarMenuButton>

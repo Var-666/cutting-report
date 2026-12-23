@@ -7,6 +7,10 @@ const lineTypes: Partial<Record<string, { name: string; home: string; icon: stri
   profile_cutting: { name: '型材切割', home: '/admin/profile-cutting/reports', icon: 'profile-cutter' },
 }
 
+export function canReadLine(line?: Pick<ProductionLine, 'enabled' | 'source_configured'>) {
+  return !!line?.enabled && line.source_configured !== false
+}
+
 export function productionLineIcon(type: string) {
   return lineTypes[type]?.icon || 'factory'
 }

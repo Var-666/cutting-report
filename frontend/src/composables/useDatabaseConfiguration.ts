@@ -74,7 +74,7 @@ export function useDatabaseConfiguration(
     if (!configuration || configurationSaving.value || editor.value) return
     if (key === 'welding') {
       if (!configuration.welding) return
-      editor.value = { key, profile: { ...configuration.welding, password: '' } }
+      editor.value = { key, profile: { ...configuration.welding, enabled: true, password: '' } }
     } else editor.value = { key, profile: { ...configuration[key], password: '' } }
     editorDirty.value = false
     configurationError.value = ''
@@ -146,7 +146,7 @@ export function useDatabaseConfiguration(
         })
         hasUnsavedChanges.value = true
       }
-      await loadDevices({ force: true })
+      await loadDevices({ force: true, includeLines: true })
       return true
     } catch (caught) {
       const exception = toError(caught)

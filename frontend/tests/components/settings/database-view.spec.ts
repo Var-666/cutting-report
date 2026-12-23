@@ -29,11 +29,19 @@ function mockBaseFetch(overrides: Record<string, () => Promise<Response>> = {}) 
         return ok({ default_device_id: 'Cutter01', items: [
           { id: 'Cutter01', name: '20KW切割机', type: 'cutting', enabled: true, source_key: 'cut_shared' },
           { id: 'Cutter02', name: '30KW切割机', type: 'cutting', enabled: true, source_key: 'cut_shared' },
+          { id: 'welding', name: '小组立焊接线', type: 'welding', enabled: false, source_key: 'welding-production' },
+          { id: 'profile-cutting', name: '型材切割', type: 'profile_cutting', enabled: true, source_key: 'profile-cutting-production' },
         ] })
       case '/api/v1/database/status':
         return ok({ mode: 'sqlserver', configured_host: saved.host, configured_database: saved.database, driver: 'ODBC', pyodbc_installed: true, connection_configured: true, all_queries_ready: true })
       case '/api/v1/database/configuration':
-        return ok({ production: saved, worker: saved, file: saved, data_source_mode: 'sqlserver', welding: null, worker_database_auth_enabled: false, file_database_enabled: false })
+        return ok({
+          production: saved, worker: saved, file: saved, data_source_mode: 'sqlserver',
+          welding: new Headers(init?.headers).get('X-Production-Line') === 'welding'
+            ? { enabled: false, host: '', port: 3306, database: 'weld', username: '', password_configured: false, timezone: 'Asia/Shanghai' }
+            : null,
+          worker_database_auth_enabled: false, file_database_enabled: false,
+        })
       case '/api/v1/database/sources':
         return ok({ items: [] })
       case '/api/v1/database-monitors':
@@ -104,6 +112,47 @@ test('迟到的数据库状态不覆盖连接测试输入，测试结果只属�
   host.dispatchEvent(new Event('input'))
   await flushPromises()
   expect(document.querySelector('.connection-form + [role="status"]')).toBeNull()
+})
+
+test('焊接未配库时可直接填写连接，生产库与焊接库均无开关', async () => {
+  mockBaseFetch()
+  const view = await mountDatabaseView()
+  const rows = view.findAll('tr')
+  const welding = rows.find(item => item.text().includes('小组立焊接线'))!
+  expect(welding.find('[role="switch"]').exists()).toBe(false)
+  expect(rows.find(item => item.text().includes('生产报表库'))!.find('[role="switch"]').exists()).toBe(false)
+  expect(view.find('[aria-label="启用工人 HR 库"]').exists()).toBe(true)
+  await welding.findAll('button').find(button => button.text() === '编辑')!.trigger('click')
+  await flushPromises()
+  const form = document.querySelector<HTMLFormElement>('#separate-welding-form')!
+  expect(form.querySelector<HTMLInputElement>('[name="sep_weld_host"]')?.required).toBe(true)
+  expect(form.querySelector<HTMLInputElement>('[name="sep_weld_password"]')?.required).toBe(true)
+  expect(form.querySelector('[role="switch"]')).toBeNull()
+})
+
+test.each([
+  ['profile-cutting-production', '型材库'],
+  ['cut_shared', '切割扩展库'],
+])('%s 自动取数，列表及编辑表单无启停开关，其他扩展库保留开关', async (id, name) => {
+  const source = {
+    engine: 'sqlserver', enabled: true, host: 'profile.invalid', port: 1433, database: 'sc_ODS_xingcai',
+    username: 'reader', password_configured: true, configured: true, references: [],
+  }
+  mockBaseFetch({
+    '/api/v1/database/sources': async () => ok({ items: [
+      { ...source, id, name },
+      { ...source, id: 'quality', name: '质检库', database: 'quality' },
+    ] }),
+  })
+  const view = await mountDatabaseView()
+  const row = view.findAll('tr').find(item => item.text().includes(name))!
+  expect(row.find('[role="switch"]').exists()).toBe(false)
+  expect(view.find('[aria-label="启用质检库"]').exists()).toBe(true)
+  await row.findAll('button').find(button => button.text() === '编辑')!.trigger('click')
+  await flushPromises()
+  const form = document.querySelector<HTMLFormElement>('#database-source-form')!
+  expect(form.querySelector<HTMLInputElement>('[aria-label="数据源 ID"]')?.value).toBe(id)
+  expect(form.textContent).not.toContain('启用数据源')
 })
 
 test('统一展示核心、扩展和仅监控行，有未恢复故障时自动展开故障记录', async () => {

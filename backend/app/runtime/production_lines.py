@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, Protocol, cast
 from datetime import datetime
 from app.config import Settings
 
-from app.device_config import ProductionLineCatalog, ProductionLineInstance
+from app.device_config import PROFILE_LINE, ProductionLineCatalog, ProductionLineInstance
 
 if TYPE_CHECKING:
     from app.runtime.database import DatabaseServices
@@ -89,9 +89,15 @@ def registered_lines(context: DatabaseServices) -> list[dict]:
 
 def catalog_items(catalog: ProductionLineCatalog) -> list[dict]:
     items = []
-    for line in catalog.lines:
+    lines = catalog.lines
+    if not any(line.type == 'profile_cutting' or line.id.casefold() == PROFILE_LINE.id for line in lines):
+        lines = (*lines, PROFILE_LINE)
+    for line in lines:
         definition = LINE_TYPES[line.type]
-        items.append({"id": line.id, "name": line.name, "type": line.type, "enabled": line.enabled,
+        # 型材入口默认启用，另行返回取数所需的连接参数是否齐全。
+        profile = line.type == 'profile_cutting'
+        items.append({"id": line.id, "name": line.name, "type": line.type, "enabled": profile or line.enabled,
+            "source_configured": line.enabled if profile else None,
             "source_key": line.source_key, "device_id": line.device_id,
             "production_line_id": line.production_line_id, "machine_no": line.machine_no,
             "energy_connected": line.energy is not None, "alarm_start_at": line.alarm.start_at if line.alarm else None,

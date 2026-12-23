@@ -3,6 +3,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, TypeAdapter, field_validator, model_validator
 
+from app.device_config import PROFILE_LINE
+
 
 class DatabaseSourceFields(BaseModel):
     model_config = ConfigDict(extra='forbid', frozen=True, hide_input_in_errors=True)
@@ -50,6 +52,15 @@ class DatabaseSourceRequest(DatabaseSourceFields):
 
 class DatabaseSourceConfig(DatabaseSourceFields):
     password: SecretStr = Field(default=SecretStr(''), max_length=256)
+
+    @property
+    def credentials_complete(self) -> bool:
+        return all((self.host, self.database, self.username, self.password.get_secret_value()))
+
+    @property
+    def is_default_profile(self) -> bool:
+        return (self.id == PROFILE_LINE.source_key and self.engine == 'sqlserver'
+                and self.database.casefold() == 'sc_ods_xingcai')
 
     def password_for(self, fields: dict[str, object], supplied: SecretStr | None) -> SecretStr:
         if supplied and supplied.get_secret_value():

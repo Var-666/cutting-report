@@ -81,6 +81,12 @@ class ProductionLineInstance(ConfigModel):
         return self
 
 
+PROFILE_LINE = ProductionLineInstance(
+    id='profile-cutting', name='型材切割', type='profile_cutting',
+    source_key='profile-cutting-production', enabled=False,
+)
+
+
 class ProductionLineCatalog(ConfigModel):
     schema_version: Literal[2] = 2
     lines: tuple[ProductionLineInstance, ...]
@@ -154,6 +160,7 @@ class PublicProductionLine(ConfigModel):
     type: ProductionLineType
     source_key: str
     enabled: bool
+    source_configured: bool | None = None
     type_name: str
     capabilities: tuple[str, ...]
     home_path: str

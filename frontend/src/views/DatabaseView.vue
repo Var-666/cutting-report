@@ -53,6 +53,7 @@ type SectionTab = 'sources' | 'runtime'
 const activeSection = ref<SectionTab>('sources')
 const configurationLine = ref('')
 const configurationLines = computed(() => deviceSelection.items.filter(line => line.type !== 'profile_cutting'))
+const deviceSourceIds = computed(() => new Set(deviceSelection.items.map(line => line.source_key)))
 const cuttingLines = computed(() => configurationLines.value.filter(line => line.type === 'cutting'))
 const distinctCuttingSources = computed(() => new Set(cuttingLines.value.map(line => line.source_key || line.id)))
 const showLineSwitcher = computed(() => distinctCuttingSources.value.size > 1)
@@ -223,7 +224,6 @@ function coreEnabled(key: string): boolean | null {
   if (!cfg) return null
   if (key === 'worker') return cfg.worker_database_auth_enabled
   if (key === 'file') return cfg.file_database_enabled
-  if (key === 'welding') return cfg.welding?.enabled ?? false
   return null
 }
 
@@ -232,7 +232,6 @@ function setCoreEnabled(key: string, checked: boolean) {
   if (!cfg) return
   if (key === 'worker') cfg.worker_database_auth_enabled = checked
   else if (key === 'file') cfg.file_database_enabled = checked
-  else if (key === 'welding' && cfg.welding) cfg.welding.enabled = checked
   hasUnsavedChanges.value = true
 }
 
@@ -247,7 +246,7 @@ function openSeparateWeldingEditor() {
   const w = separateWelding.value
   if (!w) return
   separateWeldingEditor.value = {
-    enabled: w.enabled,
+    enabled: true,
     host: w.host,
     port: w.port,
     database: w.database,
@@ -290,31 +289,6 @@ async function saveSeparateWelding() {
     await loadDevices({ force: true, includeLines: true })
   } catch (caught) {
     separateWeldingTestErr.value = toError(caught).message
-  } finally {
-    weldingSaving.value = false
-  }
-}
-
-async function toggleSeparateWelding(enabled: boolean) {
-  const w = separateWelding.value
-  if (!w || weldingSaving.value || !weldingLineId.value) return
-  weldingSaving.value = true
-  sourceActionError.value = ''
-  try {
-    await saveWeldingConfiguration({
-      enabled,
-      host: w.host,
-      port: w.port,
-      database: w.database,
-      username: w.username,
-      password: null,
-      timezone: w.timezone,
-    }, weldingLineId.value)
-    toast.success(enabled ? '已启用焊接产线' : '已停用焊接产线')
-    await refetchWelding()
-    await loadDevices({ force: true, includeLines: true })
-  } catch (caught) {
-    sourceActionError.value = toError(caught).message
   } finally {
     weldingSaving.value = false
   }
@@ -749,13 +723,7 @@ onMounted(async () => {
                 </span>
               </td>
               <td class="px-3 py-3 align-middle whitespace-nowrap">
-                <Switch
-                  :model-value="separateWelding.enabled"
-                  :disabled="weldingSaving"
-                  :aria-label="`启用${weldingLine?.name || '小组立焊接线'}`"
-                  class="db-switch"
-                  @update:model-value="toggleSeparateWelding"
-                />
+                <span class="text-[12px] text-muted-foreground">常驻</span>
               </td>
               <td class="px-4 py-3 text-right align-middle whitespace-nowrap">
                 <Button size="sm" variant="outline" :disabled="weldingSaving" @click="openSeparateWeldingEditor">编辑</Button>
@@ -789,12 +757,14 @@ onMounted(async () => {
               </td>
               <td class="px-3 py-3 align-middle whitespace-nowrap">
                 <Switch
+                  v-if="!deviceSourceIds.has(row.id)"
                   :model-value="row.enabled"
                   :disabled="sourceBusy"
                   :aria-label="`启用${row.name}`"
                   class="db-switch"
                   @update:model-value="val => toggleExtSource(row, val)"
                 />
+                <span v-else class="text-[12px] text-muted-foreground">常驻</span>
               </td>
               <td class="px-4 py-3 text-right align-middle whitespace-nowrap">
                 <div class="inline-flex items-center gap-1">
@@ -1059,7 +1029,7 @@ onMounted(async () => {
     </AppSheet>
 
     <!-- 扩展数据源抽屉 -->
-    <DatabaseSourceSheet v-model:open="sourceSheetOpen" :source="editingSource" @saved="handleSourceSaved" />
+    <DatabaseSourceSheet v-model:open="sourceSheetOpen" :source="editingSource" :device-source-ids="deviceSourceIds" @saved="handleSourceSaved" />
 
     <!-- 监控目标弹窗 -->
     <DatabaseMonitorDialog v-model:open="monitorDialogOpen" :target="editingMonitor" :busy="monitors.busy.value" :error="monitorDialogError" @save="saveMonitor" />

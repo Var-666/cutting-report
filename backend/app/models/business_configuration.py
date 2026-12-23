@@ -122,6 +122,11 @@ class BusinessConfiguration(BaseModel):
     sso_redirect_uri: StrictStr = Field(repr=False)
     sso_account_bindings: tuple[SsoAccountBinding, ...] = Field(repr=False)
 
+    def is_device_source(self, source: DatabaseSourceConfig) -> bool:
+        return source.is_default_profile or any(
+            line.source_key == source.id for line in self.production_lines.lines
+        )
+
     @classmethod
     def from_settings(cls, settings: Settings) -> BusinessConfiguration:
         values = {key: getattr(settings, key) for key in cls.model_fields if key not in STRUCTURED_SETTINGS}
@@ -154,6 +159,22 @@ class BusinessConfiguration(BaseModel):
                      if error['loc'] and error['loc'][0] in cls.model_fields}
             suffix = f'：{", ".join(sorted(names))}' if names else ''
             raise BusinessConfigurationError(f'业务配置字段无效{suffix}') from None
+        # 旧版数据库开关可能同时关闭了焊接库和产线。已启用库上单独停用的产线保留原状态。
+        restored = {source.id for source in config.database_sources
+                    if not source.enabled and source.credentials_complete and config.is_device_source(source)}
+        if restored:
+            sources = tuple(
+                source.model_copy(update={'enabled': True}) if source.id in restored else source
+                for source in config.database_sources
+            )
+            lines = tuple(
+                line.model_copy(update={'enabled': True})
+                if line.type == 'welding' and line.source_key in restored else line
+                for line in config.production_lines.lines
+            )
+            config = config.model_copy(update={
+                'database_sources': sources, 'production_lines': config.production_lines.model_copy(update={'lines': lines}),
+            })
         settings = config.to_settings(deployment)
         config._validate_effective(settings)
         return config, settings
