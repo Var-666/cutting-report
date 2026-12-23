@@ -125,7 +125,10 @@ describe('AdminHomeView', () => {
     expect(view.text()).toContain('628.4')
     expect(view.get('.cut-cal__stat').text()).toContain('18')
     expect(view.get('.cut-open-badge').text()).toContain('1 未解除')
-    expect(view.findAll('.cut-alarm-row')).toHaveLength(2)
+    const alarms = view.findAll('.cut-alarm-row')
+    expect(alarms).toHaveLength(2)
+    for (const value of ['冷却水压过低', '冷却系统', '未解除', '09:42:00']) expect(alarms[0].text()).toContain(value)
+    expect(alarms[1].text()).toContain('已解除')
   })
 
   test('活跃日历聚焦后显示当日任务、切割长度和工时，无记录和未来日期分别处理', async () => {

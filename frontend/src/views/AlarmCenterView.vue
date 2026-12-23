@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import RefreshButton from '@/components/common/RefreshButton.vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
-import { ChevronLeft, ChevronRight, RefreshCw, Sparkles } from '@lucide/vue'
+import { ChevronLeft, ChevronRight, Sparkles } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Empty } from '@/components/ui/empty'
@@ -68,6 +69,11 @@ const openIncidents = computed(() => mappedIncidents.value
   .filter(item => item.status === 'open')
   .sort((a, b) => (severityRank[a.severity] ?? 9) - (severityRank[b.severity] ?? 9)))
 const closedIncidents = computed(() => mappedIncidents.value.filter(item => item.status !== 'open'))
+
+const incidentGroups = computed(() => [
+  { name: '待处理', open: true, items: openIncidents.value },
+  { name: '已恢复', open: false, items: closedIncidents.value },
+].filter(group => group.items.length))
 
 // Auto-select the highest-priority open incident so managers see causes at 0 clicks.
 watch(mappedIncidents, list => {
@@ -232,9 +238,7 @@ const reportTableColumns = [
         </div>
       </div>
 
-      <Button size="sm" variant="outline" :loading="loading" @click="loadData()">
-        <RefreshCw v-if="!loading" class="size-3.5" />{{ loading ? '刷新中' : '刷新数据' }}
-      </Button>
+      <RefreshButton label="刷新数据" :loading="loading" @click="loadData()" />
     </header>
 
     <!-- Honest blind-spot / error banners (never hide missing coverage) -->
@@ -350,7 +354,6 @@ const reportTableColumns = [
 
       <!-- VIEW 1: Single Zero-Nesting Split Card (Hairline List | Open Editorial Details & AI) -->
       <Card v-if="activeView === 'triage'" class="split-card grid min-w-0 grid-cols-1 gap-0 overflow-hidden rounded-2xl p-0 lg:grid-cols-12">
-        <!-- Left Panel (keeps .alarm-list, .alarm-name, role="group", role="row" for existing tests) -->
         <div class="alarm-list flex min-w-0 flex-col border-b lg:col-span-7 lg:border-b-0 lg:border-r" style="border-color: var(--surface-edge)">
           <div v-if="loading && !incidents.length" class="flex min-h-48 flex-col items-center justify-center gap-2 p-6 text-xs text-muted-foreground" role="status">
             <Spinner aria-hidden="true" />
@@ -368,76 +371,51 @@ const reportTableColumns = [
             <span class="text-xs text-muted-foreground">{{ hasActiveFilter ? '可清除筛选查看全部记录' : '设备运行状态见页头' }}</span>
           </Empty>
 
-          <div v-else class="flex-1" role="group" aria-label="切割机告警事件">
-            <template v-if="openIncidents.length">
-              <div class="group-heading px-5 py-2 text-xs font-medium" style="color: var(--home-err-text)">
-                待处理 · {{ openIncidents.length }}
-              </div>
-              <button
-                v-for="item in openIncidents"
-                :key="item.incident_id"
-                type="button"
-                role="row"
-                data-slot="incident-row"
-                :aria-current="selectedId === item.incident_id ? 'true' : undefined"
-                class="inc-row flex w-full cursor-pointer items-center gap-3 border-0 border-b bg-transparent px-5 py-4 text-left outline-none last:border-b-0"
-                style="border-color: var(--surface-edge)"
-                @click="selectedId = item.incident_id"
-              >
-                <span class="inc-bar" :style="{ background: severityTone(item.severity).dot }" aria-hidden="true" />
-                <div class="min-w-0 flex-1">
-                  <div class="flex items-center gap-2">
-                    <span class="alarm-name truncate text-sm font-semibold text-foreground">{{ item.alarm_desc || '--' }}</span>
-                    <span v-if="item.alarm_code || item.alarm_type" class="shrink-0 font-mono text-xs text-muted-foreground">
-                      {{ item.alarm_code || item.alarm_type }}
-                    </span>
-                  </div>
-                  <div class="mt-1 truncate text-xs text-muted-foreground">
-                    {{ formatDeviceDisplay(item.machine_no) || '--' }} · {{ shortTime(item.first_start_time) }}
-                  </div>
-                </div>
-                <div class="shrink-0 text-right tabular-nums">
-                  <div class="text-xs font-medium" :style="{ color: severityTone(item.severity).text }">{{ durationLabel(item) }}</div>
-                  <div class="mt-1 text-xs text-muted-foreground">{{ severityLabels[item.severity] || item.severity }}</div>
-                </div>
-              </button>
-            </template>
-
-            <template v-if="closedIncidents.length">
+          <div v-else class="incident-groups flex-1" role="group" aria-label="切割机告警事件">
+            <div class="inc-head items-center">
+              <span aria-hidden="true" />
+              <span>告警名称</span>
+              <span>告警编号</span>
+              <span>机床</span>
+              <span>发生时间</span>
+              <span class="text-center">级别/状态</span>
+              <span class="text-right">持续时长</span>
+            </div>
+            <template v-for="(group, index) in incidentGroups" :key="group.name">
               <div
-                class="group-heading px-5 py-2 text-xs font-medium text-muted-foreground"
-                :class="{ 'border-t': openIncidents.length > 0 }"
-                style="border-color: var(--surface-edge)"
+                class="group-heading px-5 py-2 text-xs font-medium"
+                :class="{ 'border-t': index > 0 }"
+                :style="{ color: group.open ? 'var(--home-err-text)' : 'var(--muted-foreground)', borderColor: 'var(--surface-edge)' }"
               >
-                已恢复 · {{ closedIncidents.length }}
+                {{ group.name }} · {{ group.items.length }}
               </div>
               <button
-                v-for="item in closedIncidents"
+                v-for="item in group.items"
                 :key="item.incident_id"
                 type="button"
                 role="row"
                 data-slot="incident-row"
                 :aria-current="selectedId === item.incident_id ? 'true' : undefined"
-                class="inc-row flex w-full cursor-pointer items-center gap-3 border-0 border-b bg-transparent px-5 py-3 text-left outline-none last:border-b-0"
-                style="border-color: var(--surface-edge)"
+                class="inc-row w-full cursor-pointer items-center border-0 border-b bg-transparent text-left text-muted-foreground last:border-b-0"
                 @click="selectedId = item.incident_id"
               >
-                <span class="inc-bar" style="background: transparent" aria-hidden="true" />
-                <div class="min-w-0 flex-1">
-                  <div class="flex items-center gap-2">
-                    <span class="alarm-name truncate text-[13px] font-medium text-foreground/85">{{ item.alarm_desc || '--' }}</span>
-                    <span v-if="item.alarm_code || item.alarm_type" class="shrink-0 font-mono text-xs text-muted-foreground">
-                      {{ item.alarm_code || item.alarm_type }}
-                    </span>
-                  </div>
-                  <div class="mt-0.5 truncate text-xs text-muted-foreground">
-                    {{ formatDeviceDisplay(item.machine_no) || '--' }} · {{ shortTime(item.first_start_time) }}
-                  </div>
-                </div>
-                <div class="shrink-0 text-right tabular-nums">
-                  <div class="text-xs font-medium text-foreground/75">已恢复</div>
-                  <div class="mt-0.5 text-xs text-muted-foreground">{{ durationLabel(item) }}</div>
-                </div>
+                <span class="inc-bar" :style="{ background: group.open ? severityTone(item.severity).dot : 'transparent' }" aria-hidden="true" />
+                <span
+                  class="alarm-name truncate text-foreground"
+                  :class="group.open ? 'font-semibold' : 'font-medium'"
+                  :title="item.alarm_desc || undefined"
+                >{{ item.alarm_desc || '--' }}</span>
+                <span class="truncate" :title="item.alarm_code || item.alarm_type || undefined">
+                  {{ item.alarm_code || item.alarm_type || '--' }}
+                </span>
+                <span class="truncate" :title="formatDeviceDisplay(item.machine_no)">
+                  {{ formatDeviceDisplay(item.machine_no) || '--' }}
+                </span>
+                <time :title="formatChineseDateTime(item.first_start_time)">{{ shortTime(item.first_start_time) }}</time>
+                <span class="text-center">{{ group.open ? severityLabels[item.severity] || item.severity : '已恢复' }}</span>
+                <span class="text-right font-medium" :style="{ color: group.open ? severityTone(item.severity).text : undefined }">
+                  {{ durationLabel(item) }}
+                </span>
               </button>
             </template>
           </div>
@@ -796,9 +774,31 @@ const reportTableColumns = [
   background: light-dark(#f9f9fa, #171719);
   border-bottom: 1px solid var(--surface-edge);
 }
-.inc-row {
+.incident-groups {
+  container-type: inline-size;
+  overflow-x: auto;
+}
+.inc-head, .inc-row {
+  display: grid;
+  grid-template-columns: 3px minmax(100px, 1.65fr) minmax(84px, 1fr) minmax(82px, 1.12fr) minmax(82px, 1fr) minmax(58px, .7fr) minmax(98px, 1fr);
+  gap: clamp(7px, 1.25cqi, 18px);
+  min-width: 580px;
+  padding: 12px clamp(12px, 2.5cqi, 24px);
+  border-color: var(--surface-edge);
+  font-size: clamp(12px, 1.6cqi, 14px);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
   transition: background-color 120ms ease;
 }
+.inc-head {
+  background: var(--rs-tfoot);
+  color: var(--rs-fg-2);
+  padding-block: 9px;
+  border-bottom: 1px solid var(--surface-edge);
+  font-weight: 600;
+}
+.alarm-name { font-size: clamp(13px, 1.72cqi, 15px); }
+.inc-row:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .inc-row:hover {
   background: light-dark(rgb(0 0 0 / .03), rgb(255 255 255 / .04));
 }
@@ -808,9 +808,7 @@ const reportTableColumns = [
 .inc-bar {
   width: 3px;
   border-radius: 999px;
-  align-self: stretch;
-  margin-block: 3px;
-  flex-shrink: 0;
+  height: 18px;
 }
 .report-table-wrap :deep([data-slot="table-container"]) {
   border: 0;
@@ -820,12 +818,14 @@ const reportTableColumns = [
   padding: var(--space-3) var(--space-5);
   border-top: 1px solid var(--surface-edge);
 }
+@container admin-main (max-width: 1000px) {
+  .split-card .alarm-list,
+  .split-card aside { grid-column: 1 / -1; }
+  .split-card .alarm-list { border-right: 0; border-bottom-width: 1px; }
+}
 @container admin-main (min-width: 1520px) {
   .split-card {
     min-height: clamp(460px, 33cqi, 580px);
-  }
-  .split-card .inc-row {
-    padding: 15px 24px;
   }
   .split-card aside > div {
     padding: 24px 28px;

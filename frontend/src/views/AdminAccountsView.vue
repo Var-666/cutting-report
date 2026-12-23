@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import RefreshButton from '@/components/common/RefreshButton.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { AlertTriangle, History, RefreshCw } from '@lucide/vue'
+import { AlertTriangle, History } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import AccessPersonnelTab from '@/components/settings/AccessPersonnelTab.vue'
@@ -84,10 +85,7 @@ onBeforeUnmount(() => {
           <History class="size-3.5" />
           授权记录
         </Button>
-        <Button size="sm" variant="outline" :loading="access.loading.value" @click="loadAccess">
-          <RefreshCw v-if="!access.loading.value" class="size-3.5" />
-          {{ access.loading.value ? '刷新中' : '刷新' }}
-        </Button>
+        <RefreshButton label="刷新权限列表" :loading="access.loading.value" @click="loadAccess" />
       </div>
     </header>
 

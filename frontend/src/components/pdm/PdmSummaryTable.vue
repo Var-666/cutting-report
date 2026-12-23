@@ -87,9 +87,9 @@ onBeforeUnmount(() => stopResize?.())
 }
 .pdm-summary-wrap:focus-visible{outline:var(--focus-ring-width) solid rgb(var(--primary-color));outline-offset:calc(-1 * var(--focus-ring-offset))}
 .pdm-summary{min-width:560px;width:100%;table-layout:auto;border-collapse:collapse;color:var(--text-color-1);font-size:var(--table-text);font-variant-numeric:tabular-nums}
-.pdm-summary th,.pdm-summary td{height:36px;padding:var(--space-2) var(--space-3);border:var(--border-width) solid var(--theme-border-color);text-align:left;font-weight:400;vertical-align:middle;white-space:nowrap;line-height:20px}
+.pdm-summary th,.pdm-summary td{height:var(--report-row-height);padding:5px var(--table-gutter);border:var(--border-width) solid var(--theme-border-color);text-align:left;font-weight:400;vertical-align:middle;white-space:nowrap;line-height:20px}
 .pdm-summary td:not([colspan]),.pdm-summary th.pdm-summary__number{text-align:right}
-.pdm-summary thead th{position:relative;color:var(--muted-foreground);font-size:var(--table-heading);line-height:18px;background:var(--theme-table-header-color);font-weight:500}
+.pdm-summary thead th{position:relative;font-weight:600}
 .pdm-summary__title th{color:var(--foreground);height:var(--panel-heading-height);background:rgb(var(--container-bg-color));font-size:var(--font-body)}
 .pdm-summary__type span,.pdm-summary__name span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pdm-summary__subtotal td,.pdm-summary__subtotal .pdm-summary__name,.pdm-summary tfoot th,.pdm-summary tfoot td{font-weight:600}

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { productionTrendTheme } from '@/utils/reportChartTheme'
 import { computed, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
 import { hashKey, useQuery } from '@tanstack/vue-query'
 import { useResizeObserver } from '@vueuse/core'
@@ -266,37 +267,25 @@ function drawChart() {
   const outTop = dark ? 'rgba(125, 211, 252, 0.54)' : 'rgba(56, 189, 248, 0.58)'
   const outBot = dark ? 'rgba(2, 132, 199, 0.22)' : 'rgba(14, 165, 233, 0.28)'
   const cardBg = dark ? '#1c1c1f' : '#ffffff'
-  const axisLabel = dark ? '#76767f' : '#8e8e98'
-  const splitLine = dark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(0, 0, 0, 0.06)'
+  const { axisColor: axisLabel, gridColor: splitLine, tooltip } = productionTrendTheme(chartTheme.vars.value)
 
   chart.setOption<EChartsOption>({
     animation: false,
     backgroundColor: 'transparent',
     textStyle: { fontFamily: chartTheme.vars.value.fontFamily, color: axisLabel },
-    tooltip: {
-      trigger: 'axis',
-      renderMode: 'richText',
-      confine: true,
-      backgroundColor: chartTheme.vars.value.popoverColor,
-      borderColor: chartTheme.vars.value.borderColor,
-      textStyle: { color: chartTheme.vars.value.textColor1, fontSize: 12 },
-      axisPointer: {
-        type: 'line',
-        lineStyle: { color: dark ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.14)', type: 'dashed' },
-      },
-    },
+    tooltip: { ...tooltip, renderMode: 'richText' },
     grid: { left: 10, right: 14, top: 18, bottom: 8, containLabel: true },
     xAxis: {
       type: 'category',
       data: rows.map(row => (report.value?.granularity === 'day' ? row.period.slice(5) : row.period)),
       axisLine: { lineStyle: { color: splitLine } },
       axisTick: { show: false },
-      axisLabel: { color: axisLabel, fontSize: 11, margin: 10 },
+      axisLabel: { color: axisLabel, fontSize: 12, margin: 10 },
     },
     yAxis: {
       type: 'value',
       minInterval: 1,
-      axisLabel: { color: axisLabel, fontSize: 11, formatter: formatAxisTick },
+      axisLabel: { color: axisLabel, fontSize: 12, formatter: formatAxisTick },
       splitLine: { lineStyle: { color: splitLine } },
     },
     series: [
@@ -1464,13 +1453,8 @@ onBeforeUnmount(disposeChart)
   position: sticky;
   top: 0;
   z-index: 2;
-  background: var(--card);
   text-align: left;
-  font-size: var(--table-heading);
-  font-weight: 500;
-  color: var(--muted-foreground);
-  letter-spacing: 0.015em;
-  padding: 9px var(--table-gutter);
+  padding: 5px var(--table-gutter);
   border-bottom: 1px solid var(--border);
   white-space: nowrap;
   user-select: none;
@@ -1520,7 +1504,7 @@ onBeforeUnmount(disposeChart)
   height: var(--report-row-height);
   padding: 0 var(--table-gutter);
   border-bottom: 1px solid var(--border);
-  color: var(--muted-foreground);
+  color: var(--rs-fg-2);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1540,12 +1524,9 @@ onBeforeUnmount(disposeChart)
   position: sticky;
   bottom: 0;
   z-index: 2;
-  height: 40px;
+  height: calc(var(--report-row-height) - 3px);
   padding: 0 var(--table-gutter);
   border-top: 1px solid var(--border);
-  background: light-dark(#f9fafb, #222226);
-  font-weight: 600;
-  color: var(--foreground);
   white-space: nowrap;
 }
 

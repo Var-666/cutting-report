@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { productionTrendTheme } from '@/utils/reportChartTheme'
+import RefreshButton from '@/components/common/RefreshButton.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { BarChart, LineChart } from 'echarts/charts'
@@ -6,7 +8,7 @@ import { GridComponent, TooltipComponent } from 'echarts/components'
 import { graphic, init, use, type EChartsType as ECharts } from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
 import type { EChartsOption } from 'echarts'
-import { RefreshCw, Zap, Wind, PlugZap, ArrowUpRight } from '@lucide/vue'
+import { Zap, Wind, PlugZap, ArrowUpRight } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
@@ -227,46 +229,33 @@ function renderCharts() {
   const sky = dark ? '#38bdf8' : '#0ea5e9'
   const skyArea = dark ? 'rgba(56, 189, 248, 0.14)' : 'rgba(14, 165, 233, 0.11)'
   const cardBg = dark ? '#1c1c1f' : '#ffffff'
-  const axisColor = dark ? '#82828d' : '#6b7280'
-  const axisRight = dark ? '#5a5a64' : '#9ca3af'
-  const gridColor = dark ? 'rgba(255, 255, 255, 0.065)' : 'rgba(15, 23, 42, 0.065)'
+  const { axisColor, gridColor, grid, tooltip } = productionTrendTheme(theme.value)
 
   trendChart.setOption<EChartsOption>({
     animationDuration: app.reducedMotion ? 0 : 280,
     backgroundColor: 'transparent',
     textStyle: { fontFamily: theme.value.fontFamily, color: axisColor },
-    tooltip: {
-      trigger: 'axis',
-      renderMode: 'richText',
-      confine: true,
-      backgroundColor: theme.value.popoverColor,
-      borderColor: theme.value.borderColor,
-      textStyle: { color: theme.value.textColor1, fontSize: chartLabelSize },
-      axisPointer: {
-        type: 'line',
-        lineStyle: { color: dark ? 'rgba(255,255,255,0.18)' : 'rgba(15,23,42,0.16)', type: 'dashed' },
-      },
-    },
-    grid: { left: 48, right: 44, top: 18, bottom: 26 },
+    tooltip: { ...tooltip, renderMode: 'richText' },
+    grid,
     xAxis: {
       type: 'category',
       data: rows.map(item => item.period_start.slice(5)),
       axisTick: { show: false },
       axisLine: { lineStyle: { color: gridColor } },
-      axisLabel: { color: axisColor, fontSize: 11, margin: 10 },
+      axisLabel: { color: axisColor, fontSize: chartLabelSize, margin: 10 },
     },
     yAxis: [
       {
         type: 'value',
         splitNumber: 3,
         splitLine: { lineStyle: { color: gridColor } },
-        axisLabel: { color: axisColor, fontSize: 11 },
+        axisLabel: { color: axisColor, fontSize: chartLabelSize },
       },
       {
         type: 'value',
         splitNumber: 3,
         splitLine: { show: false },
-        axisLabel: { color: axisRight, fontSize: 11, formatter: '{value}h' },
+        axisLabel: { color: axisColor, fontSize: chartLabelSize, formatter: '{value}h' },
       },
     ],
     series: [
@@ -426,10 +415,7 @@ onBeforeUnmount(() => {
       </div>
       <div class="cut-head__right">
         <span v-if="updatedAt" class="cut-updated">更新于 {{ updatedAt }}</span>
-        <button data-slot="refresh-btn" type="button" class="cut-refresh-btn" :disabled="anyLoading" @click="loadDashboard(false)">
-          <RefreshCw :size="13" :class="{ 'animate-spin': anyLoading }" aria-hidden="true" />
-          <span>刷新</span>
-        </button>
+        <RefreshButton label="刷新产线概览" :loading="anyLoading" @click="loadDashboard(false)" />
       </div>
     </header>
 
@@ -688,6 +674,15 @@ onBeforeUnmount(() => {
         {{ moduleErrors.alarms && !alarmStatus ? '告警读取失败' : alarmStatus?.enabled ? '当前暂无告警' : '告警监控未启用' }}
       </div>
       <div v-else class="cut-alarm-list">
+        <div class="cut-alarm-head">
+          <span aria-hidden="true" />
+          <span>告警名称</span>
+          <span>级别</span>
+          <span>机床</span>
+          <span>告警类别</span>
+          <span class="text-center">状态</span>
+          <span class="text-right">最后记录时间</span>
+        </div>
         <component
           :is="can('alarm-center') ? RouterLink : 'div'"
           v-for="item in incidents.slice(0, 4)"
@@ -696,12 +691,14 @@ onBeforeUnmount(() => {
           class="cut-alarm-row"
         >
           <span class="cut-sev-bar" :class="sevClass(item.severity)" aria-hidden="true" />
-          <div class="cut-alarm-main">
-            <span class="cut-alarm-title">{{ item.alarm_desc || item.alarm_code || '设备告警' }}</span>
-            <span class="cut-alarm-meta">
-              {{ severityText[item.severity] || '告警' }} · {{ formatDeviceDisplay(item.machine_no) || currentLineName }} · {{ item.alarm_class || '运行监控' }}
-            </span>
-          </div>
+          <span class="cut-alarm-title truncate" :title="item.alarm_desc || item.alarm_code || undefined">
+            {{ item.alarm_desc || item.alarm_code || '设备告警' }}
+          </span>
+          <span>{{ severityText[item.severity] || '告警' }}</span>
+          <span class="truncate" :title="formatDeviceDisplay(item.machine_no) || currentLineName">
+            {{ formatDeviceDisplay(item.machine_no) || currentLineName }}
+          </span>
+          <span class="truncate" :title="item.alarm_class || undefined">{{ item.alarm_class || '运行监控' }}</span>
           <span :class="item.status === 'open' ? 'cut-pill-open' : 'cut-pill-closed'">
             {{ item.status === 'open' ? '未解除' : '已解除' }}
           </span>
@@ -814,33 +811,6 @@ onBeforeUnmount(() => {
 .cut-updated {
   font-size: 12px;
   color: var(--muted-foreground);
-}
-
-.cut-refresh-btn {
-  appearance: none;
-  border: 1px solid var(--border);
-  background: var(--card);
-  color: var(--foreground);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  height: 28px;
-  padding: 0 11px;
-  border-radius: 7px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  cursor: pointer;
-  transition: background 0.12s, border-color 0.12s;
-}
-
-.cut-refresh-btn:hover:not(:disabled) {
-  background: var(--c-hover);
-}
-
-.cut-refresh-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
 }
 
 /* 3:1 Bento 核心指标区 */
@@ -1354,22 +1324,33 @@ onBeforeUnmount(() => {
   color: var(--muted-foreground);
 }
 
-.cut-alarm-row {
-  display: flex;
+.cut-alarm-list { overflow-x: auto; }
+.cut-alarm-head, .cut-alarm-row {
+  display: grid;
+  grid-template-columns: 3px minmax(135px, 1.65fr) minmax(44px, .6fr) minmax(100px, 1.2fr) minmax(90px, 1.15fr) minmax(68px, .85fr) minmax(182px, 1.2fr);
   align-items: center;
-  gap: 13px;
-  padding: clamp(12px, 0.95cqi, 16px) clamp(18px, 1.4cqi, 24px);
+  gap: clamp(10px, 1cqi, 24px);
+  min-width: 730px;
+  padding: 12px clamp(18px, 1.4cqi, 24px);
   text-decoration: none;
-  color: inherit;
+  font-size: clamp(12px, .88cqi, 14px);
+  color: var(--muted-foreground);
+  white-space: nowrap;
   transition: background 0.1s ease;
 }
 
-.cut-alarm-row + .cut-alarm-row { border-top: 1px solid var(--border); }
+.cut-alarm-head {
+  background: var(--rs-tfoot);
+  color: var(--rs-fg-2);
+  padding-block: 9px;
+  font-weight: 600;
+}
+.cut-alarm-row { border-top: 1px solid var(--border); }
 .cut-alarm-row:hover { background: var(--c-hover); }
 
 .cut-sev-bar {
   width: 3px;
-  height: clamp(26px, 2cqi, 34px);
+  height: 18px;
   border-radius: 999px;
   flex-shrink: 0;
   background: var(--c-muted-4);
@@ -1379,30 +1360,13 @@ onBeforeUnmount(() => {
 .cut-sev-bar.is-high { background: var(--c-err); opacity: 1; }
 .cut-sev-bar.is-mid { background: var(--c-warn); opacity: 1; }
 
-.cut-alarm-main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
 .cut-alarm-title {
-  font-size: clamp(13px, 0.88cqi, 14.5px);
+  font-size: clamp(13px, .95cqi, 15px);
   font-weight: 560;
   color: var(--foreground);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
-.cut-alarm-meta {
-  font-size: 11.5px;
-  color: var(--muted-foreground);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
+.cut-pill-open, .cut-pill-closed { justify-self: center; }
 
 .cut-pill-open {
   height: 21px;
@@ -1440,9 +1404,8 @@ onBeforeUnmount(() => {
 }
 
 .cut-alarm-time {
-  font-size: 12px;
-  color: var(--muted-foreground);
-  white-space: nowrap;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 @media (max-width: 1080px) {

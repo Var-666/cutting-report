@@ -32,7 +32,6 @@ const rows = computed(() => monthly.value?.rows ?? [])
 const totals = computed(() => monthly.value?.totals)
 const theme = useChartPalette()
 const trend = computed(() => weldingMonthlyTrendOption(rows.value, theme.value))
-const maxLength = computed(() => Math.max(1, ...rows.value.map(r => r.weld_length_m)))
 
 const page = ref(1)
 const pageSize = 12
@@ -48,10 +47,6 @@ watch(() => rows.value.length, count => {
   emit('update:count', count)
   if (page.value > totalPages.value) page.value = 1
 }, { immediate: true })
-
-function barWidth(value: number) {
-  return `${Math.max(4, Math.min(100, (value / maxLength.value) * 100)).toFixed(1)}%`
-}
 </script>
 
 <template>
@@ -98,12 +93,7 @@ function barWidth(value: number) {
             <tr v-for="(row, idx) in pagedRows" :key="row.production_month">
               <td class="idx">{{ pageStart + idx + 1 }}</td>
               <td class="primary">{{ formatChineseMonth(row.production_month) }}</td>
-              <td class="num">
-                <span class="lr-bar-cell">
-                  <span class="lr-mini-bar teal"><i :style="{ width: barWidth(row.weld_length_m) }" /></span>
-                  <span>{{ weldingDisplay(row.weld_length_m, 'weld_length_m', 1) }}</span>
-                </span>
-              </td>
+              <td class="num">{{ weldingDisplay(row.weld_length_m, 'weld_length_m', 1) }}</td>
               <td class="num">{{ weldingDisplay(row.welding_time, 'welding_time', 1) }}</td>
               <td class="num" title="按当月统计区间内的有效工件流水号去重">{{ weldingDisplay(row.involved_part_count, 'involved_part_count') }}</td>
               <td class="num">{{ weldingDisplay(row.job_count, 'job_count') }}</td>
@@ -190,14 +180,14 @@ function barWidth(value: number) {
 .wd-m-hd h2 { margin: 0; font-size: 15px; font-weight: 650; color: var(--wm-fg); }
 .wd-m-meta { font-size: 12px; color: var(--wm-fg-3); }
 
-.wd-m-chart-wrap { padding: 12px 18px 8px; border-bottom: 1px solid var(--wm-border); }
+.wd-m-chart-wrap { padding: var(--trend-padding); border-bottom: 1px solid var(--wm-border); }
 .wd-m-legend { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 4px; font-size: 12px; color: var(--wm-fg-3); }
 .wd-m-leg-items { display: inline-flex; align-items: center; gap: 14px; }
 .wd-m-leg-items span { display: inline-flex; align-items: center; gap: 6px; }
 .wd-m-leg-items i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
 .wd-m-leg-items i.is-teal { background: var(--wm-teal); }
 .wd-m-leg-items i.is-sky { background: var(--wm-sky); }
-.wd-m-chart { height: clamp(224px, 16cqi, 320px); min-width: 0; }
+.wd-m-chart { height: var(--trend-height); min-width: 0; }
 .wd-m-chart :deep(.report-chart) { height: 100%; min-height: 208px; }
 
 .wd-m-state {

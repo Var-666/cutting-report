@@ -1,3 +1,4 @@
+import { productionTrendTheme, trendAxisMax } from '@/utils/reportChartTheme'
 import type { EChartsOption } from 'echarts'
 import type { ChartPalette } from '@/theme/reportVariables'
 import type { ProfileCuttingBucket } from '../api/generated/types.gen'
@@ -18,31 +19,6 @@ export type ProfileCuttingMetric = keyof typeof profileCuttingMetrics
 const num1 = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 const num0 = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 0 })
 const number = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 3 })
-
-function isDarkColor(color: string) {
-  if (color.startsWith('#')) {
-    const hex = color.slice(1)
-    const full = hex.length === 3 ? hex.split('').map(c => c + c).join('') : hex
-    const r = parseInt(full.slice(0, 2), 16)
-    const g = parseInt(full.slice(2, 4), 16)
-    const b = parseInt(full.slice(4, 6), 16)
-    return (r * 299 + g * 587 + b * 114) / 1000 < 128
-  }
-  const match = color.match(/[\d.]+/g)
-  if (match && match.length >= 3) {
-    return (Number(match[0]) * 299 + Number(match[1]) * 587 + Number(match[2]) * 114) / 1000 < 128
-  }
-  return false
-}
-
-function niceCeil(value: number, steps = 4) {
-  if (!Number.isFinite(value) || value <= 0) return steps
-  const raw = value / steps
-  const mag = 10 ** Math.floor(Math.log10(raw))
-  const norm = raw / mag
-  const step = norm <= 1 ? 1 : norm <= 1.5 ? 1.5 : norm <= 2 ? 2 : norm <= 2.5 ? 2.5 : norm <= 3 ? 3 : norm <= 4 ? 4 : norm <= 5 ? 5 : norm <= 6 ? 6 : norm <= 8 ? 8 : 10
-  return step * mag * steps
-}
 
 function dot(color: string) {
   return `<span style="display:inline-block;width:6px;height:6px;border-radius:99px;background:${color};margin-right:6px;"></span>`
@@ -98,40 +74,31 @@ export function profileProductionOption(
   granularity: 'hour' | 'day',
   theme: ChartPalette,
 ): EChartsOption {
-  const dark = isDarkColor(theme.cardColor)
+  const { dark, axisColor: axisText, gridColor: gridLine, grid, tooltip } = productionTrendTheme(theme)
   const tealSolid = dark ? '#2dd4bf' : '#0d9488'
   const tealGrad = barGradient(dark ? 'rgba(45,212,191,0.65)' : 'rgba(13,148,136,0.62)', dark ? 'rgba(45,212,191,0.08)' : 'rgba(13,148,136,0.10)')
   const skySolid = dark ? '#38bdf8' : '#0284c7'
   const skyGrad = barGradient(dark ? 'rgba(56,189,248,0.60)' : 'rgba(2,132,199,0.56)', dark ? 'rgba(56,189,248,0.06)' : 'rgba(2,132,199,0.08)')
-  const axisText = dark ? '#9ca3af' : '#64748b'
-  const gridLine = dark ? 'rgba(255,255,255,0.07)' : 'rgba(15,23,42,0.065)'
 
-  const maxVal = niceCeil(Math.max(
+  const maxVal = trendAxisMax(Math.max(
     0,
     ...rows.map(r => r.activity.part_length_m ?? 0),
     ...rows.map(r => r.cut_length_m ?? 0),
-  ) * 1.08, 4)
+  ) * 1.08)
 
   return {
     animationDuration: 360,
-    grid: { left: 40, right: 40, top: 16, bottom: 26 },
+    grid,
     tooltip: {
-      trigger: 'axis',
-      confine: true,
-      axisPointer: { type: 'shadow', shadowStyle: { color: dark ? 'rgba(255,255,255,0.035)' : 'rgba(15,23,42,0.03)' } },
-      backgroundColor: dark ? 'rgba(24,24,27,0.96)' : 'rgba(17,24,39,0.94)',
-      borderColor: 'rgba(255,255,255,0.08)',
-      borderWidth: 1,
-      padding: [8, 12],
-      textStyle: { color: '#f8fafc', fontSize: 12 },
+      ...tooltip,
       formatter: params => {
         const list = Array.isArray(params) ? params : [params]
         const row = rows[list[0]?.dataIndex ?? 0]
         const pLen = row.activity.part_length_m != null ? `${num1.format(row.activity.part_length_m)} m` : '待核对'
         const cLen = row.cut_length_m != null ? `${num1.format(row.cut_length_m)} m` : '待核对'
         return `<div style="font-weight:650;margin-bottom:4px;">${bucketLabel(row.period, granularity)}</div>`
-          + `<div style="display:flex;justify-content:space-between;gap:16px;color:#e2e8f0;"><span>${dot(tealSolid)}零件切割</span><b style="color:#fff;">${pLen}</b></div>`
-          + `<div style="display:flex;justify-content:space-between;gap:16px;margin-top:3px;color:#e2e8f0;"><span>${dot(skySolid)}整料切割</span><b style="color:#fff;">${cLen}</b></div>`
+          + `<div style="display:flex;justify-content:space-between;gap:16px;"><span>${dot(tealSolid)}零件切割</span><b>${pLen}</b></div>`
+          + `<div style="display:flex;justify-content:space-between;gap:16px;margin-top:3px;"><span>${dot(skySolid)}整料切割</span><b>${cLen}</b></div>`
       },
     },
     xAxis: {
@@ -139,19 +106,19 @@ export function profileProductionOption(
       data: rows.map(r => r.period),
       axisLine: { lineStyle: { color: gridLine } },
       axisTick: { show: false },
-      axisLabel: { color: axisText, fontSize: 12, margin: 9, formatter: (v: string) => bucketLabel(v, granularity) },
+      axisLabel: { color: axisText, fontSize: 12, margin: 10, hideOverlap: true, formatter: (v: string) => bucketLabel(v, granularity) },
     },
     yAxis: [
       {
         type: 'value', min: 0, max: maxVal, interval: maxVal / 4,
         axisLine: { show: false }, axisTick: { show: false },
-        axisLabel: { color: axisText, fontSize: 12, formatter: (v: number) => num0.format(v) },
+        axisLabel: { color: axisText, fontSize: 12 },
         splitLine: { lineStyle: { color: gridLine, type: 'solid' } },
       },
       {
         type: 'value', min: 0, max: maxVal, interval: maxVal / 4,
         axisLine: { show: false }, axisTick: { show: false },
-        axisLabel: { color: axisText, fontSize: 12, formatter: (v: number) => num0.format(v) },
+        axisLabel: { color: axisText, fontSize: 12 },
         splitLine: { show: false },
       },
     ],
@@ -178,35 +145,26 @@ export function profileRunOption(
   granularity: 'hour' | 'day',
   theme: ChartPalette,
 ): EChartsOption {
-  const dark = isDarkColor(theme.cardColor)
+  const { dark, axisColor: axisText, gridColor: gridLine, grid, tooltip } = productionTrendTheme(theme)
   const tealSolid = dark ? '#2dd4bf' : '#0d9488'
   const tealGrad = barGradient(dark ? 'rgba(45,212,191,0.65)' : 'rgba(13,148,136,0.62)', dark ? 'rgba(45,212,191,0.08)' : 'rgba(13,148,136,0.10)')
   const skySolid = dark ? '#38bdf8' : '#0284c7'
   const skyGrad = barGradient(dark ? 'rgba(56,189,248,0.60)' : 'rgba(2,132,199,0.56)', dark ? 'rgba(56,189,248,0.06)' : 'rgba(2,132,199,0.08)')
   const amberSolid = dark ? '#f59e0b' : '#d97706'
-  const axisText = dark ? '#9ca3af' : '#64748b'
-  const gridLine = dark ? 'rgba(255,255,255,0.07)' : 'rgba(15,23,42,0.065)'
 
   const runMins = rows.map(r => r.activity.utilization === null ? null : r.activity.running / 60)
   const idleMins = rows.map(r => r.activity.utilization === null ? null : r.activity.idle / 60)
-  const maxMin = niceCeil(Math.max(
+  const maxMin = trendAxisMax(Math.max(
     granularity === 'hour' ? 60 : 0,
     ...runMins.map(v => v ?? 0),
     ...idleMins.map(v => v ?? 0),
-  ), 4)
+  ))
 
   return {
     animationDuration: 360,
-    grid: { left: 40, right: 40, top: 16, bottom: 26 },
+    grid,
     tooltip: {
-      trigger: 'axis',
-      confine: true,
-      axisPointer: { type: 'shadow', shadowStyle: { color: dark ? 'rgba(255,255,255,0.035)' : 'rgba(15,23,42,0.03)' } },
-      backgroundColor: dark ? 'rgba(24,24,27,0.96)' : 'rgba(17,24,39,0.94)',
-      borderColor: 'rgba(255,255,255,0.08)',
-      borderWidth: 1,
-      padding: [8, 12],
-      textStyle: { color: '#f8fafc', fontSize: 12 },
+      ...tooltip,
       formatter: params => {
         const list = Array.isArray(params) ? params : [params]
         const idx = list[0]?.dataIndex ?? 0
@@ -215,9 +173,9 @@ export function profileRunOption(
         const idle = idleMins[idx] != null ? `${num1.format(idleMins[idx])} 分` : '—'
         const util = row.activity.utilization != null ? `${num1.format(row.activity.utilization)}%` : '—'
         return `<div style="font-weight:650;margin-bottom:4px;">${bucketLabel(row.period, granularity)}</div>`
-          + `<div style="display:flex;justify-content:space-between;gap:16px;color:#e2e8f0;"><span>${dot(tealSolid)}运行</span><b style="color:#fff;">${run}</b></div>`
-          + `<div style="display:flex;justify-content:space-between;gap:16px;margin-top:3px;color:#e2e8f0;"><span>${dot(skySolid)}待机</span><b style="color:#fff;">${idle}</b></div>`
-          + `<div style="display:flex;justify-content:space-between;gap:16px;margin-top:3px;color:#e2e8f0;"><span>${dot(amberSolid)}稼动率</span><b style="color:#fff;">${util}</b></div>`
+          + `<div style="display:flex;justify-content:space-between;gap:16px;"><span>${dot(tealSolid)}运行</span><b>${run}</b></div>`
+          + `<div style="display:flex;justify-content:space-between;gap:16px;margin-top:3px;"><span>${dot(skySolid)}待机</span><b>${idle}</b></div>`
+          + `<div style="display:flex;justify-content:space-between;gap:16px;margin-top:3px;"><span>${dot(amberSolid)}稼动率</span><b>${util}</b></div>`
       },
     },
     xAxis: {
@@ -225,13 +183,13 @@ export function profileRunOption(
       data: rows.map(r => r.period),
       axisLine: { lineStyle: { color: gridLine } },
       axisTick: { show: false },
-      axisLabel: { color: axisText, fontSize: 12, margin: 9, formatter: (v: string) => bucketLabel(v, granularity) },
+      axisLabel: { color: axisText, fontSize: 12, margin: 10, hideOverlap: true, formatter: (v: string) => bucketLabel(v, granularity) },
     },
     yAxis: [
       {
         type: 'value', min: 0, max: maxMin, interval: maxMin / 4,
         axisLine: { show: false }, axisTick: { show: false },
-        axisLabel: { color: axisText, fontSize: 12, formatter: (v: number) => num0.format(v) },
+        axisLabel: { color: axisText, fontSize: 12 },
         splitLine: { lineStyle: { color: gridLine, type: 'solid' } },
       },
       {
@@ -266,39 +224,30 @@ export function profileRunOption(
 /** 近 12 个月生产统计：整料切割 (m) + 完工零件 (件) 双轴渐变双柱 */
 export function profileMonthlyOption(rows: ProfileCuttingBucket[], theme: ChartPalette): EChartsOption {
   const ordered = [...rows].reverse()
-  const dark = isDarkColor(theme.cardColor)
+  const { dark, axisColor: axisText, gridColor: gridLine, grid, tooltip } = productionTrendTheme(theme)
   const tealSolid = dark ? '#2dd4bf' : '#0d9488'
   const tealGrad = barGradient(dark ? 'rgba(45,212,191,0.65)' : 'rgba(13,148,136,0.62)', dark ? 'rgba(45,212,191,0.08)' : 'rgba(13,148,136,0.10)')
   const skySolid = dark ? '#38bdf8' : '#0284c7'
   const skyGrad = barGradient(dark ? 'rgba(56,189,248,0.60)' : 'rgba(2,132,199,0.56)', dark ? 'rgba(56,189,248,0.06)' : 'rgba(2,132,199,0.08)')
   const amberSolid = dark ? '#f59e0b' : '#d97706'
-  const axisText = dark ? '#9ca3af' : '#64748b'
-  const gridLine = dark ? 'rgba(255,255,255,0.07)' : 'rgba(15,23,42,0.065)'
 
-  const lenMax = niceCeil(Math.max(0, ...ordered.map(r => r.cut_length_m ?? 0)) * 1.08, 4)
-  const partMax = niceCeil(Math.max(0, ...ordered.map(r => r.activity.completed_parts)) * 1.08, 4)
+  const lenMax = trendAxisMax(Math.max(0, ...ordered.map(r => r.cut_length_m ?? 0)) * 1.08)
+  const partMax = trendAxisMax(Math.max(0, ...ordered.map(r => r.activity.completed_parts)) * 1.08, 'count')
 
   return {
     animationDuration: 360,
-    grid: { left: 48, right: 44, top: 14, bottom: 26 },
+    grid,
     tooltip: {
-      trigger: 'axis',
-      confine: true,
-      axisPointer: { type: 'shadow', shadowStyle: { color: dark ? 'rgba(255,255,255,0.035)' : 'rgba(15,23,42,0.03)' } },
-      backgroundColor: dark ? 'rgba(24,24,27,0.96)' : 'rgba(17,24,39,0.94)',
-      borderColor: 'rgba(255,255,255,0.08)',
-      borderWidth: 1,
-      padding: [8, 12],
-      textStyle: { color: '#f8fafc', fontSize: 12 },
+      ...tooltip,
       formatter: params => {
         const list = Array.isArray(params) ? params : [params]
         const row = ordered[list[0]?.dataIndex ?? 0]
         const cLen = row.cut_length_m != null ? `${num1.format(row.cut_length_m)} m` : '待核对'
         const util = row.activity.utilization != null ? `${num1.format(row.activity.utilization)}%` : '—'
         return `<div style="font-weight:650;margin-bottom:4px;">${row.period.slice(0, 7)}</div>`
-          + `<div style="display:flex;justify-content:space-between;gap:16px;color:#e2e8f0;"><span>${dot(tealSolid)}整料切割</span><b style="color:#fff;">${cLen}</b></div>`
-          + `<div style="display:flex;justify-content:space-between;gap:16px;margin-top:3px;color:#e2e8f0;"><span>${dot(skySolid)}完工零件</span><b style="color:#fff;">${num0.format(row.activity.completed_parts)} 件</b></div>`
-          + `<div style="display:flex;justify-content:space-between;gap:16px;margin-top:3px;color:#e2e8f0;"><span>${dot(amberSolid)}稼动率</span><b style="color:#fff;">${util}</b></div>`
+          + `<div style="display:flex;justify-content:space-between;gap:16px;"><span>${dot(tealSolid)}整料切割</span><b>${cLen}</b></div>`
+          + `<div style="display:flex;justify-content:space-between;gap:16px;margin-top:3px;"><span>${dot(skySolid)}完工零件</span><b>${num0.format(row.activity.completed_parts)} 件</b></div>`
+          + `<div style="display:flex;justify-content:space-between;gap:16px;margin-top:3px;"><span>${dot(amberSolid)}稼动率</span><b>${util}</b></div>`
       },
     },
     xAxis: {
@@ -306,19 +255,19 @@ export function profileMonthlyOption(rows: ProfileCuttingBucket[], theme: ChartP
       data: ordered.map(r => r.period),
       axisLine: { lineStyle: { color: gridLine } },
       axisTick: { show: false },
-      axisLabel: { color: axisText, fontSize: 12, margin: 9, formatter: (v: string) => bucketLabel(v, 'month') },
+      axisLabel: { color: axisText, fontSize: 12, margin: 10, hideOverlap: true, formatter: (v: string) => bucketLabel(v, 'month') },
     },
     yAxis: [
       {
         type: 'value', min: 0, max: lenMax, interval: lenMax / 4,
         axisLine: { show: false }, axisTick: { show: false },
-        axisLabel: { color: axisText, fontSize: 12, formatter: (v: number) => num0.format(v) },
+        axisLabel: { color: axisText, fontSize: 12 },
         splitLine: { lineStyle: { color: gridLine, type: 'solid' } },
       },
       {
         type: 'value', min: 0, max: partMax, interval: partMax / 4,
         axisLine: { show: false }, axisTick: { show: false },
-        axisLabel: { color: axisText, fontSize: 12, formatter: (v: number) => num0.format(v) },
+        axisLabel: { color: axisText, fontSize: 12 },
         splitLine: { show: false },
       },
     ],

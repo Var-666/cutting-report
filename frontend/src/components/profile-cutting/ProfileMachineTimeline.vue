@@ -31,23 +31,56 @@ const uncoveredSeconds = computed(() => Math.max(0, totals.value.expected_second
 
 const isSingleDay = computed(() => props.report.start === props.report.end)
 
+// 采样时间是北京时间。日历设备秒数会随设备数累加，不能用来确定横轴终点。
+const midnight = computed(() => Date.parse(`${props.report.start}T00:00:00+08:00`))
+const daySeconds = 24 * 3600
+function elapsed(stamp: string) {
+  return (Date.parse(`${stamp}+08:00`) - midnight.value) / 1000
+}
+
+const axisEnd = computed(() => {
+  const asOf = Date.parse(props.report.meta.report_data.data_as_of)
+  const elapsedSeconds = (asOf - midnight.value) / 1000
+  // 快照时间取自查询开始，源表可能在查询期间追加了有效区间。
+  const lastEnd = props.report.timeline.reduce((end, span) => Math.max(end, elapsed(span.end)), 0)
+  return Math.min(daySeconds, Math.max(elapsedSeconds, lastEnd))
+})
+
+function position(seconds: number) {
+  return seconds / axisEnd.value * 100
+}
+
+const ticks = computed(() => {
+  const end = axisEnd.value
+  const step = [60, 300, 600, 900, 1800, 3600].find(size => end <= size * 12) ?? 7200
+  const points = [0]
+  for (let time = step; time < end * 0.92; time += step) points.push(time)
+  points.push(end)
+  return points.map((time, index) => ({
+    left: position(time),
+    label: machineTime(Math.floor(time)).slice(0, end < 60 ? 8 : 5),
+    major: index % 2 === 0 || time === end,
+  }))
+})
+const guides = computed(() => ticks.value.slice(1, -1).filter(tick => tick.major))
+
 const tracks = computed(() => {
   const groups = new Map<string, { id: string; code: number; left: number; width: number; color: string; fill: string; label: string; range: string; duration: string; pct: string }[]>()
-  const base = Date.parse(`${props.report.start}T00:00:00Z`)
+  if (!isSingleDay.value || !(axisEnd.value > 0)) return groups
   for (const span of props.report.timeline) {
     const state = states.find(item => item.code === span.state)
     if (!state) continue
     const segments = groups.get(span.device) ?? []
-    const startMs = Date.parse(`${span.start}Z`) - base
-    const endMs = Date.parse(`${span.end}Z`) - base
-    const left = Math.max(0, Math.min(100, startMs / 864000))
-    const rawWidth = Math.max(0, (endMs - startMs) / 864000)
-    const width = Math.min(100 - left, Math.max(0.42, rawWidth))
-    const secs = Math.max(0, Math.round((endMs - startMs) / 1000))
-    const range = `${span.start.slice(11, 19)} – ${endMs === 86400000 ? '24:00:00' : span.end.slice(11, 19)}`
+    const start = Math.max(0, elapsed(span.start))
+    const end = Math.min(axisEnd.value, elapsed(span.end))
+    if (end <= start) continue
+    const left = position(start)
+    const width = position(end - start)
+    const secs = Math.round(end - start)
+    const range = `${machineTime(Math.floor(start))} – ${machineTime(Math.floor(end))}`
     const pct = totals.value.observed_seconds > 0 ? `${((secs / totals.value.observed_seconds) * 100).toFixed(1)}%` : ''
     segments.push({
-      id: `${span.device}-${startMs}-${span.state}`,
+      id: `${span.device}-${start}-${span.state}`,
       code: span.state,
       left,
       width,
@@ -66,14 +99,10 @@ const tracks = computed(() => {
 const needle = computed(() => {
   const raw = props.report.last_sample
   if (!isSingleDay.value || !raw || !raw.startsWith(props.report.start)) return null
-  const timePart = raw.slice(11, 16)
-  const [h, m] = timePart.split(':').map(Number)
-  if (!Number.isFinite(h) || !Number.isFinite(m)) return null
-  return { left: Math.max(0, Math.min(100, ((h * 60 + m) / 1440) * 100)), label: timePart }
+  const time = elapsed(raw)
+  if (time < 0 || Math.floor(time) > Math.floor(axisEnd.value)) return null
+  return { left: Math.min(100, position(time)), label: raw.slice(11, 16) }
 })
-
-const ticks = [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24]
-const guides = [4, 8, 12, 16, 20]
 
 function enterSegment(seg: { label: string; color: string; range: string; duration: string; pct: string; left: number; width: number; code: number }) {
   activeState.value = seg.code
@@ -126,8 +155,8 @@ function clearHover() {
         <div v-for="[device, spans] in tracks" :key="device" class="pc-tl-stage">
           <span v-if="tracks.size > 1" class="pc-tl-device">设备 {{ device }}</span>
           <template v-if="needle">
-            <span class="pc-tl-needle-pill" :style="{ left: `${needle.left.toFixed(2)}%` }">{{ needle.label }}</span>
-            <div class="pc-tl-needle" :style="{ left: `${needle.left.toFixed(2)}%` }" :title="`最后采集 ${needle.label}`" />
+            <span class="pc-tl-needle-pill" :style="{ left: `clamp(30px, ${needle.left}%, 100% - 30px)` }">{{ needle.label }}</span>
+            <div class="pc-tl-needle" :style="{ left: `clamp(5px, ${needle.left}%, 100% - 5px)` }" :title="`最后采集 ${needle.label}`" />
           </template>
           <div v-if="hoveredSeg" class="pc-tl-tip" :style="{ left: `${hoveredSeg.left}%` }">
             <i :style="{ background: hoveredSeg.color }" aria-hidden="true" />
@@ -136,22 +165,22 @@ function clearHover() {
             <span>{{ hoveredSeg.duration }}<template v-if="hoveredSeg.pct"> · {{ hoveredSeg.pct }}</template></span>
           </div>
           <div class="pc-tl-shell">
-            <div class="pc-tl-track" role="img" :aria-label="`设备 ${device} 全天状态，斜纹为无有效采集区间`">
-              <span v-for="g in guides" :key="g" class="pc-tl-guide" :style="{ left: `${(g / 24) * 100}%` }" aria-hidden="true" />
+            <div class="pc-tl-track" role="img" :aria-label="`设备 ${device} 00:00 至 ${ticks[ticks.length - 1].label} 状态，斜纹为无有效采集区间`">
+              <span v-for="g in guides" :key="g.left" class="pc-tl-guide" :style="{ left: `${g.left}%` }" aria-hidden="true" />
               <div
                 v-for="seg in spans"
                 :key="seg.id"
                 class="pc-tl-seg"
                 :class="{ 'is-dim': activeState !== null && activeState !== seg.code, 'is-hot': activeState === seg.code }"
-                :style="{ left: `${seg.left.toFixed(2)}%`, width: `${seg.width.toFixed(2)}%`, background: seg.fill }"
+                :style="{ left: `${seg.left}%`, width: `${seg.width}%`, background: seg.fill }"
                 @mouseenter="enterSegment(seg)"
                 @mouseleave="clearHover"
               />
             </div>
           </div>
           <div class="pc-tl-ruler" aria-hidden="true">
-            <span v-for="hour in ticks" :key="hour" class="pc-tl-tick" :class="{ major: hour % 4 === 0 }">
-              {{ String(hour).padStart(2, '0') }}:00
+            <span v-for="tick in ticks" :key="tick.left" class="pc-tl-tick" :class="{ major: tick.major }" :style="{ left: `${tick.left}%` }">
+              {{ tick.label }}
             </span>
           </div>
         </div>
@@ -259,6 +288,7 @@ function clearHover() {
 }
 .pc-tl-guide { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--tl-border); pointer-events: none; z-index: 1; }
 .pc-tl-seg {
+  min-width: 1px;
   position: absolute;
   top: 1px;
   bottom: 1px;
@@ -297,8 +327,10 @@ function clearHover() {
 }
 .pc-tl-needle-pill::before { content: ''; width: 4.5px; height: 4.5px; border-radius: 99px; background: var(--tl-teal); }
 
-.pc-tl-ruler { display: flex; justify-content: space-between; align-items: flex-start; margin-top: 6px; padding: 0 4px; }
+.pc-tl-ruler { position: relative; height: 22px; margin: 6px 5px 0; }
 .pc-tl-tick {
+  position: absolute;
+  transform: translateX(-50%);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -311,8 +343,8 @@ function clearHover() {
 .pc-tl-tick::before { content: ''; width: 1px; height: 4px; background: var(--tl-border-strong); margin-top: 1px; }
 .pc-tl-tick.major { color: var(--tl-fg-3); font-weight: 500; }
 .pc-tl-tick.major::before { height: 7px; background: var(--tl-fg-4); margin-top: 0; }
-.pc-tl-tick:first-child { align-items: flex-start; }
-.pc-tl-tick:last-child { align-items: flex-end; }
+.pc-tl-tick:first-child { transform: none; align-items: flex-start; }
+.pc-tl-tick:last-child { transform: translateX(-100%); align-items: flex-end; }
 
 .pc-tl-tip {
   position: absolute;

@@ -1,8 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { useRoute } from 'vue-router'
-import { Check, ChevronDown } from '@lucide/vue'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { pdmDocumentKinds } from '@/utils/pdmFilters'
 import { pdmNavigationKind } from '@/utils/pdmNavigation'
 
@@ -13,9 +11,6 @@ const props = defineProps<{
 }>()
 
 const route = useRoute()
-const profDropOpen = ref(false)
-const profKeyword = ref('')
-
 const activeTab = computed<'overview' | 'profession' | 'project'>(() => {
   if (route.query.profession != null) return 'profession'
   if (route.query.project != null) return 'project'
@@ -30,13 +25,6 @@ const activeProfession = computed(() =>
     : (props.professions[0] ?? ''),
 )
 
-const filteredProfessions = computed(() => {
-  const q = profKeyword.value.trim().toLowerCase()
-  return q ? props.professions.filter(name => name.toLowerCase().includes(q)) : props.professions
-})
-
-const useDropdown = computed(() => props.professions.length > 6)
-
 function kindTo(label: string) {
   if (activeTab.value === 'profession') {
     return { name: 'pdm-statistics', query: { profession: activeProfession.value, type: label } }
@@ -50,68 +38,21 @@ function kindTo(label: string) {
     v-if="activeTab !== 'overview' && !error"
     class="mb-4 flex flex-wrap items-center justify-between gap-3"
   >
-    <!-- Profession picker: pill strip ≤6, searchable dropdown >6 -->
-    <template v-if="activeTab === 'profession'">
-      <div v-if="!useDropdown" class="flex flex-wrap items-center gap-1.5" role="group" aria-label="选择专业">
-        <RouterLink
-          v-for="name in professions"
-          :key="name"
-          :to="{ name: 'pdm-statistics', query: { profession: name, type: activeKindLabel } }"
-          class="inline-flex h-[30px] items-center rounded-full border px-3 text-[12.5px] transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-          :class="activeProfession === name
-            ? 'border-foreground bg-foreground font-semibold text-background'
-            : 'border-border bg-card font-normal text-muted-foreground hover:border-foreground/25 hover:text-foreground'"
-          :aria-current="activeProfession === name ? 'page' : undefined"
-        >
-          {{ name }}
-        </RouterLink>
-        <span v-if="!loading && !professions.length" class="text-xs text-muted-foreground">暂无专业</span>
-      </div>
-
-      <div v-else class="flex items-center gap-2.5">
-        <Popover v-model:open="profDropOpen">
-          <PopoverTrigger as-child>
-            <button
-              type="button"
-              data-slot="pdm-profession-trigger"
-              class="inline-flex h-8 items-center gap-2 rounded-[8px] border border-border bg-card px-3 text-[12.5px] text-foreground transition-colors hover:border-foreground/25 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-              aria-label="选择专业"
-            >
-              <span class="text-muted-foreground">专业：</span>
-              <span class="font-semibold">{{ activeProfession || '未选择' }}</span>
-              <ChevronDown class="size-3.5 text-muted-foreground" />
-            </button>
-          </PopoverTrigger>
-          <PopoverContent align="start" class="w-60 overflow-hidden p-0" aria-label="专业列表">
-            <div class="border-b border-border p-2">
-              <input
-                v-model="profKeyword"
-                type="search"
-                placeholder="搜索专业…"
-                aria-label="搜索专业"
-                class="h-8 w-full rounded-[6px] border border-input bg-background px-2.5 text-[12.5px] text-foreground outline-none placeholder:text-muted-foreground focus:border-foreground/35"
-              />
-            </div>
-            <div class="max-h-64 overflow-y-auto p-1">
-              <RouterLink
-                v-for="name in filteredProfessions"
-                :key="name"
-                :to="{ name: 'pdm-statistics', query: { profession: name, type: activeKindLabel } }"
-                class="flex h-8 items-center gap-2 rounded-[6px] px-2 text-[12.5px] transition-colors hover:bg-muted/70"
-                :class="activeProfession === name ? 'bg-muted font-semibold text-foreground' : 'text-foreground/80'"
-                :aria-current="activeProfession === name ? 'page' : undefined"
-                @click="profDropOpen = false; profKeyword = ''"
-              >
-                <span class="min-w-0 flex-1 truncate">{{ name }}</span>
-                <Check v-if="activeProfession === name" class="size-3.5 shrink-0 text-foreground" />
-              </RouterLink>
-              <p v-if="!filteredProfessions.length" class="py-4 text-center text-xs text-muted-foreground">无匹配专业</p>
-            </div>
-          </PopoverContent>
-        </Popover>
-        <span class="text-xs tabular-nums text-muted-foreground">共 {{ professions.length }} 个专业</span>
-      </div>
-    </template>
+    <div v-if="activeTab === 'profession'" class="flex flex-wrap items-center gap-1.5" role="group" aria-label="选择专业">
+      <RouterLink
+        v-for="name in professions"
+        :key="name"
+        :to="{ name: 'pdm-statistics', query: { profession: name, type: activeKindLabel } }"
+        class="inline-flex h-[30px] items-center whitespace-nowrap rounded-full border px-3 text-[12.5px] transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        :class="activeProfession === name
+          ? 'border-foreground bg-foreground font-semibold text-background'
+          : 'border-border bg-card font-normal text-muted-foreground hover:border-foreground/25 hover:text-foreground'"
+        :aria-current="activeProfession === name ? 'page' : undefined"
+      >
+        {{ name }}
+      </RouterLink>
+      <span v-if="!loading && !professions.length" class="text-xs text-muted-foreground">暂无专业</span>
+    </div>
 
     <span v-else class="text-xs text-muted-foreground">
       按项目查看与对比，可在下方调整已选项目

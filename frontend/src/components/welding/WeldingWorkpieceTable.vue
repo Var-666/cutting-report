@@ -14,7 +14,6 @@ const emit = defineEmits<{ page: [page: number]; open: [row: WeldingWorkpieceRow
 
 const pageStart = computed(() => (props.page - 1) * props.pageSize)
 const totalPages = computed(() => Math.max(1, Math.ceil(props.total / props.pageSize)))
-const maxLength = computed(() => Math.max(1, ...props.items.map(row => row.weld_length_m)))
 
 const visiblePages = computed<(number | '...')[]>(() => {
   const count = totalPages.value
@@ -27,10 +26,6 @@ const visiblePages = computed<(number | '...')[]>(() => {
   pages.push(count)
   return pages
 })
-
-function barWidth(value: number) {
-  return `${Math.max(4, Math.min(100, (value / maxLength.value) * 100)).toFixed(1)}%`
-}
 
 function compactEndTime(value: string) {
   if (!value) return '未记录'
@@ -59,7 +54,6 @@ function handleKeydown(event: KeyboardEvent, row: WeldingWorkpieceRow) {
             <th class="num"><i class="lr-th-dot teal" />焊接长度 (m)</th>
             <th class="num"><i class="lr-th-dot sky" />焊接时间 (h)</th>
             <th class="num">作业数</th>
-            <th class="idx">详情</th>
           </tr>
         </thead>
         <tbody>
@@ -82,17 +76,9 @@ function handleKeydown(event: KeyboardEvent, row: WeldingWorkpieceRow) {
             </td>
             <td :title="row.serial_number"><span class="table-text">{{ row.serial_number }}</span></td>
             <td class="wd-muted" :title="weldingDisplay(row.end_time, 'end_time')">{{ compactEndTime(row.end_time) }}</td>
-            <td class="num">
-              <span class="lr-bar-cell">
-                <span class="lr-mini-bar teal"><i :style="{ width: barWidth(row.weld_length_m) }" /></span>
-                <span>{{ weldingDisplay(row.weld_length_m, 'weld_length_m', 1) }}</span>
-              </span>
-            </td>
+            <td class="num">{{ weldingDisplay(row.weld_length_m, 'weld_length_m', 1) }}</td>
             <td class="num">{{ weldingDisplay(row.working_hours, 'working_hours', 2) }}</td>
             <td class="num">{{ weldingDisplay(row.job_count, 'job_count') }}</td>
-            <td class="idx">
-              <button type="button" class="wd-row-btn" @click.stop="emit('open', row)">查看</button>
-            </td>
           </tr>
         </tbody>
       </table>
@@ -143,18 +129,11 @@ function handleKeydown(event: KeyboardEvent, row: WeldingWorkpieceRow) {
 
 <style scoped>
 .wd-wp-wrap {
-  --wt-card: light-dark(#ffffff, #1c1c1f);
   --wt-tfoot: light-dark(#f9fafb, #222226);
-  --wt-slot: light-dark(#f3f4f6, rgb(255 255 255 / .065));
   --wt-hover: light-dark(rgb(15 23 42 / .028), rgb(255 255 255 / .035));
   --wt-border: light-dark(rgb(15 23 42 / .08), rgb(255 255 255 / .08));
-  --wt-border-strong: light-dark(rgb(15 23 42 / .14), rgb(255 255 255 / .15));
-  --wt-fg: light-dark(#111827, #f3f3f5);
-  --wt-fg-2: light-dark(#374151, #d4d4d8);
   --wt-fg-3: light-dark(#64748b, #9ca3af);
   --wt-teal: light-dark(#0d9488, #2dd4bf);
-  --wt-sky: light-dark(#0284c7, #38bdf8);
-  --wt-scroll: light-dark(rgb(17 24 39 / .16), rgb(255 255 255 / .18));
   font-variant-numeric: tabular-nums lining-nums;
 }
 
@@ -173,19 +152,4 @@ function handleKeydown(event: KeyboardEvent, row: WeldingWorkpieceRow) {
   border: 1px solid var(--wt-border);
   color: var(--wt-fg-3);
 }
-.lr-bar-cell > span:last-child { min-width: 52px; }
-.wd-row-btn {
-  appearance: none;
-  border: 1px solid var(--wt-border-strong);
-  background: var(--wt-card);
-  color: var(--wt-fg-2);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  height: 26px;
-  padding: 0 10px;
-  border-radius: 6px;
-  cursor: pointer;
-}
-.wd-row-btn:hover { background: var(--wt-hover); color: var(--wt-fg); }
 </style>

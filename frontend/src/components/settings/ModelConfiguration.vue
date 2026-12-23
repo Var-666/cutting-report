@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RefreshButton from '@/components/common/RefreshButton.vue'
 import { toast } from 'vue-sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -184,17 +185,7 @@ onBeforeUnmount(() => controller.abort())
             <datalist id="model-options">
               <option v-for="option in options" :key="option.value" :value="option.value" />
             </datalist>
-            <Button
-              variant="outline"
-              size="sm"
-              type="button"
-              class="model-cfg__refresh"
-              :loading="catalogLoading"
-              :disabled="busy || !draft.base_url"
-              @click="readModels()"
-            >
-              刷新模型列表
-            </Button>
+            <RefreshButton label="刷新模型列表" :loading="catalogLoading" :disabled="busy || !draft.base_url" @click="readModels()" />
           </div>
           <span v-if="message" class="model-cfg__catalog-ok" role="status">{{ message }}</span>
         </div>
@@ -383,11 +374,6 @@ onBeforeUnmount(() => controller.abort())
 .model-cfg__mono {
   font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
   font-size: 12.5px;
-}
-
-.model-cfg__refresh {
-  flex-shrink: 0;
-  height: 34px;
 }
 
 .model-cfg__foot {

@@ -25,7 +25,6 @@ const { data: monthly, loading, error, retry } = useReportSeries<ProfileCuttingM
 const theme = useChartPalette()
 const rows = computed(() => monthly.value?.rows ?? [])
 const option = computed(() => profileMonthlyOption(rows.value, theme.value))
-const maxPartLen = computed(() => Math.max(1, ...rows.value.map(r => r.activity.part_length_m ?? 0)))
 
 const page = ref(1)
 const pageSize = 12
@@ -51,11 +50,6 @@ function fmtLen(val: number | null | undefined) {
 
 function fmtUtil(val: number | null | undefined) {
   return val == null ? '—' : `${val.toFixed(1)}%`
-}
-
-function barWidth(value: number | null) {
-  if (value == null || value <= 0) return '0%'
-  return `${Math.max(4, Math.min(100, (value / maxPartLen.value) * 100)).toFixed(1)}%`
 }
 </script>
 
@@ -106,13 +100,7 @@ function barWidth(value: number | null) {
               <td class="idx">{{ pageStart + idx + 1 }}</td>
               <td class="primary">{{ formatChineseMonth(row.period) }}</td>
               <td class="num">{{ num0.format(row.activity.completed_parts) }}</td>
-              <td class="num">
-                <span v-if="row.activity.part_length_m != null" class="lr-bar-cell">
-                  <span class="lr-mini-bar teal"><i :style="{ width: barWidth(row.activity.part_length_m) }" /></span>
-                  <span>{{ fmtLen(row.activity.part_length_m) }}</span>
-                </span>
-                <span v-else>—</span>
-              </td>
+              <td class="num">{{ fmtLen(row.activity.part_length_m) }}</td>
               <td class="num">{{ fmtLen(row.cut_length_m) }}</td>
               <td class="num">{{ row.activity.utilization === null ? '—' : machineTime(row.activity.running) }}</td>
               <td class="num">{{ fmtUtil(row.activity.utilization) }}</td>
@@ -187,14 +175,14 @@ function barWidth(value: number | null) {
 .pc-m-hd h2 { margin: 0; font-size: 15px; font-weight: 650; color: var(--pm-fg); }
 .pc-m-meta { font-size: 12px; color: var(--pm-fg-3); }
 
-.pc-m-chart-wrap { padding: 12px 18px 8px; border-bottom: 1px solid var(--pm-border); }
+.pc-m-chart-wrap { padding: var(--trend-padding); border-bottom: 1px solid var(--pm-border); }
 .pc-m-chart-hd { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
 .pc-m-legend { display: inline-flex; align-items: center; gap: 13px; font-size: 12px; color: var(--pm-fg-3); }
 .pc-m-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .pc-m-legend i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
 .pc-m-legend i.is-teal { background: var(--pm-teal); }
 .pc-m-legend i.is-sky { background: var(--pm-sky); }
-.pc-m-chart { height: clamp(220px, 16cqi, 320px); min-width: 0; }
+.pc-m-chart { height: var(--trend-height); min-width: 0; }
 .pc-m-chart :deep(.report-chart) { height: 100%; min-height: 204px; }
 
 .pc-m-state { min-height: 160px; display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 13px; color: var(--pm-fg-3); padding: 24px; }

@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import FeedbackAlert from '@/components/common/FeedbackAlert.vue'
-import AppSheet from '@/components/common/AppSheet.vue'
 import { useReportLifecycle } from '../composables/useReportLifecycle'
 import { computed, nextTick, reactive, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -43,12 +42,6 @@ const monthlyRevision = shallowRef(0)
 const report = shallowRef<ProfileCuttingReport | null>(null)
 const dataTab = ref<'tasks' | 'monthly'>('tasks')
 const monthlyCount = ref(0)
-const selectedTask = shallowRef<ProfileTask | null>(null)
-const drawerOpen = computed({
-  get: () => selectedTask.value !== null,
-  set: (value: boolean) => { if (!value) selectedTask.value = null },
-})
-
 const datesChanged = computed(() => draft.start !== report.value?.start || draft.end !== report.value.end)
 const appliedPeriod = computed(() => {
   const value = report.value
@@ -83,7 +76,7 @@ const { data, loading: fetching, error, refetch } = useReportSeries<ProfileCutti
 )
 const manual = shallowRef(false)
 const loading = computed(() => fetching.value && (manual.value || !data.value))
-watch(() => activeLine.value?.id, () => { report.value = null; selectedTask.value = null })
+watch(() => activeLine.value?.id, () => { report.value = null })
 watch([data, fetching], async ([result, pending]) => {
   if (!pending) manual.value = false
   if (!pageActive.value || !activeLine.value?.enabled || !result || error.value) return
@@ -152,7 +145,6 @@ const kpiState = computed(() => {
   }
 })
 
-const maxTaskCut = computed(() => Math.max(1, ...(report.value?.tasks ?? []).map(t => t.cut_length_m ?? 0)))
 const taskPageStart = computed(() => report.value ? (report.value.page - 1) * report.value.page_size : 0)
 const taskTotalPages = computed(() => report.value ? Math.max(1, Math.ceil(report.value.task_total / report.value.page_size)) : 1)
 const visibleTaskPages = computed<(number | '...')[]>(() => {
@@ -167,11 +159,6 @@ const visibleTaskPages = computed<(number | '...')[]>(() => {
   return pages
 })
 
-function barWidth(value: number | null) {
-  if (value == null || value <= 0) return '0%'
-  return `${Math.max(4, Math.min(100, (value / maxTaskCut.value) * 100)).toFixed(1)}%`
-}
-
 function compactTime(value: string | null) {
   if (!value) return '—'
   const clean = value.replace('T', ' ')
@@ -181,35 +168,6 @@ function compactTime(value: string | null) {
 function taskStatusLabel(row: ProfileTask) {
   if (row.status === 'exception') return row.needs_review ? '待核对' : '异常'
   return row.carried ? '结转在制' : statusLabels[row.status]
-}
-
-const drawerFields = computed(() => {
-  const row = selectedTask.value
-  if (!row) return []
-  return [
-    ['船名', row.ship_name ?? '—'],
-    ['船号', row.ship_no ?? '—'],
-    ['分段号', row.section_no ?? '—'],
-    ['任务名称', row.task_names.join('、') || '—'],
-    ['套料号', row.lot_no],
-    ['状态', taskStatusLabel(row)],
-    ['本期完工', `${row.period_parts} 件`],
-    ['总件数', row.part_count != null ? `${row.part_count} 件` : '—'],
-    ['累计完工', row.completed_parts != null ? `${row.completed_parts} 件` : '—'],
-    ['剩余件数', row.remaining_parts != null ? `${row.remaining_parts} 件` : '—'],
-    ['完成率', row.completion_percent != null ? `${row.completion_percent.toFixed(1)}%` : '—'],
-    ['整料切割', row.cut_length_m != null ? `${num1.format(row.cut_length_m)} m` : '—'],
-    ['开孔数', row.hole_count != null ? `${row.hole_count} 个` : '—'],
-    ['最近任务记录', formatChineseDateTime(row.last_seen)],
-    ['开始时间（北京时间）', formatChineseDateTime(row.started_at, '—')],
-    ['结束时间（北京时间）', formatChineseDateTime(row.completed_at, '—')],
-  ]
-})
-
-function handleRowKeydown(event: KeyboardEvent, row: ProfileTask) {
-  if (event.key !== 'Enter' && event.key !== ' ') return
-  event.preventDefault()
-  selectedTask.value = row
 }
 </script>
 
@@ -367,47 +325,46 @@ function handleRowKeydown(event: KeyboardEvent, row: ProfileTask) {
                   <thead>
                     <tr>
                       <th class="idx">序号</th>
-                      <th>船号 / 船名</th>
+                      <th>船号</th>
+                      <th>船名</th>
                       <th>分段号</th>
                       <th>任务名</th>
+                      <th>状态</th>
+                      <th class="num"><i class="lr-th-dot teal" />整料切割 (m)</th>
+                      <th class="num">本期完工</th>
+                      <th class="num">完成率</th>
                       <th>开始时间</th>
                       <th>结束时间</th>
-                      <th class="num"><i class="lr-th-dot teal" />整料切割 (m)</th>
-                      <th class="idx">详情</th>
+                      <th>套料号</th>
+                      <th class="num">总件数</th>
+                      <th class="num">累计完工</th>
+                      <th class="num">剩余件数</th>
+                      <th class="num">开孔数</th>
+                      <th>最近任务记录</th>
                     </tr>
                   </thead>
                   <tbody>
-                    <tr
-                      v-for="(row, idx) in report.tasks"
-                      :key="row.lot_no"
-                      class="pc-task-row"
-                      tabindex="0"
-                      :title="`查看 ${row.lot_no} 详情`"
-                      @click="selectedTask = row"
-                      @keydown="handleRowKeydown($event, row)"
-                    >
+                    <tr v-for="(row, idx) in report.tasks" :key="row.lot_no">
                       <td class="idx">{{ taskPageStart + idx + 1 }}</td>
-                      <td :title="`${row.ship_no ?? ''} ${row.ship_name ?? ''}`.trim()">
-                        <span class="table-text">
-                          <span v-if="row.ship_no" class="pc-code">{{ row.ship_no }}</span>
-                          <span v-if="row.ship_name" class="pc-ship-name">{{ row.ship_name }}</span>
-                          <span v-if="!row.ship_no && !row.ship_name" class="pc-muted">—</span>
-                        </span>
-                      </td>
+                      <td :title="row.ship_no || undefined"><span class="table-text">{{ row.ship_no || '—' }}</span></td>
+                      <td :title="row.ship_name || undefined"><span class="table-text">{{ row.ship_name || '—' }}</span></td>
                       <td :title="row.section_no || undefined"><span class="table-text">{{ row.section_no ?? '—' }}</span></td>
                       <td class="primary" :title="row.task_names.join('、') || undefined"><span class="table-text">{{ row.task_names.join('、') || '—' }}</span></td>
-                      <td class="pc-muted" :title="formatChineseDateTime(row.started_at, '—')">{{ compactTime(row.started_at) }}</td>
-                      <td class="pc-muted" :title="formatChineseDateTime(row.completed_at, '—')">{{ compactTime(row.completed_at) }}</td>
+                      <td>{{ taskStatusLabel(row) }}</td>
                       <td class="num">
-                        <span v-if="row.cut_length_m != null" class="lr-bar-cell">
-                          <span class="lr-mini-bar teal"><i :style="{ width: barWidth(row.cut_length_m) }" /></span>
-                          <span>{{ num1.format(row.cut_length_m) }}</span>
-                        </span>
+                        <span v-if="row.cut_length_m != null">{{ num1.format(row.cut_length_m) }}</span>
                         <span v-else class="pc-muted">—</span>
                       </td>
-                      <td class="idx">
-                        <button type="button" class="pc-row-btn" @click.stop="selectedTask = row">查看</button>
-                      </td>
+                      <td class="num">{{ row.period_parts }}</td>
+                      <td class="num">{{ row.completion_percent == null ? '—' : row.completion_percent.toFixed(1) + '%' }}</td>
+                      <td class="pc-muted" :title="formatChineseDateTime(row.started_at, '—')">{{ compactTime(row.started_at) }}</td>
+                      <td class="pc-muted" :title="formatChineseDateTime(row.completed_at, '—')">{{ compactTime(row.completed_at) }}</td>
+                      <td :title="row.lot_no"><span class="table-text">{{ row.lot_no }}</span></td>
+                      <td class="num">{{ row.part_count ?? '—' }}</td>
+                      <td class="num">{{ row.completed_parts ?? '—' }}</td>
+                      <td class="num">{{ row.remaining_parts ?? '—' }}</td>
+                      <td class="num">{{ row.hole_count ?? '—' }}</td>
+                      <td class="pc-muted" :title="formatChineseDateTime(row.last_seen, '—')">{{ compactTime(row.last_seen) }}</td>
                     </tr>
                   </tbody>
                 </table>
@@ -479,137 +436,11 @@ function handleRowKeydown(event: KeyboardEvent, row: ProfileTask) {
         />
       </template>
     </template>
-
-    <!-- 套料完整详情抽屉（保留全部 16 字段，零信息丢失） -->
-    <AppSheet
-      v-model="drawerOpen"
-      width="min(560px, 100vw)"
-      :title="selectedTask ? `套料 ${selectedTask.lot_no}` : '套料详情'"
-      closable
-    >
-      <div v-if="selectedTask" class="pc-drawer-grid">
-        <div v-for="[label, value] in drawerFields" :key="label" class="pc-dl-item">
-          <span>{{ label }}</span>
-          <strong>{{ value }}</strong>
-        </div>
-      </div>
-    </AppSheet>
   </div>
 </template>
 
+<style scoped src="../assets/production-output.css"></style>
 <style scoped>
-.pc-page {
-  --pp-card: light-dark(#ffffff, #1c1c1f);
-  --pp-tfoot: light-dark(#f9fafb, #222226);
-  --pp-slot: light-dark(#f3f4f6, rgb(255 255 255 / .065));
-  --pp-hover: light-dark(rgb(15 23 42 / .028), rgb(255 255 255 / .035));
-  --pp-border: light-dark(rgb(15 23 42 / .075), rgb(255 255 255 / .08));
-  --pp-border-strong: light-dark(rgb(15 23 42 / .14), rgb(255 255 255 / .15));
-  --pp-fg: light-dark(#111827, #f3f3f5);
-  --pp-fg-2: light-dark(#374151, #d4d4d8);
-  --pp-fg-3: light-dark(#64748b, #9ca3af);
-  --pp-fg-4: light-dark(#94a3b8, #6b7280);
-  --pp-teal: light-dark(#0d9488, #2dd4bf);
-  --pp-teal-text: light-dark(#0f766e, #5eead4);
-  --pp-sky: light-dark(#0284c7, #38bdf8);
-  --pp-amber-text: light-dark(#b45309, #fbbf24);
-  --pp-amber-soft: light-dark(rgb(217 119 6 / .10), rgb(245 176 65 / .14));
-  --pp-btn-bg: light-dark(#111827, #f3f3f5);
-  --pp-btn-fg: light-dark(#ffffff, #111827);
-  --pp-scroll: light-dark(rgb(17 24 39 / .16), rgb(255 255 255 / .18));
-  --pp-shadow: light-dark(0 1px 2px rgb(15 23 42 / .03), 0 1px 2px rgb(0 0 0 / .28));
-
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding-bottom: 32px;
-  min-width: 0;
-  font-variant-numeric: tabular-nums lining-nums;
-}
-
-.pc-hero { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
-.pc-hero-left { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-.pc-hero h1 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -0.02em; color: var(--pp-fg); }
-.pc-line-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: var(--pp-fg-3); }
-.pc-line-chip i { width: 6px; height: 6px; border-radius: 99px; background: var(--pp-sky); }
-.pc-query-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.pc-btn-primary {
-  appearance: none;
-  border: 0;
-  background: var(--pp-btn-bg);
-  color: var(--pp-btn-fg);
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 550;
-  height: 32px;
-  padding: 0 13px;
-  border-radius: 8px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.pc-btn-primary:hover:not(:disabled) { opacity: 0.9; }
-.pc-btn-primary:disabled { opacity: 0.55; cursor: not-allowed; }
-.pc-dirty-note { padding: 8px 14px; border-radius: 10px; font-size: 12.5px; background: var(--pp-amber-soft); color: var(--pp-amber-text); }
-
-.pc-card {
-  background: var(--pp-card);
-  border: 1px solid var(--pp-border);
-  border-radius: 14px;
-  box-shadow: var(--pp-shadow);
-  overflow: hidden;
-  min-width: 0;
-}
-.pc-card-hd {
-  padding: 12px 20px;
-  border-bottom: 1px solid var(--pp-border);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-.pc-hd-title { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-.pc-card-hd h2 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -0.01em; color: var(--pp-fg); }
-.pc-hd-meta { font-size: 12px; color: var(--pp-fg-3); }
-.pc-warn-chip {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 8px;
-  border-radius: 99px;
-  font-size: 11.5px;
-  font-weight: 550;
-  background: var(--pp-amber-soft);
-  color: var(--pp-amber-text);
-}
-
-/* ① 四大核心 KPI */
-.pc-kpi-strip {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  border-bottom: 1px solid var(--pp-border);
-}
-.pc-kpi-cell { position: relative; padding: clamp(16px, 1.45cqi, 26px) clamp(20px, 1.6cqi, 30px) clamp(15px, 1.35cqi, 24px); display: grid; align-content: space-between; gap: clamp(8px, 0.9cqi, 16px); min-width: 0; }
-.pc-kpi-cell + .pc-kpi-cell { border-left: 1px solid var(--pp-border); }
-.pc-kpi-cell.is-primary::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: clamp(20px, 1.6cqi, 30px);
-  right: clamp(20px, 1.6cqi, 30px);
-  height: 2px;
-  background: var(--pp-teal);
-  border-radius: 0 0 2px 2px;
-}
-.pc-kpi-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: clamp(12px, 0.82cqi, 14px); font-weight: 500; color: var(--pp-fg-3); }
-.pc-kpi-val { display: flex; align-items: baseline; gap: 6px; line-height: 1.08; }
-.pc-kpi-val strong { font-size: clamp(26px, 2.15cqi, 38px); font-weight: 700; color: var(--pp-fg); letter-spacing: -0.025em; white-space: nowrap; }
-.pc-kpi-cell.is-teal .pc-kpi-val strong { color: var(--pp-teal-text); }
-.pc-kpi-val small { font-size: clamp(13px, 0.9cqi, 15px); font-weight: 500; color: var(--pp-fg-3); }
-.pc-kpi-foot { font-size: clamp(11.5px, 0.78cqi, 13.5px); color: var(--pp-fg-4); }
-
-/* ② 双栏趋势图 */
-.pc-charts-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-
 /* ③ 单卡双 Tab 控制台 */
 .pc-filter-pills { display: inline-flex; align-items: center; gap: 4px; }
 .pc-fpill {
@@ -629,42 +460,5 @@ function handleRowKeydown(event: KeyboardEvent, row: ProfileTask) {
 .pc-fpill-cnt { margin-left: 4px; color: var(--pp-amber-text); font-weight: 600; }
 .pc-empty-panel { border: 0; margin: 0; }
 
-.pc-task-row { cursor: pointer; }
-.pc-task-row:hover td { background: var(--pp-hover); }
-.pc-task-row:focus-visible { outline: 2px solid var(--pp-teal); outline-offset: -2px; }
-.pc-code { color: var(--pp-fg); }
-.pc-ship-name { margin-left: 6px; color: var(--pp-fg-3); }
 .pc-muted { color: var(--pp-fg-3); }
-.lr-bar-cell > span:last-child { min-width: 48px; }
-.pc-row-btn {
-  appearance: none;
-  border: 1px solid var(--pp-border-strong);
-  background: var(--pp-card);
-  color: var(--pp-fg-2);
-  font: inherit;
-  font-size: 12px;
-  height: 26px;
-  padding: 0 10px;
-  border-radius: 6px;
-  cursor: pointer;
-}
-.pc-row-btn:hover { background: var(--pp-hover); color: var(--pp-fg); }
-
-/* 抽屉 16 字段详情 */
-.pc-drawer-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
-.pc-dl-item { padding-bottom: 10px; border-bottom: 1px solid var(--pp-border); display: grid; gap: 3px; }
-.pc-dl-item span { font-size: 11.5px; color: var(--pp-fg-3); }
-.pc-dl-item strong { font-size: 13px; font-weight: 600; color: var(--pp-fg); overflow-wrap: anywhere; }
-
-@container admin-main (min-width: 1520px) {
-  .pc-page { gap: 18px; }
-  .pc-card-hd { padding: 14px 22px; }
-}
-
-@media (max-width: 1120px) {
-  .pc-kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .pc-kpi-cell:nth-child(3) { border-left: 0; border-top: 1px solid var(--pp-border); }
-  .pc-kpi-cell:nth-child(4) { border-top: 1px solid var(--pp-border); }
-  .pc-charts-grid { grid-template-columns: 1fr; }
-}
 </style>

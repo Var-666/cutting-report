@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { productionTrendTheme } from '@/utils/reportChartTheme'
 import { useChartPalette } from '@/theme/reportVariables'
 import { Button } from '@/components/ui/button'
 import type { DispatchTrend } from '../../api/generated/types.gen'
@@ -85,8 +86,7 @@ function draw() {
     })
   }
   const dark = themeStore.darkMode
-  const axisColor = dark ? '#9ca3af' : '#525866'
-  const gridColor = dark ? 'rgba(255, 255, 255, 0.07)' : 'rgba(15, 23, 42, 0.065)'
+  const { axisColor, gridColor, grid, tooltip } = productionTrendTheme(theme.value)
   const teal = dark ? '#2dd4bf' : '#0d9488'
   const sky = dark ? '#38bdf8' : '#0284c7'
   const sentGrad = makeGradient(
@@ -102,30 +102,20 @@ function draw() {
     animation: false,
     backgroundColor: 'transparent',
     textStyle: { color: axisColor, fontFamily: theme.value.fontFamily },
-    grid: { left: 40, right: 18, top: 18, bottom: 26 },
+    grid: { ...grid, right: 18 },
     tooltip: {
-      trigger: 'axis',
-      backgroundColor: dark ? 'rgba(24, 24, 27, 0.96)' : 'rgba(17, 24, 39, 0.94)',
-      borderColor: dark ? 'rgba(255, 255, 255, 0.10)' : 'transparent',
-      borderWidth: dark ? 1 : 0,
-      padding: [8, 12],
-      extraCssText: 'border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,0.18);',
-      textStyle: { color: '#f9fafb', fontSize: 12 },
-      axisPointer: {
-        type: 'shadow',
-        shadowStyle: { color: dark ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.045)' },
-      },
+      ...tooltip,
       formatter(params: unknown) {
         const list = Array.isArray(params) ? params as Array<{ axisValue?: string; seriesName?: string; value?: number }> : []
         const date = list[0]?.axisValue ?? ''
         const rows = list.map(entry => {
           const color = entry.seriesName === '加工完成' ? sky : teal
           return `<div style="display:flex;align-items:center;justify-content:space-between;gap:16px;line-height:1.65;">
-            <span style="display:inline-flex;align-items:center;gap:6px;color:#d4d4d8;"><i style="width:7px;height:7px;border-radius:99px;background:${color};display:inline-block;"></i>${entry.seriesName ?? ''}</span>
-            <strong style="font-variant-numeric:tabular-nums;color:#f9fafb;">${entry.value ?? 0} 条</strong>
+            <span style="display:inline-flex;align-items:center;gap:6px;"><i style="width:7px;height:7px;border-radius:99px;background:${color};display:inline-block;"></i>${entry.seriesName ?? ''}</span>
+            <strong style="font-variant-numeric:tabular-nums;">${entry.value ?? 0} 条</strong>
           </div>`
         }).join('')
-        return `<div style="font-weight:600;margin-bottom:4px;font-variant-numeric:tabular-nums;color:#ffffff;">${date}（点击筛选）</div>${rows}`
+        return `<div style="font-weight:600;margin-bottom:4px;font-variant-numeric:tabular-nums;">${date}（点击筛选）</div>${rows}`
       },
     },
     xAxis: {
