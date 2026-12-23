@@ -27,7 +27,7 @@ export const useRouteStore = defineStore('navigation', () => {
     return convert(authorizedMenus(tree, session.user))
   })
   const section = computed(() => navigationSection(router.currentRoute.value.path))
-  const sharedKeys = new Set(['admin-home', 'automation', 'alarm-center', 'pdm-statistics', '/admin/settings'])
+  const sharedKeys = new Set(['admin-home', 'automation', 'alarm-center', 'pdm-statistics', 'marking-report', '/admin/settings'])
   const sharedMenus = computed(() => menus.value.filter(menu => sharedKeys.has(menu.key)))
   const lineMenus = computed(() => menus.value.filter(menu => !sharedKeys.has(menu.key)))
   const settingsMenu = computed(() => sharedMenus.value.find(menu => menu.key === '/admin/settings'))
@@ -49,7 +49,7 @@ export const useRouteStore = defineStore('navigation', () => {
     if (section.value === 'settings') return '/admin/settings'
     return String(router.currentRoute.value.name)
   })
-  const primaryMenus = computed(() => sharedMenus.value.filter(menu => menu.key !== '/admin/settings'))
+  const primaryMenus = computed(() => sharedMenus.value.filter(menu => menu.key !== '/admin/settings' && menu.key !== 'marking-report'))
   function findMenu(key: RouteRecordName, items = menus.value): App.Global.Menu | undefined {
     for (const item of items) {
       if (item.key === key || item.routeName === key) return item

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { MarkingAnalysis } from '@/components/marking/analysis'
 import { FileText, RotateCw } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import FeedbackAlert from '@/components/common/FeedbackAlert.vue'
@@ -6,7 +7,6 @@ import type { DistributionItem, ProfileCuttingReport, TaskEnergyReport, Workshop
 import type { AnalysisResult, LeadershipPeriodRecord } from '@/types/reports'
 import type { WeldingAnalysisReport } from '@/types/welding'
 import { computed } from 'vue'
-import AppIcon from '@/components/common/AppIcon.vue'
 import CuttingAnalysisBrief from './CuttingAnalysisBrief.vue'
 import { formatChineseDateTime } from '@/utils/dateDisplay'
 import { formatDeviceDisplay } from '@/utils/deviceDisplay.ts'
@@ -36,6 +36,7 @@ const props = withDefaults(defineProps<{
   workshopReport?: WorkshopReportInfo | null
   workshopDuration?: DistributionItem[]
   energyReport?: TaskEnergyReport | null
+  markingSample?: MarkingAnalysis | null
   profileReport?: ProfileCuttingReport | null
 }>(), {
   readingLatest: false,
@@ -70,31 +71,41 @@ function plainAnalysisText(value: unknown) {
   return stripAnalysisFactIds(formatAnalysisText(value)).replace(/\s+/g, ' ')
 }
 
-function sectionLead(value: unknown, fallback = '数据分析结论') {
-  const text = plainAnalysisText(value)
-  if (!text) return fallback
-  const sentence = text.split(/[。；;！!？?]/)[0].trim()
-  return sentence
-}
-
-function sectionBody(value: unknown) {
-  const text = plainAnalysisText(value)
-  const firstBreak = text.search(/[。；;！!？?]/)
-  if (firstBreak < 0 || firstBreak >= text.length - 1) return ''
-  return text.slice(firstBreak + 1).trim()
-}
-
 const analysisAvailable = computed(() => props.analysis?.mode === 'model' && props.analysis.status === 'success')
 const historical = computed(() => Boolean(props.analysis && (props.analysis.cache_note ||
   ((props.reportVersion || props.weldingReport?.data_version) && props.analysis.data_version !== (props.reportVersion || props.weldingReport?.data_version)))))
-const conclusionTitle = computed(() => analysisAvailable.value
-  ? sectionLead(props.analysis?.overview, '生产运行分析已完成') : '智能分析暂不可用')
-const conclusionText = computed(() => analysisAvailable.value
-  ? sectionBody(props.analysis?.overview) : plainAnalysisText(props.analysis?.overview || props.analysis?.features))
-const welding = computed(() => props.weldingReport && !props.analysis?.cache_note && props.analysis?.data_version === props.weldingReport.data_version
-  ? props.weldingReport : null)
+const brief = computed(() => {
+  const result = props.analysis
+  if (!result || result.display || result.brief) return result?.brief
+  const overview = plainAnalysisText(result.overview)
+  const [lead] = overview.split(/[。；;！!？?]/, 1)
+  const suggestion = plainAnalysisText(result.suggestions)
+  return {
+    headline: lead.trim() || '生产运行分析已完成',
+    summary: overview.slice(lead.length + 1).trim(),
+    findings: [
+      { title: '变化情况', detail: plainAnalysisText(result.features), attention: false },
+      { title: '需要关注', detail: plainAnalysisText(result.alerts), attention: true },
+    ].filter(item => item.detail),
+    actions: suggestion ? [{ title: suggestion, detail: '' }] : [],
+    data_quality: [],
+  }
+})
+
+// A historical analysis must never borrow the current report's chart or totals.
+const evidence = computed(() => historical.value ? {} : {
+  dailyRecords: props.dailyRecords,
+  monthlyRecords: props.monthlyRecords,
+  appliedTotal: props.appliedTotal,
+  workshopTrend: props.workshopTrend,
+  workshopReport: props.workshopReport,
+  workshopDuration: props.workshopDuration,
+  energyReport: props.energyReport,
+  weldingReport: props.weldingReport,
+  profileReport: props.profileReport,
+})
 const briefMeta = computed(() => {
-  const scope = (props.analysis?.display ?? props.analysis?.brief)?.scope
+  const scope = (props.markingSample?.display ?? props.analysis?.display ?? props.analysis?.brief)?.scope
   if (!scope) return ''
   const period = scope.period_start === scope.period_end
     ? scope.period_start
@@ -102,15 +113,13 @@ const briefMeta = computed(() => {
   return [scope.line_name, period].filter(Boolean).join(' · ')
 })
 const briefOngoing = computed(() => Boolean(
-  props.analysis?.display?.scope.ongoing
+  props.markingSample?.display.scope.ongoing || props.analysis?.display?.scope.ongoing
   || props.analysis?.display?.notices.includes('周期未结束')
   || (!props.analysis?.display && props.analysis?.brief?.data_quality.some(item => item.includes('当前统计周期尚未结束'))),
 ))
 const generatedClock = computed(() => {
-  const raw = props.analysis?.generated_at
-  if (!raw) return ''
-  const match = raw.match(/[T\s](\d{1,2}:\d{2})/)
-  return match ? match[1] : formatChineseDateTime(raw, '')
+  const timestamp = formatChineseDateTime(props.analysis?.generated_at, '', 'Asia/Shanghai')
+  return timestamp.match(/\d{2}:\d{2}/)?.[0] ?? timestamp
 })
 </script>
 
@@ -120,15 +129,16 @@ const generatedClock = computed(() => {
       <div class="analysis-panel-title">
         <span class="analysis-panel-icon" aria-hidden="true"><FileText :size="13" /></span>
         <h2>智能分析</h2>
-        <template v-if="analysisAvailable && briefMeta">
+        <template v-if="(analysisAvailable || markingSample) && briefMeta">
           <span class="analysis-meta-sep">/</span>
           <span class="analysis-meta-text">{{ briefMeta }}</span>
         </template>
-        <span v-if="analysisAvailable && briefOngoing" class="analysis-ongoing">
+        <span v-if="(analysisAvailable || markingSample) && briefOngoing" class="analysis-ongoing">
           <i aria-hidden="true" />周期未结束
         </span>
       </div>
       <div class="analysis-actions">
+        <span v-if="markingSample" class="analysis-mode">本地示例</span>
         <span
           v-if="analysis && (!analysisAvailable || historical || analysis.cached)"
           class="analysis-mode"
@@ -138,7 +148,7 @@ const generatedClock = computed(() => {
           {{ historical ? '历史统计' : !analysisAvailable ? '智能分析暂不可用' : `已缓存${generatedClock ? ` · ${generatedClock}` : ''}` }}
         </span>
         <span v-else-if="analysis?.generated_at" class="analysis-mode">
-          {{ generatedClock || formatChineseDateTime(analysis.generated_at) }}
+          {{ generatedClock || formatChineseDateTime(analysis.generated_at, '', 'Asia/Shanghai') }}
         </span>
         <button
           type="button"
@@ -157,62 +167,18 @@ const generatedClock = computed(() => {
     <FeedbackAlert v-else-if="error" :severity="analysis || error.includes('正在等待成功') ? 'warning' : 'error'" class="analysis-error" role="alert">
       <span>{{ error }}</span><Button variant="outline" type="button" @click="emit('retry')">重试</Button>
     </FeedbackAlert>
-    <template v-if="analysis">
-      <CuttingAnalysisBrief
-        v-if="analysisAvailable && (analysis.display || analysis.brief)"
-        :brief="analysis.brief"
-        :display="analysis.display"
-        :daily-records="dailyRecords"
-        :monthly-records="monthlyRecords"
-        :applied-total="appliedTotal"
-        :workshop-trend="workshopTrend"
-        :workshop-report="workshopReport"
-        :workshop-duration="workshopDuration"
-        :energy-report="energyReport"
-        :welding-report="welding"
-        :profile-report="profileReport"
-        :generated-at="analysis.generated_at"
-      />
-      <template v-else>
-      <section class="analysis-conclusion" :class="{ 'analysis-conclusion--report': analysisAvailable }" aria-labelledby="analysis-conclusion-title">
-        <span class="analysis-conclusion__icon"><AppIcon name="sparkles" :size="20" tone="current" /></span>
-        <div class="analysis-conclusion__copy">
-          <span>分析结论 <small v-if="analysisAvailable">AI 生成</small></span>
-          <p v-if="welding && !analysis.features && !analysis.alerts" class="analysis-scope">{{ welding.query.start }} 至 {{ welding.query.end }}</p>
-          <h3 id="analysis-conclusion-title">{{ conclusionTitle }}</h3>
-          <p>{{ conclusionText }}</p>
-        </div>
-      </section>
-
-      <template v-if="analysisAvailable">
-      <div v-if="analysis.features || analysis.alerts" class="analysis-memo">
-        <article v-for="section in [
-          { title: '变化情况', tone: 'teal', text: analysis.features },
-          { title: '需要关注', tone: 'amber', text: analysis.alerts },
-        ]" :key="section.title" class="analysis-memo-row" :class="{ 'is-warn': section.tone === 'amber' }">
-          <span class="analysis-memo-key" :class="section.tone"><i aria-hidden="true" />{{ section.title }}</span>
-          <div class="analysis-memo-body">
-            <h4>{{ sectionLead(section.text, '暂无相关分析') }}</h4>
-            <p v-if="sectionBody(section.text)">{{ sectionBody(section.text) }}</p>
-          </div>
-        </article>
-        <article class="analysis-memo-row">
-          <span class="analysis-memo-key sky"><i aria-hidden="true" />周期说明</span>
-          <div class="analysis-memo-body">
-            <p v-if="welding">{{ welding.query.start }} 至 {{ welding.query.end }}，按作业结束时间统计。</p>
-            <p v-else-if="historical">本次分析对应历史报表，后续更新的记录未计入。</p>
-            <p v-else>本次分析仅覆盖所选周期内的记录。</p>
-          </div>
-        </article>
-      </div>
-      <div v-if="analysis.suggestions" class="analysis-followup">
-        <h4>建议跟进</h4>
-        <p><strong>{{ sectionLead(analysis.suggestions) }}</strong><span v-if="sectionBody(analysis.suggestions)"> — {{ sectionBody(analysis.suggestions) }}</span></p>
-      </div>
-      </template>
-      <p class="analysis-time">生成时间：{{ formatChineseDateTime(analysis.generated_at) }}</p>
-      </template>
-    </template>
+    <CuttingAnalysisBrief
+      v-if="markingSample || analysisAvailable"
+      v-bind="evidence"
+      :brief="brief"
+      :display="markingSample?.display ?? analysis?.display"
+      :marking-sample="markingSample"
+      :generated-at="analysis?.generated_at"
+    />
+    <div v-else-if="analysis" class="analysis-state" role="status">
+      {{ plainAnalysisText(analysis.overview || analysis.features) || '智能分析暂不可用' }}
+      <div v-if="analysis.generated_at">生成时间 {{ formatChineseDateTime(analysis.generated_at, '', 'Asia/Shanghai') }}</div>
+    </div>
     <div v-else-if="!loading && !error" class="analysis-state">{{ emptyMessage }}</div>
     <slot name="fallback" />
   </section>
@@ -225,7 +191,6 @@ const generatedClock = computed(() => {
   --ap-border-strong: light-dark(rgb(15 23 42 / .14), rgb(255 255 255 / .15));
   --ap-hover: light-dark(rgb(15 23 42 / .03), rgb(255 255 255 / .04));
   --ap-fg: light-dark(#111827, #f3f3f5);
-  --ap-fg-2: light-dark(#374151, #d4d4d8);
   --ap-fg-3: light-dark(#525866, #9ca3af);
   --ap-teal: light-dark(#0d9488, #2dd4bf);
   --ap-teal-text: light-dark(#0f766e, #5eead4);
@@ -233,7 +198,6 @@ const generatedClock = computed(() => {
   --ap-amber: light-dark(#d97706, #f59e0b);
   --ap-amber-text: light-dark(#b45309, #fbbf24);
   --ap-amber-soft: light-dark(rgb(217 119 6 / .10), rgb(245 176 65 / .13));
-  --ap-sky: light-dark(#0ea5e9, #38bdf8);
   --ap-shadow-sm: light-dark(0 1px 2px rgb(15 23 42 / .025), 0 1px 2px rgb(0 0 0 / .26));
 
   position: relative;
@@ -309,43 +273,4 @@ const generatedClock = computed(() => {
 
 .analysis-state { padding: 40px 20px; color: var(--ap-fg-3); text-align: center; font-size: 13px; }
 .analysis-error { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 16px 20px; }
-
-.analysis-conclusion { display: flex; align-items: flex-start; gap: 12px; padding: 18px 20px; }
-.analysis-conclusion__icon {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
-  color: var(--ap-teal-text);
-  background: var(--ap-teal-soft);
-}
-.analysis-conclusion__copy { min-width: 0; overflow-wrap: anywhere; }
-.analysis-conclusion__copy > span, .analysis-scope { color: var(--ap-fg-3); font-size: 12px; }
-.analysis-conclusion__copy > span small { margin-left: 6px; color: var(--ap-teal-text); font-weight: 600; }
-.analysis-conclusion h3 { margin: 4px 0; font-size: 17px; font-weight: 650; line-height: 1.45; color: var(--ap-fg); }
-.analysis-conclusion p { margin: 0; color: var(--ap-fg-2); font-size: 13px; line-height: 1.65; }
-
-.analysis-memo { border-top: 1px solid var(--ap-border); padding: 0 20px; }
-.analysis-memo-row { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 14px; padding: 12px 0; align-items: baseline; }
-.analysis-memo-row + .analysis-memo-row { border-top: 1px solid var(--ap-border); }
-.analysis-memo-key { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 600; color: var(--ap-fg-2); white-space: nowrap; }
-.analysis-memo-key i { width: 6px; height: 6px; border-radius: 99px; flex-shrink: 0; }
-.analysis-memo-key.teal i { background: var(--ap-teal); }
-.analysis-memo-key.amber i { background: var(--ap-amber); }
-.analysis-memo-key.sky i { background: var(--ap-sky); }
-.analysis-memo-row.is-warn .analysis-memo-key { color: var(--ap-amber-text); }
-.analysis-memo-body h4 { margin: 0 0 2px; font-size: 13.5px; font-weight: 600; color: var(--ap-fg); }
-.analysis-memo-body p { margin: 0; font-size: 13px; line-height: 1.65; color: var(--ap-fg-2); white-space: pre-wrap; }
-
-.analysis-followup { border-top: 1px solid var(--ap-border); padding: 12px 20px; background: light-dark(#f9fafb, #222226); }
-.analysis-followup h4 { margin: 0 0 4px; font-size: 12.5px; font-weight: 650; color: var(--ap-fg); }
-.analysis-followup p { margin: 0; font-size: 13px; color: var(--ap-fg-2); line-height: 1.6; }
-
-.analysis-time { margin: 0; padding: 10px 20px; border-top: 1px solid var(--ap-border); color: var(--ap-fg-3); text-align: right; font-size: 12px; }
-
-@container analysis-panel (max-width: 640px) {
-  .analysis-memo-row { grid-template-columns: 1fr; gap: 4px; }
-}
 </style>

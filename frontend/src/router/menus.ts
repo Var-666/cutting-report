@@ -1,6 +1,7 @@
 import type { RouteRecordName, RouteRecordRaw } from 'vue-router'
 export interface AdminMenu { key: RouteRecordName; label: string; icon?: string; routeName?: RouteRecordName; children?: AdminMenu[] }
 export function navigationSection(path: string) {
+  if (path === '/admin/marking/reports') return 'marking'
   if (path === '/admin/home') return 'home'
   if (path === '/admin/alarms') return 'alarms'
   if (path === '/admin/automation') return 'automation'

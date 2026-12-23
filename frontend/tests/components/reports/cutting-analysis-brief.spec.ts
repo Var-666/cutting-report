@@ -2,7 +2,7 @@
 import { enableAutoUnmount, mount } from '@vue/test-utils'
 import { afterEach, expect, test } from 'vitest'
 import CuttingAnalysisBrief from '@/components/reports/CuttingAnalysisBrief.vue'
-import type { AnalysisBrief, TaskEnergyReport } from '@/api/generated/types.gen'
+import type { AnalysisBrief, AnalysisDisplay, TaskEnergyReport } from '@/api/generated/types.gen'
 
 enableAutoUnmount(afterEach)
 
@@ -142,4 +142,51 @@ test('焊接报表单日不足 2 天时按各设备焊接长度绘制对比曲�
   expect(wrapper.get('.cb-trace-title').text()).toContain('各设备焊接长度与均值参考（米）')
   expect(wrapper.find('.cb-trace-svg').exists()).toBe(true)
   expect(wrapper.get('.cb-trace-readout').text()).toContain('设备 2')
+})
+
+test('有无建议都在主栏保留关键发现，右栏只展示实际的建议', async () => {
+  const view = mount(CuttingAnalysisBrief, { props: { brief: { ...baseBrief, actions: [] } } })
+  const findings = () => view.get('.cb-main-col [aria-label="关键发现"]')
+  const rail = () => view.get('aside[aria-label="建议跟进"]')
+  expect(findings().text()).toContain(baseBrief.findings[1].detail)
+  expect(rail().text()).toContain('暂无跟进建议')
+  expect(rail().text()).not.toContain(baseBrief.findings[1].detail)
+  await view.setProps({ brief: baseBrief })
+  expect(rail().text()).toContain(baseBrief.actions[0].detail)
+  expect(rail().text()).not.toContain('暂无跟进建议')
+  expect(findings().text()).toContain(baseBrief.findings[1].detail)
+})
+
+test('只有摘要时展示一次，发现和建议分别保留空状态', () => {
+  const view = mount(CuttingAnalysisBrief, { props: { brief: { ...baseBrief, findings: [], actions: [] } } })
+  expect(view.get('[aria-label="分析摘要"]').text()).toBe(baseBrief.summary)
+  expect(view.text().split(baseBrief.summary)).toHaveLength(2)
+  expect(view.get('[aria-label="关键发现"]').text()).toContain('未列出关键发现')
+  expect(view.get('aside').text()).toContain('暂无跟进建议')
+})
+
+test('多条发现保留独立摘要，侧栏只展示建议和生成时间', () => {
+  const display: AnalysisDisplay = {
+    schema_version: 'analysis-display-v3', profile_id: 'cutting_energy',
+    scope: { ...baseBrief.scope, line_name: '激光切割 1#', device_id: 'Cutter01', ongoing: true },
+    headline: baseBrief.headline, summary: '当前数据仅覆盖部分任务。',
+    actions: [], metric_cards: [],
+    findings: baseBrief.findings.map((item, priority) => ({ ...item, metric_ids: [], priority, attention: false })),
+    notices: ['周期未结束', '气耗无有效记录', '电耗含插值或估算 2 项', '必选提醒 [F019]'],
+    data_quality: ['气耗无有效记录', '只统计有效读数。'],
+  }
+  const view = mount(CuttingAnalysisBrief, {
+    props: { display, generatedAt: '2026-12-22T01:02:03Z' },
+  })
+  expect(view.get('[aria-label="分析摘要"]').text()).toBe(display.summary)
+  const findings = view.get('[aria-label="关键发现"]').text()
+  for (const item of display.findings) expect(findings).toContain(item.detail)
+  expect(findings).not.toContain(display.summary)
+  const rail = view.get('aside')
+  expect(rail.text()).toContain('暂无跟进建议')
+  expect(rail.get('time').text()).toBe('2026年12月22日 09:02:03')
+  expect(rail.find('[aria-label="数据质量"]').exists()).toBe(false)
+  expect(rail.find('[aria-label="统计范围"]').exists()).toBe(false)
+  expect(rail.find('details').exists()).toBe(false)
+  expect(rail.text()).not.toContain('只统计有效读数')
 })

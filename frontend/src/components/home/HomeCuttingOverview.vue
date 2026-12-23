@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { productionTrendTheme } from '@/utils/reportChartTheme'
 import { computed } from 'vue'
 import type { EChartsOption } from 'echarts'
 import { Card } from '@/components/ui/card'
@@ -108,13 +109,12 @@ const chartOption = computed<EChartsOption>(() => {
   const lineDates = dailySeries.value.map(point => point.date.slice(5))
   const values = dailySeries.value.map(point => point.value)
   const lastDate = dailySeries.value.at(-1)?.date
-  const splitColor = darkMode.value ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.06)'
+  const { gridColor: splitColor, axisColor, tooltip } = productionTrendTheme(vars.value)
   return {
-    grid: { left: 40, right: 24, top: 12, bottom: 22 },
+    grid: { left: 40, right: 34, top: 12, bottom: 24 },
     tooltip: {
-      trigger: 'axis',
+      ...tooltip,
       renderMode: 'richText',
-      axisPointer: { type: 'line', lineStyle: { color: vars.value.borderColor, type: 'dashed' } },
       formatter: params => {
         const list = Array.isArray(params) ? params : [params]
         const dataIndex = list[0]?.dataIndex
@@ -131,8 +131,8 @@ const chartOption = computed<EChartsOption>(() => {
       axisLine: { lineStyle: { color: splitColor } },
       axisTick: { show: false },
       axisLabel: {
-        color: vars.value.textColor3,
-        fontSize: 11,
+        color: axisColor,
+        fontSize: 12,
         formatter: (value: string) => value === today.value.slice(5) ? `${value} 今日` : value,
       },
     },
@@ -140,8 +140,8 @@ const chartOption = computed<EChartsOption>(() => {
       type: 'value',
       splitNumber: 2,
       axisLabel: {
-        color: vars.value.textColor3,
-        fontSize: 11,
+        color: axisColor,
+        fontSize: 12,
         formatter: (val: number) => val >= 1000 ? `${Number((val / 1000).toFixed(1))}k` : String(val),
       },
       splitLine: { lineStyle: { color: splitColor, type: 'dashed' } },

@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import RefreshButton from '@/components/common/RefreshButton.vue'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { Empty } from '@/components/ui/empty'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { computed, nextTick, ref } from 'vue'
 import { useMutation, useQuery } from '@tanstack/vue-query'
-import { ClipboardCheck, Pencil, Plus, RefreshCw, Trash2 } from '@lucide/vue'
+import { ClipboardCheck, Pencil, Plus, Trash2 } from '@lucide/vue'
 import { queryClient } from '@/api/queryClient'
 import { createProjectIssue, deleteProjectIssue, listProjectIssues, updateProjectIssue } from '@/api/projectIssues'
 import type { ProjectIssue } from '@/api/generated/types.gen'
@@ -139,9 +140,7 @@ function initials(name: string) {
             待处理 {{ remaining }} 项 · 已完成 {{ issues.length - remaining }} / {{ issues.length }} 项
           </p>
         </div>
-        <Button size="icon-sm" variant="ghost" aria-label="刷新清单" :disabled="isFetching || saving" @click="refetch()">
-          <RefreshCw :class="{ 'animate-spin': isFetching }" />
-        </Button>
+        <RefreshButton label="刷新清单" :loading="isFetching" :disabled="saving" @click="refetch()" />
         <Button v-if="!draft" size="sm" :disabled="saving" @click="edit()"><Plus />添加问题</Button>
       </div>
       <FeedbackAlert v-if="error" severity="error" title="清单刷新失败">

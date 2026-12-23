@@ -2,8 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
 case "${1:-}" in
-  home|cutting|welding|devices|alarms|navigation) ;;
-  *) echo 'Usage: run home|cutting|welding|devices|alarms|navigation' >&2; exit 2 ;;
+  home|cutting|marking|welding|devices|alarms|navigation) ;;
+  *) echo 'Usage: run home|cutting|marking|welding|devices|alarms|navigation' >&2; exit 2 ;;
 esac
 umask 077
 mkdir -p tmp/verify-app

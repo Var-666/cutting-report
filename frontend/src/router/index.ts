@@ -97,6 +97,12 @@ const router = createRouter({
           meta: { title: '型材切割生产报表', icon: 'report', line: 'profile_cutting' },
         },
         {
+          path: 'marking/reports',
+          name: 'marking-report',
+          component: () => import('../views/MarkingReportView.vue'),
+          meta: { title: '拼板流水线 · 划线机生产报表', icon: 'ruler' },
+        },
+        {
           path: 'settings',
           component: () => import('../layouts/SettingsLayout.vue'),
           meta: { title: '系统设置', icon: 'settings' },

@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { RouterLink } from 'vue-router'
 import { Check, ChevronRight, Search } from '@lucide/vue'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from '@/components/ui/sidebar'
+import { can } from '@/state/session'
 import { useDeviceSelection } from '@/composables/useDeviceSelection'
 import { productionGroups } from '@/utils/productionLines'
 import type { ProductionLine } from '@/types/devices'
@@ -90,7 +92,7 @@ async function selectLine(lineId: string) {
 </script>
 
 <template>
-  <div v-if="lines.length" class="space-y-1">
+  <div v-if="lines.length || can('marking-report')" class="space-y-1">
     <p
       v-if="!isCollapsed"
       class="px-[9px] pb-0.5 text-[11px] font-medium tracking-[0.02em] text-muted-foreground/80"
@@ -109,7 +111,7 @@ async function selectLine(lineId: string) {
           @click="selectLine(line.id)"
         >
           <span class="mx-[4px] inline-block size-[7px] shrink-0 rounded-full" :class="dotClass(line.type, line.enabled)" aria-hidden="true" />
-          <span class="min-w-0 flex-1 truncate">{{ line.name }}</span>
+          <span v-if="!isCollapsed" class="min-w-0 flex-1 truncate">{{ line.name }}</span>
           <span v-if="!line.enabled && !isCollapsed" class="shrink-0 text-[11px] text-muted-foreground/75">未接入</span>
         </SidebarMenuButton>
       </SidebarMenuItem>
@@ -241,5 +243,16 @@ async function selectLine(lineId: string) {
         </div>
       </PopoverContent>
     </Popover>
+
+    <SidebarMenu v-if="can('marking-report')">
+      <SidebarMenuItem>
+        <SidebarMenuButton as-child :is-active="activeKey === 'marking-report'" title="拼板流水线">
+          <RouterLink :to="{ name: 'marking-report' }" aria-label="拼板流水线" @click="setOpenMobile(false)">
+            <span class="mx-[4px] inline-block size-[7px] shrink-0 rounded-full bg-(--home-prof)" aria-hidden="true" />
+            <span v-if="!isCollapsed" class="min-w-0 flex-1 truncate">拼板流水线</span>
+          </RouterLink>
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+    </SidebarMenu>
   </div>
 </template>

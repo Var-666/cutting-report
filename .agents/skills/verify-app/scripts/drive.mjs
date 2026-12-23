@@ -8,6 +8,7 @@ const [, , feature, port, out] = process.argv
 const period = 'start=2026-08-18&end=2026-08-18'
 const paths = {
   home: '/admin/home',
+  marking: '/admin/home',
   cutting: '/admin/reports/workshop?' + period + '&line=Cutter01',
   welding: '/admin/welding/reports?' + period + '&line=welding',
   devices: '/admin/settings/database',
@@ -151,6 +152,40 @@ try {
     events.push('switch dark mode on pdm project')
     await role('button', '切换到深色模式').click()
     await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark')
+  } else if (feature === 'marking') {
+    const link = role('link', '拼板流水线')
+    await expect(link).toBeVisible()
+    await page.waitForLoadState('networkidle')
+    await shot('before')
+    await link.click()
+    await expect(page).toHaveURL(/\/admin\/marking\/reports$/)
+    await expect(role('heading', '划线机生产报表')).toBeVisible()
+    const tasks = role('table', '划线生产明细')
+    await expect(tasks.getByRole('row')).toHaveCount(5)
+    await expect(tasks.getByRole('columnheader')).toHaveCount(7)
+    await expect(role('heading', '智能分析')).toBeVisible()
+    await expect(role('img', '生产趋势').locator('svg')).toBeAttached()
+    await page.setViewportSize({ width: 1440, height: 1840 })
+    await expect(role('img', '加工时间趋势').locator('svg')).toBeAttached()
+    await shot('report')
+    await expect(role('heading', '任务加工时间轴')).toBeVisible()
+    const equipment = role('region', '设备工时')
+    await expect(equipment).toContainText('00:26:50')
+    await expect(equipment).not.toContainText('%')
+    await page.setViewportSize({ width: 1195, height: 985 })
+    await expect(role('button', '划线长度')).toHaveCount(0)
+    await expect(tasks.getByRole('row').last()).toBeInViewport({ ratio: 1 })
+    await shot('time')
+    await role('tab', '近 12 个月生产统计').click()
+    await expect(role('table', '近12个月生产统计').getByRole('row')).toHaveCount(13)
+    await role('button', '选择报表统计区间').click()
+    await role('button', '上月完整').click()
+    await role('button', '应用').click()
+    await expect(role('region', '设备工时')).toHaveCount(0)
+    await expect(page.locator('.analysis-panel')).toContainText('所选区间暂无样本可供分析')
+    await expect(page.locator('.cb-trace-svg')).toHaveCount(0)
+    expect(events.filter(e => typeof e === 'string' && /^(POST|PUT|PATCH|DELETE) .*\/(database|production-lines)/.test(e))).toEqual([])
+    events.push('marking report: direct entry, task scope, monthly and missing data')
   } else if (feature === 'welding') {
     const waiting = page.getByLabel('当日稼动率与等待', {exact:true})
     const device = waiting.getByRole('group', {name:'设备 0',exact:true})

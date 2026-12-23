@@ -175,7 +175,9 @@ test.each([false, true])('首页直接完成问题，首次保存失败时保留
     global: { plugins: [createPinia(), router] },
   })
   await flushPromises()
-  expect(view.text()).toContain('核对能耗')
+  const issueRow = view.get('[aria-label="完成：核对能耗"]').element.closest('li')
+  expect(issueRow?.textContent).toContain('核对能耗')
+  expect(issueRow?.textContent).toContain('创建人：李明')
   await view.get('[aria-label="完成：核对能耗"]').trigger('click')
   await flushPromises()
   const add = view.get('button[aria-label="添加问题"]')

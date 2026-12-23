@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { LogOut, Search, Settings } from '@lucide/vue'
+import { ChevronsUpDown, LogOut, Search, Settings } from '@lucide/vue'
 import { SidebarProvider, Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarInset, SidebarMenuButton, SidebarTrigger } from '@/components/ui/sidebar'
 import { SIDEBAR_COOKIE_NAME } from '@/components/ui/sidebar/utils'
 import { Button } from '@/components/ui/button'
+import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useRouteStore } from '@/store/modules/route'
 import { useDeviceSelection } from '@/composables/useDeviceSelection'
 import { selectedLineType } from '@/utils/productionLines'
@@ -124,32 +126,45 @@ const accountRole = computed(() => session.user?.access?.name ?? (session.user?.
         <SidebarMenuButton
           v-if="routes.settingsMenu"
           aria-label="系统设置"
+          :title="navigationOpen ? undefined : '系统设置'"
           :is-active="routes.section === 'settings'"
           as-child
         >
           <RouterLink :to="routes.settingsMenu.routePath">
             <Settings />
-            <span>系统设置</span>
+            <span class="group-data-[collapsible=icon]:hidden">系统设置</span>
           </RouterLink>
         </SidebarMenuButton>
-        <div class="flex items-center gap-2.5 rounded-[8px] px-[6px] py-1 group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:gap-1.5 group-data-[collapsible=icon]:px-0">
-          <span class="grid size-6 shrink-0 place-items-center rounded-full bg-muted text-[11px] font-semibold text-foreground" aria-hidden="true">{{ accountInitial }}</span>
-          <div class="min-w-0 flex-1 group-data-[collapsible=icon]:hidden">
-            <p class="truncate text-[12.5px] font-medium leading-tight text-foreground">{{ accountName }}</p>
-            <p class="truncate text-[11px] leading-tight text-muted-foreground">{{ accountRole }}</p>
-          </div>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            class="size-7 shrink-0 text-muted-foreground hover:text-foreground"
-            title="退出登录"
-            aria-label="退出登录"
-            @click="logout"
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            class="flex h-11 w-full items-center gap-2 rounded-lg pr-2 pl-1 text-left hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none data-[state=open]:bg-sidebar-accent group-data-[collapsible=icon]:h-9 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0"
+            :aria-label="`账号菜单，${accountName}，${accountRole}`"
+            :title="navigationOpen ? undefined : `${accountName} · 账号菜单`"
           >
-            <LogOut class="size-3.5" />
-            <span class="sr-only">退出登录</span>
-          </Button>
-        </div>
+            <Avatar class="size-7" aria-hidden="true">
+              <AvatarFallback class="bg-primary/10 text-xs font-semibold text-primary">{{ accountInitial }}</AvatarFallback>
+            </Avatar>
+            <span class="grid min-w-0 flex-1 gap-0.5 group-data-[collapsible=icon]:hidden">
+              <span class="truncate text-[13px] leading-tight font-medium text-foreground">{{ accountName }}</span>
+              <span class="truncate text-[11px] leading-tight text-muted-foreground">{{ accountRole }}</span>
+            </span>
+            <ChevronsUpDown class="size-4 shrink-0 text-muted-foreground group-data-[collapsible=icon]:hidden" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            :side="navigationOpen ? 'top' : 'right'"
+            :align="navigationOpen ? 'start' : 'end'"
+            :side-offset="8"
+            class="w-(--reka-dropdown-menu-trigger-width) min-w-48 rounded-lg"
+          >
+            <div v-if="!navigationOpen" class="mb-1 grid gap-0.5 border-b px-2 py-2">
+              <span class="truncate text-sm font-medium" :title="accountName">{{ accountName }}</span>
+              <span class="truncate text-xs text-muted-foreground" :title="accountRole">{{ accountRole }}</span>
+            </div>
+            <DropdownMenuItem @select="logout">
+              <LogOut />退出登录
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </SidebarFooter>
     </Sidebar>
 

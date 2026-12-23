@@ -11,7 +11,9 @@ import { productionLineIcon } from '@/utils/productionLines.ts'
 import { formatChineseDateTime } from '@/utils/dateDisplay.ts'
 
 const props = withDefaults(defineProps<{
-  row: OverviewRow
+  row: Omit<OverviewRow, 'line'> & {
+    line: OverviewRow['line'] | { type: 'marking'; name: string; enabled: boolean }
+  }
   switching?: boolean
   maxDaily?: number
   showDemoBadge?: boolean
@@ -47,6 +49,7 @@ function formatMetric(value: number | null, precision: number) {
 }
 
 function formatShortTime(value: string | null | undefined, tz: string | null) {
+  if (props.row.line.type === 'marking' && value) return value.slice(0, 10)
   const full = formatChineseDateTime(value, '', tz || 'Asia/Shanghai')
   const match = full.match(/(\d{2}:\d{2})/)
   return match ? match[1] : full || '—'
@@ -97,7 +100,7 @@ const status = computed(() => {
       <div class="flex min-w-0 items-center gap-2.5">
         <span class="overview-icon flex size-8 shrink-0 items-center justify-center rounded-lg"
           :class="{ 'is-err': !!(row.error && !result) }">
-          <AppIcon :name="productionLineIcon(row.line.type)" :size="16" tone="current" />
+          <AppIcon :name="row.line.type === 'marking' ? 'ruler' : productionLineIcon(row.line.type)" :size="16" tone="current" />
         </span>
         <div class="min-w-0">
           <h4 class="truncate text-sm font-semibold leading-5 text-foreground">{{ row.line.name }}</h4>
@@ -221,7 +224,7 @@ const status = computed(() => {
           <template v-for="(metric, idx) in secondaryMetrics" :key="metric.title">
             <span v-if="idx > 0"> · </span>
             <span :aria-label="`${metric.title}：${formatMetric(metric.value, metric.precision)}${metric.value === null ? '' : ' ' + metric.unit}`">
-              {{ formatMetric(metric.value, metric.precision) }}{{ metric.value === null ? '' : ` ${metric.unit}` }}
+              <template v-if="row.line.type === 'marking'">{{ metric.title }} </template>{{ formatMetric(metric.value, metric.precision) }}{{ metric.value === null ? '' : ` ${metric.unit}` }}
             </span>
           </template>
         </span>

@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import RefreshButton from '@/components/common/RefreshButton.vue'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowUpRight, Plus, RefreshCw } from '@lucide/vue'
+import { ArrowUpRight, Plus } from '@lucide/vue'
 import { toast } from 'vue-sonner'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -10,11 +11,12 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Skeleton } from '@/components/ui/skeleton'
 import AppIcon from '@/components/common/AppIcon.vue'
 import HomeCuttingOverview from '@/components/home/HomeCuttingOverview.vue'
+import { example, markingReport } from '@/components/marking/report'
 import ProductionOverviewCard from '@/components/home/ProductionOverviewCard.vue'
 import ProjectIssueChecklist from '@/components/home/ProjectIssueChecklist.vue'
 import ReportPanelState from '@/components/reports/ReportPanelState.vue'
 import { deviceSelection, loadDevices } from '../state/devices.ts'
-import { session } from '../state/session'
+import { can, session } from '../state/session'
 import { firstPage } from '../state/access'
 import { overviewTrendSlots } from '@/api/productionOverview'
 import { useProductionOverview } from '../composables/useProductionOverview.ts'
@@ -37,10 +39,34 @@ watch(() => route.query.report_line_unavailable, async unavailable => {
   })
 }, { immediate: true })
 
-const groups = computed(() => productionGroups(rows.value.map(row => row.line))
-  .map(group => ({ ...group, count: rows.value.filter(row => row.line.type === group.id).length })))
+// 拼板示例不在设备目录里，不参与生产接口轮询或激光切割汇总。
+const showMarking = computed(() => can('marking-report'))
+const markingRow = computed(() => {
+  const sample = markingReport(example, example.date.slice(0, 7) + '-01', example.date)
+  return {
+    line: { type: 'marking' as const, name: '拼板流水线', enabled: true },
+    loading: false, preparing: false, error: '',
+    data: {
+      metrics: [
+        { title: '厂家稼动率', value: sample.utilization, unit: '%', precision: 2 },
+        { title: '月累计划线长度', value: sample.length, unit: '米', precision: 2 },
+      ],
+      dailyTrend: sample.observed.map(day => ({ date: day.date, value: day.length })),
+      dataAsOf: `${example.date}T${example.asOf}:00`, timezone: 'Asia/Shanghai',
+      demo: true, stale: false, refreshing: false, refreshFailed: false, empty: false, preparing: false,
+    },
+  }
+})
+const groups = computed(() => {
+  const types = productionGroups(rows.value.map(row => row.line))
+    .map(group => ({ id: group.id, name: group.name, count: group.items.length }))
+  if (showMarking.value) types.push({ id: 'marking', name: '拼板流水线', count: 1 })
+  return types
+})
+const lineCount = computed(() => rows.value.length + Number(showMarking.value))
 const groupFilter = ref('all')
 const activeGroup = computed(() => groups.value.some(group => group.id === groupFilter.value) ? groupFilter.value : 'all')
+const markingVisible = computed(() => showMarking.value && ['all', 'marking'].includes(activeGroup.value))
 const canRefresh = computed(() => rows.value.some(row => row.line.enabled && !row.loading))
 
 const isAdmin = computed(() => session.user?.role === 'admin')
@@ -81,9 +107,7 @@ const maxCuttingDaily = computed(() => {
         <h1 id="production-overview" tabindex="-1" class="text-2xl font-semibold tracking-tight text-foreground outline-none">生产总览</h1>
         <span class="text-sm tabular-nums text-muted-foreground">{{ formatChineseMonth(month) }}</span>
       </div>
-      <Button size="sm" variant="outline" :loading="refreshingAll" :disabled="!canRefresh || refreshingAll" @click="refresh()">
-        <RefreshCw v-if="!refreshingAll" class="size-3.5" />刷新总览
-      </Button>
+      <RefreshButton label="刷新总览" :loading="refreshingAll" :disabled="!canRefresh" @click="refresh()" />
     </header>
 
     <!-- Bento Row: Unified Cutting Overview + Live Project Issue Checklist -->
@@ -152,6 +176,9 @@ const maxCuttingDaily = computed(() => {
                   @update:model-value="toggle(issue)"
                 />
                 <span class="min-w-0 flex-1 text-[13px] font-medium leading-5 text-foreground wrap-anywhere">{{ issue.title }}</span>
+                <span class="max-w-[35%] shrink-0 truncate text-xs leading-5 text-muted-foreground" :title="`创建人：${issue.author_name}`">
+                  <span class="sr-only">创建人：</span>{{ issue.author_name }}
+                </span>
               </li>
             </ul>
           </div>
@@ -178,19 +205,14 @@ const maxCuttingDaily = computed(() => {
 
     <!-- Filter Row & Production Line Cards -->
     <section class="grid min-w-0 gap-4" aria-label="产线总览">
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <ToggleGroup v-if="groups.length > 1" type="single" :model-value="activeGroup" size="sm" :spacing="0.5" class="overview-filter inline-flex flex-wrap items-center gap-0.5 rounded-lg bg-muted p-1" aria-label="按产线类型查看">
-          <ToggleGroupItem value="all" @click="groupFilter = 'all'">
-            全部 <span class="ml-1 tabular-nums opacity-60">{{ rows.length }}</span>
-          </ToggleGroupItem>
-          <ToggleGroupItem v-for="group in groups" :key="group.id" :value="group.id" @click="groupFilter = group.id">
-            {{ group.name }} <span class="ml-1 tabular-nums opacity-60">{{ group.count }}</span>
-          </ToggleGroupItem>
-        </ToggleGroup>
-        <span v-if="maxCuttingDaily > 0 && (activeGroup === 'all' || activeGroup === 'cutting')" class="text-xs tabular-nums text-muted-foreground">
-          近 7 日 · 峰值 {{ Math.round(maxCuttingDaily).toLocaleString('zh-CN') }} 米/天
-        </span>
-      </div>
+      <ToggleGroup v-if="groups.length > 1" type="single" :model-value="activeGroup" size="sm" :spacing="0.5" class="overview-filter justify-self-start inline-flex flex-wrap items-center gap-0.5 rounded-lg bg-muted p-1" aria-label="按产线类型查看">
+        <ToggleGroupItem value="all" @click="groupFilter = 'all'">
+          全部 <span class="ml-1 tabular-nums opacity-60">{{ lineCount }}</span>
+        </ToggleGroupItem>
+        <ToggleGroupItem v-for="group in groups" :key="group.id" :value="group.id" @click="groupFilter = group.id">
+          {{ group.name }} <span class="ml-1 tabular-nums opacity-60">{{ group.count }}</span>
+        </ToggleGroupItem>
+      </ToggleGroup>
 
       <ReportPanelState
         v-if="deviceSelection.error"
@@ -201,9 +223,9 @@ const maxCuttingDaily = computed(() => {
         @action="loadDevices({ force: true, includeLines: true })"
       />
       <ReportPanelState v-else-if="deviceSelection.loading || !deviceSelection.ready" type="loading" title="正在读取产线目录…" />
-      <ReportPanelState v-else-if="!rows.length" title="暂无产线" />
+      <ReportPanelState v-else-if="!lineCount" title="暂无产线" />
 
-      <div v-if="activeCards.length" class="grid min-w-0 grid-cols-1 items-stretch gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div v-if="activeCards.length || markingVisible" class="grid min-w-0 grid-cols-1 items-stretch gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <ProductionOverviewCard
           v-for="row in activeCards"
           :key="row.line.id"
@@ -214,6 +236,12 @@ const maxCuttingDaily = computed(() => {
           :can-enter="canEnterLine(row.line.type)"
           @enter="enterLine(row.line.id)"
           @retry="refresh(row.line.id)"
+        />
+        <ProductionOverviewCard
+          v-if="markingVisible"
+          :row="markingRow"
+          :switching="switching"
+          @enter="router.push({ name: 'marking-report' })"
         />
       </div>
 

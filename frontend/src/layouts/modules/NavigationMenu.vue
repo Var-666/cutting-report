@@ -25,7 +25,7 @@ async function navigate(key: string) {
         @click="navigate(item.key)"
       >
         <component :is="item.icon" v-if="item.icon" />
-        <span>{{ item.label }}</span>
+        <span v-if="!rail">{{ item.label }}</span>
       </SidebarMenuButton>
     </SidebarMenuItem>
   </SidebarMenu>

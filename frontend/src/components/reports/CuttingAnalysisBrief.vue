@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import type { MarkingAnalysis } from '@/components/marking/analysis'
 import { computed, onBeforeUnmount, ref, useId, watch } from 'vue'
 import type { AnalysisBrief, AnalysisDisplay, DistributionItem, ProfileCuttingReport, TaskEnergyReport, WorkshopReportInfo, WorkshopTrend } from '@/api/generated/types.gen'
 import type { LeadershipPeriodRecord } from '@/types/reports'
 import type { WeldingAnalysisReport } from '@/types/welding'
+import { formatChineseDateTime } from '@/utils/dateDisplay'
 import { comparisonChange } from '@/utils/comparisonMetrics'
 import { stripAnalysisFactIds } from '@/utils/analysisReferences.ts'
 
@@ -56,8 +58,14 @@ type TraceSpec = {
   metrics: TraceMetricCard[]
 }
 
+type BriefContent = Pick<AnalysisBrief, 'headline' | 'summary' | 'data_quality'> & {
+  scope?: AnalysisBrief['scope']
+  findings: { title: string; detail: string; candidate_id?: string; attention?: boolean }[]
+  actions: { title: string; detail: string }[]
+}
+
 const props = withDefaults(defineProps<{
-  brief?: AnalysisBrief | null
+  brief?: BriefContent | null
   display?: AnalysisDisplay | null
   dailyRecords?: LeadershipPeriodRecord[]
   monthlyRecords?: LeadershipPeriodRecord[]
@@ -67,6 +75,7 @@ const props = withDefaults(defineProps<{
   workshopDuration?: DistributionItem[]
   energyReport?: TaskEnergyReport | null
   weldingReport?: WeldingAnalysisReport | null
+  markingSample?: MarkingAnalysis | null
   profileReport?: ProfileCuttingReport | null
   generatedAt?: string | null
 }>(), {
@@ -90,26 +99,8 @@ const scope = computed(() => content.value?.scope)
 const periodNotice = computed(() => props.display?.scope.ongoing || props.display?.notices.includes('周期未结束')
   || (!props.display && props.brief?.data_quality.some(item => item.includes('当前统计周期尚未结束'))))
 
-const categories = computed(() => {
-  switch (props.display?.profile_id ?? scope.value?.report_type) {
-    case 'cutting_workshop':
-    case 'workshop': return ['本期任务量与周期对比', '确认状态']
-    case 'cutting_leadership':
-    case 'leadership': return ['规模与对比', '分布与关注']
-    case 'cutting_energy':
-    case 'equipment': return ['任务与能耗', '表计与覆盖']
-    case 'welding': return ['焊接生产特点', '作业记录']
-    case 'profile_cutting': return ['套料与完工情况', '设备运行与异常']
-    default: return ['本期任务量与周期对比', '切割作业情况']
-  }
-})
-
-const periodText = computed(() => {
-  if (periodNotice.value) return '当前统计周期尚未结束，与上一完整周期的对比仅供参考，不代表最终产出变化。'
-  const { comparison_start: start, comparison_end: end } = scope.value ?? {}
-  if (start && end) return `本期与 ${start === end ? start : `${start} 至 ${end}`} 的生产记录对比。`
-  return '本期没有可比周期，仅分析所选时段内的生产记录。'
-})
+const headline = computed(() => stripAnalysisFactIds(content.value?.headline ?? ''))
+const summary = computed(() => stripAnalysisFactIds(content.value?.summary ?? ''))
 
 const comparisonText = computed(() => {
   const display = props.display
@@ -127,59 +118,32 @@ const comparisonText = computed(() => {
 })
 
 const rows = computed(() => {
-  const report = content.value
-  if (!report || (!report.findings.length && !comparisonText.value)) return []
-  if (props.display?.schema_version === 'analysis-display-v3') {
-    const display = props.display
-    const cards = display.findings.map(finding => ({
-      label: stripAnalysisFactIds(finding.title),
-      lines: [stripAnalysisFactIds(finding.detail)].filter(Boolean),
-      warning: finding.attention,
-    }))
-    const production = display.findings.findIndex(item => ['C_production', 'C_comparison'].includes(item.candidate_id))
-    if (comparisonText.value) {
-      if (production !== -1) cards[production].lines.unshift(comparisonText.value)
-      else if (cards.length < 3) cards.unshift({ label: categories.value[0], lines: [comparisonText.value], warning: false })
-      else cards[0].lines.unshift(comparisonText.value)
-    }
-    if (cards.length < 2 && display.summary && display.summary !== display.headline) {
-      cards.push({ label: '对生产的影响', lines: [display.summary], warning: false })
-    }
-    if (cards.length < 3) cards.push({ label: '统计范围', lines: [periodText.value], warning: Boolean(periodNotice.value) })
-    return cards.map((card, index) => ({ ...card, tone: card.warning ? 'amber' : (['teal', 'amber', 'sky'][index] ?? 'sky') }))
-  }
-  const [first, second] = categories.value
-  const primary = { label: first, tone: 'teal', lines: [] as string[], warning: false }
-  const focus = { label: second, tone: 'amber', lines: [] as string[], warning: false }
-  if (comparisonText.value) primary.lines.push(comparisonText.value)
-  for (const finding of report.findings) {
-    const production = ['C_production', 'C_comparison', 'production'].includes(finding.candidate_id)
-    const card = production ? primary : focus
-    if (('attention' in finding && finding.attention)
-      || ['C_confirmation', 'C_energy_quality', 'C_project_missing', 'C_task_quality'].includes(finding.candidate_id)) card.warning = true
-    const title = stripAnalysisFactIds(finding.title)
+  const findings = content.value?.findings ?? []
+  const cards = findings.map(finding => {
+    const label = stripAnalysisFactIds(finding.title)
     const detail = stripAnalysisFactIds(finding.detail)
-    if (detail) {
-      if (detail !== report.headline && !card.lines.includes(detail)) card.lines.push(detail)
-    } else if (title && !report.headline.includes(title) && title !== card.label && !card.lines.includes(title)) {
-      card.lines.push(title)
+    return {
+      label: detail ? label : '发现',
+      lines: [detail || label],
+      warning: finding.attention ??
+        ['C_confirmation', 'C_energy_quality', 'C_project_missing', 'C_task_quality'].includes(finding.candidate_id ?? ''),
     }
+  })
+  const comparison = stripAnalysisFactIds(comparisonText.value)
+  if (comparison && !cards.some(card => card.lines.includes(comparison))) {
+    const production = findings.findIndex(item => ['C_production', 'C_comparison'].includes(item.candidate_id ?? ''))
+    if (production >= 0) cards[production].lines.unshift(comparison)
+    else if (cards.length < 3) cards.unshift({ label: '本期与上期对比', lines: [comparison], warning: false })
+    else cards[0].lines.unshift(comparison)
   }
-  const metrics = props.display?.metric_cards ?? []
-  const notices = props.display?.notices.filter(item => item !== '周期未结束') ?? []
-  if (scope.value?.report_type === 'workshop' && !focus.lines.length) {
-    const rate = metrics.find(metric => metric.id === 'confirmation_rate')?.value
-    if (rate === 100) focus.lines.push('本期任务已全部确认，工时已归属到人。')
-  }
-  if (!primary.lines.length && report.summary) primary.lines.push(stripAnalysisFactIds(report.summary))
-  if (!focus.lines.length && !notices.length && report.summary && !comparisonText.value && !primary.lines.includes(report.summary)) {
-    focus.lines.push(stripAnalysisFactIds(report.summary))
-  }
-  focus.lines.push(...notices)
-  if (!primary.lines.length) primary.lines.push('当前记录不足以判断任务量的变化。')
-  if (!focus.lines.length) focus.lines.push('本期分析未列出其他需要跟进的事项。')
-  return [primary, focus, { label: '统计范围', tone: 'sky', lines: [periodText.value], warning: Boolean(periodNotice.value) }]
+  return cards
 })
+
+const actions = computed(() => (content.value?.actions ?? []).map(action => {
+  const title = stripAnalysisFactIds(action.title)
+  const detail = stripAnalysisFactIds(action.detail)
+  return { title, detail: detail === title ? '' : detail }
+}))
 
 const fmt1 = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 const fmtInt = new Intl.NumberFormat('zh-CN')
@@ -341,6 +305,23 @@ const mode = computed<'leadership' | 'workshop' | 'energy' | 'welding' | 'profil
 })
 
 const traceSpec = computed<TraceSpec | null>(() => {
+  const marking = props.markingSample?.trace
+  if (marking) {
+    const { average, perSheet, travelShare } = marking
+    const chart = buildChart(marking.points.map(p => ({
+      ...p, peakTag: p.program.split('-').at(-1) || p.program,
+      hoverParts: { prefix: p.program + ' · ', strong: p.value.toFixed(1) + ' m/h' },
+    })), {
+      avg: average, avgLabel: '整体 ' + average.toFixed(1), showAllTicks: true,
+      peakEmphasis: p => p.peakTag, peakStrong: p => p.value.toFixed(1) + ' m/h', peakSuffix: () => '',
+    })
+    const metrics: TraceMetricCard[] = [
+      { label: '平均每张划线长度', value: perSheet.toFixed(2), unit: 'm', sub: '按完工记录计算' },
+      { label: '每小时划线长度', value: average.toFixed(1), unit: 'm/h', sub: '按任务加工时间计算' },
+    ]
+    if (travelShare !== null) metrics.push({ label: '空走长度占比', value: travelShare.toFixed(1), unit: '%', barPct: travelShare, barTone: 'amber' })
+    return { title: '按完工时间看各任务每小时划线长度（m/h）', ariaLabel: '各任务每小时划线长度', chart, metrics }
+  }
   // 1. 设备报表（能耗）：天然逐任务分析，单日/多日均有图
   if (mode.value === 'energy' && props.energyReport) {
     const rep = props.energyReport
@@ -755,6 +736,7 @@ const activePoint = computed(() => {
 })
 
 const evidenceCountText = computed(() => {
+  if (props.markingSample) return props.markingSample.evidence
   const parts: string[] = []
   if (mode.value === 'energy' && props.energyReport) {
     parts.push(`${props.energyReport.summary.task_count} 项任务`)
@@ -776,11 +758,11 @@ const evidenceCountText = computed(() => {
   return parts.length ? `依据 ${parts.join(' · ')}` : ''
 })
 
-const footDate = computed(() => props.generatedAt?.slice(0, 10) || scope.value?.period_end || '')
+const generatedTime = computed(() => formatChineseDateTime(props.generatedAt, '', 'Asia/Shanghai'))
 </script>
 
 <template>
-  <div v-if="content" class="cb-grid" :class="{ 'is-single': !content.actions.length }">
+  <div v-if="content" class="cb-grid">
     <div class="cb-main-col">
       <div class="cb-lead">
         <div v-if="evidenceCountText" class="cb-eyebrow-row">
@@ -788,10 +770,8 @@ const footDate = computed(() => props.generatedAt?.slice(0, 10) || scope.value?.
           <span class="cb-evidence-meta">{{ evidenceCountText }}</span>
         </div>
         <span v-else class="cb-eyebrow">核心结论</span>
-        <h3>{{ stripAnalysisFactIds(content.headline) }}</h3>
-        <p v-if="content.summary && content.summary !== content.headline && (!display || !rows.length)" class="cb-summary">
-          {{ stripAnalysisFactIds(content.summary) }}
-        </p>
+        <h3 id="analysis-conclusion-title">{{ headline }}</h3>
+        <p v-if="summary && summary !== headline" class="cb-summary" aria-label="分析摘要">{{ summary }}</p>
       </div>
 
       <div v-if="traceSpec" class="cb-trace-box">
@@ -910,33 +890,41 @@ const footDate = computed(() => props.generatedAt?.slice(0, 10) || scope.value?.
         </div>
       </div>
 
-      <div v-if="rows.length" class="cb-memo" aria-label="关键发现">
-        <div v-for="row in rows" :key="row.label" class="cb-memo-row" :class="{ 'is-warn': row.warning }">
-          <span class="cb-memo-key" :class="row.tone"><i aria-hidden="true" />{{ row.label }}</span>
+      <section class="cb-memo" aria-label="关键发现">
+        <h4 class="cb-section-title">关键发现</h4>
+        <p v-if="!rows.length" class="cb-empty">本次分析未列出关键发现。</p>
+        <div v-for="(row, index) in rows" :key="index" class="cb-memo-row" :class="{ 'is-warn': row.warning }">
+          <span class="cb-memo-key" :class="row.warning ? 'amber' : index % 2 ? 'sky' : 'teal'">
+            <i aria-hidden="true" />{{ row.label }}
+          </span>
           <div class="cb-memo-body">
             <p v-for="line in row.lines" :key="line">{{ line }}</p>
           </div>
         </div>
-      </div>
+      </section>
     </div>
 
-    <aside v-if="content.actions.length" class="cb-rail" aria-label="建议跟进">
+    <aside class="cb-rail" aria-label="建议跟进">
       <div class="cb-rail-head">
-        <span class="cb-rail-title">建议跟进</span>
-        <span class="cb-rail-count">{{ content.actions.length }}</span>
+        <h4 class="cb-section-title">建议跟进</h4>
+        <span class="cb-rail-count">{{ actions.length }}</span>
       </div>
       <div class="cb-steps">
-        <div v-for="(action, index) in content.actions" :key="index" class="cb-step">
+        <p v-if="!actions.length" class="cb-empty">暂无跟进建议</p>
+        <div v-for="(action, index) in actions" :key="index" class="cb-step">
           <span class="cb-step-num">{{ String(index + 1).padStart(2, '0') }}</span>
           <div class="cb-step-body">
-            <strong>{{ stripAnalysisFactIds(action.title) }}</strong>
-            <p v-if="action.detail !== action.title">{{ stripAnalysisFactIds(action.detail) }}</p>
+            <strong>{{ action.title }}</strong>
+            <p v-if="action.detail">{{ action.detail }}</p>
           </div>
         </div>
       </div>
-      <div class="cb-rail-foot">
-        <span>基于已核对报表数据生成</span>
-        <span v-if="footDate">{{ footDate }}</span>
+      <div v-if="markingSample || generatedTime" class="cb-rail-foot">
+        <span v-if="markingSample">示例数据 · 未调用模型</span>
+        <template v-else>
+          <span>生成时间</span>
+          <time :datetime="generatedAt ?? undefined">{{ generatedTime }}</time>
+        </template>
       </div>
     </aside>
   </div>
@@ -963,7 +951,6 @@ const footDate = computed(() => props.generatedAt?.slice(0, 10) || scope.value?.
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums lining-nums;
 }
-.cb-grid.is-single { grid-template-columns: 1fr; }
 
 .cb-main-col {
   padding: 20px 22px 18px;
@@ -1020,7 +1007,7 @@ const footDate = computed(() => props.generatedAt?.slice(0, 10) || scope.value?.
 .cb-memo { display: flex; flex-direction: column; }
 .cb-memo-row { display: grid; grid-template-columns: 152px minmax(0, 1fr); gap: 16px; padding: 11px 0; align-items: baseline; }
 .cb-memo-row + .cb-memo-row { border-top: 1px solid var(--cb-border); }
-.cb-memo-key { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 600; color: var(--cb-fg-2); white-space: nowrap; }
+.cb-memo-key { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 600; color: var(--cb-fg-2); }
 .cb-memo-key i { width: 6px; height: 6px; border-radius: 99px; flex-shrink: 0; }
 .cb-memo-key.teal i { background: var(--cb-teal); }
 .cb-memo-key.amber i { background: var(--cb-amber); }
@@ -1039,7 +1026,7 @@ const footDate = computed(() => props.generatedAt?.slice(0, 10) || scope.value?.
   min-width: 0;
 }
 .cb-rail-head { display: flex; align-items: center; justify-content: space-between; }
-.cb-rail-title { font-size: 13px; font-weight: 650; color: var(--cb-fg); }
+.cb-section-title { margin: 0; font-size: 13px; font-weight: 650; color: var(--cb-fg); }
 .cb-rail-count {
   font-size: 12px;
   font-weight: 600;
@@ -1053,7 +1040,9 @@ const footDate = computed(() => props.generatedAt?.slice(0, 10) || scope.value?.
   align-items: center;
   justify-content: center;
 }
-.cb-steps { display: flex; flex-direction: column; flex: 1; }
+.cb-steps { display: flex; flex-direction: column; }
+.cb-steps .cb-empty { margin: 0; }
+.cb-empty { margin: 8px 0 0; color: var(--cb-fg-3); font-size: 13px; }
 .cb-step { padding: 12px 0; display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 11px; align-items: start; }
 .cb-step + .cb-step { border-top: 1px solid var(--cb-border); }
 .cb-step-num {
@@ -1072,8 +1061,10 @@ const footDate = computed(() => props.generatedAt?.slice(0, 10) || scope.value?.
 }
 .cb-step-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .cb-step-body strong { font-size: 13.5px; font-weight: 600; color: var(--cb-fg); line-height: 1.4; }
-.cb-step-body p { margin: 0; font-size: 12.5px; line-height: 1.58; color: var(--cb-fg-2); }
+.cb-step-body p { white-space: pre-line; margin: 0; font-size: 12.5px; line-height: 1.58; color: var(--cb-fg-2); }
 .cb-rail-foot {
+  margin-top: auto;
+  flex-wrap: wrap;
   padding-top: 11px;
   border-top: 1px solid var(--cb-border);
   display: flex;
