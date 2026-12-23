@@ -187,6 +187,22 @@ test('部分失败保留未成功文件的勾选与错误原因', async () => {
   assert.equal(batch.pushBatch.items[1].error, '未收到结果')
 })
 
+test('同名机床按新旧完整 IP 显示功率，按当前选中的地址派发', async () => {
+  const state = useCuttingDispatchStatus({ pageActive: ref(true), showNotice: vi.fn() })
+  const ips = ['192.168.1.80', '192.168.1.10', '192.168.1.40']
+  state.machines.value = ips.map(machine_ip => ({
+    machine_ip, server_name: 'DESKTOP-U8LDJT5', configured: true, online: true,
+  }))
+  const names = ['40kW 切割机', '20kW 切割机', '30kW 切割机']
+  assert.deepEqual(ips.map(state.machineName), names)
+  assert.deepEqual(['10.147.1.85', '10.147.1.40', '10.147.1.38'].map(state.machineName), names)
+
+  const batch = batchWorkflow()
+  batch.inputs.dispatchForm.machineIp = ips.find(ip => state.machineName(ip) === '30kW 切割机')!
+  await batch.submitPushBatch()
+  assert.equal(batch.calls.create[0].machine_ip, '192.168.1.40')
+})
+
 test('机床白名单仅一台时才预选，多台时即使状态请求失败也不默认选第一台', async ({ onTestFinished }) => {
   vi.stubGlobal('window', globalThis)
   onTestFinished(() => { vi.unstubAllGlobals() })

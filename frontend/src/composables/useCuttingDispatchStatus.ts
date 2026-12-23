@@ -4,6 +4,15 @@ import type { CuttingMachine, CuttingStatus } from '../types/cutting'
 import { toError } from '../utils/errors'
 
 const STATUS_CHECK_TIMEOUT_MS = 30_000
+const MACHINE_NAMES: Readonly<Record<string, string>> = {
+  '192.168.1.10': '20kW 切割机',
+  '192.168.1.40': '30kW 切割机',
+  '192.168.1.80': '40kW 切割机',
+  // 历史派发记录保留换网前的地址。
+  '10.147.1.40': '20kW 切割机',
+  '10.147.1.38': '30kW 切割机',
+  '10.147.1.85': '40kW 切割机',
+}
 
 export function useCuttingDispatchStatus({ pageActive, showNotice }: {
   pageActive: Readonly<Ref<boolean>>
@@ -18,12 +27,7 @@ export function useCuttingDispatchStatus({ pageActive, showNotice }: {
   let statusController: AbortController | null = null
 
   function machineName(machineIp: string) {
-    const names: Record<string, string> = {
-      '10.147.1.40': '20kW 切割机',
-      '10.147.1.38': '30kW 切割机',
-      '10.147.1.85': '40kW 切割机',
-    }
-    return names[machineIp] || machines.value.find((machine) => machine.machine_ip === machineIp)?.server_name || '未命名机床'
+    return MACHINE_NAMES[machineIp] || machines.value.find((machine) => machine.machine_ip === machineIp)?.server_name || '未命名机床'
   }
 
   async function loadMachines(signal: AbortSignal) {

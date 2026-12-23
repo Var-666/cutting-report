@@ -58,7 +58,7 @@ const columns: ReportColumn<CuttingDispatch>[] = [
   { key: 'segment', title: '分段号', render: segmentOf },
   { key: 'file', title: '文件名', render: item => item.document_no },
   { key: 'location', title: '文件位置', render: item => item.file_location || '未记录' },
-  { key: 'machine', title: '目标机床', render: item => props.machineName(item.machine_ip) },
+  { key: 'machine', title: '目标机床', render: item => item.sent_at ? props.machineName(item.machine_ip) : '—' },
   { key: 'c5', title: '状态' },
   { key: 'c6', title: '派发时间' },
   { key: 'task', title: '任务标识', render: item => item.task_identifier || item.dispatch_id },
@@ -92,7 +92,8 @@ const columns: ReportColumn<CuttingDispatch>[] = [
         </span>
       </template>
       <template #c6="{ row: item }">
-        <span :title="formatHistoryTime(item.sent_at || item.created_at)">{{ compactTime(item.sent_at || item.created_at) }}</span>
+        <span v-if="item.sent_at" :title="formatHistoryTime(item.sent_at)">{{ compactTime(item.sent_at) }}</span>
+        <span v-else>—</span>
       </template>
       <template #c9="{ row: item }">
         <span :class="item.last_error ? 'dh-err' : 'dh-muted'">{{ item.last_error || '—' }}</span>
