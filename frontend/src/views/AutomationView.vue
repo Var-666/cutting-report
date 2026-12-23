@@ -699,8 +699,11 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .triage-card {
+  padding: clamp(20px, 1.45cqi, 26px);
   box-shadow: var(--surface-shadow);
 }
+.automation-search { display:flex; align-items:center; gap:var(--space-2); min-width:0; }
+.automation-search :deep([data-slot="input-group"]) { width:clamp(240px, 17cqi, 320px); max-width:100%; min-width:0; height:32px; font-size:13px; }
 .triage-empty {
   background: light-dark(#f9f9fa, #171719);
   border: 1px solid light-dark(rgb(0 0 0 / .055), rgb(255 255 255 / .06));
@@ -725,8 +728,6 @@ onBeforeUnmount(() => {
 }
 .delivery-table-wrap { min-width:0; }
 .delivery-table-wrap :deep(.app-report-pagination) { padding:var(--space-3) var(--space-4); border-top:1px solid var(--surface-edge); }
-.automation-search { display:flex; align-items:center; gap:var(--space-2); min-width:0; }
-.automation-search :deep([data-slot="input-group"]) { width:240px; max-width:100%; min-width:0; height:32px; font-size:13px; }
 .automation-search :deep([data-slot="button"]) { flex-shrink:0; }
 .automation-search :deep(span) { font-size:inherit; font-weight:inherit; color:inherit; }
 

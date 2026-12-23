@@ -307,7 +307,7 @@ const fileTableColumns = [
           <AppReportTable :flex-height="rows.length === 0" :max-height="null" :columns="fileTableColumns" :items="rows" :total="total" :page="page" :page-size="pageSize" @page="changePage" :row-key="row => fileKey(row)" aria-label="文件查询结果" :row-class-name="row => (selectedFiles.has(fileKey(row))) ? 'selected' : ''" :loading="loading">
             <template #header-c0><div class="download-check-cell"><Checkbox :model-value="someCatalogFilesSelected ? 'indeterminate' : allCatalogFilesSelected" :disabled="selectAllBlocked" :aria-disabled="selectAllBlocked || undefined" aria-label="全选当前目录所有分页的可派发文件" @update:model-value="toggleCatalogFiles($event === true)" /></div></template>
             <template #c0="{ row }"><div class="download-check-cell"><Checkbox :model-value="selectedFiles.has(fileKey(row))" :disabled="fileSelectionBlocked || !row.path_available" :aria-disabled="fileSelectionBlocked || !row.path_available || undefined" :aria-label="`选择文件 ${row.document_no}`" @update:model-value="setFileSelected(row, $event === true)" /></div></template>
-            <template #c1="{ row }"><strong class="file-name-cell">{{ row.document_no }}</strong></template>
+            <template #c1="{ row }"><span class="file-name-cell">{{ row.document_no }}</span></template>
             <template #c3="{ row }">{{ row.pbs_info || '--' }}</template>
             <template #c4="{ row }"><div class="file-extension">{{ row.file_format?.toUpperCase() || '--' }}</div></template>
             <template #c5="{ row }">{{ row.version || row.physical_version_code?.trim() || row.physical_version_no || '--' }}</template>
@@ -418,13 +418,13 @@ const fileTableColumns = [
 .dispatch-loading { position:absolute; z-index:2; inset:0; display:flex; align-items:flex-start; justify-content:center; padding-top:48px; background:rgb(var(--info-color) / .1); color:var(--blue); font-size:var(--font-auxiliary); }.file-download-cell button { white-space:nowrap; cursor:pointer; }.file-download-cell button:disabled { cursor:not-allowed; }.file-download-cell small { min-width:0; overflow:hidden; text-overflow:ellipsis; color:var(--muted-foreground); font-size:var(--font-auxiliary); }
 .dispatch-download-hint,.download-batch-toolbar > span .pending-search { color:var(--muted-foreground); }
 .dispatch-download-hint { display:flex; align-items:center; gap:var(--space-2); margin:0; padding:0 var(--space-4) var(--space-1); font-size:var(--font-auxiliary); }
-.directory-prompt { display:grid; justify-items:center; align-content:center; flex:1; min-height:220px; gap:var(--space-2); padding:var(--space-6); text-align:center; }
+.directory-prompt { display:grid; justify-items:center; align-content:center; flex:1; min-height:clamp(220px, 20cqi, 360px); gap:var(--space-2); padding:var(--space-6); text-align:center; }
 .directory-prompt strong { font-size:var(--font-section-title); font-weight:600; }
 .directory-prompt span { color:var(--muted-foreground); font-size:var(--font-body); }
 .download-check-cell { width:100%; display:flex; align-items:center; justify-content:center; }
 .download-check-cell input { display:block; margin:auto; accent-color:var(--blue); cursor:pointer; }
 .download-check-cell input:disabled { cursor:not-allowed; }
-.file-name-cell { color:var(--text-color-1); font-weight:600; }
+.file-name-cell { color:var(--text-color-1); }
 .file-extension { color:var(--text-color-2); }
 :deep(.dispatch-status) { display:inline-flex; padding:var(--space-1) var(--space-2); white-space:nowrap; }
 .dispatch-empty-history { min-height:160px; display:flex; align-items:center; justify-content:center; flex-direction:column; padding:30px; color:var(--muted-foreground); text-align:center; }
@@ -442,7 +442,7 @@ const fileTableColumns = [
 }
 
 /* 与生产指挥中心统一的文件派发视觉层 */
-.dispatch-workspace.download-workspace { grid-template-columns:280px minmax(0,1fr); gap:var(--space-3); margin-top:var(--space-3); align-items:stretch; }
+.dispatch-workspace.download-workspace { grid-template-columns:clamp(280px, 20cqi, 380px) minmax(0,1fr); gap:clamp(12px, 1.1cqi, 20px); margin-top:var(--space-3); align-items:stretch; }
 .dispatch-workspace>.panel { margin-bottom:0; }
 .panel-title { min-height:var(--panel-heading-height); padding:0 var(--space-4); border-bottom:var(--panel-border); background:rgb(var(--container-bg-color)); }
 .panel-title>div { gap:var(--gap-action); }
@@ -459,7 +459,7 @@ const fileTableColumns = [
 .selected-directory h2 { margin:0 var(--space-2) 0 0; font-size:var(--font-section-title); }
 .selected-directory strong { color:var(--text-color-2); font-size:var(--font-auxiliary); }
 .file-name-search { padding:var(--space-2) var(--space-4); gap:var(--space-2); }
-.file-name-search > .with-file-format { width:min(490px,100%); }
+.file-name-search > .with-file-format { width:min(clamp(490px, 34cqi, 640px),100%); }
 .file-format-filter { flex:0 0 122px; }
 .download-batch-toolbar { min-height:44px; padding:var(--space-2) var(--space-4) var(--space-3); gap:var(--space-2); }
 .download-batch-toolbar button { min-height:var(--batch-button-height); }

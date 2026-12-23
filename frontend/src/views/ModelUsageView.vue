@@ -625,17 +625,8 @@ onBeforeUnmount(disposeChart)
               <span class="usage-card__count">{{ report.breakdown.length }} 项</span>
             </div>
           </header>
-          <div class="usage-table-scroll">
+          <div class="table-viewport usage-table-scroll">
             <table class="usage-table">
-              <colgroup>
-                <col style="width: 14%" />
-                <col style="width: 20%" />
-                <col style="width: 8%" />
-                <col style="width: 12%" />
-                <col style="width: 12%" />
-                <col style="width: 25%" />
-                <col style="width: 9%" />
-              </colgroup>
               <thead>
                 <tr>
                   <th>业务场景</th>
@@ -667,7 +658,7 @@ onBeforeUnmount(disposeChart)
                     </span>
                   </td>
                   <td>
-                    <span class="usage-model-chip" :title="row.model || '未记录'">{{ row.model || '未记录' }}</span>
+                    <span class="table-text" :title="row.model || '未记录'"><span class="usage-model-chip">{{ row.model || '未记录' }}</span></span>
                   </td>
                   <td class="is-num">{{ number(row.call_count) }}</td>
                   <td class="is-num" :class="{ 'is-missing': row.input_tokens === null }">{{ number(row.input_tokens) }}</td>
@@ -726,17 +717,8 @@ onBeforeUnmount(disposeChart)
               <span class="usage-card__count">{{ sortedPeriods.length }} {{ report.granularity === 'day' ? '天' : '个月' }}</span>
             </div>
           </header>
-          <div class="usage-table-scroll is-tall">
+          <div class="table-viewport usage-table-scroll is-tall">
             <table class="usage-table">
-              <colgroup>
-                <col style="width: 18%" />
-                <col style="width: 8%" />
-                <col style="width: 13%" />
-                <col style="width: 13%" />
-                <col style="width: 24%" />
-                <col style="width: 15%" />
-                <col style="width: 9%" />
-              </colgroup>
               <thead>
                 <tr>
                   <th class="is-sortable" :class="{ 'is-sorted': periodSort.key === 'period' }" @click="togglePeriodSort('period')">
@@ -1213,11 +1195,11 @@ onBeforeUnmount(disposeChart)
   border: 1px solid var(--surface-edge, var(--border));
   border-radius: 14px;
   box-shadow: var(--surface-shadow, 0 1px 2px rgb(15 23 42 / 0.025));
-  padding: 18px 20px 16px;
+  padding: clamp(18px, 1.45cqi, 26px) clamp(20px, 1.6cqi, 28px) clamp(16px, 1.35cqi, 24px);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 16px;
+  gap: clamp(16px, 1.3cqi, 24px);
   min-width: 0;
 }
 
@@ -1262,7 +1244,7 @@ onBeforeUnmount(disposeChart)
 .usage-swatch.is-out { background: var(--u-out); }
 
 .usage-kpi__hero-val {
-  font-size: 30px;
+  font-size: clamp(30px, 2.25cqi, 40px);
   font-weight: 660;
   letter-spacing: -0.035em;
   line-height: 1.1;
@@ -1271,7 +1253,7 @@ onBeforeUnmount(disposeChart)
 }
 
 .usage-kpi__val {
-  font-size: 22px;
+  font-size: clamp(22px, 1.7cqi, 32px);
   font-weight: 620;
   letter-spacing: -0.025em;
   line-height: 1.15;
@@ -1308,7 +1290,7 @@ onBeforeUnmount(disposeChart)
 
 .usage-ratio__track {
   width: 100%;
-  height: 6px;
+  height: clamp(6px, 0.5cqi, 9px);
   border-radius: 999px;
   background: var(--u-slot);
   overflow: hidden;
@@ -1335,11 +1317,11 @@ onBeforeUnmount(disposeChart)
   border: 1px solid var(--surface-edge, var(--border));
   border-radius: 14px;
   box-shadow: var(--surface-shadow, 0 1px 2px rgb(15 23 42 / 0.025));
-  padding: 18px 20px 16px;
+  padding: clamp(18px, 1.45cqi, 26px) clamp(20px, 1.6cqi, 28px) clamp(16px, 1.35cqi, 24px);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 12px;
+  gap: clamp(12px, 1.1cqi, 20px);
   min-width: 0;
 }
 
@@ -1377,7 +1359,7 @@ onBeforeUnmount(disposeChart)
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 10px 14px;
-  padding: 12px 18px;
+  padding: clamp(12px, 1cqi, 16px) clamp(18px, 1.45cqi, 24px);
   border-bottom: 1px solid var(--border);
 }
 
@@ -1432,7 +1414,7 @@ onBeforeUnmount(disposeChart)
 .lg-box.is-out { background: var(--u-out); opacity: 0.76; }
 
 .usage-chart {
-  height: 248px;
+  height: clamp(248px, 19cqi, 356px);
   padding: 8px 10px 10px;
 }
 
@@ -1452,7 +1434,7 @@ onBeforeUnmount(disposeChart)
 
 .usage-table-scroll.is-tall {
   overflow-y: auto;
-  max-height: 520px;
+  max-height: clamp(520px, 48vh, 720px);
 }
 
 .usage-card:hover .usage-table-scroll {
@@ -1475,8 +1457,7 @@ onBeforeUnmount(disposeChart)
   min-width: 680px;
   border-collapse: separate;
   border-spacing: 0;
-  table-layout: fixed;
-  font-size: 12.5px;
+  table-layout: auto;
 }
 
 .usage-table thead th {
@@ -1485,11 +1466,11 @@ onBeforeUnmount(disposeChart)
   z-index: 2;
   background: var(--card);
   text-align: left;
-  font-size: 11px;
+  font-size: var(--table-heading);
   font-weight: 500;
   color: var(--muted-foreground);
   letter-spacing: 0.015em;
-  padding: 9px 12px;
+  padding: 9px var(--table-gutter);
   border-bottom: 1px solid var(--border);
   white-space: nowrap;
   user-select: none;
@@ -1536,8 +1517,8 @@ onBeforeUnmount(disposeChart)
 .usage-table tfoot td:last-child { padding-right: 18px; }
 
 .usage-table tbody td {
-  height: 44px;
-  padding: 0 12px;
+  height: var(--report-row-height);
+  padding: 0 var(--table-gutter);
   border-bottom: 1px solid var(--border);
   color: var(--muted-foreground);
   white-space: nowrap;
@@ -1560,10 +1541,9 @@ onBeforeUnmount(disposeChart)
   bottom: 0;
   z-index: 2;
   height: 40px;
-  padding: 0 12px;
+  padding: 0 var(--table-gutter);
   border-top: 1px solid var(--border);
   background: light-dark(#f9fafb, #222226);
-  font-size: 12px;
   font-weight: 600;
   color: var(--foreground);
   white-space: nowrap;
@@ -1594,19 +1574,17 @@ onBeforeUnmount(disposeChart)
 .usage-scene-dot.is-warn { background: var(--u-warn); }
 
 .usage-model-chip {
-  display: inline-flex;
-  align-items: center;
-  height: 22px;
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 22px;
   padding: 0 7px;
   border-radius: 6px;
   background: var(--u-slot);
   border: 1px solid var(--border);
-  font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
-  font-size: 11px;
   color: var(--foreground);
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .usage-date-cell {

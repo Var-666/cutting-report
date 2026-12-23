@@ -126,7 +126,7 @@ const cards = computed(() => props.schedules.map(item => {
       v-for="{ item, execution, scopeLabel, tone, time, freq, nextShort, ratio, statusText, busy, running } in cards"
       :key="item.schedule_id"
       :data-schedule-id="item.schedule_id"
-      class="sched-card flex min-w-0 flex-col justify-between gap-4 rounded-2xl p-4 sm:p-[18px]"
+      class="sched-card flex min-w-0 flex-col justify-between rounded-2xl"
       :class="[item.enabled ? 'is-live' : 'is-paused', { 'is-highlight': highlightedId === item.schedule_id }]"
       :style="{ '--card-tint': tone.tint, '--card-text': tone.text, '--card-soft': tone.soft }"
       :aria-label="item.name"
@@ -157,8 +157,8 @@ const cards = computed(() => props.schedules.map(item => {
       </header>
 
       <!-- Horological Clock Hero: live SVG dial + two-part HH:MM -->
-      <div class="flex items-center gap-3 pt-0.5">
-        <svg class="mini-dial size-9 shrink-0" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+      <div class="flex items-center gap-3.5 pt-0.5">
+        <svg class="mini-dial shrink-0" viewBox="0 0 36 36" fill="none" aria-hidden="true">
           <circle
             cx="18" cy="18" r="15.5"
             stroke="currentColor" stroke-opacity="0.16" stroke-width="1"
@@ -184,7 +184,7 @@ const cards = computed(() => props.schedules.map(item => {
         </svg>
 
         <div class="min-w-0 tabular-nums">
-          <div class="text-[30px] font-semibold leading-none tracking-[-0.04em]" :class="item.enabled ? 'text-foreground' : 'text-muted-foreground'">
+          <div class="sched-clock-val font-semibold leading-none tracking-[-0.04em]" :class="item.enabled ? 'text-foreground' : 'text-muted-foreground'">
             {{ time.hh }}<span class="clock-colon">:</span>{{ time.mm }}
           </div>
           <div class="mt-1.5 truncate text-xs" :style="{ color: item.enabled ? tone.text : 'var(--muted-foreground)' }">
@@ -200,14 +200,14 @@ const cards = computed(() => props.schedules.map(item => {
         :cancellable="cancellableScheduleIds?.includes(item.schedule_id)"
         @cancel="emit('cancel', execution)"
       />
-      <div v-else class="card-capsule flex min-h-[56px] flex-col justify-between gap-2 rounded-xl px-3 py-2 text-xs tabular-nums">
+      <div v-else class="card-capsule flex flex-col justify-between gap-2 rounded-xl text-xs tabular-nums">
         <div class="flex items-center justify-between gap-2">
           <span class="truncate text-muted-foreground" :title="`上次结果：${statusText}`">{{ statusText }}</span>
           <span class="shrink-0" :style="{ color: item.failed_count ? 'var(--home-err-text)' : 'var(--muted-foreground)' }">
             {{ item.sent_count || 0 }} 已接收<template v-if="item.failed_count"> · {{ item.failed_count }} 失败</template>
           </span>
         </div>
-        <div class="flex h-1.5 w-full overflow-hidden rounded-full" style="background: var(--capsule-track)">
+        <div class="card-capsule-bar flex w-full overflow-hidden rounded-full" style="background: var(--capsule-track)">
           <span v-if="ratio.sentPct > 0" :style="{ width: `${ratio.sentPct}%`, background: item.enabled ? tone.tint : 'var(--home-prof)' }" />
           <span v-if="ratio.failPct > 0" :style="{ width: `${ratio.failPct}%`, background: 'var(--home-err)' }" />
         </div>
@@ -262,8 +262,13 @@ const cards = computed(() => props.schedules.map(item => {
 <style scoped>
 .sched-card {
   --capsule-track: light-dark(rgb(0 0 0 / .075), rgb(255 255 255 / .10));
+  padding: clamp(16px, 1.35cqi, 24px);
+  gap: clamp(16px, 1.25cqi, 22px);
   border: 1px solid var(--surface-edge);
   transition: transform 180ms var(--ease-arrive), box-shadow 180ms var(--ease-arrive), border-color 180ms ease, background-color 180ms ease;
+}
+.sched-clock-val {
+  font-size: clamp(30px, 2.2cqi, 38px);
 }
 .sched-card.is-live {
   background:
@@ -296,10 +301,17 @@ const cards = computed(() => props.schedules.map(item => {
   margin-inline: 1px;
 }
 .card-capsule {
+  min-height: clamp(56px, 4.2cqi, 74px);
+  padding: clamp(8px, 0.75cqi, 13px) clamp(12px, 1cqi, 16px);
   background: light-dark(rgb(0 0 0 / .038), rgb(255 255 255 / .05));
   border: 1px solid color-mix(in srgb, var(--surface-edge) 70%, transparent);
 }
+.card-capsule-bar {
+  height: clamp(6px, 0.48cqi, 8px);
+}
 .mini-dial {
+  width: clamp(36px, 2.75cqi, 48px);
+  height: clamp(36px, 2.75cqi, 48px);
   color: var(--muted-foreground);
   transition: transform 220ms var(--ease-arrive);
 }

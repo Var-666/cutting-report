@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
+import { toast } from 'vue-sonner'
 import { ChevronLeft, ChevronRight, RefreshCw, Sparkles } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -40,6 +41,12 @@ const blindSpotText = computed(() => {
   if (disabledMachines.value.length) parts.push(`${disabledMachines.value.join('、')} 监控未启用`)
   return `${parts.join('，')}，当前告警不含上述设备`
 })
+
+watch(() => disabledMachines.value.join('、'), (names, _, onCleanup) => {
+  if (!names) return
+  const id = toast.warning(`${names} 监控未启用，当前告警不含上述设备`, { duration: 4000 })
+  onCleanup(() => toast.dismiss(id))
+}, { immediate: true })
 
 const openCount = computed(() => incidentSummary.value.open_count)
 const severityRank: Record<string, number> = { critical: 0, high: 1, warning: 2 }
@@ -249,15 +256,6 @@ const reportTableColumns = [
       <span>{{ failedMachines.join('、') }} 监控读取失败，以下统计仅包含读取成功的设备。</span>
       <Button size="xs" variant="outline" class="bg-card" @click="loadData()">重试</Button>
     </div>
-    <div
-      v-if="disabledMachines.length"
-      class="flex items-center gap-2 rounded-xl px-4 py-2 text-xs"
-      style="background: var(--home-weld-soft); color: var(--home-weld-text)"
-    >
-      <AppIcon name="alert" :size="14" tone="current" />
-      <span>{{ blindSpotText }}</span>
-    </div>
-
     <!-- 2. Signature Instrument: Live Elapsed-Duration Ruler (single flat card, zero nesting) -->
     <AlarmDurationRuler
       :incidents="incidents"
@@ -821,5 +819,19 @@ const reportTableColumns = [
 .report-table-wrap :deep(.app-report-pagination) {
   padding: var(--space-3) var(--space-5);
   border-top: 1px solid var(--surface-edge);
+}
+@container admin-main (min-width: 1520px) {
+  .split-card {
+    min-height: clamp(460px, 33cqi, 580px);
+  }
+  .split-card .inc-row {
+    padding: 15px 24px;
+  }
+  .split-card aside > div {
+    padding: 24px 28px;
+  }
+  .split-card aside h2.text-xl {
+    font-size: clamp(20px, 1.4cqi, 24px);
+  }
 }
 </style>

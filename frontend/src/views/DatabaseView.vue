@@ -520,7 +520,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="flex w-full min-w-0 flex-col gap-4 pb-8">
+  <div class="db-settings-page flex w-full min-w-0 flex-col gap-4 pb-8">
     <!-- 开放式页头 -->
     <header class="flex flex-wrap items-center justify-between gap-3">
       <div class="flex flex-wrap items-center gap-3">
@@ -665,16 +665,8 @@ onMounted(async () => {
       </div>
       <div v-if="sourceActionMessage" class="border-b border-border bg-(--home-ok-soft) px-5 py-2.5 text-xs text-(--home-ok-text)" role="status">{{ sourceActionMessage }}</div>
 
-      <div class="saved-connection-table overflow-x-auto">
-        <table class="w-full table-fixed border-collapse text-[12.5px]" aria-label="业务连接参数">
-          <colgroup>
-            <col class="w-[27%]" />
-            <col class="w-[10%]" />
-            <col class="w-[31%]" />
-            <col class="w-[11%]" />
-            <col class="w-[8%]" />
-            <col class="w-[13%]" />
-          </colgroup>
+      <div class="table-viewport saved-connection-table overflow-x-auto">
+        <table class="settings-table w-full border-collapse" aria-label="业务连接参数">
           <thead>
             <tr class="border-b border-border text-left text-[11px] font-medium text-muted-foreground">
               <th class="px-4 py-2.5">名称 / 用途</th>
@@ -693,16 +685,16 @@ onMounted(async () => {
             <!-- 核心业务连接 -->
             <tr v-for="row in savedConnections" :key="row.key" class="transition-colors hover:bg-foreground/[0.025]">
               <td class="px-4 py-3 align-middle">
-                <div class="flex min-w-0 items-center gap-1.5">
-                  <strong class="truncate font-semibold text-foreground" :title="row.label">{{ row.label }}</strong>
+                <div class="table-text flex items-center gap-1.5">
+                  <strong class="truncate font-medium text-foreground" :title="row.label">{{ row.label }}</strong>
                   <span class="shrink-0 rounded-[4px] bg-muted px-1.5 py-[1px] text-[10px] font-medium text-muted-foreground">核心</span>
                 </div>
-                <div class="mt-0.5 truncate text-[11.5px] text-muted-foreground" :title="coreScopeText(row.key)">{{ coreScopeText(row.key) }}</div>
+                <div class="mt-0.5 table-text text-[11.5px] text-muted-foreground" :title="coreScopeText(row.key)">{{ coreScopeText(row.key) }}</div>
               </td>
               <td class="px-3 py-3 align-middle whitespace-nowrap text-muted-foreground">{{ row.engine }}</td>
               <td class="px-3 py-3 align-middle">
-                <div class="system-code truncate text-foreground/85" :title="row.profile.host ? `${row.profile.host}:${row.profile.port}` : '--'">{{ row.profile.host ? `${row.profile.host}:${row.profile.port}` : '--' }}</div>
-                <div class="mt-0.5 truncate text-[11.5px] text-muted-foreground" :title="`${row.profile.database || '--'}${row.profile.username ? ` · ${row.profile.username}` : ''}`">
+                <div class="table-text text-foreground/85" :title="row.profile.host ? `${row.profile.host}:${row.profile.port}` : '--'">{{ row.profile.host ? `${row.profile.host}:${row.profile.port}` : '--' }}</div>
+                <div class="mt-0.5 table-text text-[11.5px] text-muted-foreground" :title="`${row.profile.database || '--'}${row.profile.username ? ` · ${row.profile.username}` : ''}`">
                   {{ row.profile.database || '--' }}<template v-if="row.profile.username"> · {{ row.profile.username }}</template>
                 </div>
               </td>
@@ -734,16 +726,16 @@ onMounted(async () => {
             <!-- 独立焊接库（当切割配置接口未内联返回 welding 时自动补充） -->
             <tr v-if="separateWelding" class="transition-colors hover:bg-foreground/[0.025]">
               <td class="px-4 py-3 align-middle">
-                <div class="flex min-w-0 items-center gap-1.5">
-                  <strong class="truncate font-semibold text-foreground" :title="weldingLine?.name || '小组立焊接线'">{{ weldingLine?.name || '小组立焊接线' }}</strong>
+                <div class="table-text flex items-center gap-1.5">
+                  <strong class="truncate font-medium text-foreground" :title="weldingLine?.name || '小组立焊接线'">{{ weldingLine?.name || '小组立焊接线' }}</strong>
                   <span class="shrink-0 rounded-[4px] bg-muted px-1.5 py-[1px] text-[10px] font-medium text-muted-foreground">核心</span>
                 </div>
-                <div class="mt-0.5 truncate text-[11.5px] text-muted-foreground">焊接生产数据 · 独立只读连接</div>
+                <div class="mt-0.5 table-text text-[11.5px] text-muted-foreground">焊接生产数据 · 独立只读连接</div>
               </td>
               <td class="px-3 py-3 align-middle whitespace-nowrap text-muted-foreground">MySQL</td>
               <td class="px-3 py-3 align-middle">
-                <div class="system-code truncate text-foreground/85" :title="separateWelding.host ? `${separateWelding.host}:${separateWelding.port}` : '--'">{{ separateWelding.host ? `${separateWelding.host}:${separateWelding.port}` : '--' }}</div>
-                <div class="mt-0.5 truncate text-[11.5px] text-muted-foreground" :title="`${separateWelding.database || '--'}${separateWelding.username ? ` · ${separateWelding.username}` : ''}`">
+                <div class="table-text text-foreground/85" :title="separateWelding.host ? `${separateWelding.host}:${separateWelding.port}` : '--'">{{ separateWelding.host ? `${separateWelding.host}:${separateWelding.port}` : '--' }}</div>
+                <div class="mt-0.5 table-text text-[11.5px] text-muted-foreground" :title="`${separateWelding.database || '--'}${separateWelding.username ? ` · ${separateWelding.username}` : ''}`">
                   {{ separateWelding.database || '--' }}<template v-if="separateWelding.username"> · {{ separateWelding.username }}</template>
                 </div>
               </td>
@@ -773,18 +765,18 @@ onMounted(async () => {
             <!-- 扩展数据源 -->
             <tr v-for="row in visibleExtSources" :key="`ext:${row.id}`" class="transition-colors hover:bg-foreground/[0.025]">
               <td class="px-4 py-3 align-middle">
-                <div class="flex min-w-0 items-center gap-1.5">
-                  <strong class="truncate font-semibold text-foreground" :title="row.name">{{ row.name }}</strong>
+                <div class="table-text flex items-center gap-1.5">
+                  <strong class="truncate font-medium text-foreground" :title="row.name">{{ row.name }}</strong>
                   <span class="shrink-0 rounded-[4px] bg-muted px-1.5 py-[1px] text-[10px] font-medium text-muted-foreground">扩展</span>
                 </div>
-                <div class="mt-0.5 truncate text-[11.5px] text-muted-foreground" :title="`${row.id} · ${row.references.length ? row.references.join('、') : '暂未引用'}`">
-                  <span class="system-code">{{ row.id }}</span> · {{ row.references.length ? row.references.join('、') : '暂未引用' }}
+                <div class="mt-0.5 table-text text-[11.5px] text-muted-foreground" :title="`${row.id} · ${row.references.length ? row.references.join('、') : '暂未引用'}`">
+                  {{ row.id }} · {{ row.references.length ? row.references.join('、') : '暂未引用' }}
                 </div>
               </td>
               <td class="px-3 py-3 align-middle whitespace-nowrap text-muted-foreground">{{ row.engine === 'mysql' ? 'MySQL' : 'SQL Server' }}</td>
               <td class="px-3 py-3 align-middle">
-                <div class="system-code truncate text-foreground/85" :title="`${row.host}:${row.port}`">{{ row.host }}:{{ row.port }}</div>
-                <div class="mt-0.5 truncate text-[11.5px] text-muted-foreground" :title="row.database">{{ row.database }}</div>
+                <div class="table-text text-foreground/85" :title="`${row.host}:${row.port}`">{{ row.host }}:{{ row.port }}</div>
+                <div class="mt-0.5 table-text text-[11.5px] text-muted-foreground" :title="row.database">{{ row.database }}</div>
               </td>
               <td class="px-3 py-3 align-middle whitespace-nowrap">
                 <span
@@ -831,15 +823,15 @@ onMounted(async () => {
             <!-- 未匹配上任何数据源的独立 TCP 监控目标 -->
             <tr v-for="row in standaloneMonitors" :key="`mon:${row.monitor_id}`" class="transition-colors hover:bg-foreground/[0.025]">
               <td class="px-4 py-3 align-middle">
-                <div class="flex min-w-0 items-center gap-1.5">
-                  <strong class="truncate font-semibold text-foreground" :title="row.name">{{ row.name }}</strong>
+                <div class="table-text flex items-center gap-1.5">
+                  <strong class="truncate font-medium text-foreground" :title="row.name">{{ row.name }}</strong>
                   <span class="shrink-0 rounded-[4px] bg-(--home-weld-soft) px-1.5 py-[1px] text-[10px] font-medium text-(--home-weld-text)">仅监控</span>
                 </div>
-                <div class="mt-0.5 truncate text-[11.5px] text-muted-foreground">独立端口探针（未接入业务）</div>
+                <div class="mt-0.5 table-text text-[11.5px] text-muted-foreground">独立端口探针（未接入业务）</div>
               </td>
               <td class="px-3 py-3 align-middle whitespace-nowrap text-muted-foreground">TCP</td>
               <td class="px-3 py-3 align-middle">
-                <div class="system-code truncate text-foreground/85" :title="`${row.ip}:${row.port}`">{{ row.ip }}:{{ row.port }}</div>
+                <div class="table-text text-foreground/85" :title="`${row.ip}:${row.port}`">{{ row.ip }}:{{ row.port }}</div>
               </td>
               <td class="px-3 py-3 align-middle whitespace-nowrap">
                 <span class="inline-flex items-center gap-1.5 text-[12px]" :class="reachTextClass(monitors.reachOf(row))">
@@ -1147,5 +1139,17 @@ onMounted(async () => {
 }
 .db-switch[data-state='checked'] :deep([data-slot='switch-thumb']) {
   background: #ffffff;
+}
+@container admin-main (min-width: 1520px) {
+  .db-settings-page {
+    gap: 20px;
+  }
+  .db-settings-page > section[aria-label="数据库状态"] {
+    padding: 12px 20px;
+    font-size: 13px;
+  }
+  .db-settings-page > section > header {
+    padding: 16px 24px;
+  }
 }
 </style>

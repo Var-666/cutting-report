@@ -315,7 +315,7 @@ onBeforeUnmount(dispose)
   padding: 12px 18px 8px;
   border-bottom: 1px solid var(--dh-border);
 }
-.dh-chart { width: 100%; height: 212px; cursor: pointer; }
+.dh-chart { width: 100%; height: clamp(212px, 16.5cqi, 320px); cursor: pointer; }
 .dh-empty-note { margin: 4px 0 6px; font-size: 12px; color: var(--muted-foreground); text-align: center; }
 .dh-error { margin: 8px 18px 0; color: rgb(var(--error-color)); font-size: 12px; }
 

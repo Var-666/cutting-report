@@ -240,7 +240,7 @@ onBeforeUnmount(() => controller.abort())
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 12px 16px;
-  padding: 16px 20px;
+  padding: clamp(16px, 1.2cqi, 22px) clamp(20px, 1.55cqi, 28px);
   border-bottom: 1px solid var(--border);
 }
 
@@ -353,10 +353,10 @@ onBeforeUnmount(() => controller.abort())
 
 .model-cfg__row {
   display: grid;
-  grid-template-columns: 180px minmax(0, 1fr);
+  grid-template-columns: clamp(180px, 13cqi, 240px) minmax(0, 1fr);
   align-items: center;
   gap: 16px;
-  padding: 15px 20px;
+  padding: clamp(15px, 1.15cqi, 20px) clamp(20px, 1.55cqi, 28px);
 }
 
 .model-cfg__row + .model-cfg__row {
@@ -364,13 +364,13 @@ onBeforeUnmount(() => controller.abort())
 }
 
 .model-cfg__label {
-  font-size: 13px;
+  font-size: clamp(13px, 0.85cqi, 14px);
   font-weight: 560;
   color: var(--foreground);
 }
 
 .model-cfg__control {
-  max-width: 520px;
+  max-width: clamp(520px, 42cqi, 720px);
   min-width: 0;
 }
 
@@ -395,7 +395,7 @@ onBeforeUnmount(() => controller.abort())
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 20px;
+  padding: clamp(12px, 1cqi, 16px) clamp(20px, 1.55cqi, 28px);
   border-top: 1px solid var(--border);
   background: var(--muted);
   background: color-mix(in srgb, var(--muted) 45%, transparent);

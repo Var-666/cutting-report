@@ -183,7 +183,7 @@ function formatNumber(value: number | null, precision = 2) {
         </div>
         <Skeleton v-if="loading" class="mt-2 h-10 w-52" />
         <div v-else class="mt-1 flex flex-wrap items-baseline gap-2.5 tabular-nums">
-          <span class="text-3xl font-semibold tracking-tight sm:text-[34px] leading-tight">
+          <span class="home-cutting-hero font-semibold tracking-tight leading-tight">
             {{ formatNumber(totalLength, 2) }}
           </span>
           <span v-if="totalLength !== null" class="text-sm text-muted-foreground">米</span>
@@ -198,21 +198,21 @@ function formatNumber(value: number | null, precision = 2) {
         </div>
       </div>
 
-      <div class="flex shrink-0 items-center gap-6 text-xs tabular-nums">
+      <div class="home-cutting-meta flex shrink-0 items-center gap-6 text-xs tabular-nums">
         <div>
           <div class="text-muted-foreground">任务</div>
-          <div class="mt-0.5 text-sm font-semibold">{{ loading ? '—' : totalTasks === null ? '—' : `${totalTasks.toLocaleString('zh-CN')} 项` }}</div>
+          <div class="home-cutting-sub mt-0.5 font-semibold">{{ loading ? '—' : totalTasks === null ? '—' : `${totalTasks.toLocaleString('zh-CN')} 项` }}</div>
         </div>
         <div>
           <div class="text-muted-foreground">工时</div>
-          <div class="mt-0.5 text-sm font-semibold">{{ loading ? '—' : totalHours === null ? '—' : `${totalHours.toFixed(1)} h` }}</div>
+          <div class="home-cutting-sub mt-0.5 font-semibold">{{ loading ? '—' : totalHours === null ? '—' : `${totalHours.toFixed(1)} h` }}</div>
         </div>
       </div>
     </div>
 
     <!-- Composition bridge bar (One Fact, One Place: shares live here, not repeated on cards) -->
     <div v-if="segments.length || missingLines.length" class="space-y-1.5">
-      <div class="flex h-1.5 w-full gap-0.5 overflow-hidden rounded-full bg-muted">
+      <div class="home-cutting-bridge flex w-full gap-0.5 overflow-hidden rounded-full bg-muted">
         <span v-for="seg in segments" :key="seg.id" :style="{ width: `${seg.share}%`, background: seg.color }" />
       </div>
       <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground tabular-nums">
@@ -229,9 +229,9 @@ function formatNumber(value: number | null, precision = 2) {
 
     <!-- Unified teal area wave using real daily_records from leadership snapshots -->
     <div class="home-cutting-chart">
-      <Skeleton v-if="loading" class="h-[118px] w-full rounded-lg" />
+      <Skeleton v-if="loading" class="home-cutting-chart-box w-full rounded-lg" />
       <ReportChart v-else-if="dailySeries.length > 1" :option="chartOption" label="激光切割本月每日长度趋势" />
-      <div v-else class="flex h-[118px] items-center justify-center rounded-xl bg-muted/60 text-xs text-muted-foreground">
+      <div v-else class="home-cutting-chart-box flex items-center justify-center rounded-xl bg-muted/60 text-xs text-muted-foreground">
         {{ loaded.length ? '本月暂无多日切割趋势数据' : '暂无可用切割快照' }}
       </div>
     </div>
@@ -241,9 +241,21 @@ function formatNumber(value: number | null, precision = 2) {
 <style scoped>
 .home-cutting-overview {
   box-shadow: var(--surface-shadow);
+  padding: clamp(20px, 1.5cqi, 28px);
+  gap: clamp(16px, 1.3cqi, 24px);
 }
+.home-cutting-hero {
+  font-size: clamp(30px, 2.35cqi, 42px);
+}
+.home-cutting-sub {
+  font-size: clamp(14px, 1.05cqi, 18px);
+}
+.home-cutting-bridge {
+  height: clamp(6px, 0.5cqi, 9px);
+}
+.home-cutting-chart-box,
 .home-cutting-chart :deep(.report-chart) {
-  height: 118px;
-  min-height: 118px;
+  height: clamp(128px, 11.5cqi, 210px);
+  min-height: clamp(128px, 11.5cqi, 210px);
 }
 </style>

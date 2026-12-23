@@ -110,7 +110,7 @@ const summary = computed(() => props.status?.summary)
         <div class="text-xs text-muted-foreground">下一次自动推送</div>
         <Skeleton v-if="loading && !schedules.length" class="mt-2 h-9 w-44" />
         <div v-else class="mt-1 flex flex-wrap items-baseline gap-2.5 tabular-nums">
-          <span class="text-[30px] font-semibold leading-none tracking-[-0.03em] text-foreground sm:text-[34px]">
+          <span class="timeline-hero-time font-semibold leading-none tracking-[-0.03em] text-foreground">
             {{ heroText }}
           </span>
           <span class="truncate text-sm text-muted-foreground">{{ heroSub }}</span>
@@ -120,19 +120,19 @@ const summary = computed(() => props.status?.summary)
       <div class="flex shrink-0 items-center gap-5 text-xs tabular-nums">
         <div>
           <div class="text-muted-foreground">已启用</div>
-          <div class="mt-0.5 text-sm font-semibold text-foreground">
+          <div class="timeline-kpi-val mt-0.5 font-semibold text-foreground">
             {{ summary ? `${summary.schedule_enabled} / ${summary.schedule_total}` : '—' }}
           </div>
         </div>
         <div>
           <div class="text-muted-foreground">SMTP 已接收</div>
-          <div class="mt-0.5 text-sm font-semibold text-foreground">
+          <div class="timeline-kpi-val mt-0.5 font-semibold text-foreground">
             {{ summary ? `${summary.delivery_sent} 封` : '—' }}
           </div>
         </div>
         <div>
           <div class="text-muted-foreground">等待 / 重试</div>
-          <div class="mt-0.5 text-sm font-semibold text-foreground">
+          <div class="timeline-kpi-val mt-0.5 font-semibold text-foreground">
             {{ summary ? `${summary.delivery_pending} 条` : '—' }}
           </div>
         </div>
@@ -140,9 +140,9 @@ const summary = computed(() => props.status?.summary)
     </div>
 
     <!-- Exact-coordinate 24h swimlane timeline -->
-    <div class="swimlane-panel rounded-xl p-3 sm:p-4">
+    <div class="swimlane-panel rounded-xl">
       <div class="flex items-center pb-1.5 text-xs text-muted-foreground">
-        <div class="w-[108px] shrink-0 sm:w-[136px]">计划时间轴</div>
+        <div class="swimlane-axis-lbl shrink-0">计划时间轴</div>
         <div class="flex flex-1 justify-between font-mono">
           <span>00:00</span>
           <span>06:00</span>
@@ -160,7 +160,7 @@ const summary = computed(() => props.status?.summary)
         {{ status ? '暂无定时任务，新建后将在此按时间坐标排布' : '定时任务暂不可用' }}
       </div>
       <div v-else class="relative">
-        <div class="pointer-events-none absolute inset-y-0 left-[108px] right-1.5 sm:left-[136px]" aria-hidden="true">
+        <div class="swimlane-needle-track pointer-events-none absolute inset-y-0 right-1.5" aria-hidden="true">
           <span class="live-needle" :style="{ left: `${nowParts.pct.toFixed(2)}%` }" :title="`当前 ${nowParts.label}`" />
         </div>
         <button
@@ -168,7 +168,7 @@ const summary = computed(() => props.status?.summary)
           :key="item.schedule_id"
           type="button"
           data-slot="timeline-lane"
-          class="swimlane-row flex h-8 w-full items-center rounded-lg border-0 bg-transparent px-1.5 text-left outline-none"
+          class="swimlane-row flex w-full items-center rounded-lg border-0 bg-transparent px-1.5 text-left outline-none"
           :class="{ 'is-active': highlightedId === item.schedule_id, 'is-paused': !item.enabled }"
           :style="{ '--lane-tint': !item.enabled ? 'var(--home-prof)' : isCombined ? 'var(--home-weld)' : 'var(--home-cut)', '--lane-text': !item.enabled ? 'var(--home-prof-text)' : isCombined ? 'var(--home-weld-text)' : 'var(--home-cut-text)' }"
           :title="`${item.name} · ${item.run_time}`"
@@ -176,14 +176,14 @@ const summary = computed(() => props.status?.summary)
           @mouseleave="emit('highlight', '')"
           @click="emit('focus', item.schedule_id)"
         >
-          <span class="flex w-[102px] shrink-0 items-center gap-2 pr-2 sm:w-[130px]">
+          <span class="swimlane-row-lbl flex shrink-0 items-center gap-2 pr-2">
             <i class="size-1.5 shrink-0 rounded-full" style="background: var(--lane-tint)" aria-hidden="true" />
             <span class="truncate text-xs font-medium text-foreground">{{ item.name }}</span>
           </span>
           <span class="swimlane-grid relative flex h-full flex-1 items-center">
             <span class="absolute inset-x-0 h-px bg-border/70" aria-hidden="true" />
             <span
-              class="lane-pill absolute inline-flex h-5 -translate-x-1/2 items-center gap-1 rounded-full px-1.5 font-mono text-xs tabular-nums"
+              class="lane-pill absolute inline-flex -translate-x-1/2 items-center gap-1 rounded-full px-2 font-mono text-xs tabular-nums"
               :style="{ left: `${pct.toFixed(2)}%` }"
             >
               <i class="size-1.5 rounded-full" style="background: var(--lane-tint)" aria-hidden="true" />
@@ -199,17 +199,37 @@ const summary = computed(() => props.status?.summary)
 <style scoped>
 .timeline-card {
   box-shadow: var(--surface-shadow);
+  padding: clamp(20px, 1.5cqi, 28px);
+  gap: clamp(20px, 1.45cqi, 28px);
+}
+.timeline-hero-time {
+  font-size: clamp(30px, 2.35cqi, 42px);
+}
+.timeline-kpi-val {
+  font-size: clamp(14px, 1.05cqi, 18px);
 }
 .swimlane-panel {
+  --lane-label-w: clamp(128px, 10cqi, 176px);
+  padding: clamp(12px, 1.1cqi, 20px);
   background: light-dark(#f9f9fa, #171719);
   border: 1px solid light-dark(rgb(0 0 0 / .055), rgb(255 255 255 / .06));
   box-shadow: inset 0 1px 2px light-dark(rgb(0 0 0 / .018), rgb(0 0 0 / .24));
+}
+.swimlane-axis-lbl {
+  width: var(--lane-label-w);
+}
+.swimlane-row-lbl {
+  width: calc(var(--lane-label-w) - 6px);
+}
+.swimlane-needle-track {
+  left: var(--lane-label-w);
 }
 .swimlane-grid {
   background-image: linear-gradient(to right, var(--surface-edge) 1px, transparent 1px);
   background-size: 25% 100%;
 }
 .swimlane-row {
+  height: clamp(32px, 2.5cqi, 44px);
   transition: background-color 140ms ease, opacity 160ms ease;
 }
 .swimlane-row.is-paused {
@@ -219,10 +239,16 @@ const summary = computed(() => props.status?.summary)
   background: light-dark(rgb(0 0 0 / .035), rgb(255 255 255 / .05));
 }
 .lane-pill {
+  height: clamp(20px, 1.6cqi, 26px);
   background: light-dark(#ffffff, #232327);
   color: var(--lane-text);
   border: 1px solid color-mix(in srgb, var(--lane-tint) 48%, var(--surface-edge));
   box-shadow: 0 1px 3px light-dark(rgb(0 0 0 / .06), rgb(0 0 0 / .35));
+}
+@media (max-width: 640px) {
+  .swimlane-panel {
+    --lane-label-w: 108px;
+  }
 }
 .swimlane-row.is-paused .lane-pill {
   background: transparent;

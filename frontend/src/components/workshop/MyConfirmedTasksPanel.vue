@@ -53,7 +53,7 @@ defineExpose({ refresh: () => load(undefined, { silent: true }) })
 .my-confirmed-tasks__count { display:flex; align-items:center; justify-content:space-between; gap:var(--space-3); margin-top:var(--space-4); color:var(--text-color-2); font-size:var(--font-auxiliary); }
 .my-confirmed-tasks__count strong { color:var(--foreground); font-size:var(--font-kpi-value); letter-spacing:-.025em; line-height:1.2; font-variant-numeric:tabular-nums; }
 .my-confirmed-tasks__count small { margin-left:var(--space-1); letter-spacing:normal; color:var(--text-color-3); font-size:var(--font-auxiliary); font-weight:400; }
-.my-confirmed-tasks__list { max-height:620px; overflow:auto; list-style:none; padding:0; margin:0; }
+.my-confirmed-tasks__list { max-height:clamp(620px, 54vh, 860px); overflow:auto; list-style:none; padding:0; margin:0; }
 .my-confirmed-tasks__list li { padding:var(--space-4); border-bottom:var(--border-width) solid var(--theme-border-color); }
 .my-confirmed-tasks__list li > strong { display:block; color:var(--text-color-1); font-size:var(--font-body); overflow-wrap:anywhere; }
 .my-confirmed-tasks__list li > span { display:block; margin-top:var(--space-1); color:var(--text-color-2); font-size:var(--font-auxiliary); overflow-wrap:anywhere; }

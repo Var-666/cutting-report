@@ -125,7 +125,7 @@ function severityColor(severity: string) {
       <div class="flex flex-wrap items-baseline gap-3">
         <span class="inline-flex items-center gap-2">
           <i class="pulse-err size-2 rounded-full" style="background: var(--home-err)" aria-hidden="true" />
-          <span class="text-[28px] font-semibold leading-none tracking-[-0.04em] text-foreground tabular-nums sm:text-[32px]">{{ openCount }}</span>
+          <span class="ruler-hero-count font-semibold leading-none tracking-[-0.04em] text-foreground tabular-nums">{{ openCount }}</span>
         </span>
         <span class="text-sm font-medium text-foreground">项持续告警</span>
       </div>
@@ -138,26 +138,26 @@ function severityColor(severity: string) {
         <div class="flex flex-wrap items-baseline gap-3">
           <span class="inline-flex items-center gap-2">
             <i class="pulse-err size-2 rounded-full" style="background: var(--home-err)" aria-hidden="true" />
-            <span class="text-[28px] font-semibold leading-none tracking-[-0.04em] text-foreground tabular-nums sm:text-[32px]">{{ openCount }}</span>
+            <span class="ruler-hero-count font-semibold leading-none tracking-[-0.04em] text-foreground tabular-nums">{{ openCount }}</span>
           </span>
           <span class="text-sm font-medium text-foreground">项持续告警</span>
         </div>
         <span v-if="longestText" class="font-mono text-xs text-muted-foreground tabular-nums">最长 {{ longestText }}</span>
       </div>
 
-      <div class="pt-1">
+      <div class="ruler-board pt-1">
         <div class="flex items-center pb-2 text-xs text-muted-foreground">
-          <div class="w-[144px] shrink-0 sm:w-[200px]">活跃事件</div>
+          <div class="ruler-col-lbl shrink-0">活跃事件</div>
           <div class="flex flex-1 justify-between pr-2 font-mono">
             <span>{{ axisStartLabel }}</span>
             <span class="hidden sm:inline">{{ axisMidLabel }}</span>
             <span class="font-sans font-semibold text-foreground">现在</span>
           </div>
-          <div class="w-[88px] shrink-0 text-right sm:w-[104px]">持续时长</div>
+          <div class="ruler-col-dur shrink-0 text-right">持续时长</div>
         </div>
 
         <div class="relative space-y-1">
-          <div class="pointer-events-none absolute inset-y-0 left-[144px] right-[88px] sm:left-[200px] sm:right-[104px]" aria-hidden="true">
+          <div class="ruler-now-track pointer-events-none absolute inset-y-0" aria-hidden="true">
             <span class="ruler-now-line" />
           </div>
 
@@ -166,12 +166,12 @@ function severityColor(severity: string) {
             :key="item.incident_id"
             type="button"
             data-slot="duration-bar"
-            class="ruler-row flex h-9 w-full items-center rounded-lg border-0 bg-transparent px-1.5 text-left outline-none"
+            class="ruler-row flex w-full items-center rounded-lg border-0 bg-transparent px-1.5 text-left outline-none"
             :aria-pressed="selectedId === item.incident_id"
             :title="`${item.alarm_desc || '--'} · ${durationLabel(item)}`"
             @click="emit('select', item.incident_id)"
           >
-            <span class="flex w-[138px] shrink-0 items-center gap-2 pr-3 sm:w-[194px]">
+            <span class="ruler-row-lbl flex shrink-0 items-center gap-2 pr-3">
               <i class="size-2 shrink-0 rounded-full" :style="{ background: severityColor(item.severity).dot }" aria-hidden="true" />
               <span class="truncate text-[13px] font-medium text-foreground">{{ item.alarm_desc || '--' }}</span>
               <span class="hidden shrink-0 text-xs text-muted-foreground md:inline">{{ formatDeviceDisplay(item.machine_no).replace('切割机', '') }}</span>
@@ -188,7 +188,7 @@ function severityColor(severity: string) {
               />
             </span>
 
-            <span class="w-[88px] shrink-0 pl-3 text-right text-xs font-semibold tabular-nums sm:w-[104px]" :style="{ color: severityColor(item.severity).text }">
+            <span class="ruler-col-dur shrink-0 pl-3 text-right text-xs font-semibold tabular-nums" :style="{ color: severityColor(item.severity).text }">
               {{ durationLabel(item) }}
             </span>
           </button>
@@ -211,21 +211,45 @@ function severityColor(severity: string) {
 
 <style scoped>
 .ruler-card {
+  padding: clamp(20px, 1.5cqi, 28px);
+  gap: clamp(16px, 1.3cqi, 24px);
   box-shadow: var(--surface-shadow);
+}
+.ruler-hero-count {
+  font-size: clamp(28px, 2.25cqi, 40px);
+}
+.ruler-board {
+  --ruler-lbl-w: clamp(194px, 15cqi, 280px);
+  --ruler-dur-w: clamp(104px, 7.5cqi, 136px);
+}
+.ruler-col-lbl {
+  width: var(--ruler-lbl-w);
+}
+.ruler-row-lbl {
+  width: calc(var(--ruler-lbl-w) - 6px);
+}
+.ruler-col-dur {
+  width: var(--ruler-dur-w);
+}
+.ruler-now-track {
+  left: var(--ruler-lbl-w);
+  right: var(--ruler-dur-w);
 }
 .ruler-grid {
   background-image: linear-gradient(to right, var(--surface-edge) 1px, transparent 1px);
   background-size: 25% 100%;
 }
 .ruler-row {
+  height: clamp(36px, 2.65cqi, 48px);
   transition: background-color 140ms ease;
 }
 .ruler-row:is(:hover, :focus-visible, [aria-pressed="true"]) {
   background: light-dark(rgb(0 0 0 / .04), rgb(255 255 255 / .055));
 }
 .span-bar {
+  --span-h: clamp(10px, 0.78cqi, 14px);
   position: relative;
-  height: 10px;
+  height: var(--span-h);
   border-radius: 999px;
   transition: width 300ms var(--ease-arrive);
 }
@@ -235,11 +259,17 @@ function severityColor(severity: string) {
   right: -3px;
   top: 50%;
   transform: translateY(-50%);
-  width: 10px;
-  height: 10px;
+  width: var(--span-h);
+  height: var(--span-h);
   border-radius: 999px;
   background: var(--bar-solid);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--bar-solid) 24%, transparent);
+}
+@media (max-width: 640px) {
+  .ruler-board {
+    --ruler-lbl-w: 144px;
+    --ruler-dur-w: 88px;
+  }
 }
 .ruler-now-line {
   position: absolute;

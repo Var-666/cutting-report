@@ -242,12 +242,27 @@ const maxCuttingDaily = computed(() => {
 </template>
 
 <style scoped>
+.system-home {
+  gap: clamp(20px, 1.45cqi, 28px);
+}
 .home-issues-card,
 .home-unconnected {
   box-shadow: var(--surface-shadow);
 }
+.home-issues-card {
+  padding: clamp(20px, 1.45cqi, 26px);
+}
 .home-unconnected {
   border-color: var(--surface-edge);
+}
+@container admin-main (min-width: 1520px) {
+  .home-issues-card li {
+    padding-block: 12px;
+  }
+  .home-issues-card li span {
+    font-size: 13.5px;
+    line-height: 1.5;
+  }
 }
 .overview-filter {
   background: light-dark(rgb(0 0 0 / .045), rgb(255 255 255 / .06));

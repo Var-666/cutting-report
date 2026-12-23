@@ -519,10 +519,10 @@ onBeforeUnmount(() => {
             </defs>
             <template v-if="hoursSpark">
               <path v-if="hoursSpark.area" :d="hoursSpark.area" fill="url(#cut-hr-spark)" />
-              <path :d="hoursSpark.line" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />
-              <circle :cx="hoursSpark.last.x" :cy="hoursSpark.last.y" r="2.7" class="cut-spark-dot" />
+              <path :d="hoursSpark.line" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
+              <circle :cx="hoursSpark.last.x" :cy="hoursSpark.last.y" r="2.7" class="cut-spark-dot" vector-effect="non-scaling-stroke" />
             </template>
-            <line v-else x1="0" y1="22" x2="180" y2="22" class="cut-spark-flat" />
+            <line v-else x1="0" y1="22" x2="180" y2="22" class="cut-spark-flat" vector-effect="non-scaling-stroke" />
           </svg>
         </div>
       </article>
@@ -642,7 +642,7 @@ onBeforeUnmount(() => {
                         :aria-label="cell.dateLabel"
                       >{{ cell.day }}</span>
                     </TooltipTrigger>
-                    <TooltipContent class="text-center tabular-nums" :side-offset="7">
+                    <TooltipContent class="border border-gray-200 bg-white text-center text-black tabular-nums shadow-md [&_svg]:bg-white [&_svg]:fill-white" :side-offset="7">
                       <div class="font-semibold">{{ cell.dateLabel }}</div>
                       <div>{{ cell.details }}</div>
                     </TooltipContent>
@@ -846,8 +846,8 @@ onBeforeUnmount(() => {
 /* 3:1 Bento 核心指标区 */
 .cut-bento {
   display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(256px, 1.05fr);
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr) clamp(280px, 22.5cqi, 412px);
+  gap: clamp(12px, 1.1cqi, 18px);
 }
 
 .cut-prod-card {
@@ -860,22 +860,22 @@ onBeforeUnmount(() => {
   border: 1px solid var(--surface-edge, var(--border));
   border-radius: 14px;
   box-shadow: var(--surface-shadow, 0 1px 2px rgb(15 23 42 / 0.025));
-  padding: 18px 20px;
+  padding: clamp(18px, 1.45cqi, 26px) clamp(20px, 1.6cqi, 30px);
   display: grid;
   grid-template-columns: minmax(0, 1.28fr) minmax(0, 1fr) minmax(0, 1fr);
-  gap: 18px;
+  gap: clamp(18px, 1.4cqi, 26px);
 }
 
 .cut-kpi-col {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 14px;
+  gap: clamp(14px, 1.15cqi, 20px);
   min-width: 0;
 }
 
 .cut-kpi-col + .cut-kpi-col {
-  padding-left: 18px;
+  padding-left: clamp(18px, 1.4cqi, 26px);
   border-left: 1px solid var(--border);
 }
 
@@ -883,7 +883,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 7px;
-  font-size: 12px;
+  font-size: clamp(12px, 0.82cqi, 14px);
   font-weight: 500;
   color: var(--muted-foreground);
 }
@@ -924,16 +924,16 @@ onBeforeUnmount(() => {
 }
 
 .cut-kpi-row {
-  height: 36px;
+  min-height: clamp(36px, 2.5cqi, 46px);
   display: flex;
   align-items: baseline;
-  gap: 4px;
+  gap: 5px;
   white-space: nowrap;
   overflow: hidden;
 }
 
 .cut-hero-val {
-  font-size: 30px;
+  font-size: clamp(30px, 2.35cqi, 42px);
   font-weight: 660;
   letter-spacing: -0.035em;
   line-height: 1;
@@ -941,7 +941,7 @@ onBeforeUnmount(() => {
 }
 
 .cut-val {
-  font-size: 25px;
+  font-size: clamp(25px, 2cqi, 36px);
   font-weight: 640;
   letter-spacing: -0.025em;
   line-height: 1;
@@ -955,13 +955,13 @@ onBeforeUnmount(() => {
 }
 
 .cut-unit {
-  font-size: 12px;
+  font-size: clamp(12px, 0.85cqi, 14.5px);
   font-weight: 450;
   color: var(--muted-foreground);
 }
 
 .cut-unit-sm {
-  font-size: 12px;
+  font-size: clamp(12px, 0.85cqi, 14.5px);
   font-weight: 450;
   color: var(--muted-foreground);
   margin: 0 2px 0 2px;
@@ -970,8 +970,8 @@ onBeforeUnmount(() => {
 .cut-spark-bars {
   display: flex;
   align-items: flex-end;
-  gap: 5px;
-  height: 26px;
+  gap: clamp(5px, 0.42cqi, 8px);
+  height: clamp(26px, 2.35cqi, 42px);
   border-bottom: 1px solid var(--border);
   padding-bottom: 1px;
 }
@@ -992,7 +992,7 @@ onBeforeUnmount(() => {
 
 .cut-spark-svg {
   width: 100%;
-  height: 26px;
+  height: clamp(26px, 2.35cqi, 42px);
   display: block;
   overflow: visible;
   color: var(--c-sky);
@@ -1015,7 +1015,7 @@ onBeforeUnmount(() => {
   border: 1px solid var(--surface-edge, var(--border));
   border-radius: 14px;
   box-shadow: var(--surface-shadow, 0 1px 2px rgb(15 23 42 / 0.025));
-  padding: 15px 18px;
+  padding: clamp(16px, 1.35cqi, 24px) clamp(18px, 1.5cqi, 26px);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -1026,7 +1026,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 12px;
+  font-size: clamp(12px, 0.8cqi, 13.5px);
   font-weight: 500;
   color: var(--muted-foreground);
   padding-bottom: 6px;
@@ -1042,7 +1042,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 10px 0;
+  padding: clamp(10px, 0.85cqi, 15px) 0;
 }
 
 .cut-energy-row:last-child { padding-bottom: 2px; }
@@ -1052,7 +1052,7 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 9px;
-  font-size: 12.5px;
+  font-size: clamp(12.5px, 0.84cqi, 14px);
   font-weight: 500;
   color: var(--foreground);
 }
@@ -1073,7 +1073,7 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: baseline;
   gap: 5px;
-  font-size: 19px;
+  font-size: clamp(19px, 1.45cqi, 26px);
   font-weight: 630;
   letter-spacing: -0.025em;
   color: var(--foreground);
@@ -1100,11 +1100,11 @@ onBeforeUnmount(() => {
   color: var(--muted-foreground);
 }
 
-/* 核心看板 2:1 */
+/* 核心看板：左趋势图 + 右方格活跃日历 */
 .cut-board {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr);
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr) clamp(316px, 22.5cqi, 412px);
+  gap: clamp(12px, 1.1cqi, 18px);
   align-items: stretch;
 }
 
@@ -1120,7 +1120,7 @@ onBeforeUnmount(() => {
 }
 
 .cut-card__head {
-  padding: 13px 18px;
+  padding: clamp(13px, 1cqi, 17px) clamp(18px, 1.4cqi, 24px);
   border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
@@ -1195,7 +1195,8 @@ onBeforeUnmount(() => {
 }
 
 .cut-chart {
-  height: 256px;
+  flex: 1;
+  min-height: clamp(268px, 20cqi, 360px);
   padding: 8px 10px 6px;
 }
 
@@ -1212,11 +1213,11 @@ onBeforeUnmount(() => {
 
 /* 本月活跃日历 */
 .cut-cal {
-  padding: 15px 18px 14px;
+  padding: clamp(15px, 1.25cqi, 22px) clamp(18px, 1.45cqi, 24px) clamp(14px, 1.15cqi, 20px);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 12px;
+  gap: clamp(12px, 1cqi, 18px);
   flex: 1;
 }
 
@@ -1227,7 +1228,7 @@ onBeforeUnmount(() => {
 }
 
 .cut-cal__stat strong {
-  font-size: 23px;
+  font-size: clamp(23px, 1.7cqi, 30px);
   font-weight: 650;
   letter-spacing: -0.025em;
   color: var(--foreground);
@@ -1254,11 +1255,11 @@ onBeforeUnmount(() => {
 
 .cut-cal__weekdays {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  gap: 5px;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: clamp(5px, 0.45cqi, 8px);
   margin-bottom: 6px;
   text-align: center;
-  font-size: 10.5px;
+  font-size: clamp(10.5px, 0.72cqi, 12px);
   font-weight: 500;
   color: var(--muted-foreground);
 }
@@ -1269,16 +1270,16 @@ onBeforeUnmount(() => {
 
 .cut-cal__grid {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  gap: 5px;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: clamp(5px, 0.45cqi, 8px);
 }
 
 .cut-cal__day {
-  height: 28px;
-  border-radius: 6px;
+  aspect-ratio: 1;
+  border-radius: clamp(6px, 0.45cqi, 8px);
   display: grid;
   place-items: center;
-  font-size: 11px;
+  font-size: clamp(11px, 0.8cqi, 13px);
   font-weight: 500;
   color: var(--muted-foreground);
   background: var(--cal-0);
@@ -1357,7 +1358,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 13px;
-  padding: 12px 18px;
+  padding: clamp(12px, 0.95cqi, 16px) clamp(18px, 1.4cqi, 24px);
   text-decoration: none;
   color: inherit;
   transition: background 0.1s ease;
@@ -1368,7 +1369,7 @@ onBeforeUnmount(() => {
 
 .cut-sev-bar {
   width: 3px;
-  height: 26px;
+  height: clamp(26px, 2cqi, 34px);
   border-radius: 999px;
   flex-shrink: 0;
   background: var(--c-muted-4);
@@ -1383,11 +1384,11 @@ onBeforeUnmount(() => {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
 }
 
 .cut-alarm-title {
-  font-size: 13px;
+  font-size: clamp(13px, 0.88cqi, 14.5px);
   font-weight: 560;
   color: var(--foreground);
   white-space: nowrap;

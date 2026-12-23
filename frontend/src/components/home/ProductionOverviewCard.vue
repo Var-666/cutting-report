@@ -85,7 +85,7 @@ const status = computed(() => {
 
 <template>
   <Card
-    class="overview-card min-h-[196px] min-w-0 justify-between gap-3.5 p-4"
+    class="overview-card min-w-0 justify-between"
     :class="{ 'is-clickable': canEnter && !pending && !(row.error && !result), 'is-error': !!(row.error && !result) }"
     :style="{ '--line-tint': accentVars.tint, '--line-text': accentVars.text, '--line-soft': accentVars.soft }"
     :aria-busy="row.loading || !!pending"
@@ -189,7 +189,7 @@ const status = computed(() => {
           class="flex items-baseline gap-1.5 tabular-nums"
           :aria-label="`${primaryMetric.title}：${formatMetric(primaryMetric.value, primaryMetric.precision)}${primaryMetric.value === null ? '' : ' ' + primaryMetric.unit}`"
         >
-          <span class="text-2xl font-semibold leading-tight tracking-tight" :class="{ 'text-base text-muted-foreground': primaryMetric.value === null }">
+          <span class="overview-primary-val font-semibold leading-tight tracking-tight" :class="{ 'is-empty text-muted-foreground': primaryMetric.value === null }">
             {{ formatMetric(primaryMetric.value, primaryMetric.precision) }}
           </span>
           <span v-if="primaryMetric.value !== null" class="text-xs text-muted-foreground">{{ primaryMetric.unit }}</span>
@@ -198,7 +198,7 @@ const status = computed(() => {
         <!-- 7-day shared-scale pulse bars (monthly for profile cutting) -->
         <div
           v-if="barSlots.length"
-          class="flex h-7 items-end gap-1"
+          class="overview-pulse-bars flex items-end"
           role="img"
           :aria-label="`${row.line.name}${result.trendKind === 'monthly' ? '近期月度' : '近 7 日'}趋势`"
         >
@@ -255,8 +255,21 @@ const status = computed(() => {
 <style scoped>
 .overview-card {
   position: relative;
+  min-height: clamp(196px, 14.5cqi, 256px);
+  padding: clamp(16px, 1.35cqi, 24px);
+  gap: clamp(14px, 1.15cqi, 20px);
   box-shadow: var(--surface-shadow);
   transition: transform 160ms var(--ease-arrive), box-shadow 160ms var(--ease-arrive), border-color 160ms ease;
+}
+.overview-primary-val {
+  font-size: clamp(24px, 1.9cqi, 34px);
+}
+.overview-primary-val.is-empty {
+  font-size: 16px;
+}
+.overview-pulse-bars {
+  height: clamp(28px, 3cqi, 52px);
+  gap: clamp(4px, 0.38cqi, 7px);
 }
 .overview-card.is-error {
   border-color: color-mix(in srgb, var(--home-err) 35%, var(--border));
