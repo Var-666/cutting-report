@@ -5,6 +5,7 @@ import type { ProductionOverview } from '../api/productionOverview.ts'
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { getProductionOverview } from '../api/productionOverview.ts'
 import { reportToday } from '../api/reportDates.ts'
+import { canReadLine } from '../utils/productionLines.ts'
 import { toError } from '../utils/errors.ts'
 import { REPORT_POLL_INTERVAL, REPORT_POLL_LIMIT, type ReportReadMode } from '../api/reportRequests'
 
@@ -40,7 +41,7 @@ export function useProductionOverview(lines: () => ProductionLine[]) {
     if (!disposed && !active && !queue.length) refreshingAll.value = false
   }
   function enqueue(row: OverviewRow, mode: ReportReadMode = 'read') {
-    if (!current(row) || row.loading || !row.line.enabled) return
+    if (!current(row) || row.loading || !canReadLine(row.line)) return
     clearTimeout(timers.get(row))
     timers.delete(row)
     if (mode !== 'poll') polls.delete(row)
@@ -90,7 +91,7 @@ export function useProductionOverview(lines: () => ProductionLine[]) {
     if (!id && refreshingAll.value) return
     const currentMonth = reportToday().slice(0, 7)
     if (currentMonth !== month.value) { month.value = currentMonth; return }
-    const selected = rows.value.filter(row => (!id || row.line.id === id) && row.line.enabled && !row.loading)
+    const selected = rows.value.filter(row => (!id || row.line.id === id) && canReadLine(row.line) && !row.loading)
     if (!id && selected.length) refreshingAll.value = true
     selected.forEach(row => enqueue(row, 'refresh'))
   }
@@ -98,7 +99,7 @@ export function useProductionOverview(lines: () => ProductionLine[]) {
     const previous = new Map(rows.value.map(row => [row.line.id, row]))
     rows.value = catalog.map(line => {
       const row = previous.get(line.id)
-      if (period !== previousPeriod || !row || row.line.type !== line.type || row.line.source_key !== line.source_key || row.line.enabled !== line.enabled) {
+      if (period !== previousPeriod || !row || row.line.type !== line.type || row.line.source_key !== line.source_key || canReadLine(row.line) !== canReadLine(line)) {
         return { line, data: null, loading: false, preparing: false, error: '' }
       }
       row.line = line

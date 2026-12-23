@@ -75,7 +75,7 @@ const props = withDefaults(defineProps<{
   workshopDuration?: DistributionItem[]
   energyReport?: TaskEnergyReport | null
   weldingReport?: WeldingAnalysisReport | null
-  markingSample?: MarkingAnalysis | null
+  markingAnalysis?: MarkingAnalysis | null
   profileReport?: ProfileCuttingReport | null
   generatedAt?: string | null
 }>(), {
@@ -305,14 +305,14 @@ const mode = computed<'leadership' | 'workshop' | 'energy' | 'welding' | 'profil
 })
 
 const traceSpec = computed<TraceSpec | null>(() => {
-  const marking = props.markingSample?.trace
+  const marking = props.markingAnalysis?.trace
   if (marking) {
     const { average, perSheet, travelShare } = marking
     const chart = buildChart(marking.points.map(p => ({
       ...p, peakTag: p.program.split('-').at(-1) || p.program,
       hoverParts: { prefix: p.program + ' · ', strong: p.value.toFixed(1) + ' m/h' },
     })), {
-      avg: average, avgLabel: '整体 ' + average.toFixed(1), showAllTicks: true,
+      avg: average, avgLabel: '整体 ' + average.toFixed(1), showAllTicks: marking.points.length <= 10,
       peakEmphasis: p => p.peakTag, peakStrong: p => p.value.toFixed(1) + ' m/h', peakSuffix: () => '',
     })
     const metrics: TraceMetricCard[] = [
@@ -736,7 +736,7 @@ const activePoint = computed(() => {
 })
 
 const evidenceCountText = computed(() => {
-  if (props.markingSample) return props.markingSample.evidence
+  if (props.markingAnalysis) return props.markingAnalysis.evidence
   const parts: string[] = []
   if (mode.value === 'energy' && props.energyReport) {
     parts.push(`${props.energyReport.summary.task_count} 项任务`)
@@ -919,12 +919,9 @@ const generatedTime = computed(() => formatChineseDateTime(props.generatedAt, ''
           </div>
         </div>
       </div>
-      <div v-if="markingSample || generatedTime" class="cb-rail-foot">
-        <span v-if="markingSample">示例数据 · 未调用模型</span>
-        <template v-else>
-          <span>生成时间</span>
-          <time :datetime="generatedAt ?? undefined">{{ generatedTime }}</time>
-        </template>
+      <div v-if="generatedTime" class="cb-rail-foot">
+        <span>生成时间</span>
+        <time :datetime="generatedAt ?? undefined">{{ generatedTime }}</time>
       </div>
     </aside>
   </div>

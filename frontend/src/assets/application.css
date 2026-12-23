@@ -250,6 +250,28 @@
   --home-err-soft: rgb(251 113 133 / .14);
 }
 
+[data-line-type="cutting"] {
+  --line-tint: var(--home-cut);
+  --line-text: var(--home-cut-text);
+  --line-soft: var(--home-cut-soft);
+}
+[data-line-type="welding"] {
+  --line-tint: var(--home-weld);
+  --line-text: var(--home-weld-text);
+  --line-soft: var(--home-weld-soft);
+}
+[data-line-type="profile_cutting"] {
+  --line-tint: rgb(var(--info-color));
+  --line-text: light-dark(#2455b7, #a7c6ff);
+  --line-soft: rgb(var(--info-color) / .13);
+}
+[data-line-type="marking"] {
+  --line-tint: rgb(var(--duration-color));
+  --line-text: light-dark(#6642bd, #cdbbff);
+  --line-soft: rgb(var(--duration-color) / .13);
+}
+.production-line-dot { background-color: var(--line-tint); }
+
 [data-slot="command-input-wrapper"] { height: 52px; padding-inline: 16px; }
 .admin-shell {
   --admin-sidebar-width: 14rem;

@@ -54,6 +54,7 @@ test('协作完成、筛选及重新打开保留填写人，其他人不能删�
   let record = { ...issue }
   const edits: unknown[] = []
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+    if (url === '/api/v1/marking/report?view=overview') return ok(null)
     if (url === '/api/v1/project-issues') return ok([record])
     if (url !== '/api/v1/project-issues/' + issue.issue_id || init?.method !== 'PUT') throw new Error(String(url))
     const payload = JSON.parse(String(init.body))
@@ -85,6 +86,7 @@ test('新增时由服务端署名，删除需要确认', async () => {
   let rows: ProjectIssue[] = []
   const writes: unknown[] = []
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+    if (url === '/api/v1/marking/report?view=overview') return ok(null)
     if (init?.method === 'POST') {
       const payload = JSON.parse(String(init.body))
       writes.push(payload)
@@ -99,6 +101,9 @@ test('新增时由服务端署名，删除需要确认', async () => {
     return ok(rows)
   })
   await home()
+  const card = page.get('.home-issues-card')
+  expect(card.text()).toContain('暂无待处理问题')
+  expect(card.get('footer').text()).toBe('管理全部')
   await button('添加问题').trigger('click')
   await page.get('input[name="issue-title"]').setValue('  追踪工时  ')
   await page.get('textarea[name="issue-notes"]').setValue('与日报对照')
@@ -106,6 +111,7 @@ test('新增时由服务端署名，删除需要确认', async () => {
   await flushPromises()
   expect(writes).toEqual([{ title: '追踪工时', notes: '与日报对照' }])
   expect(page.get('[role="dialog"] li').text()).toContain('王宁')
+  expect(card.get('footer').text()).toContain('已完成 0 / 1')
   await page.get('[aria-label="删除：追踪工时"]').trigger('click')
   await flushPromises()
   expect(writes).toHaveLength(1)
@@ -118,7 +124,8 @@ test('新增时由服务端署名，删除需要确认', async () => {
 test('多人同时编辑时保留草稿，核对新版本后再提交并保留对方的完成状态', async () => {
   let record = { ...issue }
   const updates: unknown[] = []
-  vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+    if (url === '/api/v1/marking/report?view=overview') return ok(null)
     if (init?.method !== 'PUT') return ok([record])
     const payload = JSON.parse(String(init.body))
     updates.push(payload)
@@ -153,6 +160,7 @@ test.each([false, true])('首页直接完成问题，首次保存失败时保留
   let record = { ...issue }
   const writes: unknown[] = []
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+    if (url === '/api/v1/marking/report?view=overview') return ok(null)
     if (url === '/api/v1/project-issues') return ok([record])
     if (init?.method !== 'PUT') throw new Error(String(url))
     const payload = JSON.parse(String(init.body))

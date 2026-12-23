@@ -8,7 +8,9 @@ const [, , feature, port, out] = process.argv
 const period = 'start=2026-08-18&end=2026-08-18'
 const paths = {
   home: '/admin/home',
+  calendar: '/admin/cutting/home?line=Cutter01',
   marking: '/admin/home',
+  profile: '/admin/profile-cutting/reports?' + period + '&line=profile-cutting&task_status=exception&page=3',
   cutting: '/admin/reports/workshop?' + period + '&line=Cutter01',
   welding: '/admin/welding/reports?' + period + '&line=welding',
   devices: '/admin/settings/database',
@@ -25,6 +27,7 @@ try {
   const path = r => new URL(r.url()).pathname
   // 导航夹具未启用 PDM。逐条核对未启用响应，只匹配对应的浏览器资源错误。
   const disabledPdm = []
+  let reportReceived
   page.on('pageerror', e => errors.push('pageerror ' + e.name))
   page.on('console', m => {
     if (m.type() !== 'error') return
@@ -34,6 +37,7 @@ try {
   })
   page.on('requestfailed', r => errors.push(path(r) + ' ' + r.failure()?.errorText))
   page.on('response', r => {
+    if (path(r) === '/api/v1/profile-cutting/report') reportReceived = performance.now()
     const entry = [r.request().method(), path(r), r.status()].join(' ')
     if (path(r).startsWith('/api/')) events.push(entry)
     if (feature === 'navigation' && r.status() === 503
@@ -58,6 +62,7 @@ try {
   if (feature === 'alarms') await check('alarm-center', enter, undefined, {status:null})
   else if (feature === 'cutting') await check('workshop/range', enter, 'Cutter01', {start_date:day, end_date:day})
   else if (feature === 'welding') await check('welding/workpieces', enter, 'welding', {start:day, end:day})
+  else if (feature === 'profile') await check('profile-cutting/report', enter, 'profile-cutting', {start:day, end:day, page:'1', task_status:null})
   else await enter()
 
   const status = await page.request.get('/api/v1/auth/status')
@@ -83,7 +88,24 @@ try {
     await expect(role('heading','生产总览')).toBeVisible()
     await expect(role('group','按产线类型查看')).toBeVisible()
     await expect(role('heading','项目问题清单')).toBeVisible()
-    await expect(role('article','20KW切割机')).toBeVisible()
+    const overview = role('region', '产线总览')
+    const checkColors = async theme => {
+      const colors = []
+      for (const name of ['20KW切割机', '30KW切割机', '40KW切割机', '小组立焊接线', '型材切割', '拼板流水线']) {
+        const card = role('article', name)
+        await expect(card).toHaveAttribute('aria-busy', 'false')
+        await expect(card.locator('footer')).toContainText('任务数')
+        await expect(card.locator('footer')).toContainText('任务时间')
+        const icon = card.locator('.overview-icon')
+        await expect(icon).toBeVisible()
+        colors.push(await icon.evaluate(el => getComputedStyle(el).color))
+      }
+      expect(new Set(colors.slice(0, 3)).size).toBe(1)
+      expect(new Set(colors).size).toBe(4)
+      events.push({ theme, colors })
+      await overview.screenshot({ path: out + '/lines-' + theme + '.png', animations: 'disabled' })
+    }
+    await checkColors('light')
     await shot('before')
     events.push('filter cutting lines')
     const filters = role('group', '按产线类型查看')
@@ -95,7 +117,26 @@ try {
     await role('button', '切换到深色模式').click()
     await expect(role('button', '切换到浅色模式')).toBeVisible()
     await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark')
-    await expect(role('article','20KW切割机')).toBeVisible()
+    await checkColors('dark')
+  } else if (feature === 'calendar') {
+    await expect(role('button', '型材切割')).toBeVisible()
+    const calendar = role('article', '本月活跃日历')
+    const today = calendar.locator('.is-today')
+    await expect(today).toBeVisible()
+    await expect(role('img', '近七天切割长度与设备工时趋势图')).toBeVisible()
+    await expect(today).toHaveCSS('outline-style', 'solid')
+    await expect(calendar.locator('.is-future[tabindex]')).toHaveCount(0)
+    await today.hover()
+    await expect(page.getByRole('tooltip')).toContainText(await today.getAttribute('aria-label'))
+    await role('heading', '产线概览').hover()
+    await expect(page.getByRole('tooltip')).toHaveCount(0)
+    await page.waitForLoadState('networkidle')
+    await shot('before')
+    events.push('switch calendar to dark mode')
+    await role('button', '切换到深色模式').click()
+    await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark')
+    await expect(today).toBeVisible()
+    await role('heading', '产线概览').hover()
   } else if (feature === 'cutting') {
     const row = page.getByRole('table').getByRole('row').filter({hasText:'OP-027'})
     await expect(row).toBeVisible()
@@ -152,9 +193,53 @@ try {
     events.push('switch dark mode on pdm project')
     await role('button', '切换到深色模式').click()
     await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark')
+  } else if (feature === 'profile') {
+    await expect(role('button', '型材切割')).toBeVisible()
+    const track = page.locator('.pc-tl-track')
+    await track.waitFor({ state: 'visible' })
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    const paintMs = Math.round(performance.now() - reportReceived)
+    const elements = await track.locator('*').count()
+    events.push({ paintMs, elements })
+    console.log({ paintMs, elements })
+    expect(elements).toBeLessThan(50)
+    await expect(page.locator('.pc-tl-legend')).toContainText('01:00:00')
+    await expect(page.locator('.pc-chart-body .report-chart svg')).toHaveCount(2)
+    await shot('before')
+    const box = await track.boundingBox()
+    await track.hover({position:{x:box.width * 7.5 / 24, y:10}})
+    await expect(page.locator('.pc-tl-tip')).toContainText('07:00:00 – 08:00:00')
+    await track.hover({position:{x:box.width * 8.5 / 24, y:10}})
+    await expect(page.locator('.pc-tl-tip')).toHaveCount(0)
+    const details = role('table', '套料生产明细表')
+    await expect(details.getByRole('columnheader')).toHaveText([
+      '序号', '船号', '船名', '分段号', '任务名', '整料切割 (m)', '当日完工 (件)', '零件完工率', '开始时间', '结束时间',
+    ])
+    const rows = details.locator('tbody tr')
+    await expect(rows).toHaveCount(3)
+    await expect(rows.nth(0).getByRole('cell').nth(4)).toHaveText('分段梁 B')
+    await expect(rows.nth(0).getByRole('cell').nth(6)).toHaveText('1')
+    await expect(rows.nth(0).getByRole('cell').nth(7)).toHaveText('100.0%')
+    await expect(rows.nth(0).getByTitle('套料累计完工 2 / 2 件')).toBeVisible()
+    await expect(rows.nth(1).getByRole('cell').nth(6)).toHaveText('2')
+    await expect(rows.nth(1).getByRole('cell').nth(7)).toHaveText('66.7%')
+    await expect(rows.nth(2).getByRole('cell').nth(7)).toHaveText('—')
+    await details.scrollIntoViewIfNeeded()
+    await details.screenshot({ path: out + '/tasks.png', animations: 'disabled' })
+    await shot('completed')
+    await expect(role('group', '任务状态')).toHaveCount(0)
+    await expect(page).toHaveURL(url => !url.searchParams.has('task_status') && !url.searchParams.has('page'))
+    expect(events).not.toContain('GET /api/v1/profile-cutting/monthly 200')
+    await check('profile-cutting/monthly', () => page.getByRole('tab', { name: /近 12 个月生产统计/ }).click(), 'profile-cutting')
+    await expect(role('table', '近 12 个月型材切割生产统计表').getByRole('row')).toHaveCount(14)
+    await page.locator('.pc-m-chart').scrollIntoViewIfNeeded()
+    await expect(page.locator('.pc-m-chart .report-chart svg')).toBeVisible()
   } else if (feature === 'marking') {
     const link = role('link', '拼板流水线')
     await expect(link).toBeVisible()
+    const card = role('article', '拼板流水线')
+    await expect(card).toContainText('46.00')
+    await expect(card).not.toContainText('演示数据')
     await page.waitForLoadState('networkidle')
     await shot('before')
     await link.click()
@@ -163,6 +248,8 @@ try {
     const tasks = role('table', '划线生产明细')
     await expect(tasks.getByRole('row')).toHaveCount(5)
     await expect(tasks.getByRole('columnheader')).toHaveCount(7)
+    await expect(tasks).toContainText('T1-ZP3')
+    await expect(page.locator('.pc-kpi-val strong')).toHaveText(['46.00', '4', '02:00:00', '69.57'])
     await expect(role('heading', '智能分析')).toBeVisible()
     await expect(role('img', '生产趋势').locator('svg')).toBeAttached()
     await page.setViewportSize({ width: 1440, height: 1840 })
@@ -182,7 +269,7 @@ try {
     await role('button', '上月完整').click()
     await role('button', '应用').click()
     await expect(role('region', '设备工时')).toHaveCount(0)
-    await expect(page.locator('.analysis-panel')).toContainText('所选区间暂无样本可供分析')
+    await expect(page.locator('.analysis-panel')).toContainText('所选区间暂无完工任务')
     await expect(page.locator('.cb-trace-svg')).toHaveCount(0)
     expect(events.filter(e => typeof e === 'string' && /^(POST|PUT|PATCH|DELETE) .*\/(database|production-lines)/.test(e))).toEqual([])
     events.push('marking report: direct entry, task scope, monthly and missing data')
@@ -219,6 +306,20 @@ try {
     expect(events.filter(e => typeof e === 'string' && /^(POST|PUT|PATCH|DELETE) .*\/(database|production-lines)/.test(e))).toEqual([])
   }
   await shot('after')
+  if (feature === 'home') {
+    const entry = role('button', '进入产线：拼板流水线')
+    await entry.click({ trial: true, position: { x: 24, y: 72 } })
+    await entry.press('Enter')
+    await expect(role('heading', '划线机生产报表')).toBeVisible()
+    await expect(role('table', '划线生产明细')).toBeVisible()
+    events.push('open marking report from overview card with Enter')
+  }
+  if (feature === 'calendar') {
+    await role('button', '型材切割').click()
+    await expect(page.getByText('型材切割数据源未连接', { exact: true })).toBeVisible()
+    await page.waitForLoadState('networkidle')
+    expect(events.some(e => typeof e === 'string' && e.startsWith('GET /api/v1/profile-cutting/'))).toBe(false)
+  }
   expect(errors).toEqual([])
   events.push('PASS')
   console.log('PASS', feature)

@@ -45,7 +45,7 @@ test('型材数据源未连接时仍可进入报表，首页不展示虚构产�
   const row = {
     ...pending, loading: false,
     line: { ...pending.line, id: 'profile-cutting', name: '型材切割', type: 'profile_cutting' as const,
-      home_path: '/admin/profile-cutting/reports', enabled: false },
+      home_path: '/admin/profile-cutting/reports', enabled: true, source_configured: false },
   }
   const view = mount(ProductionOverviewCard, { props: { row } })
   expect(view.get('[role="status"]').text()).toBe('数据源未连接')
@@ -59,9 +59,9 @@ test('切割卡片按共用刻度绘制近 7 日微柱，焊接空月显示暂�
     loading: false,
     data: {
       metrics: [
-        { title: '任务数', value: 12, unit: '项', precision: 0 },
+        { title: '任务数', value: 1131, unit: '项', precision: 0 },
         { title: '切割长度', value: 600, unit: '米', precision: 2 },
-        { title: '加工工时', value: 4.5, unit: '小时', precision: 2 },
+        { title: '任务时间', value: 1126.79, unit: '小时', precision: 2 },
       ],
       dailyTrend: [
         { date: '2026-12-01', value: 100 },
@@ -80,6 +80,8 @@ test('切割卡片按共用刻度绘制近 7 日微柱，焊接空月显示暂�
   }
   const cutting = mount(ProductionOverviewCard, { props: { row: cuttingRow, maxDaily: 600, showDemoBadge: false } })
   expect(cutting.text()).not.toContain('演示数据')
+  expect(cutting.get('footer').text()).toContain('任务数 1,131 项')
+  expect(cutting.get('footer').text()).toContain('任务时间 1,126.79 小时')
   const bars = cutting.findAll('[role="img"][aria-label$="近 7 日趋势"] > span')
   expect(bars).toHaveLength(3)
   expect(bars[1]?.attributes('title')).toBe('12-02 · 无数据')
@@ -99,9 +101,9 @@ test('切割卡片按共用刻度绘制近 7 日微柱，焊接空月显示暂�
     line: { ...pending.line, id: 'welding', name: '小组立焊接线', type: 'welding' },
     data: {
       metrics: [
-        { title: '作业次数', value: 0, unit: '次', precision: 0 },
+        { title: '任务数', value: 0, unit: '次', precision: 0 },
         { title: '焊接长度', value: 0, unit: '米', precision: 2 },
-        { title: '累计作业用时', value: 0, unit: '小时', precision: 2 },
+        { title: '任务时间', value: 0, unit: '小时', precision: 2 },
       ],
       dailyTrend: [],
       trendKind: 'daily',
@@ -116,6 +118,8 @@ test('切割卡片按共用刻度绘制近 7 日微柱，焊接空月显示暂�
   }
   const welding = mount(ProductionOverviewCard, { props: { row: weldingEmpty } })
   expect(welding.text()).toContain('暂无记录')
+  expect(welding.get('footer').text()).toContain('任务数 0 次')
+  expect(welding.get('footer').text()).toContain('任务时间 0.00 小时')
   expect(welding.find('[role="img"]').exists()).toBe(false)
 })
 
@@ -190,6 +194,8 @@ test('首页读取去年同期字段，旧快照不能使用整月合计兜底',
         year_ago_total: { cut_length_m: 200 }, year_ago_to_date_cut_length_m: value,
       } }))
       const data = await getProductionOverview(pending.line, '2026-12', new AbortController().signal, true)
+      expect(data.metrics[0]).toMatchObject({ title: '任务数', value: 5, unit: '项' })
+      expect(data.metrics[2]).toMatchObject({ title: '任务时间', value: 2, unit: '小时' })
       expect(data.yearAgoValue).toBe(value ?? null)
       expect(data.missingCutLengthCount).toBe(1)
     }
@@ -212,4 +218,21 @@ test.each([
 test('不同产线小数相加的浮点尾差不产生虚假涨幅', () => {
   const view = summary(line('A', 1, 0.1, 1, { yearAgoValue: 0.15 }), line('B', 1, 0.2, 1, { yearAgoValue: 0.15 }))
   expect(view.text()).toContain('与去年同期持平')
+})
+
+
+test.each([5400, null])('型材卡按月度完工套料数和任务用时展示，时长为 %s 秒', async seconds => {
+  const line = { ...pending.line, id: 'profile-cutting', type: 'profile_cutting' as const }
+  const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ success: true, data: {
+    rows: [{ period: '2026-12-01', lot_count: 3, part_count: 58, cut_length_m: 5, task_seconds: seconds, activity: { running: 3950 } }],
+    meta: { report_data: { data_as_of: '2026-12-23T10:00:00+08:00' } },
+  } }))
+  try {
+    const data = await getProductionOverview(line, '2026-12', new AbortController().signal, true)
+    const card = mount(ProductionOverviewCard, { props: { row: { ...pending, line, loading: false, data } } })
+    expect(card.get('footer').text()).toContain('任务数 3 份')
+    expect(card.get('footer').text()).toContain(seconds === null ? '任务时间 暂无数据' : '任务时间 1.50 小时')
+  } finally {
+    fetch.mockRestore()
+  }
 })

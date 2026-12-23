@@ -81,7 +81,7 @@ export async function getProductionOverview(line: ProductionLine, month: string,
       metrics: [
         { title: '任务数', value: preparing ? null : total.task_count, unit: '项', precision: 0 },
         { title: '切割长度', value: preparing ? null : total.cut_length_m, unit: '米', precision: 2 },
-        { title: '加工工时', value: preparing || total.work_time_seconds == null ? null : total.work_time_seconds / 3600, unit: '小时', precision: 2 },
+        { title: '任务时间', value: preparing || total.work_time_seconds == null ? null : total.work_time_seconds / 3600, unit: '小时', precision: 2 },
       ],
       dailyTrend,
       trendKind: 'daily',
@@ -99,9 +99,9 @@ export async function getProductionOverview(line: ProductionLine, month: string,
     const monthlyTrend = sortedTrend(report.rows.map(row => ({ date: row.period.slice(0, 7), value: row.cut_length_m })))
     return {
       metrics: [
-        { title: '完工原料', value: total.lot_count, unit: '份', precision: 0 },
+        { title: '任务数', value: total.lot_count, unit: '份', precision: 0 },
         { title: '切割长度', value: total.cut_length_m, unit: '米', precision: 3 },
-        { title: '套料零件', value: total.part_count, unit: '件', precision: 0 },
+        { title: '任务时间', value: total.task_seconds == null ? null : total.task_seconds / 3600, unit: '小时', precision: 2 },
       ],
       dailyTrend: monthlyTrend,
       trendKind: 'monthly',
@@ -115,9 +115,9 @@ export async function getProductionOverview(line: ProductionLine, month: string,
   const dailyTrend = sortedTrend(report.daily.map(row => ({ date: row.production_date.slice(0, 10), value: row.weld_length_m })))
   return {
     metrics: [
-      { title: '作业次数', value: report.summary.job_count, unit: '次', precision: 0 },
+      { title: '任务数', value: report.summary.job_count, unit: '次', precision: 0 },
       { title: '焊接长度', value: report.summary.weld_length_m, unit: '米', precision: 2 },
-      { title: '累计作业用时', value: report.summary.working_hours, unit: '小时', precision: 2 },
+      { title: '任务时间', value: report.summary.working_hours, unit: '小时', precision: 2 },
     ],
     dailyTrend,
     trendKind: 'daily',

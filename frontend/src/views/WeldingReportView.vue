@@ -250,8 +250,8 @@ useReportLifecycle(pageActive, restoreRouteState, () => { selectedWorkpiece.valu
     </div>
     <ReportFeedback
       v-if="!sourceEnabled"
-      title="焊接数据库尚未启用"
-      :message="session.user?.role === 'admin' ? '请先保存数据库连接参数并启用小组立焊接线。' : '请联系管理员启用焊接数据库后再查看。'"
+      title="焊接数据源未连接"
+      :message="session.user?.role === 'admin' ? '请先保存焊接数据库连接参数。' : '请联系管理员检查焊接数据库配置。'"
       :action-label="session.user?.role === 'admin' ? '配置数据库' : undefined"
       @action="router.push('/admin/settings/database')"
     />

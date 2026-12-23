@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { toast } from 'vue-sonner'
 import { reportAsyncError } from '../api/browserObservations.ts'
 import { reportToday } from '../api/reportDates.ts'
 import { useLeadershipReportQuery } from '../composables/useLeadershipReportQuery'
@@ -200,11 +201,23 @@ function sortArrow(key: 'date' | 'tasks' | 'cut' | 'groove') {
 function lengthCoverage(rows: LeadershipPeriodRecord[]) {
   const cut = rows.reduce((sum, row) => sum + (row.missing_cut_length_count ?? 0), 0)
   const groove = rows.reduce((sum, row) => sum + (row.missing_groove_length_count ?? 0), 0)
-  return [cut && `切割长度缺 ${cut} 项`, groove && `坡口长度缺 ${groove} 项`].filter(Boolean).join('，')
+  return [cut && `切割长度缺测 ${cut} 项`, groove && `坡口长度缺测 ${groove} 项`].filter(Boolean).join('，')
 }
 
-const dailyCoverage = computed(() => lengthCoverage(dailyRecords.value))
+const dailyCoverage = computed(() => {
+  if (!pageActive.value || (defaultMonthlyView.value && queryDateRange(route.query))) return ''
+  return lengthCoverage(dailyRecords.value)
+})
 const monthlyCoverage = computed(() => lengthCoverage(monthlyRecords.value))
+
+watch([dailyCoverage, appliedRangePill], ([coverage], _, onCleanup) => {
+  if (!coverage) return
+  const id = toast.warning(`当前区间${coverage}`, {
+    description: '空值和负值不计入长度汇总，0 米正常计入。',
+    duration: 4000, closeButton: true,
+  })
+  onCleanup(() => toast.dismiss(id))
+})
 
 const analysisReady = computed(() => Boolean(
   pageActive.value
@@ -333,7 +346,7 @@ onBeforeUnmount(() => pausePage(true))
       </div>
     </header>
 
-    <!-- 反馈与缺项提醒 -->
+    <!-- 查询反馈 -->
     <slot />
     <p v-if="dateQueryDirty && (!loading || report)" role="status" class="lr-pending-note">
       {{ report && snapshot.data_as_of ? `草稿区间尚未应用，当前仍显示 ${appliedRangePill}` : '所选区间尚未成功查询' }}
@@ -349,9 +362,6 @@ onBeforeUnmount(() => pausePage(true))
       @dismiss="error = ''"
     />
     <ReportDataStatus v-else-if="report" status-only :meta="{ report_data: report.meta?.report_data ?? snapshot }" />
-    <div v-if="dailyCoverage" role="status" class="lr-warn-banner">
-      当前区间{{ dailyCoverage }}，长度仅汇总已记录的数据。
-    </div>
 
     <!-- 1 + 3 产出主卡（涨海青 / 跌玫红，时长保持中性） -->
     <section class="lr-kpi-card" aria-label="区间汇总" :aria-busy="loading">
@@ -494,7 +504,9 @@ onBeforeUnmount(() => pausePage(true))
             </tbody>
             <tfoot>
               <tr>
-                <td colspan="2" class="fl">汇总</td>
+                <td colspan="2" class="fl" :title="dailyCoverage || undefined">
+                  <i v-if="dailyCoverage" class="lr-miss-dot" />汇总
+                </td>
                 <td class="num">{{ formatInt(total.task_count) }}</td>
                 <td class="num">{{ formatLength(total.cut_length_m) }}</td>
                 <td class="num">{{ formatLength(total.groove_length_m) }}</td>
@@ -589,7 +601,9 @@ onBeforeUnmount(() => pausePage(true))
             </tbody>
             <tfoot>
               <tr>
-                <td colspan="2" class="fl">汇总</td>
+                <td colspan="2" class="fl" :title="monthlyCoverage || undefined">
+                  <i v-if="monthlyCoverage" class="lr-miss-dot" />汇总
+                </td>
                 <td class="num">{{ formatInt(monthlyTotal.task_count) }}</td>
                 <td class="num">{{ formatLength(monthlyTotal.cut_length_m) }}</td>
                 <td class="num">{{ formatLength(monthlyTotal.groove_length_m) }}</td>
@@ -598,10 +612,8 @@ onBeforeUnmount(() => pausePage(true))
             </tfoot>
           </table>
         </div>
-        <div v-if="monthlyCoverage || (monthlyReport && monthlyReport !== report && !error)" class="lr-card-foot">
-          <p v-if="monthlyCoverage" class="lr-foot-note">近 12 个月{{ monthlyCoverage }}，长度仅汇总已记录的数据。补齐源数据后可刷新核对。</p>
+        <div v-if="monthlyReport && monthlyReport !== report && !error" class="lr-card-foot">
           <ReportDataStatus
-            v-if="monthlyReport && monthlyReport !== report && !error"
             status-only
             :meta="{ report_data: monthlyReport.meta?.report_data ?? monthlyReport.snapshot }"
           />
@@ -648,7 +660,6 @@ onBeforeUnmount(() => pausePage(true))
   --lr-amber: light-dark(#d97706, #f59e0b);
   --lr-amber-text: light-dark(#b45309, #fbbf24);
   --lr-amber-soft: light-dark(rgb(217 119 6 / .10), rgb(245 176 65 / .13));
-  --lr-amber-border: light-dark(rgb(217 119 6 / .24), rgb(245 176 65 / .26));
   --lr-sky: light-dark(#0ea5e9, #38bdf8);
   --lr-err-text: light-dark(#be123c, #fda4af);
   --lr-err-soft: light-dark(rgb(225 29 72 / .09), rgb(251 113 133 / .14));
@@ -729,17 +740,6 @@ onBeforeUnmount(() => pausePage(true))
 .lr-export { --control-height: 32px; min-width: 112px; }
 
 .lr-pending-note { margin: 0; font-size: 12px; color: var(--lr-amber-text); font-weight: 550; }
-.lr-warn-banner {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 12px;
-  border-radius: 8px;
-  font-size: 12px;
-  background: var(--lr-amber-soft);
-  border: 1px solid var(--lr-amber-border);
-  color: var(--lr-amber-text);
-}
 
 /* 1 + 3 产出主卡 */
 .lr-kpi-card {
@@ -844,7 +844,6 @@ onBeforeUnmount(() => pausePage(true))
 .lr-miss-dot { display: inline-block; width: 5.5px; height: 5.5px; border-radius: 99px; background: var(--lr-amber); margin-right: 6px; vertical-align: middle; }
 
 .lr-card-foot { padding: 8px 18px; border-top: 1px solid var(--lr-border); display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.lr-foot-note { margin: 0; font-size: 12px; color: var(--lr-fg-3); }
 
 @container admin-main (min-width: 1520px) {
   .lr-page { gap: 18px; }

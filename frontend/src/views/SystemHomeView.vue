@@ -11,7 +11,8 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Skeleton } from '@/components/ui/skeleton'
 import AppIcon from '@/components/common/AppIcon.vue'
 import HomeCuttingOverview from '@/components/home/HomeCuttingOverview.vue'
-import { example, markingReport } from '@/components/marking/report'
+import { markingSource } from '@/api/marking'
+import { useReportSeries } from '@/composables/useReportSeries'
 import ProductionOverviewCard from '@/components/home/ProductionOverviewCard.vue'
 import ProjectIssueChecklist from '@/components/home/ProjectIssueChecklist.vue'
 import ReportPanelState from '@/components/reports/ReportPanelState.vue'
@@ -21,7 +22,7 @@ import { firstPage } from '../state/access'
 import { overviewTrendSlots } from '@/api/productionOverview'
 import { useProductionOverview } from '../composables/useProductionOverview.ts'
 import { useDeviceSelection } from '../composables/useDeviceSelection.ts'
-import { productionGroups, productionLineIcon } from '../utils/productionLines.ts'
+import { canReadLine, productionGroups, productionLineIcon } from '../utils/productionLines.ts'
 import { formatChineseMonth } from '../utils/dateDisplay.ts'
 
 const { month, rows, refresh, refreshingAll } = useProductionOverview(() => deviceSelection.items)
@@ -39,24 +40,31 @@ watch(() => route.query.report_line_unavailable, async unavailable => {
   })
 }, { immediate: true })
 
-// 拼板示例不在设备目录里，不参与生产接口轮询或激光切割汇总。
 const showMarking = computed(() => can('marking-report'))
+const marking = useReportSeries(() => markingSource('overview', month.value), () => 0, () => showMarking.value)
 const markingRow = computed(() => {
-  const sample = markingReport(example, example.date.slice(0, 7) + '-01', example.date)
+  const report = marking.data.value
+  const state = report?.meta.report_data
   return {
-    line: { type: 'marking' as const, name: '拼板流水线', enabled: true },
-    loading: false, preparing: false, error: '',
-    data: {
+    line: { type: 'marking' as const, name: '拼板流水线', enabled: report !== null },
+    loading: marking.loading.value, preparing: false, error: marking.error.value,
+    data: report && state ? {
       metrics: [
-        { title: '厂家稼动率', value: sample.utilization, unit: '%', precision: 2 },
-        { title: '月累计划线长度', value: sample.length, unit: '米', precision: 2 },
+        { title: '任务数', value: report.sheets, unit: '张', precision: 0 },
+        { title: '月累计划线长度', value: report.length, unit: '米', precision: 2 },
+        { title: '任务时间', value: report.seconds == null ? null : report.seconds / 3600, unit: '小时', precision: 2 },
       ],
-      dailyTrend: sample.observed.map(day => ({ date: day.date, value: day.length })),
-      dataAsOf: `${example.date}T${example.asOf}:00`, timezone: 'Asia/Shanghai',
-      demo: true, stale: false, refreshing: false, refreshFailed: false, empty: false, preparing: false,
-    },
+      dailyTrend: report.periods.map(day => ({ date: day.period, value: day.length })),
+      dataAsOf: state.data_as_of, timezone: 'Asia/Shanghai',
+      stale: state.stale, refreshing: state.refreshing, refreshFailed: state.refresh_failed,
+      empty: report.sheets === null, preparing: false,
+    } : null,
   }
 })
+async function refreshHome() {
+  refresh()
+  if (showMarking.value) await marking.retry()
+}
 const groups = computed(() => {
   const types = productionGroups(rows.value.map(row => row.line))
     .map(group => ({ id: group.id, name: group.name, count: group.items.length }))
@@ -67,7 +75,7 @@ const lineCount = computed(() => rows.value.length + Number(showMarking.value))
 const groupFilter = ref('all')
 const activeGroup = computed(() => groups.value.some(group => group.id === groupFilter.value) ? groupFilter.value : 'all')
 const markingVisible = computed(() => showMarking.value && ['all', 'marking'].includes(activeGroup.value))
-const canRefresh = computed(() => rows.value.some(row => row.line.enabled && !row.loading))
+const canRefresh = computed(() => (showMarking.value && !marking.loading.value) || rows.value.some(row => canReadLine(row.line) && !row.loading))
 
 const isAdmin = computed(() => session.user?.role === 'admin')
 function canEnterLine(lineType: string) {
@@ -107,7 +115,7 @@ const maxCuttingDaily = computed(() => {
         <h1 id="production-overview" tabindex="-1" class="text-2xl font-semibold tracking-tight text-foreground outline-none">生产总览</h1>
         <span class="text-sm tabular-nums text-muted-foreground">{{ formatChineseMonth(month) }}</span>
       </div>
-      <RefreshButton label="刷新总览" :loading="refreshingAll" :disabled="!canRefresh" @click="refresh()" />
+      <RefreshButton label="刷新总览" :loading="refreshingAll || marking.loading.value" :disabled="!canRefresh" @click="refreshHome" />
     </header>
 
     <!-- Bento Row: Unified Cutting Overview + Live Project Issue Checklist -->
@@ -162,7 +170,7 @@ const maxCuttingDaily = computed(() => {
             <p v-else-if="error" class="flex flex-1 items-center justify-center rounded-xl bg-muted/60 px-3 py-6 text-center text-xs text-muted-foreground">
               清单读取失败，点击右下角打开重试。
             </p>
-            <div v-else-if="!pending.length" class="flex flex-1 flex-col items-center justify-center rounded-xl bg-muted/50 px-3 py-6 text-center text-xs text-muted-foreground">
+            <div v-else-if="!pending.length" class="flex flex-1 flex-col items-center justify-center px-3 py-6 text-center text-xs text-muted-foreground">
               <div v-if="total" class="font-medium" style="color:var(--home-ok-text)">待处理已清空</div>
               <div class="mt-0.5">{{ total ? `全部 ${total} 项问题已完成` : '暂无待处理问题' }}</div>
             </div>
@@ -184,13 +192,13 @@ const maxCuttingDaily = computed(() => {
           </div>
 
           <footer class="flex items-center justify-between gap-2 border-t border-border/70 px-0 pb-0 pt-3 text-xs">
-            <span class="tabular-nums text-muted-foreground">
+            <span v-if="total !== 0" class="tabular-nums text-muted-foreground">
               {{ total !== null && remaining !== null ? `已完成 ${total - remaining} / ${total}` : '管理员共享' }}
             </span>
             <button
               type="button"
               data-slot="shortcut"
-              class="inline-flex cursor-pointer items-center gap-1 font-medium text-foreground/80 hover:text-foreground"
+              class="ml-auto inline-flex cursor-pointer items-center gap-1 font-medium text-foreground/80 hover:text-foreground"
               aria-haspopup="dialog"
               @click="show"
             >
@@ -240,6 +248,7 @@ const maxCuttingDaily = computed(() => {
         <ProductionOverviewCard
           v-if="markingVisible"
           :row="markingRow"
+          @retry="marking.retry()"
           :switching="switching"
           @enter="router.push({ name: 'marking-report' })"
         />
@@ -254,11 +263,11 @@ const maxCuttingDaily = computed(() => {
         :aria-label="row.line.name"
       >
         <div class="flex items-center gap-2.5">
-          <span class="flex size-7 shrink-0 items-center justify-center rounded-lg" style="background:var(--home-prof-soft);color:var(--home-prof-text)">
+          <span :data-line-type="row.line.type" class="flex size-7 shrink-0 items-center justify-center rounded-lg bg-(--line-soft) text-(--line-text)">
             <AppIcon :name="productionLineIcon(row.line.type)" :size="15" tone="current" />
           </span>
           <span class="font-medium text-foreground">{{ row.line.name }}</span>
-          <span class="text-muted-foreground" role="status">{{ row.line.type === 'profile_cutting' ? '数据源未连接' : '产线未启用' }}</span>
+          <span class="text-muted-foreground" role="status">产线未启用</span>
         </div>
         <div class="flex items-center gap-2">
           <Button v-if="canEnterLine(row.line.type)" size="xs" variant="outline" :disabled="switching" :aria-label="`进入产线：${row.line.name}`" @click="enterLine(row.line.id)">进入报表</Button>

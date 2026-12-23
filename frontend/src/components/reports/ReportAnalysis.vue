@@ -36,7 +36,7 @@ const props = withDefaults(defineProps<{
   workshopReport?: WorkshopReportInfo | null
   workshopDuration?: DistributionItem[]
   energyReport?: TaskEnergyReport | null
-  markingSample?: MarkingAnalysis | null
+  markingAnalysis?: MarkingAnalysis | null
   profileReport?: ProfileCuttingReport | null
 }>(), {
   readingLatest: false,
@@ -105,7 +105,7 @@ const evidence = computed(() => historical.value ? {} : {
   profileReport: props.profileReport,
 })
 const briefMeta = computed(() => {
-  const scope = (props.markingSample?.display ?? props.analysis?.display ?? props.analysis?.brief)?.scope
+  const scope = (props.markingAnalysis?.display ?? props.analysis?.display ?? props.analysis?.brief)?.scope
   if (!scope) return ''
   const period = scope.period_start === scope.period_end
     ? scope.period_start
@@ -113,7 +113,7 @@ const briefMeta = computed(() => {
   return [scope.line_name, period].filter(Boolean).join(' · ')
 })
 const briefOngoing = computed(() => Boolean(
-  props.markingSample?.display.scope.ongoing || props.analysis?.display?.scope.ongoing
+  props.markingAnalysis?.display.scope.ongoing || props.analysis?.display?.scope.ongoing
   || props.analysis?.display?.notices.includes('周期未结束')
   || (!props.analysis?.display && props.analysis?.brief?.data_quality.some(item => item.includes('当前统计周期尚未结束'))),
 ))
@@ -129,16 +129,16 @@ const generatedClock = computed(() => {
       <div class="analysis-panel-title">
         <span class="analysis-panel-icon" aria-hidden="true"><FileText :size="13" /></span>
         <h2>智能分析</h2>
-        <template v-if="(analysisAvailable || markingSample) && briefMeta">
+        <template v-if="(analysisAvailable || markingAnalysis) && briefMeta">
           <span class="analysis-meta-sep">/</span>
           <span class="analysis-meta-text">{{ briefMeta }}</span>
         </template>
-        <span v-if="(analysisAvailable || markingSample) && briefOngoing" class="analysis-ongoing">
+        <span v-if="(analysisAvailable || markingAnalysis) && briefOngoing" class="analysis-ongoing">
           <i aria-hidden="true" />周期未结束
         </span>
       </div>
       <div class="analysis-actions">
-        <span v-if="markingSample" class="analysis-mode">本地示例</span>
+        <span v-if="markingAnalysis" class="analysis-mode">指标分析</span>
         <span
           v-if="analysis && (!analysisAvailable || historical || analysis.cached)"
           class="analysis-mode"
@@ -168,11 +168,11 @@ const generatedClock = computed(() => {
       <span>{{ error }}</span><Button variant="outline" type="button" @click="emit('retry')">重试</Button>
     </FeedbackAlert>
     <CuttingAnalysisBrief
-      v-if="markingSample || analysisAvailable"
+      v-if="markingAnalysis || analysisAvailable"
       v-bind="evidence"
       :brief="brief"
-      :display="markingSample?.display ?? analysis?.display"
-      :marking-sample="markingSample"
+      :display="markingAnalysis?.display ?? analysis?.display"
+      :marking-analysis="markingAnalysis"
       :generated-at="analysis?.generated_at"
     />
     <div v-else-if="analysis" class="analysis-state" role="status">

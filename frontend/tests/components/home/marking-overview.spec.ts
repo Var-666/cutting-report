@@ -15,13 +15,19 @@ afterEach(() => {
   resetAppState()
 })
 
-test('拼板示例卡复用月报读数并可独立筛选和跳转，不改变当前设备，受限成员不可见', async () => {
+test('拼板卡片读取接口当月数据并可独立筛选和跳转，不改变当前设备，受限成员不可见', async () => {
   setAdminSession()
   setDeviceCatalog({ default_device_id: '', items: [{
     id: 'welding', type: 'welding', type_name: '焊接', name: '焊接线', source_key: 'weld',
     enabled: false, capabilities: [], home_path: '/admin/welding/reports',
   }] })
+  const overview = '/api/v1/marking/report?view=overview'
   const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async url => {
+    if (url === overview) return Response.json({ success: true, data: {
+      utilization: 62.35, length: 1234.5, sheets: 2, seconds: 5400,
+      periods: [{ period: '2026-03-01', length: 1234.5 }],
+      meta: { report_data: { data_as_of: '2026-03-01T05:46:00Z', stale: false, refreshing: false, refresh_failed: false } },
+    } })
     if (url !== '/api/v1/project-issues') throw new Error(String(url))
     return Response.json({ success: true, data: [] })
   })
@@ -44,18 +50,23 @@ test('拼板示例卡复用月报读数并可独立筛选和跳转，不改变�
   expect(view.find(selector).exists()).toBe(false)
   await filters[2].trigger('click')
   const card = view.get(selector)
-  expect(card.text()).toContain('演示数据')
-  expect(card.text()).toContain('13,683.90')
-  expect(card.text()).toContain('31.47')
-  expect(card.text()).toContain('2026-12-17')
+  expect(card.text()).not.toContain('演示数据')
+  expect(card.text()).toContain('1,234.50')
+  expect(card.get('footer').text()).toContain('任务数 2 张')
+  expect(card.get('footer').text()).toContain('任务时间 1.50 小时')
+  expect(card.text()).not.toContain('62.35')
+  expect(card.text()).toContain('13:46')
+  const reads = () => fetch.mock.calls.filter(([url]) => url === overview).length
+  expect(reads()).toBe(1)
   setMemberSession('admin-home')
   await flushPromises()
   expect(view.text()).not.toContain('拼板流水线')
+  expect(reads()).toBe(1)
   setAdminSession()
   await flushPromises()
   await view.get(selector).get('button').trigger('click')
   await flushPromises()
   expect(router.currentRoute.value.name).toBe('marking-report')
   expect(deviceSelection.id).toBe(current)
-  expect(fetch.mock.calls.every(([url]) => url === '/api/v1/project-issues')).toBe(true)
+  expect(fetch.mock.calls.every(([url]) => url === overview || url === '/api/v1/project-issues')).toBe(true)
 })

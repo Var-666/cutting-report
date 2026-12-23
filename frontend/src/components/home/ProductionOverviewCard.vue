@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { ArrowUpRight } from '@lucide/vue'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import AppIcon from '@/components/common/AppIcon.vue'
 import type { OverviewRow } from '@/composables/useProductionOverview.ts'
 import { overviewTrendSlots } from '@/api/productionOverview.ts'
-import { productionLineIcon } from '@/utils/productionLines.ts'
+import { canReadLine, productionLineIcon } from '@/utils/productionLines.ts'
 import { formatChineseDateTime } from '@/utils/dateDisplay.ts'
 
 const props = withDefaults(defineProps<{
@@ -26,19 +25,10 @@ const props = withDefaults(defineProps<{
 })
 defineEmits<{ enter: []; retry: [] }>()
 
-const result = computed(() => props.row.data?.preparing ? null : props.row.data)
-const pending = computed(() => props.row.line.enabled && !result.value && !props.row.error
+const sourceConfigured = computed(() => canReadLine(props.row.line))
+const result = computed(() => !sourceConfigured.value || props.row.data?.preparing ? null : props.row.data)
+const pending = computed(() => sourceConfigured.value && !result.value && !props.row.error
   && (props.row.loading || props.row.preparing || props.row.data?.preparing))
-
-const accentVars = computed(() => {
-  if (props.row.line.type === 'welding') {
-    return { tint: 'var(--home-weld)', text: 'var(--home-weld-text)', soft: 'var(--home-weld-soft)' }
-  }
-  if (props.row.line.type === 'profile_cutting') {
-    return { tint: 'var(--home-prof)', text: 'var(--home-prof-text)', soft: 'var(--home-prof-soft)' }
-  }
-  return { tint: 'var(--home-cut)', text: 'var(--home-cut-text)', soft: 'var(--home-cut-soft)' }
-})
 
 const secondaryMetrics = computed(() => result.value ? [result.value.metrics[0], result.value.metrics[2]].filter(Boolean) : [])
 const primaryMetric = computed(() => result.value?.metrics[1] ?? null)
@@ -49,7 +39,6 @@ function formatMetric(value: number | null, precision: number) {
 }
 
 function formatShortTime(value: string | null | undefined, tz: string | null) {
-  if (props.row.line.type === 'marking' && value) return value.slice(0, 10)
   const full = formatChineseDateTime(value, '', tz || 'Asia/Shanghai')
   const match = full.match(/(\d{2}:\d{2})/)
   return match ? match[1] : full || '—'
@@ -90,7 +79,7 @@ const status = computed(() => {
   <Card
     class="overview-card min-w-0 justify-between"
     :class="{ 'is-clickable': canEnter && !pending && !(row.error && !result), 'is-error': !!(row.error && !result) }"
-    :style="{ '--line-tint': accentVars.tint, '--line-text': accentVars.text, '--line-soft': accentVars.soft }"
+    :data-line-type="row.line.type"
     :aria-busy="row.loading || !!pending"
     role="article"
     :aria-label="row.line.name"
@@ -113,17 +102,30 @@ const status = computed(() => {
       <div class="flex shrink-0 items-center gap-1.5">
         <span v-if="showDemoBadge && result?.demo" class="rounded px-1.5 py-0.5 text-xs font-medium"
           style="background:var(--home-weld-soft);color:var(--home-weld-text)">演示数据</span>
+        <Button
+          v-if="result && !row.loading && (row.error || result.refreshFailed)"
+          size="xs"
+          variant="outline"
+          class="relative z-10"
+          :aria-label="`重试读取：${row.line.name}`"
+          @click="$emit('retry')"
+        >重试</Button>
+        <span
+          v-else-if="result"
+          class="text-xs tabular-nums text-foreground/75"
+          :title="`数据截至 ${formatChineseDateTime(result.dataAsOf || result.calculatedAt, '未知', result.timezone || 'Asia/Shanghai')}`"
+        >
+          {{ formatShortTime(result.dataAsOf || result.calculatedAt, result.timezone) }}
+        </span>
         <button
           v-if="canEnter"
           type="button"
           data-slot="card-action"
-          class="overview-enter inline-flex size-6 items-center justify-center rounded-md border-0 bg-transparent p-0 text-muted-foreground outline-none disabled:opacity-50"
+          class="overview-enter absolute inset-0 cursor-pointer rounded-xl border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-wait"
           :disabled="switching"
           :aria-label="`进入产线：${row.line.name}`"
           @click="$emit('enter')"
-        >
-          <ArrowUpRight class="overview-arrow size-4" />
-        </button>
+        />
       </div>
     </header>
 
@@ -140,7 +142,7 @@ const status = computed(() => {
       </div>
     </template>
 
-    <template v-else-if="row.line.enabled && row.error && !result">
+    <template v-else-if="sourceConfigured && row.error && !result">
       <div class="space-y-1 text-xs" role="alert">
         <div class="font-medium" style="color:var(--home-err-text)">生产数据读取失败</div>
         <div class="text-muted-foreground">当前无可用结果</div>
@@ -151,42 +153,26 @@ const status = computed(() => {
       </footer>
     </template>
 
-    <template v-else-if="!row.line.enabled">
+    <template v-else-if="!sourceConfigured">
       <div class="space-y-1 text-xs">
         <span class="inline-flex rounded-full px-2 py-0.5 font-medium" role="status"
           style="background:var(--home-prof-soft);color:var(--home-prof-text)">
-          {{ row.line.type === 'profile_cutting' ? '数据源未连接' : '产线未启用' }}
+          {{ row.line.type === 'profile_cutting' || row.line.type === 'marking' ? '数据源未连接' : '产线未启用' }}
         </span>
         <p class="pt-1 text-muted-foreground">连接数据源后展示本月汇总与趋势</p>
       </div>
       <footer class="flex items-center justify-between border-t border-border/70 px-0 pb-0 pt-2.5 text-xs text-muted-foreground">
         <span>—</span>
-        <span>进入报表 →</span>
+        <span>进入报表</span>
       </footer>
     </template>
 
-    <template v-else-if="row.line.enabled && result && result.empty">
-      <div class="space-y-1">
+    <template v-else-if="result">
+      <div v-if="result.empty" class="space-y-1">
         <div class="text-lg font-medium text-muted-foreground">暂无记录</div>
         <div class="text-xs text-muted-foreground">本月尚未产生作业数据</div>
       </div>
-      <footer class="flex items-center justify-between gap-2 border-t border-border/70 px-0 pb-0 pt-2.5 text-xs tabular-nums text-muted-foreground">
-        <span class="truncate">
-          <template v-for="(metric, idx) in secondaryMetrics" :key="metric.title">
-            <span v-if="idx > 0"> · </span>
-            <span :aria-label="`${metric.title}：${formatMetric(metric.value, metric.precision)}${metric.value === null ? '' : ' ' + metric.unit}`">
-              {{ formatMetric(metric.value, metric.precision) }}{{ metric.value === null ? '' : ` ${metric.unit}` }}
-            </span>
-          </template>
-        </span>
-        <span class="shrink-0" :title="formatChineseDateTime(result.dataAsOf || result.calculatedAt, '未知', result.timezone || 'Asia/Shanghai')">
-          {{ formatShortTime(result.dataAsOf || result.calculatedAt, result.timezone) }}
-        </span>
-      </footer>
-    </template>
-
-    <template v-else-if="row.line.enabled && result">
-      <div class="space-y-2.5">
+      <div v-else class="space-y-2.5">
         <div
           v-if="primaryMetric"
           class="flex items-baseline gap-1.5 tabular-nums"
@@ -219,32 +205,15 @@ const status = computed(() => {
         </div>
       </div>
 
-      <footer class="flex items-center justify-between gap-2 border-t border-border/70 px-0 pb-0 pt-2.5 text-xs tabular-nums">
-        <span class="truncate text-muted-foreground">
-          <template v-for="(metric, idx) in secondaryMetrics" :key="metric.title">
-            <span v-if="idx > 0"> · </span>
-            <span :aria-label="`${metric.title}：${formatMetric(metric.value, metric.precision)}${metric.value === null ? '' : ' ' + metric.unit}`">
-              <template v-if="row.line.type === 'marking'">{{ metric.title }} </template>{{ formatMetric(metric.value, metric.precision) }}{{ metric.value === null ? '' : ` ${metric.unit}` }}
-            </span>
-          </template>
+      <footer class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-border/70 px-0 pb-0 pt-2.5 text-xs tabular-nums text-foreground/75">
+        <span
+          v-for="metric in secondaryMetrics"
+          :key="metric.title"
+          class="whitespace-nowrap"
+          :aria-label="`${metric.title}：${formatMetric(metric.value, metric.precision)}${metric.value === null ? '' : ' ' + metric.unit}`"
+        >
+          {{ metric.title }} {{ formatMetric(metric.value, metric.precision) }}{{ metric.value === null ? '' : ` ${metric.unit}` }}
         </span>
-        <div class="flex shrink-0 items-center gap-1.5">
-          <Button
-            v-if="!row.loading && (row.error || result.refreshFailed)"
-            size="xs"
-            variant="outline"
-            class="relative z-10"
-            :aria-label="`重试读取：${row.line.name}`"
-            @click="$emit('retry')"
-          >重试</Button>
-          <span
-            v-else
-            class="text-muted-foreground"
-            :title="`数据截至 ${formatChineseDateTime(result.dataAsOf || result.calculatedAt, '未知', result.timezone || 'Asia/Shanghai')}`"
-          >
-            {{ formatShortTime(result.dataAsOf || result.calculatedAt, result.timezone) }}
-          </span>
-        </div>
       </footer>
     </template>
 
@@ -285,10 +254,6 @@ const status = computed(() => {
   .overview-card.is-clickable:has(.overview-enter:is(:hover, :focus-visible)) {
     transform: translateY(-2px);
   }
-  .overview-card.is-clickable:has(.overview-enter:is(:hover, :focus-visible)) .overview-arrow {
-    transform: translate(1.5px, -1.5px);
-    color: var(--line-text);
-  }
 }
 .overview-icon {
   background: var(--line-soft);
@@ -297,14 +262,5 @@ const status = computed(() => {
 .overview-icon.is-err {
   background: var(--home-err-soft);
   color: var(--home-err-text);
-}
-.overview-enter::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: var(--radius-xl);
-}
-.overview-arrow {
-  transition: transform 160ms ease, color 160ms ease;
 }
 </style>

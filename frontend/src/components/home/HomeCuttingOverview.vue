@@ -200,11 +200,11 @@ function formatNumber(value: number | null, precision = 2) {
 
       <div class="home-cutting-meta flex shrink-0 items-center gap-6 text-xs tabular-nums">
         <div>
-          <div class="text-muted-foreground">任务</div>
+          <div class="text-muted-foreground">任务数</div>
           <div class="home-cutting-sub mt-0.5 font-semibold">{{ loading ? '—' : totalTasks === null ? '—' : `${totalTasks.toLocaleString('zh-CN')} 项` }}</div>
         </div>
         <div>
-          <div class="text-muted-foreground">工时</div>
+          <div class="text-muted-foreground">任务时间</div>
           <div class="home-cutting-sub mt-0.5 font-semibold">{{ loading ? '—' : totalHours === null ? '—' : `${totalHours.toFixed(1)} h` }}</div>
         </div>
       </div>
@@ -215,7 +215,7 @@ function formatNumber(value: number | null, precision = 2) {
       <div class="home-cutting-bridge flex w-full gap-0.5 overflow-hidden rounded-full bg-muted">
         <span v-for="seg in segments" :key="seg.id" :style="{ width: `${seg.share}%`, background: seg.color }" />
       </div>
-      <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground tabular-nums">
+      <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-foreground/75 tabular-nums">
         <span v-for="seg in segments" :key="seg.id" class="inline-flex items-center gap-1.5">
           <i class="size-2 rounded-full" :style="{ background: seg.color }" aria-hidden="true" />
           {{ seg.name }} · {{ Math.round(seg.share) }}%
