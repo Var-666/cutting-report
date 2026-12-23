@@ -43,10 +43,10 @@ onBeforeUnmount(() => stopResize?.())
 </script>
 
 <template>
-  <div class="pdm-summary-wrap" :class="{ 'pdm-summary-wrap--projects': table.group_label === '项目' }"
+  <div class="table-viewport pdm-summary-wrap" :class="{ 'pdm-summary-wrap--projects': table.group_label === '项目' }"
     role="region" :aria-label="`${table.scope_label}表格滚动区域`" tabindex="0">
-    <table ref="element" class="pdm-summary" :aria-label="`${table.title} · ${table.scope_label}`" :style="widths.length ? { width: `${widths.reduce((sum, width) => sum + width, 0)}px` } : undefined">
-      <colgroup><col v-for="index in columnCount" :key="index" :class="{ 'pdm-summary__category': index === 1, 'pdm-summary__group': index === 2 && table.group_label }" :style="widths[index - 1] ? { width: `${widths[index - 1]}px` } : undefined"></colgroup>
+    <table ref="element" class="pdm-summary" :aria-label="`${table.title} · ${table.scope_label}`" :style="widths.length ? { tableLayout: 'fixed', width: `${widths.reduce((sum, width) => sum + width, 0)}px` } : undefined">
+      <colgroup><col v-for="index in columnCount" :key="index" :style="widths[index - 1] ? { width: `${widths[index - 1]}px` } : undefined"></colgroup>
       <thead>
         <tr class="pdm-summary__title"><th :colspan="labelColumns + 2">{{ table.title }}</th><th colspan="2">{{ period }}</th><th>{{ table.scope_label }}</th></tr>
         <tr>
@@ -60,8 +60,8 @@ onBeforeUnmount(() => stopResize?.())
       <tbody>
         <tr v-for="({ row, firstInCategory, categorySpan }, index) in rows" :key="`${row.category}-${row.group_id}-${index}`"
           :class="{ 'pdm-summary__subtotal': row.subtotal }">
-          <th v-if="firstInCategory" :rowspan="categorySpan" scope="rowgroup" :data-category="row.category" class="pdm-summary__type"><span :title="row.category">{{ row.category }}</span></th>
-          <th v-if="table.group_label" scope="row" class="pdm-summary__name"><span :title="row.group_name">{{ row.group_name }}</span></th>
+          <th v-if="firstInCategory" :rowspan="categorySpan" scope="rowgroup" :data-category="row.category" class="pdm-summary__type"><span class="table-text" :title="row.category">{{ row.category }}</span></th>
+          <th v-if="table.group_label" scope="row" class="pdm-summary__name"><span class="table-text" :title="row.group_name">{{ row.group_name }}</span></th>
           <td>{{ row.total }}</td><td>{{ row.completed }}</td><td>{{ row.on_time }}</td><td>{{ formatPdmRate(row.on_time_rate) }}</td><td>{{ formatPdmRate(row.total_rate) }}</td>
         </tr>
         <tr v-if="!rows.length"><td :colspan="columnCount" class="pdm-summary__empty">{{ queried ? '当前筛选条件下暂无数据' : '选择时间段及筛选条件后查询' }}</td></tr>
@@ -86,13 +86,11 @@ onBeforeUnmount(() => stopResize?.())
   position:sticky;bottom:0;z-index:1;background:var(--theme-table-header-color);box-shadow:0 calc(-1 * var(--border-width)) var(--theme-border-color)
 }
 .pdm-summary-wrap:focus-visible{outline:var(--focus-ring-width) solid rgb(var(--primary-color));outline-offset:calc(-1 * var(--focus-ring-offset))}
-.pdm-summary{min-width:560px;width:100%;table-layout:fixed;border-collapse:collapse;color:var(--text-color-1);font-size:var(--font-body);font-variant-numeric:tabular-nums}
+.pdm-summary{min-width:560px;width:100%;table-layout:auto;border-collapse:collapse;color:var(--text-color-1);font-size:var(--table-text);font-variant-numeric:tabular-nums}
 .pdm-summary th,.pdm-summary td{height:36px;padding:var(--space-2) var(--space-3);border:var(--border-width) solid var(--theme-border-color);text-align:left;font-weight:400;vertical-align:middle;white-space:nowrap;line-height:20px}
 .pdm-summary td:not([colspan]),.pdm-summary th.pdm-summary__number{text-align:right}
-.pdm-summary thead th{position:relative;color:var(--muted-foreground);font-size:13px;line-height:18px;background:var(--theme-table-header-color);font-weight:500}
+.pdm-summary thead th{position:relative;color:var(--muted-foreground);font-size:var(--table-heading);line-height:18px;background:var(--theme-table-header-color);font-weight:500}
 .pdm-summary__title th{color:var(--foreground);height:var(--panel-heading-height);background:rgb(var(--container-bg-color));font-size:var(--font-body)}
-.pdm-summary__category{width:16%}.pdm-summary__group{width:20%}
-.pdm-summary__type{overflow-wrap:anywhere;white-space:normal}
 .pdm-summary__type span,.pdm-summary__name span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pdm-summary__subtotal td,.pdm-summary__subtotal .pdm-summary__name,.pdm-summary tfoot th,.pdm-summary tfoot td{font-weight:600}
 .pdm-summary td.pdm-summary__empty{height:110px;color:var(--text-color-3)}

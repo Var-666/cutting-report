@@ -80,3 +80,26 @@ test('翻页回到首行并保留横向位置，Home 和双击都能取消手动
   await handle.trigger('dblclick')
   expect(handle.attributes('aria-valuenow')).toBe(initial)
 })
+
+test('列宽足够时完整显示长名称，收窄后保留全文提示和操作空间', async () => {
+  const { wrapper, rows } = table()
+  const root = wrapper.getComponent(AppReportTable).element
+  const cells = wrapper.findAll('tbody td')
+  // jsdom 不做排版，提供实际浏览器会测得的容器和内容宽度。
+  let available = 1000
+  Object.defineProperty(root, 'clientWidth', { get: () => available })
+  for (const [index, width] of [620, 160, 140].entries()) {
+    Object.defineProperty(cells[index].get('span').element, 'scrollWidth', { value: width })
+  }
+  rows.value = [{ id: 7, name: '长工件名称'.repeat(10), length: 10 }]
+  await flushPromises()
+  const widthOf = (label: string) => Number(wrapper.get(`[aria-label="调整${label}列宽"]`).attributes('aria-valuenow'))
+  expect(widthOf('工件')).toBeGreaterThanOrEqual(620)
+  expect(widthOf('操作')).toBeGreaterThanOrEqual(140)
+  available = 660
+  rows.value = [{ ...rows.value[0], length: 11 }]
+  await flushPromises()
+  expect(widthOf('工件')).toBeLessThan(620)
+  expect(widthOf('操作')).toBeGreaterThanOrEqual(140)
+  expect(cells[0].get('span').attributes('title')).toBe(rows.value[0].name)
+})

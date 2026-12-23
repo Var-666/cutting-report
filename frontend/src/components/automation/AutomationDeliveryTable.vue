@@ -57,13 +57,13 @@ function statusTone(status: string) {
       @page="emit('page', $event)"
     >
       <template #c0="{ row: item }">
-        <span class="font-mono text-xs text-muted-foreground tabular-nums">{{ formatChineseDateTime(item.created_at) }}</span>
+        <span class="text-muted-foreground tabular-nums">{{ formatChineseDateTime(item.created_at) }}</span>
       </template>
       <template #c1="{ row: item }">
         <strong class="font-medium text-foreground" :title="item.subject">{{ item.schedule_name }}</strong>
       </template>
       <template #c2="{ row: item }">
-        <span class="text-xs text-muted-foreground">
+        <span class="text-muted-foreground">
           {{ item.query_start && item.query_end ? `${formatChineseDateTime(item.query_start)} ～ ${formatChineseDateTime(item.query_end)}` : formatChineseDate(item.report_date) }}
         </span>
       </template>
@@ -111,13 +111,13 @@ function statusTone(status: string) {
         </span>
       </template>
       <template #c5="{ row: item }">
-        <span class="font-mono text-xs text-muted-foreground tabular-nums">{{ item.attempt_count }} / {{ item.max_attempts }}</span>
+        <span class="text-muted-foreground tabular-nums">{{ item.attempt_count }} / {{ item.max_attempts }}</span>
       </template>
       <template #c6="{ row: item }">
         <span
-          class="error-cell text-xs"
+          class="error-cell"
           :style="item.status === 'failed' || item.status === 'unknown' ? { color: statusTone(item.status).text } : undefined"
-          :title="item.last_error || ''"
+          :title="item.last_error || undefined"
         >
           {{ item.sent_at ? formatChineseDateTime(item.sent_at) : item.last_error || '—' }}
         </span>

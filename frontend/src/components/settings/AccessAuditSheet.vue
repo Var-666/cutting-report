@@ -117,17 +117,10 @@ watch(() => props.open, isOpen => {
     <div v-else-if="!items.length" class="py-12 text-center text-xs text-muted-foreground" role="status">
       暂无授权变更记录
     </div>
-    <div v-else class="overflow-x-auto rounded-xl border border-border">
-      <table class="w-full min-w-[740px] table-fixed border-separate border-spacing-0 text-[12.5px]">
-        <colgroup>
-          <col style="width: 192px" />
-          <col style="width: 96px" />
-          <col style="width: 92px" />
-          <col style="width: 112px" />
-          <col />
-        </colgroup>
+    <div v-else class="table-viewport overflow-x-auto rounded-xl border border-border">
+      <table class="settings-table w-full border-separate border-spacing-0">
         <thead>
-          <tr class="bg-muted/50 text-left text-[12px] font-semibold text-muted-foreground">
+          <tr class="bg-muted/50 text-left font-semibold text-muted-foreground">
             <th class="border-b border-border px-3 py-2.5">操作时间</th>
             <th class="border-b border-border px-3 py-2.5">操作人</th>
             <th class="border-b border-border px-3 py-2.5">操作类型</th>
@@ -140,10 +133,10 @@ watch(() => props.open, isOpen => {
             <td class="truncate px-3 py-2.5 tabular-nums text-muted-foreground" :title="formatChineseDateTime(item.operated_at)">
               {{ formatChineseDateTime(item.operated_at) }}
             </td>
-            <td class="truncate px-3 py-2.5 font-medium text-foreground" :title="item.actor_name">{{ item.actor_name }}</td>
+            <td class="truncate px-3 py-2.5 font-medium text-foreground" :title="item.actor_name"><span class="table-text">{{ item.actor_name }}</span></td>
             <td class="truncate px-3 py-2.5 text-muted-foreground">{{ actionLabel(item.action) }}</td>
-            <td class="truncate px-3 py-2.5 text-foreground" :title="subjectLabel(item)">{{ subjectLabel(item) }}</td>
-            <td class="truncate px-3 py-2.5 text-muted-foreground" :title="diffLabel(item)">{{ diffLabel(item) }}</td>
+            <td class="truncate px-3 py-2.5 text-foreground" :title="subjectLabel(item)"><span class="table-text">{{ subjectLabel(item) }}</span></td>
+            <td class="truncate px-3 py-2.5 text-muted-foreground" :title="diffLabel(item)"><span class="table-text">{{ diffLabel(item) }}</span></td>
           </tr>
         </tbody>
       </table>

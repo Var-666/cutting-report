@@ -107,8 +107,8 @@ const batchTableColumns = computed(() => [
           <div v-if="pushBatch.saving" class="push-batch-progress" role="status"><div><strong>{{ pushBatch.currentFilename }}</strong><span>{{ pushBatch.completed }} / {{ pushBatch.total }}</span></div><Progress :model-value="pushBatch.total ? Math.round(pushBatch.completed / pushBatch.total * 100) : 0" /><small>正在按顺序处理，请不要关闭页面。</small></div>
 
           <div ref="tableWrap" class="push-batch-table-wrap">
-            <AppReportTable class="push-batch-table" :auto-fit="false" :columns="batchTableColumns" :items="pushBatch.items" :row-key="item => item.referenceKey" :paginate="false" :max-height="360" :row-props="batchRowProps" :loading="pushBatch.saving">
-              <template #c0="{ row: item }"><strong class="push-batch-file" :title="item.filename">{{ item.filename }}</strong></template>
+            <AppReportTable class="push-batch-table" :columns="batchTableColumns" :items="pushBatch.items" :row-key="item => item.referenceKey" :paginate="false" :max-height="360" :row-props="batchRowProps" :loading="pushBatch.saving">
+              <template #c0="{ row: item }"><span :title="item.filename">{{ item.filename }}</span></template>
               <template #c9="{ row: item }"><span :title="item.parsed?.material">{{ item.parsed?.material || '--' }}</span></template>
               <template #c10="{ row: item }">{{ item.parsed ? item.parsed.thickness.toFixed(1) : '--' }}</template>
               <template #c12="{ row: item }"><span :title="item.dispatchId">{{ item.dispatchId || '--' }}</span></template>
@@ -181,11 +181,10 @@ const batchTableColumns = computed(() => [
 .push-batch-progress span,.push-batch-progress small { color:var(--text-color-3); font-size:var(--font-auxiliary); }
 .push-batch-table-wrap { min-width:0; overflow:hidden; }
 .push-batch-table { --table-cell-padding:var(--space-2); }
-.push-batch-table :deep(td .app-report-table-cell:has(input)) { width:100%; overflow:visible; }
+.push-batch-table :deep(td .app-report-table-cell:has(input)) { width:96px; overflow:visible; }
 .push-batch-table :deep(input) { height:var(--control-height-sm); padding-inline:var(--space-2); background:var(--card); }
 .push-batch-table :deep(.number-field input) { text-align:right; font-variant-numeric:tabular-nums; }
 .push-batch-table :deep(tr.invalid) { scroll-margin-block:var(--table-row-height); }
-.push-batch-file { font-weight:600; }
 .push-batch-review { display:flex; align-items:center; gap:var(--space-2); min-width:0; }
 .push-batch-review [role="alert"] { color:var(--destructive); overflow-wrap:anywhere; }
 .push-batch-remove { color:var(--muted-foreground); }

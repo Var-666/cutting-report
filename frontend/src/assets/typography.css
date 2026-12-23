@@ -34,7 +34,7 @@ label[for], :where(label, .field) > span:first-child:not([data-slot], .sr-only) 
   letter-spacing: normal;
 }
 body:has(.system-code [data-slot="select-trigger"][data-state="open"]) [data-slot="select-item"],
-.system-code, .system-code [data-slot="select-value"], td.code-column, td.code-column :is(button, input),
+.system-code, .system-code [data-slot="select-value"],
 .confirmation-dialog-task strong {
   font-family: var(--font-mono);
   font-size: var(--font-auxiliary);

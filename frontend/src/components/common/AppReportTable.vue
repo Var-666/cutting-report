@@ -74,7 +74,7 @@ function fitColumns() {
     const key = content.dataset.fitColumn!
     const hasControls = controls.has(content)
     const width = Math.ceil(Math.max(content.scrollWidth, content.getBoundingClientRect().width) + (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0) + 2)
-    widths[key] = Math.max(widths[key] || 0, hasControls ? width : Math.min(360, width))
+    widths[key] = Math.max(widths[key] || 0, width)
     if (hasControls) minimums[key] = Math.max(minimums[key] || 0, width)
   }
   if (JSON.stringify(widths) !== JSON.stringify(fittedWidths.value)) fittedWidths.value = widths
@@ -147,7 +147,16 @@ const columns = computed(() => {
     minWidth: controlWidths.value[column.key] || 40,
   }))
   if (!props.autoFit) return fitted
-  const total = fitted.reduce((sum, column) => sum + Number(column.width), 0)
+  // 只有整页内容无法放下时才限制长文本，手动列宽和实际操作控件不参与压缩。
+  const natural = fitted.reduce((sum, column) => sum + column.width, 0)
+  if (!containerWidth.value || natural > containerWidth.value) {
+    for (const column of fitted) {
+      if (!resizedWidths.value[column.key]) {
+        column.width = Math.min(column.width, Math.max(360, column.minWidth))
+      }
+    }
+  }
+  const total = fitted.reduce((sum, column) => sum + column.width, 0)
   const remaining = Math.max(0, containerWidth.value - total)
   const automaticWidth = fitted.reduce((sum, column) => sum + (resizedWidths.value[column.key] ? 0 : Number(column.width)), 0)
   return fitted.map(column => ({
@@ -165,7 +174,7 @@ function RenderCell({ column, row, index }: { column: ReportColumn<T>; row: T; i
 <template>
   <div ref="root" role="group" class="app-report-table relative min-w-0" :class="{ 'flex h-full flex-col': flexHeight }"
     :style="{ '--table-height': flexHeight || !maxHeight ? 'none' : maxHeight + 'px', '--table-width': tableWidth + 'px' }" :aria-busy="loading">
-    <Table class="table-fixed text-[13px] leading-5 tabular-nums">
+    <Table class="table-fixed leading-5 tabular-nums">
       <colgroup><col v-for="col in columns" :key="col.key" :style="{ width: col.width + 'px' }" /></colgroup>
       <TableHeader>
         <TableRow>
@@ -217,7 +226,7 @@ function RenderCell({ column, row, index }: { column: ReportColumn<T>; row: T; i
 .app-report-table :deep(:is(th,td)) { height:var(--table-row-height); padding:var(--table-cell-padding); white-space:nowrap; border-bottom:1px solid var(--surface-edge); }
 .app-report-table :deep(td[colspan]) { height:80px; white-space:normal; }
 .app-report-table :deep(th),.app-report-table :deep(tfoot td) { position:sticky; top:0; z-index:2; background:var(--card); }
-.app-report-table :deep(th) { color:var(--report-table-head-ink); background:var(--muted); font-size:var(--font-table-head); font-weight:var(--table-heading-weight,500); line-height:var(--table-heading-line,18px); }
+.app-report-table :deep(th) { color:var(--report-table-head-ink); background:var(--muted); font-size:var(--table-heading); font-weight:var(--table-heading-weight,500); line-height:var(--table-heading-line,18px); }
 .app-report-table :deep(tfoot td) { top:auto; bottom:0; background:var(--muted); font-weight:500; }
 .app-report-table :deep(tbody tr) { background:var(--card); transition:background-color var(--motion-control); }
 .app-report-table :deep(tbody tr:is(:hover,:focus-within)) { background:color-mix(in srgb,var(--primary) 5%,var(--card)); }
@@ -238,4 +247,7 @@ function RenderCell({ column, row, index }: { column: ReportColumn<T>; row: T; i
 .app-report-table-cell { display:inline-block; flex-shrink:0; max-width:100%; vertical-align:middle; overflow:hidden; text-overflow:ellipsis; }
 .app-report-table-cell--controls { display:inline-flex; align-items:center; gap:var(--space-2); overflow:visible; max-width:none; }
 @media(max-width:600px) { .app-report-table :deep(tbody td[data-fixed]) { position:static; } }
+@container data-table (min-width: 1520px) {
+  .app-report-table :deep(:is(th,td)) { height:max(var(--table-row-height), var(--report-row-height)); padding-inline:var(--table-gutter); }
+}
 </style>

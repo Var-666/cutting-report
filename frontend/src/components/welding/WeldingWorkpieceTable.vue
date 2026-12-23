@@ -49,17 +49,6 @@ function handleKeydown(event: KeyboardEvent, row: WeldingWorkpieceRow) {
   <div class="wd-wp-wrap">
     <div class="rs-tbl-scroll">
       <table class="lr-dt" aria-label="焊接工件明细表">
-        <colgroup>
-          <col style="width: 52px;" />
-          <col style="width: 100px;" />
-          <col style="width: 21%;" />
-          <col style="width: 176px;" />
-          <col style="width: 168px;" />
-          <col style="width: 152px;" />
-          <col style="width: 104px;" />
-          <col style="width: 72px;" />
-          <col style="width: 72px;" />
-        </colgroup>
         <thead>
           <tr>
             <th class="idx">序号</th>
@@ -85,13 +74,13 @@ function handleKeydown(event: KeyboardEvent, row: WeldingWorkpieceRow) {
           >
             <td class="idx">{{ pageStart + index + 1 }}</td>
             <td>
-              <span v-if="row.project_no" class="wd-code">{{ row.project_no }}</span>
+              <span v-if="row.project_no" class="table-text" :title="row.project_no">{{ row.project_no }}</span>
               <span v-else class="wd-tag">{{ row.project_status === 'ambiguous' ? '归属待核实' : '未归属' }}</span>
             </td>
             <td :class="row.project_name ? 'primary' : 'wd-muted'" :title="row.project_name || undefined">
-              {{ row.project_name ?? '—' }}
+              <span class="table-text">{{ row.project_name ?? '—' }}</span>
             </td>
-            <td class="code" :title="row.serial_number">{{ row.serial_number }}</td>
+            <td :title="row.serial_number"><span class="table-text">{{ row.serial_number }}</span></td>
             <td class="wd-muted" :title="weldingDisplay(row.end_time, 'end_time')">{{ compactEndTime(row.end_time) }}</td>
             <td class="num">
               <span class="lr-bar-cell">
@@ -172,7 +161,6 @@ function handleKeydown(event: KeyboardEvent, row: WeldingWorkpieceRow) {
 .welding-workpiece-row { cursor: pointer; }
 .welding-workpiece-row:hover td { background: var(--wt-hover); }
 .welding-workpiece-row:focus-visible { outline: 2px solid var(--wt-teal); outline-offset: -2px; }
-.wd-code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 12.5px; color: var(--wt-fg); }
 .wd-muted { color: var(--wt-fg-3); }
 .wd-tag {
   display: inline-flex;
@@ -185,7 +173,7 @@ function handleKeydown(event: KeyboardEvent, row: WeldingWorkpieceRow) {
   border: 1px solid var(--wt-border);
   color: var(--wt-fg-3);
 }
-.lr-bar-cell > span:last-child { min-width: 52px; font-weight: 600; }
+.lr-bar-cell > span:last-child { min-width: 52px; }
 .wd-row-btn {
   appearance: none;
   border: 1px solid var(--wt-border-strong);

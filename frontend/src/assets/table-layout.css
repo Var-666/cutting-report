@@ -1,0 +1,63 @@
+/* 按表格可用宽度调整密度，侧栏、分栏和弹窗不跟随整个屏幕放大。 */
+.table-viewport, .rs-tbl-scroll, .app-report-table {
+  container: data-table / inline-size;
+  min-width: 0;
+}
+
+:where(.table-viewport, .rs-tbl-scroll, .app-report-table) table {
+  --table-text: 13px;
+  --table-heading: 12px;
+  --table-gutter: 12px;
+  --report-row-height: 43px;
+  font-size: var(--table-text);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+@container data-table (width < 1450px) {
+  .lr-dt { --table-gutter: 8px; }
+}
+
+@container data-table (min-width: 1520px) {
+  table {
+    --table-text: 13.5px;
+    --table-heading: 12.5px;
+    --table-gutter: 14px;
+    --report-row-height: 47px;
+  }
+}
+
+@container data-table (min-width: 1920px) {
+  table {
+    --table-text: 14px;
+    --table-heading: 13px;
+    --table-gutter: 16px;
+    --report-row-height: 50px;
+  }
+}
+
+@container data-table (min-width: 2800px) {
+  table {
+    --table-text: 15px;
+    --table-heading: 14px;
+    --table-gutter: 18px;
+    --report-row-height: 54px;
+  }
+}
+
+body:has(.worker-shell) .app-report-table table { --table-heading: var(--font-table-head); }
+
+.settings-table { table-layout: auto; white-space: nowrap; }
+.settings-table thead th { font-size: var(--table-heading); }
+.settings-table td:not([colspan]) { height: max(48px, var(--report-row-height)); }
+.settings-table th:last-child.text-right,
+.settings-table th[aria-label="操作"] { width: 1%; }
+
+/* 限制长文本的初始列宽，分配剩余空间后仍可铺满整列。 */
+span.table-text { display: block; }
+.table-text {
+  min-width: 100%;
+  max-width: calc(max(360px, 30cqi) - 2 * var(--table-gutter));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

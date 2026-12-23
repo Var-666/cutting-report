@@ -286,16 +286,10 @@ async function confirmDelete(role: AccessRole) {
           创建第一个角色
         </Button>
       </div>
-      <div v-else class="overflow-x-auto">
-        <table class="w-full min-w-[700px] table-fixed border-separate border-spacing-0 text-[13px]">
-          <colgroup>
-            <col style="width: 22%" />
-            <col />
-            <col style="width: 96px" />
-            <col style="width: 156px" />
-          </colgroup>
+      <div v-else class="table-viewport overflow-x-auto">
+        <table class="settings-table w-full border-separate border-spacing-0">
           <thead>
-            <tr class="bg-muted/50 text-left text-[12px] font-semibold text-muted-foreground">
+            <tr class="bg-muted/50 text-left font-semibold text-muted-foreground">
               <th class="border-b border-border py-2.5 pr-3 pl-5">角色名称</th>
               <th class="border-b border-border px-3 py-2.5">已授权页面</th>
               <th class="border-b border-border px-3 py-2.5 text-right">关联人员</th>
@@ -305,8 +299,8 @@ async function confirmDelete(role: AccessRole) {
           <tbody class="divide-y divide-border">
             <tr v-for="role in catalog.roles" :key="role.role_id" class="transition-colors hover:bg-foreground/[0.025]">
               <td class="h-12 truncate py-0 pr-3 pl-5 align-middle">
-                <div class="flex items-center gap-2">
-                  <strong class="truncate font-semibold text-foreground" :title="role.name">{{ role.name }}</strong>
+                <div class="table-text flex items-center gap-2">
+                  <strong class="truncate font-medium text-foreground" :title="role.name">{{ role.name }}</strong>
                   <span
                     v-if="isWorkerRole(role)"
                     class="shrink-0 rounded-full bg-(--home-weld-soft) px-2 py-0.5 text-[12px] font-medium text-(--home-weld-text)"
@@ -315,9 +309,11 @@ async function confirmDelete(role: AccessRole) {
                   </span>
                 </div>
               </td>
-              <td class="h-12 truncate px-3 py-0 align-middle text-[12.5px] text-muted-foreground" :title="rolePermLabels(role).join('、')">
-                <span class="mr-2 tabular-nums font-medium text-foreground">{{ role.permissions.length }} 页</span>
-                <span>{{ rolePermLabels(role).join(' · ') }}</span>
+              <td class="h-12 truncate px-3 py-0 align-middle text-muted-foreground" :title="rolePermLabels(role).join('、')">
+                <span class="table-text">
+                  <span class="mr-2 tabular-nums font-medium text-foreground">{{ role.permissions.length }} 页</span>
+                  {{ rolePermLabels(role).join(' · ') }}
+                </span>
               </td>
               <td class="h-12 px-3 py-0 text-right align-middle tabular-nums text-foreground">
                 {{ memberCount(role.role_id) }} 人
