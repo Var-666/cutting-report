@@ -4,11 +4,11 @@ import type { User } from '../types/auth'
 import { getEnergyDay, getEnergyRange, getEnergyMonthlyRange, getTaskEnergyDay } from '../api/energy.ts'
 import { getLeadershipReport, getLeadershipRange, getLatestWorkshopProductionDate, listWorkshopRangeTasks, listWorkshopTasks } from '../api/cutting.ts'
 import { recentTwelveMonthStart, reportToday } from '../api/reportDates.ts'
-import { getProfileCuttingReport, getProfileCuttingMonthly } from '../api/profileCutting.ts'
+import { getProfileCuttingReport } from '../api/profileCutting.ts'
 import { profileReportQuery, queryDateRange, workshopReportQuery } from '../utils/reportRouteState.ts'
 import { getWeldingReport } from '../api/welding.ts'
 import { getDeviceId, getDevices } from './deviceContext.ts'
-import { selectedLineType } from '../utils/productionLines.ts'
+import { canReadLine, selectedLineType } from '../utils/productionLines.ts'
 import { weldingProductionQuery } from '../utils/weldingRouteState.ts'
 
 export { reportPreload, stopReportPreload } from './preloadLifecycle'
@@ -34,16 +34,14 @@ export function startReportPreload(
   const lineType = selectedLineType(getDevices(), getDeviceId())
   const jobs: { key: string; label: string; load: () => Promise<unknown> }[] = []
   const lineId = getDeviceId()
-  const enabled = getDevices().some(line => line.id === lineId && line.enabled)
+  const enabled = getDevices().some(line => line.id === lineId && canReadLine(line))
   if (user.role === 'admin' && enabled && lineType === 'welding' && name === 'welding-report') {
     jobs.push({ key: 'welding', label: '焊接报表', load: () =>
       getWeldingReport('workpieces', weldingProductionQuery(routeFilters, today)) })
   }
   if (user.role === 'admin' && enabled && lineType === 'profile_cutting' && name === 'profile-cutting-report') {
-    jobs.push({ key: 'profile', label: '型材切割报表', load: () => Promise.all([
-      getProfileCuttingReport(lineId, profileReportQuery(routeFilters, today), {}),
-      getProfileCuttingMonthly(lineId, today, {}),
-    ]) })
+    jobs.push({ key: 'profile', label: '型材切割报表', load: () =>
+      getProfileCuttingReport(lineId, profileReportQuery(routeFilters, today), {}) })
   }
   if (lineType === 'cutting' && user.role === 'worker' && name === 'worker-tasks') {
     jobs.push({ key: 'workshop', label: '车间报表', load: async () => {

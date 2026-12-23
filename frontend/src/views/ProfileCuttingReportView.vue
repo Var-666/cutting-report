@@ -3,10 +3,9 @@ import FeedbackAlert from '@/components/common/FeedbackAlert.vue'
 import { useReportLifecycle } from '../composables/useReportLifecycle'
 import { computed, nextTick, reactive, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import type { ProfileTask, ProfileCuttingReport } from '../api/generated/types.gen'
+import type { ProfileCuttingReport } from '../api/generated/types.gen'
 import { profileReportSource } from '../api/profileCutting.ts'
 import { reportToday } from '../api/reportDates.ts'
-import { reportAsyncError } from '../api/browserObservations'
 import { useReportSeries } from '../composables/useReportSeries'
 import DualDateRangePicker from '@/components/reports/DualDateRangePicker.vue'
 import ProfileCuttingAnalysisPanel from '@/components/profile-cutting/ProfileCuttingAnalysisPanel.vue'
@@ -20,6 +19,7 @@ import { useDeviceSwitchQuery } from '../composables/useDeviceSwitchQuery.ts'
 import { deviceSelection } from '../state/devices.ts'
 import { session } from '../state/session'
 import { formatChineseDateTime } from '../utils/dateDisplay.ts'
+import { canReadLine } from '../utils/productionLines.ts'
 import { mergeOwnedQuery, profileReportQuery, sameRouteQuery } from '../utils/reportRouteState.ts'
 
 const route = useRoute()
@@ -28,14 +28,12 @@ const reportPath = route.path
 const activeLine = computed(() => deviceSelection.items.find(
   line => line.id === deviceSelection.id && line.type === 'profile_cutting',
 ))
+const sourceConfigured = computed(() => canReadLine(activeLine.value))
 const pageActive = shallowRef(true)
 const today = shallowRef(reportToday())
 useReportLifecycle(pageActive, () => { today.value = reportToday() })
 
 const initial = profileReportQuery(route.query, today.value)
-const statusLabels = { active: '加工中', completed: '已完成', exception: '异常' }
-type TaskFilter = ProfileCuttingReport['task_status']
-
 const draft = reactive({ start: initial.start, end: initial.end })
 const filters = shallowRef(initial)
 const monthlyRevision = shallowRef(0)
@@ -56,30 +54,26 @@ useDeviceSwitchQuery('profile-cutting-report', () => ({
   start: report.value?.start, end: report.value?.end, page: undefined, task_status: undefined,
 }))
 
-watch(dataTab, tab => {
-  if (tab === 'monthly') nextTick(() => window.dispatchEvent(new Event('resize'))).catch(reportAsyncError)
-})
-
 watch([() => route.fullPath, pageActive], ([path, active]) => {
   const internal = path === writtenQueryPath
   writtenQueryPath = ''
   if (!active || internal || route.path !== reportPath) return
-  const { start, end, page, task_status } = profileReportQuery(route.query, today.value)
-  if (start === filters.value.start && end === filters.value.end && page === filters.value.page && task_status === filters.value.task_status) return
+  const { start, end, page } = profileReportQuery(route.query, today.value)
+  if (start === filters.value.start && end === filters.value.end && page === filters.value.page) return
   Object.assign(draft, { start, end })
-  filters.value = { start, end, page, task_status }
+  filters.value = { start, end, page }
 })
 
 const { data, loading: fetching, error, refetch } = useReportSeries<ProfileCuttingReport>(
   () => profileReportSource(activeLine.value?.id ?? '', filters.value),
-  () => monthlyRevision.value, () => pageActive.value && !!activeLine.value?.enabled,
+  () => monthlyRevision.value, () => pageActive.value && sourceConfigured.value,
 )
 const manual = shallowRef(false)
 const loading = computed(() => fetching.value && (manual.value || !data.value))
-watch(() => activeLine.value?.id, () => { report.value = null })
-watch([data, fetching], async ([result, pending]) => {
+watch([() => activeLine.value?.id, sourceConfigured], () => { report.value = null })
+watch([data, fetching, sourceConfigured], async ([result, pending]) => {
   if (!pending) manual.value = false
-  if (!pageActive.value || !activeLine.value?.enabled || !result || error.value) return
+  if (!pageActive.value || !sourceConfigured.value || !result || error.value) return
   if (pending) { report.value ??= result; return }
   const lastPage = Math.max(1, Math.ceil(result.task_total / result.page_size))
   if (filters.value.page > lastPage) {
@@ -88,7 +82,7 @@ watch([data, fetching], async ([result, pending]) => {
   }
   report.value = result
   const appliedQuery = mergeOwnedQuery(route.query, ['start', 'end', 'page', 'task_status'], {
-    start: result.start, end: result.end, task_status: result.task_status ?? undefined, page: result.page > 1 ? result.page : undefined,
+    start: result.start, end: result.end, page: result.page > 1 ? result.page : undefined,
   })
   if (route.path === reportPath && !sameRouteQuery(route.query, appliedQuery)) {
     writtenQueryPath = router.resolve({ query: appliedQuery }).fullPath
@@ -98,7 +92,7 @@ watch([data, fetching], async ([result, pending]) => {
 
 function submit() {
   if (draft.start === filters.value.start && draft.end === filters.value.end) reload()
-  else filters.value = { ...draft, task_status: null, page: 1 }
+  else filters.value = { ...draft, page: 1 }
 }
 
 async function applyPeriod() {
@@ -106,9 +100,9 @@ async function applyPeriod() {
   if (!loading.value) submit()
 }
 
-function changePage(page: number, status = report.value?.task_status ?? null) {
+function changePage(page: number) {
   if (loading.value || !report.value) return
-  filters.value = { start: report.value.start, end: report.value.end, page, task_status: status }
+  filters.value = { start: report.value.start, end: report.value.end, page }
 }
 
 function reload() {
@@ -164,11 +158,6 @@ function compactTime(value: string | null) {
   const clean = value.replace('T', ' ')
   return clean.length >= 16 ? clean.slice(0, 16) : clean
 }
-
-function taskStatusLabel(row: ProfileTask) {
-  if (row.status === 'exception') return row.needs_review ? '待核对' : '异常'
-  return row.carried ? '结转在制' : statusLabels[row.status]
-}
 </script>
 
 <template>
@@ -180,7 +169,7 @@ function taskStatusLabel(row: ProfileTask) {
         <span class="pc-line-chip"><i aria-hidden="true" />{{ activeLine?.name || '型材切割线' }}</span>
       </div>
 
-      <div v-if="activeLine?.enabled" class="pc-query-bar" role="search" aria-label="型材切割查询条件">
+      <div v-if="sourceConfigured" class="pc-query-bar" role="search" aria-label="型材切割查询条件">
         <DualDateRangePicker
           v-model:start-date="draft.start"
           v-model:end-date="draft.end"
@@ -194,12 +183,12 @@ function taskStatusLabel(row: ProfileTask) {
       </div>
     </header>
 
-    <div v-if="datesChanged && activeLine?.enabled && !loading && report" class="pc-dirty-note" role="status">
+    <div v-if="datesChanged && sourceConfigured && !loading && report" class="pc-dirty-note" role="status">
       日期条件已修改，仍显示上次结果（{{ appliedPeriod }}）
     </div>
 
     <ReportPanelState
-      v-if="!activeLine?.enabled"
+      v-if="!activeLine || !sourceConfigured"
       title="型材切割数据源未连接"
       :message="session.user?.role === 'admin' ? '接入数据源后，这里会自动显示生产数据。' : '请联系管理员接入数据源后再查看。'"
       :action-label="session.user?.role === 'admin' ? '数据库配置' : undefined"
@@ -262,7 +251,7 @@ function taskStatusLabel(row: ProfileTask) {
           <ProfileCuttingTrend kind="processing" :rows="report.trend" :hourly="report.granularity === 'hour'" :busy="loading && manual" />
         </section>
 
-        <!-- ③ 单卡双 Tab 数据控制台（套料生产明细 8 列无截断 + 近 12 个月统计） -->
+        <!-- ③ 套料生产明细与近 12 个月统计 -->
         <section class="pc-card">
           <div class="rs-tab-bar">
             <div class="rs-tabs" role="tablist" aria-label="报表明细与月度统计">
@@ -285,38 +274,13 @@ function taskStatusLabel(row: ProfileTask) {
                 近 12 个月生产统计 <span v-if="monthlyCount" class="rs-tab-count">{{ monthlyCount }}</span>
               </button>
             </div>
-
-            <div v-if="dataTab === 'tasks'" class="pc-filter-pills" role="group" aria-label="任务状态">
-              <button
-                type="button"
-                data-slot="pc-filter"
-                class="pc-fpill"
-                :class="{ active: !report.task_status }"
-                :disabled="loading"
-                @click="changePage(1, null)"
-              >
-                全部
-              </button>
-              <button
-                v-for="(label, key) in statusLabels"
-                :key="key"
-                type="button"
-                data-slot="pc-filter"
-                class="pc-fpill"
-                :class="{ active: report.task_status === key }"
-                :disabled="loading"
-                @click="changePage(1, key as TaskFilter)"
-              >
-                {{ label }}<span v-if="key === 'exception' && report.exception_count" class="pc-fpill-cnt">{{ report.exception_count }}</span>
-              </button>
-            </div>
-            <span v-else class="pc-hd-meta">按月汇总</span>
+            <span v-if="dataTab === 'monthly'" class="pc-hd-meta">按月汇总</span>
           </div>
 
           <div v-show="dataTab === 'tasks'">
             <ReportPanelState
               v-if="!report.tasks.length"
-              :title="report.task_status ? '没有符合筛选条件的任务' : '所选日期内暂无套料任务'"
+              title="所选日期内暂无完工套料"
               class="pc-empty-panel"
             />
             <template v-else>
@@ -329,18 +293,11 @@ function taskStatusLabel(row: ProfileTask) {
                       <th>船名</th>
                       <th>分段号</th>
                       <th>任务名</th>
-                      <th>状态</th>
                       <th class="num"><i class="lr-th-dot teal" />整料切割 (m)</th>
-                      <th class="num">本期完工</th>
-                      <th class="num">完成率</th>
+                      <th class="num">{{ report.start === report.end ? '当日完工' : '区间完工' }} (件)</th>
+                      <th class="num">零件完工率</th>
                       <th>开始时间</th>
                       <th>结束时间</th>
-                      <th>套料号</th>
-                      <th class="num">总件数</th>
-                      <th class="num">累计完工</th>
-                      <th class="num">剩余件数</th>
-                      <th class="num">开孔数</th>
-                      <th>最近任务记录</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -350,21 +307,30 @@ function taskStatusLabel(row: ProfileTask) {
                       <td :title="row.ship_name || undefined"><span class="table-text">{{ row.ship_name || '—' }}</span></td>
                       <td :title="row.section_no || undefined"><span class="table-text">{{ row.section_no ?? '—' }}</span></td>
                       <td class="primary" :title="row.task_names.join('、') || undefined"><span class="table-text">{{ row.task_names.join('、') || '—' }}</span></td>
-                      <td>{{ taskStatusLabel(row) }}</td>
                       <td class="num">
                         <span v-if="row.cut_length_m != null">{{ num1.format(row.cut_length_m) }}</span>
                         <span v-else class="pc-muted">—</span>
                       </td>
                       <td class="num">{{ row.period_parts }}</td>
-                      <td class="num">{{ row.completion_percent == null ? '—' : row.completion_percent.toFixed(1) + '%' }}</td>
+                      <td class="num">
+                        <span
+                          v-if="row.completion_percent != null"
+                          class="pc-task-rate"
+                          :title="`套料累计完工 ${row.completed_parts} / ${row.part_count} 件`"
+                        >
+                          <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke-width="3" aria-hidden="true">
+                            <circle cx="10" cy="10" r="8" stroke="var(--pp-border-strong)" />
+                            <circle
+                              cx="10" cy="10" r="8" stroke="var(--pp-teal)" pathLength="100"
+                              :stroke-dasharray="`${row.completion_percent} 100`" transform="rotate(-90 10 10)"
+                            />
+                          </svg>
+                          {{ num1.format(row.completion_percent) }}%
+                        </span>
+                        <span v-else class="pc-muted">—</span>
+                      </td>
                       <td class="pc-muted" :title="formatChineseDateTime(row.started_at, '—')">{{ compactTime(row.started_at) }}</td>
                       <td class="pc-muted" :title="formatChineseDateTime(row.completed_at, '—')">{{ compactTime(row.completed_at) }}</td>
-                      <td :title="row.lot_no"><span class="table-text">{{ row.lot_no }}</span></td>
-                      <td class="num">{{ row.part_count ?? '—' }}</td>
-                      <td class="num">{{ row.completed_parts ?? '—' }}</td>
-                      <td class="num">{{ row.remaining_parts ?? '—' }}</td>
-                      <td class="num">{{ row.hole_count ?? '—' }}</td>
-                      <td class="pc-muted" :title="formatChineseDateTime(row.last_seen, '—')">{{ compactTime(row.last_seen) }}</td>
                     </tr>
                   </tbody>
                 </table>
@@ -414,7 +380,7 @@ function taskStatusLabel(row: ProfileTask) {
             </template>
           </div>
 
-          <div v-show="dataTab === 'monthly'">
+          <div v-if="dataTab === 'monthly'">
             <ProfileCuttingMonthly
               :active="pageActive"
               :line-id="activeLine.id"
@@ -441,24 +407,8 @@ function taskStatusLabel(row: ProfileTask) {
 
 <style scoped src="../assets/production-output.css"></style>
 <style scoped>
-/* ③ 单卡双 Tab 控制台 */
-.pc-filter-pills { display: inline-flex; align-items: center; gap: 4px; }
-.pc-fpill {
-  appearance: none;
-  height: 26px;
-  padding: 0 9px;
-  border-radius: 99px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--pp-fg-3);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-.pc-fpill:hover:not(:disabled) { background: var(--pp-slot); color: var(--pp-fg); }
-.pc-fpill.active { background: var(--pp-tfoot); border-color: var(--pp-border); color: var(--pp-fg); font-weight: 600; }
-.pc-fpill-cnt { margin-left: 4px; color: var(--pp-amber-text); font-weight: 600; }
 .pc-empty-panel { border: 0; margin: 0; }
 
+.pc-task-rate { display: inline-flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 76px; }
 .pc-muted { color: var(--pp-fg-3); }
 </style>

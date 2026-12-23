@@ -126,13 +126,21 @@ test('工人登录后只预热我的任务，退出清除设备和路由筛选',
   expect(deviceSelection).toMatchObject({ id: '', items: [], ready: false, loading: false, error: '' })
 })
 
-test('型材报表按目标产线加载明细和月度汇总，保留页码及任务状态', async () => {
+test('型材报表首屏只预热目标产线的明细，保留页码', async () => {
   const reads = serveReports()
-  await router.push('/admin/profile-cutting/reports?task_status=active&page=3')
-  await vi.waitFor(() => expect(reads).toHaveLength(2))
-  expect(reads.map(read => read.url.pathname)).toEqual(['/api/v1/profile-cutting/report', '/api/v1/profile-cutting/monthly'])
+  await router.push('/admin/profile-cutting/reports?page=3')
+  await vi.waitFor(() => expect(reads).toHaveLength(1))
+  await flushPromises()
+  expect(reads.map(read => read.url.pathname)).toEqual(['/api/v1/profile-cutting/report'])
   expect(reads.every(read => read.line === 'Profile01')).toBe(true)
-  expect(Object.fromEntries(reads[0].url.searchParams)).toMatchObject({ task_status: 'active', page: '3' })
+  expect(Object.fromEntries(reads[0].url.searchParams)).toMatchObject({ page: '3' })
+})
+
+test.each(['active', 'completed', 'exception'])('旧状态链接 %s 回到全部完工明细第一页，保留指定日期', async status => {
+  const reads = serveReports()
+  await router.push('/admin/profile-cutting/reports?start=2026-10-10&end=2026-10-10&task_status=' + status + '&page=3')
+  await vi.waitFor(() => expect(reads).toHaveLength(1))
+  expect(Object.fromEntries(reads[0].url.searchParams)).toEqual({ start: '2026-10-10', end: '2026-10-10', page: '1' })
 })
 
 test.each([

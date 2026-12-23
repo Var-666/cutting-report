@@ -5,8 +5,7 @@ import { pdmDocumentKinds } from '@/utils/pdmFilters'
 import { pdmNavigationKind } from '@/utils/pdmNavigation'
 
 const props = defineProps<{
-  professions: string[]
-  loading: boolean
+  professions: readonly string[]
   error: string
 }>()
 
@@ -51,7 +50,6 @@ function kindTo(label: string) {
       >
         {{ name }}
       </RouterLink>
-      <span v-if="!loading && !professions.length" class="text-xs text-muted-foreground">暂无专业</span>
     </div>
 
     <span v-else class="text-xs text-muted-foreground">

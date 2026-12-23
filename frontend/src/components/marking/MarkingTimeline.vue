@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { formatSeconds } from '@/utils/dateDisplay'
-import { clock, elapsed, type MarkingTask } from './report'
+import { clock, type MarkingTask } from './report'
 
 const props = defineProps<{ tasks: MarkingTask[]; selected: number; label: string }>()
 const emit = defineEmits<{ hover: [index: number]; select: [index: number] }>()
@@ -9,10 +9,14 @@ const axis = computed(() => {
   const start = Math.floor(Math.min(...props.tasks.map(t => t.start)) / 3600)
   const end = Math.ceil(Math.max(...props.tasks.map(t => t.end)) / 3600)
   const count = Math.max(end - start, 1)
-  const ticks = Array.from({ length: count + 1 }, (_, i) => clock((start + i) * 3600))
+  const step = Math.ceil(count / 12)
+  const ticks = Array.from({ length: Math.floor(count / step) + 1 }, (_, i) => {
+    const stamp = (start + i * step) * 3600
+    return count >= 24 ? clock(stamp, true) + ' ' + clock(stamp) : clock(stamp)
+  })
   const position = (s: number) => ((s / 3600 - start) * 100 / count)
   return {
-    ticks, grid: 100 / count + '%',
+    ticks, grid: 100 * step / count + '%',
     bars: props.tasks.map(t => ({
       task: t, left: position(t.start), right: position(t.end),
     })),
@@ -32,12 +36,12 @@ const axis = computed(() => {
         v-for="({ task, left, right }, i) in axis.bars" :key="i" data-slot="mark-control" class="track"
         :class="{ selected: selected === i }" @click="emit('select', i)" @mouseenter="emit('hover', i)" @mouseleave="emit('hover', -1)"
       >
-        <b>{{ task.program }}</b>
+        <b :title="task.program">{{ task.program }}</b>
         <span class="plot" :style="{ '--start': left + '%', '--end': right + '%' }">
           <i class="interval" />
           <span class="clock" :class="{ before: right > 80 }">{{ clock(task.start) }} – {{ clock(task.end) }}</span>
         </span>
-        <span class="duration">{{ formatSeconds(elapsed(task)) }}</span>
+        <span class="duration">{{ formatSeconds(task.seconds) }}</span>
       </button>
     </div>
   </div>
@@ -50,7 +54,7 @@ const axis = computed(() => {
 .axis,.track{display:grid;align-items:center;grid-template-columns:130px 1fr 106px;width:100%;text-align:left}
 .axis{font-size:11.5px;color:var(--pp-fg-3);min-height:30px}
 .track{color:var(--pp-fg-2);font-size:12.5px;cursor:pointer;border-radius:6px;height:clamp(25px,2.1cqi,32px)}
-.track b{font-weight:500}
+.track b{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .axis>span:last-child,.duration{text-align:right}
 .duration{font-weight:550}
 .scale,.plot{position:relative;height:100%}

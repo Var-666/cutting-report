@@ -45,12 +45,9 @@ export function workshopReportQuery(query: LocationQuery, lineId: string) {
 }
 
 export function profileReportQuery(query: LocationQuery, today: string) {
-  const status = query.task_status
-  const task_status: 'active' | 'completed' | 'exception' | null =
-    status === 'active' || status === 'completed' || status === 'exception' ? status : null
   return {
     ...(queryDateRange(query) ?? { start: today, end: today }),
-    page: queryPositiveInteger(query.page), task_status,
+    page: query.task_status ? 1 : queryPositiveInteger(query.page),
   }
 }
 

@@ -1,12 +1,15 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, shallowRef, useId, watch } from 'vue'
 import type { ProfileCuttingReport } from '@/api/generated/types.gen'
 import { machineTime } from '@/utils/profileCuttingChart'
 
 const props = withDefaults(defineProps<{ report: ProfileCuttingReport; embedded?: boolean }>(), { embedded: false })
 const totals = computed(() => props.report.summary.activity)
 const activeState = ref<number | null>(null)
-const hoveredSeg = ref<{ label: string; color: string; range: string; duration: string; pct: string; left: number } | null>(null)
+const clipPrefix = useId()
+type State = typeof states[number]
+type Interval = { device: string; start: number; end: number; state: State }
+const hovered = shallowRef<Interval | null>(null)
 
 const states = [
   { code: 1, key: 'running', label: '自动运行', dot: 'var(--tl-teal)', fill: 'linear-gradient(180deg, var(--tl-teal), var(--tl-teal-bot))', striped: false },
@@ -38,13 +41,29 @@ function elapsed(stamp: string) {
   return (Date.parse(`${stamp}+08:00`) - midnight.value) / 1000
 }
 
-const axisEnd = computed(() => {
+const statesByCode = new Map<number, State>(states.map(state => [state.code, state]))
+const timeline = computed(() => {
+  const groups = new Map<string, Interval[]>()
   const asOf = Date.parse(props.report.meta.report_data.data_as_of)
-  const elapsedSeconds = (asOf - midnight.value) / 1000
-  // 快照时间取自查询开始，源表可能在查询期间追加了有效区间。
-  const lastEnd = props.report.timeline.reduce((end, span) => Math.max(end, elapsed(span.end)), 0)
-  return Math.min(daySeconds, Math.max(elapsedSeconds, lastEnd))
+  let axis = (asOf - midnight.value) / 1000
+  if (isSingleDay.value) {
+    // The source orders non-overlapping spans by device and start time.
+    for (const span of props.report.timeline) {
+      const state = statesByCode.get(span.state)
+      if (!state) continue
+      const start = Math.max(0, elapsed(span.start))
+      const end = Math.min(daySeconds, elapsed(span.end))
+      if (end <= start) continue
+      // The source may have advanced since the snapshot query began.
+      axis = Math.max(axis, end)
+      const intervals = groups.get(span.device) ?? []
+      intervals.push({ device: span.device, start, end, state })
+      groups.set(span.device, intervals)
+    }
+  }
+  return { groups, end: Math.min(daySeconds, axis) }
 })
+const axisEnd = computed(() => timeline.value.end)
 
 function position(seconds: number) {
   return seconds / axisEnd.value * 100
@@ -64,37 +83,21 @@ const ticks = computed(() => {
 })
 const guides = computed(() => ticks.value.slice(1, -1).filter(tick => tick.major))
 
-const tracks = computed(() => {
-  const groups = new Map<string, { id: string; code: number; left: number; width: number; color: string; fill: string; label: string; range: string; duration: string; pct: string }[]>()
-  if (!isSingleDay.value || !(axisEnd.value > 0)) return groups
-  for (const span of props.report.timeline) {
-    const state = states.find(item => item.code === span.state)
-    if (!state) continue
-    const segments = groups.get(span.device) ?? []
-    const start = Math.max(0, elapsed(span.start))
-    const end = Math.min(axisEnd.value, elapsed(span.end))
-    if (end <= start) continue
-    const left = position(start)
-    const width = position(end - start)
-    const secs = Math.round(end - start)
-    const range = `${machineTime(Math.floor(start))} – ${machineTime(Math.floor(end))}`
-    const pct = totals.value.observed_seconds > 0 ? `${((secs / totals.value.observed_seconds) * 100).toFixed(1)}%` : ''
-    segments.push({
-      id: `${span.device}-${start}-${span.state}`,
-      code: span.state,
-      left,
-      width,
-      color: state.dot,
-      fill: state.fill,
-      label: state.label,
-      range,
-      duration: `${Math.max(1, Math.round(secs / 60))} 分`,
-      pct,
-    })
-    groups.set(span.device, segments)
+// One clip per state keeps the DOM small. Separate subpaths preserve gaps.
+const tracks = computed(() => Array.from(timeline.value.groups, ([device, intervals], index) => {
+  const paths = new Map<State, string[]>()
+  for (const { start, end, state } of intervals) {
+    const left = start / axisEnd.value
+    const right = end / axisEnd.value
+    const path = paths.get(state) ?? []
+    path.push(`M${left} 0H${right}V1H${left}Z`)
+    paths.set(state, path)
   }
-  return groups
-})
+  const layers = Array.from(paths, ([state, path]) => ({
+    id: `${clipPrefix}-${index}-${state.code}`, state, path: path.join(''),
+  }))
+  return { device, intervals, layers }
+}))
 
 const needle = computed(() => {
   const raw = props.report.last_sample
@@ -104,22 +107,42 @@ const needle = computed(() => {
   return { left: Math.min(100, position(time)), label: raw.slice(11, 16) }
 })
 
-function enterSegment(seg: { label: string; color: string; range: string; duration: string; pct: string; left: number; width: number; code: number }) {
-  activeState.value = seg.code
-  hoveredSeg.value = {
-    label: seg.label,
-    color: seg.color,
-    range: seg.range,
-    duration: seg.duration,
-    pct: seg.pct,
-    left: Math.min(84, Math.max(16, seg.left + seg.width / 2)),
+function inspect(event: MouseEvent, intervals: Interval[]) {
+  const box = (event.currentTarget as HTMLElement).getBoundingClientRect()
+  const time = (event.clientX - box.left) / box.width * axisEnd.value
+  let low = 0
+  let high = intervals.length
+  while (low < high) {
+    const mid = (low + high) >>> 1
+    if (intervals[mid].end <= time) low = mid + 1
+    else high = mid
   }
+  const match = intervals.at(low)
+  if (!match || time < match.start) return clearHover()
+  activeState.value = match.state.code
+  hovered.value = match
 }
+
+const tip = computed(() => {
+  const span = hovered.value
+  if (!span) return null
+  const { start, end, state } = span
+  const seconds = end - start
+  const observed = totals.value.observed_seconds
+  return {
+    state, span,
+    range: `${machineTime(Math.floor(start))} – ${machineTime(Math.floor(end))}`,
+    duration: seconds < 1 ? '<1 秒' : machineTime(seconds),
+    pct: observed > 0 ? `${(100 * seconds / observed).toFixed(1)}%` : '',
+    left: Math.min(84, Math.max(16, position((start + end) / 2))),
+  }
+})
 
 function clearHover() {
   activeState.value = null
-  hoveredSeg.value = null
+  hovered.value = null
 }
+watch(timeline, clearHover)
 </script>
 
 <template>
@@ -151,30 +174,36 @@ function clearHover() {
         </span>
       </div>
 
-      <template v-if="tracks.size">
-        <div v-for="[device, spans] in tracks" :key="device" class="pc-tl-stage">
-          <span v-if="tracks.size > 1" class="pc-tl-device">设备 {{ device }}</span>
+      <template v-if="tracks.length">
+        <div v-for="{ device, intervals, layers } in tracks" :key="device" class="pc-tl-stage">
+          <span v-if="tracks.length > 1" class="pc-tl-device">设备 {{ device }}</span>
           <template v-if="needle">
             <span class="pc-tl-needle-pill" :style="{ left: `clamp(30px, ${needle.left}%, 100% - 30px)` }">{{ needle.label }}</span>
             <div class="pc-tl-needle" :style="{ left: `clamp(5px, ${needle.left}%, 100% - 5px)` }" :title="`最后采集 ${needle.label}`" />
           </template>
-          <div v-if="hoveredSeg" class="pc-tl-tip" :style="{ left: `${hoveredSeg.left}%` }">
-            <i :style="{ background: hoveredSeg.color }" aria-hidden="true" />
-            <b>{{ hoveredSeg.label }}</b>
-            <span class="m">{{ hoveredSeg.range }}</span>
-            <span>{{ hoveredSeg.duration }}<template v-if="hoveredSeg.pct"> · {{ hoveredSeg.pct }}</template></span>
+          <div v-if="tip && tip.span.device === device" class="pc-tl-tip" :style="{ left: `${tip.left}%` }">
+            <i :style="{ background: tip.state.dot }" aria-hidden="true" />
+            <b>{{ tip.state.label }}</b>
+            <span class="m">{{ tip.range }}</span>
+            <span>{{ tip.duration }}<template v-if="tip.pct"> · {{ tip.pct }}</template></span>
           </div>
           <div class="pc-tl-shell">
-            <div class="pc-tl-track" role="img" :aria-label="`设备 ${device} 00:00 至 ${ticks[ticks.length - 1].label} 状态，斜纹为无有效采集区间`">
+            <div class="pc-tl-track" role="img" @mousemove="inspect($event, intervals)" @mouseleave="clearHover"
+               :aria-label="`设备 ${device} 00:00 至 ${ticks[ticks.length - 1].label} 状态，斜纹为无有效采集区间`">
               <span v-for="g in guides" :key="g.left" class="pc-tl-guide" :style="{ left: `${g.left}%` }" aria-hidden="true" />
+              <svg width="0" height="0" aria-hidden="true">
+                <defs>
+                  <clipPath v-for="layer in layers" :id="layer.id" :key="layer.id" clipPathUnits="objectBoundingBox">
+                    <path :d="layer.path" />
+                  </clipPath>
+                </defs>
+              </svg>
               <div
-                v-for="seg in spans"
-                :key="seg.id"
+                v-for="{ id, state } in layers"
+                :key="id"
                 class="pc-tl-seg"
-                :class="{ 'is-dim': activeState !== null && activeState !== seg.code, 'is-hot': activeState === seg.code }"
-                :style="{ left: `${seg.left}%`, width: `${seg.width}%`, background: seg.fill }"
-                @mouseenter="enterSegment(seg)"
-                @mouseleave="clearHover"
+                :class="{ 'is-dim': activeState !== null && activeState !== state.code, 'is-hot': activeState === state.code }"
+                :style="{ clipPath: `url(#${id})`, background: state.fill }"
               />
             </div>
           </div>
@@ -288,23 +317,13 @@ function clearHover() {
 }
 .pc-tl-guide { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--tl-border); pointer-events: none; z-index: 1; }
 .pc-tl-seg {
-  min-width: 1px;
   position: absolute;
-  top: 1px;
-  bottom: 1px;
-  border-radius: 3.5px;
-  cursor: pointer;
+  inset: 1px 0;
+  pointer-events: none;
   z-index: 2;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / .28), 0 0 0 1px var(--tl-card);
-  transition: opacity .14s ease, filter .14s ease, transform .14s ease;
 }
 .pc-tl-seg.is-dim { opacity: 0.18; }
-.pc-tl-seg.is-hot, .pc-tl-seg:hover {
-  filter: brightness(1.07);
-  z-index: 3;
-  transform: scaleY(1.08);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / .45), 0 2px 6px rgb(15 23 42 / .18);
-}
+.pc-tl-seg.is-hot { filter: brightness(1.07); }
 .pc-tl-needle { position: absolute; top: 18px; height: calc(var(--tl-shell-h) + 8px); width: 1.5px; background: var(--tl-fg); z-index: 5; pointer-events: none; }
 .pc-tl-needle-pill {
   position: absolute;

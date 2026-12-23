@@ -36,7 +36,7 @@ function chart(title: string, period: string, ticks: string[], lines: Series[]) 
     xAxis: { type: 'category', data: ticks, axisLabel: { color: axisColor, fontSize: 12, hideOverlap: true },
       axisTick: { show: false }, axisLine: { lineStyle: { color: gridColor } } },
     yAxis: (props.monthly ? lines : lines.slice(0, 1)).map(({ tone }, i) => ({
-      type: 'value', splitNumber: 4, min: 0, max: tone === 'amber' ? 100 : lines.length === 1 && tone === 'sky' ? 60 : undefined,
+      type: 'value', splitNumber: 4, min: 0, max: tone === 'amber' ? 100 : undefined,
       axisLabel: { color: axisColor, fontSize: 12, formatter: tone === 'amber' ? '{value}%' : '{value}' },
       splitLine: { show: !i, lineStyle: { color: gridColor } },
     })),
@@ -46,23 +46,23 @@ function chart(title: string, period: string, ticks: string[], lines: Series[]) 
 }
 
 const charts = computed(() => {
-  const { months, days, hours, fullDetail } = props.report
+  const { periods, hours, hourly } = props.report
   if (props.monthly) return [
-    chart('近 12 个月生产统计', months[0].month + ' 至 ' + months[11].month, months.map(m => m.month.slice(5) + '月'), [
-      { label: '划线长度（m）', values: months.map(m => m.reading?.length ?? null), tone: 'teal' },
-      { label: '厂家稼动率（%）', values: months.map(m => m.reading?.utilization ?? null), tone: 'amber' },
+    chart('近 12 个月生产统计', periods[0].period + ' 至 ' + periods.at(-1)?.period, periods.map(m => m.period.slice(5) + '月'), [
+      { label: '划线长度（m）', values: periods.map(m => m.length ?? null), tone: 'teal' },
+      { label: '设备稼动率（%）', values: periods.map(m => m.utilization ?? null), tone: 'amber' },
     ]),
   ]
-  const ticks = fullDetail ? hours.map(h => h.tick) : days.map(d => d.date.slice(5))
-  return fullDetail ? [
+  const ticks = hourly ? hours.map(h => h.tick) : periods.map(d => d.period.slice(5))
+  return hourly ? [
     chart('生产趋势', '按完工小时', ticks, [
       { label: '划线长度（m）', values: hours.map(h => h.length), tone: 'teal' },
       { label: '空走长度（m）', values: hours.map(h => h.travel), tone: 'sky' },
     ]),
     chart('加工时间趋势', '按小时', ticks, [{ label: '加工时间（分）', values: hours.map(h => h.minutes), tone: 'sky' }]),
   ] : [
-    chart('生产趋势', '按天', ticks, [{ label: '划线长度（m）', values: days.map(d => d.reading?.length ?? null), tone: 'teal' }]),
-    chart('设备稼动率趋势', '按天', ticks, [{ label: '厂家稼动率（%）', values: days.map(d => d.reading?.utilization ?? null), tone: 'amber' }]),
+    chart('生产趋势', '按天', ticks, [{ label: '划线长度（m）', values: periods.map(d => d.length ?? null), tone: 'teal' }]),
+    chart('设备稼动率趋势', '按天', ticks, [{ label: '设备稼动率（%）', values: periods.map(d => d.utilization ?? null), tone: 'amber' }]),
   ]
 })
 </script>
@@ -80,7 +80,7 @@ const charts = computed(() => {
     </header>
     <div class="plot">
       <ReportChart v-if="item.populated" :option="item.option" :label="item.title" />
-      <span v-else>所选区间暂无样本</span>
+      <span v-else>所选区间暂无数据</span>
     </div>
   </article>
 </template>

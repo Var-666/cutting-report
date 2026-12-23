@@ -6,13 +6,13 @@ import { createPdmFilters, pdmDocumentKinds, pdmTypeOptions, type PdmDocumentKin
 
 export type PdmDirectory = Record<PdmDocumentKind, PdmBranchOptions | undefined>
 
+const reportProfessions: readonly string[] = ['总体', '外舾', '内装', '船体', '轮机', '电气', '船管', '工法']
+
 export function pdmNavigationItems(directory: PdmDirectory) {
-  const sources = Object.values(directory)
-  const projects = sources.flatMap(source => source?.projects ?? [])
-  const professions = sources.flatMap(source => source?.professions ?? []).filter(item => item.value && item.label !== '未填写')
+  const projects = Object.values(directory).flatMap(source => source?.projects ?? [])
   return {
     projects: [...new Map(projects.map(item => [item.value, item])).values()],
-    professions: [...new Set(professions.map(item => item.label))],
+    professions: reportProfessions,
   }
 }
 
@@ -35,7 +35,7 @@ export function pdmSelection(query: LocationQuery, directory: PdmDirectory) {
     return { label: '项目统计', section: '', filters }
   }
   const kind = pdmNavigationKind(query.type)
-  if (!kind || typeof query.profession !== 'string') return
+  if (!kind || typeof query.profession !== 'string' || !reportProfessions.includes(query.profession)) return
   const ids = directory[kind.value]?.professions?.filter(item => item.value && item.label === query.profession).map(item => item.value)
   // Empty filters mean all professions on the API. Never broaden a missing selection.
   if (!ids?.length) return

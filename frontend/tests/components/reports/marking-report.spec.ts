@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
-import { enableAutoUnmount, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
-import { afterEach, expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import { example, markingReport } from '@/components/marking/report'
-import { analyzeSample } from '@/components/marking/analysis'
+import { reportToday } from '@/api/reportDates'
+import type { MarkingReport, MarkingTask } from '@/api/generated/types.gen'
+import { queryClient } from '@/api/queryClient'
+import { markingReport } from '@/components/marking/report'
+import { analyzeMarking } from '@/components/marking/analysis'
 import MarkingReportView from '@/views/MarkingReportView.vue'
 import { setDeviceCatalog, deviceSelection } from '@/state/deviceContext'
 import { useRouteStore } from '@/store/modules/route'
@@ -14,7 +17,11 @@ import { SidebarProvider } from '@/components/ui/sidebar'
 import { h } from 'vue'
 
 enableAutoUnmount(afterEach)
-afterEach(resetAppState)
+afterEach(() => {
+  vi.restoreAllMocks()
+  resetAppState()
+  queryClient.clear()
+})
 
 test('管理员无需设备目录配置即可找到拼板流水线，受限成员不能看到该入口', async () => {
   setAdminSession()
@@ -39,44 +46,57 @@ test('管理员无需设备目录配置即可找到拼板流水线，受限成�
   expect(nav.searchMenus.some(m => m.routePath === '/admin/marking/reports')).toBe(false)
 })
 
-test('划线长度按完工小时计，跨小时加工时间按实际区间切分，同名程序分别计数', () => {
-  const task = { ...example.tasks[0], start: 30600, end: 32400, length: 10 }
-  const source = { ...example, tasks: [task, { ...task, start: 33000, end: 34800 }] }
-  const report = markingReport(source, source.date, source.date)
+const today = reportToday()
+const detailUrl = '/api/v1/marking/report?start=' + today + '&end=' + today
+const task: MarkingTask = {
+  ship: 'S01', section: 'A02', program: 'A02-ZP01', length: 10, travel: 1, seconds: 1800,
+  started_at: today + 'T08:30:00', finished_at: today + 'T09:00:00',
+}
+const totals = {
+  sheets: 2, length: 20, travel: 2, seconds: 3600, utilization: 112000 / 1610,
+  equipment: { powered: 1610, running: 1120, idle: 120, error: 370, marking: 540 },
+}
+const empty = { sheets: null, length: null, travel: null, seconds: null, utilization: null, equipment: null }
+const now = new Date().toISOString()
+const source: MarkingReport = {
+  ...totals, start: today, end: today, periods: [{ ...totals, period: today }],
+  tasks: [task, { ...task, started_at: today + 'T09:10:00', finished_at: today + 'T09:40:00' }],
+  meta: { report_data: {
+    line_id: '@marking', report_type: 'marking:month', data_version: 'a', source: 'snapshot',
+    data_as_of: now, refreshed_at: now, expires_at: new Date(Date.now() + 60000).toISOString(),
+    stale: false, refreshing: false, refresh_failed: false,
+  } },
+}
+const ok = (data: MarkingReport | null) => Response.json({ success: true, data })
+
+test('同名程序分别计数，划线长度按完工小时计，跨小时加工时间按实际区间切分', () => {
+  const report = markingReport(source)
   expect(report.hours.map(h => [h.tick, h.length, h.minutes])).toEqual([['08:00', 0, 30], ['09:00', 20, 30]])
-  expect(report.seconds).toBe(3600)
-  expect(analyzeSample(report)?.trace).toMatchObject({ average: 20, perSheet: 10 })
+  expect(analyzeMarking(report)?.trace).toMatchObject({ average: 20, perSheet: 10 })
+  expect(analyzeMarking(markingReport({ ...source, ...empty, tasks: [] }))).toBeNull()
 })
 
-test('无数据区间不套用样本日或厂家稼动率，月度数据与筛选独立', () => {
-  const empty = markingReport(example, '2026-11-01', '2026-11-30')
-  expect(empty).toMatchObject({ length: null, seconds: null, utilization: null, timeSample: null, tasks: [] })
-  expect(analyzeSample(empty)).toBeNull()
-  expect(empty.months).toHaveLength(12)
-  expect(empty.months[10].reading).toBeNull()
-  expect(empty.months[11].reading).toEqual(example.month)
-  const month = markingReport(example, '2026-12-01', example.date)
-  expect(month).toMatchObject({ length: 13683.9, utilization: 31.47, seconds: null })
-  expect(analyzeSample(month)?.trace).toBeUndefined()
-})
-
-test('时段稼动率按运行、空闲和故障之和计算，划线不重复计时，零开机时间不计算比率', () => {
-  const sample = markingReport(example, example.date, example.date)
-  expect(sample.timeSample?.powered).toBe(1610)
-  expect(sample.timeSample?.utilization).toBeCloseTo(69.57)
-  expect(sample.utilization).toBe(37.23)
-  const stopped = { ...example, timeSample: { time: '12:00:00', running: 0, idle: 0, error: 0, marking: 0 } }
-  expect(markingReport(stopped, example.date, example.date).timeSample).toMatchObject({ powered: 0, utilization: null })
-})
-
-test('网页直接展示四条任务和分析，选择任务时联动时间轴，月份缺值不显示为零', async () => {
+test('接口数据联动指标、设备工时、明细、分析和时间轴，独立读取近十二个月并保留缺值', async () => {
+  setAdminSession()
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async url => {
+    if (url === detailUrl) return ok(source)
+    if (url === '/api/v1/marking/report?view=monthly') {
+      const periods = Array.from({ length: 12 }, (_, i) => ({
+        ...(i === 11 ? totals : empty), period: '2025-' + String(i + 1).padStart(2, '0'),
+      }))
+      return ok({ ...source, start: '2025-01-01', end: '2025-12-31', tasks: [], periods })
+    }
+    throw new Error(String(url))
+  })
   const view = mount(MarkingReportView, { global: { plugins: [createPinia()] } })
+  await flushPromises()
+  expect(fetch).toHaveBeenCalledTimes(1)
   expect(view.findAll('th')).toHaveLength(7)
-  expect(view.get('.rs-tab-bar').text()).not.toContain('北京时间')
-  expect(view.findAll('tbody tr')[0].findAll('td')[3].text()).toBe('235.78')
-  expect(view.findAll('tbody tr')).toHaveLength(4)
-  expect(view.findAll('.pc-kpi-val strong').map(el => el.text())).toEqual(['543.79', '4', '03:17:44', '37.23'])
-  expect(view.get('.equipment time').text()).toBe('12-17 13:31:02')
+  expect(view.findAll('tbody tr')).toHaveLength(2)
+  expect(view.findAll('tbody tr')[0].findAll('td').map(cell => cell.text())).toEqual([
+    'S01', 'A02', 'A02-ZP01', '10.00', today.slice(5) + ' 08:30:00', today.slice(5) + ' 09:00:00', '00:30:00',
+  ])
+  expect(view.findAll('.pc-kpi-val strong').map(el => el.text())).toEqual(['20.00', '2', '01:00:00', '69.57'])
   const equipment = view.get('.equipment')
   expect(equipment.get('strong').text()).toBe('00:26:50')
   expect(equipment.get('.running dd').text()).toContain('00:18:40')
@@ -85,10 +105,32 @@ test('网页直接展示四条任务和分析，选择任务时联动时间轴�
   expect(equipment.get('.error dd').text()).toBe('00:06:10')
   expect(equipment.findAll('.time-bar i').map(el => (el.element as HTMLElement).style.flexGrow)).toEqual(['1120', '120', '370'])
   expect(equipment.text()).not.toContain('%')
-  expect(view.get('.cb-lead').text()).toContain('B02-ZPW2A')
+  expect(view.get('.cb-lead').text()).toContain('A02-ZP01')
   await view.findAll('tbody tr')[1].trigger('click')
-  expect(view.get('.track.selected').text()).toContain('B02-ZPW2A')
+  expect(view.get('.track.selected').text()).toContain('09:10')
   await view.findAll('[role="tab"]')[1].trigger('click')
+  await flushPromises()
   expect(view.findAll('tbody tr')).toHaveLength(12)
+  expect(view.findAll('tbody tr')[0].findAll('td')[1].text()).toBe('20.00')
   expect(view.findAll('tbody tr')[1].findAll('td')[1].text()).toBe('—')
+})
+
+test('未配置与采集失败均不展示演示数值，重试从接口恢复', async () => {
+  setAdminSession()
+  const fetch = vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(ok(null))
+    .mockResolvedValueOnce(Response.json({ detail: '划线机采集失败' }, { status: 503 }))
+    .mockResolvedValueOnce(ok(source))
+  const view = mount(MarkingReportView, { global: { plugins: [createPinia()] } })
+  await flushPromises()
+  expect(view.text()).toContain('划线机接口未配置')
+  expect(view.find('.pc-kpi-strip').exists()).toBe(false)
+  await view.get('[data-slot="pc-submit"]').trigger('click')
+  await flushPromises()
+  expect(view.text()).toContain('划线机采集失败')
+  expect(view.find('table').exists()).toBe(false)
+  await view.get('[data-slot="pc-submit"]').trigger('click')
+  await flushPromises()
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual([detailUrl, detailUrl + '&refresh=true', detailUrl + '&refresh=true'])
+  expect(view.get('.pc-kpi-val strong').text()).toBe('20.00')
 })

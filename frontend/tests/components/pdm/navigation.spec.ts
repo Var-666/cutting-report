@@ -10,12 +10,17 @@ const directory = {
   },
   drawing: {
     projects: [{ value: 'p1', label: '海岳' }, { value: 'p2', label: '海星' }],
-    professions: [{ value: 'f3', label: '船体' }, { value: 'f4', label: '电气' }],
+    professions: [{ value: 'f3', label: '船体' }, { value: 'f4', label: '电气' }, { value: 'f5', label: '工法涂装' }],
   },
 }
 
+test('专业入口固定为模板八项，模板外旧链接和无匹配编号的专业不发起全量查询', () => {
+  expect(pdmNavigationItems(directory).professions).toEqual(['总体', '外舾', '内装', '船体', '轮机', '电气', '船管', '工法'])
+  expect(pdmSelection({ profession: '工法涂装', type: '详设图纸' }, directory)).toBeUndefined()
+  expect(pdmSelection({ profession: '工法', type: '详设图纸' }, directory)).toBeUndefined()
+})
+
 test('同名专业合并为一个入口，按所选资料类型提交对应分支的全部专业编号', () => {
-  expect(pdmNavigationItems(directory).professions).toEqual(['船体', '电气'])
   const choice = pdmSelection({ profession: '船体', type: '设备资料' }, directory)
   expect(pdmQuery(choice!.filters)).toMatchObject({
     group_by: 'profession', document_kinds: ['equipment'],

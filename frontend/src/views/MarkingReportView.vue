@@ -1,56 +1,64 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
-import { Clock3 } from '@lucide/vue'
-import { toast } from 'vue-sonner'
+import { reportToday } from '@/api/reportDates'
+import { markingSource } from '@/api/marking'
+import { useReportSeries } from '@/composables/useReportSeries'
+import ReportDataStatus from '@/components/reports/ReportDataStatus.vue'
+import ReportPanelState from '@/components/reports/ReportPanelState.vue'
 import DualDateRangePicker from '@/components/reports/DualDateRangePicker.vue'
 import ReportAnalysis from '@/components/reports/ReportAnalysis.vue'
 import MarkingTimeline from '@/components/marking/MarkingTimeline.vue'
 import MarkingTrends from '@/components/marking/MarkingTrends.vue'
-import { analyzeSample } from '@/components/marking/analysis'
-import { elapsed, example, markingReport, numberText } from '@/components/marking/report'
+import { analyzeMarking } from '@/components/marking/analysis'
+import { markingReport, numberText, stamp } from '@/components/marking/report'
 import { formatChineseMonth, formatSeconds } from '@/utils/dateDisplay'
 
 const monthly = ref(false)
 const hover = ref(-1)
 const held = ref(-1)
 const selected = computed(() => hover.value < 0 ? held.value : hover.value)
-const report = shallowRef(markingReport(example, example.date, example.date))
-const analysis = shallowRef(analyzeSample(report.value))
-const stamp = example.date.slice(5)
+const today = reportToday()
+const period = shallowRef({ start: today, end: today })
+const { data, loading, error, retry } = useReportSeries(() => markingSource(period.value), () => 0, () => true)
+const history = useReportSeries(() => markingSource('monthly'), () => 0, () => monthly.value)
+const report = computed(() => data.value ? markingReport(data.value) : null)
+const months = computed(() => history.data.value ? markingReport(history.data.value) : null)
+const analysis = computed(() => report.value && analyzeMarking(report.value))
+const page = ref(1)
+const pageSize = 20
+const pageTasks = computed(() => report.value?.tasks.slice((page.value - 1) * pageSize, page.value * pageSize) ?? [])
 const kpis = computed(() => {
-  const { tasks, length, fullDetail, seconds, utilization } = report.value
+  if (!report.value) return []
+  const { sheets, length, seconds, utilization } = report.value
   return [
     ['划线长度', numberText(length), 'm'],
-    ['拼板张数', fullDetail ? String(tasks.length) : '—', '张'],
+    ['拼板张数', sheets === null ? '—' : String(sheets), '张'],
     ['加工时间', seconds === null ? '—' : formatSeconds(seconds), ''],
-    ['厂家稼动率', numberText(utilization), '%'],
+    ['设备稼动率', numberText(utilization), '%'],
   ]
 })
 
 const timeSegments = computed(() => {
-  const sample = report.value.timeSample
-  if (!sample) return []
+  const equipment = report.value?.equipment
+  if (!equipment) return []
   return [
-    { key: 'running', label: '运行', seconds: sample.running },
-    { key: 'idle', label: '空闲', seconds: sample.idle },
-    { key: 'error', label: '故障', seconds: sample.error },
+    { key: 'running', label: '运行', seconds: equipment.running },
+    { key: 'idle', label: '空闲', seconds: equipment.idle },
+    { key: 'error', label: '故障', seconds: equipment.error },
   ]
 })
 
 function apply({ startDate, endDate }: { startDate: string; endDate: string }) {
-  report.value = markingReport(example, startDate, endDate)
+  if (period.value.start === startDate && period.value.end === endDate) return refresh()
+  period.value = { start: startDate, end: endDate }
 }
+watch([page, report], () => { held.value = hover.value = -1 })
+watch(period, () => { page.value = 1 })
 watch(report, value => {
-  held.value = hover.value = -1
-  analysis.value = analyzeSample(value)
+  if (value) page.value = Math.max(1, Math.min(page.value, Math.ceil(value.tasks.length / pageSize)))
 })
-function refresh() {
-  apply({ startDate: report.value.start, endDate: report.value.end })
-  toast.success('已重新读取本地示例')
-}
-function reanalyze() {
-  analysis.value = analyzeSample(report.value)
-  toast.success('已按当前区间重新计算示例分析')
+async function refresh() {
+  await Promise.all([retry(), monthly.value && history.retry()])
 }
 function select(i: number) {
   held.value = held.value === i ? -1 : i
@@ -65,107 +73,120 @@ function select(i: number) {
         <span class="pc-line-chip"><i />华联划线机</span>
       </div>
       <div class="pc-query-bar" role="search" aria-label="划线机查询条件">
-        <DualDateRangePicker :start-date="report.start" :end-date="report.end" :anchor-date="example.date" @apply="apply" />
-        <button data-slot="pc-submit" class="pc-btn-primary" @click="refresh">更新报表</button>
+        <DualDateRangePicker :start-date="period.start" :end-date="period.end" @apply="apply" />
+        <button data-slot="pc-submit" class="pc-btn-primary" :disabled="loading" @click="refresh">{{ loading ? '读取中…' : '更新报表' }}</button>
       </div>
     </header>
-    <section class="pc-card">
-      <header class="pc-card-hd">
-        <h2>{{ report.start === report.end ? '当日' : '区间' }}生产概况</h2>
-        <span class="pc-hd-meta stamp"><Clock3 :size="13" />示例数据 · 截至 {{ example.date }} {{ example.asOf }}</span>
-      </header>
-      <div class="pc-kpi-strip">
-        <div v-for="([title, value, unit], i) in kpis" :key="title" class="pc-kpi-cell" :class="{ 'is-primary': i === 0, 'is-teal': i === 3 }">
-          <div class="pc-kpi-top">{{ title }}</div>
-          <div class="pc-kpi-val"><strong>{{ value }}</strong><small v-if="unit && value !== '—'">{{ unit }}</small></div>
-        </div>
-      </div>
-      <section v-if="report.timeSample" class="equipment" aria-label="设备工时">
-        <header>
-          <h2>开机时间 <strong>{{ formatSeconds(report.timeSample.powered) }}</strong></h2>
-          <span>单时段 · <time :datetime="example.date + 'T' + report.timeSample.time">{{ stamp }} {{ report.timeSample.time }}</time></span>
+    <ReportPanelState v-if="error" type="error" :title="error" action-label="重试" @action="refresh" />
+    <ReportPanelState v-else-if="!report" :type="loading ? 'loading' : 'empty'" :title="loading ? '划线机数据准备中…' : '划线机接口未配置'" />
+    <template v-if="report">
+      <section class="pc-card">
+        <header class="pc-card-hd">
+          <h2>{{ report.start === report.end ? '当日' : '区间' }}生产概况</h2>
+          <ReportDataStatus :meta="report.meta" status-only show-data-time />
         </header>
-        <div class="distribution">
-          <div class="time-bar" aria-hidden="true">
-            <i v-for="part in timeSegments" :key="part.key" :class="part.key" :style="{ flexGrow: part.seconds }" />
+        <div class="pc-kpi-strip">
+          <div v-for="([title, value, unit], i) in kpis" :key="title" class="pc-kpi-cell" :class="{ 'is-primary': i === 0, 'is-teal': i === 3 }">
+            <div class="pc-kpi-top">{{ title }}</div>
+            <div class="pc-kpi-val"><strong>{{ value }}</strong><small v-if="unit && value !== '—'">{{ unit }}</small></div>
           </div>
-          <dl>
-            <div v-for="part in timeSegments" :key="part.key" :class="part.key">
-              <dt>{{ part.label }}</dt>
-              <dd>
-                {{ formatSeconds(part.seconds) }}
-                <span v-if="part.key === 'running'">（含划线 {{ formatSeconds(report.timeSample.marking) }}）</span>
-              </dd>
+        </div>
+        <section v-if="report.equipment" class="equipment" aria-label="设备工时">
+          <header>
+            <h2>开机时间 <strong>{{ formatSeconds(report.equipment.powered) }}</strong></h2>
+          </header>
+          <div class="distribution">
+            <div class="time-bar" aria-hidden="true">
+              <i v-for="part in timeSegments" :key="part.key" :class="part.key" :style="{ flexGrow: part.seconds }" />
             </div>
-          </dl>
-        </div>
+            <dl>
+              <div v-for="part in timeSegments" :key="part.key" :class="part.key">
+                <dt>{{ part.label }}</dt>
+                <dd>
+                  {{ formatSeconds(part.seconds) }}
+                  <span v-if="part.key === 'running'">（含划线 {{ formatSeconds(report.equipment.marking) }}）</span>
+                </dd>
+              </div>
+            </dl>
+          </div>
+        </section>
+        <MarkingTimeline
+          v-if="pageTasks.length" :tasks="pageTasks" :selected="selected"
+          :label="report.hourly ? '' : period.start + ' 至 ' + period.end" @select="select" @hover="hover = $event"
+        />
       </section>
-      <MarkingTimeline
-        v-if="report.tasks.length" :tasks="report.tasks" :selected="selected"
-        :label="report.fullDetail ? '' : stamp + ' 样本'" @select="select" @hover="hover = $event"
-      />
-    </section>
 
-    <section class="pc-charts-grid"><MarkingTrends :report="report" /></section>
+      <section class="pc-charts-grid"><MarkingTrends :report="report" /></section>
 
-    <section class="pc-card">
-      <div class="rs-tab-bar">
-        <div class="rs-tabs" role="tablist" aria-label="报表明细与月度统计">
-          <button role="tab" data-slot="pc-tab" :aria-selected="!monthly" @click="monthly = false">
-            划线生产明细 <span v-if="report.tasks.length" class="rs-tab-count">{{ report.tasks.length }}</span>
-          </button>
-          <button role="tab" data-slot="pc-tab" :aria-selected="monthly" @click="monthly = true">近 12 个月生产统计</button>
+      <section class="pc-card">
+        <div class="rs-tab-bar">
+          <div class="rs-tabs" role="tablist" aria-label="报表明细与月度统计">
+            <button role="tab" data-slot="pc-tab" :aria-selected="!monthly" @click="monthly = false">
+              划线生产明细 <span v-if="report.tasks.length" class="rs-tab-count">{{ report.tasks.length }}</span>
+            </button>
+            <button role="tab" data-slot="pc-tab" :aria-selected="monthly" @click="monthly = true">近 12 个月生产统计</button>
+          </div>
         </div>
-        <span v-if="monthly" class="pc-hd-meta">厂家月报示例</span>
-        <span v-else-if="report.tasks.length && !report.fullDetail" class="pc-hd-meta">仅 {{ stamp }} 有任务明细</span>
-      </div>
-      <template v-if="monthly">
-        <MarkingTrends :report="report" monthly />
-        <div class="rs-tbl-scroll">
-          <table class="lr-dt" aria-label="近12个月生产统计">
+        <template v-if="monthly">
+          <ReportPanelState v-if="history.error.value" type="error" :title="history.error.value" action-label="重试" @action="history.retry()" />
+          <ReportPanelState v-else-if="!months" :type="history.loading.value ? 'loading' : 'empty'" :title="history.loading.value ? '月度数据准备中…' : '划线机接口未配置'" />
+          <template v-if="months">
+            <ReportDataStatus :meta="months.meta" status-only />
+            <MarkingTrends :report="months" monthly />
+            <div class="rs-tbl-scroll">
+              <table class="lr-dt" aria-label="近12个月生产统计">
+                <thead><tr>
+                  <th>生产月份</th><th class="num"><i class="lr-th-dot teal" />划线长度（m）</th>
+                  <th class="num">拼板张数（张）</th><th class="num">加工时间</th><th class="num">设备稼动率</th><th class="num">数据状态</th>
+                </tr></thead>
+                <tbody>
+                  <tr v-for="row in [...months.periods].reverse()" :key="row.period">
+                    <td class="primary">{{ formatChineseMonth(row.period) }}</td>
+                    <td class="num">{{ numberText(row.length) }}</td>
+                    <td class="num">{{ row.sheets ?? '—' }}</td><td class="num">{{ row.seconds === null ? '—' : formatSeconds(row.seconds) }}</td>
+                    <td class="num">{{ row.utilization !== null ? numberText(row.utilization) + '%' : '—' }}</td>
+                    <td class="num">{{ row.sheets === null && !row.equipment ? '暂无记录' : row.period === months.end.slice(0, 7) ? '本月累计' : '已统计' }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </template>
+        </template>
+        <div v-else-if="!report.tasks.length" class="empty">所选区间暂无完工任务</div>
+        <div v-else class="rs-tbl-scroll">
+          <table class="lr-dt" aria-label="划线生产明细">
             <thead><tr>
-              <th>生产月份</th><th class="num"><i class="lr-th-dot teal" />划线长度（m）</th>
-              <th class="num">拼板张数（张）</th><th class="num">加工时间</th><th class="num">设备稼动率</th><th class="num">数据状态</th>
+              <th>船号</th><th>分段</th><th>程序名</th><th class="num"><i class="lr-th-dot teal" />划线长度（m）</th>
+              <th class="center">开始时间</th><th class="center">结束时间</th><th class="num">加工时间</th>
             </tr></thead>
             <tbody>
-              <tr v-for="{ month, reading } in [...report.months].reverse()" :key="month">
-                <td class="primary">{{ formatChineseMonth(month) }}</td>
-                <td class="num">{{ numberText(reading?.length ?? null) }}</td>
-                <td class="num">—</td><td class="num">—</td>
-                <td class="num">{{ reading ? numberText(reading.utilization) + '%' : '—' }}</td>
-                <td class="num">{{ reading ? '截至 ' + stamp + ' ' + example.asOf : '暂无样本' }}</td>
+              <tr
+                v-for="(task, i) in pageTasks" :key="i" class="task" tabindex="0" :class="{ selected: selected === i }"
+                @click="select(i)" @mouseenter="hover = i" @mouseleave="hover = -1" @keydown.enter="select(i)" @keydown.space.prevent="select(i)"
+              >
+                <td>{{ task.ship }}</td><td>{{ task.section }}</td><td class="primary" :title="task.program">{{ task.program }}</td>
+                <td class="num">{{ numberText(task.length) }}</td>
+                <td class="center">{{ stamp(task.started_at) }}</td>
+                <td class="center">{{ stamp(task.finished_at) }}</td>
+                <td class="num">{{ formatSeconds(task.seconds) }}</td>
               </tr>
             </tbody>
           </table>
         </div>
-      </template>
-      <div v-else-if="!report.tasks.length" class="empty">所选区间暂无任务明细样本</div>
-      <div v-else class="rs-tbl-scroll">
-        <table class="lr-dt" aria-label="划线生产明细">
-          <thead><tr>
-            <th>船号</th><th>分段</th><th>程序名</th><th class="num"><i class="lr-th-dot teal" />划线长度（m）</th>
-            <th class="center">开始时间</th><th class="center">结束时间</th><th class="num">加工时间</th>
-          </tr></thead>
-          <tbody>
-            <tr
-              v-for="(task, i) in report.tasks" :key="i" class="task" tabindex="0" :class="{ selected: selected === i }"
-              @click="select(i)" @mouseenter="hover = i" @mouseleave="hover = -1" @keydown.enter="select(i)" @keydown.space.prevent="select(i)"
-            >
-              <td>{{ task.ship }}</td><td>{{ task.section }}</td><td class="primary" :title="task.program">{{ task.program }}</td>
-              <td class="num">{{ numberText(task.length) }}</td>
-              <td class="center">{{ stamp }} {{ formatSeconds(task.start) }}</td>
-              <td class="center">{{ stamp }} {{ formatSeconds(task.end) }}</td>
-              <td class="num">{{ formatSeconds(elapsed(task)) }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
+        <div v-if="!monthly && report.tasks.length > pageSize" class="lr-pager">
+          <span>第 {{ page }} / {{ Math.ceil(report.tasks.length / pageSize) }} 页</span>
+          <div class="lr-pg-nav">
+            <button class="lr-pg-btn" aria-label="上一页" :disabled="page === 1" @click="page--">‹</button>
+            <button class="lr-pg-btn" aria-label="下一页" :disabled="page * pageSize >= report.tasks.length" @click="page++">›</button>
+          </div>
+        </div>
+      </section>
 
-    <ReportAnalysis
-      :analysis="null" :marking-sample="analysis" :loading="false" :ready="!!analysis"
-      empty-message="所选区间暂无样本可供分析。" @reload="reanalyze"
-    />
+      <ReportAnalysis
+        :analysis="null" :marking-analysis="analysis" :loading="loading" :ready="!!analysis"
+        empty-message="所选区间暂无完工任务" @reload="refresh"
+      />
+    </template>
   </div>
 </template>
 
@@ -176,7 +197,6 @@ function select(i: number) {
 .marking .pc-card-hd { padding-block: 10px; }
 .marking .pc-kpi-cell { gap: 5px; padding-block: 12px 13px; }
 .marking .pc-kpi-val strong { font-size: clamp(28px, 2.35cqi, 38px); }
-.stamp { display: inline-flex; align-items: center; gap: 6px; }
 .task { cursor: pointer; }
 .task.selected td { background: var(--tint); }
 .lr-dt { min-width: 875px; }

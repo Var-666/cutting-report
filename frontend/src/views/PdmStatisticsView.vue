@@ -34,14 +34,13 @@ const directory = computed(() => ({ equipment: equipment.data.value, drawing: dr
 const items = computed(() => pdmNavigationItems(directory.value))
 const directoryError = computed(() => equipment.error.value || drawing.error.value)
 const directoryLoading = computed(() => !equipment.data.value || !drawing.data.value)
-// Resolve bare "按专业" tab navigation to the first available profession once loaded.
 watch(
-  [() => route.query.profession, () => items.value.professions],
-  ([profession, professions]) => {
-    if (profession === '' && professions.length) {
+  () => route.query.profession,
+  profession => {
+    if (profession === '') {
       router.replace({
         name: 'pdm-statistics',
-        query: { profession: professions[0], type: route.query.type || '设备资料' },
+        query: { profession: items.value.professions[0], type: route.query.type || '设备资料' },
       }).catch(reportAsyncError)
     }
   },
@@ -109,7 +108,7 @@ function retryBoth() {
 </script>
 
 <template>
-  <PdmInlineTabs :professions="items.professions" :loading="directoryLoading" :error="directoryError" />
+  <PdmInlineTabs :professions="items.professions" :error="directoryError" />
   <section v-if="isOverview" class="pdm-page">
     <h1 class="sr-only">CSS资料总览</h1>
     <PdmCompletionCards :overview="overview ?? null" :loading="overviewLoading" :active-kind="activeKind" @select="activeKind = $event" />

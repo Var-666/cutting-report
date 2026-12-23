@@ -26,13 +26,6 @@ const tabs = computed(() => {
   walk(props.items)
   return flat
 })
-
-const dotClass = computed(() => {
-  if (props.contextType === 'cutting') return 'bg-(--home-cut)'
-  if (props.contextType === 'welding') return 'bg-(--home-weld)'
-  if (props.contextType === 'profile_cutting') return 'bg-(--home-prof)'
-  return ''
-})
 </script>
 
 <template>
@@ -59,7 +52,7 @@ const dotClass = computed(() => {
         </button>
       </div>
       <span v-if="contextLabel" class="hidden shrink-0 items-center gap-1.5 text-[11.5px] text-muted-foreground sm:inline-flex">
-        <span v-if="dotClass" class="inline-block size-[7px] rounded-full" :class="dotClass" aria-hidden="true" />
+        <span v-if="contextType" class="production-line-dot inline-block size-[7px] rounded-full" :data-line-type="contextType" aria-hidden="true" />
         <span>{{ contextLabel }}</span>
       </span>
     </div>

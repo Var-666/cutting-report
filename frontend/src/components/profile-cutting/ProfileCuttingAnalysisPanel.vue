@@ -23,7 +23,7 @@ const ready = computed(() => props.report.analysis_enabled && hasData.value && !
 const localReading = computed(() => {
   const { summary, trend, granularity } = props.report
   if (!props.report.last_sample && summary.activity.utilization === null && !summary.lot_count) {
-    return '区间内无有效采集记录，历史结转任务不代表本期生产。'
+    return '区间内无有效采集记录。'
   }
   if (!summary.lot_count) return hasData.value
     ? `本期正常完成 ${summary.activity.completed_parts} 件零件，暂无整份原料完工记录。`
