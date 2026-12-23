@@ -26,7 +26,7 @@ from app.modules.reports.snapshot_repository import fingerprint
 
 
 SCENE = 'profile_cutting'
-PROFILE_PROMPT_VERSION = f'{PROMPT_VERSION}:profile-cutting-v6'
+PROFILE_PROMPT_VERSION = f'{PROMPT_VERSION}:profile-cutting-v7'
 
 
 def analysis_context(report: ProfileCuttingReport, settings: Settings) -> dict:
@@ -51,8 +51,8 @@ def analysis_context(report: ProfileCuttingReport, settings: Settings) -> dict:
             ('F012', '采集时段稼动率', summary.activity.utilization, '%'),
             ('F013', '报警时长', summary.activity.alarm if summary.activity.alarm else None, '秒'),
             ('F014', '急停时长', summary.activity.stopped if summary.activity.stopped else None, '秒'),
-            ('F015', '期末在制的正常套料（含历史结转）', report.active_count, '份'),
-            ('F016', '异常或待核对任务', report.exception_count, '份'),
+            ('F015', '本期有记录且期末正常在制的套料', report.active_count, '份'),
+            ('F016', '本期完工套料中的异常或待核对任务', report.exception_count, '份'),
             ('F017', '缺少套料号或零件号的状态记录（不计件）', summary.activity.unidentified_samples, '条'),
             ('F018', '正常完工中曾异常的零件', summary.activity.recovered_parts, '件'),
             ('F019', '有效采集时长', round(summary.activity.observed_seconds, 2), '秒'),
@@ -110,8 +110,8 @@ def analysis_context(report: ProfileCuttingReport, settings: Settings) -> dict:
         add_insight(context, 'C_running', 'F052', '采集时段运行构成', text)
     if report.active_count or report.exception_count or activity.unfinished_parts:
         add_insight(context, 'C_unfinished', 'F053', '期末任务',
-                    f'本期记录异常未完成零件 {activity.unfinished_parts} 件。期末正常在制 {report.active_count} 份'
-                    f'（含结转），异常或待核对任务 {report.exception_count} 份。')
+                    f'本期记录异常未完成零件 {activity.unfinished_parts} 件。本期有记录的套料中，'
+                    f'期末正常在制 {report.active_count} 份，已完工且异常或待核对 {report.exception_count} 份。')
     if ranked:
         candidates.append(dict(id='C_peak', category='distribution', title='完工分布',
                                evidence_ids=['F006'], priority=1, statement='F006'))

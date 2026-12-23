@@ -42,6 +42,7 @@ class DeploymentConfiguration:
     app_env: str
     timezone: str
     app_version: str
+    marking_api_base_url: str
     cors_origins: tuple[str, ...]
     auth_cookie_secure: bool
     postgres_host: str

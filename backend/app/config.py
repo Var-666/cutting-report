@@ -53,6 +53,7 @@ class Settings:
     app_env: str = configuration_field('APP_ENV', 'development')
     timezone: str = configuration_field('APP_TIMEZONE', 'Asia/Shanghai')
     app_version: str = configuration_field('APP_VERSION', '0.1.0')
+    marking_api_base_url: str = configuration_field('MARKING_API_BASE_URL', '', parse=str.strip, hidden=True)
     data_source_mode: str = configuration_field('APP_DATA_SOURCE_MODE', '', parse=_as_lower)
     cors_origins: tuple[str, ...] = configuration_field('APP_CORS_ORIGINS', ('http://localhost:5173',), parse=_as_csv)
 
@@ -211,6 +212,8 @@ class Settings:
     sso_account_bindings_json: str = configuration_field('SSO_ACCOUNT_BINDINGS_JSON', '[]', hidden=True)
 
     def __post_init__(self) -> None:
+        if self.marking_api_base_url and not http_url(self.marking_api_base_url, issuer=True):
+            raise ValueError('MARKING_API_BASE_URL 必须是无凭据和查询参数的 HTTP(S) 地址')
         account_bindings(self.sso_account_bindings_json)
         if self.sso_enabled:
             if not http_url(self.sso_issuer, issuer=True) or not http_url(self.sso_redirect_uri):

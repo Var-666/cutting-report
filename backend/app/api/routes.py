@@ -25,12 +25,14 @@ from app.api.devices import router as devices_router
 from app.modules.welding.routes import router as welding_router
 from app.api.production_lines import router as production_lines_router
 from app.modules.profile_cutting.routes import router as profile_cutting_router
+from app.modules.marking.routes import router as marking_router
 from app.modules.project_issues.routes import router as project_issues_router
 from app.modules.pdm.routes import router as pdm_statistics_router
 
 
 def register_routes(app: FastAPI) -> None:
     for router in (
+        marking_router,
         project_issues_router,
         devices_router,
         production_lines_router,

@@ -7,7 +7,9 @@ from datetime import date, datetime
 import pytest
 
 from app.modules.profile_cutting.activity import ProductionActivity, monthly_activity
+from app.modules.profile_cutting.contracts import ProfileCuttingLot
 from app.modules.profile_cutting.repository import ProfileCuttingRepository
+from app.modules.profile_cutting.service import task_seconds
 
 
 class Source:
@@ -51,7 +53,7 @@ DAY = date(2026, 12, 1)
 def test_repaired_part_counts_once_in_completion_month_despite_repeated_samples(repository):
     production = ProductionActivity(repository, DAY, DAY, "hour", NOW)
     tasks = {row.lot_no: row for row in production.tasks(repository, DAY, DAY, [])}
-    assert tasks["A"].carried and tasks["A"].period_parts == 0
+    assert set(tasks) == {"B", "C"}
     assert tasks["B"].period_parts == tasks["B"].completed_parts == 1 and tasks["B"].status == "active"
     assert tasks["B"].remaining_parts == 1 and tasks["B"].completion_percent == 50
     assert tasks["C"].remaining_parts is tasks["C"].completion_percent is None
@@ -74,11 +76,11 @@ def test_repaired_part_counts_once_in_completion_month_despite_repeated_samples(
     assert total.unidentified_samples == 2
 
 
-def test_quiet_day_retains_prior_work_without_faking_production(repository):
+def test_quiet_day_excludes_open_lots_without_activity(repository):
     quiet = DAY.replace(day=2)
     activity = ProductionActivity(repository, quiet, quiet, "hour", NOW)
     tasks = activity.tasks(repository, quiet, quiet, [])
-    assert len(tasks) == 3 and all(row.carried and not row.period_parts for row in tasks)
+    assert tasks == []
     assert activity.summary().coverage == 0 and activity.summary().utilization is None
     earlier = date(2026, 11, 30)
     before = ProductionActivity(repository, earlier, earlier, "hour", NOW)
@@ -86,6 +88,31 @@ def test_quiet_day_retains_prior_work_without_faking_production(repository):
         "A": "active",
         "B": "exception",
     }
+
+
+def test_progress_limits_rows_to_period_but_counts_prior_work_for_active_lots(repository):
+    repository.client.db.executemany(
+        "INSERT INTO dbo.record001 (stime, KeyCode3, KeyCode2, WorkpieceCondition, RawCondition, RawPartCount) "
+        "VALUES (?,?,?,?,?,?)",
+        [
+            ("2026-11-30 21:00:00", " A ", "P2", 2, 1, 5),
+            ("2026-12-01 00:00:00", "A", "P3", 2, 1, 5),
+            ("2026-12-02 00:00:00", "A", "P4", 2, 1, 5),
+            ("2026-11-30 21:00:00", "old", "Q", 2, 2, 1),
+            ("2026-12-01 01:00:00", "old", "Q", 2, 2, 1),
+        ],
+    )
+    activity = ProductionActivity(repository, DAY, DAY, "hour", NOW)
+    tasks = {task.lot_no: task for task in activity.tasks(repository, DAY, DAY, [])}
+    assert set(tasks) == {"A", "B", "C"}
+    task = tasks["A"]
+    assert (task.period_parts, task.completed_parts, task.part_count) == (1, 3, 5)
+    assert task.completion_percent == 60 and task.remaining_parts == 2
+    assert task.started_at.date() < DAY and not task.carried
+    end = DAY.replace(day=2)
+    period = ProductionActivity(repository, DAY, end, "day", NOW)
+    task = next(t for t in period.tasks(repository, DAY, end, []) if t.lot_no == "A")
+    assert (task.period_parts, task.completed_parts) == (2, 4)
 
 
 def test_two_devices_calendar_coverage_and_conflicting_samples(repository):
@@ -105,3 +132,15 @@ def test_two_devices_calendar_coverage_and_conflicting_samples(repository):
     assert values.coverage == 25 and values.utilization == 50
     assert day.summary(NOW.replace(hour=0)).expected_seconds == 7200
     assert day.summary(NOW.replace(hour=11)).idle == 3600
+
+
+def test_task_seconds_count_full_elapsed_time_and_preserve_missing_starts() -> None:
+    lot = ProfileCuttingLot(
+        lot_no='A', task_names=[], ship_no=None, ship_name=None, section_no=None,
+        started_at=datetime(2026, 11, 30, 23, 30), completed_at=datetime(2026, 12, 1, 0, 15),
+        part_count=6, cut_length_m=3.0, hole_count=0, needs_review=False,
+    )
+    second = lot.model_copy(update={'lot_no': 'B', 'started_at': datetime(2026, 12, 1, 0, 10)})
+    assert task_seconds([]) == 0
+    assert task_seconds([lot, second]) == 3000
+    assert task_seconds([lot, second.model_copy(update={'started_at': None})]) is None

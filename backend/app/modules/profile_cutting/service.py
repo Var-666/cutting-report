@@ -9,7 +9,7 @@ from app.modules.reports.periods import recent_twelve_month_start
 from app.modules.profile_cutting.activity import ProductionActivity, monthly_activity
 from app.modules.profile_cutting.analysis import ProfileCuttingAnalysis
 from app.modules.profile_cutting.contracts import (
-    ProfileCuttingBucket, ProfileCuttingLot, ProfileCuttingMonthlyReport, ProfileCuttingPeriod,
+    ProfileCuttingBucket, ProfileCuttingLot, ProfileCuttingMonthlyBucket, ProfileCuttingMonthlyReport, ProfileCuttingPeriod,
     ProfileCuttingReport, ProfileCuttingSummary, ProfileActivity, TaskStatus,
 )
 from app.modules.profile_cutting.repository import ProfileCuttingRepository
@@ -32,6 +32,15 @@ def summarize(items: list[ProfileCuttingLot], activity: ProfileActivity) -> Prof
         hole_count=sum(holes) if holes or not items else None,
         review_count=sum(item.needs_review for item in items),
     )
+
+
+def task_seconds(lots: list[ProfileCuttingLot]) -> float | None:
+    total = 0.0
+    for lot in lots:
+        if lot.started_at is None or lot.started_at > lot.completed_at:
+            return None
+        total += (lot.completed_at - lot.started_at).total_seconds()
+    return total
 
 
 def trend_buckets(
@@ -86,10 +95,11 @@ class ProfileCuttingService:
         granularity: Literal['hour', 'day'] = 'hour' if start == end else 'day'
         production = ProductionActivity(self.repository, start, end, granularity,
                                         datetime.now(ZoneInfo('Asia/Shanghai')).replace(tzinfo=None))
-        tasks = production.tasks(self.repository, start, end, items)
+        period_tasks = production.tasks(self.repository, start, end, items)
+        active_count = sum(task.status == 'active' for task in period_tasks)
+        tasks = [task for task in period_tasks if task.completed_at is not None]
         summary = summarize(items, production.summary())
         trend = trend_buckets(items, start, end, granularity, production)
-        active_count = sum(task.status == 'active' for task in tasks)
         exception_count = sum(task.status == 'exception' for task in tasks)
         # Coverage is published at minute precision for versioning, even if raw elapsed time changes more often.
         data_version = fingerprint((start.isoformat(), end.isoformat(), summary.model_dump(exclude={'activity': {'expected_seconds', 'coverage'}}),
@@ -119,7 +129,11 @@ class ProfileCuttingService:
         for index in range(last_month, first_month - 1, -1):
             year, month = divmod(index, 12)
             period = datetime(year, month + 1, 1)
-            rows.append(ProfileCuttingBucket(period=period, **summarize(grouped.get(period, []), production.summary(period)).model_dump()).model_dump(mode='json'))
+            lots = grouped.get(period, [])
+            rows.append(ProfileCuttingMonthlyBucket(
+                period=period, task_seconds=task_seconds(lots),
+                **summarize(lots, production.summary(period)).model_dump(),
+            ).model_dump(mode='json'))
         return {'rows': rows}
 
     @staticmethod
@@ -135,7 +149,7 @@ class ProfileCuttingService:
 
     def _key(self, report_type: str, period: ProfileCuttingPeriod) -> ReportKey:
         return ReportKey(self.settings.device_id, report_type, period.start.isoformat(), period.end.isoformat(),
-                         {}, self.source_identity(), schema_version=4 if report_type == LOT_REPORT else 3)
+                         {}, self.source_identity(), schema_version=5 if report_type == LOT_REPORT else 4)
 
     def fetch_summary(self, report_type: str, query: dict, *, force: bool = False, requested_at: float | None = None) -> ReportData:
         if report_type not in self.report_types:

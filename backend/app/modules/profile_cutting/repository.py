@@ -133,11 +133,19 @@ WHERE stime >= ? AND stime < ? AND WorkpieceCondition IN (2,3,4)
 GROUP BY stime
 """
 
-# A quiet day still includes lots open as of the end of that day. Group by part
-# before lot so a later successful repair clears only that part's exception.
+# Only lots with activity in the requested period qualify. Use their full history
+# through the period end for cumulative progress and part-specific repairs.
 TASK_PROGRESS = """
-WITH pieces AS (
+WITH task_records AS (
     SELECT LTRIM(RTRIM(KeyCode3)) AS lot_no, NULLIF(LTRIM(RTRIM(KeyCode2)), '') AS part_no,
+           stime, RawCondition, RawPartCount, WorkpieceCondition, EquipmentState,
+           KeyCode1, KeyCode4, KeyCode5, KeyCode6
+    FROM dbo.record001
+    WHERE stime < ? AND LTRIM(RTRIM(KeyCode3)) <> ''
+      AND (RawCondition IN (1,2) OR WorkpieceCondition IN (2,3,4)
+           OR (EquipmentState = 1 AND WorkpieceCondition = 1))
+), pieces AS (
+    SELECT lot_no, part_no,
            MIN(CASE WHEN RawCondition = 2 THEN stime END) AS completed_at,
            MIN(CASE WHEN RawCondition = 1 OR (EquipmentState = 1 AND WorkpieceCondition = 1)
                     THEN stime END) AS started_at,
@@ -149,11 +157,9 @@ WITH pieces AS (
            MIN(KeyCode4) AS ship_min, MAX(KeyCode4) AS ship_max,
            MIN(KeyCode5) AS name_min, MAX(KeyCode5) AS name_max,
            MIN(KeyCode6) AS section_min, MAX(KeyCode6) AS section_max
-    FROM dbo.record001
-    WHERE stime < ? AND LTRIM(RTRIM(KeyCode3)) <> ''
-      AND (RawCondition IN (1,2) OR WorkpieceCondition IN (2,3,4)
-           OR (EquipmentState = 1 AND WorkpieceCondition = 1))
-    GROUP BY LTRIM(RTRIM(KeyCode3)), NULLIF(LTRIM(RTRIM(KeyCode2)), '')
+    FROM task_records
+    WHERE lot_no IN (SELECT lot_no FROM task_records WHERE stime >= ?)
+    GROUP BY lot_no, part_no
 )
 SELECT lot_no, MIN(completed_at) AS completed_at, MIN(started_at) AS started_at,
        MAX(last_seen) AS last_seen,
@@ -169,7 +175,7 @@ SELECT lot_no, MIN(completed_at) AS completed_at, MIN(started_at) AS started_at,
 FROM pieces
 GROUP BY lot_no
 HAVING MIN(completed_at) IS NULL OR MIN(completed_at) >= ?
-ORDER BY MAX(last_seen) DESC, lot_no
+ORDER BY MIN(completed_at) DESC, lot_no
 """
 
 
@@ -226,7 +232,7 @@ class ProfileCuttingRepository:
         return [PartEvent.model_validate(row) for row in self._read(PART_EVENTS, (start, end, end, start, start, start, start, end))]
 
     def progress(self, start: date, end: date) -> list[TaskProgress]:
-        return [TaskProgress.model_validate(row) for row in self._read(TASK_PROGRESS, (end, start))]
+        return [TaskProgress.model_validate(row) for row in self._read(TASK_PROGRESS, (end, start, start))]
 
     def completed_lots(self, start: date, end_exclusive: date, *, include_details: bool = False) -> list[CompletedLot]:
         sql = COMPLETED_LOTS_WITH_DETAILS if include_details else COMPLETED_LOTS

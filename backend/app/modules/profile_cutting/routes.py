@@ -17,7 +17,7 @@ from app.modules.profile_cutting.contracts import (
 from app.modules.profile_cutting.repository import ProfileCuttingSourceUnavailable
 from app.modules.profile_cutting.service import ProfileCuttingService
 from app.modules.reports.analysis.execution import AnalysisDataVersionMismatch, AnalysisUnavailableError
-from app.modules.reports.snapshots import SnapshotRefreshBusy, SnapshotRefreshFailed, SnapshotRefreshRejected
+from app.modules.reports.reads import SNAPSHOT_ERRORS, snapshot_http_error
 from app.runtime.database import DatabaseServices
 
 
@@ -41,12 +41,9 @@ def report_service(
 def report_errors():
     try:
         yield
-    except SnapshotRefreshBusy as exc:
-        raise HTTPException(status_code=503, detail=str(exc),
-                            headers={'Retry-After': '5', 'X-Report-Error': 'snapshot_refresh_busy'}) from None
-    except SnapshotRefreshRejected as exc:
-        raise HTTPException(status_code=503, detail=str(exc), headers={'X-Report-Error': 'snapshot_queue_full'}) from None
-    except (SnapshotRefreshFailed, ProfileCuttingSourceUnavailable) as exc:
+    except SNAPSHOT_ERRORS as exc:
+        raise snapshot_http_error(exc) from None
+    except ProfileCuttingSourceUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc), headers={'X-Report-Error': 'source_unavailable'}) from None
 
 

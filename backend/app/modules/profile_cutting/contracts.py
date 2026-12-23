@@ -136,9 +136,13 @@ class ProfileCuttingReport(Page[ProfileCuttingLot]):
     meta: ReportMeta
 
 
+class ProfileCuttingMonthlyBucket(ProfileCuttingBucket):
+    task_seconds: float | None
+
+
 class ProfileCuttingMonthlyReport(BaseModel):
     start: date
     end: date
-    rows: list[ProfileCuttingBucket]
+    rows: list[ProfileCuttingMonthlyBucket]
     summary: ProfileCuttingSummary
     meta: ReportMeta

@@ -2105,6 +2105,21 @@ export type ApiEnvelopeUnionAnalysisVersionNoneType = {
 };
 
 /**
+ * ApiEnvelope[Union[MarkingReport, NoneType]]
+ */
+export type ApiEnvelopeUnionMarkingReportNoneType = {
+    /**
+     * Success
+     */
+    success: true;
+    data: MarkingReport | null;
+    /**
+     * Request Id
+     */
+    request_id: string;
+};
+
+/**
  * ApiEnvelope[Union[ReportAnalysis, NoneType]]
  */
 export type ApiEnvelopeUnionReportAnalysisNoneType = {
@@ -6086,6 +6101,145 @@ export type ManualRunPreview = {
 };
 
 /**
+ * MarkingPeriod
+ */
+export type MarkingPeriod = {
+    /**
+     * Length
+     */
+    length: number | null;
+    /**
+     * Travel
+     */
+    travel: number | null;
+    /**
+     * Sheets
+     */
+    sheets: number | null;
+    /**
+     * Seconds
+     */
+    seconds: number | null;
+    /**
+     * Utilization
+     */
+    utilization: number | null;
+    equipment: MarkingTime | null;
+    /**
+     * Period
+     */
+    period: string;
+};
+
+/**
+ * MarkingReport
+ */
+export type MarkingReport = {
+    /**
+     * Length
+     */
+    length: number | null;
+    /**
+     * Travel
+     */
+    travel: number | null;
+    /**
+     * Sheets
+     */
+    sheets: number | null;
+    /**
+     * Seconds
+     */
+    seconds: number | null;
+    /**
+     * Utilization
+     */
+    utilization: number | null;
+    equipment: MarkingTime | null;
+    /**
+     * Start
+     */
+    start: string;
+    /**
+     * End
+     */
+    end: string;
+    /**
+     * Tasks
+     */
+    tasks: Array<MarkingTask>;
+    /**
+     * Periods
+     */
+    periods: Array<MarkingPeriod>;
+    meta: ReportMeta;
+};
+
+/**
+ * MarkingTask
+ */
+export type MarkingTask = {
+    /**
+     * Ship
+     */
+    ship: string;
+    /**
+     * Section
+     */
+    section: string;
+    /**
+     * Program
+     */
+    program: string;
+    /**
+     * Started At
+     */
+    started_at: string;
+    /**
+     * Finished At
+     */
+    finished_at: string;
+    /**
+     * Length
+     */
+    length: number;
+    /**
+     * Travel
+     */
+    travel: number | null;
+    /**
+     * Seconds
+     */
+    seconds: number;
+};
+
+/**
+ * MarkingTime
+ */
+export type MarkingTime = {
+    /**
+     * Running
+     */
+    running: number;
+    /**
+     * Idle
+     */
+    idle: number;
+    /**
+     * Error
+     */
+    error: number;
+    /**
+     * Marking
+     */
+    marking: number;
+    /**
+     * Powered
+     */
+    powered: number;
+};
+
+/**
  * MyConfirmedTask
  */
 export type MyConfirmedTask = {
@@ -7025,6 +7179,41 @@ export type ProfileCuttingLot = {
 };
 
 /**
+ * ProfileCuttingMonthlyBucket
+ */
+export type ProfileCuttingMonthlyBucket = {
+    /**
+     * Lot Count
+     */
+    lot_count: number;
+    /**
+     * Part Count
+     */
+    part_count: number | null;
+    /**
+     * Cut Length M
+     */
+    cut_length_m: number | null;
+    /**
+     * Hole Count
+     */
+    hole_count: number | null;
+    /**
+     * Review Count
+     */
+    review_count: number;
+    activity: ProfileActivity;
+    /**
+     * Period
+     */
+    period: string;
+    /**
+     * Task Seconds
+     */
+    task_seconds: number | null;
+};
+
+/**
  * ProfileCuttingMonthlyReport
  */
 export type ProfileCuttingMonthlyReport = {
@@ -7039,7 +7228,7 @@ export type ProfileCuttingMonthlyReport = {
     /**
      * Rows
      */
-    rows: Array<ProfileCuttingBucket>;
+    rows: Array<ProfileCuttingMonthlyBucket>;
     summary: ProfileCuttingSummary;
     meta: ReportMeta;
 };
@@ -7363,6 +7552,10 @@ export type PublicProductionLine = {
      * Enabled
      */
     enabled: boolean;
+    /**
+     * Source Configured
+     */
+    source_configured?: boolean | null;
     /**
      * Type Name
      */
@@ -11196,6 +11389,48 @@ export type WorkshopResultWritable = {
     trend?: Array<WorkshopTrend> | null;
     current_user?: WorkshopUser | null;
 };
+
+export type ReportApiV1MarkingReportGetData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * View
+         */
+        view?: 'detail' | 'overview' | 'monthly';
+        /**
+         * Start
+         */
+        start?: string | null;
+        /**
+         * End
+         */
+        end?: string | null;
+        /**
+         * Refresh
+         */
+        refresh?: boolean;
+    };
+    url: '/api/v1/marking/report';
+};
+
+export type ReportApiV1MarkingReportGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ReportApiV1MarkingReportGetError = ReportApiV1MarkingReportGetErrors[keyof ReportApiV1MarkingReportGetErrors];
+
+export type ReportApiV1MarkingReportGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: ApiEnvelopeUnionMarkingReportNoneType;
+};
+
+export type ReportApiV1MarkingReportGetResponse = ReportApiV1MarkingReportGetResponses[keyof ReportApiV1MarkingReportGetResponses];
 
 export type ListIssuesApiV1ProjectIssuesGetData = {
     body?: never;

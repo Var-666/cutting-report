@@ -19,6 +19,7 @@ from app.modules.cutting.runtime import build_cutting_line
 from app.modules.dispatch.magic_box import MagicBoxConfigProvider
 from app.modules.dispatch.repository import DispatchRepository
 from app.modules.dispatch.service import CuttingDispatchService
+from app.modules.marking.service import SCOPE as MARKING_SCOPE, MarkingService
 from app.modules.pdm.statistics import PDM_STATISTICS_SCOPE, PdmStatisticsService
 from app.modules.pdm.statistics_repository import PdmStatisticsRepository
 from app.modules.profile_cutting.runtime import build_profile_cutting_line
@@ -90,6 +91,8 @@ def build_configuration_services(database: PostgresDatabase) -> Callable[
                   else WorkerAuthService(settings, repository=HrRepository(
                       sql(settings.worker_source_key) if settings.worker_database_auth_enabled else None)))
         shared: dict[str, ProductionReportProvider] = {}
+        if settings.marking_api_base_url:
+            shared[MARKING_SCOPE] = MarkingService(settings, snapshots, coordination)
         if settings.file_database_enabled:
             client = sql(settings.file_source_key)
             shared[PDM_STATISTICS_SCOPE] = PdmStatisticsService(PdmStatisticsRepository(client), settings=settings,
