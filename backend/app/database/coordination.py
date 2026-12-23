@@ -17,6 +17,7 @@ logger = logging.getLogger(__name__)
 PERIODIC_ANALYSIS_KINDS = frozenset({'analysis_leadership', 'analysis_workshop', 'analysis_equipment', 'analysis_welding'})
 CONSUMER_INSTANCE = 'consumer'
 CONSUMER_LEASE = f'worker:{CONSUMER_INSTANCE}'
+MAX_PREWARM_YIELD_SECONDS = 300
 
 
 def periodic_analysis_task(kind: str, payload: dict) -> bool:
@@ -170,7 +171,10 @@ class CoordinationRepository(PostgresRepository):
                   AND NOT EXISTS (SELECT 1 FROM background_tasks active
                       WHERE active.device_id=task.device_id AND active.kind=task.kind
                         AND active.status='running' AND task.kind NOT LIKE 'analysis_%%')
-                ORDER BY task.created_at, task.task_id LIMIT 1 FOR UPDATE OF task SKIP LOCKED""", (time(), analysis)).fetchone()
+                ORDER BY CASE WHEN task.kind='report_snapshot_refresh'
+                    THEN COALESCE((task.payload::json->>'prewarm_until')::double precision, task.created_at)
+                    ELSE task.created_at END, task.created_at, task.task_id
+                LIMIT 1 FOR UPDATE OF task SKIP LOCKED""", (time(), analysis)).fetchone()
             if row is None:
                 return None
             # The partial unique index also protects same-line operation slots when
@@ -307,11 +311,16 @@ class CoordinationRepository(PostgresRepository):
         identity = {key: payload[key] for key in ('report_type', 'query', 'source_fingerprint')}
         return f'report_snapshot:{line_id}:{fingerprint(identity)}'
 
-    def snapshot_refresh_status(self, line_id: str, payload: dict) -> tuple[bool, bool]:
-        """Return (active, failed) without exposing internal error details."""
+    def snapshot_refresh_status(self, line_id: str, payload: dict, *, prioritize: bool = False) -> tuple[bool, bool]:
+        """Return (active, failed), promoting matching prewarm work when a page needs it."""
+        key = self.snapshot_task_key(line_id, payload)
         with self.connect() as connection:
-            row = connection.execute('''SELECT status, last_error FROM background_tasks WHERE dedup_key=%s''',
-                (self.snapshot_task_key(line_id, payload),)).fetchone()
+            row = connection.execute('''SELECT status, last_error, payload::json->>'prewarm_until' AS prewarm_until
+                FROM background_tasks WHERE dedup_key=%s''', (key,)).fetchone()
+            if prioritize and row and row['prewarm_until'] and row['status'] in ('pending', 'deferred'):
+                connection.execute("""UPDATE background_tasks SET payload=(payload::jsonb - 'prewarm_until')::text
+                    WHERE dedup_key=%s AND status IN ('pending','deferred')
+                    AND payload::json->>'prewarm_until' IS NOT NULL""", (key,))
         return bool(row and row['status'] in ('pending', 'running', 'deferred')), bool(row and row['last_error'])
 
     def snapshot_refresh_due(self, line_id: str, payload: dict, interval: float) -> float:
@@ -326,6 +335,9 @@ class CoordinationRepository(PostgresRepository):
     def request_snapshot_refresh(self, line_id: str, payload: dict, *, interval: float | None = None, retry_failed: bool = False) -> bool:
         key = self.snapshot_task_key(line_id, payload)
         now = time()
+        if interval is not None:
+            # This only affects ordering. An idle worker can claim prewarms immediately.
+            payload = {**payload, 'prewarm_until': now + min(interval, MAX_PREWARM_YIELD_SECONDS)}
         with self.connect() as connection:
             lock_key(connection, 'background:admission')
             existing = connection.execute('SELECT status, updated_at, last_error FROM background_tasks WHERE dedup_key=%s', (key,)).fetchone()

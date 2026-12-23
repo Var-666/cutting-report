@@ -50,6 +50,7 @@ class WorkerProcess:
         self.owner = None
         self._closed = False
         self.stop_event = Event()
+        self._wakeup = Event()
         self.analysis = BoundedExecutor(self.settings.consumer_analysis_concurrency, 0, "background-analysis")
         self.operations = BoundedExecutor(self.settings.consumer_operation_concurrency, 0, "background-operation")
         self._lock = Lock()
@@ -204,6 +205,8 @@ class WorkerProcess:
             with self._lock:
                 self._completed.append((task, error))
             if snapshot:
+                # Release this line's queue slot on the consumer thread without waiting a full idle tick.
+                self._wakeup.set()
                 logger.info('report snapshot refresh finished: task=%s device=%s report_type=%s outcome=%s elapsed_ms=%s',
                             task['task_id'], task['device_id'], report_type,
                             'failed' if error else 'completed', round((monotonic() - started) * 1000))
@@ -302,12 +305,14 @@ class WorkerProcess:
                     break
                 except Exception:
                     logger.exception("Worker consumer cycle failed")
-                self.stop_event.wait(1)
+                self._wakeup.wait(1)
+                self._wakeup.clear()
         finally:
             self.stop()
 
     def request_stop(self) -> None:
         self.stop_event.set()
+        self._wakeup.set()
         if self.report_worker:
             self.report_worker.stop_event.set()
 

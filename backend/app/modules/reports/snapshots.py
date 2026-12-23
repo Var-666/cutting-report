@@ -204,7 +204,7 @@ class ReportSnapshotService:
     ) -> ReportData[dict]:
         assert self.coordination is not None
         payload = self.task_payload(key)
-        refreshing, failed = self.coordination.snapshot_refresh_status(key.line_id, payload)
+        refreshing, failed = self.coordination.snapshot_refresh_status(key.line_id, payload, prioritize=record is None or force)
         if failed and not refreshing and not force:
             if record:
                 return self._result(record, source, refreshing=refreshing, error=True, project=project)

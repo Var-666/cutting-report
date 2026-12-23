@@ -15,6 +15,7 @@ from app.api.validation import Validation
 from app.api.auth import require_admin
 from app.api.runtime import application_state, runtime_state
 from app.runtime.production_lines import resolve_line_service
+from app.modules.reports.reads import snapshot_http_error
 from app.modules.reports.snapshots import SnapshotRefreshBusy, SnapshotRefreshRejected, SnapshotRefreshFailed
 from app.api.workloads import WorkloadRoute, query_requests, snapshot_requests, analysis_requests, pdf_requests
 from app.models.domain import to_primitive
@@ -69,10 +70,8 @@ def source_errors():
         yield
     except SnapshotRefreshFailed as exc:
         raise HTTPException(status_code=503, detail=str(exc), headers={'X-Report-Error': 'source_unavailable'}) from None
-    except SnapshotRefreshBusy as exc:
-        raise HTTPException(status_code=503, detail=str(exc), headers={'Retry-After': '5', 'X-Report-Error': 'snapshot_refresh_busy', 'X-Welding-Error': 'snapshot_refresh_busy'}) from None
-    except SnapshotRefreshRejected as exc:
-        raise HTTPException(status_code=503, detail=str(exc), headers={'X-Report-Error': 'snapshot_queue_full', 'X-Welding-Error': 'snapshot_queue_full'}) from None
+    except (SnapshotRefreshBusy, SnapshotRefreshRejected) as exc:
+        raise snapshot_http_error(exc, extra_error_header='X-Welding-Error') from None
     except MySqlUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc), headers={'X-Report-Error': exc.category, 'X-Welding-Error': exc.category}) from None
     except WorkpieceSnapshotChanged as exc:

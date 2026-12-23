@@ -44,7 +44,9 @@ test('CSS 自定义筛选尽早取回结果，长任务逐步降低查询频率�
   await expect(result).resolves.toEqual({ tables: [] })
 })
 
-test.each([undefined, '5'])('其他报表保持五秒等待，离开后停止检查，Retry-After=%s', async retryAfter => {
+test.each([
+  ['1', 1000], [undefined, 5000], ['5', 5000],
+] as const)('区间首次取数按 Retry-After=%s 检查，离开后停止等待', async (retryAfter, firstDelay) => {
   setDeviceCatalog({ default_device_id: 'Cutter01', items: [{
     id: 'Cutter01', type: 'cutting', name: '切割线', type_name: '切割', source_key: 'production',
     enabled: true, capabilities: [], home_path: '/admin/cutting/home',
@@ -54,7 +56,7 @@ test.each([undefined, '5'])('其他报表保持五秒等待，离开后停止检
   vi.stubGlobal('fetch', fetch)
   const controller = new AbortController()
   const result = getLeadershipRange('2026-10-01', '2026-10-15', { signal: controller.signal })
-  await vi.advanceTimersByTimeAsync(4999)
+  await vi.advanceTimersByTimeAsync(firstDelay - 1)
   expect(fetch).toHaveBeenCalledTimes(1)
   await vi.advanceTimersByTimeAsync(1)
   expect(fetch).toHaveBeenCalledTimes(2)

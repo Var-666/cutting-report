@@ -10,13 +10,16 @@ from app.modules.reports.snapshots import ReportSnapshotService, SnapshotRefresh
 SNAPSHOT_ERRORS = (SnapshotRefreshBusy, SnapshotRefreshRejected, SnapshotRefreshFailed)
 
 
-def snapshot_http_error(exc: SnapshotRefreshBusy | SnapshotRefreshRejected | SnapshotRefreshFailed) -> HTTPException:
+def snapshot_http_error(exc: SnapshotRefreshBusy | SnapshotRefreshRejected | SnapshotRefreshFailed, *,
+                        extra_error_header: str | None = None) -> HTTPException:
     if isinstance(exc, SnapshotRefreshBusy):
-        headers = {'Retry-After': '5', 'X-Report-Error': 'snapshot_refresh_busy'}
+        headers = {'Retry-After': '1', 'X-Report-Error': 'snapshot_refresh_busy'}
     elif isinstance(exc, SnapshotRefreshRejected):
         headers = {'X-Report-Error': 'snapshot_queue_full'}
     else:
         headers = {'X-Report-Error': 'source_unavailable'}
+    if extra_error_header:
+        headers[extra_error_header] = headers['X-Report-Error']
     return HTTPException(status_code=503, detail=str(exc), headers=headers)
 
 
