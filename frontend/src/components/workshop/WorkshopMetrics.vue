@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { formatSeconds } from '@/utils/dateDisplay'
 import WorkshopSparkline from './WorkshopSparkline.vue'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import type { WorkshopResult } from '../../types/reports'
 
 const props = defineProps<{ result: WorkshopResult; loading: boolean }>()
-const rateFormat = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+const metricFormat = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 
-function formatRate(value: number | null | undefined) {
-  return value == null ? '--' : rateFormat.format(value)
+function formatMetric(value: number | null | undefined) {
+  return value == null ? '--' : metricFormat.format(value)
 }
 
 const rateValue = computed(() => props.result.report?.confirmation_rate ?? null)
@@ -27,12 +28,23 @@ const isFullDone = computed(() => doneWidth.value >= 99.9 || !props.result.repor
 
 <template>
   <section class="wm-bento" aria-label="车间任务概况" :aria-busy="loading">
-    <!-- 右侧 2×2 四格指标（DOM 排在前面以满足单测首项读取「全部任务」，视觉由 grid-area 置于右侧） -->
     <div class="wm-quad">
       <article class="wm-cell">
         <div class="wm-cell-head">
+          <i class="wm-sw teal" aria-hidden="true" />
+          <span>切割长度</span>
+          <WorkshopSparkline class="wm-spark is-teal" :rows="result.trend" metric="cut_length_m" unit="米" label="每日切割长度趋势" />
+        </div>
+        <div class="wm-cell-val is-teal">
+          <strong>{{ formatMetric(result.report?.cut_length_m) }}</strong>
+          <small v-if="result.report?.cut_length_m != null">米</small>
+        </div>
+      </article>
+
+      <article class="wm-cell">
+        <div class="wm-cell-head">
           <i class="wm-sw slate" aria-hidden="true" />
-          <span>全部任务</span>
+          <span>总任务数</span>
           <WorkshopSparkline class="wm-spark" :rows="result.trend" metric="task_count" unit="项" label="每日任务数量趋势" />
         </div>
         <div class="wm-cell-val">
@@ -44,24 +56,11 @@ const isFullDone = computed(() => doneWidth.value >= 99.9 || !props.result.repor
       <article class="wm-cell">
         <div class="wm-cell-head">
           <i class="wm-sw amber" aria-hidden="true" />
-          <span>待确认</span>
-          <WorkshopSparkline class="wm-spark is-amber" :rows="result.trend" metric="pending_count" unit="项" label="每日待确认任务趋势" />
+          <span>切割时间</span>
+          <WorkshopSparkline class="wm-spark is-amber" :rows="result.trend" metric="work_time_seconds" unit="" label="每日切割时间趋势" />
         </div>
-        <div class="wm-cell-val is-amber">
-          <strong>{{ result.report?.pending_count ?? '--' }}</strong>
-          <small>项</small>
-        </div>
-      </article>
-
-      <article class="wm-cell">
-        <div class="wm-cell-head">
-          <i class="wm-sw teal" aria-hidden="true" />
-          <span>已确认</span>
-          <WorkshopSparkline class="wm-spark is-teal" :rows="result.trend" metric="confirmed_count" unit="项" label="每日已确认任务趋势" />
-        </div>
-        <div class="wm-cell-val is-teal">
-          <strong>{{ result.report?.confirmed_count ?? '--' }}</strong>
-          <small>项</small>
+        <div class="wm-cell-val">
+          <strong>{{ result.report?.work_time_seconds == null ? '--' : formatSeconds(result.report.work_time_seconds) }}</strong>
         </div>
       </article>
 
@@ -87,7 +86,7 @@ const isFullDone = computed(() => doneWidth.value >= 99.9 || !props.result.repor
             <span>确认率</span>
           </div>
           <div class="wm-hero-val">
-            <strong>{{ formatRate(rateValue) }}</strong>
+            <strong>{{ formatMetric(rateValue) }}</strong>
             <small v-if="rateValue != null">%</small>
           </div>
           <p class="wm-hero-frac">
@@ -200,7 +199,6 @@ const isFullDone = computed(() => doneWidth.value >= 99.9 || !props.result.repor
 .wm-cell-val { display: flex; align-items: baseline; gap: 4px; }
 .wm-cell-val strong { font-size: clamp(22px, 1.85cqi, 34px); font-weight: 700; letter-spacing: -0.02em; line-height: 1; color: var(--wm-fg); }
 .wm-cell-val.is-teal strong { color: var(--wm-teal-text); }
-.wm-cell-val.is-amber strong { color: var(--wm-amber-text); }
 .wm-cell-val small { font-size: clamp(12.5px, 0.82cqi, 14px); color: var(--wm-fg-3); font-weight: 500; }
 
 .wm-sw { width: 7px; height: 7px; border-radius: 2px; flex-shrink: 0; }

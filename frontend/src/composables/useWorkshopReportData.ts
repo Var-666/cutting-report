@@ -8,7 +8,7 @@ import { useReportSeries } from './useReportSeries'
 import type { LatestProductionDate } from '../api/generated/types.gen'
 import type { WorkshopResult, WorkshopTask } from '../types/reports'
 import { toError } from '../utils/errors'
-import { mergeOwnedQuery, queryChoice, queryDateRange, queryText, sameRouteQuery, workshopReportQuery } from '../utils/reportRouteState'
+import { mergeOwnedQuery, queryDateRange, queryText, sameRouteQuery, workshopReportQuery } from '../utils/reportRouteState'
 import { useDeviceSwitchQuery } from './useDeviceSwitchQuery'
 
 interface WorkshopReportDataOptions {
@@ -35,7 +35,6 @@ export function useWorkshopReportData(options: WorkshopReportDataOptions) {
   const error = ref('')
   const pageActive = ref(true)
   const defaultReportView = ref(true)
-  const chartType = ref(options.mode() === 'manager' ? queryChoice(route.query.chart, ['bar_line', 'bar', 'line', 'area'], 'bar_line') : 'bar_line')
   const isWorker = computed(() => options.mode() === 'worker')
   const dateQueryDirty = computed(() => !isWorker.value && (
     filters.startDate !== appliedRouteState.startDate || filters.endDate !== appliedRouteState.endDate
@@ -46,10 +45,10 @@ export function useWorkshopReportData(options: WorkshopReportDataOptions) {
   const restoringRouteState = ref(false)
   let retryFailedLoad: (() => Promise<void>) | null = null
 
-  const routeQueryKeys = ['start', 'end', 'project', 'confirmation', 'page', 'chart', 'task', 'task_line']
+  const routeQueryKeys = ['start', 'end', 'project', 'confirmation', 'page', 'task', 'task_line']
 
   function routeStateQuery() {
-    return mergeOwnedQuery(route.query, routeQueryKeys, {
+    return mergeOwnedQuery(route.query, [...routeQueryKeys, 'chart'], {
       start: appliedRouteState.defaultView ? '' : appliedRouteState.startDate,
       end: appliedRouteState.defaultView ? '' : appliedRouteState.endDate,
       project: appliedRouteState.projectName,
@@ -57,7 +56,6 @@ export function useWorkshopReportData(options: WorkshopReportDataOptions) {
       task_line: appliedRouteState.taskId ? getDeviceId() : '',
       confirmation: appliedRouteState.confirmationStatus === 'all' ? '' : appliedRouteState.confirmationStatus,
       page: appliedRouteState.page === 1 ? '' : appliedRouteState.page,
-      chart: chartType.value === 'bar_line' ? '' : chartType.value,
     })
   }
 
@@ -75,12 +73,6 @@ export function useWorkshopReportData(options: WorkshopReportDataOptions) {
     const query = routeStateQuery()
     if (sameRouteQuery(query, route.query)) return
     await router.push({ query })
-  }
-
-  async function changeChartType(value: string) {
-    chartType.value = value
-    const query = mergeOwnedQuery(route.query, ['chart'], { chart: value === 'bar_line' ? '' : value })
-    if (routeStateReady && pageActive.value && !sameRouteQuery(query, route.query)) await router.push({ query })
   }
 
   function beginRequest(silent = false) {
@@ -236,7 +228,6 @@ export function useWorkshopReportData(options: WorkshopReportDataOptions) {
 
   async function applyRequestedRouteState(state: ReturnType<typeof requestedRouteState>) {
     restoringRouteState.value = true
-    chartType.value = state.chartType
     if (state.range) {
       if (isWorker.value) filters.reportDate = state.range.start
       filters.startDate = state.range.start
@@ -363,18 +354,15 @@ export function useWorkshopReportData(options: WorkshopReportDataOptions) {
 
   watch(() => route.query, async (query, previous) => {
     if (!routeStateReady || !pageActive.value || isWorker.value || route.name !== 'workshop-report') return
-    if (routeQueryKeys.every(key => key === 'chart' || queryText(query[key]) === queryText(previous[key]))) {
-      chartType.value = requestedRouteState().chartType
-      return
-    }
+    if (routeQueryKeys.every(key => queryText(query[key]) === queryText(previous[key]))) return
     if (requestPending.value) cancelPendingRead()
     await restoreRouteState()
   }, { deep: true })
 
   return {
-    isWorker, filters, appliedRouteState, result, latestDate, loading, error, pageActive, chartType, dateQueryDirty,
+    isWorker, filters, appliedRouteState, result, latestDate, loading, error, pageActive, dateQueryDirty,
     restoringRouteState: readonly(restoringRouteState),
-    load, refreshAnalysisReport, applyTaskFilters, clearTaskLocation, retryReport, changePage, changeChartType,
+    load, refreshAnalysisReport, applyTaskFilters, clearTaskLocation, retryReport, changePage,
     resetWorkerReport, mountReport, resumeReport, pauseReport: cancelPendingRead,
   }
 }

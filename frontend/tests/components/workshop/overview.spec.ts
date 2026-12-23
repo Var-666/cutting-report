@@ -26,7 +26,7 @@ const day = '2026-10-08'
 const result: WorkshopResult = {
   report: {
     scope_machine_no: 'Cutter01', report_date: day, generated_at: null, item_count: 15,
-    pending_count: 10, confirmed_count: 5, confirmation_rate: 33.333, project_count: 2,
+    pending_count: 10, confirmed_count: 5, confirmation_rate: 33.333, project_count: 2, cut_length_m: 1234.56, work_time_seconds: 90123,
   },
   items: [], total: 0, page: 1, page_size: 10, confirmed_count: 0, project_names: [],
   duration_distribution: [], status_distribution: [], worker_summaries: [],
@@ -38,7 +38,7 @@ test('筛选无匹配时概况仍使用日报总量，确认率显示一位小�
   const metrics = Object.fromEntries(view.findAll('article').map(card =>
     [card.get('div > span').text(), card.get('strong').text()],
   ))
-  expect(metrics).toMatchObject({ 全部任务: '15', 已确认: '5', 待确认: '10', 确认率: '33.3' })
+  expect(metrics).toMatchObject({ 切割长度: '1,234.6', 总任务数: '15', 切割时间: '25:02:03', 涉及工程: '2', 确认率: '33.3' })
 })
 
 test('切换机床保留日期和工程，清除仅属于原机床的任务号', () => {
@@ -52,7 +52,7 @@ test('切换机床保留日期和工程，清除仅属于原机床的任务号',
 test('单日报表保留数值，至少两天才展示趋势', async () => {
   const today = { report_date: day, task_count: 15, pending_count: 10, confirmed_count: 5, project_count: 2, confirmation_rate: 33.333 }
   const view = mount(WorkshopMetrics, { props: { result: { ...result, trend: [today] }, loading: false } })
-  expect(view.get('strong').text()).toBe('15')
+  expect(view.text()).toContain('15项')
   expect(view.find('[role="img"][aria-label^="每日任务数量趋势"]').exists()).toBe(false)
   const yesterday = { ...today, report_date: '2026-10-07', task_count: 12 }
   await view.setProps({ result: { ...result, trend: [yesterday, today] } })
@@ -64,10 +64,12 @@ test('时长分布显示任务数和占比，排行显示完整程序号和切�
     attachTo: document.body,
     props: {
       total: 12,
-      durationDistribution: [{ key: 'short', label: '5 分钟以内', count: 3 }],
+      durationDistribution: [{ key: 'short', label: '5 分钟以内', count: 3 }, { key: 'unknown', label: '暂无时长', count: 9 }],
       topCutLengthTasks: [{ task_id: 'T1', segment_name: null, program_no: 'P01-1234567890-ABC.gen', cut_length_m: 235.37 }],
     },
   })
+  expect(view.get('[role="img"]').attributes('aria-label')).toContain('共 12 项')
+  expect(view.get('[aria-label="任务时长分布明细"]').text()).toContain('75.0%')
   expect(await readTooltip(view.get<HTMLElement>('.ws-dist-row').element)).toContain('5 分钟以内 · 3 项 · 占比 25.0%')
   expect(await readTooltip(view.get<HTMLElement>('.ws-top-row').element)).toContain('P01-1234567890-ABC.gen · 切割长度 235.4 米')
 })
@@ -84,4 +86,12 @@ test('确认进度提示使用日报总数，趋势提示与最近 12 天的柱�
   expect(tip).toContain('2026-10-11')
   expect(tip).toContain('2026-10-22')
   expect(tip?.split('33.3%').length).toBe(13)
+})
+
+test('零切割长度正常显示，缺失工时不显示为零', () => {
+  const report = { ...result.report!, cut_length_m: 0, work_time_seconds: null }
+  const view = mount(WorkshopMetrics, { props: { result: { ...result, report }, loading: false } })
+  const metrics = view.findAll('article').map(card => card.text())
+  expect(metrics).toContain('切割长度0.0米')
+  expect(metrics).toContain('切割时间--')
 })

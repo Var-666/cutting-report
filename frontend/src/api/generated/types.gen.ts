@@ -10209,6 +10209,14 @@ export type WorkshopReportInfo = {
      */
     project_count?: number | null;
     /**
+     * Cut Length M
+     */
+    cut_length_m?: number | null;
+    /**
+     * Work Time Seconds
+     */
+    work_time_seconds?: number | null;
+    /**
      * Pending Count
      */
     readonly pending_count: number;
@@ -10373,6 +10381,14 @@ export type WorkshopTrend = {
      * Confirmation Rate
      */
     confirmation_rate: number;
+    /**
+     * Cut Length M
+     */
+    cut_length_m?: number | null;
+    /**
+     * Work Time Seconds
+     */
+    work_time_seconds?: number | null;
 };
 
 /**
@@ -11114,6 +11130,14 @@ export type WorkshopReportInfoWritable = {
      * Project Count
      */
     project_count?: number | null;
+    /**
+     * Cut Length M
+     */
+    cut_length_m?: number | null;
+    /**
+     * Work Time Seconds
+     */
+    work_time_seconds?: number | null;
 };
 
 /**

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import type { DistributionItem, TopCutTask } from '@/types/reports'
 
@@ -19,8 +19,20 @@ const durationColors = [
   'var(--ws-slate)',
 ]
 
+const hoveredDuration = ref('')
 const durationItems = computed(() => (props.durationDistribution ?? []).filter(item => Number(item.count) > 0))
-const maxDuration = computed(() => Math.max(...durationItems.value.map(item => Number(item.count)), 1))
+const durationSlices = computed(() => {
+  let offset = 0
+  return durationItems.value.map((item, index) => {
+    const slice = {
+      ...item, offset,
+      color: item.key === 'unknown' ? 'var(--ws-slate)' : durationColors[index % durationColors.length],
+      description: `${item.label} · ${item.count} 项 · 占比 ${percent(item.count, props.total)}`,
+    }
+    offset += item.count
+    return slice
+  })
+})
 
 const topItems = computed(() => props.topCutLengthTasks ?? [])
 const maxTop = computed(() => Math.max(...topItems.value.map(item => Number(item.cut_length_m)), 1))
@@ -54,28 +66,36 @@ function formatLen(value: unknown) {
               <span class="ws-card-count">{{ total }} 项</span>
             </div>
           </header>
-          <div v-if="durationItems.length" class="ws-dist-list" aria-label="任务时长分布明细">
-            <Tooltip v-for="(item, index) in durationItems" :key="item.key">
-              <TooltipTrigger as="div" class="ws-dist-row" tabindex="0">
-                <span class="ws-dist-lbl">{{ item.label }}</span>
-                <div class="ws-dist-track">
-                  <div
-                    class="ws-dist-fill"
-                    :style="{
-                      width: barWidth(Number(item.count), maxDuration),
-                      background: durationColors[index % durationColors.length],
-                    }"
+          <div v-if="durationSlices.length" class="ws-duration">
+            <Tooltip>
+              <TooltipTrigger as="div" class="ws-donut" @pointerleave="hoveredDuration = ''">
+                <svg viewBox="0 0 132 132" role="img" :aria-label="`任务时长分布，共 ${total} 项`">
+                  <circle
+                    v-for="item in durationSlices" :key="item.key"
+                    cx="66" cy="66" r="54" fill="none" stroke-width="16" transform="rotate(-90 66 66)"
+                    :pathLength="total" :stroke="item.color" :stroke-dasharray="`${item.count} ${total}`"
+                    :stroke-dashoffset="-item.offset"
+                    @pointerenter="hoveredDuration = item.description" @pointerleave="hoveredDuration = ''"
                   />
-                </div>
-                <span class="ws-dist-num">
-                  <strong>{{ item.count }}</strong>
-                  <small>{{ percent(Number(item.count), total) }}</small>
-                </span>
+                  <text x="66" y="65" text-anchor="middle" class="ws-donut-total">{{ total }}</text>
+                  <text x="66" y="83" text-anchor="middle" class="ws-donut-label">任务数</text>
+                </svg>
               </TooltipTrigger>
-              <TooltipContent class="max-w-sm break-all tabular-nums">
-                {{ item.label }} · {{ item.count }} 项 · 占比 {{ percent(Number(item.count), total) }}
-              </TooltipContent>
+              <TooltipContent class="tabular-nums">{{ hoveredDuration || `共 ${total} 项任务` }}</TooltipContent>
             </Tooltip>
+            <div class="ws-dist-list" aria-label="任务时长分布明细">
+              <Tooltip v-for="item in durationSlices" :key="item.key">
+                <TooltipTrigger as="div" class="ws-dist-row" tabindex="0">
+                  <i class="size-2 rounded-full" :style="{ background: item.color }" />
+                  <span class="ws-dist-lbl">{{ item.label }}</span>
+                  <span class="ws-dist-num">
+                    <strong>{{ item.count }}</strong> 项
+                    <small>{{ percent(item.count, total) }}</small>
+                  </span>
+                </TooltipTrigger>
+                <TooltipContent class="tabular-nums">{{ item.description }}</TooltipContent>
+              </Tooltip>
+            </div>
           </div>
           <div v-else class="ws-empty">暂无时长分布数据</div>
         </article>
@@ -145,14 +165,17 @@ function formatLen(value: unknown) {
 .ws-card-head h3 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -0.01em; color: var(--ws-fg); }
 .ws-card-count { font-size: 12.5px; color: var(--ws-fg-3); font-weight: 500; }
 
-.ws-dist-list { padding: 14px 18px 16px; display: flex; flex-direction: column; gap: 11px; }
-.ws-dist-row { display: grid; grid-template-columns: 92px minmax(0, 1fr) 92px; align-items: center; gap: 12px; font-size: 13px; }
-.ws-dist-lbl { color: var(--ws-fg-2); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ws-dist-track { height: 8px; border-radius: 99px; background: var(--ws-slot); overflow: hidden; }
-.ws-dist-fill { height: 100%; border-radius: 99px; }
+.ws-duration { display: flex; align-items: center; justify-content: space-evenly; gap: 16px; padding: 14px 18px; }
+.ws-donut { width: min(36%, 150px); flex: none; }
+.ws-donut circle:hover { stroke-width: 18; }
+.ws-donut-total { font-size: 22px; font-weight: 700; fill: var(--ws-fg); }
+.ws-donut-label { font-size: 11px; fill: var(--ws-fg-3); }
+.ws-dist-list { flex: 1; max-width: 310px; display: grid; gap: 11px; }
+.ws-dist-row { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; font-size: 13px; }
+.ws-dist-lbl { color: var(--ws-fg-2); font-weight: 500; white-space: nowrap; }
 .ws-dist-num { text-align: right; white-space: nowrap; }
 .ws-dist-num strong { color: var(--ws-fg); font-weight: 650; }
-.ws-dist-num small { color: var(--ws-fg-3); font-size: 12px; margin-left: 5px; }
+.ws-dist-num small { color: var(--ws-fg-3); font-size: 12px; display: inline-block; min-width: 54px; }
 
 .ws-top-list { padding: 12px 18px 14px; display: flex; flex-direction: column; gap: 2px; }
 .ws-top-row { display: grid; grid-template-columns: 26px minmax(0, 1.4fr) minmax(70px, 1fr) 82px; align-items: center; gap: 10px; height: 32px; font-size: 13px; }
@@ -177,9 +200,10 @@ function formatLen(value: unknown) {
 @container admin-main (min-width: 1520px) {
   .ws-struct-grid { gap: 18px; }
   .ws-card-head { padding: 15px 22px; }
-  .ws-dist-list { padding: 18px 22px 20px; gap: 14px; }
+  .ws-duration { padding: 18px 22px; }
+  .ws-dist-list { gap: 14px; }
   .ws-dist-row { font-size: 13.5px; }
-  .ws-dist-track { height: 9px; }
+  .ws-donut { width: min(36%, 170px); }
   .ws-top-list { padding: 16px 22px 18px; gap: 4px; }
   .ws-top-row { height: 36px; font-size: 13.5px; }
 }

@@ -38,6 +38,8 @@ class WorkshopReportInfo(BaseModel):
     period_start: str | None = None
     period_end: str | None = None
     project_count: int | None = None
+    cut_length_m: float | None = None
+    work_time_seconds: float | None = None
 
     @computed_field
     @property
@@ -81,6 +83,8 @@ class WorkshopTrend(BaseModel):
     confirmed_count: int
     project_count: int
     confirmation_rate: float
+    cut_length_m: float | None = None
+    work_time_seconds: float | None = None
 
 
 class WorkshopUser(BaseModel):

@@ -10,7 +10,10 @@ from sqlglot import exp
 
 from app.config import Settings
 from app.models.domain import ReportFilter
+from app.modules.cutting.confirmations import ConfirmationRepository
 from app.modules.cutting.service import QueryService
+from app.modules.cutting.workshop import WorkshopService
+from app.models.workshop_contracts import WorkshopResult
 from app.modules.cutting.analysis.leadership import build_context
 from app.modules.cutting.leadership import LeadershipReportService
 from app.modules.cutting.range_reports import RangeReportService
@@ -90,7 +93,12 @@ class TaskSource:
                 bindings = dict(zip(names, values, strict=True)) if names else values
                 cursor = db.execute(_sqlite_statement(statement), bindings)
                 if cursor.description:
-                    results.append([dict(row) for row in cursor])
+                    rows = [dict(row) for row in cursor]
+                    # Match the SQL Server driver's datetime values for workshop sorting.
+                    for row in rows:
+                        if row.get("production_time"):
+                            row["production_time"] = datetime.fromisoformat(row["production_time"])
+                    results.append(rows)
             return results
 
 
@@ -144,6 +152,7 @@ def test_project_picker_and_monthly_statistics_exclude_unfinished_work(cutting):
 
 
 @pytest.mark.parametrize("lengths,expected,missing", [
+    ([(12000, 0), (9000, 0)], (21, 0), (0, 0)),
     ([(12000, 8000), (-5000, -6000)], (12, 8), (1, 1)),
     ([(-5000, 8000), (0, 0)], (0, 8), (1, 0)),
     ([(12000, -6000), (0, None)], (12, None), (0, 2)),
@@ -187,3 +196,22 @@ def test_closing_comparison_excludes_only_incomplete_metric_per_window():
         start: dict(task_count=2, cut_length_m=None, groove_length_m=8, work_time_seconds=120),
         start.replace(hour=17): dict(task_count=1, cut_length_m=0, groove_length_m=None, work_time_seconds=60),
     }
+
+
+def test_workshop_totals_and_trend_cover_filtered_tasks_across_pages(site):
+    day = date(2025, 10, 1)
+    query = cutting_query_service([
+        (str(i), day.isoformat(), "2025-10-01 07:00:00", "2025-10-01 07:01:00",
+         project, project, length, 0)
+        for i, (project, length) in enumerate([("P1", 12000), ("P1", 0), ("P1", None), ("P2", 90000)])
+    ])
+    confirmations = ConfirmationRepository(site.db, scope_machine_no="Cutter01")
+    ranges = RangeReportService(query.settings, query, confirmations, None)
+    service = WorkshopService(None, confirmations, query.settings, range_report_service=ranges)
+    data = service.list_range_tasks(day, day, "P1", "all", page=2, page_size=1)
+    result = WorkshopResult.model_validate(data)
+    assert len(result.items) == 1
+    assert result.report.item_count == 3
+    assert result.report.cut_length_m == 12
+    assert result.report.work_time_seconds == 180
+    assert [(r.cut_length_m, r.work_time_seconds) for r in result.trend] == [(12, 180)]

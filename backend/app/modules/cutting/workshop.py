@@ -10,7 +10,7 @@ from app.models.workshop_requests import (
     ConfirmTaskRequest, ConfirmSnapshotTaskRequest, ConfirmTasksRequest,
     RevokeTaskRequest, CorrectTaskRequest,
 )
-from app.modules.cutting.statistics import build_top_cut_length_tasks, build_worker_work_summaries, build_workshop_task_distributions
+from app.modules.cutting.statistics import build_top_cut_length_tasks, build_worker_work_summaries, build_workshop_task_distributions, task_period_totals
 from app.modules.cutting.analysis.service import workshop_analysis_source_version
 from app.modules.reports.periods import period_label, validate_report_range
 from app.modules.reports.snapshots import SnapshotRefreshBusy
@@ -33,6 +33,7 @@ def _workshop_trend(records: list[WorkshopRecord]) -> list[dict]:
         days[stamp.isoformat()].append(row)
     result = []
     for stamp, rows in sorted(days.items()):
+        totals = task_period_totals(rows)
         task_count = len(rows)
         confirmed_count = sum(bool(row.confirmed_by) for row in rows)
         project_count = len({row.project_code for row in rows if row.project_code})
@@ -40,6 +41,8 @@ def _workshop_trend(records: list[WorkshopRecord]) -> list[dict]:
             {
                 "report_date": stamp,
                 "task_count": task_count,
+                "cut_length_m": totals["cut_length_m"],
+                "work_time_seconds": totals["work_time_seconds"],
                 "pending_count": task_count - confirmed_count,
                 "confirmed_count": confirmed_count,
                 "project_count": project_count,
@@ -176,6 +179,7 @@ class WorkshopService:
         worker_summaries = build_worker_work_summaries(records)
         distributions = build_workshop_task_distributions(records)
         top_cut_length_tasks = build_top_cut_length_tasks(records)
+        totals = task_period_totals(records)
         trend = _workshop_trend(records)
         confirmed_count = sum(bool(row.confirmed_by) for row in records)
         records = sort_workshop_by_recency(records, self.settings.timezone)
@@ -188,6 +192,8 @@ class WorkshopService:
                 'report_date': start_date.isoformat(), 'period_start': start_date.isoformat(),
                 'period_end': end_date.isoformat(), 'scope_machine_no': self.settings.report_machine_no,
                 'item_count': total, 'confirmed_count': confirmed_count,
+                'cut_length_m': totals['cut_length_m'],
+                'work_time_seconds': totals['work_time_seconds'],
                 'project_count': len({row.project_code for row in records if row.project_code}),
                 'generated_at': to_primitive(bundle.data_updated_at),
             },

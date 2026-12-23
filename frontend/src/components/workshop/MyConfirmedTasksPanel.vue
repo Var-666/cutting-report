@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import RefreshButton from '@/components/common/RefreshButton.vue'
 import AppPagination from '@/components/common/AppPagination.vue'
-import { Button } from '@/components/ui/button'
 import { onMounted, onActivated, onDeactivated, onBeforeUnmount } from 'vue'
 import AppIcon from '@/components/common/AppIcon.vue'
 import DualDateRangePicker from '@/components/reports/DualDateRangePicker.vue'
@@ -19,7 +19,7 @@ defineExpose({ refresh: () => load(undefined, { silent: true }) })
 
 <template>
   <aside class="panel my-confirmed-tasks" aria-labelledby="my-confirmed-title" :aria-busy="loading">
-    <header class="my-confirmed-tasks__heading"><h2 id="my-confirmed-title"><AppIcon name="check" size="18" />我的已确认任务</h2><Button variant="link" :disabled="loading" @click="load()">刷新</Button></header>
+    <header class="my-confirmed-tasks__heading"><h2 id="my-confirmed-title"><AppIcon name="check" size="18" />我的已确认任务</h2><RefreshButton label="刷新已确认任务" :loading="loading" @click="load()" /></header>
     <div class="my-confirmed-tasks__query">
       <DualDateRangePicker align="left" :start-date="period.startDate" :end-date="period.endDate" :anchor-date="reportToday()" :disabled="foregroundLoading" @apply="applyPeriod" @validation-error="error = $event" />
       <p>按生产日期统计，仅显示当前设备下仍归属于我的确认任务。</p>
