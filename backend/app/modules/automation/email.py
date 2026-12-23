@@ -28,10 +28,6 @@ class EmailDeliveryFailure(RuntimeError):
     """The SMTP server has not accepted this attempt; retry is safe."""
 
 
-class EmailPermanentFailure(EmailDeliveryFailure):
-    """The relay explicitly rejected this message with a permanent SMTP error."""
-
-
 class EmailDeliveryUnknown(RuntimeError):
     """Acceptance could not be determined; automatic retry is unsafe."""
 
@@ -189,7 +185,7 @@ class EmailService:
                         setattr(client, "data", submit_data)
                     else:
                         submitted = True
-                    refused = client.send_message(message, to_addrs=recipients) or {}
+                    refused = client.send_message(message) or {}
                     submitted = True
                 except smtplib.SMTPRecipientsRefused as exc:
                     refused = exc.recipients
@@ -214,12 +210,11 @@ class EmailService:
                 exc = failure if failure is not None else exit_error
                 if isinstance(exc, EmailDeliveryUnknown):
                     raise exc
-                if isinstance(exc, smtplib.SMTPResponseException) and 500 <= exc.smtp_code < 600:
-                    raise EmailPermanentFailure(f"SMTP {exc.smtp_code} 永久拒绝，已停止自动重试") from exc
-                if not submitted or (
-                    isinstance(exc, smtplib.SMTPResponseException)
-                    and 400 <= exc.smtp_code < 500
-                ) or isinstance(exc, smtplib.SMTPNotSupportedError):
+                if isinstance(exc, smtplib.SMTPAuthenticationError):
+                    raise EmailDeliveryFailure(f"SMTP {exc.smtp_code} 登录认证失败，尚未提交邮件") from exc
+                if isinstance(exc, smtplib.SMTPResponseException) and 400 <= exc.smtp_code < 600:
+                    raise EmailDeliveryFailure(f"SMTP {exc.smtp_code} 明确拒绝，尚未接受邮件") from exc
+                if not submitted or isinstance(exc, smtplib.SMTPNotSupportedError):
                     raise EmailDeliveryFailure("SMTP 明确失败，尚未接受邮件") from exc
                 raise EmailDeliveryUnknown("SMTP 接受结果未知，请按 Message-ID 核对服务器记录") from exc
         if refused:

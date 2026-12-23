@@ -59,7 +59,7 @@ def relay(site, outbox, monkeypatch):
 
 
 @pytest.mark.parametrize("data,quit_code,expected", [
-    (552, 421, "failed"), (452, 500, "retry_wait"), (250, 421, "sent"), (None, 421, "unknown"),
+    (552, 421, "retry_wait"), (452, 500, "retry_wait"), (250, 421, "sent"), (None, 421, "unknown"),
 ])
 def test_quit_cannot_reclassify_submission(relay, outbox, data, quit_code, expected):
     server, service = relay
@@ -68,7 +68,7 @@ def test_quit_cannot_reclassify_submission(relay, outbox, data, quit_code, expec
     saved = outbox.delivery_for_report("daily")
     assert saved["status"] == expected
     assert server.submissions == [saved["recipients"]]
-    assert bool(outbox.claim_delivery((NOW + timedelta(hours=2)).isoformat())) == (data == 452)
+    assert bool(outbox.claim_delivery((NOW + timedelta(hours=2)).isoformat())) == (data in (452, 552))
 
 
 @pytest.mark.parametrize("permanent", [True, False])
@@ -93,3 +93,24 @@ def test_421_aborts_entire_envelope_before_data(relay, outbox, permanent):
     assert final["message_id"] == first["message_id"]
     assert final["status"] == ("failed" if permanent else "sent")
     assert all(final["recipient_results"][addr]["status"] == "accepted" for addr in expected)
+
+
+def test_login_refusal_obeys_schedule_attempt_limit_without_submitting(relay, outbox, monkeypatch):
+    server, service = relay
+    settings = replace(service.settings, smtp_username="reporter", smtp_password="test-only")
+    service = DeliveryService(settings, outbox, EmailService(settings), StaticAutomationSettings(settings))
+
+    def reject_login(self, user, password):
+        raise smtplib.SMTPAuthenticationError(535, b"authentication denied")
+
+    monkeypatch.setattr(server, "login", reject_login)
+    for index, expected in enumerate(("retry_wait", "retry_wait", "failed")):
+        now = NOW + timedelta(hours=index)
+        assert service.process_next_email(now)
+        delivery = outbox.delivery_for_report("daily")
+        assert delivery["attempt_count"] == index + 1
+        assert delivery["status"] == expected
+        assert "535" in delivery["last_error"] and delivery["recipient_results"] == {}
+        assert not service.process_next_email(now)
+    assert not service.process_next_email(NOW + timedelta(hours=4))
+    assert server.submissions == []

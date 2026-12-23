@@ -14,7 +14,7 @@ from app.config import Settings
 from app.core.operations_logging import event
 from app.modules.automation.delivery_repository import DeliveryRepository
 from app.modules.automation.email import (
-    EmailService, EmailConfigurationError, EmailDeliveryFailure, EmailPermanentFailure, EmailRecipientsRefused,
+    EmailService, EmailConfigurationError, EmailDeliveryFailure, EmailRecipientsRefused,
 )
 from app.modules.reports.service import archived_report_path
 
@@ -86,7 +86,7 @@ class DeliveryService:
                 self.repository.mark_delivery_unknown(delivery, now=now.isoformat(timespec="seconds"))
             else:
                 self.repository.mark_delivery_failed(
-                    delivery, retryable=not isinstance(exc, EmailPermanentFailure),
+                    delivery,
                     error=str(exc) if isinstance(exc, (EmailDeliveryFailure, EmailConfigurationError))
                     else ("归档 HTML 缺失、损坏或暂时无法读取，尚未提交 SMTP" if stage == 'archive'
                           else "邮件准备暂时失败，尚未提交 SMTP"),

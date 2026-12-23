@@ -158,10 +158,11 @@ def test_legacy_recipient_matches_smtp_envelope_and_only_busy_address_retries(si
     from app.modules.automation.email import EmailRecipientsRefused, EmailService
     from app.modules.automation.routes import SchedulePayload
 
-    addresses = ["<Busy@example.org>", *RECIPIENTS]
+    addresses = ["<Busy@example.org>", "车间 <accepted@example.org>", *RECIPIENTS]
     payload = dict(name="日报", device_id="Cutter01", report_type="workshop")
     assert SchedulePayload(**payload, recipients=addresses).recipients == [RECIPIENTS[i] for i in (1, 0, 2)]
-    for bad in ("a@b@c", "a@example.org (other)", "A <a@example.org>", "a@example.org,other@example.org"):
+    assert SchedulePayload(**payload, recipients=["a@example.org (other)"]).recipients == ["a@example.org"]
+    for bad in ("a@b@c", "a@example.org\r\nBcc: other@example.org", "a@example.org,other@example.org"):
         with pytest.raises(ValueError):
             SchedulePayload(**payload, recipients=[bad])
 
@@ -215,8 +216,8 @@ def test_retry_only_updates_own_schedule_status(site: Site, outbox: DeliveryRepo
     assert schedules.get_schedule(schedule_id)["last_status"] == ("sent" if newer else "email_pending")
 
 
-@pytest.mark.parametrize("code,expected", [(452, "retry_wait"), (552, "failed")])
-def test_smtp_data_response_controls_automatic_retry(site: Site, outbox, code: int, expected: str):
+@pytest.mark.parametrize("code", [452, 552])
+def test_smtp_data_rejection_retries_until_accepted(site: Site, outbox, code: int):
     import smtplib
     from dataclasses import replace
     from datetime import datetime, timedelta
@@ -243,12 +244,11 @@ def test_smtp_data_response_controls_automatic_retry(site: Site, outbox, code: i
         now = datetime.fromisoformat(NOW)
         assert service.process_next_email(now)
         delivery = outbox.delivery_for_report("daily")
-        assert delivery["status"] == expected
-        if code == 552:
-            assert "552" in delivery["last_error"]
-        assert service.process_next_email(now + timedelta(hours=2)) == (code == 452)
-        assert relay.send_message.call_count == (2 if code == 452 else 1)
-        assert outbox.delivery_for_report("daily")["status"] == ("sent" if code == 452 else "failed")
+        assert delivery["status"] == "retry_wait"
+        assert str(code) in delivery["last_error"]
+        assert service.process_next_email(now + timedelta(hours=2))
+        assert relay.send_message.call_count == 2
+        assert outbox.delivery_for_report("daily")["status"] == "sent"
 
 
 @pytest.mark.parametrize("state", ["missing", "changed", "accepted", "no_metadata", "exhausted"])
