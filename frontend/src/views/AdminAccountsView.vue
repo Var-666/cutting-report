@@ -1,20 +1,25 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { AlertTriangle, History, RefreshCw } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import AccessAdminsTab from '@/components/settings/AccessAdminsTab.vue'
+import AccessPersonnelTab from '@/components/settings/AccessPersonnelTab.vue'
 import AccessRolesTab from '@/components/settings/AccessRolesTab.vue'
-import AccessAssignmentsTab from '@/components/settings/AccessAssignmentsTab.vue'
 import AccessAuditSheet from '@/components/settings/AccessAuditSheet.vue'
+import { grantAdminAccess, revokeAdminAccess } from '@/api/auth'
 import { useAccessManagement } from '@/composables/useAccessManagement'
 import { toError } from '@/utils/errors'
 
 const access = useAccessManagement()
-const activeTab = ref('admins')
+const activeTab = ref<'personnel' | 'roles'>('personnel')
 const auditOpen = ref(false)
 const loadError = ref('')
-const adminsTabRef = ref<InstanceType<typeof AccessAdminsTab> | null>(null)
+const adminSaving = ref(false)
+let disposed = false
+
+const busy = computed(() => access.saving.value || adminSaving.value)
+const authorizedCount = computed(() =>
+  access.users.value.filter(user => user.role === 'admin' || Boolean(user.access?.role_id)).length)
 
 async function loadAccess() {
   loadError.value = ''
@@ -26,20 +31,43 @@ async function loadAccess() {
   }
 }
 
-async function refreshAll() {
-  await Promise.all([
-    loadAccess(),
-    adminsTabRef.value?.reload(),
-  ])
+async function runAdminMutation(action: () => Promise<unknown>) {
+  if (busy.value) throw new Error('授权变更处理中')
+  adminSaving.value = true
+  try {
+    const result = await action()
+    if (!disposed) {
+      try {
+        await access.refresh()
+      } catch (caught) {
+        if (!(caught instanceof DOMException && caught.name === 'AbortError')) {
+          access.refreshError.value = '变更已保存，请刷新权限列表'
+        }
+      }
+    }
+    return result
+  } finally {
+    adminSaving.value = false
+  }
 }
+
+const grantAdmin = (externalId: string, currentPassword: string) =>
+  runAdminMutation(() => grantAdminAccess(externalId, currentPassword))
+
+const revokeAdmin = (userId: string, currentPassword: string) =>
+  runAdminMutation(() => revokeAdminAccess(userId, currentPassword))
 
 onMounted(() => {
   loadAccess().catch(() => {})
 })
+
+onBeforeUnmount(() => {
+  disposed = true
+})
 </script>
 
 <template>
-  <div class="flex w-full min-w-0 flex-col gap-4 pb-8">
+  <div class="access-page flex w-full min-w-0 flex-col gap-4 pb-8">
     <!-- 开放式页头 -->
     <header class="flex flex-wrap items-center justify-between gap-3">
       <div class="flex flex-wrap items-baseline gap-2.5">
@@ -48,7 +76,7 @@ onMounted(() => {
           v-if="access.catalog.value.roles.length || access.users.value.length"
           class="text-[13px] tabular-nums text-muted-foreground"
         >
-          {{ access.catalog.value.roles.length }} 个角色 · {{ access.users.value.length }} 个账号
+          {{ authorizedCount }} 位已授权 · {{ access.catalog.value.roles.length }} 个角色
         </span>
       </div>
       <div class="flex items-center gap-2">
@@ -56,7 +84,7 @@ onMounted(() => {
           <History class="size-3.5" />
           授权记录
         </Button>
-        <Button size="sm" variant="outline" :loading="access.loading.value" @click="refreshAll">
+        <Button size="sm" variant="outline" :loading="access.loading.value" @click="loadAccess">
           <RefreshCw v-if="!access.loading.value" class="size-3.5" />
           {{ access.loading.value ? '刷新中' : '刷新' }}
         </Button>
@@ -73,7 +101,7 @@ onMounted(() => {
         <AlertTriangle class="size-4 shrink-0" aria-hidden="true" />
         <span>{{ access.refreshError.value }}</span>
       </div>
-      <Button size="xs" variant="outline" :disabled="access.loading.value" @click="refreshAll">立即刷新</Button>
+      <Button size="xs" variant="outline" :disabled="access.loading.value" @click="loadAccess">立即刷新</Button>
     </div>
 
     <!-- 目录读取失败提示 -->
@@ -86,15 +114,18 @@ onMounted(() => {
       <Button size="xs" variant="outline" :disabled="access.loading.value" @click="loadAccess">重试</Button>
     </div>
 
-    <!-- 三标签控制台（克制细底线样式） -->
+    <!-- 双标签控制台：人员管理（默认） + 角色管理 -->
     <Tabs v-model="activeTab" class="flex flex-col gap-4">
       <div class="border-b border-border">
         <TabsList class="h-auto w-fit justify-start gap-6 rounded-none bg-transparent p-0">
           <TabsTrigger
-            value="admins"
+            value="personnel"
             class="access-tab relative h-10 flex-none rounded-none border-0 border-b-2 border-transparent bg-transparent px-0.5 pb-2.5 pt-2 text-[13.5px] font-medium text-muted-foreground shadow-none transition-colors hover:text-foreground data-[state=active]:border-foreground data-[state=active]:bg-transparent data-[state=active]:font-semibold data-[state=active]:text-foreground data-[state=active]:shadow-none dark:data-[state=active]:border-foreground dark:data-[state=active]:bg-transparent"
           >
-            管理员管理
+            人员管理
+            <span v-if="authorizedCount" class="ml-1 text-[12px] tabular-nums text-muted-foreground">
+              {{ authorizedCount }}
+            </span>
           </TabsTrigger>
           <TabsTrigger
             value="roles"
@@ -105,20 +136,20 @@ onMounted(() => {
               {{ access.catalog.value.roles.length }}
             </span>
           </TabsTrigger>
-          <TabsTrigger
-            value="assignments"
-            class="access-tab relative h-10 flex-none rounded-none border-0 border-b-2 border-transparent bg-transparent px-0.5 pb-2.5 pt-2 text-[13.5px] font-medium text-muted-foreground shadow-none transition-colors hover:text-foreground data-[state=active]:border-foreground data-[state=active]:bg-transparent data-[state=active]:font-semibold data-[state=active]:text-foreground data-[state=active]:shadow-none dark:data-[state=active]:border-foreground dark:data-[state=active]:bg-transparent"
-          >
-            人员授权
-          </TabsTrigger>
         </TabsList>
       </div>
 
-      <TabsContent value="admins" class="m-0 outline-none">
-        <AccessAdminsTab
-          ref="adminsTabRef"
+      <TabsContent value="personnel" class="m-0 outline-none">
+        <AccessPersonnelTab
+          :catalog="access.catalog.value"
           :users="access.users.value"
-          @changed="loadAccess"
+          :members="access.members.value"
+          :loading="access.loading.value"
+          :saving="busy"
+          :assign-role="access.assign"
+          :grant-admin="grantAdmin"
+          :revoke-admin="revokeAdmin"
+          :search-hr="access.searchHrPeople"
         />
       </TabsContent>
 
@@ -127,22 +158,10 @@ onMounted(() => {
           :catalog="access.catalog.value"
           :users="access.users.value"
           :loading="access.loading.value"
-          :saving="access.saving.value"
+          :saving="busy"
           :create-role="access.create"
           :update-role="access.update"
           :delete-role="access.remove"
-        />
-      </TabsContent>
-
-      <TabsContent value="assignments" class="m-0 outline-none">
-        <AccessAssignmentsTab
-          :catalog="access.catalog.value"
-          :users="access.users.value"
-          :members="access.members.value"
-          :loading="access.loading.value"
-          :saving="access.saving.value"
-          :assign-role="access.assign"
-          :search-hr="access.searchHrPeople"
         />
       </TabsContent>
     </Tabs>
@@ -156,3 +175,14 @@ onMounted(() => {
     />
   </div>
 </template>
+
+<style scoped>
+@container admin-main (min-width: 1520px) {
+  .access-page {
+    gap: 20px;
+  }
+  .access-page :deep(section > header) {
+    padding: 16px 24px;
+  }
+}
+</style>
