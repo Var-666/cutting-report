@@ -23,7 +23,7 @@ async function createMember(request: APIRequestContext, username: string, name: 
   return { credentials, assignment, role }
 }
 
-test('仅有型材切割权限且未配置产线时显示未连接提示，不查询其他设备或提供配置入口', async ({ page, request }) => {
+test('仅有型材切割权限且未配置数据源时切回默认型材产线，显示未连接提示且不查询报表或提供配置入口', async ({ page, request }) => {
   const { credentials } = await createMember(request, 'profile-reader', '型材报表查看', ['profile-cutting-report'])
   const login = await page.request.post(auth + '/login', { data: credentials })
   expect(login.ok()).toBe(true)
@@ -33,7 +33,7 @@ test('仅有型材切割权限且未配置产线时显示未连接提示，不�
     if (path.startsWith('/api/v1/profile-cutting/')) reports.push(path)
   })
   await page.goto('/admin/profile-cutting/reports?line=Cutter01')
-  await expect(page).toHaveURL(/\/admin\/profile-cutting\/reports$/)
+  await expect(page).toHaveURL('/admin/profile-cutting/reports?line=profile-cutting')
   const main = page.locator('#admin-main')
   await expect(main.getByText('型材切割数据源未连接')).toBeVisible()
   await expect(main.getByText('请联系管理员接入数据源后再查看。')).toBeVisible()
