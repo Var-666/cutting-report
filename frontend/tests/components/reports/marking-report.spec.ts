@@ -134,3 +134,14 @@ test('未配置与采集失败均不展示演示数值，重试从接口恢复',
   expect(fetch.mock.calls.map(([url]) => url)).toEqual([detailUrl, detailUrl + '&refresh=true', detailUrl + '&refresh=true'])
   expect(view.get('.pc-kpi-val strong').text()).toBe('20.00')
 })
+
+test('分段未识别的任务计入总产量但不合并排名', () => {
+  const unknown = { ...task, ship: '—', section: '—', length: 7 }
+  const result = analyzeMarking(markingReport({
+    ...source, tasks: [task, unknown, unknown], length: 24, seconds: 5400, sheets: 3,
+  }))
+  expect(result?.trace?.perSheet).toBe(8)
+  expect(result?.display.findings.find(item => item.candidate_id === 'section')?.detail).toContain('S01 / A02')
+  const missing = analyzeMarking(markingReport({ ...source, tasks: [unknown, unknown], length: 14 }))
+  expect(missing?.display.findings.some(item => item.candidate_id === 'section')).toBe(false)
+})

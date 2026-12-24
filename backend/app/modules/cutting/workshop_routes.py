@@ -3,8 +3,8 @@ from datetime import date
 from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from app.api.route_policy import scoped_route
-from app.api.workloads import query_requests
-from app.api.devices import device_state, uses_snapshot_queue
+from app.api.workloads import query_requests, snapshot_requests
+from app.api.devices import device_state
 from app.api.auth import require_admin, require_user, require_worker
 from app.database.sqlserver import SqlServerConfigurationError
 from app.modules.cutting.workshop_errors import (
@@ -64,15 +64,15 @@ def sort_workshop_records(records: list, sort_mode: Literal['manager', 'worker']
     return sort_workshop_by_recency(records, timezone)
 
 
-@query_requests.route(router.get('/latest-date', response_model=ApiEnvelope[LatestProductionDate],
-                                 response_model_exclude_unset=True), local_when=uses_snapshot_queue)
+@snapshot_requests.route(router.get('/latest-date', response_model=ApiEnvelope[LatestProductionDate],
+                                 response_model_exclude_unset=True))
 def latest_production_date(request: Request, on_or_before: date, refresh: bool = False,
                            user: dict = Depends(require_user)) -> dict:
     return _envelope(request, _invoke(_service(request).latest_production_date, value_error_status=422,
                                       on_or_before=on_or_before, user=user, refresh=refresh))
 
 
-@query_requests.route(router.get('/my-confirmed-tasks', response_model=ApiEnvelope[MyConfirmedTasks]), local_when=lambda request: True)
+@snapshot_requests.route(router.get('/my-confirmed-tasks', response_model=ApiEnvelope[MyConfirmedTasks]))
 def my_confirmed_tasks(request: Request, start_date: date, end_date: date,
                        page: int=Query(default=1, ge=1), page_size: int=Query(default=10, ge=1, le=50),
                        user: dict=Depends(require_worker)) -> dict:
@@ -83,8 +83,7 @@ def my_confirmed_tasks(request: Request, start_date: date, end_date: date,
 def generate_daily_report(payload: ConfirmTaskRequest, request: Request, user: dict=Depends(require_user)) -> dict:
     return _envelope(request, _invoke(_service(request).generate_daily_report, payload=payload, user=user))
 
-@query_requests.route(router.get('/tasks', response_model=ApiEnvelope[WorkshopResult], response_model_exclude_unset=True),
-    local_when=lambda request: request.query_params.get('warmup') != 'true' or uses_snapshot_queue(request))
+@snapshot_requests.route(router.get('/tasks', response_model=ApiEnvelope[WorkshopResult], response_model_exclude_unset=True))
 def list_tasks(request: Request, report_date: date, project_name: str | None=Query(default=None, max_length=128), confirmation_status: Literal['all', 'confirmed', 'unconfirmed']='all', sort_mode: Literal['manager', 'worker']='manager', page: int=Query(default=1, ge=1), page_size: int=Query(default=10, ge=10, le=100), warmup: bool=False, user: dict=Depends(require_user)) -> dict:
     return _envelope(request, _invoke(_service(request).list_tasks, report_date=report_date, project_name=project_name, confirmation_status=confirmation_status, sort_mode=sort_mode, page=page, page_size=page_size, warmup=warmup, user=user))
 

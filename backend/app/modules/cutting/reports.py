@@ -4,7 +4,7 @@ from calendar import monthrange
 from dataclasses import replace
 from datetime import date, datetime
 from time import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo
 
 from pydantic import TypeAdapter
@@ -12,7 +12,6 @@ from pydantic import TypeAdapter
 from app.models.domain import LeadershipReportResult, QueryBundle, ReportFilter, SummaryBaseRecord, WorkshopRecord, to_primitive
 from app.modules.reports.snapshot_repository import ReportKey, fingerprint
 from app.modules.reports.periods import validate_monthly_range, validate_report_range
-from app.modules.energy.equipment import summarize_equipment
 from app.modules.cutting.leadership import LeadershipReportService
 from app.modules.cutting.range_reports import validate_task_range
 from app.modules.cutting.service import EquipmentQueryResult
@@ -20,42 +19,38 @@ from app.modules.reports.snapshots import ReportData, ReportSnapshotService, Sna
 from app.modules.reports.cache_policy import report_refresh_seconds
 
 if TYPE_CHECKING:
+    from app.database.coordination import CoordinationRepository
+    from app.modules.reports.snapshot_repository import ReportSnapshotRepository
     from app.modules.cutting.pipeline import ReportPipeline
 
 
 class CuttingReportProvider:
-    """Keep the existing month table, bootstrap, refresh and public result unchanged."""
-    report_types = ('leadership',)
+    report_types = (
+        'leadership', 'leadership-range', 'leadership:source', 'equipment', 'equipment:source', 'workshop:source',
+        'options:projects', 'options:ships', 'workshop:latest-date',
+        'energy:day', 'energy:tasks', 'energy:range', 'energy:month', 'energy:monthly-range',
+    )
 
-    def __init__(self, leadership: LeadershipReportService, *, pipeline: ReportPipeline | None = None, snapshots=None, coordination=None,
-                 source_identity: str | None = None) -> None:
+    def __init__(self, leadership: LeadershipReportService, *, pipeline: ReportPipeline,
+                 snapshots: ReportSnapshotRepository, coordination: CoordinationRepository,
+                 source_identity: str) -> None:
         self.leadership = leadership
         self.settings = leadership.settings
         self.pipeline = pipeline
         self._source = source_identity
-        self.snapshot_service = ReportSnapshotService(self.settings, snapshots, coordination) if snapshots else None
-        if self.snapshot_service:
-            assert pipeline is not None
-            self.report_types = ('leadership', 'leadership-range', 'leadership:source', 'equipment', 'equipment:source', 'workshop:source',
-                'options:projects', 'options:ships', 'workshop:latest-date',
-                'energy:day', 'energy:tasks', 'energy:range', 'energy:month', 'energy:monthly-range')
-            pipeline.energy_period_service.on_snapshot_saved = self.invalidate_energy
-            self.leadership.on_snapshot_saved = self.invalidate_leadership
+        self.snapshot_service = ReportSnapshotService(self.settings, snapshots, coordination)
+        pipeline.energy_period_service.on_snapshot_saved = self.invalidate_energy
+        self.leadership.on_snapshot_saved = self.invalidate_leadership
 
     def invalidate_energy(self, start: date, end: date) -> None:
-        assert self.snapshot_service is not None
         self.snapshot_service.invalidate(self.source_identity(),
             ('equipment', 'energy:day', 'energy:tasks', 'energy:range', 'energy:month', 'energy:monthly-range'),
             start=start, end=end)
 
     def invalidate_leadership(self) -> None:
-        assert self.snapshot_service is not None
         self.snapshot_service.invalidate(self.source_identity(), ('leadership', 'leadership-range', 'leadership:source'))
 
     def source_identity(self) -> str:
-        if self._source is None:
-            return self.leadership.source_identity()
-        assert self.pipeline is not None
         return fingerprint((self.leadership.source_identity(), self._source,
                             self.pipeline.energy_period_service.history_source_key, 1))
 
@@ -86,17 +81,20 @@ class CuttingReportProvider:
         return query
 
     def _snapshot_key(self, report_type: str, query: dict) -> ReportKey:
-        assert self.pipeline is not None
         bm_reports = ('options:ships', 'leadership-range', 'leadership:source', 'equipment:source', 'workshop:source', 'equipment', 'energy:tasks', 'energy:range')
         schema_version = 2 if report_type in bm_reports and self.pipeline.query_service.ship_names is not None else 1
+        filters: dict = {'payload': query}
         if report_type == 'leadership-range':
             # Includes comparison totals and the private analysis rows from this exact read.
             schema_version += 4
+        elif report_type in ('energy:day', 'energy:month', 'energy:monthly-range'):
+            # Older page snapshots counted empty days as saved.
+            schema_version = 2
         elif report_type in ('equipment', 'energy:tasks', 'energy:range'):
-            # Both ship-name variants now include channel-specific consumption per work hour.
             schema_version += 2
+            filters['task_gap_seconds'] = self.settings.energy_max_gap_seconds
         return ReportKey(self.settings.device_id, report_type, query['start'], query['end'],
-            {'payload': query}, self.source_identity(), schema_version,
+            filters, self.source_identity(), schema_version,
             access_scope='authenticated' if report_type == 'workshop:latest-date' else 'admin')
 
     def _load_page(self, report_type: str, query: dict, requested_at: float | None) -> dict | SnapshotPair:
@@ -106,7 +104,6 @@ class CuttingReportProvider:
             if result.snapshot.stale or result.snapshot.data_as_of is None or requested_at is None or result.snapshot.data_as_of.timestamp() < requested_at:
                 result = self.leadership.fetch(start, force=True)
             return to_primitive(result)
-        assert self.pipeline is not None
         ranges = self.pipeline.range_service
         energy = self.pipeline.energy_period_service
         if report_type in ('leadership-range', 'leadership:source'):
@@ -132,7 +129,7 @@ class CuttingReportProvider:
             return self._equipment_snapshot(report_type, query, start, end, requested_at)
         if report_type == 'energy:day':
             result = energy.get_day(start, force=True)
-            if result.get('sync_ok') is False and not energy.configuration_error():
+            if result.pop('source_failed', False):
                 raise ConnectionError('能耗取数失败，保留原统计结果')
             return result
         if report_type == 'energy:range':
@@ -148,7 +145,6 @@ class CuttingReportProvider:
 
     def _equipment_snapshot(self, report_type: str, query: dict, start: date, end: date,
                             requested_at: float | None) -> dict | SnapshotPair:
-        assert self.pipeline is not None and self.snapshot_service is not None
         source_key = self._snapshot_key('equipment:source', query)
         # Already under the line refresh lock. Only share production rows collected since this request.
         cached = (self.snapshot_service.peek(source_key, since=requested_at)
@@ -161,31 +157,25 @@ class CuttingReportProvider:
             source = adapter.validate_python(cached)
         if report_type == 'equipment:source':
             return adapter.dump_python(source, mode='json')
+        energy = self.pipeline.energy_period_service
         if report_type == 'equipment':
-            enriched = self.pipeline.energy_service.enrich(source.records, force=True)
-            if enriched.source_failed:
-                raise ConnectionError('能耗取数失败，保留原统计结果')
-            rows = enriched.records
-            result = to_primitive({'report_date': start.isoformat(), 'records': rows[:self.settings.report_max_detail_rows],
-                'summary': summarize_equipment(rows, enriched.mode), 'data_updated_at': source.data_updated_at,
-                'energy_notice': enriched.notice, 'units': enriched.units, 'truncated': len(rows) > self.settings.report_max_detail_rows})
+            result = energy.equipment_day(start, source.records, force=True)
         else:
-            result = to_primitive(self.pipeline.energy_period_service.get_task_day(start, source.records, force=True))
-            if result.get('source_failed'):
+            tasks = energy.get_task_day(start, source.records, force=True)
+            if tasks.get('source_failed'):
                 raise ConnectionError('能耗取数失败，保留原统计结果')
-            result['data_updated_at'] = to_primitive(source.data_updated_at)
+            result = to_primitive(tasks)
+        result['data_updated_at'] = to_primitive(source.data_updated_at)
         if cached is None:
             return SnapshotPair(result, source_key, adapter.dump_python(source, mode='json'))
         return result
 
     def cached_workshop(self, day: date, *, since: float = 0) -> QueryBundle | None:
-        assert self.snapshot_service is not None
         key = self._snapshot_key('workshop:source', self._query('workshop:source', {'report_date': day}))
         cached = self.snapshot_service.peek(key, since=since)
         return TypeAdapter(QueryBundle).validate_python(cached) if cached is not None else None
 
     def saved_workshop_rows(self, day: date, rows: list[WorkshopRecord]) -> list[WorkshopRecord]:
-        assert self.pipeline is not None
         if self.pipeline.query_service.ship_names is None or not any(
                 not row.ship_no or row.ship_no == row.project_code for row in rows):
             return rows
@@ -207,38 +197,24 @@ class CuttingReportProvider:
                       requested_at: float | None = None, include_analysis_records: bool = False) -> ReportData:
         if report_type not in self.report_types:
             raise ValueError('切割报表类型不支持')
-        if self.snapshot_service:
-            values = self._query(report_type, query)
-            project = None
-            if report_type == 'leadership-range' and not include_analysis_records:
-                project = lambda report: {key: value for key, value in report.items() if key != '_analysis_records'}
-            data = self.snapshot_service.read(self._snapshot_key(report_type, values),
-                lambda: self._load_page(report_type, values, requested_at), force=force,
-                requested_at=requested_at, background=requested_at is not None, background_only=True,
-                expire_at_midnight=report_type.startswith('energy:'), project=project)
-            if report_type == 'leadership':
-                return ReportData(TypeAdapter(LeadershipReportResult).validate_python(data.payload), data.meta)
-            return data
-        month = query['report_month']
-        if isinstance(month, str):
-            month = date.fromisoformat(month)
-        result = self.leadership.fetch(month, force=force)
-        state = result.snapshot
-        return ReportData(result, {'line_id': self.leadership.settings.device_id, 'report_type': report_type,
-            'data_as_of': state.data_as_of.isoformat() if state.data_as_of else None,
-            'source': 'snapshot' if state.cached else 'database', 'stale': state.stale, 'refreshing': state.refreshing})
-
-    def fetch_detail(self, report_type: str, query: dict) -> Any:
-        return self.fetch_summary(report_type, query).payload.daily_records
+        values = self._query(report_type, query)
+        project = None
+        if report_type == 'leadership-range' and not include_analysis_records:
+            project = lambda report: {key: value for key, value in report.items() if key != '_analysis_records'}
+        data = self.snapshot_service.read(self._snapshot_key(report_type, values),
+            lambda: self._load_page(report_type, values, requested_at), force=force,
+            requested_at=requested_at, background=requested_at is not None, background_only=True,
+            expire_at_midnight=report_type.startswith('energy:'), project=project)
+        if report_type == 'leadership':
+            return ReportData(TypeAdapter(LeadershipReportResult).validate_python(data.payload), data.meta)
+        return data
 
     def refresh_summary(self, report_type: str, query: dict, *, requested_at: float | None = None) -> None:
-        if self.snapshot_service and requested_at is None:
+        if requested_at is None:
             requested_at = time()
         self.fetch_summary(report_type, query, force=True, requested_at=requested_at)
 
     def refresh_plan(self) -> list[tuple[dict, int]]:
-        if self.snapshot_service is None:
-            return []
         today = datetime.now(ZoneInfo(self.settings.timezone)).date()
         queries = [('leadership', {'report_month': today}), ('workshop:source', {'report_date': today}),
                    ('equipment', {'report_date': today})]

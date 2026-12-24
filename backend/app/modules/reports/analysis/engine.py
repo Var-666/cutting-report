@@ -26,7 +26,6 @@ from app.modules.reports.analysis.execution import (
     current_analysis_id, observe_analysis_quality,
 )
 from app.core.report_deadline import ReportOperationTimeout, ensure_time_remaining
-from app.core.request_cancellation import SqlRequestCancelled
 
 from app.modules.reports.analysis.common import (
     _plain_language, generate_data_version, normalize_analysis_context,
@@ -278,8 +277,6 @@ class AnalysisEngine:
                     raise AnalysisOutputValidationError(
                         "LLM 分析结果未标记为模型输出"
                     )
-            except (SqlRequestCancelled, ReportOperationTimeout):
-                raise
             except AnalysisInputTooLarge as exc:
                 raise AnalysisUnavailableError(str(exc)) from exc
             except (AnalysisCapacityError, LlmRequestTimeout, httpx.HTTPError) as exc:
@@ -294,11 +291,6 @@ class AnalysisEngine:
                 logger.warning("LLM analysis response cannot be displayed: device=%s report_type=%s report_date=%s analysis_id=%s reason=%s",
                                self.settings.device_id, report_type, report_date, current_analysis_id(), exc)
                 raise AnalysisUnavailableError(analysis_error_message(exc)) from exc
-            except Exception as exc:
-                logger.exception("LLM analysis failed")
-                raise AnalysisUnavailableError(
-                    "大模型智能分析暂不可用，请稍后重试。"
-                ) from exc
 
             result.facts = primitive_context.get("facts", [])
             _present_analysis(result)

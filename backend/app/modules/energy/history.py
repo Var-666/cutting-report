@@ -23,19 +23,12 @@ def _shift_month(month_start: date, offset: int) -> date:
 class EnergyHistoryWorker:
     """Fill persisted daily energy snapshots outside user-facing requests."""
 
-    def __init__(self, settings: Settings, service: EnergyPeriodService, *, managed: bool = False) -> None:
+    def __init__(self, settings: Settings, service: EnergyPeriodService) -> None:
         self.settings = settings
         self.service = service
-        self.stop_event = threading.Event()
-        self.wake_event = threading.Event()
         self.repository = service.repository
         self.source_key = service.history_source_key
         self._completion = {'pending': None, 'lock': threading.RLock()}
-        self.thread = threading.Thread(
-            target=self._run_loop,
-            name="energy-history-worker",
-            daemon=True,
-        ) if not managed else None
 
     @property
     def _pending_finish(self) -> tuple | None:
@@ -54,13 +47,6 @@ class EnergyHistoryWorker:
             and self.settings.energy_api_enabled
         )
 
-    def start(self) -> None:
-        thread = self.thread
-        if not self.enabled or thread is None:
-            return
-        self.prepare()
-        thread.start()
-
     def prepare(self) -> None:
         self.recover()
         today = self.service.now().date()
@@ -75,17 +61,6 @@ class EnergyHistoryWorker:
     def reuse_pending(self, previous: EnergyHistoryWorker) -> None:
         self._completion = previous._completion
 
-    def stop(self) -> None:
-        self.stop_event.set()
-        self.wake_event.set()
-        thread = self.thread
-        if thread is None:
-            return
-        if thread.ident is not None:
-            thread.join(timeout=5)
-        if thread.is_alive():
-            logger.warning("energy history worker still running after shutdown timeout")
-
     def schedule_range(self, start_date: date, end_date: date) -> bool:
         if not self.enabled or end_date < start_date:
             return False
@@ -96,12 +71,9 @@ class EnergyHistoryWorker:
         while current >= first:
             months.append(current)
             current = _shift_month(current, -1)
-        added = self.repository.enqueue_months(
+        return self.repository.enqueue_months(
             self.source_key, [month.isoformat() for month in months], self._now(),
         ) > 0
-        if added:
-            self.wake_event.set()
-        return added
 
     def _now(self) -> str:
         return self.service.now().isoformat(timespec="seconds")
@@ -159,15 +131,3 @@ class EnergyHistoryWorker:
             return False
         self._process(claim)
         return True
-
-    def _run_loop(self) -> None:
-        while not self.stop_event.is_set():
-            try:
-                if self.run_once():
-                    continue
-            except Exception:
-                # Retry completion writes without repeating the external query.
-                # A crash leaves the durable claim for startup recovery.
-                logger.exception("energy history queue processing failed")
-            self.wake_event.wait(1)
-            self.wake_event.clear()

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useChartPalette } from '@/theme/reportVariables'
-import { computed, ref, watch } from 'vue'
+import { computed, watch } from 'vue'
 import { profileMonthsSource } from '@/api/profileCutting.ts'
 import type { ProfileCuttingMonthlyReport } from '@/api/generated/types.gen'
 import { useReportSeries } from '@/composables/useReportSeries'
@@ -26,12 +26,6 @@ const theme = useChartPalette()
 const rows = computed(() => monthly.value?.rows ?? [])
 const option = computed(() => profileMonthlyOption(rows.value, theme.value))
 
-const page = ref(1)
-const pageSize = 12
-const pageStart = computed(() => (page.value - 1) * pageSize)
-const totalPages = computed(() => Math.max(1, Math.ceil(rows.value.length / pageSize)))
-const pagedRows = computed(() => rows.value.slice(pageStart.value, pageStart.value + pageSize))
-
 const rangeLabel = computed(() => monthly.value
   ? `${formatChineseMonth(monthly.value.start)} 至 ${formatChineseMonth(monthly.value.end)}`
   : '')
@@ -39,10 +33,7 @@ const rangeLabel = computed(() => monthly.value
 const num1 = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 const num0 = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 0 })
 
-watch(() => rows.value.length, count => {
-  emit('update:count', count)
-  if (page.value > totalPages.value) page.value = 1
-}, { immediate: true })
+watch(() => rows.value.length, count => emit('update:count', count), { immediate: true })
 
 function fmtLen(val: number | null | undefined) {
   return val == null ? '—' : num1.format(val)
@@ -96,8 +87,8 @@ function fmtUtil(val: number | null | undefined) {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="(row, idx) in pagedRows" :key="row.period">
-              <td class="idx">{{ pageStart + idx + 1 }}</td>
+            <tr v-for="(row, idx) in rows" :key="row.period">
+              <td class="idx">{{ idx + 1 }}</td>
               <td class="primary">{{ formatChineseMonth(row.period) }}</td>
               <td class="num">{{ num0.format(row.activity.completed_parts) }}</td>
               <td class="num">{{ fmtLen(row.activity.part_length_m) }}</td>
@@ -120,27 +111,6 @@ function fmtUtil(val: number | null | undefined) {
             </tr>
           </tfoot>
         </table>
-      </div>
-
-      <div class="lr-pager">
-        <div class="lr-pg-left">
-          <span>第 {{ pageStart + 1 }}–{{ Math.min(pageStart + pagedRows.length, rows.length) }} 条，共 {{ rows.length }} 条</span>
-        </div>
-        <div class="lr-pg-nav">
-          <button type="button" data-slot="lr-page" class="lr-pg-btn" :disabled="page <= 1" aria-label="上一页" @click="page--">‹</button>
-          <button
-            v-for="p in totalPages"
-            :key="p"
-            type="button"
-            data-slot="lr-page"
-            class="lr-pg-btn"
-            :class="{ active: p === page }"
-            @click="page = p"
-          >
-            {{ p }}
-          </button>
-          <button type="button" data-slot="lr-page" class="lr-pg-btn" :disabled="page >= totalPages" aria-label="下一页" @click="page++">›</button>
-        </div>
       </div>
     </template>
 

@@ -69,7 +69,7 @@ def source_errors():
     try:
         yield
     except SnapshotRefreshFailed as exc:
-        raise HTTPException(status_code=503, detail=str(exc), headers={'X-Report-Error': 'source_unavailable'}) from None
+        raise snapshot_http_error(exc) from None
     except (SnapshotRefreshBusy, SnapshotRefreshRejected) as exc:
         raise snapshot_http_error(exc, extra_error_header='X-Welding-Error') from None
     except MySqlUnavailable as exc:

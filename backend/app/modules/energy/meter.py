@@ -3,6 +3,7 @@ from __future__ import annotations
 from bisect import bisect_left, bisect_right
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
+import logging
 from zoneinfo import ZoneInfo
 
 
@@ -33,11 +34,13 @@ def make_series(rows, ids, timezone):
         if stamp in readings[key] and previous != value:
             value = None
         readings[key][stamp] = value
+    if invalid:
+        logging.getLogger(__name__).warning('已跳过无法解析时间的仪表读数，涉及 %d 个仪表', len(invalid))
     return {key: (sorted(points.items()), key in invalid) for key, points in readings.items()}
 
 
 def sampling_policy(settings):
-    """Shared transition policy for legacy task and unified energy reports."""
+    """Shared transition policy for task and hourly energy reports."""
     if not settings.energy_sampling_change_at:
         return {}
     if not 60 <= settings.energy_new_max_gap_seconds <= 3600:
@@ -46,22 +49,10 @@ def sampling_policy(settings):
             "new_max_gap_seconds": settings.energy_new_max_gap_seconds}
 
 
-def sampling_notice(settings, historical_gap):
-    policy = sampling_policy(settings)
-    if not policy:
-        return f"最大允许采样间隔 {historical_gap} 秒。"
-    stamp = policy["sampling_change_at"].isoformat(sep=" ")
-    return (f"采样规则切换时间 {stamp}（{settings.timezone}）；"
-            f"此前允许间隔 {historical_gap} 秒，此后 {policy['new_max_gap_seconds']} 秒；"
-            "超过上限的时段标为数据缺口，不计入有效耗量。")
-
-
 def interval_consumption(series, start, end, *, max_gap_seconds, interpolate, factor=Decimal("1"),
                          sampling_change_at=None, new_max_gap_seconds=180, estimate=False):
-    points, invalid = series
+    points, _ = series
     result = {"value": None, "status": "missing"}
-    if invalid:
-        return {**result, "status": "invalid_reading"}
     times = [stamp for stamp, _ in points]
     left = bisect_right(times, start) - 1
     right = bisect_left(times, end)

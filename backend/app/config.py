@@ -105,9 +105,7 @@ class Settings:
     energy_api_username: str = configuration_field('ENERGY_API_USERNAME', '', parse=str.strip)
     energy_api_password: str = configuration_field('ENERGY_API_PASSWORD', '', hidden=True)
     energy_api_timeout: float = 10.0
-    energy_equipment_ids: tuple[str, ...] = ()
     energy_gas_parameter_id: str = ""
-    energy_electricity_parameter_ids: tuple[str, ...] = ()
     energy_gas_unit: str = 'Nm³'
     energy_electricity_unit: str = 'kWh'
     # 平台 Mv 已乘读数因子；以下仅用于经确认的单位转换，禁止再次乘 CT/PT。
@@ -340,7 +338,6 @@ def settings_for_line(base: Settings, line: ProductionLineInstance, source_finge
         energy_gas_parameter_id=str(energy.gas_parameter_id) if energy else "",
         energy_report_equipment_ids=energy.equipment_ids if energy else ((line.machine_no,) if line.machine_no else ()),
         energy_report_electricity_parameter_ids=tuple(map(str, energy.electricity_parameter_ids)) if energy else (),
-        energy_equipment_ids=(), energy_electricity_parameter_ids=(),
         alarm_monitor_machine_nos=(line.machine_no,) if line.machine_no else (),
         alarm_monitor_start_at=line.alarm.start_at if line.alarm else "",
         weld_enabled=line.enabled, weld_db_timezone=line.timezone,

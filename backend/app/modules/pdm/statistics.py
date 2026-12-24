@@ -167,9 +167,6 @@ class PdmStatisticsService:
         return self.snapshot_service.read(key, load, force=force,
             requested_at=requested_at, background=requested_at is not None, background_only=True, project=project)
 
-    def fetch_detail(self, report_type: str, query: dict):
-        return self.fetch_summary(report_type, query).payload
-
     def refresh_summary(self, report_type: str, query: dict, *, requested_at: float | None = None) -> None:
         from time import time
         self.fetch_summary(report_type, query, force=True, requested_at=time() if requested_at is None else requested_at)

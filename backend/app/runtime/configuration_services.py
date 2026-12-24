@@ -74,7 +74,7 @@ def build_configuration_services(database: PostgresDatabase) -> Callable[
             if line.type == 'cutting':
                 lines[line.id] = build_cutting_line(settings, line, sources, names, old, database=database,
                     definitions=DefinitionRepository(database), leadership_snapshots=LeadershipSnapshotRepository(database),
-                    pdf_service=pdf, report_snapshots=snapshots, coordination=coordination, initialize_alarm_state=False)
+                    pdf_service=pdf, report_snapshots=snapshots, coordination=coordination)
             else:
                 builder = build_welding_line if line.type == 'welding' else build_profile_cutting_line
                 lines[line.id] = builder(settings, line, sources, names, old, database=database,

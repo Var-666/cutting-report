@@ -18,6 +18,7 @@ def test_joint_work_counts_once_but_distinct_jobs_on_one_part_both_contribute(
     summary = report["summary"]
     assert (summary["job_count"], summary["involved_part_count"]) == (2, 1)
     assert (summary["weld_length_m"], summary["working_hours"]) == (4, 0.75)
+    assert summary["wrap_length_m"] == 0
     assert len(report["items"]) == 2
 
 

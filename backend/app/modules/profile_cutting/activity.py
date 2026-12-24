@@ -12,7 +12,7 @@ def activity(values: dict[str, float]) -> ProfileActivity:
     durations = {name: round(values[name], 6) for name in STATES.values()}
     observed = sum(durations.values())
     missing_length = int(values['missing_length'])
-    has_known_length = values.get('length_count', 0) > 0 or missing_length == 0
+    has_known_length = missing_length == 0 or values['completed_parts'] > missing_length
     return ProfileActivity.model_validate({
         **durations, 'completed_parts': values['completed_parts'], 'abnormal_parts': values['abnormal_parts'],
         'unfinished_parts': values['unfinished_parts'],
@@ -34,10 +34,9 @@ def monthly_activity(rows: list[dict]) -> ProfileActivity:
         values['expected'] += item['expected_seconds']
         values['unidentified_samples'] += item['unidentified_samples']
         values['recovered_parts'] += item['recovered_parts']
-        values['missing_length'] += item.get('missing_length_count', 0)
+        values['missing_length'] += item['missing_length_count']
         if item['part_length_m'] is not None:
             values['length_mm'] += round(item['part_length_m'] * 1000)
-            values['length_count'] += 1
     return activity(values)
 
 
@@ -76,7 +75,6 @@ class ProductionActivity:
                     bucket['missing_length'] += 1
                 else:
                     bucket['length_mm'] += event.length_mm
-                    bucket['length_count'] += 1
 
         for span in repository.spans(start, exclusive):
             if span.sampled >= first and (self.last_sample is None or span.sampled > self.last_sample):

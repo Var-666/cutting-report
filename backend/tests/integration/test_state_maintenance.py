@@ -1,25 +1,13 @@
-from dataclasses import replace
-
 import pytest
 from psycopg.errors import InsufficientPrivilege
 
 from app.database.coordination import CONSUMER_LEASE, CoordinationRepository
-from app.database.postgres import PostgresDatabase
 from app.database.postgres_migrations import (
     MigrationError,
     apply_migrations,
     prepare_consumers,
 )
 from tests.site import Site
-
-
-@pytest.fixture
-def maintenance(site: Site):
-    owner = replace(
-        site.settings, postgres_user="cutting_migrator", postgres_password="p5-migrator-test-only"
-    )
-    with PostgresDatabase(owner) as database:
-        yield database
 
 
 def test_runtime_role_cannot_install_tables_delete_configuration_or_reset_workers(site: Site):

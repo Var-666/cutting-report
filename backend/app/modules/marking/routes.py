@@ -13,7 +13,7 @@ from app.modules.marking.client import SHANGHAI
 from app.modules.marking.contracts import MarkingReport
 from app.modules.marking.service import SCOPE, MarkingService
 from app.modules.reports.periods import recent_twelve_month_start, validate_report_range
-from app.modules.reports.snapshots import SnapshotRefreshBusy, SnapshotRefreshFailed, SnapshotRefreshRejected
+from app.modules.reports.reads import SNAPSHOT_ERRORS, snapshot_http_error
 
 router = APIRouter(prefix='/api/v1/marking', tags=['marking'], dependencies=[Depends(require_admin)],
                    route_class=scoped_route('none', validation=Validation.PARAMETERS))
@@ -40,10 +40,6 @@ def report(request: Request, view: Literal['detail', 'overview', 'monthly'] = 'd
     if service:
         try:
             result = service.report(start, end, monthly=view == 'monthly', detail=view == 'detail', force=refresh)
-        except SnapshotRefreshBusy as exc:
-            raise HTTPException(503, str(exc), headers={'Retry-After': '1', 'X-Report-Error': 'snapshot_refresh_busy'}) from None
-        except SnapshotRefreshRejected as exc:
-            raise HTTPException(503, str(exc), headers={'X-Report-Error': 'snapshot_queue_full'}) from None
-        except SnapshotRefreshFailed:
-            raise HTTPException(503, '划线机采集失败，请检查设备接口连接', headers={'X-Report-Error': 'source_unavailable'}) from None
+        except SNAPSHOT_ERRORS as exc:
+            raise snapshot_http_error(exc, failure_detail='划线机采集失败，请检查设备接口连接') from None
     return ApiEnvelope(success=True, data=result, request_id=request.state.request_id)

@@ -11,7 +11,7 @@ from time import monotonic, time
 
 from app.runtime.configuration_operations import process_deployment
 from app.core.sql_capacity import sql_identity
-from app.database.coordination import CONSUMER_INSTANCE, CONSUMER_LEASE, periodic_analysis_task
+from app.database.coordination import CONSUMER_INSTANCE, CONSUMER_LEASE, periodic_analysis_task, periodic_refresh_task
 from app.modules.welding.service import WeldingService
 from app.modules.welding.pipeline import WeldingReportPipeline
 from app.database.postgres import ExecutionLeaseLost, execution_scope
@@ -254,7 +254,7 @@ class WorkerProcess:
                 return
             if kind == "retention":
                 self.runtime.retention_service.cleanup_abandoned_exports()
-                if self.runtime.retention_worker.enabled:
+                if self.runtime.retention_service.enabled:
                     self.runtime.retention_service.cleanup_expired()
                 self.repository.cleanup_completed()
                 try:
@@ -282,9 +282,7 @@ class WorkerProcess:
             fingerprint = payload.get("source_fingerprint")
             if not fingerprint or fingerprint != line.settings.source_fingerprint:
                 raise TaskSourceUnavailable('任务来源缺失或已变化，必须核对后重新入队')
-            periodic = periodic_analysis_task(kind, payload) or (
-                kind in {'current_refresh', 'leadership_refresh'}
-                and task['dedup_key'].startswith(f'{kind}:{task["device_id"]}:'))
+            periodic = periodic_analysis_task(kind, payload) or periodic_refresh_task(task)
             if periodic and time() - task['created_at'] >= max(30, line.settings.report_background_refresh_seconds):
                 logger.info('expired periodic task skipped: task=%s kind=%s device=%s',
                             task['task_id'], kind, task['device_id'])

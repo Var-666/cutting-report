@@ -55,6 +55,7 @@ def test_cold_request_worker_refresh_and_source_isolation(site: Site) -> None:
                 params = {'start': str(today), 'end': str(today)}
                 cold = client.get(URL, params=params)
                 assert cold.status_code == 503 and cold.headers['X-Report-Error'] == 'snapshot_refresh_busy'
+                assert cold.headers['Retry-After'] == '1'
                 assert not source.calls
                 deadline = monotonic() + 12
                 while monotonic() < deadline:

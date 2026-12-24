@@ -13,7 +13,7 @@ from app.database.postgres import ExecutionLeaseLost
 from app.models.domain import AnalysisResult
 from app.modules.cutting.pipeline import ReportPipeline
 from app.modules.production_reports.comprehensive import DeviceReportSource, prepare_report as prepare_comprehensive_report
-from app.modules.reports.analysis.execution import AnalysisDataVersionMismatch, AnalysisUnavailableError
+from app.modules.reports.analysis.execution import AnalysisUnavailableError
 from app.modules.reports.archive import complete_report_archive
 from app.modules.reports.execution import ReportAnalysisPendingError, ReportPipelineCancelled
 from app.modules.reports.generation.common import job_parameters
@@ -55,30 +55,17 @@ class ReportExecution:
                                   overview="智能分析暂不可用，以下为本期统计数据。", features="", alerts="", suggestions="")
         try:
             return analyze()
-        except (ReportPipelineCancelled, SqlRequestCancelled, AnalysisDataVersionMismatch):
-            raise
-        except Exception as exc:
-            # This callback contains only AI preparation/inference. Required
-            # report queries and rendering remain outside this failure boundary.
+        except (AnalysisUnavailableError, ReportOperationTimeout) as exc:
             if cached is not None:
                 previous = cached()
                 if previous is not None:
                     logger.warning('report analysis failed; reusing historical success: report_id=%s report_type=%s reason=%s',
                                    report_id, report_type, exc)
                     return previous
-            if isinstance(exc, (AnalysisUnavailableError, ReportOperationTimeout)):
-                logger.warning(
-                    "report awaiting successful analysis: report_id=%s report_type=%s reason=%s",
-                    report_id, report_type, exc,
-                    extra={"report_id": report_id, "report_type": report_type},
-                )
-                raise ReportAnalysisPendingError(str(exc)) from exc
-            logger.exception(
-                "report AI preparation failed; waiting before publication",
-                extra={"report_id": report_id, "report_type": report_type},
-            )
-            self._ensure_active()
-            raise ReportAnalysisPendingError('分析数据准备尚未完成，等待自动重试') from exc
+            logger.warning("report awaiting successful analysis: report_id=%s report_type=%s reason=%s",
+                           report_id, report_type, exc,
+                           extra={"report_id": report_id, "report_type": report_type})
+            raise ReportAnalysisPendingError(str(exc)) from exc
 
     def run(
         self,

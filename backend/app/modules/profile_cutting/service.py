@@ -173,9 +173,6 @@ class ProfileCuttingService:
                                    background_only=True, background=requested_at is not None, force=force,
                                    requested_at=requested_at, expire_at_midnight=True, project=project)
 
-    def fetch_detail(self, report_type: str, query: dict) -> object:
-        return self.fetch_summary(report_type, query).payload
-
     def refresh_summary(self, report_type: str, query: dict, *, requested_at: float | None = None) -> None:
         self.fetch_summary(report_type, query, force=True, requested_at=requested_at if requested_at is not None else timestamp())
 

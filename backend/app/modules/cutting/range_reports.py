@@ -206,12 +206,6 @@ class RangeReportService:
             period_end=end_date,
         )
 
-    def leadership_with_comparison(
-        self, start_date: date, end_date: date, *, force: bool = False
-    ) -> LeadershipReportResult:
-        current = self.leadership(start_date, end_date, force=force)
-        return self.attach_leadership_comparison(current, start_date, end_date, force=force)
-
     def attach_leadership_comparison(
         self, current: LeadershipReportResult, start_date: date, end_date: date, *, force: bool = False
     ) -> LeadershipReportResult:

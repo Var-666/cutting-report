@@ -43,11 +43,6 @@ def device_state(request: Request) -> DeviceRuntime:
         raise HTTPException(status_code=403, detail='当前产线不支持切割业务') from None
 
 
-def uses_snapshot_queue(request: Request) -> bool:
-    snapshots = device_state(request).report_provider.snapshot_service
-    return snapshots is not None and snapshots.coordination is not None
-
-
 def device_settings(request: Request) -> Settings:
     return device_state(request).settings
 

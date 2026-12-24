@@ -54,7 +54,7 @@ def test_equipment_analysis_distinguishes_missing_monthly_summary_from_empty_row
         device = runtime.database_runtime.current_context.lines["Cutter01"].cutting()
         monthly = ReportKey(
             "Cutter01", "energy:monthly-range", query["start"], query["end"],
-            {"payload": query}, device.report_provider.source_identity(),
+            {"payload": query}, device.report_provider.source_identity(), schema_version=2,
         )
         snapshots = ReportSnapshotRepository(site.db)
         snapshots.save(record(key=monthly, payload=payload, data_version=fingerprint(payload)))
@@ -204,3 +204,21 @@ def test_same_line_short_ranges_do_not_wait_an_idle_tick_per_result(site: Site) 
         finally:
             worker.request_stop()
             thread.join()
+
+
+def test_cold_pdm_report_retries_sooner_than_options_and_overview(tmp_path: Path) -> None:
+    source = DatabaseSourceConfig(id="pdm", name="PDM", engine="sqlserver", host="pdm.invalid",
+                                  port=1433, database="demo", username="reader", password="test", enabled=True)
+    with isolated_site(tmp_path, pdm=source) as site, TestClient(create_app(site.deployment)) as client:
+        site.account("manager", "admin")
+        client.post("/api/v1/auth/login", json={"username": "manager", "password": PASSWORD}).raise_for_status()
+        path = "/api/v1/pdm-statistics"
+        for response, delay in (
+            (client.post(f"{path}/report", json={"document_kinds": ["drawing"],
+                                                "start_date": "2026-08-01", "end_date": "2026-08-31"}), "1"),
+            (client.post(f"{path}/options", json={"kind": "drawing"}), "5"),
+            (client.get(f"{path}/overview"), "5"),
+        ):
+            assert response.status_code == 503
+            assert response.headers["X-Report-Error"] == "snapshot_refresh_busy"
+            assert response.headers["Retry-After"] == delay

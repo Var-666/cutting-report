@@ -20,8 +20,18 @@ class RetentionService:
         self.repository = repository
         self._cleanup_lock = threading.Lock()
 
-    def has_pending_file_deletions(self) -> bool:
-        return self.repository.has_pending_file_deletions()
+    @property
+    def enabled(self) -> bool:
+        return self.repository.has_pending_file_deletions() or any(
+            days > 0
+            for days in (
+                self.settings.report_retention_days,
+                self.settings.analysis_retention_days,
+                self.settings.alarm_retention_days,
+                self.settings.dispatch_retention_days,
+                self.settings.audit_retention_days,
+            )
+        )
 
     @staticmethod
     def _cutoff(reference: datetime, days: int) -> str | None:

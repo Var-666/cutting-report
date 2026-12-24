@@ -31,10 +31,8 @@ from app.modules.reports.snapshot_repository import ReportSnapshotRepository, fi
 from app.runtime.production_lines import ProductionLineRuntime
 from app.modules.cutting.service import QueryService
 from app.services.ship_name_service import ShipNameService
-from app.modules.energy.tasks import EquipmentEnergyService
 from app.modules.energy.periods import EnergyPeriodService
 from app.modules.cutting.range_reports import RangeReportService
-from app.modules.alarms.worker import AlarmWorker
 from app.modules.cutting.current_refresh import CurrentReportRefreshWorker
 from app.modules.energy.history import EnergyHistoryWorker
 from app.modules.cutting.leadership_refresh import LeadershipRefreshWorker
@@ -51,23 +49,17 @@ class DeviceRuntime:
     workshop: WorkshopReportRepository
     confirmations: ConfirmationRepository
     pipeline: ReportPipeline
-    leadership_report_service: LeadershipReportService
     report_analysis_service: ReportAnalysisService
     leadership_refresh_worker: LeadershipRefreshWorker
     current_report_refresh_worker: CurrentReportRefreshWorker
     energy_history_worker: EnergyHistoryWorker
     alarm_repository: AlarmRepository
     alarm_monitor_service: AlarmMonitorService
-    alarm_worker: AlarmWorker
     report_provider: CuttingReportProvider
 
     @property
     def query_service(self) -> QueryService:
         return self.pipeline.query_service
-
-    @property
-    def energy_service(self) -> EquipmentEnergyService:
-        return self.pipeline.energy_service
 
     @property
     def energy_period_service(self) -> EnergyPeriodService:
@@ -76,12 +68,6 @@ class DeviceRuntime:
     @property
     def range_report_service(self) -> RangeReportService:
         return self.pipeline.range_service
-
-    @property
-    def workers(self) -> tuple[LeadershipRefreshWorker | CurrentReportRefreshWorker | EnergyHistoryWorker | AlarmWorker, ...]:
-        return tuple(worker for worker in (self.leadership_refresh_worker, self.current_report_refresh_worker,
-                self.energy_history_worker, self.alarm_worker) if worker.thread is not None)
-
 
     def reuse_pending(self, previous: DeviceRuntime) -> None:
         self.energy_history_worker.reuse_pending(previous.energy_history_worker)
@@ -119,7 +105,7 @@ class DeviceRuntime:
         if (history.ready()
                 and not repository.active("energy_sync", self.settings.device_id, payload)):
             repository.enqueue("energy_sync", self.settings.device_id, payload)
-        if self.alarm_worker.enabled:
+        if self.alarm_monitor_service.enabled:
             scheduler.schedule("alarm", self.settings.device_id, payload, max(30, self.settings.alarm_monitor_interval_seconds),
                                source=self.settings.source_fingerprint)
 
@@ -130,7 +116,6 @@ class DeviceRuntime:
         current = self.current_report_refresh_worker
         if kind == "current_refresh":
             current.run_once(date.fromisoformat(payload["date"]), requested_at=payload.get('requested_at'))
-            self.query_service.cache_revision.publish()
         elif kind == "leadership_refresh":
             self.leadership_refresh_worker.refresh(date.fromisoformat(payload["date"]), payload["bootstrap"], requested_at=payload.get('requested_at'))
         elif kind == "analysis_leadership":
@@ -150,8 +135,8 @@ class DeviceRuntime:
 def build_device_runtime(
     settings: Settings, database: PostgresDatabase, definitions: DefinitionRepository,
     snapshots: LeadershipSnapshotRepository, pdf_service: PdfService,
-    *, client: SqlServerClient | None = None, task_queue: CoordinationRepository | None = None, ship_names: ShipNameService | None = None,
-    statistics_snapshots=None, statistics_source: str | None = None, initialize_alarm_state: bool = True,
+    *, client: SqlServerClient | None = None, task_queue: CoordinationRepository, ship_names: ShipNameService | None = None,
+    statistics_snapshots: ReportSnapshotRepository, statistics_source: str,
 ) -> DeviceRuntime:
     metadata = MetadataRepository(database, device_id=settings.device_id, analysis_scope=f"{settings.device_id}:{settings.source_fingerprint}:end-time-v1")
     workshop = WorkshopReportRepository(database, scope_machine_no=settings.report_machine_no)
@@ -162,8 +147,6 @@ def build_device_runtime(
     analysis = pipeline.analysis_service
     source_name = settings.alarm_source_name or f'{settings.production_data_source}:{settings.device_id}'
     alarms = AlarmRepository(database, machine_no=settings.report_machine_no, source_name=source_name)
-    if initialize_alarm_state:
-        alarms.initialize()
     monitor = AlarmMonitorService(settings, alarms, SqlServerAlarmSource(settings, client=client),
                                   AlarmAnalysisService(settings, database), AlarmReportService(settings, pdf_service))
     provider = CuttingReportProvider(leadership, pipeline=pipeline, snapshots=statistics_snapshots,
@@ -171,13 +154,12 @@ def build_device_runtime(
     return DeviceRuntime(
         settings=settings, metadata=metadata, workshop=workshop,
         confirmations=ConfirmationRepository(database, scope_machine_no=settings.report_machine_no),
-        pipeline=pipeline, leadership_report_service=leadership, report_analysis_service=analysis,
+        pipeline=pipeline, report_analysis_service=analysis,
         leadership_refresh_worker=LeadershipRefreshWorker(settings, leadership, analysis, task_queue=task_queue, report_provider=provider),
-        current_report_refresh_worker=CurrentReportRefreshWorker(settings, pipeline.query_service, pipeline.range_service,
+        current_report_refresh_worker=CurrentReportRefreshWorker(settings, pipeline.range_service,
                                    pipeline.energy_period_service, analysis, task_queue=task_queue, report_provider=provider),
-        energy_history_worker=EnergyHistoryWorker(settings, pipeline.energy_period_service, managed=task_queue is not None),
+        energy_history_worker=EnergyHistoryWorker(settings, pipeline.energy_period_service),
         alarm_repository=alarms, alarm_monitor_service=monitor,
-        alarm_worker=AlarmWorker(settings, monitor, managed=task_queue is not None),
         report_provider=provider,
     )
 
@@ -195,7 +177,6 @@ def build_cutting_line(
     pdf_service: PdfService,
     report_snapshots: ReportSnapshotRepository,
     coordination: CoordinationRepository,
-    initialize_alarm_state: bool = True,
 ) -> ProductionLineRuntime:
     cfg = settings_for_line(settings, line, sources.fingerprint(line.source_key))
     cfg = replace(cfg, alarm_source_name=f'{line.id}:{sources.connection_identity(line.source_key)}')
@@ -207,7 +188,7 @@ def build_cutting_line(
     service = build_device_runtime(cfg, database, definitions, leadership_snapshots, pdf_service,
                                    client=cast(SqlServerClient, client), task_queue=coordination,
                                    ship_names=ship_names, statistics_snapshots=report_snapshots,
-                                   statistics_source=statistics_source, initialize_alarm_state=initialize_alarm_state)
+                                   statistics_source=statistics_source)
     if previous:
         service.reuse_pending(previous.cutting())
     return ProductionLineRuntime(line, service, background=service, pipeline=service.pipeline, background_lifecycle=service)

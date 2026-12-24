@@ -15,7 +15,6 @@ from app.models.api import ReportCreateRequest
 from app.models.domain import AnalysisResult, ReportFilter
 from app.modules.reports.charts import ChartService
 from app.modules.reports.custom import CustomReportService
-from app.modules.energy.tasks import EquipmentEnergyService
 from app.modules.energy.periods import EnergyPeriodService
 from app.modules.cutting.leadership import LeadershipReportService
 from app.modules.cutting.service import QueryService
@@ -48,12 +47,10 @@ class ReportPipeline:
         self.database = metadata.database
         self.definitions = definitions or DefinitionRepository(self.database)
         self.query_service = query_service or QueryService(settings)
-        self.energy_service = EquipmentEnergyService(settings)
         energy_reports = EnergyReportRepository(self.database)
         self.energy_period_service = EnergyPeriodService(
             settings,
             energy_reports,
-            client=self.energy_service.client,
             query_service=self.query_service,
         )
         self.leadership_service = LeadershipReportService(settings, client=self.query_service.repository.client)

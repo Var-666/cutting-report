@@ -15,7 +15,7 @@ from app.models.contracts import ApiEnvelope
 from app.models.pdm_statistics import PdmBranchOptions, PdmOptionsQuery, PdmOverviewReport, PdmProjectPreference, PdmStatisticsQuery, PdmStatisticsReport
 from app.modules.pdm.project_preferences import PdmProjectPreferences
 from app.modules.pdm.statistics import PdmStatisticsService, PDM_STATISTICS_SCOPE
-from app.modules.reports.snapshots import SnapshotRefreshBusy, SnapshotRefreshRejected, SnapshotRefreshFailed
+from app.modules.reports.reads import SNAPSHOT_ERRORS, snapshot_http_error
 
 router = APIRouter(
     prefix='/api/v1/pdm-statistics', tags=['pdm-statistics'], dependencies=[Depends(require_admin)],
@@ -37,12 +37,8 @@ def service(request: Request) -> PdmStatisticsService:
 
 
 def query_error(exc: Exception, *, retry_after: int = 5) -> None:
-    if isinstance(exc, SnapshotRefreshFailed):
-        raise HTTPException(status_code=503, detail=str(exc), headers={'X-Report-Error': 'source_unavailable'}) from None
-    if isinstance(exc, SnapshotRefreshBusy):
-        raise HTTPException(status_code=503, detail=str(exc), headers={'Retry-After': str(retry_after), 'X-Report-Error': 'snapshot_refresh_busy'}) from None
-    if isinstance(exc, SnapshotRefreshRejected):
-        raise HTTPException(status_code=503, detail=str(exc), headers={'X-Report-Error': 'snapshot_queue_full'}) from None
+    if isinstance(exc, SNAPSHOT_ERRORS):
+        raise snapshot_http_error(exc, retry_after=retry_after) from None
     if isinstance(exc, (SqlRequestCancelled, ReportOperationTimeout, SqlCapacityError)):
         raise exc
     if isinstance(exc, SqlServerConfigurationError):

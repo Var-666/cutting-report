@@ -11,7 +11,7 @@ from app.modules.alarms.analysis import incident_duration
 from app.modules.alarms.report_repository import AlarmScope, report_activity, report_page
 from app.modules.alarms.repository import AlarmRepository, incident_page
 from app.modules.alarms.source import alarm_time
-from app.modules.alarms.worker import AlarmWorker
+from app.modules.alarms.monitoring import AlarmMonitorService
 
 
 class AlarmRuntimeTarget(Protocol):
@@ -22,7 +22,7 @@ class AlarmRuntimeTarget(Protocol):
     def alarm_repository(self) -> AlarmRepository: ...
 
     @property
-    def alarm_worker(self) -> AlarmWorker: ...
+    def alarm_monitor_service(self) -> AlarmMonitorService: ...
 
 
 class AlarmCenterUnavailable(RuntimeError):
@@ -30,8 +30,6 @@ class AlarmCenterUnavailable(RuntimeError):
 
 
 def monitor_status(device: AlarmRuntimeTarget, worker_status: Callable[[], dict]) -> dict:
-    worker = device.alarm_worker
-    thread = worker.thread
     settings = device.settings
     return {
         **device.alarm_repository.get_sync_state(),
@@ -40,8 +38,7 @@ def monitor_status(device: AlarmRuntimeTarget, worker_status: Callable[[], dict]
         "monitor_start_at": settings.alarm_monitor_start_at,
         "interval_seconds": settings.alarm_monitor_interval_seconds,
         "reopen_debounce_minutes": settings.alarm_reopen_debounce_minutes,
-        "worker_running": (worker.enabled and worker_status().get("state") in {"running", "stalled"}
-                           if thread is None else thread.is_alive()),
+        "worker_running": device.alarm_monitor_service.enabled and worker_status().get("state") in {"running", "stalled"},
     }
 
 

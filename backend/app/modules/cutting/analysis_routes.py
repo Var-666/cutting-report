@@ -116,22 +116,22 @@ def _analyze_report(payload: AnalysisRequest, request: Request) -> dict:
         workshop_filters = payload.workshop_scope.model_dump(exclude_defaults=True) if payload.workshop_scope else {}
         if workshop_filters and (payload.report_type != 'workshop' or payload.period_start is None or payload.period_end is None):
             raise HTTPException(status_code=422, detail='车间筛选必须与车间报表的起止日期一起提供。')
-        provider = runtime.report_provider if runtime.report_provider.snapshot_service is not None else None
+        provider = runtime.report_provider
         if not runtime.settings.llm_enabled:
             analysis = service.latest_default_analysis(payload.report_type, payload.report_date) if payload.is_default_view() else None
             if analysis is None or (payload.data_version and payload.data_version != analysis.data_version):
                 raise AnalysisUnavailableError('大模型智能分析未启用，请先完成配置。')
         elif payload.report_type == "leadership":
-            analysis = analyze_leadership(payload, service, runtime.leadership_report_service, runtime.range_report_service, provider)
+            analysis = analyze_leadership(payload, service, provider)
         elif payload.report_type == "workshop":
             analysis = analyze_workshop(
-                payload, service, runtime.workshop, runtime.query_service, runtime.range_report_service, workshop_filters, provider,
+                payload, service, runtime.workshop, runtime.range_report_service, workshop_filters, provider,
             )
             if analysis is None:
                 raise HTTPException(status_code=404, detail="当日车间报表尚未生成。")
         else:
             analysis = analyze_equipment(
-                payload, service, runtime.query_service, runtime.energy_period_service, runtime.range_report_service, provider,
+                payload, service, runtime.energy_period_service, provider,
             )
     except (HTTPException, SqlRequestCancelled, SqlCapacityError, ReportOperationTimeout):
         raise

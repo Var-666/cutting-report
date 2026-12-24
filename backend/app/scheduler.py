@@ -93,7 +93,7 @@ class SchedulerProcess:
                     self._schedule_snapshot(line_id, payload, interval)
             self.schedule("retention", "", {}, max(1, self.settings.retention_cleanup_interval_hours) * 3600)
             self.schedule("database_monitor", "", {}, 60)
-            if self.runtime.download_cleanup_worker.enabled:
+            if self.settings.file_download_retention_days > 0:
                 self.schedule("download_cleanup", "", {}, 86400)
         finally:
             self._next_due = {key: value for key, value in self._next_due.items() if key in self._seen_schedules}

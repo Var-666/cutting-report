@@ -32,8 +32,6 @@ from app.modules.automation.schedules import AutomationService
 from app.modules.welding.shift_readings import waiting_for_shift_reading
 from app.modules.automation.email import EmailService
 from app.modules.reports.pdf import PdfService
-from app.workers.retention_worker import RetentionWorker
-from app.workers.download_cleanup_worker import DownloadCleanupWorker
 
 from app.database.coordination import CoordinationRepository
 from app.services.worker_status import WorkerStatusReader
@@ -80,8 +78,6 @@ class ApplicationRuntime:
     dispatches: DispatchRepository
     pdf_service: PdfService
     retention_service: RetentionService
-    retention_worker: RetentionWorker
-    download_cleanup_worker: DownloadCleanupWorker
     database_monitor: DatabaseMonitorService
 
     def close(self, *, on_closed: Callable[[], None] | None = None) -> None:
@@ -134,9 +130,7 @@ def _assemble(settings: Settings, database: PostgresDatabase, observer: Configur
         graph = database_runtime.current_context
         DownloadRepository(database).recover_interrupted(graph.file_downloads.now())
         dispatches.recover_interrupted(graph.cutting_dispatch._now())
-    download_cleanup_worker = DownloadCleanupWorker(settings, None, managed=True)
     retention_service = RetentionService(settings, RetentionRepository(database))
-    retention_worker = RetentionWorker(settings, retention_service, managed=True)
     automation_service = AutomationService(settings, automation, metadata, email_service, runtime=automation_runtime,
                                           database_runtime=database_runtime, waiting_for_shift_reading=waiting_for_shift_reading)
     monitor = DatabaseMonitorService(DatabaseMonitorRepository(database), settings.timezone)
@@ -152,7 +146,6 @@ def _assemble(settings: Settings, database: PostgresDatabase, observer: Configur
         database_runtime=database_runtime,
         automation_service=automation_service, email_service=email_service,
         dispatches=dispatches, pdf_service=pdf_service,
-        retention_service=retention_service, retention_worker=retention_worker,
-        download_cleanup_worker=download_cleanup_worker,
+        retention_service=retention_service,
         database_monitor=monitor,
     )

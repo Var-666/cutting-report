@@ -101,13 +101,25 @@ def test_comparison_distinguishes_zero_from_missing(current, previous, rate) -> 
 
 
 def test_profile_utilization_is_weighted_by_observed_time_not_days() -> None:
-    short = activity(defaultdict(float, running=600, expected=3600, length_mm=1200))
-    long = activity(defaultdict(float, running=600, idle=1800, expected=3600, missing_length=1))
+    short = activity(defaultdict(float, running=600, expected=3600, completed_parts=1, length_mm=1200))
+    long = activity(defaultdict(float, running=600, idle=1800, expected=3600, completed_parts=1, missing_length=1))
     month = monthly_activity([{"activity": day.model_dump()} for day in (short, long)])
     assert month.utilization == 40
     assert month.coverage == pytest.approx(41.6667)
     assert month.part_length_m == 1.2
     assert month.missing_length_count == 1
+
+
+def test_empty_months_do_not_turn_missing_part_lengths_into_measured_zero() -> None:
+    empty = activity(defaultdict(float))
+    unknown = activity(defaultdict(float, completed_parts=2, missing_length=2))
+    zero = activity(defaultdict(float, completed_parts=1, length_mm=0))
+    months = [{"activity": row.model_dump()} for row in [unknown, *([empty] * 11)]]
+    total = monthly_activity(months)
+    assert total.completed_parts == total.missing_length_count == 2
+    assert total.part_length_m is None
+    months[-1] = {"activity": zero.model_dump()}
+    assert monthly_activity(months).part_length_m == 0
 
 
 def test_css_completion_uses_document_counts_and_no_rate_for_empty_group() -> None:

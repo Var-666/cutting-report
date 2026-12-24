@@ -2,15 +2,22 @@
 
 import sqlite3
 from contextlib import closing
+from dataclasses import replace
 from datetime import date, datetime
 
+from psycopg.errors import CheckViolation
 import pytest
 import sqlglot
 from sqlglot import exp
 
 from app.config import Settings
 from app.models.domain import ReportFilter
-from app.modules.cutting.confirmations import ConfirmationRepository
+from app.database.coordination import CoordinationRepository
+from app.database.definitions import DefinitionRepository
+from app.modules.cutting.leadership_snapshots import LeadershipSnapshotRepository
+from app.modules.cutting.runtime import build_device_runtime
+from app.modules.reports.pdf import PdfService
+from app.modules.reports.snapshot_repository import ReportSnapshotRepository
 from app.modules.cutting.service import QueryService
 from app.modules.cutting.workshop import WorkshopService
 from app.models.workshop_contracts import WorkshopResult
@@ -94,10 +101,11 @@ class TaskSource:
                 cursor = db.execute(_sqlite_statement(statement), bindings)
                 if cursor.description:
                     rows = [dict(row) for row in cursor]
-                    # Match the SQL Server driver's datetime values for workshop sorting.
+                    # Match the SQL Server driver's datetime values for sorting and snapshots.
                     for row in rows:
-                        if row.get("production_time"):
-                            row["production_time"] = datetime.fromisoformat(row["production_time"])
+                        for key in ("production_time", "production_end_time", "source_updated_at"):
+                            if row.get(key):
+                                row[key] = datetime.fromisoformat(row[key])
                     results.append(rows)
             return results
 
@@ -198,6 +206,40 @@ def test_closing_comparison_excludes_only_incomplete_metric_per_window():
     }
 
 
+@pytest.mark.parametrize("reject_workshop,reject_equipment", [(True, False), (False, True), (True, True)])
+def test_partial_refresh_updates_other_readers_only_when_a_report_succeeds(
+    site, maintenance, reject_workshop, reject_equipment,
+):
+    day = date(2025, 10, 1)
+    filters = ReportFilter(report_date=day)
+    settings = replace(site.settings, data_source_mode="sqlserver", device_id="Cutter01",
+                       report_machine_no="Cutter01", energy_report_equipment_ids=("Cutter01",))
+    source = TaskSource([("old", None, "2025-10-01 07:00:00", "2025-10-01 07:01:00", "P1", None)])
+    reader = QueryService(settings, client=source)
+    device = build_device_runtime(
+        settings, site.db, DefinitionRepository(site.db), LeadershipSnapshotRepository(site.db), PdfService(),
+        client=source, task_queue=CoordinationRepository(site.db),
+        statistics_snapshots=ReportSnapshotRepository(site.db), statistics_source="test-tasks",
+    )
+    assert [r.task_id for r in reader.prepare_workshop_data(day).workshop_records] == ["old"]
+    assert [r.task_id for r in reader.fetch_equipment_data(filters).records] == ["old"]
+    source.rows.append(("new", None, "2025-10-01 08:00:00", "2025-10-01 08:01:00", "P1", None))
+    with maintenance.connect() as connection:
+        if reject_workshop:
+            connection.execute("ALTER TABLE report_snapshots ADD CHECK (report_type <> 'workshop:source')")
+        if reject_equipment:
+            connection.execute("ALTER TABLE report_snapshots ADD CHECK (report_type <> 'energy:tasks')")
+    with pytest.raises(CheckViolation):
+        device.handle_background("current_refresh", {"date": day.isoformat()})
+    if not reject_workshop:
+        assert {r.task_id for r in reader.prepare_workshop_data(day).workshop_records} == {"old", "new"}
+    if not reject_equipment:
+        assert {r.task_id for r in reader.fetch_equipment_data(filters).records} == {"old", "new"}
+    if reject_workshop and reject_equipment:
+        assert [r.task_id for r in reader.prepare_workshop_data(day).workshop_records] == ["old"]
+        assert [r.task_id for r in reader.fetch_equipment_data(filters).records] == ["old"]
+
+
 def test_workshop_totals_and_trend_cover_filtered_tasks_across_pages(site):
     day = date(2025, 10, 1)
     query = cutting_query_service([
@@ -205,9 +247,16 @@ def test_workshop_totals_and_trend_cover_filtered_tasks_across_pages(site):
          project, project, length, 0)
         for i, (project, length) in enumerate([("P1", 12000), ("P1", 0), ("P1", None), ("P2", 90000)])
     ])
-    confirmations = ConfirmationRepository(site.db, scope_machine_no="Cutter01")
-    ranges = RangeReportService(query.settings, query, confirmations, None)
-    service = WorkshopService(None, confirmations, query.settings, range_report_service=ranges)
+    device = build_device_runtime(
+        query.settings, site.db, DefinitionRepository(site.db), LeadershipSnapshotRepository(site.db), PdfService(),
+        client=query.repository.client, task_queue=CoordinationRepository(site.db),
+        statistics_snapshots=ReportSnapshotRepository(site.db), statistics_source="test-tasks",
+    )
+    device.report_provider.refresh_summary("workshop:source", {"start": day, "end": day})
+    service = WorkshopService(
+        device.workshop, device.confirmations, device.settings, query_service=device.query_service,
+        range_report_service=device.range_report_service, report_provider=device.report_provider,
+    )
     data = service.list_range_tasks(day, day, "P1", "all", page=2, page_size=1)
     result = WorkshopResult.model_validate(data)
     assert len(result.items) == 1

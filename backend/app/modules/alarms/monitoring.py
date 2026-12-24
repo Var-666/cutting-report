@@ -67,6 +67,14 @@ class AlarmMonitorService:
     LEASE_TTL_SECONDS = 600
     LEASE_RENEW_SECONDS = 60
 
+    @property
+    def enabled(self) -> bool:
+        return (
+            self.settings.alarm_monitor_enabled
+            and self.settings.effective_data_source_mode == "sqlserver"
+            and bool(self.settings.alarm_monitor_machine_nos)
+        )
+
     @staticmethod
     def _skipped(reason: str) -> dict[str, Any]:
         return {"status": "skipped", "sync_status": "skipped", "report_status": "skipped",

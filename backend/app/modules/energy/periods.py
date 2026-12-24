@@ -1,16 +1,17 @@
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
 import calendar
 from dataclasses import replace
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 from hashlib import sha256
 from itertools import islice
+from operator import itemgetter
 import json
 import logging
 import threading
 from typing import Callable, Protocol
-from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from pydantic import TypeAdapter
@@ -26,7 +27,7 @@ from app.modules.energy.tasks import (
     STATUS_TEXT, observe_task_energy, overlapping_energy_tasks, task_energy_note, task_intervals, task_meter_consumption,
 )
 from app.modules.energy.meter import interval_consumption, local_time, make_series, sampling_policy
-from app.modules.energy.equipment import energy_coverage_percent, sort_equipment_records, summarize_equipment
+from app.modules.energy.equipment import energy_coverage_percent, mock_energy, sort_equipment_records, summarize_equipment
 
 
 # Persisted operations incident fingerprints include the logger name.
@@ -83,6 +84,14 @@ class EquipmentMetricsSource(Protocol):
     ) -> dict[str, DailyEquipmentMetrics]: ...
 
 
+def _metered_summary(rows: list[EquipmentRecord]) -> dict:
+    summary = summarize_equipment(rows)
+    if summary["has_energy_data"]:
+        incomplete = summary["gas_missing_count"] or summary["electricity_missing_count"]
+        summary["energy_data_mode"] = "partial" if incomplete else "metered"
+    return summary
+
+
 class EnergyPeriodService:
     """Read-only meter queries + local daily snapshots for one configured machine.
 
@@ -121,13 +130,21 @@ class EnergyPeriodService:
     def normalized_equipment_ids(self):
         return frozenset(value.casefold() for value in self.equipment_ids)
 
-    def filter_task_records(self, records):
-        """Keep only tasks belonging to the configured physical machine."""
+    def _partition_tasks(
+        self, records: list[EquipmentRecord],
+    ) -> tuple[list[EquipmentRecord], list[EquipmentRecord]]:
         allowed = self.normalized_equipment_ids
-        return [
-            row for row in records
-            if row.equipment_id and row.equipment_id.strip().casefold() in allowed
-        ]
+        mapped, unmapped = [], []
+        for row in records:
+            if (row.equipment_id or "").strip().casefold() in allowed:
+                mapped.append(row)
+            else:
+                unmapped.append(row)
+        return mapped, unmapped
+
+    def filter_task_records(self, records: list[EquipmentRecord]) -> list[EquipmentRecord]:
+        mapped, _ = self._partition_tasks(records)
+        return mapped
 
     @property
     def gas_id(self):
@@ -177,12 +194,6 @@ class EnergyPeriodService:
             return "尚未配置能管账号或密码。"
         try:
             sampling_policy(cfg)
-            ids = (self.gas_id, *self.electricity_ids)
-            if (not self.equipment_ids or not self.gas_id or not self.electricity_ids
-                    or len(set(ids)) != len(ids)):
-                raise ValueError()
-            for key in ids:
-                UUID(key)
             for factor in (cfg.energy_gas_factor, cfg.energy_electricity_factor):
                 number = Decimal(factor)
                 if not number.is_finite() or number <= 0:
@@ -190,7 +201,7 @@ class EnergyPeriodService:
             if not 60 <= cfg.energy_report_max_gap_seconds <= 3600:
                 raise ValueError()
         except (ValueError, InvalidOperation):
-            return "设备范围、仪表参数编号、换算因子、采样切换时间或间隔配置无效。"
+            return "换算因子、采样切换时间或间隔配置无效。"
         return None
 
     def metadata(self):
@@ -225,7 +236,7 @@ class EnergyPeriodService:
                 "warning": message + (" 显示上次已保存结果，未覆盖历史记录。" if cached else "")}
 
     def _snapshot_due(self, report_date, cached, now):
-        if not cached:
+        if not self._has_valid_hours(cached):
             return True
         # A snapshot made before midnight is provisional even if still within TTL.
         if report_date < now.date() and cached.get("is_today"):
@@ -266,10 +277,23 @@ class EnergyPeriodService:
                      line_id=self.settings.device_id, source_id=f'energy:{source_key}', stage='energy_day',
                      period_start=day, period_end=day, data_as_of=data_as_of, missing_count=missing, estimated_count=estimated)
 
+    @staticmethod
+    def _has_valid_hours(report: dict | None) -> bool:
+        return report is not None and any(report["summary"][key]["valid_count"] > 0 for key in CHANNELS)
+
+    def _can_save_day(self, report: dict, previous: dict | None) -> bool:
+        if not self._has_valid_hours(report):
+            return False
+        return previous is None or all(
+            report["summary"][key]["valid_count"] >= previous["summary"][key]["valid_count"] for key in CHANNELS
+        )
+
     def get_day(self, report_date: date, *, force=False):
         with self._lock:
             source_key = self.day_source_key(report_date)
-            cached = self.repository.get_day(source_key, report_date.isoformat())
+            previous = self.repository.get_day(source_key, report_date.isoformat())
+            # Keep the original row for the conditional write, even if an older release saved an empty day.
+            cached = previous if self._has_valid_hours(previous) else None
             outdated = (source_key != self.source_key and not cached
                         and self.repository.get_day(self.source_key, report_date.isoformat()))
             now = self.now()
@@ -292,17 +316,23 @@ class EnergyPeriodService:
                 readings, fresh = self.client.fetch_observed(
                     (self.gas_id, *self.electricity_ids), start - padding, min(end + padding, now), force=force,
                 )
-                report = self.calculate_day(report_date, readings)
+                report = self.calculate_day(report_date, make_series(readings, (self.gas_id, *self.electricity_ids), self.settings.timezone))
             except EnergyApiError as exc:
                 message = '能耗平台取数失败，已保留原快照' if cached else '能耗平台取数失败，当前日数据不可用'
                 self._observe_day(report_date, source_key, cached, failure=('source_failed', message))
                 message = str(exc)
                 if outdated:
                     message += " 该日旧快照已保留，但尚未通过新采样规则校验，请重新同步。"
-                return to_primitive(self._failed(report_date, cached, message))
+                return {**to_primitive(self._failed(report_date, cached, message)), "source_failed": True}
+            if not self._can_save_day(report, cached):
+                if fresh:
+                    self._observe_day(report_date, source_key, report, padding=padding)
+                if cached:
+                    return {**self._failed(report_date, cached, "仪表有效时段减少。"), "source_failed": True}
+                return to_primitive({**report, **self.metadata(), "from_cache": False})
             report.update(updated_at=now.isoformat(timespec="seconds"), saved=True, sync_ok=True)
             report = to_primitive(report)
-            if not self.repository.save_day(source_key, report, previous=cached):
+            if not self.repository.save_day(source_key, report, previous=previous):
                 latest = self.repository.get_day(source_key, report_date.isoformat())
                 return {**latest, **self.metadata(), "from_cache": True}
             if self.on_snapshot_saved is not None:
@@ -311,9 +341,8 @@ class EnergyPeriodService:
                 self._observe_day(report_date, source_key, report, padding=padding)
             return {**report, **self.metadata(), "from_cache": False}
 
-    def calculate_day(self, report_date, readings):
+    def calculate_day(self, report_date: date, series: dict) -> dict:
         report = self.blank_day(report_date, status="missing")
-        series = make_series(readings, (self.gas_id, *self.electricity_ids), self.settings.timezone)
         for row in report["rows"]:
             if row["gas"]["status"] in {"pending", "future"}:
                 continue
@@ -370,13 +399,67 @@ class EnergyPeriodService:
             result[window] = channels
         return result
 
+    def equipment_day(self, day: date, records: list[EquipmentRecord], *, force: bool = False) -> dict:
+        """The equipment endpoint lists all tasks, including those outside the meter scope."""
+        if self.settings.effective_data_source_mode == "demo" and self.settings.energy_connected:
+            rows = sort_equipment_records(mock_energy(records))
+            summary = summarize_equipment(rows, "mock")
+            notice = "气耗和电耗为系统生成的稳定模拟数据，仅用于演示，不可用于结算或考核。"
+            units = {"gas": "Nm³（模拟）", "electricity": "kWh（模拟）"}
+        else:
+            mapped, unmapped = self._partition_tasks(records)
+            metadata = self._task_metadata()
+            try:
+                rows, notice = self._meter_tasks(day, day, mapped, metadata, force=force)
+            except EnergyApiError as exc:
+                raise ConnectionError("能耗取数失败，保留原统计结果") from exc
+            rows.extend(replace(row, gas_consumption=None, electricity_consumption=None,
+                                gas_data_status="unmapped", electricity_data_status="unmapped",
+                                energy_note=STATUS_TEXT["unmapped"], energy_details={}) for row in unmapped)
+            rows = sort_equipment_records(rows)
+            summary = _metered_summary(rows)
+            units = metadata["units"]
+        limit = self.settings.report_max_detail_rows
+        return to_primitive({"report_date": day.isoformat(), "records": rows[:limit],
+                             "summary": summary, "energy_notice": notice,
+                             "units": units, "truncated": len(rows) > limit})
+
     def get_task_day(self, report_date: date, records: list[EquipmentRecord], *, force: bool = False) -> TaskEnergyData:
         return self.get_task_range(report_date, report_date, records, force=force)
 
     def get_task_range(self, start_date: date, end_date: date, records: list[EquipmentRecord], *,
                        force: bool = False) -> TaskEnergyData:
-        report = self._calculate_task_report(start_date, end_date, records, force=force)
-        summary = report["summary"]
+        mapped = self.filter_task_records(records)
+        metadata = self._task_metadata()
+        try:
+            rows, warning = self._meter_tasks(start_date, end_date, mapped, metadata, force=force)
+            source_failed = False
+        except EnergyApiError as exc:
+            warning = str(exc)
+            source_failed = True
+            rows = [replace(row, gas_consumption=None, electricity_consumption=None,
+                            gas_data_status="unavailable", electricity_data_status="unavailable",
+                            energy_note=warning, energy_details={}) for row in mapped]
+        ordered = sort_equipment_records(rows)
+        summary = _metered_summary(ordered)
+        report: TaskEnergyData = {
+            "report_date": start_date.isoformat(),
+            "period_start": start_date.isoformat(),
+            "period_end": end_date.isoformat(),
+            "records": ordered,
+            "summary": summary,
+            "energy_coverage_percent": energy_coverage_percent(summary),
+            "units": metadata["units"],
+            "equipment_scope": metadata["equipment_scope"],
+            "source_task_count": len(records),
+            "excluded_task_count": len(records) - len(mapped),
+            "energy_notice": "",
+            "warning": warning,
+            "configuration_error": metadata["configuration_error"],
+            "energy_connected": metadata["energy_connected"],
+        }
+        if source_failed:
+            report["source_failed"] = True
         if report["energy_connected"] and (
             summary["electricity_missing_count"] or summary["gas_missing_count"] or report["excluded_task_count"]
         ):
@@ -399,47 +482,28 @@ class EnergyPeriodService:
             )
         return report
 
-    def _calculate_task_report(self, report_date: date, end_date: date, records: list[EquipmentRecord], *,
-                               force: bool = False) -> TaskEnergyData:
-        """Calculate task consumption only for the configured physical machine."""
+    def _task_metadata(self) -> dict:
         metadata = self.metadata()
+        if not metadata["configuration_error"] and not 1 <= self.settings.energy_max_gap_seconds <= 3600:
+            metadata["configuration_error"] = "任务采样间隔配置无效"
+        return metadata
+
+    def _meter_tasks(self, report_date: date, end_date: date, mapped: list[EquipmentRecord],
+                     metadata: dict, *, force: bool) -> tuple[list[EquipmentRecord], str]:
         units = metadata["units"]
-        selected_records = self.filter_task_records(records)
         clean = [replace(row, gas_consumption=None, electricity_consumption=None,
                          gas_data_status="missing", electricity_data_status="missing",
-                         energy_note=None, energy_details={}) for row in selected_records]
-        excluded_count = len(records) - len(selected_records)
-
-        def result(rows: list[EquipmentRecord], mode: str, notice: str, warning: str = "") -> TaskEnergyData:
-            ordered = sort_equipment_records(rows)
-            summary = summarize_equipment(ordered, mode)
-            return {
-                "report_date": report_date.isoformat(),
-                "period_start": report_date.isoformat(),
-                "period_end": end_date.isoformat(),
-                "records": ordered,
-                "summary": summary,
-                "energy_coverage_percent": energy_coverage_percent(summary),
-                "units": units,
-                "equipment_scope": list(self.equipment_ids),
-                "source_task_count": len(records),
-                "excluded_task_count": excluded_count,
-                "energy_notice": notice,
-                "warning": warning,
-                "configuration_error": metadata["configuration_error"],
-                "energy_connected": self.settings.energy_connected,
-            }
-
+                         energy_note=None, energy_details={}) for row in mapped]
         error = metadata["configuration_error"]
         if error:
             status = "unavailable" if self.settings.energy_connected else "not_connected"
             unavailable = [replace(row, gas_data_status=status,
                                    electricity_data_status=status, energy_note=error)
                            for row in clean]
-            return result(unavailable, "unavailable", "", error)
+            return unavailable, error
 
         if not clean:
-            return result([], "unavailable", "")
+            return [], ""
 
         intervals = task_intervals(clean, self.settings.timezone)
         conflicts = overlapping_energy_tasks(intervals)
@@ -447,23 +511,20 @@ class EnergyPeriodService:
 
         ids = (self.gas_id, *self.electricity_ids)
         series = {}
+        policy = sampling_policy(self.settings)
         if usable:
             first = min(item[0] for item in usable.values())
             last = max(item[1] for item in usable.values())
             source_key = self.history_source_key
-            padding = timedelta(seconds=max(self.settings.energy_report_max_gap_seconds,
-                                            sampling_policy(self.settings).get("new_max_gap_seconds", 0)))
+            padding = timedelta(seconds=max(self.settings.energy_max_gap_seconds,
+                                            policy.get("new_max_gap_seconds", 0)))
             cutoff = self.now() - padding
             try:
                 readings, fresh = self.client.fetch_observed(ids, first - padding, last + padding, force=force)
                 series = make_series(readings, ids, self.settings.timezone)
-            except EnergyApiError as exc:
+            except EnergyApiError:
                 observe_task_energy(self.settings, source_key, usable, cutoff, report_date, end_date)
-                message = str(exc)
-                unavailable = [replace(row, gas_data_status="unavailable",
-                                       electricity_data_status="unavailable", energy_note=message)
-                               for row in clean]
-                return {**result(unavailable, "unavailable", "", message), "source_failed": True}
+                raise
 
         output = []
         for row in clean:
@@ -481,8 +542,8 @@ class EnergyPeriodService:
                 series, start, end, gas_id=self.gas_id, electricity_ids=self.electricity_ids,
                 gas_factor=Decimal(self.settings.energy_gas_factor),
                 electricity_factor=Decimal(self.settings.energy_electricity_factor),
-                max_gap_seconds=self.settings.energy_report_max_gap_seconds,
-                interpolate=self.settings.energy_allow_interpolation, policy=sampling_policy(self.settings))
+                max_gap_seconds=self.settings.energy_max_gap_seconds,
+                interpolate=self.settings.energy_allow_interpolation, policy=policy)
             details = {
                 "method": "cumulative_difference",
                 "scope": "任务实际开始至结束（含期间待机）",
@@ -501,14 +562,10 @@ class EnergyPeriodService:
                 energy_details=details,
             ))
 
-        available = sum(row.gas_consumption is not None for row in output) + sum(
-            row.electricity_consumption is not None for row in output
-        )
-        mode = "metered" if available == 2 * len(output) else "partial" if available else "unavailable"
         if usable and fresh:
             observe_task_energy(self.settings, source_key, usable, cutoff, report_date, end_date, records=output)
         warning = "存在时间重叠任务，相关行未计入汇总。" if conflicts else ""
-        return result(output, mode, "", warning)
+        return output, warning
 
     def get_month(self, report_month, *, month_metrics=None, force=False):
         year, month = map(int, report_month.split("-"))
@@ -530,6 +587,8 @@ class EnergyPeriodService:
         for number in range(1, count + 1):
             stamp = date(year, month, number)
             stored = saved.get(stamp.isoformat())
+            if not self._has_valid_hours(stored):
+                stored = None
             metrics = month_metrics.get(stamp.isoformat(), {})
             seconds = metrics.get("work_time_seconds", 0)
             state = "future" if stamp > today else "not_queried"
@@ -647,29 +706,19 @@ class EnergyPeriodService:
             )
             updated_at = now.isoformat(timespec="seconds")
             saved_count = 0
+            series = make_series(readings, (self.gas_id, *self.electricity_ids), self.settings.timezone)
             for stamp, cached in missing:
                 source_key = self.day_source_key(stamp)
                 day_start = datetime.combine(stamp, time.min)
                 day_end = day_start + timedelta(days=1)
-                day_readings = []
-                for row in readings:
-                    try:
-                        reading_time = local_time(row.get("Mt"), self.settings.timezone)
-                    except (TypeError, ValueError, OverflowError):
-                        continue
-                    if day_start - padding <= reading_time <= day_end + padding:
-                        day_readings.append(row)
-                # Do not turn a truncated/partial monthly response into a
-                # permanent empty snapshot. A later background pass must retry it.
-                if not day_readings:
-                    if fresh:
-                        self._observe_day(stamp, source_key, self.blank_day(stamp), padding=padding)
-                    continue
-                report = self.calculate_day(stamp, day_readings)
-                if all(
-                    report["summary"][channel]["value"] is None
-                    for channel in CHANNELS
-                ):
+                daily = {}
+                for key, (points, invalid) in series.items():
+                    left = bisect_left(points, day_start - padding, key=itemgetter(0))
+                    right = bisect_right(points, day_end + padding, key=itemgetter(0))
+                    daily[key] = (points[left:right], invalid)
+                report = (self.calculate_day(stamp, daily) if any(points for points, _ in daily.values())
+                          else self.blank_day(stamp))
+                if not self._can_save_day(report, cached):
                     if fresh:
                         self._observe_day(stamp, source_key, report, padding=padding)
                     continue

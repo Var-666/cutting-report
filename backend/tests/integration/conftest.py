@@ -1,8 +1,10 @@
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
+from app.database.postgres import PostgresDatabase
 from app.modules.welding.service import WeldingService
 from app.runtime.application import build_runtime
 from app.modules.automation.delivery_repository import DeliveryRepository
@@ -10,6 +12,15 @@ from app.modules.automation.repository import AutomationRepository
 from app.modules.reports.repository import MetadataRepository, ReportJobSpec
 from tests.site import Site, isolated_site
 from tests.welding_source import welding_source
+
+
+@pytest.fixture
+def maintenance(site: Site) -> Iterator[PostgresDatabase]:
+    owner = replace(
+        site.settings, postgres_user="cutting_migrator", postgres_password="p5-migrator-test-only"
+    )
+    with PostgresDatabase(owner) as database:
+        yield database
 
 
 @pytest.fixture

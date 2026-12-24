@@ -24,6 +24,13 @@ def periodic_analysis_task(kind: str, payload: dict) -> bool:
     return kind in PERIODIC_ANALYSIS_KINDS and bool(payload.get('date') and payload.get('source_fingerprint'))
 
 
+def periodic_refresh_task(task: dict) -> bool:
+    kind = task["kind"]
+    return kind in {"current_refresh", "leadership_refresh"} and task["dedup_key"].startswith(
+        f'{kind}:{task["device_id"]}:'
+    )
+
+
 class CoordinationRepository(PostgresRepository):
     def register_model_waiter(self, waiter_id: str, expires_at: float) -> None:
         with self.connect() as connection:
@@ -182,7 +189,7 @@ class CoordinationRepository(PostgresRepository):
             try:
                 with connection.transaction():
                     row = connection.execute("""UPDATE background_tasks
-                        SET status='running', owner=%s, claim_token=%s, updated_at=%s, attempts=attempts+1
+                        SET status='running', owner=%s, claim_token=%s, updated_at=%s
                         WHERE task_id=%s AND status='pending' RETURNING *""", (owner, uuid4().hex, time(), row['task_id'])).fetchone()
             except UniqueViolation as exc:
                 if exc.diag.constraint_name != 'idx_background_one_operation':
@@ -191,15 +198,28 @@ class CoordinationRepository(PostgresRepository):
             return {**row, 'payload': json.loads(row['payload'])} if row else None
 
     def finish_task(self, task: dict, owner: str, error: str | None = None) -> float | None:
-        delay = min(30 * 2 ** min(task["attempts"] - 1, 7), 3600) if error else 0
-        exhausted = (periodic_analysis_task(task['kind'], task['payload'])
-                     and task['attempts'] >= 2 and error != 'EXECUTOR_ADMISSION')
-        status = 'blocked' if error and (error == 'SOURCE_UNVERIFIED' or exhausted) else 'deferred' if error else 'completed'
+        # The claim token fences each dispatch. Only a returned execution result spends an attempt.
+        attempts = task["attempts"]
+        if error == "EXECUTOR_ADMISSION":
+            status = "deferred"
+        elif error == "SOURCE_UNVERIFIED":
+            status = "blocked"
+        else:
+            attempts += 1
+            if not error:
+                status = "completed"
+            elif periodic_refresh_task(task) or (
+                periodic_analysis_task(task["kind"], task["payload"]) and attempts >= 2
+            ):
+                status = "blocked"
+            else:
+                status = "deferred"
+        delay = min(30 * 2 ** min(task["attempts"], 7), 3600) if status == "deferred" else 0
         with self._owned_connection(owner) as connection:
             now = time()
-            updated = connection.execute("""UPDATE background_tasks SET status=%s, owner=NULL, claim_token=NULL, updated_at=%s, next_attempt=%s, last_error=%s
+            updated = connection.execute("""UPDATE background_tasks SET status=%s, attempts=%s, owner=NULL, claim_token=NULL, updated_at=%s, next_attempt=%s, last_error=%s
                 WHERE task_id=%s AND owner=%s AND attempts=%s AND claim_token=%s AND status='running'""",
-                (status, now, now + delay, error, task["task_id"], owner, task['attempts'], task['claim_token']))
+                (status, attempts, now, now + delay, error, task["task_id"], owner, task['attempts'], task['claim_token']))
         return now if updated.rowcount else None
 
     def recover_tasks(self, owner: str) -> None:
@@ -224,7 +244,9 @@ class CoordinationRepository(PostgresRepository):
 
     def cleanup_completed(self, *, days: int = 30) -> None:
         with self.connect() as connection:
-            connection.execute("DELETE FROM background_tasks WHERE status='completed' AND updated_at<%s", (time() - days * 86400,))
+            connection.execute("""DELETE FROM background_tasks WHERE updated_at < %s AND
+                (status='completed' OR (status='blocked' AND last_error <> 'SOURCE_UNVERIFIED'))""",
+                (time() - days * 86400,))
             connection.execute("DELETE FROM llm_waiters WHERE expires_at<%s", (time(),))
             connection.execute("DELETE FROM analysis_generations WHERE status!='running' AND updated_at<%s", (time() - days * 86400,))
             connection.execute("""DELETE FROM process_leases lease WHERE name LIKE 'worker:%%'

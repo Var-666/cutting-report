@@ -185,7 +185,7 @@ def summary_values(row: dict) -> dict:
     result = to_primitive(row)
     for key in PENDING_METRICS:
         result[key] = None
-    result['wrap_length_m'] = float(row.get('flat_wrap_length_m') or 0) + float(row.get('vertical_wrap_length_m') or 0)
+    result['wrap_length_m'] = float(row['flat_wrap_length_m']) + float(row['vertical_wrap_length_m'])
     return result
 
 
@@ -722,13 +722,6 @@ class WeldingService:
         rows = sorted(rows, key=lambda row: aggregate_sort_key(row, keys), reverse=query.descending)
         total = len(rows)
         return (rows[:limit] if limit is not None else rows[(query.page - 1) * query.page_size:query.page * query.page_size]), total
-
-    def fetch_detail(self, report_type: str, query) -> dict:
-        if report_type not in self.report_types:
-            raise ValueError('焊接报表类型不支持')
-        if not isinstance(query, WeldingQuery):
-            query = WeldingQuery.model_validate(query)
-        return self.dashboard(query) if report_type == 'dashboard' else self.page(report_type, query)
 
     def refresh_summary(self, report_type: str, query: dict, *, requested_at: float | None = None) -> None:
         # Upgrade queues can still contain aggregate packs that no page reads anymore.

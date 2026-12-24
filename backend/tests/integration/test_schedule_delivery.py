@@ -290,3 +290,29 @@ def test_scheduled_report_archives_html_before_queueing_delivery(tmp_path: Path,
                 attachment, = message.iter_attachments()
                 assert attachment.get_payload(decode=True) == original
                 assert outbox.delivery_state(current["delivery_id"]) == "sent"
+
+
+def test_unexpected_analysis_error_stops_delivery_without_retry(tmp_path: Path):
+    with (
+        isolated_site(tmp_path, model_port=12345) as site,
+        closing(build_runtime(site.deployment, role="worker")) as runtime,
+        runtime.configuration_runtime.operation(),
+    ):
+        schedule = night_schedule(site)
+        service = runtime.automation_service
+        service.run_now(schedule["schedule_id"], NOW)
+        assert service.reconcile_runs(NOW) == 1
+        job = runtime.metadata.claim_next_job(NOW.isoformat())
+        lines = runtime.database_runtime.current_context.lines
+        worker = ReportWorker(
+            site.settings, runtime.metadata, automation_service=service,
+            pipelines={k: line.pipeline for k, line in lines.items() if line.pipeline is not None},
+        )
+        with patch("httpx.Client.stream", side_effect=KeyError("missing_field")) as model:
+            worker._process_report(job, SHANGHAI)
+        assert model.called
+        saved = runtime.metadata.get_job(job["report_id"])
+        assert saved["status"] == "failed"
+        assert saved["error_code"] == "REPORT_ANALYSIS_FAILED"
+        assert saved["analysis_attempts"] == 0
+        assert runtime.automation.deliveries.delivery_for_report(job["report_id"]) is None

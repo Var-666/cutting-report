@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useChartPalette } from '@/theme/reportVariables'
 import type { WeldingMonthlyReport } from '@/api/generated/types.gen'
-import { computed, ref, watch } from 'vue'
+import { computed, watch } from 'vue'
 import { useReportSeries } from '@/composables/useReportSeries'
 import { weldingMonthsSource } from '@/api/welding'
 import ReportDataStatus from '@/components/reports/ReportDataStatus.vue'
@@ -33,20 +33,11 @@ const totals = computed(() => monthly.value?.totals)
 const theme = useChartPalette()
 const trend = computed(() => weldingMonthlyTrendOption(rows.value, theme.value))
 
-const page = ref(1)
-const pageSize = 12
-const pageStart = computed(() => (page.value - 1) * pageSize)
-const totalPages = computed(() => Math.max(1, Math.ceil(rows.value.length / pageSize)))
-const pagedRows = computed(() => rows.value.slice(pageStart.value, pageStart.value + pageSize))
-
 const rangeLabel = computed(() => rows.value.length
   ? `${formatChineseMonth(rows.value[rows.value.length - 1].production_month)} 至 ${formatChineseMonth(rows.value[0].production_month)}`
   : '')
 
-watch(() => rows.value.length, count => {
-  emit('update:count', count)
-  if (page.value > totalPages.value) page.value = 1
-}, { immediate: true })
+watch(() => rows.value.length, count => emit('update:count', count), { immediate: true })
 </script>
 
 <template>
@@ -90,8 +81,8 @@ watch(() => rows.value.length, count => {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="(row, idx) in pagedRows" :key="row.production_month">
-              <td class="idx">{{ pageStart + idx + 1 }}</td>
+            <tr v-for="(row, idx) in rows" :key="row.production_month">
+              <td class="idx">{{ idx + 1 }}</td>
               <td class="primary">{{ formatChineseMonth(row.production_month) }}</td>
               <td class="num">{{ weldingDisplay(row.weld_length_m, 'weld_length_m', 1) }}</td>
               <td class="num">{{ weldingDisplay(row.welding_time, 'welding_time', 1) }}</td>
@@ -110,27 +101,6 @@ watch(() => rows.value.length, count => {
             </tr>
           </tfoot>
         </table>
-      </div>
-
-      <div class="lr-pager">
-        <div class="lr-pg-left">
-          <span>第 {{ pageStart + 1 }}–{{ Math.min(pageStart + pagedRows.length, rows.length) }} 条，共 {{ rows.length }} 条</span>
-        </div>
-        <div class="lr-pg-nav">
-          <button type="button" data-slot="lr-page" class="lr-pg-btn" :disabled="page <= 1" aria-label="上一页" @click="page--">‹</button>
-          <button
-            v-for="p in totalPages"
-            :key="p"
-            type="button"
-            data-slot="lr-page"
-            class="lr-pg-btn"
-            :class="{ active: p === page }"
-            @click="page = p"
-          >
-            {{ p }}
-          </button>
-          <button type="button" data-slot="lr-page" class="lr-pg-btn" :disabled="page >= totalPages" aria-label="下一页" @click="page++">›</button>
-        </div>
       </div>
     </template>
 
