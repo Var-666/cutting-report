@@ -80,7 +80,7 @@ def test_all_registered_api_routes_declare_scope_and_safe_validation(tmp_path: P
     assert scopes["/api/v1/health"] == scopes["/api/v1/auth/login"] == "none"
     assert scopes["/api/v1/workshop/tasks"] == scopes["/api/v1/database/preview"] == "line"
     assert scopes["/api/v1/cutting/status"] == scopes["/api/v1/cutting/machines"] == "none"
-    assert scopes["/api/v1/cutting/files/search"] == scopes["/api/v1/cutting/dispatches/batch"] == "none"
+    assert scopes["/api/v1/cutting/files/search"] == scopes["/api/v1/cutting/dispatches/batch"] == "file_source"
     assert scopes["/api/v1/pdm-statistics/report"] == "file_source"
 
 

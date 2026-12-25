@@ -66,9 +66,10 @@ test('文件派发按船号和项目名称连续检索，确认选择后才切�
 test('车间日期草稿只在应用后生效，按当前产线和区间导出柱状图', async ({ page }) => {
   await login(page, '/admin/reports/workshop?start=2026-08-18&end=2026-08-18&line=Cutter01&chart=line')
   await expect(page.getByRole('row').filter({ hasText: 'OP-027' })).toBeVisible()
-  const picker = page.getByRole('button', { name: /统计区间/ })
+  const periodName = '选择报表统计区间'
+  const picker = page.getByRole('button', { name: periodName, exact: true })
   await picker.click()
-  const period = page.getByRole('dialog', { name: '日期区间选择' })
+  const period = page.getByRole('dialog', { name: periodName, exact: true })
   // 同一个日期可能同时出现在开始和结束两个日历中。
   const day = (iso: string) => period.getByRole('button', { name: iso, exact: true })
   await day('2026-08-30').first().click()
