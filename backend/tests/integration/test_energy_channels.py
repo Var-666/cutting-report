@@ -8,7 +8,6 @@ import pytest
 
 from app.config import Settings, settings_for_line
 from app.database.coordination import CoordinationRepository
-from app.database.definitions import DefinitionRepository
 from app.device_config import ProductionLineInstance
 from app.modules.cutting.leadership_snapshots import LeadershipSnapshotRepository
 from app.modules.cutting.runtime import build_device_runtime
@@ -277,7 +276,7 @@ def test_equipment_and_tasks_share_alias_matching_before_truncation(site, settin
 def test_day_page_distinguishes_pending_hours_from_meter_failure(site, settings):
     device = build_device_runtime(
         replace(settings, project_root=site.settings.project_root),
-        site.db, DefinitionRepository(site.db), LeadershipSnapshotRepository(site.db), PdfService(),
+        site.db, LeadershipSnapshotRepository(site.db), PdfService(),
         task_queue=CoordinationRepository(site.db), statistics_snapshots=ReportSnapshotRepository(site.db),
         statistics_source="cutting-test",
     )

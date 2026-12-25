@@ -5,7 +5,6 @@ from typing import Callable
 
 from app.config import Settings
 from app.database.coordination import CoordinationRepository
-from app.database.definitions import DefinitionRepository
 from app.database.downloads import DownloadRepository
 from app.database.hr import HrRepository
 from app.database.pdm_catalog import PostgresPdmCatalogRepository
@@ -74,7 +73,7 @@ def build_configuration_services(database: PostgresDatabase) -> Callable[
                 old = None
             if line.type == 'cutting':
                 lines[line.id] = build_cutting_line(settings, line, sources, names, old, database=database,
-                    definitions=DefinitionRepository(database), leadership_snapshots=LeadershipSnapshotRepository(database),
+                    leadership_snapshots=LeadershipSnapshotRepository(database),
                     pdf_service=pdf, report_snapshots=snapshots, coordination=coordination)
             else:
                 builder = build_welding_line if line.type == 'welding' else build_profile_cutting_line

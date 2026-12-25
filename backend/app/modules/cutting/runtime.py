@@ -14,7 +14,6 @@ from app.modules.alarms.repository import AlarmRepository
 from app.modules.alarms.source import SqlServerAlarmSource
 from app.modules.reports.periods import previous_month
 from app.modules.reports.repository import MetadataRepository
-from app.database.definitions import DefinitionRepository
 from app.modules.cutting.leadership_snapshots import LeadershipSnapshotRepository
 from app.database.postgres import PostgresDatabase
 from app.modules.cutting.workshop_repository import WorkshopReportRepository
@@ -133,14 +132,14 @@ class DeviceRuntime:
 
 
 def build_device_runtime(
-    settings: Settings, database: PostgresDatabase, definitions: DefinitionRepository,
+    settings: Settings, database: PostgresDatabase,
     snapshots: LeadershipSnapshotRepository, pdf_service: PdfService,
     *, client: SqlServerClient | None = None, task_queue: CoordinationRepository, ship_names: ShipNameService | None = None,
     statistics_snapshots: ReportSnapshotRepository, statistics_source: str,
 ) -> DeviceRuntime:
     metadata = MetadataRepository(database, device_id=settings.device_id, analysis_scope=f"{settings.device_id}:{settings.source_fingerprint}:end-time-v1")
     workshop = WorkshopReportRepository(database, scope_machine_no=settings.report_machine_no)
-    pipeline = ReportPipeline(settings, metadata, definitions, workshop_repository=workshop,
+    pipeline = ReportPipeline(settings, metadata, workshop_repository=workshop,
                               query_service=QueryService(settings, client=client, ship_names=ship_names,
                                   repository=CuttingQueryRepository(client, settings.report_machine_no)))
     leadership = LeadershipReportService(settings, snapshots, client=client)
@@ -172,7 +171,6 @@ def build_cutting_line(
     previous: ProductionLineRuntime | None,
     *,
     database: PostgresDatabase,
-    definitions: DefinitionRepository,
     leadership_snapshots: LeadershipSnapshotRepository,
     pdf_service: PdfService,
     report_snapshots: ReportSnapshotRepository,
@@ -185,7 +183,7 @@ def build_cutting_line(
         sources.fingerprint(line.source_key),
         sources.fingerprint('bm') if any(source.id == 'bm' for source in sources.configs()) else None,
     ))
-    service = build_device_runtime(cfg, database, definitions, leadership_snapshots, pdf_service,
+    service = build_device_runtime(cfg, database, leadership_snapshots, pdf_service,
                                    client=cast(SqlServerClient, client), task_queue=coordination,
                                    ship_names=ship_names, statistics_snapshots=report_snapshots,
                                    statistics_source=statistics_source)

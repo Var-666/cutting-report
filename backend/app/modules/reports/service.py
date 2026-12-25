@@ -116,8 +116,6 @@ class ReportService:
             template_name = "production_comprehensive.html.j2"
         elif report.get("comprehensive"):
             template_name = "comprehensive_report.html.j2"
-        elif report["meta"]["report_type"] == "custom":
-            template_name = "custom_report.html.j2"
         else:
             template_name = "report.html.j2"
         template = self.environment.get_template(template_name)
@@ -135,7 +133,6 @@ class ReportService:
             "leadership": "领导报表" if custom_period else "领导月报",
             "workshop": "车间报表" if custom_period else "车间日报",
             "equipment": "设备报表",
-            "custom": report["meta"]["title"],
         }[report_type]
         if report.get("comprehensive"):
             prefix = report["meta"]["title"]
@@ -164,7 +161,7 @@ class ReportService:
             temporary_path.unlink(missing_ok=True)
 
         content = final_path.read_bytes()
-        prefix = "".join(char for char in prefix if char not in '\\/:*?"<>|')[:50] or "自定义报表"
+        prefix = "".join(char for char in prefix if char not in '\\/:*?"<>|')[:50] or "生产报表"
         if demo_mode:
             prefix = f"演示数据_{prefix}"
         period = period_start if period_start == period_end else f"{period_start}_至_{period_end}"

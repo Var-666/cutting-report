@@ -13,7 +13,6 @@ from sqlglot import exp
 from app.config import Settings
 from app.models.domain import ReportFilter
 from app.database.coordination import CoordinationRepository
-from app.database.definitions import DefinitionRepository
 from app.modules.cutting.leadership_snapshots import LeadershipSnapshotRepository
 from app.modules.cutting.runtime import build_device_runtime
 from app.modules.reports.pdf import PdfService
@@ -243,7 +242,7 @@ def test_partial_refresh_updates_other_readers_only_when_a_report_succeeds(
     source = TaskSource([("old", None, "2025-10-01 07:00:00", "2025-10-01 07:01:00", "P1", None)])
     reader = QueryService(settings, client=source)
     device = build_device_runtime(
-        settings, site.db, DefinitionRepository(site.db), LeadershipSnapshotRepository(site.db), PdfService(),
+        settings, site.db, LeadershipSnapshotRepository(site.db), PdfService(),
         client=source, task_queue=CoordinationRepository(site.db),
         statistics_snapshots=ReportSnapshotRepository(site.db), statistics_source="test-tasks",
     )
@@ -274,7 +273,7 @@ def test_workshop_totals_and_trend_cover_filtered_tasks_across_pages(site):
         for i, (project, length) in enumerate([("P1", 12000), ("P1", 0), ("P1", None), ("P2", 90000)])
     ])
     device = build_device_runtime(
-        query.settings, site.db, DefinitionRepository(site.db), LeadershipSnapshotRepository(site.db), PdfService(),
+        query.settings, site.db, LeadershipSnapshotRepository(site.db), PdfService(),
         client=query.repository.client, task_queue=CoordinationRepository(site.db),
         statistics_snapshots=ReportSnapshotRepository(site.db), statistics_source="test-tasks",
     )
