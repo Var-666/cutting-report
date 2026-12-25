@@ -1,43 +1,47 @@
+import { colord } from 'colord'
 import { chartLabelSize, type ChartPalette } from '@/theme/reportVariables'
 
 export function createReportChartGrid() {
   return { left: 58, right: 58, bottom: 52, top: 48 }
 }
 
-function isDarkColor(color: string) {
-  if (color.startsWith('#')) {
-    const hex = color.slice(1)
-    const full = hex.length === 3 ? hex.split('').map(c => c + c).join('') : hex
-    const r = parseInt(full.slice(0, 2), 16)
-    const g = parseInt(full.slice(2, 4), 16)
-    const b = parseInt(full.slice(4, 6), 16)
-    return (r * 299 + g * 587 + b * 114) / 1000 < 128
+export function trendGradient(color: string, kind: 'bar' | 'area' = 'bar') {
+  const tone = colord(color)
+  const [top, bottom] = kind === 'bar' ? [0.72, 0.22] : [0.18, 0]
+  return {
+    type: 'linear' as const, x: 0, y: 0, x2: 0, y2: 1,
+    colorStops: [
+      { offset: 0, color: tone.alpha(top).toRgbString() },
+      { offset: 1, color: tone.alpha(bottom).toRgbString() },
+    ],
   }
-  const match = color.match(/[\d.]+/g)
-  if (match && match.length >= 3) {
-    return (Number(match[0]) * 299 + Number(match[1]) * 587 + Number(match[2]) * 114) / 1000 < 128
+}
+
+export function chartTooltip(palette: ChartPalette) {
+  return {
+    confine: true,
+    backgroundColor: palette.popoverColor,
+    borderColor: palette.borderColor,
+    borderWidth: 1,
+    borderRadius: 8,
+    padding: [8, 12],
+    textStyle: { color: palette.textColor1, fontSize: chartLabelSize, fontFamily: palette.fontFamily, lineHeight: 20 },
+    extraCssText: 'font-variant-numeric:tabular-nums;box-shadow:0 4px 16px rgba(15,23,42,.12);',
   }
-  return false
 }
 
 export function productionTrendTheme(palette: ChartPalette) {
-  const dark = isDarkColor(palette.cardColor)
+  const { axisColor, gridColor } = palette
   return {
-    dark,
-    axisColor: dark ? '#b8bcc6' : '#525866',
-    gridColor: dark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.075)',
+    gridColor,
+    axisLabel: { color: axisColor, fontSize: chartLabelSize, fontFamily: palette.fontFamily },
     grid: { left: 48, right: 44, top: 18, bottom: 28 },
     tooltip: {
+      ...chartTooltip(palette),
       trigger: 'axis' as const,
-      confine: true,
-      backgroundColor: palette.popoverColor,
-      borderColor: palette.borderColor,
-      borderWidth: 1,
-      padding: [8, 12],
-      textStyle: { color: palette.textColor1, fontSize: chartLabelSize, fontFamily: palette.fontFamily },
       axisPointer: {
         type: 'line' as const,
-        lineStyle: { color: dark ? 'rgba(255,255,255,0.25)' : 'rgba(15,23,42,0.18)', type: 'dashed' as const },
+        lineStyle: { color: colord(axisColor).alpha(0.4).toRgbString(), type: 'dashed' as const },
       },
     },
   }

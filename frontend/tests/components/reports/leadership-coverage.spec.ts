@@ -54,9 +54,9 @@ test('领导报表仅弹出所选日期的缺测提示，实测零值和其他�
     global: { plugins: [createPinia(), router] },
   })
   await flushPromises()
-  const daily = view.get('table[aria-label="每日生产明细"]')
+  const daily = view.get('[role="group"][aria-label="每日生产明细"]')
   expect(daily.findAll('tbody td')[4].text()).toBe('0.0')
-  expect(view.get('table[aria-label="近 12 个月生产统计明细"] tfoot td').attributes('title')).toContain('89 项')
+  expect(view.get('[role="group"][aria-label="近 12 个月生产统计明细"] tfoot td span > [title]').attributes('title')).toContain('89 项')
   expect(warning).not.toHaveBeenCalled()
 
   await router.push('/?start=2026-12-02&end=2026-12-02')
@@ -66,7 +66,7 @@ test('领导报表仅弹出所选日期的缺测提示，实测零值和其他�
   expect(view.get('[data-sonner-toast]').text()).toContain('坡口长度缺测 1 项')
   expect(view.get('[data-close-button]').isVisible()).toBe(true)
   expect(view.getComponent(LeadershipReportView).text()).not.toContain('坡口长度缺测')
-  expect(daily.get('tfoot td').attributes('title')).toBe('坡口长度缺测 1 项')
+  expect(daily.get('tfoot td span > [title]').attributes('title')).toBe('坡口长度缺测 1 项')
   await view.get('[data-slot="lr-submit"]').trigger('click')
   await flushPromises()
   expect(refreshed).toEqual(['2026-12-02'])

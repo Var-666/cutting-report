@@ -61,4 +61,14 @@ test('电气各缺一条时，读数覆盖率与双表齐全率分开，单位�
   expect(view.get('[aria-label="双表齐全率 0.0%"]').text()).toContain('0.0%')
   expect(view.text()).toContain('10.0kWh/h')
   expect(view.text()).toContain('0.0Nm³/h')
+
+  const reads = vi.mocked(fetch).mock.calls.length
+  const filters = view.get('[aria-label="按匹配状态筛选"]').findAll('button')
+  await filters.find(button => button.text().startsWith('齐全'))!.trigger('click')
+  expect(view.get('[role="tabpanel"][data-state="active"] [role="status"]').text()).toContain('当前状态筛选下暂无任务')
+  expect(view.get('[aria-label="设备区间汇总"]').text()).toBe(strip)
+  await filters.find(button => button.text().startsWith('缺项'))!.trigger('click')
+  await flushPromises()
+  expect(view.findAll('[aria-label="任务能耗明细表"] tbody tr')).toHaveLength(2)
+  expect(vi.mocked(fetch).mock.calls).toHaveLength(reads)
 })

@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import { computed, nextTick, onDeactivated, ref, shallowRef, useId, watch } from 'vue'
-import { parseDate, startOfMonth } from '@internationalized/date'
-import type { DateRange, DateValue } from 'reka-ui'
+import { computed, ref, shallowRef, useId } from 'vue'
+import { parseDate } from '@internationalized/date'
+import type { DateRange } from 'reka-ui'
 import { useMediaQuery } from '@vueuse/core'
 import { CalendarDays, ChevronDown, X } from '@lucide/vue'
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover'
 import { RangeCalendar } from '@/components/ui/range-calendar'
 import { Button } from '@/components/ui/button'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { reportToday } from '@/api/reportDates'
-import { reportAsyncError } from '@/api/browserObservations'
+import { inclusiveDays, periodAnchors, reportCalendarOptions, usePeriodPopover } from './reportPeriod'
 import { formatChineseDate } from '@/utils/dateDisplay'
 
 const props = defineProps({
@@ -19,27 +20,21 @@ const props = defineProps({
   maxDays: { type: Number, default: 366 },
 })
 const emit = defineEmits<{ 'update:startDate': [date: string]; 'update:endDate': [date: string]; apply: [period: { startDate: string; endDate: string; preset: string }]; 'validation-error': [message: string] }>()
-const trigger = ref<InstanceType<typeof Button> | null>(null)
-const open = ref(false)
+const { trigger, open, setOpen, closePanel } = usePeriodPopover(props, resetDraft)
 const draft = shallowRef<DateRange>({ start: undefined, end: undefined })
 const validationError = ref('')
 const valueId = useId()
 const wide = useMediaQuery('(min-width: 768px)')
 
-function inclusiveDays(start: DateValue, end: DateValue) {
-  return end.calendar.toJulianDay(end) - start.calendar.toJulianDay(start) + 1
-}
-
 const presets = computed(() => {
   const end = parseDate(props.anchorDate || props.endDate || reportToday())
-  const month = startOfMonth(end)
-  const quarter = month.set({ month: 1 + 3 * Math.floor((end.month - 1) / 3) })
+  const { month, quarter, previousMonth, previousMonthEnd } = periodAnchors(end)
   return [
     { id: 'single', label: '单日', start: end, end },
     { id: 'last7', label: '最近 7 天', start: end.subtract({ days: 6 }), end },
     { id: 'last30', label: '最近 30 天', start: end.subtract({ days: 29 }), end },
     { id: 'month', label: '本月', start: month, end },
-    { id: 'previous_month', label: '上月', start: month.subtract({ months: 1 }), end: month.subtract({ days: 1 }) },
+    { id: 'previous_month', label: '上月', start: previousMonth, end: previousMonthEnd },
     { id: 'quarter', label: '本季度', start: quarter, end },
     { id: 'previous_quarter', label: '上季度', start: quarter.subtract({ months: 3 }), end: quarter.subtract({ days: 1 }) },
   ].filter(item => inclusiveDays(item.start, item.end) <= props.maxDays)
@@ -62,19 +57,11 @@ function selectRange({ start, end }: DateRange) {
   validationError.value = ''
 }
 
-function showPanel() {
-  if (props.disabled) return
+function resetDraft() {
   selectRange({
     start: props.startDate ? parseDate(props.startDate) : undefined,
     end: props.endDate ? parseDate(props.endDate) : undefined,
   })
-  open.value = true
-}
-
-function closePanel({ focus = false } = {}) {
-  if (!open.value) return
-  open.value = false
-  if (focus) nextTick(() => trigger.value?.$el.focus({ preventScroll: true })).catch(reportAsyncError)
 }
 
 function applyPeriod() {
@@ -91,17 +78,14 @@ function applyPeriod() {
   emit('update:endDate', endDate)
   emit('validation-error', '')
   emit('apply', { startDate, endDate, preset: matchingPreset(startDate, endDate)?.id || 'custom' })
-  closePanel({ focus: true })
+  closePanel()
 }
-
-watch(() => props.disabled, disabled => { if (disabled) closePanel() })
-onDeactivated(closePanel)
 </script>
 
 <template>
   <div class="report-period-picker" :class="{ 'is-open': open }">
     <span class="report-period-picker__label"><CalendarDays :size="14" />统计区间</span>
-    <Popover :open="open" @update:open="$event ? showPanel() : closePanel()">
+    <Popover :open="open" @update:open="setOpen">
       <PopoverTrigger as-child>
         <Button ref="trigger" type="button" variant="outline" class="report-period-picker__trigger"
           :title="buttonLabel" :aria-disabled="disabled || undefined" aria-label="选择报表统计区间" :aria-describedby="valueId">
@@ -114,16 +98,15 @@ onDeactivated(closePanel)
         <header class="flex items-center gap-4 border-b py-2 pr-2 pl-4 text-sm">
           <strong class="font-medium">选择报表统计区间</strong>
           <span v-if="Number.isFinite(maxDays)" class="text-muted-foreground text-xs">最长 {{ maxDays }} 天</span>
-          <Button variant="ghost" size="icon-sm" type="button" class="ml-auto" aria-label="关闭区间选择" @click="closePanel({ focus: true })"><X /></Button>
+          <Button variant="ghost" size="icon-sm" type="button" class="ml-auto" aria-label="关闭区间选择" @click="closePanel()"><X /></Button>
         </header>
         <div class="flex flex-col sm:flex-row">
-          <div class="grid grid-cols-3 content-start gap-1 border-b p-2 sm:flex sm:flex-col sm:border-r sm:border-b-0" role="group" aria-label="快捷区间">
-            <Button v-for="item in presets" :key="item.id" variant="ghost" size="sm" type="button"
-              class="px-2 text-xs sm:justify-start sm:px-3 sm:text-[13px] aria-pressed:bg-sidebar-accent aria-pressed:text-sidebar-accent-foreground"
-              :aria-pressed="draftPreset?.id === item.id" @click="selectRange(item)">{{ item.label }}</Button>
-          </div>
-          <RangeCalendar :model-value="draft" locale="zh-CN" :week-starts-on="1" :number-of-months="wide ? 2 : 1"
-            weekday-format="narrow" prevent-deselect fixed-weeks
+          <ToggleGroup type="single" :model-value="draftPreset?.id ?? ''" size="sm" :spacing="1" aria-label="快捷区间"
+            class="grid w-full grid-cols-3 content-start items-stretch rounded-none border-b p-2 sm:flex sm:w-auto sm:flex-col sm:border-r sm:border-b-0">
+            <ToggleGroupItem v-for="item in presets" :key="item.id" :value="item.id"
+              class="px-2 text-xs sm:justify-start sm:px-3 sm:text-[13px]" @click="selectRange(item)">{{ item.label }}</ToggleGroupItem>
+          </ToggleGroup>
+          <RangeCalendar :model-value="draft" v-bind="reportCalendarOptions" :number-of-months="wide ? 2 : 1"
             class="mx-auto [&_td:has([data-outside-view])]:invisible" @update:model-value="selectRange" />
         </div>
         <footer class="flex flex-wrap items-center justify-end gap-2 border-t p-3">
@@ -137,7 +120,7 @@ onDeactivated(closePanel)
             </template>
             <span v-else>请选择统计日期</span>
           </div>
-          <Button variant="outline" size="sm" type="button" @click="closePanel({ focus: true })">取消</Button>
+          <Button variant="outline" size="sm" type="button" @click="closePanel()">取消</Button>
           <Button size="sm" type="button" @click="applyPeriod">应用</Button>
         </footer>
       </PopoverContent>

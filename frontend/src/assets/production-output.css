@@ -14,8 +14,6 @@
   --pp-sky: light-dark(#0284c7, #38bdf8);
   --pp-amber-text: light-dark(#b45309, #fbbf24);
   --pp-amber-soft: light-dark(rgb(217 119 6 / .10), rgb(245 176 65 / .14));
-  --pp-btn-bg: light-dark(#111827, #f3f3f5);
-  --pp-btn-fg: light-dark(#ffffff, #111827);
   --pp-scroll: light-dark(rgb(17 24 39 / .16), rgb(255 255 255 / .18));
   --pp-shadow: light-dark(0 1px 2px rgb(15 23 42 / .03), 0 1px 2px rgb(0 0 0 / .28));
 
@@ -33,23 +31,6 @@
 .pc-line-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: var(--pp-fg-3); }
 .pc-line-chip i { width: 6px; height: 6px; border-radius: 99px; background: var(--pp-sky); }
 .pc-query-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.pc-btn-primary {
-  appearance: none;
-  border: 0;
-  background: var(--pp-btn-bg);
-  color: var(--pp-btn-fg);
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 550;
-  height: 32px;
-  padding: 0 13px;
-  border-radius: 8px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.pc-btn-primary:hover:not(:disabled) { opacity: 0.9; }
-.pc-btn-primary:disabled { opacity: 0.55; cursor: not-allowed; }
-.pc-dirty-note { padding: 8px 14px; border-radius: 10px; font-size: 12.5px; background: var(--pp-amber-soft); color: var(--pp-amber-text); }
 
 .pc-card {
   background: var(--pp-card);

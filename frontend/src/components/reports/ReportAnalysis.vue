@@ -150,16 +150,15 @@ const generatedClock = computed(() => {
         <span v-else-if="analysis?.generated_at" class="analysis-mode">
           {{ generatedClock || formatChineseDateTime(analysis.generated_at, '', 'Asia/Shanghai') }}
         </span>
-        <button
+        <Button variant="outline" size="sm"
           type="button"
           data-slot="analysis-reload"
-          class="analysis-reload"
           :disabled="loading || !ready"
           @click="emit('reload')"
         >
           <RotateCw :size="13" :class="{ 'animate-spin': loading && !analysis }" />
           <span>{{ loading && !analysis ? (readingLatest ? '读取中' : '分析中') : actionLabel }}</span>
-        </button>
+        </Button>
       </div>
     </div>
 
@@ -186,29 +185,15 @@ const generatedClock = computed(() => {
 
 <style scoped>
 .analysis-panel {
-  --ap-card: light-dark(#ffffff, #1c1c1f);
-  --ap-border: light-dark(rgb(15 23 42 / .075), rgb(255 255 255 / .075));
-  --ap-border-strong: light-dark(rgb(15 23 42 / .14), rgb(255 255 255 / .15));
-  --ap-hover: light-dark(rgb(15 23 42 / .03), rgb(255 255 255 / .04));
-  --ap-fg: light-dark(#111827, #f3f3f5);
-  --ap-fg-3: light-dark(#525866, #9ca3af);
-  --ap-teal: light-dark(#0d9488, #2dd4bf);
-  --ap-teal-text: light-dark(#0f766e, #5eead4);
-  --ap-teal-soft: light-dark(rgb(13 148 136 / .10), rgb(45 212 191 / .14));
-  --ap-amber: light-dark(#d97706, #f59e0b);
-  --ap-amber-text: light-dark(#b45309, #fbbf24);
-  --ap-amber-soft: light-dark(rgb(217 119 6 / .10), rgb(245 176 65 / .13));
-  --ap-shadow-sm: light-dark(0 1px 2px rgb(15 23 42 / .025), 0 1px 2px rgb(0 0 0 / .26));
-
   position: relative;
   container: analysis-panel / inline-size;
   overflow: hidden;
   margin-bottom: 0;
   padding: 0;
-  border: 1px solid var(--ap-border);
+  border: 1px solid var(--rs-border);
   border-radius: 14px;
-  background: var(--ap-card);
-  box-shadow: var(--ap-shadow-sm);
+  background: var(--card);
+  box-shadow: var(--surface-shadow);
   font-variant-numeric: tabular-nums lining-nums;
 }
 .analysis-panel::before {
@@ -218,19 +203,19 @@ const generatedClock = computed(() => {
   left: 0;
   right: 0;
   height: 2px;
-  background: var(--ap-teal);
+  background: var(--rs-teal);
   opacity: .75;
   pointer-events: none;
 }
 
 .analysis-panel-head {
-  padding: 13px 20px;
+  padding: var(--space-3) 20px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
-  border-bottom: 1px solid var(--ap-border);
+  border-bottom: 1px solid var(--rs-border);
 }
 .analysis-panel-title { display: flex; align-items: center; gap: 9px; min-width: 0; flex-wrap: wrap; }
 .analysis-panel-icon {
@@ -240,37 +225,19 @@ const generatedClock = computed(() => {
   display: grid;
   place-items: center;
   flex: none;
-  background: var(--ap-teal-soft);
-  color: var(--ap-teal-text);
+  background: color-mix(in srgb, var(--rs-teal) 12%, transparent);
+  color: var(--rs-teal-text);
 }
-.analysis-panel-head h2 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -0.01em; color: var(--ap-fg); }
-.analysis-meta-sep { color: var(--ap-border-strong); font-size: 12px; }
-.analysis-meta-text { font-size: 12.5px; color: var(--ap-fg-3); font-weight: 500; }
-.analysis-ongoing { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 550; color: var(--ap-amber-text); }
-.analysis-ongoing i { width: 6px; height: 6px; border-radius: 99px; background: var(--ap-amber); }
+.analysis-panel-head h2 { margin: 0; font-size: var(--font-section-title); font-weight: 600; letter-spacing: -0.01em; color: var(--rs-fg); }
+.analysis-meta-sep { color: var(--border); font-size: var(--font-auxiliary); }
+.analysis-meta-text { overflow-wrap: anywhere; font-size: var(--font-auxiliary); color: var(--rs-fg-3); font-weight: 500; }
+.analysis-ongoing { display: inline-flex; align-items: center; gap: 5px; font-size: var(--font-auxiliary); font-weight: 550; color: var(--rs-amber-text); }
+.analysis-ongoing i { width: 6px; height: 6px; border-radius: 99px; background: var(--rs-amber); }
 
-.analysis-actions { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
-.analysis-mode { color: var(--ap-fg-3); font-size: 12px; white-space: nowrap; }
-.analysis-mode.unavailable { padding: 2px 8px; border-radius: 99px; color: var(--ap-amber-text); background: var(--ap-amber-soft); font-weight: 550; }
-.analysis-reload {
-  appearance: none;
-  border: 1px solid var(--ap-border-strong);
-  background: var(--ap-card);
-  color: var(--ap-fg);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 550;
-  height: 28px;
-  padding: 0 11px;
-  border-radius: 7px;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  cursor: pointer;
-}
-.analysis-reload:hover:not(:disabled) { background: var(--ap-hover); }
-.analysis-reload:disabled { opacity: .5; cursor: not-allowed; }
+.analysis-actions { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+.analysis-mode { color: var(--rs-fg-3); font-size: var(--font-auxiliary); white-space: nowrap; }
+.analysis-mode.unavailable { padding: 2px 8px; border-radius: 99px; color: var(--rs-amber-text); background: color-mix(in srgb, var(--rs-amber) 12%, transparent); font-weight: 550; }
 
-.analysis-state { padding: 40px 20px; color: var(--ap-fg-3); text-align: center; font-size: 13px; }
-.analysis-error { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 16px 20px; }
+.analysis-state { padding: 40px 20px; line-height: 1.75; overflow-wrap: anywhere; color: var(--rs-fg-3); text-align: center; font-size: var(--font-body); }
+.analysis-error { display: flex; align-items: center; justify-content: center; gap: 12px; width: auto; margin: var(--space-4) 20px; }
 </style>

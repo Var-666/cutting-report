@@ -1,4 +1,14 @@
 <script setup lang="ts">
+import ReportPanelState from '@/components/reports/ReportPanelState.vue'
+import FeedbackAlert from '@/components/common/FeedbackAlert.vue'
+import StatusBadge from '@/components/common/StatusBadge.vue'
+import { columnWidths } from '@/utils/resolveTableWidths'
+import AppReportTable from '@/components/common/AppReportTable.vue'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import AppPagination from '@/components/common/AppPagination.vue'
+import PageSizeSelect from '@/components/common/PageSizeSelect.vue'
+import { Button } from '@/components/ui/button'
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useEnergyReportQuery } from '../composables/useEnergyReportQuery'
@@ -150,13 +160,13 @@ function sparkBars(values: (number | null | undefined)[]) {
 }
 
 function statusOf(row: EnergyTask) {
-  if (!energyConnected.value) return { label: '未接入', cls: 'off' } as const
+  if (!energyConnected.value) return { label: '未接入', severity: 'default' } as const
   const hasE = row.electricity_consumption != null
   const hasG = row.gas_consumption != null
-  if (hasE && hasG) return { label: '齐全', cls: 'ok' } as const
-  if (hasE) return { label: '缺气表', cls: 'warn' } as const
-  if (hasG) return { label: '缺电表', cls: 'warn' } as const
-  return { label: '缺失', cls: 'off' } as const
+  if (hasE && hasG) return { label: '齐全', severity: 'success' } as const
+  if (hasE) return { label: '缺气表', severity: 'warning' } as const
+  if (hasG) return { label: '缺电表', severity: 'warning' } as const
+  return { label: '缺失', severity: 'default' } as const
 }
 
 function compactStartTime(value: string | null | undefined) {
@@ -189,18 +199,6 @@ const taskTotalPages = computed(() => Math.max(1, Math.ceil(filteredTasks.value.
 const taskPageStart = computed(() => (Math.min(taskPage.value, taskTotalPages.value) - 1) * taskPageSize.value)
 const pagedTasks = computed(() => filteredTasks.value.slice(taskPageStart.value, taskPageStart.value + taskPageSize.value))
 
-const visibleTaskPages = computed(() => {
-  const total = taskTotalPages.value
-  const current = Math.min(taskPage.value, total)
-  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1)
-  const items: (number | '...')[] = [1]
-  if (current > 3) items.push('...')
-  for (let p = Math.max(2, current - 1); p <= Math.min(total - 1, current + 1); p++) items.push(p)
-  if (current < total - 2) items.push('...')
-  items.push(total)
-  return items
-})
-
 const monthTotalPages = computed(() => Math.max(1, Math.ceil(summaryRows.value.length / monthPageSize)))
 const monthPageStart = computed(() => (Math.min(monthPage.value, monthTotalPages.value) - 1) * monthPageSize)
 const pagedMonths = computed(() => summaryRows.value.slice(monthPageStart.value, monthPageStart.value + monthPageSize))
@@ -217,12 +215,7 @@ function toggleSort(key: 'time' | 'dur' | 'elec' | 'gas') {
   taskPage.value = 1
 }
 
-function sortGlyph(key: 'time' | 'dur' | 'elec' | 'gas') {
-  if (sortKey.value !== key) return '↕'
-  return sortDir.value === -1 ? '↓' : '↑'
-}
-
-watch([taskFilter, taskPageSize], () => { taskPage.value = 1 })
+watch([appliedPeriodStart, appliedPeriodEnd, taskFilter, taskPageSize], () => { taskPage.value = 1 })
 watch(() => filteredTasks.value.length, () => {
   if (taskPage.value > taskTotalPages.value) taskPage.value = taskTotalPages.value
 })
@@ -272,6 +265,27 @@ onActivated(async () => {
 })
 onDeactivated(stopResizeListening)
 onBeforeUnmount(() => { stopResizeListening(); disposeCharts() })
+
+const taskColumns = computed(() => [
+  { key: 'c0', title: '序号', ...columnWidths.sequence, align: 'right' },
+  { key: 'c1', title: '工程号', ...columnWidths.code },
+  { key: 'c2', title: '船名', ...columnWidths.name },
+  { key: 'c3', title: '分段名', ...columnWidths.code },
+  { key: 'c4', title: '任务开始', ...columnWidths.shortTime, sort: { direction: sortKey.value === 'time' ? sortDir.value : undefined, toggle: () => toggleSort('time') } },
+  { key: 'c5', title: '切割时长', ...columnWidths.metric, align: 'right', sort: { direction: sortKey.value === 'dur' ? sortDir.value : undefined, toggle: () => toggleSort('dur') } },
+  { key: 'c6', title: `电耗（${units.value.electricity}）`, ...columnWidths.length, align: 'right', sort: { direction: sortKey.value === 'elec' ? sortDir.value : undefined, toggle: () => toggleSort('elec') } },
+  { key: 'c7', title: `气耗（${units.value.gas}）`, ...columnWidths.length, align: 'right', sort: { direction: sortKey.value === 'gas' ? sortDir.value : undefined, toggle: () => toggleSort('gas') } },
+  { key: 'c8', title: '匹配状态', min: 128, max: 128, grow: 0 },
+] as const)
+
+const monthlyColumns = computed(() => [
+  { key: 'c0', title: '序号', ...columnWidths.sequence, align: 'right' },
+  { key: 'c1', title: '月份', ...columnWidths.month },
+  { key: 'c2', title: '任务数', ...columnWidths.metric, align: 'right' },
+  { key: 'c3', title: '切割时长', ...columnWidths.metric, align: 'right' },
+  { key: 'c4', title: `电耗（${units.value.electricity}）`, ...columnWidths.length, align: 'right' },
+  { key: 'c5', title: `气耗（${units.value.gas}）`, ...columnWidths.length, align: 'right' },
+] as const)
 </script>
 
 <template>
@@ -293,15 +307,14 @@ onBeforeUnmount(() => { stopResizeListening(); disposeCharts() })
           aria-label="设备报表日期区间"
           @validation-error="error = $event"
         />
-        <button
+        <Button size="sm"
           type="button"
           data-slot="eq-submit"
-          class="eq-btn-primary"
           :disabled="loading"
           @click="submitQuery"
         >
           {{ loading ? '更新中…' : '更新报表' }}
-        </button>
+        </Button>
         <div class="eq-export">
           <ReportExportMenu :disabled="loading || !taskDay" :loading="exporting" @select="exportReport" />
         </div>
@@ -318,9 +331,9 @@ onBeforeUnmount(() => { stopResizeListening(); disposeCharts() })
       @action="retryReport"
       @dismiss="error = ''"
     />
-    <div v-else-if="taskDay && !energyConnected" class="eq-state-banner" role="status">
+    <FeedbackAlert v-else-if="taskDay && !energyConnected" severity="warning" class="py-2">
       能耗数据源暂未接入，电耗与气耗保留为空状态，任务数与切割时长仍正常统计。
-    </div>
+    </FeedbackAlert>
     <ReportDataStatus v-else status-only :meta="taskDay?.meta" />
 
     <!-- ① 5 列水平细线指标带（仪器仪表风格，区别于 1+2×2 Bento） -->
@@ -418,17 +431,15 @@ onBeforeUnmount(() => { stopResizeListening(); disposeCharts() })
             <h2>任务能耗趋势</h2>
             <span class="eq-panel-sub">近 {{ Math.min(taskRows.length, 50) }} 项按时间序列</span>
           </div>
-          <div class="eq-legend" aria-hidden="true">
-            <span><i class="lg-box" />电耗 ({{ units.electricity }})</span>
-            <span><i class="lg-box amber" />气耗 ({{ units.gas }})</span>
+          <div class="trend-legend" aria-hidden="true">
+            <span><i class="teal" />电耗 ({{ units.electricity }})</span>
+            <span><i class="amber" />气耗 ({{ units.gas }})</span>
           </div>
         </header>
-        <div v-if="loading && !taskDay" class="eq-chart-state" role="status">正在读取任务能耗…</div>
-        <div v-else-if="error && !taskDay" class="eq-chart-state is-error">
-          <span>{{ error }}</span>
-          <button type="button" data-slot="eq-retry" class="eq-ghost-btn" @click="retryReport">重试</button>
-        </div>
-        <div v-else-if="!taskChartRows.length" class="eq-chart-state">所选区间暂无任务</div>
+        <ReportPanelState v-if="loading && !taskDay" type="loading" class="min-h-[180px]" title="正在读取任务能耗…" />
+        <ReportPanelState v-else-if="error && !taskDay" type="error" class="min-h-[180px]"
+          title="任务能耗读取失败" :message="error" action-label="重试" @action="retryReport" />
+        <ReportPanelState v-else-if="!taskChartRows.length" class="min-h-[180px]" title="所选区间暂无任务" />
         <div v-else ref="taskChartEl" class="eq-chart" role="img" aria-label="区间任务电耗与气耗趋势图" />
       </article>
 
@@ -492,157 +503,69 @@ onBeforeUnmount(() => { stopResizeListening(); disposeCharts() })
     </section>
 
     <!-- ③ 单卡片双 Tab 数据台 -->
-    <section class="eq-panel">
+    <Tabs as="section" v-model="dataTab" :unmount-on-hide="false" activation-mode="manual" class="min-w-0 gap-0 eq-panel">
       <div class="rs-tab-bar">
-        <div class="rs-tabs" role="tablist" aria-label="报表明细与月度统计">
-          <button
-            type="button"
-            role="tab"
-            data-slot="eq-tab"
-            :aria-selected="dataTab === 'tasks'"
-            @click="dataTab = 'tasks'"
-          >
+        <TabsList aria-label="报表明细与月度统计">
+          <TabsTrigger value="tasks" data-slot="eq-tab">
             逐任务能耗明细 <span class="rs-tab-count">{{ taskRows.length }}</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            data-slot="eq-tab"
-            :aria-selected="dataTab === 'months'"
-            @click="dataTab = 'months'"
-          >
+          </TabsTrigger>
+          <TabsTrigger value="months" data-slot="eq-tab">
             近 12 个月月度汇总 <span class="rs-tab-count">{{ summaryRows.length }}</span>
-          </button>
-        </div>
+          </TabsTrigger>
+        </TabsList>
 
-        <div v-if="dataTab === 'tasks'" class="eq-filter-pills" role="group" aria-label="按匹配状态筛选">
-          <button
-            type="button"
-            data-slot="eq-filter"
-            class="eq-fpill"
-            :class="{ active: taskFilter === 'all' }"
-            @click="taskFilter = 'all'"
-          >
-            全部<span>{{ taskRows.length }}</span>
-          </button>
-          <button
-            v-if="energyConnected"
-            type="button"
-            data-slot="eq-filter"
-            class="eq-fpill"
-            :class="{ active: taskFilter === 'ok' }"
-            @click="taskFilter = 'ok'"
-          >
-            齐全<span>{{ okTaskCount }}</span>
-          </button>
-          <button
-            v-if="energyConnected"
-            type="button"
-            data-slot="eq-filter"
-            class="eq-fpill"
-            :class="{ active: taskFilter === 'issue' }"
-            @click="taskFilter = 'issue'"
-          >
-            缺项<span>{{ issueTaskCount }}</span>
-          </button>
-        </div>
+        <ToggleGroup v-if="dataTab === 'tasks'" type="single" :model-value="taskFilter" size="sm" :spacing="1" class="flex-wrap" aria-label="按匹配状态筛选">
+          <ToggleGroupItem value="all" data-slot="eq-filter" @click="taskFilter = 'all'">全部<span>{{ taskRows.length }}</span></ToggleGroupItem>
+          <ToggleGroupItem value="ok" data-slot="eq-filter" v-if="energyConnected" @click="taskFilter = 'ok'">齐全<span>{{ okTaskCount }}</span></ToggleGroupItem>
+          <ToggleGroupItem value="issue" data-slot="eq-filter" v-if="energyConnected" @click="taskFilter = 'issue'">缺项<span>{{ issueTaskCount }}</span></ToggleGroupItem>
+        </ToggleGroup>
         <span v-else class="eq-panel-sub">{{ monthRangeLabel }}</span>
       </div>
 
       <!-- Tab 1：逐任务明细 -->
-      <div v-show="dataTab === 'tasks'">
-        <div v-if="loading && !taskDay" class="eq-table-state" role="status">正在查询…</div>
-        <div v-else-if="!pagedTasks.length" class="eq-table-state">
-          {{ taskFilter === 'all' ? '所选区间暂无任务' : '当前状态筛选下暂无任务' }}
-        </div>
+      <TabsContent value="tasks" class="min-w-0">
+        <ReportPanelState v-if="loading && !taskDay" type="loading" class="min-h-[180px]" title="正在查询…" />
+        <ReportPanelState v-else-if="!pagedTasks.length" class="min-h-[180px]"
+          :title="taskFilter === 'all' ? '所选区间暂无任务' : '当前状态筛选下暂无任务'" />
         <template v-else>
-          <div class="table-viewport eq-tbl-wrap">
-            <table class="lr-dt" aria-label="任务能耗明细表">
-              <thead>
-                <tr>
-                  <th class="idx">序号</th>
-                  <th>工程号</th>
-                  <th>船名</th>
-                  <th>分段名</th>
-                  <th class="sortable" :class="{ sorted: sortKey === 'time' }" @click="toggleSort('time')">
-                    任务开始<span class="eq-sort-ico">{{ sortGlyph('time') }}</span>
-                  </th>
-                  <th class="num sortable" :class="{ sorted: sortKey === 'dur' }" @click="toggleSort('dur')">
-                    切割时长<span class="eq-sort-ico">{{ sortGlyph('dur') }}</span>
-                  </th>
-                  <th class="num sortable" :class="{ sorted: sortKey === 'elec' }" @click="toggleSort('elec')">
-                    <i class="lr-th-dot teal" />电耗（{{ units.electricity }}）<span class="eq-sort-ico">{{ sortGlyph('elec') }}</span>
-                  </th>
-                  <th class="num sortable" :class="{ sorted: sortKey === 'gas' }" @click="toggleSort('gas')">
-                    <i class="lr-th-dot amber" />气耗（{{ units.gas }}）<span class="eq-sort-ico">{{ sortGlyph('gas') }}</span>
-                  </th>
-                  <th>匹配状态</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="(row, idx) in pagedTasks" :key="row.task_id">
-                  <td class="idx">{{ taskPageStart + idx + 1 }}</td>
-                  <td :title="row.project_code || undefined"><span class="table-text">{{ row.project_code?.trim() || '--' }}</span></td>
-                  <td :title="row.ship_no || undefined"><span class="table-text">{{ row.ship_no?.trim() || '--' }}</span></td>
-                  <td :title="row.segment_name || undefined"><span class="table-text">{{ row.segment_name?.trim() || '--' }}</span></td>
-                  <td :title="formatChineseDateTime(row.production_time)">{{ compactStartTime(row.production_time) }}</td>
-                  <td class="num">{{ duration(row.work_time) }}</td>
-                  <td class="num">
-                    <EnergyReading :label="`电耗（${units.electricity}）`" :value="format(row.electricity_consumption)" :evidence="row.energy_note || configurationError" />
-                  </td>
-                  <td class="num">
-                    <EnergyReading :label="`气耗（${units.gas}）`" :value="format(row.gas_consumption)" :evidence="row.energy_note || configurationError" />
-                  </td>
-                  <td>
-                    <span class="eq-pill" :class="statusOf(row).cls"><i />{{ statusOf(row).label }}</span>
-                  </td>
-                </tr>
-              </tbody>
-              <tfoot>
-                <tr>
-                  <td class="idx">汇总</td>
-                  <td /><td /><td />
-                  <td class="eq-muted">—</td>
-                  <td class="num">{{ duration(summary.total_work_time) }}</td>
-                  <td class="num">{{ format(summary.total_electricity_consumption) }}</td>
-                  <td class="num">{{ format(summary.total_gas_consumption) }}</td>
-                  <td />
-                </tr>
-              </tfoot>
-            </table>
-          </div>
+          <AppReportTable table-id="energy-tasks" aria-label="任务能耗明细表"
+            :columns="taskColumns" :items="pagedTasks" :row-key="row => row.task_id"
+            :paginate="false" :max-height="null" :page="taskPage" :page-size="taskPageSize" :total="filteredTasks.length" summary
+          >
+
+            <template #header-c6><i class="lr-th-dot teal" />电耗（{{ units.electricity }}）</template>
+            <template #header-c7><i class="lr-th-dot amber" />气耗（{{ units.gas }}）</template>
+            <template #c0="{ index: idx }">{{ taskPageStart + idx + 1 }}</template>
+            <template #c1="{ row }"><span :title="row.project_code || undefined">{{ row.project_code?.trim() || '--' }}</span></template>
+            <template #c2="{ row }"><span :title="row.ship_no || undefined">{{ row.ship_no?.trim() || '--' }}</span></template>
+            <template #c3="{ row }"><span :title="row.segment_name || undefined">{{ row.segment_name?.trim() || '--' }}</span></template>
+            <template #c4="{ row }"><span :title="formatChineseDateTime(row.production_time)">{{ compactStartTime(row.production_time) }}</span></template>
+            <template #c5="{ row }">{{ duration(row.work_time) }}</template>
+            <template #c6="{ row }">
+              <EnergyReading :label="`电耗（${units.electricity}）`" :value="format(row.electricity_consumption)" :evidence="row.energy_note || configurationError" />
+            </template>
+            <template #c7="{ row }">
+              <EnergyReading :label="`气耗（${units.gas}）`" :value="format(row.gas_consumption)" :evidence="row.energy_note || configurationError" />
+            </template>
+            <template #c8="{ row }"><StatusBadge :severity="statusOf(row).severity">{{ statusOf(row).label }}</StatusBadge></template>
+            <template #summary-c0>汇总</template>
+            <template #summary-c4><span class="eq-muted">—</span></template>
+            <template #summary-c5>{{ duration(summary.total_work_time) }}</template>
+            <template #summary-c6>{{ format(summary.total_electricity_consumption) }}</template>
+            <template #summary-c7>{{ format(summary.total_gas_consumption) }}</template>
+          </AppReportTable>
           <div class="lr-pager">
             <div class="lr-pg-left">
               <span>第 {{ taskPageStart + 1 }}–{{ Math.min(taskPageStart + taskPageSize, filteredTasks.length) }} 条，共 {{ filteredTasks.length }} 条</span>
-              <select v-model.number="taskPageSize" class="lr-pg-size" aria-label="每页条数">
-                <option :value="8">8 条 / 页</option>
-                <option :value="10">10 条 / 页</option>
-                <option :value="20">20 条 / 页</option>
-              </select>
+              <PageSizeSelect v-model="taskPageSize" :options="[8, 10, 20]" />
             </div>
-            <div class="lr-pg-nav">
-              <button type="button" data-slot="lr-page" class="lr-pg-btn" :disabled="taskPage <= 1" aria-label="上一页" @click="taskPage--">‹</button>
-              <template v-for="(item, i) in visibleTaskPages" :key="`${item}-${i}`">
-                <span v-if="item === '...'" class="lr-pg-ellipsis">…</span>
-                <button
-                  v-else
-                  type="button"
-                  data-slot="lr-page"
-                  class="lr-pg-btn"
-                  :class="{ active: item === taskPage }"
-                  @click="taskPage = item"
-                >
-                  {{ item }}
-                </button>
-              </template>
-              <button type="button" data-slot="lr-page" class="lr-pg-btn" :disabled="taskPage >= taskTotalPages" aria-label="下一页" @click="taskPage++">›</button>
-            </div>
+            <AppPagination :page="taskPage" :page-size="taskPageSize" :total="filteredTasks.length" @page="taskPage = $event" />
           </div>
         </template>
-      </div>
+      </TabsContent>
 
       <!-- Tab 2：近 12 个月汇总 -->
-      <div v-show="dataTab === 'months'">
+      <TabsContent value="months" class="min-w-0">
         <ReportFeedback
           v-if="summaryRefreshError && monthlyReport"
           type="warning"
@@ -653,69 +576,39 @@ onBeforeUnmount(() => { stopResizeListening(); disposeCharts() })
         />
         <ReportDataStatus v-else-if="monthlyReport" status-only :meta="monthlyReport.meta" />
 
-        <div v-if="summaryLoading && !monthlyReport" class="eq-chart-state" role="status">正在读取月度汇总…</div>
-        <div v-else-if="!summaryRows.length" class="eq-table-state">近 12 个月暂无月度汇总</div>
+        <ReportPanelState v-if="summaryLoading && !monthlyReport" type="loading" class="min-h-[180px]" title="正在读取月度汇总…" />
+        <ReportPanelState v-else-if="!summaryRows.length" class="min-h-[180px]" title="近 12 个月暂无月度汇总" />
         <template v-else>
           <div class="eq-month-chart-wrap">
             <div ref="monthlyChartEl" class="eq-month-chart" role="img" aria-label="近12个月月度能耗汇总图" />
           </div>
-          <div class="table-viewport eq-tbl-wrap">
-            <table class="lr-dt" aria-label="近12个月月度能耗汇总表">
-              <thead>
-                <tr>
-                  <th class="idx">序号</th>
-                  <th>月份</th>
-                  <th class="num">任务数</th>
-                  <th class="num">切割时长</th>
-                  <th class="num"><i class="lr-th-dot teal" />电耗（{{ units.electricity }}）</th>
-                  <th class="num"><i class="lr-th-dot amber" />气耗（{{ units.gas }}）</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="(row, idx) in pagedMonths" :key="row.report_date">
-                  <td class="idx">{{ monthPageStart + idx + 1 }}</td>
-                  <td class="primary">{{ summaryPeriod(row.report_date) }}</td>
-                  <td class="num">{{ row.task_count }}</td>
-                  <td class="num">{{ duration(row.work_time_seconds) }}</td>
-                  <td class="num">{{ valueText(row.electricity) }}</td>
-                  <td class="num">{{ valueText(row.gas) }}</td>
-                </tr>
-              </tbody>
-              <tfoot>
-                <tr>
-                  <td class="idx">汇总</td>
-                  <td />
-                  <td class="num">{{ month?.total_task_count || 0 }}</td>
-                  <td class="num">{{ duration(month?.total_work_time_seconds) }}</td>
-                  <td class="num">{{ valueText(month?.summary?.electricity) }}</td>
-                  <td class="num">{{ valueText(month?.summary?.gas) }}</td>
-                </tr>
-              </tfoot>
-            </table>
-          </div>
+          <AppReportTable table-id="energy-monthly" aria-label="近12个月月度能耗汇总表"
+            :columns="monthlyColumns" :items="pagedMonths" :row-key="row => row.report_date"
+            :paginate="false" :max-height="null" :page="monthPage" :page-size="monthPageSize" :total="summaryRows.length" summary
+          >
+            <template #header-c4><i class="lr-th-dot teal" />电耗（{{ units.electricity }}）</template>
+            <template #header-c5><i class="lr-th-dot amber" />气耗（{{ units.gas }}）</template>
+            <template #c0="{ index: idx }">{{ monthPageStart + idx + 1 }}</template>
+            <template #c1="{ row }"><span class="font-medium">{{ summaryPeriod(row.report_date) }}</span></template>
+            <template #c2="{ row }">{{ row.task_count }}</template>
+            <template #c3="{ row }">{{ duration(row.work_time_seconds) }}</template>
+            <template #c4="{ row }">{{ valueText(row.electricity) }}</template>
+            <template #c5="{ row }">{{ valueText(row.gas) }}</template>
+            <template #summary-c0>汇总</template>
+            <template #summary-c2>{{ month?.total_task_count || 0 }}</template>
+            <template #summary-c3>{{ duration(month?.total_work_time_seconds) }}</template>
+            <template #summary-c4>{{ valueText(month?.summary?.electricity) }}</template>
+            <template #summary-c5>{{ valueText(month?.summary?.gas) }}</template>
+          </AppReportTable>
           <div class="lr-pager">
             <div class="lr-pg-left">
               <span>第 {{ monthPageStart + 1 }}–{{ Math.min(monthPageStart + monthPageSize, summaryRows.length) }} 条，共 {{ summaryRows.length }} 条</span>
             </div>
-            <div class="lr-pg-nav">
-              <button type="button" data-slot="lr-page" class="lr-pg-btn" :disabled="monthPage <= 1" aria-label="上一页" @click="monthPage--">‹</button>
-              <button
-                v-for="p in monthTotalPages"
-                :key="p"
-                type="button"
-                data-slot="lr-page"
-                class="lr-pg-btn"
-                :class="{ active: p === monthPage }"
-                @click="monthPage = p"
-              >
-                {{ p }}
-              </button>
-              <button type="button" data-slot="lr-page" class="lr-pg-btn" :disabled="monthPage >= monthTotalPages" aria-label="下一页" @click="monthPage++">›</button>
-            </div>
+            <AppPagination :page="Math.min(monthPage, monthTotalPages)" :page-size="monthPageSize" :total="summaryRows.length" @page="monthPage = $event" />
           </div>
         </template>
-      </div>
-    </section>
+      </TabsContent>
+    </Tabs>
 
     <!-- ④ 统一风格智能分析（直接复用 AnalysisPanel / CuttingAnalysisBrief） -->
     <AnalysisPanel
@@ -741,25 +634,19 @@ onBeforeUnmount(() => { stopResizeListening(); disposeCharts() })
   --eq-card: light-dark(#ffffff, #1c1c1f);
   --eq-tfoot: light-dark(#f9fafb, #222226);
   --eq-slot: light-dark(#f3f4f6, rgb(255 255 255 / .065));
-  --eq-hover: light-dark(rgb(15 23 42 / .028), rgb(255 255 255 / .035));
   --eq-border: light-dark(rgb(15 23 42 / .08), rgb(255 255 255 / .08));
   --eq-border-strong: light-dark(rgb(15 23 42 / .14), rgb(255 255 255 / .15));
   --eq-fg: light-dark(#111827, #f3f3f5);
   --eq-fg-2: light-dark(#374151, #d4d4d8);
   --eq-fg-3: light-dark(#525866, #9ca3af);
-  --eq-teal: light-dark(#0d9488, #2dd4bf);
-  --eq-teal-text: light-dark(#0f766e, #5eead4);
+  --eq-teal: var(--rs-teal);
+  --eq-teal-text: var(--rs-teal-text);
   --eq-teal-soft: light-dark(rgb(13 148 136 / .10), rgb(45 212 191 / .14));
-  --eq-amber: light-dark(#d97706, #f59e0b);
-  --eq-amber-text: light-dark(#b45309, #fbbf24);
-  --eq-amber-soft: light-dark(rgb(217 119 6 / .11), rgb(245 158 11 / .15));
-  --eq-sky: light-dark(#0284c7, #38bdf8);
+  --eq-amber: var(--rs-amber);
+  --eq-sky: var(--rs-sky);
   --eq-slate-bar: light-dark(#d1d5db, #3f3f46);
-  --eq-err-text: light-dark(#b91c1c, #fca5a5);
   --eq-scroll: light-dark(rgb(17 24 39 / .16), rgb(255 255 255 / .18));
   --eq-scroll-hover: light-dark(rgb(17 24 39 / .30), rgb(255 255 255 / .32));
-  --eq-btn-bg: light-dark(#111827, #f3f3f5);
-  --eq-btn-fg: light-dark(#ffffff, #111827);
   --eq-shadow: light-dark(0 1px 2px rgb(15 23 42 / .03), 0 1px 2px rgb(0 0 0 / .28));
 
   display: flex;
@@ -777,21 +664,6 @@ onBeforeUnmount(() => { stopResizeListening(); disposeCharts() })
 .eq-range-pill { font-size: 12px; color: var(--eq-fg-3); }
 .eq-query-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .eq-export { --control-height: 32px; min-width: 112px; flex-shrink: 0; }
-.eq-btn-primary {
-  appearance: none; border: 0; background: var(--eq-btn-bg); color: var(--eq-btn-fg);
-  font: inherit; font-size: 12.5px; font-weight: 550; height: 32px; padding: 0 13px;
-  border-radius: 8px; cursor: pointer;
-}
-.eq-btn-primary:disabled { opacity: .55; cursor: not-allowed; }
-.eq-ghost-btn {
-  appearance: none; border: 1px solid var(--eq-border-strong); background: var(--eq-card);
-  color: var(--eq-fg-2); font: inherit; font-size: 12px; font-weight: 500;
-  height: 28px; padding: 0 10px; border-radius: 7px; cursor: pointer;
-}
-.eq-state-banner {
-  padding: 9px 14px; border-radius: 10px; font-size: 12.5px;
-  background: var(--eq-amber-soft); color: var(--eq-amber-text);
-}
 
 /* ① 5 列水平细线指标带 */
 .eq-kpi-strip {
@@ -836,19 +708,9 @@ onBeforeUnmount(() => { stopResizeListening(); disposeCharts() })
 .eq-panel-title { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .eq-panel-head h2 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -0.01em; color: var(--eq-fg); }
 .eq-panel-sub { font-size: 12px; color: var(--eq-fg-3); }
-.eq-legend { display: inline-flex; align-items: center; gap: 14px; font-size: 12px; color: var(--eq-fg-3); }
-.eq-legend span { display: inline-flex; align-items: center; gap: 6px; }
-.lg-box { width: 9px; height: 9px; border-radius: 2px; background: var(--eq-teal); display: inline-block; }
-.lg-box.amber { background: var(--eq-amber); }
-
 .eq-chart { width: 100%; height: clamp(288px, 21cqi, 390px); }
 .eq-month-chart-wrap { padding: var(--trend-padding); border-bottom: 1px solid var(--eq-border); }
 .eq-month-chart { width: 100%; height: var(--trend-height); }
-.eq-chart-state, .eq-table-state {
-  min-height: 180px; display: flex; align-items: center; justify-content: center; gap: 10px;
-  font-size: 13px; color: var(--eq-fg-3); padding: 24px;
-}
-.eq-chart-state.is-error { color: var(--eq-err-text); }
 
 /* 右栏覆盖环诊断 */
 .eq-diag-body { padding: clamp(18px, 1.4cqi, 26px) clamp(20px, 1.6cqi, 28px); flex: 1; display: flex; flex-direction: column; justify-content: space-between; gap: clamp(16px, 1.3cqi, 24px); }
@@ -879,35 +741,7 @@ onBeforeUnmount(() => { stopResizeListening(); disposeCharts() })
 .eq-stat-cell strong { font-size: clamp(15px, 1.1cqi, 18px); font-weight: 650; color: var(--eq-fg); white-space: nowrap; }
 .eq-stat-cell small { font-size: 12px; font-weight: 400; color: var(--eq-fg-3); margin-left: 2px; }
 
-.eq-filter-pills { display: inline-flex; align-items: center; gap: 4px; }
-.eq-fpill {
-  appearance: none; height: 26px; padding: 0 9px; border-radius: 99px;
-  border: 1px solid transparent; background: transparent; color: var(--eq-fg-3);
-  font: inherit; font-size: 12px; cursor: pointer;
-}
-.eq-fpill:hover { color: var(--eq-fg); background: var(--eq-slot); }
-.eq-fpill.active { color: var(--eq-fg); font-weight: 600; background: var(--eq-tfoot); border-color: var(--eq-border); }
-.eq-fpill span { margin-left: 4px; opacity: .72; }
-
-/* 表格与分页复用 report-surface.css .lr-dt / .lr-pager */
-.eq-tbl-wrap { overflow-x: auto; scrollbar-width: thin; scrollbar-color: transparent transparent; }
-.eq-panel:hover .eq-tbl-wrap { scrollbar-color: var(--eq-scroll) transparent; }
-.eq-tbl-wrap::-webkit-scrollbar { width: 6px; height: 6px; }
-.eq-tbl-wrap::-webkit-scrollbar-track, .eq-tbl-wrap::-webkit-scrollbar-corner { background: transparent; }
-.eq-tbl-wrap::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
-.eq-tbl-wrap::-webkit-scrollbar-thumb { background: transparent; border-radius: 99px; }
-.eq-panel:hover .eq-tbl-wrap::-webkit-scrollbar-thumb { background: var(--eq-scroll); }
-.eq-tbl-wrap::-webkit-scrollbar-thumb:hover { background: var(--eq-scroll-hover); }
-
-.eq-sort-ico { display: inline-block; margin-left: 3px; font-size: 10px; opacity: .45; vertical-align: 1px; }
-.lr-dt th.sorted .eq-sort-ico { opacity: 1; color: var(--eq-teal); }
 .eq-muted { color: var(--eq-fg-3); }
-
-.eq-pill { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 99px; font-size: 12px; font-weight: 550; }
-.eq-pill i { width: 5.5px; height: 5.5px; border-radius: 99px; background: currentColor; }
-.eq-pill.ok { background: var(--eq-teal-soft); color: var(--eq-teal-text); }
-.eq-pill.warn { background: var(--eq-amber-soft); color: var(--eq-amber-text); font-weight: 600; }
-.eq-pill.off { background: var(--eq-slot); color: var(--eq-fg-3); }
 
 @container admin-main (min-width: 1520px) {
   .eq-page { gap: 18px; }

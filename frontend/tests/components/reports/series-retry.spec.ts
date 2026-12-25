@@ -38,6 +38,7 @@ test('重试只刷新失败的报表，保留原产线、设备和查询条件',
   expect(initial.map(({ line }) => line)).toEqual(['profile-1', 'welding-1', 'welding-1'])
   fetch.mockClear()
   for (const [index, view] of views.entries()) {
+    expect(view.get('[role="alert"]').text()).toContain('采集失败')
     const retry = view.get('button')
     expect(retry.text()).toBe('重试')
     await retry.trigger('click')
@@ -66,6 +67,13 @@ test('型材月表区分零值和缺测，汇总采用接口返回的区间统�
   await flushPromises()
   expect(view.get('thead').text()).toContain('整料切割 (m)')
   const values = (selector: string) => view.get(selector).findAll('td').map(td => td.text())
+  expect(values('tbody tr').slice(2)).toEqual(['0', '—', '0.0', '—', '—', '0.0%'])
+  expect(values('tfoot').slice(4)).toEqual(['12.5', '—', '—', '61.2%'])
+
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({ detail: '月度采集超时' }, { status: 503 }))
+  await view.setProps({ revision: 1 })
+  await flushPromises()
+  expect(view.get('[role="alert"]').text()).toContain('月度采集超时')
   expect(values('tbody tr').slice(2)).toEqual(['0', '—', '0.0', '—', '—', '0.0%'])
   expect(values('tfoot').slice(4)).toEqual(['12.5', '—', '—', '61.2%'])
 })

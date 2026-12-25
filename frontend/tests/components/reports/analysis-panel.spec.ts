@@ -41,7 +41,7 @@ test('切换报表日期会取消旧分析，迟到的结果不能覆盖新日�
   first.resolve(result('首日生产记录'))
   await flushPromises()
   expect(view.get('#analysis-conclusion-title').text()).toBe('次日生产记录')
-  await view.get('button.analysis-reload').trigger('click')
+  await view.get('[data-slot="analysis-reload"]').trigger('click')
   await flushPromises()
   expect(requests[2].body).toMatchObject({ report_date: '2026-10-02', force: true })
 })

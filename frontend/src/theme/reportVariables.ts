@@ -8,15 +8,23 @@ export function useChartPalette() {
   const theme = useThemeStore()
   return computed(() => {
     const dark = theme.darkMode
+    const style = getComputedStyle(document.documentElement)
+    const color = (name: string) => style.getPropertyValue(name).trim()
     return {
-      fontFamily: getComputedStyle(document.documentElement).fontFamily,
+      fontFamily: style.fontFamily,
+      axisColor: color('--rs-axis'),
+      gridColor: color('--rs-grid'),
+      teal: color('--rs-teal'),
+      sky: color('--rs-sky'),
+      amber: color('--rs-amber'),
+      tealText: color('--rs-teal-text'),
       textColor1: dark ? '#f0f1f3' : '#202228',
       textColor2: dark ? '#cbced5' : '#464b55',
       textColor3: dark ? '#a4a8b1' : '#656b76',
       borderColor: dark ? '#35373c' : '#e5e7eb',
       dividerColor: dark ? '#35373c' : '#e5e7eb',
-      popoverColor: dark ? '#27282c' : '#fff',
-      cardColor: dark ? '#202124' : '#fff',
+      popoverColor: color('--popover'),
+      cardColor: color('--card'),
       primaryColor: dark ? '#9bb7ff' : '#385bd4',
       lengthColor: dark ? '#53cabb' : '#168e89',
       durationColor: dark ? '#b6a2fa' : '#8165d6',

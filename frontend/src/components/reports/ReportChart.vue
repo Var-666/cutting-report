@@ -8,7 +8,7 @@ import { BarChart, LineChart, PieChart } from 'echarts/charts'
 import { GridComponent, LegendComponent, TooltipComponent, DataZoomComponent } from 'echarts/components'
 import { SVGRenderer } from 'echarts/renderers'
 import { resizeChart } from '@/composables/useReportChartResize'
-import { chartLabelSize } from '@/theme/reportVariables'
+import { chartTooltip } from '@/utils/reportChartTheme'
 import { useReportChartTheme } from '@/composables/useReportChartTheme'
 
 const props = defineProps<{ option: EChartsOption; label: string }>()
@@ -24,7 +24,14 @@ function draw() {
   if (!visible.value || !element.value) return
   if (!chart) stop()
   chart ||= init(element.value, darkMode.value ? 'dark' : undefined, { renderer: 'svg' })
-  chart.setOption({ ...props.option, animation: false, backgroundColor: 'transparent', textStyle: { color: vars.value.textColor2, fontFamily: vars.value.fontFamily }, tooltip: { ...props.option.tooltip, backgroundColor: vars.value.popoverColor, borderColor: vars.value.borderColor, textStyle: { color: vars.value.textColor1, fontSize: chartLabelSize, fontFamily: vars.value.fontFamily } } }, { replaceMerge: ['series', 'xAxis', 'yAxis', 'dataZoom'] })
+  const palette = vars.value
+  chart.setOption({
+    ...props.option,
+    animation: false,
+    backgroundColor: 'transparent',
+    textStyle: { color: palette.textColor2, fontFamily: palette.fontFamily },
+    tooltip: { ...chartTooltip(palette), ...props.option.tooltip },
+  }, { replaceMerge: ['series', 'xAxis', 'yAxis', 'dataZoom'] })
 }
 watch([visible, () => props.option], draw, { flush: 'post' })
 onMounted(() => {

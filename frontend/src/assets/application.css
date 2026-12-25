@@ -277,16 +277,25 @@
   --admin-sidebar-width: 14rem;
   --admin-menu-font-size: 14px;
 }
+.admin-content {
+  width: 100%;
+  min-width: 0;
+  max-width: 1920px;
+  margin-inline: auto;
+}
+.admin-gutter {
+  @apply px-4 lg:px-5 xl:px-6;
+}
 .admin-shell [data-sidebar="menu-button"] {
-  height: 31px;
-  gap: 9px;
-  padding-inline: 9px;
+  height: 32px;
+  gap: var(--space-2);
+  padding-inline: var(--space-2);
   transition: background-color 120ms, color 120ms;
   color: color-mix(in srgb, var(--foreground) 82%, var(--sidebar));
   font-size: var(--admin-menu-font-size);
   line-height: 20px;
   font-weight: 500;
-  border-radius: 7px;
+  border-radius: var(--radius-md);
 }
 .admin-shell [data-sidebar="menu-button"] > svg {
   width: 15px;
@@ -314,10 +323,10 @@
     height: 16px;
   }
   .admin-main {
-    padding: 24px 32px;
+    padding-block: 24px;
     --panel-heading-height: 48px;
   }
-  .admin-subtabs {
+  .admin-gutter {
     padding-inline: 32px;
   }
 }
@@ -326,14 +335,13 @@
     --admin-sidebar-width: 16.25rem;
   }
   .admin-main {
-    padding: 28px 40px;
+    padding-block: 28px;
   }
-  .admin-subtabs {
+  .admin-gutter {
     padding-inline: 40px;
   }
 }
 .admin-shell [data-sidebar="menu-button"][data-active="true"] {
-  font-size: calc(var(--admin-menu-font-size) + 1px);
   color: color-mix(in srgb, var(--sidebar-primary) 56%, var(--sidebar-foreground));
   background: color-mix(in srgb, var(--sidebar-primary) 13%, var(--sidebar));
 }

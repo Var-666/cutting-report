@@ -1,9 +1,9 @@
-import { productionTrendTheme } from '@/utils/reportChartTheme'
+import { trendGradient, productionTrendTheme } from '@/utils/reportChartTheme'
 import { ref, type Ref } from 'vue'
 import type { EChartsOption, BarSeriesOption, LineSeriesOption, YAXisComponentOption } from 'echarts'
 import { BarChart, LineChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent } from 'echarts/components'
-import { graphic, init, use, type EChartsType } from 'echarts/core'
+import { init, use, type EChartsType } from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
 import type { useLeadershipReportData } from './useLeadershipReportData'
 import type { LeadershipPeriodRecord, LeadershipReport } from '../types/reports'
@@ -44,28 +44,12 @@ export function useLeadershipReportCharts({
     () => (pageActive.value ? [dailyChart, monthlyChart] : []),
   )
 
-  function makeBarGradient(topColor: string, bottomColor: string) {
-    return new graphic.LinearGradient(0, 0, 0, 1, [
-      { offset: 0, color: topColor },
-      { offset: 1, color: bottomColor },
-    ])
-  }
-
   function buildOption(monthly: boolean): EChartsOption {
-    const { fontFamily } = theme.vars.value
-    const { dark, grid, gridColor, axisColor, tooltip } = productionTrendTheme(theme.vars.value)
+    const { fontFamily, teal, amber, sky, cardColor } = theme.vars.value
+    const { grid, gridColor, axisLabel, tooltip } = productionTrendTheme(theme.vars.value)
     const rows = monthly
       ? [...monthlyRecords.value].sort((a, b) => a.period_start.localeCompare(b.period_start))
       : dailyChartRecords.value
-
-    const tealGrad = makeBarGradient(
-      dark ? 'rgba(94, 234, 212, 0.56)' : 'rgba(20, 184, 166, 0.54)',
-      dark ? 'rgba(45, 212, 191, 0.16)' : 'rgba(13, 148, 136, 0.18)',
-    )
-    const amberGrad = makeBarGradient(
-      dark ? 'rgba(251, 191, 36, 0.56)' : 'rgba(245, 158, 11, 0.56)',
-      dark ? 'rgba(245, 158, 11, 0.16)' : 'rgba(217, 119, 6, 0.18)',
-    )
 
     const yAxis: YAXisComponentOption[] = [
       {
@@ -73,8 +57,7 @@ export function useLeadershipReportCharts({
         splitNumber: 4,
         splitLine: { lineStyle: { color: gridColor } },
         axisLabel: {
-          color: axisColor,
-          fontSize: 12,
+          ...axisLabel,
           formatter: (val: number) => (val >= 1000 ? `${+(val / 1000).toFixed(1)}k` : String(val)),
         },
       },
@@ -84,14 +67,12 @@ export function useLeadershipReportCharts({
         minInterval: monthly ? 1 : 0,
         splitLine: { show: false },
         axisLabel: {
-          color: axisColor,
-          fontSize: 12,
+          ...axisLabel,
           formatter: monthly ? '{value}' : '{value}h',
         },
       },
     ]
 
-    const sky = dark ? '#38bdf8' : '#0ea5e9'
     const series: (BarSeriesOption | LineSeriesOption)[] = [
       {
         name: '切割长度',
@@ -100,7 +81,7 @@ export function useLeadershipReportCharts({
         barGap: '20%',
         data: rows.map(row => roundNumber(row.cut_length_m)),
         tooltip: { valueFormatter: value => `${formatLength(value)} 米` },
-        itemStyle: { color: tealGrad, borderRadius: [4, 4, 0, 0] },
+        itemStyle: { color: trendGradient(teal), borderRadius: [4, 4, 0, 0] },
       },
       {
         name: '坡口长度',
@@ -108,7 +89,7 @@ export function useLeadershipReportCharts({
         barMaxWidth: 22,
         data: rows.map(row => roundNumber(row.groove_length_m)),
         tooltip: { valueFormatter: value => `${formatLength(value)} 米` },
-        itemStyle: { color: amberGrad, borderRadius: [4, 4, 0, 0] },
+        itemStyle: { color: trendGradient(amber), borderRadius: [4, 4, 0, 0] },
       },
       {
         name: monthly ? '完成任务' : '切割工时',
@@ -119,7 +100,7 @@ export function useLeadershipReportCharts({
         symbolSize: 6,
         connectNulls: !monthly,
         lineStyle: { width: 2, color: sky },
-        itemStyle: { color: dark ? '#1c1c1f' : '#ffffff', borderColor: sky, borderWidth: 1.75 },
+        itemStyle: { color: cardColor, borderColor: sky, borderWidth: 1.75 },
         data: monthly
           ? rows.map(row => row.task_count)
           : rows.map(row => row.work_time_seconds == null ? null : roundNumber(row.work_time_seconds / 3600)),
@@ -136,7 +117,7 @@ export function useLeadershipReportCharts({
       animationDuration: 280,
       animationDurationUpdate: 180,
       backgroundColor: 'transparent',
-      textStyle: { fontFamily, color: axisColor },
+      textStyle: { fontFamily, color: axisLabel.color },
       tooltip,
       grid,
       xAxis: {
@@ -144,7 +125,7 @@ export function useLeadershipReportCharts({
         data: rows.map(row => (monthly ? row.period_start.slice(0, 7) : row.period_start.slice(5))),
         axisTick: { show: false },
         axisLine: { lineStyle: { color: gridColor } },
-        axisLabel: { color: axisColor, fontSize: 12, margin: 10, hideOverlap: true },
+        axisLabel: { ...axisLabel, margin: 10, hideOverlap: true },
       },
       yAxis,
       series,

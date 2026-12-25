@@ -1,3 +1,13 @@
+.analysis-copy {
+  max-inline-size: 48em;
+  font-size: var(--font-body);
+  line-height: 1.75;
+  color: var(--rs-fg-2);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+  font-variant-numeric: tabular-nums;
+}
+
 /* Shared shadcn slots also cover controls teleported outside the layout. */
 :is([data-slot="dialog-title"], [data-slot="sheet-title"], [data-slot="card-title"]) {
   color: var(--foreground);

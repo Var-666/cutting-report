@@ -5,7 +5,7 @@ import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/compon
 import { init, use, type EChartsType } from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
 import type ReportTrendPanel from '@/components/reports/ReportTrendPanel.vue'
-import { createReportChartGrid } from '../utils/reportChartTheme'
+import { createReportChartGrid, productionTrendTheme } from '../utils/reportChartTheme'
 import { useReportChartResize } from './useReportChartResize'
 import { useReportChartTheme } from './useReportChartTheme'
 
@@ -25,13 +25,13 @@ export function useReportTrendCharts(
   )
 
   function draw(chart: EChartsType | null, element: HTMLElement, monthly: boolean) {
-    const { fontFamily, popoverColor, borderColor, textColor1 } = theme.vars.value
+    const { fontFamily } = theme.vars.value
     chart ||= init(element, theme.darkMode.value ? 'dark' : undefined)
     chart.setOption<EChartsOption>({
       animation: !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
       animationDuration: 300, animationDurationUpdate: 200,
       backgroundColor: 'transparent', textStyle: { fontFamily },
-      tooltip: { trigger: 'axis', backgroundColor: popoverColor, borderColor, textStyle: { color: textColor1 } },
+      tooltip: productionTrendTheme(theme.vars.value).tooltip,
       grid: createReportChartGrid(),
       ...option(monthly, theme),
     }, true)

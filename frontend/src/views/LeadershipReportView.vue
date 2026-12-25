@@ -1,4 +1,12 @@
 <script setup lang="ts">
+import ReportPanelState from '@/components/reports/ReportPanelState.vue'
+import FeedbackAlert from '@/components/common/FeedbackAlert.vue'
+import { columnWidths } from '@/utils/resolveTableWidths'
+import AppReportTable from '@/components/common/AppReportTable.vue'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import AppPagination from '@/components/common/AppPagination.vue'
+import PageSizeSelect from '@/components/common/PageSizeSelect.vue'
+import { Button } from '@/components/ui/button'
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
@@ -193,11 +201,6 @@ function toggleDailySort(key: 'date' | 'tasks' | 'cut' | 'groove') {
   dailyPage.value = 1
 }
 
-function sortArrow(key: 'date' | 'tasks' | 'cut' | 'groove') {
-  if (dailySortKey.value !== key) return '↕'
-  return dailySortDir.value === -1 ? '↓' : '↑'
-}
-
 function lengthCoverage(rows: LeadershipPeriodRecord[]) {
   const cut = rows.reduce((sum, row) => sum + (row.missing_cut_length_count ?? 0), 0)
   const groove = rows.reduce((sum, row) => sum + (row.missing_groove_length_count ?? 0), 0)
@@ -267,7 +270,7 @@ function exportReport(format: ExportFormat = 'html') {
   }, format)
 }
 
-watch(dailyPageSize, () => { dailyPage.value = 1 })
+watch([appliedPeriodStart, appliedPeriodEnd, dailyPageSize], () => { dailyPage.value = 1 })
 watch(() => dailyRecords.value.length, () => {
   if (dailyPage.value > dailyTotalPages.value) dailyPage.value = dailyTotalPages.value
 })
@@ -309,6 +312,24 @@ onActivated(async () => {
 })
 onDeactivated(pausePage)
 onBeforeUnmount(() => pausePage(true))
+
+const dailyColumns = computed(() => [
+  { key: 'c0', title: '序号', ...columnWidths.sequence, align: 'right' },
+  { key: 'c1', title: '日期', min: 152, max: 192, grow: 1, sort: { direction: dailySortKey.value === 'date' ? dailySortDir.value : undefined, toggle: () => toggleDailySort('date') } },
+  { key: 'c2', title: '任务数', ...columnWidths.metric, align: 'right', sort: { direction: dailySortKey.value === 'tasks' ? dailySortDir.value : undefined, toggle: () => toggleDailySort('tasks') } },
+  { key: 'c3', title: '切割长度（米）', ...columnWidths.length, align: 'right', sort: { direction: dailySortKey.value === 'cut' ? dailySortDir.value : undefined, toggle: () => toggleDailySort('cut') } },
+  { key: 'c4', title: '坡口长度（米）', ...columnWidths.length, align: 'right', sort: { direction: dailySortKey.value === 'groove' ? dailySortDir.value : undefined, toggle: () => toggleDailySort('groove') } },
+  { key: 'c5', title: '切割时长', ...columnWidths.metric, align: 'right' },
+] as const)
+
+const monthlyColumns = [
+  { key: 'c0', title: '序号', ...columnWidths.sequence, align: 'right' },
+  { key: 'c1', title: '月份', ...columnWidths.month },
+  { key: 'c2', title: '任务数', ...columnWidths.metric, align: 'right' },
+  { key: 'c3', title: '切割长度（米）', ...columnWidths.length, align: 'right' },
+  { key: 'c4', title: '坡口长度（米）', ...columnWidths.length, align: 'right' },
+  { key: 'c5', title: '切割时长', ...columnWidths.metric, align: 'right' },
+] as const
 </script>
 
 <template>
@@ -331,15 +352,14 @@ onBeforeUnmount(() => pausePage(true))
           @apply="applyPeriod"
           @validation-error="error = $event"
         />
-        <button
+        <Button size="sm"
           type="button"
           data-slot="lr-submit"
-          class="lr-btn is-primary"
           :disabled="loading"
           @click="submitQuery"
         >
           {{ loading && (!report || dateQueryDirty) ? '查询中' : dateQueryDirty ? '应用筛选' : report ? '更新报表' : '查询报表' }}
-        </button>
+        </Button>
         <div class="lr-export">
           <ReportExportMenu :disabled="exportDisabled" :loading="exporting" @select="exportReport" />
         </div>
@@ -348,9 +368,9 @@ onBeforeUnmount(() => pausePage(true))
 
     <!-- 查询反馈 -->
     <slot />
-    <p v-if="dateQueryDirty && (!loading || report)" role="status" class="lr-pending-note">
+    <FeedbackAlert v-if="dateQueryDirty && (!loading || report)" severity="warning" class="py-2">
       {{ report && snapshot.data_as_of ? `草稿区间尚未应用，当前仍显示 ${appliedRangePill}` : '所选区间尚未成功查询' }}
-    </p>
+    </FeedbackAlert>
     <ReportFeedback
       v-if="error && report"
       type="error"
@@ -447,97 +467,65 @@ onBeforeUnmount(() => pausePage(true))
         <div class="lr-card-title">
           <h2>生产趋势</h2>
           <span v-if="dailyRecords.length" class="lr-card-count">{{ dailyRecords.length }} 天</span>
-          <div class="lr-legend" aria-hidden="true">
-            <span><i class="lr-lg-box teal" />切割长度 (m)</span>
-            <span><i class="lr-lg-box amber" />坡口长度 (m)</span>
-            <span><i class="lr-lg-line" />切割工时 (h)</span>
+          <div class="trend-legend" aria-hidden="true">
+            <span><i class="teal" />切割长度 (m)</span>
+            <span><i class="amber" />坡口长度 (m)</span>
+            <span><i class="sky line" />切割工时 (h)</span>
           </div>
         </div>
-        <div class="lr-seg" role="group" aria-label="展示模式">
-          <button type="button" data-slot="lr-mode" :class="{ active: dailyMode === 'both' }" @click="dailyMode = 'both'">图 + 表</button>
-          <button type="button" data-slot="lr-mode" :class="{ active: dailyMode === 'chart' }" @click="dailyMode = 'chart'">仅图表</button>
-          <button type="button" data-slot="lr-mode" :class="{ active: dailyMode === 'table' }" @click="dailyMode = 'table'">仅明细</button>
-        </div>
+        <ToggleGroup type="single" :model-value="dailyMode" size="sm" :spacing="1" class="flex-wrap" aria-label="展示模式">
+          <ToggleGroupItem value="both" data-slot="lr-mode" @click="dailyMode = 'both'">图 + 表</ToggleGroupItem>
+          <ToggleGroupItem value="chart" data-slot="lr-mode" @click="dailyMode = 'chart'">仅图表</ToggleGroupItem>
+          <ToggleGroupItem value="table" data-slot="lr-mode" @click="dailyMode = 'table'">仅明细</ToggleGroupItem>
+        </ToggleGroup>
       </div>
 
-      <div v-if="(loading || refreshLoading) && !dailyRecords.length" class="lr-state">正在读取区间生产数据…</div>
-      <div v-else-if="error && !snapshot.data_as_of" class="lr-state is-error">
-        <span>{{ error }}</span>
-        <button type="button" data-slot="lr-retry" class="lr-btn" @click="retryReport">重新查询</button>
-      </div>
-      <div v-else-if="snapshot.data_as_of && !dailyRecords.length" class="lr-state">所选区间暂无已完成任务</div>
+      <ReportPanelState v-if="(loading || refreshLoading) && !dailyRecords.length" type="loading" class="min-h-28" title="正在读取区间生产数据…" />
+      <ReportPanelState v-else-if="error && !snapshot.data_as_of" type="error" class="min-h-28"
+        title="区间生产数据读取失败" :message="error" action-label="重新查询" @action="retryReport" />
+      <ReportPanelState v-else-if="snapshot.data_as_of && !dailyRecords.length" class="min-h-28" title="所选区间暂无已完成任务" />
       <template v-else>
         <div v-show="dailyMode !== 'table'" class="lr-chart-wrap">
           <div ref="dailyChartEl" class="lr-chart" role="img" aria-label="区间每日趋势图" />
         </div>
-        <div v-show="dailyMode !== 'chart'" class="table-viewport lr-tbl-wrap">
-          <table class="lr-dt" aria-label="每日生产明细">
-            <thead>
-              <tr>
-                <th class="idx">序号</th>
-                <th class="sortable" :class="{ sorted: dailySortKey === 'date' }" @click="toggleDailySort('date')">日期 {{ sortArrow('date') }}</th>
-                <th class="num sortable" :class="{ sorted: dailySortKey === 'tasks' }" @click="toggleDailySort('tasks')">任务数 {{ sortArrow('tasks') }}</th>
-                <th class="num sortable" :class="{ sorted: dailySortKey === 'cut' }" @click="toggleDailySort('cut')"><i class="lr-th-dot teal" />切割长度（米） {{ sortArrow('cut') }}</th>
-                <th class="num sortable" :class="{ sorted: dailySortKey === 'groove' }" @click="toggleDailySort('groove')"><i class="lr-th-dot amber" />坡口长度（米） {{ sortArrow('groove') }}</th>
-                <th class="num">切割时长</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="(row, idx) in pagedDailyRows" :key="row.period_start">
-                <td class="idx">{{ dailyPageStart + idx + 1 }}</td>
-                <td class="primary">{{ formatShortDate(row.period_start) }}<span class="lr-wk">{{ formatWeekday(row.period_start) }}</span></td>
-                <td class="num">{{ formatInt(row.task_count) }}</td>
-                <td class="num">
-                  <span :title="row.missing_cut_length_count ? `另有 ${row.missing_cut_length_count} 项任务缺少切割长度` : undefined">
-                    <i v-if="row.missing_cut_length_count" class="lr-miss-dot" />
-                    <span>{{ formatLength(row.cut_length_m) }}</span>
-                  </span>
-                </td>
-                <td class="num">
-                  <span :title="row.missing_groove_length_count ? `另有 ${row.missing_groove_length_count} 项任务缺少坡口长度` : undefined">
-                    <i v-if="row.missing_groove_length_count" class="lr-miss-dot" />
-                    <span>{{ formatLength(row.groove_length_m) }}</span>
-                  </span>
-                </td>
-                <td class="num">{{ formatDuration(row.work_time_seconds) }}</td>
-              </tr>
-            </tbody>
-            <tfoot>
-              <tr>
-                <td colspan="2" class="fl" :title="dailyCoverage || undefined">
-                  <i v-if="dailyCoverage" class="lr-miss-dot" />汇总
-                </td>
-                <td class="num">{{ formatInt(total.task_count) }}</td>
-                <td class="num">{{ formatLength(total.cut_length_m) }}</td>
-                <td class="num">{{ formatLength(total.groove_length_m) }}</td>
-                <td class="num">{{ formatDuration(total.work_time_seconds) }}</td>
-              </tr>
-            </tfoot>
-          </table>
+        <div v-show="dailyMode !== 'chart'" class="min-w-0">
+          <AppReportTable table-id="leadership-daily" aria-label="每日生产明细"
+            :columns="dailyColumns" :items="pagedDailyRows" :row-key="row => row.period_start"
+            :paginate="false" :max-height="null" :page="dailyPage" :page-size="dailyPageSize" :total="sortedDailyRows.length" summary
+          >
+
+            <template #header-c3><i class="lr-th-dot teal" />切割长度（米）</template>
+            <template #header-c4><i class="lr-th-dot amber" />坡口长度（米）</template>
+            <template #c0="{ index: idx }">{{ dailyPageStart + idx + 1 }}</template>
+            <template #c1="{ row }">
+              <span class="font-medium">{{ formatShortDate(row.period_start) }}<span class="lr-wk">{{ formatWeekday(row.period_start) }}</span></span>
+            </template>
+            <template #c2="{ row }">{{ formatInt(row.task_count) }}</template>
+            <template #c3="{ row }">
+              <span :title="row.missing_cut_length_count ? `另有 ${row.missing_cut_length_count} 项任务缺少切割长度` : undefined">
+                <i v-if="row.missing_cut_length_count" class="lr-miss-dot" />
+                <span>{{ formatLength(row.cut_length_m) }}</span>
+              </span>
+            </template>
+            <template #c4="{ row }">
+              <span :title="row.missing_groove_length_count ? `另有 ${row.missing_groove_length_count} 项任务缺少坡口长度` : undefined">
+                <i v-if="row.missing_groove_length_count" class="lr-miss-dot" />
+                <span>{{ formatLength(row.groove_length_m) }}</span>
+              </span>
+            </template>
+            <template #c5="{ row }">{{ formatDuration(row.work_time_seconds) }}</template>
+            <template #summary-c0><span :title="dailyCoverage || undefined"><i v-if="dailyCoverage" class="lr-miss-dot" />汇总</span></template>
+            <template #summary-c2>{{ formatInt(total.task_count) }}</template>
+            <template #summary-c3>{{ formatLength(total.cut_length_m) }}</template>
+            <template #summary-c4>{{ formatLength(total.groove_length_m) }}</template>
+            <template #summary-c5>{{ formatDuration(total.work_time_seconds) }}</template>
+          </AppReportTable>
           <div class="lr-pager">
             <div class="lr-pg-left">
               <span>第 {{ dailyPageStart + 1 }}–{{ Math.min(dailyPageStart + dailyPageSize, sortedDailyRows.length) }} 条，共 {{ sortedDailyRows.length }} 条</span>
-              <select v-model.number="dailyPageSize" class="lr-pg-size" aria-label="每页条数">
-                <option :value="5">5 条 / 页</option>
-                <option :value="10">10 条 / 页</option>
-                <option :value="20">20 条 / 页</option>
-              </select>
+              <PageSizeSelect v-model="dailyPageSize" :options="[5, 10, 20]" />
             </div>
-            <div class="lr-pg-nav">
-              <button type="button" data-slot="lr-page" class="lr-pg-btn" :disabled="dailyPage <= 1" aria-label="上一页" @click="dailyPage--">‹</button>
-              <button
-                v-for="p in dailyTotalPages"
-                :key="p"
-                type="button"
-                data-slot="lr-page"
-                class="lr-pg-btn"
-                :class="{ active: p === dailyPage }"
-                @click="dailyPage = p"
-              >
-                {{ p }}
-              </button>
-              <button type="button" data-slot="lr-page" class="lr-pg-btn" :disabled="dailyPage >= dailyTotalPages" aria-label="下一页" @click="dailyPage++">›</button>
-            </div>
+            <AppPagination :page="dailyPage" :page-size="dailyPageSize" :total="sortedDailyRows.length" @page="dailyPage = $event" />
           </div>
         </div>
       </template>
@@ -549,69 +537,50 @@ onBeforeUnmount(() => pausePage(true))
         <div class="lr-card-title">
           <h2>近 12 个月生产统计</h2>
           <span class="lr-card-count">{{ monthlyRangeLabel }}</span>
-          <div class="lr-legend" aria-hidden="true">
-            <span><i class="lr-lg-box teal" />切割长度 (m)</span>
-            <span><i class="lr-lg-box amber" />坡口长度 (m)</span>
-            <span><i class="lr-lg-line" />完成任务</span>
+          <div class="trend-legend" aria-hidden="true">
+            <span><i class="teal" />切割长度 (m)</span>
+            <span><i class="amber" />坡口长度 (m)</span>
+            <span><i class="sky line" />完成任务</span>
           </div>
         </div>
       </div>
 
-      <div v-if="monthlyLoading && !monthlyReport" class="lr-state">正在读取近 12 个月趋势…</div>
-      <div v-else-if="!monthlyReport && error" class="lr-state is-error">
-        <span>{{ error }}</span>
-        <button type="button" data-slot="lr-retry" class="lr-btn" @click="loadDefaultReport()">重新查询</button>
-      </div>
-      <div v-else-if="monthlyReport && !monthlyRecords.length" class="lr-state">近 12 个月暂无已完成任务</div>
+      <ReportPanelState v-if="monthlyLoading && !monthlyReport" type="loading" class="min-h-28" title="正在读取近 12 个月趋势…" />
+      <ReportPanelState v-else-if="!monthlyReport && error" type="error" class="min-h-28"
+        title="近 12 个月趋势读取失败" :message="error" action-label="重新查询" @action="loadDefaultReport()" />
+      <ReportPanelState v-else-if="monthlyReport && !monthlyRecords.length" class="min-h-28" title="近 12 个月暂无已完成任务" />
       <template v-else>
         <div class="lr-chart-wrap">
           <div ref="monthlyChartEl" class="lr-chart" role="img" aria-label="近12个月月度趋势图" />
         </div>
-        <div class="table-viewport lr-tbl-wrap">
-          <table class="lr-dt" aria-label="近 12 个月生产统计明细">
-            <thead>
-              <tr>
-                <th class="idx">序号</th>
-                <th>月份</th>
-                <th class="num">任务数</th>
-                <th class="num"><i class="lr-th-dot teal" />切割长度（米）</th>
-                <th class="num"><i class="lr-th-dot amber" />坡口长度（米）</th>
-                <th class="num">切割时长</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="(row, idx) in orderedMonthlyRows" :key="row.period_start">
-                <td class="idx">{{ idx + 1 }}</td>
-                <td class="primary">{{ formatChineseMonth(row.period_start) }}</td>
-                <td class="num">{{ formatInt(row.task_count) }}</td>
-                <td class="num">
-                  <span :title="row.missing_cut_length_count ? `另有 ${row.missing_cut_length_count} 项任务缺少切割长度` : undefined">
-                    <i v-if="row.missing_cut_length_count" class="lr-miss-dot" />
-                    <span>{{ formatLength(row.cut_length_m) }}</span>
-                  </span>
-                </td>
-                <td class="num">
-                  <span :title="row.missing_groove_length_count ? `另有 ${row.missing_groove_length_count} 项任务缺少坡口长度` : undefined">
-                    <i v-if="row.missing_groove_length_count" class="lr-miss-dot" />
-                    <span>{{ formatLength(row.groove_length_m) }}</span>
-                  </span>
-                </td>
-                <td class="num">{{ formatDuration(row.work_time_seconds) }}</td>
-              </tr>
-            </tbody>
-            <tfoot>
-              <tr>
-                <td colspan="2" class="fl" :title="monthlyCoverage || undefined">
-                  <i v-if="monthlyCoverage" class="lr-miss-dot" />汇总
-                </td>
-                <td class="num">{{ formatInt(monthlyTotal.task_count) }}</td>
-                <td class="num">{{ formatLength(monthlyTotal.cut_length_m) }}</td>
-                <td class="num">{{ formatLength(monthlyTotal.groove_length_m) }}</td>
-                <td class="num">{{ formatDuration(monthlyTotal.work_time_seconds) }}</td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
+        <AppReportTable table-id="leadership-monthly" aria-label="近 12 个月生产统计明细"
+          :columns="monthlyColumns" :items="orderedMonthlyRows" :row-key="row => row.period_start"
+          :paginate="false" :max-height="null" summary
+        >
+          <template #header-c3><i class="lr-th-dot teal" />切割长度（米）</template>
+          <template #header-c4><i class="lr-th-dot amber" />坡口长度（米）</template>
+          <template #c0="{ index: idx }">{{ idx + 1 }}</template>
+          <template #c1="{ row }"><span class="font-medium">{{ formatChineseMonth(row.period_start) }}</span></template>
+          <template #c2="{ row }">{{ formatInt(row.task_count) }}</template>
+          <template #c3="{ row }">
+            <span :title="row.missing_cut_length_count ? `另有 ${row.missing_cut_length_count} 项任务缺少切割长度` : undefined">
+              <i v-if="row.missing_cut_length_count" class="lr-miss-dot" />
+              <span>{{ formatLength(row.cut_length_m) }}</span>
+            </span>
+          </template>
+          <template #c4="{ row }">
+            <span :title="row.missing_groove_length_count ? `另有 ${row.missing_groove_length_count} 项任务缺少坡口长度` : undefined">
+              <i v-if="row.missing_groove_length_count" class="lr-miss-dot" />
+              <span>{{ formatLength(row.groove_length_m) }}</span>
+            </span>
+          </template>
+          <template #c5="{ row }">{{ formatDuration(row.work_time_seconds) }}</template>
+          <template #summary-c0><span :title="monthlyCoverage || undefined"><i v-if="monthlyCoverage" class="lr-miss-dot" />汇总</span></template>
+          <template #summary-c2>{{ formatInt(monthlyTotal.task_count) }}</template>
+          <template #summary-c3>{{ formatLength(monthlyTotal.cut_length_m) }}</template>
+          <template #summary-c4>{{ formatLength(monthlyTotal.groove_length_m) }}</template>
+          <template #summary-c5>{{ formatDuration(monthlyTotal.work_time_seconds) }}</template>
+        </AppReportTable>
         <div v-if="monthlyReport && monthlyReport !== report && !error" class="lr-card-foot">
           <ReportDataStatus
             status-only
@@ -646,21 +615,19 @@ onBeforeUnmount(() => pausePage(true))
 .lr-page {
   --lr-card: light-dark(#ffffff, #1c1c1f);
   --lr-slot: light-dark(#f3f4f6, rgb(255 255 255 / .065));
-  --lr-tfoot: light-dark(#f9fafb, #222226);
-  --lr-hover: light-dark(rgb(15 23 42 / .03), rgb(255 255 255 / .04));
   --lr-border: light-dark(rgb(15 23 42 / .075), rgb(255 255 255 / .075));
   --lr-border-strong: light-dark(rgb(15 23 42 / .14), rgb(255 255 255 / .15));
   --lr-fg: light-dark(#111827, #f3f3f5);
   --lr-fg-2: light-dark(#374151, #d4d4d8);
   --lr-fg-3: light-dark(#525866, #9ca3af);
-  --lr-teal: light-dark(#0d9488, #2dd4bf);
-  --lr-teal-text: light-dark(#0f766e, #5eead4);
+  --lr-teal: var(--rs-teal);
+  --lr-teal-text: var(--rs-teal-text);
   --lr-teal-soft: light-dark(rgb(13 148 136 / .10), rgb(45 212 191 / .14));
   --lr-teal-hero: light-dark(linear-gradient(135deg, rgb(13 148 136 / .045) 0%, rgb(255 255 255 / 0) 58%), linear-gradient(135deg, rgb(45 212 191 / .06) 0%, rgb(28 28 31 / 0) 60%));
-  --lr-amber: light-dark(#d97706, #f59e0b);
-  --lr-amber-text: light-dark(#b45309, #fbbf24);
+  --lr-amber: var(--rs-amber);
+  --lr-amber-text: var(--rs-amber-text);
   --lr-amber-soft: light-dark(rgb(217 119 6 / .10), rgb(245 176 65 / .13));
-  --lr-sky: light-dark(#0ea5e9, #38bdf8);
+  --lr-sky: var(--rs-sky);
   --lr-err-text: light-dark(#be123c, #fda4af);
   --lr-err-soft: light-dark(rgb(225 29 72 / .09), rgb(251 113 133 / .14));
   --lr-shadow-sm: light-dark(0 1px 2px rgb(15 23 42 / .025), 0 1px 2px rgb(0 0 0 / .26));
@@ -698,48 +665,8 @@ onBeforeUnmount(() => pausePage(true))
 .lr-range-pill i { width: 6px; height: 6px; border-radius: 99px; background: var(--lr-teal); }
 
 .lr-query-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.lr-seg { display: inline-flex; align-items: center; padding: 2px; border-radius: 8px; background: var(--lr-slot); gap: 1px; height: 32px; }
-.lr-seg button {
-  appearance: none;
-  border: 0;
-  background: transparent;
-  color: var(--lr-fg-2);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 6px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.lr-seg button:hover { color: var(--lr-fg); }
-.lr-seg button.active { background: var(--lr-card); color: var(--lr-fg); font-weight: 600; box-shadow: var(--lr-shadow-sm); }
 
-.lr-btn {
-  appearance: none;
-  border: 1px solid var(--lr-border-strong);
-  background: var(--lr-card);
-  color: var(--lr-fg);
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 550;
-  height: 32px;
-  padding: 0 13px;
-  border-radius: 8px;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.lr-btn:hover:not(:disabled) { background: var(--lr-hover); }
-.lr-btn.is-primary { background: var(--lr-fg); border-color: var(--lr-fg); color: light-dark(#ffffff, #141416); }
-.lr-btn.is-primary:hover:not(:disabled) { opacity: .88; }
-.lr-btn:disabled { opacity: .5; cursor: not-allowed; }
 .lr-export { --control-height: 32px; min-width: 112px; }
-
-.lr-pending-note { margin: 0; font-size: 12px; color: var(--lr-amber-text); font-weight: 550; }
 
 /* 1 + 3 产出主卡 */
 .lr-kpi-card {
@@ -825,21 +752,9 @@ onBeforeUnmount(() => pausePage(true))
 .lr-card-title { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .lr-card-head h2 { margin: 0; font-size: 15px; font-weight: 650; color: var(--lr-fg); letter-spacing: -0.01em; }
 .lr-card-count { font-size: 12.5px; color: var(--lr-fg-3); font-weight: 500; }
-.lr-legend { display: inline-flex; align-items: center; gap: 14px; font-size: 12px; color: var(--lr-fg-2); font-weight: 500; }
-.lr-legend span { display: inline-flex; align-items: center; gap: 5px; }
-.lr-lg-box { width: 7px; height: 7px; border-radius: 2px; }
-.lr-lg-box.teal { background: var(--lr-teal); opacity: .78; }
-.lr-lg-box.amber { background: var(--lr-amber); opacity: .82; }
-.lr-lg-line { width: 14px; height: 2px; border-radius: 2px; background: var(--lr-sky); }
-
 .lr-chart-wrap { padding: var(--trend-padding); }
 .lr-chart { width: 100%; height: var(--trend-height); }
-.lr-state { padding: 48px 20px; text-align: center; color: var(--lr-fg-3); font-size: 13px; display: flex; align-items: center; justify-content: center; gap: 12px; }
-.lr-state.is-error { color: var(--lr-err-text); }
 
-/* 表格（复用 report-surface.css .lr-dt / .lr-pager） */
-.lr-tbl-wrap { border-top: 1px solid var(--lr-border); overflow-x: auto; }
-.lr-dt { min-width: 680px; }
 .lr-wk { font-size: 12px; color: var(--lr-fg-3); font-weight: 400; margin-left: 6px; }
 .lr-miss-dot { display: inline-block; width: 5.5px; height: 5.5px; border-radius: 99px; background: var(--lr-amber); margin-right: 6px; vertical-align: middle; }
 

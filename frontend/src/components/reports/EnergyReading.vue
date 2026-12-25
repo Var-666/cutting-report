@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Button } from '@/components/ui/button'
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover'
 import { onDeactivated, ref, useId } from 'vue'
 
@@ -23,9 +24,9 @@ onDeactivated(() => { open.value = false })
 <template>
   <Popover v-if="evidence" v-model:open="open">
     <PopoverTrigger as-child>
-      <button type="button" class="energy-reading" :aria-label="`${label} ${value}，查看读数依据`"
+      <Button variant="link" size="sm" type="button" class="energy-reading" :aria-label="`${label} ${value}，查看读数依据`"
         :aria-description="evidence" :aria-expanded="open" :aria-controls="open ? evidenceId : undefined"
-        @blur="closeOnBlur" @keydown.esc="closeOnEscape">{{ value }}</button>
+        @blur="closeOnBlur" @keydown.esc="closeOnEscape">{{ value }}</Button>
     </PopoverTrigger>
     <PopoverContent @open-auto-focus.prevent>
     <div :id="evidenceId" class="energy-reading__evidence">{{ evidence }}</div>
