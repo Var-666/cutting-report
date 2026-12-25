@@ -284,7 +284,12 @@ def test_legacy_program_is_refetched_and_compared_before_upload(site: Site, cata
     assert files.source.opener.open.call_count == 2
 
 
-def test_reused_version_never_reactivates_old_download_or_order(site: Site, catalog):
+@pytest.mark.parametrize("legacy", [False, True], ids=["published", "migrated-revision-zero"])
+def test_reused_version_never_reactivates_old_download_or_order(site: Site, catalog, legacy: bool):
+    if legacy:
+        with site.db.connect() as connection:
+            connection.execute("UPDATE pdm_catalog_files SET catalog_revision=0 WHERE document_id=%s",
+                               (PROGRAM["document_id"],))
     user = site.account("operator", "admin")
     old = download_service(site, catalog, FileResponse(b"OLD-FILE"))
     saved = old.download(**PROGRAM, user=user)

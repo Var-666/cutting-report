@@ -130,13 +130,13 @@ class FileDownloadService:
         self._cleanup_lock = threading.Lock()
         self._cleanup_path = settings.data_dir / ".coordination" / "download-cleanup.lock"
 
-    def _source_identity(self, revision: int | None) -> str:
+    def _source_identity(self, revision: int | None, mode: str | None = None) -> str:
         endpoint = ""
         if self.source.mode == "http":
             endpoint = self.settings.file_http_base_url.rstrip("/")
         elif self.source.mode == "local":
             endpoint = str(self.source.root)
-        scope = (self.pdm.mode, self.database_identity, self.source.mode, endpoint)
+        scope = (mode or self.pdm.mode, self.database_identity, self.source.mode, endpoint)
         if revision is not None:
             return hashlib.sha256(json.dumps((*scope, revision)).encode()).hexdigest()
         return hashlib.sha256(json.dumps(scope).encode()).hexdigest()
@@ -182,8 +182,8 @@ class FileDownloadService:
             result["error"] = "记录仍在，但系统文件已不存在，请重新保存"
         return result
 
-    def download(self, *, document_id, version_id, file_path, user):
-        raw = self.pdm.get_file(document_id)
+    def download(self, *, document_id, version_id, file_path, user, current=None):
+        raw = current if current is not None else self.pdm.get_file(document_id)
         if raw is None:
             raise DownloadError("未找到对应文档", 404)
         if str(raw.get("version_id") or "") != str(version_id or ""):
@@ -195,8 +195,8 @@ class FileDownloadService:
             raise DownloadError(str(exc)) from None
         if actual != expected:
             raise DownloadError("文档文件路径已变化，请刷新文件清单后重新选择", 409)
-        if self.source.mode == "http" and self.pdm.mode != "postgres":
-            raise DownloadError("请先发布本地 PostgreSQL 文件清单")
+        if self.source.mode == "http" and self.pdm.mode not in {"postgres", "sqlserver"}:
+            raise DownloadError("未绑定有效的切割文件库或本地清单")
         if not self.source.status()["enabled"]:
             raise DownloadError("文件来源未启用或配置无效，请先配置下载服务", 503)
         if not self._slots.acquire(blocking=False):
@@ -266,13 +266,14 @@ class FileDownloadService:
             finally:
                 self._slots.release()
 
-    def get_or_download(self, *, document_id, version_id, file_path, user):
+    def get_or_download(self, *, document_id, version_id, file_path, user, current=None):
         """Reuse a verified exact-version file, otherwise create a new download."""
         try:
             normalized = normalize_relative_path(file_path)
         except ValueError as exc:
             raise DownloadError(str(exc)) from None
-        current = self.pdm.get_file(document_id)
+        if current is None:
+            current = self.pdm.get_file(document_id)
         if current is None:
             raise DownloadError("未找到对应文档", 404)
         existing = self.repository.find_latest(
@@ -280,7 +281,7 @@ class FileDownloadService:
         )
         if existing is not None:
             try:
-                item, path = self.local_file(existing["download_id"])
+                item, path = self.local_file(existing["download_id"], current=current)
                 return self.public(item), path
             except DownloadError:
                 # Keep history immutable and replace an invalid local copy with a
@@ -290,12 +291,12 @@ class FileDownloadService:
             document_id=document_id,
             version_id=version_id,
             file_path=normalized,
-            user=user,
+            user=user, current=current,
         )
-        _stored, path = self.local_file(item["download_id"])
+        _stored, path = self.local_file(item["download_id"], current=current)
         return item, path
 
-    def local_file(self, download_id):
+    def local_file(self, download_id, *, current=None, task_revision=None):
         item = self.repository.get(download_id)
         if item is None:
             raise DownloadError("下载记录不存在", 404)
@@ -303,8 +304,24 @@ class FileDownloadService:
         if (not simulation and item.get("is_simulation") is False
                 and (not item.get("source_identity") or item["source_identity"] == self._source_identity(None))):
             raise DownloadError("历史文件缺少来源或修订标识，需重新下载核对", 409)
-        current = self.pdm.get_file(item["document_id"])
-        if (current is None or item.get("source_identity") != self._source_identity(current.get("catalog_revision", 0))
+        if current is None:
+            current = self.pdm.get_file(item["document_id"])
+        if current is None or str(current["document_id"]) != item["document_id"]:
+            raise DownloadSourceMismatch()
+        try:
+            path = normalize_relative_path(str(current.get("file_path") or ""))
+        except ValueError:
+            raise DownloadSourceMismatch() from None
+        identities = {self._source_identity(current.get("catalog_revision", 0))}
+        if task_revision is not None:
+            # A pinned copy can outlive a query switch. Keep the file server and digest checks.
+            if self.pdm.mode == "sqlserver":
+                identities.add(self._source_identity(task_revision, "postgres"))
+            elif self.pdm.mode == "postgres":
+                identities.add(self._source_identity(0, "sqlserver"))
+        if (item.get("source_identity") not in identities
+                or str(current.get("version_id") or "") != str(item.get("version_id") or "")
+                or path != item["relative_path"]
                 or item.get("source_mode") != self.source.mode
                 or item.get("is_simulation") != simulation):
             raise DownloadSourceMismatch()

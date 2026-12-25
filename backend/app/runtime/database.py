@@ -31,7 +31,7 @@ class DatabaseServices:
     shared_reports: dict[str, ProductionReportProvider] = field(default_factory=dict)
 
 
-DATABASE_FIELDS = {'data_source_mode', 'worker_database_auth_enabled', 'file_database_enabled', 'magic_box_enabled',
+DATABASE_FIELDS = {'data_source_mode', 'worker_database_auth_enabled', 'file_database_enabled', 'dispatch_catalog_mode', 'magic_box_enabled',
                    'database_sources_json', 'production_lines_json', 'worker_source_key', 'file_source_key', 'dispatch_source_key',
                    'report_background_refresh_seconds', 'llm_model', 'magic_box', 'alarm_report_enabled'}
 DATABASE_FIELDS.update(REPORT_CACHE_FIELDS.values())
@@ -64,6 +64,8 @@ def source_bindings(settings: Settings, catalog: ProductionLineCatalog) -> dict[
 
 
 def validate_sources(configuration: Settings, catalog: ProductionLineCatalog, sources: DatabaseSourceRegistry) -> None:
+    if configuration.dispatch_catalog_mode == 'sqlserver' and not configuration.file_database_enabled:
+        raise ValueError('数据库直查需要启用切割文件库，请先配置连接或选择本地同步清单')
     sources.validate_lines(catalog, demo=configuration.effective_data_source_mode == 'demo')
     for key, enabled in ((configuration.worker_source_key, configuration.worker_database_auth_enabled),
                          (configuration.file_source_key, configuration.file_database_enabled),

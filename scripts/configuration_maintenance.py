@@ -53,7 +53,7 @@ if TYPE_CHECKING:
 APP_ROLE = 'cutting_app'
 MIGRATOR_ROLE = 'cutting_migrator'
 TOOL_METADATA = frozenset({'_postgres_schema_migrations', 'business_configuration'})
-SETTING_NAMES = frozenset(STRUCTURED_SETTINGS.get(key, key) for key in BusinessConfiguration.model_fields if key not in {'magic_box', 'alarm_report_enabled'})
+SETTING_NAMES = frozenset(STRUCTURED_SETTINGS.get(key, key) for key in BusinessConfiguration.model_fields if key not in {'magic_box', 'alarm_report_enabled', 'dispatch_catalog_mode'})
 BUSINESS_KEYS = frozenset(ENV_FIELDS[name].metadata['env'] for name in SETTING_NAMES)
 RETIRED_KEYS = frozenset({
     'ALARM_MONITOR_BATCH_SIZE', 'ALARM_MONITOR_INTERVAL_SECONDS', 'ALARM_REOPEN_DEBOUNCE_MINUTES',

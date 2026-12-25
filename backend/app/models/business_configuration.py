@@ -84,6 +84,7 @@ class BusinessConfiguration(BaseModel):
     worker_database_session_check_seconds: StrictFloat
     worker_database_available_value: StrictStr
     file_database_enabled: StrictBool | None
+    dispatch_catalog_mode: Literal["postgres", "sqlserver"] = "postgres"
     file_status_sent_value: StrictStr
     file_status_failed_value: StrictStr
     file_source_mode: Literal["disabled", "local", "http", "mock"]

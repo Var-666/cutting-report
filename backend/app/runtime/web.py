@@ -135,11 +135,11 @@ def _import_initial_pdm_catalog(runtime: "ApplicationRuntime") -> None:
                     raise
         except (CatalogSnapshotConflict, PdmCatalogValidationError, ValidationError, PostgresError,
                 SqlServerConfigurationError, LegacySqlServerQueryError, *sqlserver_driver_errors()) as error:
-            event(log, logging.ERROR, 'PDM 清单首次导入失败，文件派发等待本地清单',
+            event(log, logging.ERROR, 'PDM 清单首次导入失败，本地清单尚未发布',
                   error_code='PDM_CATALOG_IMPORT_FAILED', error_type=type(error).__name__,
                   exc_info=isinstance(error, PostgresError))
             return
-        event(log, logging.INFO, 'PostgreSQL PDM 清单已启用', error_code='PDM_CATALOG_IMPORT_COMPLETED')
+        event(log, logging.INFO, 'PostgreSQL PDM 清单已发布', error_code='PDM_CATALOG_IMPORT_COMPLETED')
 
 
 async def _import_pdm_when_ready(runtime: "ApplicationRuntime", stop: Event) -> None:

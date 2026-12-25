@@ -12,6 +12,8 @@ from app.database.postgres import PostgresDatabase, PostgresRepository, lock_key
 
 
 MACHINE_CLOCK_TOLERANCE = timedelta(minutes=1)
+# The column is NOT NULL. Revision 0 belongs to the original catalog migrated by 022.
+NO_CATALOG_REVISION = -1
 
 DISPATCH_STATUSES = {
     "waiting_source",
@@ -56,7 +58,7 @@ class DispatchGuard:
     stage: str | None = None
     attempt_count: int | None = None
     claim_exclusive: bool = False
-    require_catalog_version: bool = False
+    catalog_revision: int | None = None
 
 
 @dataclass(frozen=True)
@@ -64,6 +66,7 @@ class DispatchDownload:
     download_id: str
     file_size: int
     file_sha256: str
+    catalog_revision: int | None = None
 
 
 @dataclass(frozen=True)
@@ -216,7 +219,7 @@ class DispatchRepository(PostgresRepository):
                 data.get("ship_no"),
                 data.get("segment_name"),
                 data.get("file_location"),
-                data.get("catalog_revision", 0),
+                data.get("catalog_revision", NO_CATALOG_REVISION),
             ),
         )
         DispatchRepository._sync_file_summaries(connection, dispatch_id)
@@ -397,12 +400,12 @@ class DispatchRepository(PostgresRepository):
         downloaded_at = now if status == "downloaded" else None
         sent_at = now if status == "sent" else None
         with self.connect() as connection:
-            if guard.require_catalog_version:
+            if guard.catalog_revision is not None:
                 lock_key(connection, CATALOG_PUBLICATION_LOCK)
                 current = connection.execute('''SELECT 1 FROM cutting_dispatches d
                     JOIN pdm_catalog_files f ON f.document_id=d.document_id AND f.version_id=d.version_id
-                        AND f.payload->>'file_path'=d.relative_path AND f.catalog_revision=d.catalog_revision
-                    WHERE d.dispatch_id=%s''', (dispatch_id,)).fetchone()
+                        AND f.payload->>'file_path'=d.relative_path AND f.catalog_revision=%s
+                    WHERE d.dispatch_id=%s''', (guard.catalog_revision, dispatch_id)).fetchone()
                 if current is None:
                     return None
             if guard.claim_exclusive:
@@ -421,6 +424,7 @@ class DispatchRepository(PostgresRepository):
                     remote_task_id = COALESCE(%s, remote_task_id),
                     stage = COALESCE(%s, stage),
                     download_id = COALESCE(%s, download_id),
+                    catalog_revision = COALESCE(%s, catalog_revision),
                     file_size = COALESCE(%s, file_size),
                     file_sha256 = COALESCE(%s, file_sha256),
                     ship_no = COALESCE(%s, ship_no),
@@ -441,6 +445,7 @@ class DispatchRepository(PostgresRepository):
                     change.remote_task_id,
                     change.stage,
                     download.download_id if download else None,
+                    download.catalog_revision if download else None,
                     download.file_size if download else None,
                     download.file_sha256 if download else None,
                     upload.ship_no if upload else None,

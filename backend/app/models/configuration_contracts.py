@@ -92,6 +92,7 @@ class DatabaseConfiguration(BaseModel):
     data_source_mode: Literal['demo', 'sqlserver']
     worker_database_auth_enabled: bool
     file_database_enabled: bool
+    dispatch_catalog_mode: Literal['postgres', 'sqlserver']
     production: SavedConnection
     worker: SavedConnection
     file: SavedConnection

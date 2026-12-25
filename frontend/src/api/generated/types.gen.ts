@@ -3801,6 +3801,10 @@ export type DatabaseConfiguration = {
      * File Database Enabled
      */
     file_database_enabled: boolean;
+    /**
+     * Dispatch Catalog Mode
+     */
+    dispatch_catalog_mode: 'postgres' | 'sqlserver';
     production: SavedConnection;
     worker: SavedConnection;
     file: SavedConnection;
@@ -3823,6 +3827,10 @@ export type DatabaseConfigurationRequest = {
      * File Database Enabled
      */
     file_database_enabled?: boolean;
+    /**
+     * Dispatch Catalog Mode
+     */
+    dispatch_catalog_mode?: 'postgres' | 'sqlserver';
     production: SavedConnectionRequest;
     worker: SavedConnectionRequest;
     file: SavedConnectionRequest;
@@ -4396,9 +4404,17 @@ export type DispatchBatchCreateRequest = {
  */
 export type DispatchBatchItem = {
     /**
+     * Segment Name
+     */
+    segment_name?: string | null;
+    /**
      * Document Id
      */
     document_id?: string | null;
+    /**
+     * Document No
+     */
+    document_no?: string | null;
     /**
      * Download Id
      */
@@ -4434,6 +4450,18 @@ export type DispatchBatchItem = {
  */
 export type DispatchCreateRequest = {
     /**
+     * Document Id
+     */
+    document_id?: string | null;
+    /**
+     * Document No
+     */
+    document_no?: string | null;
+    /**
+     * Download Id
+     */
+    download_id?: string | null;
+    /**
      * Version Id
      */
     version_id?: string | null;
@@ -4441,18 +4469,6 @@ export type DispatchCreateRequest = {
      * File Path
      */
     file_path?: string | null;
-    /**
-     * Document Id
-     */
-    document_id?: string | null;
-    /**
-     * Download Id
-     */
-    download_id?: string | null;
-    /**
-     * Machine Ip
-     */
-    machine_ip: string;
     /**
      * Material
      */
@@ -4469,6 +4485,10 @@ export type DispatchCreateRequest = {
      * Name Check Confirmed
      */
     name_check_confirmed?: boolean;
+    /**
+     * Machine Ip
+     */
+    machine_ip: string;
 };
 
 /**
@@ -10832,6 +10852,10 @@ export type DatabaseConfigurationRequestWritable = {
      * File Database Enabled
      */
     file_database_enabled?: boolean;
+    /**
+     * Dispatch Catalog Mode
+     */
+    dispatch_catalog_mode?: 'postgres' | 'sqlserver';
     production: SavedConnectionRequestWritable;
     worker: SavedConnectionRequestWritable;
     file: SavedConnectionRequestWritable;

@@ -61,6 +61,7 @@ class DatabaseConfigurationRequest(BaseModel):
     data_source_mode: Literal["demo", "sqlserver"] = "demo"
     worker_database_auth_enabled: bool = False
     file_database_enabled: bool = False
+    dispatch_catalog_mode: Literal["postgres", "sqlserver"] = "postgres"
     production: SavedConnectionRequest
     worker: SavedConnectionRequest
     file: SavedConnectionRequest
@@ -90,6 +91,7 @@ def database_configuration_data(configuration: Settings, line_id: str | None = N
     return {"data_source_mode": configuration.effective_data_source_mode,
             "worker_database_auth_enabled": configuration.worker_database_auth_enabled,
             "file_database_enabled": configuration.file_database_enabled,
+            "dispatch_catalog_mode": configuration.dispatch_catalog_mode,
             "production": profile(line.source_key if line and line.type == "cutting" else ""),
             "worker": profile(configuration.worker_source_key), "file": profile(configuration.file_source_key),
             "welding": welding}

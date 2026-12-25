@@ -20,6 +20,7 @@ from app.modules.dispatch.magic_box import MagicBoxConfigProvider
 from app.modules.dispatch.repository import DispatchRepository
 from app.modules.dispatch.service import CuttingDispatchService
 from app.modules.marking.service import SCOPE as MARKING_SCOPE, MarkingService
+from app.modules.pdm.repository import SqlServerPdmRepository
 from app.modules.pdm.statistics import PDM_STATISTICS_SCOPE, PdmStatisticsService
 from app.modules.pdm.statistics_repository import PdmStatisticsRepository
 from app.modules.profile_cutting.runtime import build_profile_cutting_line
@@ -93,18 +94,24 @@ def build_configuration_services(database: PostgresDatabase) -> Callable[
         shared: dict[str, ProductionReportProvider] = {}
         if settings.marking_api_base_url:
             shared[MARKING_SCOPE] = MarkingService(settings, snapshots, coordination)
+        pdm: PostgresPdmCatalogRepository | SqlServerPdmRepository
+        if settings.dispatch_catalog_mode == "sqlserver":
+            pdm = SqlServerPdmRepository(settings, client=sql(settings.file_source_key))
+        else:
+            pdm = PostgresPdmCatalogRepository(settings, database)
         if settings.file_database_enabled:
             client = sql(settings.file_source_key)
             shared[PDM_STATISTICS_SCOPE] = PdmStatisticsService(PdmStatisticsRepository(client), settings=settings,
                 snapshots=snapshots, coordination=coordination, source_identity=sources.fingerprint(settings.file_source_key))
         file_source = build_file_source(settings)
-        # Dispatch always reads the published catalog, independently of the statistics connection.
+        # Share download limits across publications, never mutate an in-flight request's source.
         if previous:
             files = copy(previous.file_downloads)
             files.settings = settings
             files.source = file_source
+            files.pdm = pdm
         else:
-            files = FileDownloadService(settings, downloads, PostgresPdmCatalogRepository(settings, database), file_source)
+            files = FileDownloadService(settings, downloads, pdm, file_source)
         magic = MagicBoxConfigProvider(settings.magic_box)
         dispatch = CuttingDispatchService(settings, files.pdm, dispatches, file_source, files, magic)
         return DatabaseServices(settings, catalog, lines, worker, files, dispatch, sources, shared)

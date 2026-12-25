@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ipaddress
+from collections.abc import AsyncIterator
 from datetime import date
 from typing import Any, Literal, Self
 
@@ -15,6 +16,7 @@ from app.api.auth import require_admin
 from app.models.conditions import ConditionSearch
 from app.models.conditions import ConditionError
 from app.modules.dispatch.service import (
+    PDM_QUERY_FAILURE, pdm_query_errors,
     CuttingDispatchError,
     CuttingFileNotFoundError,
     DispatchConflictError,
@@ -29,11 +31,19 @@ from app.modules.dispatch.contracts import (
     MagicBoxTaskFinishedRequest, MagicBoxCallbackResponse,
 )
 
+
+async def handle_pdm_query_errors() -> AsyncIterator[None]:
+    try:
+        yield
+    except pdm_query_errors() as exc:
+        raise HTTPException(status_code=503, detail=PDM_QUERY_FAILURE) from exc
+
+
 router = APIRouter(
-    route_class=scoped_route('none', line_types=('cutting',)),
+    route_class=scoped_route('file_source', line_types=('cutting',)),
     prefix="/api/v1/cutting",
     tags=["cutting-dispatch"],
-    dependencies=[Depends(require_admin)],
+    dependencies=[Depends(require_admin), Depends(handle_pdm_query_errors)],
 )
 
 
@@ -73,16 +83,33 @@ def _envelope(request: Request, data: object) -> dict:
     return {"success": True, "data": data, "request_id": request.state.request_id}
 
 
-class DispatchCreateRequest(BaseModel):
+class DispatchFileParameters(BaseModel):
+    document_id: str | None = Field(default=None, min_length=1, max_length=128)
+    document_no: str | None = Field(default=None, min_length=1, max_length=512)
+    download_id: str | None = Field(default=None, pattern=r"^dl_[a-f0-9]{32}$")
     version_id: str | None = Field(default=None, max_length=128)
     file_path: str | None = Field(default=None, min_length=1, max_length=2048)
-    document_id: str | None = Field(default=None, min_length=1, max_length=128)
-    download_id: str | None = Field(default=None, pattern=r"^dl_[a-f0-9]{32}$")
-    machine_ip: str = Field(min_length=3, max_length=64)
     material: str | None = Field(default=None, max_length=80)
     thickness: float | None = Field(default=None, gt=0, le=1000)
     quantity: int | None = Field(default=1, ge=1, le=10000)
     name_check_confirmed: bool = False
+
+    @model_validator(mode="after")
+    def require_one_file_reference(self):
+        if bool(self.document_id) == bool(self.download_id):
+            raise ValueError("document_id和download_id必须且只能填写一个")
+        if self.download_id and (self.version_id is not None or self.file_path is not None):
+            raise ValueError("使用download_id时不能同时提供PDM版本或路径")
+        return self
+
+    @field_validator("material")
+    @classmethod
+    def normalize_material(cls, value: str | None) -> str | None:
+        return (value or "").strip() or None
+
+
+class DispatchCreateRequest(DispatchFileParameters):
+    machine_ip: str = Field(min_length=3, max_length=64)
 
     @field_validator("document_id", "machine_ip")
     @classmethod
@@ -94,14 +121,6 @@ class DispatchCreateRequest(BaseModel):
             raise ValueError("不能为空或包含控制字符")
         return cleaned
 
-    @model_validator(mode="after")
-    def require_one_file_reference(self):
-        if bool(self.document_id) == bool(self.download_id):
-            raise ValueError("document_id和download_id必须且只能填写一个")
-        if self.download_id and (self.version_id is not None or self.file_path is not None):
-            raise ValueError("使用download_id时不能同时提供PDM版本或路径")
-        return self
-
     @field_validator("machine_ip")
     @classmethod
     def validate_machine_ip(cls, value: str) -> str:
@@ -110,14 +129,6 @@ class DispatchCreateRequest(BaseModel):
         except ValueError as exc:
             raise ValueError("目标机床IP格式不正确") from exc
         return value
-
-    @field_validator("material")
-    @classmethod
-    def normalize_optional(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        cleaned = value.strip()
-        return cleaned or None
 
 
 class DispatchExecuteRequest(BaseModel):
@@ -133,16 +144,7 @@ class DispatchExecuteRequest(BaseModel):
         return value.strip() or None
 
 
-class DispatchBatchItem(BaseModel):
-    document_id: str | None = Field(default=None, min_length=1, max_length=128)
-    download_id: str | None = Field(default=None, pattern=r"^dl_[a-f0-9]{32}$")
-    version_id: str | None = Field(default=None, max_length=128)
-    file_path: str | None = Field(default=None, min_length=1, max_length=2048)
-    material: str | None = Field(default=None, max_length=80)
-    thickness: float | None = Field(default=None, gt=0, le=1000)
-    quantity: int | None = Field(default=1, ge=1, le=10000)
-    name_check_confirmed: bool = False
-
+class DispatchBatchItem(DispatchFileParameters, DispatchExecuteRequest):
     _parameter_error: str | None = PrivateAttr(default=None)
 
     @model_validator(mode="wrap")
@@ -164,22 +166,13 @@ class DispatchBatchItem(BaseModel):
         if self._parameter_error:
             return {"download_id": self.download_id, "document_id": self.document_id,
                     "parameter_error": self._parameter_error}
-        return self.model_dump()
+        return self.model_dump(exclude_unset=True)
 
     @model_validator(mode="after")
-    def require_one_file_reference(self):
-        if bool(self.document_id) == bool(self.download_id):
-            raise ValueError("document_id和download_id必须且只能填写一个")
+    def require_document_path(self):
         if self.document_id and not self.file_path:
             raise ValueError("直接派发PDM文件时必须提供file_path用于版本路径复核")
-        if self.download_id and (self.version_id is not None or self.file_path is not None):
-            raise ValueError("使用download_id时不能同时提供PDM版本或路径")
         return self
-
-    @field_validator("material")
-    @classmethod
-    def normalize_material(cls, value: str | None) -> str | None:
-        return DispatchCreateRequest.normalize_optional(value)
 
 
 class DispatchBatchCreateRequest(BaseModel):
@@ -277,7 +270,8 @@ def create_dispatch(
 ) -> dict:
     try:
         item = runtime_state(request).cutting_dispatch.create_dispatch(
-            **payload.model_dump(exclude={"name_check_confirmed", "version_id", "file_path"}),
+            **payload.model_dump(exclude={"name_check_confirmed", "document_no", "version_id", "file_path"}),
+            expected_document_no=payload.document_no,
             expected_version_id=payload.version_id, expected_file_path=payload.file_path, user=user
         )
     except CuttingFileNotFoundError as exc:

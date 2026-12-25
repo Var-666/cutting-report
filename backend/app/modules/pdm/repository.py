@@ -131,7 +131,7 @@ class SqlServerPdmRepository:
     FILE_FROM = DOCUMENT_FROM + PROJECT_JOIN + VERSION_JOIN + PHYSICAL_APPLY
 
     def _fetch_all(self, sql, parameters):
-        with sql_identity(None):
+        with sql_identity(None, self.settings.file_source_key):
             return self.client.fetch_all(sql, parameters)
 
     def __init__(self, settings: Settings, *, client: SqlServerClient) -> None:

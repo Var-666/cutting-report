@@ -127,6 +127,7 @@ class Settings:
     worker_database_session_check_seconds: float = configuration_field('WORKER_DATABASE_SESSION_CHECK_SECONDS', 60, parse=float)
     worker_database_available_value: str = configuration_field('WORKER_DATABASE_AVAILABLE_VALUE', '1', parse=str.strip)
     # 切割文件索引/内容库单独配置，不与生产报表或 HR 库共用账号。
+    dispatch_catalog_mode: str = 'postgres'
     file_database_enabled: bool = configuration_field('FILE_DATABASE_ENABLED', False, parse=_as_bool)
     file_status_sent_value: str = configuration_field('FILE_STATUS_SENT_VALUE', '已派发', parse=str.strip)
     file_status_failed_value: str = configuration_field('FILE_STATUS_FAILED_VALUE', '派发失败', parse=str.strip)

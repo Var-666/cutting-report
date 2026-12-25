@@ -179,6 +179,8 @@ class BusinessConfigurationWriter:
                 values.update(data_source_mode=payload.data_source_mode,
                               worker_database_auth_enabled=payload.worker_database_auth_enabled,
                               file_database_enabled=payload.file_database_enabled)
+                if 'dispatch_catalog_mode' in payload.model_fields_set:
+                    values['dispatch_catalog_mode'] = payload.dispatch_catalog_mode
                 if line and line.type == 'cutting':
                     update_source(line.source_key, payload.production, enable=payload.data_source_mode == 'sqlserver')
                 elif any((payload.production.host, payload.production.database, payload.production.username)):

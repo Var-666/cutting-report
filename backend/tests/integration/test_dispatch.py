@@ -185,7 +185,8 @@ def test_only_allowed_peer_can_report_completion_and_malformed_callbacks_leave_o
     ("404P", "405P", "ship_404P_V2_A.GEN", False),
     ("404P", "404P", "ship_404P_V2_A.GEN", True),
     ("404P", None, "ship_404P_V2_A.GEN", True),
-    (None, "", "ship_404P_V2_A.GEN", False),
+    # A historical upload name need not follow today's naming convention.
+    (None, "", "ship_404P_V2_A.GEN", True),
 ])
 def test_reassign_checks_uploaded_segment_without_reupload(site: Site, stored, requested, filename, allowed):
     operator = site.account("operator", "admin")
@@ -207,7 +208,7 @@ def test_reassign_checks_uploaded_segment_without_reupload(site: Site, stored, r
                                      magic_config=config, magic_client_factory=lambda _: client)
     if allowed:
         result = service.execute_dispatch(key, user=operator, segment_name=requested)
-        assert result["status"] == "sent"
+        assert result["status"] == "sent" and result["uploaded_file_name"] == filename
         client.assign_task.assert_called_once_with(task_identifier=result["task_identifier"], machine_ip=ORDER["machine_ip"])
     else:
         with pytest.raises(DispatchConflictError):
