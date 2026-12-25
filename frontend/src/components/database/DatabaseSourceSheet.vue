@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FeedbackAlert from '@/components/common/FeedbackAlert.vue'
 import { Field, FieldLabel, FieldSet } from '@/components/ui/field'
 import { toast } from 'vue-sonner'
 import { Button } from '@/components/ui/button'
@@ -211,8 +212,8 @@ async function testCurrent() {
           <p class="m-0 text-xs text-muted-foreground sm:col-span-2">使用只读事务和 REPEATABLE READ 一致性快照。</p>
         </template>
       </FieldSet>
-      <p v-if="editorError" class="m-0 rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive" role="alert">{{ editorError }}</p>
-      <p v-if="result" class="m-0 rounded-lg bg-(--home-ok-soft) px-3 py-2 text-xs text-(--home-ok-text)" role="status">连接成功 · {{ result.elapsed_ms }} ms · {{ result.message }}</p>
+      <FeedbackAlert v-if="editorError" severity="error" class="wrap-anywhere">{{ editorError }}</FeedbackAlert>
+      <FeedbackAlert v-if="result" severity="success" class="wrap-anywhere">连接成功 · {{ result.elapsed_ms }} ms · {{ result.message }}</FeedbackAlert>
     </form>
     <template #footer>
       <div class="flex flex-wrap items-center justify-between gap-2">

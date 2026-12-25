@@ -20,6 +20,8 @@ const ok = (data: unknown) => Response.json({ success: true, data })
 
 function mockBaseFetch(overrides: Record<string, () => Promise<Response>> = {}) {
   const saved = { host: 'saved.example', port: 1433, database: 'production', username: 'reader', password_configured: true }
+  let fileOptions = { file_database_enabled: false, dispatch_catalog_mode: 'postgres' }
+  const writes: unknown[] = []
   const inputs: { line: string | null; body: unknown }[] = []
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = new URL(String(input), 'http://localhost')
@@ -35,12 +37,18 @@ function mockBaseFetch(overrides: Record<string, () => Promise<Response>> = {}) 
       case '/api/v1/database/status':
         return ok({ mode: 'sqlserver', configured_host: saved.host, configured_database: saved.database, driver: 'ODBC', pyodbc_installed: true, connection_configured: true, all_queries_ready: true })
       case '/api/v1/database/configuration':
+        if (init?.method === 'PUT') {
+          const body = JSON.parse(String(init.body))
+          writes.push(body)
+          fileOptions = { file_database_enabled: body.file_database_enabled, dispatch_catalog_mode: body.dispatch_catalog_mode }
+          return ok({ message: '保存成功' })
+        }
         return ok({
           production: saved, worker: saved, file: saved, data_source_mode: 'sqlserver',
           welding: new Headers(init?.headers).get('X-Production-Line') === 'welding'
             ? { enabled: false, host: '', port: 3306, database: 'weld', username: '', password_configured: false, timezone: 'Asia/Shanghai' }
             : null,
-          worker_database_auth_enabled: false, file_database_enabled: false,
+          worker_database_auth_enabled: false, ...fileOptions,
         })
       case '/api/v1/database/sources':
         return ok({ items: [] })
@@ -59,7 +67,7 @@ function mockBaseFetch(overrides: Record<string, () => Promise<Response>> = {}) 
         throw new Error(url.pathname)
     }
   })
-  return { saved, inputs }
+  return { saved, inputs, writes }
 }
 
 async function mountDatabaseView() {
@@ -73,6 +81,32 @@ async function mountDatabaseView() {
   await flushPromises()
   return wrapper
 }
+
+test('派发直查须启用文件库，保存后回显并可切回清单', async () => {
+  const { writes } = mockBaseFetch()
+  const view = (await mountDatabaseView()).getComponent(DatabaseView)
+  const direct = () => view.get('#dispatch-direct')
+  const save = async () => {
+    await view.findAll('button').find(btn => btn.text() === '保存更改')!.trigger('click')
+    await flushPromises()
+  }
+  expect(direct().attributes('aria-checked')).toBe('false')
+  await direct().trigger('click')
+  await save()
+  expect(view.text()).toContain('请先启用切割文件库')
+  expect(writes).toHaveLength(0)
+  await view.get('[aria-label="启用切割文件库"]').trigger('click')
+  expect(writes).toHaveLength(0)
+  await save()
+  expect(direct().attributes('aria-checked')).toBe('true')
+  await direct().trigger('click')
+  await save()
+  expect(writes).toMatchObject([
+    { dispatch_catalog_mode: 'sqlserver', file_database_enabled: true, data_source_mode: 'sqlserver' },
+    { dispatch_catalog_mode: 'postgres', file_database_enabled: true, data_source_mode: 'sqlserver' },
+  ])
+  expect(direct().attributes('aria-checked')).toBe('false')
+})
 
 test('迟到的数据库状态不覆盖连接测试输入，测试结果只属于已提交的参数', async () => {
   const status = deferred<Response>()
@@ -112,6 +146,44 @@ test('迟到的数据库状态不覆盖连接测试输入，测试结果只属�
   host.dispatchEvent(new Event('input'))
   await flushPromises()
   expect(document.querySelector('.connection-form + [role="status"]')).toBeNull()
+})
+
+test('扩展库连接失败可重试，成功后显示耗时和说明，更改地址撤下旧结果', async () => {
+  const testConnection = vi.fn()
+    .mockResolvedValueOnce(Response.json({ detail: '只读账号认证失败' }, { status: 400 }))
+    .mockResolvedValueOnce(ok({ elapsed_ms: 36, message: '只读查询成功' }))
+  mockBaseFetch({ '/api/v1/database/sources/test-connection': testConnection })
+  const view = await mountDatabaseView()
+  await view.findAll('button').find(button => button.text() === '新增')!.trigger('click')
+  await flushPromises()
+  const form = document.querySelector<HTMLFormElement>('#database-source-form')!
+  const testButton = Array.from(document.querySelectorAll('button')).find(button => button.textContent?.trim() === '测试当前连接')!
+  testButton.click()
+  await flushPromises()
+  expect(form.querySelector('[role="alert"]')?.textContent).toContain('只读账号认证失败')
+  testButton.click()
+  await flushPromises()
+  expect(testConnection).toHaveBeenCalledTimes(2)
+  expect(form.querySelector('[role="alert"]')).toBeNull()
+  expect(form.querySelector('[role="status"]')?.textContent).toContain('连接成功 · 36 ms · 只读查询成功')
+  const host = form.querySelector<HTMLInputElement>('[aria-label="服务器地址"]')!
+  host.value = 'changed.example'
+  host.dispatchEvent(new Event('input', { bubbles: true }))
+  await flushPromises()
+  expect(form.querySelector('[role="status"]')).toBeNull()
+})
+
+test('监控目标输入不完整时保留弹窗并提示，不提交监控', async () => {
+  mockBaseFetch()
+  const view = await mountDatabaseView()
+  await view.findAll('button').find(button => button.text() === '添加监控')!.trigger('click')
+  await flushPromises()
+  const form = document.querySelector<HTMLFormElement>('#db-monitor-editor-form')!
+  form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+  await flushPromises()
+  expect(form.isConnected).toBe(true)
+  expect(form.querySelector('[role="alert"]')?.textContent).toContain('请填写名称、IP 地址和端口')
+  expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false)
 })
 
 test('焊接未配库时可直接填写连接，生产库与焊接库均无开关', async () => {
@@ -192,4 +264,40 @@ test('统一展示核心、扩展和仅监控行，有未恢复故障时自动�
   // 有未恢复故障时自动展开故障记录
   expect(wrapper.get('[data-slot="fault-strip-toggle"]').attributes('aria-expanded')).toBe('true')
   expect(wrapper.text()).toContain('1 条连接异常')
+  const toggle = wrapper.get('button[data-slot="fault-strip-toggle"]')
+  await toggle.trigger('click')
+  await flushPromises()
+  expect(toggle.attributes('aria-expanded')).toBe('false')
+  expect(wrapper.find('[role="group"][aria-label="数据库故障记录"] table').exists()).toBe(false)
+  await toggle.trigger('click')
+  await flushPromises()
+  expect(toggle.attributes('aria-expanded')).toBe('true')
+  expect(wrapper.get('[role="group"][aria-label="数据库故障记录"] table').text()).toContain('timeout')
+})
+
+test('魔盒有未保存改动时不能导入，恢复原值后按原版本导入并显示新配置', async () => {
+  const saved = { gateway: '', machine_ips: [], revision: 7, configured: false, can_import: true }
+  mockBaseFetch({
+    '/api/v1/configuration/magic-box': async () => ok(saved),
+    '/api/v1/configuration/magic-box/import': async () => ok({
+      ...saved, gateway: 'http://box.example', revision: 8, configured: true, can_import: false,
+    }),
+  })
+  const wrapper = await mountDatabaseView()
+  await wrapper.findAll('[role="tab"]').find(tab => tab.text() === '缓存与魔盒')!.trigger('keydown', { key: 'Enter' })
+  await flushPromises()
+  const form = wrapper.get('#magic-box-form')
+  const gateway = form.get<HTMLInputElement>('input[name="box_gateway"]')
+  const importButton = form.findAll('button').find(button => button.text() === '导入并保存旧配置')!
+  await gateway.setValue('http://draft.example')
+  expect(importButton.attributes('disabled')).toBeDefined()
+  await gateway.setValue('')
+  await importButton.trigger('click')
+  await flushPromises()
+  const imports = vi.mocked(globalThis.fetch).mock.calls.filter(([url]) => String(url).includes('/magic-box/import'))
+  expect(imports).toHaveLength(1)
+  expect(String(imports[0][0])).toContain('/magic-box/import?revision=7')
+  expect(imports[0][1]?.method).toBe('POST')
+  expect(gateway.element.value).toBe('http://box.example')
+  expect(form.text()).not.toContain('导入并保存旧配置')
 })

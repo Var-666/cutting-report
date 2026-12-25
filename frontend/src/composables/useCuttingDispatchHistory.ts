@@ -37,6 +37,8 @@ export function useCuttingDispatchHistory({ pageActive, isBusy }: { pageActive: 
   const historyPageCount = computed(() => Math.max(1, Math.ceil(historyTotal.value / historyPageSize)))
 
   const target = ref<number>()
+  // 轮询仍刷新已显示页，不能覆盖用户翻页失败后的重试目标。
+  const failedTurn = ref<{ page: number; message: string }>()
   const trendQuery = useQuery({
     queryKey: [...prefix, 'trend'], enabled: false, gcTime: Infinity,
     queryFn: ({ signal }) => getCuttingDispatchTrend({ ...trendFilters.value }, { signal }),
@@ -61,7 +63,7 @@ export function useCuttingDispatchHistory({ pageActive, isBusy }: { pageActive: 
   }, queryClient)
   const historyLoading = computed(() => target.value != null && history.isFetching.value)
   const trendLoading = computed(() => manualTrend.value && trendQuery.isFetching.value)
-  const historyError = computed(() => history.error.value?.message ?? '')
+  const historyError = computed(() => failedTurn.value?.message ?? history.error.value?.message ?? '')
   const trendError = computed(() => trendQuery.error.value?.message ?? '')
   watch(history.data, data => {
     if (!data || !isPageActive()) return
@@ -77,11 +79,16 @@ export function useCuttingDispatchHistory({ pageActive, isBusy }: { pageActive: 
     signal?.addEventListener('abort', cancel, { once: true })
     try { await refetch() } finally { signal?.removeEventListener('abort', cancel) }
   }
-  async function loadHistory({ signal, page = historyPage.value }: { signal?: AbortSignal; page?: number } = {}) {
+  async function loadHistory({ signal, page = failedTurn.value?.page ?? historyPage.value }: { signal?: AbortSignal; page?: number } = {}) {
     if (!isPageActive() || signal?.aborted) return
     target.value = page
     await read('rows', history.refetch, signal)
-    if (!history.isFetching.value) target.value = undefined
+    if (history.isFetching.value || target.value !== page) return
+    target.value = undefined
+    if (signal?.aborted || !isPageActive()) return
+    failedTurn.value = history.error.value && page !== historyPage.value
+      ? { page, message: `第 ${page} 页读取失败，${history.error.value.message}` }
+      : undefined
   }
 
   async function changeHistoryPage(value: number) {
@@ -97,10 +104,11 @@ export function useCuttingDispatchHistory({ pageActive, isBusy }: { pageActive: 
   }
 
   async function refreshHistory(options: { signal?: AbortSignal } = {}) {
-    await Promise.all([loadHistory(options), loadTrend(options)])
+    await Promise.all([loadHistory({ ...options, page: historyPage.value }), loadTrend(options)])
   }
 
   function resetRows(filters: DispatchHistoryFilters) {
+    failedTurn.value = undefined
     historyFilters.value = { ...filters }
     historyPage.value = 1
     histories.value = []

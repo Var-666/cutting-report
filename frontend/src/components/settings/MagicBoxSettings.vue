@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Button } from '@/components/ui/button'
+import { Item, ItemActions, ItemContent, ItemDescription } from '@/components/ui/item'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import FeedbackAlert from '@/components/common/FeedbackAlert.vue'
@@ -93,10 +94,14 @@ onBeforeUnmount(() => controller.abort())
     </header>
     <p v-if="!saved && busy" role="status" class="px-5 py-4 text-xs text-muted-foreground">正在读取魔盒配置…</p>
     <form v-if="saved" id="magic-box-form" class="space-y-3.5 px-5 py-4" @submit.prevent="submit('save')" @input="message = ''">
-      <div v-if="saved.can_import" class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/50 px-3.5 py-2.5 text-xs text-muted-foreground">
-        <span>从原派发数据源一次导入网关、凭据和机床列表。导入后只使用 PostgreSQL 中的配置。</span>
-        <Button size="sm" variant="outline" :disabled="busy || dirty" @click="submit('import')">导入并保存旧配置</Button>
-      </div>
+      <Item v-if="saved.can_import" variant="muted" size="sm" class="border-border px-3.5 py-2.5">
+        <ItemContent class="min-w-0 basis-64">
+          <ItemDescription class="line-clamp-none text-xs text-pretty">从原派发数据源一次导入网关、凭据和机床列表。导入后只使用 PostgreSQL 中的配置。</ItemDescription>
+        </ItemContent>
+        <ItemActions>
+          <Button size="sm" variant="outline" :disabled="busy || dirty" @click="submit('import')">导入并保存旧配置</Button>
+        </ItemActions>
+      </Item>
       <FieldGroup class="grid grid-cols-1 gap-3.5 lg:grid-cols-[2fr_1fr_1fr]">
         <Field v-slot="{ controlId }" class="grid min-w-0 gap-1.5">
           <FieldLabel :for="controlId" class="text-[11.5px] font-medium text-muted-foreground">魔盒网关</FieldLabel>

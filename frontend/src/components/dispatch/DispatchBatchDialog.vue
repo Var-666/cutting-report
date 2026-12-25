@@ -8,11 +8,12 @@ import StatusBadge from '@/components/common/StatusBadge.vue'
 import NumberField from '@/components/common/NumberField.vue'
 import AppDialog from '@/components/common/AppDialog.vue'
 import { computed, useTemplateRef } from 'vue'
+import { columnWidths } from '@/utils/resolveTableWidths'
 import AppReportTable from '@/components/common/AppReportTable.vue'
 import type { CuttingMachine } from '../../types/cutting'
 import type { PushBatchItem } from '../../utils/cuttingDispatchBatch'
 import type { PushBatchState } from '../../composables/useCuttingDispatchBatch'
-import { batchItemError, batchStatusLabel, isStaleFileError } from '../../utils/cuttingDispatchBatch'
+import { batchItemError, batchStatusLabel, countBatchStatuses } from '../../utils/cuttingDispatchBatch'
 
 const props = defineProps<{
   pushBatch: PushBatchState
@@ -46,27 +47,24 @@ function batchRowProps(item: PushBatchItem) {
   return error ? { class: 'invalid', tabindex: -1, title: error } : {}
 }
 
-const batchStatusCounts = computed(() => {
-  const counts: Record<string, number> = { sent: 0, duplicate: 0, failed: 0, pending: 0 }
-  props.pushBatch.items.forEach(item => { counts[Object.hasOwn(counts, item.status) ? item.status : 'pending'] += 1 })
-  return counts
-})
+const batchStatusCounts = computed(() => countBatchStatuses(props.pushBatch.items))
 
 const showResults = computed(() => props.pushBatch.saving || props.pushBatch.resultsReady)
 const batchTableColumns = computed(() => [
-  { key: 'c0', title: '文件名', width: 180, align: 'left', fixed: 'left' },
+  { key: 'c0', title: '文件名', ...columnWidths.file, align: 'left', fixed: 'left' },
+  { key: 'version', title: '版本', min: 72, max: 112, grow: 1, align: 'left', render: (item: PushBatchItem) => item.version },
   ...(showResults.value ? [
-    { key: 'c5', title: '派发状态', width: 136, align: 'center' },
-    { key: 'c13', title: '处理说明', width: 240, align: 'left' },
-    { key: 'c12', className: 'code-column', title: '任务编号', width: 128, align: 'left' },
+    { key: 'c5', title: '派发状态', min: 136, max: 136, grow: 0, align: 'center' },
+    { key: 'c13', title: '处理说明', min: 200, max: 360, grow: 2, align: 'left' },
+    { key: 'c12', className: 'code-column', title: '任务编号', ...columnWidths.serial, align: 'left' },
   ] as const : []),
-  { key: 'c9', className: 'code-column', title: '识别材质', width: 88, align: 'left' },
-  { key: 'c10', title: '识别板厚（mm）', width: 116, align: 'right' },
-  { key: 'c1', className: 'code-column', title: '分段名', width: 112, align: 'left' },
-  { key: 'c2', className: 'code-column', title: '材质', width: 112, align: 'left' },
-  { key: 'c3', title: '板厚（mm）', width: 112, align: 'right' },
-  { key: 'c4', title: '数量', width: 96, align: 'right' },
-  { key: 'c6', title: '操作', width: showResults.value ? 248 : 80, align: 'center', fixed: 'right' },
+  { key: 'c9', className: 'code-column', title: '识别材质', ...columnWidths.code, align: 'left' },
+  { key: 'c10', title: '识别板厚（mm）', ...columnWidths.length, align: 'right' },
+  { key: 'c1', className: 'code-column', title: '分段名', ...columnWidths.editor, align: 'left' },
+  { key: 'c2', className: 'code-column', title: '材质', ...columnWidths.editor, align: 'left' },
+  { key: 'c3', title: '板厚（mm）', ...columnWidths.editor, align: 'right' },
+  { key: 'c4', title: '数量', ...columnWidths.editor, align: 'right' },
+  { key: 'c6', title: '操作', min: showResults.value ? 272 : 80, max: showResults.value ? 272 : 80, grow: 0, align: 'center', fixed: 'right' },
 ] as const)
 </script>
 
@@ -107,13 +105,13 @@ const batchTableColumns = computed(() => [
           <div v-if="pushBatch.saving" class="push-batch-progress" role="status"><div><strong>{{ pushBatch.currentFilename }}</strong><span>{{ pushBatch.completed }} / {{ pushBatch.total }}</span></div><Progress :model-value="pushBatch.total ? Math.round(pushBatch.completed / pushBatch.total * 100) : 0" /><small>正在按顺序处理，请不要关闭页面。</small></div>
 
           <div ref="tableWrap" class="push-batch-table-wrap">
-            <AppReportTable class="push-batch-table" :columns="batchTableColumns" :items="pushBatch.items" :row-key="item => item.referenceKey" :paginate="false" :max-height="360" :row-props="batchRowProps" :loading="pushBatch.saving">
+            <AppReportTable table-id="dispatch-batch" aria-label="派发文件明细" class="push-batch-table" :columns="batchTableColumns" :items="pushBatch.items" :row-key="item => item.referenceKey" :paginate="false" :max-height="360" :row-props="batchRowProps" :loading="pushBatch.saving">
               <template #c0="{ row: item }"><span :title="item.filename">{{ item.filename }}</span></template>
               <template #c9="{ row: item }"><span :title="item.parsed?.material">{{ item.parsed?.material || '--' }}</span></template>
               <template #c10="{ row: item }">{{ item.parsed ? item.parsed.thickness.toFixed(1) : '--' }}</template>
               <template #c12="{ row: item }"><span :title="item.dispatchId">{{ item.dispatchId || '--' }}</span></template>
               <template #c13="{ row: item }"><span :title="item.error">{{ item.error || '--' }}</span></template>
-              <template #c1="{ row: item }"><span v-if="pushBatch.resultsReady || item.parsed?.intermediateProduct" :title="item.segmentName">{{ item.segmentName || '--' }}</span><Input v-else v-model.trim="item.segmentName" :name="`segment_${item.referenceKey}`" :aria-label="`${item.filename} 分段名`" autocomplete="off" :disabled="pushBatch.saving" :maxlength="80" placeholder="例如 806C" /></template>
+              <template #c1="{ row: item }"><span v-if="pushBatch.resultsReady" :title="item.segmentName">{{ item.segmentName || '--' }}</span><Input v-else v-model.trim="item.segmentName" :name="`segment_${item.referenceKey}`" :aria-label="`${item.filename} 分段名`" autocomplete="off" :disabled="pushBatch.saving" :maxlength="80" placeholder="例如 806C" /></template>
               <template #c2="{ row: item }"><span v-if="pushBatch.resultsReady" :title="item.material">{{ item.material || '--' }}</span><Input v-else v-model.trim="item.material" :name="`material_${item.referenceKey}`" :aria-label="`${item.filename} 材质`" autocomplete="off" :disabled="pushBatch.saving" :maxlength="80" placeholder="例如 A0" /></template>
               <template #c3="{ row: item }"><span v-if="pushBatch.resultsReady">{{ item.thickness === '' ? '--' : item.thickness }}</span><NumberField v-else @input.capture="item.invalidThickness = badNumber($event)" :model-value="item.thickness === '' ? null : Number(item.thickness)" @update:model-value="item.thickness = $event ?? ''" :name="`thickness_${item.referenceKey}`" :aria-label="`${item.filename} 板厚`" autocomplete="off" :disabled="pushBatch.saving" inputmode="decimal" :min="0.01" :max="1000" :step="0.01" placeholder="例如 12" /></template>
               <template #c4="{ row: item }"><span v-if="pushBatch.resultsReady">{{ item.quantity ?? 1 }}</span><NumberField v-else v-model="item.quantity" @input.capture="item.invalidQuantity = badNumber($event)" :name="`quantity_${item.referenceKey}`" :aria-label="`${item.filename} 数量`" autocomplete="off" :disabled="pushBatch.saving" inputmode="numeric" :min="1" :max="10000" :step="1" /></template>
@@ -126,9 +124,8 @@ const batchTableColumns = computed(() => [
               <template #c6="{ row: item }">
                 <div class="push-batch-actions">
                   <template v-if="pushBatch.resultsReady">
-                    <Button variant="outline" v-if="item.status === 'failed' && isStaleFileError(item)" type="button" :disabled="pushBatch.saving" @click="emit('refreshCatalog')">刷新清单重选</Button>
-                    <Button variant="outline" v-else-if="item.status === 'failed' && !batchItemError(item) && (!item.dispatchId || item.retryable)" type="button" :disabled="pushBatch.saving" @click="emit('retry', item)">{{ item.dispatchId ? '重试当前任务' : '重试创建并派发' }}</Button>
-                    <Button variant="outline" v-if="item.status === 'duplicate' && item.dispatchId && (!item.statusChecked || item.retryable)" type="button" :disabled="pushBatch.saving" @click="emit('retry', item)">核对并继续已有任务</Button>
+                    <Button variant="outline" v-if="item.status === 'failed' && !batchItemError(item) && (!item.dispatchId || item.retryable)" type="button" :disabled="pushBatch.saving" @click="emit('retry', item)">{{ item.dispatchId ? '重试当前任务' : '重试创建并派发' }}</Button>
+                    <Button variant="outline" v-if="item.status === 'duplicate' && item.dispatchId && item.retryable" type="button" :disabled="pushBatch.saving" @click="emit('retry', item)">按原参数继续</Button>
                     <Button variant="ghost" v-if="item.dispatchId && (item.status === 'failed' || item.status === 'duplicate')" type="button" :disabled="pushBatch.saving" @click="emit('check', item)">核对状态</Button>
                     <span v-if="item.status === 'sent'">—</span>
                   </template>
@@ -140,7 +137,11 @@ const batchTableColumns = computed(() => [
         </div>
 
         <footer class="push-batch-footer">
-          <template v-if="pushBatch.resultsReady"><span>上传结果不明确时，请先核对魔盒状态，避免重复上传。</span><Button type="button" :disabled="pushBatch.saving" @click="emit('close')">完成</Button></template>
+          <template v-if="pushBatch.resultsReady">
+            <span>上传结果不明确时，请先核对魔盒状态，避免重复上传。</span>
+            <Button v-if="batchStatusCounts.failed" variant="outline" type="button" :disabled="pushBatch.saving" @click="emit('refreshCatalog')">刷新清单重选</Button>
+            <Button type="button" :disabled="pushBatch.saving" @click="emit('close')">完成</Button>
+          </template>
           <template v-else>
             <span class="push-target" role="status">
               <template v-if="machineIp">派发至 <strong>{{ machineName(machineIp) }}</strong> · <span class="system-code">{{ machineIp }}</span></template>

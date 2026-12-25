@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { productionTrendTheme } from '@/utils/reportChartTheme'
+import { trendGradient, productionTrendTheme } from '@/utils/reportChartTheme'
 import { useChartPalette } from '@/theme/reportVariables'
 import { Button } from '@/components/ui/button'
 import type { DispatchTrend } from '../../api/generated/types.gen'
 import type { DispatchTrendFilters } from '../../api/dispatch'
 import type { EChartsType } from 'echarts/core'
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
-import { graphic, init, use } from 'echarts/core'
+import { init, use } from 'echarts/core'
 import { BarChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent } from 'echarts/components'
 import { SVGRenderer } from 'echarts/renderers'
@@ -50,13 +50,6 @@ const chipText = computed(() => {
   return '全部记录'
 })
 
-function makeGradient(topColor: string, bottomColor: string) {
-  return new graphic.LinearGradient(0, 0, 0, 1, [
-    { offset: 0, color: topColor },
-    { offset: 1, color: bottomColor },
-  ])
-}
-
 function applyPeriod(period: { startDate: string; endDate: string }) {
   validationError.value = ''
   emit('apply', { ...props.filters, start_date: period.startDate, end_date: period.endDate })
@@ -85,23 +78,13 @@ function draw() {
       if (item) selectChartDay(item.date)
     })
   }
-  const dark = themeStore.darkMode
-  const { axisColor, gridColor, grid, tooltip } = productionTrendTheme(theme.value)
-  const teal = dark ? '#2dd4bf' : '#0d9488'
-  const sky = dark ? '#38bdf8' : '#0284c7'
-  const sentGrad = makeGradient(
-    dark ? 'rgba(94, 234, 212, 0.56)' : 'rgba(20, 184, 166, 0.54)',
-    dark ? 'rgba(45, 212, 191, 0.16)' : 'rgba(13, 148, 136, 0.18)',
-  )
-  const doneGrad = makeGradient(
-    dark ? 'rgba(125, 211, 252, 0.56)' : 'rgba(14, 165, 233, 0.52)',
-    dark ? 'rgba(56, 189, 248, 0.16)' : 'rgba(2, 132, 199, 0.16)',
-  )
+  const { axisLabel, gridColor, grid, tooltip } = productionTrendTheme(theme.value)
+  const { teal, sky } = theme.value
   const items = props.trend.items
   chart.setOption({
     animation: false,
     backgroundColor: 'transparent',
-    textStyle: { color: axisColor, fontFamily: theme.value.fontFamily },
+    textStyle: { color: axisLabel.color, fontFamily: theme.value.fontFamily },
     grid: { ...grid, right: 18 },
     tooltip: {
       ...tooltip,
@@ -123,14 +106,14 @@ function draw() {
       data: items.map(item => item.date),
       triggerEvent: true,
       axisTick: { show: false },
-      axisLabel: { hideOverlap: true, color: axisColor, fontSize: 12, margin: 10, formatter: (value: string) => value.slice(5) },
-      axisLine: { lineStyle: { color: dark ? 'rgba(255,255,255,0.10)' : 'rgba(15,23,42,0.10)' } },
+      axisLabel: { hideOverlap: true, ...axisLabel, margin: 10, formatter: (value: string) => value.slice(5) },
+      axisLine: { lineStyle: { color: gridColor } },
     },
     yAxis: {
       type: 'value',
       minInterval: 1,
       splitNumber: 3,
-      axisLabel: { color: axisColor, fontSize: 12 },
+      axisLabel,
       splitLine: { lineStyle: { color: gridColor } },
     },
     series: [
@@ -139,7 +122,7 @@ function draw() {
         name: '成功派发',
         barMaxWidth: 22,
         barGap: '14%',
-        itemStyle: { color: sentGrad, borderRadius: [4, 4, 0, 0] },
+        itemStyle: { color: trendGradient(teal), borderRadius: [4, 4, 0, 0] },
         data: items.map(item => ({
           value: item.sent_count,
           itemStyle: { opacity: props.selectedDay && props.selectedDay !== item.date ? 0.3 : 1 },
@@ -149,7 +132,7 @@ function draw() {
         type: 'bar',
         name: '加工完成',
         barMaxWidth: 22,
-        itemStyle: { color: doneGrad, borderRadius: [4, 4, 0, 0] },
+        itemStyle: { color: trendGradient(sky), borderRadius: [4, 4, 0, 0] },
         data: items.map(item => ({
           value: item.completed_count,
           itemStyle: { opacity: props.selectedDay && props.selectedDay !== item.date ? 0.3 : 1 },
@@ -189,9 +172,9 @@ onBeforeUnmount(dispose)
         <span class="dh-chip" :class="{ active: Boolean(selectedDay) }" :title="selectionLabel">
           {{ chipText }}
         </span>
-        <span class="dh-legend" aria-hidden="true">
-          <span><i class="lg-teal" />成功派发</span>
-          <span><i class="lg-sky" />加工完成</span>
+        <span class="trend-legend" aria-hidden="true">
+          <span><i class="teal" />成功派发</span>
+          <span><i class="sky" />加工完成</span>
         </span>
         <span v-if="loading && trend" class="dh-updating" role="status">正在更新…</span>
       </div>
@@ -234,10 +217,8 @@ onBeforeUnmount(dispose)
 <style scoped>
 .dh-trend {
   --dh-border: light-dark(rgb(15 23 42 / .08), rgb(255 255 255 / .08));
-  --dh-teal: light-dark(#0d9488, #2dd4bf);
-  --dh-teal-text: light-dark(#0f766e, #5eead4);
+  --dh-teal-text: var(--rs-teal-text);
   --dh-teal-soft: light-dark(rgb(13 148 136 / .10), rgb(45 212 191 / .14));
-  --dh-sky: light-dark(#0284c7, #38bdf8);
   font-variant-numeric: tabular-nums lining-nums;
 }
 
@@ -276,18 +257,6 @@ onBeforeUnmount(dispose)
   color: var(--dh-teal-text);
   white-space: nowrap;
 }
-.dh-legend {
-  display: inline-flex;
-  align-items: center;
-  gap: 14px;
-  margin-left: 4px;
-  font-size: 12px;
-  color: var(--muted-foreground);
-}
-.dh-legend span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
-.dh-legend i { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
-.lg-teal { background: var(--dh-teal); }
-.lg-sky { background: var(--dh-sky); }
 .dh-updating { font-size: 12px; color: var(--muted-foreground); }
 
 .dh-filters {

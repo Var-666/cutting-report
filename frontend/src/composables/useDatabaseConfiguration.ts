@@ -105,12 +105,17 @@ export function useDatabaseConfiguration(
     try {
       const settings = currentConfiguration()
       if (!settings) return false
+      if (!weldingOnly && settings.dispatch_catalog_mode === 'sqlserver' && !settings.file_database_enabled) {
+        configurationError.value = '请先启用切割文件库，或关闭派发直查数据库。'
+        return false
+      }
       const weldingProfile = edited?.key === 'welding' ? edited.profile : settings.welding
       const payload: DatabaseConfiguration = {
         production: settings.production, worker: settings.worker, file: settings.file,
         data_source_mode: settings.data_source_mode,
         worker_database_auth_enabled: settings.worker_database_auth_enabled,
         file_database_enabled: settings.file_database_enabled,
+        dispatch_catalog_mode: settings.dispatch_catalog_mode,
         welding: weldingProfile ? { ...weldingProfile, password: weldingProfile.password || null } : null,
       }
       for (const source of configurationSources) {
@@ -143,6 +148,7 @@ export function useDatabaseConfiguration(
           data_source_mode: payload.data_source_mode,
           worker_database_auth_enabled: payload.worker_database_auth_enabled,
           file_database_enabled: payload.file_database_enabled,
+          dispatch_catalog_mode: payload.dispatch_catalog_mode,
         })
         hasUnsavedChanges.value = true
       }

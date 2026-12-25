@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import FeedbackAlert from '@/components/common/FeedbackAlert.vue'
+import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Field, FieldLabel, FieldSet } from '@/components/ui/field'
 import { MoreHorizontal, Plus } from '@lucide/vue'
 import { toast } from 'vue-sonner'
@@ -215,7 +219,8 @@ function reachTextClass(reach: MonitorReach) {
 function coreScopeText(key: string) {
   if (key === 'production') return sharedCuttingLabel.value
   if (key === 'worker') return '车间端工号登录'
-  if (key === 'file') return '文件派发 / CSS 资料'
+  if (key === 'file') return databaseConfiguration.value?.dispatch_catalog_mode === 'sqlserver'
+    ? '派发读取 PDM SQL Server' : '派发读取本地同步清单'
   return '独立只读连接'
 }
 
@@ -232,6 +237,13 @@ function setCoreEnabled(key: string, checked: boolean) {
   if (!cfg) return
   if (key === 'worker') cfg.worker_database_auth_enabled = checked
   else if (key === 'file') cfg.file_database_enabled = checked
+  hasUnsavedChanges.value = true
+}
+
+function setDispatchDirect(enabled: boolean) {
+  const cfg = databaseConfiguration.value
+  if (!cfg) return
+  cfg.dispatch_catalog_mode = enabled ? 'sqlserver' : 'postgres'
   hasUnsavedChanges.value = true
 }
 
@@ -494,7 +506,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="db-settings-page flex w-full min-w-0 flex-col gap-4 pb-8">
+  <Tabs v-model="activeSection" activation-mode="manual" :unmount-on-hide="false" class="db-settings-page flex w-full min-w-0 flex-col gap-4 pb-8">
     <!-- 开放式页头 -->
     <header class="flex flex-wrap items-center justify-between gap-3">
       <div class="flex flex-wrap items-center gap-3">
@@ -547,41 +559,27 @@ onMounted(async () => {
       <span class="ml-auto hidden text-[11.5px] text-muted-foreground sm:inline">只读查询 · 保存后自动热加载</span>
     </section>
 
-    <div v-if="statusError" class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-(--home-err)/25 bg-(--home-err-soft) px-4 py-2.5 text-xs text-(--home-err-text)" role="alert">
-      <span>状态读取失败：{{ statusError }}。{{ status ? `显示上次结果（${statusReadAt}）。` : '当前状态未知。' }}</span>
-      <Button size="sm" variant="outline" :disabled="statusLoading" @click="loadStatus">重试</Button>
-    </div>
-    <div v-if="registrationMessage" class="rounded-xl bg-(--home-ok-soft) px-4 py-2.5 text-xs text-(--home-ok-text)" role="status">{{ registrationMessage }}</div>
-    <div v-if="registrationError" class="rounded-xl bg-(--home-err-soft) px-4 py-2.5 text-xs text-(--home-err-text)" role="alert">{{ registrationError }}</div>
+    <FeedbackAlert v-if="statusError" severity="error">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <span>状态读取失败：{{ statusError }}。{{ status ? `显示上次结果（${statusReadAt}）。` : '当前状态未知。' }}</span>
+        <Button size="sm" variant="outline" :disabled="statusLoading" @click="loadStatus">重试</Button>
+      </div>
+    </FeedbackAlert>
+    <FeedbackAlert v-if="registrationMessage" severity="success">{{ registrationMessage }}</FeedbackAlert>
+    <FeedbackAlert v-if="registrationError" severity="error">{{ registrationError }}</FeedbackAlert>
 
     <!-- 2 个正交分组 -->
-    <div class="inline-flex self-start rounded-[9px] bg-muted p-[3px]" role="tablist" aria-label="数据库设置分组">
-      <button
-        type="button"
-        role="tab"
-        data-slot="db-group-pill"
-        :aria-selected="activeSection === 'sources'"
-        class="inline-flex items-center gap-1.5 rounded-[7px] px-3 py-1.5 text-[12.5px] transition-colors"
-        :class="activeSection === 'sources' ? 'bg-card font-semibold text-foreground shadow-xs' : 'font-medium text-muted-foreground hover:text-foreground'"
-        @click="activeSection = 'sources'"
-      >
+    <TabsList class="self-start" aria-label="数据库设置分组">
+      <TabsTrigger value="sources" data-slot="db-group-pill">
         数据源 <span class="text-[11px] tabular-nums text-muted-foreground">{{ totalSourcesCount }}</span>
-      </button>
-      <button
-        type="button"
-        role="tab"
-        data-slot="db-group-pill"
-        :aria-selected="activeSection === 'runtime'"
-        class="inline-flex items-center gap-1.5 rounded-[7px] px-3 py-1.5 text-[12.5px] transition-colors"
-        :class="activeSection === 'runtime' ? 'bg-card font-semibold text-foreground shadow-xs' : 'font-medium text-muted-foreground hover:text-foreground'"
-        @click="activeSection = 'runtime'"
-      >
+      </TabsTrigger>
+      <TabsTrigger value="runtime" data-slot="db-group-pill">
         缓存与魔盒
-      </button>
-    </div>
+      </TabsTrigger>
+    </TabsList>
 
     <!-- ① 统一数据源卡片 -->
-    <section v-show="activeSection === 'sources'" class="overflow-hidden rounded-2xl border border-border bg-card">
+    <TabsContent as="section" value="sources" class="overflow-hidden rounded-2xl border border-border bg-card">
       <header class="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5">
         <div class="min-w-0">
           <h2 class="m-0 text-[14px] font-semibold tracking-[-0.01em] text-foreground">数据源</h2>
@@ -601,28 +599,10 @@ onMounted(async () => {
 
           <div v-if="databaseConfiguration && !weldingScope" class="inline-flex items-center gap-1.5" role="group" aria-label="切割数据模式">
             <span class="hidden text-[12px] text-muted-foreground sm:inline">切割模式</span>
-            <div class="inline-flex rounded-[7px] bg-muted p-[2px]">
-              <button
-                type="button"
-                data-slot="data-mode-pill"
-                class="rounded-[5px] px-2.5 py-1 text-[11.5px] transition-colors"
-                :class="databaseConfiguration.data_source_mode === 'demo' ? 'bg-card font-semibold text-foreground shadow-xs' : 'font-medium text-muted-foreground hover:text-foreground'"
-                :aria-pressed="databaseConfiguration.data_source_mode === 'demo'"
-                @click="setDataMode('demo')"
-              >
-                演示
-              </button>
-              <button
-                type="button"
-                data-slot="data-mode-pill"
-                class="rounded-[5px] px-2.5 py-1 text-[11.5px] transition-colors"
-                :class="databaseConfiguration.data_source_mode === 'sqlserver' ? 'bg-card font-semibold text-foreground shadow-xs' : 'font-medium text-muted-foreground hover:text-foreground'"
-                :aria-pressed="databaseConfiguration.data_source_mode === 'sqlserver'"
-                @click="setDataMode('sqlserver')"
-              >
-                现场库
-              </button>
-            </div>
+            <ToggleGroup type="single" :model-value="databaseConfiguration.data_source_mode" size="sm" :spacing="1" class="flex-wrap" aria-label="切割数据模式">
+              <ToggleGroupItem value="demo" data-slot="data-mode-pill" @click="databaseConfiguration.data_source_mode !== 'demo' && setDataMode('demo')">演示</ToggleGroupItem>
+              <ToggleGroupItem value="sqlserver" data-slot="data-mode-pill" @click="databaseConfiguration.data_source_mode !== 'sqlserver' && setDataMode('sqlserver')">现场库</ToggleGroupItem>
+            </ToggleGroup>
           </div>
 
           <Button size="sm" variant="outline" :disabled="monitors.busy.value" @click="openMonitorDialog(null)">添加监控</Button>
@@ -632,47 +612,54 @@ onMounted(async () => {
         </div>
       </header>
 
-      <div v-if="sourceActionError || extReadError || monitors.error.value" class="space-y-1.5 border-b border-border bg-(--home-err-soft) px-5 py-2.5 text-xs text-(--home-err-text)" role="alert">
+      <FeedbackAlert v-if="sourceActionError || extReadError || monitors.error.value" severity="error">
         <p v-if="sourceActionError" class="m-0">{{ sourceActionError }}</p>
-        <p v-if="extReadError" class="m-0">扩展数据源读取失败：{{ extReadError.message }} <button type="button" data-slot="inline-retry" class="ml-1 underline" @click="refetchSources()">重试</button></p>
-        <p v-if="monitors.error.value" class="m-0">监控状态读取失败：{{ monitors.error.value }} <button type="button" data-slot="inline-retry" class="ml-1 underline" @click="monitors.load()">重试</button></p>
-      </div>
-      <div v-if="sourceActionMessage" class="border-b border-border bg-(--home-ok-soft) px-5 py-2.5 text-xs text-(--home-ok-text)" role="status">{{ sourceActionMessage }}</div>
+        <p v-if="extReadError" class="m-0">扩展数据源读取失败：{{ extReadError.message }} <Button variant="link" size="sm" type="button" data-slot="inline-retry" class="h-auto p-0 text-inherit ml-1 underline" @click="refetchSources()">重试</Button></p>
+        <p v-if="monitors.error.value" class="m-0">监控状态读取失败：{{ monitors.error.value }} <Button variant="link" size="sm" type="button" data-slot="inline-retry" class="h-auto p-0 text-inherit ml-1 underline" @click="monitors.load()">重试</Button></p>
+      </FeedbackAlert>
+      <FeedbackAlert v-if="sourceActionMessage" severity="success">{{ sourceActionMessage }}</FeedbackAlert>
 
-      <div class="table-viewport saved-connection-table overflow-x-auto">
-        <table class="settings-table w-full border-collapse" aria-label="业务连接参数">
-          <thead>
-            <tr class="border-b border-border text-left text-[11px] font-medium text-muted-foreground">
-              <th class="px-4 py-2.5">名称 / 用途</th>
-              <th class="px-3 py-2.5">类型</th>
-              <th class="px-3 py-2.5">服务器 / 库名</th>
-              <th class="px-3 py-2.5">可达状态</th>
-              <th class="px-3 py-2.5">启用</th>
-              <th class="px-4 py-2.5 text-right" aria-label="操作" />
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-border">
-            <tr v-if="configurationLoading && !savedConnections.length">
-              <td colspan="6" class="px-5 py-8 text-center text-xs text-muted-foreground">正在读取数据库配置…</td>
-            </tr>
+      <div class="table-viewport saved-connection-table">
+        <Table class="settings-table w-full border-collapse">
+          <TableCaption class="sr-only">业务连接参数</TableCaption>
+          <TableHeader>
+            <TableRow class="border-b border-border text-left text-[11px] font-medium text-muted-foreground">
+              <TableHead scope="col" class="px-4 py-2.5">名称 / 用途</TableHead>
+              <TableHead scope="col" class="px-3 py-2.5">类型</TableHead>
+              <TableHead scope="col" class="px-3 py-2.5">服务器 / 库名</TableHead>
+              <TableHead scope="col" class="px-3 py-2.5">可达状态</TableHead>
+              <TableHead scope="col" class="px-3 py-2.5">启用</TableHead>
+              <TableHead scope="col" class="px-4 py-2.5 text-right" aria-label="操作" />
+            </TableRow>
+          </TableHeader>
+          <TableBody class="divide-y divide-border">
+            <TableRow v-if="configurationLoading && !savedConnections.length">
+              <TableCell colspan="6" class="px-5 py-8 text-center text-xs text-muted-foreground">正在读取数据库配置…</TableCell>
+            </TableRow>
 
             <!-- 核心业务连接 -->
-            <tr v-for="row in savedConnections" :key="row.key" class="transition-colors hover:bg-foreground/[0.025]">
-              <td class="px-4 py-3 align-middle">
+            <TableRow v-for="row in savedConnections" :key="row.key" class="transition-colors hover:bg-foreground/[0.025]">
+              <TableCell class="px-4 py-3 align-middle">
                 <div class="table-text flex items-center gap-1.5">
                   <strong class="truncate font-medium text-foreground" :title="row.label">{{ row.label }}</strong>
                   <span class="shrink-0 rounded-[4px] bg-muted px-1.5 py-[1px] text-[10px] font-medium text-muted-foreground">核心</span>
                 </div>
                 <div class="mt-0.5 table-text text-[11.5px] text-muted-foreground" :title="coreScopeText(row.key)">{{ coreScopeText(row.key) }}</div>
-              </td>
-              <td class="px-3 py-3 align-middle whitespace-nowrap text-muted-foreground">{{ row.engine }}</td>
-              <td class="px-3 py-3 align-middle">
+                <div v-if="row.key === 'file' && databaseConfiguration" class="mt-2 flex items-center gap-2">
+                  <Switch id="dispatch-direct" class="db-switch" :disabled="configurationSaving"
+                    :model-value="databaseConfiguration.dispatch_catalog_mode === 'sqlserver'"
+                    @update:model-value="setDispatchDirect" />
+                  <label for="dispatch-direct" class="cursor-pointer">派发直查数据库</label>
+                </div>
+              </TableCell>
+              <TableCell class="px-3 py-3 align-middle whitespace-nowrap text-muted-foreground">{{ row.engine }}</TableCell>
+              <TableCell class="px-3 py-3 align-middle">
                 <div class="table-text text-foreground/85" :title="row.profile.host ? `${row.profile.host}:${row.profile.port}` : '--'">{{ row.profile.host ? `${row.profile.host}:${row.profile.port}` : '--' }}</div>
                 <div class="mt-0.5 table-text text-[11.5px] text-muted-foreground" :title="`${row.profile.database || '--'}${row.profile.username ? ` · ${row.profile.username}` : ''}`">
                   {{ row.profile.database || '--' }}<template v-if="row.profile.username"> · {{ row.profile.username }}</template>
                 </div>
-              </td>
-              <td class="px-3 py-3 align-middle whitespace-nowrap">
+              </TableCell>
+              <TableCell class="px-3 py-3 align-middle whitespace-nowrap">
                 <span
                   class="inline-flex items-center gap-1.5 text-[12px]"
                   :class="reachTextClass(monitors.reachOf(monitors.matchEndpoint(row.profile.host, row.profile.port)))"
@@ -680,8 +667,8 @@ onMounted(async () => {
                   <span class="size-[6px] rounded-full" :class="reachDotClass(monitors.reachOf(monitors.matchEndpoint(row.profile.host, row.profile.port)))" aria-hidden="true" />
                   {{ MONITOR_REACH_LABELS[monitors.reachOf(monitors.matchEndpoint(row.profile.host, row.profile.port))] }}
                 </span>
-              </td>
-              <td class="px-3 py-3 align-middle whitespace-nowrap">
+              </TableCell>
+              <TableCell class="px-3 py-3 align-middle whitespace-nowrap">
                 <span v-if="coreEnabled(row.key) === null" class="text-[12px] text-muted-foreground">常驻</span>
                 <Switch
                   v-else
@@ -691,29 +678,29 @@ onMounted(async () => {
                   class="db-switch"
                   @update:model-value="val => setCoreEnabled(row.key, val)"
                 />
-              </td>
-              <td class="px-4 py-3 text-right align-middle whitespace-nowrap">
+              </TableCell>
+              <TableCell class="px-4 py-3 text-right align-middle whitespace-nowrap">
                 <Button size="sm" variant="outline" :disabled="configurationSaving" @click="openCoreEditor(row.key)">编辑</Button>
-              </td>
-            </tr>
+              </TableCell>
+            </TableRow>
 
             <!-- 独立焊接库（当切割配置接口未内联返回 welding 时自动补充） -->
-            <tr v-if="separateWelding" class="transition-colors hover:bg-foreground/[0.025]">
-              <td class="px-4 py-3 align-middle">
+            <TableRow v-if="separateWelding" class="transition-colors hover:bg-foreground/[0.025]">
+              <TableCell class="px-4 py-3 align-middle">
                 <div class="table-text flex items-center gap-1.5">
                   <strong class="truncate font-medium text-foreground" :title="weldingLine?.name || '小组立焊接线'">{{ weldingLine?.name || '小组立焊接线' }}</strong>
                   <span class="shrink-0 rounded-[4px] bg-muted px-1.5 py-[1px] text-[10px] font-medium text-muted-foreground">核心</span>
                 </div>
                 <div class="mt-0.5 table-text text-[11.5px] text-muted-foreground">焊接生产数据 · 独立只读连接</div>
-              </td>
-              <td class="px-3 py-3 align-middle whitespace-nowrap text-muted-foreground">MySQL</td>
-              <td class="px-3 py-3 align-middle">
+              </TableCell>
+              <TableCell class="px-3 py-3 align-middle whitespace-nowrap text-muted-foreground">MySQL</TableCell>
+              <TableCell class="px-3 py-3 align-middle">
                 <div class="table-text text-foreground/85" :title="separateWelding.host ? `${separateWelding.host}:${separateWelding.port}` : '--'">{{ separateWelding.host ? `${separateWelding.host}:${separateWelding.port}` : '--' }}</div>
                 <div class="mt-0.5 table-text text-[11.5px] text-muted-foreground" :title="`${separateWelding.database || '--'}${separateWelding.username ? ` · ${separateWelding.username}` : ''}`">
                   {{ separateWelding.database || '--' }}<template v-if="separateWelding.username"> · {{ separateWelding.username }}</template>
                 </div>
-              </td>
-              <td class="px-3 py-3 align-middle whitespace-nowrap">
+              </TableCell>
+              <TableCell class="px-3 py-3 align-middle whitespace-nowrap">
                 <span
                   class="inline-flex items-center gap-1.5 text-[12px]"
                   :class="reachTextClass(monitors.reachOf(monitors.matchEndpoint(separateWelding.host, separateWelding.port)))"
@@ -721,18 +708,18 @@ onMounted(async () => {
                   <span class="size-[6px] rounded-full" :class="reachDotClass(monitors.reachOf(monitors.matchEndpoint(separateWelding.host, separateWelding.port)))" aria-hidden="true" />
                   {{ MONITOR_REACH_LABELS[monitors.reachOf(monitors.matchEndpoint(separateWelding.host, separateWelding.port))] }}
                 </span>
-              </td>
-              <td class="px-3 py-3 align-middle whitespace-nowrap">
+              </TableCell>
+              <TableCell class="px-3 py-3 align-middle whitespace-nowrap">
                 <span class="text-[12px] text-muted-foreground">常驻</span>
-              </td>
-              <td class="px-4 py-3 text-right align-middle whitespace-nowrap">
+              </TableCell>
+              <TableCell class="px-4 py-3 text-right align-middle whitespace-nowrap">
                 <Button size="sm" variant="outline" :disabled="weldingSaving" @click="openSeparateWeldingEditor">编辑</Button>
-              </td>
-            </tr>
+              </TableCell>
+            </TableRow>
 
             <!-- 扩展数据源 -->
-            <tr v-for="row in visibleExtSources" :key="`ext:${row.id}`" class="transition-colors hover:bg-foreground/[0.025]">
-              <td class="px-4 py-3 align-middle">
+            <TableRow v-for="row in visibleExtSources" :key="`ext:${row.id}`" class="transition-colors hover:bg-foreground/[0.025]">
+              <TableCell class="px-4 py-3 align-middle">
                 <div class="table-text flex items-center gap-1.5">
                   <strong class="truncate font-medium text-foreground" :title="row.name">{{ row.name }}</strong>
                   <span class="shrink-0 rounded-[4px] bg-muted px-1.5 py-[1px] text-[10px] font-medium text-muted-foreground">扩展</span>
@@ -740,13 +727,13 @@ onMounted(async () => {
                 <div class="mt-0.5 table-text text-[11.5px] text-muted-foreground" :title="`${row.id} · ${row.references.length ? row.references.join('、') : '暂未引用'}`">
                   {{ row.id }} · {{ row.references.length ? row.references.join('、') : '暂未引用' }}
                 </div>
-              </td>
-              <td class="px-3 py-3 align-middle whitespace-nowrap text-muted-foreground">{{ row.engine === 'mysql' ? 'MySQL' : 'SQL Server' }}</td>
-              <td class="px-3 py-3 align-middle">
+              </TableCell>
+              <TableCell class="px-3 py-3 align-middle whitespace-nowrap text-muted-foreground">{{ row.engine === 'mysql' ? 'MySQL' : 'SQL Server' }}</TableCell>
+              <TableCell class="px-3 py-3 align-middle">
                 <div class="table-text text-foreground/85" :title="`${row.host}:${row.port}`">{{ row.host }}:{{ row.port }}</div>
                 <div class="mt-0.5 table-text text-[11.5px] text-muted-foreground" :title="row.database">{{ row.database }}</div>
-              </td>
-              <td class="px-3 py-3 align-middle whitespace-nowrap">
+              </TableCell>
+              <TableCell class="px-3 py-3 align-middle whitespace-nowrap">
                 <span
                   class="inline-flex items-center gap-1.5 text-[12px]"
                   :class="reachTextClass(monitors.reachOf(monitors.matchEndpoint(row.host, row.port)))"
@@ -754,8 +741,8 @@ onMounted(async () => {
                   <span class="size-[6px] rounded-full" :class="reachDotClass(monitors.reachOf(monitors.matchEndpoint(row.host, row.port)))" aria-hidden="true" />
                   {{ MONITOR_REACH_LABELS[monitors.reachOf(monitors.matchEndpoint(row.host, row.port))] }}
                 </span>
-              </td>
-              <td class="px-3 py-3 align-middle whitespace-nowrap">
+              </TableCell>
+              <TableCell class="px-3 py-3 align-middle whitespace-nowrap">
                 <Switch
                   v-if="!deviceSourceIds.has(row.id)"
                   :model-value="row.enabled"
@@ -765,8 +752,8 @@ onMounted(async () => {
                   @update:model-value="val => toggleExtSource(row, val)"
                 />
                 <span v-else class="text-[12px] text-muted-foreground">常驻</span>
-              </td>
-              <td class="px-4 py-3 text-right align-middle whitespace-nowrap">
+              </TableCell>
+              <TableCell class="px-4 py-3 text-right align-middle whitespace-nowrap">
                 <div class="inline-flex items-center gap-1">
                   <Button size="sm" variant="outline" :disabled="sourceBusy" @click="openSourceSheet(row)">编辑</Button>
                   <DropdownMenu>
@@ -787,29 +774,29 @@ onMounted(async () => {
                     </DropdownMenuContent>
                   </DropdownMenu>
                 </div>
-              </td>
-            </tr>
+              </TableCell>
+            </TableRow>
 
             <!-- 未匹配上任何数据源的独立 TCP 监控目标 -->
-            <tr v-for="row in standaloneMonitors" :key="`mon:${row.monitor_id}`" class="transition-colors hover:bg-foreground/[0.025]">
-              <td class="px-4 py-3 align-middle">
+            <TableRow v-for="row in standaloneMonitors" :key="`mon:${row.monitor_id}`" class="transition-colors hover:bg-foreground/[0.025]">
+              <TableCell class="px-4 py-3 align-middle">
                 <div class="table-text flex items-center gap-1.5">
                   <strong class="truncate font-medium text-foreground" :title="row.name">{{ row.name }}</strong>
                   <span class="shrink-0 rounded-[4px] bg-(--home-weld-soft) px-1.5 py-[1px] text-[10px] font-medium text-(--home-weld-text)">仅监控</span>
                 </div>
                 <div class="mt-0.5 table-text text-[11.5px] text-muted-foreground">独立端口探针（未接入业务）</div>
-              </td>
-              <td class="px-3 py-3 align-middle whitespace-nowrap text-muted-foreground">TCP</td>
-              <td class="px-3 py-3 align-middle">
+              </TableCell>
+              <TableCell class="px-3 py-3 align-middle whitespace-nowrap text-muted-foreground">TCP</TableCell>
+              <TableCell class="px-3 py-3 align-middle">
                 <div class="table-text text-foreground/85" :title="`${row.ip}:${row.port}`">{{ row.ip }}:{{ row.port }}</div>
-              </td>
-              <td class="px-3 py-3 align-middle whitespace-nowrap">
+              </TableCell>
+              <TableCell class="px-3 py-3 align-middle whitespace-nowrap">
                 <span class="inline-flex items-center gap-1.5 text-[12px]" :class="reachTextClass(monitors.reachOf(row))">
                   <span class="size-[6px] rounded-full" :class="reachDotClass(monitors.reachOf(row))" aria-hidden="true" />
                   {{ MONITOR_REACH_LABELS[monitors.reachOf(row)] }}
                 </span>
-              </td>
-              <td class="px-3 py-3 align-middle whitespace-nowrap">
+              </TableCell>
+              <TableCell class="px-3 py-3 align-middle whitespace-nowrap">
                 <Switch
                   :model-value="row.enabled"
                   :disabled="monitors.busy.value"
@@ -817,8 +804,8 @@ onMounted(async () => {
                   class="db-switch"
                   @update:model-value="val => toggleMonitor(row, val)"
                 />
-              </td>
-              <td class="px-4 py-3 text-right align-middle whitespace-nowrap">
+              </TableCell>
+              <TableCell class="px-4 py-3 text-right align-middle whitespace-nowrap">
                 <div class="inline-flex items-center gap-1">
                   <Button size="sm" variant="outline" :disabled="monitors.busy.value" @click="openMonitorDialog(row)">编辑</Button>
                   <DropdownMenu>
@@ -838,10 +825,10 @@ onMounted(async () => {
                     </DropdownMenuContent>
                   </DropdownMenu>
                 </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+              </TableCell>
+            </TableRow>
+          </TableBody>
+        </Table>
       </div>
 
       <!-- 故障记录（平时平静一行，有故障自动展开） -->
@@ -860,11 +847,9 @@ onMounted(async () => {
         v-if="hasUnsavedChanges || configurationResult || (configurationError && !editor)"
         class="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-muted/35 px-5 py-3"
       >
-        <div class="text-xs">
-          <span v-if="configurationError && !editor" class="text-(--home-err-text)" role="alert">{{ configurationError }}</span>
-          <span v-else-if="configurationResult" class="text-(--home-ok-text)" role="status">{{ configurationResult.message }}</span>
-          <span v-else class="text-muted-foreground">有未保存的连接模式或启用状态更改</span>
-        </div>
+        <FeedbackAlert v-if="configurationError && !editor" severity="error" class="min-w-0 flex-1 wrap-anywhere">{{ configurationError }}</FeedbackAlert>
+        <FeedbackAlert v-else-if="configurationResult" severity="success" class="min-w-0 flex-1">{{ configurationResult.message }}</FeedbackAlert>
+        <span v-else class="text-xs text-muted-foreground">有未保存的连接模式或启用状态更改</span>
         <Button
           v-if="hasUnsavedChanges"
           size="sm"
@@ -876,13 +861,13 @@ onMounted(async () => {
           {{ configurationSaving ? '正在保存' : '保存更改' }}
         </Button>
       </footer>
-    </section>
+    </TabsContent>
 
     <!-- ② 缓存与魔盒 -->
-    <div v-show="activeSection === 'runtime'" class="flex flex-col gap-4">
+    <TabsContent as="div" value="runtime" class="flex flex-col gap-4">
       <ReportCacheSettings />
       <MagicBoxSettings />
-    </div>
+    </TabsContent>
 
     <!-- 核心连接编辑抽屉（内含就地“测试当前连接”） -->
     <AppSheet
@@ -951,8 +936,8 @@ onMounted(async () => {
             <Input :id="controlId" :disabled="configurationSaving" v-model.trim="editor.profile.timezone" name="weld_timezone" autocomplete="off" />
           </Field>
         </FieldSet>
-        <p v-if="editorTestMessage" class="m-0 rounded-lg bg-(--home-ok-soft) px-3 py-2 text-xs text-(--home-ok-text)" role="status">{{ editorTestMessage }}</p>
-        <p v-if="editorTestError || configurationError" class="m-0 rounded-lg bg-(--home-err-soft) px-3 py-2 text-xs text-(--home-err-text)" role="alert">{{ editorTestError || configurationError }}</p>
+        <FeedbackAlert v-if="editorTestMessage" severity="success" class="wrap-anywhere">{{ editorTestMessage }}</FeedbackAlert>
+        <FeedbackAlert v-if="editorTestError || configurationError" severity="error" class="wrap-anywhere">{{ editorTestError || configurationError }}</FeedbackAlert>
       </form>
       <template #footer>
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -1013,13 +998,13 @@ onMounted(async () => {
           <FieldLabel class="flex items-center gap-2"><Checkbox v-model="connection.trust_server_certificate" :disabled="testing" name="test_trust_certificate" /><span>信任服务器证书</span></FieldLabel>
         </div>
       </form>
-      <div v-if="testResult" class="mt-4 rounded-lg bg-(--home-ok-soft) px-3 py-2 text-xs text-(--home-ok-text)" role="status" aria-live="polite">
+      <FeedbackAlert v-if="testResult" severity="success" class="mt-4 wrap-anywhere" aria-live="polite">
         <strong>连接成功</strong> · {{ testResult.database }} · {{ formatCell(testResult.elapsed_ms) }} ms · 凭据未保存
-      </div>
-      <p v-if="testResult?.message" class="mt-2 text-xs text-muted-foreground">{{ testResult.message }}</p>
-      <div v-if="testError" class="mt-4 rounded-lg bg-(--home-err-soft) px-3 py-2 text-xs text-(--home-err-text)" role="alert">
+        <p v-if="testResult.message" class="mt-2 text-xs">{{ testResult.message }}</p>
+      </FeedbackAlert>
+      <FeedbackAlert v-if="testError" severity="error" class="mt-4 wrap-anywhere">
         <strong>连接失败</strong> · {{ testError }}，请核对地址、账号和网络后重试。
-      </div>
+      </FeedbackAlert>
       <template #footer>
         <div class="flex justify-end gap-2">
           <Button variant="outline" :disabled="testing" @click="testDrawerOpen = false">关闭</Button>
@@ -1081,8 +1066,8 @@ onMounted(async () => {
             <Input :id="controlId" :disabled="weldingSaving" v-model.trim="separateWeldingEditor.timezone" name="sep_weld_timezone" autocomplete="off" />
           </Field>
         </FieldSet>
-        <p v-if="separateWeldingTestMsg" class="m-0 rounded-lg bg-(--home-ok-soft) px-3 py-2 text-xs text-(--home-ok-text)" role="status">{{ separateWeldingTestMsg }}</p>
-        <p v-if="separateWeldingTestErr" class="m-0 rounded-lg bg-(--home-err-soft) px-3 py-2 text-xs text-(--home-err-text)" role="alert">{{ separateWeldingTestErr }}</p>
+        <FeedbackAlert v-if="separateWeldingTestMsg" severity="success" class="wrap-anywhere">{{ separateWeldingTestMsg }}</FeedbackAlert>
+        <FeedbackAlert v-if="separateWeldingTestErr" severity="error" class="wrap-anywhere">{{ separateWeldingTestErr }}</FeedbackAlert>
       </form>
       <template #footer>
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -1094,7 +1079,7 @@ onMounted(async () => {
         </div>
       </template>
     </AppSheet>
-  </div>
+  </Tabs>
 </template>
 
 <style scoped>

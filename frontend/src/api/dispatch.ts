@@ -49,7 +49,7 @@ export function listCuttingFiles({ projectId, catalogId = '', status = 'all', ke
   return reportCache.read(
     ['cutting', 'files', query.toString()],
     (signal) => request<CuttingFilePage>(url, { signal }),
-    { ttl: 300000, signal, force },
+    { ttl: 0, signal, force },
   )
 }
 

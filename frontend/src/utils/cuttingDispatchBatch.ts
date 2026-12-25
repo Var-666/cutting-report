@@ -1,24 +1,19 @@
 import type { parseCuttingInstructionFilename } from './cuttingInstructionName'
-import type { CuttingFile } from '../types/cutting'
+import type { CuttingDispatch, CuttingFile } from '../types/cutting'
 
-export function cuttingFileKey(file: CuttingFile) {
+export function cuttingFileKey(file: Pick<CuttingFile, 'document_id' | 'version_id' | 'normalized_path'>) {
   return JSON.stringify([file.document_id, file.version_id, file.normalized_path])
 }
 
-export function matchesDispatchParameters(current: { remote_task_id?: string | null; segment_name?: string | null; document_id?: string; version_id?: string | null; relative_path?: string; machine_ip?: string; material?: string | null; thickness?: number | string | null; quantity?: number | string } | null | undefined, item: { segmentName: string; documentId: string; versionId?: string | null; filePath?: string; material?: string; thickness?: number | string; quantity?: number | string | null } | null | undefined, machineIp: string) {
-  if (!current || !item) return false
-  const normalizePath = (value: unknown) => String(value || '').replaceAll('\\', '/')
-  return String(current.document_id) === item.documentId
-    && String(current.version_id || '') === String(item.versionId || '')
-    && normalizePath(current.relative_path) === normalizePath(item.filePath)
+export function matchesDispatchTarget(current: CuttingDispatch, item: PushBatchItem, machineIp: string) {
+  return current.document_id === item.documentId
+    && current.document_no === item.filename
+    && current.version_id === item.versionId
+    && current.relative_path === item.filePath
     && current.machine_ip === machineIp
-    && ((!current.remote_task_id && !current.segment_name) || (current.segment_name ?? '') === item.segmentName.trim())
-    && String(current.material || '').trim().toLowerCase() === String(item.material || '').trim().toLowerCase()
-    && (current.thickness == null ? item.thickness === '' : item.thickness !== '' && Number(current.thickness) === Number(item.thickness))
-    && Number(current.quantity) === Number(item.quantity ?? 1)
 }
 
-export interface PushBatchItem { referenceKey: string; documentId: string; versionId: string | null; filePath: string; filename: string; version: string; parsed: ReturnType<typeof parseCuttingInstructionFilename>; segmentName: string; material: string; thickness: number | string; quantity: number | null; invalidThickness?: boolean; invalidQuantity?: boolean; status: 'pending' | 'pushing' | 'sent' | 'duplicate' | 'failed'; error: string; dispatchId: string; retryable: boolean; statusChecked: boolean }
+export interface PushBatchItem { referenceKey: string; documentId: string; versionId: string | null; filePath: string; filename: string; version: string; parsed: ReturnType<typeof parseCuttingInstructionFilename>; segmentName: string; material: string; thickness: number | string; quantity: number | null; invalidThickness?: boolean; invalidQuantity?: boolean; status: 'pending' | 'pushing' | 'sent' | 'duplicate' | 'failed'; error: string; dispatchId: string; retryable: boolean }
 
 export function batchItemError(item: PushBatchItem) {
   const segment = String(item.segmentName || '').trim()
@@ -32,6 +27,12 @@ export function batchItemError(item: PushBatchItem) {
   return ''
 }
 
+export function countBatchStatuses(items: PushBatchItem[]) {
+  const counts = { sent: 0, duplicate: 0, failed: 0, pending: 0 }
+  for (const { status } of items) counts[status === 'pushing' ? 'pending' : status] += 1
+  return counts
+}
+
 export function batchStatusLabel(item: PushBatchItem) {
   return {
     pending: '待创建',
@@ -40,8 +41,4 @@ export function batchStatusLabel(item: PushBatchItem) {
     duplicate: '已有未完成任务',
     failed: '失败',
   }[item.status] || '待创建'
-}
-
-export function isStaleFileError(item: PushBatchItem) {
-  return /版本已变化|路径已变化|PDM中未找到|文件的来源已变化|刷新文件清单后重新选择/.test(item.error)
 }

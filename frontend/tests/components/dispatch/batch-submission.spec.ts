@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { useCuttingFileBrowser } from '@/composables/useCuttingFileBrowser'
 import { afterEach, test, vi } from 'vitest'
 import { useCuttingDispatchStatus } from '@/composables/useCuttingDispatchStatus'
 import { ref } from 'vue'
@@ -7,6 +8,7 @@ import type { DispatchBatchCreateRequest } from '@/api/generated/types.gen'
 import { useCuttingDispatchBatch } from '@/composables/useCuttingDispatchBatch'
 import { cuttingFileKey } from '@/utils/cuttingDispatchBatch'
 import { reportCache } from '@/api/reportCache'
+import { listCuttingProjects, listCuttingCatalogs, listCuttingFiles } from '@/api/dispatch'
 
 function cuttingFile(id: string, name: string): CuttingFile {
   return {
@@ -42,7 +44,7 @@ type BatchEndpoints = {
 }
 
 function batchWorkflow(api: BatchEndpoints = {}) {
-  const calls = { create: [] as DispatchBatchCreateRequest[], execute: [] as string[] }
+  const calls = { create: [] as DispatchBatchCreateRequest[], execute: [] as string[], bodies: [] as unknown[] }
   const inputs = {
     selectedFiles: ref(new Map(['one', 'two'].map(id => {
       const file = selectableFile(id)
@@ -65,6 +67,7 @@ function batchWorkflow(api: BatchEndpoints = {}) {
     const [id, action] = path.split('/')
     if (action === 'execute' && options?.method === 'POST') {
       calls.execute.push(id)
+      calls.bodies.push(options.body)
       return Response.json({ success: true, data: await api.executeCuttingDispatch?.(id) ?? {} })
     }
     if (api.getCuttingDispatch) return Response.json({ success: true, data: await api.getCuttingDispatch(id) })
@@ -77,6 +80,22 @@ function batchWorkflow(api: BatchEndpoints = {}) {
 
 const flushDispatch = () => new Promise<void>(resolve => setImmediate(resolve))
 
+test('重复浏览项目和目录时复用缓存，文件列表每次取最新版本', async () => {
+  const calls: string[] = []
+  globalThis.fetch = async input => {
+    const { pathname } = new URL(String(input), 'http://localhost')
+    calls.push(pathname)
+    const data = pathname.endsWith('/catalogs') ? { tree: [] } : { items: [] }
+    return Response.json({ success: true, data })
+  }
+  for (let i = 0; i < 2; i++) {
+    await listCuttingProjects()
+    await listCuttingCatalogs('P1')
+    await listCuttingFiles({ projectId: 'P1', catalogId: 'C1' })
+  }
+  assert.deepEqual(calls, ['projects', 'catalogs', 'files', 'files'].map(path => `/api/v1/cutting/${path}`))
+})
+
 test('tank files submit with manual parameters and keep their independent dispatch reference', async () => {
   const batch = batchWorkflow()
   batch.closePushBatch()
@@ -85,8 +104,8 @@ test('tank files submit with manual parameters and keep their independent dispat
   Object.assign(batch.pushBatch.items[0], { segmentName: '806C', material: 'A0', thickness: 8 })
   await batch.submitPushBatch()
   assert.deepEqual(batch.calls.create[0], { machine_ip: '192.0.2.10', items: [{
-    document_id: 'manual', version_id: 'v1', file_path: 'files/manual.gen',
-    material: 'A0', thickness: 8, quantity: 1,
+    document_id: 'manual', document_no: 'GTBB008X7NI901.gen', version_id: 'v1', file_path: 'files/manual.gen',
+    segment_name: '806C', material: 'A0', thickness: 8, quantity: 1,
   }] })
 })
 
@@ -144,7 +163,7 @@ test('batch results keep the actual error when status has no stored failure deta
   const batch = batchWorkflow({
     executeCuttingDispatch: async () => { throw new Error(detail) },
     getCuttingDispatch: async id => ({
-      document_id: id === 'd1' ? 'one' : 'two',
+      document_id: id === 'd1' ? 'one' : 'two', document_no: 'S806C080A001.gen',
       version_id: 'v1',
       relative_path: id === 'd1' ? 'files/one.gen' : 'files/two.gen',
       machine_ip: '192.0.2.10', material: 'A0', thickness: 8, quantity: 1, status: 'ready', can_execute: true,
@@ -177,7 +196,7 @@ test('部分失败保留未成功文件的勾选与错误原因', async () => {
   const batch = batchWorkflow({
     executeCuttingDispatch: async id => { if (id === 'd2') throw new Error('未收到结果') },
     getCuttingDispatch: async () => ({
-      document_id: 'two', version_id: 'v1', relative_path: 'files/two.gen',
+      document_id: 'two', document_no: 'S806C080A001.gen', version_id: 'v1', relative_path: 'files/two.gen',
       machine_ip: '192.0.2.10', material: 'A0', thickness: 8, quantity: 1, status: 'ready', can_execute: true,
     }),
   })
@@ -250,21 +269,27 @@ test('机床在线查询超时后解除等待并保留白名单，不能沿用�
   assert.equal(state.dispatchForm.machineIp, '')
 })
 
-test.each(['404P', ''])('继续指派已上传任务前必须核对分段，允许双方均未填写 [%s]', async segment => {
-  const batch = batchWorkflow({ getCuttingDispatch: async () => ({
-    document_id: 'one', version_id: 'v1', relative_path: 'files/one.gen', machine_ip: '192.0.2.10',
-    material: 'A0', thickness: 8, quantity: 1, segment_name: segment || null, remote_task_id: 'remote',
+test.each(['404P', ''])('重试使用原任务及原加工参数，文件或机床不符时停止 [%s]', async segment => {
+  const saved = {
+    document_id: 'one', document_no: 'S806C080A001.gen', version_id: 'v1', relative_path: 'files/one.gen', machine_ip: '192.0.2.10',
+    material: 'B', thickness: 12, quantity: 3, segment_name: segment || null, remote_task_id: 'remote',
     status: 'push_failed', stage: 'assign_failed', can_execute: true,
-  }) })
+  }
+  const batch = batchWorkflow({ getCuttingDispatch: async () => saved })
   const item = batch.pushBatch.items[0]
   Object.assign(item, { status: 'duplicate', dispatchId: 'old', segmentName: '405P' })
+  for (const key of ['machine_ip', 'document_id', 'document_no', 'version_id', 'relative_path'] as const) {
+    const original = saved[key]
+    saved[key] = 'changed'
+    await batch.retryBatchItem(item)
+    assert.deepEqual(batch.calls.execute, [])
+    saved[key] = original
+  }
   await batch.retryBatchItem(item)
-  assert.deepEqual(batch.calls.execute, [])
-  assert.equal(item.retryable, false)
-  assert.match(item.error, /分段/)
-  item.segmentName = segment
-  await batch.retryBatchItem(item)
+  assert.deepEqual(batch.calls.create, [])
   assert.deepEqual(batch.calls.execute, ['old'])
+  assert.deepEqual(batch.calls.bodies, [undefined])
+  assert.deepEqual([item.segmentName, item.material, item.thickness, item.quantity], [segment, 'B', 12, 3])
 })
 
 test('skip invalid rows without shifting file results or retrying invalid parameters', async () => {
@@ -280,4 +305,65 @@ test('skip invalid rows without shifting file results or retrying invalid parame
   await batch.retryBatchItem(bad)
   assert.equal(batch.calls.create.length, 1)
   assert.deepEqual(batch.calls.execute, ['d1'])
+})
+
+async function directory(files: CuttingFile[]) {
+  const showNotice = vi.fn()
+  globalThis.fetch = async input => {
+    const params = new URL(String(input), 'http://localhost').searchParams
+    const size = Number(params.get('page_size'))
+    const offset = (Number(params.get('page')) - 1) * size
+    return Response.json({ success: true, data: { items: files.slice(offset, offset + size), total: files.length } })
+  }
+  const browser = useCuttingFileBrowser({
+    pageActive: ref(true), systemStatus: ref(dispatchReady), isDispatching: () => false,
+    initialScope: { projectId: 'p' }, rememberScope: vi.fn(), notice: ref(''), showNotice,
+  })
+  browser.selectedProject.value = { project_id: 'p', project_name: '船体', ship_no: null }
+  await browser.selectCatalog({ catalog_id: 'd', title: '目录' })
+  assert.equal(browser.rows.value.length, 10)
+  return { ...browser, showNotice }
+}
+
+test.each([99, 100, 101])('目录共 %i 项时全选跨页，核对清单与实际提交逐项一致', async count => {
+  const files = Array.from({ length: count }, (_, i) => selectableFile(i + 1))
+  const browser = await directory(files)
+  browser.setFileSelected(browser.rows.value[0], true)
+  await browser.changePage(2)
+  await browser.toggleCatalogFiles(true)
+  await browser.changePage(Math.ceil(count / 10))
+  assert.equal(browser.rows.value.at(-1)?.document_id, String(count))
+  assert.equal(browser.allCatalogFilesSelected.value, count <= 100)
+  assert.equal(browser.someCatalogFilesSelected.value, count > 100)
+  assert.equal(browser.showNotice.mock.calls.length, count > 100 ? 1 : 0)
+  const expected = files.slice(0, 100).map(f => [f.document_id, f.version_id, f.normalized_path])
+  const batch = batchWorkflow()
+  batch.closePushBatch()
+  batch.inputs.selectedFiles.value = browser.selectedFiles.value
+  batch.openPushBatch()
+  assert.deepEqual(batch.pushBatch.items.map(i => [i.documentId, i.versionId, i.filePath]), expected)
+  await batch.submitPushBatch()
+  assert.equal(batch.calls.create.length, 1)
+  assert.deepEqual(batch.calls.create[0].items.map(i => [i.document_id, i.version_id, i.file_path]), expected)
+  assert.equal(new Set(batch.calls.execute).size, expected.length)
+  assert.equal(batch.calls.execute.length, expected.length)
+  await browser.toggleCatalogFiles(false)
+  assert.equal(browser.selectedFiles.value.size, 0)
+})
+
+test('全选不替换已选的旧版本，重新查询后排除无路径和重复版本', async () => {
+  const files = Array.from({ length: 11 }, (_, i) => selectableFile(i + 1))
+  const browser = await directory(files)
+  browser.setFileSelected(browser.rows.value[0], true)
+  files[0] = { ...files[0], version_id: 'v2', version: 'V2' }
+  await browser.toggleCatalogFiles(true)
+  assert.equal(browser.selectedFiles.value.size, 1)
+  assert.equal([...browser.selectedFiles.value.values()][0].version_id, 'v1')
+  assert.match(browser.showNotice.mock.calls[0][0], /清单已更新/)
+  files[9] = { ...files[9], path_available: false }
+  files[10] = { ...files[0], version_id: 'v3' }
+  await browser.applyFileSearch()
+  assert.equal(browser.selectedFiles.value.size, 0)
+  await browser.toggleCatalogFiles(true)
+  assert.deepEqual([...browser.selectedFiles.value.keys()], files.slice(0, 9).map(cuttingFileKey))
 })

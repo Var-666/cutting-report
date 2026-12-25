@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Field, FieldLabel } from '@/components/ui/field'
+import { Field, FieldError, FieldLabel } from '@/components/ui/field'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import NumberField from '@/components/common/NumberField.vue'
@@ -71,7 +71,7 @@ function submit() {
           <NumberField :id="controlId" v-model="port" class="system-code" :disabled="busy" :min="1" :max="65535" />
         </Field>
       </div>
-      <p v-if="localError || error" class="text-xs text-destructive" role="alert">{{ localError || error }}</p>
+      <FieldError v-if="localError || error" class="text-xs">{{ localError || error }}</FieldError>
     </form>
     <template #footer>
       <div class="flex justify-end gap-2">

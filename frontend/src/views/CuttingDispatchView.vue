@@ -1,15 +1,18 @@
 <script setup lang="ts">
+import FeedbackAlert from '@/components/common/FeedbackAlert.vue'
 import { Empty } from '@/components/ui/empty'
 import { FieldLabel } from '@/components/ui/field'
-import { Spinner } from '@/components/ui/spinner'
 import { ChevronRight, CircleAlert, Folder } from '@lucide/vue'
 import { Combobox, ComboboxAnchor, ComboboxInput, ComboboxList, ComboboxViewport, ComboboxItem, ComboboxEmpty } from '@/components/ui/combobox'
 import { Button } from '@/components/ui/button'
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
+import { useMediaQuery } from '@vueuse/core'
 import ActionInput from '@/components/common/ActionInput.vue'
 import { Checkbox } from '@/components/ui/checkbox'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 import { reportAsyncError } from '../api/browserObservations.ts'
 
+import { columnWidths } from '@/utils/resolveTableWidths'
 import AppReportTable from '@/components/common/AppReportTable.vue'
 import DispatchBatchDialog from '../components/dispatch/DispatchBatchDialog.vue'
 import DispatchHistoryTable from '../components/dispatch/DispatchHistoryTable.vue'
@@ -30,6 +33,7 @@ import { useCuttingDispatchStatus } from '../composables/useCuttingDispatchStatu
 import DispatchSourceHeader from '../components/dispatch/DispatchSourceHeader.vue'
 import { mergeOwnedQuery, queryPositiveInteger, queryText, sameRouteQuery } from '../utils/reportRouteState.ts'
 
+const stacked = useMediaQuery('(max-width: 1000px)')
 const pageActive = ref(true)
 const route = useRoute()
 const router = useRouter()
@@ -83,7 +87,7 @@ const {
 })
 const {
   bulkQuantity, pushBatch, pushBatchDirty, openPushBatch, closePushBatch, removePushBatchItem, applyBulkQuantity,
-  submitPushBatch, retryBatchItem, checkBatchItem, refreshBatchCatalog,
+  submitPushBatch, retryBatchItem, retryHistoryItem, checkBatchItem, refreshBatchCatalog,
 } = useCuttingDispatchBatch({
   selectedFiles,
   clearSelectedFiles,
@@ -196,16 +200,16 @@ onDeactivated(pausePage)
 onBeforeUnmount(pausePage)
 
 const fileTableColumns = [
-  { key: 'c0', title: '', width: 42, align: 'center', fixed: 'left' },
-  { key: 'c1', title: '文件名', minWidth: 168, align: 'left' },
-  { key: 'c9', title: '派发状态', width: 92, align: 'center' },
-  { key: 'c8', title: '操作时间', width: 162, align: 'left' },
-  { key: 'c3', className: 'code-column', title: '中间产品', width: 76, align: 'left' },
-  { key: 'c4', title: '格式', width: 58, align: 'left' },
-  { key: 'c5', className: 'code-column', title: '版本', width: 56, align: 'left' },
-  { key: 'c6', title: '操作人', width: 64, align: 'left' },
-  { key: 'c7', className: 'code-column', title: '操作人工号', width: 96, align: 'left' },
-  { key: 'c10', title: '操作', width: 108, align: 'center', fixed: 'right' },
+  { key: 'c0', title: '', ...columnWidths.selection, align: 'center', fixed: 'left' },
+  { key: 'c1', title: '文件名', ...columnWidths.file, align: 'left' },
+  { key: 'c9', title: '派发状态', ...columnWidths.status, align: 'center' },
+  { key: 'c8', title: '操作时间', ...columnWidths.timestamp, align: 'left' },
+  { key: 'c3', className: 'code-column', title: '中间产品', ...columnWidths.code, align: 'left' },
+  { key: 'c4', title: '格式', min: 64, max: 96, grow: 1, align: 'left' },
+  { key: 'c5', className: 'code-column', title: '版本', min: 72, max: 112, grow: 1, align: 'left' },
+  { key: 'c6', title: '操作人', ...columnWidths.code, align: 'left' },
+  { key: 'c7', className: 'code-column', title: '操作人工号', ...columnWidths.metric, align: 'left' },
+  { key: 'c10', title: '操作', min: 128, max: 128, grow: 0, align: 'center', fixed: 'right' },
 ] as const
 
 </script>
@@ -213,17 +217,22 @@ const fileTableColumns = [
 <template>
   <DispatchSourceHeader :status="systemStatus" :has-error="Boolean(statusError)" />
 
-  <div v-if="statusError" class="dispatch-notice error" role="alert">
-    <span>{{ statusError }}</span>
-    <Button variant="outline" type="button" :disabled="statusLoading" @click="loadRuntimeStatus()">重新检查</Button>
-  </div>
-  <div v-if="notice" class="dispatch-notice" :class="{ error: noticeType === 'error' }" :role="noticeType === 'error' ? 'alert' : 'status'">
-    <span>{{ notice }}</span>
-    <Button variant="outline" type="button" @click="notice = ''">关闭</Button>
-  </div>
+  <FeedbackAlert v-if="statusError" class="mt-3" severity="error">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <span>{{ statusError }}</span>
+      <Button variant="outline" type="button" :disabled="statusLoading" @click="loadRuntimeStatus()">重新检查</Button>
+    </div>
+  </FeedbackAlert>
+  <FeedbackAlert v-if="notice" class="mt-3" :severity="noticeType">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <span>{{ notice }}</span>
+      <Button variant="outline" type="button" @click="notice = ''">关闭</Button>
+    </div>
+  </FeedbackAlert>
 
-  <div class="dispatch-workspace download-workspace">
-    <aside class="panel directory-panel">
+  <ResizablePanelGroup direction="horizontal" :keyboard-resize-by="2" class="dispatch-workspace"
+    :style="{ height: 'auto', overflow: 'visible', display: stacked ? 'grid' : 'flex' }">
+    <ResizablePanel as="aside" class="panel directory-panel" size-unit="px" :default-size="284" :min-size="244" :max-size="560">
       <div class="panel-title">
         <div><h2>项目目录</h2></div>
         <p>{{ projectOptions.length }} 个支持项目</p>
@@ -252,9 +261,9 @@ const fileTableColumns = [
         <ul v-else-if="projects.length" class="project-tree" role="tree" aria-label="PDM项目目录">
           <li v-for="project in projects" :key="project.project_id" class="project-node" role="treeitem" :aria-expanded="selectedProject?.project_id === project.project_id && projectExpanded">
             <div class="project-node-row" :class="{ selected: selectedProject?.project_id === project.project_id && !selectedCatalog }">
-              <button class="project-toggle" type="button" :aria-label="`${selectedProject?.project_id === project.project_id && projectExpanded ? '收起' : '展开'}${project.project_name}`" @click="toggleProject(project)"><ChevronRight class="size-4 transition-transform" :class="{ 'rotate-90': selectedProject?.project_id === project.project_id && projectExpanded }" /></button>
+              <Button variant="ghost" size="icon-xs" class="project-toggle" type="button" :aria-label="`${selectedProject?.project_id === project.project_id && projectExpanded ? '收起' : '展开'}${project.project_name}`" @click="toggleProject(project)"><ChevronRight class="size-4 transition-transform" :class="{ 'rotate-90': selectedProject?.project_id === project.project_id && projectExpanded }" /></Button>
               <Folder class="mr-2 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-              <button class="project-label" type="button" :title="project.project_name" @click="selectProject(project)"><strong>{{ project.project_name }}</strong><small class="system-code">{{ project.ship_no || '未标注船号' }}</small></button>
+              <Button variant="ghost" size="sm" class="project-label h-auto shrink gap-0" type="button" :title="project.project_name" @click="selectProject(project)"><strong>{{ project.project_name }}</strong><small class="system-code">{{ project.ship_no || '未标注船号' }}</small></Button>
             </div>
             <ul v-if="selectedProject?.project_id === project.project_id && projectExpanded" class="project-catalogs" role="group">
               <li v-if="catalogLoading" class="directory-message">正在读取目录…</li>
@@ -265,9 +274,12 @@ const fileTableColumns = [
         </ul>
         <div v-else class="directory-message">没有找到匹配的项目</div>
       </div>
-    </aside>
+    </ResizablePanel>
 
-    <section class="panel dispatch-files-panel">
+    <ResizableHandle with-handle :disabled="stacked" :hit-area-margins="{ fine: 0, coarse: 0 }"
+      class="directory-divider" aria-label="调整项目目录宽度" title="拖动或用左右方向键调整项目目录宽度" />
+
+    <ResizablePanel as="section" class="panel dispatch-files-panel" :min-size="stacked ? 0 : 58">
       <header class="selected-directory">
         <h2 class="shrink-0 font-semibold">目录文件</h2>
         <strong :title="selectedPath">{{ selectedPath }}</strong>
@@ -294,9 +306,14 @@ const fileTableColumns = [
             <Button :variant="fileSearchDirty ? 'default' : 'outline'" type="submit" :disabled="!selectedCatalog || loading">{{ loading ? '查询中…' : '查询' }}</Button>
           </div>
         </form>
-        <div v-if="fileError" class="dispatch-notice error" role="alert"><span>文件读取失败：{{ fileError }}{{ rows.length ? '；当前仍显示上次查询结果。' : '' }}</span><Button variant="outline" :disabled="loading" @click="retryFileLoad">重试</Button></div>
+        <FeedbackAlert v-if="fileError" class="mt-3" severity="error">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span>文件读取失败：{{ fileError }}{{ rows.length ? '；当前仍显示上次查询结果。' : '' }}</span>
+            <Button variant="outline" :disabled="loading" @click="retryFileLoad">重试</Button>
+          </div>
+        </FeedbackAlert>
         <div class="download-batch-toolbar" aria-live="polite">
-          <span>已选择 <strong>{{ selectedFileCount }}</strong> / 100 项
+          <span>全选当前目录所有分页的可派发文件 · 已选择 <strong>{{ selectedFileCount }}</strong> / 100 项
             <small v-if="selectedCatalog">{{ appliedFileScope }}</small>
             <small v-if="fileSearchDirty" class="pending-search">关键词尚未应用，请先查询再选择文件</small>
           </span>
@@ -304,7 +321,7 @@ const fileTableColumns = [
         </div>
         <div class="dispatch-table-wrap" :aria-busy="loading">
           <div v-if="loading" class="dispatch-loading" role="status">{{ selectingAll ? '正在选择所有分页的文件…' : `正在加载第 ${requestedPage} 页…` }}</div>
-          <AppReportTable :flex-height="rows.length === 0" :max-height="null" :columns="fileTableColumns" :items="rows" :total="total" :page="page" :page-size="pageSize" @page="changePage" :row-key="row => fileKey(row)" aria-label="文件查询结果" :row-class-name="row => (selectedFiles.has(fileKey(row))) ? 'selected' : ''" :loading="loading">
+          <AppReportTable table-id="dispatch-files" :flex-height="rows.length === 0" :max-height="null" :columns="fileTableColumns" :items="rows" :total="total" :page="page" :page-size="pageSize" @page="changePage" :row-key="row => fileKey(row)" aria-label="文件查询结果" :row-class-name="row => (selectedFiles.has(fileKey(row))) ? 'selected' : ''" :loading="loading">
             <template #header-c0><div class="download-check-cell"><Checkbox :model-value="someCatalogFilesSelected ? 'indeterminate' : allCatalogFilesSelected" :disabled="selectAllBlocked" :aria-disabled="selectAllBlocked || undefined" aria-label="全选当前目录所有分页的可派发文件" @update:model-value="toggleCatalogFiles($event === true)" /></div></template>
             <template #c0="{ row }"><div class="download-check-cell"><Checkbox :model-value="selectedFiles.has(fileKey(row))" :disabled="fileSelectionBlocked || !row.path_available" :aria-disabled="fileSelectionBlocked || !row.path_available || undefined" :aria-label="`选择文件 ${row.document_no}`" @update:model-value="setFileSelected(row, $event === true)" /></div></template>
             <template #c1="{ row }"><span class="file-name-cell">{{ row.document_no }}</span></template>
@@ -320,9 +337,8 @@ const fileTableColumns = [
           </AppReportTable>
         </div>
       </template>
-    </section>
-
-  </div>
+    </ResizablePanel>
+  </ResizablePanelGroup>
 
   <section class="panel dispatch-history-panel" :aria-busy="historyLoading">
     <DispatchHistoryTrend
@@ -341,10 +357,11 @@ const fileTableColumns = [
       @clear="clearHistoryFilters"
       @retry="loadTrend()"
     />
-    <div v-if="historyError" class="global-error" role="alert"><span>派发记录读取失败：{{ historyError }}</span><Button variant="outline" type="button" :disabled="historyLoading" @click="loadHistory()">重试</Button></div>
-    <div v-if="historyLoading && !histories.length" class="dispatch-empty-history" role="status"><Spinner aria-hidden="true" /><strong>正在读取派发记录</strong></div>
-    <div v-else-if="histories.length" class="dispatch-history-table-flush">
+    <div class="dispatch-history-table-flush">
       <DispatchHistoryTable
+        :error="historyError"
+        @retry="loadHistory()"
+        @retry-task="retryHistoryItem"
         :histories="histories"
         :history-total="historyTotal"
         :history-page="historyPage"
@@ -356,7 +373,6 @@ const fileTableColumns = [
         @page="changeHistoryPage"
       />
     </div>
-    <Empty v-else-if="!historyError" class="gap-0 p-0 md:p-0 dispatch-empty-history"><i><AppIcon name="file-output" size="20" /></i><strong>暂无派发记录</strong></Empty>
   </section>
 
   <div v-if="selectedFileCount && !pushBatch.visible" class="mobile-selection-bar-spacer" aria-hidden="true"></div>
@@ -378,16 +394,17 @@ const fileTableColumns = [
 
 <style scoped>
 .dispatch-project-name { color:var(--muted-foreground); font-size:var(--font-auxiliary); white-space:nowrap; }
-.dispatch-notice { display:flex; align-items:center; gap:var(--space-3); margin-bottom:var(--panel-stack-gap); padding:var(--space-1) 0; color:var(--text-color-1); font-size:var(--font-auxiliary); margin:var(--gap-content) 0 0; }
-.dispatch-notice.error { color:rgb(var(--error-color)); }
-.dispatch-notice button { min-height:var(--control-height-xs); margin-left:auto; padding:0 var(--space-2); }
-.dispatch-workspace { display:grid; grid-template-columns:minmax(0,1.8fr) minmax(300px,.72fr); gap:var(--space-6); align-items:start; margin:var(--space-6) 0 0; }
-.dispatch-files-panel { min-width:0; }
-.download-workspace .dispatch-files-panel { display:flex; min-height:600px; flex-direction:column; }
-.download-workspace .dispatch-table-wrap { display:flex; flex:1 1 auto; min-height:260px; }
+.dispatch-workspace { margin-top:var(--space-3); align-items:stretch; }
+.dispatch-workspace > .panel { min-width:0; margin-bottom:0; }
+.directory-divider { width:16px; flex:none; background:transparent; border-radius:var(--radius-md); }
+.directory-divider::after { width:1px; background:var(--border); }
+.directory-divider :deep(> div) { height:36px; background:var(--card); color:var(--muted-foreground); border-radius:var(--radius-md); }
+.directory-divider:is(:focus-visible,[data-state="hover"],[data-state="drag"])::after { background:var(--primary); }
+.directory-divider:is(:focus-visible,[data-state="hover"],[data-state="drag"]) :deep(> div) { color:var(--primary); border-color:currentColor; }
+.dispatch-files-panel { display:flex; min-height:600px; flex-direction:column; }
+.dispatch-files-panel .dispatch-table-wrap { display:flex; flex:1 1 auto; min-height:260px; }
 .dispatch-files-panel :deep(.app-report-table) { width:100%; --table-cell-padding:var(--space-2); }
 .dispatch-files-panel :deep([data-slot="table-container"]) { border:0; border-radius:0; }
-.directory-panel { min-width:0; }
 .project-search label,.file-name-search label { display:block; margin-bottom:var(--form-label-gap); color:var(--muted-foreground); font-size:var(--font-auxiliary); font-weight:500; }
 .file-name-search > div { display:flex; gap:var(--gap-action); }
 .file-name-search button { min-width:58px; padding:0 11px; }
@@ -427,13 +444,6 @@ const fileTableColumns = [
 .file-name-cell { color:var(--text-color-1); }
 .file-extension { color:var(--text-color-2); }
 :deep(.dispatch-status) { display:inline-flex; padding:var(--space-1) var(--space-2); white-space:nowrap; }
-.dispatch-empty-history { min-height:160px; display:flex; align-items:center; justify-content:center; flex-direction:column; padding:30px; color:var(--muted-foreground); text-align:center; }
-.dispatch-empty-history i { width:var(--empty-icon-size); height:var(--empty-icon-size); display:grid; place-items:center; margin-bottom:var(--gap-content); border-radius:50%; font-style:normal; font-size:18px; }
-.dispatch-empty-history strong { color:var(--text-color-2); font-size:var(--font-body); }
-.dispatch-empty-history span { margin-top:5px; font-size:var(--font-auxiliary); }
-@media (max-width:1000px) {
-  .dispatch-workspace { grid-template-columns:1fr; }
-}
 @media (max-width:560px) {
   .file-name-search { align-items:stretch; flex-direction:column; }
   .file-name-search > div { width:100%; }
@@ -442,8 +452,6 @@ const fileTableColumns = [
 }
 
 /* 与生产指挥中心统一的文件派发视觉层 */
-.dispatch-workspace.download-workspace { grid-template-columns:clamp(280px, 20cqi, 380px) minmax(0,1fr); gap:clamp(12px, 1.1cqi, 20px); margin-top:var(--space-3); align-items:stretch; }
-.dispatch-workspace>.panel { margin-bottom:0; }
 .panel-title { min-height:var(--panel-heading-height); padding:0 var(--space-4); border-bottom:var(--panel-border); background:rgb(var(--container-bg-color)); }
 .panel-title>div { gap:var(--gap-action); }
 .panel-title h2 { color:var(--text-color-1); }
@@ -469,10 +477,10 @@ const fileTableColumns = [
 .file-download-cell button { min-height:29px; padding:var(--space-1) var(--space-2); }
 .dispatch-history-panel { margin-top:var(--space-6); overflow:hidden; border-radius:14px; }
 .dispatch-history-table-flush { min-width:0; }
-.dispatch-empty-history i { color:rgb(var(--info-color)); border:0; background:rgb(var(--info-color) / .1); }
 @media (max-width:1000px) {
-  .dispatch-workspace.download-workspace { grid-template-columns:1fr; }
-  .download-workspace .dispatch-files-panel { min-height:0; }
+  .dispatch-workspace { grid-template-columns:minmax(0,1fr); gap:var(--space-3); }
+  .directory-divider { display:none; }
+  .dispatch-files-panel { min-height:0; }
   .directory-panel { display:flex; flex-direction:column; }
   .directory-scroll { position:static; min-height:220px; max-height:410px; flex:0 1 auto; }
 }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Button } from '@/components/ui/button'
 import { ChevronRight, Folder } from '@lucide/vue'
 import type { PropType } from 'vue'
 import type { CuttingCatalog } from '@/types/cutting'
@@ -18,12 +19,12 @@ const hasChildren = () => Boolean(props.node.children?.length)
 <template>
   <li class="catalog-node" role="treeitem" :aria-expanded="hasChildren() ? expandedIds.has(String(node.catalog_id)) : undefined">
     <div class="catalog-node-row" :class="{ selected: String(node.catalog_id) === selectedId }">
-      <button v-if="hasChildren()" class="catalog-toggle" type="button" :aria-label="`${expandedIds.has(String(node.catalog_id)) ? '收起' : '展开'}${node.title}`" @click="emit('toggle', node)">
+      <Button variant="ghost" size="icon-xs" v-if="hasChildren()" class="catalog-toggle" type="button" :aria-label="`${expandedIds.has(String(node.catalog_id)) ? '收起' : '展开'}${node.title}`" @click="emit('toggle', node)">
         <ChevronRight class="size-4 transition-transform" :class="{ 'rotate-90': expandedIds.has(String(node.catalog_id)) }" />
-      </button>
+      </Button>
       <span v-else class="catalog-toggle-spacer" aria-hidden="true"></span>
       <Folder class="mr-2 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-      <button class="catalog-label" type="button" :title="node.title" @click="emit('select', node)">{{ node.title }}</button>
+      <Button variant="ghost" size="sm" class="catalog-label block shrink" type="button" :title="node.title" @click="emit('select', node)">{{ node.title }}</Button>
     </div>
     <ul v-if="hasChildren() && expandedIds.has(String(node.catalog_id))" class="catalog-children" role="group">
       <CatalogTreeNode
