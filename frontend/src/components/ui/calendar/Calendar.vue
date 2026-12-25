@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils"
 import { CalendarRoot, useDateFormatter, useForwardPropsEmits, useLocale } from "reka-ui"
 import { createYear, createYearRange, toDate } from "reka-ui/date"
 import { computed, toRaw, toRef, watch } from "vue"
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { CalendarCell, CalendarCellTrigger, CalendarGrid, CalendarGridBody, CalendarGridHead, CalendarGridRow, CalendarHeadCell, CalendarHeader, CalendarHeading, CalendarNextButton, CalendarPrevButton } from "."
 
 const props = withDefaults(defineProps<CalendarRootProps & { class?: HTMLAttributes["class"], layout?: LayoutTypes, yearRange?: DateValue[] }>(), {
@@ -41,54 +41,38 @@ const yearRange = computed(() => {
 const [DefineMonthTemplate, ReuseMonthTemplate] = createReusableTemplate<{ date: DateValue }>()
 const [DefineYearTemplate, ReuseYearTemplate] = createReusableTemplate<{ date: DateValue }>()
 
+const triggerClass = "gap-1 border-transparent px-2.5 font-medium tabular-nums shadow-none hover:bg-muted data-[state=open]:bg-primary/10 data-[state=open]:text-primary focus-visible:ring-2"
+const menuClass = "min-w-28 rounded-lg shadow-lg [&_[data-reka-select-viewport]]:max-h-42"
+const itemClass = "cursor-pointer rounded-md tabular-nums motion-safe:transition-colors motion-safe:duration-100 data-[state=checked]:bg-primary/10 data-[state=checked]:font-medium data-[state=checked]:text-primary"
+
 const forwarded = useForwardPropsEmits(delegatedProps, emits)
 </script>
 
 <template>
   <DefineMonthTemplate v-slot="{ date }">
-    <div class="**:data-[slot=native-select-icon]:right-1">
-      <div class="relative">
-        <div class="absolute inset-0 flex h-full items-center text-sm pl-2 pointer-events-none">
-          {{ formatter.custom(toDate(date), { month: 'short', calendar: date.calendar.identifier }) }}
-        </div>
-        <NativeSelect
-          class="text-xs h-8 pr-6 pl-2 text-transparent relative"
-          :model-value="date.month"
-          @change="(e: Event) => {
-            placeholder = placeholder.set({
-              month: Number((e.target as HTMLSelectElement).value),
-            })
-          }"
-        >
-          <NativeSelectOption v-for="(month) in createYear({ dateObj: date })" :key="month.toString()" :value="month.month" :selected="date.month === month.month">
-            {{ formatter.custom(toDate(month), { month: 'short', calendar: month.calendar.identifier }) }}
-          </NativeSelectOption>
-        </NativeSelect>
-      </div>
-    </div>
+    <Select :model-value="date.month" @update:model-value="value => placeholder = placeholder.set({ month: Number(value) })">
+      <SelectTrigger aria-label="月份" size="sm" :class="cn(triggerClass, 'w-20')">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent scroll-on-click :class="menuClass" align="center">
+        <SelectItem v-for="month in createYear({ dateObj: date })" :key="month.toString()" :value="month.month" :class="itemClass">
+          {{ formatter.custom(toDate(month), { month: 'short', calendar: month.calendar.identifier }) }}
+        </SelectItem>
+      </SelectContent>
+    </Select>
   </DefineMonthTemplate>
 
   <DefineYearTemplate v-slot="{ date }">
-    <div class="**:data-[slot=native-select-icon]:right-1">
-      <div class="relative">
-        <div class="absolute inset-0 flex h-full items-center text-sm pl-2 pointer-events-none">
-          {{ formatter.custom(toDate(date), { year: 'numeric', calendar: date.calendar.identifier }) }}
-        </div>
-        <NativeSelect
-          class="text-xs h-8 pr-6 pl-2 text-transparent relative"
-          :model-value="date.year"
-          @change="(e: Event) => {
-            placeholder = placeholder.set({
-              year: Number((e.target as HTMLSelectElement).value),
-            })
-          }"
-        >
-          <NativeSelectOption v-for="(year) in yearRange" :key="year.toString()" :value="year.year" :selected="date.year === year.year">
-            {{ formatter.custom(toDate(year), { year: 'numeric', calendar: year.calendar.identifier }) }}
-          </NativeSelectOption>
-        </NativeSelect>
-      </div>
-    </div>
+    <Select :model-value="date.year" @update:model-value="value => placeholder = placeholder.set({ year: Number(value) })">
+      <SelectTrigger aria-label="年份" size="sm" :class="cn(triggerClass, 'w-24')">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent scroll-on-click :class="menuClass" align="center">
+        <SelectItem v-for="year in yearRange" :key="year.toString()" :value="year.year" :class="itemClass">
+          {{ formatter.custom(toDate(year), { year: 'numeric', calendar: year.calendar.identifier }) }}
+        </SelectItem>
+      </SelectContent>
+    </Select>
   </DefineYearTemplate>
 
   <CalendarRoot
@@ -101,9 +85,9 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
     <CalendarHeader class="pt-0">
       <slot name="calendar-heading" :date="date" :month="ReuseMonthTemplate" :year="ReuseYearTemplate">
         <template v-if="layout === 'month-and-year'">
-          <div class="flex items-center justify-center gap-1">
-            <ReuseMonthTemplate :date="date" />
+          <div class="flex items-center justify-center gap-2">
             <ReuseYearTemplate :date="date" />
+            <ReuseMonthTemplate :date="date" />
           </div>
         </template>
         <template v-else-if="layout === 'month-only'">
@@ -123,20 +107,20 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
         </template>
       </slot>
 
-      <nav class="pointer-events-none flex items-center gap-1 absolute top-0 inset-x-0 justify-between">
-        <CalendarPrevButton>
+      <nav class="pointer-events-none flex items-center gap-1 absolute inset-0 justify-between">
+        <CalendarPrevButton aria-label="上个月">
           <slot name="calendar-prev-icon" />
         </CalendarPrevButton>
-        <CalendarNextButton>
+        <CalendarNextButton aria-label="下个月">
           <slot name="calendar-next-icon" />
         </CalendarNextButton>
       </nav>
     </CalendarHeader>
 
-    <div class="flex flex-col gap-y-4 mt-4 sm:flex-row sm:gap-x-4 sm:gap-y-0">
+    <div class="flex flex-col gap-y-4 mt-3 sm:flex-row sm:gap-x-4 sm:gap-y-0">
       <CalendarGrid v-for="month in grid" :key="month.value.toString()">
         <CalendarGridHead>
-          <CalendarGridRow>
+          <CalendarGridRow class="gap-1 border-b pb-2">
             <CalendarHeadCell
               v-for="day in weekDays" :key="day"
             >
@@ -145,7 +129,7 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
           </CalendarGridRow>
         </CalendarGridHead>
         <CalendarGridBody>
-          <CalendarGridRow v-for="(weekDates, index) in month.rows" :key="`weekDate-${index}`" class="mt-2 w-full">
+          <CalendarGridRow v-for="(weekDates, index) in month.rows" :key="`weekDate-${index}`" class="mt-1 w-full gap-1">
             <CalendarCell
               v-for="weekDate in weekDates"
               :key="weekDate.toString()"
