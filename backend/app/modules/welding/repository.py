@@ -4,10 +4,13 @@ from __future__ import annotations
 import json
 import re
 from datetime import date
-from typing import Any
+from typing import Any, Literal
 
 from app.modules.welding.models import WeldingQuery
 from app.database.mysql import MySqlClient, MySqlSession
+
+JobBreakdown = Literal['speeds', 'jobs', 'workpieces']
+TimeBounds = tuple[str, str]
 
 TABLES = ('weld_info_table', 'weld_part_info_table', 'welding_seam_info_table')
 
@@ -25,8 +28,8 @@ def valid_time(column: str) -> str:
     pattern = r'^[1-9][0-9]{3}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01]) ([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$'
     shape = f"(CHAR_LENGTH({column}) = 19 AND {column} REGEXP '{pattern}')"
     # Only a validated year/month reaches DATE conversion, including on strict MySQL servers.
-    month = f"CASE WHEN {shape} THEN CONCAT(LEFT({column}, 7), '-01') ELSE '2000-01-01' END"
-    return f"({shape} AND CAST(SUBSTRING({column}, 9, 2) AS UNSIGNED) <= DAY(LAST_DAY({month})))"
+    month = f"CONCAT(LEFT({column}, 7), '-01')"
+    return f"(CASE WHEN {shape} THEN CAST(SUBSTRING({column}, 9, 2) AS UNSIGNED) <= DAY(LAST_DAY({month})) ELSE 0 END)"
 
 
 JOB_FIELDS = 'id, serial_number, device_no, robot_no, riser_no, welding_seam_no, weld_task_serial_number, weld_type, weld_speed, weld_lenght, wrap_angle_lenght, used_time, start_time, end_time, state, update_date'
@@ -55,10 +58,11 @@ def project_owners(device_nos: tuple[int, ...]) -> str:
 
 
 def job_conditions(query: WeldingQuery, alias: str = 'j', device_nos: tuple[int, ...] = (), *,
-                   bounds: tuple[str, str] | None = None, workpiece_serials: tuple[str, ...] = ()) -> tuple[str, tuple]:
-    start, end = bounds or query.bounds
-    clauses = [f'{alias}.end_time >= %s', f'{alias}.end_time < %s']
-    values: list[Any] = [start, end]
+                   windows: tuple[TimeBounds, ...] = (), workpiece_serials: tuple[str, ...] = ()) -> tuple[str, tuple]:
+    windows = windows or (query.bounds,)
+    condition = f'({alias}.end_time >= %s AND {alias}.end_time < %s)'
+    clauses = ['(' + ' OR '.join(condition for _ in windows) + ')']
+    values: list[Any] = [value for span in windows for value in span]
     if device_nos:
         clauses.append(f"{alias}.device_no IN ({','.join('%s' for _ in device_nos)})")
         values.extend(device_nos)
@@ -92,36 +96,42 @@ def job_conditions(query: WeldingQuery, alias: str = 'j', device_nos: tuple[int,
 
 def job_source(query: WeldingQuery, device_nos: tuple[int, ...] = (), *,
                bounds: tuple[str, str] | None = None) -> tuple[str, tuple]:
-    sql, values = job_rows(query, device_nos=device_nos, bounds=bounds)
+    sql, values = job_rows(query, device_nos=device_nos, windows=(bounds,) if bounds else ())
     return f'({sql}) j', values
 
 
 def job_rows(query: WeldingQuery, alias: str = 'j', device_nos: tuple[int, ...] = (), *,
-             bounds: tuple[str, str] | None = None, workpiece_serials: tuple[str, ...] = ()) -> tuple[str, tuple]:
+             windows: tuple[TimeBounds, ...] = (), workpiece_serials: tuple[str, ...] = (),
+             group_stations: bool = False, details: bool = False) -> tuple[str, tuple]:
     scope = query.model_copy(update={'device_no': None, 'robot_no': None})
-    where, values = job_conditions(scope, alias, device_nos, bounds=bounds, workpiece_serials=workpiece_serials)
+    where, values = job_conditions(scope, alias, device_nos, windows=windows, workpiece_serials=workpiece_serials)
     station_filters = [(key, value) for key, value in (('device_no', query.device_no), ('robot_no', query.robot_no)) if value is not None]
     match = ' AND '.join(f'{key} = %s' for key, _ in station_filters)
     match_field = f', MAX(CASE WHEN {match} THEN 1 ELSE 0 END) OVER task_window AS matches_station' if match else ''
-    match_clause = 'WHERE matches_station = 1' if match else ''
     identity = f'{JOB_IDENTITY}, CASE WHEN valid_end_time AND valid_serial_number THEN NULL ELSE id END'
-    single_device = ('(COUNT(device_no) OVER task_window = 0 OR (COUNT(device_no) OVER task_window = COUNT(*) OVER task_window'
-                     ' AND MIN(device_no) OVER task_window = MAX(device_no) OVER task_window))')
-    single_robot = 'COUNT(robot_no) OVER task_window = COUNT(*) OVER task_window AND MIN(robot_no) OVER task_window = MAX(robot_no) OVER task_window'
-    # Match exact report values before pagination or aggregation, regardless of source station.
-    # The outer limit keeps a shared task CTE from merging into each consumer.
-    return f'''SELECT * FROM (
-        SELECT source_rows.*, MIN(id) OVER task_window AS task_id,
-            CASE WHEN {single_device} THEN device_no END AS group_device_no,
-            CASE WHEN {single_device} AND {single_robot} THEN robot_no END AS group_robot_no
-            {match_field}
+    # Only equipment statistics need to resolve a single station for a shared job.
+    # Monthly, project and detail reads still match any participating device/robot.
+    station_fields = ''
+    if group_stations:
+        single_device = ('(COUNT(device_no) OVER task_window = 0 OR (COUNT(device_no) OVER task_window = COUNT(*) OVER task_window'
+                         ' AND MIN(device_no) OVER task_window = MAX(device_no) OVER task_window))')
+        single_robot = 'COUNT(robot_no) OVER task_window = COUNT(*) OVER task_window AND MIN(robot_no) OVER task_window = MAX(robot_no) OVER task_window'
+        station_fields = f""", CASE WHEN {single_device} THEN device_no END AS group_device_no,
+            CASE WHEN {single_device} AND {single_robot} THEN robot_no END AS group_robot_no"""
+    fields = JOB_FIELDS if details else f'id, device_no, robot_no, weld_speed, {JOB_IDENTITY}'
+    # A window already materializes the shared task CTE. Only station filters need
+    # a second layer, since they apply to the participants after deduplication.
+    sql = f'''SELECT source_rows.*, MIN(id) OVER task_window AS task_id{station_fields}{match_field}
         FROM (
-            SELECT {JOB_FIELDS}, {valid_time(f"{alias}.end_time")} AS valid_end_time,
+            SELECT {fields}, {valid_time(f"{alias}.end_time")} AS valid_end_time,
                 {valid_serial(f"{alias}.serial_number")} AS valid_serial_number
             FROM weld_info_table {alias} WHERE {where} LIMIT 18446744073709551615
         ) source_rows
-        WINDOW task_window AS (PARTITION BY {identity})
-    ) tasks {match_clause} LIMIT 18446744073709551615''', (*[value for _, value in station_filters], *values)
+        WINDOW task_window AS (PARTITION BY {identity})'''
+    if not match:
+        return sql, values
+    return f'SELECT * FROM ({sql}) tasks WHERE matches_station = 1 LIMIT 18446744073709551615', (
+        *(value for _, value in station_filters), *values)
 
 
 def job_aggregates(alias: str = 'j') -> dict[str, str]:
@@ -164,6 +174,20 @@ class WeldingRepository:
                 bounds: tuple[str, str] | None = None) -> dict:
         source, values = job_source(query, self.device_nos, bounds=bounds)
         return session.fetch(f'SELECT {job_aggregate()} FROM {source}', values, limit=1)[0]
+
+    def window_totals(self, session: MySqlSession, query: WeldingQuery,
+                      windows: tuple[TimeBounds, ...]) -> dict[TimeBounds, dict]:
+        # End time is part of the deduplication key, so overlapping windows may
+        # share one task set without losing distinct workpiece counts per window.
+        source, values = job_rows(query, device_nos=self.device_nos, windows=windows)
+        expressions = job_aggregates()
+        metrics = ', '.join(f'{expressions[key]} AS {key}' for key in MONTHLY_JOB_METRICS)
+        branches = ' UNION ALL '.join(
+            f"""SELECT {index} AS span_id, {metrics} FROM scoped_jobs j
+                WHERE j.end_time >= %s AND j.end_time < %s""" for index in range(len(windows)))
+        times = tuple(value for span in windows for value in span)
+        rows = session.fetch(f'WITH scoped_jobs AS ({source}) {branches}', (*values, *times), limit=len(windows))
+        return {windows[row.pop('span_id')]: row for row in rows}
 
     def crosses_window_end(self, session: MySqlSession, end: str) -> bool:
         scope = device_scope('device_no', self.device_nos)
@@ -210,22 +234,22 @@ class WeldingRepository:
             GROUP BY device_no''', (*values, *cutoff_params), limit=len(cutoffs) + 1)
         return {row['device_no']: row for row in rows}
 
-    def monthly(self, session: MySqlSession, query: WeldingQuery) -> list[dict]:
-        source, values = job_source(query, self.device_nos)
+    @staticmethod
+    def _monthly_sql(source: str) -> str:
         expressions = job_aggregates()
         metrics = ', '.join(f'{expressions[key]} AS {key}' for key in MONTHLY_JOB_METRICS)
-        # A 366-day interval spans at most 13 calendar months.
-        return session.fetch(f'''SELECT LEFT(j.end_time, 7) AS production_month, {metrics}
-            FROM {source} WHERE j.valid_end_time GROUP BY production_month''', values, limit=13)
+        return f"""SELECT LEFT(j.end_time, 7) AS production_month, {metrics}
+            FROM {source} WHERE j.valid_end_time GROUP BY production_month"""
 
-    def _project_totals_query(self, query: WeldingQuery, *, daily: bool) -> tuple[str, tuple]:
-        source, values = job_rows(query, device_nos=self.device_nos)
+    def monthly(self, session: MySqlSession, query: WeldingQuery) -> list[dict]:
+        source, values = job_source(query, self.device_nos)
+        return session.fetch(self._monthly_sql(source), values, limit=13)
+
+    @staticmethod
+    def _project_groups(*, daily: bool) -> str:
         day = 'production_date, ' if daily else ''
         waiting = ', NULL AS waiting_time' if daily else ''
-        return f'''WITH scoped_jobs AS ({source}),
-            involved AS (SELECT DISTINCT serial_number FROM scoped_jobs WHERE valid_end_time AND valid_serial_number),
-            owners AS ({project_owners(self.device_nos)}),
-            assigned AS (
+        return f"""assigned AS (
                 SELECT LEFT(j.end_time, 10) AS production_date, j.serial_number, j.valid_serial_number, j.weld_lenght, j.used_time,
                     {PROJECT_ASSIGNMENT}
                 FROM scoped_jobs j LEFT JOIN owners o ON j.valid_serial_number AND o.serial_number = j.serial_number
@@ -235,7 +259,14 @@ class WeldingRepository:
                     COALESCE(SUM(CASE WHEN weld_lenght > 0 THEN weld_lenght ELSE 0 END), 0) / 1000 AS weld_length_m,
                     COUNT(DISTINCT CASE WHEN valid_serial_number THEN serial_number END) AS involved_part_count,
                     COALESCE(SUM(CASE WHEN used_time > 0 THEN used_time ELSE 0 END), 0) / 3600 AS welding_time{waiting}
-                FROM assigned GROUP BY {day}project_no, project_status)''', (*values, *self.device_nos)
+                FROM assigned GROUP BY {day}project_no, project_status)"""
+
+    def _project_totals_query(self, query: WeldingQuery, *, daily: bool) -> tuple[str, tuple]:
+        source, values = job_rows(query, device_nos=self.device_nos)
+        return f"""WITH scoped_jobs AS ({source}),
+            involved AS (SELECT DISTINCT serial_number FROM scoped_jobs WHERE valid_end_time AND valid_serial_number),
+            owners AS ({project_owners(self.device_nos)}),
+            {self._project_groups(daily=daily)}""", (*values, *self.device_nos)
 
     def project_output(self, session: MySqlSession, query: WeldingQuery) -> list[dict]:
         sql, params = self._project_totals_query(query, daily=False)
@@ -255,48 +286,107 @@ class WeldingRepository:
         return rows, total
 
     def closing_job_totals(self, session: MySqlSession, query: WeldingQuery, bounds: tuple[str, str]) -> list[dict]:
-        source, params = job_rows(query, device_nos=self.device_nos, bounds=bounds)
+        source, params = job_rows(query, device_nos=self.device_nos, windows=(bounds,))
         expressions = job_aggregates()
         metrics = ', '.join(f'{expressions[key]} AS {key}' for key in CLOSING_JOB_METRICS)
         return session.fetch(f'''SELECT CONCAT(LEFT(j.end_time, 10),
                 CASE WHEN SUBSTRING(j.end_time, 12, 2) >= '17' THEN ' 17:00:00' ELSE ' 00:00:00' END) AS bucket_start, {metrics}
             FROM ({source}) j WHERE j.valid_end_time GROUP BY bucket_start''', params, limit=126)
 
+    @staticmethod
+    def _speed_sql(source: str) -> str:
+        return f"""SELECT CASE WHEN j.weld_speed IS NULL OR j.weld_speed <= 0 THEN '未记录或无效'
+            WHEN j.weld_speed < 300 THEN '<300' WHEN j.weld_speed < 600 THEN '300–599' ELSE '≥600' END AS speed_band,
+            COUNT(*) AS job_count FROM {source} WHERE j.valid_end_time AND j.id = j.task_id GROUP BY speed_band"""
+
     def speed_distribution(self, session: MySqlSession, query: WeldingQuery) -> list[dict]:
         source, values = job_source(query, self.device_nos)
-        return session.fetch(f"""SELECT CASE WHEN j.weld_speed IS NULL OR j.weld_speed <= 0 THEN '未记录或无效'
-            WHEN j.weld_speed < 300 THEN '<300' WHEN j.weld_speed < 600 THEN '300–599' ELSE '≥600' END AS speed_band,
-            COUNT(*) AS job_count FROM {source} WHERE j.valid_end_time AND j.id = j.task_id GROUP BY speed_band ORDER BY speed_band""", values, limit=5)
+        return session.fetch(self._speed_sql(source) + ' ORDER BY speed_band', values, limit=5)
 
-    def statistics(self, session: MySqlSession, query: WeldingQuery) -> tuple[dict, list[dict], list[dict], list[dict], dict]:
-        source, values = job_rows(query, 'source_job', self.device_nos)
-        aggregates = job_aggregate()
-        empty_metrics = ', '.join(f'NULL AS {name}' for name in job_aggregates())
-        # A materialized CTE is shared by all five branches; the source interval is scanned once.
-        sql = f'''WITH scoped_jobs AS ({source}),
-            involved AS (SELECT DISTINCT serial_number FROM scoped_jobs WHERE valid_end_time AND valid_serial_number),
-            owners AS (SELECT p.serial_number, COUNT(*) AS owner_count FROM weld_part_info_table p
-                JOIN involved i ON i.serial_number = p.serial_number WHERE 1=1{device_scope('p.device_no', self.device_nos)} GROUP BY p.serial_number)
+    def _job_branches(self, query: WeldingQuery, empty_metrics: str, breakdown: JobBreakdown) -> str:
+        # The extra tables have different columns. Only serialize the bounded output rows,
+        # retaining MySQL's ordering (including collation and the page's id tie-breaker).
+        def branch(bucket: str, sql: str, fields: tuple[str, ...], order: str) -> str:
+            pairs = ', '.join(f"'{key}', d.{key}" for key in fields)
+            return f""" UNION ALL SELECT '{bucket}', NULL, NULL, NULL, {empty_metrics}, NULL, NULL,
+                JSON_OBJECT({pairs}), ROW_NUMBER() OVER (ORDER BY {order}) FROM ({sql}) d"""
+
+        result = branch('speeds', self._speed_sql('scoped_jobs j'), ('speed_band', 'job_count'), 'speed_band')
+        if breakdown == 'speeds':
+            return result
+        if breakdown == 'workpieces':
+            column = {'time': 'end_time', 'length': 'weld_length_m', 'id': 'id'}[query.sort_by]
+            direction = 'DESC' if query.descending else 'ASC'
+            order = f'{column} {direction}, id {direction}'
+            pieces = f"""SELECT j.*, {PROJECT_ASSIGNMENT} FROM (
+                SELECT * FROM involved ORDER BY {order} LIMIT %s OFFSET %s
+                ) j LEFT JOIN owners o ON o.serial_number = j.serial_number"""
+            result += branch('workpieces', pieces, ('serial_number', 'end_time', *CLOSING_JOB_METRICS,
+                            'project_no', 'project_name', 'project_status'), order)
+        project_order = 'weld_length_m DESC, project_no, project_status'
+        result += branch('projects', f'SELECT * FROM grouped ORDER BY {project_order} LIMIT 7',
+                         ('project_no', 'project_name', 'project_status', 'weld_length_m',
+                          'involved_part_count', 'welding_time'), project_order)
+        if query.start.replace(day=1) != query.end.replace(day=1):
+            result += branch('monthly', self._monthly_sql('scoped_jobs j'),
+                             ('production_month', *MONTHLY_JOB_METRICS), 'production_month')
+        return result
+
+    def statistics(self, session: MySqlSession, query: WeldingQuery, *,
+                   breakdown: JobBreakdown | None = None) -> dict[str, list[dict]]:
+        source, values = job_rows(query, 'source_job', self.device_nos, group_stations=True)
+        expressions = job_aggregates()
+        aggregates = ', '.join(f'{expr} AS {name}' for name, expr in expressions.items())
+        empty_metrics = ', '.join(f'NULL AS {name}' for name in expressions)
+        # Project ownership and the workpiece page need the same set of unique serials.
+        involved = 'SELECT DISTINCT serial_number FROM scoped_jobs WHERE valid_end_time AND valid_serial_number'
+        if breakdown == 'workpieces':
+            metrics = ', '.join(f'{expressions[key]} AS {key}' for key in CLOSING_JOB_METRICS)
+            involved = f"""SELECT j.serial_number, MAX(j.end_time) AS end_time, MAX(j.id) AS id, {metrics}
+                FROM scoped_jobs j WHERE j.id = j.task_id AND j.valid_end_time AND j.valid_serial_number
+                GROUP BY j.serial_number"""
+        include_projects = breakdown in ('jobs', 'workpieces')
+        owners = project_owners(self.device_nos) if include_projects else f"""SELECT p.serial_number, COUNT(*) AS owner_count
+            FROM weld_part_info_table p JOIN involved i ON i.serial_number = p.serial_number
+            WHERE 1=1{device_scope('p.device_no', self.device_nos)} GROUP BY p.serial_number"""
+        projects = ', ' + self._project_groups(daily=False) if include_projects else ''
+        sql = f"""WITH scoped_jobs AS ({source}),
+            involved AS ({involved}),
+            owners AS ({owners}){projects}
             SELECT 'summary' AS bucket, NULL AS production_date, NULL AS device_no, NULL AS robot_no,
-                {aggregates}, NULL AS unlinked, NULL AS ambiguous FROM scoped_jobs j
+                {aggregates}, NULL AS unlinked, NULL AS ambiguous, NULL AS detail, NULL AS ordinal FROM scoped_jobs j
             UNION ALL
-            SELECT 'daily', LEFT(j.end_time, 10), NULL, NULL, {aggregates}, NULL, NULL
+            SELECT 'daily', LEFT(j.end_time, 10), NULL, NULL, {aggregates}, NULL, NULL, NULL, NULL
                 FROM scoped_jobs j WHERE j.valid_end_time GROUP BY LEFT(j.end_time, 10)
             UNION ALL
-            (SELECT 'equipment', NULL, j.group_device_no, j.group_robot_no, {aggregates}, NULL, NULL
+            (SELECT 'equipment', NULL, j.group_device_no, j.group_robot_no, {aggregates}, NULL, NULL, NULL, NULL
                 FROM scoped_jobs j GROUP BY j.group_device_no, j.group_robot_no ORDER BY j.group_device_no, j.group_robot_no LIMIT 10001)
             UNION ALL
-            (SELECT 'devices', NULL, j.group_device_no, NULL, {aggregates}, NULL, NULL
+            (SELECT 'devices', NULL, j.group_device_no, NULL, {aggregates}, NULL, NULL, NULL, NULL
                 FROM scoped_jobs j GROUP BY j.group_device_no ORDER BY j.group_device_no LIMIT 1001)
             UNION ALL
             SELECT 'association', NULL, NULL, NULL, {empty_metrics},
-                COUNT(CASE WHEN o.owner_count IS NULL THEN 1 END), COUNT(CASE WHEN o.owner_count > 1 THEN 1 END)
-                FROM involved i LEFT JOIN owners o ON o.serial_number = i.serial_number'''
-        groups = {'summary': [], 'daily': [], 'equipment': [], 'devices': [], 'association': []}
+                COUNT(CASE WHEN o.owner_count IS NULL THEN 1 END), COUNT(CASE WHEN o.owner_count > 1 THEN 1 END), NULL, NULL
+                FROM involved i LEFT JOIN owners o ON o.serial_number = i.serial_number"""
+        params = (*values, *self.device_nos)
+        limit = 11371
+        if breakdown:
+            sql += self._job_branches(query, empty_metrics, breakdown)
+            limit += 5 + 7 + 13  # Speed bands, top projects and months in a 366-day range.
+            if breakdown == 'workpieces':
+                params += (query.page_size, (query.page - 1) * query.page_size)
+                limit += query.page_size
+        groups: dict[str, list[dict]] = {name: [] for name in (
+            'summary', 'daily', 'equipment', 'devices', 'association', 'workpieces', 'speeds', 'projects', 'monthly')}
         dimensions = {'summary': (), 'daily': ('production_date',), 'equipment': ('device_no', 'robot_no'), 'devices': ('device_no',)}
-        for row in session.fetch(sql, (*values, *self.device_nos), limit=11371):
+        rows = session.fetch(sql, params, limit=limit)
+        for row in sorted(rows, key=lambda item: item['ordinal'] or 0):
             bucket = row.pop('bucket')
-            if bucket == 'association':
+            detail = row.pop('detail')
+            row.pop('ordinal')
+            if detail is not None:
+                groups[bucket].append(json.loads(detail))
+            elif bucket == 'association':
                 groups[bucket].append({key: row[key] for key in ('unlinked', 'ambiguous')})
             else:
                 groups[bucket].append({key: value for key, value in row.items()
@@ -304,32 +394,13 @@ class WeldingRepository:
         groups['daily'].sort(key=lambda row: row['production_date'])
         for bucket, keys in (('equipment', ('device_no', 'robot_no')), ('devices', ('device_no',))):
             groups[bucket].sort(key=lambda row: aggregate_sort_key(row, keys))
-        return groups['summary'][0], groups['daily'], groups['equipment'], groups['devices'], groups['association'][0]
-
-    def workpieces(self, session: MySqlSession, query: WeldingQuery) -> list[dict]:
-        source, values = job_rows(query, device_nos=self.device_nos)
-        expressions = job_aggregates()
-        metrics = ', '.join(f'{expressions[key]} AS {key}' for key in CLOSING_JOB_METRICS)
-        column = {'time': 'end_time', 'length': 'weld_length_m', 'id': 'id'}[query.sort_by]
-        direction = 'DESC' if query.descending else 'ASC'
-        order = f'{column} {direction}, id {direction}'
-        offset = (query.page - 1) * query.page_size
-        return session.fetch(f'''WITH scoped_jobs AS ({source}), grouped AS (
-            SELECT j.serial_number, MAX(j.end_time) AS end_time, MAX(j.id) AS id, {metrics}
-            FROM scoped_jobs j WHERE j.id = j.task_id AND j.valid_end_time AND j.valid_serial_number
-            GROUP BY j.serial_number
-            ORDER BY {order} LIMIT %s OFFSET %s),
-            involved AS (SELECT serial_number FROM grouped),
-            owners AS ({project_owners(self.device_nos)})
-            SELECT j.serial_number, j.end_time, j.job_count, j.weld_length_m, j.working_hours, {PROJECT_ASSIGNMENT}
-            FROM grouped j LEFT JOIN owners o ON o.serial_number = j.serial_number
-            ORDER BY j.{column} {direction}, j.id {direction}''',
-            (*values, query.page_size, offset, *self.device_nos), limit=query.page_size)
+        return groups
 
     def jobs(self, session: MySqlSession, query: WeldingQuery, *, limit: int | None = None, total: int | None = None,
              workpiece_only: bool = False, workpiece_serials: tuple[str, ...] = (),
              bounds: tuple[str, str] | None = None) -> tuple[list[dict], int]:
-        source, values = job_rows(query, device_nos=self.device_nos, workpiece_serials=workpiece_serials, bounds=bounds)
+        source, values = job_rows(query, device_nos=self.device_nos, workpiece_serials=workpiece_serials,
+                                  windows=(bounds,) if bounds else (), details=True)
         predicate = 'id = task_id'
         if bounds is not None:
             predicate += ' AND valid_end_time'
@@ -379,7 +450,8 @@ class WeldingRepository:
         return ' AND '.join(clauses), tuple(values)
 
     def part_scope(self, query: WeldingQuery, *, bounds: tuple[str, str] | None = None) -> tuple[str, tuple]:
-        where, values = job_conditions(query.model_copy(update={'state': None}), 'part_job', self.device_nos, bounds=bounds)
+        where, values = job_conditions(query.model_copy(update={'state': None}), 'part_job', self.device_nos,
+                                       windows=(bounds,) if bounds else ())
         fields = ', '.join(f'source_part.{field}' for field in PART_FIELDS.split(', '))
         # Keep every owner of an involved serial until after ownership is counted.
         return (f'''WITH involved AS (

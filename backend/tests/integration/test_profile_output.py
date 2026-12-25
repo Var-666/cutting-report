@@ -9,7 +9,7 @@ import pytest
 from app.modules.profile_cutting.activity import ProductionActivity, monthly_activity
 from app.modules.profile_cutting.contracts import ProfileCuttingLot
 from app.modules.profile_cutting.repository import ProfileCuttingRepository
-from app.modules.profile_cutting.service import task_seconds
+from app.modules.profile_cutting.service import task_page, task_seconds
 
 
 class Source:
@@ -27,7 +27,7 @@ def repository():
         db.execute("ATTACH DATABASE ':memory:' AS dbo")
         db.execute(
             "CREATE TABLE dbo.record001 (devicenumber,stime,etime,EquipmentState,KeyCode1,KeyCode2,KeyCode3,"
-            "KeyCode4,KeyCode5,KeyCode6,WorkpieceCondition,RawCondition,RawPartCount,Dou11)"
+            "KeyCode4,KeyCode5,KeyCode6,WorkpieceCondition,RawCondition,RawPartCount,Dou11,RawHoleCount,CutLength)"
         )
         db.executemany(
             "INSERT INTO dbo.record001 (stime, etime, EquipmentState, KeyCode2, WorkpieceCondition, "
@@ -48,6 +48,29 @@ def repository():
 
 NOW = datetime(2026, 12, 4, 12)
 DAY = date(2026, 12, 1)
+
+
+def test_task_names_page_across_lots_without_repeating_samples_or_losing_unnamed_lots(repository):
+    names = [f"梁-{index:02}" for index in range(11)]
+    repository.client.db.executemany(
+        "INSERT INTO dbo.record001 (stime, KeyCode3, KeyCode1, RawCondition) VALUES (?, ?, ?, 2)",
+        [("2026-12-01 10:00:00", "X", name) for name in [*names, " 梁-00 ", None]]
+        + [("2026-12-01 09:00:00", "Y", "梁-00"), ("2026-12-01 08:00:00", "Z", " ")],
+    )
+    lots = repository.completed_lots(DAY, DAY.replace(day=2), include_details=True)
+    tasks = [
+        dict(lot_no=lot.lot_no, task_names=lot.task_names, status="exception" if lot.lot_no == "Y" else "completed")
+        for lot in lots
+    ]
+    first, total = task_page(tasks, None, 0, 10)
+    second, second_total = task_page(tasks, None, 10, 10)
+    assert total == second_total == 13
+    assert [row["task_names"] for row in first] == [[name] for name in names[:10]]
+    assert [(row["lot_no"], row["task_names"]) for row in second] == [
+        ("X", ["梁-10"]), ("Y", ["梁-00"]), ("Z", []),
+    ]
+    assert task_page(tasks, "exception", 0, 10) == ([tasks[1]], 1)
+    assert tasks[0]["task_names"] == names
 
 
 def test_repaired_part_counts_once_in_completion_month_despite_repeated_samples(repository):

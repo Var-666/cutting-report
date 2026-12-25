@@ -102,7 +102,7 @@ def read_rows(client: httpx.Client, method: str, start: date, end: date, model: 
         raise MarkingUnavailable(f'划线机 {method} 返回数据无效') from None
 
 
-def collect(base_url: str, start: date, end: date) -> dict:
+def collect(base_url: str, start: date, end: date) -> tuple[dict[str, MarkingTask], dict[str, TimeBucket]]:
     # Include overnight starts, then assign each completed GUID to its finish date.
     with httpx.Client(base_url=base_url, timeout=10, trust_env=False, follow_redirects=False) as client:
         tasks = read_rows(client, 'GetStatisticNCNew', start - timedelta(days=1), end, VendorTask)
@@ -111,9 +111,5 @@ def collect(base_url: str, start: date, end: date) -> dict:
     for row in tasks:
         task = row.completed()
         if task and start <= task.finished_at.date() <= end:
-            completed[str(row.guid)] = task.model_dump(mode='json')
-    return {
-        'tasks': completed,
-        'buckets': {b.create_time.isoformat(): b.model_dump(mode='json') for b in buckets
-                    if start <= b.create_time.date() <= end},
-    }
+            completed[str(row.guid)] = task
+    return completed, {b.create_time.isoformat(): b for b in buckets if start <= b.create_time.date() <= end}

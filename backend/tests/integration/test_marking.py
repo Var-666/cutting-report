@@ -105,6 +105,11 @@ def test_cross_month_range_keeps_missing_periods_distinct_from_zero_power(site: 
     today = datetime.now(SHANGHAI).date()
     last = today.replace(day=1) - timedelta(days=1)
     with marking_source(last) as source:
+        earlier = last - timedelta(days=1)
+        source.tasks.append(dict(source.tasks[0], Guid=str(UUID(int=20)), Rapidmove_length=None,
+                                 Startcut_time=f'{earlier}T23:50:00', Finishcut_time=f'{earlier}T23:55:00'))
+        source.buckets.append(dict(Create_time=f'{earlier}T22:00:00', Running_seconds=0,
+                                   Idle_seconds=390, Error_seconds=0, Marking_seconds=0))
         source.buckets.append(dict(Create_time=f'{today}T00:00:00', Running_seconds=0,
                                    Idle_seconds=0, Error_seconds=0, Marking_seconds=0))
         deployment = replace(site.deployment, marking_api_base_url=source.url)
@@ -129,6 +134,13 @@ def test_cross_month_range_keeps_missing_periods_distinct_from_zero_power(site: 
                 assert data['periods'][-1]['sheets'] is None and data['periods'][-1]['length'] is None
                 if today.day > 1:
                     assert data['periods'][1]['equipment'] is None
+                assert data['travel'] == pytest.approx(3.6)
+                with runtime.configuration_runtime.operation():
+                    combined = provider.report(earlier, today, monthly=True, detail=False, force=False)
+                assert combined.tasks == [] and combined.sheets == 5 and combined.length == 56
+                assert combined.travel is None and combined.utilization == pytest.approx(56)
+                assert [period.sheets for period in combined.periods] == [5, None]
+                assert len(source.calls) == 4
         finally:
             worker.stop()
             runtime.close()

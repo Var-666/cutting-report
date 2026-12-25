@@ -69,8 +69,11 @@ def read_production_welding(
     repo = service.repository
     spans = dict.fromkeys([window, *(span for comparison in comparisons for span in comparison[2:])])
     with sql_identity(cfg.device_id), repo.client.snapshot() as session:
-        totals = {span: repo.summary(session, query, bounds=bounds(span)) for span in spans}
-        raw_jobs, count = repo.jobs(session, query, bounds=bounds(window), limit=detail_limit + 1)
+        ranges = {span: bounds(span) for span in spans}
+        measured = repo.window_totals(session, query, tuple(ranges.values()))
+        totals = {span: measured[period] for span, period in ranges.items()}
+        raw_jobs, count = repo.jobs(session, query, bounds=ranges[window], limit=detail_limit + 1,
+                                    total=int(totals[window]['job_count']))
         if count > detail_limit:
             raise ValueError('焊接作业超过综合报表明细上限，请缩小统计时段')
         if running is not None and repo.crosses_window_end(session, bounds(window)[1]):

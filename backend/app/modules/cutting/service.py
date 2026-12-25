@@ -27,6 +27,7 @@ from app.models.domain import (
     ReportFilter,
     SummaryBaseRecord,
     WorkshopRecord,
+    production_day,
 )
 
 # Persisted operations incident fingerprints include the logger name.
@@ -167,6 +168,25 @@ class QueryService:
             return replace(bundle, summary_records=self._ship_records(bundle.summary_records, filters, force=force))
         bundle = self.fetch_report_data(filters)
         return QueryBundle(bundle.summary_records, [], [], bundle.data_updated_at)
+
+    def fetch_summary_periods(
+        self, current: ReportFilter, previous: ReportFilter, *, force: bool = False,
+    ) -> tuple[QueryBundle, list[SummaryBaseRecord]]:
+        """Read adjacent leadership periods once. Only current tasks need ship names."""
+        if self.settings.effective_data_source_mode == "demo":
+            return self.fetch_summary_data(current), self.fetch_summary_data(previous).summary_records
+        combined = replace(current, report_date=previous.start_date, period_start=previous.start_date)
+        bundle = self._fetch_cached_bundle("summary", combined, self._sqlserver_summary_data, force=force)
+        rows: list[SummaryBaseRecord] = []
+        prior: list[SummaryBaseRecord] = []
+        for row in bundle.summary_records:
+            stamp = production_day(row)
+            if stamp is not None and stamp < current.start_date:
+                prior.append(row)
+            else:
+                rows.append(row)
+        updated = max((row.source_updated_at for row in rows if row.source_updated_at), default=None)
+        return QueryBundle(self._ship_records(rows, current, force=force), [], [], updated), prior
 
     def fetch_workshop_data(
         self, filters: ReportFilter, *, force: bool = False, business_days: bool = False

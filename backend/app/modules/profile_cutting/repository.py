@@ -120,6 +120,11 @@ WITH lengths AS (
     FROM dbo.record001
     WHERE stime < ? AND WorkpieceCondition IN (2,3,4)
       AND LTRIM(RTRIM(KeyCode2)) <> '' AND LTRIM(RTRIM(KeyCode3)) <> ''
+      AND LTRIM(RTRIM(KeyCode3)) IN (
+          SELECT LTRIM(RTRIM(KeyCode3)) FROM dbo.record001
+          WHERE stime >= ? AND stime < ? AND WorkpieceCondition IN (2,3,4)
+            AND LTRIM(RTRIM(KeyCode2)) <> ''
+      )
     GROUP BY LTRIM(RTRIM(KeyCode3)), LTRIM(RTRIM(KeyCode2))
 )
 SELECT p.lot_no, done_at, abnormal_at, unfinished_at, l.length_mm, 0 AS unidentified, NULL AS sampled
@@ -229,7 +234,8 @@ class ProfileCuttingRepository:
         return [SampleSpan.model_validate(row) for row in self._read(MACHINE_SPANS, (start, end, start, start))]
 
     def events(self, start: date, end: date) -> list[PartEvent]:
-        return [PartEvent.model_validate(row) for row in self._read(PART_EVENTS, (start, end, end, start, start, start, start, end))]
+        parameters = (start, end, end, start, end, start, start, start, start, end)
+        return [PartEvent.model_validate(row) for row in self._read(PART_EVENTS, parameters)]
 
     def progress(self, start: date, end: date) -> list[TaskProgress]:
         return [TaskProgress.model_validate(row) for row in self._read(TASK_PROGRESS, (end, start, start))]

@@ -4,6 +4,7 @@ from bisect import bisect_left, bisect_right
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 import logging
+from operator import itemgetter
 from zoneinfo import ZoneInfo
 
 
@@ -53,9 +54,10 @@ def interval_consumption(series, start, end, *, max_gap_seconds, interpolate, fa
                          sampling_change_at=None, new_max_gap_seconds=180, estimate=False):
     points, _ = series
     result = {"value": None, "status": "missing"}
-    times = [stamp for stamp, _ in points]
-    left = bisect_right(times, start) - 1
-    right = bisect_left(times, end)
+    # The sorted meter series is shared by all tasks in the range.
+    timestamp = itemgetter(0)
+    left = bisect_right(points, start, key=timestamp) - 1
+    right = bisect_left(points, end, key=timestamp)
     allow_estimate = estimate and interpolate
     if (left < 0 or right >= len(points)) and not allow_estimate:
         return result
@@ -78,13 +80,13 @@ def interval_consumption(series, start, end, *, max_gap_seconds, interpolate, fa
             if not allow_estimate:
                 return {**result, "status": "gap"}
             sparse = True
-    estimated = start not in times or end not in times
+    estimated = points[left][0] != start or points[right][0] != end
     if estimated and not interpolate:
         return result
 
     def boundary(stamp):
-        i = bisect_left(times, stamp)
-        if times[i] == stamp:
+        i = bisect_left(points, stamp, key=timestamp, lo=left, hi=right + 1)
+        if points[i][0] == stamp:
             return points[i][1]
         t0, v0 = points[i - 1]
         t1, v1 = points[i]

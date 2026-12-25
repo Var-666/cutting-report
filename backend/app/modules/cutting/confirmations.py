@@ -46,30 +46,25 @@ class ConfirmationRepository(WorkshopScopeRepository):
         unique_ids = list(dict.fromkeys(str(task_id) for task_id in task_ids))
         if not unique_ids:
             return {}
-        result: dict[str, dict[str, Any]] = {}
+        report_clause = ""
+        parameters: list[Any] = [unique_ids]
+        if report_id is not None:
+            report_clause = " AND (c.report_id = %s OR c.report_id IS NULL)"
+            parameters.append(report_id)
+        if self.scope_machine_no is not None:
+            report_clause += " AND sqlite_nocase(c.scope_machine_no) = sqlite_nocase(%s)"
+            parameters.append(self.scope_machine_no)
         with self.connect() as connection:
-            for start in range(0, len(unique_ids), 500):
-                chunk = unique_ids[start : start + 500]
-                placeholders = ",".join("%s" for _ in chunk)
-                report_clause = ""
-                parameters: list[Any] = list(chunk)
-                if report_id is not None:
-                    report_clause = " AND (c.report_id = %s OR c.report_id IS NULL)"
-                    parameters.append(report_id)
-                if self.scope_machine_no is not None:
-                    report_clause += " AND sqlite_nocase(c.scope_machine_no) = sqlite_nocase(%s)"
-                    parameters.append(self.scope_machine_no)
-                rows = connection.execute(
-                    f"""
-                    SELECT c.*, u.company_no AS worker_company_no
-                    FROM workshop_confirmations AS c
-                    LEFT JOIN users AS u ON u.user_id = c.worker_id
-                    WHERE c.task_id IN ({placeholders}){report_clause}
-                    """,
-                    parameters,
-                ).fetchall()
-                result.update({str(row["task_id"]): dict(row) for row in rows})
-        return result
+            rows = connection.execute(
+                f"""
+                SELECT c.*, u.company_no AS worker_company_no
+                FROM workshop_confirmations AS c
+                LEFT JOIN users AS u ON u.user_id = c.worker_id
+                WHERE c.task_id = ANY(%s){report_clause}
+                """,
+                parameters,
+            ).fetchall()
+        return {str(row["task_id"]): dict(row) for row in rows}
 
     def confirm_task(
         self,

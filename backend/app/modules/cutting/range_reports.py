@@ -206,12 +206,28 @@ class RangeReportService:
             period_end=end_date,
         )
 
+    def leadership_comparison_data(
+        self, start_date: date, end_date: date, *, force: bool = False
+    ) -> tuple[LeadershipReportResult, list[SummaryBaseRecord]]:
+        current = report_filter(start_date, end_date)
+        start, end = previous_equal_range(start_date, end_date)
+        bundle, prior = self.query_service.fetch_summary_periods(current, report_filter(start, end), force=force)
+        report = self.leadership_from_bundle(start_date, end_date, bundle)
+        return self._with_previous_total(report, start, end, prior), bundle.summary_records
+
     def attach_leadership_comparison(
         self, current: LeadershipReportResult, start_date: date, end_date: date, *, force: bool = False
     ) -> LeadershipReportResult:
         start, end = previous_equal_range(start_date, end_date)
-        previous = self.leadership(start, end, force=force)
-        return replace(current, comparison_total=previous.current_month_total,
+        prior = self.summary_bundle(start, end, force=force)
+        return self._with_previous_total(current, start, end, prior.summary_records)
+
+    @staticmethod
+    def _with_previous_total(
+        current: LeadershipReportResult, start: date, end: date, prior: list[SummaryBaseRecord],
+    ) -> LeadershipReportResult:
+        total = _total(start, prior, remark=f"{start.isoformat()} 至 {end.isoformat()}")
+        return replace(current, comparison_total=total,
                        comparison_start=start, comparison_end=end)
 
     def cutting_closing_comparison(

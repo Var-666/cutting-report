@@ -6,7 +6,9 @@ from pathlib import Path
 from shutil import copyfile
 from unittest.mock import patch
 
+import pypdfium2 as pdfium
 import pytest
+from playwright.sync_api import sync_playwright
 from fastapi.testclient import TestClient
 
 from app.main import create_app
@@ -15,6 +17,7 @@ from app.modules.automation.email import EmailService
 from app.modules.automation.runtime import StaticAutomationSettings
 from app.modules.automation.repository import AutomationRepository, RunPreviewChanged
 from app.modules.automation.routes import SchedulePayload
+from app.modules.reports.pdf import PdfService
 from app.modules.reports.repository import MetadataRepository
 from app.runtime.application import build_runtime
 from app.workers.report_worker import ReportWorker
@@ -221,8 +224,10 @@ def test_production_report_waits_for_counter_then_sends_statistics_after_two_ana
         assert runtime.automation.deliveries.delivery_for_report(job["report_id"])["status"] == "pending"
 
 
-@pytest.mark.parametrize("kind", ["workshop", "leadership", "equipment", "comprehensive"])
-def test_scheduled_report_archives_html_before_queueing_delivery(tmp_path: Path, kind: str):
+@pytest.mark.parametrize("kind,calendar_day", [
+    ("workshop", False), ("workshop", True), ("leadership", False), ("equipment", False), ("comprehensive", False),
+])
+def test_scheduled_report_archives_html_before_queueing_delivery(tmp_path: Path, kind: str, calendar_day: bool):
     with (
         workshop_model() as port,
         isolated_site(tmp_path, model_port=port) as site,
@@ -236,7 +241,8 @@ def test_scheduled_report_archives_html_before_queueing_delivery(tmp_path: Path,
         else:
             payload = SchedulePayload.model_validate(dict(
                 device_id="Cutter01", name="生产报表", report_type=kind, max_attempts=1,
-                report_period="previous_month" if kind == "leadership" else "previous_day",
+                report_period="custom_time" if calendar_day else "previous_month" if kind == "leadership" else "previous_day",
+                query_window=dict(start_day=-1, start_time="00:00", end_day=0, end_time="00:00") if calendar_day else None,
                 recipients=["manager@example.com"],
             )).model_dump()
             schedule = runtime.automation.create_schedule(
@@ -259,7 +265,7 @@ def test_scheduled_report_archives_html_before_queueing_delivery(tmp_path: Path,
         html = site.settings.reports_dir / saved["relative_path"]
         assert html.stat().st_size == saved["file_size"] > 0
         assert saved["report_type"] == ("workshop" if kind == "comprehensive" else kind)
-        assert ("生产综合报表" in html.read_text()) is (kind == "comprehensive")
+        assert ("生产综合报表" in html.read_text()) is (kind == "comprehensive" or calendar_day)
         delivery = runtime.automation.deliveries.delivery_for_report(job["report_id"])
         assert delivery["run_id"] == run["run_id"]
 
@@ -290,6 +296,72 @@ def test_scheduled_report_archives_html_before_queueing_delivery(tmp_path: Path,
                 attachment, = message.iter_attachments()
                 assert attachment.get_payload(decode=True) == original
                 assert outbox.delivery_state(current["delivery_id"]) == "sent"
+
+            if calendar_day:
+                day = NOW.date() - timedelta(days=1)
+                lines["Cutter01"].report_provider.refresh_summary("workshop:source", {"start": day, "end": day})
+                with TestClient(create_app(site.deployment)) as client:
+                    client.post("/api/v1/auth/login", json={"username": "planner", "password": PASSWORD}).raise_for_status()
+                    response = client.get("/api/v1/workshop/range", params={
+                        "device_id": "Cutter01", "start_date": day, "end_date": day, "page_size": 100,
+                    })
+                    response.raise_for_status()
+                    assert_calendar_day_report(response.json()["data"], html)
+
+
+def assert_calendar_day_report(data: dict, html: Path) -> None:
+    """The web report uses local calendar days. Compare an explicit midnight-to-midnight export."""
+    report = data["report"]
+    rows = data["items"]
+    assert report["period_start"] == report["period_end"] == "2024-02-29"
+    assert report["item_count"] == data["total"] == len(rows) == 14
+    assert report["cut_length_m"] == pytest.approx(sum(row["cut_length"] for row in rows))
+    assert report["work_time_seconds"] == sum(row["work_time"] for row in rows)
+    trend, = data["trend"]
+    assert trend["report_date"] == report["period_start"]
+    assert trend["task_count"] == report["item_count"]
+    for key in ("cut_length_m", "work_time_seconds"):
+        assert trend[key] == report[key]
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page()
+        page.goto(html.as_uri())
+        period = "2024-02-29 00:00 至 2024-03-01 00:00"
+        assert period in page.locator("body").inner_text()
+        # The combined report includes other machines. Match the selected device only.
+        device = page.locator(".sc-device").filter(has_text="20KW切割机")
+        cut = f"{report['cut_length_m']:,.2f} 米"
+        tasks = f"{len(rows)} 项"
+        hours, remainder = divmod(int(report["work_time_seconds"]), 3600)
+        duration = f"{hours:02}:{remainder // 60:02}:{remainder % 60:02}"
+        assert device.locator(".sc-production > div:first-child > strong").inner_text() == cut
+        assert device.locator(".sc-metrics strong").all_inner_texts()[:2] == [tasks, duration]
+        details = page.locator('table[aria-label="20KW切割机任务明细"] tbody tr').evaluate_all(
+            """rows => rows.map(row => Array.from(row.cells, cell =>
+                cell.querySelector('time')?.dateTime ?? cell.textContent.trim()))"""
+        )
+        assert len(details) == len(rows)
+        buckets = [0] * 12
+        for cells, item in zip(details, rows, strict=True):
+            assert cells[:4] == [item[key] for key in ("project_code", "ship_no", "segment_name", "program_no")]
+            assert cells[7] == f"{item['cut_length']:.2f}"
+            assert cells[10] == f"{item['groove_length']:.2f}"
+            local = datetime.fromisoformat(item["production_time"]).astimezone(SHANGHAI)
+            end = local + timedelta(seconds=item["work_time"])
+            assert cells[4:6] == [local.isoformat(), end.isoformat()]
+            assert end.date().isoformat() == report["period_start"]
+            buckets[end.hour // 2] += 1
+        series = page.locator("#comprehensive-trend").evaluate("""el =>
+            echarts.getInstanceByDom(el).getOption().series.find(s => s.name === '20KW切割机').data""")
+        assert series == buckets
+        browser.close()
+
+    with pdfium.PdfDocument(PdfService().render(html)) as pdf:
+        text = "".join(page.get_textpage().get_text_bounded() for page in pdf)
+        assert period in text
+        card = text.split("20KW切割机", 1)[1].split("30KW切割机", 1)[0]
+        assert cut in card and tasks in card and duration in card
 
 
 def test_unexpected_analysis_error_stops_delivery_without_retry(tmp_path: Path):

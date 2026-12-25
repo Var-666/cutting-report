@@ -43,6 +43,23 @@ def task_seconds(lots: list[ProfileCuttingLot]) -> float | None:
     return total
 
 
+def task_page(tasks: list[dict], status: TaskStatus | None, offset: int, size: int) -> tuple[list[dict], int]:
+    """Page individual names without expanding the entire lot snapshot on every read."""
+    rows = []
+    total = 0
+    for task in tasks:
+        if status and task['status'] != status:
+            continue
+        names = task['task_names']
+        count = len(names) or 1
+        first = max(0, offset - total)
+        stop = min(count, offset + size - total)
+        for index in range(first, stop):
+            rows.append({**task, 'task_names': names[index:index + 1]})
+        total += count
+    return rows, total
+
+
 def trend_buckets(
     items: list[ProfileCuttingLot], start: date, end: date, granularity: Literal['hour', 'day'], production: ProductionActivity,
 ) -> list[ProfileCuttingBucket]:
@@ -165,8 +182,8 @@ class ProfileCuttingService:
                 return payload
             offset = (page - 1) * page_size
             status = query.get('task_status')
-            tasks = [task for task in payload['tasks'] if not status or task['status'] == status]
-            return {**payload, 'task_total': len(tasks), 'task_status': status, 'tasks': tasks[offset:offset + page_size],
+            tasks, task_total = task_page(payload['tasks'], status, offset, page_size)
+            return {**payload, 'task_total': task_total, 'task_status': status, 'tasks': tasks,
                     'items': payload['items'][offset:offset + page_size], 'page': page, 'page_size': page_size}
 
         return self.snapshots.read(self._key(report_type, period), lambda: loader(period.start, period.end),

@@ -107,13 +107,12 @@ class CuttingReportProvider:
         ranges = self.pipeline.range_service
         energy = self.pipeline.energy_period_service
         if report_type in ('leadership-range', 'leadership:source'):
-            bundle = ranges.summary_bundle(start, end, force=True)
-            records = TypeAdapter(list[SummaryBaseRecord]).dump_python(bundle.summary_records, mode='json')
+            adapter = TypeAdapter(list[SummaryBaseRecord])
             if report_type == 'leadership:source':
-                return {'records': records}
-            current = ranges.leadership_from_bundle(start, end, bundle)
-            report = ranges.attach_leadership_comparison(current, start, end, force=True)
-            return {**to_primitive(report), '_analysis_records': records}
+                bundle = ranges.summary_bundle(start, end, force=True)
+                return {'records': adapter.dump_python(bundle.summary_records, mode='json')}
+            report, records = ranges.leadership_comparison_data(start, end, force=True)
+            return {**to_primitive(report), '_analysis_records': adapter.dump_python(records, mode='json')}
         if report_type == 'options:projects':
             return {'items': self.pipeline.query_service.list_projects(ReportFilter(report_date=start))}
         if report_type == 'options:ships':

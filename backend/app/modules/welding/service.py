@@ -30,7 +30,7 @@ from app.modules.reports.snapshots import ReportData, ReportSnapshotService, Sna
 from app.database.mysql import MySqlSession
 from app.database.mysql import MySqlUnavailable
 from app.modules.welding.contracts import WeldingDailyWait, WeldingDailyWaitRow
-from app.modules.welding.repository import CLOSING_JOB_METRICS, MONTHLY_JOB_METRICS, WeldingRepository, aggregate_sort_key
+from app.modules.welding.repository import CLOSING_JOB_METRICS, MONTHLY_JOB_METRICS, JobBreakdown, WeldingRepository, aggregate_sort_key
 from app.modules.reports.repository import MetadataRepository, AnalysisIdentity
 from app.models.domain import to_primitive
 from app.modules.welding.models import ReportType, WeldingQuery, WELD_TYPES
@@ -461,7 +461,7 @@ class WeldingService:
         if kind == 'parts':
             query = query.model_copy(update={'part_state': query.part_state if query.part_state is not None else query.state, 'state': None})
         grouped = kind == 'daily' and query.group_by_project
-        statistics = self.fetch_summary(kind, query, force=force) if mode == 'query' and self.snapshot_service else None
+        statistics = self.fetch_summary(kind, query, force=force) if mode == 'query' and self.snapshot_service and not workpiece_page else None
         today_summary = None
         if statistics is not None and dashboard:
             today = datetime.now(ZoneInfo(self.settings.weld_db_timezone)).date()
@@ -475,6 +475,7 @@ class WeldingService:
         scope = repo.client.snapshot() if needs_session and shared_session is None else nullcontext(shared_session)
         comparison = None
         workpiece_jobs = None
+        page_groups = None
         with scope as session:
             if statistics is not None:
                 common = statistics.payload['common']
@@ -488,11 +489,16 @@ class WeldingService:
                         ttl=report_refresh_seconds(self.settings))
                 else:
                     info = repo.source_info(session)
-                filters = query.model_dump(mode='json', exclude={'page', 'page_size', 'sort_by', 'descending'})
-                key = json.dumps({'filters': filters, 'source': to_primitive(info)}, sort_keys=True)
-                use_cache = mode == 'query' and not force and any(value is not None for value in info['updated_at'].values())
-                common = self._cached_statistics(('common', key), lambda: self._common_statistics(session, query), use_cache=use_cache)
-                projects, speeds, totals = self._cached_statistics((kind, key), lambda: self._report_statistics(session, kind, query), use_cache=use_cache)
+                if workpiece_page or (kind == 'jobs' and mode != 'query'):
+                    breakdown: JobBreakdown = 'workpieces' if workpiece_page else 'jobs' if include_monthly else 'speeds'
+                    common, page_groups = self._load_statistics(session, query, breakdown=breakdown)
+                    projects, speeds, totals = [], page_groups['speeds'], {}
+                else:
+                    filters = query.model_dump(mode='json', exclude={'page', 'page_size', 'sort_by', 'descending'})
+                    key = json.dumps({'filters': filters, 'source': to_primitive(info)}, sort_keys=True)
+                    use_cache = mode == 'query' and not force and any(value is not None for value in info['updated_at'].values())
+                    common = self._cached_statistics(('common', key), lambda: self._load_statistics(session, query)[0], use_cache=use_cache)
+                    projects, speeds, totals = self._cached_statistics((kind, key), lambda: self._report_statistics(session, kind, query), use_cache=use_cache)
             summary, daily, equipment, devices, association = common
             limits = {}
             if len(equipment) > 10000:
@@ -511,8 +517,8 @@ class WeldingService:
                 today = datetime.now(ZoneInfo(self.settings.weld_db_timezone)).date()
                 today_summary = summary_values(repo.summary(session, query.model_copy(update={'start': today, 'end': today})))
             if workpiece_page:
-                assert session is not None
-                raw, total = repo.workpieces(session, query), int(summary['involved_part_count'])
+                assert session is not None and page_groups is not None
+                raw, total = page_groups['workpieces'], int(summary['involved_part_count'])
                 if mode == 'snapshot':
                     counts = {row['serial_number']: int(row['job_count']) for row in raw}
                     workpiece_jobs = self._load_workpiece_jobs(session, query, counts)
@@ -534,8 +540,12 @@ class WeldingService:
             project_output = None
             if include_monthly:
                 assert session is not None
-                monthly = self._monthly_statistics(session, query, summary)
-                project_output = repo.project_output(session, query) if summary['job_count'] else []
+                monthly = self._monthly_statistics(session, query, summary,
+                                                   rows=page_groups['monthly'] if page_groups is not None else None)
+                if page_groups is not None:
+                    project_output = page_groups['projects']
+                else:
+                    project_output = repo.project_output(session, query) if summary['job_count'] else []
             if include_closing_comparison and row_limit is not None and total < row_limit:
                 assert session is not None
                 comparison = self._closing_comparison(session, kind, query, datetime.now(ZoneInfo(self.settings.weld_db_timezone)))
@@ -619,9 +629,10 @@ class WeldingService:
     def _load_statistics_snapshot(self, query: WeldingQuery, report_type: str) -> dict:
         with self.repository.client.snapshot() as session:
             info = self.repository.source_info(session)
-            common = self._common_statistics(session, query)
             kinds = REPORT_TYPES if self.snapshot_eligible(query) else (report_type,)
-            reports = {kind: self._report_statistics(session, kind, query) for kind in kinds}
+            common, groups = self._load_statistics(session, query, breakdown='speeds' if 'jobs' in kinds else None)
+            reports = {kind: ([], groups['speeds'], {}) if kind == 'jobs' else self._report_statistics(session, kind, query)
+                       for kind in kinds}
         return to_primitive({'common': common, 'info': info, 'reports': reports})
 
     def _load_job_snapshot(self, query: WeldingQuery, *, workpieces: bool, background: bool) -> dict | SnapshotPair:
@@ -768,9 +779,13 @@ class WeldingService:
         scoped_key = (self.settings.device_id, self.source_identity(), *key)
         return deepcopy(self._statistics.read(scoped_key, load, ttl=ttl))
 
-    def _common_statistics(self, session: MySqlSession, query: WeldingQuery) -> tuple[dict, list[dict], list[dict], list[dict], dict]:
+    def _load_statistics(
+        self, session: MySqlSession, query: WeldingQuery, *, breakdown: JobBreakdown | None = None,
+    ) -> tuple[tuple[dict, list[dict], list[dict], list[dict], dict], dict[str, list[dict]]]:
         started = monotonic()
-        summary, daily, equipment, devices, association = self.repository.statistics(session, query)
+        groups = self.repository.statistics(session, query, breakdown=breakdown)
+        summary, association = groups['summary'][0], groups['association'][0]
+        daily, equipment, devices = groups['daily'], groups['equipment'], groups['devices']
         daily_count = sum(row['job_count'] for row in daily)
         equipment_count = sum(row['job_count'] for row in equipment)
         total = summary['job_count']
@@ -793,7 +808,7 @@ class WeldingService:
         result = summary_values(summary), [summary_values(row) for row in daily], [summary_values(row) for row in equipment], devices, association
         logger.info('welding common statistics line=%s start=%s end=%s elapsed_ms=%d',
                     self.settings.device_id, query.start, query.end, round((monotonic() - started) * 1000))
-        return result
+        return result, groups
 
     def _report_statistics(self, session: MySqlSession, kind: str, query: WeldingQuery) -> tuple[list[dict], list[dict], dict]:
         repo = self.repository
@@ -804,7 +819,8 @@ class WeldingService:
         speeds = repo.speed_distribution(session, query) if kind == 'jobs' else []
         return projects, speeds, {}
 
-    def _monthly_statistics(self, session: MySqlSession, query: WeldingQuery, summary: dict) -> list[dict]:
+    def _monthly_statistics(self, session: MySqlSession, query: WeldingQuery, summary: dict, *,
+                            rows: list[dict] | None = None) -> list[dict]:
         if summary['source_rows'] and not summary['job_count']:
             return []
         first = query.start.replace(day=1)
@@ -812,7 +828,9 @@ class WeldingService:
         if first == month_start:
             totals_by_month = {first.isoformat()[:7]: {key: summary[key] for key in MONTHLY_JOB_METRICS}}
         elif summary['job_count']:
-            totals_by_month = {row['production_month']: row for row in self.repository.monthly(session, query)}
+            if rows is None:
+                rows = self.repository.monthly(session, query)
+            totals_by_month = {row['production_month']: row for row in rows}
         else:
             totals_by_month = {}
         return self._monthly_rows(query, totals_by_month)

@@ -3,7 +3,7 @@
 import sqlite3
 from contextlib import closing
 from dataclasses import replace
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from psycopg.errors import CheckViolation
 import pytest
@@ -65,12 +65,14 @@ def _sqlite_statement(statement):
 class TaskSource:
     def __init__(self, rows):
         self.rows = rows
+        self.reads = 0
 
     def fetch_all(self, sql, parameters):
         (result,) = self.fetch_result_sets(sql, parameters)
         return result
 
     def fetch_result_sets(self, sql, parameters):
+        self.reads += 1
         with closing(sqlite3.connect(":memory:")) as db:
             db.row_factory = sqlite3.Row
             db.create_function("YEAR", 1, lambda value: date.fromisoformat(value).year)
@@ -149,6 +151,30 @@ def test_completed_tasks_follow_end_date_and_use_project_code_only_if_name_blank
         ("night", day, "P1"),
     ]
     assert not load(cutting, ReportFilter(report_date=date(2026, 9, 30)))
+
+
+@pytest.mark.parametrize("days", [1, 45, 366])
+def test_leadership_reads_adjacent_periods_once_and_keeps_analysis_current(days):
+    start = date(2026, 10, 1)
+    end = start + timedelta(days=days - 1)
+    previous = start - timedelta(days=days)
+    source = TaskSource([
+        ("old", None, f"{previous} 07:00:00", f"{previous} 07:01:00", "OLD", None, 2000, None),
+        ("prior", None, "2026-09-30 23:50:00", "2026-09-30 23:59:59", "OLD", None, -1, 0),
+        ("night", None, "2026-09-30 23:59:59", f"{start} 00:00:00", "NEW", None, 3000, 0),
+        ("late", None, f"{end} 23:59:00", f"{end + timedelta(days=1)} 00:00:00", "NEXT", None, 8000, 1),
+    ])
+    settings = Settings(data_source_mode="sqlserver", report_machine_no="Cutter01")
+    ranges = RangeReportService(settings, QueryService(settings, client=source), None, None)
+    report, rows = ranges.leadership_comparison_data(start, end, force=True)
+    assert source.reads == 1
+    assert [row.task_id for row in rows] == ["night"]
+    assert [row.project_name for row in report.project_distribution] == ["NEW"]
+    assert report.current_month_total.cut_length_m == 3
+    assert report.comparison_start == previous and report.comparison_end == start - timedelta(days=1)
+    prior = report.comparison_total
+    assert prior.task_count == 2 and prior.cut_length_m == 2 and prior.groove_length_m == 0
+    assert prior.missing_cut_length_count == prior.missing_groove_length_count == 1
 
 
 def test_project_picker_and_monthly_statistics_exclude_unfinished_work(cutting):
