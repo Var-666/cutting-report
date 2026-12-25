@@ -46,7 +46,7 @@
 
 ## 开发与设计
 
-- [开发环境、测试与构建](project/development.md)
+- [开发环境、测试与构建](project/development.md) · [表格布局与分页](project/development.md#表格)
 - [开发规范](../AGENTS.md)和[前端交互规范](project/frontend-interactions.md)
 - [系统架构](project/architecture.md)、[仓储与事务](project/architecture.md#仓储与事务)和[缓存与快照](project/multi-line-report-data.md)
 - [HTTP 契约与类型生成](design/API契约与迁移约定.md)

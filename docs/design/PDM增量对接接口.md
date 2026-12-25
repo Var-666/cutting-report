@@ -6,7 +6,7 @@
 
 ### 首次导入清单
 
-启用 PDM SQL Server 且 PostgreSQL 尚无生效清单时，Web 在 Scheduler、Consumer 和 Automation 就绪后启动后台导入。文件派发只读 PostgreSQL 清单。导入期间或首次导入失败时暂停派发。清单发布后不再执行首次导入。
+启用 PDM SQL Server 且 PostgreSQL 尚无生效清单时，Web 在 Scheduler、Consumer 和 Automation 就绪后启动后台导入。默认清单模式下，派发需等待首次导入成功。管理员可在对接期间启用[派发直查数据库](../deployment/配置参考.md#文件派发数据来源)，直接只读查询 SQL Server。清单发布后不再执行首次导入，直查模式仍由管理员手动关闭。
 
 | 数据 | 来源表 |
 | --- | --- |
@@ -27,7 +27,7 @@
 | 日志事件 | 结果 |
 | --- | --- |
 | `PDM_CATALOG_IMPORT_STARTED` | 导入开始，派发仍使用原数据源 |
-| `PDM_CATALOG_IMPORT_COMPLETED` | 清单已发布，新请求使用 PostgreSQL。后续启动复用该清单 |
+| `PDM_CATALOG_IMPORT_COMPLETED` | 清单已发布，清单模式可用。后续启动复用该清单 |
 | `PDM_CATALOG_IMPORT_FAILED` | 导入失败。若导入期间配置修订号变化，事务回滚，后续 Web 启动时可再次尝试 |
 
 ## 1. 查询文件加工状态

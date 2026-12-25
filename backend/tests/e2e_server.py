@@ -217,6 +217,7 @@ def serve(port: int, feature: str = "") -> None:
             if marking:
                 site.deployment = replace(site.deployment, marking_api_base_url=marking.url)
             site.account("browser-admin", "admin")
+            site.account("browser-worker")
             seed = MockPdmRepository()
             PostgresPdmCatalogRepository(site.settings, site.db).publish(
                 "browser", 1, "b" * 64, seed.projects, seed.catalogs, seed.files,

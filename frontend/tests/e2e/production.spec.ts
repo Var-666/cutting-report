@@ -60,10 +60,65 @@ test('焊接稼动率和等待时间只计采样前作业，按工件下钻保�
 
 test('只看当前异常时排除已经解除的告警', async ({ page }) => {
   await login(page, '/admin/alarms?line=Cutter01')
-  const rows = page.getByRole('group', { name: '切割机告警事件' }).getByRole('row')
+  const rows = page.getByRole('group', { name: '切割机告警事件' }).getByRole('listitem').getByRole('button')
   const resolved = rows.filter({ hasText: 'E2E-CLOSED' })
   await expect(resolved).toBeVisible()
   await page.getByRole('button', { name: '当前异常（1）' }).click()
   await expect(resolved).toHaveCount(0)
   await expect(rows.filter({ hasText: 'E2E-OPEN' })).toBeVisible()
+})
+
+test('车间更正取消不写入，冲突保留原因，连点只提交一次并在成功后刷新归属', async ({ page }) => {
+  let confirmed = true
+  let taskId = ''
+  const writes: { path: string; device: string | null; body: unknown }[] = []
+  await page.route('**/api/v1/workshop/range?*', async route => {
+    const response = await route.fetch()
+    const json = await response.json()
+    const row = json.data?.items?.find((item: { program_no: string }) => item.program_no === 'OP-027')
+    if (row) {
+      taskId = row.task_id
+      row.confirmed_by = confirmed ? '张三' : null
+      row.confirmed_by_id = confirmed ? 'worker-1' : null
+    }
+    await route.fulfill({ response, json })
+  })
+  await page.route('**/api/v1/workshop/tasks/*/correct*', async route => {
+    const request = route.request()
+    const url = new URL(request.url())
+    writes.push({ path: url.pathname, device: url.searchParams.get('device_id'), body: request.postDataJSON() })
+    if (writes.length === 1) {
+      await route.fulfill({ status: 409, json: { detail: '任务归属已变化' } })
+    } else {
+      confirmed = false
+      await route.fulfill({ json: { success: true, data: {} } })
+    }
+  })
+  await login(page, '/admin/reports/workshop?' + period + '&line=Cutter01')
+  const task = page.getByRole('row').filter({ hasText: 'OP-027' })
+  const correct = task.getByRole('button', { name: '更正' })
+  await correct.click()
+  const dialog = page.getByRole('dialog', { name: '更正确认' })
+  await expect(dialog).toContainText('张三')
+  await dialog.getByRole('button', { name: '取消' }).click()
+  await expect(dialog).toBeHidden()
+  expect(writes).toHaveLength(0)
+
+  await correct.click()
+  const reason = '原确认人选择错误'
+  await dialog.getByRole('button', { name: reason }).click()
+  const submit = dialog.getByRole('button', { name: '撤销任务确认' })
+  await submit.dblclick()
+  await expect(dialog.getByRole('alert')).toContainText('任务归属已变化')
+  await expect(dialog.getByRole('textbox')).toHaveValue(reason)
+  const expected = {
+    path: '/api/v1/workshop/tasks/' + encodeURIComponent(taskId) + '/correct', device: 'Cutter01',
+    body: { action: 'revoke', worker_id: null, reason, report_date: '2026-08-18' },
+  }
+  expect(writes).toEqual([expected])
+  await submit.click()
+  await expect(dialog).toBeHidden()
+  await expect(task).toContainText('待确认')
+  await expect(correct).toHaveCount(0)
+  expect(writes).toEqual([expected, expected])
 })
