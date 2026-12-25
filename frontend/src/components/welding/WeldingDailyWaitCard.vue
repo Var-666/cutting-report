@@ -105,27 +105,27 @@ const lineSummary = computed(() => data.value?.summary)
 
 <style scoped>
 .wd-wait-card {
-  --ww-card: light-dark(#ffffff, #1c1c1f);
-  --ww-muted: light-dark(#f9fafb, #222226);
-  --ww-border: light-dark(rgb(15 23 42 / .075), rgb(255 255 255 / .08));
+  --ww-card: var(--surface-card);
+  --ww-muted: var(--surface-muted);
+  --ww-border: var(--surface-edge);
   --ww-track: light-dark(rgb(15 23 42 / .065), rgb(255 255 255 / .09));
-  --ww-fg: light-dark(#111827, #f3f3f5);
-  --ww-fg-2: light-dark(#374151, #d4d4d8);
-  --ww-fg-3: light-dark(#64748b, #9ca3af);
-  --ww-fg-4: light-dark(#94a3b8, #6b7280);
+  --ww-fg: var(--surface-fg);
+  --ww-fg-2: var(--surface-fg-2);
+  --ww-fg-3: var(--surface-fg-3);
+  --ww-fg-4: var(--surface-fg-4);
   --ww-teal: light-dark(#0d9488, #2dd4bf);
   --ww-teal-text: light-dark(#0f766e, #5eead4);
   --ww-amber: light-dark(#d97706, #f59e0b);
   --ww-amber-text: light-dark(#b45309, #fbbf24);
   --ww-amber-soft: light-dark(rgb(217 119 6 / .10), rgb(245 176 65 / .14));
-  --ww-shadow: light-dark(0 1px 2px rgb(15 23 42 / .03), 0 1px 2px rgb(0 0 0 / .28));
+  --ww-shadow: var(--surface-shadow-subtle);
 
   min-width: 0;
   display: flex;
   flex-direction: column;
   background: var(--ww-card);
   border: 1px solid var(--ww-border);
-  border-radius: 14px;
+  border-radius: var(--surface-radius);
   box-shadow: var(--ww-shadow);
   overflow: hidden;
   font-variant-numeric: tabular-nums lining-nums;

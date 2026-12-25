@@ -115,21 +115,21 @@ const monthlyColumns = [
 
 <style scoped>
 .wd-monthly-card, .wd-monthly-embed {
-  --wm-card: light-dark(#ffffff, #1c1c1f);
-  --wm-tfoot: light-dark(#f9fafb, #222226);
-  --wm-slot: light-dark(#f3f4f6, rgb(255 255 255 / .065));
-  --wm-hover: light-dark(rgb(15 23 42 / .028), rgb(255 255 255 / .035));
-  --wm-border: light-dark(rgb(15 23 42 / .08), rgb(255 255 255 / .08));
-  --wm-border-strong: light-dark(rgb(15 23 42 / .14), rgb(255 255 255 / .15));
-  --wm-fg: light-dark(#111827, #f3f3f5);
-  --wm-fg-3: light-dark(#64748b, #9ca3af);
+  --wm-card: var(--surface-card);
+  --wm-tfoot: var(--surface-muted);
+  --wm-slot: var(--surface-muted);
+  --wm-hover: var(--surface-hover-subtle);
+  --wm-border: var(--surface-edge);
+  --wm-border-strong: var(--surface-edge-strong);
+  --wm-fg: var(--surface-fg);
+  --wm-fg-3: var(--surface-fg-3);
   --wm-scroll: light-dark(rgb(17 24 39 / .16), rgb(255 255 255 / .18));
   font-variant-numeric: tabular-nums lining-nums;
 }
 .wd-monthly-card {
   background: var(--wm-card);
   border: 1px solid var(--wm-border);
-  border-radius: 14px;
+  border-radius: var(--surface-radius);
   overflow: hidden;
 }
 .wd-m-hd {

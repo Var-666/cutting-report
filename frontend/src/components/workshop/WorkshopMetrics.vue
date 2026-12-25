@@ -122,12 +122,12 @@ const isFullDone = computed(() => doneWidth.value >= 99.9 || !props.result.repor
 
 <style scoped>
 .wm-bento {
-  --wm-card: light-dark(#ffffff, #1c1c1f);
-  --wm-slot: light-dark(#f3f4f6, rgb(255 255 255 / .065));
-  --wm-border: light-dark(rgb(15 23 42 / .075), rgb(255 255 255 / .075));
-  --wm-fg: light-dark(#111827, #f3f3f5);
-  --wm-fg-2: light-dark(#374151, #d4d4d8);
-  --wm-fg-3: light-dark(#525866, #9ca3af);
+  --wm-card: var(--surface-card);
+  --wm-slot: var(--surface-muted);
+  --wm-border: var(--surface-edge);
+  --wm-fg: var(--surface-fg);
+  --wm-fg-2: var(--surface-fg-2);
+  --wm-fg-3: var(--surface-fg-3);
   --wm-teal: light-dark(#0d9488, #2dd4bf);
   --wm-teal-top: light-dark(#14b8a6, #5eead4);
   --wm-teal-text: light-dark(#0f766e, #5eead4);
@@ -136,12 +136,12 @@ const isFullDone = computed(() => doneWidth.value >= 99.9 || !props.result.repor
   --wm-amber-top: light-dark(#f59e0b, #fbbf24);
   --wm-amber-text: light-dark(#b45309, #fbbf24);
   --wm-sky: light-dark(#0ea5e9, #38bdf8);
-  --wm-shadow-sm: light-dark(0 1px 2px rgb(15 23 42 / .025), 0 1px 2px rgb(0 0 0 / .26));
+  --wm-shadow-sm: var(--surface-shadow-subtle);
 
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.45fr);
   grid-template-areas: 'hero quad';
-  gap: 14px;
+  gap: var(--surface-gap);
   font-variant-numeric: tabular-nums lining-nums;
 }
 
@@ -150,7 +150,7 @@ const isFullDone = computed(() => doneWidth.value >= 99.9 || !props.result.repor
   background-color: var(--wm-card);
   background-image: var(--wm-teal-hero);
   border: 1px solid var(--wm-border);
-  border-radius: 14px;
+  border-radius: var(--surface-radius);
   box-shadow: var(--wm-shadow-sm);
   padding: clamp(18px, 1.45cqi, 26px) clamp(20px, 1.6cqi, 30px);
   display: flex;
@@ -184,7 +184,7 @@ const isFullDone = computed(() => doneWidth.value >= 99.9 || !props.result.repor
   grid-area: quad;
   background: var(--wm-card);
   border: 1px solid var(--wm-border);
-  border-radius: 14px;
+  border-radius: var(--surface-radius);
   box-shadow: var(--wm-shadow-sm);
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

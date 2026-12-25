@@ -197,7 +197,7 @@ const columns: ReportColumn<CuttingDispatch>[] = [
 
 <style scoped>
 .dh-tbl-root {
-  --dh-fg-3: light-dark(#525866, #9ca3af);
+  --dh-fg-3: var(--surface-fg-3);
   --dh-err-text: light-dark(#b91c1c, #fca5a5);
   font-variant-numeric: tabular-nums lining-nums;
 }

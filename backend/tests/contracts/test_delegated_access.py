@@ -249,6 +249,7 @@ def test_single_page_blocks_other_pages_and_sensitive_settings(accounts):
         ("POST", "automation/schedules"), ("DELETE", "automation/schedules/s1"),
         ("PATCH", "automation/schedules/s1"), ("POST", "automation/schedules/s1/run"),
         ("POST", "automation/deliveries/d1/retry"), ("POST", "automation/deliveries/d1/resolve"),
+        ("DELETE", "automation/deliveries/d1"),
         ("GET", "automation/configuration"), ("PUT", "automation/configuration"),
         ("GET", "energy-report/day?device_id=Cutter01&report_date=" + DAY),
         ("GET", "production-lines"), ("GET", "database/configuration"), ("GET", "configuration/magic-box"),
@@ -312,6 +313,7 @@ def test_automation_page_includes_schedule_and_manual_run_but_not_smtp(accounts)
     run = result.json()["data"]
     assert run["recipients"] == ["reviewer@example.org"]
     assert client.post(API + "/automation/runs/" + run["run_id"] + "/cancel").status_code == 200
+    assert client.delete(API + "/automation/deliveries/d1").status_code == 403
     assert client.delete(path).status_code == 200
     for method in ["GET", "PUT"]:
         assert client.request(method, API + "/automation/configuration", json={}).status_code == 403

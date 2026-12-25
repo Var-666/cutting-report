@@ -120,18 +120,18 @@ const monthlyColumns = [
 
 <style scoped>
 .pc-m-card, .pc-m-embed {
-  --pm-card: light-dark(#ffffff, #1c1c1f);
-  --pm-tfoot: light-dark(#f9fafb, #222226);
-  --pm-slot: light-dark(#f3f4f6, rgb(255 255 255 / .065));
-  --pm-hover: light-dark(rgb(15 23 42 / .028), rgb(255 255 255 / .035));
-  --pm-border: light-dark(rgb(15 23 42 / .08), rgb(255 255 255 / .08));
-  --pm-border-strong: light-dark(rgb(15 23 42 / .14), rgb(255 255 255 / .15));
-  --pm-fg: light-dark(#111827, #f3f3f5);
-  --pm-fg-3: light-dark(#64748b, #9ca3af);
+  --pm-card: var(--surface-card);
+  --pm-tfoot: var(--surface-muted);
+  --pm-slot: var(--surface-muted);
+  --pm-hover: var(--surface-hover-subtle);
+  --pm-border: var(--surface-edge);
+  --pm-border-strong: var(--surface-edge-strong);
+  --pm-fg: var(--surface-fg);
+  --pm-fg-3: var(--surface-fg-3);
   --pm-scroll: light-dark(rgb(17 24 39 / .16), rgb(255 255 255 / .18));
   font-variant-numeric: tabular-nums lining-nums;
 }
-.pc-m-card { background: var(--pm-card); border: 1px solid var(--pm-border); border-radius: 14px; overflow: hidden; }
+.pc-m-card { background: var(--pm-card); border: 1px solid var(--pm-border); border-radius: var(--surface-radius); overflow: hidden; }
 .pc-m-hd { padding: 13px 18px; border-bottom: 1px solid var(--pm-border); display: flex; align-items: center; justify-content: space-between; }
 .pc-m-hd h2 { margin: 0; font-size: 15px; font-weight: 650; color: var(--pm-fg); }
 .pc-m-meta { font-size: 12px; color: var(--pm-fg-3); }

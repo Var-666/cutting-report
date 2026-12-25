@@ -14,7 +14,6 @@ import { reportToday } from '../api/reportDates.ts'
 import { useReportSeries } from '../composables/useReportSeries'
 import DualDateRangePicker from '@/components/reports/DualDateRangePicker.vue'
 import ProfileCuttingAnalysisPanel from '@/components/profile-cutting/ProfileCuttingAnalysisPanel.vue'
-import ProfileMachineTimeline from '@/components/profile-cutting/ProfileMachineTimeline.vue'
 import { coverageLabel, machineTime } from '../utils/profileCuttingChart.ts'
 import ProfileCuttingMonthly from '@/components/profile-cutting/ProfileCuttingMonthly.vue'
 import ProfileCuttingTrend from '@/components/profile-cutting/ProfileCuttingTrend.vue'
@@ -155,14 +154,15 @@ function compactTime(value: string | null) {
 
 const taskColumns = computed(() => [
   { key: 'c0', title: '序号', ...columnWidths.sequence, align: 'right' },
-  { key: 'c1', title: '船号', ...columnWidths.code },
-  { key: 'c2', title: '船名', ...columnWidths.name },
-  { key: 'c3', title: '分段号', ...columnWidths.code },
-  ...(hasSharedLots.value ? [{ key: 'c10', title: '套料号', ...columnWidths.code }] : []),
-  { key: 'c4', title: '任务名', ...columnWidths.serial },
-  { key: 'c5', title: '整料切割 (m)', ...columnWidths.length, align: 'right' },
-  { key: 'c8', title: '开始时间', ...columnWidths.timestamp },
-  { key: 'c9', title: '结束时间', ...columnWidths.timestamp },
+  // Short identifiers stay compact so the task name receives the available space.
+  { key: 'c1', title: '船号', min: 88, max: 120, grow: 0 },
+  { key: 'c2', title: '船名', min: 112, max: 176, grow: 0 },
+  { key: 'c3', title: '分段号', min: 88, max: 120, grow: 0 },
+  ...(hasSharedLots.value ? [{ key: 'c10', title: '套料号', min: 144, max: 240, grow: 1 }] : []),
+  { key: 'c4', title: '任务名', min: 240, max: 520, grow: 4 },
+  { key: 'c5', title: '整料切割 (m)', min: 128, max: 176, grow: 1, align: 'right' },
+  { key: 'c8', title: '开始时间', min: 176, max: 176, grow: 0 },
+  { key: 'c9', title: '结束时间', min: 176, max: 176, grow: 0 },
 ] as const)
 </script>
 
@@ -206,7 +206,7 @@ const taskColumns = computed(() => [
       <ReportDataStatus v-if="!error && report" status-only :meta="report.meta" />
 
       <template v-if="report && kpiState">
-        <!-- ① 差异化顶部骨架：4 大核心 KPI（切割长度 → 任务数 → 运行时长 → 稼动率）+ 全宽 24h 设备状态时间轴 -->
+        <!-- ① 差异化顶部骨架：4 大核心 KPI（切割长度 → 任务数 → 运行时长 → 稼动率） -->
         <section class="pc-card" aria-label="设备运行与当日产出">
           <header class="pc-card-hd">
             <div class="pc-hd-title">
@@ -241,7 +241,6 @@ const taskColumns = computed(() => [
             </div>
           </div>
 
-          <ProfileMachineTimeline :report="report" embedded />
         </section>
 
         <FeedbackAlert v-if="report.summary.activity.unidentified_samples" severity="warning">

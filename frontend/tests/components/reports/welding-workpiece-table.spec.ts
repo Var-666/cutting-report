@@ -20,3 +20,20 @@ test('工件表移除详情列后仍可点击或按键打开对应的作业', as
   expect(view.emitted('open')).toEqual([[item], [item], [item]])
   view.unmount()
 })
+
+test('同一流水号的不同项目按独立行显示', () => {
+  const rows: WeldingWorkpieceRow[] = [
+    {
+      serial_number: 'W-DUP', project_no: 'A01', project_name: '甲板', project_status: 'linked',
+      end_time: '2026-12-23T08:10:00', weld_length_m: 1, working_hours: 0.2, job_count: 1,
+    },
+    {
+      serial_number: 'W-DUP', project_no: 'A02', project_name: '舱壁', project_status: 'linked',
+      end_time: '2026-12-23T08:10:00', weld_length_m: 2, working_hours: 0.3, job_count: 0,
+    },
+  ]
+  const view = mount(WeldingWorkpieceTable, { props: { items: rows, total: rows.length } })
+  expect(view.findAll('tbody tr')).toHaveLength(2)
+  expect(view.findAll('tbody tr').map(row => row.findAll('td').at(1)?.text())).toEqual(['A01', 'A02'])
+  view.unmount()
+})

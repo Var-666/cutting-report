@@ -50,15 +50,15 @@ const option = computed(() => props.kind === 'production'
 
 <style scoped>
 .pc-chart-card {
-  --pc-card: light-dark(#ffffff, #1c1c1f);
-  --pc-border: light-dark(rgb(15 23 42 / .075), rgb(255 255 255 / .08));
-  --pc-fg: light-dark(#111827, #f3f3f5);
-  --pc-fg-3: light-dark(#64748b, #9ca3af);
-  --pc-shadow: light-dark(0 1px 2px rgb(15 23 42 / .03), 0 1px 2px rgb(0 0 0 / .28));
+  --pc-card: var(--surface-card);
+  --pc-border: var(--surface-edge);
+  --pc-fg: var(--surface-fg);
+  --pc-fg-3: var(--surface-fg-3);
+  --pc-shadow: var(--surface-shadow-subtle);
 
   background: var(--pc-card);
   border: 1px solid var(--pc-border);
-  border-radius: 14px;
+  border-radius: var(--surface-radius);
   box-shadow: var(--pc-shadow);
   overflow: hidden;
   min-width: 0;

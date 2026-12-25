@@ -14283,6 +14283,36 @@ export type RetryDeliveryApiV1AutomationDeliveriesDeliveryIdRetryPostResponses =
 
 export type RetryDeliveryApiV1AutomationDeliveriesDeliveryIdRetryPostResponse = RetryDeliveryApiV1AutomationDeliveriesDeliveryIdRetryPostResponses[keyof RetryDeliveryApiV1AutomationDeliveriesDeliveryIdRetryPostResponses];
 
+export type DismissDeliveryApiV1AutomationDeliveriesDeliveryIdDeleteData = {
+    body?: never;
+    path: {
+        /**
+         * Delivery Id
+         */
+        delivery_id: string;
+    };
+    query?: never;
+    url: '/api/v1/automation/deliveries/{delivery_id}';
+};
+
+export type DismissDeliveryApiV1AutomationDeliveriesDeliveryIdDeleteErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type DismissDeliveryApiV1AutomationDeliveriesDeliveryIdDeleteError = DismissDeliveryApiV1AutomationDeliveriesDeliveryIdDeleteErrors[keyof DismissDeliveryApiV1AutomationDeliveriesDeliveryIdDeleteErrors];
+
+export type DismissDeliveryApiV1AutomationDeliveriesDeliveryIdDeleteResponses = {
+    /**
+     * Successful Response
+     */
+    200: ApiEnvelopeDeleted;
+};
+
+export type DismissDeliveryApiV1AutomationDeliveriesDeliveryIdDeleteResponse = DismissDeliveryApiV1AutomationDeliveriesDeliveryIdDeleteResponses[keyof DismissDeliveryApiV1AutomationDeliveriesDeliveryIdDeleteResponses];
+
 export type ResolveDeliveryApiV1AutomationDeliveriesDeliveryIdResolvePostData = {
     body: DeliveryResolutionRequest;
     path: {

@@ -105,7 +105,7 @@ const summary = computed(() => props.status?.summary)
 </script>
 
 <template>
-  <Card class="timeline-card min-w-0 gap-5 rounded-2xl p-5 sm:p-6">
+  <Card class="timeline-card min-w-0 gap-[var(--surface-gap-wide)] rounded-[var(--surface-radius)] p-[var(--surface-padding)] sm:p-[var(--surface-padding-wide)]">
     <div class="flex flex-wrap items-end justify-between gap-4">
       <div class="min-w-0">
         <div class="text-xs text-muted-foreground">下一次自动推送</div>
@@ -212,8 +212,8 @@ const summary = computed(() => props.status?.summary)
 .swimlane-panel {
   --lane-label-w: clamp(128px, 10cqi, 176px);
   padding: clamp(12px, 1.1cqi, 20px);
-  background: light-dark(#f9f9fa, #171719);
-  border: 1px solid light-dark(rgb(0 0 0 / .055), rgb(255 255 255 / .06));
+  background: var(--surface-subtle);
+  border: 1px solid var(--surface-inset-border);
   box-shadow: inset 0 1px 2px light-dark(rgb(0 0 0 / .018), rgb(0 0 0 / .24));
 }
 .swimlane-axis-lbl {
@@ -237,7 +237,7 @@ const summary = computed(() => props.status?.summary)
   opacity: 0.48;
 }
 .swimlane-row:is(:hover, :focus-visible, .is-active) {
-  background: light-dark(rgb(0 0 0 / .035), rgb(255 255 255 / .05));
+  background: var(--surface-row-hover);
 }
 .lane-pill {
   height: clamp(20px, 1.6cqi, 26px);

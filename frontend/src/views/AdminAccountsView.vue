@@ -168,7 +168,7 @@ onBeforeUnmount(() => {
 <style scoped>
 @container admin-main (min-width: 1520px) {
   .access-page {
-    gap: 20px;
+    gap: var(--surface-gap-wide);
   }
   .access-page :deep(section > header) {
     padding: 16px 24px;

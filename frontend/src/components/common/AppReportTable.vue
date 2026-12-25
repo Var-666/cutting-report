@@ -9,7 +9,7 @@ import type { PropType, VNode } from 'vue'
 import type { ReportColumn, ReportRowProps } from '@/types/reportTable'
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import AppPagination from './AppPagination.vue'
-import { computed, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useMutationObserver, useResizeObserver } from '@vueuse/core'
 
 const props = defineProps({
@@ -92,6 +92,15 @@ function measureColumns() {
   if (JSON.stringify(minimums) !== JSON.stringify(controlWidths.value)) controlWidths.value = minimums
   if (JSON.stringify(preferred) !== JSON.stringify(contentWidths.value)) contentWidths.value = preferred
 }
+let measureQueued = false
+function scheduleMeasureColumns() {
+  if (measureQueued) return
+  measureQueued = true
+  queueMicrotask(() => {
+    measureQueued = false
+    measureColumns()
+  })
+}
 // Slot text and actions can change without a new items array. Ignore pagination,
 // resize handles and the styles written by the table's own width calculation.
 function changesCell(record: MutationRecord) {
@@ -103,17 +112,18 @@ function changesCell(record: MutationRecord) {
 }
 onMounted(() => {
   measureColumns()
-  useResizeObserver(scroller, measureColumns)
+  useResizeObserver(scroller, scheduleMeasureColumns)
   useMutationObserver(root, records => {
-    if (records.some(changesCell)) measureColumns()
+    if (records.some(changesCell)) scheduleMeasureColumns()
   }, { childList: true, characterData: true, subtree: true })
 })
-watch(() => props.loading, measureColumns, { flush: 'post' })
+watch(() => props.loading, scheduleMeasureColumns, { flush: 'post' })
 
 watch(() => props.tableId, () => {
   contentWidths.value = {}
-  measureColumns()
+  scheduleMeasureColumns()
 }, { flush: 'post' })
+onBeforeUnmount(() => { measureQueued = false })
 
 function resizeFromKeyboard(event: KeyboardEvent, column: typeof columns.value[number]) {
   if (props.loading || event.altKey || event.ctrlKey || event.metaKey) return
@@ -197,9 +207,9 @@ function resizeFromKeyboard(event: KeyboardEvent, column: typeof columns.value[n
 </template>
 
 <style scoped>
-.table-controls { max-width:var(--table-width); margin-inline:auto; }
+.table-controls { width:100%; margin-inline:0; }
 .app-report-table :deep([data-slot="table-container"]) { min-height:0; max-height:var(--table-height); scroll-padding-block:var(--table-row-height); border-radius:var(--radius-md); border:1px solid var(--border); }
-.app-report-table :deep(table) { width:var(--table-width); margin-inline:auto; border-collapse:separate; border-spacing:0; }
+.app-report-table :deep(table) { width:max(100%,var(--table-width)); margin-inline:0; border-collapse:separate; border-spacing:0; }
 .app-report-table :deep(:is(th,td)) { padding:var(--table-cell-padding); padding-inline:var(--table-gutter); white-space:nowrap; border-bottom:1px solid var(--surface-edge); }
 .app-report-table :deep(td) { height:max(var(--table-row-height), var(--report-row-height)); }
 .app-report-table :deep(td[colspan]) { height:80px; white-space:normal; }

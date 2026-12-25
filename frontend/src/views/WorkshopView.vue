@@ -538,23 +538,23 @@ const workerColumns = [
 <style scoped>
 /* 管理端统一 MES 样式 */
 .ws-page {
-  --ws-card: light-dark(#ffffff, #1c1c1f);
-  --ws-slot: light-dark(#f3f4f6, rgb(255 255 255 / .065));
-  --ws-border: light-dark(rgb(15 23 42 / .075), rgb(255 255 255 / .075));
-  --ws-border-strong: light-dark(rgb(15 23 42 / .14), rgb(255 255 255 / .15));
-  --ws-fg: light-dark(#111827, #f3f3f5);
-  --ws-fg-2: light-dark(#374151, #d4d4d8);
-  --ws-fg-3: light-dark(#525866, #9ca3af);
+  --ws-card: var(--surface-card);
+  --ws-slot: var(--surface-muted);
+  --ws-border: var(--surface-edge);
+  --ws-border-strong: var(--surface-edge-strong);
+  --ws-fg: var(--surface-fg);
+  --ws-fg-2: var(--surface-fg-2);
+  --ws-fg-3: var(--surface-fg-3);
   --ws-teal: light-dark(#0d9488, #2dd4bf);
   --ws-teal-text: light-dark(#0f766e, #5eead4);
   --ws-teal-soft: light-dark(rgb(13 148 136 / .10), rgb(45 212 191 / .14));
   --ws-amber: light-dark(#d97706, #f59e0b);
-  --ws-shadow-sm: light-dark(0 1px 2px rgb(15 23 42 / .025), 0 1px 2px rgb(0 0 0 / .26));
+  --ws-shadow-sm: var(--surface-shadow-subtle);
 
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--page-section-gap);
   font-size: 13.5px;
   color: var(--ws-fg);
   font-variant-numeric: tabular-nums lining-nums;
@@ -573,7 +573,7 @@ const workerColumns = [
 
 .ws-export { --control-height: 32px; min-width: 112px; }
 
-.ws-card { background: var(--ws-card); border: 1px solid var(--ws-border); border-radius: 14px; box-shadow: var(--ws-shadow-sm); overflow: hidden; }
+.ws-card { background: var(--ws-card); border: 1px solid var(--ws-border); border-radius: var(--surface-radius); box-shadow: var(--ws-shadow-sm); overflow: hidden; }
 .ws-card-head { padding: 13px 18px; border-bottom: 1px solid var(--ws-border); display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .ws-card-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .ws-card-head h2 { margin: 0; font-size: 15px; font-weight: 650; color: var(--ws-fg); letter-spacing: -0.01em; }
@@ -587,7 +587,7 @@ const workerColumns = [
 
 .ws-status-cell { max-width: 100%; display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
 @container admin-main (min-width: 1520px) {
-  .ws-page { gap: 18px; }
+  .ws-page { gap: var(--surface-gap-wide); }
   .ws-card-head { padding: 15px 22px; }
 }
 

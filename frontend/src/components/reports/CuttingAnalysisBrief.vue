@@ -1060,7 +1060,7 @@ const generatedTime = computed(() => formatChineseDateTime(props.generatedAt, ''
 
 @container analysis-panel (min-width: 1520px) {
   .cb-grid { grid-template-columns: minmax(0, 1.45fr) minmax(360px, 0.92fr); }
-  .cb-main-col { padding: 24px 28px 22px; gap: 20px; }
+  .cb-main-col { padding: 24px 28px 22px; gap: var(--surface-gap-wide); }
   .cb-trace-box { padding: 14px 18px 12px; gap: 8px; }
   .cb-rail { padding: 24px 26px 18px; }
 }

@@ -28,7 +28,7 @@ const emit = defineEmits<{ page: [page: number]; open: [serial: string] }>()
     <template #summary>
       <div class="welding-results-summary">
         <span>{{ appliedLabel }}</span>
-        <span>{{ report.total }} 件工件 · {{ report.summary.job_count }} 条作业</span>
+        <span>{{ report.total }} 条工件项目明细 · {{ report.summary.job_count }} 条作业</span>
         <span v-if="report.workpiece_jobs_limited">部分工件的作业未纳入明细快照，可缩小查询范围后查看</span>
       </div>
     </template>

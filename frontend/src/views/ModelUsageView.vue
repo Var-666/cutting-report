@@ -744,15 +744,15 @@ const periodColumns = computed(() => [
   --u-warn-soft: light-dark(rgb(217 119 6 / 0.1), rgb(245 176 65 / 0.13));
   --u-warn-border: light-dark(rgb(217 119 6 / 0.24), rgb(245 176 65 / 0.26));
   --u-err: light-dark(#e11d48, #fb7185);
-  --u-slot: light-dark(#f3f4f6, rgb(255 255 255 / 0.065));
-  --u-hover: light-dark(rgb(0 0 0 / 0.032), rgb(255 255 255 / 0.04));
+  --u-slot: var(--surface-muted);
+  --u-hover: var(--surface-hover-subtle);
   --u-scroll: light-dark(rgb(0 0 0 / 0.14), rgb(255 255 255 / 0.17));
   --u-scroll-idle: light-dark(rgb(0 0 0 / 0.06), rgb(255 255 255 / 0.07));
   --u-scroll-hover: light-dark(rgb(0 0 0 / 0.28), rgb(255 255 255 / 0.30));
 
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--page-section-gap);
   min-width: 0;
   width: 100%;
   padding-bottom: 24px;
@@ -762,7 +762,7 @@ const periodColumns = computed(() => [
 .usage-view {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--page-section-gap);
   min-width: 0;
 }
 
@@ -957,7 +957,7 @@ const periodColumns = computed(() => [
     transparent 58%
   );
   border: 1px solid var(--surface-edge, var(--border));
-  border-radius: 14px;
+  border-radius: var(--surface-radius);
   box-shadow: var(--surface-shadow, 0 1px 2px rgb(15 23 42 / 0.025));
   padding: clamp(18px, 1.45cqi, 26px) clamp(20px, 1.6cqi, 28px) clamp(16px, 1.35cqi, 24px);
   display: flex;
@@ -971,7 +971,7 @@ const periodColumns = computed(() => [
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, 1fr);
   align-items: center;
-  gap: 16px;
+  gap: var(--surface-gap);
 }
 
 .usage-kpi-hero,
@@ -1079,7 +1079,7 @@ const periodColumns = computed(() => [
 .usage-kpi-req {
   background: light-dark(#fafbfc, #1f1f23);
   border: 1px solid var(--surface-edge, var(--border));
-  border-radius: 14px;
+  border-radius: var(--surface-radius);
   box-shadow: var(--surface-shadow, 0 1px 2px rgb(15 23 42 / 0.025));
   padding: clamp(18px, 1.45cqi, 26px) clamp(20px, 1.6cqi, 28px) clamp(16px, 1.35cqi, 24px);
   display: flex;
@@ -1112,7 +1112,7 @@ const periodColumns = computed(() => [
 .usage-card {
   background: var(--card);
   border: 1px solid var(--surface-edge, var(--border));
-  border-radius: 12px;
+  border-radius: var(--surface-radius);
   box-shadow: var(--surface-shadow, 0 1px 2px rgb(0 0 0 / 0.04));
   overflow: hidden;
 }

@@ -376,14 +376,14 @@ function applyPeriod() {
 .drp-wrap,
 .drp-pop {
   --d-bg: light-dark(#ffffff, #141416);
-  --d-card: light-dark(#ffffff, #1c1c1f);
-  --d-tfoot: light-dark(#f9fafb, #222226);
-  --d-hover: light-dark(rgb(15 23 42 / .035), rgb(255 255 255 / .05));
-  --d-border: light-dark(rgb(15 23 42 / .08), rgb(255 255 255 / .08));
-  --d-fg: light-dark(#111827, #f3f3f5);
-  --d-fg-2: light-dark(#374151, #d4d4d8);
-  --d-fg-3: light-dark(#525866, #9ca3af);
-  --d-fg-4: light-dark(#6b7280, #71717a);
+  --d-card: var(--surface-card);
+  --d-tfoot: var(--surface-muted);
+  --d-hover: var(--surface-hover-subtle);
+  --d-border: var(--surface-edge);
+  --d-fg: var(--surface-fg);
+  --d-fg-2: var(--surface-fg-2);
+  --d-fg-3: var(--surface-fg-3);
+  --d-fg-4: var(--surface-fg-3);
   --d-teal: light-dark(#0d9488, #2dd4bf);
   --d-teal-text: light-dark(#0f766e, #5eead4);
   --d-teal-soft: light-dark(rgb(13 148 136 / .10), rgb(45 212 191 / .15));

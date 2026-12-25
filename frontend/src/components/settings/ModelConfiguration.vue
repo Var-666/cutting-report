@@ -226,7 +226,7 @@ onBeforeUnmount(() => controller.abort())
 .model-cfg {
   background: var(--card);
   border: 1px solid var(--surface-edge, var(--border));
-  border-radius: 12px;
+  border-radius: var(--surface-radius);
   box-shadow: var(--surface-shadow, 0 1px 2px rgb(0 0 0 / 0.04));
   overflow: hidden;
 }
@@ -324,7 +324,7 @@ onBeforeUnmount(() => controller.abort())
   display: grid;
   grid-template-columns: clamp(180px, 13cqi, 240px) minmax(0, 1fr);
   align-items: center;
-  gap: 16px;
+  gap: var(--surface-gap);
   padding: clamp(15px, 1.15cqi, 20px) clamp(20px, 1.55cqi, 28px);
 }
 

@@ -579,7 +579,7 @@ onMounted(async () => {
     </TabsList>
 
     <!-- ① 统一数据源卡片 -->
-    <TabsContent as="section" value="sources" class="overflow-hidden rounded-2xl border border-border bg-card">
+    <TabsContent as="section" value="sources" class="overflow-hidden rounded-[var(--surface-radius)] border border-border bg-card">
       <header class="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5">
         <div class="min-w-0">
           <h2 class="m-0 text-[14px] font-semibold tracking-[-0.01em] text-foreground">数据源</h2>
@@ -1097,7 +1097,7 @@ onMounted(async () => {
 }
 @container admin-main (min-width: 1520px) {
   .db-settings-page {
-    gap: 20px;
+    gap: var(--surface-gap-wide);
   }
   .db-settings-page > section[aria-label="数据库状态"] {
     padding: 12px 20px;

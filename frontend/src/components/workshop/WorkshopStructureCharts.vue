@@ -132,12 +132,12 @@ function formatLen(value: unknown) {
 
 <style scoped>
 .ws-struct {
-  --ws-card: light-dark(#ffffff, #1c1c1f);
-  --ws-slot: light-dark(#f3f4f6, rgb(255 255 255 / .065));
-  --ws-border: light-dark(rgb(15 23 42 / .075), rgb(255 255 255 / .075));
-  --ws-fg: light-dark(#111827, #f3f3f5);
-  --ws-fg-2: light-dark(#374151, #d4d4d8);
-  --ws-fg-3: light-dark(#525866, #9ca3af);
+  --ws-card: var(--surface-card);
+  --ws-slot: var(--surface-muted);
+  --ws-border: var(--surface-edge);
+  --ws-fg: var(--surface-fg);
+  --ws-fg-2: var(--surface-fg-2);
+  --ws-fg-3: var(--surface-fg-3);
   --ws-teal: light-dark(#0d9488, #2dd4bf);
   --ws-teal-top: light-dark(#14b8a6, #5eead4);
   --ws-teal-text: light-dark(#0f766e, #5eead4);
@@ -145,18 +145,18 @@ function formatLen(value: unknown) {
   --ws-amber: light-dark(#d97706, #f59e0b);
   --ws-sky: light-dark(#0ea5e9, #38bdf8);
   --ws-slate: light-dark(#6b7280, #9ca3af);
-  --ws-shadow-sm: light-dark(0 1px 2px rgb(15 23 42 / .025), 0 1px 2px rgb(0 0 0 / .26));
+  --ws-shadow-sm: var(--surface-shadow-subtle);
 
   min-width: 0;
   font-variant-numeric: tabular-nums lining-nums;
 }
 
-.ws-struct-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.ws-struct-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--surface-gap); }
 .ws-card {
   min-width: 0;
   background: var(--ws-card);
   border: 1px solid var(--ws-border);
-  border-radius: 14px;
+  border-radius: var(--surface-radius);
   box-shadow: var(--ws-shadow-sm);
   overflow: hidden;
 }
@@ -165,7 +165,7 @@ function formatLen(value: unknown) {
 .ws-card-head h3 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -0.01em; color: var(--ws-fg); }
 .ws-card-count { font-size: 12.5px; color: var(--ws-fg-3); font-weight: 500; }
 
-.ws-duration { display: flex; align-items: center; justify-content: space-evenly; gap: 16px; padding: 14px 18px; }
+.ws-duration { display: flex; align-items: center; justify-content: space-evenly; gap: var(--surface-gap); padding: 14px 18px; }
 .ws-donut { width: min(36%, 150px); flex: none; }
 .ws-donut circle:hover { stroke-width: 18; }
 .ws-donut-total { font-size: 22px; font-weight: 700; fill: var(--ws-fg); }
@@ -198,10 +198,10 @@ function formatLen(value: unknown) {
 .ws-top-val small { font-size: 12px; color: var(--ws-fg-3); font-weight: 400; margin-left: 2px; }
 
 @container admin-main (min-width: 1520px) {
-  .ws-struct-grid { gap: 18px; }
+  .ws-struct-grid { gap: var(--surface-gap-wide); }
   .ws-card-head { padding: 15px 22px; }
   .ws-duration { padding: 18px 22px; }
-  .ws-dist-list { gap: 14px; }
+  .ws-dist-list { gap: var(--surface-gap); }
   .ws-dist-row { font-size: 13.5px; }
   .ws-donut { width: min(36%, 170px); }
   .ws-top-list { padding: 16px 22px 18px; gap: 4px; }

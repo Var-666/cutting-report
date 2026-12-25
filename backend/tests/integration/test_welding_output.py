@@ -126,8 +126,10 @@ def test_comprehensive_welding_compares_overlapping_windows_and_excludes_the_end
 def test_project_totals_cover_every_page_but_never_guess_ambiguous_ownership(tmp_path: Path) -> None:
     def seed_projects(cursor):
         seed_shift(cursor)
-        cursor.execute("""INSERT INTO weld_part_info_table (id,serial_number,project_no,project_name,update_date)
-            VALUES (2,'DUP','P1','一号','2026-08-18 09:00:00'),(3,'DUP','P2','二号','2026-08-18 09:00:00')""")
+        cursor.execute("""INSERT INTO weld_part_info_table
+            (id,serial_number,project_no,project_name,weld_used_time,update_date)
+            VALUES (2,'DUP','P1','一号',120,'2026-08-18 09:00:00'),
+                   (3,'DUP','P2','二号',60,'2026-08-18 09:00:00')""")
         cursor.execute("""INSERT INTO weld_info_table
             (id,serial_number,device_no,robot_no,weld_type,weld_lenght,used_time,start_time,end_time,state,update_date)
             VALUES (5,'DUP',0,1,1,1000,600,'2026-08-18 09:00:00','2026-08-18 09:10:00',0,'2026-08-18 09:11:00')""")
@@ -151,6 +153,25 @@ def test_project_totals_cover_every_page_but_never_guess_ambiguous_ownership(tmp
         } == {"linked": ("BROWSER-WELD", 4, 1), "unassigned": (None, 3, 1), "ambiguous": (None, 1, 1)}
         service.refresh_summary("page:workpieces", query.model_dump(mode="json"))
         assert service.workpieces_page(query)["project_output"] == first["project_output"]
+        workpiece_query = query.model_copy(update={"page_size": 10})
+        service.refresh_summary("page:workpieces", workpiece_query.model_dump(mode="json"))
+        workpieces = service.workpieces_page(workpiece_query)
+        assert workpieces["total"] == 4
+        duplicate_rows = [row for row in workpieces["items"] if row["serial_number"] == "DUP"]
+        assert [(row["project_no"], row["project_status"]) for row in duplicate_rows] == [("P1", "linked"), ("P2", "linked")]
+        assert sum(row["weld_length_m"] for row in duplicate_rows) == pytest.approx(1)
+        assert sum(row["working_hours"] for row in duplicate_rows) == pytest.approx(600 / 3600)
+        assert sum(row["job_count"] for row in duplicate_rows) == 1
+        split_page_query = query.model_copy(update={"page": 3})
+        service.refresh_summary("page:workpieces", split_page_query.model_dump(mode="json"))
+        split_page = service.workpieces_page(split_page_query)
+        assert split_page["total"] == 4
+        assert split_page["items"][0]["serial_number"] == "DUP"
+        filtered_workpiece_query = query.model_copy(update={"project_no": "P1", "page_size": 10})
+        service.refresh_summary("page:workpieces", filtered_workpiece_query.model_dump(mode="json"))
+        filtered_workpieces = service.workpieces_page(filtered_workpiece_query)
+        assert filtered_workpieces["total"] == 1
+        assert [(row["project_no"], row["weld_length_m"]) for row in filtered_workpieces["items"]] == [("P1", pytest.approx(1))]
         filtered = query.model_copy(update={"project_no": "BROWSER-WELD", "device_no": 1})
         service.refresh_summary("page:jobs", filtered.model_dump(mode="json"))
         selected = service.page("jobs", filtered)
@@ -160,3 +181,40 @@ def test_project_totals_cover_every_page_but_never_guess_ambiguous_ownership(tmp
             2.5,
             1,
         )
+
+
+def test_welding_rows_use_one_name_for_each_project_number(tmp_path: Path) -> None:
+    def seed_projects(cursor):
+        seed_shift(cursor)
+        cursor.execute("""INSERT INTO weld_part_info_table
+            (id,serial_number,project_no,project_name,weld_used_time,update_date)
+            VALUES (2,'SAME-A','SAME-P','Name-B',120,'2026-08-18 09:00:00'),
+                   (3,'SAME-B','SAME-P','Name-A',60,'2026-08-18 09:00:00')""")
+        cursor.execute("""INSERT INTO weld_info_table
+            (id,serial_number,device_no,robot_no,weld_type,weld_lenght,used_time,start_time,end_time,state,update_date)
+            VALUES (5,'SAME-A',0,1,1,1000,600,'2026-08-18 09:00:00','2026-08-18 09:10:00',0,'2026-08-18 09:11:00'),
+                   (6,'SAME-B',0,1,1,1000,600,'2026-08-18 09:20:00','2026-08-18 09:30:00',0,'2026-08-18 09:31:00')""")
+
+    with (
+        welding_source(seed=seed_projects) as source,
+        isolated_site(tmp_path, source) as site,
+        closing(build_runtime(site.deployment, role="worker")) as runtime,
+        runtime.configuration_runtime.operation(),
+    ):
+        service = runtime.database_runtime.current_context.lines["welding"].service
+        query = WeldingQuery(start=DAY, end=DAY, page_size=10)
+        service.refresh_summary("page:workpieces", query.model_dump(mode="json"))
+        rows = service.workpieces_page(query)["items"]
+        same_project = [row for row in rows if row["project_no"] == "SAME-P"]
+        assert len(same_project) == 2
+        assert {row["project_name"] for row in same_project} == {"Name-A"}
+
+        jobs = service.read_for_export("jobs", query, row_limit=100)["items"]
+        same_project_jobs = [row for row in jobs if row["project_no"] == "SAME-P"]
+        assert len(same_project_jobs) == 2
+        assert {row["project_name"] for row in same_project_jobs} == {"Name-A"}
+
+        parts = service.read_for_export("parts", query, row_limit=100)["items"]
+        same_project_parts = [row for row in parts if row["project_no"] == "SAME-P"]
+        assert len(same_project_parts) == 2
+        assert {row["project_name"] for row in same_project_parts} == {"Name-A"}

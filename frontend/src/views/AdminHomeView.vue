@@ -722,13 +722,13 @@ onBeforeUnmount(() => {
   --c-err: light-dark(#e11d48, #fb7185);
   --c-err-text: light-dark(#be123c, #fda4af);
   --c-err-soft: light-dark(rgb(225 29 72 / 0.09), rgb(251 113 133 / 0.14));
-  --c-slot: light-dark(#f3f4f6, rgb(255 255 255 / 0.065));
-  --c-hover: light-dark(rgb(15 23 42 / 0.03), rgb(255 255 255 / 0.04));
+  --c-slot: var(--surface-muted);
+  --c-hover: var(--surface-hover-subtle);
   --c-muted-4: light-dark(#9ca3af, #5a5a64);
 
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--page-section-gap);
   min-width: 0;
   width: 100%;
   padding-bottom: 24px;
@@ -817,7 +817,7 @@ onBeforeUnmount(() => {
     transparent 58%
   );
   border: 1px solid var(--surface-edge, var(--border));
-  border-radius: 14px;
+  border-radius: var(--surface-radius);
   box-shadow: var(--surface-shadow, 0 1px 2px rgb(15 23 42 / 0.025));
   padding: clamp(18px, 1.45cqi, 26px) clamp(20px, 1.6cqi, 30px);
   display: grid;
@@ -972,7 +972,7 @@ onBeforeUnmount(() => {
 .cut-energy-card {
   background: light-dark(#fafbfc, #1f1f23);
   border: 1px solid var(--surface-edge, var(--border));
-  border-radius: 14px;
+  border-radius: var(--surface-radius);
   box-shadow: var(--surface-shadow, 0 1px 2px rgb(15 23 42 / 0.025));
   padding: clamp(16px, 1.35cqi, 24px) clamp(18px, 1.5cqi, 26px);
   display: flex;
@@ -1070,7 +1070,7 @@ onBeforeUnmount(() => {
 .cut-card {
   background: var(--card);
   border: 1px solid var(--surface-edge, var(--border));
-  border-radius: 14px;
+  border-radius: var(--surface-radius);
   box-shadow: var(--surface-shadow, 0 1px 2px rgb(15 23 42 / 0.025));
   overflow: hidden;
   min-width: 0;

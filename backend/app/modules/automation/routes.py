@@ -290,6 +290,18 @@ def retry_delivery(delivery_id: str, request: Request) -> dict:
     return _envelope(request, {"queued": True})
 
 
+@router.delete("/deliveries/{delivery_id}", response_model=ApiEnvelope[Deleted])
+def dismiss_delivery(delivery_id: str, request: Request) -> dict:
+    result = application_state(request).automation.deliveries.dismiss_delivery(
+        delivery_id, now=_now(request).isoformat(timespec="seconds"),
+    )
+    if result is None:
+        raise HTTPException(status_code=404, detail="邮件发送记录不存在")
+    if not result:
+        raise HTTPException(status_code=409, detail="仅可删除明确失败的投递异常，邮件状态可能已变化，请刷新后重试")
+    return _envelope(request, {"deleted": True})
+
+
 @router.post("/deliveries/{delivery_id}/resolve", response_model=None, responses={200: {"model": ApiEnvelope[Resolved]}})
 def resolve_delivery(delivery_id: str, payload: DeliveryResolutionRequest, request: Request,
                      user: dict = Depends(require_admin)) -> dict:

@@ -1,25 +1,25 @@
 .pc-page {
-  --pp-card: light-dark(#ffffff, #1c1c1f);
-  --pp-tfoot: light-dark(#f9fafb, #222226);
-  --pp-slot: light-dark(#f3f4f6, rgb(255 255 255 / .065));
-  --pp-hover: light-dark(rgb(15 23 42 / .028), rgb(255 255 255 / .035));
-  --pp-border: light-dark(rgb(15 23 42 / .075), rgb(255 255 255 / .08));
-  --pp-border-strong: light-dark(rgb(15 23 42 / .14), rgb(255 255 255 / .15));
-  --pp-fg: light-dark(#111827, #f3f3f5);
-  --pp-fg-2: light-dark(#374151, #d4d4d8);
-  --pp-fg-3: light-dark(#64748b, #9ca3af);
-  --pp-fg-4: light-dark(#94a3b8, #6b7280);
+  --pp-card: var(--surface-card);
+  --pp-tfoot: var(--surface-muted);
+  --pp-slot: var(--surface-muted);
+  --pp-hover: var(--surface-hover-subtle);
+  --pp-border: var(--surface-edge);
+  --pp-border-strong: var(--surface-edge-strong);
+  --pp-fg: var(--surface-fg);
+  --pp-fg-2: var(--surface-fg-2);
+  --pp-fg-3: var(--surface-fg-3);
+  --pp-fg-4: var(--surface-fg-4);
   --pp-teal: light-dark(#0d9488, #2dd4bf);
   --pp-teal-text: light-dark(#0f766e, #5eead4);
   --pp-sky: light-dark(#0284c7, #38bdf8);
   --pp-amber-text: light-dark(#b45309, #fbbf24);
   --pp-amber-soft: light-dark(rgb(217 119 6 / .10), rgb(245 176 65 / .14));
   --pp-scroll: light-dark(rgb(17 24 39 / .16), rgb(255 255 255 / .18));
-  --pp-shadow: light-dark(0 1px 2px rgb(15 23 42 / .03), 0 1px 2px rgb(0 0 0 / .28));
+  --pp-shadow: var(--surface-shadow-subtle);
 
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--page-section-gap);
   padding-bottom: 32px;
   min-width: 0;
   font-variant-numeric: tabular-nums lining-nums;
@@ -35,7 +35,7 @@
 .pc-card {
   background: var(--pp-card);
   border: 1px solid var(--pp-border);
-  border-radius: 14px;
+  border-radius: var(--surface-radius);
   box-shadow: var(--pp-shadow);
   overflow: hidden;
   min-width: 0;
@@ -89,10 +89,10 @@
 .pc-kpi-foot { font-size: clamp(11.5px, 0.78cqi, 13.5px); color: var(--pp-fg-4); }
 
 /* ② 双栏趋势图 */
-.pc-charts-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.pc-charts-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--surface-gap); }
 
 @container admin-main (min-width: 1520px) {
-  .pc-page { gap: 18px; }
+  .pc-page { gap: var(--surface-gap-wide); }
   .pc-card-hd { padding: 14px 22px; }
 }
 

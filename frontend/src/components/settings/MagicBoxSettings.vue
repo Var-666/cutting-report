@@ -72,7 +72,7 @@ onBeforeUnmount(() => controller.abort())
 </script>
 
 <template>
-  <section class="magic-box-card overflow-hidden rounded-2xl border border-border bg-card" aria-labelledby="magic-box-title" :aria-busy="busy">
+  <section class="magic-box-card overflow-hidden rounded-[var(--surface-radius)] border border-border bg-card" aria-labelledby="magic-box-title" :aria-busy="busy">
     <header class="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5">
       <div>
         <h3 id="magic-box-title" class="m-0 text-[14px] font-semibold tracking-[-0.01em] text-foreground">魔盒派发</h3>

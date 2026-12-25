@@ -4,7 +4,7 @@ from app.database.retention import RetentionRepository
 from app.modules.automation.delivery_repository import DeliveryRepository
 from app.modules.automation.repository import AutomationRepository
 from app.modules.reports.repository import MetadataRepository
-from tests.site import Site
+from tests.site import PASSWORD, Site
 
 NOW = "2026-10-09T08:00:00+08:00"
 LATER = "2026-10-09T08:10:00+08:00"
@@ -41,6 +41,7 @@ def test_unknown_acceptance_requires_per_recipient_evidence_before_manual_retry(
     key = attempt["delivery_id"]
     assert outbox.claim_delivery(LATER) is None
     assert not outbox.retry_delivery(key, now=LATER)
+    assert outbox.dismiss_delivery(key, now=LATER) is False
     reviewer = site.account("reviewer", "admin")
     decisions = [
         dict(recipient=address, outcome="accepted" if index < 2 else "not_accepted")
@@ -65,6 +66,37 @@ def test_unknown_acceptance_requires_per_recipient_evidence_before_manual_retry(
     assert outbox.claim_delivery(LATER) is None
     assert outbox.retry_delivery(key, now=LATER)
     assert outbox.claim_delivery(LATER)["recipients"] == ["invalid@example.org"]
+
+
+def test_dismiss_failed_delivery_keeps_history_and_stops_retry(site: Site, outbox: DeliveryRepository) -> None:
+    from fastapi.testclient import TestClient
+    from app.main import create_app
+
+    key = outbox.delivery_for_report("daily")["delivery_id"]
+    path = f"/api/v1/automation/deliveries/{key}"
+    with TestClient(create_app(site.deployment)) as client:
+        client.post("/api/v1/auth/login", json={"username": "scheduler", "password": PASSWORD}).raise_for_status()
+        assert client.delete(path + "-missing").status_code == 404
+        assert client.delete(path).status_code == 409
+        attempt = outbox.claim_delivery(NOW)
+        assert client.delete(path).status_code == 409
+        outbox.mark_delivery_failed(attempt, error="认证失败", next_attempt_at=LATER, now=NOW, retryable=False)
+        with outbox.connect() as writer:
+            writer.execute("SELECT 1 FROM email_deliveries WHERE delivery_id=%s FOR UPDATE", (key,))
+            assert client.delete(path).status_code == 409
+        result = client.delete(path)
+        assert result.status_code == 200 and result.json()["data"] == {"deleted": True}
+        assert client.delete(path).status_code == 409
+        assert client.post(path + "/retry").status_code == 409
+        history = client.get("/api/v1/automation/deliveries").json()["data"]
+        assert history["total"] == 1
+        saved = history["items"][0]
+        assert saved["status"] == "cancelled" and saved["last_error"] == "认证失败"
+        assert client.get("/api/v1/automation/status").json()["data"]["summary"]["delivery_failed"] == 0
+    schedules = AutomationRepository(site.db)
+    assert schedules.get_run(attempt["run_id"])["status"] == "cancelled"
+    assert schedules.list_schedules()[0]["last_status"] == "cancelled"
+    assert outbox.claim_delivery(LATER) is None
 
 
 @pytest.mark.parametrize("implicit", [True, False], ids=["ssl", "starttls"])

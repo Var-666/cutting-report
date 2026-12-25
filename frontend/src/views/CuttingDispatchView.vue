@@ -475,7 +475,7 @@ const fileTableColumns = [
 .file-download-cell { display:inline-flex; align-items:center; gap:var(--space-2); max-width:100%; }
 .file-download-cell :deep([data-slot="button"]) { flex-shrink:0; }
 .file-download-cell button { min-height:29px; padding:var(--space-1) var(--space-2); }
-.dispatch-history-panel { margin-top:var(--space-6); overflow:hidden; border-radius:14px; }
+.dispatch-history-panel { margin-top:var(--space-6); overflow:hidden; border-radius:var(--surface-radius); }
 .dispatch-history-table-flush { min-width:0; }
 @media (max-width:1000px) {
   .dispatch-workspace { grid-template-columns:minmax(0,1fr); gap:var(--space-3); }

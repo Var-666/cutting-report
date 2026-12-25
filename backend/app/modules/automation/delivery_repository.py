@@ -4,6 +4,8 @@ import json
 from typing import Any, LiteralString
 from uuid import uuid4
 
+from psycopg.errors import LockNotAvailable
+
 from app.database.postgres import PostgresRepository, execution_owner, require_role_recovery
 from app.modules.reports.generation.common import job_parameters
 from app.modules.automation.recipients import mailbox
@@ -350,6 +352,27 @@ class DeliveryRepository(PostgresRepository):
                 return False
             update_run(connection, row["run_id"], "email_pending", now=now)
         return True
+
+    def dismiss_delivery(self, delivery_id: str, *, now: str) -> bool | None:
+        """Keep the delivery and its receipts so recovery cannot enqueue it again."""
+        try:
+            with self.connect() as connection:
+                row = connection.execute(
+                    "SELECT run_id, status FROM email_deliveries WHERE delivery_id=%s FOR UPDATE NOWAIT",
+                    (delivery_id,),
+                ).fetchone()
+                if row is None:
+                    return None
+                if row["status"] != "failed":
+                    return False
+                connection.execute(
+                    "UPDATE email_deliveries SET status='cancelled', updated_at=%s WHERE delivery_id=%s",
+                    (now, delivery_id),
+                )
+                update_run(connection, row["run_id"], "cancelled", now=now)
+                return True
+        except LockNotAvailable:
+            return False
 
     def list_deliveries(self, *, page: int, page_size: int, search: str = "") -> tuple[list[dict], int]:
         source: LiteralString = """

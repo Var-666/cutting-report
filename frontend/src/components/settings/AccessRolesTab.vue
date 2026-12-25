@@ -257,7 +257,7 @@ async function confirmDelete(role: AccessRole) {
       </div>
     </FeedbackAlert>
 
-    <section class="overflow-hidden rounded-2xl border border-border bg-card" aria-label="自定义角色列表">
+    <section class="overflow-hidden rounded-[var(--surface-radius)] border border-border bg-card" aria-label="自定义角色列表">
       <header class="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5">
         <div class="flex items-baseline gap-2.5">
           <h2 class="m-0 text-[14px] font-semibold tracking-[-0.01em] text-foreground">自定义角色</h2>

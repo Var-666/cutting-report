@@ -518,10 +518,17 @@ class WeldingService:
                 today_summary = summary_values(repo.summary(session, query.model_copy(update={'start': today, 'end': today})))
             if workpiece_page:
                 assert session is not None and page_groups is not None
-                raw, total = page_groups['workpieces'], int(summary['involved_part_count'])
+                raw = page_groups['workpieces']
+                total = int(raw[0].get('workpiece_total', summary['involved_part_count'])) if raw else int(summary['involved_part_count'])
                 if mode == 'snapshot':
-                    counts = {row['serial_number']: int(row['job_count']) for row in raw}
+                    counts: dict[str, int] = {}
+                    for row in raw:
+                        serial = row['serial_number']
+                        counts[serial] = max(counts.get(serial, 0), int(row.pop('source_job_count', row['job_count'])))
                     workpiece_jobs = self._load_workpiece_jobs(session, query, counts)
+                for row in raw:
+                    row.pop('source_job_count', None)
+                    row.pop('workpiece_total', None)
             elif kind == 'jobs':
                 assert session is not None
                 raw, total = repo.jobs(session, query, limit=row_limit,
@@ -582,7 +589,7 @@ class WeldingService:
         payload['data_version'] = self.version(payload)
         if workpiece_jobs is not None:
             payload['workpiece_jobs'] = workpiece_jobs
-            payload['workpiece_jobs_limited'] = len(workpiece_jobs) < len(rows)
+            payload['workpiece_jobs_limited'] = len(workpiece_jobs) < len({row['serial_number'] for row in rows})
         if monthly is not None:
             payload['monthly'] = to_primitive(monthly)
             payload['project_output'] = to_primitive(project_output)
@@ -622,7 +629,7 @@ class WeldingService:
         if not query.group_by_project:
             excluded.add('group_by_project')
         filters = {'device_no': query.device_no} if report_type == 'page:daily-wait' else query.model_dump(mode='json', exclude=excluded)
-        schema_version = {'page:jobs': 7, 'dashboard': 4, 'page:daily': 4, 'page:workpieces': 5}.get(report_type, 3)
+        schema_version = {'page:jobs': 7, 'dashboard': 4, 'page:daily': 4, 'page:workpieces': 6}.get(report_type, 3)
         return ReportKey(self.settings.device_id, 'statistics' if not page and self.snapshot_eligible(query) else report_type,
                          query.start.isoformat(), query.end.isoformat(), filters, self.source_identity(), schema_version)
 

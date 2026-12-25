@@ -2,6 +2,7 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { h } from 'vue'
 import WorkspaceProviders from '@/layouts/WorkspaceProviders.vue'
+import { ToggleGroup } from '@/components/ui/toggle-group'
 import { createPinia } from 'pinia'
 import { afterEach, expect, test, vi } from 'vitest'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
@@ -48,7 +49,8 @@ test('拼板卡片读取接口当月数据并可独立筛选和跳转，不改�
   expect(filters[2].text()).toContain('拼板流水线 1')
   await filters[1].trigger('click')
   expect(view.find(selector).exists()).toBe(false)
-  await filters[2].trigger('click')
+  view.findComponent(ToggleGroup).vm.$emit('update:modelValue', 'marking')
+  await flushPromises()
   const card = view.get(selector)
   expect(card.text()).not.toContain('演示数据')
   expect(card.text()).toContain('1,234.50')

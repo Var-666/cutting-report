@@ -328,7 +328,7 @@ const reportTableColumns = [
 
       <!-- VIEW 1: Single Zero-Nesting Split Card (Hairline List | Open Editorial Details & AI) -->
       <TabsContent value="triage" as-child>
-        <Card class="split-card grid min-w-0 grid-cols-1 gap-0 overflow-hidden rounded-2xl p-0 lg:grid-cols-12">
+        <Card class="split-card grid min-w-0 grid-cols-1 gap-0 overflow-hidden rounded-[var(--surface-radius)] p-0 lg:grid-cols-12">
           <div class="alarm-list flex min-w-0 flex-col border-b lg:col-span-7 lg:border-b-0 lg:border-r" style="border-color: var(--surface-edge)">
             <div v-if="loading && !incidents.length" class="flex min-h-48 flex-col items-center justify-center gap-2 p-6 text-xs text-muted-foreground" role="status">
               <Spinner aria-hidden="true" />
@@ -571,7 +571,7 @@ const reportTableColumns = [
 
       <!-- VIEW 2: Clean PDF Report Archive -->
       <TabsContent value="reports" as-child>
-        <Card class="report-card min-w-0 gap-0 overflow-hidden rounded-2xl p-0" aria-label="实体告警报告">
+        <Card class="report-card min-w-0 gap-0 overflow-hidden rounded-[var(--surface-radius)] p-0" aria-label="实体告警报告">
           <header class="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-3.5" style="border-color: var(--surface-edge)">
             <div class="flex items-baseline gap-2.5">
               <h2 class="text-sm font-semibold text-foreground">实体告警报告</h2>
@@ -695,7 +695,7 @@ const reportTableColumns = [
   border-color: color-mix(in srgb, var(--home-err) 38%, transparent);
 }
 .group-heading {
-  background: light-dark(#f9f9fa, #171719);
+  background: var(--surface-subtle);
   border-bottom: 1px solid var(--surface-edge);
 }
 .incident-groups {
@@ -727,7 +727,7 @@ const reportTableColumns = [
   background: light-dark(rgb(0 0 0 / .03), rgb(255 255 255 / .04));
 }
 .inc-row[aria-current="true"] {
-  background: light-dark(#f4f4f6, #242429);
+  background: var(--surface-row-selected);
 }
 .inc-bar {
   width: 3px;

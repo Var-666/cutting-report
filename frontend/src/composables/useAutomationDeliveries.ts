@@ -5,7 +5,8 @@ import type { Ref } from 'vue'
 import type { ConfirmOptions } from './useConfirm'
 import type { EmailDelivery } from '../types/automation'
 import { computed, onScopeDispose, ref, watch } from 'vue'
-import { getAutomationStatus, listEmailDeliveries, retryEmailDelivery } from '../api/automation'
+import { deleteEmailDelivery, getAutomationStatus, listEmailDeliveries, retryEmailDelivery } from '../api/automation'
+import { formatChineseDateTime } from '../utils/dateDisplay'
 import { toError } from '../utils/errors'
 
 export function useAutomationDeliveries({ message, error, refresh, isDisposed, confirm }: {
@@ -51,7 +52,7 @@ export function useAutomationDeliveries({ message, error, refresh, isDisposed, c
   const selectedDelivery = ref<EmailDelivery | null>(null)
   const resolutionDirty = ref(false)
   const resolutionSaving = ref(false)
-  const retrying = new Set<string>()
+  const changing = new Set<string>()
   const pageCount = computed(() => Math.max(1, Math.ceil((data.value?.total ?? 0) / pageSize)))
 
   async function loadDeliveries(page = deliveryPage.value, search = appliedDeliverySearch.value) {
@@ -77,20 +78,42 @@ export function useAutomationDeliveries({ message, error, refresh, isDisposed, c
     return loadDeliveries(page)
   }
 
-  async function retry(item: EmailDelivery) {
-    if (retryBlocked.value || retrying.has(item.delivery_id) || item.status !== 'failed' || !deliveries.value.includes(item)) return
-    retrying.add(item.delivery_id)
+  function canChange(item: EmailDelivery) {
+    return !isDisposed() && !retryBlocked.value && !changing.has(item.delivery_id)
+      && item.status === 'failed' && deliveries.value.includes(item)
+  }
+
+  async function changeFailedDelivery(item: EmailDelivery, action: 'retry' | 'dismiss') {
+    if (!canChange(item)) return
+    changing.add(item.delivery_id)
+    message.value = ''
+    error.value = ''
     try {
-      await retryEmailDelivery(item.delivery_id)
+      if (action === 'dismiss') await deleteEmailDelivery(item.delivery_id)
+      else await retryEmailDelivery(item.delivery_id)
       if (isDisposed()) return
-      message.value = '邮件已重新加入发送队列'
+      message.value = action === 'dismiss' ? '投递异常已删除，发送记录已保留' : '邮件已重新加入发送队列'
       await refresh()
     } catch (caught) {
       const exception = toError(caught)
+      if (exception.status === 404 || exception.status === 409) await refresh()
       if (!isDisposed()) error.value = exception.message
     } finally {
-      retrying.delete(item.delivery_id)
+      changing.delete(item.delivery_id)
     }
+  }
+
+  function retry(item: EmailDelivery) {
+    return changeFailedDelivery(item, 'retry')
+  }
+
+  async function dismiss(item: EmailDelivery) {
+    if (!canChange(item)) return
+    if (await confirm({
+      type: 'error', title: '删除投递异常？',
+      content: `“${item.schedule_name}”于 ${formatChineseDateTime(item.created_at)} 创建的投递将标记为已取消，保留发送记录和失败原因。此条记录无法再重发，后续计划不受影响。`,
+      positiveText: '删除异常', negativeText: '取消',
+    })) return changeFailedDelivery(item, 'dismiss')
   }
 
   async function openDelivery(item: EmailDelivery) {
@@ -122,6 +145,6 @@ export function useAutomationDeliveries({ message, error, refresh, isDisposed, c
     statusData, statusError, statusLoading, retryBlocked, deliveryReadError: readError, deliveries, deliveryPage, deliveryTotal,
     deliveryLoading, deliverySearch, appliedDeliverySearch, searchDeliveries, clearDeliverySearch, selectedDelivery,
     resolutionDirty, resolutionSaving, pageCount, loadDeliveries, changeDeliveryPage, retry, openDelivery,
-    deliveryResolved, pauseDeliveries,
+    deliveryResolved, dismiss, pauseDeliveries,
   }
 }

@@ -3,6 +3,7 @@ import RefreshButton from '@/components/common/RefreshButton.vue'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import type { AcceptableValue } from 'reka-ui'
 import { ArrowUpRight, Plus } from '@lucide/vue'
 import { toast } from 'vue-sonner'
 import { Button } from '@/components/ui/button'
@@ -74,6 +75,10 @@ const groups = computed(() => {
 const lineCount = computed(() => rows.value.length + Number(showMarking.value))
 const groupFilter = ref('all')
 const activeGroup = computed(() => groups.value.some(group => group.id === groupFilter.value) ? groupFilter.value : 'all')
+function selectGroup(value: AcceptableValue | AcceptableValue[]) {
+  // Keep the current filter selected when the active ToggleGroup item is activated again.
+  if (typeof value === 'string' && value) groupFilter.value = value
+}
 const markingVisible = computed(() => showMarking.value && ['all', 'marking'].includes(activeGroup.value))
 const canRefresh = computed(() => (showMarking.value && !marking.loading.value) || rows.value.some(row => canReadLine(row.line) && !row.loading))
 
@@ -131,7 +136,7 @@ const maxCuttingDaily = computed(() => {
         :user-id="session.user.user_id"
         v-slot="{ show, add, remaining, total, pending, loading, saving, error, toggleError, toggle }"
       >
-        <Card class="home-issues-card min-w-0 justify-between gap-4">
+        <Card class="home-issues-card min-w-0 justify-between gap-[var(--surface-gap)]">
           <div class="flex min-w-0 flex-1 flex-col gap-3">
             <div class="flex items-center justify-between gap-2">
               <div class="flex min-w-0 items-center gap-2">
@@ -209,11 +214,11 @@ const maxCuttingDaily = computed(() => {
 
     <!-- Filter Row & Production Line Cards -->
     <section class="grid min-w-0 grid-cols-1 gap-4" aria-label="产线总览">
-      <ToggleGroup v-if="groups.length > 1" type="single" :model-value="activeGroup" size="sm" :spacing="0.5" class="overview-filter max-w-full justify-self-start inline-flex flex-wrap items-center gap-0.5 rounded-lg bg-muted p-1" aria-label="按产线类型查看">
-        <ToggleGroupItem value="all" @click="groupFilter = 'all'">
+      <ToggleGroup v-if="groups.length > 1" type="single" :model-value="activeGroup" size="sm" :spacing="0.5" class="overview-filter max-w-full justify-self-start inline-flex flex-wrap items-center gap-0.5 rounded-lg bg-muted p-1" aria-label="按产线类型查看" @update:model-value="selectGroup">
+        <ToggleGroupItem value="all">
           全部 <span class="ml-1 tabular-nums opacity-60">{{ lineCount }}</span>
         </ToggleGroupItem>
-        <ToggleGroupItem v-for="group in groups" :key="group.id" :value="group.id" @click="groupFilter = group.id">
+        <ToggleGroupItem v-for="group in groups" :key="group.id" :value="group.id">
           {{ group.name }} <span class="ml-1 tabular-nums opacity-60">{{ group.count }}</span>
         </ToggleGroupItem>
       </ToggleGroup>
@@ -315,7 +320,7 @@ const maxCuttingDaily = computed(() => {
   }
 }
 .overview-filter {
-  background: light-dark(rgb(0 0 0 / .045), rgb(255 255 255 / .06));
+  background: var(--surface-inset);
 }
 .overview-filter :deep([data-slot="button"]) {
   height: 28px;
@@ -327,6 +332,6 @@ const maxCuttingDaily = computed(() => {
   background: light-dark(var(--card), rgb(255 255 255 / .11));
   color: var(--foreground);
   font-weight: 500;
-  box-shadow: inset 0 1px light-dark(transparent, rgb(255 255 255 / .06)), 0 1px 2px light-dark(rgb(0 0 0 / .08), rgb(0 0 0 / .35));
+  box-shadow: var(--surface-selected-shadow);
 }
 </style>

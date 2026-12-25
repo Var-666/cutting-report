@@ -4,11 +4,11 @@
 :root {
   --trend-height: clamp(224px, 17cqi, 330px);
   --trend-padding: 12px 18px 8px;
-  --rs-tfoot: light-dark(#f9fafb, #222226);
-  --rs-border: light-dark(rgb(15 23 42 / .08), rgb(255 255 255 / .08));
-  --rs-fg: light-dark(#111827, #f3f3f5);
-  --rs-fg-2: light-dark(#374151, #d4d4d8);
-  --rs-fg-3: light-dark(#525866, #9ca3af);
+  --rs-tfoot: var(--surface-muted);
+  --rs-border: var(--surface-edge);
+  --rs-fg: var(--surface-fg);
+  --rs-fg-2: var(--surface-fg-2);
+  --rs-fg-3: var(--surface-fg-3);
   /* Canvas 和 SVG 直接读取这些 sRGB 色值，图例与序列共用。 */
   --rs-teal: #0d9488;
   --rs-sky: #0284c7;

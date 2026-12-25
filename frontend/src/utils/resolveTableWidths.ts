@@ -40,11 +40,15 @@ export function resolveWidths(
     }
   })
   const sum = () => columns.reduce((n, col) => n + col.width, 0)
+  // When a measured value exceeds its normal cap, keep the extra room focused
+  // on those columns instead of stretching short identifier columns as well.
+  const overflowColumns = columns.filter(col => col.weight > 0 && (content[col.key] ?? 0) > col.cap)
   let left = space - sum()
   // 先满足正文的实际宽度，再按原有权重分配剩余空间。
   for (const limit of ['preferred', 'cap'] as const) {
     while (left > 0) {
-      const open = columns.filter(col => col.width < col[limit] && col.weight > 0)
+      const candidates = limit === 'cap' && overflowColumns.length ? overflowColumns : columns
+      const open = candidates.filter(col => col.width < col[limit] && col.weight > 0)
       if (!open.length) break
       const totalWeight = open.reduce((n, col) => n + col.weight, 0)
       const capped = open.filter(col => col[limit] - col.width <= left * col.weight / totalWeight)
@@ -65,6 +69,24 @@ export function resolveWidths(
       fractions.sort((a, b) => b.fraction - a.fraction)
       for (const { col } of fractions.slice(0, residual)) col.width++
       left = 0
+    }
+  }
+  // Once normal caps are reached, use remaining space to fill the table while
+  // keeping manually sized columns fixed. This keeps wide report tables aligned
+  // with their container without changing the user's explicit widths.
+  if (left > 0) {
+    const stretchable = overflowColumns.length ? overflowColumns : columns.filter(col => col.weight > 0)
+    if (stretchable.length) {
+      const totalWeight = stretchable.reduce((n, col) => n + col.weight, 0)
+      const fractions = stretchable.map(col => {
+        const part = left * col.weight / totalWeight
+        col.width += Math.floor(part)
+        return { col, fraction: part - Math.floor(part) }
+      })
+      const residual = space - sum()
+      fractions.sort((a, b) => b.fraction - a.fraction)
+      for (const { col } of fractions.slice(0, residual)) col.width++
+      left = space - sum()
     }
   }
   const tableWidth = sum()

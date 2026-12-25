@@ -71,7 +71,7 @@ function severityColor(severity: string) {
 </script>
 
 <template>
-  <Card class="ruler-card min-w-0 gap-4 rounded-2xl p-5 sm:p-6">
+  <Card class="ruler-card min-w-0 gap-[var(--surface-gap)] rounded-[var(--surface-radius)] p-[var(--surface-padding)] sm:p-[var(--surface-padding-wide)]">
     <!-- Loading -->
     <div v-if="loading && !incidents.length && !error" class="space-y-3" role="status">
       <span class="sr-only">正在读取活跃告警持续时长…</span>

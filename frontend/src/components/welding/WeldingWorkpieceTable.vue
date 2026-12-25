@@ -56,7 +56,7 @@ function workpieceProps(row: WeldingWorkpieceRow) {
 <template>
   <div class="wd-wp-wrap">
     <AppReportTable table-id="welding-workpieces" aria-label="焊接工件明细表"
-      :columns="workpieceColumns" :items="items" :row-key="row => row.serial_number"
+      :columns="workpieceColumns" :items="items" :row-key="row => `${row.serial_number}:${row.project_no ?? ''}`"
       :paginate="false" :max-height="null" :page="page" :page-size="pageSize" :total="total"
       :row-props="workpieceProps"
     >
@@ -90,7 +90,7 @@ function workpieceProps(row: WeldingWorkpieceRow) {
 
 <style scoped>
 .wd-wp-wrap {
-  --wt-fg-3: light-dark(#64748b, #9ca3af);
+  --wt-fg-3: var(--surface-fg-3);
   font-variant-numeric: tabular-nums lining-nums;
 }
 

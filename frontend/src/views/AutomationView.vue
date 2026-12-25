@@ -3,7 +3,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { session } from '@/state/session'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet } from '@/components/ui/field'
-import { Plus } from '@lucide/vue'
+import { Plus, Trash2 } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -93,7 +93,7 @@ const {
 const {
   statusData, statusLoading, statusError, retryBlocked, deliveries, deliveryPage, deliveryTotal, deliveryLoading, deliveryReadError, selectedDelivery,
   deliverySearch, appliedDeliverySearch, searchDeliveries, clearDeliverySearch,
-  resolutionDirty, resolutionSaving, pageCount, loadDeliveries, changeDeliveryPage, retry,
+  resolutionDirty, resolutionSaving, pageCount, loadDeliveries, changeDeliveryPage, retry, dismiss: dismissDelivery,
   openDelivery, deliveryResolved, pauseDeliveries,
 } = useAutomationDeliveries({ message, error, refresh: loadAll, isDisposed, confirm })
 const loading = computed(() => scheduleLoading.value || statusLoading.value)
@@ -253,7 +253,7 @@ onBeforeUnmount(() => {
         @focus="focusScheduleCard"
       />
 
-      <Card class="triage-card min-h-0 min-w-0 gap-4 rounded-2xl p-5 lg:col-span-4">
+      <Card class="triage-card min-h-0 min-w-0 gap-[var(--surface-gap)] rounded-[var(--surface-radius)] p-[var(--surface-padding)] lg:col-span-4">
         <div class="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
           <div class="flex items-center justify-between gap-2">
             <div class="flex min-w-0 items-center gap-2">
@@ -324,25 +324,39 @@ onBeforeUnmount(() => {
                   {{ item.last_error || (item.status === 'failed' ? '发送失败，可手动重发' : '结果未知，需核对送达情况') }}
                 </div>
               </div>
-              <Button
-                v-if="item.status === 'failed'"
-                size="xs"
-                variant="outline"
-                class="shrink-0 bg-card"
-                :disabled="retryBlocked"
-                @click="retry(item)"
-              >
-                重发
-              </Button>
-              <Button
-                v-else
-                size="xs"
-                variant="outline"
-                class="shrink-0 bg-card"
-                @click="openDelivery(item)"
-              >
-                核对
-              </Button>
+              <div class="flex shrink-0 items-center gap-1">
+                <Button
+                  v-if="item.status === 'failed'"
+                  size="xs"
+                  variant="outline"
+                  class="bg-card"
+                  :disabled="retryBlocked"
+                  @click="retry(item)"
+                >
+                  重发
+                </Button>
+                <Button
+                  v-else
+                  size="xs"
+                  variant="outline"
+                  class="bg-card"
+                  @click="openDelivery(item)"
+                >
+                  核对
+                </Button>
+                <Button
+                  v-if="item.status === 'failed' && session.user?.role === 'admin'"
+                  size="icon-xs"
+                  variant="ghost"
+                  class="text-muted-foreground hover:bg-(--home-err-soft) hover:text-(--home-err-text)"
+                  :aria-label="`删除投递异常：${item.schedule_name}`"
+                  title="删除异常"
+                  :disabled="retryBlocked"
+                  @click="dismissDelivery(item)"
+                >
+                  <Trash2 class="size-3.5" aria-hidden="true" />
+                </Button>
+              </div>
             </div>
             <p v-if="deliveryReadError || statusError" class="px-1 text-xs text-muted-foreground">{{ deliveryBlocker }}</p>
             <p v-if="hiddenAttentionCount > 0 && !deliveryReadError" class="px-1 text-xs text-muted-foreground">
@@ -619,7 +633,7 @@ onBeforeUnmount(() => {
         </form>
       </div>
 
-      <div v-if="loading && !schedules.length" class="empty rounded-2xl border border-border/60 bg-card" role="status"><Spinner aria-hidden="true" class="mr-2 inline-block" />正在读取定时任务…</div>
+      <div v-if="loading && !schedules.length" class="empty rounded-[var(--surface-radius)] border border-border/60 bg-card" role="status"><Spinner aria-hidden="true" class="mr-2 inline-block" />正在读取定时任务…</div>
       <FeedbackAlert v-else-if="readError && (!data || !statusData)" severity="error">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <span>定时任务暂时无法读取。</span>
@@ -658,7 +672,7 @@ onBeforeUnmount(() => {
     />
 
     <!-- Single flat surface card for delivery log table (no trailing 操作 column) -->
-    <Card class="delivery-card min-w-0 gap-0 overflow-hidden rounded-2xl p-0" aria-labelledby="automation-deliveries-title">
+    <Card class="delivery-card min-w-0 gap-0 overflow-hidden rounded-[var(--surface-radius)] p-0" aria-labelledby="automation-deliveries-title">
       <header class="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3.5 sm:px-5" style="border-color: var(--surface-edge)">
         <div class="flex items-baseline gap-2.5">
           <h2 id="automation-deliveries-title" class="text-sm font-semibold text-foreground">发送记录</h2>
@@ -710,14 +724,14 @@ onBeforeUnmount(() => {
 .automation-search { display:flex; align-items:center; gap:var(--space-2); min-width:0; }
 .automation-search :deep([data-slot="input-group"]) { width:clamp(240px, 17cqi, 320px); max-width:100%; min-width:0; height:32px; font-size:13px; }
 .triage-empty {
-  background: light-dark(#f9f9fa, #171719);
-  border: 1px solid light-dark(rgb(0 0 0 / .055), rgb(255 255 255 / .06));
+  background: var(--surface-subtle);
+  border: 1px solid var(--surface-inset-border);
 }
 .delivery-card {
   box-shadow: var(--surface-shadow);
 }
 .schedule-filter {
-  background: light-dark(rgb(0 0 0 / .045), rgb(255 255 255 / .06));
+  background: var(--surface-inset);
 }
 .schedule-filter :deep([data-slot="toggle-group-item"]) {
   height: 28px;
@@ -729,7 +743,7 @@ onBeforeUnmount(() => {
   background: light-dark(var(--card), rgb(255 255 255 / .12));
   color: var(--foreground);
   font-weight: 500;
-  box-shadow: inset 0 1px light-dark(transparent, rgb(255 255 255 / .06)), 0 1px 2px light-dark(rgb(0 0 0 / .08), rgb(0 0 0 / .35));
+  box-shadow: var(--surface-selected-shadow);
 }
 .delivery-table-wrap { min-width:0; }
 .delivery-table-wrap :deep(.app-report-pagination) { padding:var(--space-3) var(--space-4); border-top:1px solid var(--surface-edge); }

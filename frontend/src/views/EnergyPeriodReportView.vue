@@ -631,14 +631,14 @@ const monthlyColumns = computed(() => [
 
 <style scoped>
 .eq-page {
-  --eq-card: light-dark(#ffffff, #1c1c1f);
-  --eq-tfoot: light-dark(#f9fafb, #222226);
-  --eq-slot: light-dark(#f3f4f6, rgb(255 255 255 / .065));
-  --eq-border: light-dark(rgb(15 23 42 / .08), rgb(255 255 255 / .08));
-  --eq-border-strong: light-dark(rgb(15 23 42 / .14), rgb(255 255 255 / .15));
-  --eq-fg: light-dark(#111827, #f3f3f5);
-  --eq-fg-2: light-dark(#374151, #d4d4d8);
-  --eq-fg-3: light-dark(#525866, #9ca3af);
+  --eq-card: var(--surface-card);
+  --eq-tfoot: var(--surface-muted);
+  --eq-slot: var(--surface-muted);
+  --eq-border: var(--surface-edge);
+  --eq-border-strong: var(--surface-edge-strong);
+  --eq-fg: var(--surface-fg);
+  --eq-fg-2: var(--surface-fg-2);
+  --eq-fg-3: var(--surface-fg-3);
   --eq-teal: var(--rs-teal);
   --eq-teal-text: var(--rs-teal-text);
   --eq-teal-soft: light-dark(rgb(13 148 136 / .10), rgb(45 212 191 / .14));
@@ -647,11 +647,11 @@ const monthlyColumns = computed(() => [
   --eq-slate-bar: light-dark(#d1d5db, #3f3f46);
   --eq-scroll: light-dark(rgb(17 24 39 / .16), rgb(255 255 255 / .18));
   --eq-scroll-hover: light-dark(rgb(17 24 39 / .30), rgb(255 255 255 / .32));
-  --eq-shadow: light-dark(0 1px 2px rgb(15 23 42 / .03), 0 1px 2px rgb(0 0 0 / .28));
+  --eq-shadow: var(--surface-shadow-subtle);
 
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--page-section-gap);
   padding-bottom: 32px;
   min-width: 0;
   font-variant-numeric: tabular-nums lining-nums;
@@ -669,7 +669,7 @@ const monthlyColumns = computed(() => [
 .eq-kpi-strip {
   display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
   background: var(--eq-card); border: 1px solid var(--eq-border);
-  border-radius: 14px; overflow: hidden; box-shadow: var(--eq-shadow);
+  border-radius: var(--surface-radius); overflow: hidden; box-shadow: var(--eq-shadow);
 }
 .eq-strip-cell {
   position: relative; padding: clamp(16px, 1.35cqi, 24px) clamp(18px, 1.45cqi, 26px) clamp(15px, 1.25cqi, 22px);
@@ -695,10 +695,10 @@ const monthlyColumns = computed(() => [
 .eq-mini-bars.neutral i { background: var(--eq-fg-3); opacity: .45; }
 
 /* ② 非对称双栏工作台 */
-.eq-workspace { display: grid; grid-template-columns: minmax(0, 2.05fr) minmax(296px, 1fr); gap: 16px; align-items: stretch; }
+.eq-workspace { display: grid; grid-template-columns: minmax(0, 2.05fr) minmax(296px, 1fr); gap: var(--surface-gap); align-items: stretch; }
 .eq-panel {
   background: var(--eq-card); border: 1px solid var(--eq-border);
-  border-radius: 14px; overflow: hidden; box-shadow: var(--eq-shadow);
+  border-radius: var(--surface-radius); overflow: hidden; box-shadow: var(--eq-shadow);
   display: flex; flex-direction: column; min-width: 0;
 }
 .eq-panel-head {
@@ -728,7 +728,7 @@ const monthlyColumns = computed(() => [
 
 .eq-stat-grid {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
-  border: 1px solid var(--eq-border); border-radius: 12px;
+  border: 1px solid var(--eq-border); border-radius: var(--surface-radius);
   overflow: hidden; background: var(--eq-tfoot);
 }
 .eq-stat-cell {
@@ -744,8 +744,8 @@ const monthlyColumns = computed(() => [
 .eq-muted { color: var(--eq-fg-3); }
 
 @container admin-main (min-width: 1520px) {
-  .eq-page { gap: 18px; }
-  .eq-workspace { grid-template-columns: minmax(0, 2.05fr) minmax(360px, 1fr); gap: 18px; }
+  .eq-page { gap: var(--surface-gap-wide); }
+  .eq-workspace { grid-template-columns: minmax(0, 2.05fr) minmax(360px, 1fr); gap: var(--surface-gap-wide); }
   .eq-panel-head { padding: 14px 22px; }
 }
 

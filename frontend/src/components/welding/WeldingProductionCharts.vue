@@ -156,28 +156,28 @@ const processChart = computed(() => weldingProcessOption(
 
 <style scoped>
 .wd-charts {
-  --wc-card: light-dark(#ffffff, #1c1c1f);
-  --wc-muted: light-dark(#f9fafb, #222226);
-  --wc-border: light-dark(rgb(15 23 42 / .075), rgb(255 255 255 / .08));
-  --wc-border-strong: light-dark(rgb(15 23 42 / .14), rgb(255 255 255 / .15));
+  --wc-card: var(--surface-card);
+  --wc-muted: var(--surface-muted);
+  --wc-border: var(--surface-edge);
+  --wc-border-strong: var(--surface-edge-strong);
   --wc-track: light-dark(rgb(15 23 42 / .065), rgb(255 255 255 / .09));
-  --wc-fg: light-dark(#111827, #f3f3f5);
-  --wc-fg-2: light-dark(#374151, #d4d4d8);
-  --wc-fg-3: light-dark(#64748b, #9ca3af);
+  --wc-fg: var(--surface-fg);
+  --wc-fg-2: var(--surface-fg-2);
+  --wc-fg-3: var(--surface-fg-3);
   --wc-teal: var(--rs-teal);
   --wc-teal-top: light-dark(rgb(13 148 136 / .62), rgb(45 212 191 / .65));
-  --wc-shadow: light-dark(0 1px 2px rgb(15 23 42 / .03), 0 1px 2px rgb(0 0 0 / .28));
+  --wc-shadow: var(--surface-shadow-subtle);
 
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--surface-gap);
   min-width: 0;
   font-variant-numeric: tabular-nums lining-nums;
 }
 .wd-panel {
   background: var(--wc-card);
   border: 1px solid var(--wc-border);
-  border-radius: 14px;
+  border-radius: var(--surface-radius);
   box-shadow: var(--wc-shadow);
   overflow: hidden;
   min-width: 0;
@@ -201,7 +201,7 @@ const processChart = computed(() => weldingProcessOption(
 .wd-trend-body :deep(.report-chart) { height: 100%; min-height: 224px; }
 .wd-chart-status:empty { display: none; }
 
-.wd-breakdown-grid { display: grid; grid-template-columns: minmax(0, 1.18fr) minmax(0, 1fr); gap: 14px; }
+.wd-breakdown-grid { display: grid; grid-template-columns: minmax(0, 1.18fr) minmax(0, 1fr); gap: var(--surface-gap); }
 
 .wd-proj-list {
   list-style: none;
@@ -250,7 +250,7 @@ const processChart = computed(() => weldingProcessOption(
   display: grid;
   grid-template-columns: 152px minmax(0, 1fr);
   align-items: center;
-  gap: 24px;
+  gap: var(--surface-gap-wide);
   flex: 1;
 }
 .wd-donut-box { position: relative; width: 152px; height: 152px; margin: 0 auto; }

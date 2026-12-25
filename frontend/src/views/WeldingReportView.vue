@@ -413,21 +413,21 @@ useReportLifecycle(pageActive, restoreRouteState, () => { selectedWorkpiece.valu
 
 <style scoped>
 .wd-page {
-  --wp-card: light-dark(#ffffff, #1c1c1f);
-  --wp-muted: light-dark(#f9fafb, #222226);
-  --wp-border: light-dark(rgb(15 23 42 / .075), rgb(255 255 255 / .08));
-  --wp-border-strong: light-dark(rgb(15 23 42 / .14), rgb(255 255 255 / .15));
-  --wp-fg: light-dark(#111827, #f3f3f5);
-  --wp-fg-2: light-dark(#374151, #d4d4d8);
-  --wp-fg-3: light-dark(#64748b, #9ca3af);
-  --wp-fg-4: light-dark(#94a3b8, #6b7280);
+  --wp-card: var(--surface-card);
+  --wp-muted: var(--surface-muted);
+  --wp-border: var(--surface-edge);
+  --wp-border-strong: var(--surface-edge-strong);
+  --wp-fg: var(--surface-fg);
+  --wp-fg-2: var(--surface-fg-2);
+  --wp-fg-3: var(--surface-fg-3);
+  --wp-fg-4: var(--surface-fg-4);
   --wp-teal: light-dark(#0d9488, #2dd4bf);
   --wp-teal-text: light-dark(#0f766e, #5eead4);
-  --wp-shadow: light-dark(0 1px 2px rgb(15 23 42 / .03), 0 1px 2px rgb(0 0 0 / .28));
+  --wp-shadow: var(--surface-shadow-subtle);
 
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--page-section-gap);
   padding-bottom: 32px;
   min-width: 0;
   font-variant-numeric: tabular-nums lining-nums;
@@ -448,13 +448,13 @@ useReportLifecycle(pageActive, restoreRouteState, () => { selectedWorkpiece.valu
 .wd-hero-split {
   display: grid;
   grid-template-columns: minmax(0, 1.52fr) minmax(320px, 1fr);
-  gap: 14px;
+  gap: var(--surface-gap);
   align-items: stretch;
 }
 .wd-output-hero {
   background: var(--wp-card);
   border: 1px solid var(--wp-border);
-  border-radius: 14px;
+  border-radius: var(--surface-radius);
   box-shadow: var(--wp-shadow);
   padding: clamp(20px, 1.5cqi, 28px) clamp(22px, 1.7cqi, 32px) clamp(18px, 1.4cqi, 26px);
   display: flex;
@@ -464,7 +464,7 @@ useReportLifecycle(pageActive, restoreRouteState, () => { selectedWorkpiece.valu
   min-width: 0;
 }
 .wd-output-body { display: flex; flex-direction: column; gap: clamp(16px, 1.25cqi, 22px); }
-.wd-output-top { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.wd-output-top { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--surface-gap); flex-wrap: wrap; }
 .wd-output-kicker { font-size: clamp(12px, 0.82cqi, 14px); color: var(--wp-fg-3); font-weight: 500; margin-bottom: 6px; }
 .wd-output-main-val { display: flex; align-items: baseline; gap: 6px; line-height: 1; }
 .wd-output-main-val strong { font-size: clamp(32px, 2.4cqi, 44px); font-weight: 700; letter-spacing: -0.03em; color: var(--wp-fg); }
@@ -500,7 +500,7 @@ useReportLifecycle(pageActive, restoreRouteState, () => { selectedWorkpiece.valu
 .wd-console {
   background: var(--wp-card);
   border: 1px solid var(--wp-border);
-  border-radius: 14px;
+  border-radius: var(--surface-radius);
   box-shadow: var(--wp-shadow);
   overflow: hidden;
   min-width: 0;
@@ -509,8 +509,8 @@ useReportLifecycle(pageActive, restoreRouteState, () => { selectedWorkpiece.valu
 .wd-empty-panel { border: 0; margin: 0; }
 
 @container admin-main (min-width: 1520px) {
-  .wd-page { gap: 18px; }
-  .wd-hero-split { gap: 18px; }
+  .wd-page { gap: var(--surface-gap-wide); }
+  .wd-hero-split { gap: var(--surface-gap-wide); }
 }
 
 @media (max-width: 1120px) {

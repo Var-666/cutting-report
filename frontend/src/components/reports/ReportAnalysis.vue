@@ -191,7 +191,7 @@ const generatedClock = computed(() => {
   margin-bottom: 0;
   padding: 0;
   border: 1px solid var(--rs-border);
-  border-radius: 14px;
+  border-radius: var(--surface-radius);
   background: var(--card);
   box-shadow: var(--surface-shadow);
   font-variant-numeric: tabular-nums lining-nums;

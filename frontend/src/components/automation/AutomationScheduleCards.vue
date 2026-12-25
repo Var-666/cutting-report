@@ -114,7 +114,7 @@ const cards = computed(() => props.schedules.map(item => {
 <template>
   <Empty
     v-if="!schedules.length"
-    class="flex min-h-28 flex-row p-4 md:p-4 items-center justify-center gap-2 rounded-2xl border border-border/60 bg-card text-sm text-muted-foreground"
+    class="flex min-h-28 flex-row p-4 md:p-4 items-center justify-center gap-2 rounded-[var(--surface-radius)] border border-border/60 bg-card text-sm text-muted-foreground"
     role="status"
   >
     <AppIcon name="calendar" :size="17" />
@@ -126,7 +126,7 @@ const cards = computed(() => props.schedules.map(item => {
       v-for="{ item, execution, scopeLabel, tone, time, freq, nextShort, ratio, statusText, busy, running } in cards"
       :key="item.schedule_id"
       :data-schedule-id="item.schedule_id"
-      class="sched-card flex min-w-0 flex-col justify-between rounded-2xl"
+      class="sched-card flex min-w-0 flex-col justify-between rounded-[var(--surface-radius)]"
       :class="[item.enabled ? 'is-live' : 'is-paused', { 'is-highlight': highlightedId === item.schedule_id }]"
       :style="{ '--card-tint': tone.tint, '--card-text': tone.text, '--card-soft': tone.soft }"
       :aria-label="item.name"

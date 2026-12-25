@@ -50,7 +50,7 @@ onBeforeUnmount(() => controller.abort())
 </script>
 
 <template>
-  <section class="cache-settings-card overflow-hidden rounded-2xl border border-border bg-card" aria-labelledby="report-cache-heading" :aria-busy="loading || saving">
+  <section class="cache-settings-card overflow-hidden rounded-[var(--surface-radius)] border border-border bg-card" aria-labelledby="report-cache-heading" :aria-busy="loading || saving">
     <header class="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5">
       <div>
         <h3 id="report-cache-heading" class="m-0 text-[14px] font-semibold tracking-[-0.01em] text-foreground">统计缓存与刷新</h3>

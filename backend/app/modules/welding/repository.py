@@ -44,6 +44,13 @@ def device_scope(column: str, device_nos: tuple[int, ...]) -> str:
     return f" AND {column} IN ({','.join('%s' for _ in device_nos)})" if device_nos else ""
 
 
+def part_select_fields(alias: str, project_name: str | None = None) -> str:
+    return ', '.join(
+        f'{project_name} AS project_name' if field == 'project_name' and project_name else f'{alias}.{field}'
+        for field in PART_FIELDS.split(', ')
+    )
+
+
 PROJECT_ASSIGNMENT = """CASE WHEN o.owner_count = 1 THEN o.project_no END AS project_no,
     CASE WHEN o.owner_count = 1 AND o.project_no IS NOT NULL THEN o.project_name END AS project_name,
     CASE WHEN o.owner_count > 1 THEN 'ambiguous'
@@ -51,10 +58,74 @@ PROJECT_ASSIGNMENT = """CASE WHEN o.owner_count = 1 THEN o.project_no END AS pro
 
 
 def project_owners(device_nos: tuple[int, ...]) -> str:
-    return f'''SELECT p.serial_number, COUNT(*) AS owner_count,
-        MIN(NULLIF(TRIM(p.project_no), '')) AS project_no, MIN(NULLIF(TRIM(p.project_name), '')) AS project_name
-        FROM weld_part_info_table p JOIN involved i ON i.serial_number = p.serial_number
-        WHERE 1=1{device_scope('p.device_no', device_nos)} GROUP BY p.serial_number'''
+    return f'''SELECT owners.serial_number, owners.owner_count, owners.project_no, names.project_name
+        FROM (
+            SELECT p.serial_number, COUNT(*) AS owner_count,
+                MIN(NULLIF(TRIM(p.project_no), '')) AS project_no
+            FROM weld_part_info_table p JOIN involved i ON i.serial_number = p.serial_number
+            WHERE 1=1{device_scope('p.device_no', device_nos)} GROUP BY p.serial_number
+        ) owners
+        LEFT JOIN (
+            SELECT NULLIF(TRIM(p.project_no), '') AS project_no,
+                MIN(NULLIF(TRIM(p.project_name), '')) AS project_name
+            FROM weld_part_info_table p
+            WHERE NULLIF(TRIM(p.project_no), '') IS NOT NULL
+            GROUP BY NULLIF(TRIM(p.project_no), '')
+        ) names ON names.project_no = owners.project_no'''
+
+
+def workpiece_project_allocations(device_nos: tuple[int, ...], query: WeldingQuery) -> tuple[str, tuple]:
+    """Expand ambiguous serials into project rows without duplicating job metrics."""
+    filters: list[str] = []
+    values: list[Any] = []
+    for name, value in (('project_no', query.project_no), ('section_no', query.section_no), ('part_no', query.part_no)):
+        if value:
+            filters.append(f'p.{name} = %s')
+            values.append(value)
+    if query.part_state is not None:
+        filters.append('p.state = %s')
+        values.append(query.part_state)
+    predicate = f" AND {' AND '.join(filters)}" if filters else ''
+    return f''', project_rows_raw AS (
+                SELECT p.serial_number, NULLIF(TRIM(p.project_no), '') AS project_no,
+                    MIN(NULLIF(TRIM(p.project_name), '')) AS project_name,
+                    SUM(CASE WHEN p.weld_used_time > 0 THEN p.weld_used_time ELSE 0 END) AS allocation_weight
+                FROM weld_part_info_table p JOIN involved i ON i.serial_number = p.serial_number
+                WHERE 1=1{device_scope('p.device_no', device_nos)}{predicate}
+                GROUP BY p.serial_number, NULLIF(TRIM(p.project_no), '')
+            ), project_names AS (
+                SELECT project_no, MIN(project_name) AS project_name
+                FROM project_rows_raw
+                WHERE project_no IS NOT NULL
+                GROUP BY project_no
+            ), project_rows AS (
+                SELECT raw.serial_number, raw.project_no, names.project_name, raw.allocation_weight
+                FROM project_rows_raw raw JOIN project_names names ON names.project_no = raw.project_no
+            ), project_candidates AS (
+                SELECT serial_number, project_no, project_name, allocation_weight
+                FROM project_rows WHERE project_no IS NOT NULL
+                UNION ALL
+                SELECT i.serial_number, NULL, NULL, 0
+                FROM involved i
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM project_rows p
+                    WHERE p.serial_number = i.serial_number AND p.project_no IS NOT NULL
+                )
+            ), project_ranked AS (
+                SELECT c.*, COUNT(*) OVER (PARTITION BY c.serial_number) AS project_count,
+                    SUM(c.allocation_weight) OVER (PARTITION BY c.serial_number) AS total_weight,
+                    ROW_NUMBER() OVER (
+                        PARTITION BY c.serial_number
+                        ORDER BY c.project_no IS NULL, c.project_no
+                    ) AS project_rank
+                FROM project_candidates c
+            ), project_allocations AS (
+                SELECT serial_number, project_no, project_name, project_rank,
+                    CASE WHEN project_count = 1 THEN 1.0
+                         WHEN total_weight > 0 THEN allocation_weight / total_weight
+                         ELSE 1.0 / project_count END AS allocation_ratio
+                FROM project_ranked
+            )''', (*device_nos, *values)
 
 
 def job_conditions(query: WeldingQuery, alias: str = 'j', device_nos: tuple[int, ...] = (), *,
@@ -318,11 +389,39 @@ class WeldingRepository:
             column = {'time': 'end_time', 'length': 'weld_length_m', 'id': 'id'}[query.sort_by]
             direction = 'DESC' if query.descending else 'ASC'
             order = f'{column} {direction}, id {direction}'
-            pieces = f"""SELECT j.*, {PROJECT_ASSIGNMENT} FROM (
-                SELECT * FROM involved ORDER BY {order} LIMIT %s OFFSET %s
-                ) j LEFT JOIN owners o ON o.serial_number = j.serial_number"""
+            pieces = f"""SELECT allocated.*, COUNT(*) OVER() AS workpiece_total FROM (
+                SELECT weighted.serial_number, weighted.end_time, weighted.id,
+                    weighted.project_no, weighted.project_name, weighted.project_status,
+                    weighted.source_job_count,
+                    weighted.base_job_count
+                        + CASE WHEN weighted.project_rank = 1
+                               THEN weighted.job_count - weighted.base_job_total ELSE 0 END AS job_count,
+                    weighted.base_weld_length_m
+                        + CASE WHEN weighted.project_rank = 1
+                               THEN weighted.weld_length_m - weighted.base_weld_length_total ELSE 0 END AS weld_length_m,
+                    weighted.base_working_hours
+                        + CASE WHEN weighted.project_rank = 1
+                               THEN weighted.working_hours - weighted.base_working_hours_total ELSE 0 END AS working_hours,
+                    weighted.project_rank
+                FROM (
+                    SELECT j.serial_number, j.end_time, j.id, j.job_count AS source_job_count,
+                        j.job_count, j.weld_length_m, j.working_hours,
+                        a.project_no, a.project_name,
+                        CASE WHEN a.project_no IS NULL THEN 'unassigned' ELSE 'linked' END AS project_status,
+                        FLOOR(j.job_count * a.allocation_ratio) AS base_job_count,
+                        j.weld_length_m * a.allocation_ratio AS base_weld_length_m,
+                        j.working_hours * a.allocation_ratio AS base_working_hours,
+                        SUM(FLOOR(j.job_count * a.allocation_ratio)) OVER (PARTITION BY j.serial_number) AS base_job_total,
+                        SUM(j.weld_length_m * a.allocation_ratio) OVER (PARTITION BY j.serial_number) AS base_weld_length_total,
+                        SUM(j.working_hours * a.allocation_ratio) OVER (PARTITION BY j.serial_number) AS base_working_hours_total,
+                        a.project_rank
+                    FROM involved j JOIN project_allocations a ON a.serial_number = j.serial_number
+                ) weighted
+            ) allocated
+            ORDER BY allocated.{column} {direction}, allocated.id {direction}, allocated.project_rank ASC
+            LIMIT %s OFFSET %s"""
             result += branch('workpieces', pieces, ('serial_number', 'end_time', *CLOSING_JOB_METRICS,
-                            'project_no', 'project_name', 'project_status'), order)
+                            'project_no', 'project_name', 'project_status', 'source_job_count', 'workpiece_total'), order)
         project_order = 'weld_length_m DESC, project_no, project_status'
         result += branch('projects', f'SELECT * FROM grouped ORDER BY {project_order} LIMIT 7',
                          ('project_no', 'project_name', 'project_status', 'weld_length_m',
@@ -349,10 +448,13 @@ class WeldingRepository:
         owners = project_owners(self.device_nos) if include_projects else f"""SELECT p.serial_number, COUNT(*) AS owner_count
             FROM weld_part_info_table p JOIN involved i ON i.serial_number = p.serial_number
             WHERE 1=1{device_scope('p.device_no', self.device_nos)} GROUP BY p.serial_number"""
+        workpiece_allocations, allocation_values = (
+            workpiece_project_allocations(self.device_nos, query) if breakdown == 'workpieces' else ('', ())
+        )
         projects = ', ' + self._project_groups(daily=False) if include_projects else ''
         sql = f"""WITH scoped_jobs AS ({source}),
             involved AS ({involved}),
-            owners AS ({owners}){projects}
+            owners AS ({owners}){workpiece_allocations}{projects}
             SELECT 'summary' AS bucket, NULL AS production_date, NULL AS device_no, NULL AS robot_no,
                 {aggregates}, NULL AS unlinked, NULL AS ambiguous, NULL AS detail, NULL AS ordinal FROM scoped_jobs j
             UNION ALL
@@ -368,7 +470,7 @@ class WeldingRepository:
             SELECT 'association', NULL, NULL, NULL, {empty_metrics},
                 COUNT(CASE WHEN o.owner_count IS NULL THEN 1 END), COUNT(CASE WHEN o.owner_count > 1 THEN 1 END), NULL, NULL
                 FROM involved i LEFT JOIN owners o ON o.serial_number = i.serial_number"""
-        params = (*values, *self.device_nos)
+        params = (*values, *self.device_nos, *allocation_values)
         limit = 11371
         if breakdown:
             sql += self._job_branches(query, empty_metrics, breakdown)
@@ -452,13 +554,21 @@ class WeldingRepository:
     def part_scope(self, query: WeldingQuery, *, bounds: tuple[str, str] | None = None) -> tuple[str, tuple]:
         where, values = job_conditions(query.model_copy(update={'state': None}), 'part_job', self.device_nos,
                                        windows=(bounds,) if bounds else ())
-        fields = ', '.join(f'source_part.{field}' for field in PART_FIELDS.split(', '))
+        fields = part_select_fields('source_part', 'project_names.project_name')
         # Keep every owner of an involved serial until after ownership is counted.
         return (f'''WITH involved AS (
             SELECT part_job.serial_number, MAX({valid_time('part_job.end_time')}) AS has_valid_job
             FROM weld_info_table part_job WHERE {where} GROUP BY part_job.serial_number),
+            project_names AS (
+                SELECT NULLIF(TRIM(p.project_no), '') AS project_no,
+                    MIN(NULLIF(TRIM(p.project_name), '')) AS project_name
+                FROM weld_part_info_table p
+                WHERE NULLIF(TRIM(p.project_no), '') IS NOT NULL
+                GROUP BY NULLIF(TRIM(p.project_no), '')
+            ),
             scoped_parts AS (SELECT {fields}, i.has_valid_job FROM weld_part_info_table source_part
                 JOIN involved i ON i.serial_number = source_part.serial_number
+                LEFT JOIN project_names ON project_names.project_no = NULLIF(TRIM(source_part.project_no), '')
                 WHERE {valid_serial('source_part.serial_number')}{device_scope('source_part.device_no', self.device_nos)} LIMIT 18446744073709551615)''', (*values, *self.device_nos))
 
     def closing_part_count(self, session: MySqlSession, query: WeldingQuery, bounds: tuple[str, str]) -> int:
@@ -516,7 +626,16 @@ class WeldingRepository:
         if self.device_nos:
             scope += f" AND EXISTS (SELECT 1 FROM weld_info_table j WHERE j.serial_number = p.serial_number AND j.device_no IN ({','.join('%s' for _ in self.device_nos)}))"
             values += self.device_nos
-        rows = session.fetch(f'SELECT {PART_FIELDS} FROM weld_part_info_table p WHERE id = %s{scope}', values, limit=1)
+        fields = part_select_fields('p', 'project_names.project_name')
+        rows = session.fetch(f'''WITH project_names AS (
+            SELECT NULLIF(TRIM(source.project_no), '') AS project_no,
+                MIN(NULLIF(TRIM(source.project_name), '')) AS project_name
+            FROM weld_part_info_table source
+            WHERE NULLIF(TRIM(source.project_no), '') IS NOT NULL
+            GROUP BY NULLIF(TRIM(source.project_no), '')
+        ) SELECT {fields} FROM weld_part_info_table p
+            LEFT JOIN project_names ON project_names.project_no = NULLIF(TRIM(p.project_no), '')
+            WHERE p.id = %s{scope}''', values, limit=1)
         return rows[0] if rows else None
 
     def seams(self, session: MySqlSession, part: dict, page: int, page_size: int) -> tuple[list[dict], int, bool]:

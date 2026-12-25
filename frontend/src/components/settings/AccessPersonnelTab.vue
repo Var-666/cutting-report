@@ -560,7 +560,7 @@ onBeforeUnmount(() => {
       </div>
     </FeedbackAlert>
 
-    <section class="overflow-hidden rounded-2xl border border-border bg-card" aria-label="人员权限列表">
+    <section class="overflow-hidden rounded-[var(--surface-radius)] border border-border bg-card" aria-label="人员权限列表">
       <!-- 顶部统一筛选与搜索栏 -->
       <div class="personnel-toolbar flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5">
         <div class="flex flex-wrap items-center gap-2">
@@ -814,7 +814,7 @@ onBeforeUnmount(() => {
       :dismiss-escape="!saving"
       @update:model-value="visible => { if (!visible) closePermDialog() }"
     >
-      <div class="w-[min(480px,calc(100vw-2rem))] rounded-2xl border border-border bg-card p-5 shadow-lg" aria-labelledby="perm-dialog-title" tabindex="-1">
+      <div class="w-[min(480px,calc(100vw-2rem))] rounded-[var(--surface-radius)] border border-border bg-card p-5 shadow-lg" aria-labelledby="perm-dialog-title" tabindex="-1">
         <header class="flex items-center justify-between gap-3">
           <h2 id="perm-dialog-title" class="m-0 text-[16px] font-semibold tracking-[-0.015em] text-foreground">
             {{ permDialog.title }}
@@ -951,7 +951,7 @@ onBeforeUnmount(() => {
       :dismiss-escape="!saving"
       @update:model-value="visible => { if (!visible) closeRevokeDialog() }"
     >
-      <div class="w-[min(440px,calc(100vw-2rem))] rounded-2xl border border-border bg-card p-5 shadow-lg" aria-labelledby="revoke-dialog-title" tabindex="-1">
+      <div class="w-[min(440px,calc(100vw-2rem))] rounded-[var(--surface-radius)] border border-border bg-card p-5 shadow-lg" aria-labelledby="revoke-dialog-title" tabindex="-1">
         <header class="flex items-center justify-between gap-3">
           <h2 id="revoke-dialog-title" class="m-0 text-[16px] font-semibold tracking-[-0.015em] text-foreground">
             确认撤销全局管理员权限

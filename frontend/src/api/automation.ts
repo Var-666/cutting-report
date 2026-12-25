@@ -89,6 +89,13 @@ export function retryEmailDelivery(deliveryId: string) {
   })
 }
 
+export function deleteEmailDelivery(deliveryId: string) {
+  return mutateRequest<Deleted>(`/api/v1/automation/deliveries/${encodeURIComponent(deliveryId)}`, {
+    headers,
+    method: 'DELETE',
+  })
+}
+
 export function resolveEmailDelivery(deliveryId: string, payload: DeliveryResolutionRequest) {
   return request<Resolved>(`/api/v1/automation/deliveries/${encodeURIComponent(deliveryId)}/resolve`, {
     headers,

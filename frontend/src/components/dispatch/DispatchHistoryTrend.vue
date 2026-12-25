@@ -216,7 +216,7 @@ onBeforeUnmount(dispose)
 
 <style scoped>
 .dh-trend {
-  --dh-border: light-dark(rgb(15 23 42 / .08), rgb(255 255 255 / .08));
+  --dh-border: var(--surface-edge);
   --dh-teal-text: var(--rs-teal-text);
   --dh-teal-soft: light-dark(rgb(13 148 136 / .10), rgb(45 212 191 / .14));
   font-variant-numeric: tabular-nums lining-nums;

@@ -3,7 +3,7 @@ import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-u
 import { createPinia } from 'pinia'
 import { h } from 'vue'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
-import { resetAppState, setAdminSession } from '../../fixtures/appState'
+import { resetAppState, setAdminSession, setMemberSession } from '../../fixtures/appState'
 import { beforeEach, afterEach, expect, onTestFinished, test, vi } from 'vitest'
 import WorkspaceProviders from '@/layouts/WorkspaceProviders.vue'
 import AutomationView from '@/views/AutomationView.vue'
@@ -30,7 +30,7 @@ async function mountSchedules({
   conflict = false, automatic = true, smtp = true, configured = true, enabled = false, failure = '', failedCount = 0,
 } = {}) {
   const posts: unknown[] = []
-  const server = { failedCount, unknownCount: 0, failure }
+  const server = { failedCount, unknownCount: 0, failure, deleted: [] as string[] }
   const schedule = { ...preview, enabled, last_status: failedCount ? 'failed' : null as string | null, next_run_at: '2026-12-22T07:10:00+08:00', report_period: 'custom_time', run_time: '07:10', frequency: 'daily' }
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = new URL(String(input), 'http://localhost')
@@ -39,7 +39,7 @@ async function mountSchedules({
     if (path === server.failure) return Response.json({ detail: '服务暂不可用' }, { status: 503 })
     if (path === 'status') return ok({
       automation_enabled: automatic, smtp: { enabled: smtp, configured, port: 587 },
-      summary: { schedule_total: 1, schedule_enabled: Number(enabled), delivery_failed: server.failedCount,
+      summary: { schedule_total: 1, schedule_enabled: Number(enabled), delivery_failed: server.failedCount - server.deleted.length,
         delivery_unknown: server.unknownCount, delivery_pending: 0, delivery_sent: 0 },
     })
     if (path === 'configuration') return ok({})
@@ -48,10 +48,16 @@ async function mountSchedules({
       const search = url.searchParams.get('search') || ''
       const matches = Array.from({ length: server.failedCount + server.unknownCount }, (_, i) => ({
         delivery_id: String(i), schedule_name: '夜班统计' + i, recipients: preview.recipients,
-        status: i < server.failedCount ? 'failed' : 'unknown',
+        status: server.deleted.includes(String(i)) ? 'cancelled' : i < server.failedCount ? 'failed' : 'unknown',
         recipient_results: {}, created_at: '2026-12-21T07:10:00+08:00', last_error: '发送失败',
       })).filter(item => item.schedule_name.includes(search))
       return ok({ items: matches.slice((page - 1) * 10, page * 10), total: matches.length, page })
+    }
+    if (url.pathname.includes('/deliveries/') && init?.method === 'DELETE') {
+      const deliveryId = url.pathname.split('/').at(-1)!
+      server.deleted.push(deliveryId)
+      schedule.last_status = 'cancelled'
+      return ok({ deleted: true })
     }
     if (path === 'retry' && init?.method === 'POST') {
       schedule.last_status = 'email_pending'
@@ -274,6 +280,54 @@ test('手动重发后读取计划的最新状态，清除失败提示', async ()
   expect(card.text()).toContain('等待发送')
   expect(card.text()).not.toContain('发送失败')
   expect(view.find('[aria-label^="重新发送"]').exists()).toBe(false)
+})
+
+test('删除前可以取消，确认后只移除选中的失败项，发送历史和待核对项保留', async () => {
+  const { view, server } = await mountSchedules({ failedCount: 2 })
+  server.unknownCount = 1
+  const form = view.get('form[aria-label="邮件发送记录检索"]')
+  await form.get('input').setValue('夜班')
+  await form.trigger('submit')
+  await flushPromises()
+  const triage = view.get('.triage-card')
+  expect(triage.findAll('[aria-label^="删除投递异常"]')).toHaveLength(2)
+  for (const action of ['取消', '删除异常']) {
+    await triage.get('[aria-label="删除投递异常：夜班统计1"]').trigger('click')
+    await flushPromises()
+    const dialog = new DOMWrapper(document.body).get('[role="alertdialog"]')
+    expect(dialog.text()).toContain('夜班统计1')
+    expect(dialog.text()).toContain('2026年12月21日 07:10:00')
+    expect(server.deleted).toEqual([])
+    await dialog.findAll('button').find(button => button.text() === action)!.trigger('click')
+    await flushPromises()
+  }
+  expect(server.deleted).toEqual(['1'])
+  expect(triage.text()).toContain('2 项')
+  expect(triage.text()).not.toContain('夜班统计1')
+  expect(triage.text()).toContain('核对')
+  const rows = view.findAll('.delivery-card tbody tr')
+  expect(rows).toHaveLength(3)
+  expect(rows[1].text()).toContain('已取消')
+  expect(rows[1].text()).toContain('发送失败')
+  expect(rows[1].find('[aria-label^="重新发送"]').exists()).toBe(false)
+  expect(rows[0].find('[aria-label^="重新发送"]').exists()).toBe(true)
+})
+
+test('删除请求失败时保留异常并允许重试，授权成员只能重发失败项', async () => {
+  const { view, server } = await mountSchedules({ failedCount: 1 })
+  server.failure = '0'
+  await view.get('[aria-label^="删除投递异常"]').trigger('click')
+  await flushPromises()
+  const dialog = new DOMWrapper(document.body).get('[role="alertdialog"]')
+  await dialog.findAll('button').find(button => button.text() === '删除异常')!.trigger('click')
+  await flushPromises()
+  expect(view.text()).toContain('服务暂不可用')
+  expect(view.get('[aria-label^="删除投递异常"]').attributes('disabled')).toBeUndefined()
+  expect(server.deleted).toEqual([])
+  setMemberSession('automation')
+  await flushPromises()
+  expect(view.find('[aria-label^="删除投递异常"]').exists()).toBe(false)
+  expect(view.get('.triage-card').text()).toContain('重发')
 })
 
 test('新建推送计划时设备选择为必填，保留唯一的表单字段', async () => {

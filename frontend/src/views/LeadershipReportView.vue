@@ -613,13 +613,13 @@ const monthlyColumns = [
 
 <style scoped>
 .lr-page {
-  --lr-card: light-dark(#ffffff, #1c1c1f);
-  --lr-slot: light-dark(#f3f4f6, rgb(255 255 255 / .065));
-  --lr-border: light-dark(rgb(15 23 42 / .075), rgb(255 255 255 / .075));
-  --lr-border-strong: light-dark(rgb(15 23 42 / .14), rgb(255 255 255 / .15));
-  --lr-fg: light-dark(#111827, #f3f3f5);
-  --lr-fg-2: light-dark(#374151, #d4d4d8);
-  --lr-fg-3: light-dark(#525866, #9ca3af);
+  --lr-card: var(--surface-card);
+  --lr-slot: var(--surface-muted);
+  --lr-border: var(--surface-edge);
+  --lr-border-strong: var(--surface-edge-strong);
+  --lr-fg: var(--surface-fg);
+  --lr-fg-2: var(--surface-fg-2);
+  --lr-fg-3: var(--surface-fg-3);
   --lr-teal: var(--rs-teal);
   --lr-teal-text: var(--rs-teal-text);
   --lr-teal-soft: light-dark(rgb(13 148 136 / .10), rgb(45 212 191 / .14));
@@ -630,12 +630,12 @@ const monthlyColumns = [
   --lr-sky: var(--rs-sky);
   --lr-err-text: light-dark(#be123c, #fda4af);
   --lr-err-soft: light-dark(rgb(225 29 72 / .09), rgb(251 113 133 / .14));
-  --lr-shadow-sm: light-dark(0 1px 2px rgb(15 23 42 / .025), 0 1px 2px rgb(0 0 0 / .26));
+  --lr-shadow-sm: var(--surface-shadow-subtle);
 
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--page-section-gap);
   font-size: 13.5px;
   color: var(--lr-fg);
   font-variant-numeric: tabular-nums lining-nums;
@@ -673,7 +673,7 @@ const monthlyColumns = [
   background-color: var(--lr-card);
   background-image: var(--lr-teal-hero);
   border: 1px solid var(--lr-border);
-  border-radius: 14px;
+  border-radius: var(--surface-radius);
   box-shadow: var(--lr-shadow-sm);
   padding: clamp(18px, 1.45cqi, 26px) clamp(20px, 1.6cqi, 30px);
   display: grid;
@@ -736,7 +736,7 @@ const monthlyColumns = [
 .lr-card {
   background: var(--lr-card);
   border: 1px solid var(--lr-border);
-  border-radius: 14px;
+  border-radius: var(--surface-radius);
   box-shadow: var(--lr-shadow-sm);
   overflow: hidden;
 }
@@ -761,7 +761,7 @@ const monthlyColumns = [
 .lr-card-foot { padding: 8px 18px; border-top: 1px solid var(--lr-border); display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 
 @container admin-main (min-width: 1520px) {
-  .lr-page { gap: 18px; }
+  .lr-page { gap: var(--surface-gap-wide); }
   .lr-card-head { padding: 14px 22px; }
 }
 

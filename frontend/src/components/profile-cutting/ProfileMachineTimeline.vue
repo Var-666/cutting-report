@@ -229,15 +229,15 @@ watch(timeline, clearHover)
 
 <style scoped>
 .pc-tl-card, .pc-tl-embed {
-  --tl-card: light-dark(#ffffff, #1c1c1f);
-  --tl-muted: light-dark(#f9fafb, #222226);
-  --tl-hover: light-dark(rgb(15 23 42 / .04), rgb(255 255 255 / .05));
-  --tl-border: light-dark(rgb(15 23 42 / .075), rgb(255 255 255 / .08));
-  --tl-border-strong: light-dark(rgb(15 23 42 / .14), rgb(255 255 255 / .16));
-  --tl-fg: light-dark(#111827, #f3f3f5);
-  --tl-fg-2: light-dark(#374151, #d4d4d8);
-  --tl-fg-3: light-dark(#64748b, #9ca3af);
-  --tl-fg-4: light-dark(#94a3b8, #6b7280);
+  --tl-card: var(--surface-card);
+  --tl-muted: var(--surface-muted);
+  --tl-hover: var(--surface-hover-subtle);
+  --tl-border: var(--surface-edge);
+  --tl-border-strong: var(--surface-edge-strong);
+  --tl-fg: var(--surface-fg);
+  --tl-fg-2: var(--surface-fg-2);
+  --tl-fg-3: var(--surface-fg-3);
+  --tl-fg-4: var(--surface-fg-4);
   --tl-teal: light-dark(#0d9488, #2dd4bf);
   --tl-teal-bot: light-dark(rgb(13 148 136 / .78), rgb(15 118 110 / .85));
   --tl-sky: light-dark(#0284c7, #38bdf8);
@@ -258,7 +258,7 @@ watch(timeline, clearHover)
 }
 .pc-tl-card {
   border: 1px solid var(--tl-border);
-  border-radius: 14px;
+  border-radius: var(--surface-radius);
   background: var(--tl-card);
 }
 .pc-tl-empty { margin: 0; font-size: 12.5px; color: var(--tl-fg-3); }
@@ -387,6 +387,6 @@ watch(timeline, clearHover)
   font-size: 11.5px;
   color: var(--tl-fg-3);
 }
-.pc-tl-meta-group { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.pc-tl-meta-group { display: flex; align-items: center; gap: var(--surface-gap); flex-wrap: wrap; }
 .pc-tl-meta-group b { color: var(--tl-fg-2); font-weight: 600; font-family: ui-monospace, 'SF Mono', Menlo, monospace; }
 </style>
