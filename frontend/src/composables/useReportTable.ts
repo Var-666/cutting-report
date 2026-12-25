@@ -18,13 +18,14 @@ export function useReportTable<T extends object>(props: {
   pageSize: number
   total: number
   columnVisibility: Record<string, boolean>
+  stretchBeyondCaps: boolean
 }, available: Ref<number>, controls: Ref<WidthMap>, content: Ref<WidthMap>) {
   const widthsByView = shallowRef<Record<string, ColumnSizingState>>({})
   watch(() => props.tableId, () => { widthsByView.value = {} })
   const manual = computed(() => widthsByView.value[props.viewId] ?? {})
   const sizing = computed(() => resolveWidths(
     props.columns.filter(column => props.columnVisibility[column.key] !== false),
-    available.value, manual.value, controls.value, content.value,
+    available.value, manual.value, controls.value, content.value, props.stretchBeyondCaps,
   ))
   // Auto widths are defaults. TanStack stores only explicit user adjustments.
   const definitions = computed<ColumnDef<typeof features, T>[]>(() => props.columns.map(column => ({

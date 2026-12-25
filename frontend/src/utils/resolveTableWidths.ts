@@ -23,6 +23,7 @@ export function resolveWidths(
   manual: WidthMap = {},
   controls: WidthMap = {},
   content: WidthMap = {},
+  stretchBeyondCaps = true,
 ) {
   const space = Math.max(0, Math.floor(available))
   const columns = rules.map(({ key, min, max, grow }) => {
@@ -74,7 +75,7 @@ export function resolveWidths(
   // Once normal caps are reached, use remaining space to fill the table while
   // keeping manually sized columns fixed. This keeps wide report tables aligned
   // with their container without changing the user's explicit widths.
-  if (left > 0) {
+  if (stretchBeyondCaps && left > 0) {
     const stretchable = overflowColumns.length ? overflowColumns : columns.filter(col => col.weight > 0)
     if (stretchable.length) {
       const totalWeight = stretchable.reduce((n, col) => n + col.weight, 0)

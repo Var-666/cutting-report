@@ -29,6 +29,7 @@ const props = defineProps({
   summary: Boolean,
   flexHeight: Boolean,
   maxHeight: { type: Number as PropType<number | null>, default: 540 },
+  stretchBeyondCaps: { type: Boolean, default: true },
 })
 const emit = defineEmits<{ page: [page: number] }>()
 const slots = defineSlots<{
@@ -143,7 +144,7 @@ function resizeFromKeyboard(event: KeyboardEvent, column: typeof columns.value[n
 
 <template>
   <div ref="root" role="group" class="app-report-table relative min-w-0" :class="{ 'flex h-full flex-col': flexHeight }"
-    :style="{ '--table-height': flexHeight || !maxHeight ? 'none' : maxHeight + 'px', '--table-width': tableWidth + 'px' }" :aria-busy="loading">
+    :style="{ '--table-height': flexHeight || !maxHeight ? 'none' : maxHeight + 'px', '--table-width': tableWidth + 'px', '--table-fit-width': props.stretchBeyondCaps ? 'max(100%, var(--table-width))' : 'var(--table-width)' }" :aria-busy="loading">
     <div v-if="slots.toolbar" class="table-controls"><slot name="toolbar" :reset-widths="resetWidths" /></div>
     <Table class="table-fixed leading-5 tabular-nums">
       <TableCaption v-if="$attrs['aria-label']" class="sr-only">{{ $attrs['aria-label'] }}</TableCaption>
@@ -209,7 +210,7 @@ function resizeFromKeyboard(event: KeyboardEvent, column: typeof columns.value[n
 <style scoped>
 .table-controls { width:100%; margin-inline:0; }
 .app-report-table :deep([data-slot="table-container"]) { min-height:0; max-height:var(--table-height); scroll-padding-block:var(--table-row-height); border-radius:var(--radius-md); border:1px solid var(--border); }
-.app-report-table :deep(table) { width:max(100%,var(--table-width)); margin-inline:0; border-collapse:separate; border-spacing:0; }
+.app-report-table :deep(table) { width:var(--table-fit-width); margin-inline:auto; border-collapse:separate; border-spacing:0; }
 .app-report-table :deep(:is(th,td)) { padding:var(--table-cell-padding); padding-inline:var(--table-gutter); white-space:nowrap; border-bottom:1px solid var(--surface-edge); }
 .app-report-table :deep(td) { height:max(var(--table-row-height), var(--report-row-height)); }
 .app-report-table :deep(td[colspan]) { height:80px; white-space:normal; }

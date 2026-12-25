@@ -41,3 +41,10 @@ test('内容超过正常上限时，剩余空间优先给长文本列，不拉�
   expect(long.widths).toEqual({ file: 176, path: 128, reason: 696 })
   expect(long.tableWidth).toBe(1000)
 })
+
+test('关闭上限外拉伸时，宽容器保留列宽上限和剩余空白', () => {
+  const fixed = resolveWidths(rules, 1000, {}, {}, {}, false)
+  expect(fixed.widths).toEqual({ file: 312, path: 232, reason: 336 })
+  expect(fixed.tableWidth).toBe(880)
+  expect(fixed.spare).toBe(120)
+})
