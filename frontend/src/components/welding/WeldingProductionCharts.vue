@@ -52,10 +52,13 @@ const projectOutput = computed(() => (report?.project_output ?? []).slice(0, pro
 })))
 const maxProjectLength = computed(() => Math.max(1, ...projectOutput.value.map(r => r.weld_length_m)))
 
-const processColors = ['#0d9488', '#0284c7', '#d97706', '#7c3aed', '#64748b']
+const processColors = computed(() => {
+  const { teal, sky, amber, durationColor, textColor3 } = vars.value
+  return [teal, sky, amber, durationColor, textColor3]
+})
 const processes = computed(() => (report ? weldingProcessRows(report.summary) : [])
   .flatMap((row, index) => row.length !== null && row.length > 0
-    ? [{ ...row, length: row.length, color: processColors[index] ?? '#64748b' }] : []))
+    ? [{ ...row, length: row.length, color: processColors.value[index] ?? vars.value.textColor3 }] : []))
 const processTotal = computed(() => report?.summary.weld_length_m ?? 0)
 const processChart = computed(() => weldingProcessOption(
   processes.value,
@@ -73,17 +76,15 @@ const processChart = computed(() => weldingProcessOption(
           <h2 :id="id + '-trend'">近 7 天焊接趋势</h2>
           <span class="wd-panel-meta">{{ weekRangeLabel }}</span>
         </div>
-        <div v-if="trendSummary" class="wd-legend" aria-label="近七天汇总">
-          <span><i class="is-teal" />焊接长度 <b>{{ fmt1.format(trendSummary.weld_length_m) }} m</b></span>
-          <span><i class="is-sky" />焊接件数 <b>{{ fmt0.format(trendSummary.involved_part_count) }} 件</b></span>
+        <div v-if="trendSummary" class="trend-legend" aria-label="近七天汇总">
+          <span><i class="teal" />焊接长度 <b>{{ fmt1.format(trendSummary.weld_length_m) }} m</b></span>
+          <span><i class="sky" />焊接件数 <b>{{ fmt0.format(trendSummary.involved_part_count) }} 件</b></span>
         </div>
       </header>
       <div class="wd-trend-body">
-        <div v-if="weekLoading && !week" class="wd-chart-state" role="status">正在读取最近 7 天焊接数据…</div>
-        <div v-else-if="weekError && !trendRows.length" class="wd-chart-state is-error">
-          <span>{{ weekError }}</span>
-          <button type="button" class="wd-retry-btn" @click="retryWeek()">重试</button>
-        </div>
+        <ReportPanelState v-if="weekLoading && !week" type="loading" class="h-full" title="正在读取最近 7 天焊接数据…" />
+        <ReportPanelState v-else-if="weekError && !trendRows.length" type="error" class="h-full"
+          title="最近 7 天焊接数据读取失败" :message="weekError" action-label="重试" @action="retryWeek()" />
         <ReportChart v-else-if="trendRows.length" :option="trendOption" label="近 7 天焊接长度与件数趋势" aria-hidden="true" />
       </div>
       <div v-if="!weekError && week" class="wd-chart-status">
@@ -163,10 +164,8 @@ const processChart = computed(() => weldingProcessOption(
   --wc-fg: light-dark(#111827, #f3f3f5);
   --wc-fg-2: light-dark(#374151, #d4d4d8);
   --wc-fg-3: light-dark(#64748b, #9ca3af);
-  --wc-teal: light-dark(#0d9488, #2dd4bf);
+  --wc-teal: var(--rs-teal);
   --wc-teal-top: light-dark(rgb(13 148 136 / .62), rgb(45 212 191 / .65));
-  --wc-sky: light-dark(#0284c7, #38bdf8);
-  --wc-err: light-dark(#b91c1c, #fca5a5);
   --wc-shadow: light-dark(0 1px 2px rgb(15 23 42 / .03), 0 1px 2px rgb(0 0 0 / .28));
 
   display: flex;
@@ -198,37 +197,8 @@ const processChart = computed(() => weldingProcessOption(
 .wd-panel-hd h2 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -0.01em; color: var(--wc-fg); }
 .wd-panel-meta { font-size: 12px; color: var(--wc-fg-3); }
 
-.wd-legend { display: inline-flex; align-items: center; gap: 14px; font-size: 12px; color: var(--wc-fg-3); }
-.wd-legend span { display: inline-flex; align-items: center; gap: 6px; }
-.wd-legend i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
-.wd-legend i.is-teal { background: var(--wc-teal); }
-.wd-legend i.is-sky { background: var(--wc-sky); }
-.wd-legend b { color: var(--wc-fg); font-weight: 650; }
-
 .wd-trend-body { padding: 8px 14px 10px; height: clamp(244px, 17cqi, 340px); min-width: 0; }
 .wd-trend-body :deep(.report-chart) { height: 100%; min-height: 224px; }
-.wd-chart-state {
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  font-size: 13px;
-  color: var(--wc-fg-3);
-}
-.wd-chart-state.is-error { color: var(--wc-err); }
-.wd-retry-btn {
-  appearance: none;
-  border: 1px solid var(--wc-border-strong);
-  background: var(--wc-card);
-  color: var(--wc-fg-2);
-  font: inherit;
-  font-size: 12px;
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 7px;
-  cursor: pointer;
-}
 .wd-chart-status:empty { display: none; }
 
 .wd-breakdown-grid { display: grid; grid-template-columns: minmax(0, 1.18fr) minmax(0, 1fr); gap: 14px; }

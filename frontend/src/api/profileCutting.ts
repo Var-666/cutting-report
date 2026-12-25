@@ -10,7 +10,7 @@ export function getProfileCuttingReport(lineId: string, period: ProfilePeriod, o
 }
 
 export function profileReportSource(lineId: string, period: ProfilePeriod) {
-  const query = new URLSearchParams({ start: period.start, end: period.end, page: String(period.page) })
+  const query = new URLSearchParams({ start: period.start, end: period.end, page: String(period.page), page_size: '10' })
   return { key: ['profile-cutting', 'report', query.toString()], source: `/api/v1/profile-cutting/report?${query}`, lineId }
 }
 

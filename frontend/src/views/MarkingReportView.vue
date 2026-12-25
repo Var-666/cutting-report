@@ -1,4 +1,9 @@
 <script setup lang="ts">
+import { columnWidths } from '@/utils/resolveTableWidths'
+import AppReportTable from '@/components/common/AppReportTable.vue'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import AppPagination from '@/components/common/AppPagination.vue'
+import { Button } from '@/components/ui/button'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { reportToday } from '@/api/reportDates'
 import { markingSource } from '@/api/marking'
@@ -63,6 +68,41 @@ async function refresh() {
 function select(i: number) {
   held.value = held.value === i ? -1 : i
 }
+
+const monthlyColumns = [
+  { key: 'c0', title: '生产月份', ...columnWidths.month },
+  { key: 'c1', title: '划线长度（m）', ...columnWidths.length, align: 'right' },
+  { key: 'c2', title: '拼板张数（张）', ...columnWidths.length, align: 'right' },
+  { key: 'c3', title: '加工时间', ...columnWidths.metric, align: 'right' },
+  { key: 'c4', title: '设备稼动率', ...columnWidths.metric, align: 'right' },
+  { key: 'c5', title: '数据状态', ...columnWidths.status, align: 'right' },
+] as const
+
+const taskColumns = [
+  { key: 'c0', title: '船号', ...columnWidths.code },
+  { key: 'c1', title: '分段', ...columnWidths.code },
+  { key: 'c2', title: '程序名', ...columnWidths.file },
+  { key: 'c3', title: '划线长度（m）', ...columnWidths.length, align: 'right' },
+  { key: 'c4', title: '开始时间', ...columnWidths.shortTime, align: 'center' },
+  { key: 'c5', title: '结束时间', ...columnWidths.shortTime, align: 'center' },
+  { key: 'c6', title: '加工时间', ...columnWidths.metric, align: 'right' },
+] as const
+
+function taskProps(_: (typeof pageTasks.value)[number], index: number) {
+  return {
+    tabindex: 0,
+    class: ['cursor-pointer', { selected: selected.value === index }],
+    'aria-selected': selected.value === index,
+    onClick: () => select(index),
+    onMouseenter: () => { hover.value = index },
+    onMouseleave: () => { hover.value = -1 },
+    onKeydown(event: KeyboardEvent) {
+      if (event.key !== 'Enter' && event.key !== ' ') return
+      event.preventDefault()
+      select(index)
+    },
+  }
+}
 </script>
 
 <template>
@@ -74,7 +114,7 @@ function select(i: number) {
       </div>
       <div class="pc-query-bar" role="search" aria-label="划线机查询条件">
         <DualDateRangePicker :start-date="period.start" :end-date="period.end" @apply="apply" />
-        <button data-slot="pc-submit" class="pc-btn-primary" :disabled="loading" @click="refresh">{{ loading ? '读取中…' : '更新报表' }}</button>
+        <Button type="button" size="sm" data-slot="pc-submit" :disabled="loading" @click="refresh">{{ loading ? '读取中…' : '更新报表' }}</Button>
       </div>
     </header>
     <ReportPanelState v-if="error" type="error" :title="error" action-label="重试" @action="refresh" />
@@ -118,69 +158,56 @@ function select(i: number) {
 
       <section class="pc-charts-grid"><MarkingTrends :report="report" /></section>
 
-      <section class="pc-card">
+      <Tabs as="section" :model-value="monthly ? 'monthly' : 'tasks'" @update:model-value="monthly = $event === 'monthly'" activation-mode="manual" class="min-w-0 gap-0 pc-card">
         <div class="rs-tab-bar">
-          <div class="rs-tabs" role="tablist" aria-label="报表明细与月度统计">
-            <button role="tab" data-slot="pc-tab" :aria-selected="!monthly" @click="monthly = false">
+          <TabsList aria-label="报表明细与月度统计">
+            <TabsTrigger value="tasks" data-slot="pc-tab">
               划线生产明细 <span v-if="report.tasks.length" class="rs-tab-count">{{ report.tasks.length }}</span>
-            </button>
-            <button role="tab" data-slot="pc-tab" :aria-selected="monthly" @click="monthly = true">近 12 个月生产统计</button>
-          </div>
+            </TabsTrigger>
+            <TabsTrigger value="monthly" data-slot="pc-tab">近 12 个月生产统计</TabsTrigger>
+          </TabsList>
         </div>
-        <template v-if="monthly">
+        <TabsContent value="monthly">
           <ReportPanelState v-if="history.error.value" type="error" :title="history.error.value" action-label="重试" @action="history.retry()" />
           <ReportPanelState v-else-if="!months" :type="history.loading.value ? 'loading' : 'empty'" :title="history.loading.value ? '月度数据准备中…' : '划线机接口未配置'" />
           <template v-if="months">
             <ReportDataStatus :meta="months.meta" status-only />
             <MarkingTrends :report="months" monthly />
-            <div class="rs-tbl-scroll">
-              <table class="lr-dt" aria-label="近12个月生产统计">
-                <thead><tr>
-                  <th>生产月份</th><th class="num"><i class="lr-th-dot teal" />划线长度（m）</th>
-                  <th class="num">拼板张数（张）</th><th class="num">加工时间</th><th class="num">设备稼动率</th><th class="num">数据状态</th>
-                </tr></thead>
-                <tbody>
-                  <tr v-for="row in [...months.periods].reverse()" :key="row.period">
-                    <td class="primary">{{ formatChineseMonth(row.period) }}</td>
-                    <td class="num">{{ numberText(row.length) }}</td>
-                    <td class="num">{{ row.sheets ?? '—' }}</td><td class="num">{{ row.seconds === null ? '—' : formatSeconds(row.seconds) }}</td>
-                    <td class="num">{{ row.utilization !== null ? numberText(row.utilization) + '%' : '—' }}</td>
-                    <td class="num">{{ row.sheets === null && !row.equipment ? '暂无记录' : row.period === months.end.slice(0, 7) ? '本月累计' : '已统计' }}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
+            <AppReportTable table-id="marking-monthly" aria-label="近12个月生产统计"
+              :columns="monthlyColumns" :items="[...months.periods].reverse()" :row-key="row => row.period"
+              :paginate="false" :max-height="null"
+            >
+              <template #header-c1><i class="lr-th-dot teal" />划线长度（m）</template>
+              <template #c0="{ row }"><span class="font-medium">{{ formatChineseMonth(row.period) }}</span></template>
+              <template #c1="{ row }">{{ numberText(row.length) }}</template>
+              <template #c2="{ row }">{{ row.sheets ?? '—' }}</template>
+              <template #c3="{ row }">{{ row.seconds === null ? '—' : formatSeconds(row.seconds) }}</template>
+              <template #c4="{ row }">{{ row.utilization !== null ? numberText(row.utilization) + '%' : '—' }}</template>
+              <template #c5="{ row }">{{ row.sheets === null && !row.equipment ? '暂无记录' : row.period === months.end.slice(0, 7) ? '本月累计' : '已统计' }}</template>
+            </AppReportTable>
           </template>
-        </template>
-        <div v-else-if="!report.tasks.length" class="empty">所选区间暂无完工任务</div>
-        <div v-else class="rs-tbl-scroll">
-          <table class="lr-dt" aria-label="划线生产明细">
-            <thead><tr>
-              <th>船号</th><th>分段</th><th>程序名</th><th class="num"><i class="lr-th-dot teal" />划线长度（m）</th>
-              <th class="center">开始时间</th><th class="center">结束时间</th><th class="num">加工时间</th>
-            </tr></thead>
-            <tbody>
-              <tr
-                v-for="(task, i) in pageTasks" :key="i" class="task" tabindex="0" :class="{ selected: selected === i }"
-                @click="select(i)" @mouseenter="hover = i" @mouseleave="hover = -1" @keydown.enter="select(i)" @keydown.space.prevent="select(i)"
-              >
-                <td>{{ task.ship }}</td><td>{{ task.section }}</td><td class="primary" :title="task.program">{{ task.program }}</td>
-                <td class="num">{{ numberText(task.length) }}</td>
-                <td class="center">{{ stamp(task.started_at) }}</td>
-                <td class="center">{{ stamp(task.finished_at) }}</td>
-                <td class="num">{{ formatSeconds(task.seconds) }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <div v-if="!monthly && report.tasks.length > pageSize" class="lr-pager">
-          <span>第 {{ page }} / {{ Math.ceil(report.tasks.length / pageSize) }} 页</span>
-          <div class="lr-pg-nav">
-            <button class="lr-pg-btn" aria-label="上一页" :disabled="page === 1" @click="page--">‹</button>
-            <button class="lr-pg-btn" aria-label="下一页" :disabled="page * pageSize >= report.tasks.length" @click="page++">›</button>
+        </TabsContent>
+        <TabsContent value="tasks">
+          <ReportPanelState v-if="!report.tasks.length" type="empty" title="所选区间暂无完工任务" />
+          <AppReportTable table-id="marking-tasks" v-else aria-label="划线生产明细"
+            :columns="taskColumns" :items="pageTasks" :row-key="task => task.rowKey"
+            :paginate="false" :max-height="null" :page="page" :page-size="pageSize" :total="report.tasks.length"
+            :row-props="taskProps"
+          >
+            <template #header-c3><i class="lr-th-dot teal" />划线长度（m）</template>
+            <template #c0="{ row: task }">{{ task.ship }}</template>
+            <template #c1="{ row: task }">{{ task.section }}</template>
+            <template #c2="{ row: task }"><span class="font-medium" :title="task.program">{{ task.program }}</span></template>
+            <template #c3="{ row: task }">{{ numberText(task.length) }}</template>
+            <template #c4="{ row: task }">{{ stamp(task.started_at) }}</template>
+            <template #c5="{ row: task }">{{ stamp(task.finished_at) }}</template>
+            <template #c6="{ row: task }">{{ formatSeconds(task.seconds) }}</template>
+          </AppReportTable>
+          <div v-if="report.tasks.length > pageSize" class="lr-pager">
+            <AppPagination compact :page="page" :page-size="pageSize" :total="report.tasks.length" @page="page = $event" />
           </div>
-        </div>
-      </section>
+        </TabsContent>
+      </Tabs>
 
       <ReportAnalysis
         :analysis="null" :marking-analysis="analysis" :loading="loading" :ready="!!analysis"
@@ -197,10 +224,6 @@ function select(i: number) {
 .marking .pc-card-hd { padding-block: 10px; }
 .marking .pc-kpi-cell { gap: 5px; padding-block: 12px 13px; }
 .marking .pc-kpi-val strong { font-size: clamp(28px, 2.35cqi, 38px); }
-.task { cursor: pointer; }
-.task.selected td { background: var(--tint); }
-.lr-dt { min-width: 875px; }
-.empty { text-align: center; padding: 48px; color: var(--pp-fg-3); }
 .equipment {
   display: grid;
   grid-template-columns: 1fr 3fr;

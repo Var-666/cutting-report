@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { Button } from '@/components/ui/button'
 import { formatSeconds } from '@/utils/dateDisplay'
 import { clock, type MarkingTask } from './report'
 
@@ -32,8 +33,8 @@ const axis = computed(() => {
         <div class="scale"><span v-for="(tick, i) in axis.ticks" :key="tick" :style="{ left: 'calc(var(--step) * ' + i + ')' }">{{ tick }}</span></div>
         <span>加工时间</span>
       </div>
-      <button
-        v-for="({ task, left, right }, i) in axis.bars" :key="i" data-slot="mark-control" class="track"
+      <Button variant="ghost"
+        v-for="({ task, left, right }, i) in axis.bars" :key="i" data-slot="mark-control" class="track gap-0 p-0 font-normal hover:bg-transparent dark:hover:bg-transparent"
         :class="{ selected: selected === i }" @click="emit('select', i)" @mouseenter="emit('hover', i)" @mouseleave="emit('hover', -1)"
       >
         <b :title="task.program">{{ task.program }}</b>
@@ -42,7 +43,7 @@ const axis = computed(() => {
           <span class="clock" :class="{ before: right > 80 }">{{ clock(task.start) }} – {{ clock(task.end) }}</span>
         </span>
         <span class="duration">{{ formatSeconds(task.seconds) }}</span>
-      </button>
+      </Button>
     </div>
   </div>
 </template>

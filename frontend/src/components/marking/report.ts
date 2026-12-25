@@ -10,7 +10,9 @@ export function clock(seconds: number, date = false) {
 
 // Vendor timestamps are Shanghai wall times. A UTC scale preserves those labels on any browser.
 export function markingReport(source: Report) {
-  const tasks = source.tasks.map(t => ({
+  const tasks = source.tasks.map((t, index) => ({
+    // 同一程序可能重复加工，接口没有任务 ID，使用整份报表中的原始序号区分。
+    rowKey: `${t.started_at}/${index}`,
     ...t, start: Date.parse(t.started_at + 'Z') / 1000, end: Date.parse(t.finished_at + 'Z') / 1000,
   }))
   const hourly = source.start === source.end

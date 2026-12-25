@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import FeedbackAlert from '@/components/common/FeedbackAlert.vue'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Button } from '@/components/ui/button'
 import NumberField from '@/components/common/NumberField.vue'
 import { useReportLifecycle } from '../composables/useReportLifecycle'
 import type { WeldingWorkpiecesReport } from '../api/generated/types.gen'
@@ -229,15 +232,14 @@ useReportLifecycle(pageActive, restoreRouteState, () => { selectedWorkpiece.valu
             <option v-for="device in report?.meta.devices || []" :key="device" :value="device">设备 {{ device }}</option>
           </AppSelect>
         </div>
-        <button
+        <Button size="sm"
           type="button"
           data-slot="wd-submit"
-          class="wd-btn-primary"
           :disabled="loading"
           @click="submit"
         >
           {{ loading ? '更新中…' : '更新报表' }}
-        </button>
+        </Button>
         <div class="wd-export">
           <ReportExportMenu :disabled="!report || loading" :loading="exporting" @select="exportReport" />
         </div>
@@ -245,9 +247,9 @@ useReportLifecycle(pageActive, restoreRouteState, () => { selectedWorkpiece.valu
     </header>
 
     <!-- 状态与异常反馈 -->
-    <div v-if="filtersDirty && sourceEnabled && !loading" class="wd-dirty-note" role="status">
+    <FeedbackAlert v-if="filtersDirty && sourceEnabled && !loading" severity="warning" class="py-2">
       {{ report ? `筛选条件已修改，仍显示上次结果（${appliedLabel}）` : '所选筛选条件尚未应用' }}
-    </div>
+    </FeedbackAlert>
     <ReportFeedback
       v-if="!sourceEnabled"
       title="焊接数据源未连接"
@@ -338,38 +340,26 @@ useReportLifecycle(pageActive, restoreRouteState, () => { selectedWorkpiece.valu
       :today="today"
     />
 
-    <!-- ③ 单卡双 Tab 数据控制台（统一 lr-dt 表格与 lr-pager 分页） -->
-    <section v-if="report && activeQuery" class="wd-console">
+    <!-- ③ 单卡双 Tab 数据控制台（统一报表表格与分页） -->
+    <Tabs as="section" v-model="dataTab" :unmount-on-hide="false" activation-mode="manual" v-if="report && activeQuery" class="min-w-0 gap-0 wd-console">
       <div class="rs-tab-bar">
-        <div class="rs-tabs" role="tablist" aria-label="报表明细与月度统计">
-          <button
-            type="button"
-            role="tab"
-            data-slot="wd-tab"
-            :aria-selected="dataTab === 'workpieces'"
-            @click="dataTab = 'workpieces'"
-          >
+        <TabsList aria-label="报表明细与月度统计">
+          <TabsTrigger value="workpieces" data-slot="wd-tab">
             焊接工件明细 <span class="rs-tab-count">{{ report.total }}</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            data-slot="wd-tab"
-            :aria-selected="dataTab === 'monthly'"
-            @click="dataTab = 'monthly'"
-          >
+          </TabsTrigger>
+          <TabsTrigger value="monthly" data-slot="wd-tab">
             近 12 个月生产统计 <span v-if="monthlyCount" class="rs-tab-count">{{ monthlyCount }}</span>
-          </button>
-        </div>
+          </TabsTrigger>
+        </TabsList>
         <span class="wd-console-meta">
           {{ dataTab === 'workpieces' ? '点击任意行查看工件作业' : '按月统计 · 月内去重，跨月累计' }}
         </span>
       </div>
 
-      <div v-show="dataTab === 'workpieces'">
-        <div v-if="report.workpiece_jobs_limited" class="wd-limit-note" role="status">
+      <TabsContent value="workpieces" class="min-w-0">
+        <FeedbackAlert v-if="report.workpiece_jobs_limited" severity="warning" class="py-2">
           部分工件的作业未纳入明细快照，可缩小查询范围后查看
-        </div>
+        </FeedbackAlert>
         <ReportPanelState
           v-if="!report.items.length"
           title="当前条件下暂无焊接工件"
@@ -382,12 +372,13 @@ useReportLifecycle(pageActive, restoreRouteState, () => { selectedWorkpiece.valu
           :total="report.total"
           :page="report.query.page"
           :page-size="report.query.page_size"
+          :loading="loading"
           @page="changePage"
           @open="openWorkpiece($event.serial_number)"
         />
-      </div>
+      </TabsContent>
 
-      <div v-show="dataTab === 'monthly'">
+      <TabsContent value="monthly" class="min-w-0">
         <WeldingMonthlyTable
           v-if="auxiliary"
           v-bind="auxiliary"
@@ -395,8 +386,8 @@ useReportLifecycle(pageActive, restoreRouteState, () => { selectedWorkpiece.valu
           embedded
           @update:count="monthlyCount = $event"
         />
-      </div>
-    </section>
+      </TabsContent>
+    </Tabs>
 
     <!-- ④ 统一智能分析（已接入 CuttingAnalysisBrief 趋势参考框与衍生指标） -->
     <WeldingAnalysisPanel
@@ -432,10 +423,6 @@ useReportLifecycle(pageActive, restoreRouteState, () => { selectedWorkpiece.valu
   --wp-fg-4: light-dark(#94a3b8, #6b7280);
   --wp-teal: light-dark(#0d9488, #2dd4bf);
   --wp-teal-text: light-dark(#0f766e, #5eead4);
-  --wp-amber-text: light-dark(#b45309, #fbbf24);
-  --wp-amber-soft: light-dark(rgb(217 119 6 / .10), rgb(245 176 65 / .14));
-  --wp-btn-bg: light-dark(#111827, #f3f3f5);
-  --wp-btn-fg: light-dark(#ffffff, #111827);
   --wp-shadow: light-dark(0 1px 2px rgb(15 23 42 / .03), 0 1px 2px rgb(0 0 0 / .28));
 
   display: flex;
@@ -456,30 +443,6 @@ useReportLifecycle(pageActive, restoreRouteState, () => { selectedWorkpiece.valu
 .wd-dev-select { min-width: 112px; --control-height: 32px; }
 .wd-dev-select :deep(button) { height: 32px; border-radius: 8px; font-size: 12.5px; }
 .wd-export { --control-height: 32px; min-width: 108px; flex-shrink: 0; }
-.wd-btn-primary {
-  appearance: none;
-  border: 0;
-  background: var(--wp-btn-bg);
-  color: var(--wp-btn-fg);
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 550;
-  height: 32px;
-  padding: 0 13px;
-  border-radius: 8px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.wd-btn-primary:hover:not(:disabled) { opacity: 0.9; }
-.wd-btn-primary:disabled { opacity: 0.55; cursor: not-allowed; }
-
-.wd-dirty-note {
-  padding: 8px 14px;
-  border-radius: 10px;
-  font-size: 12.5px;
-  background: var(--wp-amber-soft);
-  color: var(--wp-amber-text);
-}
 
 /* ① 差异化顶部骨架 */
 .wd-hero-split {
@@ -543,7 +506,6 @@ useReportLifecycle(pageActive, restoreRouteState, () => { selectedWorkpiece.valu
   min-width: 0;
 }
 .wd-console-meta { font-size: 12px; color: var(--wp-fg-3); }
-.wd-limit-note { padding: 8px 18px; background: var(--wp-amber-soft); color: var(--wp-amber-text); font-size: 12px; }
 .wd-empty-panel { border: 0; margin: 0; }
 
 @container admin-main (min-width: 1520px) {

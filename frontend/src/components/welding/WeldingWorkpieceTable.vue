@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import StatusBadge from '@/components/common/StatusBadge.vue'
+import { columnWidths } from '@/utils/resolveTableWidths'
+import AppReportTable from '@/components/common/AppReportTable.vue'
+import AppPagination from '@/components/common/AppPagination.vue'
 import { computed } from 'vue'
 import type { WeldingWorkpieceRow } from '@/api/generated/types.gen'
 import { weldingDisplay } from '@/utils/weldingReport'
@@ -8,24 +12,12 @@ const props = withDefaults(defineProps<{
   total: number
   page?: number
   pageSize?: number
+  loading?: boolean
 }>(), { page: 1, pageSize: 10 })
 
 const emit = defineEmits<{ page: [page: number]; open: [row: WeldingWorkpieceRow] }>()
 
 const pageStart = computed(() => (props.page - 1) * props.pageSize)
-const totalPages = computed(() => Math.max(1, Math.ceil(props.total / props.pageSize)))
-
-const visiblePages = computed<(number | '...')[]>(() => {
-  const count = totalPages.value
-  const current = props.page
-  if (count <= 7) return Array.from({ length: count }, (_, i) => i + 1)
-  const pages: (number | '...')[] = [1]
-  if (current > 3) pages.push('...')
-  for (let p = Math.max(2, current - 1); p <= Math.min(count - 1, current + 1); p++) pages.push(p)
-  if (current < count - 2) pages.push('...')
-  pages.push(count)
-  return pages
-})
 
 function compactEndTime(value: string) {
   if (!value) return '未记录'
@@ -38,118 +30,69 @@ function handleKeydown(event: KeyboardEvent, row: WeldingWorkpieceRow) {
   event.preventDefault()
   emit('open', row)
 }
+
+const workpieceColumns = [
+  { key: 'c0', title: '序号', ...columnWidths.sequence, align: 'right' },
+  { key: 'c1', title: '项目号', min: 112, max: 160, grow: 1 },
+  { key: 'c2', title: '项目名称', ...columnWidths.name },
+  { key: 'c3', title: '工件流水号', ...columnWidths.serial },
+  { key: 'c4', title: '最后作业结束', ...columnWidths.shortTime },
+  { key: 'c5', title: '焊接长度 (m)', ...columnWidths.length, align: 'right' },
+  { key: 'c6', title: '焊接时间 (h)', ...columnWidths.length, align: 'right' },
+  { key: 'c7', title: '作业数', ...columnWidths.metric, align: 'right' },
+] as const
+
+function workpieceProps(row: WeldingWorkpieceRow) {
+  return {
+    tabindex: 0,
+    class: 'cursor-pointer',
+    title: `查看 ${row.serial_number} 的焊接作业`,
+    onClick: () => emit('open', row),
+    onKeydown: (event: KeyboardEvent) => handleKeydown(event, row),
+  }
+}
 </script>
 
 <template>
   <div class="wd-wp-wrap">
-    <div class="rs-tbl-scroll">
-      <table class="lr-dt" aria-label="焊接工件明细表">
-        <thead>
-          <tr>
-            <th class="idx">序号</th>
-            <th>项目号</th>
-            <th>项目名称</th>
-            <th>工件流水号</th>
-            <th>最后作业结束</th>
-            <th class="num"><i class="lr-th-dot teal" />焊接长度 (m)</th>
-            <th class="num"><i class="lr-th-dot sky" />焊接时间 (h)</th>
-            <th class="num">作业数</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr
-            v-for="(row, index) in items"
-            :key="row.serial_number"
-            class="welding-workpiece-row"
-            tabindex="0"
-            :title="`查看 ${row.serial_number} 的焊接作业`"
-            @click="emit('open', row)"
-            @keydown="handleKeydown($event, row)"
-          >
-            <td class="idx">{{ pageStart + index + 1 }}</td>
-            <td>
-              <span v-if="row.project_no" class="table-text" :title="row.project_no">{{ row.project_no }}</span>
-              <span v-else class="wd-tag">{{ row.project_status === 'ambiguous' ? '归属待核实' : '未归属' }}</span>
-            </td>
-            <td :class="row.project_name ? 'primary' : 'wd-muted'" :title="row.project_name || undefined">
-              <span class="table-text">{{ row.project_name ?? '—' }}</span>
-            </td>
-            <td :title="row.serial_number"><span class="table-text">{{ row.serial_number }}</span></td>
-            <td class="wd-muted" :title="weldingDisplay(row.end_time, 'end_time')">{{ compactEndTime(row.end_time) }}</td>
-            <td class="num">{{ weldingDisplay(row.weld_length_m, 'weld_length_m', 1) }}</td>
-            <td class="num">{{ weldingDisplay(row.working_hours, 'working_hours', 2) }}</td>
-            <td class="num">{{ weldingDisplay(row.job_count, 'job_count') }}</td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
+    <AppReportTable table-id="welding-workpieces" aria-label="焊接工件明细表"
+      :columns="workpieceColumns" :items="items" :row-key="row => row.serial_number"
+      :paginate="false" :max-height="null" :page="page" :page-size="pageSize" :total="total"
+      :row-props="workpieceProps"
+    >
+      <template #header-c5><i class="lr-th-dot teal" />焊接长度 (m)</template>
+      <template #header-c6><i class="lr-th-dot sky" />焊接时间 (h)</template>
+      <template #c0="{ index }">{{ pageStart + index + 1 }}</template>
+      <template #c1="{ row }">
+        <span v-if="row.project_no" :title="row.project_no">{{ row.project_no }}</span>
+        <StatusBadge v-else :severity="row.project_status === 'ambiguous' ? 'warning' : 'default'">{{ row.project_status === 'ambiguous' ? '归属待核实' : '未归属' }}</StatusBadge>
+      </template>
+      <template #c2="{ row }">
+        <span :class="row.project_name ? 'font-medium' : 'wd-muted'" :title="row.project_name || undefined">{{ row.project_name ?? '—' }}</span>
+      </template>
+      <template #c3="{ row }"><span :title="row.serial_number">{{ row.serial_number }}</span></template>
+      <template #c4="{ row }">
+        <span class="wd-muted" :title="weldingDisplay(row.end_time, 'end_time')">{{ compactEndTime(row.end_time) }}</span>
+      </template>
+      <template #c5="{ row }">{{ weldingDisplay(row.weld_length_m, 'weld_length_m', 1) }}</template>
+      <template #c6="{ row }">{{ weldingDisplay(row.working_hours, 'working_hours', 2) }}</template>
+      <template #c7="{ row }">{{ weldingDisplay(row.job_count, 'job_count') }}</template>
+    </AppReportTable>
 
     <div v-if="total > 0" class="lr-pager">
       <div class="lr-pg-left">
         <span>第 {{ pageStart + 1 }}–{{ Math.min(pageStart + items.length, total) }} 条，共 {{ total }} 条</span>
       </div>
-      <div class="lr-pg-nav">
-        <button
-          type="button"
-          data-slot="lr-page"
-          class="lr-pg-btn"
-          :disabled="page <= 1"
-          aria-label="上一页"
-          @click="emit('page', page - 1)"
-        >
-          ‹
-        </button>
-        <template v-for="(item, i) in visiblePages" :key="`${item}-${i}`">
-          <span v-if="item === '...'" class="lr-pg-ellipsis">…</span>
-          <button
-            v-else
-            type="button"
-            data-slot="lr-page"
-            class="lr-pg-btn"
-            :class="{ active: item === page }"
-            @click="emit('page', item)"
-          >
-            {{ item }}
-          </button>
-        </template>
-        <button
-          type="button"
-          data-slot="lr-page"
-          class="lr-pg-btn"
-          :disabled="page >= totalPages"
-          aria-label="下一页"
-          @click="emit('page', page + 1)"
-        >
-          ›
-        </button>
-      </div>
+      <AppPagination :page="page" :page-size="pageSize" :total="total" :disabled="loading" @page="emit('page', $event)" />
     </div>
   </div>
 </template>
 
 <style scoped>
 .wd-wp-wrap {
-  --wt-tfoot: light-dark(#f9fafb, #222226);
-  --wt-hover: light-dark(rgb(15 23 42 / .028), rgb(255 255 255 / .035));
-  --wt-border: light-dark(rgb(15 23 42 / .08), rgb(255 255 255 / .08));
   --wt-fg-3: light-dark(#64748b, #9ca3af);
-  --wt-teal: light-dark(#0d9488, #2dd4bf);
   font-variant-numeric: tabular-nums lining-nums;
 }
 
-.welding-workpiece-row { cursor: pointer; }
-.welding-workpiece-row:hover td { background: var(--wt-hover); }
-.welding-workpiece-row:focus-visible { outline: 2px solid var(--wt-teal); outline-offset: -2px; }
 .wd-muted { color: var(--wt-fg-3); }
-.wd-tag {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 7px;
-  border-radius: 6px;
-  font-size: 11.5px;
-  font-weight: 550;
-  background: var(--wt-tfoot);
-  border: 1px solid var(--wt-border);
-  color: var(--wt-fg-3);
-}
 </style>

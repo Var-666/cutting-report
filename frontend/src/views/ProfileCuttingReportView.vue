@@ -1,4 +1,9 @@
 <script setup lang="ts">
+import { columnWidths } from '@/utils/resolveTableWidths'
+import AppReportTable from '@/components/common/AppReportTable.vue'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import AppPagination from '@/components/common/AppPagination.vue'
+import { Button } from '@/components/ui/button'
 import FeedbackAlert from '@/components/common/FeedbackAlert.vue'
 import { useReportLifecycle } from '../composables/useReportLifecycle'
 import { computed, nextTick, reactive, ref, shallowRef, watch } from 'vue'
@@ -140,24 +145,25 @@ const kpiState = computed(() => {
 })
 
 const taskPageStart = computed(() => report.value ? (report.value.page - 1) * report.value.page_size : 0)
-const taskTotalPages = computed(() => report.value ? Math.max(1, Math.ceil(report.value.task_total / report.value.page_size)) : 1)
-const visibleTaskPages = computed<(number | '...')[]>(() => {
-  const count = taskTotalPages.value
-  const current = report.value?.page ?? 1
-  if (count <= 7) return Array.from({ length: count }, (_, i) => i + 1)
-  const pages: (number | '...')[] = [1]
-  if (current > 3) pages.push('...')
-  for (let p = Math.max(2, current - 1); p <= Math.min(count - 1, current + 1); p++) pages.push(p)
-  if (current < count - 2) pages.push('...')
-  pages.push(count)
-  return pages
-})
+const hasSharedLots = computed(() => !!report.value && report.value.task_total > report.value.total)
 
 function compactTime(value: string | null) {
   if (!value) return '—'
   const clean = value.replace('T', ' ')
   return clean.length >= 16 ? clean.slice(0, 16) : clean
 }
+
+const taskColumns = computed(() => [
+  { key: 'c0', title: '序号', ...columnWidths.sequence, align: 'right' },
+  { key: 'c1', title: '船号', ...columnWidths.code },
+  { key: 'c2', title: '船名', ...columnWidths.name },
+  { key: 'c3', title: '分段号', ...columnWidths.code },
+  ...(hasSharedLots.value ? [{ key: 'c10', title: '套料号', ...columnWidths.code }] : []),
+  { key: 'c4', title: '任务名', ...columnWidths.serial },
+  { key: 'c5', title: '整料切割 (m)', ...columnWidths.length, align: 'right' },
+  { key: 'c8', title: '开始时间', ...columnWidths.timestamp },
+  { key: 'c9', title: '结束时间', ...columnWidths.timestamp },
+] as const)
 </script>
 
 <template>
@@ -177,15 +183,15 @@ function compactTime(value: string | null) {
           :disabled="loading"
           @apply="applyPeriod"
         />
-        <button type="button" data-slot="pc-submit" class="pc-btn-primary" :disabled="loading" @click="submit">
+        <Button size="sm" type="button" data-slot="pc-submit" :disabled="loading" @click="submit">
           {{ loading ? '更新中…' : '更新报表' }}
-        </button>
+        </Button>
       </div>
     </header>
 
-    <div v-if="datesChanged && sourceConfigured && !loading && report" class="pc-dirty-note" role="status">
+    <FeedbackAlert v-if="datesChanged && sourceConfigured && !loading && report" severity="warning" class="py-2">
       日期条件已修改，仍显示上次结果（{{ appliedPeriod }}）
-    </div>
+    </FeedbackAlert>
 
     <ReportPanelState
       v-if="!activeLine || !sourceConfigured"
@@ -219,7 +225,7 @@ function compactTime(value: string | null) {
               <div class="pc-kpi-foot">{{ kpiState.cutLen }}</div>
             </div>
             <div class="pc-kpi-cell">
-              <div class="pc-kpi-top"><span>任务数</span></div>
+              <div class="pc-kpi-top"><span>完工套料数</span></div>
               <div class="pc-kpi-val"><strong>{{ kpiState.lotCount }}</strong><small v-if="kpiState.lotCount !== '—'">份</small></div>
               <div class="pc-kpi-foot">{{ kpiState.partsFoot }}</div>
             </div>
@@ -252,136 +258,64 @@ function compactTime(value: string | null) {
         </section>
 
         <!-- ③ 套料生产明细与近 12 个月统计 -->
-        <section class="pc-card">
+        <Tabs as="section" v-model="dataTab" :unmount-on-hide="false" activation-mode="manual" class="min-w-0 gap-0 pc-card">
           <div class="rs-tab-bar">
-            <div class="rs-tabs" role="tablist" aria-label="报表明细与月度统计">
-              <button
-                type="button"
-                role="tab"
-                data-slot="pc-tab"
-                :aria-selected="dataTab === 'tasks'"
-                @click="dataTab = 'tasks'"
-              >
+            <TabsList aria-label="报表明细与月度统计">
+              <TabsTrigger value="tasks" data-slot="pc-tab">
                 套料生产明细 <span class="rs-tab-count">{{ report.task_total }}</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                data-slot="pc-tab"
-                :aria-selected="dataTab === 'monthly'"
-                @click="dataTab = 'monthly'"
-              >
+              </TabsTrigger>
+              <TabsTrigger value="monthly" data-slot="pc-tab">
                 近 12 个月生产统计 <span v-if="monthlyCount" class="rs-tab-count">{{ monthlyCount }}</span>
-              </button>
-            </div>
+              </TabsTrigger>
+            </TabsList>
             <span v-if="dataTab === 'monthly'" class="pc-hd-meta">按月汇总</span>
+            <span v-else-if="hasSharedLots" class="pc-hd-meta">同一套料的任务共用整料切割长度和起止时间</span>
           </div>
 
-          <div v-show="dataTab === 'tasks'">
+          <TabsContent value="tasks" class="min-w-0">
             <ReportPanelState
               v-if="!report.tasks.length"
               title="所选日期内暂无完工套料"
               class="pc-empty-panel"
             />
             <template v-else>
-              <div class="rs-tbl-scroll">
-                <table class="lr-dt" aria-label="套料生产明细表">
-                  <thead>
-                    <tr>
-                      <th class="idx">序号</th>
-                      <th>船号</th>
-                      <th>船名</th>
-                      <th>分段号</th>
-                      <th>任务名</th>
-                      <th class="num"><i class="lr-th-dot teal" />整料切割 (m)</th>
-                      <th class="num">{{ report.start === report.end ? '当日完工' : '区间完工' }} (件)</th>
-                      <th class="num">零件完工率</th>
-                      <th>开始时间</th>
-                      <th>结束时间</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr v-for="(row, idx) in report.tasks" :key="row.lot_no">
-                      <td class="idx">{{ taskPageStart + idx + 1 }}</td>
-                      <td :title="row.ship_no || undefined"><span class="table-text">{{ row.ship_no || '—' }}</span></td>
-                      <td :title="row.ship_name || undefined"><span class="table-text">{{ row.ship_name || '—' }}</span></td>
-                      <td :title="row.section_no || undefined"><span class="table-text">{{ row.section_no ?? '—' }}</span></td>
-                      <td class="primary" :title="row.task_names.join('、') || undefined"><span class="table-text">{{ row.task_names.join('、') || '—' }}</span></td>
-                      <td class="num">
-                        <span v-if="row.cut_length_m != null">{{ num1.format(row.cut_length_m) }}</span>
-                        <span v-else class="pc-muted">—</span>
-                      </td>
-                      <td class="num">{{ row.period_parts }}</td>
-                      <td class="num">
-                        <span
-                          v-if="row.completion_percent != null"
-                          class="pc-task-rate"
-                          :title="`套料累计完工 ${row.completed_parts} / ${row.part_count} 件`"
-                        >
-                          <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke-width="3" aria-hidden="true">
-                            <circle cx="10" cy="10" r="8" stroke="var(--pp-border-strong)" />
-                            <circle
-                              cx="10" cy="10" r="8" stroke="var(--pp-teal)" pathLength="100"
-                              :stroke-dasharray="`${row.completion_percent} 100`" transform="rotate(-90 10 10)"
-                            />
-                          </svg>
-                          {{ num1.format(row.completion_percent) }}%
-                        </span>
-                        <span v-else class="pc-muted">—</span>
-                      </td>
-                      <td class="pc-muted" :title="formatChineseDateTime(row.started_at, '—')">{{ compactTime(row.started_at) }}</td>
-                      <td class="pc-muted" :title="formatChineseDateTime(row.completed_at, '—')">{{ compactTime(row.completed_at) }}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
+              <AppReportTable table-id="profile-tasks" aria-label="套料生产明细表"
+                :columns="taskColumns" :items="report.tasks" :row-key="row => JSON.stringify([row.lot_no, row.task_names[0]])"
+                :paginate="false" :max-height="null" :page="report.page" :page-size="report.page_size" :total="report.task_total"
+              >
+                <template #header-c5><i class="lr-th-dot teal" />整料切割 (m)</template>
+                <template #c0="{ index: idx }">{{ taskPageStart + idx + 1 }}</template>
+                <template #c1="{ row }"><span :title="row.ship_no || undefined">{{ row.ship_no || '—' }}</span></template>
+                <template #c2="{ row }"><span :title="row.ship_name || undefined">{{ row.ship_name || '—' }}</span></template>
+                <template #c3="{ row }"><span :title="row.section_no || undefined">{{ row.section_no ?? '—' }}</span></template>
+                <template #c10="{ row }"><span :title="row.lot_no">{{ row.lot_no }}</span></template>
+                <template #c4="{ row }">
+                  <span class="font-medium" :title="row.task_names[0]">{{ row.task_names[0] || '—' }}</span>
+                </template>
+                <template #c5="{ row }">
+                  <span v-if="row.cut_length_m != null">{{ num1.format(row.cut_length_m) }}</span>
+                  <span v-else class="pc-muted">—</span>
+                </template>
+                <template #c8="{ row }">
+                  <span class="pc-muted" :title="formatChineseDateTime(row.started_at, '—')">{{ compactTime(row.started_at) }}</span>
+                </template>
+                <template #c9="{ row }">
+                  <span class="pc-muted" :title="formatChineseDateTime(row.completed_at, '—')">{{ compactTime(row.completed_at) }}</span>
+                </template>
+              </AppReportTable>
 
               <div class="lr-pager">
                 <div class="lr-pg-left">
                   <span>第 {{ taskPageStart + 1 }}–{{ Math.min(taskPageStart + report.tasks.length, report.task_total) }} 条，共 {{ report.task_total }} 条</span>
                 </div>
-                <div class="lr-pg-nav">
-                  <button
-                    type="button"
-                    data-slot="lr-page"
-                    class="lr-pg-btn"
-                    :disabled="report.page <= 1 || loading"
-                    aria-label="上一页"
-                    @click="changePage(report.page - 1)"
-                  >
-                    ‹
-                  </button>
-                  <template v-for="(item, i) in visibleTaskPages" :key="`${item}-${i}`">
-                    <span v-if="item === '...'" class="lr-pg-ellipsis">…</span>
-                    <button
-                      v-else
-                      type="button"
-                      data-slot="lr-page"
-                      class="lr-pg-btn"
-                      :class="{ active: item === report.page }"
-                      :disabled="loading"
-                      @click="changePage(item)"
-                    >
-                      {{ item }}
-                    </button>
-                  </template>
-                  <button
-                    type="button"
-                    data-slot="lr-page"
-                    class="lr-pg-btn"
-                    :disabled="report.page >= taskTotalPages || loading"
-                    aria-label="下一页"
-                    @click="changePage(report.page + 1)"
-                  >
-                    ›
-                  </button>
-                </div>
+                <AppPagination :page="report.page" :page-size="report.page_size" :total="report.task_total" :disabled="loading" @page="changePage" />
               </div>
             </template>
-          </div>
+          </TabsContent>
 
-          <div v-if="dataTab === 'monthly'">
+          <TabsContent value="monthly" class="min-w-0">
             <ProfileCuttingMonthly
+              v-if="dataTab === 'monthly'"
               :active="pageActive"
               :line-id="activeLine.id"
               :today="today"
@@ -389,8 +323,8 @@ function compactTime(value: string | null) {
               embedded
               @update:count="monthlyCount = $event"
             />
-          </div>
-        </section>
+          </TabsContent>
+        </Tabs>
 
         <!-- ④ 统一风格智能分析 -->
         <ProfileCuttingAnalysisPanel
@@ -409,6 +343,5 @@ function compactTime(value: string | null) {
 <style scoped>
 .pc-empty-panel { border: 0; margin: 0; }
 
-.pc-task-rate { display: inline-flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 76px; }
 .pc-muted { color: var(--pp-fg-3); }
 </style>

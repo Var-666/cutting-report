@@ -26,6 +26,15 @@ function setTrackWidth(track: Element, width: number) {
   vi.spyOn(track, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, width, 40))
 }
 
+test('悬停自动运行图例时同时突出两台设备的运行区间，移出后恢复', async () => {
+  const view = mount(ProfileMachineTimeline, { props: { report: report('2026-12-23T02:00:00Z') } })
+  const running = view.findAll('button').find(item => item.text().includes('自动运行'))!
+  await running.trigger('mouseenter')
+  expect(view.findAll('.pc-tl-track .is-hot')).toHaveLength(2)
+  await running.trigger('mouseleave')
+  expect(view.findAll('.is-hot, .is-dim')).toHaveLength(0)
+})
+
 test('多设备按快照的北京时间展开，指针只显示当前设备的区间，时间轴随快照缩放', async () => {
   const view = mount(ProfileMachineTimeline, { props: { report: report('2026-12-23T02:00:00Z') } })
   const end = () => view.findAll('.pc-tl-tick').at(-1)?.text()

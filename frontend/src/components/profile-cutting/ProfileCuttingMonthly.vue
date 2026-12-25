@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import ReportPanelState from '@/components/reports/ReportPanelState.vue'
+import FeedbackAlert from '@/components/common/FeedbackAlert.vue'
+import { columnWidths } from '@/utils/resolveTableWidths'
+import AppReportTable from '@/components/common/AppReportTable.vue'
 import { useChartPalette } from '@/theme/reportVariables'
 import { computed, watch } from 'vue'
 import { profileMonthsSource } from '@/api/profileCutting.ts'
@@ -42,6 +46,17 @@ function fmtLen(val: number | null | undefined) {
 function fmtUtil(val: number | null | undefined) {
   return val == null ? '—' : `${val.toFixed(1)}%`
 }
+
+const monthlyColumns = [
+  { key: 'c0', title: '序号', ...columnWidths.sequence, align: 'right' },
+  { key: 'c1', title: '生产月份', ...columnWidths.month },
+  { key: 'c2', title: '完工零件 (件)', ...columnWidths.length, align: 'right' },
+  { key: 'c3', title: '零件切割 (m)', ...columnWidths.length, align: 'right' },
+  { key: 'c4', title: '整料切割 (m)', ...columnWidths.length, align: 'right' },
+  { key: 'c5', title: '运行时长', ...columnWidths.metric, align: 'right' },
+  { key: 'c6', title: '稼动率', ...columnWidths.metric, align: 'right' },
+  { key: 'c7', title: '覆盖率', ...columnWidths.metric, align: 'right' },
+] as const
 </script>
 
 <template>
@@ -51,20 +66,18 @@ function fmtUtil(val: number | null | undefined) {
       <span v-if="rangeLabel" class="pc-m-meta">{{ rangeLabel }}</span>
     </header>
 
-    <div v-if="loading && !monthly" class="pc-m-state" role="status">正在读取月度汇总…</div>
-    <div v-else-if="error && !rows.length" class="pc-m-state is-error">
-      <span>{{ error }}</span>
-      <button type="button" class="pc-retry-btn" @click="retry()">重试</button>
-    </div>
-    <div v-else-if="monthly && !rows.length" class="pc-m-state">暂无月度统计数据</div>
+    <ReportPanelState v-if="loading && !monthly" type="loading" class="min-h-40" title="正在读取月度汇总…" />
+    <ReportPanelState v-else-if="error && !rows.length" type="error" class="min-h-40"
+      title="月度汇总读取失败" :message="error" action-label="重试" @action="retry()" />
+    <ReportPanelState v-else-if="monthly && !rows.length" class="min-h-40" title="暂无月度统计数据" />
 
     <template v-else-if="rows.length">
       <div class="pc-m-chart-wrap">
         <div class="pc-m-chart-hd">
           <span v-if="rangeLabel" class="pc-m-meta">{{ rangeLabel }}</span>
-          <div class="pc-m-legend" aria-hidden="true">
-            <span><i class="is-teal" />整料切割 (m)</span>
-            <span><i class="is-sky" />完工零件 (件)</span>
+          <div class="trend-legend" aria-hidden="true">
+            <span><i class="teal" />整料切割 (m)</span>
+            <span><i class="sky" />完工零件 (件)</span>
           </div>
         </div>
         <div class="pc-m-chart">
@@ -72,52 +85,35 @@ function fmtUtil(val: number | null | undefined) {
         </div>
       </div>
 
-      <div class="rs-tbl-scroll">
-        <table class="lr-dt" aria-label="近 12 个月型材切割生产统计表">
-          <thead>
-            <tr>
-              <th class="idx">序号</th>
-              <th>生产月份</th>
-              <th class="num"><i class="lr-th-dot sky" />完工零件 (件)</th>
-              <th class="num"><i class="lr-th-dot teal" />零件切割 (m)</th>
-              <th class="num">整料切割 (m)</th>
-              <th class="num">运行时长</th>
-              <th class="num">稼动率</th>
-              <th class="num">覆盖率</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="(row, idx) in rows" :key="row.period">
-              <td class="idx">{{ idx + 1 }}</td>
-              <td class="primary">{{ formatChineseMonth(row.period) }}</td>
-              <td class="num">{{ num0.format(row.activity.completed_parts) }}</td>
-              <td class="num">{{ fmtLen(row.activity.part_length_m) }}</td>
-              <td class="num">{{ fmtLen(row.cut_length_m) }}</td>
-              <td class="num">{{ row.activity.utilization === null ? '—' : machineTime(row.activity.running) }}</td>
-              <td class="num">{{ fmtUtil(row.activity.utilization) }}</td>
-              <td class="num">{{ coverageLabel(row.activity.coverage) }}</td>
-            </tr>
-          </tbody>
-          <tfoot v-if="monthly">
-            <tr>
-              <td class="idx">汇总</td>
-              <td>{{ rows.length }} 个月</td>
-              <td class="num">{{ num0.format(monthly.summary.activity.completed_parts) }}</td>
-              <td class="num">{{ fmtLen(monthly.summary.activity.part_length_m) }}</td>
-              <td class="num">{{ fmtLen(monthly.summary.cut_length_m) }}</td>
-              <td class="num">{{ monthly.summary.activity.utilization === null ? '—' : machineTime(monthly.summary.activity.running) }}</td>
-              <td class="num">{{ fmtUtil(monthly.summary.activity.utilization) }}</td>
-              <td class="num">{{ coverageLabel(monthly.summary.activity.coverage) }}</td>
-            </tr>
-          </tfoot>
-        </table>
-      </div>
+      <AppReportTable table-id="profile-monthly" aria-label="近 12 个月型材切割生产统计表"
+        :columns="monthlyColumns" :items="rows" :row-key="row => row.period"
+        :paginate="false" :max-height="null" :summary="!!monthly"
+      >
+        <template #header-c2><i class="lr-th-dot sky" />完工零件 (件)</template>
+        <template #header-c3><i class="lr-th-dot teal" />零件切割 (m)</template>
+        <template #c0="{ index: idx }">{{ idx + 1 }}</template>
+        <template #c1="{ row }"><span class="font-medium">{{ formatChineseMonth(row.period) }}</span></template>
+        <template #c2="{ row }">{{ num0.format(row.activity.completed_parts) }}</template>
+        <template #c3="{ row }">{{ fmtLen(row.activity.part_length_m) }}</template>
+        <template #c4="{ row }">{{ fmtLen(row.cut_length_m) }}</template>
+        <template #c5="{ row }">{{ row.activity.utilization === null ? '—' : machineTime(row.activity.running) }}</template>
+        <template #c6="{ row }">{{ fmtUtil(row.activity.utilization) }}</template>
+        <template #c7="{ row }">{{ coverageLabel(row.activity.coverage) }}</template>
+        <template #summary-c0 v-if="monthly">汇总</template>
+        <template #summary-c1 v-if="monthly">{{ rows.length }} 个月</template>
+        <template #summary-c2 v-if="monthly">{{ num0.format(monthly.summary.activity.completed_parts) }}</template>
+        <template #summary-c3 v-if="monthly">{{ fmtLen(monthly.summary.activity.part_length_m) }}</template>
+        <template #summary-c4 v-if="monthly">{{ fmtLen(monthly.summary.cut_length_m) }}</template>
+        <template #summary-c5 v-if="monthly">{{ monthly.summary.activity.utilization === null ? '—' : machineTime(monthly.summary.activity.running) }}</template>
+        <template #summary-c6 v-if="monthly">{{ fmtUtil(monthly.summary.activity.utilization) }}</template>
+        <template #summary-c7 v-if="monthly">{{ coverageLabel(monthly.summary.activity.coverage) }}</template>
+      </AppReportTable>
     </template>
 
-    <p v-if="monthly?.summary.activity.missing_length_count" class="pc-m-note" role="status">
+    <FeedbackAlert v-if="monthly?.summary.activity.missing_length_count" severity="warning" class="py-2">
       零件切割长度按已有采集数据汇总，另有 {{ monthly.summary.activity.missing_length_count }} 条记录缺少长度。
-    </p>
-    <p v-if="error && rows.length" class="pc-m-err" role="alert">{{ error }}</p>
+    </FeedbackAlert>
+    <FeedbackAlert v-if="error && rows.length" severity="error">{{ error }}</FeedbackAlert>
     <ReportDataStatus v-else-if="!error && monthly" class="pc-m-status" status-only :meta="monthly.meta" />
   </component>
 </template>
@@ -131,12 +127,7 @@ function fmtUtil(val: number | null | undefined) {
   --pm-border: light-dark(rgb(15 23 42 / .08), rgb(255 255 255 / .08));
   --pm-border-strong: light-dark(rgb(15 23 42 / .14), rgb(255 255 255 / .15));
   --pm-fg: light-dark(#111827, #f3f3f5);
-  --pm-fg-2: light-dark(#374151, #d4d4d8);
   --pm-fg-3: light-dark(#64748b, #9ca3af);
-  --pm-teal: light-dark(#0d9488, #2dd4bf);
-  --pm-sky: light-dark(#0284c7, #38bdf8);
-  --pm-warn: light-dark(#b45309, #fbbf24);
-  --pm-err: light-dark(#b91c1c, #fca5a5);
   --pm-scroll: light-dark(rgb(17 24 39 / .16), rgb(255 255 255 / .18));
   font-variant-numeric: tabular-nums lining-nums;
 }
@@ -147,19 +138,8 @@ function fmtUtil(val: number | null | undefined) {
 
 .pc-m-chart-wrap { padding: var(--trend-padding); border-bottom: 1px solid var(--pm-border); }
 .pc-m-chart-hd { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
-.pc-m-legend { display: inline-flex; align-items: center; gap: 13px; font-size: 12px; color: var(--pm-fg-3); }
-.pc-m-legend span { display: inline-flex; align-items: center; gap: 6px; }
-.pc-m-legend i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
-.pc-m-legend i.is-teal { background: var(--pm-teal); }
-.pc-m-legend i.is-sky { background: var(--pm-sky); }
 .pc-m-chart { height: var(--trend-height); min-width: 0; }
 .pc-m-chart :deep(.report-chart) { height: 100%; min-height: 204px; }
 
-.pc-m-state { min-height: 160px; display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 13px; color: var(--pm-fg-3); padding: 24px; }
-.pc-m-state.is-error { color: var(--pm-err); }
-.pc-retry-btn { appearance: none; border: 1px solid var(--pm-border-strong); background: var(--pm-card); color: var(--pm-fg-2); font: inherit; font-size: 12px; height: 28px; padding: 0 10px; border-radius: 7px; cursor: pointer; }
-
-.pc-m-note { margin: 0; padding: 8px 18px; font-size: 12px; color: var(--pm-fg-3); border-top: 1px solid var(--pm-border); }
-.pc-m-err { margin: 0; padding: 8px 18px; font-size: 12px; color: var(--pm-warn); border-top: 1px solid var(--pm-border); }
 .pc-m-status:empty { display: none; }
 </style>

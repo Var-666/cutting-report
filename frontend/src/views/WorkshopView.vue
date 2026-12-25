@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import ReportPanelState from '@/components/reports/ReportPanelState.vue'
+import FeedbackAlert from '@/components/common/FeedbackAlert.vue'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import AppPagination from '@/components/common/AppPagination.vue'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { Spinner } from '@/components/ui/spinner'
 import { Check, CircleAlert, CircleCheck, X } from '@lucide/vue'
@@ -6,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 import AppDatePicker from '@/components/common/AppDatePicker.vue'
+import { columnWidths } from '@/utils/resolveTableWidths'
 import AppReportTable from '@/components/common/AppReportTable.vue'
 import AppSelect from '@/components/common/AppSelect.vue'
 import AppIcon from '@/components/common/AppIcon.vue'
@@ -218,29 +223,44 @@ function pausePage() {
 onMounted(mountReport)
 useReportLifecycle(pageActive, () => resumeReport(!batchConfirmation.visible && !batchConfirmation.saving), pausePage)
 
-const totalPages = computed(() => Math.max(1, Math.ceil(result.value.total / Math.max(1, result.value.page_size))))
 const pageStart = computed(() => (result.value.page - 1) * result.value.page_size)
 
-const taskPageButtons = computed(() => {
-  const total = totalPages.value
-  const current = result.value.page
-  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1)
-  const start = Math.max(1, Math.min(current - 2, total - 4))
-  return Array.from({ length: 5 }, (_, i) => start + i)
-})
-
 const workerTaskTableColumns = [
-  { key: 'c0', title: '', width: 48, align: 'center' as const, fixed: 'left' as const },
-  { key: 'c1', title: '序号', width: 56, align: 'right' as const },
-  { key: 'c2', className: 'code-column', title: '工程号', width: 76, align: 'left' as const },
-  { key: 'c3', title: '船名', width: 160, align: 'left' as const },
-  { key: 'c4', className: 'code-column', title: '分段名', width: 76, align: 'left' as const },
-  { key: 'c5', className: 'code-column', title: '程序号', width: 160, align: 'left' as const },
-  { key: 'c6', title: '切割长度（米）', width: 104, align: 'right' as const },
-  { key: 'c7', title: '坡口长度（米）', width: 104, align: 'right' as const },
-  { key: 'c8', title: '切割时长', width: 104, align: 'right' as const },
-  { key: 'c9', title: '时间', width: 184, align: 'left' as const },
-  { key: 'c10', title: '确认状态', width: 280, align: 'center' as const, fixed: 'right' as const },
+  { key: 'c0', title: '', ...columnWidths.selection, align: 'center' as const, fixed: 'left' as const },
+  { key: 'c1', title: '序号', ...columnWidths.sequence, align: 'right' as const },
+  { key: 'c2', className: 'code-column', title: '工程号', ...columnWidths.code, align: 'left' as const },
+  { key: 'c3', title: '船名', ...columnWidths.name, align: 'left' as const },
+  { key: 'c4', className: 'code-column', title: '分段名', ...columnWidths.code, align: 'left' as const },
+  { key: 'c5', className: 'code-column', title: '程序号', ...columnWidths.file, align: 'left' as const },
+  { key: 'c6', title: '切割长度（米）', min: 144, max: 176, grow: 1, align: 'right' as const },
+  { key: 'c7', title: '坡口长度（米）', min: 144, max: 176, grow: 1, align: 'right' as const },
+  { key: 'c8', title: '切割时长', ...columnWidths.metric, align: 'right' as const },
+  { key: 'c9', title: '时间', min: 224, max: 224, grow: 0, align: 'left' as const },
+  { key: 'c10', title: '确认状态', min: 320, max: 320, grow: 0, align: 'center' as const, fixed: 'right' as const },
+] as const
+
+const confirmationColumns = [
+  { key: 'c0', title: '序号', ...columnWidths.sequence, align: 'right' },
+  { key: 'c1', title: '工程号', ...columnWidths.code },
+  { key: 'c2', title: '船名', ...columnWidths.name },
+  { key: 'c3', title: '分段', ...columnWidths.code, align: 'center' },
+  { key: 'c4', title: '程序号', ...columnWidths.file },
+  { key: 'c5', title: '切割长度（米）', ...columnWidths.length, align: 'right' },
+  { key: 'c6', title: '坡口长度（米）', ...columnWidths.length, align: 'right' },
+  { key: 'c7', title: '切割时长', ...columnWidths.metric, align: 'right' },
+  { key: 'c8', title: '生产时间', ...columnWidths.shortTime, align: 'center' },
+  { key: 'c9', title: '确认状态', min: 184, max: 184, grow: 0, align: 'center' },
+] as const
+
+const workerColumns = [
+  { key: 'c0', title: '序号', ...columnWidths.sequence, align: 'right' },
+  { key: 'c1', title: '工号', ...columnWidths.code },
+  { key: 'c2', title: '姓名', ...columnWidths.name },
+  { key: 'c3', title: '已确认任务', ...columnWidths.metric, align: 'right' },
+  { key: 'c4', title: '切割长度（米）', ...columnWidths.length, align: 'right' },
+  { key: 'c5', title: '切割时长', ...columnWidths.metric, align: 'right' },
+  { key: 'c6', title: '工时占比', ...columnWidths.metric, align: 'right' },
+  { key: 'c7', title: '最后确认时间', ...columnWidths.timestamp, align: 'right' },
 ] as const
 </script>
 
@@ -277,24 +297,23 @@ const workerTaskTableColumns = [
           @apply="applyPeriod"
           @validation-error="error = $event"
         />
-        <button
+        <Button size="sm"
           type="button"
           data-slot="ws-submit"
-          class="ws-btn is-primary"
           :disabled="loading"
           @click="submitFilters"
         >
           {{ loading && (!result.report || dateQueryDirty) ? '查询中' : dateQueryDirty ? '应用筛选' : result.report ? '更新报表' : '查询报表' }}
-        </button>
+        </Button>
         <div class="ws-export">
           <ReportExportMenu :disabled="loading || !result.report" :loading="exporting" @select="exportReport" />
         </div>
       </div>
     </header>
 
-    <p v-if="dateQueryDirty && (!loading || result.report)" role="status" class="ws-pending-note">
+    <FeedbackAlert v-if="dateQueryDirty && (!loading || result.report)" severity="warning" class="py-2">
       {{ result.report ? `草稿区间尚未应用，当前仍显示 ${appliedRangePill}` : '所选区间尚未成功查询' }}
-    </p>
+    </FeedbackAlert>
     <ReportDataStatus v-if="!error" status-only :meta="result.meta" />
     <ReportFeedback
       v-if="error && result.report"
@@ -337,86 +356,51 @@ const workerTaskTableColumns = [
               <option v-for="name in result.project_names" :key="name" :value="name">{{ name }}</option>
             </AppSelect>
           </div>
-          <div class="ws-seg" role="group" aria-label="确认状态筛选">
-            <button type="button" data-slot="ws-status" :class="{ active: filters.confirmationStatus === 'all' }" :disabled="!result.report || loading" @click="selectStatus('all')">全部</button>
-            <button type="button" data-slot="ws-status" :class="{ active: filters.confirmationStatus === 'unconfirmed' }" :disabled="!result.report || loading" @click="selectStatus('unconfirmed')">未确认</button>
-            <button type="button" data-slot="ws-status" :class="{ active: filters.confirmationStatus === 'confirmed' }" :disabled="!result.report || loading" @click="selectStatus('confirmed')">已确认</button>
-          </div>
+          <ToggleGroup type="single" :model-value="filters.confirmationStatus" size="sm" :spacing="1" class="flex-wrap" aria-label="确认状态筛选">
+            <ToggleGroupItem value="all" data-slot="ws-status" :disabled="!result.report || loading" @click="filters.confirmationStatus !== 'all' && selectStatus('all')">全部</ToggleGroupItem>
+            <ToggleGroupItem value="unconfirmed" data-slot="ws-status" :disabled="!result.report || loading" @click="filters.confirmationStatus !== 'unconfirmed' && selectStatus('unconfirmed')">未确认</ToggleGroupItem>
+            <ToggleGroupItem value="confirmed" data-slot="ws-status" :disabled="!result.report || loading" @click="filters.confirmationStatus !== 'confirmed' && selectStatus('confirmed')">已确认</ToggleGroupItem>
+          </ToggleGroup>
           <Button v-if="appliedRouteState.taskId" variant="link" size="sm" type="button" :disabled="loading" @click="clearTaskLocation">清除定位 ({{ appliedRouteState.taskId }})</Button>
         </form>
       </div>
 
-      <div v-if="loading && !result.report" class="ws-state">正在读取车间报表…</div>
-      <div v-else-if="!result.report && error" class="ws-state is-error">
-        <span>{{ error }}</span>
-        <button type="button" data-slot="ws-retry" class="ws-btn" @click="retryReport">重新查询</button>
-      </div>
-      <div v-else-if="!result.items.length" class="ws-state">当前条件下暂无任务</div>
+      <ReportPanelState v-if="loading && !result.report" type="loading" class="min-h-28" title="正在读取车间报表…" />
+      <ReportPanelState v-else-if="!result.report && error" type="error" class="min-h-28"
+        title="车间报表读取失败" :message="error" action-label="重新查询" @action="retryReport" />
+      <ReportPanelState v-else-if="!result.items.length" class="min-h-28" title="当前条件下暂无任务" />
       <template v-else>
-        <div class="rs-tbl-scroll">
-          <table class="lr-dt is-tasks" aria-label="任务确认明细">
-            <thead>
-              <tr>
-                <th class="idx">序号</th>
-                <th>工程号</th>
-                <th>船名</th>
-                <th class="center">分段</th>
-                <th>程序号</th>
-                <th class="num">切割长度（米）</th>
-                <th class="num">坡口长度（米）</th>
-                <th class="num">切割时长</th>
-                <th class="center">生产时间</th>
-                <th class="center ws-status-heading">确认状态</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="(row, rowIndex) in result.items" :key="row.task_id">
-                <td class="idx">{{ pageStart + rowIndex + 1 }}</td>
-                <td><span class="table-text" :title="row.project_code?.trim()">{{ row.project_code?.trim() || '--' }}</span></td>
-                <td><span class="table-text" :title="row.ship_no?.trim()">{{ row.ship_no?.trim() || '--' }}</span></td>
-                <td class="center"><span class="table-text" :title="row.segment_name?.trim()">{{ row.segment_name?.trim() || '--' }}</span></td>
-                <td><span class="table-text" :title="display(row.program_no)">{{ display(row.program_no) }}</span></td>
-                <td class="num">{{ number(row.cut_length) }}</td>
-                <td class="num">{{ number(row.groove_length) }}</td>
-                <td class="num">{{ duration(row.work_time) }}</td>
-                <td class="center" :title="time(row.production_time)">{{ compactProductionTime(row.production_time) }}</td>
-                <td class="center">
-                  <div v-if="row.confirmed_by" class="ws-status-cell">
-                    <span class="ws-pill-done"><i aria-hidden="true" />{{ row.confirmed_by }}</span>
-                    <button
-                      type="button"
-                      data-slot="ws-correct"
-                      class="ws-ghost-btn"
-                      :disabled="loading || correction.saving"
-                      @click="openCorrection(row)"
-                    >
-                      {{ isOwnConfirmation(row) ? '撤销' : '更正' }}
-                    </button>
-                  </div>
-                  <span v-else class="ws-pill-pend"><i aria-hidden="true" />待确认</span>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+        <AppReportTable table-id="workshop-tasks" aria-label="任务确认明细"
+          :columns="confirmationColumns" :items="result.items" :row-key="row => row.task_id"
+          :paginate="false" :max-height="null" :page="result.page" :page-size="result.page_size" :total="result.total"
+        >
+          <template #c0="{ index: rowIndex }">{{ pageStart + rowIndex + 1 }}</template>
+          <template #c1="{ row }">{{ row.project_code?.trim() || '--' }}</template>
+          <template #c2="{ row }">{{ row.ship_no?.trim() || '--' }}</template>
+          <template #c3="{ row }">{{ row.segment_name?.trim() || '--' }}</template>
+          <template #c4="{ row }">{{ display(row.program_no) }}</template>
+          <template #c5="{ row }">{{ number(row.cut_length) }}</template>
+          <template #c6="{ row }">{{ number(row.groove_length) }}</template>
+          <template #c7="{ row }">{{ duration(row.work_time) }}</template>
+          <template #c8="{ row }"><span :title="time(row.production_time)">{{ compactProductionTime(row.production_time) }}</span></template>
+          <template #c9="{ row }">
+            <div v-if="row.confirmed_by" class="ws-status-cell" data-truncate>
+              <StatusBadge severity="success" :title="row.confirmed_by"><span class="truncate">{{ row.confirmed_by }}</span></StatusBadge>
+              <Button variant="ghost" size="xs"
+                type="button"
+                data-slot="ws-correct"
+                :disabled="loading || correction.saving"
+                @click="openCorrection(row)"
+              >
+                {{ isOwnConfirmation(row) ? '撤销' : '更正' }}
+              </Button>
+            </div>
+            <StatusBadge v-else severity="warning">待确认</StatusBadge>
+          </template>
+        </AppReportTable>
         <div v-if="result.total > result.page_size" class="lr-pager">
           <span class="lr-pg-left">第 {{ pageStart + 1 }}–{{ Math.min(pageStart + result.page_size, result.total) }} 条，共 {{ result.total }} 条</span>
-          <div class="lr-pg-nav">
-            <button type="button" data-slot="ws-page" class="lr-pg-btn" :disabled="result.page <= 1 || loading" aria-label="上一页" @click="changePage(result.page - 1)">‹</button>
-            <button
-              v-for="p in taskPageButtons"
-              :key="p"
-              type="button"
-              data-slot="ws-page"
-              class="lr-pg-btn"
-              :class="{ active: p === result.page }"
-              :disabled="loading"
-              @click="changePage(p)"
-            >
-              {{ p }}
-            </button>
-            <button type="button" data-slot="ws-page" class="lr-pg-btn" :disabled="result.page >= totalPages || loading" aria-label="下一页" @click="changePage(result.page + 1)">›</button>
-          </div>
+          <AppPagination :page="result.page" :page-size="result.page_size" :total="result.total" :disabled="loading" @page="changePage" />
         </div>
       </template>
     </section>
@@ -429,34 +413,19 @@ const workerTaskTableColumns = [
           <span class="ws-card-count">仅含已确认任务 · {{ result.worker_summaries.length }} 位工人</span>
         </div>
       </div>
-      <div class="rs-tbl-scroll">
-        <table class="lr-dt is-workers" aria-label="工人工时汇总表">
-          <thead>
-            <tr>
-              <th class="idx">序号</th>
-              <th>工号</th>
-              <th>姓名</th>
-              <th class="num">已确认任务</th>
-              <th class="num">切割长度（米）</th>
-              <th class="num">切割时长</th>
-              <th class="num">工时占比</th>
-              <th class="num">最后确认时间</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="(worker, rowIndex) in result.worker_summaries" :key="worker.worker_id">
-              <td class="idx">{{ rowIndex + 1 }}</td>
-              <td><span class="table-text" :title="worker.company_no || undefined">{{ worker.company_no || '--' }}</span></td>
-              <td><span class="table-text" :title="worker.worker_name">{{ worker.worker_name }}</span></td>
-              <td class="num">{{ worker.confirmed_task_count }} 项</td>
-              <td class="num">{{ number(worker.total_cut_length) }}</td>
-              <td class="num">{{ duration(worker.total_work_time_seconds) }}</td>
-              <td class="num">{{ number(worker.work_time_share) }}%</td>
-              <td class="num">{{ time(worker.last_confirmed_at) }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      <AppReportTable table-id="workshop-workers" aria-label="工人工时汇总表"
+        :columns="workerColumns" :items="result.worker_summaries" :row-key="worker => worker.worker_id"
+        :paginate="false" :max-height="null"
+      >
+        <template #c0="{ index: rowIndex }">{{ rowIndex + 1 }}</template>
+        <template #c1="{ row: worker }">{{ worker.company_no || '--' }}</template>
+        <template #c2="{ row: worker }">{{ worker.worker_name }}</template>
+        <template #c3="{ row: worker }">{{ worker.confirmed_task_count }} 项</template>
+        <template #c4="{ row: worker }">{{ number(worker.total_cut_length) }}</template>
+        <template #c5="{ row: worker }">{{ duration(worker.total_work_time_seconds) }}</template>
+        <template #c6="{ row: worker }">{{ number(worker.work_time_share) }}%</template>
+        <template #c7="{ row: worker }">{{ time(worker.last_confirmed_at) }}</template>
+      </AppReportTable>
     </section>
 
     <!-- 智能分析（与领导报表 100% 同格式同组件） -->
@@ -536,7 +505,7 @@ const workerTaskTableColumns = [
         <div v-if="showDetailSummary" class="workshop-summary">当前结果 {{ result.total }} 项任务 · 已确认 {{ result.confirmed_count }} 项</div>
         <div v-if="result.report" class="workshop-batch-actions" :class="{ 'has-selection': selectedTaskCount }">
           <span aria-live="polite" aria-atomic="true">
-            已选择 <strong>{{ selectedTaskCount }}</strong> 项待确认任务
+            全选仅限当前页待确认任务 · 已选择 <strong>{{ selectedTaskCount }}</strong> 项待确认任务
             <template v-if="otherPageCount">（含其他页 {{ otherPageCount }} 项）</template>
           </span>
           <div>
@@ -546,7 +515,7 @@ const workerTaskTableColumns = [
         </div>
       </template>
       <template #table>
-        <AppReportTable :columns="workerTaskTableColumns" :items="result.items" :total="result.total" :page="result.page" :page-size="result.page_size" @page="changePage" :row-key="row => row.task_id" :row-class-name="row => selectedTasks.has(row.task_id) ? 'selected' : ''" :loading="loading">
+        <AppReportTable table-id="workshop-worker-tasks" aria-label="工人任务明细" :columns="workerTaskTableColumns" :items="result.items" :total="result.total" :page="result.page" :page-size="result.page_size" @page="changePage" :row-key="row => row.task_id" :row-class-name="row => selectedTasks.has(row.task_id) ? 'selected' : ''" :loading="loading">
           <template #header-c0><Checkbox :model-value="someVisibleTasksSelected ? 'indeterminate' : allVisibleTasksSelected" :disabled="!selectableTasks.length || loading || batchConfirmation.saving" aria-label="全选当前页待确认任务" @update:model-value="toggleVisibleTasks($event === true)" /></template>
           <template #c0="{ row }"><div class="workshop-select-cell"><Checkbox :model-value="selectedTasks.has(row.task_id)" :disabled="Boolean(row.confirmed_by) || loading || batchConfirmation.saving" :aria-label="`选择任务 ${display(row.program_no)}`" @update:model-value="setTaskSelected(row, $event === true)" /></div></template>
           <template #c1="{ index: rowIndex }">{{ pageStart + rowIndex + 1 }}</template>
@@ -558,7 +527,7 @@ const workerTaskTableColumns = [
           <template #c7="{ row }">{{ number(row.groove_length) }}</template>
           <template #c8="{ row }"><div class="duration-cell">{{ duration(row.work_time) }}</div></template>
           <template #c9="{ row }"><div class="time-cell">{{ time(row.production_time) }}</div></template>
-          <template #c10="{ row }"><div class="confirm-cell"><div v-if="row.confirmed_by" class="confirmation-person"><StatusBadge class="confirmed-mark"><Check />{{ row.confirmed_by }}<small>{{ time(row.confirmed_at) }}</small></StatusBadge><Button variant="outline" v-if="isOwnConfirmation(row)" type="button" class="correction-button" :disabled="loading || correction.saving" @click="openCorrection(row)">撤销我的确认</Button></div><Button variant="outline" v-else type="button" :disabled="loading || batchConfirmation.saving" @click="openSingleConfirmation(row)">确认是我完成</Button></div></template>
+          <template #c10="{ row }"><div class="confirm-cell"><div v-if="row.confirmed_by" class="confirmation-person" data-truncate><StatusBadge class="confirmed-mark" :title="row.confirmed_by + ' · ' + time(row.confirmed_at)"><Check /><span class="truncate">{{ row.confirmed_by }} <small>{{ time(row.confirmed_at) }}</small></span></StatusBadge><Button variant="outline" v-if="isOwnConfirmation(row)" type="button" class="correction-button" :disabled="loading || correction.saving" @click="openCorrection(row)">撤销我的确认</Button></div><Button variant="outline" v-else type="button" :disabled="loading || batchConfirmation.saving" @click="openSingleConfirmation(row)">确认是我完成</Button></div></template>
           <template #empty>当前条件下暂无任务</template>
         </AppReportTable>
       </template>
@@ -571,8 +540,6 @@ const workerTaskTableColumns = [
 .ws-page {
   --ws-card: light-dark(#ffffff, #1c1c1f);
   --ws-slot: light-dark(#f3f4f6, rgb(255 255 255 / .065));
-  --ws-tfoot: light-dark(#f9fafb, #222226);
-  --ws-hover: light-dark(rgb(15 23 42 / .03), rgb(255 255 255 / .04));
   --ws-border: light-dark(rgb(15 23 42 / .075), rgb(255 255 255 / .075));
   --ws-border-strong: light-dark(rgb(15 23 42 / .14), rgb(255 255 255 / .15));
   --ws-fg: light-dark(#111827, #f3f3f5);
@@ -582,9 +549,6 @@ const workerTaskTableColumns = [
   --ws-teal-text: light-dark(#0f766e, #5eead4);
   --ws-teal-soft: light-dark(rgb(13 148 136 / .10), rgb(45 212 191 / .14));
   --ws-amber: light-dark(#d97706, #f59e0b);
-  --ws-amber-text: light-dark(#b45309, #fbbf24);
-  --ws-amber-soft: light-dark(rgb(217 119 6 / .10), rgb(245 176 65 / .13));
-  --ws-err-text: light-dark(#be123c, #fda4af);
   --ws-shadow-sm: light-dark(0 1px 2px rgb(15 23 42 / .025), 0 1px 2px rgb(0 0 0 / .26));
 
   width: 100%;
@@ -607,28 +571,7 @@ const workerTaskTableColumns = [
 .ws-range-pill i { width: 6px; height: 6px; border-radius: 99px; background: var(--ws-teal); }
 .ws-query-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
-.ws-seg { display: inline-flex; align-items: center; padding: 2px; border-radius: 7px; background: var(--ws-slot); gap: 1px; height: 28px; }
-.ws-seg button {
-  appearance: none; border: 0; background: transparent; color: var(--ws-fg-2);
-  font: inherit; font-size: 12px; font-weight: 500; height: 24px; padding: 0 10px; border-radius: 5.5px;
-  cursor: pointer; white-space: nowrap;
-}
-.ws-seg button:hover:not(:disabled) { color: var(--ws-fg); }
-.ws-seg button.active { background: var(--ws-card); color: var(--ws-fg); font-weight: 600; box-shadow: var(--ws-shadow-sm); }
-.ws-seg button:disabled { opacity: .5; cursor: not-allowed; }
-
-.ws-btn {
-  appearance: none; border: 1px solid var(--ws-border-strong); background: var(--ws-card);
-  color: var(--ws-fg); font: inherit; font-size: 12.5px; font-weight: 550;
-  height: 32px; padding: 0 13px; border-radius: 8px;
-  display: inline-flex; align-items: center; gap: 5px; cursor: pointer; white-space: nowrap;
-}
-.ws-btn:hover:not(:disabled) { background: var(--ws-hover); }
-.ws-btn.is-primary { background: var(--ws-fg); border-color: var(--ws-fg); color: light-dark(#ffffff, #141416); }
-.ws-btn.is-primary:hover:not(:disabled) { opacity: .88; }
-.ws-btn:disabled { opacity: .5; cursor: not-allowed; }
 .ws-export { --control-height: 32px; min-width: 112px; }
-.ws-pending-note { margin: 0; font-size: 12px; color: var(--ws-amber-text); font-weight: 550; }
 
 .ws-card { background: var(--ws-card); border: 1px solid var(--ws-border); border-radius: 14px; box-shadow: var(--ws-shadow-sm); overflow: hidden; }
 .ws-card-head { padding: 13px 18px; border-bottom: 1px solid var(--ws-border); display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
@@ -641,29 +584,8 @@ const workerTaskTableColumns = [
 .ws-filter-sel :deep([data-slot="select-trigger"]) {
   height: 28px; min-height: 28px; border-radius: 7px; font-size: 12px; font-weight: 500; padding-inline: 8px;
 }
-.ws-state { padding: 48px 20px; text-align: center; color: var(--ws-fg-3); font-size: 13px; display: flex; align-items: center; justify-content: center; gap: 12px; }
-.ws-state.is-error { color: var(--ws-err-text); }
 
-/* 表格与分页复用 report-surface.css .lr-dt / .lr-pager */
-.ws-status-heading { width: 8%; }
-
-.ws-status-cell { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
-.ws-pill-done, .ws-pill-pend {
-  display: inline-flex; align-items: center; gap: 5px;
-  height: 22px; padding: 0 8px; border-radius: 99px;
-}
-.ws-pill-done { background: var(--ws-teal-soft); color: var(--ws-teal-text); }
-.ws-pill-done i { width: 5.5px; height: 5.5px; border-radius: 99px; background: var(--ws-teal); }
-.ws-pill-pend { background: var(--ws-amber-soft); color: var(--ws-amber-text); }
-.ws-pill-pend i { width: 5.5px; height: 5.5px; border-radius: 99px; background: var(--ws-amber); }
-.ws-ghost-btn {
-  appearance: none; border: 1px solid var(--ws-border-strong); background: var(--ws-card);
-  color: var(--ws-fg-2); font: inherit; font-size: 12px; font-weight: 500;
-  height: 24px; padding: 0 8px; border-radius: 6px; cursor: pointer;
-}
-.ws-ghost-btn:hover:not(:disabled) { color: var(--ws-fg); background: var(--ws-hover); }
-.ws-ghost-btn:disabled { opacity: .45; cursor: not-allowed; }
-
+.ws-status-cell { max-width: 100%; display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
 @container admin-main (min-width: 1520px) {
   .ws-page { gap: 18px; }
   .ws-card-head { padding: 15px 22px; }
@@ -680,7 +602,8 @@ const workerTaskTableColumns = [
 .workshop-summary { padding: 0 var(--space-4) var(--space-4); font-size: var(--font-auxiliary); }
 :deep(.workshop-panel .report-trend-panel__table) { overflow-x: hidden; overflow-y: auto; border-color: var(--theme-border-color); border-radius: var(--radius-compact); }
 .confirm-cell { white-space: nowrap; }
-.confirmation-person { display: inline-flex; align-items: center; gap: var(--space-2); width: auto; }
+.ws-status-cell [data-slot="badge"], .confirmation-person .confirmed-mark { min-width: 0; flex-shrink: 1; }
+.confirmation-person { max-width: 100%; display: inline-flex; align-items: center; gap: var(--space-2); width: auto; }
 .confirmed-mark { display: inline-flex; flex-direction: row; white-space: nowrap; color: rgb(var(--success-color)); }
 .confirmed-mark small { margin: 0 0 0 var(--space-2); }
 .workshop-batch-actions { margin: 0 var(--inset-compact) 9px; border: var(--border-width) solid var(--theme-border-color); border-radius: var(--radius-compact); }

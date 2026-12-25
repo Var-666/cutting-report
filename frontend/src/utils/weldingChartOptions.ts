@@ -1,4 +1,4 @@
-import { productionTrendTheme, trendAxisMax } from '@/utils/reportChartTheme'
+import { trendGradient, productionTrendTheme, trendAxisMax } from '@/utils/reportChartTheme'
 import type { EChartsOption } from 'echarts'
 import type { ChartPalette } from '@/theme/reportVariables'
 import type { WeldingDailyRow, WeldingMonthlyRow } from '../types/welding'
@@ -19,13 +19,7 @@ export function weldingProductionTrendOption(
   theme: ChartPalette,
   monthly = false,
 ): EChartsOption {
-  const { dark, axisColor: axisText, gridColor: gridLine, grid, tooltip } = productionTrendTheme(theme)
-  const tealSolid = dark ? '#2dd4bf' : '#0d9488'
-  const tealTop = dark ? 'rgba(45, 212, 191, 0.65)' : 'rgba(13, 148, 136, 0.62)'
-  const tealBot = dark ? 'rgba(45, 212, 191, 0.08)' : 'rgba(13, 148, 136, 0.10)'
-  const skySolid = dark ? '#38bdf8' : '#0284c7'
-  const skyTop = dark ? 'rgba(56, 189, 248, 0.60)' : 'rgba(2, 132, 199, 0.56)'
-  const skyBot = dark ? 'rgba(56, 189, 248, 0.06)' : 'rgba(2, 132, 199, 0.08)'
+  const { axisLabel, gridColor, grid, tooltip } = productionTrendTheme(theme)
 
   const num1 = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
   const num0 = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 0 })
@@ -44,21 +38,20 @@ export function weldingProductionTrendOption(
         const row = rows[idx]
         const title = monthly ? formatChineseMonth(row.production_date) : row.production_date
         const dot = (c: string) => `<span style="display:inline-block;width:6px;height:6px;border-radius:99px;background:${c};margin-right:6px;"></span>`
-        const hours = `<div style="display:flex;justify-content:space-between;gap:16px;margin-top:3px;"><span>${dot('#f59e0b')}焊接时间</span><b>${num1.format(row.working_hours)} h</b></div>`
+        const hours = `<div style="display:flex;justify-content:space-between;gap:16px;margin-top:3px;"><span>${dot(theme.amber)}焊接时间</span><b>${num1.format(row.working_hours)} h</b></div>`
         return `<div style="font-weight:650;margin-bottom:4px;">${title}</div>`
-          + `<div style="display:flex;justify-content:space-between;gap:16px;"><span>${dot(tealSolid)}焊接长度</span><b>${num1.format(row.weld_length_m)} m</b></div>`
-          + `<div style="display:flex;justify-content:space-between;gap:16px;margin-top:3px;"><span>${dot(skySolid)}焊接件数</span><b>${num0.format(row.involved_part_count)} 件</b></div>`
+          + `<div style="display:flex;justify-content:space-between;gap:16px;"><span>${dot(theme.teal)}焊接长度</span><b>${num1.format(row.weld_length_m)} m</b></div>`
+          + `<div style="display:flex;justify-content:space-between;gap:16px;margin-top:3px;"><span>${dot(theme.sky)}焊接件数</span><b>${num0.format(row.involved_part_count)} 件</b></div>`
           + hours
       },
     },
     xAxis: {
       type: 'category',
       data: rows.map(row => row.production_date),
-      axisLine: { lineStyle: { color: gridLine } },
+      axisLine: { lineStyle: { color: gridColor } },
       axisTick: { show: false },
       axisLabel: {
-        color: axisText,
-        fontSize: 12,
+        ...axisLabel,
         margin: 10,
         formatter: (value: string) => monthly ? `${value.slice(5)}月` : value.slice(5),
       },
@@ -71,8 +64,8 @@ export function weldingProductionTrendOption(
         interval: lenMax / 4,
         axisLine: { show: false },
         axisTick: { show: false },
-        axisLabel: { color: axisText, fontSize: 12 },
-        splitLine: { lineStyle: { color: gridLine, type: 'solid' } },
+        axisLabel,
+        splitLine: { lineStyle: { color: gridColor, type: 'solid' } },
       },
       {
         type: 'value',
@@ -81,7 +74,7 @@ export function weldingProductionTrendOption(
         interval: partMax / 4,
         axisLine: { show: false },
         axisTick: { show: false },
-        axisLabel: { color: axisText, fontSize: 12 },
+        axisLabel,
         splitLine: { show: false },
       },
     ],
@@ -95,10 +88,7 @@ export function weldingProductionTrendOption(
         barGap: '20%',
         itemStyle: {
           borderRadius: [4, 4, 0, 0],
-          color: {
-            type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
-            colorStops: [{ offset: 0, color: tealTop }, { offset: 1, color: tealBot }],
-          },
+          color: trendGradient(theme.teal),
         },
       },
       {
@@ -109,10 +99,7 @@ export function weldingProductionTrendOption(
         barMaxWidth: monthly ? 18 : 24,
         itemStyle: {
           borderRadius: [4, 4, 0, 0],
-          color: {
-            type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
-            colorStops: [{ offset: 0, color: skyTop }, { offset: 1, color: skyBot }],
-          },
+          color: trendGradient(theme.sky),
         },
       },
     ],

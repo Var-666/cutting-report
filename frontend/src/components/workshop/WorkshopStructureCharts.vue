@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ReportPanelState from '@/components/reports/ReportPanelState.vue'
 import { computed, ref } from 'vue'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import type { DistributionItem, TopCutTask } from '@/types/reports'
@@ -55,8 +56,8 @@ function formatLen(value: unknown) {
 <template>
   <section class="ws-struct" aria-labelledby="workshop-structure-title">
     <h2 id="workshop-structure-title" class="sr-only">任务结构概览</h2>
-    <div v-if="loading && !total" class="ws-struct-state" role="status">正在统计任务结构…</div>
-    <div v-else-if="!total" class="ws-struct-state">当前筛选范围暂无可统计任务</div>
+    <ReportPanelState v-if="loading && !total" type="loading" class="ws-card min-h-30" title="正在统计任务结构…" />
+    <ReportPanelState v-else-if="!total" class="ws-card min-h-30" title="当前筛选范围暂无可统计任务" />
     <div v-else class="ws-struct-grid">
       <TooltipProvider :delay-duration="100" disable-hoverable-content>
         <article class="ws-card">
@@ -97,7 +98,7 @@ function formatLen(value: unknown) {
               </Tooltip>
             </div>
           </div>
-          <div v-else class="ws-empty">暂无时长分布数据</div>
+          <ReportPanelState v-else class="min-h-30" title="暂无时长分布数据" />
         </article>
 
         <article class="ws-card">
@@ -122,7 +123,7 @@ function formatLen(value: unknown) {
               </TooltipContent>
             </Tooltip>
           </div>
-          <div v-else class="ws-empty">当前任务暂无有效切割长度</div>
+          <ReportPanelState v-else class="min-h-30" title="当前任务暂无有效切割长度" />
         </article>
       </TooltipProvider>
     </div>
@@ -151,7 +152,7 @@ function formatLen(value: unknown) {
 }
 
 .ws-struct-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-.ws-card, .ws-struct-state {
+.ws-card {
   min-width: 0;
   background: var(--ws-card);
   border: 1px solid var(--ws-border);
@@ -159,7 +160,6 @@ function formatLen(value: unknown) {
   box-shadow: var(--ws-shadow-sm);
   overflow: hidden;
 }
-.ws-struct-state { min-height: 120px; display: grid; place-items: center; color: var(--ws-fg-3); font-size: 13px; }
 .ws-card-head { padding: 13px 18px; border-bottom: 1px solid var(--ws-border); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .ws-card-title { display: flex; align-items: center; gap: 10px; }
 .ws-card-head h3 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -0.01em; color: var(--ws-fg); }
@@ -207,8 +207,6 @@ function formatLen(value: unknown) {
   .ws-top-list { padding: 16px 22px 18px; gap: 4px; }
   .ws-top-row { height: 36px; font-size: 13.5px; }
 }
-
-.ws-empty { min-height: 120px; display: grid; place-items: center; padding: 20px; color: var(--ws-fg-3); font-size: 13px; }
 
 @media (max-width: 1080px) {
   .ws-struct-grid { grid-template-columns: 1fr; }

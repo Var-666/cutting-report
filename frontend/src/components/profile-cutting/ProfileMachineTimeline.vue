@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, useId, watch } from 'vue'
+import { Button } from '@/components/ui/button'
 import type { ProfileCuttingReport } from '@/api/generated/types.gen'
 import { machineTime } from '@/utils/profileCuttingChart'
 
@@ -154,11 +155,11 @@ watch(timeline, clearHover)
     <template v-else>
       <div class="pc-tl-legend-row">
         <div class="pc-tl-legend">
-          <button
+          <Button variant="outline" size="xs"
             v-for="item in legendItems"
             :key="item.code"
             type="button"
-            class="pc-tl-chip"
+            class="pc-tl-chip h-[26px] gap-1.5 px-2.5 text-[11.5px] font-normal"
             :class="{ 'is-active': activeState === item.code, 'is-dim': activeState !== null && activeState !== item.code }"
             @mouseenter="activeState = item.code"
             @mouseleave="activeState = null"
@@ -167,7 +168,7 @@ watch(timeline, clearHover)
             <span class="lbl">{{ item.label }}</span>
             <b>{{ item.text }}</b>
             <em v-if="item.share">{{ item.share }}</em>
-          </button>
+          </Button>
         </div>
         <span v-if="uncoveredSeconds > 0" class="pc-tl-uncovered">
           <i aria-hidden="true" />未覆盖 {{ machineTime(uncoveredSeconds) }}
@@ -265,20 +266,9 @@ watch(timeline, clearHover)
 .pc-tl-legend-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .pc-tl-legend { display: flex; flex-wrap: wrap; gap: 6px; }
 .pc-tl-chip {
-  appearance: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 26px;
-  padding: 0 10px;
-  border-radius: 7px;
   background: var(--tl-card);
-  border: 1px solid var(--tl-border);
-  font: inherit;
-  font-size: 11.5px;
+  border-color: var(--tl-border);
   color: var(--tl-fg-2);
-  white-space: nowrap;
-  cursor: pointer;
   transition: border-color .14s ease, opacity .14s ease;
 }
 .pc-tl-chip:hover, .pc-tl-chip.is-active { border-color: var(--tl-border-strong); }

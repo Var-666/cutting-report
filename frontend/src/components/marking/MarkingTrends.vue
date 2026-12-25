@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { productionTrendTheme } from '@/utils/reportChartTheme'
+import { trendGradient, productionTrendTheme } from '@/utils/reportChartTheme'
 import { computed } from 'vue'
 import type { EChartsOption, SeriesOption } from 'echarts'
 import ReportChart from '@/components/reports/AsyncReportChart'
@@ -12,10 +12,9 @@ type Series = { label: string; values: (number | null)[]; tone: 'teal' | 'sky' |
 
 function chart(title: string, period: string, ticks: string[], lines: Series[]) {
   const theme = palette.value
-  const { grid, axisColor, gridColor, tooltip } = productionTrendTheme(theme)
-  const colors = { teal: theme.lengthColor, sky: theme.infoColor, amber: theme.warningColor }
+  const { grid, axisLabel, gridColor, tooltip } = productionTrendTheme(theme)
   const series: SeriesOption[] = lines.map(({ label, values, tone }, i) => {
-    const color = colors[tone]
+    const color = theme[tone]
     const base = { name: label, data: values, yAxisIndex: props.monthly ? i : 0 }
     if (tone === 'amber') return { ...base, type: 'line', symbol: 'circle', symbolSize: 7, itemStyle: { color } }
     return {
@@ -26,18 +25,18 @@ function chart(title: string, period: string, ticks: string[], lines: Series[]) 
       },
       itemStyle: {
         borderRadius: [4, 4, 0, 0],
-        color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1, colorStops: [{ offset: 0, color: color + 'cd' }, { offset: 1, color: color + '30' }] },
+        color: trendGradient(color),
       },
     }
   })
   const option: EChartsOption = {
     grid: { ...grid, left: props.monthly ? 64 : grid.left, right: props.monthly ? 55 : 16 },
     tooltip: { ...tooltip, valueFormatter: v => typeof v === 'number' ? v.toFixed(2) : '—' },
-    xAxis: { type: 'category', data: ticks, axisLabel: { color: axisColor, fontSize: 12, hideOverlap: true },
+    xAxis: { type: 'category', data: ticks, axisLabel: { ...axisLabel, hideOverlap: true },
       axisTick: { show: false }, axisLine: { lineStyle: { color: gridColor } } },
     yAxis: (props.monthly ? lines : lines.slice(0, 1)).map(({ tone }, i) => ({
       type: 'value', splitNumber: 4, min: 0, max: tone === 'amber' ? 100 : undefined,
-      axisLabel: { color: axisColor, fontSize: 12, formatter: tone === 'amber' ? '{value}%' : '{value}' },
+      axisLabel: { ...axisLabel, formatter: tone === 'amber' ? '{value}%' : '{value}' },
       splitLine: { show: !i, lineStyle: { color: gridColor } },
     })),
     series,
@@ -74,8 +73,8 @@ const charts = computed(() => {
         <h2 v-if="!monthly">{{ item.title }}</h2>
         <span class="pc-hd-meta">{{ item.period }}</span>
       </div>
-      <div class="legend">
-        <span v-for="line in item.lines" :key="line.label"><i class="lr-th-dot" :class="line.tone" />{{ line.label }}</span>
+      <div class="trend-legend">
+        <span v-for="line in item.lines" :key="line.label"><i :class="[line.tone, { line: line.tone === 'amber' }]" />{{ line.label }}</span>
       </div>
     </header>
     <div class="plot">
@@ -87,7 +86,6 @@ const charts = computed(() => {
 
 <style scoped src="../../assets/production-output.css"></style>
 <style scoped>
-.legend { display: flex; gap: 12px; color: var(--pp-fg-3); font-size: 12px; }
 .plot { height: var(--trend-height); display: grid; place-items: center; padding: var(--trend-padding); color: var(--pp-fg-3); }
 .pc-card .pc-card-hd { padding-block: 9px; }
 .pc-card .plot { height: clamp(160px, 14cqi, 235px); padding-block: 5px 2px; }

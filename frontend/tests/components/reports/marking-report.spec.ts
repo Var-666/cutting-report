@@ -108,7 +108,10 @@ test('接口数据联动指标、设备工时、明细、分析和时间轴，�
   expect(view.get('.cb-lead').text()).toContain('A02-ZP01')
   await view.findAll('tbody tr')[1].trigger('click')
   expect(view.get('.track.selected').text()).toContain('09:10')
-  await view.findAll('[role="tab"]')[1].trigger('click')
+  const monthly = view.findAll('[role="tab"]')[1]
+  await monthly.trigger('focus')
+  expect(monthly.attributes('aria-selected')).toBe('false')
+  await monthly.trigger('keydown', { key: 'Enter' })
   await flushPromises()
   expect(view.findAll('tbody tr')).toHaveLength(12)
   expect(view.findAll('tbody tr')[0].findAll('td')[1].text()).toBe('20.00')

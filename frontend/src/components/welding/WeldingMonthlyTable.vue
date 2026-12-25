@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import ReportPanelState from '@/components/reports/ReportPanelState.vue'
+import { columnWidths } from '@/utils/resolveTableWidths'
+import AppReportTable from '@/components/common/AppReportTable.vue'
 import { useChartPalette } from '@/theme/reportVariables'
 import type { WeldingMonthlyReport } from '@/api/generated/types.gen'
 import { computed, watch } from 'vue'
@@ -38,6 +41,15 @@ const rangeLabel = computed(() => rows.value.length
   : '')
 
 watch(() => rows.value.length, count => emit('update:count', count), { immediate: true })
+
+const monthlyColumns = [
+  { key: 'c0', title: '序号', ...columnWidths.sequence, align: 'right' },
+  { key: 'c1', title: '生产月份', ...columnWidths.month },
+  { key: 'c2', title: '焊接长度 (m)', ...columnWidths.length, align: 'right' },
+  { key: 'c3', title: '焊接时间 (h)', ...columnWidths.length, align: 'right' },
+  { key: 'c4', title: '焊接件数 (件)', ...columnWidths.length, align: 'right' },
+  { key: 'c5', title: '作业数', ...columnWidths.metric, align: 'right' },
+] as const
 </script>
 
 <template>
@@ -47,19 +59,17 @@ watch(() => rows.value.length, count => emit('update:count', count), { immediate
       <span v-if="rangeLabel" class="wd-m-meta">{{ rangeLabel }}</span>
     </header>
 
-    <div v-if="loading && !monthly" class="wd-m-state" role="status">正在读取月度焊接数据…</div>
-    <div v-else-if="error && !rows.length" class="wd-m-state is-error">
-      <span>{{ error }}</span>
-      <button type="button" class="wd-retry-btn" @click="retry()">重试</button>
-    </div>
-    <div v-else-if="monthly && !rows.length" class="wd-m-state">暂无月度焊接数据</div>
+    <ReportPanelState v-if="loading && !monthly" type="loading" class="min-h-40" title="正在读取月度焊接数据…" />
+    <ReportPanelState v-else-if="error && !rows.length" type="error" class="min-h-40"
+      title="月度焊接数据读取失败" :message="error" action-label="重试" @action="retry()" />
+    <ReportPanelState v-else-if="monthly && !rows.length" class="min-h-40" title="暂无月度焊接数据" />
 
     <template v-else-if="rows.length">
       <div class="wd-m-chart-wrap">
         <div class="wd-m-legend">
-          <div class="wd-m-leg-items">
-            <span><i class="is-teal" />焊接长度 (m)</span>
-            <span><i class="is-sky" />焊接件数 (件)</span>
+          <div class="trend-legend">
+            <span><i class="teal" />焊接长度 (m)</span>
+            <span><i class="sky" />焊接件数 (件)</span>
           </div>
           <span v-if="rangeLabel" class="wd-m-meta">{{ rangeLabel }}</span>
         </div>
@@ -68,40 +78,27 @@ watch(() => rows.value.length, count => emit('update:count', count), { immediate
         </div>
       </div>
 
-      <div class="rs-tbl-scroll">
-        <table class="lr-dt" aria-label="近 12 个月焊接生产统计表">
-          <thead>
-            <tr>
-              <th class="idx">序号</th>
-              <th>生产月份</th>
-              <th class="num"><i class="lr-th-dot teal" />焊接长度 (m)</th>
-              <th class="num">焊接时间 (h)</th>
-              <th class="num"><i class="lr-th-dot sky" />焊接件数 (件)</th>
-              <th class="num">作业数</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="(row, idx) in rows" :key="row.production_month">
-              <td class="idx">{{ idx + 1 }}</td>
-              <td class="primary">{{ formatChineseMonth(row.production_month) }}</td>
-              <td class="num">{{ weldingDisplay(row.weld_length_m, 'weld_length_m', 1) }}</td>
-              <td class="num">{{ weldingDisplay(row.welding_time, 'welding_time', 1) }}</td>
-              <td class="num" title="按当月统计区间内的有效工件流水号去重">{{ weldingDisplay(row.involved_part_count, 'involved_part_count') }}</td>
-              <td class="num">{{ weldingDisplay(row.job_count, 'job_count') }}</td>
-            </tr>
-          </tbody>
-          <tfoot v-if="totals">
-            <tr>
-              <td class="idx">汇总</td>
-              <td>{{ rows.length }} 个月</td>
-              <td class="num">{{ weldingDisplay(totals.weld_length_m, 'weld_length_m', 1) }}</td>
-              <td class="num">{{ weldingDisplay(totals.working_hours, 'welding_time', 1) }}</td>
-              <td class="num" title="各月焊接件数相加，同一工件跨月可重复计入">{{ weldingDisplay(totals.involved_part_count, 'involved_part_count') }}</td>
-              <td class="num">{{ weldingDisplay(totals.job_count, 'job_count') }}</td>
-            </tr>
-          </tfoot>
-        </table>
-      </div>
+      <AppReportTable table-id="welding-monthly" aria-label="近 12 个月焊接生产统计表"
+        :columns="monthlyColumns" :items="rows" :row-key="row => row.production_month"
+        :paginate="false" :max-height="null" :summary="!!totals"
+      >
+        <template #header-c2><i class="lr-th-dot teal" />焊接长度 (m)</template>
+        <template #header-c4><i class="lr-th-dot sky" />焊接件数 (件)</template>
+        <template #c0="{ index: idx }">{{ idx + 1 }}</template>
+        <template #c1="{ row }"><span class="font-medium">{{ formatChineseMonth(row.production_month) }}</span></template>
+        <template #c2="{ row }">{{ weldingDisplay(row.weld_length_m, 'weld_length_m', 1) }}</template>
+        <template #c3="{ row }">{{ weldingDisplay(row.welding_time, 'welding_time', 1) }}</template>
+        <template #c4="{ row }"><span title="按当月统计区间内的有效工件流水号去重">{{ weldingDisplay(row.involved_part_count, 'involved_part_count') }}</span></template>
+        <template #c5="{ row }">{{ weldingDisplay(row.job_count, 'job_count') }}</template>
+        <template #summary-c0 v-if="totals">汇总</template>
+        <template #summary-c1 v-if="totals">{{ rows.length }} 个月</template>
+        <template #summary-c2 v-if="totals">{{ weldingDisplay(totals.weld_length_m, 'weld_length_m', 1) }}</template>
+        <template #summary-c3 v-if="totals">{{ weldingDisplay(totals.working_hours, 'welding_time', 1) }}</template>
+        <template #summary-c4 v-if="totals">
+          <span title="各月焊接件数相加，同一工件跨月可重复计入">{{ weldingDisplay(totals.involved_part_count, 'involved_part_count') }}</span>
+        </template>
+        <template #summary-c5 v-if="totals">{{ weldingDisplay(totals.job_count, 'job_count') }}</template>
+      </AppReportTable>
     </template>
 
     <ReportFeedback
@@ -125,11 +122,7 @@ watch(() => rows.value.length, count => emit('update:count', count), { immediate
   --wm-border: light-dark(rgb(15 23 42 / .08), rgb(255 255 255 / .08));
   --wm-border-strong: light-dark(rgb(15 23 42 / .14), rgb(255 255 255 / .15));
   --wm-fg: light-dark(#111827, #f3f3f5);
-  --wm-fg-2: light-dark(#374151, #d4d4d8);
   --wm-fg-3: light-dark(#64748b, #9ca3af);
-  --wm-teal: light-dark(#0d9488, #2dd4bf);
-  --wm-sky: light-dark(#0284c7, #38bdf8);
-  --wm-err: light-dark(#b91c1c, #fca5a5);
   --wm-scroll: light-dark(rgb(17 24 39 / .16), rgb(255 255 255 / .18));
   font-variant-numeric: tabular-nums lining-nums;
 }
@@ -152,37 +145,8 @@ watch(() => rows.value.length, count => emit('update:count', count), { immediate
 
 .wd-m-chart-wrap { padding: var(--trend-padding); border-bottom: 1px solid var(--wm-border); }
 .wd-m-legend { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 4px; font-size: 12px; color: var(--wm-fg-3); }
-.wd-m-leg-items { display: inline-flex; align-items: center; gap: 14px; }
-.wd-m-leg-items span { display: inline-flex; align-items: center; gap: 6px; }
-.wd-m-leg-items i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
-.wd-m-leg-items i.is-teal { background: var(--wm-teal); }
-.wd-m-leg-items i.is-sky { background: var(--wm-sky); }
 .wd-m-chart { height: var(--trend-height); min-width: 0; }
 .wd-m-chart :deep(.report-chart) { height: 100%; min-height: 208px; }
-
-.wd-m-state {
-  min-height: 160px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  font-size: 13px;
-  color: var(--wm-fg-3);
-  padding: 24px;
-}
-.wd-m-state.is-error { color: var(--wm-err); }
-.wd-retry-btn {
-  appearance: none;
-  border: 1px solid var(--wm-border-strong);
-  background: var(--wm-card);
-  color: var(--wm-fg-2);
-  font: inherit;
-  font-size: 12px;
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 7px;
-  cursor: pointer;
-}
 
 .wd-m-status:empty { display: none; }
 </style>

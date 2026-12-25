@@ -59,6 +59,19 @@ test('单日报表保留数值，至少两天才展示趋势', async () => {
   expect(view.get('[role="img"][aria-label^="每日任务数量趋势"]').findAll('rect')).toHaveLength(2)
 })
 
+test('任务结构区分查询中、无任务和有任务但缺少时长与长度', async () => {
+  const view = mount(WorkshopStructureCharts, { props: { total: 0, loading: true } })
+  expect(view.get('[role="status"]').text()).toContain('正在统计任务结构')
+  expect(view.text()).not.toContain('暂无可统计任务')
+  await view.setProps({ loading: false })
+  expect(view.get('[role="status"]').text()).toContain('当前筛选范围暂无可统计任务')
+  await view.setProps({ total: 2 })
+  expect(view.findAll('article').map(card => card.get('[role="status"]').text())).toEqual([
+    '暂无时长分布数据', '当前任务暂无有效切割长度',
+  ])
+  expect(view.find('[role="img"]').exists()).toBe(false)
+})
+
 test('时长分布显示任务数和占比，排行显示完整程序号和切割长度', async () => {
   const view = mount(WorkshopStructureCharts, {
     attachTo: document.body,

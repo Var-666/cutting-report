@@ -40,6 +40,6 @@ const columns = fields.map(([key, title], index): ReportColumn<WeldingJobRow> =>
 </script>
 
 <template>
-  <AppReportTable :columns="columns" :items="items" :row-key="row => row.id" :total="total"
+  <AppReportTable table-id="welding-jobs" aria-label="工件焊接作业明细" :columns="columns" :items="items" :row-key="row => row.id" :total="total"
     :page="page" :page-size="pageSize" :loading="loading" :max-height="null" @page="emit('page', $event)" />
 </template>
