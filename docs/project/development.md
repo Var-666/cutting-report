@@ -158,11 +158,12 @@ pnpm --dir frontend run typecheck:tests
 
 ### Codex 自动审查
 
-在 macOS 或 Linux 上准备 Git、Python 3.9+ 和已登录的 Codex CLI。在项目根目录用 `/hooks` 核对并分别信任 [PreToolUse 和 Stop](../../.codex/hooks.json)，也可在这里停用。换机器或 Hook 配置变更后需重新核对。
+使用 Git、Python 3.9+ 和已登录、支持本地 App Server 分页读取会话的 Codex CLI。在项目根目录用 `/hooks` 核对并分别信任 [PreToolUse、PostToolUse 和 Stop](../../.codex/hooks.json)，也可在此停用。换机器或配置变更后重新核对，并新开项目会话加载。
 
-首个 Bash 或文件编辑工具执行前记录工作区和暂存区。结束时只送审本轮在 `backend/app`、`frontend/src`、`scripts` 和 `frontend/scripts` 下的代码差异。纯文档、测试目录、生成的 API 类型和 Vue 纯样式修改跳过。并行开发请使用独立的 Git worktree，同一工作区内的并发修改无法按作者区分。
-
-独立只读的 `codex exec` 会消耗 Codex 用量。发现问题时原会话在授权范围内核实并修正一次，补丁有变化才复验。最近一次审查结果见 `cat "$(git rev-parse --absolute-git-dir)/codex-review/latest.json"`，普通无变更轮次保留上次记录。`unresolved` 或 `error` 需要人工核对，结束会话不代表审查通过。
+- 首次 Bash 或编辑前记录工作区和索引。只审查本轮在 `backend/app`、`backend/tests`、`frontend/src`、`frontend/tests`、`scripts` 和 `frontend/scripts` 下的代码及测试差异。纯文档、生成的 API 类型、vendor 和 Vue 纯样式跳过。同一工作区的并发变更无法按作者区分，并行开发用独立 worktree。
+- 验证命令单独执行。通过同轮工具 ID 核对 pytest、Vitest、项目测试脚本及静态检查等命令的退出状态和代码版本。需要逐例证据时将新 JUnit XML 写入仓库内，例如 `.venv/bin/python -m pytest -q backend/tests/contracts/test_codex_review.py --junitxml=tmp/test-results/review.xml`。复合命令或未知脚本不计，旧报告、跳过、变更前的结果和仅暂存差异不能证明最终测试通过。
+- 有差异才启动只读 `codex exec`。先从本轮文本和追加消息提取有原文出处的验收条件。出现历史指代时最多回看前四轮和本会话同项目计划，跨会话计划需有明确路径。再独立检查根因、简洁性、过度设计、技术债务、废弃代码、测试有效性和需求完整性。两次调用均消耗 Codex 用量。确证问题最多续做一次，仅补丁改变后复验，来源未变时复用条件。
+- 源消息、必要历史、相关计划、补丁和验证摘要会提供给模型，常见敏感值做遮盖，勿在材料中放入凭据。最近审查见 `cat "$(git rev-parse --absolute-git-dir)/codex-review/latest.json"`，按轮次保留条件、来源定位、证据、逐项结论和问题。普通无变更轮次不覆盖。仅 `pass` 表示通过，`inconclusive`（如会话未持久化、授权歧义或证据不足）、`error` 和 `unresolved` 均需人工核对。
 
 ### 测试分层
 

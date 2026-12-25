@@ -13,13 +13,26 @@
         ]
       }
     ],
+    "PostToolUse": [
+      {
+        "matcher": "^(Bash|exec_command)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "root=$(git rev-parse --show-toplevel) && python3 -I \"$root/.codex/review.py\"",
+            "timeout": 15,
+            "statusMessage": "核对本轮验证记录"
+          }
+        ]
+      }
+    ],
     "Stop": [
       {
         "hooks": [
           {
             "type": "command",
             "command": "root=$(git rev-parse --show-toplevel) && python3 -I \"$root/.codex/review.py\"",
-            "timeout": 210,
+            "timeout": 420,
             "statusMessage": "检查本轮变更并独立审查"
           }
         ]

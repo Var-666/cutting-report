@@ -1,0 +1,28 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["scope", "plan", "criteria"],
+  "properties": {
+    "scope": {"type": "string", "enum": ["resolved", "unclear"]},
+    "plan": {"type": "string"},
+    "criteria": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["kind", "check", "refs"],
+        "properties": {
+          "kind": {"type": "string", "enum": ["explicit", "adopted", "limit", "verification", "inferred"]},
+          "check": {"type": "string"},
+          "refs": {
+            "type": "array",
+            "items": {
+              "type": "object", "additionalProperties": false,
+              "required": ["source", "quote"],
+              "properties": {"source": {"type": "string"}, "quote": {"type": "string"}}
+            }
+          }
+        }
+      }
+    }
+  }
+}
