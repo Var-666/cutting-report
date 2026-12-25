@@ -1,6 +1,7 @@
 import { chartLabelSize } from '../theme/reportVariables'
+import { trendGradient } from './reportChartTheme'
 import type { PdmCounts, PdmStatisticsReport, PdmSummaryTable } from '../api/generated/types.gen'
-import { clonePdmFilters } from './pdmFilters'
+import { clonePdmFilters, pdmCategoryLabel } from './pdmFilters'
 import type { PdmDocumentKind, PdmFilters } from './pdmFilters'
 import type { EChartsOption } from 'echarts'
 import { colord } from 'colord'
@@ -33,7 +34,11 @@ export function pdmReportRegion(section: PdmReportSection, filters: PdmFilters, 
   const applied = clonePdmFilters(filters)
   applied.documentKinds = [section.kind]
   applied.groupBy = section.groupBy
-  const table = report.tables.find(item => item.key === section.key)
+  const source = report.tables.find(item => item.key === section.key)
+  const table = source && {
+    ...source,
+    rows: source.rows.map(row => ({ ...row, category: pdmCategoryLabel(section.kind, row.category) })),
+  }
   return { section, filters: applied, meta: report.meta, panel: table && { table, filters: applied } }
 }
 
@@ -62,17 +67,16 @@ export function pdmCompletionChartOption(table: PdmSummaryTable, colors: { onTim
     if (parts.length === 2 && parts.every(part => part.length <= 12)) return parts.join('\n')
     return name.length > 10 ? name.slice(0, 10) + '…' : name
   }
-  const axisLabel = (value: string) => detail ? groupLabel(value) : value.replace('-', '\n')
+  const axisLabel = (value: string) => detail ? groupLabel(value) : value
   const labels = rows.map(row => detail ? row.group_name ?? '' : row.category)
   const twoLines = labels.some(value => axisLabel(value).includes('\n'))
   const label = { show: true, position: 'top' as const, distance: 8, color: colors.text, fontSize: chartLabelSize, fontWeight: 600,
     formatter: ({ value }: { value: unknown }) => typeof value === 'number' ? formatPdmRate(value) : '' }
   return {
     grid: { left: 24, right: 28, top: 68, bottom: 40, containLabel: true },
-    legend: { top: 12, left: 'center', icon: 'circle', itemWidth: 8, itemHeight: 8, itemGap: 24,
+    legend: { top: 12, left: 'center', icon: 'roundRect', itemWidth: 8, itemHeight: 8, itemGap: 14,
       data: ['按时完成率', '总完成率'], textStyle: { color: colors.text, fontSize: chartLabelSize, padding: [0, 0, 0, 4] } },
-    tooltip: { trigger: 'axis', confine: true, padding: [12, 16], borderWidth: 1,
-      extraCssText: 'border-radius:12px;box-shadow:0 8px 28px rgba(15,23,42,.12);',
+    tooltip: { trigger: 'axis',
       axisPointer: { type: 'shadow', shadowStyle: { color: colord(colors.text).alpha(0.035).toRgbString() } },
       valueFormatter: value => typeof value === 'number' ? formatPdmRate(value) : '—' },
     xAxis: { type: 'category', data: labels, name: detail ? table.group_label ?? '资料类型' : '资料类型',
@@ -82,17 +86,14 @@ export function pdmCompletionChartOption(table: PdmSummaryTable, colors: { onTim
     yAxis: { type: 'value', name: '完成率（%）', min: 0, max: 100,
       nameGap: 20, nameTextStyle: { color: colors.text, fontSize: chartLabelSize },
       axisLine: { show: false }, axisTick: { show: false }, axisLabel: { formatter: '{value}%', color: colors.text, fontSize: chartLabelSize, margin: 12 },
-      splitLine: { lineStyle: { color: colors.divider, type: 'dashed', opacity: 0.75 } } },
+      splitLine: { lineStyle: { color: colors.divider } } },
     series: [
       { name: '按时完成率', color: colors.onTime, data: rows.map(row => row.on_time_rate) },
       { name: '总完成率', color: colors.total, data: rows.map(row => row.total_rate) },
     ].map(series => ({
       name: series.name, data: series.data, type: 'bar' as const, barMaxWidth: 34, barGap: '70%',
       label, labelLayout: { hideOverlap: true },
-      itemStyle: { borderRadius: [6, 6, 0, 0], color: {
-        type: 'linear' as const, x: 0, y: 0, x2: 0, y2: 1,
-        colorStops: [{ offset: 0, color: colord(series.color).lighten(0.12).toHex() }, { offset: 1, color: series.color }],
-      } },
+      itemStyle: { borderRadius: [4, 4, 0, 0], color: trendGradient(series.color) },
       emphasis: { focus: 'series' as const, itemStyle: { color: series.color } },
     })),
   }

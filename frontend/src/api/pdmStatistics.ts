@@ -54,6 +54,7 @@ export function pdmOverviewSource() {
   }
 }
 
+export const pdmProjectPreferenceKey = (account: string | undefined) => ['pdm', 'project-preference', account] as const
 const projectPreferenceUrl = '/api/v1/pdm-statistics/project-preference'
 
 export function getPdmProjectPreference(signal: AbortSignal) {

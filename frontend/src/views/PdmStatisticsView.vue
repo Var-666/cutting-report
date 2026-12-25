@@ -3,18 +3,18 @@ import { Button } from '@/components/ui/button'
 import FeedbackAlert from '@/components/common/FeedbackAlert.vue'
 import { reportAsyncError } from '../api/browserObservations.ts'
 
-import { computed, watch, shallowRef } from 'vue'
+import { computed, onUnmounted, watch, shallowRef } from 'vue'
 import PdmCompletionCards from '../components/pdm/PdmCompletionCards.vue'
 import PdmReportPanel from '../components/pdm/PdmReportPanel.vue'
 import ReportPanelState from '@/components/reports/ReportPanelState.vue'
 import ReportDataStatus from '@/components/reports/ReportDataStatus.vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useQuery } from '@tanstack/vue-query'
+import { useEventBus } from '@vueuse/core'
+import { useIsMutating, useQuery } from '@tanstack/vue-query'
 import { queryClient } from '@/api/queryClient'
-import PdmInlineTabs from '@/components/pdm/PdmInlineTabs.vue'
 import PdmSelectionReport from '@/components/pdm/PdmSelectionReport.vue'
-import { pdmNavigationItems, pdmSelection } from '@/utils/pdmNavigation'
-import { getPdmProjectPreference, pdmOptionsSource, pdmOverviewSource, pdmReportSource } from '../api/pdmStatistics'
+import { openPdmProjectDialog, pdmNavigationItems, pdmSelection } from '@/utils/pdmNavigation'
+import { getPdmProjectPreference, pdmOptionsSource, pdmProjectPreferenceKey, pdmOverviewSource, pdmReportSource } from '../api/pdmStatistics'
 import { useReportSeries } from '../composables/useReportSeries'
 import type { PdmOverviewReport, PdmStatisticsReport } from '../api/generated/types.gen'
 import { createPdmFilters, pdmDocumentKinds, pdmPreferences } from '../utils/pdmFilters'
@@ -26,6 +26,8 @@ import { session } from '../state/session'
 
 const route = useRoute()
 const router = useRouter()
+const projectDialogOpen = shallowRef(false)
+useEventBus<void>(openPdmProjectDialog).on(() => { projectDialogOpen.value = true })
 const isOverview = computed(() => route.query.profession == null && route.query.project == null)
 const empty = createPdmFilters()
 const equipment = useReportSeries(() => pdmOptionsSource('equipment', empty.equipment), () => 0, () => true)
@@ -48,12 +50,19 @@ watch(
 )
 // Explicit project links override the account default without modifying it.
 const restoreProjects = computed(() => route.query.project === '')
-const preferenceKey = computed(() => ['pdm', 'project-preference', session.user?.user_id])
+const preferenceKey = computed(() => pdmProjectPreferenceKey(session.user?.user_id))
+// A save can outlive the project page. Wait for the account's last queued write before restoring.
+const savingProjects = useIsMutating({ mutationKey: preferenceKey }, queryClient)
 const { data: preference, isPending: restoring, error: preferenceError, refetch: retryPreference } = useQuery({
   queryKey: preferenceKey,
-  enabled: restoreProjects,
+  enabled: computed(() => restoreProjects.value && !savingProjects.value),
   queryFn: ({ signal }) => getPdmProjectPreference(signal),
 }, queryClient)
+// The statistics view stays mounted when switching to a profession or the overview.
+watch(() => route.query.project == null, leftProjects => {
+  if (leftProjects) queryClient.resetQueries({ queryKey: preferenceKey.value }).catch(reportAsyncError)
+}, { flush: 'post' })
+onUnmounted(() => queryClient.removeQueries({ queryKey: preferenceKey.value, type: 'inactive' }))
 function projectsSaved(projects: string[]) {
   queryClient.setQueryData(preferenceKey.value, { projects })
 }
@@ -108,7 +117,6 @@ function retryBoth() {
 </script>
 
 <template>
-  <PdmInlineTabs :professions="items.professions" :error="directoryError" />
   <section v-if="isOverview" class="pdm-page">
     <h1 class="sr-only">CSS资料总览</h1>
     <PdmCompletionCards :overview="overview ?? null" :loading="overviewLoading" :active-kind="activeKind" @select="activeKind = $event" />
@@ -132,8 +140,8 @@ function retryBoth() {
       上次选择的部分项目已不在资料目录中，当前显示{{ savedProjects.length ? '其余已选项目' : '全部项目' }}。
     </p>
     <PdmSelectionReport :key="`${selection.filters.documentKinds[0]}:${selection.filters.groupBy}:${selection.label}`" v-bind="selection"
-      :projects="selection.filters.groupBy === 'project' ? items.projects : directory.equipment?.projects ?? []"
-      @projects-saved="projectsSaved" />
+      :projects="selection.filters.groupBy === 'project' ? items.projects : directory[selection.filters.documentKinds[0]]?.projects ?? []"
+      v-model:project-dialog-open="projectDialogOpen" @projects-saved="projectsSaved" />
   </template>
   <ReportPanelState v-else class="pdm-state-card" title="当前项目或专业没有对应资料" message="请从上方选择其他项目、专业或资料类型。" />
 </template>

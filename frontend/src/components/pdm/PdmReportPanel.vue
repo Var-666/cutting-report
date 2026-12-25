@@ -1,18 +1,19 @@
 <script setup lang="ts">
 import { ChartColumn } from '@lucide/vue'
 import FeedbackAlert from '@/components/common/FeedbackAlert.vue'
-import { onBeforeUnmount, ref, shallowRef } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import PdmChartTable from './PdmChartTable.vue'
 import PdmFilterBar from './PdmFilterBar.vue'
+import PdmProjectBadges from './PdmProjectBadges.vue'
 import ReportPanelState from '@/components/reports/ReportPanelState.vue'
 import { getPdmReport, pdmReportSource } from '../../api/pdmStatistics'
 import { pollReportUpdates, type ReportReadMode } from '../../api/reportRequests'
 import ReportDataStatus from '@/components/reports/ReportDataStatus.vue'
 import { usePdmFilterOptions } from '../../composables/usePdmFilterOptions'
-import { clonePdmFilters, createPdmFilters } from '../../utils/pdmFilters'
+import { clonePdmFilters, createPdmFilters, validatePdmFilters } from '../../utils/pdmFilters'
 import { pdmReportRegion } from '../../utils/pdmReport'
 import type { PdmReportRegion } from '../../utils/pdmReport'
-import type { PdmFilters } from '../../utils/pdmFilters'
+import type { PdmBranchFilters, PdmFilters } from '../../utils/pdmFilters'
 
 const props = defineProps<{ region: PdmReportRegion }>()
 const emit = defineEmits<{ update: [region: PdmReportRegion]; remember: [filters: PdmFilters] }>()
@@ -21,7 +22,33 @@ const querying = shallowRef(false)
 const preparing = shallowRef(false)
 const queryError = shallowRef('')
 let reportController: AbortController | undefined
-const { options, projects, status, busy, error, retry } = usePdmFilterOptions(draft, ref(true), props.region.section.kind)
+let pendingFilters: PdmFilters | undefined
+const { options, projects, professions, status, busy, error, retry } = usePdmFilterOptions(draft, ref(true), props.region.section.kind)
+const selectedProjects = computed(() => {
+  const ids = new Set(draft.value[props.region.section.kind].projects)
+  return projects.value?.filter(project => ids.has(project.value)) ?? []
+})
+
+function queryScope(field: 'projects' | 'professions', branch: PdmBranchFilters) {
+  const kind = props.region.section.kind
+  const applied = pendingFilters ?? props.region.filters
+  // A project change resets dependent fields. A profession change keeps their submitted values.
+  const base = field === 'projects' ? branch : applied[kind]
+  const next = { ...base, types: applied[kind].types, projects: branch.projects, professions: branch.professions, responsiblePeople: null }
+  return query({ ...applied, [kind]: next })
+}
+
+// A new project directory may remove a previously selected profession.
+watch(professions, available => {
+  if (!available) return
+  const kind = props.region.section.kind
+  const applied = (pendingFilters ?? props.region.filters)[kind]
+  const current = draft.value[kind]
+  if (applied.professions.length <= current.professions.length) return
+  if (JSON.stringify(applied.types) !== JSON.stringify(current.types) ||
+      JSON.stringify(applied.projects) !== JSON.stringify(current.projects)) return
+  return queryScope('professions', current)
+})
 
 function resetFilters() {
   const defaults = createPdmFilters()
@@ -37,10 +64,12 @@ async function query(filters: PdmFilters, mode: ReportReadMode = 'read') {
   reportController?.abort()
   const controller = new AbortController()
   reportController = controller
-  querying.value = true
+  pendingFilters = submitted
   preparing.value = false
-  queryError.value = ''
   try {
+    queryError.value = validatePdmFilters(submitted)
+    if (queryError.value) return
+    querying.value = true
     const result = await getPdmReport(submitted, controller.signal, {
       mode,
       onPreparing: () => { if (controller === reportController) preparing.value = true },
@@ -60,6 +89,7 @@ async function query(filters: PdmFilters, mode: ReportReadMode = 'read') {
     queryError.value = caught instanceof Error ? caught.message : String(caught)
   } finally {
     if (controller === reportController) {
+      pendingFilters = undefined
       querying.value = false
       preparing.value = false
     }
@@ -74,15 +104,16 @@ onBeforeUnmount(() => { reportController?.abort(); reportController = undefined 
       <h3 class="mr-auto flex items-center gap-2 text-base font-semibold">
         <ChartColumn class="size-4 text-primary" />{{ region.section.title }}
       </h3>
-      <span v-if="region.panel" class="text-xs text-muted-foreground tabular-nums">
-        {{ region.panel.table.scope_label }} · {{ region.filters.dateBasis === 'actual' ? '实际日期' : '计划日期' }} ·
-        {{ region.filters.startDate }} ～ {{ region.filters.endDate }}
-      </span>
+      <div class="flex min-w-0 flex-1 items-center justify-end gap-2 text-xs text-muted-foreground" aria-live="polite">
+        <PdmProjectBadges v-if="selectedProjects.length" :projects="selectedProjects" readonly class="justify-end py-0" />
+        <span v-else-if="!draft[region.section.kind].projects.length">所有项目</span>
+        <span v-if="selectedProjects.length > 1" class="shrink-0">共 {{ selectedProjects.length }} 个项目</span>
+      </div>
       <ReportDataStatus :meta="region.meta" :busy="querying" @refresh="query(region.filters, 'refresh')" />
     </header>
     <PdmFilterBar v-model="draft" :aria-label="region.section.title + '筛选'" :kind="region.section.kind"
-      :options="options" :projects="projects" :status="status" :busy="busy" :error="error" :querying="querying"
-      @submit="value => query(value, queryError ? 'refresh' : 'read')" @reset="resetFilters" @retry="retry" />
+      :options="options" :projects="projects" :professions="professions" :status="status" :busy="busy" :error="error" :querying="querying"
+      @scope-change="queryScope" @submit="value => query(value, queryError ? 'refresh' : 'read')" @reset="resetFilters" @retry="retry" />
     <p v-if="preparing" class="px-5 pt-3 text-sm text-muted-foreground" role="status">后台正在准备统计数据</p>
     <FeedbackAlert v-if="queryError" severity="error" title="统计更新未完成">{{ queryError }}，原表格与图表已保留。</FeedbackAlert>
     <PdmChartTable v-if="region.panel" :panel="region.panel" />

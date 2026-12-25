@@ -82,10 +82,10 @@ test('多选保留未填写的空值，选中后可以继续搜索和取消选�
   expect(view.emitted('update:modelValue')?.at(-1)).toEqual([['']])
 })
 
-test('项目单选打开时不回填内部编号，选定后收起列表，重新打开可以再搜索', async () => {
+test('项目多选不回填内部编号，选定后保持展开并可继续搜索', async () => {
   const view = mount(PdmMultiSelect, {
     attachTo: document.body,
-    props: { id: 'project', label: '项目', single: true, projectPicker: true, options: [first, second], modelValue: ['p1'] },
+    props: { id: 'project', label: '项目', projectPicker: true, options: [first, second], modelValue: ['p1'] },
   })
   const trigger = view.get('button')
   await trigger.trigger('click')
@@ -95,14 +95,23 @@ test('项目单选打开时不回填内部编号，选定后收起列表，重�
   expect(search.element.value).toBe('')
   await search.setValue('0188')
   await popup.get('[role="option"]').trigger('click')
-  expect(view.emitted('update:modelValue')).toEqual([[['p2']]])
+  expect(view.emitted('update:modelValue')).toEqual([[['p1', 'p2']]])
+  await view.setProps({ modelValue: ['p1', 'p2'] })
+  expect(trigger.attributes('aria-expanded')).toBe('true')
+  expect(trigger.text()).toContain('+1')
+  expect(search.element.value).toBe('')
+  await search.setValue('长江')
+  expect(popup.get('[role="option"]').text()).toBe(first.label)
+  await popup.get('[role="option"]').trigger('click')
+  expect(view.emitted('update:modelValue')?.at(-1)).toEqual([['p2']])
   await view.setProps({ modelValue: ['p2'] })
-  expect(trigger.attributes('aria-expanded')).toBe('false')
-  expect(trigger.text()).toBe(second.label)
+  expect(popup.findAll('[role="option"]').map(option => option.text())).toEqual([second.label, first.label])
+  await trigger.trigger('click')
+  await flushPromises()
   await trigger.trigger('click')
   await flushPromises()
   const reopened = new DOMWrapper(document.querySelector('[role="listbox"]')!)
-  expect(reopened.get('input').element.value).toBe('')
-  await reopened.get('input').setValue('长江')
+  expect(reopened.get('[role="option"]').text()).toBe(second.label)
+  await reopened.get('input').setValue('0177')
   expect(reopened.get('[role="option"]').text()).toBe(first.label)
 })

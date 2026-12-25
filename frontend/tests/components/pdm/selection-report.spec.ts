@@ -68,7 +68,7 @@ test('专业统计的区间先暂存，查询和重置后明细跟随已应用�
   await flushPromises()
   expect(document.querySelector('table')).toBeNull()
   expect(wrapper.getComponent(ReportChart).props('option')).toMatchObject({
-    xAxis: { name: '资料类型', data: ['设备技术协议-按设备统计', '设备技术协议-按单协议统计', '设备认可资料', '设备工作资料', '设备完工资料'] },
+    xAxis: { name: '资料类型', data: ['设备审批表', '设备技术协议', '设备认可资料', '设备工作资料', '设备完工资料'] },
     series: [
       { name: '按时完成率', data: [0, 50, null, null, null] },
       { name: '总完成率', data: [100, 50, null, null, null] },
@@ -96,7 +96,7 @@ test('专业统计的区间先暂存，查询和重置后明细跟随已应用�
   expect(table()).not.toContain('海岳')
   const rows = document.querySelectorAll<HTMLTableRowElement>('[role="dialog"] tbody tr')
   expect(rows).toHaveLength(5)
-  expect(Array.from(rows[1].cells, cell => cell.textContent)).toEqual(['设备技术协议-按单协议统计', '2', '1', '1', '50.00%', '50.00%'])
+  expect(Array.from(rows[1].cells, cell => cell.textContent)).toEqual(['设备技术协议', '2', '1', '1', '50.00%', '50.00%'])
   expect(rows[2].cells[5].textContent).toBe('—')
   expect(Array.from(document.querySelectorAll('[role="dialog"] tfoot tr > *'), cell => cell.textContent))
     .toEqual(['总计', '3', '2', '1', '33.33%', '66.67%'])
@@ -107,7 +107,7 @@ test('专业统计的区间先暂存，查询和重置后明细跟随已应用�
   expect(table()).toContain('2026-12-01 ～ 2026-12-19')
 })
 
-test('项目多选确认后统一查询，两组图按同一项目顺序对比，明细只含当前类别', async ({ onTestFinished }) => {
+test('项目多选即时更新两组图并自动保存，关闭保留选择，明细只含当前类别', async ({ onTestFinished }) => {
   // jsdom does not implement the scrolling used for keyboard focus in Reka's Listbox.
   if (!HTMLElement.prototype.scrollIntoView) {
     HTMLElement.prototype.scrollIntoView = vi.fn()
@@ -140,6 +140,8 @@ test('项目多选确认后统一查询，两组图按同一项目顺序对比�
           ? { total: 4, completed: 3, on_time: 2, total_rate: 75, on_time_rate: 50 }
           : { total: 1, completed: 1, on_time: 0, total_rate: 100, on_time_rate: 0 }
         return { key: kind + ':project:' + p.value, kind, scope_label: p.label, group_label: '专业',
+          totals: { ...counts, total: counts.total * categories[kind].length, completed: counts.completed * categories[kind].length,
+            on_time: counts.on_time * categories[kind].length },
           rows: categories[kind].flatMap((category, index) => {
             const empty = { total: 0, completed: 0, on_time: 0, total_rate: null, on_time_rate: null }
             const hull = index === 0 && p.value === 'p1'
@@ -188,24 +190,41 @@ test('项目多选确认后统一查询，两组图按同一项目顺序对比�
   ])
   expect(charts()).toHaveLength(6)
   expect(charts()[1].props('option')).toMatchObject({ xAxis: { data: ['海岳'] } })
-  await wrapper.get('[aria-label="选择项目"]').trigger('click')
-  await flushPromises()
-  const option = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(el => el.textContent?.includes('远星'))
-  option!.click()
-  await flushPromises()
+  const picker = wrapper.get('[aria-label="选择项目"]')
+  async function addProject(name: string) {
+    await picker.trigger('click')
+    await flushPromises()
+    const option = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(el => el.textContent?.includes(name))
+    option!.click()
+    await flushPromises()
+  }
+  await addProject('远星')
   expect(names()).toEqual(['海岳', '远星'])
-  expect(requests).toHaveLength(1)
-  expect(saved).toEqual([])
-  expect(charts()[1].props('option')).toMatchObject({ xAxis: { data: ['海岳'] } })
-  const confirm = Array.from(document.querySelectorAll('button')).find(el => el.textContent?.includes('确定（2）'))
-  confirm!.click()
-  await flushPromises()
+  expect(requests).toHaveLength(2)
   expect(saved).toEqual([['p1', 'p2']])
-  expect(router.currentRoute.value.query.project).toEqual(['p1', 'p2'])
+  expect(charts()[0].props('option')).toMatchObject({ series: [{ data: [expect.closeTo(38.10), 50, null] }, { data: [expect.closeTo(80.95), 75, null] }] })
+  expect(charts()[1].props('option')).toMatchObject({ xAxis: { data: ['海岳', '远星'] } })
+  expect(wrapper.findAll('dl').map(el => el.get('dd').text())).toEqual(['20 / 25', '20 / 25'])
+  await wrapper.get('[aria-label="移除项目 海岳"]').trigger('click')
+  await flushPromises()
+  expect(names()).toEqual(['远星'])
+  expect(wrapper.findAll('dl').map(el => el.get('dd').text())).toEqual(['5 / 5', '5 / 5'])
+  expect(charts()[1].props('option')).toMatchObject({ xAxis: { data: ['远星'] } })
+  expect(requests).toHaveLength(2)
+  await picker.trigger('click')
+  await flushPromises()
+  expect(names()).toEqual(['远星'])
+  expect(charts()[1].props('option')).toMatchObject({ xAxis: { data: ['远星'] } })
+  expect(saved).toEqual([['p1', 'p2'], ['p2']])
+  await addProject('海岳')
+  await picker.trigger('click')
+  await flushPromises()
+  expect(saved.at(-1)).toEqual(['p2', 'p1'])
+  expect(router.currentRoute.value.query.project).toEqual(['p2', 'p1'])
   await wrapper.setProps(props())
   await flushPromises()
   expect(names()).toEqual(['海岳', '远星'])
-  expect(requests[1]).toMatchObject({ group_by: 'project', equipment: { projects: ['p1', 'p2'] }, drawing: { projects: ['p1', 'p2'] } })
+  expect(requests[1]).toMatchObject({ group_by: 'project', equipment: { projects: [] }, drawing: { projects: [] } })
   expect(charts()[0].props('option')).toMatchObject({
     xAxis: { name: '专业', data: ['内装', '船体', '电气'] },
     series: [
@@ -226,14 +245,16 @@ test('项目多选确认后统一查询，两组图按同一项目顺序对比�
   await flushPromises()
   const rows = document.querySelectorAll<HTMLTableRowElement>('[role="dialog"] tbody tr')
   expect(rows).toHaveLength(3)
-  expect(rows[0].textContent).toContain('设备技术协议-按设备统计')
+  expect(rows[0].textContent).toContain('设备审批表')
   expect(Array.from(rows[2].cells, cell => cell.textContent)).toEqual(['总计', '5', '4', '2', '40.00%', '80.00%'])
   Array.from(document.querySelectorAll('button')).find(el => el.textContent?.trim() === '关闭')!.click()
   await flushPromises()
   expect(wrapper.find('[role="tablist"]').exists()).toBe(false)
   await router.push({ name: 'pdm-statistics', query: { project: ['p1', 'p2'], type: '详设图纸' } })
   await wrapper.setProps(props())
-  expect(wrapper.findAll('article h3').map(heading => heading.text())).toEqual(categories.drawing)
+  expect(wrapper.findAll('article h3').map(heading => heading.text())).toEqual(
+    ['详设预审图', '详设送审图', '详设船东退审图', '详设船检退审图', '详设O版图', '详设图下发', '完工图'],
+  )
   expect(charts()).toHaveLength(7)
   expect(names()).toEqual(['海岳', '远星'])
   for (const chart of charts()) {
@@ -251,8 +272,8 @@ test('项目多选确认后统一查询，两组图按同一项目顺序对比�
   await wrapper.setProps(props())
   await flushPromises()
   expect(charts()).toHaveLength(7)
-  expect(names()).toEqual(['远星', '海岳'])
-  expect(charts()[0].props('option')).toMatchObject({ xAxis: { data: names() } })
+  expect(names()).toEqual([])
+  expect(charts()[0].props('option')).toMatchObject({ xAxis: { data: ['远星', '海岳'] } })
 })
 
 test('项目页专业汇总与五张分类图独立查询和重置，明细沿用各自区间', async ({ onTestFinished }) => {
@@ -287,7 +308,7 @@ test('项目页专业汇总与五张分类图独立查询和重置，明细沿�
   const wrapper = mount(PdmSelectionReport, { attachTo: document.body, props: { ...selection, projects },
     global: { plugins: [router, createPinia()] } })
   await flushPromises()
-  const summary = wrapper.get('section[aria-label="设备资料专业汇总"]')
+  const summary = wrapper.get('section[aria-label="设备资料完成率"]')
   const categories = wrapper.get('section[aria-label="各项目分类对比"]')
   function expectRates(summaryRate: number, categoryRate: number) {
     const charts = wrapper.findAllComponents(ReportChart)
@@ -326,75 +347,9 @@ test('项目页专业汇总与五张分类图独立查询和重置，明细沿�
     expect(document.querySelector('[role="dialog"] table')?.textContent).toContain(start + ' ～ 2026-12-19')
     await click('button', '关闭')
   }
-  await click('section[aria-label="设备资料专业汇总"] button', '重置')
+  await click('section[aria-label="设备资料完成率"] button', '重置')
   expectRates(12.5, 50)
   expect(categories.get('dl').text()).toContain('50.00%')
   await click('section[aria-label="各项目分类对比"] button', '重置')
   expectRates(12.5, 12.5)
-})
-
-test('专业单项目图按项目 ID 取五类资料，切换项目复用区间数据，查询和重置不改变上方汇总', async ({ onTestFinished }) => {
-  if (!HTMLElement.prototype.scrollIntoView) {
-    HTMLElement.prototype.scrollIntoView = vi.fn()
-    onTestFinished(() => { Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView') })
-  }
-  const router = createRouter({ history: createMemoryHistory(), routes: [
-    { path: '/admin/pdm-statistics', name: 'pdm-statistics', component: PdmSelectionReport },
-  ] })
-  await router.push({ name: 'pdm-statistics' })
-  vi.useFakeTimers({ toFake: ['Date'] })
-  vi.setSystemTime(new Date('2026-12-18T16:30:00Z'))
-  const projects = [{ value: 'p0', label: '无资料' }, { value: 'p1', label: '海岳' }, { value: 'p2', label: '云帆' }]
-  const equipment = { projects, professions: [{ label: '内装', value: 'f1' }] }
-  const selection = pdmSelection({ profession: '内装', type: '设备资料' }, { equipment, drawing: undefined })!
-  const requests: { start_date: string }[] = []
-  vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} })
-  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
-    if (String(url).includes('/options')) return Response.json({ success: true, data: equipment })
-    const body = JSON.parse(String(init.body))
-    requests.push(body)
-    const source = report.tables[0]
-    const rows = source.rows.filter(row => row.subtotal).flatMap(row => [
-      ...projects.slice(1).map(item => ({ ...row, group_id: item.value, group_name: item.label, subtotal: false,
-        total: 4, completed: 3, on_time: item.value === 'p1' ? 1 : 2, total_rate: 75, on_time_rate: item.value === 'p1' ? 25 : 50 })),
-      row,
-    ])
-    return Response.json({ success: true, data: { ...report, tables: [{ ...source, rows }], start_date: body.start_date } })
-  })
-  const wrapper = mount(PdmSelectionReport, { attachTo: document.body, props: { ...selection, projects },
-    global: { plugins: [router, createPinia()] } })
-  await flushPromises()
-  const single = wrapper.get('section[aria-label="单项目统计"]')
-  const option = () => single.getComponent(ReportChart).props('option')
-  expect(single.findAll('label').map(label => label.text())).toEqual(['开始时间', '结束时间', '项目'])
-  expect(option()).toMatchObject({ series: [{ data: [25, 25, 25, 25, 25] }, { data: [75, 75, 75, 75, 75] }] })
-  await single.get('[aria-label="设备资料项目"]').trigger('click')
-  await flushPromises()
-  Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(el => el.textContent?.includes('云帆'))!.click()
-  await flushPromises()
-  expect(single.get('[aria-label="设备资料项目"]').attributes('title')).toBe('云帆')
-  expect(single.get('header').text()).toContain('海岳')
-  await single.get('form').trigger('submit')
-  await flushPromises()
-  expect(requests).toHaveLength(1)
-  expect(option()).toMatchObject({ series: [{ data: [50, 50, 50, 50, 50] }, { data: [75, 75, 75, 75, 75] }] })
-  await single.get('[aria-label="开始时间"]').trigger('click')
-  await flushPromises()
-  Array.from(document.querySelectorAll('button')).find(el => el.textContent?.trim() === '10')!.click()
-  await flushPromises()
-  await single.get('form').trigger('submit')
-  await flushPromises()
-  expect(requests[1]).toMatchObject({ start_date: '2026-12-10', equipment: { professions: ['f1'] } })
-  expect(wrapper.get('[aria-label="按资料类型统计"] [aria-label="开始时间"]').text()).toContain('2026年12月01日')
-  await single.get('[aria-haspopup="dialog"][role="button"]').trigger('click')
-  await flushPromises()
-  expect(document.querySelector('[role="dialog"] table')?.textContent).toContain('内装 · 云帆')
-  expect(document.querySelector('[role="dialog"] table')?.textContent).toContain('2026-12-10 ～ 2026-12-19')
-  expect(Array.from(document.querySelectorAll('tfoot tr > *'), cell => cell.textContent)).toEqual(['总计', '20', '15', '10', '50.00%', '75.00%'])
-  Array.from(document.querySelectorAll('button')).find(el => el.textContent?.trim() === '关闭')!.click()
-  await flushPromises()
-  await single.findAll('button').find(button => button.text() === '重置')!.trigger('click')
-  await flushPromises()
-  expect(single.get('header').text()).toContain('海岳')
-  expect(single.get('header').text()).toContain('2026-12-01')
 })

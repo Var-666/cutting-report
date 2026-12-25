@@ -15,8 +15,8 @@ const theme = useChartPalette()
 const rows = computed(() => pdmChartRows(props.table, props.detail))
 const hasData = computed(() => rows.value.some(row => row.total > 0))
 const option = computed(() => pdmCompletionChartOption(props.table, {
-  onTime: theme.value.successColor, total: theme.value.infoColor, text: theme.value.textColor2,
-  border: theme.value.borderColor, divider: theme.value.dividerColor,
+  onTime: theme.value.teal, total: theme.value.sky, text: theme.value.axisColor,
+  border: theme.value.borderColor, divider: theme.value.gridColor,
 }, props.detail))
 const chartLabel = computed(() => `${props.table.title} · ${props.table.scope_label}：按时完成率与总完成率柱状图`)
 function openDetails(event?: KeyboardEvent) {

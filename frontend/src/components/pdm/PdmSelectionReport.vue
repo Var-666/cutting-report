@@ -1,17 +1,21 @@
 <script setup lang="ts">
-import { computed, shallowRef } from 'vue'
+import { computed, shallowRef, watch } from 'vue'
+import { useMutation } from '@tanstack/vue-query'
+import { queryClient } from '@/api/queryClient'
+import { reportAsyncError } from '@/api/browserObservations'
+import { session } from '@/state/session'
 import { useRoute, useRouter } from 'vue-router'
 import { ChartColumn, CircleCheck, Clock3, Files, FolderOpen, Layers } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
+import PdmProjectDialog from './PdmProjectDialog.vue'
 import PdmProjectBadges from './PdmProjectBadges.vue'
 import PdmMultiSelect from './PdmMultiSelect.vue'
-import PdmProfessionProject from './PdmProfessionProject.vue'
 import PdmProjectCharts from './PdmProjectCharts.vue'
-import { savePdmProjectPreference } from '@/api/pdmStatistics'
+import { pdmProjectPreferenceKey, savePdmProjectPreference } from '@/api/pdmStatistics'
 import { usePdmSelectionGroup } from '@/composables/usePdmSelectionGroup'
 import { pdmProjectProfessions } from '@/utils/pdmProjectProfessions'
 import { formatPdmRate } from '@/utils/pdmReport'
-import { pdmNavigationKind, pdmProjectAxis, pdmSelectionTables } from '@/utils/pdmNavigation'
+import { pdmNavigationKind } from '@/utils/pdmNavigation'
 import type { PdmDocumentKind, PdmFilterField, PdmFilters, PdmOption } from '@/utils/pdmFilters'
 import PdmFilterBar from './PdmFilterBar.vue'
 import ReportHeading from '@/components/reports/ReportHeading.vue'
@@ -24,63 +28,62 @@ import type { PdmStatisticsReport, PdmSummaryTable as PdmSummaryTableData } from
 
 const props = defineProps<{ label: string; section: string; filters: PdmFilters; projects: PdmOption[] }>()
 const emit = defineEmits<{ projectsSaved: [projects: string[]] }>()
+const projectDialogOpen = defineModel<boolean>('projectDialogOpen', { default: false })
 const router = useRouter()
 const route = useRoute()
 const isProject = computed(() => props.filters.groupBy === 'project')
-const pickerOpen = shallowRef(false)
-const pendingProjects = shallowRef<string[]>([])
+// Serialize writes for the account, while the latest selection immediately drives the report.
+const account = session.user?.user_id
+const { mutate: save, variables, error: saveError, reset: resetSave } = useMutation({
+  mutationKey: pdmProjectPreferenceKey(account),
+  scope: { id: 'pdm-project-preference:' + account },
+  mutationFn: (ids: string[]) => {
+    if (session.user?.user_id !== account) throw new Error('登录账号已变更')
+    return savePdmProjectPreference(ids)
+  },
+}, queryClient)
+const projectIds = computed(() => variables.value ?? props.filters.equipment.projects)
 const selectedProjects = computed(() => {
-  const ids = new Set(props.filters.equipment.projects)
+  const ids = new Set(projectIds.value)
   return props.projects.filter(project => ids.has(project.value))
 })
-const saving = shallowRef(false)
-const saveError = shallowRef('')
-async function confirmProjects(ids: string[]) {
-  if (saving.value) return
-  const path = route.fullPath
-  saving.value = true
-  saveError.value = ''
-  try {
-    const { projects } = await savePdmProjectPreference(ids)
-    emit('projectsSaved', projects)
-    if (path !== route.fullPath) return
-    pickerOpen.value = false
-    await router.push({ name: 'pdm-statistics', query: { project: projects.length ? projects : '', type: route.query.type } })
-  } catch (error) {
-    saveError.value = error instanceof Error ? error.message : String(error)
-  } finally {
-    saving.value = false
-  }
+watch(() => JSON.stringify(props.filters.equipment.projects), () => resetSave())
+function selectProjects(ids: string[]) {
+  save(ids, {
+    // Per-call callbacks only run for the latest mutation while the view is mounted.
+    onSuccess({ projects }) {
+      emit('projectsSaved', projects)
+      router.replace({ name: 'pdm-statistics', query: { project: projects.length ? projects : '', type: route.query.type } })
+        .catch(reportAsyncError)
+    },
+  })
 }
 const selectionKind = computed<PdmDocumentKind>(() => isProject.value
   ? pdmNavigationKind(route.query.type)?.value ?? 'equipment'
   : props.filters.documentKinds[0] ?? 'equipment')
-const visibleFilterFields = computed<PdmFilterField[]>(() => selectionKind.value === 'equipment'
-  ? ['levels', 'areas', 'manufactory', 'responsiblePeople']
-  : ['batches', 'areas', 'classifications', 'responsiblePeople'])
-const showProfessions = computed(() => isProject.value && selectionKind.value === 'equipment')
-const summary = usePdmSelectionGroup(() => props.filters, () => 'equipment', () => showProfessions.value)
-const categories = usePdmSelectionGroup(() => props.filters, () => selectionKind.value, () => true)
-const groups = computed(() => showProfessions.value ? [summary, categories] : [categories])
-const previewProjects = computed(() => {
-  if (!pickerOpen.value) return pdmProjectAxis(categories.data, selectedProjects.value)
-  const pending = new Set(pendingProjects.value)
-  if (pending.size) return props.projects.filter(item => pending.has(item.value))
-  return selectedProjects.value.length ? props.projects : pdmProjectAxis(categories.data, [])
+const visibleFilterFields = computed<PdmFilterField[]>(() => {
+  const fields: PdmFilterField[] = selectionKind.value === 'drawing'
+    ? ['batches', 'areas', 'classifications', 'responsiblePeople']
+    : ['levels', 'areas', 'manufactory', 'responsiblePeople']
+  return isProject.value ? fields : ['projects', ...fields]
 })
+const showProfessions = computed(() => isProject.value && selectionKind.value === 'equipment')
+const summary = usePdmSelectionGroup(() => props.filters, () => 'equipment', () => showProfessions.value, projectIds)
+const categories = usePdmSelectionGroup(() => props.filters, () => selectionKind.value, () => true, projectIds)
+const groups = computed(() => showProfessions.value ? [summary, categories] : [categories])
 function removeProject(id: string) {
-  if (saving.value) return
-  const ids = previewProjects.value.filter(item => item.value !== id).map(item => item.value)
-  if (pickerOpen.value) pendingProjects.value = ids
-  else return confirmProjects(ids)
+  selectProjects(projectIds.value.filter(value => value !== id))
 }
 const professionTable = computed(() => {
   const count = selectedProjects.value.length
   return summary.data && pdmProjectProfessions(summary.data, 'equipment', count ? `已选 ${count} 个项目` : '全部项目')
 })
-const tables = computed(() => categories.data && !isProject.value ? pdmSelectionTables(categories.data) : [])
+const professionProjects = computed(() => {
+  const names = new Map(props.projects.map(item => [item.value, item.label]))
+  return categories.draft[selectionKind.value].projects.map(value => ({ value, label: names.get(value) ?? value }))
+})
 function groupTitle(group: typeof categories) {
-  if (group === summary) return '设备资料专业汇总'
+  if (group === summary) return '设备资料完成率'
   return isProject.value ? '各项目分类对比' : '按资料类型统计'
 }
 const details = shallowRef<{ table: PdmSummaryTableData; start: string; end: string } | null>(null)
@@ -100,24 +103,28 @@ function openDetails(table: PdmSummaryTableData, report: PdmStatisticsReport) {
       <ReportHeading kind="drawings" :line-name="section">{{ label }}</ReportHeading>
     </header>
     <header v-if="isProject" class="panel flex flex-wrap items-center gap-3 px-5 py-3">
-      <PdmProjectBadges :projects="previewProjects" :disabled="saving" @remove="removeProject" />
+      <PdmProjectBadges v-if="selectedProjects.length" :projects="selectedProjects" @remove="removeProject" />
+      <Button v-if="projectIds.length" variant="ghost" size="sm" class="text-primary"
+        @click="selectProjects([])">清空选择</Button>
       <div class="ml-auto flex shrink-0 items-center gap-2">
         <span class="flex items-center gap-2 text-sm text-muted-foreground"><FolderOpen class="size-4" />项目</span>
         <div class="grid w-56 min-w-0">
           <PdmMultiSelect id="pdm-projects" project-picker align="end" label="选择项目" placeholder="全部项目" :options="projects"
-            :open="pickerOpen" :disabled="saving && !pickerOpen" :model-value="pickerOpen ? pendingProjects : filters.equipment.projects"
-            @update:open="show => { pickerOpen = show; pendingProjects = [...filters.equipment.projects] }"
-            @update:model-value="values => { if (!saving) pendingProjects = values }">
+            :model-value="projectIds" @update:model-value="selectProjects">
             <template #action>
-              <div class="flex items-center justify-between gap-2 border-t p-2">
-                <Button variant="ghost" size="sm" :disabled="saving" @click="pendingProjects = []">全部项目</Button>
-                <Button size="sm" :loading="saving" @click="confirmProjects(pendingProjects)">确定{{ pendingProjects.length ? `（${pendingProjects.length}）` : '' }}</Button>
+              <div class="border-t p-2">
+                <Button variant="ghost" size="sm" @click="selectProjects([])">全部项目</Button>
               </div>
             </template>
           </PdmMultiSelect>
         </div>
       </div>
-      <p v-if="saveError" class="w-full text-right text-sm text-destructive" role="alert">项目选择保存失败，请重试。{{ saveError }}</p>
+      <PdmProjectDialog v-if="projectDialogOpen" :options="projects" :model-value="projectIds"
+        :error="saveError?.message" @update:model-value="selectProjects" @close="projectDialogOpen = false" />
+      <p v-if="saveError && !projectDialogOpen" class="w-full text-right text-sm text-destructive" role="alert">
+        项目选择保存失败。{{ saveError.message }}
+        <Button variant="outline" size="sm" @click="selectProjects(projectIds)">重试</Button>
+      </p>
     </header>
 
     <section v-for="group in groups" :key="group === summary ? 'summary' : 'categories'"
@@ -127,10 +134,15 @@ function openDetails(table: PdmSummaryTableData, report: PdmStatisticsReport) {
           <component :is="group === summary ? Layers : ChartColumn" class="size-4 text-primary" />
           {{ groupTitle(group) }}
         </h2>
+        <div v-if="!isProject" class="flex min-w-0 flex-1 items-center justify-end gap-2 text-xs text-muted-foreground" aria-live="polite">
+          <PdmProjectBadges v-if="professionProjects.length" :projects="professionProjects" readonly class="justify-end py-0" />
+          <span v-else>全部项目</span>
+          <span v-if="professionProjects.length > 1" class="shrink-0">共 {{ professionProjects.length }} 个项目</span>
+        </div>
         <ReportDataStatus :meta="group.data?.meta" status-only />
       </header>
       <PdmFilterBar v-model="group.draft" :aria-label="groupTitle(group) + '筛选'" :kind="selectionKind"
-        :visible-fields="visibleFilterFields" :options="group.options.options.value" :status="group.options.status.value" :busy="group.options.busy.value"
+        :visible-fields="visibleFilterFields" :projects="isProject ? undefined : projects" :options="group.options.options.value" :status="group.options.status.value" :busy="group.options.busy.value"
         :error="group.options.error.value" :querying="group.loading" @submit="group.apply" @retry="group.options.retry" @reset="group.reset" />
 
       <ReportPanelState v-if="group.error" type="error" title="统计查询失败" :message="group.error" action-label="重新查询" @action="group.retry()" />
@@ -158,14 +170,12 @@ function openDetails(table: PdmSummaryTableData, report: PdmStatisticsReport) {
         </div>
         <PdmProjectCharts v-else-if="isProject" :kind="selectionKind" :report="group.data"
           :selected="selectedProjects" @open-details="openDetails($event, group.data)" />
-        <ReportPanelState v-else-if="!tables.length" title="所选区间暂无资料" />
-        <article v-for="table in tables" v-else :key="table.key" class="min-w-0 px-5 pt-4 pb-3 not-last:border-b">
+        <ReportPanelState v-else-if="!group.tables.length" title="所选区间暂无资料" />
+        <article v-for="table in group.tables" v-else :key="table.key" class="min-w-0 px-5 pt-4 pb-3 not-last:border-b">
           <PdmCompletionChart :table="table" opens-details @open-details="openDetails(table, group.data)" />
         </article>
       </template>
     </section>
-    <PdmProfessionProject v-if="filters.groupBy === 'profession' && selectionKind === 'equipment'"
-      :key="section" :filters="filters" :projects="projects" @open-details="openDetails" />
     <AppDialog :model-value="Boolean(details)" :title="dialogTitle"
       :style="{ width: 'min(1180px, var(--overlay-width-roomy))' }"
       :content-style="{ maxHeight: 'var(--dialog-body-limit)', overflowY: 'auto' }"

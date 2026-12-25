@@ -2,11 +2,13 @@ import type { LocationQuery } from 'vue-router'
 import { pdmRowTotals } from './pdmReport'
 import { reportToday } from '@/api/reportDates'
 import type { PdmBranchOptions, PdmStatisticsReport, PdmSummaryTable } from '@/api/generated/types.gen'
-import { createPdmFilters, pdmDocumentKinds, pdmTypeOptions, type PdmDocumentKind, type PdmOption } from './pdmFilters'
+import { createPdmFilters, pdmCategoryLabel, pdmDocumentKinds, pdmTypeOptions, type PdmDocumentKind, type PdmOption } from './pdmFilters'
+
+export const openPdmProjectDialog = Symbol('openPdmProjectDialog')
 
 export type PdmDirectory = Record<PdmDocumentKind, PdmBranchOptions | undefined>
 
-const reportProfessions: readonly string[] = ['总体', '外舾', '内装', '船体', '轮机', '电气', '船管', '工法']
+export const reportProfessions: readonly string[] = ['总体', '外舾', '内装', '船体', '轮机', '电气', '船管', '工法']
 
 export function pdmNavigationItems(directory: PdmDirectory) {
   const projects = Object.values(directory).flatMap(source => source?.projects ?? [])
@@ -19,7 +21,7 @@ export function pdmNavigationItems(directory: PdmDirectory) {
 // Existing tabs can still point to a single document type.
 export function pdmNavigationKind(type: LocationQuery['type']) {
   return pdmDocumentKinds.find(kind =>
-    kind.label === type || pdmTypeOptions[kind.value].some(option => option.value === type))
+    kind.label === type || pdmTypeOptions[kind.value].some(option => option.value === type || option.label === type))
 }
 
 export function pdmSelection(query: LocationQuery, directory: PdmDirectory) {
@@ -45,30 +47,39 @@ export function pdmSelection(query: LocationQuery, directory: PdmDirectory) {
   return { label: kind.label, section: query.profession, filters }
 }
 
-const equipmentLabels: Record<string, string> = {
-  '技术协议-按设备计': '设备技术协议-按设备统计',
-  '技术协议-按协议计': '设备技术协议-按单协议统计',
-  '设备认可图': '设备认可资料',
-}
-
-export function pdmSelectionTables(report: PdmStatisticsReport, project?: PdmOption) {
+export function pdmSelectionTables(report: PdmStatisticsReport, projectIds: string[] = []) {
+  const selected = new Set(projectIds)
   return report.tables.map(table => {
-    // Category subtotals include unassigned documents. Only use project rows for a single ship.
+    // All-project subtotals include unassigned documents. A selection counts only matching project rows.
+    const matching = table.rows.filter(row => !row.subtotal && row.group_id && selected.has(row.group_id))
+    const scope = selected.size === 1 && matching[0]?.group_name ? matching[0].group_name : `已选 ${selected.size} 个项目`
     const rows = table.rows
-      .filter(row => project ? !row.subtotal && row.group_id === project.value : row.subtotal)
+      .filter(row => row.subtotal)
       .map(row => ({
         ...row,
-        category: table.kind === 'equipment' ? equipmentLabels[row.category] ?? row.category : row.category,
+        ...(selected.size ? pdmRowTotals(matching.filter(item => item.category === row.category)) : {}),
+        category: pdmCategoryLabel(table.kind, row.category),
         group_name: '',
         group_id: '',
         subtotal: false,
       }))
     return {
       ...table, group_label: null, rows,
-      scope_label: project ? table.scope_label + ' · ' + project.label : table.scope_label,
-      totals: project ? pdmRowTotals(rows) : table.totals,
+      scope_label: selected.size ? table.scope_label + ' · ' + scope : table.scope_label,
+      totals: selected.size ? pdmRowTotals(rows) : table.totals,
     }
   })
+}
+
+export function pdmProjectSubset(report: PdmStatisticsReport, ids: string[]): PdmStatisticsReport {
+  const selected = new Set(ids)
+  const tables = report.tables.filter(table => selected.has(table.key.slice((table.kind + ':project:').length)))
+  const summaries = { ...report.summaries }
+  for (const { value: kind } of pdmDocumentKinds) {
+    // Table totals include documents outside the fixed profession rows.
+    if (summaries[kind]) summaries[kind] = pdmRowTotals(tables.filter(table => table.kind === kind).map(table => table.totals))
+  }
+  return { ...report, tables, summaries }
 }
 
 export function pdmProjectAxis(report: PdmStatisticsReport | undefined, selected: PdmOption[]): PdmOption[] {
@@ -88,13 +99,12 @@ export function pdmProjectCharts(report: PdmStatisticsReport, kind: PdmDocumentK
   const empty = pdmRowTotals([])
   const series = projects.map(project => {
     const table = byProject.get(kind + ':project:' + project.value)
-    const counts = new Map(table?.rows.filter(row => row.subtotal).map(row =>
-      [kind === 'equipment' ? equipmentLabels[row.category] ?? row.category : row.category, row]))
+    const counts = new Map(table?.rows.filter(row => row.subtotal).map(row => [row.category, row]))
     return { project, counts }
   })
-  return pdmTypeOptions[kind].map(({ label: category }) => {
+  return pdmTypeOptions[kind].map(({ label: category, category: sourceCategory }) => {
     const rows = series.map(({ project, counts }) => ({
-      ...(counts.get(category) ?? empty),
+      ...(counts.get(sourceCategory) ?? empty),
       category, group_name: project.label, group_id: project.value, subtotal: false,
     }))
     const totals = pdmRowTotals(rows)

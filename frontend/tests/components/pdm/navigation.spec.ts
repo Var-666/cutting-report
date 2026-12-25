@@ -31,6 +31,9 @@ test('同名专业合并为一个入口，按所选资料类型提交对应分�
     document_kinds: ['drawing'], drawing: { professions: ['f3'], types: [] },
   })
   expect(pdmSelection({ profession: '船体', type: '送审图' }, directory)).toEqual(drawing)
+  expect(pdmSelection({ profession: '船体', type: '详设送审图' }, directory)).toEqual(drawing)
+  expect(pdmSelection({ profession: '船体', type: '设备技术协议-按设备统计' }, directory)).toEqual(choice)
+  expect(pdmSelection({ profession: '船体', type: '设备审批表' }, directory)).toEqual(choice)
   expect(pdmSelection({ profession: '船体', type: '设备认可资料' }, directory)).toEqual(choice)
   expect(pdmSelection({ profession: '电气', type: '设备资料' }, directory)).toBeUndefined()
 })
@@ -64,10 +67,11 @@ test('详设图纸按七类小计展示，空分类保留位置，项目明细�
     tables: [{ kind: 'drawing', key: 'drawing:profession:船体', title: '详设图纸', group_label: '项目', scope_label: '船体',
       totals, rows }],
   })
-  expect(pdmChartRows(table).map(row => row.category)).toEqual(categories)
+  const labels = ['详设预审图', '详设送审图', '详设船东退审图', '详设船检退审图', '详设O版图', '详设图下发', '完工图']
+  expect(pdmChartRows(table).map(row => row.category)).toEqual(labels)
   expect(pdmChartRows(table).map(row => row.total_rate)).toEqual([75, null, null, null, null, null, null])
   expect(table.group_label).toBeNull()
-  expect(table.rows.map(row => row.category)).toEqual(categories)
+  expect(table.rows.map(row => row.category)).toEqual(labels)
   expect(table.rows.map(row => row.total)).toEqual([4, 0, 0, 0, 0, 0, 0])
   expect(table.totals).toEqual(totals)
 })

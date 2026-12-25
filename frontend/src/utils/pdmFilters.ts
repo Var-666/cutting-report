@@ -22,11 +22,31 @@ export interface PdmFilters {
 export type PdmFilterOptions = Partial<Record<PdmDocumentKind, PdmBranchOptions>>
 export type PdmPreferences = Record<PdmDocumentKind, Pick<PdmBranchFilters, 'projects' | 'professions'>>
 
-const typeOptions = (labels: string[]): PdmOption[] => labels.map(label => ({ value: label, label }))
-export const pdmTypeOptions: Record<PdmDocumentKind, PdmOption[]> = {
-  equipment: typeOptions(['设备技术协议-按设备统计', '设备技术协议-按单协议统计', '设备认可资料', '设备工作资料', '设备完工资料']),
-  drawing: typeOptions(['预审图', '送审图', '船东退审图', '船检退审图', 'O版图', '详设下发图', '完工图']),
+// Keep the API filter value and report category separate from the PDM directory name.
+const typeOption = (value: string, label = value, category = value) => ({ value, label, category })
+export const pdmTypeOptions = {
+  equipment: [
+    typeOption('设备技术协议-按设备统计', '设备审批表', '技术协议-按设备计'),
+    typeOption('设备技术协议-按单协议统计', '设备技术协议', '技术协议-按协议计'),
+    typeOption('设备认可资料', '设备认可资料', '设备认可图'),
+    typeOption('设备工作资料'),
+    typeOption('设备完工资料'),
+  ],
+  drawing: [
+    typeOption('预审图', '详设预审图'),
+    typeOption('送审图', '详设送审图'),
+    typeOption('船东退审图', '详设船东退审图'),
+    typeOption('船检退审图', '详设船检退审图'),
+    typeOption('O版图', '详设O版图'),
+    typeOption('详设下发图', '详设图下发'),
+    typeOption('完工图'),
+  ],
 }
+
+export function pdmCategoryLabel(kind: PdmDocumentKind, category: string) {
+  return pdmTypeOptions[kind].find(option => option.category === category)?.label ?? category
+}
+
 export const pdmFilterFields: Record<PdmDocumentKind, { key: PdmFilterField; label: string }[]> = {
   equipment: [
     { key: 'types', label: '资料类型' }, { key: 'projects', label: '项目' }, { key: 'professions', label: '专业' },
