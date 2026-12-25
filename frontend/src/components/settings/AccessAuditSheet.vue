@@ -1,4 +1,9 @@
 <script setup lang="ts">
+import FeedbackAlert from '@/components/common/FeedbackAlert.vue'
+import { Empty, EmptyDescription } from '@/components/ui/empty'
+import { Spinner } from '@/components/ui/spinner'
+import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import AppPagination from '@/components/common/AppPagination.vue'
 import { computed, ref, watch } from 'vue'
 import { Button } from '@/components/ui/button'
 import AppSheet from '@/components/common/AppSheet.vue'
@@ -18,6 +23,7 @@ const props = defineProps<{
 const emit = defineEmits<{ 'update:open': [value: boolean] }>()
 
 const page = ref(1)
+const requestedPage = ref(1)
 const pageSize = 20
 const total = ref(0)
 const items = ref<AccessAudit[]>([])
@@ -70,12 +76,11 @@ function diffLabel(item: AccessAudit) {
   return `${prev} → ${next}`
 }
 
-const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize)))
-
-async function load(targetPage = page.value) {
+async function load(targetPage: number) {
   controller?.abort()
   const current = new AbortController()
   controller = current
+  requestedPage.value = targetPage
   loading.value = true
   error.value = ''
   try {
@@ -92,10 +97,12 @@ async function load(targetPage = page.value) {
   }
 }
 
-watch(() => props.open, isOpen => {
+watch(() => props.open, async isOpen => {
   if (isOpen) {
+    items.value = []
+    total.value = 0
     page.value = 1
-    load(1).catch(() => {})
+    await load(1)
   } else {
     controller?.abort()
   }
@@ -108,48 +115,50 @@ watch(() => props.open, isOpen => {
       记录自定义角色的创建、修改、删除、分配与解除。
     </p>
     <div v-if="loading && !items.length" class="py-12 text-center text-xs text-muted-foreground" role="status">
-      正在读取授权记录…
+      <Spinner aria-hidden="true" class="mr-2 inline-block" />正在读取授权记录…
     </div>
-    <div v-else-if="error" class="flex flex-col items-center justify-center gap-3 py-12 text-center" role="alert">
-      <p class="m-0 text-xs text-destructive">{{ error }}</p>
-      <Button variant="outline" size="sm" @click="load(page)">重试</Button>
+    <FeedbackAlert v-else-if="error" severity="error" class="mb-3">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <span>第 {{ requestedPage }} 页读取失败，{{ error }}<template v-if="items.length">。仍显示第 {{ page }} 页记录。</template></span>
+        <Button variant="outline" size="sm" @click="load(requestedPage)">重试</Button>
+      </div>
+    </FeedbackAlert>
+    <div v-else-if="loading" role="status" class="py-2 text-xs text-muted-foreground">
+      <Spinner aria-hidden="true" class="mr-2 inline-block" />正在读取第 {{ requestedPage }} 页…
     </div>
-    <div v-else-if="!items.length" class="py-12 text-center text-xs text-muted-foreground" role="status">
-      暂无授权变更记录
-    </div>
-    <div v-else class="table-viewport overflow-x-auto rounded-xl border border-border">
-      <table class="settings-table w-full border-separate border-spacing-0">
-        <thead>
-          <tr class="bg-muted/50 text-left font-semibold text-muted-foreground">
-            <th class="border-b border-border px-3 py-2.5">操作时间</th>
-            <th class="border-b border-border px-3 py-2.5">操作人</th>
-            <th class="border-b border-border px-3 py-2.5">操作类型</th>
-            <th class="border-b border-border px-3 py-2.5">操作对象</th>
-            <th class="border-b border-border px-3 py-2.5">变更内容</th>
-          </tr>
-        </thead>
-        <tbody class="divide-y divide-border">
-          <tr v-for="item in items" :key="item.audit_id" class="hover:bg-foreground/[0.02]">
-            <td class="truncate px-3 py-2.5 tabular-nums text-muted-foreground" :title="formatChineseDateTime(item.operated_at)">
+    <Empty v-else-if="!items.length" role="status" class="py-12">
+      <EmptyDescription>暂无授权变更记录</EmptyDescription>
+    </Empty>
+    <div v-if="items.length" :aria-busy="loading" class="table-viewport rounded-xl border border-border">
+      <Table class="settings-table w-full border-separate border-spacing-0">
+        <TableCaption class="sr-only">授权变更记录</TableCaption>
+        <TableHeader>
+          <TableRow class="bg-muted/50 text-left font-semibold text-muted-foreground">
+            <TableHead scope="col" class="border-b border-border px-3 py-2.5">操作时间</TableHead>
+            <TableHead scope="col" class="border-b border-border px-3 py-2.5">操作人</TableHead>
+            <TableHead scope="col" class="border-b border-border px-3 py-2.5">操作类型</TableHead>
+            <TableHead scope="col" class="border-b border-border px-3 py-2.5">操作对象</TableHead>
+            <TableHead scope="col" class="border-b border-border px-3 py-2.5">变更内容</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody class="divide-y divide-border">
+          <TableRow v-for="item in items" :key="item.audit_id" class="hover:bg-foreground/[0.02]">
+            <TableCell class="truncate px-3 py-2.5 tabular-nums text-muted-foreground" :title="formatChineseDateTime(item.operated_at)">
               {{ formatChineseDateTime(item.operated_at) }}
-            </td>
-            <td class="truncate px-3 py-2.5 font-medium text-foreground" :title="item.actor_name"><span class="table-text">{{ item.actor_name }}</span></td>
-            <td class="truncate px-3 py-2.5 text-muted-foreground">{{ actionLabel(item.action) }}</td>
-            <td class="truncate px-3 py-2.5 text-foreground" :title="subjectLabel(item)"><span class="table-text">{{ subjectLabel(item) }}</span></td>
-            <td class="truncate px-3 py-2.5 text-muted-foreground" :title="diffLabel(item)"><span class="table-text">{{ diffLabel(item) }}</span></td>
-          </tr>
-        </tbody>
-      </table>
+            </TableCell>
+            <TableCell class="truncate px-3 py-2.5 font-medium text-foreground" :title="item.actor_name"><span class="table-text">{{ item.actor_name }}</span></TableCell>
+            <TableCell class="truncate px-3 py-2.5 text-muted-foreground">{{ actionLabel(item.action) }}</TableCell>
+            <TableCell class="truncate px-3 py-2.5 text-foreground" :title="subjectLabel(item)"><span class="table-text">{{ subjectLabel(item) }}</span></TableCell>
+            <TableCell class="truncate px-3 py-2.5 text-muted-foreground" :title="diffLabel(item)"><span class="table-text">{{ diffLabel(item) }}</span></TableCell>
+          </TableRow>
+        </TableBody>
+      </Table>
     </div>
 
-    <template #footer>
+    <template v-if="items.length" #footer>
       <div class="flex w-full items-center justify-between gap-2 text-[12px] text-muted-foreground">
         <span class="tabular-nums">共 {{ total }} 条记录</span>
-        <div class="flex items-center gap-1">
-          <Button variant="outline" size="xs" :disabled="loading || page <= 1" @click="load(page - 1)">上一页</Button>
-          <span class="px-2 tabular-nums text-foreground">{{ page }} / {{ totalPages }}</span>
-          <Button variant="outline" size="xs" :disabled="loading || page >= totalPages" @click="load(page + 1)">下一页</Button>
-        </div>
+        <AppPagination compact :page="page" :page-size="pageSize" :total="total" :disabled="loading" @page="load" />
       </div>
     </template>
   </AppSheet>

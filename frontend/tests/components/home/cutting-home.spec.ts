@@ -38,7 +38,7 @@ afterEach(() => {
 
 const ok = (data: unknown) => Response.json({ success: true, data })
 
-function mockApis(options: { energyConnected?: boolean; energyFail?: boolean } = {}) {
+function mockApis(options: { energyConnected?: boolean; energyFail?: boolean; alarms?: 'disabled' | 'empty' | 'failed' } = {}) {
   vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
     const url = new URL(String(input), 'http://localhost')
     if (url.pathname === '/api/v1/leadership-report') {
@@ -67,8 +67,12 @@ function mockApis(options: { energyConnected?: boolean; energyFail?: boolean } =
         },
       })
     }
-    if (url.pathname === '/api/v1/alarms/status') return ok({ enabled: true })
+    if (url.pathname === '/api/v1/alarms/status') {
+      if (options.alarms === 'failed') return Response.json({ detail: '读取超时' }, { status: 503 })
+      return ok({ enabled: options.alarms !== 'disabled' })
+    }
     if (url.pathname === '/api/v1/alarms/incidents') {
+      if (options.alarms) return ok([])
       return ok([
         {
           incident_id: 'inc-1',
@@ -129,6 +133,18 @@ describe('AdminHomeView', () => {
     expect(alarms).toHaveLength(2)
     for (const value of ['冷却水压过低', '冷却系统', '未解除', '09:42:00']) expect(alarms[0].text()).toContain(value)
     expect(alarms[1].text()).toContain('已解除')
+  })
+
+  test.each([
+    ['disabled', '告警监控未启用'],
+    ['empty', '当前暂无告警'],
+    ['failed', '告警读取失败'],
+  ] as const)('最近告警无记录时区分监控状态 %s', async (alarms, message) => {
+    mockApis({ alarms })
+    const view = await mountView()
+    const section = view.get('[aria-labelledby="cut-alarm-title"]')
+    expect(section.get('[role="status"]').text()).toBe(message)
+    expect(section.find('.cut-open-badge').exists()).toBe(false)
   })
 
   test('活跃日历聚焦后显示当日任务、切割长度和工时，无记录和未来日期分别处理', async () => {

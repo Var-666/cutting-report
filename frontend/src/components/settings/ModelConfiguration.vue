@@ -1,7 +1,12 @@
 <script setup lang="ts">
+import { Spinner } from '@/components/ui/spinner'
 import RefreshButton from '@/components/common/RefreshButton.vue'
 import { toast } from 'vue-sonner'
 import { Button } from '@/components/ui/button'
+import { Combobox, ComboboxAnchor, ComboboxInput, ComboboxItem, ComboboxList, ComboboxViewport } from '@/components/ui/combobox'
+import { Field, FieldLabel } from '@/components/ui/field'
+import { Label } from '@/components/ui/label'
+import StatusBadge from '@/components/common/StatusBadge.vue'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import FeedbackAlert from '@/components/common/FeedbackAlert.vue'
@@ -55,8 +60,7 @@ const dirty = computed(() => !!configuration.value && (
   || draft.model !== configuration.value.model || Boolean(draft.api_key)
 ))
 useUnsavedChanges(dirty, '离开将丢弃尚未保存的模型配置。', saving)
-const options = computed(() => [...new Set([...models.value, draft.model].filter(Boolean))]
-  .map(model => ({ label: model, value: model })))
+const options = computed(() => [...new Set([...models.value, draft.model].filter(Boolean))])
 
 watch(configuration, result => {
   if (!result) return
@@ -112,19 +116,19 @@ onBeforeUnmount(() => controller.abort())
       <div class="model-cfg__title-col">
         <div class="model-cfg__title-row">
           <h2>智能分析模型</h2>
-          <span v-if="configuration" class="model-cfg__badge" :class="{ 'is-off': !draft.enabled }">
+          <StatusBadge v-if="configuration" :severity="draft.enabled ? 'success' : 'default'">
             {{ draft.enabled ? '已启用' : '未启用' }}
-          </span>
+          </StatusBadge>
         </div>
         <div v-if="configuration" class="model-cfg__sub">
           当前生效：<code>{{ configuration.active_enabled ? configuration.active_model || '未配置' : '未启用' }}</code>
         </div>
       </div>
 
-      <label v-if="configuration" class="model-cfg__switch-wrap">
+      <Label v-if="configuration" class="model-cfg__switch-wrap cursor-pointer text-[12.5px] font-[550]">
         <span>启用智能分析</span>
         <Switch v-model="draft.enabled" class="model-cfg__switch" :disabled="busy" aria-label="启用智能分析" />
-      </label>
+      </Label>
     </header>
 
     <div v-if="configuration?.restart_required || error" class="model-cfg__alerts">
@@ -138,8 +142,8 @@ onBeforeUnmount(() => controller.abort())
     </div>
 
     <form v-if="configuration" class="model-cfg__form" @submit.prevent="save">
-      <div class="model-cfg__row">
-        <label class="model-cfg__label" for="llm-base-url">接口地址</label>
+      <Field class="model-cfg__row">
+        <FieldLabel class="model-cfg__label" for="llm-base-url">接口地址</FieldLabel>
         <div class="model-cfg__control">
           <Input
             id="llm-base-url"
@@ -151,10 +155,10 @@ onBeforeUnmount(() => controller.abort())
             @update:model-value="changeBaseUrl(String($event))"
           />
         </div>
-      </div>
+      </Field>
 
-      <div class="model-cfg__row">
-        <label class="model-cfg__label" for="llm-api-key">接口密钥</label>
+      <Field class="model-cfg__row">
+        <FieldLabel class="model-cfg__label" for="llm-api-key">接口密钥</FieldLabel>
         <div class="model-cfg__control">
           <ActionInput
             id="llm-api-key"
@@ -167,29 +171,31 @@ onBeforeUnmount(() => controller.abort())
             aria-label="模型接口密钥"
           />
         </div>
-      </div>
+      </Field>
 
-      <div class="model-cfg__row">
-        <label class="model-cfg__label" for="llm-model-id">分析模型</label>
+      <Field class="model-cfg__row">
+        <FieldLabel class="model-cfg__label" for="llm-model-id">分析模型</FieldLabel>
         <div class="model-cfg__control">
           <div class="model-cfg__control--inline">
-            <Input
-              id="llm-model-id"
-              v-model="draft.model"
-              class="model-cfg__mono"
-              list="model-options"
-              :disabled="busy"
-              placeholder="选择或输入模型 ID"
-              aria-label="分析模型"
-            />
-            <datalist id="model-options">
-              <option v-for="option in options" :key="option.value" :value="option.value" />
-            </datalist>
+            <Combobox v-model="draft.model" open-on-click :disabled="busy" class="min-w-0 flex-1"
+              :reset-search-term-on-blur="false" :reset-search-term-on-select="false">
+              <ComboboxAnchor class="rounded-md border border-input shadow-xs focus-within:border-ring dark:bg-input/30">
+                <ComboboxInput id="llm-model-id" v-model="draft.model" class="font-mono text-[12.5px]"
+                  :disabled="busy" placeholder="选择或输入模型 ID" aria-label="分析模型" />
+              </ComboboxAnchor>
+              <ComboboxList v-if="options.length" align="start">
+                <ComboboxViewport class="p-1">
+                  <ComboboxItem v-for="model in options" :key="model" :value="model" :title="model">
+                    <span class="truncate font-mono text-xs">{{ model }}</span>
+                  </ComboboxItem>
+                </ComboboxViewport>
+              </ComboboxList>
+            </Combobox>
             <RefreshButton label="刷新模型列表" :loading="catalogLoading" :disabled="busy || !draft.base_url" @click="readModels()" />
           </div>
           <span v-if="message" class="model-cfg__catalog-ok" role="status">{{ message }}</span>
         </div>
-      </div>
+      </Field>
 
       <div class="model-cfg__foot">
         <span class="model-cfg__dirty" :class="{ 'is-show': dirty }">
@@ -212,7 +218,7 @@ onBeforeUnmount(() => controller.abort())
       </div>
     </form>
 
-    <div v-else-if="loading" class="model-cfg__loading" role="status">正在读取模型配置…</div>
+    <div v-else-if="loading" class="model-cfg__loading" role="status"><Spinner aria-hidden="true" class="mr-2 inline-block" />正在读取模型配置…</div>
   </section>
 </template>
 
@@ -256,23 +262,6 @@ onBeforeUnmount(() => controller.abort())
   color: var(--foreground);
 }
 
-.model-cfg__badge {
-  display: inline-flex;
-  align-items: center;
-  height: 20px;
-  padding: 0 8px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 560;
-  background: light-dark(rgb(16 185 129 / 0.11), rgb(52 211 153 / 0.14));
-  color: light-dark(#047857, #6ee7b7);
-}
-
-.model-cfg__badge.is-off {
-  background: var(--muted);
-  color: var(--muted-foreground);
-}
-
 .model-cfg__sub {
   font-size: 12px;
   color: var(--muted-foreground);
@@ -283,17 +272,6 @@ onBeforeUnmount(() => controller.abort())
   font-size: 11.5px;
   color: var(--foreground);
   overflow-wrap: anywhere;
-}
-
-.model-cfg__switch-wrap {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  font-size: 12.5px;
-  font-weight: 550;
-  color: var(--foreground);
-  cursor: pointer;
-  user-select: none;
 }
 
 /* 高对比开关：浅/深色下 ON/OFF 与轨道轮廓均清晰可辨 */
@@ -369,6 +347,11 @@ onBeforeUnmount(() => controller.abort())
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.model-cfg__control--inline :deep([data-slot="combobox-input-wrapper"]) {
+  height: calc(var(--control-height-md) - 2px);
+  border: 0;
 }
 
 .model-cfg__mono {

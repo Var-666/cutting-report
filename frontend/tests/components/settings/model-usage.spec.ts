@@ -4,7 +4,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { h } from 'vue'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest'
 import WorkspaceProviders from '@/layouts/WorkspaceProviders.vue'
 import ModelUsageView from '@/views/ModelUsageView.vue'
 import { queryClient } from '@/api/queryClient'
@@ -20,6 +20,10 @@ beforeEach(setAdminSession)
 afterEach(resetAppState)
 beforeEach(() => {
   queryClient.clear()
+  if (!HTMLElement.prototype.scrollIntoView) {
+    HTMLElement.prototype.scrollIntoView = vi.fn()
+    onTestFinished(() => { Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView') })
+  }
   if (typeof globalThis.ResizeObserver === 'undefined') {
     vi.stubGlobal('ResizeObserver', class {
       observe() {}
@@ -187,17 +191,36 @@ describe('ModelUsageView', () => {
     expect(usageCalls).toHaveLength(2)
   })
 
+  test('周期汇总改变每页条数回到第一页，保留本地结果且不重新查询', async () => {
+    const { view, usageCalls } = await mountUsage()
+    await view.get('button[aria-label="下一页"]').trigger('click')
+    const rows = () => view.findAll('section[aria-label="周期汇总"] tbody tr')
+    expect(rows()).toHaveLength(2)
+    const size = view.get<HTMLSelectElement>('select[aria-label="每页条数"]')
+    expect(Array.from(size.element.options, option => option.value)).toEqual(['10', '20', '50'])
+    await size.setValue('20')
+    await flushPromises()
+    expect(rows()).toHaveLength(12)
+    expect(view.get('.usage-pager').text()).toContain('第 1–12 条，共 12 条')
+    expect(usageCalls).toHaveLength(1)
+  })
+
   test('周期汇总支持分页和排序，切换排序回到第一页', async () => {
     const { view } = await mountUsage()
     const periodTable = view.get('section[aria-label="周期汇总"] table')
     expect(periodTable.findAll('tbody tr')).toHaveLength(10)
     expect(view.get('.usage-pager').text()).toContain('第 1–10 条，共 12 条')
 
-    await view.findAll('[data-slot="page-btn"]').find(btn => btn.text() === '2')!.trigger('click')
+    await view.get('button[aria-label="第 2 页"]').trigger('click')
     expect(periodTable.findAll('tbody tr')).toHaveLength(2)
     expect(view.get('.usage-pager').text()).toContain('第 11–12 条，共 12 条')
 
-    await periodTable.findAll('thead th').find(th => th.text().includes('请求'))!.trigger('click')
+    const requests = periodTable.findAll('thead th').find(th => th.text().includes('请求'))!
+    await requests.get('button').trigger('click')
+    expect(requests.attributes('aria-sort')).toBe('descending')
+    expect(periodTable.findAll('th[aria-sort]')).toHaveLength(1)
+    await requests.get('button').trigger('click')
+    expect(requests.attributes('aria-sort')).toBe('ascending')
     expect(view.get('.usage-pager').text()).toContain('第 1–10 条，共 12 条')
   })
 
@@ -210,6 +233,56 @@ describe('ModelUsageView', () => {
     expect(view.get('.usage-banner').text()).toContain('需重启 Web 和 Worker 后生效')
   })
 
+  test('从目录筛选并选择模型仅更新草稿，手动输入的模型在失焦后仍可保存', async () => {
+    const { view } = await mountUsage()
+    await view.get('[data-slot="status-pill"]').trigger('click')
+    const input = view.get<HTMLInputElement>('#llm-model-id')
+    const options = () => Array.from(document.querySelectorAll<HTMLElement>('[role="listbox"] [role="option"]'))
+    const saves = () => vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'PUT')
+    await input.trigger('click')
+    await flushPromises()
+    expect(options().map(item => item.textContent?.trim())).toEqual(['qwen-max-latest', 'deepseek-v3'])
+    await input.setValue('deep')
+    await flushPromises()
+    expect(options().some(item => item.textContent?.includes('qwen'))).toBe(false)
+    options().find(item => item.textContent?.trim() === 'deepseek-v3')!.click()
+    await flushPromises()
+    expect(input.element.value).toBe('deepseek-v3')
+    expect(input.attributes('aria-expanded')).toBe('false')
+    expect(saves()).toHaveLength(0)
+    await input.setValue('private/custom-v2')
+    await flushPromises()
+    view.get<HTMLInputElement>('#llm-base-url').element.focus()
+    await flushPromises()
+    expect(input.element.value).toBe('private/custom-v2')
+    await view.get('form.model-cfg__form').trigger('submit')
+    await flushPromises()
+    expect(saves()).toHaveLength(1)
+    expect(JSON.parse(String(saves()[0][1]?.body))).toEqual({
+      enabled: true, base_url: 'https://maas-api.example.com/v1', model: 'private/custom-v2',
+    })
+  })
+
+  test('方向键和回车选中模型不提交表单，点击启用标签后可一起还原', async () => {
+    const { view } = await mountUsage()
+    await view.get('[data-slot="status-pill"]').trigger('click')
+    const input = view.get<HTMLInputElement>('#llm-model-id')
+    await input.trigger('click')
+    await flushPromises()
+    await input.trigger('keydown', { key: 'ArrowDown' })
+    await input.trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(input.element.value).toBe('deepseek-v3')
+    expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false)
+    const toggle = view.get('[role="switch"]')
+    toggle.element.closest('label')!.click()
+    await flushPromises()
+    expect(toggle.attributes('aria-checked')).toBe('false')
+    await view.findAll('button').find(btn => btn.text() === '还原')!.trigger('click')
+    expect(toggle.attributes('aria-checked')).toBe('true')
+    expect(input.element.value).toBe('qwen-max-latest')
+  })
+
   test('切换至模型配置可修改、还原并保存配置', async () => {
     const { view } = await mountUsage()
     await view.get('[data-slot="status-pill"]').trigger('click')
@@ -217,6 +290,12 @@ describe('ModelUsageView', () => {
     await modelInput.setValue('deepseek-v3')
     expect(view.get('.model-cfg__dirty').text()).toContain('有未保存更改')
 
+    const tabs = view.findAll('[role="tab"]')
+    await tabs[0].trigger('keydown', { key: 'Enter' })
+    expect(tabs[0].attributes('aria-selected')).toBe('true')
+    await tabs[1].trigger('mousedown', { button: 0 })
+    expect(tabs[1].attributes('aria-selected')).toBe('true')
+    expect(view.get<HTMLInputElement>('#llm-model-id').element.value).toBe('deepseek-v3')
     await view.findAll('button').find(btn => btn.text() === '还原')!.trigger('click')
     expect(modelInput.element.value).toBe('qwen-max-latest')
 

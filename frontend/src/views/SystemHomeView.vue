@@ -108,22 +108,21 @@ const maxCuttingDaily = computed(() => {
 </script>
 
 <template>
-  <div class="system-home grid min-w-0 gap-5">
+  <div class="system-home grid min-w-0 grid-cols-1">
     <!-- Minimal Header: no redundant default-line CTA, no giant hero banner -->
     <header class="flex flex-wrap items-center justify-between gap-3">
       <div class="flex flex-wrap items-baseline gap-3">
-        <h1 id="production-overview" tabindex="-1" class="text-2xl font-semibold tracking-tight text-foreground outline-none">生产总览</h1>
+        <h1 id="production-overview" tabindex="-1" class="page-heading__title tracking-tight outline-none">生产总览</h1>
         <span class="text-sm tabular-nums text-muted-foreground">{{ formatChineseMonth(month) }}</span>
       </div>
       <RefreshButton label="刷新总览" :loading="refreshingAll || marking.loading.value" :disabled="!canRefresh" @click="refreshHome" />
     </header>
 
     <!-- Bento Row: Unified Cutting Overview + Live Project Issue Checklist -->
-    <section v-if="showBentoRow" class="grid min-w-0 grid-cols-1 items-stretch gap-4 lg:grid-cols-12">
+    <section v-if="showBentoRow" class="home-summary grid min-w-0 grid-cols-1 items-stretch gap-4">
       <HomeCuttingOverview
         v-if="cuttingRows.length"
         :rows="cuttingRows"
-        :class="isAdmin ? 'lg:col-span-8' : 'lg:col-span-12'"
       />
 
       <ProjectIssueChecklist
@@ -132,10 +131,7 @@ const maxCuttingDaily = computed(() => {
         :user-id="session.user.user_id"
         v-slot="{ show, add, remaining, total, pending, loading, saving, error, toggleError, toggle }"
       >
-        <Card
-          class="home-issues-card min-w-0 justify-between gap-4 p-5"
-          :class="cuttingRows.length ? 'lg:col-span-4' : 'lg:col-span-12'"
-        >
+        <Card class="home-issues-card min-w-0 justify-between gap-4">
           <div class="flex min-w-0 flex-1 flex-col gap-3">
             <div class="flex items-center justify-between gap-2">
               <div class="flex min-w-0 items-center gap-2">
@@ -195,25 +191,25 @@ const maxCuttingDaily = computed(() => {
             <span v-if="total !== 0" class="tabular-nums text-muted-foreground">
               {{ total !== null && remaining !== null ? `已完成 ${total - remaining} / ${total}` : '管理员共享' }}
             </span>
-            <button
+            <Button variant="link" size="sm"
               type="button"
               data-slot="shortcut"
-              class="ml-auto inline-flex cursor-pointer items-center gap-1 font-medium text-foreground/80 hover:text-foreground"
+              class="h-auto p-0 text-inherit ml-auto gap-1"
               aria-haspopup="dialog"
               @click="show"
             >
               <span>管理全部</span>
               <span v-if="remaining" class="sr-only"> {{ remaining }} 待处理</span>
               <ArrowUpRight class="size-3.5" />
-            </button>
+            </Button>
           </footer>
         </Card>
       </ProjectIssueChecklist>
     </section>
 
     <!-- Filter Row & Production Line Cards -->
-    <section class="grid min-w-0 gap-4" aria-label="产线总览">
-      <ToggleGroup v-if="groups.length > 1" type="single" :model-value="activeGroup" size="sm" :spacing="0.5" class="overview-filter justify-self-start inline-flex flex-wrap items-center gap-0.5 rounded-lg bg-muted p-1" aria-label="按产线类型查看">
+    <section class="grid min-w-0 grid-cols-1 gap-4" aria-label="产线总览">
+      <ToggleGroup v-if="groups.length > 1" type="single" :model-value="activeGroup" size="sm" :spacing="0.5" class="overview-filter max-w-full justify-self-start inline-flex flex-wrap items-center gap-0.5 rounded-lg bg-muted p-1" aria-label="按产线类型查看">
         <ToggleGroupItem value="all" @click="groupFilter = 'all'">
           全部 <span class="ml-1 tabular-nums opacity-60">{{ lineCount }}</span>
         </ToggleGroupItem>
@@ -233,7 +229,7 @@ const maxCuttingDaily = computed(() => {
       <ReportPanelState v-else-if="deviceSelection.loading || !deviceSelection.ready" type="loading" title="正在读取产线目录…" />
       <ReportPanelState v-else-if="!lineCount" title="暂无产线" />
 
-      <div v-if="activeCards.length || markingVisible" class="grid min-w-0 grid-cols-1 items-stretch gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div v-if="activeCards.length || markingVisible" class="home-lines grid min-w-0 grid-cols-1 items-stretch gap-4">
         <ProductionOverviewCard
           v-for="row in activeCards"
           :key="row.line.id"
@@ -280,14 +276,31 @@ const maxCuttingDaily = computed(() => {
 
 <style scoped>
 .system-home {
-  gap: clamp(20px, 1.45cqi, 28px);
+  --summary-inset: clamp(16px, 1.7cqi, 28px);
+  gap: clamp(16px, 1.35cqi, 24px);
+}
+@container admin-main (min-width: 560px) {
+  .home-lines { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container admin-main (min-width: 864px) {
+  .home-summary:has(.home-cutting-overview):has(.home-issues-card) {
+    grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr);
+  }
+  .home-lines { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container admin-main (min-width: 1160px) {
+  .home-lines:has(> :nth-child(4):last-child),
+  .home-lines:has(> :nth-child(7)) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@container admin-main (min-width: 1800px) {
+  .home-lines:has(> :nth-child(6):last-child) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 }
 .home-issues-card,
 .home-unconnected {
   box-shadow: var(--surface-shadow);
 }
 .home-issues-card {
-  padding: clamp(20px, 1.45cqi, 26px);
+  padding: var(--summary-inset);
 }
 .home-unconnected {
   border-color: var(--surface-edge);

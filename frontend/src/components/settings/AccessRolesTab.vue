@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import FeedbackAlert from '@/components/common/FeedbackAlert.vue'
+import { Empty, EmptyDescription } from '@/components/ui/empty'
+import { Spinner } from '@/components/ui/spinner'
+import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { computed, reactive, ref } from 'vue'
 import { toast } from 'vue-sonner'
 import { Pencil, Plus, Trash2 } from '@lucide/vue'
@@ -6,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Field, FieldError, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import AppSheet from '@/components/common/AppSheet.vue'
 import ConfirmDelete from '@/components/common/ConfirmDelete.vue'
 import { useUnsavedChanges } from '@/composables/useUnsavedChanges'
@@ -245,14 +250,12 @@ async function confirmDelete(role: AccessRole) {
 
 <template>
   <div class="flex flex-col gap-4">
-    <div
-      v-if="deleteError"
-      role="alert"
-      class="flex items-center justify-between gap-3 rounded-xl bg-(--home-err-soft) px-4 py-2.5 text-[12.5px] text-(--home-err-text)"
-    >
-      <span>{{ deleteError }}</span>
-      <Button size="xs" variant="outline" @click="deleteError = ''">关闭</Button>
-    </div>
+    <FeedbackAlert v-if="deleteError" severity="error">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <span>{{ deleteError }}</span>
+        <Button size="xs" variant="outline" @click="deleteError = ''">关闭</Button>
+      </div>
+    </FeedbackAlert>
 
     <section class="overflow-hidden rounded-2xl border border-border bg-card" aria-label="自定义角色列表">
       <header class="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5">
@@ -272,10 +275,10 @@ async function confirmDelete(role: AccessRole) {
       </header>
 
       <div v-if="loading && !catalog.roles.length" class="px-5 py-10 text-center text-xs text-muted-foreground" role="status">
-        正在读取角色配置…
+        <Spinner aria-hidden="true" class="mr-2 inline-block" />正在读取角色配置…
       </div>
-      <div v-else-if="!catalog.roles.length" class="flex flex-col items-center justify-center gap-3 px-5 py-12 text-center">
-        <p class="m-0 text-[13px] text-muted-foreground">尚未创建自定义角色</p>
+      <Empty v-else-if="!catalog.roles.length" class="gap-3 px-5 py-12 md:px-5">
+        <EmptyDescription>尚未创建自定义角色</EmptyDescription>
         <Button
           size="sm"
           variant="outline"
@@ -285,20 +288,21 @@ async function confirmDelete(role: AccessRole) {
           <Plus class="size-3.5" />
           创建第一个角色
         </Button>
-      </div>
-      <div v-else class="table-viewport overflow-x-auto">
-        <table class="settings-table w-full border-separate border-spacing-0">
-          <thead>
-            <tr class="bg-muted/50 text-left font-semibold text-muted-foreground">
-              <th class="border-b border-border py-2.5 pr-3 pl-5">角色名称</th>
-              <th class="border-b border-border px-3 py-2.5">已授权页面</th>
-              <th class="border-b border-border px-3 py-2.5 text-right">关联人员</th>
-              <th class="border-b border-border py-2.5 pr-5 pl-3 text-right">操作</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-border">
-            <tr v-for="role in catalog.roles" :key="role.role_id" class="transition-colors hover:bg-foreground/[0.025]">
-              <td class="h-12 truncate py-0 pr-3 pl-5 align-middle">
+      </Empty>
+      <div v-else class="table-viewport">
+        <Table class="settings-table w-full border-separate border-spacing-0">
+          <TableCaption class="sr-only">角色权限表</TableCaption>
+          <TableHeader>
+            <TableRow class="bg-muted/50 text-left font-semibold text-muted-foreground">
+              <TableHead scope="col" class="border-b border-border py-2.5 pr-3 pl-5">角色名称</TableHead>
+              <TableHead scope="col" class="border-b border-border px-3 py-2.5">已授权页面</TableHead>
+              <TableHead scope="col" class="border-b border-border px-3 py-2.5 text-right">关联人员</TableHead>
+              <TableHead scope="col" class="border-b border-border py-2.5 pr-5 pl-3 text-right">操作</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody class="divide-y divide-border">
+            <TableRow v-for="role in catalog.roles" :key="role.role_id" class="transition-colors hover:bg-foreground/[0.025]">
+              <TableCell class="h-12 truncate py-0 pr-3 pl-5 align-middle">
                 <div class="table-text flex items-center gap-2">
                   <strong class="truncate font-medium text-foreground" :title="role.name">{{ role.name }}</strong>
                   <span
@@ -308,17 +312,17 @@ async function confirmDelete(role: AccessRole) {
                     工人端
                   </span>
                 </div>
-              </td>
-              <td class="h-12 truncate px-3 py-0 align-middle text-muted-foreground" :title="rolePermLabels(role).join('、')">
+              </TableCell>
+              <TableCell class="h-12 truncate px-3 py-0 align-middle text-muted-foreground" :title="rolePermLabels(role).join('、')">
                 <span class="table-text">
                   <span class="mr-2 tabular-nums font-medium text-foreground">{{ role.permissions.length }} 页</span>
                   {{ rolePermLabels(role).join(' · ') }}
                 </span>
-              </td>
-              <td class="h-12 px-3 py-0 text-right align-middle tabular-nums text-foreground">
+              </TableCell>
+              <TableCell class="h-12 px-3 py-0 text-right align-middle tabular-nums text-foreground">
                 {{ memberCount(role.role_id) }} 人
-              </td>
-              <td class="h-12 py-0 pr-5 pl-3 text-right align-middle whitespace-nowrap">
+              </TableCell>
+              <TableCell class="h-12 py-0 pr-5 pl-3 text-right align-middle whitespace-nowrap">
                 <div class="inline-flex items-center justify-end gap-1">
                   <Button variant="ghost" size="sm" class="h-7 px-2 text-[12px]" @click="openEdit(role)">
                     <Pencil class="size-3.5" />
@@ -351,10 +355,10 @@ async function confirmDelete(role: AccessRole) {
                     删除后不可恢复。当前无人员绑定此角色。
                   </ConfirmDelete>
                 </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+              </TableCell>
+            </TableRow>
+          </TableBody>
+        </Table>
       </div>
     </section>
 
@@ -387,13 +391,7 @@ async function confirmDelete(role: AccessRole) {
             <span class="text-[12px] tabular-nums text-muted-foreground">已选 {{ editor.permissions.length }} / {{ catalog.permissions.length }} 个页面</span>
           </div>
 
-          <p
-            v-if="editor.mutexNotice"
-            role="status"
-            class="m-0 rounded-lg bg-(--home-weld-soft) px-3 py-2 text-[12px] text-(--home-weld-text)"
-          >
-            {{ editor.mutexNotice }}
-          </p>
+          <FeedbackAlert v-if="editor.mutexNotice" severity="warning">{{ editor.mutexNotice }}</FeedbackAlert>
 
           <!-- 管理端分组 -->
           <div
@@ -402,23 +400,23 @@ async function confirmDelete(role: AccessRole) {
             class="overflow-hidden rounded-xl border border-border bg-background"
           >
             <div class="flex items-center justify-between gap-2 border-b border-border bg-muted/40 px-3.5 py-2">
-              <label class="flex cursor-pointer items-center gap-2 text-[12.5px] font-semibold text-foreground">
+              <Label class="cursor-pointer text-[12.5px] leading-normal font-semibold text-foreground">
                 <Checkbox
                   :model-value="groupState(group.items)"
                   :disabled="saving"
                   @update:model-value="val => toggleGroup(group.items, val === true)"
                 />
                 <span>{{ group.label }}</span>
-              </label>
+              </Label>
               <span class="text-[12px] tabular-nums text-muted-foreground">
                 {{ groupSelectedCount(group.items) }} / {{ group.items.length }}
               </span>
             </div>
             <div class="grid grid-cols-1 gap-1 p-2 sm:grid-cols-2">
-              <label
+              <Label
                 v-for="perm in group.items"
                 :key="perm.key"
-                class="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-[13px] text-foreground transition-colors hover:bg-muted/60"
+                class="cursor-pointer rounded-lg px-2.5 py-2 text-[13px] leading-normal font-normal text-foreground transition-colors hover:bg-muted/60"
                 :class="editor.permissions.includes(perm.key) ? 'bg-(--home-cut-soft)/60 font-medium' : ''"
               >
                 <Checkbox
@@ -427,7 +425,7 @@ async function confirmDelete(role: AccessRole) {
                   @update:model-value="val => togglePermission(perm.key, val === true)"
                 />
                 <span class="truncate" :title="perm.name">{{ perm.name }}</span>
-              </label>
+              </Label>
             </div>
           </div>
 
@@ -438,14 +436,14 @@ async function confirmDelete(role: AccessRole) {
               <span class="text-[12px] text-muted-foreground">不可与管理端页面混选</span>
             </div>
             <div class="p-2">
-              <label class="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-[13px] text-foreground hover:bg-background/70">
+              <Label class="cursor-pointer rounded-lg px-2.5 py-2 text-[13px] leading-normal font-normal text-foreground hover:bg-background/70">
                 <Checkbox
                   :model-value="editor.permissions.includes(workerPermission.key)"
                   :disabled="saving"
                   @update:model-value="val => togglePermission(workerPermission!.key, val === true)"
                 />
                 <span class="font-medium">{{ workerPermission.name }}</span>
-              </label>
+              </Label>
             </div>
           </div>
         </div>

@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import FeedbackAlert from '@/components/common/FeedbackAlert.vue'
 import RefreshButton from '@/components/common/RefreshButton.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { AlertTriangle, History } from '@lucide/vue'
+import { History } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import AccessPersonnelTab from '@/components/settings/AccessPersonnelTab.vue'
@@ -89,28 +90,18 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
-    <!-- 变更已保存但刷新失败提示 -->
-    <div
-      v-if="access.refreshError.value"
-      role="alert"
-      class="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-(--home-weld-soft) px-4 py-2.5 text-[12.5px] text-(--home-weld-text)"
-    >
-      <div class="flex items-center gap-2">
-        <AlertTriangle class="size-4 shrink-0" aria-hidden="true" />
+    <FeedbackAlert v-if="access.refreshError.value" severity="warning" role="alert">
+      <div class="flex flex-wrap items-center justify-between gap-3">
         <span>{{ access.refreshError.value }}</span>
+        <Button size="xs" variant="outline" :disabled="access.loading.value" @click="loadAccess">立即刷新</Button>
       </div>
-      <Button size="xs" variant="outline" :disabled="access.loading.value" @click="loadAccess">立即刷新</Button>
-    </div>
-
-    <!-- 目录读取失败提示 -->
-    <div
-      v-if="loadError"
-      role="alert"
-      class="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-(--home-err-soft) px-4 py-2.5 text-[12.5px] text-(--home-err-text)"
-    >
-      <span>{{ loadError }}</span>
-      <Button size="xs" variant="outline" :disabled="access.loading.value" @click="loadAccess">重试</Button>
-    </div>
+    </FeedbackAlert>
+    <FeedbackAlert v-if="loadError" severity="error">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <span>{{ loadError }}</span>
+        <Button size="xs" variant="outline" :disabled="access.loading.value" @click="loadAccess">重试</Button>
+      </div>
+    </FeedbackAlert>
 
     <!-- 双标签控制台：人员管理（默认） + 角色管理 -->
     <Tabs v-model="activeTab" class="flex flex-col gap-4">

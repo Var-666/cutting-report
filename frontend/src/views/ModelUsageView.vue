@@ -1,14 +1,21 @@
 <script setup lang="ts">
-import { productionTrendTheme } from '@/utils/reportChartTheme'
+import StatusBadge from '@/components/common/StatusBadge.vue'
+import { columnWidths } from '@/utils/resolveTableWidths'
+import AppReportTable from '@/components/common/AppReportTable.vue'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import AppPagination from '@/components/common/AppPagination.vue'
+import PageSizeSelect from '@/components/common/PageSizeSelect.vue'
+import { trendGradient, productionTrendTheme } from '@/utils/reportChartTheme'
 import { computed, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
 import { hashKey, useQuery } from '@tanstack/vue-query'
 import { useResizeObserver } from '@vueuse/core'
 import { BarChart, LineChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent } from 'echarts/components'
-import { graphic, init, use, type EChartsType as ECharts } from 'echarts/core'
+import { init, use, type EChartsType as ECharts } from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
 import type { EChartsOption } from 'echarts'
-import { Info, ChevronLeft, ChevronRight } from '@lucide/vue'
+import { Info } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Empty } from '@/components/ui/empty'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -32,6 +39,9 @@ type BreakdownSortKey = 'calls' | 'total'
 type PeriodSortKey = 'period' | 'calls' | 'total'
 
 const activeTab = ref<TabKey>('usage')
+watch(() => session.user?.role, role => {
+  if (role !== 'admin') activeTab.value = 'usage'
+})
 const configState = reactive<ModelConfigSummary>({
   ready: false,
   loading: true,
@@ -143,13 +153,6 @@ const pageRangeLabel = computed(() => {
   const end = Math.min(safePage * periodPageSize.value, total)
   return `第 ${start}–${end} 条，共 ${total} 条`
 })
-const pageNumbers = computed(() => {
-  const count = totalPeriodPages.value
-  const current = Math.min(periodPage.value, count)
-  if (count <= 5) return Array.from({ length: count }, (_, idx) => idx + 1)
-  const start = Math.max(1, Math.min(current - 2, count - 4))
-  return Array.from({ length: 5 }, (_, idx) => start + idx)
-})
 
 function toggleBreakdownSort(key: BreakdownSortKey) {
   if (breakdownSort.key === key) breakdownSort.dir = breakdownSort.dir === -1 ? 1 : -1
@@ -168,13 +171,8 @@ function togglePeriodSort(key: PeriodSortKey) {
   periodPage.value = 1
 }
 
-function sortGlyph(active: boolean, dir: 1 | -1) {
-  if (!active) return '↕'
-  return dir < 0 ? '↓' : '↑'
-}
-
-function changePageSize(value: string) {
-  periodPageSize.value = Number(value) || 10
+function changePageSize(value: number) {
+  periodPageSize.value = value
   periodPage.value = 1
 }
 
@@ -260,33 +258,27 @@ function drawChart() {
   chart ??= init(chartElement.value, dark ? 'dark' : undefined)
   const rows = series.value
 
-  const lineColor = dark ? '#5eead4' : '#0f766e'
-  const areaTop = dark ? 'rgba(45, 212, 191, 0.16)' : 'rgba(13, 148, 136, 0.12)'
-  const inTop = dark ? 'rgba(45, 212, 191, 0.48)' : 'rgba(20, 184, 166, 0.52)'
-  const inBot = dark ? 'rgba(13, 148, 136, 0.16)' : 'rgba(13, 148, 136, 0.20)'
-  const outTop = dark ? 'rgba(125, 211, 252, 0.54)' : 'rgba(56, 189, 248, 0.58)'
-  const outBot = dark ? 'rgba(2, 132, 199, 0.22)' : 'rgba(14, 165, 233, 0.28)'
-  const cardBg = dark ? '#1c1c1f' : '#ffffff'
-  const { axisColor: axisLabel, gridColor: splitLine, tooltip } = productionTrendTheme(chartTheme.vars.value)
+  const { tealText: lineColor, teal, sky, cardColor: cardBg } = chartTheme.vars.value
+  const { axisLabel, gridColor, tooltip } = productionTrendTheme(chartTheme.vars.value)
 
   chart.setOption<EChartsOption>({
     animation: false,
     backgroundColor: 'transparent',
-    textStyle: { fontFamily: chartTheme.vars.value.fontFamily, color: axisLabel },
+    textStyle: { fontFamily: chartTheme.vars.value.fontFamily, color: axisLabel.color },
     tooltip: { ...tooltip, renderMode: 'richText' },
     grid: { left: 10, right: 14, top: 18, bottom: 8, containLabel: true },
     xAxis: {
       type: 'category',
       data: rows.map(row => (report.value?.granularity === 'day' ? row.period.slice(5) : row.period)),
-      axisLine: { lineStyle: { color: splitLine } },
+      axisLine: { lineStyle: { color: gridColor } },
       axisTick: { show: false },
-      axisLabel: { color: axisLabel, fontSize: 12, margin: 10 },
+      axisLabel: { ...axisLabel, margin: 10 },
     },
     yAxis: {
       type: 'value',
       minInterval: 1,
-      axisLabel: { color: axisLabel, fontSize: 12, formatter: formatAxisTick },
-      splitLine: { lineStyle: { color: splitLine } },
+      axisLabel: { ...axisLabel, formatter: formatAxisTick },
+      splitLine: { lineStyle: { color: gridColor } },
     },
     series: [
       {
@@ -295,10 +287,7 @@ function drawChart() {
         stack: 'io',
         barMaxWidth: 20,
         itemStyle: {
-          color: new graphic.LinearGradient(0, 0, 0, 1, [
-            { offset: 0, color: inTop },
-            { offset: 1, color: inBot },
-          ]),
+          color: trendGradient(teal),
           borderRadius: 3.5,
           borderColor: cardBg,
           borderWidth: 1.5,
@@ -311,10 +300,7 @@ function drawChart() {
         stack: 'io',
         barMaxWidth: 20,
         itemStyle: {
-          color: new graphic.LinearGradient(0, 0, 0, 1, [
-            { offset: 0, color: outTop },
-            { offset: 1, color: outBot },
-          ]),
+          color: trendGradient(sky),
           borderRadius: 3.5,
           borderColor: cardBg,
           borderWidth: 1.5,
@@ -331,10 +317,7 @@ function drawChart() {
         lineStyle: { color: lineColor, width: 2 },
         itemStyle: { color: cardBg, borderColor: lineColor, borderWidth: 1.75 },
         areaStyle: {
-          color: new graphic.LinearGradient(0, 0, 0, 1, [
-            { offset: 0, color: areaTop },
-            { offset: 1, color: 'rgba(13, 148, 136, 0)' },
-          ]),
+          color: trendGradient(teal, 'area'),
         },
         data: rows.map(row => row.total_tokens),
       },
@@ -376,19 +359,39 @@ function changeGranularity(value: string) {
 }
 
 onBeforeUnmount(disposeChart)
+
+const breakdownColumns = computed(() => [
+  { key: 'c0', title: '业务场景', ...columnWidths.name },
+  { key: 'c1', title: '模型', ...columnWidths.file },
+  { key: 'c2', title: '请求', ...columnWidths.metric, align: 'right', sort: { direction: breakdownSort.key === 'calls' ? breakdownSort.dir : undefined, toggle: () => toggleBreakdownSort('calls') } },
+  { key: 'c3', title: '输入', ...columnWidths.length, align: 'right' },
+  { key: 'c4', title: '输出', ...columnWidths.length, align: 'right' },
+  { key: 'c5', title: '总 token · 占比', min: 260, max: 360, grow: 2, align: 'right', sort: { direction: breakdownSort.key === 'total' ? breakdownSort.dir : undefined, toggle: () => toggleBreakdownSort('total') } },
+  { key: 'c6', title: '未返回', ...columnWidths.metric, align: 'right' },
+] as const)
+
+const periodColumns = computed(() => [
+  { key: 'c0', title: '统计周期', min: 152, max: 224, grow: 1, sort: { direction: periodSort.key === 'period' ? periodSort.dir : undefined, toggle: () => togglePeriodSort('period') } },
+  { key: 'c1', title: '请求', ...columnWidths.metric, align: 'right', sort: { direction: periodSort.key === 'calls' ? periodSort.dir : undefined, toggle: () => togglePeriodSort('calls') } },
+  { key: 'c2', title: '输入', ...columnWidths.length, align: 'right' },
+  { key: 'c3', title: '输出', ...columnWidths.length, align: 'right' },
+  { key: 'c4', title: '总 token', min: 212, max: 312, grow: 2, align: 'right', sort: { direction: periodSort.key === 'total' ? periodSort.dir : undefined, toggle: () => togglePeriodSort('total') } },
+  { key: 'c5', title: '已返回 / 请求', min: 152, max: 208, grow: 1, align: 'right' },
+  { key: 'c6', title: '失败', ...columnWidths.metric, align: 'right' },
+] as const)
 </script>
 
 <template>
-  <div class="usage-page" :aria-busy="loading">
+  <Tabs v-model="activeTab" activation-mode="manual" :unmount-on-hide="false" class="usage-page" :aria-busy="loading">
     <!-- 开放式页头 -->
     <header class="usage-head">
       <div class="usage-head__left">
         <h1>模型用量</h1>
-        <button
-          v-if="configState.ready"
+        <Button variant="outline" size="xs"
+          v-if="session.user?.role === 'admin' && configState.ready"
           data-slot="status-pill"
           type="button"
-          class="usage-status-pill"
+          class="rounded-full text-muted-foreground"
           title="前往模型配置"
           @click="activeTab = 'config'"
         >
@@ -401,59 +404,34 @@ onBeforeUnmount(disposeChart)
           />
           <span>{{ !configState.activeEnabled ? '未启用' : configState.restartRequired ? '待重启' : '已启用' }}</span>
           <code>{{ configState.activeModel || '未配置' }}</code>
-        </button>
+        </Button>
       </div>
 
-      <div v-if="session.user?.role === 'admin'" class="usage-seg" role="tablist" aria-label="视图切换">
-        <button
-          data-slot="tab-btn"
-          type="button"
-          role="tab"
-          class="usage-seg__btn"
-          :class="{ 'is-active': activeTab === 'usage' }"
-          :aria-selected="activeTab === 'usage'"
-          @click="activeTab = 'usage'"
-        >
+      <TabsList v-if="session.user?.role === 'admin'" aria-label="视图切换">
+        <TabsTrigger value="usage" data-slot="tab-btn">
           用量统计
-        </button>
-        <button
-          data-slot="tab-btn"
-          type="button"
-          role="tab"
-          class="usage-seg__btn"
-          :class="{ 'is-active': activeTab === 'config' }"
-          :aria-selected="activeTab === 'config'"
-          @click="activeTab = 'config'"
-        >
+        </TabsTrigger>
+        <TabsTrigger value="config" data-slot="tab-btn">
           <span>模型配置</span>
           <span v-if="configState.dirty || configState.restartRequired" class="usage-seg__dot" aria-hidden="true" />
-        </button>
-      </div>
+        </TabsTrigger>
+      </TabsList>
     </header>
 
     <!-- 待重启提醒（仅在统计视图提示，配置视图自身已展示） -->
-    <div v-if="activeTab === 'usage' && configState.restartRequired" class="usage-banner" role="status">
+    <div v-if="session.user?.role === 'admin' && activeTab === 'usage' && configState.restartRequired" class="usage-banner" role="status">
       <span>接口地址、密钥或启用状态已变更，需重启 Web 和 Worker 后生效。</span>
-      <button data-slot="banner-link" type="button" class="usage-banner__link" @click="activeTab = 'config'">查看配置</button>
+      <Button variant="link" size="xs" data-slot="banner-link" type="button" class="h-auto p-0 text-inherit underline" @click="activeTab = 'config'">查看配置</Button>
     </div>
 
     <!-- ==================== 视图一：用量统计 ==================== -->
-    <section v-show="activeTab === 'usage'" class="usage-view">
+    <TabsContent as="section" value="usage" class="usage-view">
       <!-- 开放式单行筛选栏 -->
       <form class="usage-toolbar" aria-label="用量查询条件" @submit.prevent="query">
-        <div class="usage-seg usage-seg--sm" role="group" aria-label="快捷区间">
-          <button
-            v-for="range in presets"
-            :key="range.label"
-            data-slot="preset-btn"
-            type="button"
-            class="usage-seg__btn"
-            :class="{ 'is-active': activePreset === range.label }"
-            @click="preset(range)"
-          >
-            {{ range.label }}
-          </button>
-        </div>
+        <ToggleGroup type="single" :model-value="activePreset" size="sm" :spacing="1" aria-label="快捷区间" class="flex-wrap">
+          <ToggleGroupItem v-for="range in presets" :key="range.label" :value="range.label" data-slot="preset-btn"
+            @click="preset(range)">{{ range.label }}</ToggleGroupItem>
+        </ToggleGroup>
 
         <span class="usage-toolbar__sep" aria-hidden="true" />
 
@@ -493,10 +471,10 @@ onBeforeUnmount(disposeChart)
           </div>
           <Popover>
             <PopoverTrigger as-child>
-              <button data-slot="method-trigger" type="button" class="usage-method-btn">
+              <Button variant="ghost" size="sm" data-slot="method-trigger" type="button" class="gap-1 px-2 text-xs text-muted-foreground">
                 <Info :size="13" aria-hidden="true" />
                 <span>口径</span>
-              </button>
+              </Button>
             </PopoverTrigger>
             <PopoverContent align="end" class="w-72 text-xs leading-relaxed">
               <strong class="mb-1 block font-semibold text-foreground">统计口径</strong>
@@ -517,7 +495,7 @@ onBeforeUnmount(disposeChart)
                 <div class="usage-kpi__label">
                   <i class="usage-swatch is-total" aria-hidden="true" />
                   <span>已记录总 token</span>
-                  <span v-if="missingCount" class="usage-pill-warn">缺 {{ number(missingCount) }}</span>
+                  <StatusBadge v-if="missingCount" severity="warning">缺 {{ number(missingCount) }}</StatusBadge>
                 </div>
                 <strong class="usage-kpi__hero-val" :class="{ 'is-muted': summary.total_tokens === null }">
                   {{ number(summary.total_tokens) }}
@@ -561,7 +539,7 @@ onBeforeUnmount(disposeChart)
               <strong class="usage-kpi__hero-val">{{ number(summary.call_count) }}</strong>
             </div>
             <div v-if="summary.failed_count || summary.average_duration_ms !== null" class="usage-kpi-req__foot">
-              <span v-if="summary.failed_count" class="usage-pill-err">{{ number(summary.failed_count) }} 失败</span>
+              <StatusBadge v-if="summary.failed_count" severity="error">{{ number(summary.failed_count) }} 失败</StatusBadge>
               <span v-if="summary.average_duration_ms !== null" class="usage-chip-dur">{{ seconds(summary.average_duration_ms) }}</span>
             </div>
           </article>
@@ -572,34 +550,16 @@ onBeforeUnmount(disposeChart)
           <header class="usage-card__head">
             <div class="usage-card__title">
               <h2>消耗趋势</h2>
-              <div class="usage-legend" aria-hidden="true">
-                <span><i class="lg-line" />总 token</span>
-                <span><i class="lg-box is-in" />输入</span>
-                <span><i class="lg-box is-out" />输出</span>
+              <div class="trend-legend" aria-hidden="true">
+                <span><i class="total line" />总 token</span>
+                <span><i class="teal" />输入</span>
+                <span><i class="sky" />输出</span>
               </div>
             </div>
-            <div class="usage-seg usage-seg--sm" role="group" aria-label="统计粒度">
-              <button
-                data-slot="gran-btn"
-                type="button"
-                class="usage-seg__btn"
-                :class="{ 'is-active': report.granularity === 'day' }"
-                :disabled="loading"
-                @click="changeGranularity('day')"
-              >
-                每日
-              </button>
-              <button
-                data-slot="gran-btn"
-                type="button"
-                class="usage-seg__btn"
-                :class="{ 'is-active': report.granularity === 'month' }"
-                :disabled="loading"
-                @click="changeGranularity('month')"
-              >
-                每月
-              </button>
-            </div>
+            <ToggleGroup type="single" :model-value="report.granularity" size="sm" :spacing="1" class="flex-wrap" aria-label="统计粒度">
+              <ToggleGroupItem value="day" data-slot="gran-btn" :disabled="loading" @click="report.granularity !== 'day' && changeGranularity('day')">每日</ToggleGroupItem>
+              <ToggleGroupItem value="month" data-slot="gran-btn" :disabled="loading" @click="report.granularity !== 'month' && changeGranularity('month')">每月</ToggleGroupItem>
+            </ToggleGroup>
           </header>
 
           <div v-show="series.length" ref="chartElement" class="usage-chart" role="img" aria-label="总 token、输入 token 和输出 token 趋势" />
@@ -614,88 +574,67 @@ onBeforeUnmount(disposeChart)
               <span class="usage-card__count">{{ report.breakdown.length }} 项</span>
             </div>
           </header>
-          <div class="table-viewport usage-table-scroll">
-            <table class="usage-table">
-              <thead>
-                <tr>
-                  <th>业务场景</th>
-                  <th>模型</th>
-                  <th class="is-num is-sortable" :class="{ 'is-sorted': breakdownSort.key === 'calls' }" @click="toggleBreakdownSort('calls')">
-                    <span class="usage-th">请求<i class="usage-sort">{{ sortGlyph(breakdownSort.key === 'calls', breakdownSort.dir) }}</i></span>
-                  </th>
-                  <th class="is-num"><span class="usage-th"><i class="th-dot is-in" />输入</span></th>
-                  <th class="is-num"><span class="usage-th"><i class="th-dot is-out" />输出</span></th>
-                  <th class="is-num is-sortable" :class="{ 'is-sorted': breakdownSort.key === 'total' }" @click="toggleBreakdownSort('total')">
-                    <span class="usage-th">总 token · 占比<i class="usage-sort">{{ sortGlyph(breakdownSort.key === 'total', breakdownSort.dir) }}</i></span>
-                  </th>
-                  <th class="is-num">未返回</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-if="!sortedBreakdown.length">
-                  <td colspan="7" class="usage-td-empty">暂无场景用量</td>
-                </tr>
-                <tr
-                  v-for="row in sortedBreakdown"
-                  :key="`${row.scene}::${row.model}`"
-                  :class="{ 'is-issue': row.call_count - row.metered_count > 0 }"
+          <AppReportTable table-id="usage-models" aria-label="场景与模型分布"
+            :columns="breakdownColumns" :items="sortedBreakdown" :row-key="row => `${row.scene}::${row.model}`"
+            :paginate="false" :max-height="null"
+            :row-class-name="row => row.call_count - row.metered_count > 0 ? 'is-issue' : ''" :summary="!!sortedBreakdown.length"
+          >
+
+            <template #header-c3><span class="usage-th"><i class="th-dot is-in" />输入</span></template>
+            <template #header-c4><span class="usage-th"><i class="th-dot is-out" />输出</span></template>
+
+            <template #empty>暂无场景用量</template>
+            <template #c0="{ row }">
+              <span class="usage-scene">
+                <i class="usage-scene-dot" :class="sceneDots[row.scene] || ''" aria-hidden="true" />
+                <span class="truncate" :title="sceneName(row.scene)">{{ sceneName(row.scene) }}</span>
+              </span>
+            </template>
+            <template #c1="{ row }"><span :title="row.model || '未记录'"><span class="usage-model-chip">{{ row.model || '未记录' }}</span></span></template>
+            <template #c2="{ row }">{{ number(row.call_count) }}</template>
+            <template #c3="{ row }"><span :class="{ 'is-missing': row.input_tokens === null }">{{ number(row.input_tokens) }}</span></template>
+            <template #c4="{ row }"><span :class="{ 'is-missing': row.output_tokens === null }">{{ number(row.output_tokens) }}</span></template>
+            <template #c5="{ row }">
+              <span v-if="row.total_tokens !== null" class="usage-total-cell">
+                <span class="usage-pct">{{ percentLabel(row.total_tokens) }}</span>
+                <span
+                  v-if="stackWidths(row.input_tokens, row.output_tokens, row.total_tokens, maxBreakdownTotal)"
+                  class="usage-stack"
+                  :title="`输入 ${number(row.input_tokens)} / 输出 ${number(row.output_tokens)}`"
                 >
-                  <td>
-                    <span class="usage-scene">
-                      <i class="usage-scene-dot" :class="sceneDots[row.scene] || ''" aria-hidden="true" />
-                      <span class="truncate" :title="sceneName(row.scene)">{{ sceneName(row.scene) }}</span>
-                    </span>
-                  </td>
-                  <td>
-                    <span class="table-text" :title="row.model || '未记录'"><span class="usage-model-chip">{{ row.model || '未记录' }}</span></span>
-                  </td>
-                  <td class="is-num">{{ number(row.call_count) }}</td>
-                  <td class="is-num" :class="{ 'is-missing': row.input_tokens === null }">{{ number(row.input_tokens) }}</td>
-                  <td class="is-num" :class="{ 'is-missing': row.output_tokens === null }">{{ number(row.output_tokens) }}</td>
-                  <td class="is-num">
-                    <span v-if="row.total_tokens !== null" class="usage-total-cell">
-                      <span class="usage-pct">{{ percentLabel(row.total_tokens) }}</span>
-                      <span
-                        v-if="stackWidths(row.input_tokens, row.output_tokens, row.total_tokens, maxBreakdownTotal)"
-                        class="usage-stack"
-                        :title="`输入 ${number(row.input_tokens)} / 输出 ${number(row.output_tokens)}`"
-                      >
-                        <i class="is-in" :style="{ width: stackWidths(row.input_tokens, row.output_tokens, row.total_tokens, maxBreakdownTotal)?.inW }" />
-                        <i class="is-out" :style="{ width: stackWidths(row.input_tokens, row.output_tokens, row.total_tokens, maxBreakdownTotal)?.outW }" />
-                      </span>
-                      <strong class="usage-total-num">{{ number(row.total_tokens) }}</strong>
-                    </span>
-                    <span v-else class="is-missing">—</span>
-                  </td>
-                  <td class="is-num" :class="{ 'is-zero': row.call_count - row.metered_count === 0 }">
-                    <span v-if="row.call_count - row.metered_count > 0" class="usage-pill-warn">
-                      {{ number(row.call_count - row.metered_count) }}
-                    </span>
-                    <template v-else>—</template>
-                  </td>
-                </tr>
-              </tbody>
-              <tfoot v-if="sortedBreakdown.length">
-                <tr>
-                  <td colspan="2" class="usage-foot-label">合计</td>
-                  <td class="is-num">{{ number(summary.call_count) }}</td>
-                  <td class="is-num" :class="{ 'is-missing': summary.input_tokens === null }">{{ number(summary.input_tokens) }}</td>
-                  <td class="is-num" :class="{ 'is-missing': summary.output_tokens === null }">{{ number(summary.output_tokens) }}</td>
-                  <td class="is-num">
-                    <span v-if="summary.total_tokens !== null" class="usage-total-cell">
-                      <span class="usage-pct">100%</span>
-                      <strong class="usage-total-num">{{ number(summary.total_tokens) }}</strong>
-                    </span>
-                    <span v-else class="is-missing">—</span>
-                  </td>
-                  <td class="is-num" :class="{ 'is-zero': !missingCount }">
-                    <span v-if="missingCount" class="usage-pill-warn">{{ number(missingCount) }}</span>
-                    <template v-else>—</template>
-                  </td>
-                </tr>
-              </tfoot>
-            </table>
-          </div>
+                  <i class="is-in" :style="{ width: stackWidths(row.input_tokens, row.output_tokens, row.total_tokens, maxBreakdownTotal)?.inW }" />
+                  <i class="is-out" :style="{ width: stackWidths(row.input_tokens, row.output_tokens, row.total_tokens, maxBreakdownTotal)?.outW }" />
+                </span>
+                <strong class="usage-total-num">{{ number(row.total_tokens) }}</strong>
+              </span>
+              <span v-else class="is-missing">—</span>
+            </template>
+            <template #c6="{ row }">
+              <span :class="{ 'is-zero': row.call_count - row.metered_count === 0 }">
+                <StatusBadge v-if="row.call_count - row.metered_count > 0" severity="warning">
+                  {{ number(row.call_count - row.metered_count) }}
+                </StatusBadge>
+                <template v-else>—</template>
+              </span>
+            </template>
+            <template #summary-c0><span class="usage-foot-label">合计</span></template>
+            <template #summary-c2>{{ number(summary.call_count) }}</template>
+            <template #summary-c3><span :class="{ 'is-missing': summary.input_tokens === null }">{{ number(summary.input_tokens) }}</span></template>
+            <template #summary-c4><span :class="{ 'is-missing': summary.output_tokens === null }">{{ number(summary.output_tokens) }}</span></template>
+            <template #summary-c5>
+              <span v-if="summary.total_tokens !== null" class="usage-total-cell">
+                <span class="usage-pct">100%</span>
+                <strong class="usage-total-num">{{ number(summary.total_tokens) }}</strong>
+              </span>
+              <span v-else class="is-missing">—</span>
+            </template>
+            <template #summary-c6>
+              <span :class="{ 'is-zero': !missingCount }">
+                <StatusBadge v-if="missingCount" severity="warning">{{ number(missingCount) }}</StatusBadge>
+                <template v-else>—</template>
+              </span>
+            </template>
+          </AppReportTable>
         </section>
 
         <!-- 周期汇总（自适应列宽 + 分页） -->
@@ -706,167 +645,105 @@ onBeforeUnmount(disposeChart)
               <span class="usage-card__count">{{ sortedPeriods.length }} {{ report.granularity === 'day' ? '天' : '个月' }}</span>
             </div>
           </header>
-          <div class="table-viewport usage-table-scroll is-tall">
-            <table class="usage-table">
-              <thead>
-                <tr>
-                  <th class="is-sortable" :class="{ 'is-sorted': periodSort.key === 'period' }" @click="togglePeriodSort('period')">
-                    <span class="usage-th">统计周期<i class="usage-sort">{{ sortGlyph(periodSort.key === 'period', periodSort.dir) }}</i></span>
-                  </th>
-                  <th class="is-num is-sortable" :class="{ 'is-sorted': periodSort.key === 'calls' }" @click="togglePeriodSort('calls')">
-                    <span class="usage-th">请求<i class="usage-sort">{{ sortGlyph(periodSort.key === 'calls', periodSort.dir) }}</i></span>
-                  </th>
-                  <th class="is-num"><span class="usage-th"><i class="th-dot is-in" />输入</span></th>
-                  <th class="is-num"><span class="usage-th"><i class="th-dot is-out" />输出</span></th>
-                  <th class="is-num is-sortable" :class="{ 'is-sorted': periodSort.key === 'total' }" @click="togglePeriodSort('total')">
-                    <span class="usage-th">总 token<i class="usage-sort">{{ sortGlyph(periodSort.key === 'total', periodSort.dir) }}</i></span>
-                  </th>
-                  <th class="is-num">已返回 / 请求</th>
-                  <th class="is-num">失败</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr
-                  v-for="row in pagedPeriods"
-                  :key="row.period"
-                  :class="{
-                    'is-issue': (row.metered_count !== null && row.call_count !== null && row.metered_count < row.call_count)
-                      || (row.failed_count !== null && row.failed_count > 0),
-                  }"
+          <AppReportTable table-id="usage-periods" aria-label="周期汇总"
+            :columns="periodColumns" :items="pagedPeriods" :row-key="row => row.period"
+            :paginate="false" :page="periodPage" :page-size="periodPageSize" :total="sortedPeriods.length"
+            :row-class-name="row => (row.metered_count !== null && row.call_count !== null && row.metered_count < row.call_count) || (row.failed_count !== null && row.failed_count > 0) ? 'is-issue' : ''" summary
+          >
+
+            <template #header-c2><span class="usage-th"><i class="th-dot is-in" />输入</span></template>
+            <template #header-c3><span class="usage-th"><i class="th-dot is-out" />输出</span></template>
+
+            <template #c0="{ row }">
+              <span class="is-primary">
+                <span v-if="report.granularity === 'day'" class="usage-date-cell" :title="formatChineseDate(row.period)">
+                  <span>{{ shortDate(row.period) }}</span>
+                  <span class="usage-wk">{{ weekday(row.period) }}</span>
+                </span>
+                <span v-else>{{ formatChineseMonth(row.period) }}</span>
+              </span>
+            </template>
+            <template #c1="{ row }">{{ number(row.call_count) }}</template>
+            <template #c2="{ row }"><span :class="{ 'is-missing': row.input_tokens === null }">{{ number(row.input_tokens) }}</span></template>
+            <template #c3="{ row }"><span :class="{ 'is-missing': row.output_tokens === null }">{{ number(row.output_tokens) }}</span></template>
+            <template #c4="{ row }">
+              <span v-if="row.total_tokens !== null" class="usage-total-cell">
+                <span
+                  v-if="stackWidths(row.input_tokens, row.output_tokens, row.total_tokens, maxPeriodTotal)"
+                  class="usage-stack"
+                  :title="`输入 ${number(row.input_tokens)} / 输出 ${number(row.output_tokens)}`"
                 >
-                  <td class="is-primary">
-                    <span v-if="report.granularity === 'day'" class="usage-date-cell" :title="formatChineseDate(row.period)">
-                      <span>{{ shortDate(row.period) }}</span>
-                      <span class="usage-wk">{{ weekday(row.period) }}</span>
-                    </span>
-                    <span v-else>{{ formatChineseMonth(row.period) }}</span>
-                  </td>
-                  <td class="is-num">{{ number(row.call_count) }}</td>
-                  <td class="is-num" :class="{ 'is-missing': row.input_tokens === null }">{{ number(row.input_tokens) }}</td>
-                  <td class="is-num" :class="{ 'is-missing': row.output_tokens === null }">{{ number(row.output_tokens) }}</td>
-                  <td class="is-num">
-                    <span v-if="row.total_tokens !== null" class="usage-total-cell">
-                      <span
-                        v-if="stackWidths(row.input_tokens, row.output_tokens, row.total_tokens, maxPeriodTotal)"
-                        class="usage-stack"
-                        :title="`输入 ${number(row.input_tokens)} / 输出 ${number(row.output_tokens)}`"
-                      >
-                        <i class="is-in" :style="{ width: stackWidths(row.input_tokens, row.output_tokens, row.total_tokens, maxPeriodTotal)?.inW }" />
-                        <i class="is-out" :style="{ width: stackWidths(row.input_tokens, row.output_tokens, row.total_tokens, maxPeriodTotal)?.outW }" />
-                      </span>
-                      <strong class="usage-total-num">{{ number(row.total_tokens) }}</strong>
-                    </span>
-                    <span v-else class="is-missing">—</span>
-                  </td>
-                  <td class="is-num">
-                    <span
-                      v-if="row.metered_count !== null && row.call_count !== null && row.metered_count < row.call_count"
-                      class="usage-pill-warn"
-                    >
-                      {{ number(row.metered_count) }} / {{ number(row.call_count) }}
-                    </span>
-                    <span v-else class="usage-ratio-ok">{{ number(row.metered_count) }} / {{ number(row.call_count) }}</span>
-                  </td>
-                  <td class="is-num" :class="{ 'is-zero': !row.failed_count }">
-                    <span v-if="row.failed_count && row.failed_count > 0" class="usage-pill-err">{{ number(row.failed_count) }}</span>
-                    <template v-else>—</template>
-                  </td>
-                </tr>
-              </tbody>
-              <tfoot>
-                <tr>
-                  <td class="usage-foot-label">区间合计</td>
-                  <td class="is-num">{{ number(summary.call_count) }}</td>
-                  <td class="is-num" :class="{ 'is-missing': summary.input_tokens === null }">{{ number(summary.input_tokens) }}</td>
-                  <td class="is-num" :class="{ 'is-missing': summary.output_tokens === null }">{{ number(summary.output_tokens) }}</td>
-                  <td class="is-num">
-                    <strong v-if="summary.total_tokens !== null" class="usage-total-num">{{ number(summary.total_tokens) }}</strong>
-                    <span v-else class="is-missing">—</span>
-                  </td>
-                  <td class="is-num">
-                    <span v-if="missingCount" class="usage-pill-warn">{{ number(summary.metered_count) }} / {{ number(summary.call_count) }}</span>
-                    <span v-else class="usage-ratio-ok">{{ number(summary.metered_count) }} / {{ number(summary.call_count) }}</span>
-                  </td>
-                  <td class="is-num" :class="{ 'is-zero': !summary.failed_count }">
-                    <span v-if="summary.failed_count > 0" class="usage-pill-err">{{ number(summary.failed_count) }}</span>
-                    <template v-else>—</template>
-                  </td>
-                </tr>
-              </tfoot>
-            </table>
-          </div>
+                  <i class="is-in" :style="{ width: stackWidths(row.input_tokens, row.output_tokens, row.total_tokens, maxPeriodTotal)?.inW }" />
+                  <i class="is-out" :style="{ width: stackWidths(row.input_tokens, row.output_tokens, row.total_tokens, maxPeriodTotal)?.outW }" />
+                </span>
+                <strong class="usage-total-num">{{ number(row.total_tokens) }}</strong>
+              </span>
+              <span v-else class="is-missing">—</span>
+            </template>
+            <template #c5="{ row }">
+              <StatusBadge
+                v-if="row.metered_count !== null && row.call_count !== null && row.metered_count < row.call_count"
+                severity="warning"
+              >
+                {{ number(row.metered_count) }} / {{ number(row.call_count) }}
+              </StatusBadge>
+              <span v-else class="usage-ratio-ok">{{ number(row.metered_count) }} / {{ number(row.call_count) }}</span>
+            </template>
+            <template #c6="{ row }">
+              <span :class="{ 'is-zero': !row.failed_count }">
+                <StatusBadge v-if="row.failed_count && row.failed_count > 0" severity="error">{{ number(row.failed_count) }}</StatusBadge>
+                <template v-else>—</template>
+              </span>
+            </template>
+            <template #summary-c0><span class="usage-foot-label">区间合计</span></template>
+            <template #summary-c1>{{ number(summary.call_count) }}</template>
+            <template #summary-c2><span :class="{ 'is-missing': summary.input_tokens === null }">{{ number(summary.input_tokens) }}</span></template>
+            <template #summary-c3><span :class="{ 'is-missing': summary.output_tokens === null }">{{ number(summary.output_tokens) }}</span></template>
+            <template #summary-c4>
+              <strong v-if="summary.total_tokens !== null" class="usage-total-num">{{ number(summary.total_tokens) }}</strong>
+              <span v-else class="is-missing">—</span>
+            </template>
+            <template #summary-c5>
+              <StatusBadge v-if="missingCount" severity="warning">{{ number(summary.metered_count) }} / {{ number(summary.call_count) }}</StatusBadge>
+              <span v-else class="usage-ratio-ok">{{ number(summary.metered_count) }} / {{ number(summary.call_count) }}</span>
+            </template>
+            <template #summary-c6>
+              <span :class="{ 'is-zero': !summary.failed_count }">
+                <StatusBadge v-if="summary.failed_count > 0" severity="error">{{ number(summary.failed_count) }}</StatusBadge>
+                <template v-else>—</template>
+              </span>
+            </template>
+          </AppReportTable>
 
           <div class="usage-pager" aria-label="周期汇总分页">
             <div class="usage-pager__left">
               <span>{{ pageRangeLabel }}</span>
-              <select
-                class="usage-pager__size"
-                :value="String(periodPageSize)"
-                aria-label="每页条数"
-                @change="changePageSize(($event.target as HTMLSelectElement).value)"
-              >
-                <option value="10">10 条 / 页</option>
-                <option value="20">20 条 / 页</option>
-                <option value="50">50 条 / 页</option>
-              </select>
+              <PageSizeSelect :model-value="periodPageSize" @update:model-value="changePageSize" :options="[10, 20, 50]" />
             </div>
-            <div class="usage-pager__nav">
-              <button
-                data-slot="page-btn"
-                type="button"
-                class="usage-pg-btn"
-                :disabled="periodPage <= 1"
-                aria-label="上一页"
-                @click="periodPage = Math.max(1, periodPage - 1)"
-              >
-                <ChevronLeft :size="14" />
-              </button>
-              <button
-                v-for="num in pageNumbers"
-                :key="num"
-                data-slot="page-btn"
-                type="button"
-                class="usage-pg-btn"
-                :class="{ 'is-active': num === periodPage }"
-                @click="periodPage = num"
-              >
-                {{ num }}
-              </button>
-              <button
-                data-slot="page-btn"
-                type="button"
-                class="usage-pg-btn"
-                :disabled="periodPage >= totalPeriodPages"
-                aria-label="下一页"
-                @click="periodPage = Math.min(totalPeriodPages, periodPage + 1)"
-              >
-                <ChevronRight :size="14" />
-              </button>
-            </div>
+            <AppPagination :page="Math.min(periodPage, totalPeriodPages)" :page-size="periodPageSize" :total="sortedPeriods.length" @page="periodPage = $event" />
           </div>
         </section>
       </template>
-    </section>
+    </TabsContent>
 
     <!-- ==================== 视图二：模型配置 ==================== -->
-    <section v-if="session.user?.role === 'admin'" v-show="activeTab === 'config'" class="usage-view">
+    <TabsContent as="section" v-if="session.user?.role === 'admin'" value="config" class="usage-view">
       <ModelConfiguration @state="onConfigState" />
-    </section>
-  </div>
+    </TabsContent>
+  </Tabs>
 </template>
 
 <style scoped>
 .usage-page {
-  --u-in: light-dark(#0d9488, #2dd4bf);
-  --u-out: light-dark(#0ea5e9, #38bdf8);
-  --u-line: light-dark(#0f766e, #5eead4);
+  --u-in: var(--rs-teal);
+  --u-out: var(--rs-sky);
+  --u-line: var(--rs-teal-text);
   --u-ok: light-dark(#10b981, #34d399);
   --u-warn: light-dark(#d97706, #f5b041);
   --u-warn-text: light-dark(#b45309, #fbbf24);
   --u-warn-soft: light-dark(rgb(217 119 6 / 0.1), rgb(245 176 65 / 0.13));
   --u-warn-border: light-dark(rgb(217 119 6 / 0.24), rgb(245 176 65 / 0.26));
   --u-err: light-dark(#e11d48, #fb7185);
-  --u-err-soft: light-dark(rgb(225 29 72 / 0.09), rgb(251 113 133 / 0.14));
   --u-slot: light-dark(#f3f4f6, rgb(255 255 255 / 0.065));
   --u-hover: light-dark(rgb(0 0 0 / 0.032), rgb(255 255 255 / 0.04));
   --u-scroll: light-dark(rgb(0 0 0 / 0.14), rgb(255 255 255 / 0.17));
@@ -913,30 +790,7 @@ onBeforeUnmount(disposeChart)
   color: var(--foreground);
 }
 
-.usage-status-pill {
-  appearance: none;
-  border: 1px solid var(--border);
-  background: transparent;
-  color: var(--muted-foreground);
-  font: inherit;
-  font-size: 11.5px;
-  height: 23px;
-  padding: 0 9px;
-  border-radius: 999px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  cursor: pointer;
-  transition: background 0.12s, border-color 0.12s, color 0.12s;
-}
-
-.usage-status-pill:hover {
-  background: var(--card);
-  border-color: var(--border);
-  color: var(--foreground);
-}
-
-.usage-status-pill code {
+[data-slot="status-pill"] code {
   font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
   font-size: 11px;
   color: var(--foreground);
@@ -952,51 +806,6 @@ onBeforeUnmount(disposeChart)
 
 .usage-status-dot.is-off { background: var(--muted-foreground); }
 .usage-status-dot.is-warn { background: var(--u-warn); }
-
-/* 纤细轻量分段切换 */
-.usage-seg {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px;
-  border-radius: 7px;
-  background: var(--u-slot);
-  gap: 1px;
-}
-
-.usage-seg__btn {
-  appearance: none;
-  border: 0;
-  background: transparent;
-  color: var(--muted-foreground);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  height: 24px;
-  padding: 0 11px;
-  border-radius: 5.5px;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  white-space: nowrap;
-  transition: background 0.12s, color 0.12s, box-shadow 0.12s;
-}
-
-.usage-seg__btn:hover:not(:disabled) { color: var(--foreground); }
-.usage-seg__btn:disabled { opacity: 0.45; cursor: not-allowed; }
-.usage-seg__btn.is-active {
-  background: var(--card);
-  color: var(--foreground);
-  font-weight: 600;
-  box-shadow: 0 1px 2px light-dark(rgb(0 0 0 / 0.06), rgb(0 0 0 / 0.28));
-}
-
-.usage-seg--sm .usage-seg__btn {
-  height: 22px;
-  padding: 0 9px;
-  font-size: 11.5px;
-  border-radius: 5px;
-}
 
 .usage-seg__dot {
   width: 5.5px;
@@ -1017,20 +826,6 @@ onBeforeUnmount(disposeChart)
   background: var(--u-warn-soft);
   border: 1px solid var(--u-warn-border);
   color: var(--u-warn-text);
-}
-
-.usage-banner__link {
-  appearance: none;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-size: 11.5px;
-  font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  cursor: pointer;
-  white-space: nowrap;
 }
 
 /* 极简开放式单行筛选栏 */
@@ -1145,26 +940,6 @@ onBeforeUnmount(disposeChart)
 .usage-meta__left strong {
   color: var(--foreground);
   font-weight: 560;
-}
-
-.usage-method-btn {
-  appearance: none;
-  border: 0;
-  background: transparent;
-  color: var(--muted-foreground);
-  font: inherit;
-  font-size: 11.5px;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 5px;
-  border-radius: 5px;
-  cursor: pointer;
-}
-
-.usage-method-btn:hover {
-  background: var(--u-hover);
-  color: var(--foreground);
 }
 
 /* 3:1 Bento KPI 概览：Token 复合主卡 + 实际请求独立卡 */
@@ -1372,36 +1147,6 @@ onBeforeUnmount(disposeChart)
   font-weight: 400;
 }
 
-.usage-legend {
-  display: inline-flex;
-  align-items: center;
-  gap: 12px;
-  font-size: 11.5px;
-  color: var(--muted-foreground);
-}
-
-.usage-legend span {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.lg-line {
-  width: 11px;
-  height: 2px;
-  border-radius: 999px;
-  background: var(--u-line);
-}
-
-.lg-box {
-  width: 7px;
-  height: 7px;
-  border-radius: 2px;
-}
-
-.lg-box.is-in { background: var(--u-in); opacity: 0.72; }
-.lg-box.is-out { background: var(--u-out); opacity: 0.76; }
-
 .usage-chart {
   height: clamp(248px, 19cqi, 356px);
   padding: 8px 10px 10px;
@@ -1414,61 +1159,6 @@ onBeforeUnmount(disposeChart)
 }
 
 /* 自适应平铺表 + 细胶囊滚动条 */
-.usage-table-scroll {
-  overflow-x: auto;
-  overflow-y: visible;
-  scrollbar-width: thin;
-  scrollbar-color: var(--u-scroll-idle) transparent;
-}
-
-.usage-table-scroll.is-tall {
-  overflow-y: auto;
-  max-height: clamp(520px, 48vh, 720px);
-}
-
-.usage-card:hover .usage-table-scroll {
-  scrollbar-color: var(--u-scroll) transparent;
-}
-
-.usage-table-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
-.usage-table-scroll::-webkit-scrollbar-track { background: transparent; }
-.usage-table-scroll::-webkit-scrollbar-corner { background: transparent; }
-.usage-table-scroll::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
-.usage-table-scroll::-webkit-scrollbar-thumb {
-  background-color: var(--u-scroll-idle);
-  border-radius: 999px;
-}
-.usage-card:hover .usage-table-scroll::-webkit-scrollbar-thumb { background-color: var(--u-scroll); }
-.usage-table-scroll::-webkit-scrollbar-thumb:hover { background-color: var(--u-scroll-hover); }
-
-.usage-table {
-  width: 100%;
-  min-width: 680px;
-  border-collapse: separate;
-  border-spacing: 0;
-  table-layout: auto;
-}
-
-.usage-table thead th {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  text-align: left;
-  padding: 5px var(--table-gutter);
-  border-bottom: 1px solid var(--border);
-  white-space: nowrap;
-  user-select: none;
-}
-
-.usage-table thead th.is-num,
-.usage-table tbody td.is-num,
-.usage-table tfoot td.is-num { text-align: right; }
-
-.usage-table thead th.is-sortable { cursor: pointer; transition: color 0.12s; }
-.usage-table thead th.is-sortable:hover,
-.usage-table thead th.is-sorted { color: var(--foreground); }
-.usage-table thead th.is-sorted { font-weight: 600; }
-
 .usage-th {
   display: inline-flex;
   align-items: center;
@@ -1484,54 +1174,12 @@ onBeforeUnmount(disposeChart)
 .th-dot.is-in { background: var(--u-in); opacity: 0.85; }
 .th-dot.is-out { background: var(--u-out); opacity: 0.85; }
 
-.usage-sort {
-  font-style: normal;
-  font-size: 10px;
-  opacity: 0.48;
-}
-
-.usage-table thead th.is-sorted .usage-sort { opacity: 1; }
-
-.usage-table thead th:first-child,
-.usage-table tbody td:first-child,
-.usage-table tfoot td:first-child { padding-left: 18px; }
-
-.usage-table thead th:last-child,
-.usage-table tbody td:last-child,
-.usage-table tfoot td:last-child { padding-right: 18px; }
-
-.usage-table tbody td {
-  height: var(--report-row-height);
-  padding: 0 var(--table-gutter);
-  border-bottom: 1px solid var(--border);
-  color: var(--rs-fg-2);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.usage-table tbody tr:last-child td { border-bottom: 0; }
-.usage-table tbody tr:hover td { background: var(--u-hover); }
-.usage-table tbody tr:hover td:first-child { box-shadow: inset 2px 0 0 var(--muted-foreground); }
-.usage-table tbody tr.is-issue:hover td:first-child { box-shadow: inset 2px 0 0 var(--u-warn); }
-
-.usage-table td.is-primary { color: var(--foreground); font-weight: 560; }
-.usage-table td.is-missing { color: var(--muted-foreground); }
-.usage-table td.is-zero { color: var(--muted-foreground); opacity: 0.48; }
-.usage-td-empty { text-align: center; color: var(--muted-foreground); padding: 28px 12px; }
-
-.usage-table tfoot td {
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
-  height: calc(var(--report-row-height) - 3px);
-  padding: 0 var(--table-gutter);
-  border-top: 1px solid var(--border);
-  white-space: nowrap;
-}
-
+.usage-card :deep(tbody tr:hover td:first-child) { box-shadow: inset 2px 0 0 var(--muted-foreground); }
+.usage-card :deep(tbody tr.is-issue:hover td:first-child) { box-shadow: inset 2px 0 0 var(--u-warn); }
+.is-primary { color: var(--foreground); font-weight: 560; }
+.is-missing { color: var(--muted-foreground); }
+.is-zero { color: var(--muted-foreground); opacity: 0.48; }
 .usage-foot-label { color: var(--muted-foreground); font-weight: 560; }
-.usage-table tfoot td.is-zero { color: var(--muted-foreground); font-weight: 400; opacity: 0.5; }
 
 .usage-scene {
   display: inline-flex;
@@ -1636,34 +1284,6 @@ onBeforeUnmount(disposeChart)
   opacity: 0.78;
 }
 
-.usage-pill-warn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 20px;
-  padding: 0 7px;
-  border-radius: 999px;
-  background: var(--u-warn-soft);
-  border: 1px solid var(--u-warn-border);
-  color: var(--u-warn-text);
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.usage-pill-err {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 22px;
-  height: 20px;
-  padding: 0 7px;
-  border-radius: 999px;
-  background: var(--u-err-soft);
-  color: var(--u-err);
-  font-size: 11px;
-  font-weight: 600;
-}
-
 /* 分页条 */
 .usage-pager {
   display: flex;
@@ -1682,55 +1302,6 @@ onBeforeUnmount(disposeChart)
   align-items: center;
   gap: 8px;
 }
-
-.usage-pager__size {
-  width: auto;
-  height: 24px;
-  padding: 0 6px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  background: var(--card);
-  color: var(--foreground);
-  font-size: 12px;
-}
-
-.usage-pager__nav {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-}
-
-.usage-pg-btn {
-  appearance: none;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--muted-foreground);
-  font: inherit;
-  font-size: 12px;
-  min-width: 26px;
-  height: 26px;
-  padding: 0 6px;
-  border-radius: 6px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: background 0.12s, color 0.12s, border-color 0.12s;
-}
-
-.usage-pg-btn:hover:not(:disabled) {
-  background: var(--u-hover);
-  color: var(--foreground);
-}
-
-.usage-pg-btn.is-active {
-  background: var(--u-slot);
-  border-color: var(--border);
-  color: var(--foreground);
-  font-weight: 600;
-}
-
-.usage-pg-btn:disabled { opacity: 0.35; cursor: not-allowed; }
 
 @media (max-width: 980px) {
   .usage-kpi-bento {

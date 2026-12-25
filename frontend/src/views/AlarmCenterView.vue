@@ -1,26 +1,37 @@
 <script setup lang="ts">
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion'
+import { Item, ItemContent } from '@/components/ui/item'
+import { createReusableTemplate } from '@vueuse/core'
+import { Toggle } from '@/components/ui/toggle'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import AppPagination from '@/components/common/AppPagination.vue'
+import FeedbackAlert from '@/components/common/FeedbackAlert.vue'
 import RefreshButton from '@/components/common/RefreshButton.vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
-import { ChevronLeft, ChevronRight, Sparkles } from '@lucide/vue'
+import { Sparkles } from '@lucide/vue'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { Empty } from '@/components/ui/empty'
+import { Empty, EmptyDescription, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
+import { FieldError } from '@/components/ui/field'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
 import AlarmDurationRuler from '@/components/alarms/AlarmDurationRuler.vue'
 import AppIcon from '@/components/common/AppIcon.vue'
+import { columnWidths } from '@/utils/resolveTableWidths'
 import AppReportTable from '@/components/common/AppReportTable.vue'
 import ConfirmDelete from '@/components/common/ConfirmDelete.vue'
 import { alarmPageSize } from '../api/alarms'
-import type { AlarmCenterIncident, AlarmCenterReport } from '../api/generated/types.gen'
+import type { AlarmCenterIncident, AlarmCenterReport, AlarmFinding } from '../api/generated/types.gen'
 import { useAlarmCenter } from '../composables/useAlarmCenter'
 import type { AlarmIncident, AlarmReport } from '../types/alarms'
 import { alarmConfidencePercent } from '../utils/alarmAnalysis.ts'
 import { formatChineseDateTime } from '../utils/dateDisplay.ts'
 import { formatDeviceDisplay } from '../utils/deviceDisplay.ts'
 
-const reportTabButton = ref<HTMLButtonElement | null>(null)
+const viewBar = ref<HTMLElement>()
 const {
   reportEnabled, reportConfigBusy, reportConfigError, toggleReportGeneration,
   shown, loading, error, loadData, monitors, incidents, reportItems, currentTime,
@@ -32,6 +43,7 @@ const {
 const activeView = ref<'triage' | 'reports'>('triage')
 const selectedId = ref('')
 const expandedAnalysis = ref(false)
+const [DefineFinding, Finding] = createReusableTemplate<{ finding: AlarmFinding; index: number }>({ inheritAttrs: false })
 
 const failedMachines = computed(() => monitors.value.filter(m => !m.status).map(m => formatDeviceDisplay(m.name)))
 const disabledMachines = computed(() => monitors.value.filter(m => m.status && !m.status.enabled).map(m => formatDeviceDisplay(m.name)))
@@ -190,20 +202,20 @@ function jumpToOpenFilter() {
 async function removeReport(item: AlarmCenterReport) {
   if (!await deleteReport(item)) return false
   await nextTick()
-  reportTabButton.value?.focus()
+  viewBar.value?.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')?.focus()
   return true
 }
 
 const hasActiveFilter = computed(() => onlyOpen.value || activeSeverity.value !== 'all')
 
 const reportTableColumns = [
-  { key: 'c0', title: '报告名称', minWidth: 240, align: 'left', fixed: 'left' },
-  { key: 'c6', title: '设备名称', width: 120, align: 'left' },
-  { key: 'c1', title: '关联事件', width: 140, align: 'left' },
-  { key: 'c2', title: '生成时间', width: 184, align: 'left' },
-  { key: 'c3', title: '文件大小', width: 100, align: 'right' },
-  { key: 'c4', title: '状态', width: 104, align: 'left' },
-  { key: 'c5', title: '操作', width: 164, align: 'right', fixed: 'right' },
+  { key: 'c0', title: '报告名称', min: 240, max: 368, grow: 2, align: 'left', fixed: 'left' },
+  { key: 'c6', title: '设备名称', ...columnWidths.name, align: 'left' },
+  { key: 'c1', title: '关联事件', ...columnWidths.metric, align: 'left' },
+  { key: 'c2', title: '生成时间', ...columnWidths.timestamp, align: 'left' },
+  { key: 'c3', title: '文件大小', ...columnWidths.metric, align: 'right' },
+  { key: 'c4', title: '状态', ...columnWidths.status, align: 'left' },
+  { key: 'c5', title: '操作', min: 164, max: 164, grow: 0, align: 'right', fixed: 'right' },
 ] as const
 </script>
 
@@ -242,24 +254,13 @@ const reportTableColumns = [
     </header>
 
     <!-- Honest blind-spot / error banners (never hide missing coverage) -->
-    <div
-      v-if="error"
-      class="flex flex-wrap items-center justify-between gap-2 rounded-xl px-4 py-2.5 text-xs"
-      style="background: var(--home-err-soft); color: var(--home-err-text)"
-      role="alert"
-    >
-      <span><strong>告警数据读取失败</strong> · {{ error }}{{ monitors.length ? '（当前显示上次成功读取的数据）' : '（当前状态未知）' }}</span>
-      <Button size="xs" variant="outline" class="bg-card" @click="loadData()">重试</Button>
-    </div>
-    <div
-      v-else-if="failedMachines.length"
-      class="flex flex-wrap items-center justify-between gap-2 rounded-xl px-4 py-2.5 text-xs"
-      style="background: var(--home-err-soft); color: var(--home-err-text)"
-      role="alert"
-    >
-      <span>{{ failedMachines.join('、') }} 监控读取失败，以下统计仅包含读取成功的设备。</span>
-      <Button size="xs" variant="outline" class="bg-card" @click="loadData()">重试</Button>
-    </div>
+    <FeedbackAlert v-if="error || failedMachines.length" severity="error" class="items-center rounded-xl border-0 bg-(--home-err-soft) py-2.5">
+      <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-(--home-err-text)">
+        <span v-if="error"><strong>告警数据读取失败</strong> · {{ error }}{{ monitors.length ? '（当前显示上次成功读取的数据）' : '（当前状态未知）' }}</span>
+        <span v-else>{{ failedMachines.join('、') }} 监控读取失败，以下统计仅包含读取成功的设备。</span>
+        <Button size="xs" variant="outline" class="bg-card" @click="loadData()">重试</Button>
+      </div>
+    </FeedbackAlert>
     <!-- 2. Signature Instrument: Live Elapsed-Duration Ruler (single flat card, zero nesting) -->
     <AlarmDurationRuler
       :incidents="incidents"
@@ -278,67 +279,40 @@ const reportTableColumns = [
       @retry="loadData()"
     />
 
-    <!-- 3. Clean Underline View Switch + Quiet Filters -->
-    <section class="grid min-w-0 gap-4">
-      <div class="flex flex-wrap items-center justify-between gap-3 border-b" style="border-color: var(--surface-edge)">
-        <div class="flex items-center gap-6 text-[13px]" role="tablist" aria-label="告警中心视图">
-          <button
-            type="button"
-            role="tab"
-            data-slot="view-tab"
-            :aria-selected="activeView === 'triage'"
-            class="view-tab inline-flex cursor-pointer items-center gap-1.5 border-0 bg-transparent pb-2.5 outline-none"
-            @click="activeView = 'triage'"
-          >
+    <!-- 事件与报告 -->
+    <Tabs as="section" v-model="activeView" activation-mode="manual" class="grid min-w-0 gap-4">
+      <div ref="viewBar" class="flex flex-wrap items-center justify-between gap-3 border-b pb-2" style="border-color: var(--surface-edge)">
+        <TabsList aria-label="告警中心视图">
+          <TabsTrigger value="triage" data-slot="view-tab">
             <span>事件排查</span>
             <span class="rounded px-1.5 py-0.5 text-xs font-medium tabular-nums text-muted-foreground" style="background: var(--tab-chip-bg)">
               {{ incidentSummary.all_total }}
             </span>
-          </button>
-          <button
-            ref="reportTabButton"
-            type="button"
-            role="tab"
-            data-slot="view-tab"
-            :aria-selected="activeView === 'reports'"
-            class="view-tab inline-flex cursor-pointer items-center gap-1.5 border-0 bg-transparent pb-2.5 outline-none"
-            @click="activeView = 'reports'"
-          >
+          </TabsTrigger>
+          <TabsTrigger value="reports" data-slot="view-tab">
             <span>报告档案</span>
             <span class="rounded px-1.5 py-0.5 text-xs font-medium tabular-nums text-muted-foreground" style="background: var(--tab-chip-bg)">
               {{ reportSummary.total }}
             </span>
-          </button>
-        </div>
+          </TabsTrigger>
+        </TabsList>
 
-        <div v-if="activeView === 'triage'" class="flex flex-wrap items-center gap-2 pb-2">
-          <div class="severity-track inline-flex flex-wrap items-center gap-0.5 rounded-lg p-0.5" role="group" aria-label="按告警级别筛选">
-            <button
-              v-for="opt in severityOptions"
-              :key="opt.value"
-              type="button"
-              data-slot="severity-pill"
-              class="severity-pill h-7 cursor-pointer rounded-md border-0 bg-transparent px-2.5 text-xs outline-none transition-colors"
-              :aria-pressed="activeSeverity === opt.value"
-              :disabled="loading"
-              @click="selectSeverity(opt.value)"
-            >
-              {{ opt.label }}<span v-if="opt.count > 0 && opt.value !== 'all'" class="ml-1 tabular-nums opacity-65">{{ opt.count }}</span>
-            </button>
-          </div>
+        <div v-if="activeView === 'triage'" class="flex flex-wrap items-center gap-2">
+          <ToggleGroup type="single" :model-value="activeSeverity" size="sm" :spacing="1" class="flex-wrap" aria-label="按告警级别筛选">
+            <ToggleGroupItem :value="opt.value" data-slot="severity-pill" v-for="opt in severityOptions" :key="opt.value" :disabled="loading" @click="selectSeverity(opt.value)">{{ opt.label }}<span v-if="opt.count > 0 && opt.value !== 'all'" class="ml-1 tabular-nums opacity-65">{{ opt.count }}</span></ToggleGroupItem>
+          </ToggleGroup>
 
-          <Button
+          <Toggle
             size="sm"
             variant="outline"
-            class="alarm-status-filter h-8 gap-1.5 rounded-lg px-2.5 text-xs"
-            type="button"
-            :aria-pressed="onlyOpen"
+            class="alarm-status-filter gap-1.5 rounded-lg border-border bg-card px-2.5 text-xs shadow-none dark:bg-input/30 dark:hover:bg-input/50"
+            :model-value="onlyOpen"
             :disabled="loading"
-            @click="toggleOpenFilter"
+            @update:model-value="toggleOpenFilter"
           >
             <i class="size-1.5 rounded-full" style="background: var(--home-err)" aria-hidden="true" />
             当前异常（{{ openCount }}）
-          </Button>
+          </Toggle>
 
           <Button
             v-if="hasActiveFilter"
@@ -353,371 +327,357 @@ const reportTableColumns = [
       </div>
 
       <!-- VIEW 1: Single Zero-Nesting Split Card (Hairline List | Open Editorial Details & AI) -->
-      <Card v-if="activeView === 'triage'" class="split-card grid min-w-0 grid-cols-1 gap-0 overflow-hidden rounded-2xl p-0 lg:grid-cols-12">
-        <div class="alarm-list flex min-w-0 flex-col border-b lg:col-span-7 lg:border-b-0 lg:border-r" style="border-color: var(--surface-edge)">
-          <div v-if="loading && !incidents.length" class="flex min-h-48 flex-col items-center justify-center gap-2 p-6 text-xs text-muted-foreground" role="status">
-            <Spinner aria-hidden="true" />
-            <span>正在读取告警事件…</span>
-          </div>
-          <div v-else-if="error && !incidents.length" class="flex min-h-48 flex-col items-center justify-center gap-1 p-6 text-center" role="status">
-            <strong class="text-sm font-medium text-foreground">告警事件读取失败</strong>
-            <span class="text-xs text-muted-foreground">当前告警状态未知，请重试读取。</span>
-          </div>
-          <Empty v-else-if="!mappedIncidents.length" class="min-h-48 gap-1 p-6 md:p-6" role="status">
-            <span class="empty-check flex size-9 items-center justify-center rounded-full" style="background: var(--home-cut-soft); color: var(--home-ok-text)">
-              <AppIcon name="check" :size="18" tone="current" />
-            </span>
-            <strong class="text-sm font-medium text-foreground">当前筛选下暂无告警</strong>
-            <span class="text-xs text-muted-foreground">{{ hasActiveFilter ? '可清除筛选查看全部记录' : '设备运行状态见页头' }}</span>
-          </Empty>
-
-          <div v-else class="incident-groups flex-1" role="group" aria-label="切割机告警事件">
-            <div class="inc-head items-center">
-              <span aria-hidden="true" />
-              <span>告警名称</span>
-              <span>告警编号</span>
-              <span>机床</span>
-              <span>发生时间</span>
-              <span class="text-center">级别/状态</span>
-              <span class="text-right">持续时长</span>
-            </div>
-            <template v-for="(group, index) in incidentGroups" :key="group.name">
-              <div
-                class="group-heading px-5 py-2 text-xs font-medium"
-                :class="{ 'border-t': index > 0 }"
-                :style="{ color: group.open ? 'var(--home-err-text)' : 'var(--muted-foreground)', borderColor: 'var(--surface-edge)' }"
-              >
-                {{ group.name }} · {{ group.items.length }}
-              </div>
-              <button
-                v-for="item in group.items"
-                :key="item.incident_id"
-                type="button"
-                role="row"
-                data-slot="incident-row"
-                :aria-current="selectedId === item.incident_id ? 'true' : undefined"
-                class="inc-row w-full cursor-pointer items-center border-0 border-b bg-transparent text-left text-muted-foreground last:border-b-0"
-                @click="selectedId = item.incident_id"
-              >
-                <span class="inc-bar" :style="{ background: group.open ? severityTone(item.severity).dot : 'transparent' }" aria-hidden="true" />
-                <span
-                  class="alarm-name truncate text-foreground"
-                  :class="group.open ? 'font-semibold' : 'font-medium'"
-                  :title="item.alarm_desc || undefined"
-                >{{ item.alarm_desc || '--' }}</span>
-                <span class="truncate" :title="item.alarm_code || item.alarm_type || undefined">
-                  {{ item.alarm_code || item.alarm_type || '--' }}
-                </span>
-                <span class="truncate" :title="formatDeviceDisplay(item.machine_no)">
-                  {{ formatDeviceDisplay(item.machine_no) || '--' }}
-                </span>
-                <time :title="formatChineseDateTime(item.first_start_time)">{{ shortTime(item.first_start_time) }}</time>
-                <span class="text-center">{{ group.open ? severityLabels[item.severity] || item.severity : '已恢复' }}</span>
-                <span class="text-right font-medium" :style="{ color: group.open ? severityTone(item.severity).text : undefined }">
-                  {{ durationLabel(item) }}
-                </span>
-              </button>
-            </template>
-          </div>
-
-          <footer class="flex items-center justify-between border-t px-5 py-2.5 text-xs text-muted-foreground" style="border-color: var(--surface-edge)">
-            <span class="tabular-nums">共 {{ incidentSummary.total }} 条</span>
-            <div class="flex items-center gap-1.5">
-              <Button
-                size="icon-xs"
-                variant="outline"
-                class="size-6"
-                aria-label="上一页"
-                :disabled="loading || incidentPage <= 1"
-                @click="changeIncidentPage(incidentPage - 1)"
-              >
-                <ChevronLeft class="size-3.5" />
-              </Button>
-              <span class="px-1.5 font-mono text-foreground tabular-nums">{{ incidentPage }} / {{ incidentSummary.page_count }}</span>
-              <Button
-                size="icon-xs"
-                variant="outline"
-                class="size-6"
-                aria-label="下一页"
-                :disabled="loading || incidentPage >= incidentSummary.page_count"
-                @click="changeIncidentPage(incidentPage + 1)"
-              >
-                <ChevronRight class="size-3.5" />
-              </Button>
-            </div>
-          </footer>
-        </div>
-
-        <!-- Right Panel: Open Editorial Selected Details + Hairline-Separated Latest AI Analysis -->
-        <aside class="flex min-w-0 flex-col lg:col-span-5" aria-label="事件详情与AI分析">
-          <!-- Selected Incident Details -->
-          <div class="space-y-4 p-5 sm:p-6">
-            <div v-if="!selectedIncident" class="py-10 text-center text-xs text-muted-foreground">
-              选择左侧事件查看详情
-            </div>
-            <template v-else>
-              <div class="flex items-center justify-between gap-2 text-xs">
-                <span class="inline-flex items-center gap-1.5 font-medium" :style="{ color: severityTone(selectedIncident.severity).text }">
-                  <i class="size-2 rounded-full" :style="{ background: severityTone(selectedIncident.severity).dot }" aria-hidden="true" />
-                  {{ severityLabels[selectedIncident.severity] || selectedIncident.severity }}
-                </span>
-                <span
-                  class="font-medium tabular-nums"
-                  :style="{ color: selectedIncident.status === 'open' ? 'var(--home-err-text)' : 'var(--home-ok-text)' }"
-                >
-                  {{ selectedIncident.status === 'open' ? `持续 ${durationLabel(selectedIncident)}` : `已恢复 · ${durationLabel(selectedIncident)}` }}
-                </span>
-              </div>
-
-              <div>
-                <h2 class="text-xl font-semibold leading-snug tracking-tight text-foreground">{{ selectedIncident.alarm_desc || '--' }}</h2>
-                <p class="mt-1 text-xs text-muted-foreground">
-                  {{ formatDeviceDisplay(selectedIncident.machine_no) || '--' }}
-                  <span v-if="selectedIncident.alarm_code || selectedIncident.alarm_type" class="font-mono"> · {{ selectedIncident.alarm_code || selectedIncident.alarm_type }}</span>
-                  · 报告：
-                  <a
-                    v-if="selectedIncident.reportDisplay.url"
-                    :href="selectedIncident.reportDisplay.url"
-                    target="_blank"
-                    rel="noopener"
-                    class="font-medium underline-offset-4 hover:underline"
-                    style="color: var(--home-cut-text)"
-                    :title="selectedIncident.reportDisplay.title"
-                  >
-                    {{ selectedIncident.reportDisplay.label }} ↗
-                  </a>
-                  <span v-else :title="selectedIncident.reportDisplay.title">{{ selectedIncident.reportDisplay.label }}</span>
-                </p>
-              </div>
-
-              <dl class="grid grid-cols-2 gap-x-4 gap-y-4 pt-1 text-xs">
-                <div>
-                  <dt class="text-muted-foreground">发生时间</dt>
-                  <dd class="mt-1 font-mono font-medium text-foreground tabular-nums">{{ shortTime(selectedIncident.first_start_time) }}</dd>
-                </div>
-                <div>
-                  <dt class="text-muted-foreground">发现时间</dt>
-                  <dd class="mt-1 font-mono font-medium text-foreground tabular-nums">{{ shortTime(selectedIncident.first_seen_at) }}</dd>
-                </div>
-                <div class="col-span-2">
-                  <dt class="text-muted-foreground">可能原因</dt>
-                  <dd class="mt-1 text-[13px] leading-relaxed text-foreground/85">{{ possibleCause(selectedIncident) }}</dd>
-                </div>
-              </dl>
-            </template>
-          </div>
-
-          <!-- Latest AI Analysis (strictly attributed, zero misattribution) -->
-          <div class="flex-1 space-y-3 border-t p-5 sm:p-6" style="border-color: var(--surface-edge)" aria-labelledby="alarm-insights-title">
-            <div class="flex items-center justify-between gap-2 text-xs">
-              <h2 id="alarm-insights-title" class="inline-flex items-center gap-1.5 font-semibold" style="color: var(--home-cut-text)">
-                <Sparkles class="size-3.5" aria-hidden="true" />
-                最新 AI 分析
-              </h2>
-              <span v-if="latestAiReport && aiMatchesSelected" class="font-medium" style="color: var(--home-cut-text)">
-                ● 对应当前事件
-              </span>
-              <button
-                v-else-if="latestAiReport && aiLinkedVisibleId"
-                type="button"
-                data-slot="locate-ai"
-                class="cursor-pointer border-0 bg-transparent p-0 font-medium text-foreground/80 underline-offset-4 hover:text-foreground hover:underline"
-                @click="selectedId = aiLinkedVisibleId"
-              >
-                定位关联事件 ↗
-              </button>
-              <a
-                v-else-if="latestAiReport?.view_url"
-                :href="latestAiReport.view_url"
-                target="_blank"
-                rel="noopener"
-                class="font-medium text-foreground/80 underline-offset-4 hover:text-foreground hover:underline"
-              >
-                查看报告 ↗
-              </a>
-            </div>
-
-            <div v-if="loading && !latestAiReport" class="flex items-center gap-2 py-4 text-xs text-muted-foreground" role="status">
+      <TabsContent value="triage" as-child>
+        <Card class="split-card grid min-w-0 grid-cols-1 gap-0 overflow-hidden rounded-2xl p-0 lg:grid-cols-12">
+          <div class="alarm-list flex min-w-0 flex-col border-b lg:col-span-7 lg:border-b-0 lg:border-r" style="border-color: var(--surface-edge)">
+            <div v-if="loading && !incidents.length" class="flex min-h-48 flex-col items-center justify-center gap-2 p-6 text-xs text-muted-foreground" role="status">
               <Spinner aria-hidden="true" />
-              <span>正在读取模型分析…</span>
+              <span>正在读取告警事件…</span>
             </div>
-            <p v-else-if="error && !latestAiReport" class="py-4 text-xs text-muted-foreground" role="status">
-              模型分析读取失败，请重试。
-            </p>
-            <template v-else-if="latestAiAnalysis && latestAiReport">
-              <p class="text-xs text-muted-foreground">
-                {{ formatDeviceDisplay(latestAiReport.machine_no) }} · <span class="font-mono">{{ shortTime(latestAiReport.completed_at || latestAiReport.created_at) }}</span>
-              </p>
-              <p class="text-[13px] leading-relaxed text-foreground">{{ alarmText(latestAiAnalysis.summary) }}</p>
+            <Empty v-else-if="error && !incidents.length" class="min-h-48 flex-none gap-1 md:p-6" role="status">
+              <EmptyTitle class="text-sm text-foreground">告警事件读取失败</EmptyTitle>
+              <EmptyDescription class="text-xs">当前告警状态未知，请重试读取。</EmptyDescription>
+            </Empty>
+            <Empty v-else-if="!mappedIncidents.length" class="min-h-48 gap-1 p-6 md:p-6" role="status">
+              <EmptyMedia class="mb-0 size-9 rounded-full bg-(--home-cut-soft) text-(--home-ok-text)">
+                <AppIcon name="check" :size="18" tone="current" />
+              </EmptyMedia>
+              <EmptyTitle class="text-sm text-foreground">当前筛选下暂无告警</EmptyTitle>
+              <EmptyDescription class="text-xs">{{ hasActiveFilter ? '可清除筛选查看全部记录' : '设备运行状态见页头' }}</EmptyDescription>
+            </Empty>
 
-              <div v-if="latestAiAnalysis.findings.length" class="space-y-2.5 pt-1">
+            <div v-else class="incident-groups flex-1" role="group" aria-label="切割机告警事件">
+              <div class="inc-head items-center">
+                <span aria-hidden="true" />
+                <span>告警名称</span>
+                <span>告警编号</span>
+                <span>机床</span>
+                <span>发生时间</span>
+                <span class="text-center">级别/状态</span>
+                <span class="text-right">持续时长</span>
+              </div>
+              <template v-for="(group, index) in incidentGroups" :key="group.name">
                 <div
-                  v-for="(finding, index) in latestAiAnalysis.findings.slice(0, expandedAnalysis ? undefined : 2)"
-                  :key="`${finding.title}-${index}`"
-                  class="space-y-1"
+                  class="group-heading px-5 py-2 text-xs font-medium"
+                  :class="{ 'border-t': index > 0 }"
+                  :style="{ color: group.open ? 'var(--home-err-text)' : 'var(--muted-foreground)', borderColor: 'var(--surface-edge)' }"
                 >
-                  <div class="flex items-center justify-between gap-2 text-xs">
-                    <span class="min-w-0 truncate text-foreground/85" :title="alarmText(finding.analysis)">
-                      <span class="mr-1.5 font-mono" :style="{ color: severityTone(finding.severity).text }">0{{ index + 1 }}</span>
-                      {{ alarmText(finding.title) }}
-                    </span>
-                    <span v-if="alarmConfidencePercent(finding.confidence) !== null" class="shrink-0 font-mono font-medium tabular-nums" :style="{ color: severityTone(finding.severity).text }">
-                      {{ alarmConfidencePercent(finding.confidence) }}%
-                    </span>
-                  </div>
-                  <div v-if="alarmConfidencePercent(finding.confidence) !== null" class="h-1 w-full overflow-hidden rounded-full" style="background: var(--tab-chip-bg)">
-                    <div
-                      class="h-full rounded-full"
-                      :style="{
-                        width: `${alarmConfidencePercent(finding.confidence)}%`,
-                        background: finding.severity === 'critical' ? 'var(--home-err)' : finding.severity === 'high' ? 'var(--home-weld)' : 'var(--home-cut)',
-                      }"
-                    />
-                  </div>
+                  {{ group.name }} · {{ group.items.length }}
                 </div>
-              </div>
-
-              <div v-if="expandedAnalysis && latestAiAnalysis.actions.length" class="space-y-2 pt-2">
-                <div
-                  v-for="(action, index) in latestAiAnalysis.actions"
-                  :key="`${action.priority}-${index}`"
-                  class="text-xs leading-relaxed text-muted-foreground"
-                >
-                  <span class="mr-1.5 font-medium text-foreground">{{ priorityLabel(action.priority) }}</span>
-                  {{ alarmText(action.action) }}
-                </div>
-              </div>
-
-              <div class="flex flex-wrap items-center justify-between gap-2 pt-2 text-xs">
-                <button
-                  v-if="latestAiAnalysis.findings.length > 2 || latestAiAnalysis.actions.length > 0"
-                  type="button"
-                  data-slot="toggle-ai"
-                  class="cursor-pointer border-0 bg-transparent p-0 font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-                  :aria-expanded="expandedAnalysis"
-                  @click="expandedAnalysis = !expandedAnalysis"
-                >
-                  {{ expandedAnalysis ? '收起' : `展开详情（${latestAiAnalysis.findings.length} 项发现）` }}
-                </button>
-                <span class="text-muted-foreground" title="模型结论仅用于辅助排查，安全处置以现场规程和授权人员判断为准。">
-                  模型结论仅辅助排查，以现场规程为准
-                </span>
-              </div>
-            </template>
-            <div v-else class="py-4 text-xs text-muted-foreground" role="status">
-              {{ shown?.generating ? '新的告警报告正在生成，完成后将在此展示。' : reportEnabled === false ? '自动生成已暂停，暂无新的模型分析。' : '暂无可展示的模型分析。' }}
+                <ul :aria-label="group.name">
+                  <li v-for="item in group.items" :key="item.incident_id" class="border-b last:border-b-0">
+                    <Button variant="ghost"
+                      type="button"
+                      data-slot="incident-row"
+                      :aria-current="selectedId === item.incident_id ? 'true' : undefined"
+                      class="inc-row h-auto w-full items-center rounded-none text-left font-normal text-muted-foreground"
+                      @click="selectedId = item.incident_id"
+                    >
+                      <span class="inc-bar" :style="{ background: group.open ? severityTone(item.severity).dot : 'transparent' }" aria-hidden="true" />
+                      <span
+                        class="alarm-name truncate text-foreground"
+                        :class="group.open ? 'font-semibold' : 'font-medium'"
+                        :title="item.alarm_desc || undefined"
+                      >{{ item.alarm_desc || '--' }}</span>
+                      <span class="truncate" :title="item.alarm_code || item.alarm_type || undefined">
+                        {{ item.alarm_code || item.alarm_type || '--' }}
+                      </span>
+                      <span class="truncate" :title="formatDeviceDisplay(item.machine_no)">
+                        {{ formatDeviceDisplay(item.machine_no) || '--' }}
+                      </span>
+                      <time :title="formatChineseDateTime(item.first_start_time)">{{ shortTime(item.first_start_time) }}</time>
+                      <span class="text-center">{{ group.open ? severityLabels[item.severity] || item.severity : '已恢复' }}</span>
+                      <span class="text-right font-medium" :style="{ color: group.open ? severityTone(item.severity).text : undefined }">
+                        {{ durationLabel(item) }}
+                      </span>
+                    </Button>
+                  </li>
+                </ul>
+              </template>
             </div>
+
+            <footer class="flex items-center justify-between border-t px-5 py-2.5 text-xs text-muted-foreground" style="border-color: var(--surface-edge)">
+              <span class="tabular-nums">共 {{ incidentSummary.total }} 条</span>
+              <AppPagination compact :page="incidentPage" :page-size="alarmPageSize" :total="incidentSummary.total" :disabled="loading" @page="changeIncidentPage" />
+            </footer>
           </div>
-        </aside>
-      </Card>
+
+          <!-- Right Panel: Open Editorial Selected Details + Hairline-Separated Latest AI Analysis -->
+          <aside class="flex min-w-0 flex-col lg:col-span-5" aria-label="事件详情与AI分析">
+            <!-- Selected Incident Details -->
+            <div class="space-y-4 p-5 sm:p-6">
+              <Empty v-if="!selectedIncident" class="px-0 py-10 md:px-0 md:py-10">
+                <EmptyDescription class="text-xs">选择左侧事件查看详情</EmptyDescription>
+              </Empty>
+              <template v-else>
+                <div class="flex items-center justify-between gap-2 text-xs">
+                  <span class="inline-flex items-center gap-1.5 font-medium" :style="{ color: severityTone(selectedIncident.severity).text }">
+                    <i class="size-2 rounded-full" :style="{ background: severityTone(selectedIncident.severity).dot }" aria-hidden="true" />
+                    {{ severityLabels[selectedIncident.severity] || selectedIncident.severity }}
+                  </span>
+                  <span
+                    class="font-medium tabular-nums"
+                    :style="{ color: selectedIncident.status === 'open' ? 'var(--home-err-text)' : 'var(--home-ok-text)' }"
+                  >
+                    {{ selectedIncident.status === 'open' ? `持续 ${durationLabel(selectedIncident)}` : `已恢复 · ${durationLabel(selectedIncident)}` }}
+                  </span>
+                </div>
+
+                <div>
+                  <h2 class="text-xl font-semibold leading-snug tracking-tight text-foreground">{{ selectedIncident.alarm_desc || '--' }}</h2>
+                  <p class="mt-1 text-xs text-muted-foreground">
+                    {{ formatDeviceDisplay(selectedIncident.machine_no) || '--' }}
+                    <span v-if="selectedIncident.alarm_code || selectedIncident.alarm_type" class="font-mono"> · {{ selectedIncident.alarm_code || selectedIncident.alarm_type }}</span>
+                    · 报告：
+                    <a
+                      v-if="selectedIncident.reportDisplay.url"
+                      :href="selectedIncident.reportDisplay.url"
+                      target="_blank"
+                      rel="noopener"
+                      class="font-medium underline-offset-4 hover:underline"
+                      style="color: var(--home-cut-text)"
+                      :title="selectedIncident.reportDisplay.title"
+                    >
+                      {{ selectedIncident.reportDisplay.label }} ↗
+                    </a>
+                    <span v-else :title="selectedIncident.reportDisplay.title">{{ selectedIncident.reportDisplay.label }}</span>
+                  </p>
+                </div>
+
+                <dl class="grid grid-cols-2 gap-x-4 gap-y-4 pt-1 text-xs">
+                  <div>
+                    <dt class="text-muted-foreground">发生时间</dt>
+                    <dd class="mt-1 font-mono font-medium text-foreground tabular-nums">{{ shortTime(selectedIncident.first_start_time) }}</dd>
+                  </div>
+                  <div>
+                    <dt class="text-muted-foreground">发现时间</dt>
+                    <dd class="mt-1 font-mono font-medium text-foreground tabular-nums">{{ shortTime(selectedIncident.first_seen_at) }}</dd>
+                  </div>
+                  <div class="col-span-2">
+                    <dt class="text-muted-foreground">可能原因</dt>
+                    <dd class="mt-1 text-[13px] leading-relaxed text-foreground/85">{{ possibleCause(selectedIncident) }}</dd>
+                  </div>
+                </dl>
+              </template>
+            </div>
+
+            <!-- Latest AI Analysis (strictly attributed, zero misattribution) -->
+            <div class="flex-1 space-y-3 border-t p-5 sm:p-6" style="border-color: var(--surface-edge)" aria-labelledby="alarm-insights-title">
+              <div class="flex items-center justify-between gap-2 text-xs">
+                <h2 id="alarm-insights-title" class="inline-flex items-center gap-1.5 font-semibold" style="color: var(--home-cut-text)">
+                  <Sparkles class="size-3.5" aria-hidden="true" />
+                  最新 AI 分析
+                </h2>
+                <span v-if="latestAiReport && aiMatchesSelected" class="font-medium" style="color: var(--home-cut-text)">
+                  ● 对应当前事件
+                </span>
+                <Button variant="link" size="sm"
+                  v-else-if="latestAiReport && aiLinkedVisibleId"
+                  type="button"
+                  data-slot="locate-ai"
+                  class="h-auto p-0 text-foreground/80 hover:text-foreground"
+                  @click="selectedId = aiLinkedVisibleId"
+                >
+                  定位关联事件 ↗
+                </Button>
+                <a
+                  v-else-if="latestAiReport?.view_url"
+                  :href="latestAiReport.view_url"
+                  target="_blank"
+                  rel="noopener"
+                  class="font-medium text-foreground/80 underline-offset-4 hover:text-foreground hover:underline"
+                >
+                  查看报告 ↗
+                </a>
+              </div>
+
+              <div v-if="loading && !latestAiReport" class="flex items-center gap-2 py-4 text-xs text-muted-foreground" role="status">
+                <Spinner aria-hidden="true" />
+                <span>正在读取模型分析…</span>
+              </div>
+              <EmptyDescription v-else-if="error && !latestAiReport" class="py-4 text-xs" role="status">
+                模型分析读取失败，请重试。
+              </EmptyDescription>
+              <template v-else-if="latestAiAnalysis && latestAiReport">
+                <p class="text-xs text-muted-foreground">
+                  {{ formatDeviceDisplay(latestAiReport.machine_no) }} · <span class="font-mono">{{ shortTime(latestAiReport.completed_at || latestAiReport.created_at) }}</span>
+                </p>
+                <p class="analysis-copy">{{ alarmText(latestAiAnalysis.summary) }}</p>
+
+                <DefineFinding v-slot="{ finding, index }">
+                  <Item class="border-0 p-0">
+                    <ItemContent class="min-w-0">
+                      <div class="flex items-center justify-between gap-2 text-xs">
+                        <span class="min-w-0 truncate text-foreground/85" :title="alarmText(finding.analysis)">
+                          <span class="mr-1.5 font-mono" :style="{ color: severityTone(finding.severity).text }">0{{ index + 1 }}</span>
+                          {{ alarmText(finding.title) }}
+                        </span>
+                        <span v-if="alarmConfidencePercent(finding.confidence) !== null" class="shrink-0 font-mono font-medium tabular-nums" :style="{ color: severityTone(finding.severity).text }">
+                          {{ alarmConfidencePercent(finding.confidence) }}%
+                        </span>
+                      </div>
+                      <div v-if="alarmConfidencePercent(finding.confidence) !== null" class="h-1 w-full overflow-hidden rounded-full" style="background: var(--tab-chip-bg)">
+                        <div
+                          class="h-full rounded-full"
+                          :style="{
+                            width: `${alarmConfidencePercent(finding.confidence)}%`,
+                            background: finding.severity === 'critical' ? 'var(--home-err)' : finding.severity === 'high' ? 'var(--home-weld)' : 'var(--home-cut)',
+                          }"
+                        />
+                      </div>
+                    </ItemContent>
+                  </Item>
+                </DefineFinding>
+                <div v-if="latestAiAnalysis.findings.length" class="space-y-2.5 pt-1">
+                  <Finding v-for="(finding, index) in latestAiAnalysis.findings.slice(0, 2)"
+                    :key="`${finding.title}-${index}`" :finding="finding" :index="index" />
+                </div>
+                <Accordion type="single" collapsible :model-value="expandedAnalysis ? 'details' : ''"
+                  @update:model-value="expandedAnalysis = $event === 'details'">
+                  <AccordionItem value="details">
+                    <AccordionContent class="space-y-2.5 pb-0">
+                      <Finding v-for="(finding, index) in latestAiAnalysis.findings.slice(2)"
+                        :key="`${finding.title}-${index}`" :finding="finding" :index="index + 2" />
+                      <div v-if="latestAiAnalysis.actions.length" class="space-y-2 pt-2">
+                        <div
+                          v-for="(action, index) in latestAiAnalysis.actions"
+                          :key="`${action.priority}-${index}`"
+                          class="analysis-copy"
+                        >
+                          <span class="mr-1.5 font-semibold text-foreground">{{ priorityLabel(action.priority) }}</span>
+                          {{ alarmText(action.action) }}
+                        </div>
+                      </div>
+                    </AccordionContent>
+                    <div class="flex flex-wrap items-center justify-between gap-2 pt-2 text-xs">
+                      <AccordionTrigger v-if="latestAiAnalysis.findings.length > 2 || latestAiAnalysis.actions.length"
+                        data-slot="toggle-ai" class="items-center gap-1 py-0 text-xs text-muted-foreground hover:text-foreground">
+                        {{ expandedAnalysis ? '收起' : `展开详情（${latestAiAnalysis.findings.length} 项发现）` }}
+                      </AccordionTrigger>
+                      <span class="text-muted-foreground" title="模型结论仅用于辅助排查，安全处置以现场规程和授权人员判断为准。">
+                        模型结论仅辅助排查，以现场规程为准
+                      </span>
+                    </div>
+                  </AccordionItem>
+                </Accordion>
+              </template>
+              <EmptyDescription v-else class="py-4 text-xs" role="status">
+                {{ shown?.generating ? '新的告警报告正在生成，完成后将在此展示。' : reportEnabled === false ? '自动生成已暂停，暂无新的模型分析。' : '暂无可展示的模型分析。' }}
+              </EmptyDescription>
+            </div>
+          </aside>
+        </Card>
+      </TabsContent>
 
       <!-- VIEW 2: Clean PDF Report Archive -->
-      <Card v-else class="report-card min-w-0 gap-0 overflow-hidden rounded-2xl p-0" aria-label="实体告警报告">
-        <header class="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-3.5" style="border-color: var(--surface-edge)">
-          <div class="flex items-baseline gap-2.5">
-            <h2 class="text-sm font-semibold text-foreground">实体告警报告</h2>
-            <span class="text-xs text-muted-foreground tabular-nums">共 {{ reportSummary.total }} 份</span>
+      <TabsContent value="reports" as-child>
+        <Card class="report-card min-w-0 gap-0 overflow-hidden rounded-2xl p-0" aria-label="实体告警报告">
+          <header class="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-3.5" style="border-color: var(--surface-edge)">
+            <div class="flex items-baseline gap-2.5">
+              <h2 class="text-sm font-semibold text-foreground">实体告警报告</h2>
+              <span class="text-xs text-muted-foreground tabular-nums">共 {{ reportSummary.total }} 份</span>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2.5 text-xs text-muted-foreground">
+              <FieldError v-if="reportConfigError" class="text-xs text-(--home-err-text)">{{ reportConfigError }}</FieldError>
+              <span v-else-if="reportEnabled === false" role="status">已暂停，开启后将补生成</span>
+              <span>自动生成</span>
+              <Switch
+                aria-label="自动生成所有切割机的实体告警报告"
+                :model-value="reportEnabled === true"
+                :disabled="reportConfigBusy || reportEnabled === null"
+                :aria-busy="reportConfigBusy"
+                class="data-[state=checked]:bg-foreground [&_[data-slot=switch-thumb]]:data-[state=checked]:bg-background"
+                @update:model-value="toggleReportGeneration"
+              />
+            </div>
+          </header>
+
+          <FeedbackAlert v-if="deleteError" severity="error" class="rounded-none border-0 border-b border-(--surface-edge) px-5 py-2.5">
+            <span class="text-xs text-(--home-err-text)">删除报告失败，{{ deleteError }}</span>
+          </FeedbackAlert>
+
+          <div v-if="loading && !reportItems.length" class="flex min-h-40 items-center justify-center gap-2 p-6 text-xs text-muted-foreground" role="status">
+            <Spinner aria-hidden="true" />
+            <span>正在读取实体告警报告…</span>
           </div>
+          <Empty v-else-if="error && !reportItems.length" class="min-h-40 flex-none gap-1 md:p-6" role="status">
+            <EmptyTitle class="text-sm text-foreground">告警报告读取失败</EmptyTitle>
+            <EmptyDescription class="text-xs">请重试读取。</EmptyDescription>
+          </Empty>
+          <Empty v-else-if="!reportItems.length" class="min-h-40 gap-1 p-6 md:p-6" role="status">
+            <EmptyMedia class="mb-0"><AppIcon name="file" :size="20" tone="muted" /></EmptyMedia>
+            <EmptyTitle class="text-sm text-foreground">暂无实体告警报告</EmptyTitle>
+            <EmptyDescription v-if="reportEnabled" class="text-xs">发现新的告警后将自动生成 PDF 报告。</EmptyDescription>
+          </Empty>
 
-          <div class="flex flex-wrap items-center gap-2.5 text-xs text-muted-foreground">
-            <span v-if="reportConfigError" style="color: var(--home-err-text)" role="alert">{{ reportConfigError }}</span>
-            <span v-else-if="reportEnabled === false" role="status">已暂停，开启后将补生成</span>
-            <span>自动生成</span>
-            <Switch
-              aria-label="自动生成所有切割机的实体告警报告"
-              :model-value="reportEnabled === true"
-              :disabled="reportConfigBusy || reportEnabled === null"
-              :aria-busy="reportConfigBusy"
-              class="data-[state=checked]:bg-foreground [&_[data-slot=switch-thumb]]:data-[state=checked]:bg-background"
-              @update:model-value="toggleReportGeneration"
-            />
+          <div v-else class="report-table-wrap min-w-0">
+            <AppReportTable table-id="alarm-reports"
+              :columns="reportTableColumns"
+              :items="reportItems"
+              :total="reportSummary.total"
+              :page="reportPage"
+              :page-size="alarmPageSize"
+              :row-key="item => item.report_id"
+              aria-label="实体告警报告"
+              :loading="loading"
+              @page="changeReportPage"
+            >
+              <template #c0="{ row: item }">
+                <span class="inline-flex items-center gap-2 font-medium text-foreground">
+                  <AppIcon name="file" :size="15" tone="red" />
+                  {{ reportName(item) }}
+                </span>
+              </template>
+              <template #c6="{ row }">{{ formatDeviceDisplay(row.machine_no) }}</template>
+              <template #c1="{ row: item }">{{ item.incident_ids.length }} 项</template>
+              <template #c2="{ row: item }">
+                <span class="font-mono text-xs text-muted-foreground tabular-nums">{{ formatChineseDateTime(item.created_at) }}</span>
+              </template>
+              <template #c3="{ row: item }">
+                <span class="font-mono text-xs text-muted-foreground tabular-nums">{{ formatBytes(item.file_size) }}</span>
+              </template>
+              <template #c4="{ row: item }">
+                <Badge as="span" variant="outline"
+                  class="gap-1.5 border-0 p-0 align-middle"
+                  :style="{ color: item.status === 'completed' ? 'var(--home-ok-text)' : item.status === 'failed' ? 'var(--home-err-text)' : 'var(--home-weld-text)' }"
+                >
+                  <i
+                    class="size-1.5 rounded-full"
+                    :style="{ background: item.status === 'completed' ? 'var(--home-ok)' : item.status === 'failed' ? 'var(--home-err)' : 'var(--home-weld)' }"
+                    aria-hidden="true"
+                  />
+                  {{ reportStatusLabels[item.status] || item.status }}
+                </Badge>
+                <span v-if="item.status === 'failed' && item.error_message" class="text-xs text-muted-foreground"> · {{ item.error_message }}</span>
+              </template>
+              <template #c5="{ row: item }">
+                <div v-if="item.status === 'completed'" class="inline-flex items-center gap-3 text-xs">
+                  <a v-if="item.view_url" :href="item.view_url" target="_blank" rel="noopener" class="font-medium underline-offset-4 hover:underline" style="color: var(--home-cut-text)">预览</a>
+                  <a v-if="item.download_url" :href="item.download_url" class="font-medium text-foreground/80 underline-offset-4 hover:text-foreground hover:underline">下载</a>
+                  <ConfirmDelete action="删除报告" :disabled="loading || deletingReport" @confirm="() => removeReport(item)">
+                    <template #trigger>
+                      <Button variant="link" size="xs"
+                        type="button"
+                        data-slot="delete-report"
+                        class="h-auto p-0"
+                        style="color: var(--home-err-text)"
+                        :disabled="loading || deletingReport"
+                        :aria-label="`删除报告 ${reportName(item)}`"
+                      >
+                        删除
+                      </Button>
+                    </template>
+                    确认删除“{{ reportName(item) }}”？报告文件和分析将被删除，告警事件会保留。
+                  </ConfirmDelete>
+                </div>
+                <span v-else class="text-muted-foreground">—</span>
+              </template>
+            </AppReportTable>
           </div>
-        </header>
-
-        <div v-if="deleteError" class="border-b px-5 py-2.5 text-xs" style="border-color: var(--surface-edge); color: var(--home-err-text)" role="alert">
-          删除报告失败，{{ deleteError }}
-        </div>
-
-        <div v-if="loading && !reportItems.length" class="flex min-h-40 items-center justify-center gap-2 p-6 text-xs text-muted-foreground" role="status">
-          <Spinner aria-hidden="true" />
-          <span>正在读取实体告警报告…</span>
-        </div>
-        <div v-else-if="error && !reportItems.length" class="flex min-h-40 flex-col items-center justify-center gap-1 p-6 text-center" role="status">
-          <strong class="text-sm font-medium text-foreground">告警报告读取失败</strong>
-          <span class="text-xs text-muted-foreground">请重试读取。</span>
-        </div>
-        <Empty v-else-if="!reportItems.length" class="min-h-40 gap-1 p-6 md:p-6" role="status">
-          <AppIcon name="file" :size="20" tone="muted" />
-          <strong class="text-sm font-medium text-foreground">暂无实体告警报告</strong>
-          <span v-if="reportEnabled" class="text-xs text-muted-foreground">发现新的告警后将自动生成 PDF 报告。</span>
-        </Empty>
-
-        <div v-else class="report-table-wrap overflow-x-auto">
-          <AppReportTable
-            :columns="reportTableColumns"
-            :items="reportItems"
-            :total="reportSummary.total"
-            :page="reportPage"
-            :page-size="alarmPageSize"
-            :row-key="item => item.report_id"
-            aria-label="实体告警报告"
-            :loading="loading"
-            @page="changeReportPage"
-          >
-            <template #c0="{ row: item }">
-              <span class="inline-flex items-center gap-2 font-medium text-foreground">
-                <AppIcon name="file" :size="15" tone="red" />
-                {{ reportName(item) }}
-              </span>
-            </template>
-            <template #c6="{ row }">{{ formatDeviceDisplay(row.machine_no) }}</template>
-            <template #c1="{ row: item }">{{ item.incident_ids.length }} 项</template>
-            <template #c2="{ row: item }">
-              <span class="font-mono text-xs text-muted-foreground tabular-nums">{{ formatChineseDateTime(item.created_at) }}</span>
-            </template>
-            <template #c3="{ row: item }">
-              <span class="font-mono text-xs text-muted-foreground tabular-nums">{{ formatBytes(item.file_size) }}</span>
-            </template>
-            <template #c4="{ row: item }">
-              <span
-                class="inline-flex items-center gap-1.5 text-xs font-medium"
-                :style="{ color: item.status === 'completed' ? 'var(--home-ok-text)' : item.status === 'failed' ? 'var(--home-err-text)' : 'var(--home-weld-text)' }"
-              >
-                <i
-                  class="size-1.5 rounded-full"
-                  :style="{ background: item.status === 'completed' ? 'var(--home-ok)' : item.status === 'failed' ? 'var(--home-err)' : 'var(--home-weld)' }"
-                  aria-hidden="true"
-                />
-                {{ reportStatusLabels[item.status] || item.status }}
-              </span>
-              <span v-if="item.status === 'failed' && item.error_message" class="text-xs text-muted-foreground"> · {{ item.error_message }}</span>
-            </template>
-            <template #c5="{ row: item }">
-              <div v-if="item.status === 'completed'" class="inline-flex items-center gap-3 text-xs">
-                <a v-if="item.view_url" :href="item.view_url" target="_blank" rel="noopener" class="font-medium underline-offset-4 hover:underline" style="color: var(--home-cut-text)">预览</a>
-                <a v-if="item.download_url" :href="item.download_url" class="font-medium text-foreground/80 underline-offset-4 hover:text-foreground hover:underline">下载</a>
-                <ConfirmDelete action="删除报告" :disabled="loading || deletingReport" @confirm="() => removeReport(item)">
-                  <template #trigger>
-                    <button
-                      type="button"
-                      data-slot="delete-report"
-                      class="cursor-pointer border-0 bg-transparent p-0 font-medium underline-offset-4 hover:underline disabled:opacity-50"
-                      style="color: var(--home-err-text)"
-                      :disabled="loading"
-                      :aria-label="`删除报告 ${reportName(item)}`"
-                    >
-                      删除
-                    </button>
-                  </template>
-                  确认删除“{{ reportName(item) }}”？报告文件和分析将被删除，告警事件会保留。
-                </ConfirmDelete>
-              </div>
-              <span v-else class="text-muted-foreground">—</span>
-            </template>
-          </AppReportTable>
-        </div>
-      </Card>
-    </section>
+        </Card>
+      </TabsContent>
+    </Tabs>
   </div>
 </template>
 
@@ -728,42 +688,6 @@ const reportTableColumns = [
 .split-card,
 .report-card {
   box-shadow: var(--surface-shadow);
-}
-.view-tab {
-  position: relative;
-  color: var(--muted-foreground);
-  transition: color 140ms ease;
-}
-.view-tab:hover {
-  color: var(--foreground);
-}
-.view-tab[aria-selected="true"] {
-  color: var(--foreground);
-  font-weight: 600;
-}
-.view-tab[aria-selected="true"]::after {
-  content: "";
-  position: absolute;
-  inset-inline: 0;
-  bottom: -1px;
-  height: 1.5px;
-  border-radius: 999px;
-  background: var(--foreground);
-}
-.severity-track {
-  background: light-dark(rgb(0 0 0 / .045), rgb(255 255 255 / .06));
-}
-.severity-pill {
-  color: var(--muted-foreground);
-}
-.severity-pill:hover {
-  color: var(--foreground);
-}
-.severity-pill[aria-pressed="true"] {
-  background: light-dark(var(--card), rgb(255 255 255 / .12));
-  color: var(--foreground);
-  font-weight: 500;
-  box-shadow: inset 0 1px light-dark(transparent, rgb(255 255 255 / .06)), 0 1px 2px light-dark(rgb(0 0 0 / .08), rgb(0 0 0 / .35));
 }
 .alarm-status-filter[aria-pressed="true"] {
   background: var(--home-err-soft);

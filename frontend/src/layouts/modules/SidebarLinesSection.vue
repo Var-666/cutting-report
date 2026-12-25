@@ -1,10 +1,13 @@
 <script setup lang="ts">
+import { Button } from '@/components/ui/button'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { Input } from '@/components/ui/input'
 import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { Check, ChevronRight, Search } from '@lucide/vue'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from '@/components/ui/sidebar'
+import { SidebarGroupLabel, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from '@/components/ui/sidebar'
 import { can } from '@/state/session'
 import { useDeviceSelection } from '@/composables/useDeviceSelection'
 import { productionGroups } from '@/utils/productionLines'
@@ -84,12 +87,9 @@ async function selectLine(lineId: string) {
 
 <template>
   <div v-if="lines.length || can('marking-report')" class="space-y-1">
-    <p
-      v-if="!isCollapsed"
-      class="px-[9px] pb-0.5 text-[11px] font-medium tracking-[0.02em] text-muted-foreground/80"
-    >
+    <SidebarGroupLabel v-if="!isCollapsed" class="h-6 text-muted-foreground">
       {{ mode === 'searchable' ? '常用产线' : '产线' }}
-    </p>
+    </SidebarGroupLabel>
 
     <!-- ≤ 6 lines (or collapsed static rail): flat craft-dot list -->
     <SidebarMenu v-if="mode === 'flat' || isCollapsed">
@@ -117,17 +117,17 @@ async function selectLine(lineId: string) {
         class="group/line-grp"
       >
         <CollapsibleTrigger as-child>
-          <button
+          <Button variant="ghost" size="sm"
             type="button"
             data-slot="line-group-trigger"
-            class="flex h-[30px] w-full items-center gap-2 rounded-[7px] px-[9px] text-left text-[12.5px] font-medium text-sidebar-foreground transition-colors hover:bg-foreground/[0.045] hover:text-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none"
+            class="w-full justify-start px-2 text-left text-xs h-[30px] text-sidebar-foreground"
             :class="group.items.some(item => item.id === activeLineId) && 'text-foreground'"
           >
             <span class="mx-[3px] inline-block size-[7px] shrink-0 rounded-full production-line-dot" :data-line-type="group.id" aria-hidden="true" />
             <span class="min-w-0 flex-1 truncate">{{ group.name }}</span>
             <span class="text-[11px] tabular-nums text-muted-foreground/80">{{ group.items.length }}</span>
             <ChevronRight class="size-3.5 shrink-0 text-muted-foreground/80 transition-transform duration-150 group-data-[state=open]/line-grp:rotate-90" />
-          </button>
+          </Button>
         </CollapsibleTrigger>
         <CollapsibleContent class="mt-0.5 ml-[12px] border-l border-sidebar-border pl-2">
           <SidebarMenu>
@@ -168,10 +168,10 @@ async function selectLine(lineId: string) {
 
     <Popover v-if="mode === 'searchable'" v-model:open="popoverOpen">
       <PopoverTrigger as-child>
-        <button
+        <Button variant="outline" size="sm"
           type="button"
           data-slot="all-lines-trigger"
-          class="mt-1.5 flex h-[31px] w-full items-center gap-2 rounded-[7px] border border-dashed border-sidebar-border px-[9px] text-[12px] font-medium text-sidebar-foreground transition-colors hover:border-foreground/25 hover:bg-card hover:text-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none"
+          class="w-full justify-start px-2 text-left text-xs mt-1.5 border-dashed border-sidebar-border text-sidebar-foreground"
           :class="isCollapsed && 'mx-auto w-9 justify-center px-0'"
           :aria-label="isCollapsed ? '全部产线' : undefined"
           title="全部产线"
@@ -181,47 +181,29 @@ async function selectLine(lineId: string) {
             <span class="truncate">全部产线</span>
             <span class="ml-auto text-[11px] tabular-nums text-muted-foreground/80">{{ lines.length }}</span>
           </template>
-        </button>
+        </Button>
       </PopoverTrigger>
       <PopoverContent side="right" align="start" :side-offset="10" class="w-72 overflow-hidden p-0" aria-label="全部产线">
         <div class="space-y-2 border-b border-border p-2.5">
-          <input
+          <Input
             v-model="keyword"
             type="search"
             placeholder="搜索产线名称…"
             aria-label="搜索产线名称"
-            class="h-8 w-full rounded-[7px] border border-input bg-background px-2.5 text-[12.5px] text-foreground outline-none placeholder:text-muted-foreground focus:border-foreground/35"
+            class="h-8 bg-background px-2.5"
           />
-          <div class="flex flex-wrap gap-1">
-            <button
-              type="button"
-              data-slot="line-filter-chip"
-              class="rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors"
-              :class="filterType === 'all' ? 'bg-foreground text-background' : 'bg-muted text-muted-foreground hover:text-foreground'"
-              @click="filterType = 'all'"
-            >
-              全部 {{ lines.length }}
-            </button>
-            <button
-              v-for="group in groups"
-              :key="group.id"
-              type="button"
-              data-slot="line-filter-chip"
-              class="rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors"
-              :class="filterType === group.id ? 'bg-foreground text-background' : 'bg-muted text-muted-foreground hover:text-foreground'"
-              @click="filterType = group.id"
-            >
-              {{ group.name }} {{ group.items.length }}
-            </button>
-          </div>
+          <ToggleGroup type="single" :model-value="filterType" size="sm" :spacing="1" class="flex-wrap" aria-label="按产线分组筛选">
+            <ToggleGroupItem value="all" data-slot="line-filter-chip" @click="filterType = 'all'">全部 {{ lines.length }}</ToggleGroupItem>
+            <ToggleGroupItem :value="group.id" data-slot="line-filter-chip" v-for="group in groups" :key="group.id" @click="filterType = group.id">{{ group.name }} {{ group.items.length }}</ToggleGroupItem>
+          </ToggleGroup>
         </div>
         <div class="max-h-72 overflow-y-auto p-1.5">
-          <button
+          <Button variant="ghost" size="sm"
             v-for="line in filteredLines"
             :key="line.id"
             type="button"
             data-slot="all-lines-item"
-            class="flex h-8 w-full items-center gap-2 rounded-[6px] px-2 text-left text-[12.5px] transition-colors hover:bg-muted/70"
+            class="w-full justify-start px-2 text-left text-xs"
             :class="activeKey === `line:${line.id}` ? 'bg-muted font-semibold text-foreground' : 'text-foreground/80'"
             @click="selectLine(line.id)"
           >
@@ -229,7 +211,7 @@ async function selectLine(lineId: string) {
             <span class="min-w-0 flex-1 truncate">{{ line.name }}</span>
             <span v-if="!line.enabled" class="text-[11px] text-muted-foreground">未接入</span>
             <Check v-else-if="activeKey === `line:${line.id}`" class="size-3.5 shrink-0 text-foreground" />
-          </button>
+          </Button>
           <p v-if="!filteredLines.length" class="py-6 text-center text-xs text-muted-foreground">未找到匹配产线</p>
         </div>
       </PopoverContent>

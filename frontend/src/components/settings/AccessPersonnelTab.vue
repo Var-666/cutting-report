@@ -1,7 +1,13 @@
 <script setup lang="ts">
+import FeedbackAlert from '@/components/common/FeedbackAlert.vue'
+import { Empty, EmptyDescription } from '@/components/ui/empty'
+import { Spinner } from '@/components/ui/spinner'
+import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import AppPagination from '@/components/common/AppPagination.vue'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
-import { AlertTriangle, Search, ShieldCheck, X } from '@lucide/vue'
+import { Search, ShieldCheck, X } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field'
 import ActionInput from '@/components/common/ActionInput.vue'
@@ -547,37 +553,21 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="flex flex-col gap-4">
-    <div
-      v-if="actionError"
-      role="alert"
-      class="flex items-center justify-between gap-3 rounded-xl bg-(--home-err-soft) px-4 py-2.5 text-[12.5px] text-(--home-err-text)"
-    >
-      <span>{{ actionError }}</span>
-      <Button size="xs" variant="outline" @click="actionError = ''">关闭</Button>
-    </div>
+    <FeedbackAlert v-if="actionError" severity="error">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <span>{{ actionError }}</span>
+        <Button size="xs" variant="outline" @click="actionError = ''">关闭</Button>
+      </div>
+    </FeedbackAlert>
 
     <section class="overflow-hidden rounded-2xl border border-border bg-card" aria-label="人员权限列表">
       <!-- 顶部统一筛选与搜索栏 -->
       <div class="personnel-toolbar flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5">
         <div class="flex flex-wrap items-center gap-2">
-          <div
-            class="filter-track inline-flex flex-wrap items-center gap-0.5 rounded-lg p-[3px]"
-            role="group"
-            aria-label="按角色范围筛选"
-          >
-            <button
-              v-for="opt in filterOptions"
-              :key="opt.value"
-              type="button"
-              data-slot="role-filter-pill"
-              class="filter-pill inline-flex h-7 cursor-pointer items-center gap-1 rounded-[6px] border-0 bg-transparent px-2.5 text-[12.5px] transition-colors outline-none"
-              :aria-pressed="roleFilter === opt.value"
-              @click="roleFilter = opt.value"
-            >
-              <span>{{ opt.label }}</span>
-              <span class="tabular-nums opacity-60">{{ opt.count }}</span>
-            </button>
-          </div>
+          <ToggleGroup type="single" :model-value="roleFilter" size="sm" :spacing="1" class="flex-wrap" aria-label="按角色范围筛选">
+            <ToggleGroupItem :value="opt.value" data-slot="role-filter-pill" v-for="opt in filterOptions" :key="opt.value" @click="roleFilter = opt.value"><span>{{ opt.label }}</span>
+              <span class="tabular-nums opacity-60">{{ opt.count }}</span></ToggleGroupItem>
+          </ToggleGroup>
 
           <div v-if="roleFilter === 'custom' && catalog.roles.length > 1" class="w-[156px] shrink-0">
             <AppSelect
@@ -623,7 +613,7 @@ onBeforeUnmount(() => {
         v-if="showingHrResults"
         class="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/30 px-5 py-2 text-[12px]"
       >
-        <p v-if="hrError" role="alert" class="m-0 text-destructive">HR 人员库检索失败：{{ hrError }}</p>
+        <FieldError v-if="hrError" class="text-xs">HR 人员库检索失败：{{ hrError }}</FieldError>
         <p v-else role="status" class="m-0 text-muted-foreground">
           <template v-if="hrResults.length">
             HR 人员库检索「{{ hrSubmitted }}」找到 <strong class="font-medium text-foreground">{{ hrResults.length }}</strong> 人，已合并至下方列表（按唯一标识去重）。
@@ -646,30 +636,27 @@ onBeforeUnmount(() => {
 
       <!-- 统一人员表格 -->
       <div v-if="loading && !users.length" class="px-5 py-10 text-center text-xs text-muted-foreground" role="status">
-        正在读取人员列表…
+        <Spinner aria-hidden="true" class="mr-2 inline-block" />正在读取人员列表…
       </div>
-      <div v-else-if="!pagedRows.length" class="px-5 py-10 text-center text-xs text-muted-foreground" role="status">
-        <template v-if="keyword.trim()">
-          当前列表未找到匹配人员，可点击「搜索 HR」检索尚未登录本站的员工
-        </template>
-        <template v-else>
-          当前筛选条件下暂无人员
-        </template>
-      </div>
-      <div v-else class="table-viewport overflow-x-auto">
-        <table class="settings-table w-full border-separate border-spacing-0" aria-label="人员权限表">
-          <thead>
-            <tr class="bg-muted/50 text-left font-semibold text-muted-foreground">
-              <th class="border-b border-border py-2.5 pr-3 pl-5">姓名</th>
-              <th class="border-b border-border px-3 py-2.5">集团工号</th>
-              <th class="border-b border-border px-3 py-2.5">当前角色</th>
-              <th class="border-b border-border px-3 py-2.5">账号来源</th>
-              <th class="border-b border-border py-2.5 pr-5 pl-3 text-right">操作</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-border">
-            <tr v-for="row in pagedRows" :key="row.key" class="transition-colors hover:bg-foreground/[0.025]">
-              <td class="truncate py-0 pr-3 pl-5 align-middle">
+      <Empty v-else-if="!pagedRows.length" role="status" class="px-5 py-10 md:px-5 md:py-10">
+        <EmptyDescription v-if="keyword.trim()">当前列表未找到匹配人员，可点击「搜索 HR」检索尚未登录本站的员工</EmptyDescription>
+        <EmptyDescription v-else>当前筛选条件下暂无人员</EmptyDescription>
+      </Empty>
+      <div v-else class="table-viewport">
+        <Table class="settings-table w-full border-separate border-spacing-0">
+          <TableCaption class="sr-only">人员权限表</TableCaption>
+          <TableHeader>
+            <TableRow class="bg-muted/50 text-left font-semibold text-muted-foreground">
+              <TableHead scope="col" class="border-b border-border py-2.5 pr-3 pl-5">姓名</TableHead>
+              <TableHead scope="col" class="border-b border-border px-3 py-2.5">集团工号</TableHead>
+              <TableHead scope="col" class="border-b border-border px-3 py-2.5">当前角色</TableHead>
+              <TableHead scope="col" class="border-b border-border px-3 py-2.5">账号来源</TableHead>
+              <TableHead scope="col" class="border-b border-border py-2.5 pr-5 pl-3 text-right">操作</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody class="divide-y divide-border">
+            <TableRow v-for="row in pagedRows" :key="row.key" class="transition-colors hover:bg-foreground/[0.025]">
+              <TableCell class="truncate py-0 pr-3 pl-5 align-middle">
                 <div class="table-text flex items-center gap-2.5">
                   <span
                     class="grid size-7 shrink-0 place-items-center rounded-full text-[12px] font-semibold"
@@ -692,14 +679,14 @@ onBeforeUnmount(() => {
                     受保护
                   </span>
                 </div>
-              </td>
-              <td
+              </TableCell>
+              <TableCell
                 class="system-code truncate px-3 py-0 align-middle text-foreground"
                 :title="row.companyNo ? `集团工号 ${row.groupNo || '—'} · 公司工号 ${row.companyNo}` : (row.groupNo || row.username)"
               >
                 <span class="table-text">{{ row.groupNo || '—' }}</span>
-              </td>
-              <td class="truncate px-3 py-0 align-middle">
+              </TableCell>
+              <TableCell class="truncate px-3 py-0 align-middle">
                 <span
                   v-if="row.isAdmin"
                   class="inline-flex items-center rounded-full bg-foreground px-2.5 py-0.5 text-[12px] font-medium text-background"
@@ -719,11 +706,11 @@ onBeforeUnmount(() => {
                 >
                   {{ row.kind === 'hr' ? '未登录本站' : '普通工人' }}
                 </span>
-              </td>
-              <td class="px-3 py-0 align-middle text-muted-foreground whitespace-nowrap">
+              </TableCell>
+              <TableCell class="px-3 py-0 align-middle text-muted-foreground whitespace-nowrap">
                 {{ row.sourceLabel }}
-              </td>
-              <td class="py-0 pr-5 pl-3 text-right align-middle whitespace-nowrap">
+              </TableCell>
+              <TableCell class="py-0 pr-5 pl-3 text-right align-middle whitespace-nowrap">
                 <span v-if="row.isSelf" class="text-[12px] text-muted-foreground" title="不能修改当前登录账号">—</span>
                 <span v-else-if="row.isProtectedLocalAdmin" class="text-[12px] text-muted-foreground" title="本地应急管理员受保护">—</span>
                 <div v-else class="inline-flex items-center justify-end gap-1">
@@ -806,20 +793,16 @@ onBeforeUnmount(() => {
                     </span>
                   </template>
                 </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+              </TableCell>
+            </TableRow>
+          </TableBody>
+        </Table>
       </div>
 
       <!-- 统一分页 -->
       <div v-if="unifiedRows.length > pageSize" class="flex items-center justify-between gap-2 border-t border-border px-5 py-2.5 text-[12px] text-muted-foreground">
         <span class="tabular-nums">第 {{ (currentPage - 1) * pageSize + 1 }}–{{ Math.min(currentPage * pageSize, unifiedRows.length) }} 条，共 {{ unifiedRows.length }} 条</span>
-        <div class="flex items-center gap-1">
-          <Button variant="ghost" size="sm" class="h-7 px-2 text-[12px]" :disabled="currentPage <= 1" @click="page = currentPage - 1">上一页</Button>
-          <span class="px-2 tabular-nums text-foreground">{{ currentPage }} / {{ totalPages }}</span>
-          <Button variant="ghost" size="sm" class="h-7 px-2 text-[12px]" :disabled="currentPage >= totalPages" @click="page = currentPage + 1">下一页</Button>
-        </div>
+        <AppPagination compact :page="currentPage" :page-size="pageSize" :total="unifiedRows.length" @page="page = $event" />
       </div>
     </section>
 
@@ -916,20 +899,12 @@ onBeforeUnmount(() => {
           </div>
 
           <!-- 管理员身份变更风险提示 -->
-          <div
-            v-if="permDialog.targetIsHrAdmin"
-            class="flex items-start gap-2 rounded-lg bg-(--home-weld-soft) px-3 py-2.5 text-[12px] leading-relaxed text-(--home-weld-text)"
-          >
-            <AlertTriangle class="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-            <span>该人员当前为全局管理员。切换为自定义角色将同时撤销其管理员身份，且目标账号在所有设备上需要重新登录。</span>
-          </div>
-          <div
-            v-else-if="selectingAdmin"
-            class="flex items-start gap-2 rounded-lg bg-(--home-weld-soft) px-3 py-2.5 text-[12px] leading-relaxed text-(--home-weld-text)"
-          >
-            <AlertTriangle class="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-            <span>授予全局管理员后，该成员将拥有系统全部业务与设置权限，且目标账号在所有设备上需要重新登录。</span>
-          </div>
+          <FeedbackAlert v-if="permDialog.targetIsHrAdmin" severity="warning">
+            该人员当前为全局管理员。切换为自定义角色将同时撤销其管理员身份，且目标账号在所有设备上需要重新登录。
+          </FeedbackAlert>
+          <FeedbackAlert v-else-if="selectingAdmin" severity="warning">
+            授予全局管理员后，该成员将拥有系统全部业务与设置权限，且目标账号在所有设备上需要重新登录。
+          </FeedbackAlert>
 
           <!-- 仅涉及管理员身份变更时要求当前管理员密码 -->
           <Field v-if="permNeedsPassword" v-slot="{ controlId }" class="grid gap-1.5">
@@ -1042,21 +1017,6 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.filter-track {
-  background: light-dark(rgb(0 0 0 / .045), rgb(255 255 255 / .06));
-}
-.filter-pill {
-  color: var(--muted-foreground);
-}
-.filter-pill:hover {
-  color: var(--foreground);
-}
-.filter-pill[aria-pressed='true'] {
-  background: light-dark(var(--card), rgb(255 255 255 / .12));
-  color: var(--foreground);
-  font-weight: 550;
-  box-shadow: inset 0 1px light-dark(transparent, rgb(255 255 255 / .06)), 0 1px 2px light-dark(rgb(0 0 0 / .08), rgb(0 0 0 / .35));
-}
 .personnel-search-box {
   width: clamp(240px, 18cqi, 320px);
 }

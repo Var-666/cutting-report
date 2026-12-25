@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import FeedbackAlert from '@/components/common/FeedbackAlert.vue'
 import { Card } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
@@ -79,16 +80,15 @@ function severityColor(severity: string) {
     </div>
 
     <!-- Error without cached data -->
-    <div v-else-if="error && !incidents.length" class="flex flex-wrap items-center justify-between gap-3" role="alert">
-      <div class="flex items-center gap-3">
-        <i class="size-2.5 shrink-0 rounded-full" style="background: var(--home-err)" aria-hidden="true" />
+    <FeedbackAlert v-else-if="error && !incidents.length" severity="error" class="border-0 p-0">
+      <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div class="text-base font-semibold text-foreground">告警数据读取失败</div>
-          <div class="text-xs text-muted-foreground">当前告警状态未知，请重试读取</div>
+          <div class="text-xs">当前告警状态未知，请重试读取</div>
         </div>
+        <Button size="sm" variant="outline" class="text-foreground" @click="emit('retry')">重试</Button>
       </div>
-      <Button size="sm" variant="outline" @click="emit('retry')">重试</Button>
-    </div>
+    </FeedbackAlert>
 
     <!-- Zero open alarms: never mask blind spots as healthy! -->
     <template v-else-if="openCount === 0">
@@ -161,12 +161,12 @@ function severityColor(severity: string) {
             <span class="ruler-now-line" />
           </div>
 
-          <button
+          <Button variant="ghost"
             v-for="{ item, minutes } in visibleBars"
             :key="item.incident_id"
             type="button"
             data-slot="duration-bar"
-            class="ruler-row flex w-full items-center rounded-lg border-0 bg-transparent px-1.5 text-left outline-none"
+            class="ruler-row flex w-full gap-0 rounded-lg px-1.5 py-0 text-left font-normal"
             :aria-pressed="selectedId === item.incident_id"
             :title="`${item.alarm_desc || '--'} · ${durationLabel(item)}`"
             @click="emit('select', item.incident_id)"
@@ -191,18 +191,18 @@ function severityColor(severity: string) {
             <span class="ruler-col-dur shrink-0 pl-3 text-right text-xs font-semibold tabular-nums" :style="{ color: severityColor(item.severity).text }">
               {{ durationLabel(item) }}
             </span>
-          </button>
+          </Button>
         </div>
 
         <div v-if="remainingOpen > 0" class="pt-2 text-right">
-          <button
+          <Button variant="link" size="xs"
             type="button"
             data-slot="overflow-link"
-            class="cursor-pointer border-0 bg-transparent p-0 text-xs font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+            class="h-auto p-0 text-muted-foreground hover:text-foreground"
             @click="emit('filterOpen')"
           >
             另 {{ remainingOpen }} 条见当前异常 ↗
-          </button>
+          </Button>
         </div>
       </div>
     </template>

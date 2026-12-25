@@ -117,11 +117,11 @@ const status = computed(() => {
         >
           {{ formatShortTime(result.dataAsOf || result.calculatedAt, result.timezone) }}
         </span>
-        <button
+        <Button variant="ghost"
           v-if="canEnter"
           type="button"
           data-slot="card-action"
-          class="overview-enter absolute inset-0 cursor-pointer rounded-xl border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-wait"
+          class="overview-enter absolute inset-0 size-full rounded-xl p-0 hover:bg-transparent focus-visible:ring-2 disabled:pointer-events-auto disabled:cursor-wait dark:hover:bg-transparent"
           :disabled="switching"
           :aria-label="`进入产线：${row.line.name}`"
           @click="$emit('enter')"

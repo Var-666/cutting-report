@@ -155,7 +155,13 @@ test('角色管理支持动态分组、工人权限互斥、保留名与重名�
   await flushPromises()
   expect(document.body.textContent).toContain('已选 2 / 5 个页面')
 
-  checkboxes[checkboxes.length - 1].click()
+  const permissionText = (name: string) => Array.from(document.querySelectorAll<HTMLElement>('label span'))
+    .find(item => item.textContent?.trim() === name)!
+  permissionText('车间报表').click()
+  await flushPromises()
+  expect(checkboxes[3].getAttribute('aria-checked')).toBe('mixed')
+  expect(document.body.textContent).toContain('已选 1 / 5 个页面')
+  permissionText('我的任务确认').click()
   await flushPromises()
   expect(document.body.textContent).toContain('已自动取消管理端页面')
 
@@ -330,10 +336,24 @@ test('授权记录抽屉按真实 action 字典展示并支持翻页', async () 
   expect(document.body.textContent).toContain('创建角色')
   expect(document.body.textContent).toContain('解除角色')
 
+  fetchAudits.mockRejectedValueOnce(new Error('暂时不可用'))
   Array.from(document.body.querySelectorAll<HTMLButtonElement>('button')).find(btn => btn.textContent?.trim() === '下一页')!.click()
   await flushPromises()
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain('仍显示')
+  expect(document.querySelector('tbody')?.textContent).toContain('创建角色')
+  document.querySelector<HTMLButtonElement>('[role="alert"] button')!.click()
+  await flushPromises()
+  expect(fetchAudits.mock.calls.map(([page]) => page)).toEqual([1, 2, 2])
   expect(fetchAudits).toHaveBeenLastCalledWith(2, 20, expect.any(AbortSignal))
   expect(document.body.textContent).toContain('分配角色')
+
+  await wrapper.setProps({ open: false })
+  fetchAudits.mockRejectedValueOnce(new Error('无法读取最新记录'))
+  await wrapper.setProps({ open: true })
+  await flushPromises()
+  expect(fetchAudits).toHaveBeenLastCalledWith(1, 20, expect.any(AbortSignal))
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain('无法读取最新记录')
+  expect(document.querySelector('tbody')).toBeNull()
 })
 
 test('产线总览卡片在无进入权限时隐藏跳转按钮', () => {

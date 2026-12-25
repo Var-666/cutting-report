@@ -43,16 +43,16 @@ const items = computed(() => {
 </script>
 
 <template>
-  <Breadcrumb aria-label="当前位置">
-    <BreadcrumbList>
+  <Breadcrumb aria-label="当前位置" class="min-w-0">
+    <BreadcrumbList class="flex-nowrap">
       <template v-for="(item, index) in items" :key="index">
         <BreadcrumbSeparator v-if="index" />
-        <BreadcrumbItem>
-          <BreadcrumbPage v-if="index === items.length - 1">{{ item.label }}</BreadcrumbPage>
+        <BreadcrumbItem class="min-w-0" :title="item.label">
+          <BreadcrumbPage v-if="index === items.length - 1" class="truncate font-medium">{{ item.label }}</BreadcrumbPage>
           <RouterLink v-else-if="item.to" v-slot="{ href, navigate }" :to="item.to" custom>
-            <BreadcrumbLink :href="href" @click="navigate">{{ item.label }}</BreadcrumbLink>
+            <BreadcrumbLink class="truncate" :href="href" @click="navigate">{{ item.label }}</BreadcrumbLink>
           </RouterLink>
-          <span v-else>{{ item.label }}</span>
+          <span v-else class="truncate">{{ item.label }}</span>
         </BreadcrumbItem>
       </template>
     </BreadcrumbList>

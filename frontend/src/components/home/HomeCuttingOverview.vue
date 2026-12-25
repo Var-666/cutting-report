@@ -1,12 +1,11 @@
 <script setup lang="ts">
-import { productionTrendTheme } from '@/utils/reportChartTheme'
+import { trendGradient, productionTrendTheme } from '@/utils/reportChartTheme'
 import { computed } from 'vue'
 import type { EChartsOption } from 'echarts'
 import { Card } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import ReportChart from '@/components/reports/ReportChart.vue'
 import { useChartPalette } from '@/theme/reportVariables'
-import { useThemeStore } from '@/store/modules/theme'
 import type { OverviewRow } from '@/composables/useProductionOverview'
 import { comparisonChange } from '@/utils/comparisonMetrics'
 import { overviewDay } from '@/api/productionOverview'
@@ -14,9 +13,7 @@ import { reportToday } from '@/api/reportDates'
 
 const props = defineProps<{ rows: OverviewRow[] }>()
 
-const theme = useThemeStore()
 const vars = useChartPalette()
-const darkMode = computed(() => theme.darkMode)
 
 const loaded = computed(() => props.rows.flatMap(row => {
   const data = row.data
@@ -105,11 +102,11 @@ const dailySeries = computed(() => {
 
 const today = computed(() => reportToday())
 const chartOption = computed<EChartsOption>(() => {
-  const cut = darkMode.value ? '#2dd4bf' : '#14b8a6'
+  const { teal: cut, cardColor } = vars.value
   const lineDates = dailySeries.value.map(point => point.date.slice(5))
   const values = dailySeries.value.map(point => point.value)
   const lastDate = dailySeries.value.at(-1)?.date
-  const { gridColor: splitColor, axisColor, tooltip } = productionTrendTheme(vars.value)
+  const { gridColor: splitColor, axisLabel, tooltip } = productionTrendTheme(vars.value)
   return {
     grid: { left: 40, right: 34, top: 12, bottom: 24 },
     tooltip: {
@@ -131,8 +128,7 @@ const chartOption = computed<EChartsOption>(() => {
       axisLine: { lineStyle: { color: splitColor } },
       axisTick: { show: false },
       axisLabel: {
-        color: axisColor,
-        fontSize: 12,
+        ...axisLabel,
         formatter: (value: string) => value === today.value.slice(5) ? `${value} 今日` : value,
       },
     },
@@ -140,8 +136,7 @@ const chartOption = computed<EChartsOption>(() => {
       type: 'value',
       splitNumber: 2,
       axisLabel: {
-        color: axisColor,
-        fontSize: 12,
+        ...axisLabel,
         formatter: (val: number) => val >= 1000 ? `${Number((val / 1000).toFixed(1))}k` : String(val),
       },
       splitLine: { lineStyle: { color: splitColor, type: 'dashed' } },
@@ -154,15 +149,9 @@ const chartOption = computed<EChartsOption>(() => {
       showSymbol: true,
       data: values,
       lineStyle: { color: cut, width: 2 },
-      itemStyle: { color: cut, borderColor: darkMode.value ? '#1c1c1f' : '#ffffff', borderWidth: 2 },
+      itemStyle: { color: cut, borderColor: cardColor, borderWidth: 2 },
       areaStyle: {
-        color: {
-          type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
-          colorStops: [
-            { offset: 0, color: darkMode.value ? 'rgba(45,212,191,0.20)' : 'rgba(20,184,166,0.18)' },
-            { offset: 1, color: darkMode.value ? 'rgba(45,212,191,0)' : 'rgba(20,184,166,0)' },
-          ],
-        },
+        color: trendGradient(cut, 'area'),
       },
     }],
   }
@@ -174,7 +163,7 @@ function formatNumber(value: number | null, precision = 2) {
 </script>
 
 <template>
-  <Card class="home-cutting-overview min-w-0 justify-between gap-4 p-5 sm:p-6">
+  <Card class="home-cutting-overview min-w-0 justify-between">
     <div class="flex flex-wrap items-start justify-between gap-4">
       <div class="min-w-0">
         <div class="flex flex-wrap items-center gap-2 text-xs">
@@ -241,7 +230,7 @@ function formatNumber(value: number | null, precision = 2) {
 <style scoped>
 .home-cutting-overview {
   box-shadow: var(--surface-shadow);
-  padding: clamp(20px, 1.5cqi, 28px);
+  padding: var(--summary-inset);
   gap: clamp(16px, 1.3cqi, 24px);
 }
 .home-cutting-hero {

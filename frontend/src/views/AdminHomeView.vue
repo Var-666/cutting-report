@@ -1,20 +1,22 @@
 <script setup lang="ts">
-import { productionTrendTheme } from '@/utils/reportChartTheme'
+import { trendGradient, productionTrendTheme } from '@/utils/reportChartTheme'
 import RefreshButton from '@/components/common/RefreshButton.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { BarChart, LineChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent } from 'echarts/components'
-import { graphic, init, use, type EChartsType as ECharts } from 'echarts/core'
+import { init, use, type EChartsType as ECharts } from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
 import type { EChartsOption } from 'echarts'
 import { Zap, Wind, PlugZap, ArrowUpRight } from '@lucide/vue'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Empty, EmptyDescription } from '@/components/ui/empty'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import FeedbackAlert from '@/components/common/FeedbackAlert.vue'
-import { useChartPalette, chartLabelSize } from '@/theme/reportVariables'
+import { useChartPalette } from '@/theme/reportVariables'
 import { useAppStore } from '@/store/modules/app'
 import { useThemeStore } from '@/store/modules/theme'
 import { reportAsyncError } from '@/api/browserObservations.ts'
@@ -221,20 +223,15 @@ function renderCharts() {
     }
     return
   }
-  const dark = themeStore.darkMode
   trendChart ||= init(trendElement.value)
   const rows = last7.value
-  const tealTop = dark ? 'rgba(94, 234, 212, 0.50)' : 'rgba(20, 184, 166, 0.52)'
-  const tealBot = dark ? 'rgba(45, 212, 191, 0.16)' : 'rgba(13, 148, 136, 0.16)'
-  const sky = dark ? '#38bdf8' : '#0ea5e9'
-  const skyArea = dark ? 'rgba(56, 189, 248, 0.14)' : 'rgba(14, 165, 233, 0.11)'
-  const cardBg = dark ? '#1c1c1f' : '#ffffff'
-  const { axisColor, gridColor, grid, tooltip } = productionTrendTheme(theme.value)
+  const { teal, sky, cardColor } = theme.value
+  const { axisLabel, gridColor, grid, tooltip } = productionTrendTheme(theme.value)
 
   trendChart.setOption<EChartsOption>({
     animationDuration: app.reducedMotion ? 0 : 280,
     backgroundColor: 'transparent',
-    textStyle: { fontFamily: theme.value.fontFamily, color: axisColor },
+    textStyle: { fontFamily: theme.value.fontFamily, color: axisLabel.color },
     tooltip: { ...tooltip, renderMode: 'richText' },
     grid,
     xAxis: {
@@ -242,20 +239,20 @@ function renderCharts() {
       data: rows.map(item => item.period_start.slice(5)),
       axisTick: { show: false },
       axisLine: { lineStyle: { color: gridColor } },
-      axisLabel: { color: axisColor, fontSize: chartLabelSize, margin: 10 },
+      axisLabel: { ...axisLabel, margin: 10 },
     },
     yAxis: [
       {
         type: 'value',
         splitNumber: 3,
         splitLine: { lineStyle: { color: gridColor } },
-        axisLabel: { color: axisColor, fontSize: chartLabelSize },
+        axisLabel,
       },
       {
         type: 'value',
         splitNumber: 3,
         splitLine: { show: false },
-        axisLabel: { color: axisColor, fontSize: chartLabelSize, formatter: '{value}h' },
+        axisLabel: { ...axisLabel, formatter: '{value}h' },
       },
     ],
     series: [
@@ -265,10 +262,7 @@ function renderCharts() {
         barMaxWidth: 28,
         data: rows.map(item => (item.cut_length_m === null ? null : Number(item.cut_length_m.toFixed(1)))),
         itemStyle: {
-          color: new graphic.LinearGradient(0, 0, 0, 1, [
-            { offset: 0, color: tealTop },
-            { offset: 1, color: tealBot },
-          ]),
+          color: trendGradient(teal),
           borderRadius: [5, 5, 0, 0],
         },
       },
@@ -281,12 +275,9 @@ function renderCharts() {
         symbolSize: 6,
         data: rows.map(item => (item.work_time_seconds == null ? null : Number((item.work_time_seconds / 3600).toFixed(1)))),
         lineStyle: { color: sky, width: 2 },
-        itemStyle: { color: cardBg, borderColor: sky, borderWidth: 1.8 },
+        itemStyle: { color: cardColor, borderColor: sky, borderWidth: 1.8 },
         areaStyle: {
-          color: new graphic.LinearGradient(0, 0, 0, 1, [
-            { offset: 0, color: skyArea },
-            { offset: 1, color: 'rgba(14, 165, 233, 0)' },
-          ]),
+          color: trendGradient(sky, 'area'),
         },
       },
     ],
@@ -566,9 +557,9 @@ onBeforeUnmount(() => {
           <div class="cut-card__title">
             <h2 id="cut-trend-title">生产趋势</h2>
             <span class="cut-card__count">近 7 天</span>
-            <div class="cut-legend" aria-hidden="true">
-              <span><i class="cut-lg-box" />切割长度 (m)</span>
-              <span><i class="cut-lg-line" />设备工时 (h)</span>
+            <div class="trend-legend" aria-hidden="true">
+              <span><i class="teal" />切割长度 (m)</span>
+              <span><i class="sky line" />设备工时 (h)</span>
             </div>
           </div>
           <RouterLink v-if="can('leadership-report')" to="/admin/reports/leadership" class="cut-head-link">
@@ -578,7 +569,7 @@ onBeforeUnmount(() => {
         </header>
 
         <div v-if="(overviewLoading || overviewPreparing) && !overview" class="cut-chart-state" role="status">
-          <Spinner />
+          <Spinner aria-hidden="true" />
           <span>{{ overviewPreparing ? '正在准备生产统计…' : '正在读取生产数据…' }}</span>
         </div>
         <div v-else-if="!overview || !dailyRecords.length" class="cut-chart-state">
@@ -599,7 +590,7 @@ onBeforeUnmount(() => {
         </header>
 
         <div v-if="(overviewLoading || overviewPreparing) && !overview" class="cut-chart-state" role="status">
-          <Spinner />
+          <Spinner aria-hidden="true" />
         </div>
         <div v-else-if="!overview" class="cut-chart-state">
           {{ moduleErrors.production ? '生产状态读取失败' : '暂无生产状态' }}
@@ -659,7 +650,10 @@ onBeforeUnmount(() => {
       <header class="cut-card__head">
         <div class="cut-card__title">
           <h2 id="cut-alarm-title">最近告警</h2>
-          <span v-if="openAlarmCount" class="cut-open-badge">{{ openAlarmCount }} 未解除</span>
+          <Badge v-if="openAlarmCount" as="span" variant="secondary"
+            class="cut-open-badge h-5 border-0 bg-(--c-err-soft) px-[7px] py-0 text-[11px] font-semibold text-(--c-err-text)">
+            {{ openAlarmCount }} 未解除
+          </Badge>
         </div>
         <RouterLink v-if="can('alarm-center')" to="/admin/alarms" class="cut-head-link">
           <span>查看全部</span>
@@ -667,12 +661,15 @@ onBeforeUnmount(() => {
         </RouterLink>
       </header>
 
-      <div v-if="alarmLoading && !alarmStatus" class="cut-alarm-empty" role="status">
-        <Spinner />
-      </div>
-      <div v-else-if="!incidents.length" class="cut-alarm-empty">
-        {{ moduleErrors.alarms && !alarmStatus ? '告警读取失败' : alarmStatus?.enabled ? '当前暂无告警' : '告警监控未启用' }}
-      </div>
+      <Empty v-if="alarmLoading && !alarmStatus" class="min-h-[88px] p-0 text-muted-foreground md:p-0" role="status">
+        <span class="sr-only">正在读取告警…</span>
+        <Spinner aria-hidden="true" />
+      </Empty>
+      <Empty v-else-if="!incidents.length" class="min-h-[88px] p-0 md:p-0" role="status">
+        <EmptyDescription class="text-[13px]">
+          {{ moduleErrors.alarms && !alarmStatus ? '告警读取失败' : alarmStatus?.enabled ? '当前暂无告警' : '告警监控未启用' }}
+        </EmptyDescription>
+      </Empty>
       <div v-else class="cut-alarm-list">
         <div class="cut-alarm-head">
           <span aria-hidden="true" />
@@ -699,9 +696,11 @@ onBeforeUnmount(() => {
             {{ formatDeviceDisplay(item.machine_no) || currentLineName }}
           </span>
           <span class="truncate" :title="item.alarm_class || undefined">{{ item.alarm_class || '运行监控' }}</span>
-          <span :class="item.status === 'open' ? 'cut-pill-open' : 'cut-pill-closed'">
+          <Badge as="span" variant="secondary" class="h-[21px] justify-self-center gap-[5px] border-0 py-0 text-[11px]"
+            :class="item.status === 'open' ? 'bg-(--c-err-soft) font-semibold text-(--c-err-text)' : 'bg-(--c-slot) text-muted-foreground'">
+            <i v-if="item.status === 'open'" class="size-[5.5px] rounded-full bg-(--c-err)" aria-hidden="true" />
             {{ item.status === 'open' ? '未解除' : '已解除' }}
-          </span>
+          </Badge>
           <time class="cut-alarm-time">{{ formatChineseDateTime(item.last_seen_at) }}</time>
         </component>
       </div>
@@ -711,10 +710,10 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .cut-home {
-  --c-teal: light-dark(#0d9488, #2dd4bf);
-  --c-teal-text: light-dark(#0f766e, #5eead4);
+  --c-teal: var(--rs-teal);
+  --c-teal-text: var(--rs-teal-text);
   --c-teal-soft: light-dark(rgb(13 148 136 / 0.1), rgb(45 212 191 / 0.14));
-  --c-sky: light-dark(#0ea5e9, #38bdf8);
+  --c-sky: var(--rs-sky);
   --c-sky-text: light-dark(#0369a1, #7dd3fc);
   --c-sky-soft: light-dark(rgb(14 165 233 / 0.11), rgb(56 189 248 / 0.15));
   --c-warn: light-dark(#d97706, #f5b041);
@@ -1107,35 +1106,6 @@ onBeforeUnmount(() => {
   color: var(--muted-foreground);
 }
 
-.cut-legend {
-  display: inline-flex;
-  align-items: center;
-  gap: 12px;
-  font-size: 11.5px;
-  color: var(--muted-foreground);
-}
-
-.cut-legend span {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.cut-lg-box {
-  width: 7px;
-  height: 7px;
-  border-radius: 2px;
-  background: var(--c-teal);
-  opacity: 0.78;
-}
-
-.cut-lg-line {
-  width: 12px;
-  height: 2px;
-  border-radius: 999px;
-  background: var(--c-sky);
-}
-
 .cut-head-link {
   display: inline-flex;
   align-items: center;
@@ -1299,27 +1269,6 @@ onBeforeUnmount(() => {
 .cut-cal__scale .s4 { background: var(--cal-4); }
 
 /* 最近告警列表 */
-.cut-open-badge {
-  height: 20px;
-  padding: 0 7px;
-  border-radius: 999px;
-  background: var(--c-err-soft);
-  color: var(--c-err-text);
-  font-size: 11px;
-  font-weight: 600;
-  display: inline-flex;
-  align-items: center;
-}
-
-.cut-alarm-empty {
-  min-height: 88px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 13px;
-  color: var(--muted-foreground);
-}
-
 .cut-alarm-list { overflow-x: auto; }
 .cut-alarm-head, .cut-alarm-row {
   display: grid;
@@ -1360,43 +1309,6 @@ onBeforeUnmount(() => {
   font-size: clamp(13px, .95cqi, 15px);
   font-weight: 560;
   color: var(--foreground);
-}
-
-.cut-pill-open, .cut-pill-closed { justify-self: center; }
-
-.cut-pill-open {
-  height: 21px;
-  padding: 0 8px;
-  border-radius: 999px;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  background: var(--c-err-soft);
-  color: var(--c-err-text);
-  font-size: 11px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.cut-pill-open::before {
-  content: "";
-  width: 5.5px;
-  height: 5.5px;
-  border-radius: 999px;
-  background: var(--c-err);
-}
-
-.cut-pill-closed {
-  height: 21px;
-  padding: 0 8px;
-  border-radius: 999px;
-  display: inline-flex;
-  align-items: center;
-  background: var(--c-slot);
-  color: var(--muted-foreground);
-  font-size: 11px;
-  font-weight: 500;
-  white-space: nowrap;
 }
 
 .cut-alarm-time {

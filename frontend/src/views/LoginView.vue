@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FeedbackAlert from '@/components/common/FeedbackAlert.vue'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -40,7 +41,7 @@ async function authenticated(user: User) {
 
 const loading = ref(false)
 const error = ref('')
-const errorElement = ref<HTMLElement | null>(null)
+const errorElement = ref<InstanceType<typeof FeedbackAlert> | null>(null)
 const form = reactive({ username: '', display_name: '', password: '' })
 
 async function submit() {
@@ -64,7 +65,7 @@ async function submit() {
     const exception = toError(caught)
     error.value = exception.message
     await nextTick()
-    errorElement.value?.focus()
+    errorElement.value?.$el.focus()
   } finally {
     loading.value = false
   }
@@ -72,14 +73,17 @@ async function submit() {
 </script>
 
 <template>
-  <main class="login-page">
-    <div class="login-scene">
-      <div class="login-scene__brand"><img class="brand-logo brand-logo--login" :src="projectLogo" alt="" width="54" height="54" /><strong>切割生产智能产报系统</strong></div>
-      <img class="login-scene__illustration" :src="loginIllustration" alt="" width="2048" height="2048" />
+  <main class="login-page grid min-h-svh w-full bg-background text-foreground lg:grid-cols-2">
+    <div class="hidden min-w-0 items-center justify-center border-r border-border p-10 lg:flex">
+      <img class="max-h-[80svh] w-full max-w-[720px] object-contain dark:rounded-xl" :src="loginIllustration" alt="" width="2048" height="2048" />
     </div>
-    <section class="login-card">
-      <h1>{{ session.setupRequired ? '初始化管理员' : '系统登录' }}</h1>
-      <form :aria-busy="loading" @submit.prevent="submit">
+    <section class="flex min-w-0 flex-col gap-8 p-6 sm:p-10">
+      <div class="flex items-center justify-center gap-2.5 text-base font-semibold lg:justify-start">
+        <img class="size-9 shrink-0 object-contain" :src="projectLogo" alt="" width="36" height="36" />
+        切割生产智能产报系统
+      </div>
+      <form class="m-auto grid w-full max-w-sm min-w-0 gap-5 sm:pb-16" :aria-busy="loading" @submit.prevent="submit">
+        <h1 class="mb-1 text-2xl font-semibold tracking-tight">{{ session.setupRequired ? '初始化管理员' : '系统登录' }}</h1>
         <Field v-slot="{ controlId }">
           <FieldLabel :for="controlId">{{ !session.setupRequired && session.workerDatabaseAuthEnabled ? '集团工号 / 管理员账号' : '管理员账号' }}</FieldLabel>
           <Input :id="controlId" v-model="form.username" name="username" autocapitalize="none" :readonly="loading" :minlength="session.setupRequired ? 2 : 1" autocomplete="username" :spellcheck="false" required :maxlength="64" />
@@ -92,8 +96,8 @@ async function submit() {
           <FieldLabel :for="controlId">{{ session.setupRequired ? '密码（至少 8 位）' : '密码' }}</FieldLabel>
           <ActionInput :id="controlId" v-model="form.password" type="password" name="password" :readonly="loading" :minlength="session.setupRequired ? 8 : 1" :autocomplete="session.setupRequired ? 'new-password' : 'current-password'" required :maxlength="128" />
         </Field>
-        <div v-if="error" ref="errorElement" class="login-error" role="alert" tabindex="-1">{{ error }}，请检查账号和密码后重试。</div>
-        <div v-if="ssoError && !session.setupRequired" class="login-error" role="alert">{{ ssoError }}</div>
+        <FeedbackAlert v-if="error" ref="errorElement" tabindex="-1" severity="error">{{ error }}，请检查账号和密码后重试。</FeedbackAlert>
+        <FeedbackAlert v-if="ssoError && !session.setupRequired" severity="error">{{ ssoError }}</FeedbackAlert>
         <Button class="w-full" type="submit" :loading="loading" :disabled="loading">{{ loading ? '正在提交' : session.setupRequired ? '创建并登录' : '登录' }}</Button>
       </form>
     </section>

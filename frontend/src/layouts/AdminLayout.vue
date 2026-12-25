@@ -2,9 +2,11 @@
 import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { ChevronsUpDown, LogOut, Search, Settings } from '@lucide/vue'
-import { SidebarProvider, Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarInset, SidebarMenuButton, SidebarTrigger } from '@/components/ui/sidebar'
+import { SidebarProvider, Sidebar, SidebarContent, SidebarFooter, SidebarGroupLabel, SidebarHeader, SidebarInset, SidebarMenuButton, SidebarTrigger } from '@/components/ui/sidebar'
 import { SIDEBAR_COOKIE_NAME } from '@/components/ui/sidebar/utils'
 import { Button } from '@/components/ui/button'
+import { Separator } from '@/components/ui/separator'
+import { Kbd } from '@/components/ui/kbd'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useRouteStore } from '@/store/modules/route'
@@ -17,6 +19,7 @@ import projectLogo from '@/assets/project-logo.png'
 import ThemeHeaderTools from './modules/ThemeHeaderTools.vue'
 import AdminBreadcrumb from './modules/AdminBreadcrumb.vue'
 import NavigationMenu from './modules/NavigationMenu.vue'
+import PdmNavigation from '@/components/pdm/PdmNavigation.vue'
 import SidebarLinesSection from './modules/SidebarLinesSection.vue'
 import AdminSubTabs from './modules/AdminSubTabs.vue'
 import AdminPageView from './AdminPageView.vue'
@@ -42,18 +45,6 @@ const pageReady = computed(() => {
 })
 const activeKey = computed(() => routes.findMenu(route.meta.activeMenu || route.name || '')?.key || '')
 
-const isPdm = computed(() => routes.section === 'pdm')
-const pdmTab = computed<'overview' | 'profession' | 'project'>(() => {
-  if (route.query.profession != null) return 'profession'
-  if (route.query.project != null) return 'project'
-  return 'overview'
-})
-const pdmKindLabel = computed(() => typeof route.query.type === 'string' && route.query.type ? route.query.type : '设备资料')
-const pdmTabs = computed(() => [
-  { key: 'overview' as const, label: '总览', to: { name: 'pdm-statistics' } },
-  { key: 'profession' as const, label: '按专业', to: { name: 'pdm-statistics', query: { profession: typeof route.query.profession === 'string' ? route.query.profession : '', type: pdmKindLabel.value } } },
-  { key: 'project' as const, label: '按项目', to: { name: 'pdm-statistics', query: { project: route.query.project ?? '', type: pdmKindLabel.value } } },
-])
 const hasSubTabs = computed(() => routes.secondaryMenus.length > 0)
 const subTabsLabel = computed(() => {
   if (routes.section === 'settings') return '全局配置'
@@ -76,22 +67,22 @@ const accountRole = computed(() => session.user?.access?.name ?? (session.user?.
   >
     <a class="skip-link" href="#admin-main">跳到主要内容</a>
     <Sidebar collapsible="icon" class="primary-navigation border-r border-sidebar-border" aria-label="管理员导航">
-      <SidebarHeader class="h-12 shrink-0 justify-center border-b border-sidebar-border px-3.5 group-data-[collapsible=icon]:px-0">
+      <SidebarHeader class="h-12 shrink-0 justify-center border-b border-sidebar-border px-4 group-data-[collapsible=icon]:px-0">
         <RouterLink
           :to="roleHome()"
           aria-label="生产管理"
           class="flex h-8 items-center gap-2.5 overflow-hidden whitespace-nowrap font-semibold text-foreground group-data-[collapsible=icon]:justify-center"
         >
           <img :src="projectLogo" alt="" class="size-6 shrink-0" />
-          <span class="text-[13.5px] tracking-[-0.015em] group-data-[collapsible=icon]:hidden">生产管理</span>
+          <span class="text-sm tracking-tight group-data-[collapsible=icon]:hidden">生产管理</span>
         </RouterLink>
       </SidebarHeader>
 
-      <div class="shrink-0 px-2.5 pt-2.5 pb-1 group-data-[collapsible=icon]:px-0">
-        <button
+      <div class="flex shrink-0 px-3 pt-3 group-data-[collapsible=icon]:px-0">
+        <Button variant="outline" size="sm"
           type="button"
           data-slot="sidebar-search"
-          class="flex h-8 w-full items-center gap-2 rounded-[8px] border border-sidebar-border bg-card px-2.5 text-[12px] text-muted-foreground transition-colors hover:border-foreground/20 hover:text-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none group-data-[collapsible=icon]:mx-auto group-data-[collapsible=icon]:w-9 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0"
+          class="w-full justify-start border-sidebar-border px-2.5 text-xs text-muted-foreground group-data-[collapsible=icon]:mx-auto group-data-[collapsible=icon]:w-9 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0"
           :aria-label="$t('common.search')"
           aria-keyshortcuts="Control+K Meta+K"
           aria-haspopup="dialog"
@@ -100,14 +91,14 @@ const accountRole = computed(() => session.user?.access?.name ?? (session.user?.
         >
           <Search class="size-3.5 shrink-0" />
           <span class="min-w-0 flex-1 truncate text-left group-data-[collapsible=icon]:hidden">搜索</span>
-          <kbd class="shrink-0 rounded-[4px] bg-muted px-1.5 py-[1px] font-sans text-[10.5px] font-medium leading-[14px] text-muted-foreground group-data-[collapsible=icon]:hidden">{{ shortcut }}</kbd>
-        </button>
+          <Kbd class="h-4 shrink-0 px-1.5 text-[10.5px] group-data-[collapsible=icon]:hidden">{{ shortcut }}</Kbd>
+        </Button>
       </div>
 
-      <SidebarContent class="px-2.5 py-2 group-data-[collapsible=icon]:overflow-y-auto">
+      <SidebarContent class="px-3 py-3 group-data-[collapsible=icon]:px-2.5 group-data-[collapsible=icon]:overflow-y-auto">
         <nav class="space-y-4" aria-label="公共功能与生产产线" :aria-busy="switching || deviceSelection.loading">
-          <div class="space-y-0.5">
-            <p class="px-[9px] pb-0.5 text-[11px] font-medium tracking-[0.02em] text-muted-foreground/80 group-data-[collapsible=icon]:hidden">工作台</p>
+          <div class="space-y-1">
+            <SidebarGroupLabel class="h-6 text-muted-foreground group-data-[collapsible=icon]:hidden">工作台</SidebarGroupLabel>
             <NavigationMenu :items="routes.primaryMenus" :active="routes.primaryKey" primary />
           </div>
 
@@ -122,7 +113,7 @@ const accountRole = computed(() => session.user?.access?.name ?? (session.user?.
         </nav>
       </SidebarContent>
 
-      <SidebarFooter class="shrink-0 gap-1 border-t border-sidebar-border px-2.5 py-2">
+      <SidebarFooter class="shrink-0 gap-1 border-t border-sidebar-border px-3 py-2 group-data-[collapsible=icon]:px-2.5">
         <SidebarMenuButton
           v-if="routes.settingsMenu"
           aria-label="系统设置"
@@ -168,12 +159,17 @@ const accountRole = computed(() => session.user?.access?.name ?? (session.user?.
       </SidebarFooter>
     </Sidebar>
 
+    <PdmNavigation v-if="routes.section === 'pdm'" />
+
     <SidebarInset class="m-0 min-w-0 overflow-hidden bg-background">
-      <header class="admin-topbar flex h-12 shrink-0 items-center gap-2 border-b border-border bg-background px-3 text-muted-foreground">
-        <SidebarTrigger aria-label="展开或收起主导航" class="text-muted-foreground hover:text-foreground" />
-        <AdminBreadcrumb :lines="routes.navigationLines" />
-        <div class="ml-auto flex items-center gap-1">
-          <ThemeHeaderTools v-model:open="searchOpen" />
+      <header class="admin-topbar admin-gutter h-12 shrink-0 border-b border-border text-muted-foreground">
+        <div class="admin-content flex h-full items-center gap-3">
+          <SidebarTrigger aria-label="展开或收起主导航" class="-ml-1.5 shrink-0 hover:text-foreground" />
+          <Separator orientation="vertical" class="data-[orientation=vertical]:h-4" />
+          <AdminBreadcrumb :lines="routes.navigationLines" />
+          <div class="ml-auto flex shrink-0 items-center gap-1">
+            <ThemeHeaderTools v-model:open="searchOpen" />
+          </div>
         </div>
       </header>
       <AdminSubTabs
@@ -183,30 +179,7 @@ const accountRole = computed(() => session.user?.access?.name ?? (session.user?.
         :context-label="subTabsLabel"
         :context-type="subTabsType"
       />
-      <nav
-        v-else-if="isPdm"
-        aria-label="CSS资料统计导航"
-        class="shrink-0 border-b border-border bg-background px-4 lg:px-5 xl:px-6"
-      >
-        <div class="mx-auto flex w-full max-w-[1920px] items-center justify-between gap-4">
-          <div class="flex min-w-0 items-center gap-5 overflow-x-auto">
-            <RouterLink
-              v-for="tab in pdmTabs"
-              :key="tab.key"
-              :to="tab.to"
-              class="relative shrink-0 whitespace-nowrap py-2.5 text-[13px] transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-              :class="pdmTab === tab.key
-                ? 'font-semibold text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-[1.75px] after:rounded-full after:bg-foreground'
-                : 'font-normal text-muted-foreground hover:text-foreground'"
-              :aria-current="pdmTab === tab.key ? 'page' : undefined"
-            >
-              {{ tab.label }}
-            </RouterLink>
-          </div>
-          <span class="hidden shrink-0 text-[11.5px] text-muted-foreground sm:inline">CSS 资料统计</span>
-        </div>
-      </nav>
-      <div id="admin-main" tabindex="-1" class="admin-main min-h-0 flex-1 overflow-auto p-4 lg:p-5 xl:px-6 outline-none">
+      <div id="admin-main" tabindex="-1" class="admin-main admin-gutter min-h-0 flex-1 overflow-auto py-4 lg:py-5 outline-none">
         <AdminPageView :ready="pageReady" :device-id="deviceSelection.id" :device-page="devicePage" />
       </div>
     </SidebarInset>
