@@ -8,7 +8,10 @@ const root = fileURLToPath(new URL('..', import.meta.url))
 const { dependencies } = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'))
 const echartsRequire = createRequire(createRequire(import.meta.url).resolve('echarts/package.json'))
 const queryRequire = createRequire(import.meta.resolve('@tanstack/vue-query'))
+const tableRequire = createRequire(import.meta.resolve('@tanstack/vue-table'))
 const indirect = {
+  '@tanstack/table-core': dirname(tableRequire.resolve('@tanstack/table-core/package.json')),
+  '@tanstack/store': dirname(tableRequire.resolve('@tanstack/store/package.json')),
   '@tanstack/query-core': dirname(queryRequire.resolve('@tanstack/query-core/package.json')),
   zrender: dirname(echartsRequire.resolve('zrender/package.json')),
   tslib: dirname(echartsRequire.resolve('tslib')),

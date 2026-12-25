@@ -41,8 +41,8 @@ onDeactivated(() => { open.value = false })
           <Button ref="control" :id="id" variant="outline" class="w-full justify-start font-normal" :disabled="disabled"
             :aria-label="$attrs['aria-label'] as string" :aria-invalid="invalid"><CalendarDays />{{ modelValue ? formatChineseDate(modelValue) : '选择日期' }}</Button>
         </PopoverTrigger>
-        <PopoverContent class="w-auto p-0" align="start">
-          <Calendar :model-value="date" :default-placeholder="date"
+        <PopoverContent class="w-auto rounded-xl p-0 shadow-lg" align="start" :side-offset="6" :collision-padding="8" @open-auto-focus.prevent>
+          <Calendar :calendar-label="($attrs['aria-label'] as string) || '选择日期'" :model-value="date" :default-placeholder="date"
             :min-value="min ? parseDate(min) : undefined" :max-value="max ? parseDate(max) : undefined"
             initial-focus prevent-deselect layout="month-and-year" @update:model-value="value => { if (value && !Array.isArray(value)) commit(value.toString()) }" />
           <Button v-if="!required" variant="ghost" class="w-full" @click="commit('')">清空</Button>

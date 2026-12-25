@@ -1,20 +1,26 @@
 <script setup lang="ts" generic="T extends object">
+import { FlexRender } from '@tanstack/vue-table'
+import { useReportTable } from '@/composables/useReportTable'
+import type { WidthMap } from '@/utils/resolveTableWidths'
+import { Button } from '@/components/ui/button'
 import { Empty } from '@/components/ui/empty'
 import { Spinner } from '@/components/ui/spinner'
 import type { PropType, VNode } from 'vue'
 import type { ReportColumn, ReportRowProps } from '@/types/reportTable'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import AppPagination from './AppPagination.vue'
 import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import { useMutationObserver, useResizeObserver } from '@vueuse/core'
 
 const props = defineProps({
+  tableId: { type: String, required: true },
+  viewId: { type: String, default: 'all' },
+  columnVisibility: { type: Object as PropType<Record<string, boolean>>, default: () => ({}) },
   items: { type: Array as PropType<T[]>, default: () => [] },
   total: { type: Number, default: 0 },
   page: { type: Number, default: 1 },
   pageSize: { type: Number, default: 10 },
   loading: Boolean,
-  autoFit: { type: Boolean, default: true },
   paginate: { type: Boolean, default: true },
   columns: { type: Array as PropType<readonly ReportColumn<T>[]>, required: true },
   rowKey: { type: Function as PropType<(row: T) => string | number>, required: true },
@@ -29,7 +35,11 @@ const slots = defineSlots<{
   [name in `c${number}`]?: (props: { row: T; index: number }) => VNode[]
 } & {
   [name in `header-c${number}` | `summary-c${number}`]?: () => VNode[]
-} & { empty?: () => VNode[] }>()
+} & {
+  empty?: () => VNode[]
+  toolbar?: (props: { resetWidths: () => void }) => VNode[]
+  footer?: () => VNode[]
+}>()
 const root = ref<HTMLElement>()
 const visibleRange = computed(() => {
   const offset = (props.page - 1) * props.pageSize
@@ -37,48 +47,50 @@ const visibleRange = computed(() => {
   const last = Math.min(offset + props.items.length, props.total)
   return last === offset + 1 ? `第 ${last} 条 · ` : `${offset + 1}–${last} 条 · `
 })
+const scroller = computed(() => root.value?.querySelector<HTMLElement>('[data-slot="table-container"]'))
 watch(() => props.page, () => {
-  const scroller = root.value?.querySelector<HTMLElement>('[data-slot="table-container"]')
-  if (scroller) scroller.scrollTop = 0
+  if (scroller.value) scroller.value.scrollTop = 0
 }, { flush: 'post' })
 
-const fittedWidths = shallowRef<Partial<Record<string, number>>>({})
-const controlWidths = shallowRef<Partial<Record<string, number>>>({})
-const resizedWidths = shallowRef<Partial<Record<string, number>>>({})
+const controlWidths = shallowRef<WidthMap>({})
 const containerWidth = ref(0)
-function updateContainerWidth() {
-  const width = root.value?.clientWidth
-  if (width && !props.loading) containerWidth.value = Math.max(0, width - 2)
-}
-let pendingFit = false
-function fitColumns() {
-  if (!props.autoFit || !root.value) return
-  pendingFit = props.loading
-  if (pendingFit) return
-  const controls = new Set<HTMLElement>()
-  const contents = root.value.querySelectorAll<HTMLElement>('[data-fit-column]')
-  for (const content of contents) {
+const contentWidths = shallowRef<WidthMap>({})
+const { columns, rows, width: tableWidth, setWidth, resetWidths } = useReportTable<T>(
+  props, containerWidth, controlWidths, contentWidths,
+)
+
+function measureColumns() {
+  if (!root.value || props.loading) return
+  if (scroller.value?.clientWidth) containerWidth.value = scroller.value.clientWidth
+  // 分页时复用每列首次有数据时的正文宽度。表头和操作控件始终按实际尺寸保护。
+  const paged = props.total > props.pageSize
+  const measured: HTMLElement[] = []
+  for (const content of root.value.querySelectorAll<HTMLElement>('[data-fit-column]')) {
     const interactive = content.querySelector('button, a[href], input, select, textarea, [role="checkbox"], [role="combobox"]')
-    if (interactive) controls.add(content)
-    content.classList.toggle('app-report-table-cell--controls', Boolean(interactive))
+    const controls = !!interactive && !interactive.closest('[data-truncate]')
+    content.classList.toggle('app-report-table-cell--controls', controls)
     const title = interactive ? '' : content.textContent.trim()
     if (content.title !== title) content.title = title
+    if (controls || content.parentElement?.tagName === 'TH' || !paged || contentWidths.value[content.dataset.fitColumn!] == null) {
+      measured.push(content)
+    }
   }
-  updateContainerWidth()
-  const widths: Record<string, number> = {}
-  const minimums: Record<string, number> = {}
-  for (const content of contents) {
-    const cell = content.closest('td,th')
-    if (!cell) continue
+  const minimums: WidthMap = {}
+  const preferred: WidthMap = paged ? { ...contentWidths.value } : {}
+  for (const content of measured) {
+    const cell = content.parentElement!
     const style = getComputedStyle(cell)
     const key = content.dataset.fitColumn!
-    const hasControls = controls.has(content)
-    const width = Math.ceil(Math.max(content.scrollWidth, content.getBoundingClientRect().width) + (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0) + 2)
+    const required = cell.tagName === 'TH' || content.classList.contains('app-report-table-cell--controls')
+    if (!required && (!props.items.length || !containerWidth.value)) continue
+    const widths = required ? minimums : preferred
+    const text = content.querySelector<HTMLElement>('[data-truncate]')
+    const width = Math.ceil(Math.max(content.scrollWidth, text?.scrollWidth ?? 0)
+      + (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0) + 2)
     widths[key] = Math.max(widths[key] || 0, width)
-    if (hasControls) minimums[key] = Math.max(minimums[key] || 0, width)
   }
-  if (JSON.stringify(widths) !== JSON.stringify(fittedWidths.value)) fittedWidths.value = widths
   if (JSON.stringify(minimums) !== JSON.stringify(controlWidths.value)) controlWidths.value = minimums
+  if (JSON.stringify(preferred) !== JSON.stringify(contentWidths.value)) contentWidths.value = preferred
 }
 // Slot text and actions can change without a new items array. Ignore pagination,
 // resize handles and the styles written by the table's own width calculation.
@@ -90,109 +102,72 @@ function changesCell(record: MutationRecord) {
     node instanceof Element && (node.matches('[data-fit-column]') || node.querySelector('[data-fit-column]')))
 }
 onMounted(() => {
-  fitColumns()
-  if (!props.autoFit || !root.value) return
-  useResizeObserver(root.value, fitColumns)
-  useMutationObserver(root.value, records => {
-    if (records.some(changesCell)) fitColumns()
+  measureColumns()
+  useResizeObserver(scroller, measureColumns)
+  useMutationObserver(root, records => {
+    if (records.some(changesCell)) measureColumns()
   }, { childList: true, characterData: true, subtree: true })
 })
-watch(() => props.loading, loading => {
-  if (loading || !props.autoFit) return
-  if (pendingFit) fitColumns()
-  else updateContainerWidth()
-}, { flush: 'post' })
-function rememberColumnWidth(width: number, column: ReportColumn<T>) {
-  if (props.autoFit) resizedWidths.value = { ...resizedWidths.value, [column.key]: width }
-}
-function restoreColumn(column: ReportColumn<T>) {
-  if (props.loading || resizedWidths.value[column.key] === undefined) return
-  const widths = { ...resizedWidths.value }
-  delete widths[column.key]
-  resizedWidths.value = widths
-  fitColumns()
-}
+watch(() => props.loading, measureColumns, { flush: 'post' })
 
-function resizeFromKeyboard(event: KeyboardEvent, column: ReportColumn<T>, width: number) {
+watch(() => props.tableId, () => {
+  contentWidths.value = {}
+  measureColumns()
+}, { flush: 'post' })
+
+function resizeFromKeyboard(event: KeyboardEvent, column: typeof columns.value[number]) {
   if (props.loading || event.altKey || event.ctrlKey || event.metaKey) return
   if (event.key === 'Home') {
     event.preventDefault()
-    restoreColumn(column)
+    column.reset()
     return
   }
   if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
   event.preventDefault()
   event.stopPropagation()
   const delta = event.key === 'ArrowLeft' ? -16 : 16
-  const next = Math.max(Number(column.minWidth ?? 40), width + delta)
-  if (next !== width) rememberColumnWidth(next, column)
-}
-
-function startResize(event: PointerEvent, column: ReportColumn<T>, width: number) {
-  if (props.loading || event.button !== 0) return
-  const handle = event.currentTarget as HTMLElement
-  handle.setPointerCapture(event.pointerId)
-  handle.onpointermove = move => {
-    rememberColumnWidth(Math.max(column.minWidth ?? 40, Math.round(width + move.clientX - event.clientX)), column)
-  }
-  handle.onlostpointercapture = () => { handle.onpointermove = null }
-}
-
-const columns = computed(() => {
-  const fitted = props.columns.map(column => ({
-    ...column,
-    width: props.autoFit
-      ? Math.max(resizedWidths.value[column.key] ?? fittedWidths.value[column.key] ?? 80, controlWidths.value[column.key] || 40)
-      : column.width ?? column.minWidth ?? 128,
-    minWidth: controlWidths.value[column.key] || 40,
-  }))
-  if (!props.autoFit) return fitted
-  // 只有整页内容无法放下时才限制长文本，手动列宽和实际操作控件不参与压缩。
-  const natural = fitted.reduce((sum, column) => sum + column.width, 0)
-  if (!containerWidth.value || natural > containerWidth.value) {
-    for (const column of fitted) {
-      if (!resizedWidths.value[column.key]) {
-        column.width = Math.min(column.width, Math.max(360, column.minWidth))
-      }
-    }
-  }
-  const total = fitted.reduce((sum, column) => sum + column.width, 0)
-  const remaining = Math.max(0, containerWidth.value - total)
-  const automaticWidth = fitted.reduce((sum, column) => sum + (resizedWidths.value[column.key] ? 0 : Number(column.width)), 0)
-  return fitted.map(column => ({
-    ...column,
-    width: Number(column.width) + (resizedWidths.value[column.key] || !automaticWidth ? 0 : remaining * Number(column.width) / automaticWidth),
-  }))
-})
-const tableWidth = computed(() => columns.value.reduce((sum, column) => sum + column.width, 0))
-function RenderCell({ column, row, index }: { column: ReportColumn<T>; row: T; index: number }) {
-  const slot = slots[column.key as `c${number}`]
-  return slot ? slot({ row, index }) : column.render?.(row, index)
+  const next = Math.max(column.min, Math.round(column.width) + delta)
+  if (next !== column.width) setWidth(column.key, next)
 }
 </script>
 
 <template>
   <div ref="root" role="group" class="app-report-table relative min-w-0" :class="{ 'flex h-full flex-col': flexHeight }"
     :style="{ '--table-height': flexHeight || !maxHeight ? 'none' : maxHeight + 'px', '--table-width': tableWidth + 'px' }" :aria-busy="loading">
+    <div v-if="slots.toolbar" class="table-controls"><slot name="toolbar" :reset-widths="resetWidths" /></div>
     <Table class="table-fixed leading-5 tabular-nums">
+      <TableCaption v-if="$attrs['aria-label']" class="sr-only">{{ $attrs['aria-label'] }}</TableCaption>
       <colgroup><col v-for="col in columns" :key="col.key" :style="{ width: col.width + 'px' }" /></colgroup>
       <TableHeader>
         <TableRow>
-          <TableHead v-for="col in columns" :key="col.key" scope="col" :class="col.className" :data-fixed="col.fixed" :style="{ textAlign: col.align }">
-            <span class="app-report-table-cell" :data-fit-column="col.key"><slot :name="`header-${col.key}` as `header-c${number}`">{{ col.title }}</slot></span>
-            <span v-if="autoFit && col.resizable !== false" role="separator" :tabindex="loading ? -1 : 0" aria-orientation="vertical"
-              :aria-label="`调整${col.title}列宽`" :aria-valuenow="Math.round(col.width)" :aria-valuemin="col.minWidth"
+          <TableHead v-for="col in columns" :key="col.key" scope="col"
+            :aria-sort="col.sort?.direction === 1 ? 'ascending' : col.sort?.direction === -1 ? 'descending' : undefined"
+            :class="col.className" :data-fixed="col.fixed" :style="{ textAlign: col.align }">
+            <span class="app-report-table-cell" :data-fit-column="col.key">
+              <Button v-if="col.sort" type="button" variant="ghost" size="sm" class="h-auto px-0" @click="col.sort.toggle()">
+                <slot :name="`header-${col.key}` as `header-c${number}`">{{ col.title }}</slot>
+                <span aria-hidden="true">{{ col.sort.direction === 1 ? '↑' : col.sort.direction === -1 ? '↓' : '↕' }}</span>
+              </Button>
+              <slot v-else :name="`header-${col.key}` as `header-c${number}`">{{ col.title }}</slot>
+            </span>
+            <span v-if="col.title && col.resizable" role="separator" :tabindex="loading ? -1 : 0" aria-orientation="vertical"
+              :aria-label="`调整${col.title}列宽`" :aria-valuenow="Math.round(col.width)" :aria-valuemin="col.min"
               :aria-valuemax="Math.max(Math.round(col.width), containerWidth, 360)"
-              title="拖动或用左右键调整列宽，双击或按 Home 恢复" @dblclick="restoreColumn(col)"
+              title="拖动或用左右键调整列宽，双击或按 Home 恢复" @dblclick="!loading && col.reset()"
               class="absolute inset-y-1 right-0 w-1.5 touch-none cursor-col-resize rounded-sm hover:bg-border focus-visible:bg-ring"
-              @keydown="resizeFromKeyboard($event, col, Math.round(col.width))" @pointerdown.prevent="startResize($event, col, col.width)" />
+              @keydown="resizeFromKeyboard($event, col)"
+              @mousedown.left.prevent="!loading && col.resize($event)" @touchstart="!loading && col.resize($event)" />
           </TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
-        <TableRow v-for="(row, index) in items" :key="rowKey(row)" :class="rowClassName?.(row, index)" v-bind="rowProps?.(row, index)">
-          <TableCell v-for="col in columns" :key="col.key" :class="col.className" :data-fixed="col.fixed" :style="{ textAlign: col.align }">
-            <span class="app-report-table-cell" :data-fit-column="col.key"><RenderCell :column="col" :row="row" :index="index" /></span>
+        <TableRow v-for="{ row, index, id, cells } in rows" :key="id" :class="rowClassName?.(row, index)" v-bind="rowProps?.(row, index)">
+          <TableCell v-for="(col, position) in columns" :key="col.key" :class="col.className" :data-fixed="col.fixed" :style="{ textAlign: col.align }">
+            <span class="app-report-table-cell" :data-fit-column="col.key">
+              <slot :name="col.key as `c${number}`" :row="row" :index="index">
+                <FlexRender :cell="cells[position]" />
+              </slot>
+            </span>
           </TableCell>
         </TableRow>
         <TableRow v-if="!items.length">
@@ -203,7 +178,7 @@ function RenderCell({ column, row, index }: { column: ReportColumn<T>; row: T; i
       </TableBody>
       <tfoot v-if="summary">
         <TableRow>
-          <TableCell v-for="col in columns" :key="col.key" :data-fixed="col.fixed" :style="{ textAlign: col.align }">
+          <TableCell v-for="col in columns" :key="col.key" :class="col.className" :data-fixed="col.fixed" :style="{ textAlign: col.align }">
             <span class="app-report-table-cell" :data-fit-column="col.key"><slot :name="`summary-${col.key}` as `summary-c${number}`" /></span>
           </TableCell>
         </TableRow>
@@ -211,18 +186,20 @@ function RenderCell({ column, row, index }: { column: ReportColumn<T>; row: T; i
     </Table>
     <div v-if="loading && items.length" role="status" aria-label="正在加载" class="absolute inset-0 z-10 grid place-items-center bg-background/45">
       <span class="inline-flex items-center gap-2 rounded-md border bg-card px-3 py-2 text-sm text-muted-foreground shadow-sm">
-        <Spinner class="text-primary" />正在加载…
+        <Spinner class="text-primary" aria-hidden="true" />正在加载…
       </span>
     </div>
-    <div v-if="paginate" class="app-report-pagination flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-xs text-muted-foreground">
+    <div v-if="slots.footer" class="table-controls"><slot name="footer" /></div>
+    <div v-else-if="paginate" class="app-report-pagination table-controls flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-xs text-muted-foreground">
       <span aria-live="polite" aria-atomic="true" class="tabular-nums">{{ visibleRange }}共 {{ total }} 条</span><AppPagination :page="page" :total="total" :page-size="pageSize" :disabled="loading" @page="emit('page', $event)" />
     </div>
   </div>
 </template>
 
 <style scoped>
+.table-controls { max-width:var(--table-width); margin-inline:auto; }
 .app-report-table :deep([data-slot="table-container"]) { min-height:0; max-height:var(--table-height); scroll-padding-block:var(--table-row-height); border-radius:var(--radius-md); border:1px solid var(--border); }
-.app-report-table :deep(table) { min-width:var(--table-width); border-collapse:separate; border-spacing:0; }
+.app-report-table :deep(table) { width:var(--table-width); margin-inline:auto; border-collapse:separate; border-spacing:0; }
 .app-report-table :deep(:is(th,td)) { padding:var(--table-cell-padding); padding-inline:var(--table-gutter); white-space:nowrap; border-bottom:1px solid var(--surface-edge); }
 .app-report-table :deep(td) { height:max(var(--table-row-height), var(--report-row-height)); }
 .app-report-table :deep(td[colspan]) { height:80px; white-space:normal; }

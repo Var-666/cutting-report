@@ -1,10 +1,10 @@
 /* 按表格可用宽度调整密度，侧栏、分栏和弹窗不跟随整个屏幕放大。 */
-.table-viewport, .rs-tbl-scroll, .app-report-table {
+.table-viewport, .app-report-table {
   container: data-table / inline-size;
   min-width: 0;
 }
 
-:where(.table-viewport, .rs-tbl-scroll, .app-report-table) table {
+:where(.table-viewport, .app-report-table) table {
   --table-text: 13px;
   --table-heading: 12px;
   --table-gutter: 12px;
@@ -12,10 +12,6 @@
   --table-heading-height: calc(var(--report-row-height) - 2px);
   font-size: var(--table-text);
   font-variant-numeric: tabular-nums lining-nums;
-}
-
-@container data-table (width < 1450px) {
-  .lr-dt { --table-gutter: 8px; }
 }
 
 @container data-table (min-width: 1520px) {
@@ -52,7 +48,7 @@ body:has(.worker-shell) .app-report-table table {
 
 .settings-table { table-layout: auto; white-space: nowrap; }
 /* 表头复用同一组字号、底色与行高，合并表头中的标题行独立排版。 */
-:where(.table-viewport, .rs-tbl-scroll, .app-report-table) thead tr:not(.pdm-summary__title) > th {
+:where(.table-viewport, .app-report-table) thead tr:not(.pdm-summary__title) > th {
   height: var(--table-heading-height);
   background: var(--rs-tfoot);
   color: var(--rs-fg-2);
@@ -61,7 +57,7 @@ body:has(.worker-shell) .app-report-table table {
   line-height: 18px;
   white-space: nowrap;
 }
-:is(.table-viewport, .rs-tbl-scroll, .app-report-table) tfoot :is(th, td) {
+:is(.table-viewport, .app-report-table) tfoot :is(th, td) {
   background: var(--rs-tfoot);
   color: var(--rs-fg);
   font-weight: 600;
