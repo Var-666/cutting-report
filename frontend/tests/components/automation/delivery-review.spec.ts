@@ -7,7 +7,6 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { h } from 'vue'
 import type { DeliveryResolutionRequest, EmailDelivery, RecipientOutcome } from '@/types/automation'
 import { deferred } from '../../fixtures/requests'
-import AppSelect from '@/components/common/AppSelect.vue'
 import EmailDeliveryResolution from '@/components/automation/EmailDeliveryResolution.vue'
 
 const addresses = ['a@example.com', 'b@example.com']
@@ -49,19 +48,20 @@ function mountResolution({ send = () => Response.json({ success: true, data: {} 
     }) }),
   }, {
     attachTo: document.body,
-    global: { plugins: [createPinia()], components: { AppSelect } },
+    global: { plugins: [createPinia()] },
   })
   const panel = wrapper.getComponent(EmailDeliveryResolution)
   const field = () => panel.get<HTMLTextAreaElement>('textarea[name="verification_evidence"]')
-  async function choose(address: string, outcome: RecipientOutcome) {
-    const label = `${address} 接收结果`
-    const select = wrapper.findAllComponents({ name: 'AppSelect' }).find(component =>
-      component.find('[role="combobox"]').attributes('aria-label') === label)
-    if (!select) throw new Error(`Missing recipient control ${address}`)
-    select.vm.$emit('update:modelValue', outcome)
-    await panel.vm.$nextTick()
+  function choice(address: string, outcome: RecipientOutcome) {
+    const group = panel.findAll('[role="radiogroup"]').find(item => {
+      const labelId = item.attributes('aria-labelledby')
+      return labelId && document.getElementById(labelId)?.textContent === `${address} 接收结果`
+    })
+    if (!group) throw new Error(`Missing recipient control ${address}`)
+    return group.get<HTMLButtonElement>(`[role="radio"][value="${outcome}"]`)
   }
-  return { wrapper, panel, requests, field, choose,
+  const choose = (address: string, outcome: RecipientOutcome) => choice(address, outcome).trigger('click')
+  return { wrapper, panel, requests, field, choice, choose,
     submit: () => panel.get('form').trigger('submit'),
     button: () => panel.get<HTMLButtonElement>('button[type="submit"]'),
   }
@@ -69,6 +69,7 @@ function mountResolution({ send = () => Response.json({ success: true, data: {} 
 
 test('verification requires every pending recipient and evidence and preserves the draft after an error', async () => {
   const page = mountResolution({ send: () => Response.json({ detail: '状态冲突' }, { status: 409 }) })
+  expect(page.panel.findAll('[role="radio"][aria-checked="true"]')).toHaveLength(0)
   await page.submit()
   await page.choose(addresses[0], 'accepted')
   await page.field().setValue(' 服务器日志编号 123 ')
@@ -84,6 +85,8 @@ test('verification requires every pending recipient and evidence and preserves t
   }])
   expect(page.field().element.value).toBe(' 服务器日志编号 123 ')
   expect(page.panel.get('[role="alert"]').text()).toContain('状态冲突')
+  expect(page.choice(addresses[0], 'accepted').attributes('aria-checked')).toBe('true')
+  expect(page.choice(addresses[1], 'not_accepted').attributes('aria-checked')).toBe('true')
   expect(page.panel.text()).toContain('服务器未接收')
   expect(page.panel.emitted('resolved')).toBeUndefined()
 })
@@ -98,6 +101,7 @@ test('a pending verification saves once and leaves email retry as a separate act
   await page.submit()
   expect(page.requests).toHaveLength(1)
   expect(page.button().element.disabled).toBe(true)
+  expect(page.choice(addresses[0], 'not_accepted').element.disabled).toBe(true)
   save.resolve(Response.json({ success: true, data: { resolved: true } }))
   await flushPromises()
   expect(page.panel.find('form').exists()).toBe(false)
@@ -134,6 +138,7 @@ test('accepted recipients stay outside the payload and an audit failure stays vi
   })
   await flushPromises()
   expect(page.panel.get('[role="alert"]').text()).toContain('审计暂时不可用')
+  expect(page.panel.findAll('[role="radiogroup"]')).toHaveLength(1)
   await page.choose(addresses[1], 'accepted')
   await page.field().setValue('服务器确认接收')
   await page.submit()
@@ -141,4 +146,20 @@ test('accepted recipients stay outside the payload and an audit failure stays vi
   expect(page.requests[0].outcomes).toEqual([{ recipient: addresses[1], outcome: 'accepted' }])
   expect(page.panel.get('[role="status"]').text()).toContain('核对已保存')
   expect(page.panel.get('[role="alert"]').text()).toContain('审计暂时不可用')
+})
+
+test('核对历史保留操作人、完整依据和每位收件人核对前后的状态', async () => {
+  const evidence = '日志已核对。'.repeat(45) + '最终记录编号 925'
+  const page = mountResolution({ read: () => Response.json({ success: true, data: { items: [{
+    resolution_id: 'review1', actor_name: '核对员', created_at: timestamp, evidence_note: evidence,
+    before_results: { [addresses[0]]: { status: 'unknown' }, [addresses[1]]: { status: 'refused' } },
+    after_results: { [addresses[0]]: { status: 'accepted' }, [addresses[1]]: { status: 'not_accepted' } },
+  }] } }) })
+  await flushPromises()
+  const audit = page.panel.get('article')
+  expect(audit.text()).toContain('核对员')
+  expect(audit.text()).toContain(evidence)
+  expect(audit.findAll('li').map(item => item.text())).toEqual([
+    'a@example.com：结果待核对 → 服务器已接收', 'b@example.com：服务器拒收 → 服务器未接收',
+  ])
 })

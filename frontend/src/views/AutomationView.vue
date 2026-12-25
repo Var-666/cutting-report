@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Spinner } from '@/components/ui/spinner'
 import { session } from '@/state/session'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet } from '@/components/ui/field'
@@ -275,14 +276,14 @@ onBeforeUnmount(() => {
             role="status"
           >
             <span class="font-medium">自动化调度已暂停</span>
-            <button
+            <Button variant="link" size="sm"
               type="button"
               v-if="session.user?.role === 'admin'" data-slot="inline-link"
-              class="shrink-0 border-0 bg-transparent p-0 font-medium underline underline-offset-4"
+              class="h-auto p-0 text-inherit underline"
               @click="openConfigurationEditor"
             >
               开启
-            </button>
+            </Button>
           </div>
 
           <div v-if="(loading && !status) || (deliveryLoading && !deliveries.length)" class="space-y-2" role="status">
@@ -357,29 +358,31 @@ onBeforeUnmount(() => {
               {{ smtp.label }}<template v-if="status?.smtp?.configured"> · <span class="font-mono">:{{ status.smtp.port }}</span></template>
             </span>
           </div>
-          <button
+          <Button variant="link" size="sm"
             type="button"
             v-if="session.user?.role === 'admin'" data-slot="shortcut"
-            class="shrink-0 cursor-pointer border-0 bg-transparent p-0 font-medium text-foreground/85 hover:text-foreground"
+            class="h-auto p-0 text-inherit"
             aria-haspopup="dialog"
             @click="openConfigurationEditor"
           >
             参数 ↗
-          </button>
+          </Button>
         </footer>
       </Card>
     </section>
 
-    <FeedbackAlert v-if="message" severity="success" role="status">{{ message }}</FeedbackAlert>
-    <FeedbackAlert v-if="error" severity="error" role="alert">{{ error }}</FeedbackAlert>
+    <FeedbackAlert v-if="message" severity="success">{{ message }}</FeedbackAlert>
+    <FeedbackAlert v-if="error" severity="error">{{ error }}</FeedbackAlert>
 
     <AppSheet :model-value="activePanel === 'configuration'" width="var(--automation-drawer-width)" :dismiss-outside="false" :dismiss-escape="!configurationSaving"
       @update:model-value="shown => { if (!shown) closePanel() }" title="运行与邮件参数" :closable="!configurationSaving">
-        <div v-if="configurationLoading" class="automation-empty" role="status">正在读取自动化配置…</div>
-        <div v-else-if="!configurationLoaded" class="configuration-load-error" role="alert">
-          <span>{{ configurationError || '自动化配置读取失败' }}</span>
-          <Button variant="outline" type="button" @click="loadConfiguration">重新读取</Button>
-        </div>
+        <div v-if="configurationLoading" class="automation-empty" role="status"><Spinner aria-hidden="true" class="mr-2 inline-block" />正在读取自动化配置…</div>
+        <FeedbackAlert v-else-if="!configurationLoaded" severity="error">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span>{{ configurationError || '自动化配置读取失败' }}</span>
+            <Button variant="outline" type="button" @click="loadConfiguration">重新读取</Button>
+          </div>
+        </FeedbackAlert>
         <form v-else id="automation-configuration-form" class="configuration-form" :inert="configurationSaving" @submit.prevent="submitConfiguration" @input.capture="configurationDirty = true" @change.capture="configurationDirty = true">
           <div class="configuration-notice">
             <AppIcon name="check" tone="muted" :size="18" />
@@ -449,8 +452,8 @@ onBeforeUnmount(() => {
         </form>
         <template v-if="configurationLoaded && !configurationLoading" #footer>
           <div class="drawer-footer">
-            <FeedbackAlert v-if="configurationError" severity="error" role="alert">{{ configurationError }}</FeedbackAlert>
-            <FeedbackAlert v-if="configurationMessage && !configurationDirty" severity="success" role="status">{{ configurationMessage }}</FeedbackAlert>
+            <FeedbackAlert v-if="configurationError" severity="error">{{ configurationError }}</FeedbackAlert>
+            <FeedbackAlert v-if="configurationMessage && !configurationDirty" severity="success">{{ configurationMessage }}</FeedbackAlert>
             <div class="drawer-actions">
               <span>密码留空会保留已保存的密码。</span>
               <Button variant="outline" :disabled="configurationSaving" @click="closePanel">取消</Button>
@@ -579,7 +582,7 @@ onBeforeUnmount(() => {
         </form>
         <template #footer>
           <div class="drawer-footer">
-            <FeedbackAlert v-if="scheduleError" severity="error" role="alert">{{ scheduleError }}</FeedbackAlert>
+            <FeedbackAlert v-if="scheduleError" severity="error">{{ scheduleError }}</FeedbackAlert>
             <div class="drawer-actions">
               <span>邮件发送失败时会单独重试。</span>
               <div>
@@ -616,11 +619,13 @@ onBeforeUnmount(() => {
         </form>
       </div>
 
-      <div v-if="loading && !schedules.length" class="empty rounded-2xl border border-border/60 bg-card" role="status">正在读取定时任务…</div>
-      <div v-else-if="readError && (!data || !statusData)" class="configuration-load-error rounded-2xl border border-border/60 bg-card" role="alert">
-        <span>定时任务暂时无法读取。</span>
-        <Button variant="outline" type="button" @click="loadAll">重新读取</Button>
-      </div>
+      <div v-if="loading && !schedules.length" class="empty rounded-2xl border border-border/60 bg-card" role="status"><Spinner aria-hidden="true" class="mr-2 inline-block" />正在读取定时任务…</div>
+      <FeedbackAlert v-else-if="readError && (!data || !statusData)" severity="error">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span>定时任务暂时无法读取。</span>
+          <Button variant="outline" type="button" @click="loadAll">重新读取</Button>
+        </div>
+      </FeedbackAlert>
       <AutomationScheduleCards
         v-else
         :schedules="visibleSchedules"
@@ -667,11 +672,13 @@ onBeforeUnmount(() => {
         </form>
       </header>
 
-      <div v-if="deliveryLoading && !deliveries.length" class="empty" role="status">正在读取邮件发送记录…</div>
-      <div v-else-if="deliveryReadError && !deliveries.length" class="configuration-load-error" role="alert">
-        <span>邮件发送记录暂时无法读取。</span>
-        <Button variant="outline" type="button" @click="loadAll">重新读取</Button>
-      </div>
+      <div v-if="deliveryLoading && !deliveries.length" class="empty" role="status"><Spinner aria-hidden="true" class="mr-2 inline-block" />正在读取邮件发送记录…</div>
+      <FeedbackAlert v-else-if="deliveryReadError && !deliveries.length" severity="error">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span>邮件发送记录暂时无法读取。</span>
+          <Button variant="outline" type="button" @click="loadAll">重新读取</Button>
+        </div>
+      </FeedbackAlert>
       <div v-else class="delivery-table-wrap">
         <AutomationDeliveryTable
           :deliveries="deliveries"
@@ -778,10 +785,6 @@ onBeforeUnmount(() => {
 .schedule-section .automation-fields { column-gap:var(--space-4); }
 .schedule-enabled,.automation-switches { display:flex; align-items:center; color:var(--text-color-2); font-size:var(--font-body); }
 .schedule-enabled { align-self:end; min-height:var(--control-height-md); }
-.configuration-load-error {
-  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:var(--space-3); padding:var(--space-4);
-  color:rgb(var(--error-color)); font-size:var(--font-body);
-}
 .automation-empty, .automation-page .empty { padding:var(--space-6) var(--space-4); color:var(--text-color-3); font-size:var(--font-auxiliary); text-align:center; }
 @media (max-width: 760px) {
   .automation-search { width:100%; }

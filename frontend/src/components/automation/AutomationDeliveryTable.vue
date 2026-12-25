@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { Button } from '@/components/ui/button'
+import { columnWidths } from '@/utils/resolveTableWidths'
 import AppReportTable from '@/components/common/AppReportTable.vue'
 import AutomationRecipientTags from './AutomationRecipientTags.vue'
 import { formatChineseDate, formatChineseDateTime } from '../../utils/dateDisplay'
@@ -24,13 +26,13 @@ const emit = defineEmits<{
 // No trailing "操作" column: actions live in the top-right triage card,
 // and failed/unknown status labels stay clickable for historical pages.
 const deliveryTableColumns = [
-  { key: 'c0', title: '创建时间', width: 176, align: 'left' },
-  { key: 'c1', title: '任务', minWidth: 220, align: 'left' },
-  { key: 'c2', title: '报表期间', width: 152, align: 'left' },
-  { key: 'c3', title: '收件人', minWidth: 240, align: 'left' },
-  { key: 'c4', title: '状态', width: 120, align: 'left' },
-  { key: 'c5', title: '尝试', width: 88, align: 'right' },
-  { key: 'c6', title: '回执 / 原因', minWidth: 220, align: 'left' },
+  { key: 'c0', title: '创建时间', ...columnWidths.timestamp, align: 'left' },
+  { key: 'c1', title: '任务', min: 180, max: 320, grow: 2, align: 'left' },
+  { key: 'c2', title: '报表期间', min: 192, max: 420, grow: 2, align: 'left' },
+  { key: 'c3', title: '收件人', min: 240, max: 360, grow: 2, align: 'left' },
+  { key: 'c4', title: '状态', min: 120, max: 120, grow: 0, align: 'left' },
+  { key: 'c5', title: '尝试', min: 88, max: 88, grow: 0, align: 'right' },
+  { key: 'c6', title: '回执 / 原因', min: 220, max: 420, grow: 2, align: 'left' },
 ] as const
 
 function statusTone(status: string) {
@@ -43,7 +45,7 @@ function statusTone(status: string) {
 
 <template>
   <div class="delivery-table-root">
-    <AppReportTable
+    <AppReportTable table-id="automation-deliveries"
       :columns="deliveryTableColumns"
       :items="deliveries"
       :row-key="item => item.delivery_id"
@@ -68,14 +70,14 @@ function statusTone(status: string) {
         </span>
       </template>
       <template #c3="{ row: item }">
-        <AutomationRecipientTags :delivery="item" compact />
+        <AutomationRecipientTags :delivery="item" compact data-truncate />
       </template>
       <template #c4="{ row: item }">
-        <button
+        <Button variant="link" size="xs"
           v-if="item.status === 'unknown'"
           type="button"
           data-slot="status-action"
-          class="inline-flex cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-xs font-medium underline-offset-4 hover:underline"
+          class="h-auto gap-1.5 p-0"
           :class="statusTone(item.status).cls"
           :style="{ color: statusTone(item.status).text }"
           :aria-label="`核对结果：${item.schedule_name}`"
@@ -84,12 +86,12 @@ function statusTone(status: string) {
         >
           <i class="size-1.5 shrink-0 rounded-full" :style="{ background: statusTone(item.status).dot }" aria-hidden="true" />
           {{ deliveryLabels[item.status] || item.status }}
-        </button>
-        <button
+        </Button>
+        <Button variant="link" size="xs"
           v-else-if="item.status === 'failed'"
           type="button"
           data-slot="status-action"
-          class="inline-flex cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-xs font-medium underline-offset-4 hover:underline"
+          class="h-auto gap-1.5 p-0"
           :class="statusTone(item.status).cls"
           :style="{ color: statusTone(item.status).text }"
           :aria-label="`重新发送：${item.schedule_name}`"
@@ -99,7 +101,7 @@ function statusTone(status: string) {
         >
           <i class="size-1.5 shrink-0 rounded-full" :style="{ background: statusTone(item.status).dot }" aria-hidden="true" />
           {{ deliveryLabels[item.status] || item.status }}
-        </button>
+        </Button>
         <span
           v-else
           class="inline-flex items-center gap-1.5 text-xs font-medium"

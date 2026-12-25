@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { Field, FieldError, FieldLabel, FieldLegend, FieldSet } from '@/components/ui/field'
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+import { Item, ItemContent, ItemDescription, ItemTitle } from '@/components/ui/item'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { useMutation, useQuery } from '@tanstack/vue-query'
@@ -102,10 +104,16 @@ onUnmounted(() => { mounted = false; emit('dirty', false); emit('saving', false)
       <FieldSet :disabled="saving || !delivery.message_id">
         <FieldLegend>逐一确认服务器接收结果</FieldLegend>
         <Field v-for="address in pendingRecipients" :key="address" class="recipient-choice" v-slot="{ controlId }">
-          <FieldLabel :for="controlId">{{ address }}</FieldLabel>
-          <AppSelect :id="controlId" v-model="outcomes[address]" required :disabled="saving || !delivery.message_id" :aria-label="`${address} 接收结果`">
-            <option value="" disabled>请选择核对结果</option><option value="accepted">服务器已接收</option><option value="not_accepted">服务器未接收</option>
-          </AppSelect>
+          <span :id="controlId" class="text-sm font-medium [overflow-wrap:anywhere]">{{ address }}<span class="sr-only"> 接收结果</span></span>
+          <RadioGroup v-model="outcomes[address]" required :disabled="saving || !delivery.message_id" :aria-labelledby="controlId"
+            class="flex flex-wrap gap-x-5 gap-y-1">
+            <FieldLabel class="min-h-8 cursor-pointer whitespace-nowrap text-sm text-foreground">
+              <RadioGroupItem value="accepted" />服务器已接收
+            </FieldLabel>
+            <FieldLabel class="min-h-8 cursor-pointer whitespace-nowrap text-sm text-foreground">
+              <RadioGroupItem value="not_accepted" />服务器未接收
+            </FieldLabel>
+          </RadioGroup>
         </Field>
         <Field class="evidence-label" v-slot="{ controlId }">
           <FieldLabel :for="controlId">核对依据（例如服务器日志时间与记录编号）</FieldLabel>
@@ -120,14 +128,20 @@ onUnmounted(() => { mounted = false; emit('dirty', false); emit('saving', false)
     <p v-if="auditLoading" role="status">正在读取核对记录…</p>
     <p v-else-if="auditError" role="alert" class="resolution-error">{{ auditError.message }} <Button variant="outline" type="button" @click="loadAudit()">重新读取</Button></p>
     <p v-else-if="!audits?.length">暂无人工核对记录。</p>
-    <article v-for="item in audits" :key="item.resolution_id" class="resolution-audit">
-      <strong>{{ item.actor_name }} · {{ formatChineseDateTime(item.created_at) }}</strong>
-      <p>{{ item.evidence_note }}</p>
-      <ul><li v-for="(result, address) in item.after_results" :key="address">{{ address }}：{{ outcomeText(item.before_results?.[address]?.status || 'unknown') }} → {{ outcomeText(result.status) }}</li></ul>
-    </article>
+    <Item v-for="item in audits" :key="item.resolution_id" as="article" size="sm" class="rounded-none border-0 border-t border-border px-0">
+      <ItemContent class="min-w-0 [overflow-wrap:anywhere]">
+        <ItemTitle>{{ item.actor_name }} · {{ formatChineseDateTime(item.created_at) }}</ItemTitle>
+        <ItemDescription class="line-clamp-none text-pretty">{{ item.evidence_note }}</ItemDescription>
+        <ul class="pl-5">
+          <li v-for="(result, address) in item.after_results" :key="address">
+            {{ address }}：{{ outcomeText(item.before_results?.[address]?.status || 'unknown') }} → {{ outcomeText(result.status) }}
+          </li>
+        </ul>
+      </ItemContent>
+    </Item>
   </section>
 </template>
 
 <style scoped>
-.resolution-panel{padding:var(--space-5);margin-top:var(--space-4);color:var(--ink)}header{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3)}h2{font-size:var(--font-section-title);margin:0}h3{font-size:var(--font-emphasis);margin-top:var(--space-6)}.message-id,p,li{font-size:var(--font-auxiliary);line-height:1.7;overflow-wrap:anywhere}fieldset{border:var(--border-width) solid var(--line);padding:var(--inset-compact);margin:var(--inset-compact) 0}legend{font-size:var(--font-control)}.recipient-choice{display:grid;grid-template-columns:minmax(0,1fr) minmax(var(--settings-field-min-width),1fr);align-items:center;gap:var(--space-3);margin-bottom:var(--space-3)}.recipient-choice [data-slot="field-label"]{overflow-wrap:anywhere;font-size:var(--font-control)}select,textarea{width:100%;box-sizing:border-box;min-height:var(--control-height);border:var(--border-width) solid var(--theme-border-color);background:rgb(var(--container-bg-color));color:var(--ink);padding:var(--space-2)}textarea{resize:vertical}.evidence-label [data-slot="field-label"]{display:block;font-size:var(--font-control);margin:var(--space-3) 0 var(--gap-compact)}.resolution-error{color:rgb(var(--error-color))}.resolution-audit{border-top:var(--border-width) solid var(--line);padding:var(--space-3) 0}.resolution-audit strong{font-size:var(--font-auxiliary)}.resolution-audit ul{padding-left:var(--space-5)}button{min-height:var(--control-height-md)}@media(max-width:560px){.resolution-panel{padding:var(--inset-compact)}.recipient-choice{grid-template-columns:1fr;gap:var(--gap-icon)}header{align-items:flex-start}}
+.resolution-panel{padding:var(--space-5);margin-top:var(--space-4);color:var(--ink)}header{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3)}h2{font-size:var(--font-section-title);margin:0}h3{font-size:var(--font-emphasis);margin-top:var(--space-6)}.message-id,p,li{font-size:var(--font-auxiliary);line-height:1.7;overflow-wrap:anywhere}fieldset{border:var(--border-width) solid var(--line);padding:var(--inset-compact);margin:var(--inset-compact) 0}legend{font-size:var(--font-control)}.recipient-choice{display:grid;grid-template-columns:minmax(0,1fr) minmax(var(--settings-field-min-width),1fr);align-items:center;gap:var(--space-3);margin-bottom:var(--space-3)}textarea{width:100%;box-sizing:border-box;min-height:var(--control-height);border:var(--border-width) solid var(--theme-border-color);background:rgb(var(--container-bg-color));color:var(--ink);padding:var(--space-2)}textarea{resize:vertical}.evidence-label [data-slot="field-label"]{display:block;font-size:var(--font-control);margin:var(--space-3) 0 var(--gap-compact)}.resolution-error{color:rgb(var(--error-color))}[data-slot="button"]{min-height:var(--control-height-md)}@media(max-width:560px){.resolution-panel{padding:var(--inset-compact)}.recipient-choice{grid-template-columns:1fr;gap:var(--gap-icon)}header{align-items:flex-start}}
 </style>

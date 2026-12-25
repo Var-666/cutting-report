@@ -275,3 +275,14 @@ test('手动重发后读取计划的最新状态，清除失败提示', async ()
   expect(card.text()).not.toContain('发送失败')
   expect(view.find('[aria-label^="重新发送"]').exists()).toBe(false)
 })
+
+test('新建推送计划时设备选择为必填，保留唯一的表单字段', async () => {
+  const { view } = await mountSchedules()
+  await view.findAll('button').find(button => button.text() === '新建任务')!.trigger('click')
+  await flushPromises()
+  const form = document.querySelector<HTMLFormElement>('#automation-schedule-form')!
+  const field = form.querySelector<HTMLSelectElement>('select[name="schedule_device"]')!
+  expect(field.required).toBe(true)
+  expect(field.closest('[data-slot="field"]')?.querySelector('[role="combobox"]')?.getAttribute('aria-required')).toBe('true')
+  expect(form.querySelectorAll('[name="schedule_device"]')).toHaveLength(1)
+})

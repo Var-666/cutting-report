@@ -36,6 +36,7 @@ const recipients = computed(() => [...new Set([...props.delivery.recipients, ...
 <style scoped>
 .recipient-list { display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-1); min-width:0; }
 .recipient-list--compact { flex-wrap:nowrap; white-space:nowrap; }
+.recipient-list--compact :deep([data-slot="badge"]) { flex-shrink:1; }
 .recipient-list :deep([data-slot="badge"]) { min-width:0; max-width:100%; }
 .recipient-address { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .recipient-result { flex:none; font-size:var(--font-auxiliary); }

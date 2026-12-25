@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { AutomationSchedule, AutomationStatus } from '@/types/automation'
@@ -163,12 +164,12 @@ const summary = computed(() => props.status?.summary)
         <div class="swimlane-needle-track pointer-events-none absolute inset-y-0 right-1.5" aria-hidden="true">
           <span class="live-needle" :style="{ left: `${nowParts.pct.toFixed(2)}%` }" :title="`当前 ${nowParts.label}`" />
         </div>
-        <button
+        <Button variant="ghost"
           v-for="{ item, pct, isCombined } in sortedLanes"
           :key="item.schedule_id"
           type="button"
           data-slot="timeline-lane"
-          class="swimlane-row flex w-full items-center rounded-lg border-0 bg-transparent px-1.5 text-left outline-none"
+          class="swimlane-row flex w-full gap-0 rounded-lg px-1.5 py-0 text-left font-normal"
           :class="{ 'is-active': highlightedId === item.schedule_id, 'is-paused': !item.enabled }"
           :style="{ '--lane-tint': !item.enabled ? 'var(--home-prof)' : isCombined ? 'var(--home-weld)' : 'var(--home-cut)', '--lane-text': !item.enabled ? 'var(--home-prof-text)' : isCombined ? 'var(--home-weld-text)' : 'var(--home-cut-text)' }"
           :title="`${item.name} · ${item.run_time}`"
@@ -190,7 +191,7 @@ const summary = computed(() => props.status?.summary)
               {{ item.run_time }}
             </span>
           </span>
-        </button>
+        </Button>
       </div>
     </div>
   </Card>
