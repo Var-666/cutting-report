@@ -33,6 +33,22 @@ export default defineConfig(
     },
   },
   {
+    files: ['src/**/*.ts', 'src/**/*.vue'],
+    // Cancellation cannot use the request it is cancelling.
+    ignores: ['src/api/client.ts', 'src/api/requestCancellation.ts'],
+    languageOptions: {
+      globals: { window: 'readonly', self: 'readonly', globalThis: 'readonly' },
+    },
+    rules: {
+      'no-restricted-globals': ['error', {
+        checkGlobalObject: true,
+        globals: ['fetch', 'XMLHttpRequest'].map(name => ({
+          name, message: 'Use request() from @/api/client to preserve device scope, cancellation and session handling.',
+        })),
+      }],
+    },
+  },
+  {
     files: ['src/utils/**/*.ts'],
     ignores: ['src/utils/storage.ts'], // Browser storage is an external I/O boundary.
     rules: {

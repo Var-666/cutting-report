@@ -43,6 +43,23 @@ jobs:
       UV_PYTHON_DOWNLOADS: never
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - name: Select published migration baseline
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if [[ -n "$PR_BASE" ]]; then
+            base="$PR_BASE"
+          elif [[ "$GITHUB_REF" == "refs/heads/$DEFAULT_BRANCH" && "$BEFORE" != 0000000000000000000000000000000000000000 ]]; then
+            base="$BEFORE"
+          else
+            base=$(git merge-base HEAD "origin/$DEFAULT_BRANCH")
+          fi
+          echo "MIGRATION_BASE=$base" >> "$GITHUB_ENV"
       - uses: actions/setup-python@v6
         with:
           python-version-file: backend/.python-version
@@ -70,7 +87,7 @@ jobs:
           .venv/bin/python - <<'PY'
           import xml.etree.ElementTree as ET
           cases = ET.parse('api-contract-results.xml').getroot().findall('.//testcase')
-          required = {'test_access', 'test_configuration', 'test_module_boundaries', 'test_route_policy',
+          required = {'test_access', 'test_configuration', 'test_module_boundaries', 'test_database_boundaries', 'test_route_policy',
                       'test_sso_login', 'test_release_isolation', 'test_deployment_scripts'}
           missing = required - {case.attrib['classname'].split('.')[-1] for case in cases}
           assert not missing, f'Missing contract tests: {missing}'
