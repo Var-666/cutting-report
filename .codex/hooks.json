@@ -1,0 +1,29 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^(Bash|exec_command|apply_patch|Edit|Write)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "root=$(git rev-parse --show-toplevel) && python3 -I \"$root/.codex/review.py\"",
+            "timeout": 15,
+            "statusMessage": "记录本轮代码基线"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "root=$(git rev-parse --show-toplevel) && python3 -I \"$root/.codex/review.py\"",
+            "timeout": 210,
+            "statusMessage": "检查本轮变更并独立审查"
+          }
+        ]
+      }
+    ]
+  }
+}

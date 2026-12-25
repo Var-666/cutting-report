@@ -156,6 +156,14 @@ pnpm --dir frontend run typecheck:tests
 
 `pnpm --dir frontend run build` 包含类型检查、前端测试、ECharts 资源同步和 Vite 打包。Frontend CI 另跑 ESLint、覆盖率和 Chromium 回归。Backend Tests 使用隔离 PostgreSQL 18 和 MySQL 8.4。契约、生成类型与后端静态检查见[契约检查](../design/API契约与迁移约定.md#契约检查)。
 
+### Codex 自动审查
+
+在 macOS 或 Linux 上准备 Git、Python 3.9+ 和已登录的 Codex CLI。在项目根目录用 `/hooks` 核对并分别信任 [PreToolUse 和 Stop](../../.codex/hooks.json)，也可在这里停用。换机器或 Hook 配置变更后需重新核对。
+
+首个 Bash 或文件编辑工具执行前记录工作区和暂存区。结束时只送审本轮在 `backend/app`、`frontend/src`、`scripts` 和 `frontend/scripts` 下的代码差异。纯文档、测试目录、生成的 API 类型和 Vue 纯样式修改跳过。并行开发请使用独立的 Git worktree，同一工作区内的并发修改无法按作者区分。
+
+独立只读的 `codex exec` 会消耗 Codex 用量。发现问题时原会话在授权范围内核实并修正一次，补丁有变化才复验。最近一次审查结果见 `cat "$(git rev-parse --absolute-git-dir)/codex-review/latest.json"`，普通无变更轮次保留上次记录。`unresolved` 或 `error` 需要人工核对，结束会话不代表审查通过。
+
 ### 测试分层
 
 | 目录 | 范围 |
